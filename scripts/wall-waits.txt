@@ -1,0 +1,14 @@
+# Every wall-clock time limit in scripts/land.py, with the reason it cannot fail a landing under load.
+# file<TAB>function<TAB>limit (a number, or name = number, or a parameter passed through)<TAB>reason
+# Checked by scripts/wall_waits.py (CI and scripts/preflight.sh): a limit not listed fails, a listed limit no longer
+# found fails, a reason shorter than 20 characters fails, and a scan that compares nothing fails.
+# A limit that bounds work (CPU) under load belongs under a CPU budget, not here; these bound a hang or an outside event.
+scripts/land.py	pinned_git_from	60	hang ceiling on `git --version`, which uses almost no CPU; it runs before the tool paths are known
+scripts/land.py	run	120	hang ceiling on a smoke step, each a `--version` call of a tool that uses almost no CPU
+scripts/land.py	env_smoke	120	hang ceiling on asking rustup where rust-analyzer is installed, a lookup that uses almost no CPU
+scripts/land.py	write_ci_receipt	7800	waits for the CI runs of the pushed commit to finish on the server, an outside event
+scripts/land.py	run_gate	1800	hang ceiling on the pre-push gate, which reads refs and earlier receipts and starts no build
+scripts/land.py	communicate_or_kill	timeout	the caller's limit, passed through; each caller's limit is listed on its own line
+scripts/land.py	communicate_or_kill	KILL_DRAIN_SECONDS = 5	a bounded read of the pipes after the process tree was killed, so a stray holder cannot hang the landing
+scripts/land.py	law_git	self.law_git_timeout = 300	each git process that fetches the Law repository's main over the network
+scripts/land.py	check_law_state	self.law_state_timeout = 900	the Law state script, which reads every release-train repository's main over the network

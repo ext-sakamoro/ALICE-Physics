@@ -200,6 +200,13 @@ jobs:
       - name: Docs lint (public documents, CHANGELOG structure)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
         run: python scripts/docs_lint.py --check
+      # every wall-clock time limit in scripts/land.py is listed with why load cannot fail it
+      - name: Wall-clock limits of land.py (tests)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
+        run: python scripts/test_wall_waits.py
+      - name: Wall-clock limits of land.py (listed with reasons)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
+        run: python scripts/wall_waits.py
       # no built library or executable is tracked outside .github/tracked-binaries.txt
       - name: Tracked binaries (tests)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}

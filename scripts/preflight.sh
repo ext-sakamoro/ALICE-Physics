@@ -152,6 +152,8 @@ python3 scripts/test_csprng_guard.py
 python3 scripts/csprng_guard.py
 python3 scripts/test_docs_lint.py
 python3 scripts/docs_lint.py --check
+python3 scripts/test_wall_waits.py
+python3 scripts/wall_waits.py
 
 step "tracked binaries (no built library or executable is tracked)"
 python3 scripts/test_tracked_binaries.py
