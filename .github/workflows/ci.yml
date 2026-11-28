@@ -711,6 +711,44 @@ jobs:
       - name: Integration levels ledger, README and MODULES.md figures up to date
         run: python3 scripts/integration_levels.py --check
 
+  # every generated file and every generated table at once: the line the full preflight
+  # runs, with both tools it needs (the SCIP index and the public API renderer), so a stale
+  # ledger cannot pass the CI while failing the preflight. The script fails unless it
+  # compared every listed file and check. The pins are read from scripts/ledgers.py
+  # (scripts/test_ledgers.py refuses a literal here); aarch64 Linux because the public API
+  # snapshot is rendered there (security-audit.yml, job public-api)
+  ledgers:
+    if: github.event_name != 'schedule'
+    name: Generated files are current (all at once)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Tool pins (scripts/ledgers.py)
+        id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - name: Install rust-analyzer
+        run: |
+          rustup show active-toolchain
+          rustup component add rust-analyzer
+      # the cache keeps ~/.cargo/bin (the installed cargo-public-api) and the registry: after
+      # the first run `cargo install` finds the pinned version already there and builds nothing
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ledgers-aarch64
+          cache-bin: "true"
+      - name: Install cargo-public-api
+        run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - name: Generated files are current (scripts/ledgers.py --check)
+        run: python3 scripts/ledgers.py --check
+
   sibling-features:
     if: github.event_name != 'schedule'
     name: Test (neural / analytics via crates.io siblings)
