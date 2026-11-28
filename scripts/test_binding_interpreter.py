@@ -10,6 +10,7 @@ import os
 import stat
 import sys
 import tempfile
+import re
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -105,8 +106,14 @@ class Preflight(unittest.TestCase):
     VENV = '"${CARGO_TARGET_DIR:-target}/python-binding-venv"'
 
     def test_the_full_run_asks_before_its_first_step_and_the_other_modes_do_not(self):
-        ask = ('if [[ $quick -eq 0 && $fast -eq 0 ]]; then\n'
-               f'  python3 scripts/binding_interpreter.py --venv {self.VENV}\nfi\n')
+        # the line carries a `# local-only: <reason>` marker (the CI's interpreter is the one
+        # setup-python installs; this step picks the machine's): the command is pinned, and the
+        # marker must be there with a reason of 12 characters or more
+        m = re.search(r'if \[\[ \$quick -eq 0 && \$fast -eq 0 \]\]; then\n'
+                      r'  python3 scripts/binding_interpreter\.py --venv ' + re.escape(self.VENV)
+                      + r'  # local-only: (\S[^\n]{11,})\nfi\n', PREFLIGHT)
+        self.assertIsNotNone(m, "the full run's interpreter line, with its local-only reason")
+        ask = m.group(0)
         self.assertEqual(PREFLIGHT.count(ask), 1)
         self.assertLess(PREFLIGHT.index(ask), PREFLIGHT.index('\nstep "'), "before the first step")
         self.assertEqual(PREFLIGHT.count("python3 scripts/binding_interpreter.py"), 1)

@@ -31,7 +31,7 @@ NATIVE='std,simd,parallel,ffi,gpu-solver-bridge'
 # The full run builds a wheel hours from here (step "Python binding"): the interpreter that step will use,
 # and a PYO3_PYTHON in the environment that names another version, are checked now.
 if [[ $quick -eq 0 && $fast -eq 0 ]]; then
-  python3 scripts/binding_interpreter.py --venv "${CARGO_TARGET_DIR:-target}/python-binding-venv"
+  python3 scripts/binding_interpreter.py --venv "${CARGO_TARGET_DIR:-target}/python-binding-venv"  # local-only: picks the interpreter of this machine for the wheel step, CI's is set by setup-python
 fi
 
 step() { printf '\n\033[1;34m== %s\033[0m\n' "$*"; }
@@ -462,7 +462,7 @@ fi
 
 if [[ $fast -eq 1 ]]; then
   step "affected tests (modules changed since origin/main + determinism goldens)"
-  python3 scripts/affected_tests.py --features "$NATIVE" --run
+  python3 scripts/affected_tests.py --features "$NATIVE" --run  # local-only: the --fast shortcut runs a subset chosen from the local diff, CI runs every suite
   print_skip_summary
   echo; echo "preflight --fast OK (static gates + affected tests; the full suites run in CI)"; exit 0
 fi
