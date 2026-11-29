@@ -2,7 +2,8 @@
 """Build the coverage map the in-diff mutation run selects tests from (scripts/mutants_select_groups.py).
 
 The map says, for each integration test target of the run's union, which source files it executes
-and which files have instrumented code at all. It is built with cargo-llvm-cov, one target at a
+and which files have instrumented code at all, and, for the whole map, the instrumented lines of each
+file (a mutant on no instrumented line, such as a const item, is invisible to coverage). It is built with cargo-llvm-cov, one target at a
 time, in K coverage jobs that run side by side:
 
   buckets  split the union targets into K jobs of about equal time (from a table of measured times)
@@ -52,23 +53,34 @@ def read_times(text: str) -> dict[str, float]:
     return out
 
 
-def files_of(summary: dict, root: str) -> dict[str, list[str]]:
-    """The covered and the instrumented source files of one `cargo llvm-cov report --json
-    --summary-only` output, as paths relative to `root` (files outside it are dropped)."""
+to_ranges = sg.to_ranges
+from_ranges = sg.from_ranges
+
+
+def files_of(lcov: str, root: str) -> dict:
+    """The covered and the instrumented source files of one `cargo llvm-cov report --lcov` output, and the
+    instrumented lines of each file (`lines`, as ranges), with paths relative to `root` (files outside it
+    are dropped). A line is instrumented when the report has a `DA:` record for it, covered when its count
+    is above zero."""
     # Windows paths (a Path's str, llvm-cov's file names) use backslashes: compare in one form
     prefix = root.replace("\\", "/").rstrip("/") + "/"
-    covered, instrumented = [], []
-    for entry in summary.get("data", [{}])[0].get("files", []):
-        name = entry.get("filename", "").replace("\\", "/")
-        if not name.startswith(prefix):
-            continue
-        rel = name[len(prefix):]
-        lines = entry.get("summary", {}).get("lines", {})
-        if lines.get("count", 0) > 0:
-            instrumented.append(rel)
-        if lines.get("covered", 0) > 0:
-            covered.append(rel)
-    return {"covered": sorted(covered), "instrumented": sorted(instrumented)}
+    seen: dict[str, set[int]] = {}
+    hit: set[str] = set()
+    cur = None
+    for line in lcov.splitlines():
+        if line.startswith("SF:"):
+            name = line[3:].strip().replace("\\", "/")
+            cur = name[len(prefix):] if name.startswith(prefix) else None
+            if cur is not None:
+                seen.setdefault(cur, set())
+        elif line.startswith("DA:") and cur is not None:
+            num, _, count = line[3:].partition(",")
+            seen[cur].add(int(num))
+            if int(count.split(",")[0]) > 0:
+                hit.add(cur)
+    instrumented = sorted(f for f, ls in seen.items() if ls)
+    return {"covered": sorted(hit), "instrumented": instrumented,
+            "lines": {f: to_ranges(seen[f]) for f in instrumented}}
 
 
 def target_args(target: str) -> list[str]:
@@ -84,9 +96,9 @@ def run_target(target: str, features: str, root: Path) -> dict:
     if test.returncode != 0:
         tail = "\n".join((test.stdout + test.stderr).splitlines()[-20:])
         raise RuntimeError(f"target {target}: its instrumented test run failed (exit {test.returncode}):\n{tail}")
-    report = subprocess.run(base + ["report", "--profile", "ci-test", "--json", "--summary-only"],
+    report = subprocess.run(base + ["report", "--profile", "ci-test", "--lcov"],
                             cwd=root, check=True, capture_output=True, text=True)
-    return files_of(json.loads(report.stdout), str(root))
+    return files_of(report.stdout, str(root))
 
 
 def list_targets(root: Path, features: list[str]) -> list[str]:
@@ -201,14 +213,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: bucket {args.bucket} is empty", file=sys.stderr)
             return 1
         part: dict[str, dict] = {}
+        lines: dict[str, set[int]] = {}
         for t in mine:
             try:
-                part[t] = run_target(t, args.features, Path(args.root))
+                got = run_target(t, args.features, Path(args.root))
             except RuntimeError as e:
                 print(f"error: {e}", file=sys.stderr)
                 return 1
-            print(f"note: {t}: {len(part[t]['covered'])} file(s) executed", file=sys.stderr)
-        Path(args.out).write_text(json.dumps({"targets": part}), encoding="utf-8")
+            for f, r in got.pop("lines").items():
+                lines.setdefault(f, set()).update(from_ranges(r))
+            part[t] = got
+            print(f"note: {t}: {len(got['covered'])} file(s) executed", file=sys.stderr)
+        Path(args.out).write_text(json.dumps({"targets": part, "lines": {f: to_ranges(ls) for f, ls in sorted(lines.items())}}),
+                                  encoding="utf-8")
         return 0
 
     union = Path(args.union).read_text(encoding="utf-8").split()

@@ -13,18 +13,23 @@ all) and prints the groups as JSON:
     (files with the same covering set share a group, so one build serves them);
   * a file falls back to the whole union, never to fewer tests, when the map cannot speak
     for it: no union target executes it (`not covered`), it has no instrumented line in any
-    target (`compile-time only`: const evaluation, macro-only modules), or it is not a
-    `src/` Rust file (`not src`: build.rs, a manifest);
+    target (`compile-time only`: const evaluation, macro-only modules), one of its mutants
+    (from `cargo mutants --list --json`) spans no instrumented line (`mutant outside
+    instrumented lines`: a const item, a static, an attribute: no test's coverage shows
+    whether it reads that value), or it is not a `src/` Rust file (`not src`: build.rs, a
+    manifest);
   * `--lib` is not part of the selection: the run always passes it.
 
 The map must be complete: every union target has an entry (a target missing from the map
 is an error, not a fallback, so a lost coverage job cannot shrink a run silently), and a map
 with no target at all is an error.
 
-Map format (JSON): {"targets": {"<target>": {"covered": [files], "instrumented": [files]}}}
-with paths relative to the repository root.
+Map format (JSON): {"targets": {"<target>": {"covered": [files], "instrumented": [files]}},
+"lines": {"<file>": "1-5,8"}} with paths relative to the repository root; `lines` holds the
+instrumented lines of each file over every target (a map without it is an error).
 
-  python3 scripts/mutants_select_groups.py --map covmap.json --union tests.txt --files files.txt
+  python3 scripts/mutants_select_groups.py --map covmap.json --union tests.txt --files files.txt \
+      --mutants mutants.json
 """
 
 from __future__ import annotations
@@ -37,6 +42,30 @@ from pathlib import Path
 NOT_COVERED = "not covered"
 COMPILE_TIME = "compile-time only"
 NOT_SRC = "not src"
+OUTSIDE = "mutant outside instrumented lines"
+
+
+def to_ranges(lines) -> str:
+    """Sorted line numbers as `1-5,8,10-12`."""
+    out, run = [], None
+    for n in sorted(set(lines)):
+        if run and n == run[1] + 1:
+            run[1] = n
+        else:
+            if run:
+                out.append(run)
+            run = [n, n]
+    if run:
+        out.append(run)
+    return ",".join(str(a) if a == b else f"{a}-{b}" for a, b in out)
+
+
+def from_ranges(text: str) -> set[int]:
+    out: set[int] = set()
+    for part in filter(None, text.split(",")):
+        a, _, b = part.partition("-")
+        out.update(range(int(a), int(b or a) + 1))
+    return out
 
 
 class MapError(ValueError):
@@ -65,7 +94,12 @@ def merge(parts: list[dict], union: list[str]) -> dict:
     """Join the maps of the coverage jobs into one. A target in two parts, or a union target in
     none, is an error: a lost or doubled job must not change which tests run."""
     merged: dict[str, dict] = {}
+    lines: dict[str, set[int]] = {}
     for part in parts:
+        if "lines" not in part:
+            raise MapError("a coverage part has no instrumented lines (made before line sets were recorded)")
+        for f, r in part["lines"].items():
+            lines.setdefault(f, set()).update(from_ranges(r))
         for t, entry in part.get("targets", {}).items():
             if t in merged:
                 raise MapError(f"target {t} is in two coverage parts")
@@ -74,13 +108,32 @@ def merge(parts: list[dict], union: list[str]) -> dict:
     if not merged or missing:
         raise MapError(f"{len(missing)} of {len(set(union))} union targets have no coverage part"
                        + (f" (first: {missing[0]})" if missing else ""))
-    return {"targets": merged}
+    return {"targets": merged, "lines": {f: to_ranges(ls) for f, ls in sorted(lines.items())}}
 
 
-def groups(files: list[str], union: list[str], cmap: dict) -> list[dict]:
+def outside(mutants: list[dict], lines: dict[str, set[int]]) -> set[str]:
+    """The files with a mutant whose span (start to end line) holds no instrumented line of its file."""
+    out: set[str] = set()
+    for m in mutants:
+        f = m.get("file", "")
+        span = m.get("span") or {}
+        try:
+            a, b = int(span["start"]["line"]), int(span["end"]["line"])
+        except (KeyError, TypeError, ValueError):
+            out.add(f)  # a mutant with no readable span cannot be placed on a line
+            continue
+        if not any(n in lines.get(f, ()) for n in range(a, b + 1)):
+            out.add(f)
+    return out
+
+
+def groups(files: list[str], union: list[str], cmap: dict, mutants: list[dict]) -> list[dict]:
     targets = cmap.get("targets")
     if not isinstance(targets, dict) or not targets:
         raise MapError("the coverage map has no target")
+    if not isinstance(cmap.get("lines"), dict):
+        raise MapError("the coverage map has no instrumented lines (made before line sets were recorded)")
+    away = outside(mutants, {f: from_ranges(r) for f, r in cmap["lines"].items()})
     missing = sorted(t for t in union if t not in targets)
     if missing:
         raise MapError(f"{len(missing)} of {len(union)} union targets are not in the coverage map "
@@ -101,6 +154,8 @@ def groups(files: list[str], union: list[str], cmap: dict) -> list[dict]:
             fallback.setdefault(NOT_SRC, []).append(f)
         elif f not in instrumented:
             fallback.setdefault(COMPILE_TIME, []).append(f)
+        elif f in away:
+            fallback.setdefault(OUTSIDE, []).append(f)
         elif not covered_by.get(f):
             fallback.setdefault(NOT_COVERED, []).append(f)
         else:
@@ -116,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--map", required=True, help="coverage map JSON")
     ap.add_argument("--union", required=True, help="file with the union test targets, one per line")
     ap.add_argument("--files", required=True, help="file with the mutated files, one per line")
+    ap.add_argument("--mutants", required=True, help="the run's mutants: `cargo mutants --list --json` output")
     args = ap.parse_args(argv)
     union = [t for t in Path(args.union).read_text(encoding="utf-8").split() if t]
     files = [f for f in Path(args.files).read_text(encoding="utf-8").split() if f]
@@ -125,8 +181,12 @@ def main(argv: list[str] | None = None) -> int:
     if not files:
         print("error: no mutated file", file=sys.stderr)
         return 1
+    mutants = json.loads(Path(args.mutants).read_text(encoding="utf-8"))
+    if not isinstance(mutants, list) or not mutants:
+        print("error: the mutant list is empty (a run with no mutant needs no groups)", file=sys.stderr)
+        return 1
     try:
-        gs = groups(files, union, json.loads(Path(args.map).read_text(encoding="utf-8")))
+        gs = groups(files, union, json.loads(Path(args.map).read_text(encoding="utf-8")), mutants)
     except MapError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
