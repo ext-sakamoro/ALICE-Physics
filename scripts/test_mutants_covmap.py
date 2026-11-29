@@ -41,6 +41,12 @@ class FilesOf(unittest.TestCase):
         got = cm.files_of(SUMMARY, ROOT)
         self.assertFalse(any("registry" in f for f in got["covered"] + got["instrumented"]))
 
+    def test_windows_separators_on_either_side_match(self):
+        win = {"data": [{"files": [{"filename": "C:\\w\\ALICE-Physics\\src\\cloth.rs",
+                                     "summary": {"lines": {"count": 3, "covered": 1}}}]}]}
+        self.assertEqual(cm.files_of(win, "C:\\w\\ALICE-Physics")["covered"], ["src/cloth.rs"])
+        self.assertEqual(cm.files_of(win, "C:/w/ALICE-Physics")["covered"], ["src/cloth.rs"])
+
     def test_a_trailing_slash_on_the_root_changes_nothing(self):
         self.assertEqual(cm.files_of(SUMMARY, ROOT + "/"), cm.files_of(SUMMARY, ROOT))
 
@@ -193,7 +199,7 @@ class Main(unittest.TestCase):
 if __name__ == "__main__":
     result = unittest.main(exit=False, verbosity=1).result
     n = result.testsRun
-    if n < 20:
-        print(f"error: only {n} test(s) ran (expected at least 20)", file=sys.stderr)
+    if n < 21:
+        print(f"error: only {n} test(s) ran (expected at least 21)", file=sys.stderr)
         sys.exit(1)
     sys.exit(0 if result.wasSuccessful() else 1)

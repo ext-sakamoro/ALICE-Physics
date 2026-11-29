@@ -55,10 +55,11 @@ def read_times(text: str) -> dict[str, float]:
 def files_of(summary: dict, root: str) -> dict[str, list[str]]:
     """The covered and the instrumented source files of one `cargo llvm-cov report --json
     --summary-only` output, as paths relative to `root` (files outside it are dropped)."""
-    prefix = root.rstrip("/") + "/"
+    # Windows paths (a Path's str, llvm-cov's file names) use backslashes: compare in one form
+    prefix = root.replace("\\", "/").rstrip("/") + "/"
     covered, instrumented = [], []
     for entry in summary.get("data", [{}])[0].get("files", []):
-        name = entry.get("filename", "")
+        name = entry.get("filename", "").replace("\\", "/")
         if not name.startswith(prefix):
             continue
         rel = name[len(prefix):]
