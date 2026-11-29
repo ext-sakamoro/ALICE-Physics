@@ -96,18 +96,25 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: python-binding-${{ matrix.os }}
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.12'
+      # the runner image's own python3 (no setup-python pin): when the image moves to a Python newer than pyo3
+      # supports, this job goes red first. The wheel is built without --release (the debug profile), so pyo3's
+      # alignment check aborts on a pyclass aligned above CPython's 16 bytes (src/python.rs also asserts it at
+      # compile time); the import in test_binding.py fails when the module init is not exported
       - name: Build the wheel
+        shell: bash
         run: |
-          python -m pip install maturin
-          maturin build -m crates/alice-physics/Cargo.toml --features python --out dist/
+          py=$(command -v python3 || command -v python)
+          "$py" --version
+          "$py" -m venv .venv
+          if [ -x .venv/bin/python ]; then vpy=.venv/bin/python; else vpy=.venv/Scripts/python.exe; fi
+          echo "VPY=$vpy" >> "$GITHUB_ENV"
+          "$vpy" -m pip install --quiet maturin
+          "$vpy" -m maturin build -i "$vpy" -m crates/alice-physics/Cargo.toml --features python --out dist/
       - name: Install the wheel and run the binding tests
         shell: bash
         run: |
-          python -m pip install numpy dist/*.whl
-          python python/tests/test_binding.py
+          "$VPY" -m pip install --quiet numpy dist/*.whl
+          "$VPY" python/tests/test_binding.py
 
   # one result for the workflow: run=true needs every job above to succeed, run=false needs
   # them skipped (a skipped, cancelled or failed job after run=true is red)
