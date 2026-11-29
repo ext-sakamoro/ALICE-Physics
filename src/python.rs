@@ -21,6 +21,12 @@ use crate::netcode::{
 };
 use crate::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 
+// CPython allocates every object (and the pyclass contents inside it) on a 16-byte boundary; a pyclass
+// whose contents need a larger alignment is undefined behaviour (debug builds abort with a misaligned
+// pointer dereference, release builds run silently on a misaligned address). Hold such data in a Box.
+const _: () = assert!(core::mem::align_of::<PyPhysicsWorld>() <= 16);
+const _: () = assert!(core::mem::align_of::<PyDeterministicSimulation>() <= 16);
+
 // ============================================================================
 // PyPhysicsWorld — Core physics world
 // ============================================================================
