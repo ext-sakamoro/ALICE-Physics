@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- `thick_chain`: 曲げの法則つきの鎖が壁の間で取る pass の step は、壁の届く範囲の全 sample を見て解く これまでは、半径に足りない sample と乗数を持つ sample の行だけで step を解き、壁からわずかに離れて乗数を持たない sample は連立に入らなかった 頭の link が壁に 0.5 µm の所で立ち、後ろの link が床に押されている鎖では、step がその link の sample を壁の中へ 0.5 mm 動かし、試した step のどの部分も merit を下げず、substep が拒否されていた (`TooStiff`) 今は、解いた step が足りなくすると予測される sample (`C + ∇C d < 0`、値の丸めを超える分) の行を、最も足りないものから・同じなら番号の小さいものから足して解き直し、届く範囲のどの sample も足りなくしない step になるまで繰り返す 記録した状態 (snapshot の bytes) からの oracle 2 本 (床と壁、壁だけ) が、直しの前は拒否、後は substep を取って壁に入る sample が無い 既存の壁の oracle (16 pass の押し力、参照の最小、収まり) の値は変わらない
 - CI: ALICE-Law の固定 (`.github/shared-files-pin`、`.github/g11-table-pin`) を 101363ed に進めた 共有の試験 `scripts/test_shared_files.py` はその版の写しになり、宣言する最小の ALICE-Law より古い固定を拒否する `alice-law-conformance.toml` が名指す版も同じ版にした
 - CI: 生成物の一括検査 (`python3 scripts/ledgers.py --check`、full preflight と同じ行) を ci.yml の job `ledgers` で実行する これまで一括検査は preflight だけが走らせ、CI は各台帳を別々に見ていた job は aarch64 Linux (公開 API の snapshot を作る環境) で、SCIP の索引と公開 API の描画の両方の道具を入れる 道具の pin (nightly と cargo-public-api の版) は `scripts/ledgers.py` の 1 か所に置き、job は `--pins` から読む workflow に残る同じ literal は `scripts/test_ledgers.py` が照合する 一括検査は、列挙した file と検査をすべて比較しなければ失敗する (`--allow-missing-tools` の時を除く) pin と違う版の cargo-public-api が入っている時は「道具が無い」でなく誤りとして報告する
 - `scripts/preflight.sh`: 手元だけで走らせる 2 行 (`binding_interpreter.py`、`affected_tests.py --run`) に `# local-only:` と理由を付けた 前者はその機の interpreter を選ぶ step、後者は手元の差分から試験を選ぶ `--fast` の近道で、CI は全 suite を走らせる

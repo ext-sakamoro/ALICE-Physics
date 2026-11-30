@@ -17,9 +17,11 @@
 //!    link is short of a wall by more than the field's rounding.
 //! 3. The same with the wall alone.
 //!
-//! 2 and 3 are known defects today (the substep is refused: the step is solved without the
-//! rows of samples that rest a hair off a wall, moves them into it, and no part of the step
-//! lowers the merit): kept, not run.
+//! 2 and 3 were refused (`TooStiff`, link 7 and link 17) while a pass's step was solved
+//! with the rows of the samples short of a wall or with a multiplier only: the head link's
+//! samples, 0.5 µm off the wall with no multiplier, were moved into it and no part of the
+//! step lowered the merit. The step now reads every sample within reach and adds the rows
+//! it would leave short.
 #![allow(
     clippy::disallowed_methods,
     reason = "analytic reference: the scene's numbers are read in f64, never by the code under test"
@@ -157,7 +159,6 @@ fn the_recorded_state_is_the_one_described() {
 const ROUNDING: f64 = 1.0e-6;
 
 #[test]
-#[ignore = "known defect: thick-chain-wall-rows-let-go: a substep of a chain with the bending law is refused (TooStiff, link 7) when samples rest a hair off one wall while others are pressed on another. The step is solved with the rows of the samples that are short or carry a multiplier only; the head link's six samples, 0.5 um off the wall with no multiplier, are moved 0.03 mm into it at a sixteenth of the step, and no part of the step lowers the merit. Measured on this state: the merit rises by 3.4e-3 at 1/16 against a promised slope of -0.11"]
 fn a_substep_between_a_floor_and_a_wall_is_taken_with_the_head_at_the_wall() {
     let mut chain = recorded();
     let walls = DistanceSdfQuery::new(|x: f32, y: f32, _z: f32| (y - FLOOR).min(WALL - x));
@@ -172,7 +173,6 @@ fn a_substep_between_a_floor_and_a_wall_is_taken_with_the_head_at_the_wall() {
 }
 
 #[test]
-#[ignore = "known defect: thick-chain-wall-rows-let-go: the same state with the wall alone is refused (TooStiff, link 17): the reduction of the floor-and-wall scene to one wall"]
 fn a_substep_at_a_wall_alone_is_taken_with_the_head_at_the_wall() {
     let mut chain = recorded();
     let walls = DistanceSdfQuery::new(|x: f32, _y: f32, _z: f32| WALL - x);

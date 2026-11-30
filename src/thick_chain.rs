@@ -168,7 +168,17 @@
 //!   shortest first (without this two samples at a deep wall were held in one pass and let
 //!   go in the next, and the passes did not settle); one the others already hold (two
 //!   samples of a link at a flat wall with a third between them: a pivot below 2⁻²⁴ of its
-//!   entry) is passed over. The turns are bounded (four a constraint and four more), and a
+//!   entry) is passed over. The system starts with the samples short of their radius or
+//!   with a multiplier, and every other sample within reach of a wall is then read against
+//!   the step: one the step would leave short (`C + ∇C d < 0` by more than the value is
+//!   known to, with the slope of where the pass starts) has its row added, the shortest
+//!   first and of two equally short the one with the lower index, and the system is solved
+//!   again until the step leaves no sample within reach short. Without this a sample
+//!   resting a hair off its wall with no multiplier was no row of the system: with the
+//!   head link of a chain standing at a wall 0.5 µm off it while links further back were
+//!   pressed on a floor, the step moved that link's samples 0.5 mm into the wall, the
+//!   merit rose at every part of the step tried, and the substep was refused.
+//!   The turns are bounded (four a constraint and four more), and a
 //!   pass that meets the bound takes the step of its last set and is counted
 //!   ([`ThickChain::walls_unsettled`]). The part of the step taken is judged on
 //!   `Ψ / h²` plus a price on the samples' shortfall, `ν Σ max(0, −C)` with `ν` twice the
@@ -319,7 +329,7 @@
 //!   4, 8 and 16 passes, flat from 8; for six links 0.94 to 0.97 with 4 passes and 0.94 to
 //!   0.98 with 16; the links up to 0.46 % short with 4 passes). The squeeze friction is low
 //!   by the same share.
-//! - **Validation.** `tests/analytic_thick_chain.rs::a_link_of_fixed_area_is_thinner_when_longer::a_hanging_link_stretches_by_its_compliance_times_the_weight::a_free_link_swings_on_the_backward_euler_solution_whatever_the_iterations::a_chain_in_a_narrow_channel_is_longer_by_the_ratio_of_the_widths::a_chain_sliding_on_a_floor_stops_after_the_coulomb_distance::a_chain_held_thin_by_a_channel_stops_after_the_squeeze_friction_distance::a_chain_driven_through_a_wider_pipe_stays_out_of_the_walls::a_chain_driven_through_a_narrower_pipe_is_squeezed_and_comes_back::a_run_repeats_bit_for_bit::a_refused_chain_or_step_changes_nothing` `tests/analytic_thick_chain_neo_hookean.rs::a_hanging_link_settles_where_the_neo_hookean_tension_is_its_weight::a_small_stretch_meets_the_plane_strain_modulus::a_standing_link_is_shortened_to_where_the_tension_is_minus_its_weight::a_neo_hookean_chain_held_thin_stops_after_the_squeeze_friction_distance::the_stretch_law_is_part_of_the_state::held_by_a_channel_a_chain_comes_to_rest_and_the_walls_carry_most_of_its_tension` `tests/analytic_thick_chain_anchor.rs::a_fast_link_is_refused_without_split_substeps_and_flies_straight_with_them::a_run_that_needs_no_split_is_the_same_bits_with_and_without::a_link_thrown_at_a_floor_stops_on_it::a_link_too_stiff_for_its_substep_is_given_the_halvings_that_resolve_it::a_free_link_with_inner_friction_swings_on_the_recurrence_of_its_implicit_step::the_fixed_tail_keeps_its_bits_through_a_pull_between_walls::every_free_link_of_a_pulled_chain_is_where_its_tension_is_the_pull::the_reach_in_a_channel_under_less_than_the_walls_hold_is_the_walls_hold::the_reach_in_a_channel_under_more_than_the_walls_hold_is_the_pulls_stretch::let_go_the_free_part_swings_back_on_its_first_modes_recurrence::after_the_pull_ends_the_energy_never_grows` `tests/analytic_thick_chain_entry.rs::a_chain_of_short_links_is_not_fed_below_the_push_of_its_squeeze_energy_and_is_fed_above_it::moved_slowly_the_push_works_no_less_than_the_links_take::fed_every_link_is_as_long_as_the_channel_makes_it::a_conforming_chain_pays_the_squeeze_as_it_goes_not_a_link_at_a_time::moved_slowly_a_conforming_chains_push_works_what_its_shares_take::at_rest_no_link_is_shorter_than_its_walls_make_it` `tests/analytic_thick_chain_shares.rs::a_chain_in_a_channel_is_as_long_under_either_rule::a_conforming_chain_held_thin_stops_after_the_squeeze_friction_distance::the_walls_of_a_straight_channel_do_not_change_the_momentum_along_it::held_by_a_channel_a_conforming_chain_comes_to_rest_and_the_walls_carry_its_tension::the_free_stretch_is_the_shares_equation_and_has_no_jump_across_a_mouth::the_fit_rule_is_part_of_the_state_and_needs_neo_hookean_links::a_links_samples_are_laid_out_once_for_its_reach_and_counted_as_stated::the_walls_of_these_tests_are_fields_the_chain_can_be_given::the_reach_is_part_of_the_state::walls_that_take_more_rounds_than_a_pass_has_are_counted::a_link_partly_held_presses_on_its_walls_with_what_its_held_shares_carry_above_its_tension` `tests/analytic_thick_chain_pocket.rs::let_go_at_the_open_end_a_squeezed_chain_leaves_with_no_more_than_the_squeezes_energy::between_links_held_by_a_channel_the_links_in_a_pocket_are_off_their_walls::the_walls_of_the_pocket_tests_are_fields_the_chain_can_be_given` `tests/analytic_thick_chain_bend.rs::a_chain_is_made_without_the_law_and_its_bytes_are_those_before_the_law::with_the_law_the_bytes_say_so::given_the_law_after_steps_a_chain_is_the_chain_made_in_that_state_with_the_law::a_straight_chain_held_by_two_particles_does_not_move_by_a_bit::off_its_line_either_way_a_straight_chain_runs_mirrored_bit_for_bit::what_cannot_be_bent_is_refused_when_the_law_is_set::a_step_that_meets_a_fold_is_refused_and_writes_nothing::a_chain_of_one_link_has_no_joint_and_swings_as_without_the_law::the_law_is_refused_with_the_conforming_fit` `tests/analytic_thick_chain_bend_statics.rs::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_gently::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_halfway_to_the_fold::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_near_the_fold::the_arc_under_a_couple_is_the_same_whatever_the_substep_and_the_passes::a_clamped_chain_sags_by_the_discrete_statics_and_nears_the_beam_as_its_links_shorten::pushed_along_below_the_buckling_load_a_clamped_chain_leans_by_the_beam_columns_share::pushed_along_above_the_buckling_load_a_clamped_chain_leaves_its_line::at_rest_under_a_dead_load_the_load_on_every_particle_is_the_slope_of_the_energy::let_go_bent_and_stretched_the_energy_never_grows::let_go_a_little_off_its_line_the_head_swings_with_the_first_modes_period::with_a_retardation_time_the_bending_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::with_a_retardation_time_the_stretch_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::let_down_onto_a_floor_from_a_fixed_tail_no_link_turns_back::pushed_with_twenty_times_the_buckling_load_no_joint_reaches_the_radius_of_its_half_width::a_joint_whose_thicker_link_alone_is_past_the_radius_of_its_half_width_is_refused` `tests/analytic_thick_chain_bend_step.rs::the_reference_minimum_is_a_minimum_and_the_scenes_are_near_the_wall::near_the_wall_no_pass_of_a_substep_raises_its_potential::near_the_wall_the_passes_of_a_substep_close_on_its_minimum` `tests/analytic_thick_chain_restore.rs::a_snapshot_restores_to_the_same_bytes::a_restored_chain_steps_as_the_chain_it_was_taken_of::bytes_that_are_not_a_snapshot_are_refused`
+//! - **Validation.** `tests/analytic_thick_chain.rs::a_link_of_fixed_area_is_thinner_when_longer::a_hanging_link_stretches_by_its_compliance_times_the_weight::a_free_link_swings_on_the_backward_euler_solution_whatever_the_iterations::a_chain_in_a_narrow_channel_is_longer_by_the_ratio_of_the_widths::a_chain_sliding_on_a_floor_stops_after_the_coulomb_distance::a_chain_held_thin_by_a_channel_stops_after_the_squeeze_friction_distance::a_chain_driven_through_a_wider_pipe_stays_out_of_the_walls::a_chain_driven_through_a_narrower_pipe_is_squeezed_and_comes_back::a_run_repeats_bit_for_bit::a_refused_chain_or_step_changes_nothing` `tests/analytic_thick_chain_neo_hookean.rs::a_hanging_link_settles_where_the_neo_hookean_tension_is_its_weight::a_small_stretch_meets_the_plane_strain_modulus::a_standing_link_is_shortened_to_where_the_tension_is_minus_its_weight::a_neo_hookean_chain_held_thin_stops_after_the_squeeze_friction_distance::the_stretch_law_is_part_of_the_state::held_by_a_channel_a_chain_comes_to_rest_and_the_walls_carry_most_of_its_tension` `tests/analytic_thick_chain_anchor.rs::a_fast_link_is_refused_without_split_substeps_and_flies_straight_with_them::a_run_that_needs_no_split_is_the_same_bits_with_and_without::a_link_thrown_at_a_floor_stops_on_it::a_link_too_stiff_for_its_substep_is_given_the_halvings_that_resolve_it::a_free_link_with_inner_friction_swings_on_the_recurrence_of_its_implicit_step::the_fixed_tail_keeps_its_bits_through_a_pull_between_walls::every_free_link_of_a_pulled_chain_is_where_its_tension_is_the_pull::the_reach_in_a_channel_under_less_than_the_walls_hold_is_the_walls_hold::the_reach_in_a_channel_under_more_than_the_walls_hold_is_the_pulls_stretch::let_go_the_free_part_swings_back_on_its_first_modes_recurrence::after_the_pull_ends_the_energy_never_grows` `tests/analytic_thick_chain_entry.rs::a_chain_of_short_links_is_not_fed_below_the_push_of_its_squeeze_energy_and_is_fed_above_it::moved_slowly_the_push_works_no_less_than_the_links_take::fed_every_link_is_as_long_as_the_channel_makes_it::a_conforming_chain_pays_the_squeeze_as_it_goes_not_a_link_at_a_time::moved_slowly_a_conforming_chains_push_works_what_its_shares_take::at_rest_no_link_is_shorter_than_its_walls_make_it` `tests/analytic_thick_chain_shares.rs::a_chain_in_a_channel_is_as_long_under_either_rule::a_conforming_chain_held_thin_stops_after_the_squeeze_friction_distance::the_walls_of_a_straight_channel_do_not_change_the_momentum_along_it::held_by_a_channel_a_conforming_chain_comes_to_rest_and_the_walls_carry_its_tension::the_free_stretch_is_the_shares_equation_and_has_no_jump_across_a_mouth::the_fit_rule_is_part_of_the_state_and_needs_neo_hookean_links::a_links_samples_are_laid_out_once_for_its_reach_and_counted_as_stated::the_walls_of_these_tests_are_fields_the_chain_can_be_given::the_reach_is_part_of_the_state::walls_that_take_more_rounds_than_a_pass_has_are_counted::a_link_partly_held_presses_on_its_walls_with_what_its_held_shares_carry_above_its_tension` `tests/analytic_thick_chain_pocket.rs::let_go_at_the_open_end_a_squeezed_chain_leaves_with_no_more_than_the_squeezes_energy::between_links_held_by_a_channel_the_links_in_a_pocket_are_off_their_walls::the_walls_of_the_pocket_tests_are_fields_the_chain_can_be_given` `tests/analytic_thick_chain_bend.rs::a_chain_is_made_without_the_law_and_its_bytes_are_those_before_the_law::with_the_law_the_bytes_say_so::given_the_law_after_steps_a_chain_is_the_chain_made_in_that_state_with_the_law::a_straight_chain_held_by_two_particles_does_not_move_by_a_bit::off_its_line_either_way_a_straight_chain_runs_mirrored_bit_for_bit::what_cannot_be_bent_is_refused_when_the_law_is_set::a_step_that_meets_a_fold_is_refused_and_writes_nothing::a_chain_of_one_link_has_no_joint_and_swings_as_without_the_law::the_law_is_refused_with_the_conforming_fit` `tests/analytic_thick_chain_bend_statics.rs::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_gently::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_halfway_to_the_fold::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_near_the_fold::the_arc_under_a_couple_is_the_same_whatever_the_substep_and_the_passes::a_clamped_chain_sags_by_the_discrete_statics_and_nears_the_beam_as_its_links_shorten::pushed_along_below_the_buckling_load_a_clamped_chain_leans_by_the_beam_columns_share::pushed_along_above_the_buckling_load_a_clamped_chain_leaves_its_line::at_rest_under_a_dead_load_the_load_on_every_particle_is_the_slope_of_the_energy::let_go_bent_and_stretched_the_energy_never_grows::let_go_a_little_off_its_line_the_head_swings_with_the_first_modes_period::with_a_retardation_time_the_bending_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::with_a_retardation_time_the_stretch_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::let_down_onto_a_floor_from_a_fixed_tail_no_link_turns_back::pushed_with_twenty_times_the_buckling_load_no_joint_reaches_the_radius_of_its_half_width::a_joint_whose_thicker_link_alone_is_past_the_radius_of_its_half_width_is_refused` `tests/analytic_thick_chain_bend_step.rs::the_reference_minimum_is_a_minimum_and_the_scenes_are_near_the_wall::near_the_wall_no_pass_of_a_substep_raises_its_potential::near_the_wall_the_passes_of_a_substep_close_on_its_minimum` `tests/analytic_thick_chain_wall_corner.rs::the_recorded_state_is_the_one_described::a_substep_between_a_floor_and_a_wall_is_taken_with_the_head_at_the_wall::a_substep_at_a_wall_alone_is_taken_with_the_head_at_the_wall` `tests/analytic_thick_chain_restore.rs::a_snapshot_restores_to_the_same_bytes::a_restored_chain_steps_as_the_chain_it_was_taken_of::bytes_that_are_not_a_snapshot_are_refused`
 //! - **Tiers.** L0 only.
 
 use crate::math::Fix128;
@@ -660,6 +670,22 @@ fn hold_walls(
         }
     }
     (weights, m == 0)
+}
+
+/// The samples a step would leave short of their wall, in the order their rows are added
+/// to the walls' system: the shortest first, and of two equally short the one with the
+/// lower index. `left` is, per free sample, its index and what the step leaves of its
+/// constraint to the first order; `slack` what that value is known to (the field's
+/// rounding). The order is part of the result (the rows are eliminated in it), so it is
+/// fixed here and not left to the order the samples are met in.
+fn rows_to_add(left: &[(usize, Fix128, Fix128)]) -> Vec<usize> {
+    let mut short: Vec<(Fix128, usize)> = left
+        .iter()
+        .filter(|(_, value, slack)| *value < -*slack)
+        .map(|(sample, value, _)| (*value, *sample))
+        .collect();
+    short.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
+    short.into_iter().map(|(_, sample)| sample).collect()
 }
 
 /// The sets of rows [`hold_walls`] may try for `rows` rows: each turn lets one row go or
@@ -1968,15 +1994,23 @@ impl ThickChain {
     }
 
     /// The step of a pass between walls and the walls' multipliers with it. `free` is the
-    /// step without walls (`K d = r`). The constraints held are those of the samples short
-    /// of their radius or with a multiplier: the step `d` and their multipliers `μ` solve
+    /// step without walls (`K d = r`). The constraints that may be held are those of every
+    /// sample within reach of a wall. The system starts with the samples short of their
+    /// radius or with a multiplier: the step `d` and their multipliers `μ` solve
     /// `K d − ∇Cᵀ μ = r`, `C + ∇C d = 0`, by the walls' own system
     /// `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r` (one solve in band per constraint held, then a
     /// system as large as their number). A constraint whose multiplier comes out negative
     /// is let go (a wall does not pull), the most negative first, and the rest solved
     /// again; one the others already hold (a pivot below [`WALL_PIVOT_BITS`] of its entry)
-    /// is left out. Returns the step, per sample its multiplier (zero when not held), and
-    /// whether the set of rows held was found ([`hold_walls`]).
+    /// is left out. Then every other sample within reach is read against the step: one the
+    /// step would leave short of its wall by more than its value is known to
+    /// (`C + ∇C d < 0`, with the slope of where the pass starts) has its row added
+    /// ([`rows_to_add`]: the shortest first), and the system is solved again, until the
+    /// step leaves no sample within reach short. So the step is one the walls allow to the
+    /// first order for every sample the merit reads, not only for those already at a wall.
+    /// Returns the step, per sample its multiplier (zero when not held), and whether the
+    /// set of rows held was found ([`hold_walls`], and the rows added within their
+    /// rounds: one a sample within reach and one more).
     fn step_between(
         &self,
         band: &[[Fix128; BAND + 1]],
@@ -1984,32 +2018,35 @@ impl ThickChain {
         free: &[Fix128],
         leaning: &[WallRow],
         leans: &[Lean],
+        field: &dyn SdfQuery,
     ) -> Option<(Vec<Fix128>, Vec<Fix128>, bool)> {
         let mut multipliers = vec![Fix128::ZERO; leans.len()];
-        let held: Vec<&WallRow> = leaning
-            .iter()
-            .filter(|w| w.value < Fix128::ZERO || leans[w.sample].held > Fix128::ZERO)
-            .filter(|w| !(self.inv_mass[w.link].is_zero() && self.inv_mass[w.link + 1].is_zero()))
+        let fixed =
+            |w: &WallRow| self.inv_mass[w.link].is_zero() && self.inv_mass[w.link + 1].is_zero();
+        // the rows of the system, by their place in `leaning`, in the order they were added
+        let mut held: Vec<usize> = (0..leaning.len())
+            .filter(|&n| {
+                let w = &leaning[n];
+                (w.value < Fix128::ZERO || leans[w.sample].held > Fix128::ZERO) && !fixed(w)
+            })
             .collect();
-        if held.is_empty() {
-            return Some((free.to_vec(), multipliers, true));
+        let mut in_system = vec![false; leaning.len()];
+        for &n in &held {
+            in_system[n] = true;
         }
-        // each held constraint's slope over the coordinates, and K⁻¹ of it
-        let mut slopes: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
-        let mut moved: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
-        for wall in &held {
+        // a constraint's slope over the coordinates
+        let column_of = |slope: &[P2; 2], link: usize| {
             let mut column = vec![Fix128::ZERO; right.len()];
-            for n in 0..2 {
-                let i = wall.link + n;
+            for (n, at) in slope.iter().enumerate() {
+                let i = link + n;
                 if self.inv_mass[i].is_zero() {
                     continue;
                 }
-                column[2 * i] = wall.slope[n][0];
-                column[2 * i + 1] = wall.slope[n][1];
+                column[2 * i] = at[0];
+                column[2 * i + 1] = at[1];
             }
-            moved.push(solve_band(band, &column)?);
-            slopes.push(column);
-        }
+            column
+        };
         let along = |a: &[Fix128], b: &[Fix128]| -> Fix128 {
             let mut sum = Fix128::ZERO;
             for (x, y) in a.iter().zip(b) {
@@ -2017,28 +2054,81 @@ impl ThickChain {
             }
             sum
         };
-        let m = held.len();
-        let mut matrix = vec![vec![Fix128::ZERO; m]; m];
-        let mut wanted = vec![Fix128::ZERO; m];
-        for i in 0..m {
-            for j in 0..=i {
-                let entry = along(&slopes[i], &moved[j]);
-                matrix[i][j] = entry;
-                matrix[j][i] = entry;
-            }
-            wanted[i] = -held[i].value - along(&slopes[i], free);
-        }
-        let slack: Vec<Fix128> = held.iter().map(|w| units(w.fine)).collect();
-        let turns = wall_turns(m).min(self.wall_turns_most);
-        let (weights, settled) = hold_walls(&matrix, &wanted, &slack, turns);
+        // the slopes of the samples not in the system, worked out when first asked for
+        let mut outside: Vec<Option<Vec<Fix128>>> = vec![None; leaning.len()];
+        // each held constraint's slope over the coordinates, and K⁻¹ of it
+        let mut slopes: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
+        let mut moved: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
         let mut step = free.to_vec();
-        for i in 0..m {
-            if weights[i].is_zero() {
-                continue;
+        let mut settled = true;
+        let rounds = leaning.len() + 1;
+        for round in 0..=rounds {
+            for &n in &held[slopes.len()..] {
+                let wall = &leaning[n];
+                let column = match outside[n].take() {
+                    Some(column) => column,
+                    None => column_of(&wall.slope, wall.link),
+                };
+                moved.push(solve_band(band, &column)?);
+                slopes.push(column);
             }
-            multipliers[held[i].sample] = weights[i];
-            for (d, y) in step.iter_mut().zip(&moved[i]) {
-                *d = *d + weights[i] * *y;
+            step.copy_from_slice(free);
+            multipliers.fill(Fix128::ZERO);
+            let m = held.len();
+            if m > 0 {
+                let mut matrix = vec![vec![Fix128::ZERO; m]; m];
+                let mut wanted = vec![Fix128::ZERO; m];
+                for i in 0..m {
+                    for j in 0..=i {
+                        let entry = along(&slopes[i], &moved[j]);
+                        matrix[i][j] = entry;
+                        matrix[j][i] = entry;
+                    }
+                    wanted[i] = -leaning[held[i]].value - along(&slopes[i], free);
+                }
+                let slack: Vec<Fix128> = held.iter().map(|&n| units(leaning[n].fine)).collect();
+                let turns = wall_turns(m).min(self.wall_turns_most);
+                let (weights, found) = hold_walls(&matrix, &wanted, &slack, turns);
+                settled = found;
+                for i in 0..m {
+                    if weights[i].is_zero() {
+                        continue;
+                    }
+                    multipliers[leaning[held[i]].sample] = weights[i];
+                    for (d, y) in step.iter_mut().zip(&moved[i]) {
+                        *d = *d + weights[i] * *y;
+                    }
+                }
+            }
+            if !settled {
+                break;
+            }
+            // what the step leaves of every sample within reach that has no row yet
+            let mut left: Vec<(usize, Fix128, Fix128)> = Vec::new();
+            for (n, wall) in leaning.iter().enumerate() {
+                if in_system[n] || fixed(wall) {
+                    continue;
+                }
+                if outside[n].is_none() {
+                    let lean = &leans[wall.sample];
+                    let (g0, g1) = self.wall_slopes(lean.link, lean.t, field).ok()?;
+                    outside[n] = Some(column_of(&[g0, g1], wall.link));
+                }
+                let column = outside[n].as_ref()?;
+                left.push((n, wall.value + along(column, &step), units(wall.fine)));
+            }
+            let add = rows_to_add(&left);
+            if add.is_empty() {
+                break;
+            }
+            if round == rounds {
+                // more rounds than samples: no set of rows was found
+                settled = false;
+                break;
+            }
+            for n in add {
+                in_system[n] = true;
+                held.push(n);
             }
         }
         Some((step, multipliers, settled))
@@ -2075,7 +2165,7 @@ impl ThickChain {
         };
         let leaning = self.wall_rows(leans, field, true)?;
         let Some((step, multipliers, settled)) =
-            self.step_between(&band, &right, &free, &leaning, leans)
+            self.step_between(&band, &right, &free, &leaning, leans, field)
         else {
             return Err(ThickChainError::Degenerate { link: 0 });
         };
@@ -3850,9 +3940,9 @@ mod wall_rows_oracle {
         reason = "the scene is laid out and the results compared in f64"
     )]
     use super::{
-        hold_walls, largest_exponent_field, solve_walls, wall_turns, Fix128, Lean, ThickChain,
-        ThickChainBend, ThickChainConfig, ThickChainError, ThickChainFit, ThickChainStretch, BAND,
-        WALL_PRICE,
+        hold_walls, largest_exponent_field, rows_to_add, solve_walls, wall_turns, Fix128, Lean,
+        ThickChain, ThickChainBend, ThickChainConfig, ThickChainError, ThickChainFit,
+        ThickChainStretch, BAND, WALL_PRICE,
     };
     use crate::sdf_collider::SdfField;
 
@@ -4269,6 +4359,34 @@ mod wall_rows_oracle {
             .flat_map(|p| [p[0].to_f64(), p[1].to_f64()])
             .collect();
         (x, press, chain.bend_stalled())
+    }
+
+    /// The rows a step leaves short are added the shortest first, and of two equally short
+    /// the one with the lower sample index first, whatever order they are met in; one short
+    /// by no more than its slack, at its slack exactly, or not short has no row.
+    #[test]
+    fn rows_are_added_the_shortest_first_and_by_index_among_equals() {
+        let u = |n: i64| Fix128::from_ratio(n, 1 << 20);
+        let slack = u(1);
+        let met = [
+            (5, u(-3), slack),
+            (2, u(-3), slack),
+            (9, u(-7), slack),
+            (1, u(-1), slack),
+            (4, u(1), slack),
+            (7, u(0), slack),
+            (3, u(-2), u(2)),
+            (8, u(-2), slack),
+        ];
+        assert_eq!(rows_to_add(&met), vec![9, 2, 5, 8]);
+        // the order the samples are met in does not change the order they are added in
+        let mut turned = met;
+        turned.reverse();
+        assert_eq!(rows_to_add(&turned), vec![9, 2, 5, 8]);
+        turned.swap(0, 3);
+        assert_eq!(rows_to_add(&turned), vec![9, 2, 5, 8]);
+        assert!(rows_to_add(&[]).is_empty());
+        assert!(rows_to_add(&[(0, u(-1), slack), (6, u(4), slack)]).is_empty());
     }
 
     #[test]
