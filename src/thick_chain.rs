@@ -2040,10 +2040,6 @@ impl ThickChain {
                 (w.value < Fix128::ZERO || leans[w.sample].held > Fix128::ZERO) && !fixed(w)
             })
             .collect();
-        let mut in_system = vec![false; leaning.len()];
-        for &n in &held {
-            in_system[n] = true;
-        }
         // a constraint's slope over the coordinates
         let column_of = |slope: &[P2; 2], link: usize| {
             let mut column = vec![Fix128::ZERO; right.len()];
@@ -2116,7 +2112,7 @@ impl ThickChain {
             // what the step leaves of every sample within reach that has no row yet
             let mut left: Vec<(usize, Fix128, Fix128)> = Vec::new();
             for (n, wall) in leaning.iter().enumerate() {
-                if in_system[n] || fixed(wall) {
+                if held.contains(&n) || fixed(wall) {
                     continue;
                 }
                 if outside[n].is_none() {
@@ -2136,10 +2132,7 @@ impl ThickChain {
                 settled = false;
                 break;
             }
-            for n in add {
-                in_system[n] = true;
-                held.push(n);
-            }
+            held.extend(add);
         }
         #[cfg(test)]
         if settled {
@@ -4480,6 +4473,143 @@ mod wall_rows_oracle {
             scenes += 1;
         }
         assert_eq!(scenes, 2);
+    }
+
+    /// two flat walls: the distance to the nearer, and its normal
+    struct TwoWalls(FlatWall, FlatWall);
+
+    impl SdfField for TwoWalls {
+        fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
+            self.0.distance(x, y, z).min(self.1.distance(x, y, z))
+        }
+
+        fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+            if self.0.distance(x, y, z) <= self.1.distance(x, y, z) {
+                self.0.normal(x, y, z)
+            } else {
+                self.1.normal(x, y, z)
+            }
+        }
+    }
+
+    /// three particles at rest on a line that climbs 4 in 3 (a 3-4-5 triangle: no library
+    /// function lays it out), a wall 1 mm into the top disc from the right, and a floor
+    /// `gap` under the bottom disc (`None`: no floor); the first `pinned` particles fixed
+    fn climbing(gap: Option<f64>, pinned: usize) -> (ThickChain, TwoWalls) {
+        let at: Vec<[f64; 2]> = (0..3)
+            .map(|i| [0.006 * f64::from(i), 0.008 * f64::from(i)])
+            .collect();
+        let wall = FlatWall {
+            n: [-1.0, 0.0],
+            q: [(at[2][0] + RADIUS - 1.0e-3) as f32, 0.0],
+        };
+        let floor = FlatWall {
+            n: [0.0, 1.0],
+            // with no floor: one too far below to be within reach
+            q: [0.0, (-RADIUS - gap.unwrap_or(1.0)) as f32],
+        };
+        let config = ThickChainConfig {
+            substeps: 1,
+            iterations: 4,
+            gravity: [Fix128::ZERO, Fix128::ZERO],
+            stretch: ThickChainStretch::NeoHookean { shear: fx(6667.0) },
+            drag: Fix128::ZERO,
+            friction: Fix128::ZERO,
+            min_radius: fx(0.01),
+            splits: 0,
+            relaxation: Fix128::ZERO,
+            fit: ThickChainFit::Disc,
+            reach: Fix128::ONE,
+        };
+        let rest: Vec<[Fix128; 2]> = (0..3)
+            .map(|i| [Fix128::from_ratio(i, 100), Fix128::ZERO])
+            .collect();
+        let mut chain = ThickChain::new(config, &rest, fx(RADIUS), fx(1000.0))
+            .expect("a chain")
+            .bending(ThickChainBend::Section)
+            .expect("the law");
+        for i in 0..pinned {
+            chain.pin(i);
+        }
+        for (i, p) in at.iter().enumerate() {
+            chain.set_position(i, [fx(p[0]), fx(p[1])]);
+        }
+        (chain, TwoWalls(wall, floor))
+    }
+
+    /// A wall's push can leave a sample short of another wall that the step without walls
+    /// would not: the samples within reach are read against the step the walls already
+    /// held give, round after round, not against the step without walls. A chain climbs
+    /// to a wall its top disc is 1 mm into, at rest and with nothing else acting on it,
+    /// so the step without walls is no step at all, and a floor 10 µm under its bottom
+    /// disc is short of nothing by it. The wall's push moves the bottom link all the
+    /// same: with the floor there, the floor's row is added (two rows pressed in the
+    /// first pass, the floor pressing on the bottom link, which nothing presses on
+    /// without the floor), and every pass ends as a solution of both walls' conditions.
+    #[test]
+    fn a_sample_a_walls_push_would_leave_short_of_another_wall_gets_its_row() {
+        let h = Fix128::from_ratio(1, 960);
+        let (mut alone, wall) = climbing(None, 0);
+        WALL_PASSES.with(|p| p.borrow_mut().clear());
+        alone.step_in(h, &wall, &[]).expect("a substep at the wall");
+        let rows = WALL_PASSES.with(|p| p.borrow().iter().map(|q| q.0).collect::<Vec<_>>());
+        assert_eq!(rows, [1, 1, 1, 1], "the wall alone is one row a pass");
+        assert_eq!(alone.wall_force(0), Fix128::ZERO);
+        let (mut chain, walls) = climbing(Some(1.0e-5), 0);
+        WALL_PASSES.with(|p| p.borrow_mut().clear());
+        chain
+            .step_in(h, &walls, &[])
+            .expect("a substep between the two");
+        let passes = WALL_PASSES.with(|p| p.borrow().clone());
+        let rows: Vec<usize> = passes.iter().map(|q| q.0).collect();
+        assert_eq!(
+            rows,
+            [2, 2, 2, 2],
+            "the wall and the floor are pressed in every pass"
+        );
+        let on_the_wall = Fix128::from_ratio(1, 1 << 48);
+        for (n, (_, least, shortest, furthest)) in passes.iter().enumerate() {
+            assert!(*least >= Fix128::ZERO, "pass {n}: a wall pulls");
+            assert!(
+                *shortest >= Fix128::ZERO,
+                "pass {n}: a sample without a multiplier is left {:e} m short",
+                shortest.to_f64()
+            );
+            assert!(
+                *furthest <= on_the_wall,
+                "pass {n}: a pressed sample is off its wall"
+            );
+        }
+        assert!(
+            chain.wall_force(0) > Fix128::ZERO,
+            "the floor presses on the bottom link"
+        );
+    }
+
+    /// A link with both its ends fixed has no row in the walls' system, however short of
+    /// a wall it is: nothing can move it, so its row would ask for what no step gives.
+    /// The same chain with its two lower particles fixed and the floor 1 mm *into* the
+    /// bottom disc takes the substep it takes with no floor at all, to the byte.
+    #[test]
+    fn a_link_with_both_ends_fixed_and_short_of_a_wall_does_not_change_the_substep() {
+        let h = Fix128::from_ratio(1, 960);
+        let (mut chain, walls) = climbing(Some(-1.0e-3), 2);
+        let before = chain.positions().to_vec();
+        WALL_PASSES.with(|p| p.borrow_mut().clear());
+        chain
+            .step_in(h, &walls, &[])
+            .expect("a substep with a fixed link short of the floor");
+        let rows = WALL_PASSES.with(|p| p.borrow().iter().map(|q| q.0).collect::<Vec<_>>());
+        assert_eq!(rows, [1, 1, 1, 1], "the wall is the one row of every pass");
+        assert_eq!(chain.walls_unsettled(), 0);
+        assert_eq!(chain.positions()[0], before[0]);
+        assert_eq!(chain.positions()[1], before[1]);
+        assert_ne!(chain.positions()[2], before[2]);
+        let (mut free_of_it, wall) = climbing(None, 2);
+        free_of_it
+            .step_in(h, &wall, &[])
+            .expect("a substep at the wall");
+        assert_eq!(chain.snapshot(), free_of_it.snapshot());
     }
 
     /// The rows a step leaves short are added the shortest first, and of two equally short
