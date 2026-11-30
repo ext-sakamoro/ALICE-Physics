@@ -80,6 +80,10 @@ fn config() -> FluidConfig {
         kernel_radius: h,
         rest_density: fx(RHO0),
         particle_mass: FluidConfig::lattice_mass(fx(RHO0), h, s),
+        iterations: std::env::args()
+            .nth(1)
+            .and_then(|a| a.parse().ok())
+            .unwrap_or(FluidConfig::default().iterations),
         ..FluidConfig::default()
     }
 }

@@ -56,6 +56,17 @@
 //! - **artificial pressure off by default**: `s_corr` pushes every pair apart and makes a
 //!   free block expand (1.68x its height in 60 frames); kept as `artificial_pressure`
 //!   (`k`, with `n = 4` and `dq = 0.2 h`, in `lambda` units).
+//! - **one-substep convergence and the multi-frame oracles disagree** (measured
+//!   2026-11-18): with `omega = 3/4`, the relaxation schedules lower the density residual
+//!   of one substep next to an SDF tank (`s = 0.1`, k = 10, RMS of `|rho / rho_0 - 1|`):
+//!   constant 0.76 %, 1 on the first iteration 0.75 %, Chebyshev `rho = 0.7` 0.53 %,
+//!   `rho = 0.9` 0.16 %. Over 300 frames each of them still leaves the block laid out
+//!   15 % wide at an interior density error of 0.082 / 0.254 / 0.110 (bound 0.02), and the
+//!   cube two kernel radii above the floor at `F_y / (rho_0 g V)` = 0.903 / 0.913 / 0.875
+//!   (bound 1 +- 0.05). Chebyshev `rho = 0.9` cuts the residual of one substep by a factor
+//!   of 5 and moves the cube further from Archimedes, so the residual of one substep does
+//!   not decide the multi-frame answer. `omega = 1` with Chebyshev diverges, as does
+//!   `omega = 1` alone (the residual grows with k).
 //!
 //! Validity: weakly compressible water-like fluids at `h ~ 2 s`, frame `dt` up to 1/60 s
 //! with two substeps; density error of a resting column under gravity is ~0.3 %. Not
@@ -86,6 +97,28 @@ use alloc::vec::Vec;
 // Fluid Configuration
 // ============================================================================
 
+/// How the relaxation `omega` is applied across the constraint iterations of a substep
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RelaxationSchedule {
+    /// `omega` on every iteration
+    Constant,
+    /// 1 on the first iteration, `omega` on the rest
+    FullFirst,
+    /// `omega` on every iteration but the last, 1 on the last (the velocity
+    /// `(x - x_0) / dt` is then taken after a full correction)
+    FullLast,
+    /// Chebyshev semi-iterative acceleration of the Jacobi iterate (Wang 2015): from
+    /// iteration `delay` on, `x_{k+1} = w_{k+1} (x^_{k+1} - x_{k-1}) + x_{k-1}` with
+    /// `w = 2 / (2 - rho^2)` at `delay` and `w_{k+1} = 4 / (4 - rho^2 w_k)` after it,
+    /// `rho` the spectral radius estimate of the relaxed Jacobi map
+    Chebyshev {
+        /// Spectral radius estimate `rho` (0 < rho < 1)
+        spectral_radius: Fix128,
+        /// First iteration that is extrapolated
+        delay: usize,
+    },
+}
+
 /// Fluid simulation configuration
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FluidConfig {
@@ -111,8 +144,12 @@ pub struct FluidConfig {
     pub surface_tension: Fix128,
     /// Particle mass (default: [`FluidConfig::lattice_mass`] of the rest lattice)
     pub particle_mass: Fix128,
-    /// Constraint relaxation parameter (scales the position correction)
+    /// Constraint relaxation `omega` (scales the position correction, Jacobi under-relaxation;
+    /// default 3/4: with 1 the Jacobi iteration over-corrects and the constraint residual rises
+    /// again after a few iterations, see `analytic_fluid_pbf_convergence.rs`)
     pub relaxation: Fix128,
+    /// How `relaxation` is applied across the iterations (default [`RelaxationSchedule::Constant`])
+    pub relaxation_schedule: RelaxationSchedule,
     /// Rest particle spacing `s`: sets the reference `S_ref` that makes the constraint
     /// softening unit-free (default `h / 2`)
     pub rest_spacing: Fix128,
@@ -165,7 +202,8 @@ impl Default for FluidConfig {
             vorticity_strength: Fix128::from_ratio(1, 1000),
             surface_tension: Fix128::from_ratio(1, 100),
             particle_mass: Self::lattice_mass(rest_density, kernel_radius, rest_spacing),
-            relaxation: Fix128::ONE,
+            relaxation: Fix128::from_ratio(3, 4),
+            relaxation_schedule: RelaxationSchedule::Constant,
             rest_spacing,
             epsilon: Fix128::from_ratio(1, 100),
             epsilon_negative: Fix128::from_ratio(3, 10),
@@ -613,7 +651,24 @@ impl Fluid {
         let mut wall_corrections = vec![Vec3Fix::ZERO; self.boundary.len()];
         let mut body_corrections = vec![Vec3Fix::ZERO; n_bodies];
         let mut body_samples = vec![(Fix128::ZERO, Vec3Fix::ZERO); n * n_bodies];
-        for _ in 0..self.config.iterations {
+        // Chebyshev bookkeeping: the iterate before the last one, and the last increment of
+        // each solid's share, so the extrapolated displacement is credited to the solids too
+        let mut previous = self.predicted.clone();
+        let mut iter_wall = vec![Vec3Fix::ZERO; self.boundary.len()];
+        let mut iter_body = vec![Vec3Fix::ZERO; n_bodies];
+        let mut last_wall = vec![Vec3Fix::ZERO; self.boundary.len()];
+        let mut last_body = vec![Vec3Fix::ZERO; n_bodies];
+        let mut chebyshev_w = Fix128::ONE;
+        for iteration in 0..self.config.iterations {
+            let omega = match self.config.relaxation_schedule {
+                RelaxationSchedule::FullFirst if iteration == 0 => Fix128::ONE,
+                RelaxationSchedule::FullLast if iteration + 1 == self.config.iterations => {
+                    Fix128::ONE
+                }
+                _ => self.config.relaxation,
+            };
+            iter_wall.iter_mut().for_each(|c| *c = Vec3Fix::ZERO);
+            iter_body.iter_mut().for_each(|c| *c = Vec3Fix::ZERO);
             for i in 0..n {
                 self.grid
                     .query_neighbors_into(self.predicted[i], h_sq, &mut neighbors_buf);
@@ -681,8 +736,7 @@ impl Fluid {
                     if j < n {
                         lambda_sum = lambda_sum + self.lambdas[j];
                     } else {
-                        wall_corrections[j - n] = wall_corrections[j - n]
-                            + grad * self.lambdas[i] * vol * self.config.relaxation;
+                        iter_wall[j - n] = iter_wall[j - n] + grad * self.lambdas[i] * vol * omega;
                     }
                     if !artificial.is_zero() && !w_dq.is_zero() && !s_ref.is_zero() {
                         let ratio = poly6(r_sq, h) / w_dq;
@@ -691,9 +745,9 @@ impl Fluid {
                     }
                     correction = correction + grad * lambda_sum;
                 }
-                let mut correction = correction * vol * self.config.relaxation;
+                let mut correction = correction * vol * omega;
                 if n_bodies > 0 {
-                    let scale = self.lambdas[i] * self.inv_rest_density * self.config.relaxation;
+                    let scale = self.lambdas[i] * self.inv_rest_density * omega;
                     let samples = &body_samples[i * n_bodies..(i + 1) * n_bodies];
                     let mut total = Vec3Fix::ZERO;
                     let mut near = [usize::MAX; 2];
@@ -725,23 +779,66 @@ impl Fluid {
                         }
                     }
                     if let Some((a, b, to_b)) = split {
-                        body_corrections[b] = body_corrections[b] + to_b;
-                        body_corrections[a] = body_corrections[a] + (total - to_b);
+                        iter_body[b] = iter_body[b] + to_b;
+                        iter_body[a] = iter_body[a] + (total - to_b);
                     } else {
                         let mut credited = Vec3Fix::ZERO;
                         let last = samples.len() - 1;
                         for (k, &(_, g_b)) in samples.iter().enumerate() {
                             let own = if k == last { total - credited } else { g_b * scale };
                             credited = credited + own;
-                            body_corrections[k] = body_corrections[k] + own;
+                            iter_body[k] = iter_body[k] + own;
                         }
                     }
                 }
                 *slot = correction;
             }
-            for (p, c) in self.predicted.iter_mut().zip(&corrections) {
-                *p = *p + *c;
-                total_correction = total_correction + *c;
+            // extrapolation weight of this iteration (1 = plain Jacobi step)
+            let w = match self.config.relaxation_schedule {
+                RelaxationSchedule::Chebyshev {
+                    spectral_radius,
+                    delay,
+                } if iteration >= delay => {
+                    let rho_sq = spectral_radius * spectral_radius;
+                    chebyshev_w = if iteration == delay {
+                        Fix128::from_int(2) / (Fix128::from_int(2) - rho_sq)
+                    } else {
+                        Fix128::from_int(4) / (Fix128::from_int(4) - rho_sq * chebyshev_w)
+                    };
+                    chebyshev_w
+                }
+                _ => Fix128::ONE,
+            };
+            if w == Fix128::ONE {
+                for (k, p) in self.predicted.iter_mut().enumerate() {
+                    previous[k] = *p;
+                    *p = *p + corrections[k];
+                    total_correction = total_correction + corrections[k];
+                }
+                last_wall.clone_from(&iter_wall);
+                last_body.clone_from(&iter_body);
+            } else {
+                // x_{k+1} - x_k = w c + (w - 1) (x_k - x_{k-1}), the same recursion for the
+                // solids' shares, so the fluid's net displacement and the solids' sum agree
+                let w1 = w - Fix128::ONE;
+                for (k, p) in self.predicted.iter_mut().enumerate() {
+                    let step = corrections[k] * w + (*p - previous[k]) * w1;
+                    previous[k] = *p;
+                    *p = *p + step;
+                    total_correction = total_correction + step;
+                }
+                for (last, c) in last_wall.iter_mut().zip(&iter_wall) {
+                    *last = *c * w + *last * w1;
+                }
+                for (last, c) in last_body.iter_mut().zip(&iter_body) {
+                    *last = *c * w + *last * w1;
+                }
+            }
+            for (acc, d) in wall_corrections.iter_mut().zip(&last_wall) {
+                *acc = *acc + *d;
+            }
+            for (acc, d) in body_corrections.iter_mut().zip(&last_body) {
+                *acc = *acc + *d;
             }
         }
         let force_per_correction = if dt.is_zero() {
