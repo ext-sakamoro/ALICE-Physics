@@ -672,6 +672,16 @@ fn hold_walls(
     (weights, m == 0)
 }
 
+#[cfg(test)]
+std::thread_local! {
+    /// What each pass between walls ended with, for the lib's tests: the rows with a
+    /// multiplier, the least multiplier of any sample, the shortest the step leaves a
+    /// sample without one (its value's rounding added: negative is short), and the
+    /// furthest it leaves a sample with one from its wall.
+    static WALL_PASSES: std::cell::RefCell<Vec<(usize, Fix128, Fix128, Fix128)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 /// The samples a step would leave short of their wall, in the order their rows are added
 /// to the walls' system: the shortest first, and of two equally short the one with the
 /// lower index. `left` is, per free sample, its index and what the step leaves of its
@@ -2130,6 +2140,39 @@ impl ThickChain {
                 in_system[n] = true;
                 held.push(n);
             }
+        }
+        #[cfg(test)]
+        if settled {
+            let (mut pressed, mut least) = (0, Fix128::ZERO);
+            let (mut shortest, mut furthest) = (Fix128::ONE, Fix128::ZERO);
+            for (n, wall) in leaning.iter().enumerate() {
+                if fixed(wall) {
+                    continue;
+                }
+                let column = match held.iter().position(|&h| h == n) {
+                    Some(i) => slopes[i].clone(),
+                    None => {
+                        let lean = &leans[wall.sample];
+                        let (g0, g1) = self.wall_slopes(lean.link, lean.t, field).ok()?;
+                        column_of(&[g0, g1], wall.link)
+                    }
+                };
+                let left = wall.value + along(&column, &step);
+                let multiplier = multipliers[wall.sample];
+                if multiplier < least {
+                    least = multiplier;
+                }
+                if multiplier > Fix128::ZERO {
+                    pressed += 1;
+                    let off = if left < Fix128::ZERO { -left } else { left };
+                    if off > furthest {
+                        furthest = off;
+                    }
+                } else if left + units(wall.fine) < shortest {
+                    shortest = left + units(wall.fine);
+                }
+            }
+            WALL_PASSES.with(|p| p.borrow_mut().push((pressed, least, shortest, furthest)));
         }
         Some((step, multipliers, settled))
     }
@@ -3942,7 +3985,7 @@ mod wall_rows_oracle {
     use super::{
         hold_walls, largest_exponent_field, rows_to_add, solve_walls, wall_turns, Fix128, Lean,
         ThickChain, ThickChainBend, ThickChainConfig, ThickChainError, ThickChainFit,
-        ThickChainStretch, BAND, WALL_PRICE,
+        ThickChainStretch, BAND, P2, WALL_PASSES, WALL_PRICE,
     };
     use crate::sdf_collider::SdfField;
 
@@ -4359,6 +4402,84 @@ mod wall_rows_oracle {
             .flat_map(|p| [p[0].to_f64(), p[1].to_f64()])
             .collect();
         (x, press, chain.bend_stalled())
+    }
+
+    /// Where a pass between walls ends is a solution of the walls' conditions to the first
+    /// order, not only a step that leaves no sample short: on the recorded state of a chain
+    /// whose head link stands at a wall (`tests/analytic_thick_chain_wall_corner.rs`), with
+    /// rows added to the system in whole rounds, every pass of the substep ends with no
+    /// multiplier below zero (a wall presses, it does not pull: a row added that would
+    /// pull is let go by [`hold_walls`]), no sample without a multiplier left short by more
+    /// than its value is known to, and every sample with a multiplier left on its wall.
+    #[test]
+    fn between_walls_a_pass_ends_with_presses_that_do_not_pull_and_no_sample_left_short() {
+        use crate::sdf_collider::DistanceSdfQuery;
+        const STATE: &[u8] =
+            include_bytes!("../tests/fixtures/thick_chain_head_at_a_wall_corner.bin");
+        const DRIVE: &[u8] =
+            include_bytes!("../tests/fixtures/thick_chain_head_at_a_wall_corner.drive.bin");
+        let number = |at: usize| {
+            let mut hi = [0u8; 8];
+            let mut lo = [0u8; 8];
+            hi.copy_from_slice(&DRIVE[at..at + 8]);
+            lo.copy_from_slice(&DRIVE[at + 8..at + 16]);
+            Fix128 {
+                hi: i64::from_le_bytes(hi),
+                lo: u64::from_le_bytes(lo),
+            }
+        };
+        let drive: Vec<P2> = (0..DRIVE.len() / 32)
+            .map(|i| [number(32 * i), number(32 * i + 16)])
+            .collect();
+        let h = Fix128::from_ratio(1, 960);
+        // a row with a multiplier ends on its wall to what the solve resolves: 2⁻⁴⁸ m
+        // (3.6·10⁻¹⁵; measured 2.3·10⁻¹⁷ at most between the floor and the wall)
+        let on_the_wall = Fix128::from_ratio(1, 1 << 48);
+        let mut scenes = 0;
+        // the most rows pressed in a pass, as measured: 13 between the floor and the wall
+        // (the head link's samples at the wall and the middle links' on the floor), 4 at
+        // the wall alone
+        for (with_floor, rows) in [(true, 13), (false, 4)] {
+            let walls = DistanceSdfQuery::new(move |x: f32, y: f32, _z: f32| {
+                if with_floor {
+                    (y - 0.11).min(0.49 - x)
+                } else {
+                    0.49 - x
+                }
+            });
+            let mut chain = ThickChain::from_snapshot(STATE).expect("the recorded state");
+            WALL_PASSES.with(|p| p.borrow_mut().clear());
+            chain.step_in(h, &walls, &drive).expect("a substep");
+            let passes = WALL_PASSES.with(|p| p.borrow().clone());
+            // the substep's four passes at least (more when it was taken in halves)
+            assert!(passes.len() >= 4, "{} passes", passes.len());
+            let most = passes.iter().map(|p| p.0).max().unwrap_or(0);
+            assert!(most >= rows, "at most {most} rows pressed in a pass");
+            for (n, (pressed, least, shortest, furthest)) in passes.iter().enumerate() {
+                assert!(
+                    *least >= Fix128::ZERO,
+                    "pass {n}: a wall pulls with {:e}",
+                    least.to_f64()
+                );
+                assert!(
+                    *shortest >= Fix128::ZERO,
+                    "pass {n}: a sample without a multiplier is left {:e} m short",
+                    shortest.to_f64()
+                );
+                assert!(
+                    *furthest <= on_the_wall,
+                    "pass {n}: one of {pressed} pressed samples is left {:e} m off its wall",
+                    furthest.to_f64()
+                );
+            }
+            let furthest = passes.iter().map(|p| p.3.to_f64()).fold(0.0f64, f64::max);
+            println!(
+                "[wall passes] floor {with_floor}: {} passes, at most {most} rows pressed, furthest {furthest:e} m",
+                passes.len()
+            );
+            scenes += 1;
+        }
+        assert_eq!(scenes, 2);
     }
 
     /// The rows a step leaves short are added the shortest first, and of two equally short

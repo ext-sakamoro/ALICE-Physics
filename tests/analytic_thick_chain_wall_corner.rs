@@ -4,7 +4,7 @@
 //! The state is recorded bytes (`fixtures/thick_chain_head_at_a_wall_corner.bin`, a
 //! [`ThickChain::snapshot`] taken at the start of a substep of a chain driven along a
 //! channel and round its corner, read back with [`ThickChain::from_snapshot`]) together
-//! with the substep `1/960 s` and the drive of each particle below. 21 particles, 20 links
+//! with the substep `1/960 s` and the drive of each particle (a file beside it). 21 particles, 20 links
 //! of rest length 10 mm; the tail is fixed at (140, 150) mm, links 11 to 15 lie on the floor
 //! `y = 0.11`, and the last link stands at (470.6, 172.9)-(470.6, 188.4) mm with a radius
 //! of about 19 mm against the wall `x = 0.49`.
@@ -38,52 +38,28 @@ const STATE_SHA256: &str = "889c7213873de7826a3a6bb9d0f864d863837081b917d7cb4cc5
 const FLOOR: f32 = 0.11;
 const WALL: f32 = 0.49;
 
-/// the drive of each particle in the recorded substep, m/s² as raw `Q64.64` (`hi`, `lo`):
-/// 20 m/s² along the channel for the particles in its level run, turning up round the
-/// corner
-const DRIVE: [[(i64, u64); 2]; 21] = [
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(20, 0), (0, 0)],
-    [(19, 7304777022943789056), (4, 16197280722233327616)],
-    [(8, 1535580138375217152), (18, 5418670378610327552)],
-    [(0, 0), (20, 0)],
-    [(0, 0), (20, 0)],
-    [(0, 0), (20, 0)],
-];
+/// the drive of each particle in the recorded substep, m/s² (`x` then `y`, each a `Q64.64`
+/// as in a snapshot: `hi` then `lo`, little endian): 20 m/s² along the channel for the
+/// particles in its level run, turning up round the corner
+const DRIVE: &[u8] = include_bytes!("fixtures/thick_chain_head_at_a_wall_corner.drive.bin");
 
 fn substep() -> Fix128 {
     Fix128::from_ratio(1, 960)
 }
 
 fn drive() -> Vec<P2> {
-    DRIVE
-        .iter()
-        .map(|a| {
-            [
-                Fix128 {
-                    hi: a[0].0,
-                    lo: a[0].1,
-                },
-                Fix128 {
-                    hi: a[1].0,
-                    lo: a[1].1,
-                },
-            ]
-        })
+    let number = |at: usize| {
+        let mut hi = [0u8; 8];
+        let mut lo = [0u8; 8];
+        hi.copy_from_slice(&DRIVE[at..at + 8]);
+        lo.copy_from_slice(&DRIVE[at + 8..at + 16]);
+        Fix128 {
+            hi: i64::from_le_bytes(hi),
+            lo: u64::from_le_bytes(lo),
+        }
+    };
+    (0..DRIVE.len() / 32)
+        .map(|i| [number(32 * i), number(32 * i + 16)])
         .collect()
 }
 
@@ -123,7 +99,11 @@ fn the_recorded_state_is_the_one_described() {
     assert_eq!(chain.snapshot(), STATE);
     assert_eq!(hex(&chain.state_digest()), STATE_SHA256);
     assert_eq!(chain.particle_count(), 21);
+    assert_eq!(DRIVE.len(), 21 * 32);
     assert_eq!(drive().len(), 21);
+    // the tail is fixed and driven along the level run; the head is driven up the rise
+    assert_eq!(drive()[0], [Fix128::from_int(20), Fix128::ZERO]);
+    assert_eq!(drive()[20], [Fix128::ZERO, Fix128::from_int(20)]);
     // h is 1/960 s, the substep the drive was recorded for
     assert_eq!(
         substep(),
