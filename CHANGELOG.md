@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- CI: ALICE-Law の固定 (`.github/shared-files-pin`、`.github/g11-table-pin`) を 101363ed に進めた 共有の試験 `scripts/test_shared_files.py` はその版の写しになり、宣言する最小の ALICE-Law より古い固定を拒否する `alice-law-conformance.toml` が名指す版も同じ版にした
 - CI: 生成物の一括検査 (`python3 scripts/ledgers.py --check`、full preflight と同じ行) を ci.yml の job `ledgers` で実行する これまで一括検査は preflight だけが走らせ、CI は各台帳を別々に見ていた job は aarch64 Linux (公開 API の snapshot を作る環境) で、SCIP の索引と公開 API の描画の両方の道具を入れる 道具の pin (nightly と cargo-public-api の版) は `scripts/ledgers.py` の 1 か所に置き、job は `--pins` から読む workflow に残る同じ literal は `scripts/test_ledgers.py` が照合する 一括検査は、列挙した file と検査をすべて比較しなければ失敗する (`--allow-missing-tools` の時を除く) pin と違う版の cargo-public-api が入っている時は「道具が無い」でなく誤りとして報告する
 - `scripts/preflight.sh`: 手元だけで走らせる 2 行 (`binding_interpreter.py`、`affected_tests.py --run`) に `# local-only:` と理由を付けた 前者はその機の interpreter を選ぶ step、後者は手元の差分から試験を選ぶ `--fast` の近道で、CI は全 suite を走らせる
 - `privacy-crypto`: `alice-crypto` から取るのを土台 (`std-base`: 差分プライバシーの `dp` と OS の乱数源) だけにした これまでは `alice-crypto/std` で全 module (AEAD・KDF・hash・鍵交換) を有効にしていたが、`privacy` が使うのは `alice_crypto::dp` だけで、他の module とその依存 (`x25519-dalek`、`curve25519-dalek`、`argon2` など 9 crate) はこの crate の build に入らなくなった `privacy` の公開する型と関数は変わらない `curve25519-dalek` 4.1.3 への勧告 RUSTSEC-2026-0620 は、該当 crate が依存から外れたことで当たらなくなる
