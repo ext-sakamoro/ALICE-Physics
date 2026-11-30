@@ -319,7 +319,7 @@
 //!   4, 8 and 16 passes, flat from 8; for six links 0.94 to 0.97 with 4 passes and 0.94 to
 //!   0.98 with 16; the links up to 0.46 % short with 4 passes). The squeeze friction is low
 //!   by the same share.
-//! - **Validation.** `tests/analytic_thick_chain.rs::a_link_of_fixed_area_is_thinner_when_longer::a_hanging_link_stretches_by_its_compliance_times_the_weight::a_free_link_swings_on_the_backward_euler_solution_whatever_the_iterations::a_chain_in_a_narrow_channel_is_longer_by_the_ratio_of_the_widths::a_chain_sliding_on_a_floor_stops_after_the_coulomb_distance::a_chain_held_thin_by_a_channel_stops_after_the_squeeze_friction_distance::a_chain_driven_through_a_wider_pipe_stays_out_of_the_walls::a_chain_driven_through_a_narrower_pipe_is_squeezed_and_comes_back::a_run_repeats_bit_for_bit::a_refused_chain_or_step_changes_nothing` `tests/analytic_thick_chain_neo_hookean.rs::a_hanging_link_settles_where_the_neo_hookean_tension_is_its_weight::a_small_stretch_meets_the_plane_strain_modulus::a_standing_link_is_shortened_to_where_the_tension_is_minus_its_weight::a_neo_hookean_chain_held_thin_stops_after_the_squeeze_friction_distance::the_stretch_law_is_part_of_the_state::held_by_a_channel_a_chain_comes_to_rest_and_the_walls_carry_most_of_its_tension` `tests/analytic_thick_chain_anchor.rs::a_fast_link_is_refused_without_split_substeps_and_flies_straight_with_them::a_run_that_needs_no_split_is_the_same_bits_with_and_without::a_link_thrown_at_a_floor_stops_on_it::a_link_too_stiff_for_its_substep_is_given_the_halvings_that_resolve_it::a_free_link_with_inner_friction_swings_on_the_recurrence_of_its_implicit_step::the_fixed_tail_keeps_its_bits_through_a_pull_between_walls::every_free_link_of_a_pulled_chain_is_where_its_tension_is_the_pull::the_reach_in_a_channel_under_less_than_the_walls_hold_is_the_walls_hold::the_reach_in_a_channel_under_more_than_the_walls_hold_is_the_pulls_stretch::let_go_the_free_part_swings_back_on_its_first_modes_recurrence::after_the_pull_ends_the_energy_never_grows` `tests/analytic_thick_chain_entry.rs::a_chain_of_short_links_is_not_fed_below_the_push_of_its_squeeze_energy_and_is_fed_above_it::moved_slowly_the_push_works_no_less_than_the_links_take::fed_every_link_is_as_long_as_the_channel_makes_it::a_conforming_chain_pays_the_squeeze_as_it_goes_not_a_link_at_a_time::moved_slowly_a_conforming_chains_push_works_what_its_shares_take::at_rest_no_link_is_shorter_than_its_walls_make_it` `tests/analytic_thick_chain_shares.rs::a_chain_in_a_channel_is_as_long_under_either_rule::a_conforming_chain_held_thin_stops_after_the_squeeze_friction_distance::the_walls_of_a_straight_channel_do_not_change_the_momentum_along_it::held_by_a_channel_a_conforming_chain_comes_to_rest_and_the_walls_carry_its_tension::the_free_stretch_is_the_shares_equation_and_has_no_jump_across_a_mouth::the_fit_rule_is_part_of_the_state_and_needs_neo_hookean_links::a_links_samples_are_laid_out_once_for_its_reach_and_counted_as_stated::the_walls_of_these_tests_are_fields_the_chain_can_be_given::the_reach_is_part_of_the_state::walls_that_take_more_rounds_than_a_pass_has_are_counted::a_link_partly_held_presses_on_its_walls_with_what_its_held_shares_carry_above_its_tension` `tests/analytic_thick_chain_pocket.rs::let_go_at_the_open_end_a_squeezed_chain_leaves_with_no_more_than_the_squeezes_energy::between_links_held_by_a_channel_the_links_in_a_pocket_are_off_their_walls::the_walls_of_the_pocket_tests_are_fields_the_chain_can_be_given` `tests/analytic_thick_chain_bend.rs::a_chain_is_made_without_the_law_and_its_bytes_are_those_before_the_law::with_the_law_the_bytes_say_so::given_the_law_after_steps_a_chain_is_the_chain_made_in_that_state_with_the_law::a_straight_chain_held_by_two_particles_does_not_move_by_a_bit::off_its_line_either_way_a_straight_chain_runs_mirrored_bit_for_bit::what_cannot_be_bent_is_refused_when_the_law_is_set::a_step_that_meets_a_fold_is_refused_and_writes_nothing::a_chain_of_one_link_has_no_joint_and_swings_as_without_the_law::the_law_is_refused_with_the_conforming_fit` `tests/analytic_thick_chain_bend_statics.rs::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_gently::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_halfway_to_the_fold::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_near_the_fold::the_arc_under_a_couple_is_the_same_whatever_the_substep_and_the_passes::a_clamped_chain_sags_by_the_discrete_statics_and_nears_the_beam_as_its_links_shorten::pushed_along_below_the_buckling_load_a_clamped_chain_leans_by_the_beam_columns_share::pushed_along_above_the_buckling_load_a_clamped_chain_leaves_its_line::at_rest_under_a_dead_load_the_load_on_every_particle_is_the_slope_of_the_energy::let_go_bent_and_stretched_the_energy_never_grows::let_go_a_little_off_its_line_the_head_swings_with_the_first_modes_period::with_a_retardation_time_the_bending_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::with_a_retardation_time_the_stretch_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::let_down_onto_a_floor_from_a_fixed_tail_no_link_turns_back::pushed_with_twenty_times_the_buckling_load_no_joint_reaches_the_radius_of_its_half_width::a_joint_whose_thicker_link_alone_is_past_the_radius_of_its_half_width_is_refused` `tests/analytic_thick_chain_bend_step.rs::the_reference_minimum_is_a_minimum_and_the_scenes_are_near_the_wall::near_the_wall_no_pass_of_a_substep_raises_its_potential::near_the_wall_the_passes_of_a_substep_close_on_its_minimum`
+//! - **Validation.** `tests/analytic_thick_chain.rs::a_link_of_fixed_area_is_thinner_when_longer::a_hanging_link_stretches_by_its_compliance_times_the_weight::a_free_link_swings_on_the_backward_euler_solution_whatever_the_iterations::a_chain_in_a_narrow_channel_is_longer_by_the_ratio_of_the_widths::a_chain_sliding_on_a_floor_stops_after_the_coulomb_distance::a_chain_held_thin_by_a_channel_stops_after_the_squeeze_friction_distance::a_chain_driven_through_a_wider_pipe_stays_out_of_the_walls::a_chain_driven_through_a_narrower_pipe_is_squeezed_and_comes_back::a_run_repeats_bit_for_bit::a_refused_chain_or_step_changes_nothing` `tests/analytic_thick_chain_neo_hookean.rs::a_hanging_link_settles_where_the_neo_hookean_tension_is_its_weight::a_small_stretch_meets_the_plane_strain_modulus::a_standing_link_is_shortened_to_where_the_tension_is_minus_its_weight::a_neo_hookean_chain_held_thin_stops_after_the_squeeze_friction_distance::the_stretch_law_is_part_of_the_state::held_by_a_channel_a_chain_comes_to_rest_and_the_walls_carry_most_of_its_tension` `tests/analytic_thick_chain_anchor.rs::a_fast_link_is_refused_without_split_substeps_and_flies_straight_with_them::a_run_that_needs_no_split_is_the_same_bits_with_and_without::a_link_thrown_at_a_floor_stops_on_it::a_link_too_stiff_for_its_substep_is_given_the_halvings_that_resolve_it::a_free_link_with_inner_friction_swings_on_the_recurrence_of_its_implicit_step::the_fixed_tail_keeps_its_bits_through_a_pull_between_walls::every_free_link_of_a_pulled_chain_is_where_its_tension_is_the_pull::the_reach_in_a_channel_under_less_than_the_walls_hold_is_the_walls_hold::the_reach_in_a_channel_under_more_than_the_walls_hold_is_the_pulls_stretch::let_go_the_free_part_swings_back_on_its_first_modes_recurrence::after_the_pull_ends_the_energy_never_grows` `tests/analytic_thick_chain_entry.rs::a_chain_of_short_links_is_not_fed_below_the_push_of_its_squeeze_energy_and_is_fed_above_it::moved_slowly_the_push_works_no_less_than_the_links_take::fed_every_link_is_as_long_as_the_channel_makes_it::a_conforming_chain_pays_the_squeeze_as_it_goes_not_a_link_at_a_time::moved_slowly_a_conforming_chains_push_works_what_its_shares_take::at_rest_no_link_is_shorter_than_its_walls_make_it` `tests/analytic_thick_chain_shares.rs::a_chain_in_a_channel_is_as_long_under_either_rule::a_conforming_chain_held_thin_stops_after_the_squeeze_friction_distance::the_walls_of_a_straight_channel_do_not_change_the_momentum_along_it::held_by_a_channel_a_conforming_chain_comes_to_rest_and_the_walls_carry_its_tension::the_free_stretch_is_the_shares_equation_and_has_no_jump_across_a_mouth::the_fit_rule_is_part_of_the_state_and_needs_neo_hookean_links::a_links_samples_are_laid_out_once_for_its_reach_and_counted_as_stated::the_walls_of_these_tests_are_fields_the_chain_can_be_given::the_reach_is_part_of_the_state::walls_that_take_more_rounds_than_a_pass_has_are_counted::a_link_partly_held_presses_on_its_walls_with_what_its_held_shares_carry_above_its_tension` `tests/analytic_thick_chain_pocket.rs::let_go_at_the_open_end_a_squeezed_chain_leaves_with_no_more_than_the_squeezes_energy::between_links_held_by_a_channel_the_links_in_a_pocket_are_off_their_walls::the_walls_of_the_pocket_tests_are_fields_the_chain_can_be_given` `tests/analytic_thick_chain_bend.rs::a_chain_is_made_without_the_law_and_its_bytes_are_those_before_the_law::with_the_law_the_bytes_say_so::given_the_law_after_steps_a_chain_is_the_chain_made_in_that_state_with_the_law::a_straight_chain_held_by_two_particles_does_not_move_by_a_bit::off_its_line_either_way_a_straight_chain_runs_mirrored_bit_for_bit::what_cannot_be_bent_is_refused_when_the_law_is_set::a_step_that_meets_a_fold_is_refused_and_writes_nothing::a_chain_of_one_link_has_no_joint_and_swings_as_without_the_law::the_law_is_refused_with_the_conforming_fit` `tests/analytic_thick_chain_bend_statics.rs::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_gently::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_halfway_to_the_fold::a_couple_bends_the_inner_links_to_the_arc_of_least_energy_near_the_fold::the_arc_under_a_couple_is_the_same_whatever_the_substep_and_the_passes::a_clamped_chain_sags_by_the_discrete_statics_and_nears_the_beam_as_its_links_shorten::pushed_along_below_the_buckling_load_a_clamped_chain_leans_by_the_beam_columns_share::pushed_along_above_the_buckling_load_a_clamped_chain_leaves_its_line::at_rest_under_a_dead_load_the_load_on_every_particle_is_the_slope_of_the_energy::let_go_bent_and_stretched_the_energy_never_grows::let_go_a_little_off_its_line_the_head_swings_with_the_first_modes_period::with_a_retardation_time_the_bending_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::with_a_retardation_time_the_stretch_swing_dies_at_the_kelvin_voigt_rate_whatever_the_passes::let_down_onto_a_floor_from_a_fixed_tail_no_link_turns_back::pushed_with_twenty_times_the_buckling_load_no_joint_reaches_the_radius_of_its_half_width::a_joint_whose_thicker_link_alone_is_past_the_radius_of_its_half_width_is_refused` `tests/analytic_thick_chain_bend_step.rs::the_reference_minimum_is_a_minimum_and_the_scenes_are_near_the_wall::near_the_wall_no_pass_of_a_substep_raises_its_potential::near_the_wall_the_passes_of_a_substep_close_on_its_minimum` `tests/analytic_thick_chain_restore.rs::a_snapshot_restores_to_the_same_bytes::a_restored_chain_steps_as_the_chain_it_was_taken_of::bytes_that_are_not_a_snapshot_are_refused`
 //! - **Tiers.** L0 only.
 
 use crate::math::Fix128;
@@ -1018,44 +1018,7 @@ impl ThickChain {
         density: Fix128,
     ) -> Result<Self, ThickChainError> {
         let zero = Fix128::ZERO;
-        if config.substeps == 0 {
-            return Err(ThickChainError::Invalid("substeps"));
-        }
-        if config.iterations == 0 {
-            return Err(ThickChainError::Invalid("iterations"));
-        }
-        match config.stretch {
-            ThickChainStretch::Linear { compliance } if compliance <= zero => {
-                return Err(ThickChainError::Invalid("compliance"));
-            }
-            ThickChainStretch::NeoHookean { shear } if shear <= zero => {
-                return Err(ThickChainError::Invalid("shear"));
-            }
-            _ => {}
-        }
-        if config.drag < zero {
-            return Err(ThickChainError::Invalid("drag"));
-        }
-        if config.friction < zero {
-            return Err(ThickChainError::Invalid("friction"));
-        }
-        if config.min_radius <= zero {
-            return Err(ThickChainError::Invalid("min_radius"));
-        }
-        if config.splits > 16 {
-            return Err(ThickChainError::Invalid("splits"));
-        }
-        if config.relaxation < zero {
-            return Err(ThickChainError::Invalid("relaxation"));
-        }
-        if config.fit == ThickChainFit::Conforming
-            && !matches!(config.stretch, ThickChainStretch::NeoHookean { .. })
-        {
-            return Err(ThickChainError::Invalid("fit"));
-        }
-        if config.fit == ThickChainFit::Conforming && config.reach < Fix128::ONE {
-            return Err(ThickChainError::Invalid("reach"));
-        }
+        Self::settings_in_range(&config)?;
         if points.len() < 2 {
             return Err(ThickChainError::Invalid("points"));
         }
@@ -1102,6 +1065,206 @@ impl ThickChain {
             rest_length,
             area,
         })
+    }
+
+    /// The settings a chain may have, whether it is made from points or from a snapshot.
+    fn settings_in_range(config: &ThickChainConfig) -> Result<(), ThickChainError> {
+        let zero = Fix128::ZERO;
+        if config.substeps == 0 {
+            return Err(ThickChainError::Invalid("substeps"));
+        }
+        if config.iterations == 0 {
+            return Err(ThickChainError::Invalid("iterations"));
+        }
+        match config.stretch {
+            ThickChainStretch::Linear { compliance } if compliance <= zero => {
+                return Err(ThickChainError::Invalid("compliance"));
+            }
+            ThickChainStretch::NeoHookean { shear } if shear <= zero => {
+                return Err(ThickChainError::Invalid("shear"));
+            }
+            _ => {}
+        }
+        if config.drag < zero {
+            return Err(ThickChainError::Invalid("drag"));
+        }
+        if config.friction < zero {
+            return Err(ThickChainError::Invalid("friction"));
+        }
+        if config.min_radius <= zero {
+            return Err(ThickChainError::Invalid("min_radius"));
+        }
+        if config.splits > 16 {
+            return Err(ThickChainError::Invalid("splits"));
+        }
+        if config.relaxation < zero {
+            return Err(ThickChainError::Invalid("relaxation"));
+        }
+        if config.fit == ThickChainFit::Conforming
+            && !matches!(config.stretch, ThickChainStretch::NeoHookean { .. })
+        {
+            return Err(ThickChainError::Invalid("fit"));
+        }
+        if config.fit == ThickChainFit::Conforming && config.reach < Fix128::ONE {
+            return Err(ThickChainError::Invalid("reach"));
+        }
+        Ok(())
+    }
+
+    /// The chain a snapshot was taken of: [`Self::snapshot`] of the result is `bytes` again,
+    /// byte for byte, and a step of it is the step of the chain the snapshot was taken of.
+    /// What the snapshot does not carry starts as in a chain just made: the counts read out
+    /// of the steps ([`Self::walls_unsettled`], [`Self::bend_halved`], [`Self::bend_stalled`],
+    /// [`Self::substep_retries`]), the walls' press ([`Self::wall_force`]) and
+    /// [`Self::last_pass_move`] are zero until the chain is stepped. None of them is read by
+    /// a step.
+    ///
+    /// # Errors
+    ///
+    /// [`ThickChainError::Invalid`] of `"snapshot"` for bytes that are not a snapshot: a
+    /// wrong tag or version, a length that is not the one its particle count gives, a
+    /// number where a tag belongs (the stretch law, the fit, the splits, the bending law),
+    /// fewer than two particles, a negative inverse mass, or a rest length or an area not
+    /// above 0; the error [`Self::new`] gives for a setting out of range; and the error
+    /// [`Self::bending`] gives for a state the bending law refuses.
+    pub fn from_snapshot(bytes: &[u8]) -> Result<Self, ThickChainError> {
+        const BAD: ThickChainError = ThickChainError::Invalid("snapshot");
+        const NUMBER: usize = 16;
+        const SETTINGS: usize = 11;
+        const HEAD: usize = 4 + 4 + 4 + 4 + 8;
+        if bytes.len() < HEAD || bytes[..4] != Self::SNAPSHOT_MAGIC {
+            return Err(BAD);
+        }
+        let word = |at: usize| {
+            u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+        };
+        let bend = match word(4) {
+            v if v == Self::SNAPSHOT_VERSION => ThickChainBend::None,
+            v if v == Self::SNAPSHOT_VERSION_BEND => ThickChainBend::Section,
+            _ => return Err(BAD),
+        };
+        let (substeps, iterations) = (word(8), word(12));
+        let mut count = [0u8; 8];
+        count.copy_from_slice(&bytes[16..24]);
+        let particles = usize::try_from(u64::from_le_bytes(count)).map_err(|_| BAD)?;
+        if particles < 2 {
+            return Err(BAD);
+        }
+        let tags = usize::from(bend == ThickChainBend::Section);
+        // the length the count gives, worked out without overflow before anything is read
+        let numbers = particles
+            .checked_mul(5)
+            .and_then(|n| {
+                (particles - 1)
+                    .checked_mul(2)
+                    .and_then(|m| n.checked_add(m))
+            })
+            .and_then(|n| n.checked_add(SETTINGS + tags))
+            .ok_or(BAD)?;
+        let length = numbers
+            .checked_mul(NUMBER)
+            .and_then(|n| n.checked_add(HEAD))
+            .ok_or(BAD)?;
+        if bytes.len() != length {
+            return Err(BAD);
+        }
+        let mut at = HEAD;
+        let mut take = || {
+            let mut hi = [0u8; 8];
+            let mut lo = [0u8; 8];
+            hi.copy_from_slice(&bytes[at..at + 8]);
+            lo.copy_from_slice(&bytes[at + 8..at + 16]);
+            at += NUMBER;
+            Fix128 {
+                hi: i64::from_le_bytes(hi),
+                lo: u64::from_le_bytes(lo),
+            }
+        };
+        let gravity = [take(), take()];
+        let (law, stiffness) = (take(), take());
+        let stretch = if law == Fix128::ZERO {
+            ThickChainStretch::Linear {
+                compliance: stiffness,
+            }
+        } else if law == Fix128::ONE {
+            ThickChainStretch::NeoHookean { shear: stiffness }
+        } else {
+            return Err(BAD);
+        };
+        let (drag, friction, min_radius) = (take(), take(), take());
+        let splits = take();
+        if splits.lo != 0 {
+            return Err(BAD);
+        }
+        let splits = u32::try_from(splits.hi).map_err(|_| BAD)?;
+        let relaxation = take();
+        let fit = take();
+        let fit = if fit == Fix128::ZERO {
+            ThickChainFit::Disc
+        } else if fit == Fix128::ONE {
+            ThickChainFit::Conforming
+        } else {
+            return Err(BAD);
+        };
+        let reach = take();
+        if bend == ThickChainBend::Section && take() != Fix128::ONE {
+            return Err(BAD);
+        }
+        let config = ThickChainConfig {
+            substeps,
+            iterations,
+            gravity,
+            stretch,
+            drag,
+            friction,
+            min_radius,
+            splits,
+            relaxation,
+            fit,
+            reach,
+        };
+        Self::settings_in_range(&config)?;
+        let mut x = Vec::with_capacity(particles);
+        let mut v = Vec::with_capacity(particles);
+        let mut inv_mass = Vec::with_capacity(particles);
+        for _ in 0..particles {
+            x.push([take(), take()]);
+            v.push([take(), take()]);
+            let w = take();
+            if w < Fix128::ZERO {
+                return Err(BAD);
+            }
+            inv_mass.push(w);
+        }
+        let links = particles - 1;
+        let mut rest_length = Vec::with_capacity(links);
+        let mut area = Vec::with_capacity(links);
+        for _ in 0..links {
+            let (l, a) = (take(), take());
+            if l <= Fix128::ZERO || a <= Fix128::ZERO {
+                return Err(BAD);
+            }
+            rest_length.push(l);
+            area.push(a);
+        }
+        let chain = Self {
+            config,
+            x,
+            v,
+            inv_mass,
+            wall_force: vec![Fix128::ZERO; links],
+            walls_unsettled: 0,
+            bend: ThickChainBend::None,
+            bend_halved: 0,
+            bend_stalled: 0,
+            wall_price: WALL_PRICE,
+            wall_turns_most: usize::MAX,
+            substep_retries: 0,
+            last_pass_move: Fix128::ZERO,
+            rest_length,
+            area,
+        };
+        chain.bending(bend)
     }
 
     /// The chain with the bending law `bend` from now on. A chain is made with

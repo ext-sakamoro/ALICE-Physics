@@ -273,4 +273,11 @@ fn main() {
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
+    // a chain is the chain its snapshot was taken of: the same bytes, and the same step
+    let mut restored = ThickChain::from_snapshot(&chain.snapshot()).expect("a snapshot");
+    assert_eq!(restored.snapshot(), chain.snapshot());
+    chain.step(dt).expect("a step");
+    restored.step(dt).expect("a step");
+    assert_eq!(restored.state_digest(), chain.state_digest());
+    println!("restored from its snapshot, the chain steps to the same digest");
 }
