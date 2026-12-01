@@ -10,7 +10,13 @@
 #     made about the adapter, which was never asked
 #   - the probe builds and runs, and prints nothing or exits non-zero: no adapter
 #
-# Needs from the caller: ROOT, TRT, and the arrays failed and summary.
+# The probe resolves ALICE-TRT's dependencies in a package of its own, so it takes
+# the cargo arguments the other steps build with (the `--config patch...` of this
+# checkout) and passes them to its build and its run: without them a major bump of
+# this checkout asks the git source for a version only the checkout has.
+#
+# Needs from the caller: ROOT, TRT, and the arrays failed and summary; arguments:
+# the extra cargo arguments.
 trt_gpu_probe() {
     # next to ALICE-TRT (its layout directory), so the probe's `../ALICE-TRT` resolves
     local probe
@@ -52,7 +58,7 @@ RUST
     fi
     # run from ALICE-TRT so its rust-toolchain.toml picks the toolchain of the tests
     echo "==> trt-gpu-probe: build"
-    if ! (cd "$TRT" && cargo build -q --color never --manifest-path "$probe/Cargo.toml") >"$build_log" 2>&1; then
+    if ! (cd "$TRT" && cargo build -q --color never --manifest-path "$probe/Cargo.toml" "$@") >"$build_log" 2>&1; then
         cat "$build_log" >&2
         # CARGO_TERM_COLOR=always may still colour; strip SGR codes, and never let the
         # extraction fail the script (set -e, pipefail): fall back to the log's last lines
@@ -67,7 +73,7 @@ RUST
         return
     fi
     echo "==> trt-gpu-probe: alice_trt::GpuDevice::new()"
-    if out=$(cd "$TRT" && cargo run -q --manifest-path "$probe/Cargo.toml" 2>"$log") && [ -n "$out" ]; then
+    if out=$(cd "$TRT" && cargo run -q --manifest-path "$probe/Cargo.toml" "$@" 2>"$log") && [ -n "$out" ]; then
         echo "trt: GPU adapter: $out"
         summary+=("trt GPU adapter: $out")
     else

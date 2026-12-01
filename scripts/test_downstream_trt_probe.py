@@ -112,9 +112,11 @@ cargo() {
     case "$1" in
         build)
             case " $* " in *" --color never "*) ;; *) [ -z "${REQUIRE_NO_COLOR:-}" ] || { echo "probe built with colour" >&2; return 102; } ;; esac
+            case " $* " in *" --config patch.src.alice-physics.path=/here "*) ;; *) [ -z "${REQUIRE_PATCH:-}" ] || { echo "probe built without the caller's patch arguments" >&2; return 103; } ;; esac
             if [ "$FAKE_BUILD" = fail ]; then printf '%s' "$FAKE_BUILD_ERR" >&2; return 101; fi
             return 0 ;;
         run)
+            case " $* " in *" --config patch.src.alice-physics.path=/here "*) ;; *) [ -z "${REQUIRE_PATCH:-}" ] || { echo "probe run without the caller's patch arguments" >&2; return 103; } ;; esac
             case "$FAKE_RUN" in
                 adapter) echo "Mesa llvmpipe (Vulkan)"; return 0 ;;
                 empty) return 0 ;;
@@ -123,7 +125,7 @@ cargo() {
     esac
 }
 failed=(); summary=()
-trt_gpu_probe
+trt_gpu_probe --config patch.src.alice-physics.path=/here
 echo "RC_FAILED=${failed[*]-}"
 echo "RC_SUMMARY=${summary[*]-}"
 """
@@ -174,6 +176,16 @@ def failures(script: str = PROBE) -> list[str]:
         del os.environ["REQUIRE_NO_COLOR"]
     if "RC_FAILED=\n" not in out:
         wrong.append("probe built with colour")
+    # the probe resolves ALICE-TRT's dependencies itself: it must be given, and pass on, the patch
+    # arguments of the other steps, or on a major bump it asks the git source for a version that
+    # is only in this checkout (2026-12-01: `alice-physics = "^5.0.0"`, candidates 4.0.0)
+    os.environ["REQUIRE_PATCH"] = "1"
+    try:
+        out, err = run_probe("ok", "adapter", script)
+    finally:
+        del os.environ["REQUIRE_PATCH"]
+    if "RC_FAILED=\n" not in out or "trt: GPU adapter: Mesa llvmpipe (Vulkan)" not in out:
+        wrong.append(f"the caller's patch arguments did not reach cargo: {out!r} {err!r}")
     for run in ("empty", "exit1"):
         out, err = run_probe("ok", run, script)
         if "RC_FAILED=trt (no GPU adapter)" not in out:
@@ -285,6 +297,19 @@ class ProbeTest(unittest.TestCase):
 
     def test_mutant_empty_output_passes(self) -> None:
         self.assertNotEqual(self.mutated('&& [ -n "$out" ]', ""), [])
+
+    def test_mutant_patch_arguments_not_passed_to_the_build(self) -> None:
+        self.assertNotEqual(self.mutated('--manifest-path "$probe/Cargo.toml" "$@") >"$build_log"',
+                                         '--manifest-path "$probe/Cargo.toml") >"$build_log"'), [])
+
+    def test_mutant_patch_arguments_not_passed_to_the_run(self) -> None:
+        self.assertNotEqual(self.mutated('--manifest-path "$probe/Cargo.toml" "$@" 2>"$log"',
+                                         '--manifest-path "$probe/Cargo.toml" 2>"$log"'), [])
+
+    def test_the_check_hands_the_probe_its_patch_arguments(self) -> None:
+        with open(os.path.join(os.path.dirname(PROBE), "downstream_check.sh"), encoding="utf-8") as f:
+            calls = [line.strip() for line in f if line.strip().startswith("trt_gpu_probe")]
+        self.assertEqual(calls, ['trt_gpu_probe "${PATCHES[@]}"'])
 
     def test_mutant_build_failure_not_red(self) -> None:
         self.assertNotEqual(self.mutated('failed+=("trt (GPU probe build failed)")\n', ""), [])
