@@ -423,13 +423,17 @@ jobs:
           exit 1
 
   mutants-accounted-age:
-    name: Ranges set aside for the weekly run (none open for more than 8 days)
+    name: Ranges set aside for the weekly run (none open for more than 8 days, but the dated debt row)
     needs: mutants-plan
     if: needs.mutants-plan.outputs.mode == 'weekly'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      # the full history: a range inside the dated debt row (scripts/mutants-age-debt.txt) is found by git
+      # ancestry, and a commit the checkout does not hold is an error of the job
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v7
         with:
           name: mutants-record

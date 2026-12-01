@@ -72,7 +72,8 @@ expired or unreadable is an error (exit 2), never "no open range".
     mutants_nightly.py weekly --runs runs.json --head H --now ISO --count default=N --count features=M \\
         --per default=P --per features=Q --out-record R --out-matrix M   # exit 5 = the core plan is over the cap
     mutants_nightly.py core-jobs --record R                           # the ratchet's count of output directories
-    mutants_nightly.py age   --record R --now ISO                     # exit 1 = a range open for too long
+    mutants_nightly.py age   --record R --now ISO [--debt FILE]       # exit 1 = a range open for too long, or the
+                                                                      # debt row past its date
 
 Author: Moroya Sakamoto
 """
@@ -400,6 +401,94 @@ def stale(ranges: list[dict], now: str, max_age_days: int = MAX_AGE_DAYS) -> lis
     return [o for o in ranges if parse_time(o["since"]) < limit]
 
 
+# --- the dated debt row (scripts/mutants-age-debt.txt) ----------------------------------------------------------
+#
+# The lines from the committed starting point to a later commit may be declared one debt: a single row of base,
+# head, until and the reason. An open range that lies inside it (by git ancestry) is not red for its age while the
+# row is due, and the row itself is red once it is past its until, whether or not anything inside it is still
+# open: so the part of the debt no record names (no range was recorded for it, so it has no clock) is held to the
+# date too. The age limit of every other range stays MAX_AGE_DAYS; the table has no column that changes it. The
+# debt is paid by a reviewed landing that removes the row. `until` is a time in UTC, or PENDING while the cost
+# that sets it is not measured yet, and PENDING is red after PENDING_UNTIL.
+PENDING = "pending pass-2 cost"
+PENDING_UNTIL = "2026-12-12T14:59:59Z"   # 2026-12-12 23:59 JST: a row still pending after this is red
+DEBT_FILE = Path(__file__).resolve().parent / "mutants-age-debt.txt"
+
+
+def read_debt(path: Path, start: str) -> list[dict]:
+    """the rows of the debt table (at most one); `start` is the committed starting point, where a row has to begin.
+    No file, a malformed row or a second row is an error, never "no debt"."""
+    if not path.is_file():
+        raise RecordError(f"{path.name} is not there: the age job reads the debt table, an empty one when there is no debt")
+    rows = []
+    for ln in path.read_text(encoding="utf-8").splitlines():
+        if not ln.strip() or ln.startswith("#"):
+            continue
+        cols = ln.split("\t")
+        if len(cols) != 4:
+            raise RecordError(f"{path.name}: a row is `<base><TAB><head><TAB><until><TAB><reason>`, got {len(cols)} column(s)")
+        base, head, until, reason = cols
+        if not (re.fullmatch(r"[0-9a-f]{40}", base) and re.fullmatch(r"[0-9a-f]{40}", head)) or base == head:
+            raise RecordError(f"{path.name}: base and head are two different commits of 40 hex digits")
+        if base != start:
+            raise RecordError(f"{path.name}: the row starts at {base[:12]}, not at the committed starting point "
+                              f"{start[:12]}: a debt row covers the lines from there only")
+        if until != PENDING:
+            if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", until):
+                raise RecordError(f"{path.name}: until is a UTC time like 2026-12-12T14:59:59Z or {PENDING!r}, got {until!r}")
+            parse_time(until)
+        if len(reason.strip()) < 40:
+            raise RecordError(f"{path.name}: the reason is 40 characters or more")
+        rows.append({"base": base, "head": head, "until": until, "reason": reason.strip()})
+    if len(rows) > 1:
+        raise RecordError(f"{path.name} holds {len(rows)} rows: the debt is one range")
+    return rows
+
+
+def git_ancestor(a: str, b: str) -> bool:
+    """whether commit a is b or an ancestor of it, in the repository of the working directory. A commit that is
+    not there (a shallow checkout) is an error, never "not an ancestor"."""
+    r = subprocess.run(["git", "merge-base", "--is-ancestor", a, b], capture_output=True, text=True, check=False)
+    if r.returncode in (0, 1):
+        return r.returncode == 0
+    raise RecordError(f"git merge-base --is-ancestor {a[:12]} {b[:12]}: {r.stderr.strip() or f'exit {r.returncode}'}"
+                      " (the job needs the full history: checkout with fetch-depth 0)")
+
+
+def debt_due(row: dict, now: str) -> str | None:
+    """why the row is past its date; None while it is not"""
+    if row["until"] == PENDING:
+        if parse_time(now) > parse_time(PENDING_UNTIL):
+            return f"its until is still {PENDING!r} after {PENDING_UNTIL}: write the date the measured cost gives"
+        return None
+    if parse_time(now) > parse_time(row["until"]):
+        return f"it was due {row['until']}"
+    return None
+
+
+def age(ranges: list[dict], now: str, rows: list[dict], ancestor=git_ancestor) -> tuple[list[str], str]:
+    """(the error lines, the line of what was compared) of the age job"""
+    errors = []
+    for row in rows:
+        if not ancestor(row["base"], row["head"]):
+            raise RecordError(f"debt row {range_id(row['base'], row['head'])}: its base is not an ancestor of its head")
+        why = debt_due(row, now)
+        if why:
+            errors.append(f"debt row {range_id(row['base'], row['head'])} ({row['reason']}) is past its date: {why}")
+    old = stale(ranges, now)
+    held = 0
+    for o in old:
+        inside = [r for r in rows if ancestor(r["base"], o["base"]) and ancestor(o["head"], r["head"])]
+        if inside and not debt_due(inside[0], now):
+            held += 1
+            continue
+        errors.append(f"range {range_id(o['base'], o['head'])} (counts {o['counts']}) has been open since "
+                      f"{o['since']}: more than {MAX_AGE_DAYS} days without a weekly run measuring it"
+                      + (" (inside the debt row, which is past its date)" if inside else ""))
+    return errors, (f"compared: open ranges {len(ranges)}, older than {MAX_AGE_DAYS} days {len(old)}, "
+                    f"held by the debt row {held}, debt rows {len(rows)}")
+
+
 def diff_entries(base: str, head: str, counts: dict[str, int], per: dict[str, int]) -> list[dict]:
     out = []
     for axis, features in AXES.items():
@@ -655,6 +744,8 @@ def main(argv: list[str] | None = None) -> int:
     a = sub.add_parser("age")
     a.add_argument("--record", required=True)
     a.add_argument("--now", required=True)
+    a.add_argument("--debt", default=str(DEBT_FILE), help="the debt table (scripts/mutants-age-debt.txt)")
+    a.add_argument("--start", default=str(START_FILE), help="the committed starting point a debt row begins at")
     se = sub.add_parser("select", help="the features, test targets and skips of a diff's test run, from the plan script in --tools")
     se.add_argument("--tools", required=True, help="the directory of the run's scripts")
     se.add_argument("--root", required=True, help="the tree the diff is of")
@@ -692,12 +783,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if args.cmd == "age":
             rec = json.loads(Path(args.record).read_text(encoding="utf-8"))
-            old = stale(rec.get("open", []), args.now)
-            for o in old:
-                print(f"error: range {range_id(o['base'], o['head'])} (counts {o['counts']}) has been open since "
-                      f"{o['since']}: more than {MAX_AGE_DAYS} days without a weekly run measuring it", file=sys.stderr)
-            print(f"compared: open ranges {len(rec.get('open', []))}, older than {MAX_AGE_DAYS} days {len(old)}")
-            return 1 if old else 0
+            began = read_start(Path(args.start))
+            if began is None:
+                raise RecordError(f"{Path(args.start).name} is not there: a debt row is checked against the starting point")
+            errors, line = age(rec.get("open", []), args.now, read_debt(Path(args.debt), began[0]))
+            for e in errors:
+                print(f"error: {e}", file=sys.stderr)
+            print(line)
+            return 1 if errors else 0
         runs = json.loads(Path(args.runs).read_text(encoding="utf-8"))
         if args.cmd == "base":
             sha, why, run = pick(runs)

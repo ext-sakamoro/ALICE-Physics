@@ -1,0 +1,6 @@
+# The dated debt of the mutation testing (scripts/mutants_nightly.py, read_debt / age): at most one row,
+# `<base><TAB><head><TAB><until><TAB><reason>`. An open range inside base..head is not red for its age before
+# `until`; past `until` the row itself is red. `until` is a UTC time, or `pending pass-2 cost` (red after
+# 2026-12-12T14:59:59Z). The base is the committed starting point (scripts/mutants-anchor.txt). Changed only by a
+# reviewed landing; the debt is paid by removing the row.
+e3cbe0f5e5887c5cd1dd55e52f14e880d68564b0	9c755c7e355332d27e50c7797bbe04ee0eec3575	pending pass-2 cost	the lines of 2026-11-08 to 2026-11-28 (about 23,400 mutants on the two axes): with every test target of the union selected a mutant takes about 2000 s, so the range cannot be measured within 8 days of being recorded; the date is written once the per-mutant cost with the per-file test selection is measured

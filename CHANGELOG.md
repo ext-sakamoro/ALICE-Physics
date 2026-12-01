@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- CI: 変異試験の経過日数の検査 (`mutants_nightly.py age`、週次の job) は日付つきの負債の表 `scripts/mutants-age-debt.txt` を読む 行は 1 つまでで、出発点 (`scripts/mutants-anchor.txt`) から始まる範囲 base..head・期限・理由を持つ 開いた範囲がその中にあれば (git の祖先関係で判定) 期限までは 8 日の上限で赤にしない 期限を過ぎると行そのものが赤になる (中の範囲が閉じたかどうかに依らないので、記録の無い部分も期限で縛る) 期限は UTC の時刻か `pending pass-2 cost` で、後者は 2026-12-12 23:59 JST を過ぎると赤 8 日の上限 (`MAX_AGE_DAYS`) は変えず、表に上限の列は無い 表が無い・形が違う・行が 2 つ以上・checkout に無い commit は error 今の行は 11-08..11-28 の範囲 e3cbe0f5..9c755c7e (2 軸で約 23,400 変異、和の試験で 1 件約 2000 s のため 8 日では測れない) job は全履歴を checkout する
 - CI: ALICE-Law の固定 (`.github/shared-files-pin`、`.github/g11-table-pin`) を 101363ed に進めた 共有の試験 `scripts/test_shared_files.py` はその版の写しになり、宣言する最小の ALICE-Law より古い固定を拒否する `alice-law-conformance.toml` が名指す版も同じ版にした
 - CI: 生成物の一括検査 (`python3 scripts/ledgers.py --check`、full preflight と同じ行) を ci.yml の job `ledgers` で実行する これまで一括検査は preflight だけが走らせ、CI は各台帳を別々に見ていた job は aarch64 Linux (公開 API の snapshot を作る環境) で、SCIP の索引と公開 API の描画の両方の道具を入れる 道具の pin (nightly と cargo-public-api の版) は `scripts/ledgers.py` の 1 か所に置き、job は `--pins` から読む workflow に残る同じ literal は `scripts/test_ledgers.py` が照合する 一括検査は、列挙した file と検査をすべて比較しなければ失敗する (`--allow-missing-tools` の時を除く) pin と違う版の cargo-public-api が入っている時は「道具が無い」でなく誤りとして報告する
 - `scripts/preflight.sh`: 手元だけで走らせる 2 行 (`binding_interpreter.py`、`affected_tests.py --run`) に `# local-only:` と理由を付けた 前者はその機の interpreter を選ぶ step、後者は手元の差分から試験を選ぶ `--fast` の近道で、CI は全 suite を走らせる

@@ -667,6 +667,152 @@ class Age(unittest.TestCase):
         self.assertEqual(rec["stale"], [f"{'b' * 12}..{'c' * 12}"])
 
 
+class Debt(unittest.TestCase):
+    """the dated debt row: the ranges inside it are not red for their age before its date, the row is red after"""
+    REASON = "the lines of a fortnight that cannot be measured within 8 days at the measured per-mutant cost"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.repo = Path(cls.tmp.name) / "r"
+        cls.repo.mkdir()
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(cls.repo)]
+        subprocess.run([*git, "init", "-q"], check=True)
+        cls.c = []
+        for k in range(6):   # c0 (the starting point) .. c5, one line of history
+            subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", f"c{k}"], check=True)
+            cls.c.append(subprocess.run([*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip())
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def anc(self, a: str, b: str) -> bool:
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            return mn.git_ancestor(a, b)
+        finally:
+            os.chdir(cwd)
+
+    def row(self, until: str = mn.PENDING, head: int = 3) -> dict:
+        return {"base": self.c[0], "head": self.c[head], "until": until, "reason": self.REASON}
+
+    def rng(self, base: int, head: int, since: str = "2026-11-27T20:42:16Z") -> dict:
+        return {"base": self.c[base], "head": self.c[head], "counts": {"default": 9, "features": 9}, "since": since}
+
+    def table(self, *lines: str) -> Path:
+        self.__class__.made = getattr(self.__class__, "made", 0) + 1
+        p = Path(self.tmp.name) / f"debt-{self.made}.txt"
+        p.write_text("# a comment\n" + "".join(ln + "\n" for ln in lines), encoding="utf-8")
+        return p
+
+    def test_the_limit_stays_eight_days(self):
+        self.assertEqual(mn.MAX_AGE_DAYS, 8)
+        self.assertEqual(mn.PENDING_UNTIL, "2026-12-12T14:59:59Z")
+
+    def test_a_declared_range_is_not_red_before_the_date(self):
+        for row in (self.row(), self.row("2026-12-20T00:00:00Z")):
+            errors, line = mn.age([self.rng(0, 1), self.rng(1, 3)], "2026-12-06T00:00:00Z", [row], self.anc)
+            self.assertEqual(errors, [], row)
+            self.assertIn("older than 8 days 2, held by the debt row 2, debt rows 1", line)
+
+    def test_a_dated_row_is_red_after_its_date_and_its_ranges_with_it(self):
+        row = self.row("2026-12-10T00:00:00Z")
+        self.assertEqual(mn.age([self.rng(0, 1)], "2026-12-10T00:00:00Z", [row], self.anc)[0], [])
+        errors, line = mn.age([self.rng(0, 1)], "2026-12-10T00:00:01Z", [row], self.anc)
+        self.assertEqual(len(errors), 2, errors)
+        self.assertIn("past its date: it was due 2026-12-10T00:00:00Z", errors[0])
+        self.assertIn("inside the debt row, which is past its date", errors[1])
+        self.assertIn("held by the debt row 0", line)
+
+    def test_the_row_is_red_after_its_date_with_no_range_open(self):
+        # the part no record names has no clock: the row's own date holds it
+        errors, _ = mn.age([], "2026-12-10T00:00:01Z", [self.row("2026-12-10T00:00:00Z")], self.anc)
+        self.assertEqual(len(errors), 1)
+
+    def test_pending_is_red_after_the_backstop(self):
+        self.assertEqual(mn.age([self.rng(0, 1)], "2026-12-12T14:59:59Z", [self.row()], self.anc)[0], [])
+        errors, _ = mn.age([self.rng(0, 1)], "2026-12-12T15:00:00Z", [self.row()], self.anc)
+        self.assertIn("is still 'pending pass-2 cost' after 2026-12-12T14:59:59Z", errors[0])
+        self.assertEqual(len(errors), 2)
+
+    def test_an_undeclared_range_stays_red(self):
+        # after the row's head, and one that runs past it: neither is inside the row
+        for o in (self.rng(3, 5), self.rng(2, 4)):
+            errors, line = mn.age([o], "2026-12-06T00:00:00Z", [self.row()], self.anc)
+            self.assertEqual(len(errors), 1, o)
+            self.assertIn("more than 8 days without a weekly run measuring it", errors[0])
+            self.assertNotIn("debt row", errors[0])
+            self.assertIn("held by the debt row 0", line)
+        # and with no row every old range is red, as before the table
+        self.assertEqual(len(mn.age([self.rng(0, 1)], "2026-12-06T00:00:00Z", [], self.anc)[0]), 1)
+
+    def test_a_young_range_is_not_red_with_or_without_the_row(self):
+        young = self.rng(0, 1, since="2026-12-01T00:00:00Z")
+        self.assertEqual(mn.age([young], "2026-12-06T00:00:00Z", [], self.anc)[0], [])
+
+    def test_a_widened_limit_or_a_reshaped_row_is_refused(self):
+        c0, c3, c4 = self.c[0], self.c[3], self.c[4]
+        refused = {
+            "a column for a limit": f"{c0}\t{c3}\t{mn.PENDING}\t30\t{self.REASON}",
+            "a row that does not start at the starting point": f"{self.c[1]}\t{c3}\t{mn.PENDING}\t{self.REASON}",
+            "a second row": f"{c0}\t{c3}\t{mn.PENDING}\t{self.REASON}\n{c0}\t{c4}\t{mn.PENDING}\t{self.REASON}",
+            "an until that is not a time": f"{c0}\t{c3}\tnext week\t{self.REASON}",
+            "a short reason": f"{c0}\t{c3}\t{mn.PENDING}\tbecause",
+            "an empty range": f"{c0}\t{c0}\t{mn.PENDING}\t{self.REASON}",
+        }
+        for what, line in refused.items():
+            with self.assertRaises(mn.RecordError, msg=what):
+                mn.read_debt(self.table(line), c0)
+        with self.assertRaises(mn.RecordError, msg="no table"):
+            mn.read_debt(Path(self.tmp.name) / "none.txt", c0)
+        self.assertEqual(mn.read_debt(self.table(), c0), [])
+        got = mn.read_debt(self.table(f"{c0}\t{c3}\t2026-12-20T00:00:00Z\t{self.REASON}"), c0)
+        self.assertEqual(got, [{"base": c0, "head": c3, "until": "2026-12-20T00:00:00Z", "reason": self.REASON}])
+
+    def test_a_backwards_row_or_a_commit_the_checkout_lacks_is_an_error(self):
+        with self.assertRaises(mn.RecordError):
+            mn.age([], "2026-12-06T00:00:00Z", [{**self.row(), "base": self.c[3], "head": self.c[1]}], self.anc)
+        with self.assertRaises(mn.RecordError) as e:
+            mn.age([], "2026-12-06T00:00:00Z", [{**self.row(), "head": "f" * 40}], self.anc)
+        self.assertIn("fetch-depth 0", str(e.exception))
+
+    def test_the_age_command_reads_the_table(self):
+        rec = Path(self.tmp.name) / "rec.json"
+        rec.write_text(json.dumps({"open": [self.rng(0, 1)]}), encoding="utf-8")
+        start = Path(self.tmp.name) / "start.txt"
+        start.write_text(f"{self.c[0]}\tthe head of a weekly run that measured every planned mutant of its core\n", encoding="utf-8")
+        argv = ["age", "--record", str(rec), "--start", str(start)]
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            for now, table, want in (
+                    ("2026-12-06T00:00:00Z", self.table(f"{self.c[0]}\t{self.c[3]}\t{mn.PENDING}\t{self.REASON}"), 0),
+                    ("2026-12-13T00:00:00Z", self.table(f"{self.c[0]}\t{self.c[3]}\t{mn.PENDING}\t{self.REASON}"), 1),
+                    ("2026-12-06T00:00:00Z", self.table(), 1),
+                    ("2026-12-06T00:00:00Z", self.table(f"{self.c[0]}\t{'f' * 40}\t{mn.PENDING}\t{self.REASON}"), mn.ERROR)):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = mn.main([*argv, "--now", now, "--debt", str(table)])
+                self.assertEqual(code, want, (now, table.read_text(), err.getvalue()))
+        finally:
+            os.chdir(cwd)
+
+    def test_the_committed_table_holds_the_declared_range_from_the_starting_point(self):
+        start = mn.read_start(mn.START_FILE)
+        rows = mn.read_debt(mn.DEBT_FILE, start[0])
+        self.assertEqual([(r["base"], r["head"]) for r in rows],
+                         [("e3cbe0f5e5887c5cd1dd55e52f14e880d68564b0", "9c755c7e355332d27e50c7797bbe04ee0eec3575")])
+
+    def test_the_age_job_checks_the_full_history_out(self):
+        text = Workflow.TEXT
+        job = text[text.index("  mutants-accounted-age:\n"):text.index("\n  mutants:\n")]
+        self.assertIn("      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n", job)
+        self.assertIn("python3 scripts/mutants_nightly.py age --record mutants-record.json --now ", job)
+        self.assertNotIn("--debt", job)
+
+
 class Per(unittest.TestCase):
     """The shard size comes from the unmutated baseline of the night, not from a constant."""
 
@@ -768,6 +914,12 @@ class Cli(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = mn.main(list(argv))
         return code, out.getvalue(), err.getvalue()
+
+    def no_debt(self) -> str:
+        """an empty debt table (the committed one names commits of this repository's history)"""
+        p = self.d / "debt.txt"
+        p.write_text("# no debt\n", encoding="utf-8")
+        return str(p)
 
     def runs(self, runs: list[dict]) -> str:
         p = self.d / "runs.json"
@@ -973,9 +1125,9 @@ class Cli(unittest.TestCase):
         self.assertIn(f"deferred: range {mn.range_id(B, C)} (120 jobs) does not fit this week's matrix of 256 entries", out)
         self.assertEqual(len(rec["open"]), 3)
         # a deferred range past the age limit turns the age job red, deferred or not
-        self.assertEqual(self.run_cli("age", "--record", str(self.d / "r.json"), "--now", "2026-11-22T18:00:00Z")[0], 1)
-        code, out, err = self.run_cli("age", "--record", str(self.d / "r.json"), "--now", "2026-11-20T18:00:00Z")
-        self.assertEqual((code, out), (0, "compared: open ranges 3, older than 8 days 0\n"))
+        self.assertEqual(self.run_cli("age", "--debt", self.no_debt(), "--record", str(self.d / "r.json"), "--now", "2026-11-22T18:00:00Z")[0], 1)
+        code, out, err = self.run_cli("age", "--debt", self.no_debt(), "--record", str(self.d / "r.json"), "--now", "2026-11-20T18:00:00Z")
+        self.assertEqual((code, out), (0, "compared: open ranges 3, older than 8 days 0, held by the debt row 0, debt rows 0\n"))
         # a weekly plan with an open range no matrix holds: written without it, exit 5 with the range named
         huge = night(4, 15, D, "e" * 40, counts=big)
         huge["record"]["open"][-1]["counts"] = {"default": 12900, "features": 12900}
@@ -1010,12 +1162,12 @@ class Cli(unittest.TestCase):
                                     "--out-record", str(self.d / "r.json"), "--out-matrix", str(self.d / "m.json"))
         self.assertEqual(code, 0)
         self.assertEqual(len(json.loads((self.d / "m.json").read_text())["include"]), 84)
-        code, out, err = self.run_cli("age", "--record", str(self.d / "r.json"), "--now", "2026-11-22T18:00:00Z")
+        code, out, err = self.run_cli("age", "--debt", self.no_debt(), "--record", str(self.d / "r.json"), "--now", "2026-11-22T18:00:00Z")
         self.assertEqual(code, 1)
         self.assertIn("open since 2026-11-10T22:00:00Z", err)
         self.assertIn("open ranges 1, older than 8 days 1", out)
-        code, out, _ = self.run_cli("age", "--record", str(self.d / "r.json"), "--now", "2026-11-15T18:00:00Z")
-        self.assertEqual((code, out.strip()), (0, "compared: open ranges 1, older than 8 days 0"))
+        code, out, _ = self.run_cli("age", "--debt", self.no_debt(), "--record", str(self.d / "r.json"), "--now", "2026-11-15T18:00:00Z")
+        self.assertEqual((code, out.strip()), (0, "compared: open ranges 1, older than 8 days 0, held by the debt row 0, debt rows 0"))
 
 
 class Listing(unittest.TestCase):
