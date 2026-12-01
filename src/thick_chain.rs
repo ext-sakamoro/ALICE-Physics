@@ -804,9 +804,12 @@ enum WallsHeld {
 ///   falls along it, nothing bounds `q`: no such multipliers exist (the walls ask for what
 ///   no push gives), and [`WallsHeld::NoPush`] is returned.
 ///
-/// Every step lowers `q`, so no set of rows comes twice and the search ends; it ends with
-/// the conditions met whenever multipliers that meet them exist. At most `turns` solves
-/// are made: with no end by then, [`WallsHeld::OutOfTurns`] is returned. Either way the
+/// In exact arithmetic the search ends: each row held lowers `q`, and a row let go may
+/// move nothing (a held multiplier already at zero) but leaves fewer rows held, so no
+/// set of rows held comes twice; it ends with the conditions met whenever multipliers
+/// that meet them exist. With the rounding of the solves the bound is `turns`: at most
+/// that many solves are made, and with no end by then [`WallsHeld::OutOfTurns`] is
+/// returned. Either way the
 /// multipliers so far come with it, none below zero (the caller counts it; the next pass
 /// starts from where that step leaves the chain).
 fn hold_walls(
