@@ -1,6 +1,6 @@
 [package]
 name = "alice-physics"
-version = "4.0.0"
+version = "5.0.0"
 edition = "2021"
 resolver = "3"
 authors = ["Moroya Sakamoto"]
@@ -41,7 +41,7 @@ analytics = ["alice_physics_core/analytics"]
 mpm2d = ["alice_physics_core/mpm2d"]
 
 [dependencies]
-alice_physics_core = { package = "alice-physics-core", path = "../..", version = "=4.0.0", default-features = false }
+alice_physics_core = { package = "alice-physics-core", path = "../..", version = "=5.0.0", default-features = false }
 
 [package.metadata.docs.rs]
 features = ["std", "simd", "parallel", "ffi", "gpu-solver-bridge"]
