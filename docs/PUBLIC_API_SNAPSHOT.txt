@@ -20484,7 +20484,7 @@ impl core::marker::Unpin for alice_physics_core::thick_chain::ThickChainBend
 impl core::marker::UnsafeUnpin for alice_physics_core::thick_chain::ThickChainBend
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::thick_chain::ThickChainBend
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::thick_chain::ThickChainBend
-pub enum alice_physics_core::thick_chain::ThickChainError
+#[non_exhaustive] pub enum alice_physics_core::thick_chain::ThickChainError
 pub alice_physics_core::thick_chain::ThickChainError::Degenerate
 pub alice_physics_core::thick_chain::ThickChainError::Degenerate::link: usize
 pub alice_physics_core::thick_chain::ThickChainError::Field
@@ -20492,12 +20492,16 @@ pub alice_physics_core::thick_chain::ThickChainError::Field::link: usize
 pub alice_physics_core::thick_chain::ThickChainError::Folded
 pub alice_physics_core::thick_chain::ThickChainError::Folded::joint: usize
 pub alice_physics_core::thick_chain::ThickChainError::Invalid(&'static str)
+pub alice_physics_core::thick_chain::ThickChainError::Pinched
+pub alice_physics_core::thick_chain::ThickChainError::Pinched::link: usize
 pub alice_physics_core::thick_chain::ThickChainError::Stretched
 pub alice_physics_core::thick_chain::ThickChainError::Stretched::link: usize
 pub alice_physics_core::thick_chain::ThickChainError::TooFast
 pub alice_physics_core::thick_chain::ThickChainError::TooFast::particle: usize
 pub alice_physics_core::thick_chain::ThickChainError::TooStiff
 pub alice_physics_core::thick_chain::ThickChainError::TooStiff::link: usize
+pub alice_physics_core::thick_chain::ThickChainError::WallsUnsettled
+pub alice_physics_core::thick_chain::ThickChainError::WallsUnsettled::link: usize
 impl core::clone::Clone for alice_physics_core::thick_chain::ThickChainError
 pub fn alice_physics_core::thick_chain::ThickChainError::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::thick_chain::ThickChainError
