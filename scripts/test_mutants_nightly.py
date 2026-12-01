@@ -805,6 +805,48 @@ class Debt(unittest.TestCase):
         self.assertEqual([(r["base"], r["head"]) for r in rows],
                          [("e3cbe0f5e5887c5cd1dd55e52f14e880d68564b0", "9c755c7e355332d27e50c7797bbe04ee0eec3575")])
 
+    def test_a_base_inside_the_row_moves_to_its_head_and_one_at_or_after_it_is_kept(self):
+        c, row = self.c, self.row()
+        for inside in (0, 1, 2):
+            base, moved = mn.debt_floor(c[inside], [row], self.anc)
+            self.assertEqual(base, row["head"], inside)   # the row's head is the nights' base: no gap, no overlap
+            self.assertIn(f"to the head of the debt row {mn.range_id(c[0], c[3])}", moved)
+        for after in (3, 4, 5):
+            self.assertEqual(mn.debt_floor(c[after], [row], self.anc), (c[after], None))
+        self.assertEqual(mn.debt_floor(c[1], [], self.anc), (c[1], None))
+
+    def test_a_base_before_the_row_is_a_gap_and_an_error(self):
+        row = {**self.row(head=4), "base": self.c[2]}
+        with self.assertRaises(mn.RecordError) as e:
+            mn.debt_floor(self.c[1], [row], self.anc)
+        self.assertIn("would be in no night's diff and not in the debt row", str(e.exception))
+
+    def test_the_base_and_anchor_commands_move_a_base_inside_the_row(self):
+        start = Path(self.tmp.name) / "start-b.txt"
+        start.write_text(f"{self.c[0]}\tthe head of a weekly run that measured every planned mutant of its core\n", encoding="utf-8")
+        table = self.table(f"{self.c[0]}\t{self.c[3]}\t{mn.PENDING}\t{self.REASON}")
+        runs = Path(self.tmp.name) / "runs.json"
+        cwd = os.getcwd()
+        os.chdir(self.repo)
+        try:
+            for picked, want in ((1, 3), (4, 4)):
+                runs.write_text(json.dumps([night(1, 18, self.c[0], self.c[picked])]), encoding="utf-8")
+                for cmd in ("base", "anchor"):
+                    out, err = io.StringIO(), io.StringIO()
+                    with redirect_stdout(out), redirect_stderr(err):
+                        code = mn.main([cmd, "--runs", str(runs), "--start", str(start), "--debt", str(table)])
+                    self.assertEqual((code, out.getvalue().split("\n")[0]), (0, self.c[want]), (cmd, picked, err.getvalue()))
+                    self.assertEqual("moved from" in err.getvalue(), picked != want, cmd)
+        finally:
+            os.chdir(cwd)
+
+    def test_the_debt_row_head_is_the_base_the_nights_read_from_the_plan_step(self):
+        text = Workflow.TEXT
+        self.assertIn("picked=$(python3 scripts/mutants_nightly.py base --runs /tmp/runs.json 2> /tmp/why)", text)
+        self.assertIn("anchor=$(python3 scripts/mutants_nightly.py anchor --runs /tmp/runs.json 2> /tmp/why)", text)
+        plan = text[text.index("  mutants-plan:\n"):text.index("  mutants-accounted-age:\n")]
+        self.assertIn("      - uses: actions/checkout@v5\n        with:\n          fetch-depth: 0\n", plan)
+
     def test_the_age_job_checks_the_full_history_out(self):
         text = Workflow.TEXT
         job = text[text.index("  mutants-accounted-age:\n"):text.index("\n  mutants:\n")]
@@ -994,32 +1036,32 @@ class Cli(unittest.TestCase):
         self.assertEqual(len(matrix["include"]), 10)
 
     def test_base_prints_the_sha_and_fails_with_the_reason_when_no_record_gives_one(self):
-        code, out, err = self.run_cli("base", "--runs", self.runs([night(1, 18, A, B)]))
+        code, out, err = self.run_cli("base", "--debt", self.no_debt(), "--runs", self.runs([night(1, 18, A, B)]))
         self.assertEqual((code, out), (0, f"{B}\n1\n"), "the sha, then the run whose record gave it")
         for runs in ([cancelled(1, 18, B)], [by_the_clock(2, 19, C, D)], []):
-            code, out, err = self.run_cli("base", "--runs", self.runs(runs))
+            code, out, err = self.run_cli("base", "--debt", self.no_debt(), "--runs", self.runs(runs))
             self.assertEqual((code, out), (mn.NO_BASE, "\n"))
             self.assertIn("error: no nightly run in the window measured", err)
         self.assertNotIn(mn.NO_BASE, (0, mn.ERROR, mn.OVER_CAP))
 
     def test_anchor_prints_the_last_trusted_head_and_fails_without_one(self):
         none = str(self.d / "no-such-file.txt")
-        code, out, err = self.run_cli("anchor", "--runs", self.runs([night(1, 12, A, B), by_the_clock(2, 19, C, D)]), "--start", none)
+        code, out, err = self.run_cli("anchor", "--debt", self.no_debt(), "--runs", self.runs([night(1, 12, A, B), by_the_clock(2, 19, C, D)]), "--start", none)
         self.assertEqual((code, out), (0, B + "\n"))
-        code, out, err = self.run_cli("anchor", "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", none)
+        code, out, err = self.run_cli("anchor", "--debt", self.no_debt(), "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", none)
         self.assertEqual((code, out), (mn.NO_BASE, "\n"))
         self.assertIn("error: no nightly run in the window measured", err)
         self.assertIn("no-such-file.txt is not there", err)
         start = self.d / "start.txt"
         start.write_text(f"{A}\tthe head of the weekly run 1 whose every planned core mutant has an outcome\n", encoding="utf-8")
-        code, out, err = self.run_cli("anchor", "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", str(start))
+        code, out, err = self.run_cli("anchor", "--debt", self.no_debt(), "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", str(start))
         self.assertEqual((code, out), (0, A + "\n"))
         self.assertIn("the committed starting point (start.txt: ", err)
         start.write_text("not a commit\n", encoding="utf-8")
-        code, out, err = self.run_cli("anchor", "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", str(start))
+        code, out, err = self.run_cli("anchor", "--debt", self.no_debt(), "--runs", self.runs([by_the_clock(2, 19, C, D)]), "--start", str(start))
         self.assertEqual((code, out), (mn.ERROR, ""))
         # without --start the repository's own file is the one read
-        code, out, err = self.run_cli("anchor", "--runs", self.runs([by_the_clock(2, 19, C, D)]))
+        code, out, err = self.run_cli("anchor", "--debt", self.no_debt(), "--runs", self.runs([by_the_clock(2, 19, C, D)]))
         self.assertEqual((code, out), (0, mn.read_start(mn.START_FILE)[0] + "\n"))
 
     def test_a_nightly_plan_that_names_no_run_for_its_base_is_refused(self):
@@ -1048,7 +1090,7 @@ class Cli(unittest.TestCase):
         # the record is read back as the base of the next night and as an open range of the weekly plan
         run = {"id": 7, "head_sha": C, "created_at": "2026-11-19T22:00:00Z", "conclusion": "success", "jobs": [],
                "record": rec, "record_error": None}
-        self.assertEqual(self.run_cli("base", "--runs", self.runs([earlier, run]))[:2], (0, f"{C}\n7\n"))
+        self.assertEqual(self.run_cli("base", "--debt", self.no_debt(), "--runs", self.runs([earlier, run]))[:2], (0, f"{C}\n7\n"))
         code, out, err, wrec, wmatrix = self.weekly_cli(*CORE_ARGS, runs=[earlier, run])
         self.assertEqual(code, 0)
         self.assertEqual([(t["base"], t["head"]) for t in wrec["taken"]], [(A, B), (B, C)])
@@ -1077,7 +1119,7 @@ class Cli(unittest.TestCase):
         bad = cancelled(3, 18, C)
         bad["record_error"] = "its record artifact is not readable (x)"
         self.assertEqual(self.plan([bad], 10, 10)[0], mn.ERROR)
-        self.assertEqual(self.run_cli("base", "--runs", self.runs([bad]))[0], mn.ERROR)
+        self.assertEqual(self.run_cli("base", "--debt", self.no_debt(), "--runs", self.runs([bad]))[0], mn.ERROR)
         code, _, err = self.run_cli("weekly", "--runs", self.runs([bad]), "--head", D, "--now", "2026-11-22T18:00:00Z", *CORE_ARGS,
                                     "--out-record", str(self.d / "r.json"), "--out-matrix", str(self.d / "m.json"))
         self.assertEqual(code, mn.ERROR)

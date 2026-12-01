@@ -32,6 +32,10 @@ holds those lines, and ends red (exit 6 of `gaps`, a step of its own after the r
 record left the window (run 45733166591 of 11-26: 29 runs read, 7 with a record). The red ends by itself the
 night a later record becomes the base. A run read without its event is an error, never "no gap".
 
+A base inside the dated debt row (scripts/mutants-age-debt.txt, `debt_floor`) moves to the row's head: the
+lines up to it are the debt, held to the row's date by the age job, and the nights measure the lines after it.
+The `anchor` a range is set aside from moves the same way. A base before the row's base is an error.
+
 A night's record is trusted as a base only when its own base came from a record (`base_from`) and it names
 the run that gave it (`base_run`; a record from before that field is read by the `run N` its `base_reason`
 starts with): one planned on a base by the clock is passed over, so is one that names no run, and so is one
@@ -466,6 +470,22 @@ def debt_due(row: dict, now: str) -> str | None:
     return None
 
 
+def debt_floor(sha: str, rows: list[dict], ancestor=git_ancestor) -> tuple[str, str | None]:
+    """(the base of a night's diff, what the debt row did to it): a base inside the debt row moves to the row's
+    head, so the nights measure the lines after it while the lines in it are the dated debt; the debt row and the
+    nights' diffs then meet at that head, with no gap and no overlap. A base at or after the row's head is kept.
+    A base that is not after the row's base would leave the lines between it and the row in no range: an error."""
+    for row in rows:
+        if ancestor(row["head"], sha):
+            return sha, None
+        if not ancestor(row["base"], sha):
+            raise RecordError(f"the base {sha[:12]} is not after the debt row's base {row['base'][:12]}: the lines "
+                              f"between them would be in no night's diff and not in the debt row")
+        return row["head"], (f"moved from {sha[:12]} to the head of the debt row {range_id(row['base'], row['head'])} "
+                             f"(scripts/{DEBT_FILE.name}): the lines up to it are the dated debt")
+    return sha, None
+
+
 def age(ranges: list[dict], now: str, rows: list[dict], ancestor=git_ancestor) -> tuple[list[str], str]:
     """(the error lines, the line of what was compared) of the age job"""
     errors = []
@@ -713,9 +733,12 @@ def main(argv: list[str] | None = None) -> int:
     f.add_argument("--out", required=True)
     b = sub.add_parser("base")
     b.add_argument("--runs", required=True)
+    b.add_argument("--start", default=str(START_FILE), help="the committed starting point a debt row begins at")
     an = sub.add_parser("anchor", help="the last trusted head: where a range set aside may start (or before it)")
     an.add_argument("--runs", required=True)
     an.add_argument("--start", default=str(START_FILE), help="the committed starting point, read when the window gives none")
+    for x in (b, an):
+        x.add_argument("--debt", default=str(DEBT_FILE), help="the debt table: a base inside its row moves to the row's head")
     g = sub.add_parser("gaps", help="the scheduled runs since tonight's base that left no record")
     g.add_argument("--runs", required=True)
     p = sub.add_parser("plan")
@@ -792,8 +815,14 @@ def main(argv: list[str] | None = None) -> int:
             print(line)
             return 1 if errors else 0
         runs = json.loads(Path(args.runs).read_text(encoding="utf-8"))
+        if args.cmd in ("base", "anchor"):
+            began = read_start(Path(args.start))
+            rows = read_debt(Path(args.debt), began[0]) if began else []
         if args.cmd == "base":
             sha, why, run = pick(runs)
+            if sha:
+                sha, moved = debt_floor(sha, rows)
+                why = f"{why}; {moved}" if moved else why
             print(sha or "")
             if sha:
                 print(run)
@@ -801,6 +830,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if sha else NO_BASE
         if args.cmd == "anchor":
             sha, why = anchor(runs, Path(args.start))
+            if sha:
+                sha, moved = debt_floor(sha, rows)
+                why = f"{why}; {moved}" if moved else why
             print(sha or "")
             print(why if sha else f"error: {why}", file=sys.stderr)
             return 0 if sha else NO_BASE
