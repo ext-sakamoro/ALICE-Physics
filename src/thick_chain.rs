@@ -214,9 +214,11 @@
 //!   particles to). The walls' constraints are held from within that depth, and a chain
 //!   that starts a substep with a sample deeper was put there, not brought there: it is
 //!   refused ([`ThickChainError::Invalid`] of `"walls"`), as is a substep one of whose
-//!   passes cannot settle the walls ([`ThickChainError::TooStiff`]: no part of the pass's
-//!   step could be taken with a constraint held, or the set of constraints was not found
-//!   in its turns); a refused substep leaves the chain as it was.
+//!   passes cannot settle the walls ([`ThickChainError::WallsUnsettled`]: no part of the
+//!   pass's step could be taken with a constraint held, or the search for the walls'
+//!   multipliers did not end in its solves) or one in which the walls ask for what no push
+//!   gives ([`ThickChainError::Pinched`]: no multipliers exist); a refused substep leaves
+//!   the chain as it was.
 //!   Known limit: past that depth the passes are not shown to settle. Measured with the
 //!   refusal off: 8 mm in settles in every case (8.8·10⁻⁹ m or less from the minimum, no
 //!   step halved); 16 mm in settles for the arc of radius 0.1 m (1.5·10⁻⁸ m after 64
@@ -886,6 +888,7 @@ pub enum ThickChainBend {
 
 /// Why a chain cannot be made or stepped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ThickChainError {
     /// An argument out of its range (the one named)
     Invalid(&'static str),
@@ -904,12 +907,26 @@ pub enum ThickChainError {
         /// The particle index
         particle: usize,
     },
-    /// A link is too stiff for the substep at its most halvings; or, with a bending law
-    /// between walls, the passes did not settle the walls on it: no part of a pass's step
-    /// could be taken with a wall's constraint held, or no set of the walls' constraints
-    /// without a pull and without one left short was found
+    /// A link (its stretch) or a joint (its bending) is too stiff for the substep at its
+    /// most halvings
     TooStiff {
-        /// The link index
+        /// The link index (for a joint: the index of the particle its two links share)
+        link: usize,
+    },
+    /// With a bending law between walls, the passes did not settle the walls: no part of a
+    /// pass's step could be taken with a wall's constraint held, or the search for the
+    /// walls' multipliers did not end within the solves allowed
+    WallsUnsettled {
+        /// The first link a wall's constraint is held on
+        link: usize,
+    },
+    /// With a bending law between walls, the walls ask of the chain what no push gives:
+    /// no multipliers without a pull leave every sample within reach out of its wall to
+    /// the first order. One link between two walls is not it (stretched it is thinner, and
+    /// gives way); two links of a chain held at both ends, one pressed from below and the
+    /// other from above, are (what thins one thickens the other)
+    Pinched {
+        /// The first link a wall's constraint is held on
         link: usize,
     },
     /// The distance field gave a value that is not a number at a sample of the link
@@ -2125,9 +2142,9 @@ impl ThickChain {
     /// ([`rows_to_add`]: the shortest first), and the system is solved again, until the
     /// step leaves no sample within reach short. So the step is one the walls allow to the
     /// first order for every sample the merit reads, not only for those already at a wall.
-    /// Returns the step, per sample its multiplier (zero when not held), and whether the
-    /// set of rows held was found ([`hold_walls`], and the rows added within their
-    /// rounds: one a sample within reach and one more).
+    /// Returns the step, per sample its multiplier (zero when not held), and how the search
+    /// for the multipliers ended ([`hold_walls`]; rows still to add after their rounds, one a
+    /// sample within reach and one more, count as out of solves).
     fn step_between(
         &self,
         band: &[[Fix128; BAND + 1]],
@@ -2136,7 +2153,7 @@ impl ThickChain {
         leaning: &[WallRow],
         leans: &[Lean],
         field: &dyn SdfQuery,
-    ) -> Option<(Vec<Fix128>, Vec<Fix128>, bool)> {
+    ) -> Option<(Vec<Fix128>, Vec<Fix128>, WallsHeld)> {
         let mut multipliers = vec![Fix128::ZERO; leans.len()];
         let fixed =
             |w: &WallRow| self.inv_mass[w.link].is_zero() && self.inv_mass[w.link + 1].is_zero();
@@ -2173,7 +2190,7 @@ impl ThickChain {
         let mut slopes: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
         let mut moved: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
         let mut step = free.to_vec();
-        let mut settled = true;
+        let mut settled = WallsHeld::Found;
         let rounds = leaning.len() + 1;
         for round in 0..=rounds {
             for &n in &held[slopes.len()..] {
@@ -2202,7 +2219,7 @@ impl ThickChain {
                 let slack: Vec<Fix128> = held.iter().map(|&n| units(leaning[n].fine)).collect();
                 let turns = wall_turns(m).min(self.wall_turns_most);
                 let (weights, found) = hold_walls(&matrix, &wanted, &slack, turns);
-                settled = found == WallsHeld::Found;
+                settled = found;
                 for i in 0..m {
                     if weights[i].is_zero() {
                         continue;
@@ -2213,7 +2230,7 @@ impl ThickChain {
                     }
                 }
             }
-            if !settled {
+            if settled != WallsHeld::Found {
                 break;
             }
             // what the step leaves of every sample within reach that has no row yet
@@ -2236,13 +2253,13 @@ impl ThickChain {
             }
             if round == rounds {
                 // more rounds than samples: no set of rows was found
-                settled = false;
+                settled = WallsHeld::OutOfTurns;
                 break;
             }
             held.extend(add);
         }
         #[cfg(test)]
-        if settled {
+        if settled == WallsHeld::Found {
             let (mut pressed, mut least) = (0, Fix128::ZERO);
             let (mut shortest, mut furthest) = (Fix128::ONE, Fix128::ZERO);
             for (n, wall) in leaning.iter().enumerate() {
@@ -2317,13 +2334,19 @@ impl ThickChain {
             .iter()
             .find(|w| w.value < Fix128::ZERO || leans[w.sample].held > Fix128::ZERO)
             .map(|w| w.link);
-        if !settled {
-            // no set of rows without a pull and without a row left short was found in the
-            // turns allowed: the substep is refused
-            self.walls_unsettled += 1;
-            return Err(ThickChainError::TooStiff {
-                link: held_on.unwrap_or(0),
-            });
+        // without multipliers the substep is refused: none exist, or the search did not end
+        // in the solves allowed
+        let link = held_on.unwrap_or(0);
+        match settled {
+            WallsHeld::Found => {}
+            WallsHeld::NoPush => {
+                self.walls_unsettled += 1;
+                return Err(ThickChainError::Pinched { link });
+            }
+            WallsHeld::OutOfTurns => {
+                self.walls_unsettled += 1;
+                return Err(ThickChainError::WallsUnsettled { link });
+            }
         }
         // the shortfall's price: above the largest multiplier, of this pass or the last
         let mut most = Fix128::ZERO;
@@ -2348,7 +2371,7 @@ impl ThickChain {
                 // with a wall's constraint held, a pass that can take no part of its step
                 // leaves the chain short of the minimum the walls allow: refused, not kept
                 if let Some(link) = held_on {
-                    return Err(ThickChainError::TooStiff { link });
+                    return Err(ThickChainError::WallsUnsettled { link });
                 }
             }
         }
@@ -4741,6 +4764,25 @@ mod wall_rows_oracle {
         assert_eq!(how, WallsHeld::Found);
         assert_eq!(of(&got), vec![1.0, 1.0]);
         assert!(wall_turns(2) >= 2 && wall_turns(5) >= 5);
+        // and where a held row is let go on the way: S = [[1, 0, 0], [0, 2, 1], [0, 1, 1]],
+        // b = (1/4, 1, 1). The second row is held (1/2), which leaves the third short
+        // (−1/2); the two together are (0, 1): the second's multiplier reaches zero, it is
+        // let go and the third solved alone (1); then the first (1/4). Four solves, the
+        // third of them after the row let go
+        let s = to(&[
+            vec![1.0, 0.0, 0.0],
+            vec![0.0, 2.0, 1.0],
+            vec![0.0, 1.0, 1.0],
+        ]);
+        let wanted = [fx(0.25), fx(1.0), fx(1.0)];
+        for turns in 0..4 {
+            let (got, how) = hold_walls(&s, &wanted, &NONE, turns);
+            assert_eq!(how, WallsHeld::OutOfTurns, "{turns} solve(s)");
+            assert!(got.iter().all(|w| *w >= Fix128::ZERO));
+        }
+        let (got, how) = hold_walls(&s, &wanted, &NONE, 4);
+        assert_eq!(how, WallsHeld::Found);
+        assert_eq!(of(&got), vec![0.25, 0.0, 1.0]);
     }
 
     #[test]
@@ -5009,6 +5051,112 @@ mod wall_rows_oracle {
         (chain, TwoWalls(wall, floor))
     }
 
+    /// a step under `0.0015 ≤ x ≤ 0.0085` whose top is `y ≥ floor`, and a block over
+    /// `0.0115 ≤ x ≤ 0.0185` whose under side is `y ≤ under`; nothing elsewhere (1 m)
+    struct StepAndBlock {
+        floor: f32,
+        under: f32,
+    }
+
+    impl StepAndBlock {
+        fn over_the_step(x: f32) -> bool {
+            (0.0015..=0.0085).contains(&x)
+        }
+
+        fn under_the_block(x: f32) -> bool {
+            (0.0115..=0.0185).contains(&x)
+        }
+    }
+
+    impl SdfField for StepAndBlock {
+        fn distance(&self, x: f32, y: f32, _z: f32) -> f32 {
+            if Self::over_the_step(x) {
+                y - self.floor
+            } else if Self::under_the_block(x) {
+                self.under - y
+            } else {
+                1.0
+            }
+        }
+
+        fn normal(&self, x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            if Self::under_the_block(x) {
+                (0.0, -1.0, 0.0)
+            } else {
+                (0.0, 1.0, 0.0)
+            }
+        }
+    }
+
+    /// three particles at rest on the line `y = 0` (10 mm apart, radius 20 mm), the first
+    /// and the last fixed, with a step under the middle 7 mm of the first link whose top
+    /// is 1 mm into the discs, and a block over the middle 7 mm of the second link whose
+    /// under side is `into` into them from above (negative: clear of them)
+    fn held_at_both_ends_under_a_block(into: f64) -> (ThickChain, StepAndBlock) {
+        let config = ThickChainConfig {
+            substeps: 1,
+            iterations: 4,
+            gravity: [Fix128::ZERO, Fix128::ZERO],
+            stretch: ThickChainStretch::NeoHookean { shear: fx(6667.0) },
+            drag: Fix128::ZERO,
+            friction: Fix128::ZERO,
+            min_radius: fx(0.01),
+            splits: 0,
+            relaxation: Fix128::ZERO,
+            fit: ThickChainFit::Disc,
+            reach: Fix128::ONE,
+        };
+        let rest: Vec<[Fix128; 2]> = (0..3)
+            .map(|i| [Fix128::from_ratio(i, 100), Fix128::ZERO])
+            .collect();
+        let mut chain = ThickChain::new(config, &rest, fx(RADIUS), fx(1000.0))
+            .expect("a chain")
+            .bending(ThickChainBend::Section)
+            .expect("the law");
+        chain.pin(0);
+        chain.pin(2);
+        let field = StepAndBlock {
+            floor: (-RADIUS + 1.0e-3) as f32,
+            under: (RADIUS - into) as f32,
+        };
+        (chain, field)
+    }
+
+    /// Walls that ask of the chain what no push gives are refused by their own kind of
+    /// refusal. Two links at rest in a line, the chain's two ends fixed: the middle of the
+    /// first link lies on a step 1 mm into it, the middle of the second under a block
+    /// 1.5 mm into it from above.
+    /// A link gives way to a wall by moving off it or by stretching (stretched it is
+    /// thinner), and the one free particle is all that can move: the sample a third along
+    /// the first link is lifted by a third of the particle's rise and thinned by its move
+    /// to the right; the sample a third from the far end of the second link is lowered by
+    /// a third of the particle's fall and thinned by its move to the left. The two ask
+    /// for opposite moves of the one particle, each more than nothing, and no push of the
+    /// two walls gives both.
+    ///
+    /// oracle: the argument above (the two samples' slopes over the free particle's
+    /// coordinates are each other's opposites, and both are short); with the block 1.5 mm
+    /// clear instead, the step alone is met and the substep is taken. (A step under the
+    /// fixed ends as well would be refused too, and rightly: the sample at a fixed end
+    /// gives way only by its own link's thinning, and the two ends' links ask opposite
+    /// moves of the free particle.)
+    #[test]
+    fn walls_that_ask_opposite_moves_of_one_particle_are_refused_as_pinched() {
+        let h = Fix128::from_ratio(1, 960);
+        let (mut chain, field) = held_at_both_ends_under_a_block(1.5e-3);
+        let before = chain.state_digest();
+        let refused = chain.step_in(h, &field, &[]);
+        assert_eq!(refused, Err(ThickChainError::Pinched { link: 0 }));
+        assert_eq!(
+            chain.state_digest(),
+            before,
+            "a refused substep moved the chain"
+        );
+        let (mut chain, field) = held_at_both_ends_under_a_block(-1.5e-3);
+        chain.step_in(h, &field, &[]).expect("the step alone");
+        assert_eq!(chain.walls_unsettled(), 0);
+    }
+
     /// A wall's push can leave a sample short of another wall that the step without walls
     /// would not: the samples within reach are read against the step the walls already
     /// held give, round after round, not against the step without walls. A chain climbs
@@ -5230,7 +5378,7 @@ mod wall_rows_oracle {
         chain.wall_turns_most = 0;
         let refused = chain.step_in(Fix128::from_ratio(1, 960), &wall, &[]);
         assert!(
-            matches!(refused, Err(ThickChainError::TooStiff { link }) if link >= LINKS - 3),
+            matches!(refused, Err(ThickChainError::WallsUnsettled { link }) if link >= LINKS - 3),
             "{refused:?}"
         );
         assert_eq!(
@@ -5262,7 +5410,7 @@ mod wall_rows_oracle {
         chain.wall_price = -1;
         let refused = chain.step_in(Fix128::from_ratio(1, 960), &wall, &[]);
         assert!(
-            matches!(refused, Err(ThickChainError::TooStiff { link }) if link >= LINKS - 3),
+            matches!(refused, Err(ThickChainError::WallsUnsettled { link }) if link >= LINKS - 3),
             "{refused:?}"
         );
         assert_eq!(
