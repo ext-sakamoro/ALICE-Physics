@@ -15,8 +15,12 @@ requirement:
                  release (crates.io index, yanked versions and pre-releases
                  skipped) and outside its caret range (2.2.0 -> 3.0.0, 0.4.1 ->
                  0.5.0). Anything else is not a bump and no manifest is touched
-  * rewritten    a requirement on the crate that accepts the newest published
-                 release and rejects the checkout's version: its version string
+  * rewritten    a requirement on the crate that rejects the checkout's version
+                 and either accepts the newest published release or names a
+                 version between the two (a major that was never published:
+                 3.1.0 published, the consumers on `"4"`, the checkout at
+                 5.0.0; without it a second unpublished major finds no
+                 requirement to raise): its version string
                  becomes the checkout's version (`"2.2"` -> `"3.0.0"`, the caret
                  range of the new major). A requirement that rejects the
                  published release too (a downstream still on an older major)
@@ -88,8 +92,18 @@ def is_major_bump(published: str, version: str) -> bool:
     return st.version_key(version) > st.version_key(published) and not st.satisfies(version, f"^{published}")
 
 
+def names_a_line_between(req: str, published: str, version: str) -> bool:
+    """Whether a requirement names a version above the published release and below the
+    checkout's: one written for a line that was never published (main at 4.0.0 over a
+    published 3.1.0, the consumers on `"4"`, the checkout at 5.0.0)."""
+    low, high = st.version_key(published)[0], st.version_key(version)[0]
+    return any(op != "*" and low < (major, minor or 0, patch or 0) < high
+               for op, major, minor, patch, _ in st.comparators(req))
+
+
 def eligible(req: str | None, published: str, version: str) -> bool:
-    return req is not None and st.satisfies(published, req) and not st.satisfies(version, req)
+    return (req is not None and not st.satisfies(version, req)
+            and (st.satisfies(published, req) or names_a_line_between(req, published, version)))
 
 
 HEADER = re.compile(r"^\s*\[([^\[\]]+)\]\s*(#.*)?$")
@@ -220,7 +234,8 @@ def main(argv: list[str] | None = None) -> int:
                   "downstream manifests left as fetched")
             return 0
         print(f"{crate} {version}: major bump over the published {published}; downstream requirements "
-              f"that accept {published} are raised to \"{version}\" in the fetched copies")
+              f"that accept {published} or name a version between the two are raised to \"{version}\" "
+              "in the fetched copies")
         n = 0
         for tree in args.tree:
             report = rewrite_tree(tree, crate, published, version)

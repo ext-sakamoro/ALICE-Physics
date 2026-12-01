@@ -117,6 +117,25 @@ class Rewrite(unittest.TestCase):
         ok, _ = st.check([("c", [("Cargo.toml", new)])], {C: "3.0.0"})
         self.assertFalse(ok)
 
+    def test_requirement_on_an_unpublished_major_between_is_raised(self) -> None:
+        # 3.1.0 is the newest published; main went to 4.0.0 unpublished and the consumers
+        # followed ("4"); the checkout is 5.0.0. "4" rejects the published release and is
+        # still this bump's consumer: it is raised. "2" is older than the published line and
+        # is left for the check to fail; a range over 3 and 4 is raised as before
+        head = '[package]\nname = "c"\nversion = "1.0.0"\n\n[dependencies]\n'
+        for req in ("4", "4.0.0", "^4.0", "~4.0", "=4.0.0", ">=3.0, <5"):
+            new, diff = mr.rewrite_text(head + f'alice-physics = "{req}"\n', C, "3.1.0", "5.0.0")
+            self.assertEqual(reqs(new), [("[dependencies] alice-physics", "5.0.0")], req)
+            self.assertEqual(len(diff), 2, req)
+        for req in ("2", "2.9", "=3.0.0", ">=1, <3"):
+            text = head + f'alice-physics = "{req}"\n'
+            self.assertEqual(mr.rewrite_text(text, C, "3.1.0", "5.0.0"), (text, []), req)
+        # the same for 0.x, where the minor is the breaking step: 0.4.1 published, 0.6.0 here
+        new, _ = mr.rewrite_text(head + 'alice-physics = "0.5"\n', C, "0.4.1", "0.6.0")
+        self.assertEqual(reqs(new), [("[dependencies] alice-physics", "0.6.0")])
+        text = head + 'alice-physics = "0.3"\n'
+        self.assertEqual(mr.rewrite_text(text, C, "0.4.1", "0.6.0"), (text, []))
+
     def test_versionless_path_dependency_left(self) -> None:
         text = ('[package]\nname = "c"\nversion = "1.0.0"\n\n[dependencies]\n'
                 'alice-physics = { path = "../ALICE-Physics", optional = true }\n')
@@ -214,6 +233,16 @@ class Main(unittest.TestCase):
             self.assertTrue(any(st.satisfies("3.0.0", r) for _, r in reqs(self.read("down/Cargo.toml"))))
         else:
             self.assertEqual(rc, 1)
+
+    def test_second_unpublished_major_rewrites_on_disk(self) -> None:
+        # the consumers require the unpublished 4 and the checkout is 5.0.0 over a published 3.1.0
+        write_tree(self.dir, {
+            "phys/Cargo.toml": '[package]\nname = "alice-physics"\nversion = "5.0.0"\n',
+            "down/Cargo.toml": '[package]\nname = "c"\nversion = "1.0.0"\n\n[dependencies]\n'
+                               'alice-physics = { git = "https://example.invalid/p", branch = "main", version = "4" }\n',
+            "down/sub/Cargo.toml": '[package]\nname = "s"\nversion = "0.1.0"\n'})
+        self.assertEqual(self.run_main("3.0.0", "3.1.0"), 0)
+        self.assertEqual({r for _, r in reqs(self.read("down/Cargo.toml"))}, {"5.0.0"})
 
     def test_rerun_over_edited_copies_passes(self) -> None:
         self.assertEqual(self.run_main("2.2.0"), 0)
