@@ -4091,6 +4091,170 @@ mod wall_rows_oracle {
         assert!((got[1] - 0.5).abs() < 1.0e-15, "{got:?}");
     }
 
+    /// The walls' system of the pass that was refused: per row, the eight entries of its
+    /// row of the matrix, then what is wanted of it, then its slack (each `hi`, `lo`).
+    const DEPENDENT_ROWS: [[(i64, u64); 10]; 8] = [
+        [
+            (0, 20955412205288),
+            (0, 18575814282337),
+            (0, 16196216359387),
+            (0, 13816618436436),
+            (0, 11437020513486),
+            (0, 9057479452202),
+            (0, 6677824667585),
+            (0, 4298226744634),
+            (0, 1120120555029370),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 18575814282337),
+            (0, 16705917999675),
+            (0, 14836021717011),
+            (0, 12966125434347),
+            (0, 11096229151684),
+            (0, 9226391744334),
+            (0, 7356436586357),
+            (0, 5486540303694),
+            (0, 1121386554769404),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 16196216359387),
+            (0, 14836021717011),
+            (0, 13475827074635),
+            (0, 12115632432258),
+            (0, 10755437789882),
+            (0, 9395304036465),
+            (0, 8035048505131),
+            (0, 6674853862754),
+            (0, 1122652554509439),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 13816618436436),
+            (0, 12966125434347),
+            (0, 12115632432258),
+            (0, 11265139430170),
+            (0, 10414646428081),
+            (0, 9564216328596),
+            (0, 8713660423902),
+            (0, 7863167421812),
+            (0, 1123918554249474),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 11437020513486),
+            (0, 11096229151684),
+            (0, 10755437789882),
+            (0, 10414646428081),
+            (0, 10073855066278),
+            (0, 9733128620726),
+            (0, 9392272342674),
+            (0, 9051480980872),
+            (0, 1125184553989508),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 9057479452202),
+            (0, 9226391744334),
+            (0, 9395304036465),
+            (0, 9564216328596),
+            (0, 9733128620726),
+            (0, 9902107843551),
+            (0, 10070953204988),
+            (0, 10239865497119),
+            (0, 1127007902939498),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 6677824667585),
+            (0, 7356436586357),
+            (0, 8035048505131),
+            (0, 8713660423902),
+            (0, 9392272342674),
+            (0, 10070953204988),
+            (0, 10749496180218),
+            (0, 11428108098990),
+            (0, 1128266309283464),
+            (0, 2199023255553),
+        ],
+        [
+            (0, 4298226744634),
+            (0, 5486540303694),
+            (0, 6674853862754),
+            (0, 7863167421812),
+            (0, 9051480980872),
+            (0, 10239865497119),
+            (0, 11428108098990),
+            (0, 12616421658052),
+            (0, 1129532309023500),
+            (0, 2199023255553),
+        ],
+    ];
+
+    /// Eight rows that are one link's eight samples at one flat wall: the matrix has rank
+    /// two (a link has two ends), so many sets of rows hold the link, and a set must be
+    /// found. The numbers are the walls' system of a pass of a recorded substep (a free
+    /// chain of 20 links hanging in a rise, its lowest link at the rise's wall), bit for
+    /// bit.
+    ///
+    /// oracle: the conditions themselves, checked here on what comes back: no multiplier
+    /// below zero, and no row left short by more than its slack (`matrix μ − wanted ≥
+    /// −slack`), a row with a multiplier ending within its slack of its wall. That such
+    /// multipliers exist is known apart from the search: of the 256 sets of rows, tried
+    /// one by one in exact rationals with the same elimination, 31 meet the conditions
+    /// (14 pairs, 13 triples, 4 of four rows; rows 0 and 5 are one such pair).
+    #[test]
+    #[ignore = "known defect: thick-chain-wall-search-cycles: hold_walls finds no set for eight dependent rows of one link although 31 of the 256 sets meet the conditions. The search lets rows 0 to 3 go, holds row 0 again for a shortfall of the slack's own size, lets it go again as it pulls beside row 4 (row 5, its pair, is passed over as dependent), and repeats the two sets until the turns run out; the substep is refused (TooStiff, link 0)"]
+    fn a_set_is_found_for_eight_rows_that_are_one_link_at_one_wall() {
+        let number = |(hi, lo): (i64, u64)| Fix128 { hi, lo };
+        let matrix: Vec<Vec<Fix128>> = DEPENDENT_ROWS
+            .iter()
+            .map(|row| row[..8].iter().map(|&v| number(v)).collect())
+            .collect();
+        let wanted: Vec<Fix128> = DEPENDENT_ROWS.iter().map(|row| number(row[8])).collect();
+        let slack: Vec<Fix128> = DEPENDENT_ROWS.iter().map(|row| number(row[9])).collect();
+        // the system is the one described: symmetric, every row short at the start
+        // (wanted above its slack), one slack for all
+        for i in 0..8 {
+            for j in 0..8 {
+                assert_eq!(matrix[i][j], matrix[j][i], "entry {i} {j}");
+            }
+            assert!(wanted[i] > slack[i], "row {i}");
+            assert_eq!(slack[i], slack[0]);
+        }
+        let (weights, found) = hold_walls(&matrix, &wanted, &slack, wall_turns(8));
+        assert!(found, "no set found: {:?}", of(&weights));
+        let mut pressed = 0;
+        for i in 0..8 {
+            assert!(
+                weights[i] >= Fix128::ZERO,
+                "row {i} pulls: {:?}",
+                of(&weights)
+            );
+            let mut left = -wanted[i];
+            for j in 0..8 {
+                left = left + matrix[i][j] * weights[j];
+            }
+            assert!(
+                left >= -slack[i],
+                "row {i} is left {:e} short (slack {:e})",
+                left.to_f64(),
+                slack[i].to_f64()
+            );
+            if weights[i] > Fix128::ZERO {
+                pressed += 1;
+                assert!(
+                    left <= slack[i],
+                    "row {i} presses and is left {:e} off its wall",
+                    left.to_f64()
+                );
+            }
+        }
+        // a link is held by two rows at least (its two ends' worth)
+        assert!(pressed >= 2, "{pressed} rows press");
+    }
+
     #[test]
     fn the_rows_held_are_the_one_set_with_no_pull_and_no_row_left_short() {
         // oracle: every subset of rows tried in f64 by elimination; for a positive matrix one
