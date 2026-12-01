@@ -162,13 +162,17 @@
 //!   per constraint held and then a system as large as their number, with no stiffness of
 //!   the walls anywhere. The multipliers are the `μ ≥ 0` that leave no held constraint
 //!   short to the first order and press only where one ends at zero
-//!   (`w = (∇C K⁻¹ ∇Cᵀ) μ + C + ∇C K⁻¹ r ≥ 0`, `μ w = 0`): a constraint whose multiplier
-//!   comes out negative is let go (a wall does not pull), the most negative first, and the
-//!   rest solved again; one let go that the step would then leave short is held again, the
-//!   shortest first (without this two samples at a deep wall were held in one pass and let
-//!   go in the next, and the passes did not settle); one the others already hold (two
-//!   samples of a link at a flat wall with a third between them: a pivot below 2⁻²⁴ of its
-//!   entry) is passed over. The system starts with the samples short of their radius or
+//!   (`w = (∇C K⁻¹ ∇Cᵀ) μ + C + ∇C K⁻¹ r ≥ 0`, `μ w = 0`): the least point over `μ ≥ 0` of
+//!   `½ μᵀ (∇C K⁻¹ ∇Cᵀ) μ + (C + ∇C K⁻¹ r)ᵀ μ`. The search walks down that quadratic from no
+//!   constraint held: the shortest constraint is held and the held ones solved together; a
+//!   held one whose multiplier would not stay above zero is let go where it reaches zero (a
+//!   wall does not pull); one the others already hold (two samples of a link at a flat
+//!   wall with a third between them: a pivot below 2⁻²⁴ of its entry) is passed over, and
+//!   where it is short all the same (the samples' values disagree by the field's rounding)
+//!   it takes the place of one of them. Every step lowers the quadratic, so the search
+//!   ends, with the multipliers whenever there are any (a search that let the most
+//!   negative go and held the shortest again came round to the same two sets on the eight
+//!   samples of one link at one wall, and the substep was refused). The system starts with the samples short of their radius or
 //!   with a multiplier, and every other sample within reach of a wall is then read against
 //!   the step: one the step would leave short (`C + ∇C d < 0` by more than the value is
 //!   known to, with the slope of where the pass starts) has its row added, the shortest
@@ -610,66 +614,170 @@ fn solve_walls(matrix: &[Vec<Fix128>], wanted: &[Fix128], kept: &[bool]) -> Vec<
     out
 }
 
+/// The multipliers of the rows `rows` alone, eliminated in that order ([`solve_walls`] of
+/// their part of `matrix` with `right` as what is wanted of them): one per row, zero for a
+/// row passed over.
+fn solve_rows(matrix: &[Vec<Fix128>], right: &[Fix128], rows: &[usize]) -> Vec<Fix128> {
+    let part: Vec<Vec<Fix128>> = rows
+        .iter()
+        .map(|&i| rows.iter().map(|&j| matrix[i][j]).collect())
+        .collect();
+    let wanted: Vec<Fix128> = rows.iter().map(|&i| right[i]).collect();
+    solve_walls(&part, &wanted, &vec![true; rows.len()])
+}
+
+/// How [`hold_walls`]' search for the walls' multipliers ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WallsHeld {
+    /// With multipliers that meet the conditions
+    Found,
+    /// With the proof that none exist: a row is short that only a push no wall bounds would
+    /// close (the walls ask for what no push gives)
+    NoPush,
+    /// Without an end within the solves allowed
+    OutOfTurns,
+}
+
 /// The walls' multipliers of a pass: the `μ ≥ 0` with `w = matrix μ − wanted ≥ 0` and
 /// `μ w = 0` row by row (`w` is what the step leaves of each constraint to the first order:
-/// a held row ends at zero with a multiplier that does not pull, a row let go ends not
-/// short). Found by [`solve_walls`] over a set of rows that starts as all of them: a kept
-/// row whose multiplier comes out negative is let go, the most negative first; when none
-/// is, a row let go that the step would leave short by more than its `slack` (what the
-/// constraint's value is known to: the field's rounding) is held again, the shortest
-/// first. The
-/// set is the one such set for a matrix that is positive (the answer does not depend on
-/// the order). At most `turns` sets are tried: with none found by then, false is returned
-/// with the multipliers of the last set, the negative ones at zero (the caller counts it;
-/// the next pass starts from where that step leaves the chain).
+/// a held row ends at zero with a multiplier that does not pull, a row without one ends not
+/// short by more than its `slack`, what the constraint's value is known to: the field's
+/// rounding). They are the least point over `μ ≥ 0` of `q(μ) = ½ μᵀ matrix μ − wantedᵀ μ`,
+/// and the search walks down `q` (`matrix` is symmetric and not negative, and need not be
+/// positive: the samples of one link at one flat wall are rows of rank two):
+///
+/// - it starts with no row held. While a row without a multiplier is left short by more
+///   than its slack, the shortest (of equals the first) is held and the held rows are
+///   solved together ([`solve_rows`], in the order they were held);
+/// - when a held row's multiplier would come out not above zero, the multipliers move
+///   towards the solution only as far as the first of them reaches zero, that row is let
+///   go, and the rest are solved again (so no multiplier is ever below zero);
+/// - when the row to hold is one the held rows already hold (it is passed over: its slope
+///   is theirs to [`WALL_PIVOT_BITS`]) and is short all the same (the rows' values
+///   disagree), its multiplier is raised and the held ones lowered along the one direction
+///   that leaves every row's `w` as it is, until a held multiplier reaches zero: that row
+///   is let go for the new one. `q` falls in proportion along it. Where no held multiplier
+///   falls along it, nothing bounds `q`: no such multipliers exist (the walls ask for what
+///   no push gives), and [`WallsHeld::NoPush`] is returned.
+///
+/// Every step lowers `q`, so no set of rows comes twice and the search ends; it ends with
+/// the conditions met whenever multipliers that meet them exist. At most `turns` solves
+/// are made: with no end by then, [`WallsHeld::OutOfTurns`] is returned. Either way the
+/// multipliers so far come with it, none below zero (the caller counts it; the next pass
+/// starts from where that step leaves the chain).
 fn hold_walls(
     matrix: &[Vec<Fix128>],
     wanted: &[Fix128],
     slack: &[Fix128],
     turns: usize,
-) -> (Vec<Fix128>, bool) {
+) -> (Vec<Fix128>, WallsHeld) {
     let m = wanted.len();
-    let mut kept = vec![true; m];
     let mut weights = vec![Fix128::ZERO; m];
-    for _ in 0..turns {
-        weights = solve_walls(matrix, wanted, &kept);
-        let mut least: Option<usize> = None;
-        for i in 0..m {
-            if kept[i] && weights[i] < Fix128::ZERO && least.is_none_or(|l| weights[i] < weights[l])
-            {
-                least = Some(i);
-            }
-        }
-        if let Some(i) = least {
-            kept[i] = false;
-            continue;
-        }
-        // what the step leaves of the rows let go
+    // the rows held, in the order they were held
+    let mut held: Vec<usize> = Vec::new();
+    let mut solves = 0;
+    loop {
+        // the shortest row without a multiplier
         let mut shortest: Option<(usize, Fix128)> = None;
         for i in 0..m {
-            if kept[i] {
+            if held.contains(&i) {
                 continue;
             }
             let mut left = -wanted[i];
             for (entry, weight) in matrix[i].iter().zip(&weights) {
                 left = left + *entry * *weight;
             }
-            // (short by more than the constraint's value is known to: its `slack`)
             if left < -slack[i] && shortest.is_none_or(|(_, s)| left < s) {
                 shortest = Some((i, left));
             }
         }
-        match shortest {
-            Some((i, _)) => kept[i] = true,
-            None => return (weights, true),
+        let Some((new, _)) = shortest else {
+            return (weights, WallsHeld::Found);
+        };
+        if solves == turns {
+            return (weights, WallsHeld::OutOfTurns);
+        }
+        held.push(new);
+        let mut solved = solve_rows(matrix, wanted, &held);
+        solves += 1;
+        if solved[held.len() - 1].is_zero() {
+            // the row is the held rows' own: along the direction that leaves every `w` as
+            // it is, the first held multiplier to reach zero makes room for it
+            held.pop();
+            if solves == turns {
+                return (weights, WallsHeld::OutOfTurns);
+            }
+            let column: Vec<Fix128> = (0..m).map(|j| matrix[j][new]).collect();
+            let shares = solve_rows(matrix, &column, &held);
+            solves += 1;
+            let mut first: Option<(usize, Fix128)> = None;
+            for (place, &i) in held.iter().enumerate() {
+                if shares[place] > Fix128::ZERO {
+                    let reach = weights[i] / shares[place];
+                    if first.is_none_or(|(_, least)| reach < least) {
+                        first = Some((place, reach));
+                    }
+                }
+            }
+            let Some((gone, reach)) = first else {
+                return (weights, WallsHeld::NoPush);
+            };
+            for (place, &i) in held.iter().enumerate() {
+                let lowered = weights[i] - reach * shares[place];
+                weights[i] = if lowered > Fix128::ZERO {
+                    lowered
+                } else {
+                    Fix128::ZERO
+                };
+            }
+            weights[held[gone]] = Fix128::ZERO;
+            weights[new] = reach;
+            held.remove(gone);
+            held.push(new);
+            if solves == turns {
+                return (weights, WallsHeld::OutOfTurns);
+            }
+            solved = solve_rows(matrix, wanted, &held);
+            solves += 1;
+        }
+        loop {
+            // the held row whose multiplier reaches zero first on the way to the solution
+            let mut first: Option<(usize, Fix128)> = None;
+            for (place, &i) in held.iter().enumerate() {
+                if solved[place] > Fix128::ZERO {
+                    continue;
+                }
+                let part = weights[i] / (weights[i] - solved[place]);
+                if first.is_none_or(|(_, least)| part < least) {
+                    first = Some((place, part));
+                }
+            }
+            let Some((gone, part)) = first else {
+                for (place, &i) in held.iter().enumerate() {
+                    weights[i] = solved[place];
+                }
+                break;
+            };
+            for (place, &i) in held.iter().enumerate() {
+                let moved = weights[i] + part * (solved[place] - weights[i]);
+                weights[i] = if moved > Fix128::ZERO {
+                    moved
+                } else {
+                    Fix128::ZERO
+                };
+            }
+            weights[held[gone]] = Fix128::ZERO;
+            held.remove(gone);
+            if held.is_empty() {
+                break;
+            }
+            if solves == turns {
+                return (weights, WallsHeld::OutOfTurns);
+            }
+            solved = solve_rows(matrix, wanted, &held);
+            solves += 1;
         }
     }
-    for weight in &mut weights {
-        if *weight < Fix128::ZERO {
-            *weight = Fix128::ZERO;
-        }
-    }
-    (weights, m == 0)
 }
 
 #[cfg(test)]
@@ -698,9 +806,9 @@ fn rows_to_add(left: &[(usize, Fix128, Fix128)]) -> Vec<usize> {
     short.into_iter().map(|(_, sample)| sample).collect()
 }
 
-/// The sets of rows [`hold_walls`] may try for `rows` rows: each turn lets one row go or
-/// holds one again, and four turns a row and four more is some ten times what the cases
-/// of its oracle take.
+/// The solves [`hold_walls`] may make for `rows` rows: a row held takes one, a row let go
+/// or exchanged one or two more, and four a row and four more is some ten times what the
+/// cases of its oracle take.
 fn wall_turns(rows: usize) -> usize {
     4 * rows + 4
 }
@@ -2009,10 +2117,9 @@ impl ThickChain {
     /// radius or with a multiplier: the step `d` and their multipliers `μ` solve
     /// `K d − ∇Cᵀ μ = r`, `C + ∇C d = 0`, by the walls' own system
     /// `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r` (one solve in band per constraint held, then a
-    /// system as large as their number). A constraint whose multiplier comes out negative
-    /// is let go (a wall does not pull), the most negative first, and the rest solved
-    /// again; one the others already hold (a pivot below [`WALL_PIVOT_BITS`] of its entry)
-    /// is left out. Then every other sample within reach is read against the step: one the
+    /// system as large as their number). The multipliers are found by [`hold_walls`] (none
+    /// below zero: a wall does not pull; a constraint the others already hold, a pivot
+    /// below [`WALL_PIVOT_BITS`] of its entry, is left out). Then every other sample within reach is read against the step: one the
     /// step would leave short of its wall by more than its value is known to
     /// (`C + ∇C d < 0`, with the slope of where the pass starts) has its row added
     /// ([`rows_to_add`]: the shortest first), and the system is solved again, until the
@@ -2095,7 +2202,7 @@ impl ThickChain {
                 let slack: Vec<Fix128> = held.iter().map(|&n| units(leaning[n].fine)).collect();
                 let turns = wall_turns(m).min(self.wall_turns_most);
                 let (weights, found) = hold_walls(&matrix, &wanted, &slack, turns);
-                settled = found;
+                settled = found == WallsHeld::Found;
                 for i in 0..m {
                     if weights[i].is_zero() {
                         continue;
@@ -3978,7 +4085,7 @@ mod wall_rows_oracle {
     use super::{
         hold_walls, largest_exponent_field, rows_to_add, solve_walls, wall_turns, Fix128, Lean,
         ThickChain, ThickChainBend, ThickChainConfig, ThickChainError, ThickChainFit,
-        ThickChainStretch, BAND, P2, WALL_PASSES, WALL_PRICE,
+        ThickChainStretch, WallsHeld, BAND, P2, WALL_PASSES, WALL_PRICE,
     };
     use crate::sdf_collider::SdfField;
 
@@ -4071,20 +4178,20 @@ mod wall_rows_oracle {
     }
 
     #[test]
-    fn a_wall_that_would_pull_is_let_go_and_the_rest_solved_again() {
+    fn a_wall_that_would_pull_has_no_multiplier() {
         // S = [[2, 1], [1, 2]], b = (3, 0): held together the weights are (2, −1), the second
-        // pulls; let go, the first alone is 3 / 2
+        // pulls; the first alone is 3 / 2 and leaves the second 3/2 clear
         let s = to(&[vec![2.0, 1.0], vec![1.0, 2.0]]);
         let wanted = [fx(3.0), fx(0.0)];
         let together = of(&solve_walls(&s, &wanted, &[true, true]));
         assert!((together[0] - 2.0).abs() < 1.0e-15 && (together[1] + 1.0).abs() < 1.0e-15);
         let (held, settled) = hold_walls(&s, &wanted, &NONE, wall_turns(2));
         let got = of(&held);
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         assert!((got[0] - 1.5).abs() < 1.0e-15, "{got:?}");
         assert_eq!(got[1], 0.0);
-        // of two that would pull the more negative goes first, and the other may then stay:
-        // S = [[2, −1], [−1, 2]], b = (−3, 1): together (−5/3, −1/3); without the first, 1/2
+        // of two that would pull together one may press alone:
+        // S = [[2, −1], [−1, 2]], b = (−3, 1): together (−5/3, −1/3); the second alone, 1/2
         let s = to(&[vec![2.0, -1.0], vec![-1.0, 2.0]]);
         let got = of(&hold_walls(&s, &[fx(-3.0), fx(1.0)], &NONE, wall_turns(2)).0);
         assert_eq!(got[0], 0.0);
@@ -4205,7 +4312,6 @@ mod wall_rows_oracle {
     /// one by one in exact rationals with the same elimination, 31 meet the conditions
     /// (14 pairs, 13 triples, 4 of four rows; rows 0 and 5 are one such pair).
     #[test]
-    #[ignore = "known defect: thick-chain-wall-search-cycles: hold_walls finds no set for eight dependent rows of one link although 31 of the 256 sets meet the conditions. The search lets rows 0 to 3 go, holds row 0 again for a shortfall of the slack's own size, lets it go again as it pulls beside row 4 (row 5, its pair, is passed over as dependent), and repeats the two sets until the turns run out; the substep is refused (TooStiff, link 0)"]
     fn a_set_is_found_for_eight_rows_that_are_one_link_at_one_wall() {
         let number = |(hi, lo): (i64, u64)| Fix128 { hi, lo };
         let matrix: Vec<Vec<Fix128>> = DEPENDENT_ROWS
@@ -4224,7 +4330,7 @@ mod wall_rows_oracle {
             assert_eq!(slack[i], slack[0]);
         }
         let (weights, found) = hold_walls(&matrix, &wanted, &slack, wall_turns(8));
-        assert!(found, "no set found: {:?}", of(&weights));
+        assert_eq!(found, WallsHeld::Found, "{:?}", of(&weights));
         let mut pressed = 0;
         for i in 0..8 {
             assert!(
@@ -4331,7 +4437,7 @@ mod wall_rows_oracle {
             let wanted: Vec<Fix128> = b.iter().map(|&v| fx(v)).collect();
             let (held, settled) = hold_walls(&to(&s), &wanted, &NONE, wall_turns(m));
             assert!(
-                settled,
+                settled == WallsHeld::Found,
                 "case {case}: no set found in {} turns",
                 wall_turns(m)
             );
@@ -4365,13 +4471,13 @@ mod wall_rows_oracle {
         // exactly zero (not negative: it is not let go, and the other row is unchanged)
         let s = to(&[vec![2.0, 0.0], vec![0.0, 4.0]]);
         let (got, settled) = hold_walls(&s, &[fx(0.0), fx(2.0)], &NONE, wall_turns(2));
-        assert!(settled && got[0].is_zero());
+        assert!(settled == WallsHeld::Found && got[0].is_zero());
         assert_eq!(got[1].to_f64(), 0.5);
         let (none, settled) = hold_walls(&s, &[fx(0.0), fx(0.0)], &NONE, wall_turns(2));
-        assert!(settled && none.iter().all(|w| w.is_zero()));
+        assert!(settled == WallsHeld::Found && none.iter().all(|w| w.is_zero()));
         assert_eq!(
             hold_walls(&[], &[], &NONE, wall_turns(0)),
-            (Vec::new(), true)
+            (Vec::new(), WallsHeld::Found)
         );
     }
 
@@ -4382,7 +4488,7 @@ mod wall_rows_oracle {
         // Held or let go it has the multiplier zero, and the set is found
         let s = to(&[vec![2.0, 1.0], vec![1.0, 2.0]]);
         let (got, settled) = hold_walls(&s, &[fx(2.0), fx(1.0)], &NONE, wall_turns(2));
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         assert_eq!(of(&got), vec![1.0, 0.0]);
     }
 
@@ -4393,7 +4499,7 @@ mod wall_rows_oracle {
         // it, the other is passed over; and where the constraint would pull both are zero
         let s = to(&[vec![2.0, 2.0], vec![2.0, 2.0]]);
         let (got, settled) = hold_walls(&s, &[fx(2.0), fx(2.0)], &NONE, wall_turns(2));
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         let got = of(&got);
         assert!(
             got.iter().all(|w| *w >= 0.0) && (got[0] + got[1] - 1.0).abs() < 1.0e-15,
@@ -4401,7 +4507,7 @@ mod wall_rows_oracle {
         );
         let (pulled, settled) = hold_walls(&s, &[fx(-1.0), fx(-1.0)], &NONE, wall_turns(2));
         assert!(
-            settled && pulled.iter().all(|w| w.is_zero()),
+            settled == WallsHeld::Found && pulled.iter().all(|w| w.is_zero()),
             "{:?}",
             of(&pulled)
         );
@@ -4413,7 +4519,7 @@ mod wall_rows_oracle {
             vec![2.0, 1.0, 2.0],
         ]);
         let (got, settled) = hold_walls(&s, &[fx(3.0), fx(4.0), fx(3.0)], &NONE, wall_turns(3));
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         let got = of(&got);
         assert!(
             (got[0] + got[2] - 1.0).abs() < 1.0e-15 && (got[1] - 1.0).abs() < 1.0e-15,
@@ -4422,12 +4528,11 @@ mod wall_rows_oracle {
     }
 
     #[test]
-    fn a_row_let_go_is_held_again_when_the_step_would_leave_it_short() {
-        // S = [[10, 2, 2], [2, 13, −2], [2, −2, 2]], b = (4, −3, 1). All held: the third pulls
-        // most and is let go; then the second pulls and is let go; the first alone,
-        // 4 / 10, leaves the third at 2 · 0.4 − 1 = −1/5: short. Held again, the first and
-        // the third are (3/8, 1/8), which leave the second at 3/4 − 1/4 + 3 > 0: the set
-        // (worked in fractions apart; of 200 000 such matrices 359 need a row held again)
+    fn a_row_the_first_held_leaves_short_is_held_with_it() {
+        // S = [[10, 2, 2], [2, 13, −2], [2, −2, 2]], b = (4, −3, 1). All three together would
+        // have the second and the third pull. The first alone, 4 / 10, leaves the third at
+        // 2 · 0.4 − 1 = −1/5: short. The first and the third are (3/8, 1/8), which leave the
+        // second at 3/4 − 1/4 + 3 > 0: the set (worked in fractions apart)
         let s = to(&[
             vec![10.0, 2.0, 2.0],
             vec![2.0, 13.0, -2.0],
@@ -4435,9 +4540,9 @@ mod wall_rows_oracle {
         ]);
         let wanted = [fx(4.0), fx(-3.0), fx(1.0)];
         let (got, settled) = hold_walls(&s, &wanted, &NONE, wall_turns(3));
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         assert_eq!(of(&got), vec![0.375, 0.0, 0.125]);
-        // short by less than the constraint's value is known to, the row stays let go: with a
+        // short by less than the constraint's value is known to, the row is not held: with a
         // slack of 1/4 on the third the answer is the first alone, and with 1/8 it is held
         let (loose, settled) = hold_walls(
             &s,
@@ -4445,7 +4550,7 @@ mod wall_rows_oracle {
             &[Fix128::ZERO, Fix128::ZERO, fx(0.25)],
             wall_turns(3),
         );
-        assert!(settled);
+        assert_eq!(settled, WallsHeld::Found);
         let loose = of(&loose);
         assert!(
             (loose[0] - 0.4).abs() < 1.0e-15 && loose[1] == 0.0 && loose[2] == 0.0,
@@ -4460,19 +4565,222 @@ mod wall_rows_oracle {
         assert_eq!(of(&tight), vec![0.375, 0.0, 0.125]);
     }
 
+    /// Whether some set of rows meets the conditions, by trying every set in f64 with the
+    /// same elimination (a pivot below 2⁻²⁴ of its entry passed over): `Some(true)` when a
+    /// set meets them with `margin` to spare on nothing (its multipliers ≥ 0 and every row
+    /// left ≥ −slack, each to 1e-12), `Some(false)` when every set misses one of them by
+    /// more than `margin`, `None` when the nearest is within `margin` of the line.
+    fn some_set_meets_the_conditions(s: &[Vec<f64>], b: &[f64], slack: f64) -> Option<bool> {
+        let m = b.len();
+        let margin = 1.0e-9;
+        let mut nearest = f64::NEG_INFINITY;
+        for mask in 0u32..(1 << m) {
+            let rows: Vec<usize> = (0..m).filter(|i| mask >> i & 1 == 1).collect();
+            let n = rows.len();
+            let mut a: Vec<Vec<f64>> = rows
+                .iter()
+                .map(|&i| rows.iter().map(|&j| s[i][j]).collect())
+                .collect();
+            let mut w: Vec<f64> = rows.iter().map(|&i| b[i]).collect();
+            let mut used = vec![true; n];
+            for k in 0..n {
+                if a[k][k] <= s[rows[k]][rows[k]] / 16_777_216.0 {
+                    used[k] = false;
+                    continue;
+                }
+                for i in k + 1..n {
+                    let share = a[i][k] / a[k][k];
+                    for j in k..n {
+                        a[i][j] -= share * a[k][j];
+                    }
+                    w[i] -= share * w[k];
+                }
+            }
+            let mut mu = vec![0.0f64; m];
+            for k in (0..n).rev() {
+                if used[k] {
+                    let mut sum = w[k];
+                    for j in k + 1..n {
+                        sum -= a[k][j] * mu[rows[j]];
+                    }
+                    mu[rows[k]] = sum / a[k][k];
+                }
+            }
+            // how far inside the conditions this set is (negative: outside)
+            let mut inside = f64::INFINITY;
+            for i in 0..m {
+                inside = inside.min(mu[i]);
+                let left: f64 = (0..m).map(|j| s[i][j] * mu[j]).sum::<f64>() - b[i];
+                inside = inside.min(left + slack);
+            }
+            nearest = nearest.max(inside);
+        }
+        if nearest >= -1.0e-12 {
+            Some(true)
+        } else if nearest < -margin {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// The search against every set of rows, on a fixed sequence of systems of 2 to 6 rows
+    /// from small integers over 4: positive ones with any right side, and ones of lower
+    /// rank (rows that are sums of others) whose right sides disagree with their rank by
+    /// up to 8 × 2⁻¹⁸ against a slack of 2⁻²⁰.
+    ///
+    /// oracle: [`some_set_meets_the_conditions`] (every set tried in f64) says whether
+    /// multipliers exist; the search must find them exactly then (and what it returns is
+    /// checked against the conditions here, not against the reference's numbers), and say
+    /// that none exist exactly when none do. It never runs out of solves.
     #[test]
-    fn a_set_not_found_in_the_turns_allowed_is_said_not_taken_for_found() {
-        // the case above that lets the first row go and then finds the second alone: two
-        // sets tried. With fewer turns the answer says so, and its multipliers do not pull
+    fn the_search_finds_multipliers_exactly_when_some_set_of_rows_has_them() {
+        let mut seed = 20_261_201u64;
+        let mut next = move |span: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % span
+        };
+        let slack = 1.0 / 1_048_576.0;
+        let (mut found, mut none, mut lower_rank_found, mut near) = (0, 0, 0, 0);
+        let mut most = 0;
+        for case in 0..600 {
+            let m = 2 + next(5) as usize;
+            let positive = case % 2 == 0;
+            let rank = if positive {
+                m
+            } else {
+                1 + next(m as u64 - 1) as usize
+            };
+            let g: Vec<Vec<f64>> = (0..m)
+                .map(|_| (0..rank).map(|_| next(17) as f64 / 4.0 - 2.0).collect())
+                .collect();
+            let mut s = vec![vec![0.0f64; m]; m];
+            for i in 0..m {
+                for j in 0..m {
+                    s[i][j] = (0..rank).map(|k| g[i][k] * g[j][k]).sum::<f64>()
+                        + if positive && i == j { 0.125 } else { 0.0 };
+                }
+            }
+            if (0..m).any(|i| s[i][i] == 0.0) {
+                continue;
+            }
+            let y: Vec<f64> = (0..rank).map(|_| next(17) as f64 / 4.0 - 2.0).collect();
+            let b: Vec<f64> = (0..m)
+                .map(|i| {
+                    let own: f64 = (0..rank).map(|k| g[i][k] * y[k]).sum();
+                    if positive {
+                        own + next(17) as f64 / 4.0 - 2.0
+                    } else {
+                        own + (next(17) as f64 - 8.0) / 262_144.0
+                    }
+                })
+                .collect();
+            let Some(exists) = some_set_meets_the_conditions(&s, &b, slack) else {
+                near += 1;
+                continue;
+            };
+            let wanted: Vec<Fix128> = b.iter().map(|&v| fx(v)).collect();
+            let slacks = vec![fx(slack); m];
+            let turns = wall_turns(m);
+            let (weights, how) = hold_walls(&to(&s), &wanted, &slacks, turns);
+            assert_ne!(how, WallsHeld::OutOfTurns, "case {case}: {turns} solves");
+            assert_eq!(
+                how == WallsHeld::Found,
+                exists,
+                "case {case} ({m} rows of rank {rank}): {how:?}, {:?}",
+                of(&weights)
+            );
+            let mu = of(&weights);
+            assert!(mu.iter().all(|&v| v >= 0.0), "case {case}: {mu:?}");
+            if exists {
+                for i in 0..m {
+                    let left: f64 = (0..m).map(|j| s[i][j] * mu[j]).sum::<f64>() - b[i];
+                    assert!(
+                        left >= -slack - 1.0e-12,
+                        "case {case}: row {i} left {left:e}"
+                    );
+                    assert!(
+                        mu[i] == 0.0 || left.abs() <= slack + 1.0e-12,
+                        "case {case}: row {i} presses {:e} and is left {left:e}",
+                        mu[i]
+                    );
+                }
+                found += 1;
+                lower_rank_found += usize::from(!positive);
+                most = most.max(mu.iter().filter(|&&v| v > 0.0).count());
+            } else {
+                none += 1;
+            }
+        }
+        println!(
+            "[every set] found {found} ({lower_rank_found} of lower rank), none exist {none}, near the line {near}, most rows pressed {most}"
+        );
+        // as measured (the sequence is fixed): both outcomes are well represented
+        assert!(
+            found >= 300 && lower_rank_found >= 100 && none >= 50,
+            "{found} {none}"
+        );
+        assert!(near <= 20, "{near} systems too near the line to say");
+    }
+
+    #[test]
+    fn a_search_out_of_solves_says_so_and_is_not_taken_for_found() {
+        // S = [[2, −1], [−1, 2]], b = (1, 1): the first row is held (1/2), which leaves the
+        // second short (−3/2); both together are (1, 1). Two solves. With fewer the answer
+        // says so, and its multipliers do not pull
         let s = to(&[vec![2.0, -1.0], vec![-1.0, 2.0]]);
-        let wanted = [fx(-3.0), fx(1.0)];
+        let wanted = [fx(1.0), fx(1.0)];
         for turns in 0..2 {
-            let (got, settled) = hold_walls(&s, &wanted, &NONE, turns);
-            assert!(!settled, "{turns} turn(s)");
+            let (got, how) = hold_walls(&s, &wanted, &NONE, turns);
+            assert_eq!(how, WallsHeld::OutOfTurns, "{turns} solve(s)");
             assert!(got.iter().all(|w| *w >= Fix128::ZERO));
         }
-        assert!(hold_walls(&s, &wanted, &NONE, 2).1);
+        let (got, how) = hold_walls(&s, &wanted, &NONE, 2);
+        assert_eq!(how, WallsHeld::Found);
+        assert_eq!(of(&got), vec![1.0, 1.0]);
         assert!(wall_turns(2) >= 2 && wall_turns(5) >= 5);
+    }
+
+    #[test]
+    fn rows_that_ask_for_what_no_push_gives_are_said_to_have_no_multipliers() {
+        // two walls face to face on one coordinate (slopes 1 and −1), each short by 1:
+        // S = [[1, −1], [−1, 1]], b = (1, 1). Holding the first (1) leaves the second short
+        // by 2; the second is the first's own row turned round, and along the direction
+        // that leaves both as they are (both multipliers up alike) none falls: nothing
+        // bounds the push. Tried every way: none alone, either alone and both together
+        // (one equation, 0 = 2) meet the conditions
+        let s = to(&[vec![1.0, -1.0], vec![-1.0, 1.0]]);
+        let (got, how) = hold_walls(&s, &[fx(1.0), fx(1.0)], &NONE, wall_turns(2));
+        assert_eq!(how, WallsHeld::NoPush);
+        assert!(got.iter().all(|w| *w >= Fix128::ZERO));
+        // the same two walls with room between them (short by 1 and by −1: the second is
+        // 1 clear) are held by the first alone
+        let (got, how) = hold_walls(&s, &[fx(1.0), fx(-1.0)], &NONE, wall_turns(2));
+        assert_eq!(how, WallsHeld::Found);
+        assert_eq!(of(&got), vec![1.0, 0.0]);
+    }
+
+    #[test]
+    fn a_short_row_the_held_rows_already_hold_takes_the_place_of_one_of_them() {
+        // three rows of slopes (1, 0), (0, 1) and their sum (1, 1): S = [[1, 0, 1],
+        // [0, 1, 1], [1, 1, 2]], b = (2, 1, 5/2) (the third's value disagrees with the sum
+        // of the others' by 1/2). The search holds the third (5/4), then the first with it
+        // (3/2 and 1/2), which leaves the second short by 1/2; the second is the difference
+        // of the two held. Along the direction that leaves every row as it is the third's
+        // multiplier falls to zero at 1/2: the second takes its place, and the first and
+        // second are (2, 1), which leaves the third 1/2 clear.
+        // oracle: worked by hand above; the answer is the one point meeting the conditions
+        // (the first two rows are independent and both must press: b₀, b₁ > 0)
+        let s = to(&[
+            vec![1.0, 0.0, 1.0],
+            vec![0.0, 1.0, 1.0],
+            vec![1.0, 1.0, 2.0],
+        ]);
+        let (got, how) = hold_walls(&s, &[fx(2.0), fx(1.0), fx(2.5)], &NONE, wall_turns(3));
+        assert_eq!(how, WallsHeld::Found);
+        assert_eq!(of(&got), vec![2.0, 1.0, 0.0]);
     }
 
     /// the half-plane `n · (p − q) ≥ 0` is free
@@ -4566,7 +4874,7 @@ mod wall_rows_oracle {
     /// whose head link stands at a wall (`tests/analytic_thick_chain_wall_corner.rs`), with
     /// rows added to the system in whole rounds, every pass of the substep ends with no
     /// multiplier below zero (a wall presses, it does not pull: a row added that would
-    /// pull is let go by [`hold_walls`]), no sample without a multiplier left short by more
+    /// pull gets none from [`hold_walls`]), no sample without a multiplier left short by more
     /// than its value is known to, and every sample with a multiplier left on its wall.
     #[test]
     fn between_walls_a_pass_ends_with_presses_that_do_not_pull_and_no_sample_left_short() {
