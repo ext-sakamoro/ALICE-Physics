@@ -578,8 +578,8 @@ impl<const W: usize> BandFactors<W> {
                 out[i] = out[i] - self.low[i][back] * out[i - back];
             }
         }
-        for i in 0..n {
-            out[i] = out[i] / self.pivot[i];
+        for (value, pivot) in out.iter_mut().zip(&self.pivot) {
+            *value = *value / *pivot;
         }
         for i in (0..n).rev() {
             for back in 1..=reach.min(n - 1 - i) {
@@ -712,8 +712,9 @@ impl<'a> HeldRows<'a> {
                 continue;
             }
             let share = row[p] / self.upper[p][0];
-            for j in p..=k {
-                row[j] = row[j] - share * self.upper[p][j - p];
+            // (the row before has its entries from its own column to the new one)
+            for (entry, above) in row[p..].iter_mut().zip(&self.upper[p]) {
+                *entry = *entry - share * *above;
             }
             shares[p] = share;
         }
@@ -758,9 +759,9 @@ impl<'a> HeldRows<'a> {
                 continue;
             }
             let mut sum = b[k];
-            for j in k + 1..n {
-                if self.used[j] {
-                    sum = sum - self.upper[k][j - k] * out[j];
+            for (after, above) in self.upper[k].iter().enumerate().skip(1) {
+                if self.used[k + after] {
+                    sum = sum - *above * out[k + after];
                 }
             }
             out[k] = sum / self.upper[k][0];
