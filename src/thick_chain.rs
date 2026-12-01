@@ -601,7 +601,9 @@ fn solve_band<const W: usize>(band: &[[Fix128; W]], right: &[Fix128]) -> Option<
 /// over the rows `kept` (the others' unknowns are zero): elimination in the rows' order,
 /// the same operations whatever the entries. A kept row whose pivot is not above
 /// [`WALL_PIVOT_BITS`] of its diagonal entry is a constraint the rows before it already
-/// hold: it is passed over, its unknown zero.
+/// hold: it is passed over, its unknown zero. The elimination from nothing: the lib tests'
+/// reference for what [`HeldRows`] keeps and extends.
+#[cfg(test)]
 fn solve_walls(matrix: &[Vec<Fix128>], wanted: &[Fix128], kept: &[bool]) -> Vec<Fix128> {
     let m = wanted.len();
     let mut a: Vec<Vec<Fix128>> = matrix.to_vec();
@@ -645,7 +647,9 @@ fn solve_walls(matrix: &[Vec<Fix128>], wanted: &[Fix128], kept: &[bool]) -> Vec<
 
 /// The multipliers of the rows `rows` alone, eliminated in that order ([`solve_walls`] of
 /// their part of `matrix` with `right` as what is wanted of them): one per row, zero for a
-/// row passed over.
+/// row passed over. The elimination from nothing: what [`HeldRows`] extends row by row,
+/// kept as the lib tests' reference for it.
+#[cfg(test)]
 fn solve_rows(matrix: &[Vec<Fix128>], right: &[Fix128], rows: &[usize]) -> Vec<Fix128> {
     let part: Vec<Vec<Fix128>> = rows
         .iter()
@@ -653,6 +657,116 @@ fn solve_rows(matrix: &[Vec<Fix128>], right: &[Fix128], rows: &[usize]) -> Vec<F
         .collect();
     let wanted: Vec<Fix128> = rows.iter().map(|&i| right[i]).collect();
     solve_walls(&part, &wanted, &vec![true; rows.len()])
+}
+
+/// The elimination of the rows the search holds, kept between its steps: the rows are
+/// eliminated in the order they were held (a row whose pivot is not above
+/// [`WALL_PIVOT_BITS`] of its diagonal entry is a constraint the rows before it already
+/// hold: it is passed over, its multiplier zero), so holding one
+/// more row adds that row's elimination to what is there and repeats nothing, and letting
+/// a row go redoes only the rows held after it. Every number is the one an elimination of
+/// the same rows from nothing gives, by the same operations in the same order.
+struct HeldRows<'a> {
+    matrix: &'a [Vec<Fix128>],
+    /// the rows, in the order held
+    rows: Vec<usize>,
+    /// per row, its eliminated entries from its own column on (`upper[k][c − k]` the entry
+    /// of the `k`th row in the `c`th row's column)
+    upper: Vec<Vec<Fix128>>,
+    /// per row, its share of each row before it (zero for a row passed over)
+    shares: Vec<Vec<Fix128>>,
+    /// per row, whether it has a pivot (false: passed over)
+    used: Vec<bool>,
+}
+
+impl<'a> HeldRows<'a> {
+    fn new(matrix: &'a [Vec<Fix128>]) -> Self {
+        Self {
+            matrix,
+            rows: Vec::new(),
+            upper: Vec::new(),
+            shares: Vec::new(),
+            used: Vec::new(),
+        }
+    }
+
+    /// Holds `new` after the rows held.
+    fn push(&mut self, new: usize) {
+        let k = self.rows.len();
+        // the new row's column in the rows before it
+        for p in 0..k {
+            let mut entry = self.matrix[self.rows[p]][new];
+            for q in 0..p {
+                if self.used[q] {
+                    entry = entry - self.shares[p][q] * self.upper[q][k - q];
+                }
+            }
+            self.upper[p].push(entry);
+        }
+        // the new row
+        let mut row: Vec<Fix128> = self.rows.iter().map(|&j| self.matrix[new][j]).collect();
+        row.push(self.matrix[new][new]);
+        let mut shares = vec![Fix128::ZERO; k];
+        for p in 0..k {
+            if !self.used[p] {
+                continue;
+            }
+            let share = row[p] / self.upper[p][0];
+            for j in p..=k {
+                row[j] = row[j] - share * self.upper[p][j - p];
+            }
+            shares[p] = share;
+        }
+        self.used
+            .push(row[k] > self.matrix[new][new].shr_bits(WALL_PIVOT_BITS));
+        self.upper.push(vec![row[k]]);
+        self.shares.push(shares);
+        self.rows.push(new);
+    }
+
+    /// Lets go the row at `place` in the order held: the rows held after it are
+    /// eliminated again, in their order.
+    fn remove(&mut self, place: usize) {
+        let later: Vec<usize> = self.rows[place + 1..].to_vec();
+        self.rows.truncate(place);
+        self.upper.truncate(place);
+        self.shares.truncate(place);
+        self.used.truncate(place);
+        for (p, row) in self.upper.iter_mut().enumerate() {
+            row.truncate(place - p);
+        }
+        for row in later {
+            self.push(row);
+        }
+    }
+
+    /// The multipliers of the rows held for `right` (what is wanted, per row of the
+    /// matrix): one per row in the order held, zero for a row passed over.
+    fn solve(&self, right: &[Fix128]) -> Vec<Fix128> {
+        let n = self.rows.len();
+        let mut b: Vec<Fix128> = self.rows.iter().map(|&i| right[i]).collect();
+        for k in 0..n {
+            for p in 0..k {
+                if self.used[p] {
+                    b[k] = b[k] - self.shares[k][p] * b[p];
+                }
+            }
+        }
+        let mut out = vec![Fix128::ZERO; n];
+        for k in (0..n).rev() {
+            if !self.used[k] {
+                continue;
+            }
+            let mut sum = b[k];
+            for j in k + 1..n {
+                if self.used[j] {
+                    sum = sum - self.upper[k][j - k] * out[j];
+                }
+            }
+            out[k] = sum / self.upper[k][0];
+        }
+        out
+    }
 }
 
 /// How [`hold_walls`]' search for the walls' multipliers ended.
@@ -677,7 +791,7 @@ enum WallsHeld {
 ///
 /// - it starts with no row held. While a row without a multiplier is left short by more
 ///   than its slack, the shortest (of equals the first) is held and the held rows are
-///   solved together ([`solve_rows`], in the order they were held);
+///   solved together ([`HeldRows`], in the order they were held);
 /// - when a held row's multiplier would come out not above zero, the multipliers move
 ///   towards the solution only as far as the first of them reaches zero, that row is let
 ///   go, and the rest are solved again (so no multiplier is ever below zero);
@@ -702,19 +816,21 @@ fn hold_walls(
 ) -> (Vec<Fix128>, WallsHeld) {
     let m = wanted.len();
     let mut weights = vec![Fix128::ZERO; m];
-    // the rows held, in the order they were held
-    let mut held: Vec<usize> = Vec::new();
+    // the rows held, in the order they were held, with their elimination
+    let mut held = HeldRows::new(matrix);
     let mut solves = 0;
     loop {
         // the shortest row without a multiplier
         let mut shortest: Option<(usize, Fix128)> = None;
         for i in 0..m {
-            if held.contains(&i) {
+            if held.rows.contains(&i) {
                 continue;
             }
+            // (only the rows held have a multiplier; the sum of fixed-point products is
+            // exact, so their order does not matter)
             let mut left = -wanted[i];
-            for (entry, weight) in matrix[i].iter().zip(&weights) {
-                left = left + *entry * *weight;
+            for &j in &held.rows {
+                left = left + matrix[i][j] * weights[j];
             }
             if left < -slack[i] && shortest.is_none_or(|(_, s)| left < s) {
                 shortest = Some((i, left));
@@ -727,20 +843,20 @@ fn hold_walls(
             return (weights, WallsHeld::OutOfTurns);
         }
         held.push(new);
-        let mut solved = solve_rows(matrix, wanted, &held);
+        let mut solved = held.solve(wanted);
         solves += 1;
-        if solved[held.len() - 1].is_zero() {
+        if solved[held.rows.len() - 1].is_zero() {
             // the row is the held rows' own: along the direction that leaves every `w` as
             // it is, the first held multiplier to reach zero makes room for it
-            held.pop();
+            held.remove(held.rows.len() - 1);
             if solves == turns {
                 return (weights, WallsHeld::OutOfTurns);
             }
             let column: Vec<Fix128> = (0..m).map(|j| matrix[j][new]).collect();
-            let shares = solve_rows(matrix, &column, &held);
+            let shares = held.solve(&column);
             solves += 1;
             let mut first: Option<(usize, Fix128)> = None;
-            for (place, &i) in held.iter().enumerate() {
+            for (place, &i) in held.rows.iter().enumerate() {
                 if shares[place] > Fix128::ZERO {
                     let reach = weights[i] / shares[place];
                     if first.is_none_or(|(_, least)| reach < least) {
@@ -751,7 +867,7 @@ fn hold_walls(
             let Some((gone, reach)) = first else {
                 return (weights, WallsHeld::NoPush);
             };
-            for (place, &i) in held.iter().enumerate() {
+            for (place, &i) in held.rows.iter().enumerate() {
                 let lowered = weights[i] - reach * shares[place];
                 weights[i] = if lowered > Fix128::ZERO {
                     lowered
@@ -759,20 +875,20 @@ fn hold_walls(
                     Fix128::ZERO
                 };
             }
-            weights[held[gone]] = Fix128::ZERO;
+            weights[held.rows[gone]] = Fix128::ZERO;
             weights[new] = reach;
             held.remove(gone);
             held.push(new);
             if solves == turns {
                 return (weights, WallsHeld::OutOfTurns);
             }
-            solved = solve_rows(matrix, wanted, &held);
+            solved = held.solve(wanted);
             solves += 1;
         }
         loop {
             // the held row whose multiplier reaches zero first on the way to the solution
             let mut first: Option<(usize, Fix128)> = None;
-            for (place, &i) in held.iter().enumerate() {
+            for (place, &i) in held.rows.iter().enumerate() {
                 if solved[place] > Fix128::ZERO {
                     continue;
                 }
@@ -782,12 +898,12 @@ fn hold_walls(
                 }
             }
             let Some((gone, part)) = first else {
-                for (place, &i) in held.iter().enumerate() {
+                for (place, &i) in held.rows.iter().enumerate() {
                     weights[i] = solved[place];
                 }
                 break;
             };
-            for (place, &i) in held.iter().enumerate() {
+            for (place, &i) in held.rows.iter().enumerate() {
                 let moved = weights[i] + part * (solved[place] - weights[i]);
                 weights[i] = if moved > Fix128::ZERO {
                     moved
@@ -795,15 +911,15 @@ fn hold_walls(
                     Fix128::ZERO
                 };
             }
-            weights[held[gone]] = Fix128::ZERO;
+            weights[held.rows[gone]] = Fix128::ZERO;
             held.remove(gone);
-            if held.is_empty() {
+            if held.rows.is_empty() {
                 break;
             }
             if solves == turns {
                 return (weights, WallsHeld::OutOfTurns);
             }
-            solved = solve_rows(matrix, wanted, &held);
+            solved = held.solve(wanted);
             solves += 1;
         }
     }
@@ -2204,10 +2320,13 @@ impl ThickChain {
             }
             column
         };
-        let along = |a: &[Fix128], b: &[Fix128]| -> Fix128 {
+        // a constraint's slope along `b`: the slope of a sample of link `link` is zero
+        // outside the four coordinates of the link's two particles, and a product with zero
+        // adds nothing to a fixed-point sum, so only those four are read
+        let along = |link: usize, a: &[Fix128], b: &[Fix128]| -> Fix128 {
             let mut sum = Fix128::ZERO;
-            for (x, y) in a.iter().zip(b) {
-                sum = sum + *x * *y;
+            for at in 2 * link..2 * link + 4 {
+                sum = sum + a[at] * b[at];
             }
             sum
         };
@@ -2218,6 +2337,10 @@ impl ThickChain {
         let mut moved: Vec<Vec<Fix128>> = Vec::with_capacity(held.len());
         let mut step = free.to_vec();
         let mut settled = WallsHeld::Found;
+        // the walls' system of the rows so far: a round that adds rows adds their entries
+        // (those of the rows before do not change)
+        let mut matrix: Vec<Vec<Fix128>> = Vec::new();
+        let mut wanted: Vec<Fix128> = Vec::new();
         let rounds = leaning.len() + 1;
         for round in 0..=rounds {
             for &n in &held[slopes.len()..] {
@@ -2233,15 +2356,20 @@ impl ThickChain {
             multipliers.fill(Fix128::ZERO);
             let m = held.len();
             if m > 0 {
-                let mut matrix = vec![vec![Fix128::ZERO; m]; m];
-                let mut wanted = vec![Fix128::ZERO; m];
-                for i in 0..m {
+                let before = matrix.len();
+                for row in &mut matrix {
+                    row.resize(m, Fix128::ZERO);
+                }
+                matrix.resize(m, vec![Fix128::ZERO; m]);
+                wanted.resize(m, Fix128::ZERO);
+                for i in before..m {
+                    let link = leaning[held[i]].link;
                     for j in 0..=i {
-                        let entry = along(&slopes[i], &moved[j]);
+                        let entry = along(link, &slopes[i], &moved[j]);
                         matrix[i][j] = entry;
                         matrix[j][i] = entry;
                     }
-                    wanted[i] = -leaning[held[i]].value - along(&slopes[i], free);
+                    wanted[i] = -leaning[held[i]].value - along(link, &slopes[i], free);
                 }
                 let slack: Vec<Fix128> = held.iter().map(|&n| units(leaning[n].fine)).collect();
                 let turns = wall_turns(m).min(self.wall_turns_most);
@@ -2272,7 +2400,11 @@ impl ThickChain {
                     outside[n] = Some(column_of(&[g0, g1], wall.link));
                 }
                 let column = outside[n].as_ref()?;
-                left.push((n, wall.value + along(column, &step), units(wall.fine)));
+                left.push((
+                    n,
+                    wall.value + along(wall.link, column, &step),
+                    units(wall.fine),
+                ));
             }
             let add = rows_to_add(&left);
             if add.is_empty() {
@@ -2301,7 +2433,7 @@ impl ThickChain {
                         column_of(&[g0, g1], wall.link)
                     }
                 };
-                let left = wall.value + along(&column, &step);
+                let left = wall.value + along(wall.link, &column, &step);
                 let multiplier = multipliers[wall.sample];
                 if multiplier < least {
                     least = multiplier;
@@ -4136,9 +4268,9 @@ mod wall_rows_oracle {
         reason = "the scene is laid out and the results compared in f64"
     )]
     use super::{
-        hold_walls, largest_exponent_field, rows_to_add, solve_walls, wall_turns, Fix128, Lean,
-        ThickChain, ThickChainBend, ThickChainConfig, ThickChainError, ThickChainFit,
-        ThickChainStretch, WallsHeld, BAND, P2, WALL_PASSES, WALL_PRICE,
+        hold_walls, largest_exponent_field, rows_to_add, solve_rows, solve_walls, wall_turns,
+        Fix128, HeldRows, Lean, ThickChain, ThickChainBend, ThickChainConfig, ThickChainError,
+        ThickChainFit, ThickChainStretch, WallsHeld, BAND, P2, WALL_PASSES, WALL_PRICE,
     };
     use crate::sdf_collider::SdfField;
 
@@ -4776,6 +4908,87 @@ mod wall_rows_oracle {
             "{found} {none}"
         );
         assert!(near <= 20, "{near} systems too near the line to say");
+    }
+
+    /// The elimination the search keeps and extends gives, bit for bit, what eliminating
+    /// the same rows from nothing gives, through any sequence of rows held and let go.
+    ///
+    /// oracle: [`solve_rows`] (the rows' part of the matrix eliminated from nothing by
+    /// [`solve_walls`]) after every step of a fixed sequence: systems of 3 to 8 rows from
+    /// small integers over 4, positive and of lower rank (so rows are passed over), 12
+    /// steps each of holding a row not held or letting go one of those held (the first,
+    /// one in the middle or the last), and two right sides.
+    #[test]
+    fn the_kept_elimination_is_the_elimination_from_nothing_bit_for_bit() {
+        let mut seed = 987_654_321u64;
+        let mut next = move |span: u64| {
+            seed = seed
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) % span
+        };
+        let (mut compared, mut let_go, mut passed_over) = (0, 0, 0);
+        for case in 0..200 {
+            let m = 3 + next(6) as usize;
+            let rank = if case % 2 == 0 {
+                m
+            } else {
+                1 + next(m as u64 - 1) as usize
+            };
+            let g: Vec<Vec<f64>> = (0..m)
+                .map(|_| (0..rank).map(|_| next(17) as f64 / 4.0 - 2.0).collect())
+                .collect();
+            let mut s = vec![vec![0.0f64; m]; m];
+            for i in 0..m {
+                for j in 0..m {
+                    s[i][j] = (0..rank).map(|k| g[i][k] * g[j][k]).sum::<f64>()
+                        + if case % 2 == 0 && i == j { 0.125 } else { 0.0 };
+                }
+            }
+            if (0..m).any(|i| s[i][i] == 0.0) {
+                continue;
+            }
+            let matrix = to(&s);
+            let rights: Vec<Vec<Fix128>> = (0..2)
+                .map(|_| (0..m).map(|_| fx(next(17) as f64 / 4.0 - 2.0)).collect())
+                .collect();
+            let mut kept = HeldRows::new(&matrix);
+            // the rows held, kept here apart from the elimination's own list
+            let mut held: Vec<usize> = Vec::new();
+            for _ in 0..12 {
+                let free: Vec<usize> = (0..m).filter(|i| !held.contains(i)).collect();
+                if held.is_empty() || (!free.is_empty() && next(3) > 0) {
+                    let row = free[next(free.len() as u64) as usize];
+                    kept.push(row);
+                    held.push(row);
+                } else {
+                    let place = match next(3) {
+                        0 => 0,
+                        1 => held.len() / 2,
+                        _ => held.len() - 1,
+                    };
+                    kept.remove(place);
+                    held.remove(place);
+                    let_go += 1;
+                }
+                assert_eq!(kept.rows, held, "case {case}");
+                passed_over += kept.used.iter().filter(|u| !**u).count();
+                for right in &rights {
+                    assert_eq!(
+                        kept.solve(right),
+                        solve_rows(&matrix, right, &held),
+                        "case {case}: rows {held:?}"
+                    );
+                    compared += 1;
+                }
+            }
+        }
+        // as measured (the sequence is fixed): rows are let go and rows are passed over
+        assert!(compared >= 4000, "{compared} solutions compared");
+        assert!(
+            let_go >= 300 && passed_over >= 300,
+            "{let_go} {passed_over}"
+        );
     }
 
     #[test]
