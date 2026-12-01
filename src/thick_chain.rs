@@ -158,9 +158,10 @@
 //!   its step `d` and their multipliers `μ` (forces) solve `K d − ∇Cᵀ μ = −∇Ψ / h²` with
 //!   `C + ∇C d = 0` (`K` the matrix above): the step to the minimum of the pass's model of
 //!   `Ψ` among the positions the walls' constraints, taken to the first order, allow. It is
-//!   solved by the walls' own system `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r`, one solve in band
-//!   per constraint held and then a system as large as their number, with no stiffness of
-//!   the walls anywhere. The multipliers are the `μ ≥ 0` that leave no held constraint
+//!   solved by the walls' own system `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r`: `K` is factored in
+//!   band once a pass, each constraint held is one substitution through the factors, and
+//!   then comes a system as large as their number, with no stiffness of the walls
+//!   anywhere. The multipliers are the `μ ≥ 0` that leave no held constraint
 //!   short to the first order and press only where one ends at zero
 //!   (`w = (∇C K⁻¹ ∇Cᵀ) μ + C + ∇C K⁻¹ r ≥ 0`, `μ w = 0`): the least point over `μ ≥ 0` of
 //!   `½ μᵀ (∇C K⁻¹ ∇Cᵀ) μ + (C + ∇C K⁻¹ r)ᵀ μ`. The search walks down that quadratic from no
@@ -523,51 +524,77 @@ fn units(count: Fix128) -> Fix128 {
     }
 }
 
-/// The solution of a symmetric system given in band (`band[i][b]` the entry of rows `i`
-/// and `i − b`, `b < W`), factored as `L D Lᵀ` in the rows' order: no square root, the
-/// same operations in the same order whatever the entries. None when a pivot is not
+/// A symmetric system given in band (`band[i][b]` the entry of rows `i` and `i − b`,
+/// `b < W`), factored as `L D Lᵀ` in the rows' order: no square root, the same operations
+/// in the same order whatever the entries. A pass solves one system for many right sides
+/// (the step without walls, then one per wall row held), and the factors are the same for
+/// all of them: they are worked out once and each right side is only substituted through.
+struct BandFactors<const W: usize> {
+    /// `L`, a row's entries below its diagonal (`low[i][b]` the entry of rows `i` and `i − b`)
+    low: Vec<[Fix128; W]>,
+    /// `D`
+    pivot: Vec<Fix128>,
+}
+
+impl<const W: usize> BandFactors<W> {
+    /// The factors of `band`. None when a pivot is not positive (the system is not
+    /// positive definite to the arithmetic's resolution).
+    fn of(band: &[[Fix128; W]]) -> Option<Self> {
+        let n = band.len();
+        let reach = W - 1;
+        let mut low = vec![[Fix128::ZERO; W]; n];
+        let mut pivot = vec![Fix128::ZERO; n];
+        for i in 0..n {
+            for back in (1..=reach.min(i)).rev() {
+                let j = i - back;
+                let mut entry = band[i][back];
+                for further in back + 1..=reach.min(i) {
+                    let k = i - further;
+                    if j - k <= reach {
+                        entry = entry - low[i][further] * pivot[k] * low[j][j - k];
+                    }
+                }
+                low[i][back] = entry / pivot[j];
+            }
+            let mut entry = band[i][0];
+            for back in 1..=reach.min(i) {
+                entry = entry - low[i][back] * low[i][back] * pivot[i - back];
+            }
+            if entry <= Fix128::ZERO {
+                return None;
+            }
+            pivot[i] = entry;
+        }
+        Some(Self { low, pivot })
+    }
+
+    /// The solution for the right side `right`: down `L`, across `D`, up `Lᵀ`.
+    fn solve(&self, right: &[Fix128]) -> Vec<Fix128> {
+        let n = self.pivot.len();
+        let reach = W - 1;
+        let mut out = right.to_vec();
+        for i in 0..n {
+            for back in 1..=reach.min(i) {
+                out[i] = out[i] - self.low[i][back] * out[i - back];
+            }
+        }
+        for i in 0..n {
+            out[i] = out[i] / self.pivot[i];
+        }
+        for i in (0..n).rev() {
+            for back in 1..=reach.min(n - 1 - i) {
+                out[i] = out[i] - self.low[i + back][back] * out[i + back];
+            }
+        }
+        out
+    }
+}
+
+/// The solution of a symmetric system given in band for one right side
+/// ([`BandFactors`]: factored, then substituted through). None when a pivot is not
 /// positive (the system is not positive definite to the arithmetic's resolution).
 fn solve_band<const W: usize>(band: &[[Fix128; W]], right: &[Fix128]) -> Option<Vec<Fix128>> {
-    let n = band.len();
-    let reach = W - 1;
-    let mut low = vec![[Fix128::ZERO; W]; n];
-    let mut pivot = vec![Fix128::ZERO; n];
-    for i in 0..n {
-        for back in (1..=reach.min(i)).rev() {
-            let j = i - back;
-            let mut entry = band[i][back];
-            for further in back + 1..=reach.min(i) {
-                let k = i - further;
-                if j - k <= reach {
-                    entry = entry - low[i][further] * pivot[k] * low[j][j - k];
-                }
-            }
-            low[i][back] = entry / pivot[j];
-        }
-        let mut entry = band[i][0];
-        for back in 1..=reach.min(i) {
-            entry = entry - low[i][back] * low[i][back] * pivot[i - back];
-        }
-        if entry <= Fix128::ZERO {
-            return None;
-        }
-        pivot[i] = entry;
-    }
-    let mut out = right.to_vec();
-    for i in 0..n {
-        for back in 1..=reach.min(i) {
-            out[i] = out[i] - low[i][back] * out[i - back];
-        }
-    }
-    for i in 0..n {
-        out[i] = out[i] / pivot[i];
-    }
-    for i in (0..n).rev() {
-        for back in 1..=reach.min(n - 1 - i) {
-            out[i] = out[i] - low[i + back][back] * out[i + back];
-        }
-    }
-    Some(out)
+    Some(BandFactors::of(band)?.solve(right))
 }
 
 /// The solution of the walls' own system of a pass, `matrix` symmetric and not negative,
@@ -2133,8 +2160,8 @@ impl ThickChain {
     /// sample within reach of a wall. The system starts with the samples short of their
     /// radius or with a multiplier: the step `d` and their multipliers `μ` solve
     /// `K d − ∇Cᵀ μ = r`, `C + ∇C d = 0`, by the walls' own system
-    /// `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r` (one solve in band per constraint held, then a
-    /// system as large as their number). The multipliers are found by [`hold_walls`] (none
+    /// `(∇C K⁻¹ ∇Cᵀ) μ = −C − ∇C K⁻¹ r` (`band` is `K` factored: one substitution through
+    /// it per constraint held, then a system as large as their number). The multipliers are found by [`hold_walls`] (none
     /// below zero: a wall does not pull; a constraint the others already hold, a pivot
     /// below [`WALL_PIVOT_BITS`] of its entry, is left out). Then every other sample within reach is read against the step: one the
     /// step would leave short of its wall by more than its value is known to
@@ -2147,7 +2174,7 @@ impl ThickChain {
     /// sample within reach and one more, count as out of solves).
     fn step_between(
         &self,
-        band: &[[Fix128; BAND + 1]],
+        band: &BandFactors<{ BAND + 1 }>,
         right: &[Fix128],
         free: &[Fix128],
         leaning: &[WallRow],
@@ -2199,7 +2226,7 @@ impl ThickChain {
                     Some(column) => column,
                     None => column_of(&wall.slope, wall.link),
                 };
-                moved.push(solve_band(band, &column)?);
+                moved.push(band.solve(&column));
                 slopes.push(column);
             }
             step.copy_from_slice(free);
@@ -2320,12 +2347,15 @@ impl ThickChain {
         };
         let mut band = band;
         self.wall_curve(&mut band, leans)?;
-        let Some(free) = solve_band(&band, &right) else {
+        // one factoring for the pass: the step without walls and every wall row's column
+        // are substituted through the same factors
+        let Some(factors) = BandFactors::of(&band) else {
             return Err(ThickChainError::Degenerate { link: 0 });
         };
+        let free = factors.solve(&right);
         let leaning = self.wall_rows(leans, field, true)?;
         let Some((step, multipliers, settled)) =
-            self.step_between(&band, &right, &free, &leaning, leans, field)
+            self.step_between(&factors, &right, &free, &leaning, leans, field)
         else {
             return Err(ThickChainError::Degenerate { link: 0 });
         };
