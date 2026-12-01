@@ -19,6 +19,29 @@ COLOURED = "\x1b[1m\x1b[32m     Checked\x1b[0m [   0.580s] 223 checks: 223 pass,
 RUSTDOC_FAILED = "error: running cargo-doc on crate alice-physics failed\n"
 
 
+# what the tool prints when the version already moved by a major (2026-12-01, 4.0.0 -> 5.0.0): every
+# lint is skipped as unnecessary, so the run compares nothing
+MAJOR_MOVED = ("    Checking alice-physics v4.0.0 -> v5.0.0 (major change)\n"
+               "     Checked [   0.000s] 0 checks: 0 pass, 254 skip\n     Summary no semver update required\n")
+
+
+class Workflow(unittest.TestCase):
+    """the step that produces the log: it asks for the lints of a patch release, so they run whatever
+    the version in the manifest says (the findings are informational; the count is the gate)"""
+
+    def test_a_major_bump_log_has_no_checks(self):
+        self.assertEqual(sc.checked_count(MAJOR_MOVED), 0)
+
+    def test_the_semver_step_asks_for_a_patch_release(self):
+        wf = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "security-audit.yml"
+        text = wf.read_text(encoding="utf-8")
+        calls = text.count("cargo semver-checks check-release")
+        self.assertEqual(calls, 1, "one check-release call is expected: read the new one and extend this test")
+        call = text[text.index("cargo semver-checks check-release"):]
+        call = call[:call.index("| tee")]
+        self.assertIn("--release-type patch", call)
+
+
 class CheckedCount(unittest.TestCase):
     def test_plain_and_coloured_logs_give_the_same_count(self):
         self.assertEqual(sc.checked_count(PLAIN), 223)

@@ -453,6 +453,11 @@ jobs:
       # the tool fails or prints no `Checked ... N checks` line; semver findings
       # themselves stay informational (breaking changes accumulate between
       # releases without a version bump) and go to the job summary.
+      # --release-type patch: the tool runs only the lints the manifest's version
+      # bump does not already allow, so after a major bump it runs none (`0 checks:
+      # 0 pass, 254 skip`, `no semver update required`) and the count below is 0.
+      # Asked for a patch release it runs them all whatever the version says, and
+      # the breaking changes of a major are listed in the summary.
       # The count is read by scripts/semver_checked.py (ANSI codes stripped, a
       # missing or zero count prints `::error::` and fails); colour is also off
       # for this step so the log reads plainly.
@@ -493,6 +498,7 @@ jobs:
             cargo semver-checks check-release \
               --package "$pkg" \
               --baseline-rev "$base" \
+              --release-type patch \
               --only-explicit-features \
               --features "std,simd,parallel,ffi,gpu-solver-bridge" 2>&1 | tee "semver-$pkg.txt"
             rc=${PIPESTATUS[0]}
