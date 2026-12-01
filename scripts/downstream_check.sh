@@ -354,7 +354,7 @@ if requirements_ok trt "$TRT" && lock_patches trt "$TRT"; then
     compared=$((compared + 1))
     relock trt "$TRT" "${PATCHES[@]}"
     check_resolved trt "$TRT" --features physics-solver "${PATCHES[@]}"
-    trt_gpu_probe
+    trt_gpu_probe "${PATCHES[@]}"
     run trt-lib "$TRT" cargo test --features physics-solver "${PATCHES[@]}" --lib -- physics_bridge:: fix128:: --test-threads=1
 fi
 
