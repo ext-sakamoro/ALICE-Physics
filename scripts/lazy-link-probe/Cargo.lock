@@ -9,7 +9,7 @@ source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#95934099
 
 [[package]]
 name = "alice-physics-core"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "alice-det-math",
  "sha2",
