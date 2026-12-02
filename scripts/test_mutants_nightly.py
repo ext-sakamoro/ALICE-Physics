@@ -530,9 +530,9 @@ class Open(unittest.TestCase):
         # the range of 2026-11-25 (8824 mutants an axis at 34 a shard: 520 jobs) is such a one
         with self.assertRaisesRegex(ValueError, "takes 520 jobs"):
             mn.nightly_record("aside", A, B, {"default": 8824, "features": 8824}, [], "", {"default": 34, "features": 34})
-        # a night's range that large is not set aside either: the base stays, the night is red
-        with self.assertRaisesRegex(ValueError, "takes 258 jobs .*not set aside as one range.*in pieces"):
-            mn.nightly_record("nightly", A, B, {"default": 12900, "features": 12900}, [], "", P, base_run=1)
+        # a night's range that large is not set aside either: it is recorded `oversize`, the base stays
+        rec, entries = mn.nightly_record("nightly", A, B, {"default": 12900, "features": 12900}, [], "", P, base_run=1)
+        self.assertEqual((rec["state"], rec["jobs"], entries, rec["open"]), ("oversize", 0, [], []))
         rec, _ = mn.nightly_record("nightly", A, B, {"default": 12800, "features": 12800}, [], "", P, base_run=1)
         self.assertEqual(rec["state"], "over-cap", "256 jobs: over a night's cap, and one matrix holds it")
         # one that is open all the same (a record from before the guard) does not stop the weekly plan
@@ -1014,6 +1014,95 @@ class Cli(unittest.TestCase):
         self.assertEqual([(r["id"], r["event"]) for r in runs], [(5, "schedule"), (6, "workflow_dispatch")])
         self.assertEqual([g["id"] for g in mn.gaps(runs)[0]], [5])
 
+    def test_an_oversize_night_writes_its_record_keeps_the_base_and_the_carried_ranges(self):
+        # runs 46088855323 (11-28) and 46601716170 (12-01): 2080 and 1608 jobs, raised before the record was
+        # written, and every later night named them as runs that left no record
+        base = night(1, 18, A, B)
+        carried = mn.open_ranges([night(0, 17, D, A, counts=BIG)])
+        self.assertEqual(len(carried), 1)
+        code, out, err = self.run_cli("plan", "--mode", "nightly", "--base-from", "record", "--base-run", "1",
+                                      "--runs", self.runs([base, night(0, 17, D, A, counts=BIG)]), "--base", B, "--head", C,
+                                      "--now", "2026-11-28T01:00:00Z", "--count", "default=12900", "--count", "features=12900",
+                                      "--per", "default=100", "--per", "features=100",
+                                      "--out-record", str(self.d / "r.json"), "--out-matrix", str(self.d / "m.json"))
+        self.assertEqual(code, mn.ERROR, err)
+        self.assertIn("takes 258 jobs", err)
+        self.assertIn("in pieces (dispatches with diff_base, diff_head and set_aside)", err)
+        rec = json.loads((self.d / "r.json").read_text(encoding="utf-8"))
+        self.assertEqual((rec["kind"], rec["state"], rec["base"], rec["head"], rec["jobs"]), ("nightly", "oversize", B, C, 0))
+        self.assertEqual(json.loads((self.d / "m.json").read_text(encoding="utf-8")), {"include": []})
+        self.assertEqual([(o["base"], o["head"]) for o in rec["open"]], [(D, A)], "the carried range is kept")
+        over = {"id": 2, "event": "schedule", "head_sha": C, "created_at": "2026-11-19T22:00:00Z", "conclusion": "failure",
+                "jobs": [], "record": rec, "record_error": None}
+        runs = [base, night(0, 17, D, A, counts=BIG), over]
+        self.assertEqual(mn.pick_base(runs)[0], B, "the base stays: B..C is in the next night's diff again")
+        self.assertEqual(mn.gaps(runs)[0], [], "a run with a record is not a gap")
+        self.assertEqual([(o["base"], o["head"]) for o in mn.open_ranges(runs)], [(D, A)])
+
+    def test_a_stopped_plan_is_recorded_and_moves_no_base_and_closes_no_range(self):
+        # the range D..A is known only from the list the base night carries (its own record has left the window)
+        carried = [{"base": D, "head": A, "counts": BIG, "per": P, "since": "2026-11-10T22:00:00Z"}]
+        base = night(1, 18, A, B, carried=carried)
+        def stopped(run_id, day, mode, head=C):
+            return {"id": run_id, "event": "schedule", "head_sha": head, "created_at": f"2026-11-{day:02d}T22:00:00Z",
+                    "conclusion": "cancelled", "jobs": [], "record": mn.stopped_record(mode, head, "cancelled", "x"),
+                    "record_error": None}
+        for mode in ("nightly", "aside", "weekly"):
+            runs = [base, stopped(2, 19, mode)]
+            self.assertEqual(mn.pick_base(runs)[0], B, f"a stopped {mode} plan moves no base")
+            self.assertEqual([(o["base"], o["head"]) for o in mn.open_ranges(runs)], [(D, A)],
+                             f"a stopped {mode} plan carries an empty list and does not hide the carried one")
+            self.assertEqual(mn.gaps(runs)[0], [], "it has a record: not a gap")
+        self.assertIn("1 unmeasured", mn.pick_base([stopped(2, 19, "nightly")])[1])
+        with self.assertRaises(ValueError):
+            mn.stopped_record("nightly", C, "success", "x")
+        with self.assertRaises(ValueError):
+            mn.stopped_record("night", C, "failure", "x")
+
+    def test_the_stopped_command_reads_the_mode_the_plan_said_or_the_one_it_was_started_with(self):
+        out, said = self.d / "r.json", self.d / "mode"
+        args = ["stopped", "--mode-file", str(said), "--head", C, "--outcome", "failure", "--now", "2026-12-02T00:00:00Z",
+                "--out-record", str(out)]
+        for start, mode in (([], "weekly"), (["--schedule", "30 17 * * 1-5"], "nightly"), (["--event", "workflow_dispatch",
+                            "--diff-base", A], "pr"), (["--set-aside", "true", "--diff-base", A], "aside"),
+                            (["--event", "pull_request"], "pr")):
+            out.unlink(missing_ok=True)
+            code, _, err = self.run_cli(*args, "--event", "schedule", "--schedule", "30 17 * * 6", *start)
+            self.assertEqual(code, 0, err)
+            rec = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual((rec["kind"], rec["state"], rec["head"], rec["outcome"]), (mode, "stopped", C, "failure"))
+        out.unlink()
+        said.write_text("aside\n", encoding="utf-8")
+        self.assertEqual(self.run_cli(*args, "--schedule", "30 17 * * 1-5")[0], 0)
+        self.assertEqual(json.loads(out.read_text(encoding="utf-8"))["kind"], "aside", "the plan's own word comes first")
+        # a record the plan wrote is never replaced
+        out.write_text('{"v": 1}', encoding="utf-8")
+        code, _, err = self.run_cli(*args)
+        self.assertEqual((code, out.read_text(encoding="utf-8")), (mn.ERROR, '{"v": 1}'))
+
+    def test_the_record_is_found_on_any_page_of_the_artifacts(self):
+        # run 46198884164 (11-28): 179 artifacts, the record on page 2; reading page 1 named it as a run without a
+        # record. Oracle: the page sizes of that run (100 + 79), the record placed last
+        arts = [{"name": f"mutants-diff-{k}", "id": k} for k in range(178)] + [{"name": mn.RECORD_ARTIFACT, "id": 999, "expired": True}]
+        asked = []
+
+        def api(args):
+            asked.append(args[0])
+            page = int(re.search(r"[?&]page=(\d+)", args[0]).group(1))
+            return {"artifacts": arts[(page - 1) * 100:page * 100]}
+        rec, err = mn.read_record("o/r", 7, api=api)
+        self.assertEqual((rec, err), (None, "its record artifact has expired"))   # (found: expired is read before any download)
+        self.assertEqual(len(asked), 2, asked)
+        self.assertEqual(len(mn.list_artifacts("o/r", 7, api=api)), 179)
+        # a run with no record still reads as none, after every page
+        asked.clear()
+        self.assertEqual(mn.read_record("o/r", 7, api=lambda a: (asked.append(a), {"artifacts": arts[:100] if a[0].endswith("&page=1") else []})[1]),
+                         (None, None))
+        self.assertEqual(len(asked), 2)
+        # more pages than MAX_PAGES is an error, never a cut
+        with self.assertRaises(RuntimeError):
+            mn.list_artifacts("o/r", 7, api=lambda a: {"artifacts": arts[:100]})
+
     def test_per_prints_the_shard_size_of_a_baseline_and_fails_without_one(self):
         d = self.d / "mutants.out"
         d.mkdir()
@@ -1415,7 +1504,7 @@ class Workflow(unittest.TestCase):
 
     def plan_step(self) -> str:
         step = self.TEXT[self.TEXT.index("      - name: Plan\n        id: plan\n"):]
-        return step[:step.index("\n      - uses: actions/upload-artifact")]
+        return step[:step.index(f"\n      - name: {STOPPED_STEP}\n")]
 
     def test_a_night_without_a_base_from_a_record_stops_the_plan_and_no_base_is_taken_by_the_clock(self):
         step = self.plan_step()
@@ -1624,6 +1713,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(self.TEXT.count("max-parallel:"), 1)
 
 
+STOPPED_STEP = "Record a plan that ended without its record"
 STUB_CARGO = """#!/usr/bin/env python3
 import json, os, sys
 a = sys.argv[1:]
@@ -1655,7 +1745,7 @@ class WeeklyPlanStep(unittest.TestCase):
 
     def step(self) -> str:
         text = (self.ROOT / ".github" / "workflows" / "quality-deep.yml").read_text(encoding="utf-8")
-        body = text.split("        run: |\n          now=$(date -u", 1)[1].split("\n      - uses: actions/upload-artifact@v6\n", 1)[0]
+        body = text.split("        run: |\n          now=$(date -u", 1)[1].split(f"\n      - name: {STOPPED_STEP}\n", 1)[0]
         return "\n".join(ln[10:] for ln in ("          now=$(date -u" + body).split("\n"))
 
     def run_step(self, n: int, baseline: str, **env: str):
@@ -1702,6 +1792,37 @@ class WeeklyPlanStep(unittest.TestCase):
         self.assertEqual(got.returncode, 0, got.stderr[-2000:])
         self.assertEqual((out["over"], out["core"], out["jobs"], rec["state"]), ("true", "0", "0", "over-cap"))
         self.assertIn(f"::error::the core plan takes {mn.CORE_CAP + 1} shards on an axis", got.stdout)
+
+    def test_the_stopped_step_writes_the_record_a_failed_plan_did_not(self):
+        text = (self.ROOT / ".github" / "workflows" / "quality-deep.yml").read_text(encoding="utf-8")
+        at = text.index(f"      - name: {STOPPED_STEP}\n")
+        self.assertLess(text.index("      - name: Plan\n        id: plan\n"), at)
+        self.assertLess(at, text.index(f"          name: {mn.RECORD_ARTIFACT}\n          path: {mn.RECORD_FILE}\n"))
+        step = text[at:text.index("\n      - uses: actions/upload-artifact@v6\n", at)]
+        self.assertIn("        if: always() && (steps.plan.outcome == 'failure' || steps.plan.outcome == 'cancelled') && "
+                      "hashFiles('mutants-record.json') == ''\n", step)
+        self.assertIn("printf '%s\\n' \"$mode\" > /tmp/plan-mode\n", text)
+        run = "\n".join(ln[10:] for ln in step.split("        run: |\n", 1)[1].split("\n"))
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            work = d / "work"
+            work.mkdir()
+            shutil.copytree(self.ROOT / "scripts", work / "scripts", ignore=shutil.ignore_patterns("__pycache__"))
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "-C", str(work)]
+            subprocess.run([*git, "init", "-q"], check=True)
+            subprocess.run([*git, "add", "scripts/mutants_nightly.py"], check=True)
+            subprocess.run([*git, "commit", "-q", "-m", "c"], check=True)
+            sha = subprocess.run([*git, "rev-parse", "HEAD"], check=True, capture_output=True, text=True).stdout.strip()
+            (d / "step.sh").write_text(run.replace("/tmp/", f"{d}/"), encoding="utf-8")
+            (d / "plan-mode").write_text("nightly\n", encoding="utf-8")
+            got = subprocess.run(["bash", "-e", str(d / "step.sh")], cwd=work, capture_output=True, text=True,
+                                 env={**os.environ, "GITHUB_SHA": sha, "RUNNER_TEMP": str(d), "EVENT": "schedule",
+                                      "SCHEDULE": "30 17 * * 1-5", "DIFF_BASE": "", "SET_ASIDE": "", "OUTCOME": "cancelled",
+                                      "GITHUB_STEP_SUMMARY": str(d / "summary")})
+            self.assertEqual(got.returncode, 0, got.stderr)
+            rec = json.loads((work / mn.RECORD_FILE).read_text(encoding="utf-8"))
+            self.assertEqual((rec["kind"], rec["state"], rec["head"], rec["outcome"]), ("nightly", "stopped", sha, "cancelled"))
+            self.assertIn("nightly: stopped", (d / "summary").read_text(encoding="utf-8"))
 
     def test_no_listed_core_mutant_or_a_failed_baseline_stops_the_plan(self):
         got, out, rec, _ = self.run_step(0, "85,13")
