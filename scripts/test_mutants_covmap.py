@@ -240,10 +240,141 @@ class Main(unittest.TestCase):
             self.assertEqual(cm.main(["buckets", "--union", str(p / "u.txt"), "--k", "2", "--out", str(p / "b.json")]), 1)
 
 
+class FakeSerial:
+    """Stands in for cargo / rustc / the test executables / llvm-profdata / llvm-cov of the --jobs path.
+
+    A test executable writes one profile into the directory its LLVM_PROFILE_FILE names, holding its own
+    target name; `merge` records which profiles it was given; `export` reports, for each merged profile,
+    the line given to that target in `lines`, so a target that merged another target's profile reports
+    that target's line too."""
+
+    def __init__(self, targets, lines, fail=None, no_profile=None):
+        self.targets, self.lines, self.fail, self.no_profile = targets, lines, fail, no_profile
+        self.merged: dict[str, list[str]] = {}
+        self.runs: list[tuple[list, dict]] = []
+        self.data: dict[str, list[str]] = {}
+        self.exports: list[list[str]] = []
+
+    def __call__(self, cmd, cwd=None, env=None, check=False, capture_output=False, text=False):
+        cmd = [str(c) for c in cmd]
+        if cmd[:3] == ["cargo", "llvm-cov", "show-env"]:
+            return subprocess.CompletedProcess(cmd, 0, "export RUSTC_WRAPPER=/x/cargo-llvm-cov\nexport CARGO_LLVM_COV=1\n", "")
+        if cmd[:2] == ["rustc", "--print"]:
+            return subprocess.CompletedProcess(cmd, 0, "/sysroot\n", "")
+        if cmd[:2] == ["rustc", "-vV"]:
+            return subprocess.CompletedProcess(cmd, 0, "rustc 1\nhost: h\n", "")
+        if cmd[:2] == ["cargo", "test"]:
+            out = []
+            for t in self.targets:
+                if t == cm.LIB:
+                    out.append(json.dumps({"executable": f"/bin/{t}", "target": {"name": "x", "kind": ["lib"]}, "profile": {"test": True}}))
+                else:
+                    out.append(json.dumps({"executable": f"/bin/{t}", "target": {"name": t, "kind": ["test"]}, "profile": {"test": True}}))
+            return subprocess.CompletedProcess(cmd, 0, "\n".join(out) + "\n", "")
+        if cmd[0].startswith("/bin/"):
+            t = cmd[0][len("/bin/"):]
+            self.runs.append((cmd, dict(env or {})))
+            if t == self.fail:
+                return subprocess.CompletedProcess(cmd, 101, "test result: FAILED", "")
+            if t != self.no_profile:
+                pat = Path(env["LLVM_PROFILE_FILE"])
+                pat.parent.mkdir(parents=True, exist_ok=True)
+                (pat.parent / f"{t}-1.profraw").write_text(t, encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[0].endswith("llvm-profdata"):
+            out = cmd[cmd.index("-o") + 1]
+            raws = [c for c in cmd if c.endswith(".profraw")]
+            self.data[out] = [Path(r).read_text(encoding="utf-8") for r in raws]
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        if cmd[0].endswith("llvm-cov"):
+            self.exports.append(cmd)
+            prof = cmd[cmd.index("-instr-profile") + 1]
+            owner = cmd[-1][len("/bin/"):]
+            self.merged[owner] = self.data[prof]
+            body = "".join(f"DA:{self.lines[o]},1\n" for o in self.data[prof])
+            return subprocess.CompletedProcess(cmd, 0, f"SF:{ROOT}/src/x.rs\n{body}end_of_record\n", "")
+        raise AssertionError(f"unexpected command {cmd}")
+
+
+class RunParallel(unittest.TestCase):
+    def go(self, fake, targets, jobs=2):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(cm.subprocess, "run", side_effect=fake), \
+                mock.patch.object(cm.Path, "is_file", return_value=True):
+            return cm.run_parallel(targets, "parallel", Path(ROOT), jobs, Path(d))
+
+    def test_each_target_reports_only_its_own_profile(self):
+        ts = ["a", "b", cm.LIB]
+        fake = FakeSerial(ts, {"a": 1, "b": 2, cm.LIB: 3})
+        got = self.go(fake, ts)
+        self.assertEqual(fake.merged, {"a": ["a"], "b": ["b"], cm.LIB: [cm.LIB]})
+        self.assertEqual({t: got[t]["lines"] for t in ts}, {"a": {"src/x.rs": "1"}, "b": {"src/x.rs": "2"}, cm.LIB: {"src/x.rs": "3"}})
+
+    def test_each_target_runs_on_one_thread(self):
+        fake = FakeSerial(["a", "b"], {"a": 1, "b": 2})
+        self.go(fake, ["a", "b"])
+        self.assertEqual(len(fake.runs), 2)
+        for cmd, env in fake.runs:
+            self.assertEqual(cmd[1:], ["--test-threads", "1"])
+            self.assertEqual(env["RAYON_NUM_THREADS"], "1")
+            self.assertEqual(env["CARGO_LLVM_COV"], "1")
+
+    def test_the_report_leaves_out_test_example_and_bench_sources_as_cargo_llvm_cov_does(self):
+        fake = FakeSerial(["a"], {"a": 1})
+        self.go(fake, ["a"])
+        self.assertEqual(len(fake.exports), 1)
+        self.assertIn(f"-ignore-filename-regex={cm.IGNORE_FILES}", fake.exports[0])
+        self.assertRegex("tests/analytic_shape.rs", cm.IGNORE_FILES)
+        self.assertRegex("/w/ALICE-Physics/examples/x.rs", cm.IGNORE_FILES)
+        self.assertNotRegex("/w/ALICE-Physics/src/tests_support.rs", cm.IGNORE_FILES)
+
+    def test_the_same_part_as_one_target_at_a_time(self):
+        ts = ["a", "b"]
+        one = self.go(FakeSerial(ts, {"a": 1, "b": 2}), ts, jobs=1)
+        many = self.go(FakeSerial(ts, {"a": 1, "b": 2}), ts, jobs=8)
+        self.assertEqual(one, many)
+
+    def test_a_failing_target_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            self.go(FakeSerial(["a", "b"], {"a": 1, "b": 2}, fail="b"), ["a", "b"])
+
+    def test_a_target_that_wrote_no_profile_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            self.go(FakeSerial(["a", "b"], {"a": 1, "b": 2}, no_profile="a"), ["a", "b"])
+
+    def test_a_target_the_build_did_not_give_is_an_error(self):
+        fake = FakeSerial(["a"], {"a": 1, "b": 2})
+        with self.assertRaises(RuntimeError):
+            self.go(fake, ["a", "b"])
+
+
+class MainJobs(unittest.TestCase):
+    def test_run_with_jobs_writes_the_part_of_the_per_process_path(self):
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d) / "b.json"
+            b.write_text(json.dumps({"buckets": [["a", "b"]]}), encoding="utf-8")
+            out = Path(d) / "part.json"
+            fake = FakeSerial(["a", "b"], {"a": 1, "b": 2})
+            with mock.patch.object(cm.subprocess, "run", side_effect=fake), \
+                    mock.patch.object(cm.Path, "is_file", return_value=True):
+                rc = cm.main(["run", "--buckets", str(b), "--bucket", "0", "--root", ROOT, "--jobs", "2",
+                              "--profiles", str(Path(d) / "prof"), "--out", str(out)])
+            self.assertEqual(rc, 0)
+            part = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(sorted(part["targets"]), ["a", "b"])
+            self.assertEqual(part["lines"], {"src/x.rs": "1-2"})
+
+    def test_negative_jobs_is_an_error(self):
+        with tempfile.TemporaryDirectory() as d:
+            b = Path(d) / "b.json"
+            b.write_text(json.dumps({"buckets": [["a"]]}), encoding="utf-8")
+            self.assertEqual(cm.main(["run", "--buckets", str(b), "--bucket", "0", "--jobs", "-1",
+                                      "--out", str(Path(d) / "p.json")]), 1)
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False, verbosity=1).result
     n = result.testsRun
-    if n < 24:
-        print(f"error: only {n} test(s) ran (expected at least 24)", file=sys.stderr)
+    if n < 33:
+        print(f"error: only {n} test(s) ran (expected at least 33)", file=sys.stderr)
         sys.exit(1)
     sys.exit(0 if result.wasSuccessful() else 1)
