@@ -1222,13 +1222,29 @@ fn the_particle_pair_minimum_is_attained_by_two_pinned_vertices() {
 /// ⚠️ 充足できない厚の拘束集合は依然として充足できない (厚の確保は保証しない): 成り立つように
 /// なったのは「自分を貫いたまま frame を終えない」だけ
 ///
+/// # 2026-12-03: 費用 (移動しない修正は数えない)
+///
+/// 縮みの後半 (frame 49 以降) の 1 回目の分離は、要求の移動がすべて 0 ちょうどの修正を毎 pass
+/// 13488 件「修正した」と数え、16 + 64 pass の予算を使い切っていた (1 pass に交差検査 4727 回)
+/// 移動が全部 0 の pass で止めると位置は 1 bit も変わらず、予算に届いた呼び出しは 86 回中
+/// 77 → 57 (frame 49-59 は 1 frame 2 回 → 1 回)、手元の 60 frame は 1922 s → 407 s
+/// 残る 57 回は 0 でない移動のまま予算に届く (この厚の拘束集合は充足できない)
+///
 /// # Before
 ///
 /// ON 651 / OFF 1 (粒子-粒子だけの頃)、zone 導入直前は ON > OFF (破綻域)
 #[test]
 fn a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_crossing() {
     let out_of_range = Fix128::from_ratio(1, 2);
-    let (crossings_on, _, _) = run_crumple(true, SEPARATION_STEPS, out_of_range);
+    let (crossings_on, _, cloth_on) = crumple_lifted_cloth(true, SEPARATION_STEPS, out_of_range, 0);
+    let st = cloth_on.self_contact_stats();
+    println!("{st:?}");
+    // 費用: 0 の移動を修正と数えると 77 回が予算に届く
+    assert!(
+        st.capped_calls <= 57,
+        "予算に届いた分離の呼び出しが {} 回 (移動しない修正を数えていないか): {st:?}",
+        st.capped_calls
+    );
     let (crossings_off, _, _) = run_crumple(false, SEPARATION_STEPS, out_of_range);
 
     // 反 vacuous: OFF 側で自己交差が起きない scene なら「増えた」は何も言っていない

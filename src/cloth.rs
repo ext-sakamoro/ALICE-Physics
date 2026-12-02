@@ -82,6 +82,12 @@
 //! (`impact_zones_are_the_identity_where_the_repair_converges`). The zones guarantee no
 //! crossing, not the contact thickness: pairs held against a particle the caller moves (a pinned
 //! one) can end the frame inside the thickness.
+//! The frame-end separation stops at a pass in which no correction moves anything (every
+//! requested move exactly 0 in `Fix128`): such a pass and every pass after it leave the same
+//! positions, so the stop changes no bit of the result, only the counters. Without it a
+//! crumple at thickness 0.5 kept counting zero moves for its whole budget of 16 + 64 passes
+//! (`a_correction_of_zero_moves_is_not_counted`, and the pass count of
+//! `a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_crossing`).
 //! **Approximation: bending through a fold.** The dihedral constraint uses the unsigned angle between the face
 //! normals (Müller et al. 2007), whose gradient vanishes at the flat angle and at the fully
 //! folded one; at a fold and next to it (measured on the test hinge exactly folded and one ulp
@@ -2279,7 +2285,9 @@ impl Cloth {
     /// Restore the thickness at the end of the frame: Gauss-Seidel over the proximity
     /// contacts (vertex-face and edge-edge within `2 thickness`) in sorted index order,
     /// each correction applied only as far as it creates no crossing (halved up to 4
-    /// times, else dropped and counted), up to [`Self::SEPARATION_PASSES`] passes.
+    /// times, else dropped and counted), up to [`Self::SEPARATION_PASSES`] passes; a pass
+    /// in which no correction moves anything (every move exactly 0) ends the separation,
+    /// since every pass after it would leave the same positions.
     /// Pairs whose rest geodesic distance (over the edge rest lengths) is below the
     /// thickness are left out: they cannot be separated by the thickness at rest. When the
     /// budget is reached with corrections still being made, the contacts touching the
@@ -2346,7 +2354,8 @@ impl Cloth {
     }
 
     /// Up to `budget` Gauss-Seidel passes over `vf` / `ee` with step `omega`; returns
-    /// whether a pass made no correction, and the vertices the last pass moved.
+    /// whether a pass made no correction that moves anything, and the vertices the last
+    /// pass marked moving.
     fn separation_passes(
         &mut self,
         vf: &[(u32, u32)],
@@ -2476,7 +2485,8 @@ impl Cloth {
 
     /// Apply the correction one contact accumulated in `delta` / `hits` (indices `idx`),
     /// scaled by `omega`, only as far as it creates no crossing: halved up to 4 times,
-    /// else dropped (counted). Clears the touched entries; returns the vertices moved.
+    /// else dropped (counted). Clears the touched entries; returns the vertices moved by a
+    /// nonzero amount (a vertex whose move is exactly 0 is marked moving but not counted).
     #[allow(
         clippy::too_many_arguments,
         reason = "the contact indices, the two accumulators, the thickness, the edge list, the step and the moved flags are separate borrows of the caller's state"
@@ -2509,6 +2519,10 @@ impl Cloth {
         if old.is_empty() {
             return 0;
         }
+        // a correction whose every move is exactly zero moves nothing, so it is not counted:
+        // a pass of such corrections leaves every position as it was, and so would every
+        // pass after it (the flags and the crossing check stay as for any correction)
+        let moves = old.iter().filter(|o| o.2 != Vec3Fix::ZERO).count();
         let mut f = omega;
         for _ in 0..5 {
             for &(i, p, d) in &old {
@@ -2518,7 +2532,7 @@ impl Cloth {
                 for &(i, _, _) in &old {
                     moving[i] = true;
                 }
-                return old.len();
+                return moves;
             }
             f = f.half();
         }
@@ -9321,6 +9335,51 @@ mod separation_unit_tests {
         assert_eq!(hits, vec![0; 4], "hits not cleared");
         assert_eq!(delta, vec![Vec3Fix::ZERO; 4], "delta not cleared");
         assert_eq!(c.self_contact_stats().clipped_corrections, 0);
+    }
+
+    /// A correction whose every move is exactly zero (a contact touched, `delta` 0) moves
+    /// nothing and is not counted, so a pass made only of such corrections ends the
+    /// separation; its vertices are still marked moving (the cluster stage's selection
+    /// is as before) and the entries are cleared. With one nonzero move beside a zero one
+    /// the correction counts the nonzero move alone.
+    #[test]
+    fn a_correction_of_zero_moves_is_not_counted() {
+        let mut c = over_a_triangle(2);
+        let edges = c.mesh_edges();
+        let mut delta = vec![Vec3Fix::ZERO; 4];
+        let mut hits = vec![0u32; 4];
+        hits[3] = 1;
+        hits[0] = 2;
+        let mut moving = vec![false; 4];
+        let before = c.positions.clone();
+        let moved = c.apply_clipped(
+            &[3, 0],
+            &mut delta,
+            &mut hits,
+            Fix128::from_ratio(1, 8),
+            &edges,
+            Fix128::ONE,
+            &mut moving,
+        );
+        assert_eq!(moved, 0, "zero moves counted as corrections");
+        assert_eq!(c.positions, before, "a zero correction moved the cloth");
+        assert_eq!(moving, vec![true, false, false, true]);
+        assert_eq!(hits, vec![0; 4], "hits not cleared");
+        delta[3] = eighths(0, 1, 0);
+        hits[3] = 1;
+        hits[0] = 1;
+        let moved = c.apply_clipped(
+            &[3, 0],
+            &mut delta,
+            &mut hits,
+            Fix128::from_ratio(1, 8),
+            &edges,
+            Fix128::ONE,
+            &mut moving,
+        );
+        assert_eq!(moved, 1, "the nonzero move alone counts");
+        assert_eq!(c.positions[3], before[3] + eighths(0, 1, 0));
+        assert_eq!(c.positions[0], before[0]);
     }
 
     /// Every free vertex of the contact gets its own correction: with two free vertices
