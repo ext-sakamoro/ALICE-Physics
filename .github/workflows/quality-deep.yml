@@ -346,52 +346,91 @@ jobs:
               esac
             fi
             echo "base $base ($why), head $head" | tee -a "$GITHUB_STEP_SUMMARY"
-            git diff "$base" HEAD -- src tests Cargo.toml > /tmp/change.diff   # (HEAD is the range's head: a piece is checked out)
-            counts=()
-            for axis in "default=" "features=parallel,gpu-solver-bridge,simd"; do
-              n=0
-              name="${axis%%=*}"
-              if [ -s /tmp/change.diff ]; then
-                # the features, the test targets and the tests left out, by this run's plan script on the
-                # tree checked out; a plan that does not name them all is an error naming the range
-                python3 "$mn" select --tools "$tools" --root "$PWD" --range "$base..$head" --diff /tmp/change.diff \
-                  --features "${axis#*=}" --out /tmp/planned.diff --env-out /tmp/select.env \
-                  || { echo "::error::$name axis: no test run could be selected for $base..$head (the error above): nothing is recorded"; exit 1; }
-                . /tmp/select.env
-                if [ -s /tmp/planned.diff ]; then
-                  cargo mutants --list --in-diff /tmp/planned.diff > /tmp/listed.txt
-                  n=$(grep -c . /tmp/listed.txt || true)
+            # the counts and shard sizes of base..head on the tree checked out (a piece's, or the run's own)
+            count_axes() {
+              git diff "$base" HEAD -- src tests Cargo.toml > /tmp/change.diff   # (HEAD is the range's head: a piece is checked out)
+              counts=()
+              for axis in "default=" "features=parallel,gpu-solver-bridge,simd"; do
+                n=0
+                name="${axis%%=*}"
+                if [ -s /tmp/change.diff ]; then
+                  # the features, the test targets and the tests left out, by this run's plan script on the
+                  # tree checked out; a plan that does not name them all is an error naming the range
+                  python3 "$mn" select --tools "$tools" --root "$PWD" --range "$base..$head" --diff /tmp/change.diff \
+                    --features "${axis#*=}" --out /tmp/planned.diff --env-out /tmp/select.env \
+                    || { echo "::error::$name axis: no test run could be selected for $base..$head (the error above): nothing is recorded"; exit 1; }
+                  . /tmp/select.env
+                  if [ -s /tmp/planned.diff ]; then
+                    cargo mutants --list --in-diff /tmp/planned.diff > /tmp/listed.txt
+                    n=$(grep -c . /tmp/listed.txt || true)
+                  fi
                 fi
-              fi
-              counts+=(--count "$name=$n")
-              if [ "$n" -gt 0 ]; then
-                # the unmutated baseline of this axis with the shard step's own build and tests: a
-                # shard of one mutant (n shards of n mutants). Exit 4 = the baseline failed.
-                set +e
-                # shellcheck disable=SC2086
-                timeout --signal=INT --kill-after=2m 30m \
-                  cargo mutants --in-diff /tmp/planned.diff --shard "0/$n" --timeout-multiplier 3 --minimum-test-timeout 60 --build-timeout-multiplier 3 -j 2 --output "/tmp/baseline-$name" \
-                  ${features:+--features "$features"} --cargo-arg=--lib $tests ${skips:+-- -- --exact $skips} > "/tmp/baseline-$name.log" 2>&1
-                brc=$?
-                set -e
-                sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log" | grep -m1 'Unmutated baseline' || true
-                per=$(python3 "$mn" per --out "/tmp/baseline-$name" 2> /tmp/per.err) || {
-                  tail -20 "/tmp/baseline-$name.log"
-                  echo "::error::$name axis: no unmutated baseline to size the shards from (cargo-mutants exit $brc): $(sed 's/^error: //' /tmp/per.err)"
-                  exit 1
-                }
-                echo "$name axis: $(cat /tmp/per.err), $per mutants a shard" | tee -a "$GITHUB_STEP_SUMMARY"
-                counts+=(--per "$name=$per")
-              fi
-            done
+                counts+=(--count "$name=$n")
+                if [ "$n" -gt 0 ]; then
+                  # the unmutated baseline of this axis with the shard step's own build and tests: a
+                  # shard of one mutant (n shards of n mutants). Exit 4 = the baseline failed.
+                  set +e
+                  # shellcheck disable=SC2086
+                  timeout --signal=INT --kill-after=2m 30m \
+                    cargo mutants --in-diff /tmp/planned.diff --shard "0/$n" --timeout-multiplier 3 --minimum-test-timeout 60 --build-timeout-multiplier 3 -j 2 --output "/tmp/baseline-$name" \
+                    ${features:+--features "$features"} --cargo-arg=--lib $tests ${skips:+-- -- --exact $skips} > "/tmp/baseline-$name.log" 2>&1
+                  brc=$?
+                  set -e
+                  sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log" | grep -m1 'Unmutated baseline' || true
+                  per=$(python3 "$mn" per --out "/tmp/baseline-$name" 2> /tmp/per.err) || {
+                    tail -20 "/tmp/baseline-$name.log"
+                    echo "::error::$name axis: no unmutated baseline to size the shards from (cargo-mutants exit $brc): $(sed 's/^error: //' /tmp/per.err)"
+                    exit 1
+                  }
+                  echo "$name axis: $(cat /tmp/per.err), $per mutants a shard" | tee -a "$GITHUB_STEP_SUMMARY"
+                  counts+=(--per "$name=$per")
+                fi
+              done
+            }
+            count_axes
             if [ "$(git rev-parse HEAD)" != "$run_head" ]; then git checkout -q -- .cargo/mutants.toml; git checkout -q --detach "$run_head"; fi
-            set +e
-            python3 scripts/mutants_nightly.py plan --mode "$mode" --base-from "$from" ${base_run:+--base-run "$base_run"} --runs /tmp/runs.json --base "$base" --head "$head" \
-              --base-reason "$why" --now "$now" "${counts[@]}" \
-              --out-record mutants-record.json --out-matrix /tmp/matrix.json 2> /tmp/plan.err | tee -a "$GITHUB_STEP_SUMMARY"
-            rc=${PIPESTATUS[0]}
-            set -e
-            cat /tmp/plan.err >&2
+            plan_once() {
+              set +e
+              python3 scripts/mutants_nightly.py plan --mode "$mode" --base-from "$from" ${base_run:+--base-run "$base_run"} --runs /tmp/runs.json --base "$base" --head "$head" ${remainder:+--remainder-head "$remainder"} \
+                --base-reason "$why" --now "$now" "${counts[@]}" \
+                --out-record mutants-record.json --out-matrix /tmp/matrix.json 2> /tmp/plan.err | tee -a "$GITHUB_STEP_SUMMARY"
+              rc=${PIPESTATUS[0]}
+              set -e
+              cat /tmp/plan.err >&2
+            }
+            remainder=
+            plan_once
+            if [ "$rc" -eq 2 ] && [ "$mode" = nightly ] && python3 -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["state"] != "oversize")' mutants-record.json 2>/dev/null; then
+              # one matrix cannot hold tonight's range: the night cuts it at the furthest first-parent commit `mid`
+              # whose range from the base one matrix holds (scripts/mutants_nightly.py split, each candidate counted
+              # on its own tree by scripts/mutants_probe.sh), plans base..mid on mid's tree with this run's scripts
+              # (as a piece of a dispatch is), and its record's head moves the next night's base to mid. Until
+              # 2026-12-02 such a night stopped red every night until a piece was dispatched by hand
+              echo "::error::$(sed 's/^error: //' /tmp/plan.err)"
+              mv mutants-record.json /tmp/oversize-record.json
+              set +e
+              python3 scripts/mutants_nightly.py split --base "$base" --head "$head" "${counts[@]}" \
+                --probe "bash $PWD/scripts/mutants_probe.sh" > /tmp/split.out 2> /tmp/split.err
+              src=$?
+              set -e
+              tee -a "$GITHUB_STEP_SUMMARY" < /tmp/split.err
+              if [ "$src" -ne 0 ]; then
+                echo "::error::$(grep '^error: ' /tmp/split.err | sed 's/^error: //'): the night stays unplanned, its record says oversize"
+                mv /tmp/oversize-record.json mutants-record.json
+              else
+                mid=$(sed -n 1p /tmp/split.out)
+                rm -rf /tmp/mutants-tools; mkdir -p /tmp/mutants-tools
+                git archive "$run_head" scripts .cargo/mutants.toml | tar -x -C /tmp/mutants-tools
+                tools=/tmp/mutants-tools/scripts; mn=$tools/mutants_nightly.py
+                git checkout -q --detach "$mid"
+                cp /tmp/mutants-tools/.cargo/mutants.toml .cargo/mutants.toml
+                remainder=$run_head
+                head=$mid
+                count_axes
+                git checkout -q -- .cargo/mutants.toml; git checkout -q --detach "$run_head"
+                plan_once
+              fi
+            fi
             case $rc in
               0) ;;
               5) over=true; echo "::error::$(sed 's/^error: //' /tmp/plan.err)" ;;

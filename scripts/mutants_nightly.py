@@ -11,8 +11,12 @@ base..head and its counts, and the weekly run tests that range (without the cap)
 (`mutants-record.json`, uploaded as an artifact of the run); nothing is committed. A night whose range is larger
 than one matrix is recorded `oversize` (not run, not set aside, the base stays) and a plan step that fails or is
 cancelled before it writes its record gets a `stopped` one from the step after it (it moves no base and carries
-no range): until 2026-12-02 both left no record and every later night named them as gaps. The record of a run
-is read from every page of its artifacts.
+no range): until 2026-12-02 both left no record and every later night named them as gaps. The oversize night
+then cuts its range (`split`): at the furthest first-parent commit whose range from the base one matrix holds,
+each candidate counted on its own tree (scripts/mutants_probe.sh); it plans base..that commit on that commit's
+tree as a piece of a dispatch is planned, and its record's head is the next night's base (`remainder` names the
+rest, which the next night plans). A range whose first commit alone is larger than a matrix cannot be cut and
+stays `oversize`. The record of a run is read from every page of its artifacts.
 
 The base of a night's diff is the head of the latest earlier nightly run that is either
 
@@ -529,7 +533,7 @@ def diff_entries(base: str, head: str, counts: dict[str, int], per: dict[str, in
 
 def nightly_record(mode: str, base: str, head: str, counts: dict[str, int], carried: list[dict], why: str,
                    per: dict[str, int], cap: int = CAP, base_from: str | None = None,
-                   base_run: int | None = None) -> tuple[dict, list[dict]]:
+                   base_run: int | None = None, remainder: str | None = None) -> tuple[dict, list[dict]]:
     """(the record of a nightly / pr / aside plan, its matrix entries); `per` is the shard size of each axis
     that has a mutant, from that axis' baseline of tonight. An aside plan has no entry whatever its size: its
     range is for the weekly run."""
@@ -566,7 +570,43 @@ def nightly_record(mode: str, base: str, head: str, counts: dict[str, int], carr
     rec = {"v": 1, "kind": mode, "state": state, "base": base, "head": head, "base_from": base_from,
            "base_run": base_run, "base_reason": why, "counts": counts,
            "per": per, "shards": shards, "jobs": len(entries), "open": carried}
+    if remainder is not None:
+        # (a piece of a night's range one matrix could not hold: head..remainder is the next night's diff, since
+        # this record's head is the next base. It is not in `open`: a range there is the weekly run's, and these
+        # lines are planned again by the next night)
+        if mode != "nightly" or remainder == head:
+            raise ValueError(f"a remainder is the rest of a night's range after its piece, got mode {mode}, head {head[:12]}")
+        rec["remainder"] = {"base": head, "head": remainder}
     return rec, entries
+
+
+def jobs_of(counts: dict[str, int], per: dict[str, int]) -> int:
+    """the matrix entries a range of these counts takes at these shard sizes"""
+    return sum(shards_for(counts.get(a, 0), int(per.get(a, PER_UNMEASURED))) for a in AXES)
+
+
+def split_point(commits: list[str], probe, per: dict[str, int], limit: int = MATRIX_MAX) -> tuple[str | None, dict, list[str]]:
+    """(mid, its counts, the lines of what was probed): the furthest of `commits` (the first-parent commits after a
+    night's base, oldest first, the last one its head) whose range from the base takes at most `limit` matrix
+    entries, the head excluded (its range is the one that did not fit). `probe(commit)` gives the counts of
+    base..commit. A binary search: a later commit can hold fewer mutants than an earlier one (lines removed), so
+    the commit found is one that fits, the furthest when the counts grow with the range; every answer is probed,
+    none is assumed. None when the first commit alone does not fit (its range cannot be cut by commits)"""
+    if len(commits) < 2:
+        return None, {}, [f"{len(commits)} commit(s) in the range: there is no commit to cut it at"]
+    lo, hi, best, said = 0, len(commits) - 2, None, []
+    while lo <= hi:
+        i = (lo + hi) // 2
+        counts = probe(commits[i])
+        jobs = jobs_of(counts, per)
+        said.append(f"{commits[i][:12]} ({i + 1} of {len(commits)}): {counts}, {jobs} jobs")
+        if jobs <= limit:
+            best, lo = (commits[i], counts), i + 1
+        else:
+            hi = i - 1
+    if best is None:
+        return None, {}, said
+    return best[0], best[1], said
 
 
 def core_entries(head: str, shards: dict[str, int]) -> list[dict]:
@@ -800,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--base", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--base-reason", default="")
+    p.add_argument("--remainder-head", help="a nightly plan of a piece: the head of the night's whole range")
     p.add_argument("--now", required=True)
     w = sub.add_parser("weekly")
     w.add_argument("--head", required=True)
@@ -828,6 +869,12 @@ def main(argv: list[str] | None = None) -> int:
     st.add_argument("--outcome", required=True)
     st.add_argument("--now", required=True)
     st.add_argument("--out-record", required=True)
+    sp = sub.add_parser("split", help="the furthest commit a night's oversize range can be cut at (one matrix holds the piece)")
+    sp.add_argument("--base", required=True)
+    sp.add_argument("--head", required=True)
+    sp.add_argument("--count", action="append", default=[], metavar="AXIS=N", help="tonight's counts (read for the axes only)")
+    sp.add_argument("--per", action="append", default=[], metavar="AXIS=N", help="tonight's shard size of each axis")
+    sp.add_argument("--probe", required=True, help="a command; with <base> <commit> appended it prints AXIS=N for each axis")
     se = sub.add_parser("select", help="the features, test targets and skips of a diff's test run, from the plan script in --tools")
     se.add_argument("--tools", required=True, help="the directory of the run's scripts")
     se.add_argument("--root", required=True, help="the tree the diff is of")
@@ -854,6 +901,34 @@ def main(argv: list[str] | None = None) -> int:
             rec = stopped_record(mode, args.head, args.outcome, args.now)
             out.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
             print(f"{mode}: {STOPPED} (the plan step ended {args.outcome} without a record): nothing tested, no base moved")
+            return 0
+        if args.cmd == "split":
+            per = {k: int(v) for k, v in (c.split("=", 1) for c in args.per)}
+            out = subprocess.run(["git", "rev-list", "--first-parent", "--reverse", f"{args.base}..{args.head}"],
+                                 capture_output=True, text=True, check=False)
+            if out.returncode != 0:
+                raise RecordError(f"git rev-list {args.base[:12]}..{args.head[:12]}: {out.stderr.strip()}")
+            commits = out.stdout.split()   # (none or one: split_point says it cannot be cut)
+
+            def probe(commit: str) -> dict[str, int]:
+                got = subprocess.run([*shlex.split(args.probe), args.base, commit], capture_output=True, text=True, check=False)
+                if got.returncode != 0:
+                    raise RuntimeError(f"the probe of {commit[:12]} failed (exit {got.returncode}): {got.stderr.strip()[-300:]}")
+                counts = dict(kv.split("=", 1) for kv in got.stdout.split())
+                if set(counts) != set(AXES):
+                    raise RuntimeError(f"the probe of {commit[:12]} named {sorted(counts)}, not {sorted(AXES)}")
+                return {k: int(v) for k, v in counts.items()}
+            mid, counts, said = split_point(commits, probe, per)
+            for line in said:
+                print(f"probed {line}", file=sys.stderr)
+            if mid is None:
+                print(f"error: {range_id(args.base, args.head)} cannot be cut at a commit: the first of its {len(commits)} "
+                      f"commit(s) alone takes more than the {MATRIX_MAX} a matrix holds", file=sys.stderr)
+                return ERROR
+            print(mid)
+            print(f"cut {range_id(args.base, args.head)} at {mid[:12]}: {range_id(args.base, mid)} {counts} "
+                  f"({jobs_of(counts, per)} jobs at tonight's shard sizes) is tonight's, {range_id(mid, args.head)} the next night's",
+                  file=sys.stderr)
             return 0
         if args.cmd == "fetch":
             runs = fetch(args.repo, args.self_id, datetime.now(timezone.utc))
@@ -938,7 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         rec, entries = nightly_record(args.mode, args.base, args.head, counts,
                                       open_ranges(runs) if args.mode in CARRYING else [], args.base_reason, per,
-                                      base_from=args.base_from, base_run=args.base_run)
+                                      base_from=args.base_from, base_run=args.base_run, remainder=args.remainder_head)
         if (args.mode, rec["state"]) in (("nightly", "over-cap"), ("aside", "set-aside")):
             rec["open"] = rec["open"] + [{"base": args.base, "head": args.head, "counts": counts,
                                           "per": rec["per"], "since": args.now}]
@@ -946,6 +1021,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.mode}: {rec['state']}, {range_id(args.base, args.head)}, mutants {counts}, "
               f"per shard {rec['per']}, shards {rec['shards']}"
               + (": not run here, set aside for the weekly run" if rec["state"] == "set-aside" else ""))
+        if rec.get("remainder"):
+            print(f"piece: {range_id(args.base, args.head)} is the part of {range_id(args.base, args.remainder_head)} one "
+                  f"matrix holds; {range_id(args.head, args.remainder_head)} is the next night's diff")
         if rec["state"] == "oversize":
             jobs = sum(rec["shards"].values())
             print(f"error: {range_id(args.base, args.head)} takes {jobs} jobs ({rec['shards']}), over the cap of a night "
