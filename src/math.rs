@@ -2668,6 +2668,12 @@ pub(crate) fn tangent_basis(normal: Vec3Fix) -> (Vec3Fix, Vec3Fix) {
     (t1, t2)
 }
 
+// Exact-integer oracles of `WordDivisor` (both corrections of the reciprocal step and the
+// shifted quotient), run with the lib tests.
+#[cfg(test)]
+#[path = "../tests/lib/word_divisor_oracles.rs"]
+mod word_divisor_oracles;
+
 #[cfg(test)]
 mod tests {
     use super::*;

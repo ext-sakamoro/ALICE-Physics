@@ -244,6 +244,9 @@ jobs:
       - name: Equivalent mutants (tests)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
         run: python scripts/test_mutants_equivalent.py
+      - name: Hand-written mutant probe (tests)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
+        run: python scripts/test_mutant_probe.py
       # every equivalent-mutant entry has a reason and still matches its source line
       # (a moved or edited line fails here); an empty list fails
       - name: Equivalent mutants still match the source

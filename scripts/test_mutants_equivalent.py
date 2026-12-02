@@ -164,6 +164,10 @@ class FunctionHashTest(Case):
                          "break_overloaded_joints")
         self.assertEqual(me.fn_name("replace f -> Option<Vec<u8>> with None in Thing::f"), "f")
 
+    def test_a_trait_impl_method_name_is_read_after_the_impl(self) -> None:
+        self.assertEqual(me.fn_name("delete - in <impl Div<Fix128> for Vec3Fix>::div"), "div")
+        self.assertEqual(me.fn_name("replace | with ^ in <impl Div<Fix128> for Vec3Fix>::div"), "div")
+
     def test_braces_in_strings_and_comments_do_not_end_the_function(self) -> None:
         src = 'fn f() {\n    let a = "}";\n    // }\n    let b = \'}\';\n    a\n}\nfn g() {}\n'
         self.assertEqual(me.fn_text(src, 5, "f").splitlines()[-1], "}")
