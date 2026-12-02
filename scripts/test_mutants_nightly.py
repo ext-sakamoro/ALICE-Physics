@@ -384,6 +384,73 @@ class Base(unittest.TestCase):
         self.assertEqual(mn.pick_base([night(1, 18, A, B), run])[0], B)
 
 
+class Split(unittest.TestCase):
+    """a night's range one matrix cannot hold is cut at the furthest first-parent commit whose range fits"""
+    C = [f"{i:040x}" for i in range(1, 11)]   # ten commits after the base, oldest first; the last one is the head
+
+    def probe_of(self, sizes: dict[str, int]):
+        seen = []
+
+        def probe(c: str) -> dict[str, int]:
+            seen.append(c)
+            return {"default": sizes[c], "features": sizes[c]}
+        return probe, seen
+
+    def test_the_furthest_commit_that_fits_is_found_and_the_head_is_never_probed(self):
+        # oracle: 100 mutants a shard, so N mutants an axis take ceil(N/100) jobs; 2 axes; MATRIX_MAX 256 = 12800 an axis
+        sizes = {c: 2000 * (i + 1) for i, c in enumerate(self.C)}   # 2000 .. 20000, growing
+        probe, seen = self.probe_of(sizes)
+        mid, counts, said = mn.split_point(self.C, probe, P)
+        self.assertEqual(mid, self.C[5], "12000 an axis = 240 jobs fits; 14000 = 280 does not")
+        self.assertEqual(counts, {"default": 12000, "features": 12000})
+        self.assertNotIn(self.C[-1], seen, "the head's range is the one that did not fit")
+        self.assertLessEqual(len(seen), 4, "a binary search over the nine candidates")
+        self.assertEqual(len(said), len(seen))
+        # exactly at the limit fits
+        sizes = {c: 6400 * (i + 1) for i, c in enumerate(self.C)}   # 128, 256, 384 .. jobs
+        mid, _, _ = mn.split_point(self.C, self.probe_of(sizes)[0], P)
+        self.assertEqual(mid, self.C[1])
+        # (a probe that says every commit fits, the head too: the head is still not a piece of its own range)
+        probe, seen = self.probe_of({c: 1 for c in self.C})
+        self.assertEqual(mn.split_point(self.C, probe, P)[0], self.C[-2])
+        self.assertNotIn(self.C[-1], seen)
+
+    def test_no_cut_when_the_first_commit_alone_does_not_fit_or_there_is_one_commit(self):
+        sizes = {c: 20000 for c in self.C}
+        mid, counts, said = mn.split_point(self.C, self.probe_of(sizes)[0], P)
+        self.assertIsNone(mid)
+        self.assertEqual(counts, {})
+        self.assertTrue(said)
+        mid, _, said = mn.split_point(self.C[:1], self.probe_of(sizes)[0], P)
+        self.assertIsNone(mid)
+        self.assertIn("no commit to cut it at", said[0])
+
+    def test_the_jobs_count_with_each_axis_s_own_shard_size(self):
+        self.assertEqual(mn.jobs_of({"default": 201, "features": 0}, {"default": 100, "features": 7}), 3)
+        self.assertEqual(mn.jobs_of({"default": 0, "features": 15}, {"default": 100, "features": 7}), 3)
+
+    def test_the_piece_s_record_moves_the_next_base_to_its_head_and_says_where_the_rest_ends(self):
+        carried = [{"base": D, "head": A, "counts": BIG, "per": P, "since": "2026-11-19T22:00:00Z"}]
+        rec, entries = mn.nightly_record("nightly", A, B, {"default": 150, "features": 150}, carried, "", P,
+                                         base_run=OUT + 1, remainder=C)
+        self.assertEqual(rec["state"], "accepted")
+        self.assertEqual(rec["head"], B)
+        self.assertEqual(rec["remainder"], {"base": B, "head": C})
+        self.assertEqual(rec["open"], carried, "the rest is not a weekly range: the next night plans it")
+        self.assertTrue(entries)
+        run = {"id": 1, "event": "schedule", "head_sha": C, "created_at": "2026-11-20T22:00:00Z", "conclusion": "success",
+               "jobs": jobs_of(entries), "record": rec, "record_error": None}
+        self.assertEqual(mn.pick_base([run])[0], B, "the next night's base is the piece's head, not the run's")
+        self.assertEqual([(o["base"], o["head"]) for o in mn.open_ranges([run])], [(D, A)])
+        for mode in ("aside", "pr"):
+            with self.assertRaises(ValueError):
+                mn.nightly_record(mode, A, B, {"default": 1, "features": 1}, [], "", P, remainder=C)
+        with self.assertRaises(ValueError):
+            mn.nightly_record("nightly", A, B, {"default": 1, "features": 1}, [], "", P, base_run=5, remainder=B)
+        self.assertNotIn("remainder", mn.nightly_record("nightly", A, B, {"default": 1, "features": 1}, [], "", P,
+                                                        base_run=5)[0])
+
+
 class Gap(unittest.TestCase):
     """a scheduled run that left no record after the run tonight's base comes from is named, the first night
     after it (until 2026-11-28 the plan went on for as long as the window held a base: run 45733166591 of 11-26
@@ -1080,6 +1147,61 @@ class Cli(unittest.TestCase):
         code, _, err = self.run_cli(*args)
         self.assertEqual((code, out.read_text(encoding="utf-8")), (mn.ERROR, '{"v": 1}'))
 
+    def test_a_plan_of_a_piece_records_the_rest_of_the_night_s_range(self):
+        code, out, err = self.run_cli("plan", "--mode", "nightly", "--base-from", "record", "--base-run", "77",
+                                      "--runs", self.runs([]), "--base", B, "--head", C, "--remainder-head", D,
+                                      "--count", "default=150", "--count", "features=150", "--per", "default=100",
+                                      "--per", "features=100", "--now", "2026-11-19T22:00:00Z",
+                                      "--out-record", str(self.d / "r.json"), "--out-matrix", str(self.d / "m.json"))
+        self.assertEqual(code, 0, err)
+        rec = json.loads((self.d / "r.json").read_text(encoding="utf-8"))
+        self.assertEqual((rec["head"], rec["remainder"]), (C, {"base": C, "head": D}))
+        self.assertIn(f"{mn.range_id(C, D)} is the next night's diff", out)
+
+    def test_the_split_command_cuts_a_real_history_at_the_probed_commit(self):
+        repo = self.d / "repo"
+        repo.mkdir()
+        g = lambda *a: subprocess.run(["git", "-C", str(repo), *a], capture_output=True, text=True, check=True).stdout.strip()
+        g("init", "-q")
+        g("config", "user.email", "t@t"); g("config", "user.name", "t")
+        shas = []
+        for i in range(6):
+            g("commit", "-q", "--allow-empty", "-m", f"c{i}")
+            shas.append(g("rev-parse", "HEAD"))
+        base, head = shas[0], shas[-1]
+        # the probe: 3000 mutants an axis for each commit after the base (60 jobs at 100 a shard)
+        probe = self.d / "probe.py"
+        probe.write_text("import subprocess,sys\n"
+                         "n=int(subprocess.run(['git','rev-list','--count',sys.argv[1]+'..'+sys.argv[2]],capture_output=True,text=True).stdout)\n"
+                         "print(f'default={3000*n} features={3000*n}')\n", encoding="utf-8")
+        cwd = os.getcwd()
+        os.chdir(repo)
+        try:
+            code, out, err = self.run_cli("split", "--base", base, "--head", head, "--per", "default=100", "--per", "features=100",
+                                          "--probe", f"{sys.executable} {probe}")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(out.splitlines()[0], shas[4], "4 commits = 240 jobs fit, the head (5 = 300) is not probed")
+            self.assertIn("cut ", err)
+            # a probe that fails stops the split
+            bad = self.d / "bad.py"
+            bad.write_text("import sys; print('default=1 features=1'); sys.exit(3)\n", encoding="utf-8")
+            code, out, err = self.run_cli("split", "--base", base, "--head", head, "--per", "default=100", "--per", "features=100",
+                                          "--probe", f"{sys.executable} {bad}")
+            self.assertNotEqual(code, 0)
+            self.assertEqual(out, "")
+            # a head that is not a commit, or one with no commit after the base, is refused
+            for b, h in ((base, "0" * 40), (head, base)):
+                code, out, err = self.run_cli("split", "--base", b, "--head", h,
+                                              "--per", "default=100", "--probe", f"{sys.executable} {probe}")
+                self.assertEqual((code, out), (mn.ERROR, ""), err)
+            # one commit after the base cannot be cut
+            code, out, err = self.run_cli("split", "--base", shas[4], "--head", head, "--per", "default=100",
+                                          "--per", "features=100", "--probe", f"{sys.executable} {probe}")
+            self.assertEqual(code, mn.ERROR)
+            self.assertIn("cannot be cut at a commit", err)
+        finally:
+            os.chdir(cwd)
+
     def test_the_record_is_found_on_any_page_of_the_artifacts(self):
         # run 46198884164 (11-28): 179 artifacts, the record on page 2; reading page 1 named it as a run without a
         # record. Oracle: the page sizes of that run (100 + 79), the record placed last
@@ -1592,6 +1714,39 @@ class Workflow(unittest.TestCase):
         # the weekly shard job of a range checks out the range's head, which is what the piece was counted on
         self.assertIn("          ref: ${{ matrix.head }}\n", self.TEXT)
 
+    def test_an_oversize_night_is_cut_at_the_split_commit_and_plans_the_piece_on_its_tree_with_this_run_s_scripts(self):
+        step = self.plan_step()
+        self.assertEqual(step.count("\n            plan_once\n"), 1, "the first plan, of the whole range")
+        cond = ('if [ "$rc" -eq 2 ] && [ "$mode" = nightly ] && python3 -c \'import json,sys; sys.exit(json.load(open(sys.argv[1]))'
+                '["state"] != "oversize")\' mutants-record.json 2>/dev/null; then\n')
+        self.assertEqual(step.count(cond), 1)
+        block = step.split(cond, 1)[1].split("\n            fi\n", 1)[0]
+        self.assertGreater(step.index(cond), step.index("\n            plan_once\n"))
+        self.assertIn('python3 scripts/mutants_nightly.py split --base "$base" --head "$head" "${counts[@]}"', block)
+        self.assertIn('--probe "bash $PWD/scripts/mutants_probe.sh"', block)
+        ok = block.split("              else\n", 1)[1]
+        order = ['mid=$(sed -n 1p /tmp/split.out)', 'git archive "$run_head" scripts .cargo/mutants.toml',
+                 'tools=/tmp/mutants-tools/scripts; mn=$tools/mutants_nightly.py', 'git checkout -q --detach "$mid"',
+                 'cp /tmp/mutants-tools/.cargo/mutants.toml .cargo/mutants.toml', 'remainder=$run_head', 'head=$mid',
+                 'count_axes', 'git checkout -q -- .cargo/mutants.toml; git checkout -q --detach "$run_head"', 'plan_once']
+        at = [ok.index("                " + o) for o in order]
+        self.assertEqual(at, sorted(at), "in this order")
+        # a split that fails keeps the oversize record and the night ends red with it (exit 2 in the case below)
+        bad = block.split("              else\n", 1)[0]
+        self.assertIn("mv /tmp/oversize-record.json mutants-record.json", bad)
+        self.assertIn("mv mutants-record.json /tmp/oversize-record.json", block)
+        self.assertIn('${remainder:+--remainder-head "$remainder"}', step)
+        self.assertEqual(step.count("            remainder=\n"), 1, "emptied before the first plan")
+        after = step.split(cond, 1)[1].split("\n            fi\n", 1)[1]
+        self.assertTrue(after.lstrip().startswith("case $rc in"), "the piece's exit is read by the same case")
+        # the probe counts a candidate as the plan step counts a range
+        probe = (Path(__file__).resolve().parent / "mutants_probe.sh").read_text(encoding="utf-8")
+        for same in ('select --tools "$tools" --root "$PWD"', 'cargo mutants --list --in-diff',
+                     'for axis in "default=" "features=parallel,gpu-solver-bridge,simd"; do', "git -C \"$root\" diff \"$base\" \"$commit\" -- src tests Cargo.toml",
+                     'cp "$root/.cargo/mutants.toml" "$tree/.cargo/mutants.toml"'):
+            self.assertIn(same, probe, same)
+        self.assertIn('for axis in "default=" "features=parallel,gpu-solver-bridge,simd"; do', step)
+
     def test_the_red_line_of_a_night_without_a_base_says_it_is_no_regression_and_names_the_way_on(self):
         step = self.plan_step()
         line = [ln for ln in step.splitlines() if "no base for tonight's diff" in ln and "sed" in ln]
@@ -1654,10 +1809,11 @@ class Workflow(unittest.TestCase):
         self.assertNotIn('json.load(sys.stdin)["skip"]', self.TEXT)
         self.assertEqual(self.TEXT.count('select --tools "$tools" --root "$PWD"'), 2, "the plan step and the shard step")
         self.assertEqual(self.TEXT.count(". /tmp/select.env"), 2)
-        # both take the run's scripts and exclusion table out for a range tested at another head
-        self.assertEqual(self.TEXT.count("scripts .cargo/mutants.toml | tar -x -C /tmp/mutants-tools"), 2)
-        self.assertEqual(self.TEXT.count("cp /tmp/mutants-tools/.cargo/mutants.toml .cargo/mutants.toml"), 2)
-        self.assertEqual(self.TEXT.count("tools=/tmp/mutants-tools/scripts"), 2)
+        # all three (a dispatched piece, a night's piece, a shard) take the run's scripts and exclusion table out for
+        # a range tested at another head
+        self.assertEqual(self.TEXT.count("scripts .cargo/mutants.toml | tar -x -C /tmp/mutants-tools"), 3)
+        self.assertEqual(self.TEXT.count("cp /tmp/mutants-tools/.cargo/mutants.toml .cargo/mutants.toml"), 3)
+        self.assertEqual(self.TEXT.count("tools=/tmp/mutants-tools/scripts"), 3)
         # the in-diff shard step runs nothing from the checked-out tree's scripts
         step = self.TEXT.split("      - name: Mutants (in-diff shard, a missed mutant fails)\n", 1)[1].split("\n      - name: ", 1)[0]
         self.assertNotIn("python3 scripts/", step)
