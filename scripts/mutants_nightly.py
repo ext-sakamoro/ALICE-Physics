@@ -8,7 +8,11 @@ stopped). So the plan job runs the unmutated baseline of each axis first and a s
 limit at the slowest measured mutant (`per_from_baseline`); a night's plan is cut into such shards, at most CAP
 per axis. A night whose plan is larger than CAP shards is not run: it is recorded as `over-cap` with its range
 base..head and its counts, and the weekly run tests that range (without the cap). Every plan writes a record
-(`mutants-record.json`, uploaded as an artifact of the run); nothing is committed.
+(`mutants-record.json`, uploaded as an artifact of the run); nothing is committed. A night whose range is larger
+than one matrix is recorded `oversize` (not run, not set aside, the base stays) and a plan step that fails or is
+cancelled before it writes its record gets a `stopped` one from the step after it (it moves no base and carries
+no range): until 2026-12-02 both left no record and every later night named them as gaps. The record of a run
+is read from every page of its artifacts.
 
 The base of a night's diff is the head of the latest earlier nightly run that is either
 
@@ -144,6 +148,7 @@ EVENTS = ("schedule", "workflow_dispatch")   # the runs that are read back (a pu
 MATRIX_MAX = 256
 MAX_PAGES = 10       # of 100 runs per event: more than this in the window is an error, not a cut
 OVER_CAP, NO_BASE, ERROR, GAP = 5, 3, 2, 6
+STOPPED = "stopped"   # the state of the record a run gets when its plan ended without writing one
 
 
 class RecordError(Exception):
@@ -322,6 +327,9 @@ def pick(runs: list[dict]) -> tuple[str | None, str, int | None]:
         rec = r.get("record")
         if not rec or rec.get("kind") not in ("nightly", "aside"):
             continue
+        if rec.get("state") == STOPPED:   # (its plan wrote nothing: no base, its lines are in the next diff)
+            skipped += 1
+            continue
         if rec["kind"] == "aside":
             return rec["head"], said(f"run {r['id']} set its range aside for the weekly run (a dispatch)"), r["id"]
         if not trusted(r, by_id):
@@ -375,7 +383,7 @@ def open_ranges(runs: list[dict]) -> list[dict]:
     ordered = by_time(runs)
     for r in ordered:   # (the carried list of the latest nightly or weekly record: a pr record carries none)
         rec = r.get("record")
-        if rec and rec.get("kind") in CARRYING:
+        if rec and rec.get("kind") in CARRYING and rec.get("state") != STOPPED:   # (a stopped plan carried nothing)
             for o in rec.get("open", []):
                 found.setdefault(range_id(o["base"], o["head"]), dict(o))
             break
@@ -549,11 +557,10 @@ def nightly_record(mode: str, base: str, head: str, counts: dict[str, int], carr
         state, entries = "set-aside", []
     elif max(shards.values()) > cap:
         jobs = len(diff_entries(base, head, counts, per))
-        if mode == "nightly" and jobs > MATRIX_MAX:   # (set aside, no weekly run could take it: it is not recorded)
-            raise ValueError(f"{range_id(base, head)} takes {jobs} jobs ({shards}), over the cap of a night and more "
-                             f"than the {MATRIX_MAX} a matrix holds: it is not set aside as one range. Record it in "
-                             "pieces (dispatches with diff_base, diff_head and set_aside), oldest first")
-        state, entries = "over-cap", []
+        # (no weekly run could take it as one range: it is not set aside, the base stays, and the night is
+        # recorded as `oversize` and ends red. Until 2026-12-02 such a night raised before its record was
+        # written, so it read as a run that left no record: runs 46088855323 and 46601716170)
+        state, entries = ("oversize" if mode == "nightly" and jobs > MATRIX_MAX else "over-cap"), []
     else:
         state, entries = "accepted", diff_entries(base, head, counts, per)
     rec = {"v": 1, "kind": mode, "state": state, "base": base, "head": head, "base_from": base_from,
@@ -607,6 +614,32 @@ def weekly_record(head: str, ranges: list[dict], now: str, counts: dict[str, int
     return rec, entries
 
 
+NIGHTLY_CRON = "30 17 * * 1-5"   # the schedule of the nights (any other schedule is the weekly run)
+
+
+def mode_of(event: str, schedule: str, set_aside: str, diff_base: str) -> str:
+    """the mode the plan step gives a run, from what the run was started with (the step's own if-chain, without
+    its refusals): for the record of a plan that stopped before it said its mode"""
+    if set_aside == "true":
+        return "aside"
+    if event == "pull_request" or diff_base:
+        return "pr"
+    return "nightly" if schedule == NIGHTLY_CRON else "weekly"
+
+
+def stopped_record(mode: str, head: str, outcome: str, now: str) -> dict:
+    """the record of a run whose plan step ended without writing one (it failed or was cancelled): it moves no
+    base, carries no range and closes none (`pick` and `open_ranges` pass it over), and it says what became of
+    the night: nothing was tested, the lines stay in the next night's diff. Until 2026-12-02 such a run left no
+    record, and every later night named it as a gap"""
+    if mode not in BASE_FROM and mode != "weekly":
+        raise ValueError(f"not a mode of the plan: {mode!r}")
+    if outcome not in ("failure", "cancelled"):
+        raise ValueError(f"a plan that ended {outcome!r} writes its own record: a stopped record is for failure or cancelled")
+    return {"v": 1, "kind": mode, "state": STOPPED, "head": head, "base": None, "outcome": outcome, "since": now,
+            "jobs": 0, "open": []}
+
+
 # --- reading the runs (the only part that talks to GitHub) -----------------------------------------------------
 
 SELECT_NAMES = ("features", "tests", "skip")   # what a plan must name for a test run to be selected
@@ -650,10 +683,28 @@ def gh_json(args: list[str]):
     return json.loads(out.stdout)
 
 
-def read_record(repo: str, run_id: int) -> tuple[dict | None, str | None]:
+def list_artifacts(repo: str, run_id: int, api=None) -> list[dict]:
+    """every artifact of one run, every page followed: a weekly run that takes open ranges uploads more than one
+    page (run 46198884164, 11-28: 179 artifacts, the record on page 2, and until 2026-12-02 only page 1 was read,
+    so that run was named as one that left no record). More than MAX_PAGES pages is an error, not a cut"""
+    api = api or gh_json
+    out = []
+    for page in range(1, MAX_PAGES + 2):
+        if page > MAX_PAGES:
+            raise RuntimeError(f"run {run_id} has more than {MAX_PAGES * 100} artifacts: its record may not have been read")
+        got = api([f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100&page={page}"]).get("artifacts", [])
+        out += got
+        if len(got) < 100:
+            return out
+    raise AssertionError("unreachable")
+
+
+def read_record(repo: str, run_id: int, api=None) -> tuple[dict | None, str | None]:
     """(record, error) of one run: (None, None) when the run uploaded no record"""
-    arts = gh_json([f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page=100"]).get("artifacts", [])
+    arts = list_artifacts(repo, run_id, api)
     mine = [a for a in arts if a.get("name") == RECORD_ARTIFACT]
+    if len(mine) > 1:
+        return None, f"it has {len(mine)} artifacts named {RECORD_ARTIFACT}: which one is its record is not known"
     if not mine:
         return None, None
     if mine[0].get("expired"):
@@ -769,6 +820,14 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--now", required=True)
     a.add_argument("--debt", default=str(DEBT_FILE), help="the debt table (scripts/mutants-age-debt.txt)")
     a.add_argument("--start", default=str(START_FILE), help="the committed starting point a debt row begins at")
+    st = sub.add_parser("stopped", help="the record of a run whose plan step ended without one (failed or cancelled)")
+    st.add_argument("--mode-file", required=True, help="where the plan step wrote its mode (absent: it stopped before)")
+    for name in ("--event", "--schedule", "--set-aside", "--diff-base"):
+        st.add_argument(name, default="")
+    st.add_argument("--head", required=True)
+    st.add_argument("--outcome", required=True)
+    st.add_argument("--now", required=True)
+    st.add_argument("--out-record", required=True)
     se = sub.add_parser("select", help="the features, test targets and skips of a diff's test run, from the plan script in --tools")
     se.add_argument("--tools", required=True, help="the directory of the run's scripts")
     se.add_argument("--root", required=True, help="the tree the diff is of")
@@ -784,6 +843,17 @@ def main(argv: list[str] | None = None) -> int:
             got = select(Path(args.tools), Path(args.root), Path(args.diff), args.features, Path(args.out), args.range, args.summary)
             Path(args.env_out).write_text("".join(f"{k}={shlex.quote(got[k])}\n" for k in ("features", "tests", "skips")), encoding="utf-8")
             print(f"plan: {got['plan']}")
+            return 0
+        if args.cmd == "stopped":
+            out = Path(args.out_record)
+            if out.exists():
+                raise ValueError(f"{out} is there: the plan wrote its record, it is not replaced")
+            said = Path(args.mode_file)
+            mode = (said.read_text(encoding="utf-8").strip() if said.is_file()
+                    else mode_of(args.event, args.schedule, args.set_aside, args.diff_base))
+            rec = stopped_record(mode, args.head, args.outcome, args.now)
+            out.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
+            print(f"{mode}: {STOPPED} (the plan step ended {args.outcome} without a record): nothing tested, no base moved")
             return 0
         if args.cmd == "fetch":
             runs = fetch(args.repo, args.self_id, datetime.now(timezone.utc))
@@ -876,6 +946,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{args.mode}: {rec['state']}, {range_id(args.base, args.head)}, mutants {counts}, "
               f"per shard {rec['per']}, shards {rec['shards']}"
               + (": not run here, set aside for the weekly run" if rec["state"] == "set-aside" else ""))
+        if rec["state"] == "oversize":
+            jobs = sum(rec["shards"].values())
+            print(f"error: {range_id(args.base, args.head)} takes {jobs} jobs ({rec['shards']}), over the cap of a night "
+                  f"and more than the {MATRIX_MAX} a matrix holds: it is not set aside as one range. Record it in "
+                  "pieces (dispatches with diff_base, diff_head and set_aside), oldest first", file=sys.stderr)
+            return ERROR
         if rec["state"] == "over-cap":
             print(f"error: the plan of {range_id(args.base, args.head)} takes {max(rec['shards'].values())} shards on "
                   f"an axis, over the cap of {CAP} ({' / '.join(f'{a} {CAP * n}' for a, n in rec['per'].items())} mutants): not run tonight"
