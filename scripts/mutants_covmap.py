@@ -8,7 +8,11 @@ time, in K coverage jobs that run side by side:
 
   buckets  split the union targets into K jobs of about equal time (from a table of measured times)
   run      one job: for each target of its bucket, clean the profiles, run the target instrumented,
-           and read the per-file summary; writes that bucket's part of the map
+           and read the per-file summary; writes that bucket's part of the map. With --jobs N the bucket
+           is built instrumented once and its targets run as separate processes, N at a time, each on one
+           thread (--test-threads 1, RAYON_NUM_THREADS=1) with its own profile directory: the coverage
+           counters are shared by the threads of one process, and a test binary running many threads costs
+           over 12x its plain time instrumented against about 4.6x on one thread
   join     merge the parts into one map; a target in two parts, a union target in none, or a target
            whose own test run failed is an error (a lost job never shrinks the selection silently)
   targets  list the integration test targets (plus `__lib__`) a build with the given features compiles
@@ -26,8 +30,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +43,8 @@ import mutants_select_groups as sg  # noqa: E402
 import mutants_in_diff_plan as mp  # noqa: E402
 
 LIB = "__lib__"
+# cargo llvm-cov's default exclusion: test, example and bench sources are not mapped
+IGNORE_FILES = r"(^|/)(tests|examples|benches)/"
 
 
 def read_times(text: str) -> dict[str, float]:
@@ -101,6 +110,96 @@ def run_target(target: str, features: str, root: Path) -> dict:
     return files_of(report.stdout, str(root))
 
 
+def coverage_env(root: Path) -> dict[str, str]:
+    """The environment `cargo llvm-cov show-env` sets for an instrumented build (`export K=V` lines)."""
+    out = subprocess.run(["cargo", "llvm-cov", "show-env", "--sh"], cwd=root, check=True, capture_output=True,
+                         text=True).stdout
+    env: dict[str, str] = {}
+    for line in out.splitlines():
+        parts = shlex.split(line)
+        if len(parts) == 2 and parts[0] == "export" and "=" in parts[1]:
+            k, _, v = parts[1].partition("=")
+            env[k] = v
+    if not env:
+        raise RuntimeError("cargo llvm-cov show-env printed no variable")
+    return env
+
+
+def llvm_tool(name: str) -> str:
+    """The path of an llvm tool of the active toolchain (`rustup component add llvm-tools`)."""
+    sysroot = subprocess.run(["rustc", "--print", "sysroot"], check=True, capture_output=True, text=True).stdout.strip()
+    host = next(line.split(":", 1)[1].strip()
+                for line in subprocess.run(["rustc", "-vV"], check=True, capture_output=True, text=True).stdout.splitlines()
+                if line.startswith("host:"))
+    path = Path(sysroot) / "lib" / "rustlib" / host / "bin" / name
+    if not path.is_file():
+        raise RuntimeError(f"{path} is missing (rustup component add llvm-tools)")
+    return str(path)
+
+
+def build_instrumented(targets: list[str], features: str, root: Path, env: dict[str, str]) -> dict[str, str]:
+    """Build the targets once with the coverage environment; the test executable of each target."""
+    feat = ["--features", features] if features else []
+    args = [a for t in targets for a in target_args(t)]
+    r = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", "ci-test", *feat, *args,
+                        "--message-format=json"], cwd=root, env=env, capture_output=True, text=True)
+    if r.returncode != 0:
+        tail = "\n".join(r.stderr.splitlines()[-20:])
+        raise RuntimeError(f"the instrumented build failed (exit {r.returncode}):\n{tail}")
+    exes: dict[str, str] = {}
+    for line in r.stdout.splitlines():
+        try:
+            msg = json.loads(line)
+        except ValueError:
+            continue
+        exe, tgt = msg.get("executable"), msg.get("target") or {}
+        if not exe:
+            continue
+        if "test" in tgt.get("kind", []):
+            exes[tgt.get("name")] = exe
+        elif "lib" in tgt.get("kind", []) and (msg.get("profile") or {}).get("test"):
+            exes[LIB] = exe
+    missing = [t for t in targets if t not in exes]
+    if missing:
+        raise RuntimeError(f"the build gave no test executable for {missing[0]} ({len(missing)} missing)")
+    return {t: exes[t] for t in targets}
+
+
+def run_serial(target: str, exe: str, profiles: Path, root: Path, env: dict[str, str], tools: dict[str, str]) -> dict:
+    """Run one target's executable on one thread with its own profile directory; its per-file summary."""
+    own = profiles / target
+    if own.exists():
+        for f in own.iterdir():
+            f.unlink()
+    own.mkdir(parents=True, exist_ok=True)
+    run_env = {**env, "LLVM_PROFILE_FILE": str(own / "%p-%m.profraw"), "RAYON_NUM_THREADS": "1"}
+    test = subprocess.run([exe, "--test-threads", "1"], cwd=root, env=run_env, capture_output=True, text=True)
+    if test.returncode != 0:
+        tail = "\n".join((test.stdout + test.stderr).splitlines()[-20:])
+        raise RuntimeError(f"target {target}: its instrumented test run failed (exit {test.returncode}):\n{tail}")
+    raws = sorted(str(f) for f in own.glob("*.profraw"))
+    if not raws:
+        raise RuntimeError(f"target {target}: the run wrote no profile")
+    merged = own / "merged.profdata"
+    subprocess.run([tools["llvm-profdata"], "merge", "-sparse", *raws, "-o", str(merged)], check=True,
+                   capture_output=True)
+    # the same files cargo llvm-cov report leaves out by default (the test, example and bench sources)
+    report = subprocess.run([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile", str(merged),
+                             f"-ignore-filename-regex={IGNORE_FILES}", exe],
+                            check=True, capture_output=True, text=True)
+    return files_of(report.stdout, str(root))
+
+
+def run_parallel(targets: list[str], features: str, root: Path, jobs: int, profiles: Path) -> dict[str, dict]:
+    """Every target of a bucket: one instrumented build, then the targets as separate one-thread processes."""
+    env = {**os.environ, **coverage_env(root)}
+    exes = build_instrumented(targets, features, root, env)
+    tools = {n: llvm_tool(n) for n in ("llvm-profdata", "llvm-cov")}
+    with ThreadPoolExecutor(jobs) as pool:
+        futs = {t: pool.submit(run_serial, t, exes[t], profiles, root, env, tools) for t in targets}
+        return {t: futs[t].result() for t in targets}
+
+
 def list_targets(root: Path, features: list[str]) -> list[str]:
     """The test targets of tests/ (`a.rs`, `a/main.rs`) whose required features are all on and buildable on
     the host, sorted, then `__lib__`."""
@@ -146,6 +245,9 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--features", default="")
     r.add_argument("--root", default=str(HERE.parent))
     r.add_argument("--out", required=True)
+    r.add_argument("--jobs", type=int, default=0,
+                   help="run the targets as separate one-thread processes, this many at a time (0: one cargo llvm-cov per target)")
+    r.add_argument("--profiles", help="directory of the per-target profiles with --jobs (default: <root>/target/covmap-profiles)")
     j = sub.add_parser("join")
     j.add_argument("--union", required=True)
     j.add_argument("--parts", required=True, help="directory of the parts (*.json)")
@@ -214,12 +316,20 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         part: dict[str, dict] = {}
         lines: dict[str, set[int]] = {}
+        if args.jobs < 0:
+            print(f"error: --jobs {args.jobs} is negative", file=sys.stderr)
+            return 1
+        try:
+            if args.jobs:
+                profiles = Path(args.profiles) if args.profiles else Path(args.root) / "target" / "covmap-profiles"
+                results = run_parallel(mine, args.features, Path(args.root), args.jobs, profiles)
+            else:
+                results = {t: run_target(t, args.features, Path(args.root)) for t in mine}
+        except RuntimeError as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
         for t in mine:
-            try:
-                got = run_target(t, args.features, Path(args.root))
-            except RuntimeError as e:
-                print(f"error: {e}", file=sys.stderr)
-                return 1
+            got = results[t]
             for f, r in got.pop("lines").items():
                 lines.setdefault(f, set()).update(from_ranges(r))
             part[t] = got
