@@ -140,8 +140,9 @@ def mask(src: str) -> str:
 
 
 def fn_name(mutation: str) -> str | None:
-    """`replace + with - in solve_ball_joint` / `... in PhysicsWorld::f` -> the fn name."""
-    m = re.search(r" in ([A-Za-z_][A-Za-z0-9_:<>, ]*?)(?: -> .*)?$", mutation)
+    """`replace + with - in solve_ball_joint` / `... in PhysicsWorld::f` /
+    `... in <impl Div<Fix128> for Vec3Fix>::div` -> the fn name."""
+    m = re.search(r" in (<?[A-Za-z_][A-Za-z0-9_:<>, ]*?)(?: -> .*)?$", mutation)
     return m.group(1).split("::")[-1].strip() if m else None
 
 

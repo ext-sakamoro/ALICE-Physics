@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+"""Tests of scripts/mutant_probe.py: a run that compared nothing is never read as killed or
+survived, and the source file comes back byte for byte.
+
+Author: Moroya Sakamoto
+"""
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mutant_probe as mp  # noqa: E402
+
+OK3 = "running 3 tests\ntest result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n"
+FAIL1 = "test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out\n"
+ZERO = "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 2882 filtered out\n"
+ZERO_TWO_TARGETS = ZERO + ZERO
+BUILD_ERR = "error[E0308]: mismatched types\nerror: could not compile\n"
+SRC = "fn f(r: u64, d: u64) -> bool {\n    r >= d\n}\n"
+
+
+class Scripted:
+    """A fake cargo: returns the scripted (rc, output) in order and records the file it saw."""
+
+    def __init__(self, path: Path, *runs: tuple[int, str]):
+        self.path, self.runs, self.seen = path, list(runs), []
+
+    def __call__(self, args: list[str]) -> tuple[int, str]:
+        self.seen.append(self.path.read_text(encoding="utf-8"))
+        return self.runs.pop(0)
+
+
+class ProbeTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.dir = tempfile.TemporaryDirectory()
+        self.path = Path(self.dir.name) / "m.rs"
+        self.path.write_text(SRC, encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.dir.cleanup()
+
+    def go(self, *runs: tuple[int, str], base: bool = False, old: str = "r >= d", new: str = "r > d"):
+        fake = Scripted(self.path, *runs)
+        code, why = mp.probe(self.path, old, new, ["--lib", "x"], base, fake)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), SRC, "the source is restored")
+        return code, why, fake
+
+    def test_a_filter_that_matches_no_test_compared_nothing(self):
+        code, why, _ = self.go((0, ZERO))
+        self.assertEqual(code, mp.NOTHING, why)
+
+    def test_zero_tests_over_several_targets_is_still_nothing(self):
+        self.assertEqual(self.go((0, ZERO_TWO_TARGETS))[0], mp.NOTHING)
+
+    def test_no_result_line_with_exit_zero_is_nothing_not_survived(self):
+        self.assertEqual(self.go((0, "Finished\n"))[0], mp.NOTHING)
+
+    def test_a_base_that_runs_no_test_stops_before_the_mutation(self):
+        code, why, fake = self.go((0, ZERO), base=True)
+        self.assertEqual(code, mp.NOTHING, why)
+        self.assertTrue(why.startswith("base"), why)
+        self.assertEqual(fake.seen, [SRC], "the mutated tree was never run")
+
+    def test_a_failing_test_kills(self):
+        code, _, fake = self.go((101, FAIL1))
+        self.assertEqual(code, mp.KILLED)
+        self.assertEqual(fake.seen, [SRC.replace("r >= d", "r > d")], "the run saw the mutation")
+
+    def test_all_passing_survives(self):
+        self.assertEqual(self.go((0, OK3))[0], mp.SURVIVED)
+
+    def test_a_build_error_is_unviable_not_killed(self):
+        self.assertEqual(self.go((101, BUILD_ERR))[0], mp.UNVIABLE)
+
+    def test_base_then_kill(self):
+        code, _, fake = self.go((0, OK3), (101, FAIL1), base=True)
+        self.assertEqual(code, mp.KILLED)
+        self.assertEqual(len(fake.seen), 2)
+
+    def test_a_failing_base_proves_nothing(self):
+        self.assertEqual(self.go((101, FAIL1), base=True)[0], mp.BASE_FAILED)
+
+    def test_text_absent_or_repeated_is_a_bad_mutation(self):
+        self.assertEqual(self.go(old="r < d")[0], mp.BAD_MUTATION)
+        self.path.write_text(SRC + SRC, encoding="utf-8")
+        fake = Scripted(self.path)
+        code, _ = mp.probe(self.path, "r >= d", "r > d", [], False, fake)
+        self.assertEqual(code, mp.BAD_MUTATION)
+        self.assertEqual(fake.seen, [])
+
+    def test_the_file_is_restored_when_the_runner_raises(self):
+        def boom(args: list[str]) -> tuple[int, str]:
+            raise OSError("cargo missing")
+        with self.assertRaises(OSError):
+            mp.probe(self.path, "r >= d", "r > d", [], False, boom)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), SRC)
+
+    def test_counts_sum_every_result_line(self):
+        self.assertEqual(mp.counts(OK3 + FAIL1), (2, 5, 1))
+        self.assertEqual(mp.counts(""), (0, 0, 0))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=1)

@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Apply one hand-written mutation to a source file, run a cargo test filter, restore the file.
+
+A probe answers one question: does this test filter see this mutation. The answer is a
+result only when the run compared something, so the exit code keeps the cases apart:
+
+  0  killed: the filter ran at least one test and at least one failed
+  2  survived: the filter ran at least one test and all passed
+  3  unviable: the mutated tree did not build (no `test result` line, cargo exited non-zero)
+  4  compared nothing: no test ran (the filter matched no test, or every result line
+     reads 0 passed and 0 failed); never read as killed or survived
+  5  bad mutation: the text to replace is absent or occurs more than once
+
+With `--base`, the unmutated tree is run first with the same filter and must pass with at
+least one test (otherwise exit 4 or 6: a failing base proves nothing about the mutation).
+The source file is restored byte for byte in every case, and the restore is checked by
+SHA-256 (exit 7 when it does not match).
+
+  python3 scripts/mutant_probe.py --file src/math.rs \\
+      --from 'if r >= self.d {' --to 'if r > self.d {' --base \\
+      -- --locked --profile ci-test --lib math::tests::word_divisor
+
+Author: Moroya Sakamoto
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Callable
+
+KILLED, SURVIVED, UNVIABLE, NOTHING, BAD_MUTATION, BASE_FAILED, NOT_RESTORED = 0, 2, 3, 4, 5, 6, 7
+
+RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
+
+Runner = Callable[[list[str]], tuple[int, str]]
+
+
+def cargo_test(args: list[str]) -> tuple[int, str]:
+    """Run `cargo test <args>`; return the exit code and stdout + stderr."""
+    p = subprocess.run(["cargo", "test", *args], capture_output=True, text=True, check=False)
+    return p.returncode, p.stdout + p.stderr
+
+
+def counts(output: str) -> tuple[int, int, int]:
+    """(result lines, passed, failed) summed over every `test result` line of a run."""
+    lines = RESULT.findall(output)
+    return len(lines), sum(int(p) for p, _ in lines), sum(int(f) for _, f in lines)
+
+
+def classify(rc: int, output: str) -> tuple[int, str]:
+    """The exit code and a one-line reading of one run of the mutated tree."""
+    n, passed, failed = counts(output)
+    if n == 0:
+        if rc == 0:
+            return NOTHING, "no test result line"
+        return UNVIABLE, f"no test result line, cargo exit {rc}"
+    if passed + failed == 0:
+        return NOTHING, f"{n} result line(s), 0 tests ran"
+    if failed > 0:
+        return KILLED, f"{failed} failed, {passed} passed"
+    return SURVIVED, f"{passed} passed"
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runner = cargo_test) -> tuple[int, str]:
+    """Run the probe; the file at `path` is the same bytes afterwards in every case."""
+    original = path.read_bytes()
+    text = original.decode("utf-8")
+    if old == new:
+        return BAD_MUTATION, "the replacement equals the text it replaces"
+    found = text.count(old)
+    if found != 1:
+        return BAD_MUTATION, f"the text to replace occurs {found} times (needs exactly 1)"
+    if base:
+        rc, out = run(args)
+        code, why = classify(rc, out)
+        if code == NOTHING:
+            return NOTHING, f"base: {why}"
+        if code != SURVIVED:
+            return BASE_FAILED, f"base did not pass: {why}"
+    try:
+        path.write_bytes(text.replace(old, new).encode("utf-8"))
+        rc, out = run(args)
+    finally:
+        path.write_bytes(original)
+    if sha(path.read_bytes()) != sha(original):
+        return NOT_RESTORED, f"{path} differs from the original after the restore"
+    return classify(rc, out)
+
+
+NAMES = {KILLED: "killed", SURVIVED: "survived", UNVIABLE: "unviable", NOTHING: "compared nothing",
+         BAD_MUTATION: "bad mutation", BASE_FAILED: "base failed", NOT_RESTORED: "not restored"}
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("--file", required=True, type=Path)
+    ap.add_argument("--from", dest="old", required=True)
+    ap.add_argument("--to", dest="new", required=True)
+    ap.add_argument("--base", action="store_true", help="run the unmutated tree first; it must pass")
+    ap.add_argument("cargo_args", nargs=argparse.REMAINDER, help="after --: the cargo test arguments")
+    a = ap.parse_args(argv)
+    args = a.cargo_args[1:] if a.cargo_args[:1] == ["--"] else a.cargo_args
+    code, why = probe(a.file, a.old, a.new, args, a.base)
+    print(f"PROBE|{NAMES[code]}|{why}")
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
