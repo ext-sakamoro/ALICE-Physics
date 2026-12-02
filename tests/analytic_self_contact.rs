@@ -134,7 +134,7 @@
 
 #![cfg(feature = "std")]
 
-use alice_physics_core::cloth::Cloth;
+use alice_physics_core::cloth::{Cloth, SelfContactStats};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
 // ---------------------------------------------------------------------------
@@ -1240,6 +1240,18 @@ fn a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_cr
     let st = cloth_on.self_contact_stats();
     println!("{st:?}");
     // 費用: 0 の移動を修正と数えると 77 回が予算に届く
+    // 交差検査の候補を格子から取っても、総当たりと同じ計数 (総当たりで測った値)
+    assert_eq!(
+        st,
+        SelfContactStats {
+            separation_calls: 86,
+            capped_calls: 57,
+            cluster_solves: 57,
+            cluster_converged: 27,
+            clipped_corrections: 872_630,
+        },
+        "総当たりの経路と計数が違う"
+    );
     assert!(
         st.capped_calls <= 57,
         "予算に届いた分離の呼び出しが {} 回 (移動しない修正を数えていないか): {st:?}",
