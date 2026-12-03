@@ -34,7 +34,12 @@ if [[ $quick -eq 0 && $fast -eq 0 ]]; then
   python3 scripts/binding_interpreter.py --venv "${CARGO_TARGET_DIR:-target}/python-binding-venv"  # local-only: picks the interpreter of this machine for the wheel step, CI's is set by setup-python
 fi
 
-step() { printf '\n\033[1;34m== %s\033[0m\n' "$*"; }
+# The runner's disk check-in for each step, when the runner sets one (it records the step and waits until the
+# disk holds that step's growth; a failed check-in stops the run before the step builds)
+step() {
+  printf '\n\033[1;34m== %s\033[0m\n' "$*"
+  if [[ -n "${ALICE_PREFLIGHT_CHECKIN:-}" ]]; then "$ALICE_PREFLIGHT_CHECKIN" "$*" || exit 1; fi
+}
 
 # A gate skipped for a missing local tool must stay visible: printing once to
 # stderr and moving on is easy to miss in a long run, so every skip is also
