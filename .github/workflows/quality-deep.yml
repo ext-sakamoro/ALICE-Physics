@@ -136,7 +136,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -eq 4 ]; then
-            base=$(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log | grep -m1 'Unmutated baseline' || echo 'no baseline line in the log')
+            base=$(grep -m1 'Unmutated baseline' < <(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log) || echo 'no baseline line in the log')
             echo "::error::cargo-mutants exit 4: the unmutated baseline failed or timed out, 0 mutants tested ($base)"
             exit 4
           fi
@@ -259,7 +259,7 @@ jobs:
                 ${features:+--features "$features"} $CORE_FILES --cargo-arg=--lib > "/tmp/baseline-$name.log" 2>&1
               brc=$?
               set -e
-              sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log" | grep -m1 'Unmutated baseline' || true
+              grep -m1 'Unmutated baseline' < <(sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log") || true
               per=$(python3 scripts/mutants_nightly.py per --out "/tmp/baseline-$name" 2> /tmp/per.err) || {
                 tail -20 "/tmp/baseline-$name.log"
                 echo "::error::$name axis: no unmutated baseline to size the core shards from (cargo-mutants exit $brc): $(sed 's/^error: //' /tmp/per.err)"
@@ -376,7 +376,7 @@ jobs:
                     ${features:+--features "$features"} --cargo-arg=--lib $tests ${skips:+-- -- --exact $skips} > "/tmp/baseline-$name.log" 2>&1
                   brc=$?
                   set -e
-                  sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log" | grep -m1 'Unmutated baseline' || true
+                  grep -m1 'Unmutated baseline' < <(sed -E 's/\x1b\[[0-9;]*m//g' "/tmp/baseline-$name.log") || true
                   per=$(python3 "$mn" per --out "/tmp/baseline-$name" 2> /tmp/per.err) || {
                     tail -20 "/tmp/baseline-$name.log"
                     echo "::error::$name axis: no unmutated baseline to size the shards from (cargo-mutants exit $brc): $(sed 's/^error: //' /tmp/per.err)"
@@ -605,7 +605,7 @@ jobs:
           rc=${PIPESTATUS[0]}
           set -e
           if [ "$rc" -eq 4 ]; then
-            base=$(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log | grep -m1 'Unmutated baseline' || echo 'no baseline line in the log')
+            base=$(grep -m1 'Unmutated baseline' < <(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log) || echo 'no baseline line in the log')
             echo "::error::cargo-mutants exit 4: the unmutated baseline failed or timed out, 0 mutants tested ($base)"
             exit 4
           fi
@@ -690,7 +690,7 @@ jobs:
             exit 1
           fi
           if [ "$rc" -eq 4 ]; then
-            base=$(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log | grep -m1 'Unmutated baseline' || echo 'no baseline line in the log')
+            base=$(grep -m1 'Unmutated baseline' < <(sed -E 's/\x1b\[[0-9;]*m//g' /tmp/mutants.log) || echo 'no baseline line in the log')
             echo "::error::cargo-mutants exit 4: the unmutated baseline failed or timed out, 0 mutants tested ($base)"
             exit 4
           fi
@@ -930,12 +930,12 @@ jobs:
         run: |
           git worktree add /tmp/base origin/main
           cd /tmp/base
-          cp -r "$GITHUB_WORKSPACE/.github" . 2>/dev/null || true
+          cp -R "$GITHUB_WORKSPACE/.github" . 2>/dev/null || true
           cargo bench --bench physics_bench -- --save-baseline main --noplot --warm-up-time 1 --measurement-time 3
-          cp -r target/criterion "$GITHUB_WORKSPACE/target-criterion-main"
+          cp -R target/criterion "$GITHUB_WORKSPACE/target-criterion-main"
       - name: HEAD
         run: |
-          mkdir -p target && rm -rf target/criterion && cp -r target-criterion-main target/criterion
+          mkdir -p target && rm -rf target/criterion && cp -R target-criterion-main target/criterion
           cargo bench --bench physics_bench -- --save-baseline head --noplot --warm-up-time 1 --measurement-time 3
       - name: Compare (±15% を summary に、informational)
         if: always()
