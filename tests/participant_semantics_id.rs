@@ -121,8 +121,9 @@ fn a_participant_semantics_id_changes_the_law_id() {
 #[test]
 fn participants_without_an_identifier_keep_the_law_id() {
     assert_eq!(
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
         hex(&law_id(&world(&[None, None]))),
-        "2474c61ea8a1b7ed60e90f34009f418db2d9375fd62240f3c24617e4c2b7d655",
+        "2f739146812028886b21a7901d539b2afca725d94e38c6407acc210b2a780990",
         "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin"
     );
 }

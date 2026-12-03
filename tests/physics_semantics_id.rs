@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "0d77da7fa9cd5beacc09e1a802f28fcd7a19ae1e59f3021ffa6011fd6ffffb47";
+const PINNED_ID_HEX: &str = "24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -910,6 +910,7 @@ const SINCE: &[(&str, Since)] = &[
     ("cloth damping rate", Since::FunctionPins),
     ("cloth resident", Since::FunctionPins),
     ("cloth body contact", Since::FunctionPins),
+    ("cloth self contact", Since::FunctionPins),
     ("physics2d", Since::DetMath(DET_MATH_0_5_0)),
     ("secondary chain", Since::DetMath(DET_MATH_0_5_0)),
     (

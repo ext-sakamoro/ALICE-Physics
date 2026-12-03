@@ -604,7 +604,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned with the bend term's fold branch (a sheet folded by the drag / throw is unfolded)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
-const THROW_DIGEST_600: &str = "7fd400538c43eb2effa93409ba72d45034ef25cfacc61a29f6e75db776d8e908";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const THROW_DIGEST_600: &str = "06ab4ceae3d17f296e191c5976474e2e19c90210976c51dfb303a4b158acac79";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -741,8 +742,9 @@ fn rollback_blob_carries_the_letters() {
 // fold is unfolded)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 const SOFT_LETTERS_WORLD_DIGEST_150: &str =
-    "a99f7cd18b2610dbdd19628d44646664a26661afa3d91b075b2cd6bb70bc6f3e";
+    "c284779aef9dda5f9236994c64050b600687fae21bcb09e836c0367c3a960c30";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {

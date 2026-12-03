@@ -341,6 +341,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "cloth self contact",
+        "determinism_golden.rs",
+        "determinism_cloth_self_contact",
+        "",
+    ),
+    (
         "secondary chain",
         "determinism_golden.rs",
         "determinism_secondary_chain",
@@ -450,6 +456,8 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
         &["ClothParticipant::new(", "set_body_collision_radius("],
         1,
     ),
+    // a sheet with self-contact on: the collision between parts of one cloth
+    ("cloth self contact", &["self_collision = true"], 1),
     ("secondary chain", &["SecondaryChain::"], 1),
     // the sleep rule in seconds: a rule set on the world, bodies read as sleeping
     ("sleep by time", &["set_sleep_config(", "is_sleeping("], 1),

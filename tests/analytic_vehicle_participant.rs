@@ -623,7 +623,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "0d77da7fa9cd5beacc09e1a802f28fcd7a19ae1e59f3021ffa6011fd6ffffb47"
+        "24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0"
     );
 }
 
@@ -661,8 +661,10 @@ fn drive_digest(backend: SolverBackend) -> String {
 // count and no lock or cloth section; the bodies and the participant state did not move
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
-const DRIVE_XPBD: &str = "2820d792197d8a55d59814c24d16f9bc75242d437c8ae29904325534a9fecdd0";
-const DRIVE_TGS: &str = "7015ee4e24938ccbc869e75515e09d792b62d57961487314ab8fbeb0b6d49b8d";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const DRIVE_XPBD: &str = "59520307753f15762618c6849106ac2467abae3f126a4bb1f8e439b898410287";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const DRIVE_TGS: &str = "c24be33c9e7433f7edaaf16551e61fd9f24ed43f59a901bcc3d0c40f45ddc8a6";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every

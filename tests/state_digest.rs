@@ -241,11 +241,13 @@ fn hex(b: &[u8]) -> String {
 // sleep rule and idle times as frames, no recurrence count and no lock or cloth section
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 const GOLDEN_STATE_DIGEST: &str =
-    "2d317d21daae0bd07148ba7bdfbd64edf83f139b162b6597129a277c238b81ac";
+    "856c68e51a22369f8ab8496ebc8318936356116e684dd66871cb5bdd852978eb";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
-const GOLDEN_LAW_ID: &str = "e05d07424ae4be0f309f955ed444b6752132c200ddf6a3b63e892e36bc3feb6b";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const GOLDEN_LAW_ID: &str = "4e38fb8d283b0b17b59b8b6abff6e17c91d25b49c0291497cc4c65128f1d6e5f";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -254,8 +256,9 @@ const GOLDEN_LAW_ID: &str = "e05d07424ae4be0f309f955ed444b6752132c200ddf6a3b63e8
 /// as `GOLDEN_STATE_DIGEST`, so it moves with it).
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
-    "e83dc707151f2d8b34722d11286b2db37f772c77735403aedc3ed9abc5bd0dcb";
+    "cfcc538f6af6f05d1f63b6f1a62a906a775045a0c7aea1402d5f387be7ce3530";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

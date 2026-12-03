@@ -639,8 +639,10 @@ fn splash_digest(backend: SolverBackend) -> String {
 // count and no lock or cloth section; the bodies and the participant state did not move
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
-const SPLASH_XPBD: &str = "43bea26e205387f1f3eeb8188133af4a3c9518c08c9566ad654b45e5386a26de";
-const SPLASH_TGS: &str = "205b338096341517090eec3647e8cda81c8b768bbeef8216bd45914390e8bbab";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const SPLASH_XPBD: &str = "8d53e3e757900412cd29b099c96d880f60a700cf278b81a22583663770e774c0";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const SPLASH_TGS: &str = "e62a07123aaa617448578b0c77b031e68194f2608d55f6c1ba2a6e7110a7c957";
 
 /// golden (determinism): the world snapshot and the payload of the splash scene
 /// after 256 frames, for each backend. CI runs this on every operating system

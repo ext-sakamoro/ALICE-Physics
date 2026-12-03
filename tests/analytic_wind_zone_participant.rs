@@ -554,8 +554,10 @@ fn gust_digest(backend: SolverBackend) -> String {
 // count and no lock or cloth section; the bodies and the participant state did not move
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
-const GUST_XPBD: &str = "648f6a8cd95d5a1cba0b895644642257dbb638d383ed8123256c68e74dc7ab84";
-const GUST_TGS: &str = "1d8d5e4c06e7d87191d54838ce773c42549ae557b5f68a8c6330f527a9924254";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const GUST_XPBD: &str = "001336447de3d5fc911e392ee80a562a045f158fb0b4b93ef09409679350ae8d";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const GUST_TGS: &str = "db687e19452f143dbdadfd2ad726568d8759afceed8e1cf156633760999faab7";
 
 /// golden (determinism): the world snapshot and the payload of the gust scene
 /// after 256 frames, for each backend. CI runs this on every operating system

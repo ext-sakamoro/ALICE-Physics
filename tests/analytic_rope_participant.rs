@@ -716,8 +716,10 @@ fn swing_digest(backend: SolverBackend) -> String {
 // count and no lock or cloth section; the bodies and the participant state did not move
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
-const SWING_XPBD: &str = "9c59d12d82c1c71b00bfc366e18d55db877f66b1da314caa6114c3982d74ea22";
-const SWING_TGS: &str = "87045c9a7801f961d983371fd7dc6b11246cfc1ed54b8dd1b15739b2b439ed70";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const SWING_XPBD: &str = "107cd43e23fe4434ce93dcccd426966b26f156d68d6dc3c3627c2d4b255d86c6";
+// re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+const SWING_TGS: &str = "31c7c05de6419f67f909e55c6565aeebad87a7d11fccc10c409940131054db87";
 
 /// golden (determinism): the world snapshot and the payload of the swing scene
 /// after 256 frames, for each backend, printed so the log shows the bits.

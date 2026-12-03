@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 0d77da7fa9cd5beacc09e1a802f28fcd7a19ae1e59f3021ffa6011fd6ffffb47
+//! 24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0
 //! ```
 //!
 //! # Entries
@@ -210,6 +210,12 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "cloth body contact",
         hex32("7166928d2b54ee33f11e52946eb29d8176f03f80b2f0e7b11b633133be9a4522"),
+    ),
+    // a sheet folding onto itself: the substep self-contact, the frame-end separation with its
+    // clipped corrections and cluster stage, the rest-shape filter and the halving-budget skip
+    (
+        "cloth self contact",
+        hex32("368ee3a4fced97de90a7105dd0e9015d6154fb014c6078cff4ff6450a8811e2a"),
     ),
     (
         "physics2d",
@@ -1246,10 +1252,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `0d77da7fa9cd5beacc09e1a802f28fcd7a19ae1e59f3021ffa6011fd6ffffb47`.
+/// Hex: `24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("0d77da7fa9cd5beacc09e1a802f28fcd7a19ae1e59f3021ffa6011fd6ffffb47");
+    hex32("24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.

@@ -519,6 +519,61 @@ fn determinism_cloth_damping_rate() {
     );
 }
 
+/// **Cloth self contact**: a 9 x 9 sheet (8 x 8 m) whose pinned boundary is drawn toward the
+/// centre over 60 frames (to 1/8 of its size by the last), buckling and folding onto itself, with
+/// the centre lifted 1/8 m to break the symmetry; self-contact on at a contact distance of 0.05
+/// (the substep solve, the frame-end separation with its clipped corrections and cluster stage,
+/// the rest-shape filter and the halving-budget skip). The SHA-256 of the positions and
+/// velocities after the 60 frames.
+const GOLDEN_CLOTH_SELF_CONTACT: &str =
+    "368ee3a4fced97de90a7105dd0e9015d6154fb014c6078cff4ff6450a8811e2a";
+
+#[test]
+fn determinism_cloth_self_contact() {
+    const RES: usize = 9;
+    const FRAMES: i64 = 60;
+    let mut cloth = Cloth::new_grid(
+        Vec3Fix::ZERO,
+        Fix128::from_int(8),
+        Fix128::from_int(8),
+        RES,
+        RES,
+        Fix128::from_ratio(1, 100),
+    );
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = Fix128::from_ratio(5, 100);
+    let bump = Fix128::from_ratio(1, 8);
+    cloth.positions[4 * RES + 4].y = bump;
+    cloth.prev_positions[4 * RES + 4].y = bump;
+    let is_boundary = |i: usize| {
+        let (r, c) = (i / RES, i % RES);
+        r == 0 || c == 0 || r == RES - 1 || c == RES - 1
+    };
+    let rest = cloth.positions.clone();
+    for i in 0..RES * RES {
+        if is_boundary(i) {
+            cloth.inv_masses[i] = Fix128::ZERO;
+        }
+    }
+    let centre = Fix128::from_int(4);
+    for s in 0..FRAMES {
+        let shrink =
+            Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s) / Fix128::from_int(FRAMES);
+        for (i, r) in rest.iter().enumerate() {
+            if is_boundary(i) {
+                cloth.positions[i].x = centre + (r.x - centre) * shrink;
+                cloth.positions[i].z = centre + (r.z - centre) * shrink;
+            }
+        }
+        cloth.step(Fix128::from_ratio(1, 60));
+    }
+    assert_golden(
+        "cloth_self_contact",
+        hash_cloth(&cloth),
+        GOLDEN_CLOTH_SELF_CONTACT,
+    );
+}
+
 /// **Cloth resident**: the drape as a world resident (`ClothParticipant`), two cloth steps per
 /// frame placed on the world's 8 substeps by `StepRule::PerFrame`, 120 frames. The SHA-256 of the
 /// participant's own payload (its motion state), not the world digest (which holds the semantics
