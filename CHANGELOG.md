@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- CI: workflow の検査の action (`reviewdog/action-actionlint`) を tag `v1` でなく commit (v1.84.1) で固定した tag が v1.85.0 に動き、同梱の shellcheck が新しくなって、変えていない workflow の検査結果が変わった (SC2336 / SC2337 の警告の数が上限を超えて job が落ちる) 警告の箇所は別に直し、その後で固定を進める
 - 依存: `pin-project-lite` を 0.2.17 から 0.2.19 にした (`Cargo.lock` のみ) 0.2.17 は取り下げられ、取り下げられた版を拒否する検査 (`cargo audit --deny yanked`) が落ちていた
 - **破壊的変更** 版を 5.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) `thick_chain::ThickChainError` に variant を 2 つ足し、enum を `#[non_exhaustive]` にした: `WallsUnsettled { link }` (曲げの法則つきの鎖が壁の間で、乗数の探索が決められた回数の内に終わらない、または壁の制約を持った pass が step のどの部分も取れない) と `Pinched { link }` (壁の乗数が存在しない: 壁がどの押しでも満たせない事を求めている) これまではどちらも `TooStiff` で返り、硬さや substep の分割が原因に見えていた `TooStiff` は伸びの硬さと曲げの硬さの 2 つの規則だけになった `ThickChainError` を全ての variant で match している利用側は `_` の腕が要る 1 本の link を 2 枚の壁が挟むだけでは `Pinched` にならない (伸びれば細くなって両方を満たす) 両端を固定した鎖の 2 本の link を、片方は下から、もう片方は上から押す場面が `Pinched` になる
 - `thick_chain`: 曲げの法則つきの鎖の、壁の乗数の探索を替えた 乗数の条件 (乗数は負でない、乗数を持つ sample は壁の上、持たない sample は足りなくない) は `μ ≥ 0` の上の二次式の最小点で、探索は何も持たない所から二次式を下る: 最も足りない行を持って持った行を一緒に解き、乗数が 0 より上に残らない行は 0 に届いた所で放し、持った行が既に持っている行が値の食い違いで足りない時は、どの行の残りも変えない向きに動いて 0 に届いた行と入れ替える どの手も二次式を下げるので同じ行の組は二度現れず、乗数が在れば必ず見つかり、無ければ無いと返る これまでの探索 (全ての行から始めて最も負の行を放し、足りなくなった行を持ち直す) は行列が半正定値の時に終わる根拠が無く、1 本の link の 8 sample が 1 枚の壁に掛かる 8 行 (階数 2) で 2 つの組を往復して substep を拒否していた その連立 (記録した bit のまま) で、条件を満たす組が 256 通り中 31 組在る事を別に確かめ、lib の試験に置いた 既存の壁の oracle の値は変わらない
