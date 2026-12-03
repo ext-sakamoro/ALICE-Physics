@@ -75,8 +75,8 @@ jobs:
           mkdir -p "$PLUGIN_DIR/ThirdParty/AlicePhysics/lib/${{ matrix.lib_dir }}"
           mkdir -p "$PLUGIN_DIR/ThirdParty/AlicePhysics/include"
           cp unreal-plugin/AlicePhysics.uplugin "$PLUGIN_DIR/"
-          cp -r unreal-plugin/Source "$PLUGIN_DIR/"
-          cp -r unreal-plugin/Resources "$PLUGIN_DIR/" 2>/dev/null || true
+          cp -R unreal-plugin/Source "$PLUGIN_DIR/"
+          cp -R unreal-plugin/Resources "$PLUGIN_DIR/" 2>/dev/null || true
           cp unreal-plugin/README.md "$PLUGIN_DIR/"
           cp include/alice_physics.h "$PLUGIN_DIR/ThirdParty/AlicePhysics/include/"
           cp "target/${{ matrix.target }}/release/${{ matrix.lib_name }}" \
