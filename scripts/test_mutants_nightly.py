@@ -1169,6 +1169,8 @@ class Cli(unittest.TestCase):
             g("commit", "-q", "--allow-empty", "-m", f"c{i}")
             shas.append(g("rev-parse", "HEAD"))
         base, head = shas[0], shas[-1]
+        # (--probe is one shell-style command line, read with shlex as quality-deep's "bash $PWD/scripts/mutants_probe.sh"
+        # is: its words are quoted, or a Windows path's backslashes are read as escapes, WinError 2 on windows-latest)
         # the probe: 3000 mutants an axis for each commit after the base (60 jobs at 100 a shard)
         probe = self.d / "probe.py"
         probe.write_text("import subprocess,sys\n"
@@ -1178,7 +1180,7 @@ class Cli(unittest.TestCase):
         os.chdir(repo)
         try:
             code, out, err = self.run_cli("split", "--base", base, "--head", head, "--per", "default=100", "--per", "features=100",
-                                          "--probe", f"{sys.executable} {probe}")
+                                          "--probe", shlex.join([sys.executable, str(probe)]))
             self.assertEqual(code, 0, err)
             self.assertEqual(out.splitlines()[0], shas[4], "4 commits = 240 jobs fit, the head (5 = 300) is not probed")
             self.assertIn("cut ", err)
@@ -1186,17 +1188,17 @@ class Cli(unittest.TestCase):
             bad = self.d / "bad.py"
             bad.write_text("import sys; print('default=1 features=1'); sys.exit(3)\n", encoding="utf-8")
             code, out, err = self.run_cli("split", "--base", base, "--head", head, "--per", "default=100", "--per", "features=100",
-                                          "--probe", f"{sys.executable} {bad}")
+                                          "--probe", shlex.join([sys.executable, str(bad)]))
             self.assertNotEqual(code, 0)
             self.assertEqual(out, "")
             # a head that is not a commit, or one with no commit after the base, is refused
             for b, h in ((base, "0" * 40), (head, base)):
                 code, out, err = self.run_cli("split", "--base", b, "--head", h,
-                                              "--per", "default=100", "--probe", f"{sys.executable} {probe}")
+                                              "--per", "default=100", "--probe", shlex.join([sys.executable, str(probe)]))
                 self.assertEqual((code, out), (mn.ERROR, ""), err)
             # one commit after the base cannot be cut
             code, out, err = self.run_cli("split", "--base", shas[4], "--head", head, "--per", "default=100",
-                                          "--per", "features=100", "--probe", f"{sys.executable} {probe}")
+                                          "--per", "features=100", "--probe", shlex.join([sys.executable, str(probe)]))
             self.assertEqual(code, mn.ERROR)
             self.assertIn("cannot be cut at a commit", err)
         finally:
