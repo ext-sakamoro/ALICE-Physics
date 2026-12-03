@@ -106,6 +106,35 @@
 //! per particle, not per area) and the sheet has no thickness. A cloth held by a world does
 //! not collide with rigid bodies or static colliders.
 //!
+//! **Approximation: self-contact pairs near at rest.** Both contact stages (the substep solve and the
+//! frame-end separation) drop a vertex-face or edge-edge pair whose distance in the rest
+//! shape (the positions the edge rest lengths were measured on) is below the contact
+//! distance and that is mesh-local (some cross pair of its vertices within the contact
+//! distance plus the longer of the two vertices' longest rest edges, geodesically), and a
+//! pair whose vertices are within the contact distance geodesically over the edge rest
+//! lengths. Such a pair is in contact in the rest state itself because of the mesh's own
+//! spacing; resolving it would push the cloth out of its rest shape, so a cloth at rest is
+//! a fixed point of the step. The geodesic test alone is not enough: on a grid of spacing
+//! `h` a vertex is `h/√2` from the triangle across the neighbouring diagonal while its
+//! geodesic distance to every corner of it is at least `h`. The locality keeps the
+//! contacts between parts far apart on the mesh that the given positions put in contact
+//! (separate pieces, layers folded onto each other); the edge length in the bound is the
+//! one at the two vertices, so a long edge elsewhere does not widen it.
+//!
+//! **Approximation: self-contact beyond the halving budget.** A frame-end correction is tried at full length
+//! and halved until it creates no crossing, `CORRECTION_TRIALS` = 5 trials, so the
+//! smallest trial is 1/16 of the full move. The projection moves vertex `k` by
+//! `gap · w_k |c_k| / denom`; when that exceeds 16 gaps for some vertex, no trial brings it
+//! down to the gap, and both contact stages skip the contact
+//! (`requests_more_than_the_budget_delivers`, the constant derived from the trial
+//! count). For one free particle with coefficient `b` against pinned ones the move is
+//! `gap / b`, so the rule skips `b < 1/16` and keeps `b ≥ 1/16`. Stated case: at
+//! `b = 1/32` the solve without the rule moves the free particle part of the way (to 0.037
+//! of a 0.05 contact distance in 10 steps) and the rule skips the contact (it stays at
+//! 0.02); neither resolves it. A floor on the contact's share of the free side
+//! (`denom / max_k w_k |c_k|`) instead of the move would skip contacts the free side
+//! resolves: a floor of 1/64 skips `b = 1/16`.
+//!
 //! **Validation.** `tests/analytic_cloth_rest_tether.rs` (oscillator closed form: period,
 //! decay, critical damping), `tests/analytic_cloth_area_constraint.rs` (a pulled strip's
 //! width against `W₀·L₀/L` and its area kept to 1e-6, the small area-preserving mode at the
@@ -274,6 +303,12 @@ pub struct SelfContactStats {
     /// Cluster stages run (one per capped call).
     pub cluster_solves: u64,
     /// Cluster stages that ended with no correction left before [`Cloth::CLUSTER_PASSES`].
+    ///
+    /// `cluster_solves - cluster_converged` counts cluster stages that stopped at their
+    /// budget. That is not a failure: the remaining corrections are left to the
+    /// separation of the next substep or frame, which absorbs them (in the 60-frame 9x9
+    /// crumple at thickness 0.05, every frame ends with every edge pair at least the
+    /// thickness apart, including the frames whose cluster stage stopped at its budget).
     pub cluster_converged: u64,
     /// Corrections dropped because every halving of them still crossed the surface.
     pub clipped_corrections: u64,
@@ -324,6 +359,10 @@ pub struct Cloth {
     last_dt: Fix128,
     /// Counters of the frame-end contact separation (not part of the state).
     self_contact_stats: SelfContactStats,
+    /// The positions the edge rest lengths were measured on (the rest shape, taken when
+    /// the constraints are built). The self-contact drops the pairs that are within the
+    /// contact distance in this shape ([`Cloth::drop_rest_near_pairs`]).
+    contact_rest: Vec<Vec3Fix>,
     /// The rest-geodesic near lists the frame-end separation filters with, with the
     /// inputs they were built from (a cache, not part of the state).
     near_cache: NearCache,
@@ -340,6 +379,10 @@ struct NearCache {
     thickness: Fix128,
     edges: Vec<EdgeConstraint>,
     lists: Vec<Vec<u32>>,
+    /// Per particle `x`, the sorted particles within geodesic distance
+    /// `thickness + local_edge(x)` (`local_edge` = the longest rest edge at `x`): the
+    /// mesh-local neighbourhood the rest-shape filter reads ([`Cloth::drop_rest_near_pairs`]).
+    local: Vec<Vec<u32>>,
     builds: u64,
 }
 
@@ -946,6 +989,7 @@ impl Cloth {
             grabs: Vec::new(),
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
+            contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
         };
@@ -986,6 +1030,7 @@ impl Cloth {
             grabs: Vec::new(),
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
+            contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
         };
@@ -1017,6 +1062,7 @@ impl Cloth {
     }
 
     fn build_constraints(&mut self) {
+        self.contact_rest.clone_from(&self.positions);
         // Edge constraints: collect unique edges from triangles
         let mut edge_set: Vec<(usize, usize)> = Vec::new();
 
@@ -1430,10 +1476,10 @@ impl Cloth {
         // move a particle, and the collection is the O(V·T) part.
         let margin = self.config.self_collision_distance.double();
         let (candidates, edge_candidates) = if self.config.self_collision {
-            (
-                self.collect_vertex_face_candidates(margin),
-                self.collect_edge_edge_candidates(margin),
-            )
+            let mut vf = self.collect_vertex_face_candidates(margin);
+            let mut ee = self.collect_edge_edge_candidates(margin);
+            self.drop_rest_near_pairs(self.config.self_collision_distance, &mut vf, &mut ee);
+            (vf, ee)
         } else {
             (Vec::new(), Vec::new())
         };
@@ -2043,6 +2089,13 @@ impl Cloth {
             if denom.is_zero() {
                 continue;
             }
+            let reach = wp
+                .max(wa * w[0].abs())
+                .max(wb * w[1].abs())
+                .max(wc * w[2].abs());
+            if requests_more_than_the_budget_delivers(reach, denom) {
+                continue;
+            }
             let s = (thickness - dist) / denom;
 
             delta[vi] = delta[vi] + normal * (s * wp);
@@ -2142,6 +2195,10 @@ impl Cloth {
             let (u, v) = (Fix128::ONE - s, Fix128::ONE - t);
             let denom = w0 * u * u + w1 * s * s + w2 * v * v + w3 * t * t;
             if denom.is_zero() {
+                continue;
+            }
+            let reach = (w0 * u).max(w1 * s).max(w2 * v).max(w3 * t);
+            if requests_more_than_the_budget_delivers(reach, denom) {
                 continue;
             }
             let lambda = (thickness - dist) / denom;
@@ -2547,18 +2604,10 @@ impl Cloth {
     fn separate_contacts(&mut self, thickness: Fix128, inv_dt: Fix128) {
         let before = self.positions.clone();
         let margin = thickness.double();
-        self.refresh_near_cache(thickness);
         let tris = self.triangles.clone();
         let mut vf = self.collect_vertex_face_candidates(margin);
         let mut ee = self.collect_edge_edge_candidates(margin);
-        let lists = &self.near_cache.lists;
-        let near = |a: usize, b: usize| lists[a].binary_search(&(b as u32)).is_ok();
-        vf.retain(|&(v, t)| !tris[t as usize].iter().any(|&k| near(v as usize, k)));
-        ee.retain(|c| {
-            ![(c[0], c[2]), (c[0], c[3]), (c[1], c[2]), (c[1], c[3])]
-                .iter()
-                .any(|&(a, b)| near(a as usize, b as usize))
-        });
+        self.drop_rest_near_pairs(thickness, &mut vf, &mut ee);
         vf.sort_unstable();
         ee.sort_unstable();
         let edges = self.mesh_edges();
@@ -2677,6 +2726,75 @@ impl Cloth {
 
     /// Rebuild the near lists when the thickness, the edges (their ends and rest
     /// lengths) or the particle count differ from the ones they were built from.
+    /// Drop the contact candidates that are near **at rest**: a vertex-face pair or an
+    /// edge pair whose distance in the rest shape (`contact_rest`, the positions the edge
+    /// rest lengths were measured on) is below `thickness` **and** that is mesh-local (some
+    /// cross pair of its vertices is within `thickness` plus the longer of the two
+    /// vertices' local edge lengths, geodesically: `rest_local_lists`), and, as before, a
+    /// pair whose vertex or cross pair of endpoints is within `thickness` geodesically over
+    /// the edge rest lengths (`rest_geodesic_lists`).
+    ///
+    /// The locality keeps the contacts the rest shape itself holds between parts that are
+    /// far apart on the mesh: two separate pieces, or two layers of one sheet folded onto
+    /// each other in the given positions. Those are contacts to resolve, not the mesh's
+    /// own discretisation.
+    ///
+    /// Such a pair is closer than the contact distance in the rest state itself, so a
+    /// contact on it would push the cloth out of its own rest shape. The geodesic test
+    /// alone does not see all of them: on a grid of spacing `h` a vertex is `h/√2` from
+    /// the triangle across the neighbouring diagonal while every corner of it is at least
+    /// `h` away along the edges, so a contact distance in `(h/√2, h)` pushed a flat cloth at
+    /// rest. The one rule serves both places that resolve contacts: the substep solve
+    /// (`solve_self_collision`) and the frame-end separation (`separate_contacts`), so a
+    /// cloth at rest is a fixed point of the step
+    /// (`a_cloth_at_rest_with_pairs_inside_the_contact_distance_is_a_fixed_point`).
+    fn drop_rest_near_pairs(
+        &mut self,
+        thickness: Fix128,
+        vf: &mut Vec<(u32, u32)>,
+        ee: &mut Vec<[u32; 4]>,
+    ) {
+        self.refresh_near_cache(thickness);
+        let tris = &self.triangles;
+        let lists = &self.near_cache.lists;
+        let local = &self.near_cache.local;
+        let near = |a: usize, b: usize| lists[a].binary_search(&(b as u32)).is_ok();
+        let within = |l: &[u32], b: usize| l.binary_search(&(b as u32)).is_ok();
+        // mesh-local: some cross pair of vertices is within `thickness` plus the longer of
+        // the two vertices' local edge lengths, geodesically
+        let local_pair = |a: usize, b: usize| within(&local[a], b) || within(&local[b], a);
+        let rest = &self.contact_rest;
+        let has_rest = rest.len() == self.positions.len();
+        let t2 = thickness * thickness;
+        vf.retain(|&(v, t)| {
+            let tri = tris[t as usize];
+            let v = v as usize;
+            if tri.iter().any(|&k| near(v, k)) {
+                return false;
+            }
+            !(has_rest
+                && tri.iter().any(|&k| local_pair(v, k))
+                && rest_point_triangle_distance_sq(
+                    rest[v],
+                    rest[tri[0]],
+                    rest[tri[1]],
+                    rest[tri[2]],
+                ) < t2)
+        });
+        ee.retain(|c| {
+            let cross = [(c[0], c[2]), (c[0], c[3]), (c[1], c[2]), (c[1], c[3])];
+            if cross.iter().any(|&(a, b)| near(a as usize, b as usize)) {
+                return false;
+            }
+            let r = |k: u32| rest[k as usize];
+            !(has_rest
+                && cross
+                    .iter()
+                    .any(|&(a, b)| local_pair(a as usize, b as usize))
+                && rest_segment_distance_sq(r(c[0]), r(c[1]), r(c[2]), r(c[3])) < t2)
+        });
+    }
+
     fn refresh_near_cache(&mut self, thickness: Fix128) {
         let c = &self.near_cache;
         if c.builds > 0
@@ -2687,10 +2805,12 @@ impl Cloth {
             return;
         }
         let lists = self.rest_geodesic_lists(thickness);
+        let local = self.rest_local_lists(thickness);
         let c = &mut self.near_cache;
         c.thickness = thickness;
         c.edges.clone_from(&self.edge_constraints);
         c.lists = lists;
+        c.local = local;
         c.builds += 1;
     }
 
@@ -2699,6 +2819,29 @@ impl Cloth {
     /// too). Each search stops at the thickness, so the lists hold the particles within
     /// it, not all `n`.
     fn rest_geodesic_lists(&self, thickness: Fix128) -> Vec<Vec<u32>> {
+        self.rest_geodesic_lists_within(|_| thickness)
+    }
+
+    /// For each particle `x`, the sorted particles (itself included) whose geodesic
+    /// distance is below `thickness + local_edge(x)`, where `local_edge(x)` is the longest
+    /// rest edge at `x` (0 for a particle on no edge). A pair of vertices is mesh-local
+    /// when either is in the other's list, i.e. their geodesic distance is below
+    /// `thickness` plus the longer of their two local edges. Using the edges at the two
+    /// vertices, not the longest edge of the mesh, keeps one long edge from widening the
+    /// neighbourhood everywhere else.
+    fn rest_local_lists(&self, thickness: Fix128) -> Vec<Vec<u32>> {
+        let mut local_edge = vec![Fix128::ZERO; self.particle_count()];
+        for e in &self.edge_constraints {
+            for k in [e.i0, e.i1] {
+                local_edge[k] = local_edge[k].max(e.rest_length);
+            }
+        }
+        self.rest_geodesic_lists_within(|x| thickness + local_edge[x])
+    }
+
+    /// For each particle `src`, the sorted particles (itself included) whose geodesic
+    /// distance over the edge rest lengths is below `radius(src)`.
+    fn rest_geodesic_lists_within(&self, radius: impl Fn(usize) -> Fix128) -> Vec<Vec<u32>> {
         let n = self.particle_count();
         let mut adj: Vec<Vec<(usize, Fix128)>> = vec![Vec::new(); n];
         for e in &self.edge_constraints {
@@ -2710,6 +2853,7 @@ impl Cloth {
         let mut stack = Vec::new();
         let mut out = Vec::with_capacity(n);
         for src in 0..n {
+            let thickness = radius(src);
             for &k in &reached {
                 dist[k] = None;
             }
@@ -2787,7 +2931,7 @@ impl Cloth {
         // pass after it (the flags and the crossing check stay as for any correction)
         let moves = old.iter().filter(|o| o.2 != Vec3Fix::ZERO).count();
         let mut f = omega;
-        for _ in 0..5 {
+        for _ in 0..CORRECTION_TRIALS {
             for &(i, p, d) in &old {
                 self.positions[i] = p + d * f;
             }
@@ -4364,6 +4508,68 @@ fn closest_points_on_segments(
         s = clamp01((b - c) / a);
     }
     Some((s, t))
+}
+
+/// Trials of one clipped correction in the frame-end separation: the full move, then
+/// halved until it creates no crossing (`Cloth::apply_clipped`), so the smallest trial is
+/// `2^-(CORRECTION_TRIALS - 1)` of the full move.
+const CORRECTION_TRIALS: u32 = 5;
+
+/// The largest move of a contact's vertex, per unit of its gap, that the halving budget
+/// can bring down to the gap: `2^(CORRECTION_TRIALS - 1)` (16). A contact whose
+/// projection asks a vertex to move more than this many gaps is skipped by both contact
+/// stages ([`requests_more_than_the_budget_delivers`]), so changing the budget moves the
+/// rule with it.
+const MAX_MOVE_PER_GAP: i64 = 1 << (CORRECTION_TRIALS - 1);
+
+/// Whether a contact asks more than the halving budget can deliver.
+///
+/// The projection `λ = gap / denom` moves vertex `k` by `gap · w_k |c_k| / denom`
+/// (inverse mass `w_k`, coefficient `c_k` of the vertex in the constraint), so the largest
+/// move per unit gap is `reach / denom` with `reach = max_k w_k |c_k|`. When it exceeds
+/// [`MAX_MOVE_PER_GAP`] even the smallest trial moves that vertex more than the gap. For a
+/// single free particle with coefficient `b` this is `b < 2^-(CORRECTION_TRIALS - 1)` =
+/// 1/16 (the contact's share of the free side, `denom / reach = b²`, below 1/256). See the
+/// module's MODEL section, "Approximation: self-contact beyond the halving budget".
+fn requests_more_than_the_budget_delivers(reach: Fix128, denom: Fix128) -> bool {
+    reach > denom * Fix128::from_int(MAX_MOVE_PER_GAP)
+}
+
+/// Squared distance from `p` to the segment `a`–`b` (a zero-length segment is its point).
+fn point_segment_distance_sq(p: Vec3Fix, a: Vec3Fix, b: Vec3Fix) -> Fix128 {
+    let ab = b - a;
+    let l = ab.length_squared();
+    if l.is_zero() {
+        return (p - a).length_squared();
+    }
+    let t = ((p - a).dot(ab) / l).max(Fix128::ZERO).min(Fix128::ONE);
+    (p - (a + ab * t)).length_squared()
+}
+
+/// Squared distance from `p` to the triangle `a b c`, for the rest-shape filter of the
+/// self-contact. Total: a triangle `closest_point_on_triangle` rejects (zero area) is
+/// measured as its three edges.
+fn rest_point_triangle_distance_sq(p: Vec3Fix, a: Vec3Fix, b: Vec3Fix, c: Vec3Fix) -> Fix128 {
+    match closest_point_on_triangle(p, a, b, c) {
+        Some((q, _)) => (p - q).length_squared(),
+        None => point_segment_distance_sq(p, a, b)
+            .min(point_segment_distance_sq(p, b, c))
+            .min(point_segment_distance_sq(p, c, a)),
+    }
+}
+
+/// Squared distance between the segments `p1`–`q1` and `p2`–`q2`, for the rest-shape
+/// filter of the self-contact. Total: for the parallel and degenerate pairs that
+/// `closest_points_on_segments` rejects, the minimum is reached at an endpoint, so it is
+/// the least of the four endpoint-to-segment distances.
+fn rest_segment_distance_sq(p1: Vec3Fix, q1: Vec3Fix, p2: Vec3Fix, q2: Vec3Fix) -> Fix128 {
+    match closest_points_on_segments(p1, q1, p2, q2) {
+        Some((s, t)) => ((p1 + (q1 - p1) * s) - (p2 + (q2 - p2) * t)).length_squared(),
+        None => point_segment_distance_sq(p1, p2, q2)
+            .min(point_segment_distance_sq(q1, p2, q2))
+            .min(point_segment_distance_sq(p2, p1, q1))
+            .min(point_segment_distance_sq(q2, p1, q1)),
+    }
 }
 
 /// Position of a linearly moving point at frame parameter `t ∈ [0, 1]`

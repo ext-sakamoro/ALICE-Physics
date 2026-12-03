@@ -1230,6 +1230,13 @@ fn the_particle_pair_minimum_is_attained_by_two_pinned_vertices() {
 /// 77 → 57 (frame 49-59 は 1 frame 2 回 → 1 回)、手元の 60 frame は 1922 s → 407 s
 /// 残る 57 回は 0 でない移動のまま予算に届く (この厚の拘束集合は充足できない)
 ///
+/// # 2026-12-04: 静止の形の除外と半減の予算の規則
+///
+/// 静止の形で接触距離の内側にある mesh 上で近い対を外し、半減の予算で届かない移動を求める
+/// 接触を飛ばすようにした後の計数: 分離の呼び出し 86 → 85、予算に届いた呼び出し 57 → 66、
+/// 塊の段の収束 27 → 56、切り捨てた修正 872,630 → 147,116 (切り捨てが約 6 分の 1 になり、
+/// 予算に届く回数は増えた) 上限の assert は 66 に合わせた
+///
 /// # Before
 ///
 /// ON 651 / OFF 1 (粒子-粒子だけの頃)、zone 導入直前は ON > OFF (破綻域)
@@ -1244,16 +1251,16 @@ fn a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_cr
     assert_eq!(
         st,
         SelfContactStats {
-            separation_calls: 86,
-            capped_calls: 57,
-            cluster_solves: 57,
-            cluster_converged: 27,
-            clipped_corrections: 872_630,
+            separation_calls: 85,
+            capped_calls: 66,
+            cluster_solves: 66,
+            cluster_converged: 56,
+            clipped_corrections: 147_116,
         },
         "総当たりの経路と計数が違う"
     );
     assert!(
-        st.capped_calls <= 57,
+        st.capped_calls <= 66,
         "予算に届いた分離の呼び出しが {} 回 (移動しない修正を数えていないか): {st:?}",
         st.capped_calls
     );
@@ -2078,5 +2085,190 @@ fn the_cluster_stage_separates_the_sentinel_start() {
     assert_eq!(
         rows[0].1, 0,
         "free edge pairs inside the thickness at start 34 << 24: {rows:?}"
+    );
+}
+
+/// 静止した布は不動点: 接触距離が辺長より長くても、静止の配置のまま (重力 0、速度 0) なら
+/// 自己接触は何も動かさない 平らな 9x9 (1 x 1、辺 0.125)、接触距離 0.2 (辺の 1.6 倍、対角の
+/// 隣 0.177 より長い) で 2 frame、全粒子の位置が 1 bit も変わらず交差 0
+/// 静止の距離が接触距離未満の対は、静止で既に「違反」に見えるだけで押す理由が無い
+#[test]
+fn a_cloth_at_rest_with_pairs_inside_the_contact_distance_is_a_fixed_point() {
+    let mut cloth = Cloth::new_grid(
+        Vec3Fix::ZERO,
+        Fix128::ONE,
+        Fix128::ONE,
+        9,
+        9,
+        Fix128::from_ratio(1, 100),
+    );
+    cloth.config.gravity = Vec3Fix::ZERO;
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = Fix128::from_ratio(1, 5);
+    let rest = cloth.positions.clone();
+    let mut crossings = 0;
+    for _ in 0..2 {
+        let before = cloth.positions.clone();
+        cloth.step(Fix128::from_ratio(1, 60));
+        crossings += cloth.remaining_self_contact_crossings(&before);
+    }
+    let moved = cloth
+        .positions
+        .iter()
+        .zip(&rest)
+        .filter(|(a, b)| a != b)
+        .count();
+    println!("moved {moved} of {}, crossings {crossings}", rest.len());
+    assert_eq!(crossings, 0);
+    assert_eq!(moved, 0, "the rest state moved {moved} particles");
+}
+
+/// ほぼ固定の辺を固定の辺が押す: 三角形 A の a0 と a2 は固定、a1 だけ自由 (質量 1)、三角形 B は
+/// 全部固定で、辺 3-4 が辺 a0-a1 の上を x = b、高さ 0.02 で横切る 接触距離 0.05、重力 0、
+/// 10 step 接点での自由粒子の係数は b なので、接触を閉じるには a1 が gap / b 動く必要がある
+/// 戻り値は (10 step 後の辺 a0-a1 と辺 3-4 の距離の 2 乗, 交差の数, a1 の最初と最後の位置)
+fn press_a_nearly_pinned_edge(b: Fix128) -> (Fix128, usize, Vec3Fix, Vec3Fix) {
+    let th = Fix128::from_ratio(5, 100);
+    let h = Fix128::from_ratio(2, 100);
+    let p = Vec3Fix::new;
+    let (z, one) = (Fix128::ZERO, Fix128::ONE);
+    let pos = vec![
+        p(z, z, z),
+        p(one, z, z),
+        p(z, z, one),
+        p(b, h, -one),
+        p(b, h, one),
+        p(b, h + one, z),
+    ];
+    let mut cloth = Cloth::from_mesh(pos, vec![[0, 1, 2], [3, 4, 5]], one);
+    for i in [0, 2, 3, 4, 5] {
+        cloth.inv_masses[i] = Fix128::ZERO;
+    }
+    cloth.config.gravity = Vec3Fix::ZERO;
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = th;
+    let start = cloth.positions[1];
+    let mut crossings = 0;
+    for _ in 0..10 {
+        let before = cloth.positions.clone();
+        cloth.step(Fix128::from_ratio(1, 60));
+        crossings += cloth.remaining_self_contact_crossings(&before);
+    }
+    let q = &cloth.positions;
+    (
+        segment_segment_distance_squared(q[0], q[1], q[3], q[4]),
+        crossings,
+        start,
+        q[1],
+    )
+}
+
+/// 半減の予算 (全長と 4 回の半減、最小 1/16) で届く接触は解く: b = 1/16 では a1 が gap の 16 倍
+/// 動けば閉じるので、10 step で距離が接触距離の 99 % 以上になり交差 0
+/// 関わりの割合 (b² = 1/256) の下限で飛ばす規則は、下限が 1/256 より上ならこれを飛ばす
+/// (下限 1/64 で a1 は動かず距離 0.02 のまま)
+#[test]
+fn a_contact_within_the_halving_budget_is_resolved() {
+    let th = Fix128::from_ratio(5, 100);
+    let floor = th * Fix128::from_ratio(99, 100);
+    let (d2, crossings, start, end) = press_a_nearly_pinned_edge(Fix128::from_ratio(1, 16));
+    println!(
+        "b=1/16: distance {:.5}, a1 {:?} -> {:?}",
+        d2.sqrt().to_f64(),
+        start,
+        end
+    );
+    assert_eq!(crossings, 0);
+    assert!(
+        d2 >= floor * floor,
+        "b = 1/16 left the edges {:.5} apart",
+        d2.sqrt().to_f64()
+    );
+}
+
+/// 予算を超える接触は飛ばす: b = 1/32 では a1 が gap の 32 倍動く必要があり、最小の試行 (1/16)
+/// でも gap の 2 倍動くので、両方の接触の段がこの接触を飛ばし a1 は 1 bit も動かない (交差 0)
+/// 規則が無いと a1 は途中まで動く (距離 0.037、接触距離 0.05 には届かない)
+#[test]
+fn a_contact_beyond_the_halving_budget_is_skipped() {
+    let (d2, crossings, start, end) = press_a_nearly_pinned_edge(Fix128::from_ratio(1, 32));
+    println!("b=1/32: distance {:.5}", d2.sqrt().to_f64());
+    assert_eq!(crossings, 0);
+    assert_eq!(end, start, "the skipped contact moved the free particle");
+}
+
+/// mesh の上で遠い層の接触は、静止の形で接していても残す: 幅 0.1、長さ 1 の帯 (区間 0.1) を
+/// x = 1 で折り返し、上の層を高さ 0.02 + x/2 に置いた形 (帯の端 x = 0 だけが下の層の 0.02 上で
+/// 接触距離の内側) を静止の形として渡す (from_mesh) 折り返し
+/// の列には長さ約 5 の辺を持つ三角形 (遠い頂点は固定) を 1 つ付ける 接触距離 0.05、重力 0、10 step
+/// 帯の端 (x = 0) では上の層と下の層が静止の形で 0.02 しか離れていないが、帯に沿う測地距離は約 2
+/// で、近傍の判定の上限 (接触距離 + その頂点の最長の辺 = 0.05 + 0.14) よりずっと遠い ⇒ 本物の接触
+/// として解き、端の頂点は下の層から接触距離の 99 % 以上離れる (交差 0)
+/// 上限に mesh 全体の最長の辺 (約 5) を使うと端の対まで近傍になり、接触が外れて 0.02 のまま残る
+#[test]
+fn a_mesh_far_layer_touching_at_rest_keeps_its_contact_despite_a_long_edge_elsewhere() {
+    const N: usize = 10;
+    let th = Fix128::from_ratio(5, 100);
+    let (dx, w, h) = (
+        Fix128::from_ratio(1, 10),
+        Fix128::from_ratio(1, 10),
+        Fix128::from_ratio(2, 100),
+    );
+    let mut pos = Vec::new();
+    for k in 0..=2 * N {
+        for z in [Fix128::ZERO, w] {
+            pos.push(if k <= N {
+                Vec3Fix::new(dx * Fix128::from_int(k as i64), Fix128::ZERO, z)
+            } else {
+                // the upper layer rises away from the lower one toward the fold, so only its
+                // end is within the contact distance
+                let x = dx * Fix128::from_int((2 * N - k) as i64);
+                Vec3Fix::new(x, h + x * Fix128::from_ratio(1, 2), z)
+            });
+        }
+    }
+    let far = pos.len();
+    pos.push(Vec3Fix::new(
+        Fix128::from_int(6),
+        Fix128::ZERO,
+        Fix128::ZERO,
+    ));
+    let mut tris = Vec::new();
+    for k in 0..2 * N {
+        let (a, b, c, d) = (2 * k, 2 * k + 1, 2 * k + 2, 2 * k + 3);
+        tris.push([a, c, b]);
+        tris.push([c, d, b]);
+    }
+    tris.push([2 * N, 2 * N + 1, far]);
+    let mut cloth = Cloth::from_mesh(pos, tris, Fix128::ONE);
+    cloth.inv_masses[far] = Fix128::ZERO;
+    cloth.config.gravity = Vec3Fix::ZERO;
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = th;
+    let mut crossings = 0;
+    for _ in 0..10 {
+        let before = cloth.positions.clone();
+        cloth.step(Fix128::from_ratio(1, 60));
+        crossings += cloth.remaining_self_contact_crossings(&before);
+    }
+    let q = &cloth.positions;
+    let ends = [4 * N, 4 * N + 1];
+    let lower = [[0, 2, 1], [2, 3, 1]];
+    let d2 = ends
+        .iter()
+        .flat_map(|&e| lower.iter().map(move |t| (e, *t)))
+        .map(|(e, t)| point_triangle_distance_squared(q[e], q[t[0]], q[t[1]], q[t[2]]))
+        .min()
+        .unwrap_or(Fix128::ZERO);
+    let floor = th * Fix128::from_ratio(99, 100);
+    println!(
+        "end of the upper layer to the lower layer: {:.5}",
+        d2.sqrt().to_f64()
+    );
+    assert_eq!(crossings, 0);
+    assert!(
+        d2 >= floor * floor,
+        "the mesh-far layer stayed {:.5} from the lower one",
+        d2.sqrt().to_f64()
     );
 }
