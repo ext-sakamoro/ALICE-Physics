@@ -192,3 +192,45 @@ fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it
         wrong.join("\n")
     );
 }
+
+/// Until the ball has arrived at the ground, the velocity it holds at every step end is
+/// its free fall, `−g t`: the solver slows a point that is short of the ground so that it
+/// arrives, but that is the solver's own value for the move, and no step end shows it (a
+/// reader of the velocity, a snapshot or an event sees the body's own speed; in
+/// particular never an upward one before the ball has touched).
+///
+/// oracle: semi-implicit free fall from rest, `v = −g h k` after `k` steps, exact on this
+/// grid.
+#[test]
+fn a_falling_ball_holds_its_free_fall_velocity_until_it_arrives() {
+    let all: [f64; 19] = [
+        0.5, 0.9, 1.5, 2.1, 2.5, 2.9, 3.1, 3.7, 4.5, 5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0,
+        20.5, 40.3,
+    ];
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+        for units in all {
+            let trace = drop_trace(backend, units);
+            for (k, &(y, vy)) in trace.iter().enumerate() {
+                if y <= 1.0e-9 {
+                    break;
+                }
+                compared += 1;
+                let fall = -G * H * k as f64;
+                if (vy - fall).abs() > 1.0e-9 {
+                    wrong.push(format!(
+                        "{backend:?} {units} units, step {k}: {y:.6} above the ground with vy {vy:.6}, free fall {fall:.6}"
+                    ));
+                }
+            }
+        }
+    }
+    assert!(compared > 2 * 19, "compared {compared}");
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}

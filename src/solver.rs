@@ -3569,6 +3569,33 @@ impl PhysicsWorld {
         carried_gap(set, body, collider)
     }
 
+    /// Adds (`back = false`) or takes away (`back = true`) what the pending
+    /// speculative bounds did to their bodies' velocities. Between substeps a
+    /// body holds the velocity it really has (what a caller, a snapshot or an
+    /// event reads): the end of the velocity stage takes the bounds of this
+    /// substep away again, and the start of the next substep's integration
+    /// puts them back, so that it moves each held-back point to the surface.
+    /// Fixed-point addition is exact, so the two cancel to the bit.
+    fn shift_by_carries(&mut self, back: bool) {
+        let n = self.bodies.len();
+        let sign = |v: Vec3Fix| if back { Vec3Fix::ZERO - v } else { v };
+        let mut shift = |bodies: &mut Vec<RigidBody>, body: usize, dv: Vec3Fix, dw: Vec3Fix| {
+            if body < n && !bodies[body].inv_mass.is_zero() {
+                bodies[body].velocity = bodies[body].velocity + sign(dv);
+                bodies[body].angular_velocity = bodies[body].angular_velocity + sign(dw);
+            }
+        };
+        for set in [&self.static_carry, &self.sdf_carry] {
+            for &((body, _, _), c) in set {
+                shift(&mut self.bodies, body, c.dv_a, c.dw_a);
+            }
+        }
+        for &((a, b, _), c) in &self.body_carry {
+            shift(&mut self.bodies, a, c.dv_a, c.dw_a);
+            shift(&mut self.bodies, b, c.dv_b, c.dw_b);
+        }
+    }
+
     /// Takes back what the speculative bounds of the substep before did
     /// (every carry, whether its point is found again or not), and notes per
     /// contact of this substep the part of its normal velocity that gives
@@ -6095,6 +6122,9 @@ impl PhysicsWorld {
     /// are saved so that `update_velocities` derives zero velocity.
     #[inline]
     fn integrate_positions(&mut self, dt: Fix128) {
+        // The speculative bounds of the substep before act on this move: a
+        // held-back point is carried to the surface (`shift_by_carries`).
+        self.shift_by_carries(false);
         // Locked bodies: no velocity along a locked axis from here on, and the
         // pose the end of the substep projects back to.
         self.axis_lock_begin();
@@ -6351,6 +6381,9 @@ impl PhysicsWorld {
     fn update_velocities(&mut self, dt: Fix128) {
         self.axis_lock_end_pose();
         self.update_velocities_unlocked(dt);
+        // Between substeps the bodies hold their own velocities: what this
+        // substep's speculative bounds did is kept in the carries only.
+        self.shift_by_carries(true);
         self.axis_lock_end_velocity();
     }
 
