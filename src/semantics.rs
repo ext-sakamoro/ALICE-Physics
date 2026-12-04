@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0
+//! d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd
 //! ```
 //!
 //! # Entries
@@ -132,15 +132,15 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     (
         "Tgs step",
-        hex32("1b0629a4ce5ceb2cc5d6c35d10aa28e537ba2f75a711de9961352d2cf26c7f52"),
+        hex32("852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369"),
     ),
     (
         "Tgs step_n",
-        hex32("1b0629a4ce5ceb2cc5d6c35d10aa28e537ba2f75a711de9961352d2cf26c7f52"),
+        hex32("852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369"),
     ),
     (
         "Tgs try_step",
-        hex32("1b0629a4ce5ceb2cc5d6c35d10aa28e537ba2f75a711de9961352d2cf26c7f52"),
+        hex32("852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369"),
     ),
     (
         "contacts",
@@ -1252,10 +1252,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0`.
+/// Hex: `d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0");
+    hex32("d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.

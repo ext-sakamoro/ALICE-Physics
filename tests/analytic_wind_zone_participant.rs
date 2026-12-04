@@ -555,9 +555,11 @@ fn gust_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const GUST_XPBD: &str = "001336447de3d5fc911e392ee80a562a045f158fb0b4b93ef09409679350ae8d";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const GUST_XPBD: &str = "292bfc418e9f35b846627beaed68e8f4ced976bc4fd804176d9001e84fe7dbb5";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const GUST_TGS: &str = "db687e19452f143dbdadfd2ad726568d8759afceed8e1cf156633760999faab7";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const GUST_TGS: &str = "17a89b4e7f3e9c81df2d4b9f6d1f4fb7616c35613ff53dc818662b8e01dc7826";
 
 /// golden (determinism): the world snapshot and the payload of the gust scene
 /// after 256 frames, for each backend. CI runs this on every operating system

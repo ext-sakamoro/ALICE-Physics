@@ -623,7 +623,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "24736cec401b03e0afd0fed9714a65ef38d8e1edadf326d00188afbc720918d0"
+        "d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd"
     );
 }
 
@@ -662,9 +662,11 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const DRIVE_XPBD: &str = "59520307753f15762618c6849106ac2467abae3f126a4bb1f8e439b898410287";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const DRIVE_XPBD: &str = "95eb1d9c15fa300475c4db2286e19398e6d20203468fd59bee967cdbc9cf08f1";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const DRIVE_TGS: &str = "c24be33c9e7433f7edaaf16551e61fd9f24ed43f59a901bcc3d0c40f45ddc8a6";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const DRIVE_TGS: &str = "a866e692943afa0fb16304a21c5185c94db0981df984d9fa6063932147f51f42";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every

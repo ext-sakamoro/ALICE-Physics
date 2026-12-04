@@ -566,9 +566,11 @@ fn three_body_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const THREE_BODY_XPBD: &str = "5ddd2a2c55637b537942d5cddd06fb33e019d3fc318bf6d5af940f8a90aaa567";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const THREE_BODY_XPBD: &str = "357f3a7343f5dba5d50ba2ff6cb770b40989d8a201a1f6f033af723561695c97";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const THREE_BODY_TGS: &str = "6b507cb670c369181c46a7aacfb6ad506076482e912b348dfa20be81e4d8513d";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const THREE_BODY_TGS: &str = "a1c2ae0999d03b4ceaae7e7d6ad50227bb4a9cbd2b6ddfc26e293b139bea3879";
 
 /// golden (determinism): the world snapshot and the participant payload of
 /// the three-body scene after 256 frames, for each backend. CI runs this on

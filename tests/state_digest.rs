@@ -242,12 +242,14 @@ fn hex(b: &[u8]) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 const GOLDEN_STATE_DIGEST: &str =
-    "856c68e51a22369f8ab8496ebc8318936356116e684dd66871cb5bdd852978eb";
+    "7e5dca41b964c70fc6049e24b9d3c64e915b05d66f4d930867c574e56a3dc2a0";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const GOLDEN_LAW_ID: &str = "4e38fb8d283b0b17b59b8b6abff6e17c91d25b49c0291497cc4c65128f1d6e5f";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const GOLDEN_LAW_ID: &str = "4335e32c7216e4ece87757b639381027a8fe22cf820b6fde75ab834d778b16c8";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -257,8 +259,9 @@ const GOLDEN_LAW_ID: &str = "4e38fb8d283b0b17b59b8b6abff6e17c91d25b49c0291497cc4
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
-    "cfcc538f6af6f05d1f63b6f1a62a906a775045a0c7aea1402d5f387be7ce3530";
+    "fa88e271a2f64da079f6f6f447c1cf1f2284440a5b58a7a1fc12720281ce7989";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

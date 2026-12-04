@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6581 |
+| 🟢 Not ignored (run by CI) | 6583 |
 | 🔴 Red by design | 78 |
 | ⏱ Gated (runtime / diagnostic / manual) | 42 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6701** |
+| **Total** | **6703** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -184,7 +184,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `what_a_step_costs_on_a_logo_sized_block` (deformable_step_cost.rs) — a measurement, not a check
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6581)
+## 🟢 Not ignored (6583)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -724,6 +724,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_impulsive_burn_vis_viva.rs` | 2 |
 | `analytic_mesh_grazing_cast.rs` | 2 |
 | `analytic_pair_pre_projection.rs` | 2 |
+| `analytic_restitution_stack_and_cradle.rs` | 2 |
 | `analytic_rocking_block.rs` | 2 |
 | `analytic_rotation_integration.rs` | 2 |
 | `analytic_scalar_field_first_order_decay.rs` | 2 |

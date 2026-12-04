@@ -122,9 +122,10 @@ fn a_participant_semantics_id_changes_the_law_id() {
 fn participants_without_an_identifier_keep_the_law_id() {
     assert_eq!(
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
         hex(&law_id(&world(&[None, None]))),
-        "2f739146812028886b21a7901d539b2afca725d94e38c6407acc210b2a780990",
-        "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin"
+        "c43a60da8214dcf7958bb8f3d02bf730fc9d59771dc371c549f7a889634a21ec",
+        "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order"
     );
 }
 

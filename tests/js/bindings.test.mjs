@@ -350,8 +350,8 @@ test("the jointed scene's digest and law id are the golden the native platforms 
   const w = jointedScene();
   for (let i = 0; i < 120; i++) w.step(DT);
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex(w.stateDigest()), "856c68e51a22369f8ab8496ebc8318936356116e684dd66871cb5bdd852978eb");
-  assert.equal(hex(w.lawId()), "4e38fb8d283b0b17b59b8b6abff6e17c91d25b49c0291497cc4c65128f1d6e5f");
+  assert.equal(hex(w.stateDigest()), "7e5dca41b964c70fc6049e24b9d3c64e915b05d66f4d930867c574e56a3dc2a0");
+  assert.equal(hex(w.lawId()), "4335e32c7216e4ece87757b639381027a8fe22cf820b6fde75ab834d778b16c8");
 });
 
 test("setRotation normalises, refuses the zero quaternion and a bad id, and is saved by snapshotWorld", () => {

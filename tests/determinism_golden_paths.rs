@@ -446,7 +446,10 @@ fn golden_path_tgs_substep_with_bridge_gives_the_xpbd_bits() {
 
 // ── TGS ─────────────────────────────────────────────────────────────────────
 
-const GOLDEN_TGS_STEP: &str = "1b0629a4ce5ceb2cc5d6c35d10aa28e537ba2f75a711de9961352d2cf26c7f52";
+// re-recorded (from 1b0629a4…) when the TGS contact prepare began to read every contact's
+// approach and bounce before applying any warm start (a ball resting on another no longer
+// takes the load the lower contact carries as approach; tests/analytic_restitution_stack_and_cradle.rs)
+const GOLDEN_TGS_STEP: &str = "852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369";
 
 #[test]
 fn golden_path_tgs_step() {

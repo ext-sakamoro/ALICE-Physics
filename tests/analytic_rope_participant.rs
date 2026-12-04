@@ -717,9 +717,11 @@ fn swing_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): the identifier in the header moved
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const SWING_XPBD: &str = "107cd43e23fe4434ce93dcccd426966b26f156d68d6dc3c3627c2d4b255d86c6";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const SWING_XPBD: &str = "593e081ff1e44be26821b480eaf38c6d857470f77701491c3f8a0b339f803d1a";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
-const SWING_TGS: &str = "31c7c05de6419f67f909e55c6565aeebad87a7d11fccc10c409940131054db87";
+// re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+const SWING_TGS: &str = "e7bdf7b8d839a5248e27036750aadb72eec26b6d44daf0059af5b2542bb83c69";
 
 /// golden (determinism): the world snapshot and the payload of the swing scene
 /// after 256 frames, for each backend, printed so the log shows the bits.

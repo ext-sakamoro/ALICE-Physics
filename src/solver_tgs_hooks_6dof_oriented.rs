@@ -701,6 +701,13 @@ impl TgsHooks for Pgs6DofOrientedHooks<'_> {
         // after the positions advance (the restitution pass of Box2D v3's soft
         // step), so the bounce does not also move the bodies through the time
         // before the impact. A gap that stays open is no impact yet.
+        //
+        // Every contact's approach is read before any warm start is applied
+        // (the warm start of the next loop): applying contact `j`'s cached
+        // impulse first would add the load it carries from the last tick to the
+        // approach contact `i > j` reads, and a resting stack's carried load
+        // crossed the threshold and bounced (two balls at rest, e 0.9, 1/60 s:
+        // the upper one thrown up at 9.5 m/s with 8 sub-steps, 22 m/s with 1).
         for i in 0..self.contacts.len() {
             let rel_v = self.contact_rel_velocity(i);
             let vn = v_dot(rel_v, self.contacts[i].normal);
@@ -724,6 +731,8 @@ impl TgsHooks for Pgs6DofOrientedHooks<'_> {
                 self.restitution_bias[i] = bounce;
                 self.bounce_after[i] = Fix128::ZERO;
             }
+        }
+        for i in 0..self.contacts.len() {
             if self.cfg.warmstart {
                 let cached = self.cache.take(self.contacts[i].stable_id);
                 self.contacts[i].accum_normal = cached.normal;

@@ -1722,11 +1722,20 @@ fn in_range_scenes_are_bit_identical_to_the_previous_solver() {
     for (id, backend, h) in &got {
         println!("scene {id} {backend:?} {h:#018x}");
     }
-    let want: [(u32, SolverBackend, u64); 13] = PREVIOUS_FINGERPRINTS;
+    let want: [(u32, SolverBackend, u64); 13] = CURRENT_FINGERPRINTS;
     assert_eq!(got.len(), want.len());
     for (g, w) in got.iter().zip(want.iter()) {
         assert_eq!(g, w, "scene {} {:?} の状態が修正前と違う", w.0, w.1);
     }
+    // 現在の値と前の値の違いは TGS の接触の準備の順序で動いた scene 0 の TGS だけ
+    // (残りの 12 件は前の solver と bit 一致のまま)
+    let moved: Vec<(u32, SolverBackend)> = CURRENT_FINGERPRINTS
+        .iter()
+        .zip(PREVIOUS_FINGERPRINTS.iter())
+        .filter(|(c, p)| c != p)
+        .map(|(c, _)| (c.0, c.1))
+        .collect();
+    assert_eq!(moved, vec![(0, SolverBackend::Tgs)]);
     // 範囲内の scene で flag は立たない (範囲外の scene 6 は除く)
     for id in 0..6 {
         let mut w = in_range_scene(id, SolverBackend::default());
@@ -1736,6 +1745,28 @@ fn in_range_scenes_are_bit_identical_to_the_previous_solver() {
         assert!(!w.overflow_detected(), "scene {id}");
     }
 }
+
+/// [`in_range_fingerprints`] の現在の値 [`PREVIOUS_FINGERPRINTS`] との違いは scene 0 の TGS だけ
+///
+/// TGS の接触の準備で、全接触の接近速度と跳ね返りを warm start を当てる前に求めるようにした時に
+/// scene 0 の TGS が動いた (前は接触ごとに warm start を当てた直後に判定していたので、後の接触の
+/// 接近速度に前の接触が運んだ荷重が入った) 前の値は残し、他の 12 件が前の solver と bit 一致で
+/// あることを示す
+const CURRENT_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
+    (0, SolverBackend::Xpbd, 0x742bf890c6bb4167_u64),
+    (1, SolverBackend::Xpbd, 0xb623028a6a8c85c6_u64),
+    (2, SolverBackend::Xpbd, 0x8473e4e0cb0004fc_u64),
+    (3, SolverBackend::Xpbd, 0x67919b94ca406d18_u64),
+    (4, SolverBackend::Xpbd, 0x18cc3d94bc62cd04_u64),
+    (5, SolverBackend::Xpbd, 0x44cd6f433f469052_u64),
+    (6, SolverBackend::Xpbd, 0xed2c2345e44cfa42_u64),
+    (0, SolverBackend::Tgs, 0x892334616974d525_u64),
+    (1, SolverBackend::Tgs, 0x73f071dd958479bc_u64),
+    (2, SolverBackend::Tgs, 0x10e10ab535fccebe_u64),
+    (3, SolverBackend::Tgs, 0x67919b94ca406d18_u64),
+    (4, SolverBackend::Tgs, 0x457d7be72aff9d26_u64),
+    (5, SolverBackend::Tgs, 0x6454d22279f02c01_u64),
+];
 
 /// [`in_range_fingerprints`] を範囲の検査を足す前の solver で走らせた値
 ///
