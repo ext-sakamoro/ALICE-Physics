@@ -11,7 +11,7 @@ fn fx(v: f64) -> Fix128 {
 #[test]
 fn probe_the_static_pair_at_phase_zero() {
     let r = 0.5;
-    for (k, static_b) in [(0usize, true)] {
+    for (k, static_b) in [(0usize, true), (1, true), (0, false)] {
         let base = PhysicsConfig::default();
         let h = (1.0 / 60.0) / base.substeps as f64;
         let mut w = PhysicsWorld::new(PhysicsConfig {
@@ -50,8 +50,7 @@ fn probe_the_static_pair_at_phase_zero() {
         w.set_body_material(a, id);
         w.set_body_material(b, id);
         let mut line = Vec::new();
-        for n in 0..5 {
-            eprintln!("[dbg] substep {n}");
+        for _ in 0..8 {
             w.step(fx(h));
             let (pa, pb) = (&w.bodies[a], &w.bodies[b]);
             let sep = pb.position.x.to_f64() - pa.position.x.to_f64() - 2.0 * r;
