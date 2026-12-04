@@ -953,11 +953,31 @@ struct ParkCache {
     static_kind: bool,
 }
 
+/// The contact detection's result for a parked body, recorded when it is
+/// parked and replayed in each substep while it stays parked, so that sleep
+/// skip leaves the step memory (`sdf_touch` / `static_touch`), the constraints
+/// and the SDF contact log exactly as a step without the skip (the body and
+/// every collider are where they were when it was recorded: a change of either
+/// unparks the body or drops every cache through the [`ParkKey`]).
+#[derive(Clone, Debug, Default)]
+struct ParkReplay {
+    /// The SDF contacts `detect_sdf_contacts` finds for the body, in collider
+    /// order (`substep` is set when replayed).
+    #[cfg(feature = "std")]
+    sdf: Vec<crate::sdf_collider::SdfContact>,
+    /// The static collider points (collider index, feature) the body holds:
+    /// `add_static_contacts` carries a sleeping body's points found again.
+    static_points: Vec<(usize, u32)>,
+}
+
 /// Everything a parked body's "a step changes nothing but `idle_time`" verdict
 /// depends on besides its own state. Any change drops every [`ParkCache`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ParkKey {
     substep_dt: Fix128,
+    /// The speculative margin of the replayed contacts reads both.
+    gravity: Vec3Fix,
+    speculative: bool,
     sleep: SleepConfig,
     generation: u64,
     sdf_radius: Fix128,
@@ -978,6 +998,9 @@ struct ParkState {
     /// The bodies that are not parked, ascending; the stages iterate these.
     awake: Vec<usize>,
     cache: Vec<Option<ParkCache>>,
+    /// Per parked dynamic body: what the contact detection would find for it
+    /// while it stays parked ([`ParkReplay`]), set with its `cache` entry.
+    replay: Vec<Option<ParkReplay>>,
     proxies: Vec<Option<u32>>,
     /// Number of `Some` in `proxies` (`DynamicAabbTree::proxy_count` walks
     /// every node, which would put the parked bodies back into each substep).
@@ -1005,6 +1028,7 @@ impl ParkState {
         self.proxies.clear();
         self.proxy_live = 0;
         self.cache.clear();
+        self.replay.clear();
         self.parked.clear();
         self.parked_list.clear();
         self.awake.clear();
@@ -4842,6 +4866,8 @@ impl PhysicsWorld {
 
         let key = ParkKey {
             substep_dt,
+            gravity: self.config.gravity,
+            speculative: self.config.speculative_contacts,
             sleep: cfg,
             generation: self.park_generation,
             sdf_radius: self.sdf_collision_radius,
@@ -4868,6 +4894,7 @@ impl PhysicsWorld {
 
         self.park.parked.resize(n, false);
         self.park.cache.resize(n, None);
+        self.park.replay.resize(n, None);
         self.park.proxies.resize(n, None);
         self.park.constrained.clear();
         self.park.constrained.resize(n, false);
@@ -4890,10 +4917,9 @@ impl PhysicsWorld {
         self.park.frame_dt = dt;
         self.park.awake.clear();
         self.park.parked_list.clear();
-        let inv_dt = Fix128::ONE / substep_dt;
         for i in 0..n {
             self.stage_work.sleep_scanned += 1;
-            let (ok, recached) = self.park_check(i, inv_dt);
+            let (ok, recached) = self.park_check(i, substep_dt);
             self.park.parked[i] = ok;
             let radius = self.body_collision_radii.get(i).and_then(|r| *r);
             match (ok, radius) {
@@ -4934,7 +4960,8 @@ impl PhysicsWorld {
     }
 
     /// `(parked, cache rewritten)` for body `i` (see [`Self::park_begin`]).
-    fn park_check(&mut self, i: usize, inv_dt: Fix128) -> (bool, bool) {
+    fn park_check(&mut self, i: usize, substep_dt: Fix128) -> (bool, bool) {
+        let inv_dt = Fix128::ONE / substep_dt;
         if !self.islands.is_sleeping(i) || self.park.constrained[i] {
             return (false, false);
         }
@@ -4992,6 +5019,7 @@ impl PhysicsWorld {
                     || !self.resolution_clear(i)
                 {
                     self.park.cache[i] = None;
+                    self.park.replay[i] = None;
                     return (false, false);
                 }
                 self.park.cache[i] = Some(ParkCache {
@@ -5001,9 +5029,70 @@ impl PhysicsWorld {
                     radius,
                     static_kind: false,
                 });
+                self.park.replay[i] = Some(self.park_replay_of(i, substep_dt));
                 (true, true)
             }
         }
+    }
+
+    /// What the contact detection finds for the parked body `i` in a substep of
+    /// width `h` ([`ParkReplay`]), computed exactly as `detect_sdf_contacts` and
+    /// `add_static_contacts` compute it for an awake body: the same speculative
+    /// margins at the same pose. A parked body has no velocity and is clear of
+    /// every collider (`resolution_clear`), so every point it holds is a gap.
+    fn park_replay_of(&self, i: usize, h: Fix128) -> ParkReplay {
+        let mut out = ParkReplay::default();
+        let body = &self.bodies[i];
+        if body.is_static() || body.is_sensor {
+            return out;
+        }
+        let radius = body_sphere_radius(&self.body_collision_radii, i, self.sdf_collision_radius);
+        #[cfg(feature = "std")]
+        {
+            let collider = self.body_colliders.get(i).and_then(Option::as_ref);
+            for (collider_index, sdf) in self.sdf_colliders.iter().enumerate() {
+                if sdf.body_index == i {
+                    continue;
+                }
+                let carrier = self
+                    .bodies
+                    .get(sdf.body_index)
+                    .map(|c| (c.position, c.velocity, c.angular_velocity));
+                let margin = if self.config.speculative_contacts {
+                    sdf_speculative_margin(body, radius, carrier, self.config.gravity, h)
+                } else {
+                    Fix128::ZERO
+                };
+                if let Some(contact) = sdf_contact_within(collider, body, radius, sdf, margin) {
+                    out.sdf.push(crate::sdf_collider::SdfContact {
+                        body_index: i,
+                        collider_index,
+                        point: contact.point_b,
+                        normal: contact.normal,
+                        depth: contact.depth,
+                        approach_speed: -body.velocity.dot(contact.normal),
+                        substep: 0,
+                        collider_position: sdf.position,
+                        collider_rotation: sdf.rotation,
+                        collider_scale: sdf.scale,
+                    });
+                }
+            }
+        }
+        if !self.static_colliders.is_empty() {
+            let margin = if self.config.speculative_contacts {
+                (body.velocity.length() + body.angular_velocity.length() * radius) * h
+                    + self.config.gravity.length() * h * h
+            } else {
+                Fix128::ZERO
+            };
+            for (collider_index, points) in self.static_points(i, radius, margin) {
+                for (_, feature) in points {
+                    out.static_points.push((collider_index, feature));
+                }
+            }
+        }
+        out
     }
 
     /// No static or SDF collider would move body `i` where it is now (the
@@ -7910,6 +7999,7 @@ impl PhysicsWorld {
             } else {
                 &[]
             };
+            let replay: &[Option<ParkReplay>] = &self.park.replay;
             self.stage_work.resolution_bodies += self.unparked_count();
             let scratch = &mut self.sdf_contact_scratch;
             if scratch.len() < self.bodies.len() {
@@ -7923,6 +8013,13 @@ impl PhysicsWorld {
                     out.clear();
                     if !parked.get(idx).copied().unwrap_or(false) {
                         push_out(idx, body, out);
+                    } else if let Some(Some(r)) = replay.get(idx) {
+                        // what the detection would find for it (`ParkReplay`)
+                        out.extend(
+                            r.sdf
+                                .iter()
+                                .map(|c| crate::sdf_collider::SdfContact { substep, ..*c }),
+                        );
                     }
                 });
             let log = &mut self.sdf_contact_log;
@@ -7933,17 +8030,19 @@ impl PhysicsWorld {
 
         #[cfg(not(feature = "parallel"))]
         {
-            let count = if self.park.active {
-                self.park.awake.len()
-            } else {
-                self.bodies.len()
-            };
-            for k in 0..count {
-                let idx = if self.park.active {
-                    self.park.awake[k]
-                } else {
-                    k
-                };
+            // every body in index order, as without the skip: a parked body's
+            // contacts are replayed (`ParkReplay`)
+            for idx in 0..self.bodies.len() {
+                if self.park.active && self.park.parked.get(idx).copied().unwrap_or(false) {
+                    if let Some(Some(r)) = self.park.replay.get(idx) {
+                        self.sdf_contact_log.extend(
+                            r.sdf
+                                .iter()
+                                .map(|c| crate::sdf_collider::SdfContact { substep, ..*c }),
+                        );
+                    }
+                    continue;
+                }
                 self.stage_work.resolution_bodies += 1;
                 push_out(idx, &mut self.bodies[idx], &mut self.sdf_contact_log);
             }
@@ -8216,6 +8315,20 @@ impl PhysicsWorld {
                         .is_err();
                     touch.push((i, collider_index, feature));
                     found.push((i, contact, feature, collider_index, fresh));
+                }
+            }
+        }
+        // A parked body is a sleeping one whose points are all found again
+        // (`ParkReplay`): it carries them, as the sleeping branch above does.
+        if self.park.active {
+            for &i in &self.park.parked_list {
+                if !self.park.parked.get(i).copied().unwrap_or(false) {
+                    continue; // woken during the step: detected above
+                }
+                if let Some(Some(r)) = self.park.replay.get(i) {
+                    for &(ci, f) in &r.static_points {
+                        touch.push((i, ci, f));
+                    }
                 }
             }
         }

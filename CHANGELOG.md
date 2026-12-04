@@ -333,6 +333,8 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+
+- sleep skip (`set_sleep_skip`、既定で on) を有効にした `step` が、SDF の床や静的な collider の投機の余白 (`(|v| + |ω| R) h + |g| h²`) の内側で眠った body の接触を落としていた: park の判定は余白なしで collider を調べるので、床のわずかに上で眠った body は park され、park 中は接触の検出も飛ばされた body の位置と速度は一致したまま、step の記憶 (`serialize_state` の接触点の集合)、拘束、`last_step_sdf_contacts` が skip なしの step や `step_parallel` (park しない) と違った (SDF の床に落とした球で 15 step 目から) park する時にその body の検出結果を記録し、park 中は各 substep でそれを使う (body も collider も動いていないので検出し直しても同じ、collider の移動・重力・投機の設定の変更は記録を捨てる) 床で静止した body の park はそのまま (SDF の床の 1 段 100 球で parked 100、余白で判定を揃えると 0 になる) 試験 `tests/analytic_sleep_skip_contact_memory.rs` (skip の有無で状態の bytes と SDF の接触が毎 step 一致、SDF の床の球 6 高さ・3 段の柱・静的な平面の余白の内側の球・park 中の重力の変更、`parallel` で `step` と `step_parallel` の bytes が一致)
 - `powf_pos` は結果が `2⁶³` 以上になると wrap して誤った有限の値を返していた (測った 3 件で、真値が `2⁶³` を超えるのに 4.2e18〜9.2e18 を返した) 今は `exp` と同じく表現できる最大値で止まる (`tests/analytic_coordinate_range.rs::powf_pos_saturates_from_2_pow_63_and_integer_powers_stay_exact`)
 - `sin(HALF_PI)` が `1 + 1453 ulp` と 1 を超えていた 今は厳密に 1 (`sin(π/6)` = 0.5、`cos(π)` = −1、`atan(0)` = 0、`atan2(0, 1)` = 0 も厳密になった)
 
