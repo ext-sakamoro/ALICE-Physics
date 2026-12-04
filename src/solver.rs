@@ -3481,8 +3481,8 @@ impl PhysicsWorld {
         crate::xpbd_contact::apply(&mut self.bodies[i], &mut self.contact_turn[i], delta);
     }
 
-    /// `Some((−gap / h, gap))`, the bound on the normal velocity of contact `i`
-    /// and its gap, when its point was detected with a gap and has not reached
+    /// `Some((−gap / h − a_n h, gap))`, the bound on the normal velocity of
+    /// contact `i` and its gap, when its point was detected with a gap and has not reached
     /// the surface in this substep; `None` for a point that touches: one
     /// detected touching (a contact placed at the time of impact, depth 0, is
     /// one), one the position solve pushed on in this substep, one the substep
@@ -3514,7 +3514,28 @@ impl PhysicsWorld {
         if h.is_zero() {
             return Some((Fix128::ZERO, gap));
         }
-        Some((-(gap / h), gap))
+        // The next integration moves the point by `(vn + a_n h) h` along the
+        // normal, `a_n` the pair's relative normal acceleration in it (gravity
+        // against a partner that does not fall; 0 between two bodies under the
+        // same gravity). It arrives at the surface, not `|a_n| h²` deep, when
+        // `vn = −gap / h − a_n h`.
+        Some((-(gap / h) - self.next_normal_acceleration(i) * h, gap))
+    }
+
+    /// The relative normal acceleration the next integration applies to the
+    /// bodies of contact `i`: each dynamic body falls with the world's gravity
+    /// times its `gravity_scale`; a static or kinematic one does not.
+    fn next_normal_acceleration(&self, i: usize) -> Fix128 {
+        let c = &self.contact_constraints[i];
+        let fall = |idx: usize| {
+            let body = self.contact_body(idx);
+            if body.is_dynamic() {
+                self.config.gravity * body.gravity_scale
+            } else {
+                Vec3Fix::ZERO
+            }
+        };
+        (fall(c.body_a) - fall(c.body_b)).dot(c.contact.normal)
     }
 
     /// How far the surfaces of contact `i`'s bodies can have moved against each
@@ -3657,8 +3678,9 @@ impl PhysicsWorld {
     ) -> Fix128 {
         // A speculative point (a gap at detection, Catto 2013) that is still
         // short of the surface may approach by as much as closes its present
-        // gap in one substep, `vn ≥ −gap / h`: it arrives at the surface and
-        // not through it, and it has not hit, so it gets no restitution.
+        // gap in the next substep, `vn ≥ −gap / h − a_n h` (`short_of_the_surface`):
+        // it arrives at the surface and not through it, and it has not hit, so
+        // it gets no restitution.
         if let Some((closing, _)) = short {
             return closing;
         }

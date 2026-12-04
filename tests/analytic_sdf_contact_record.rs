@@ -153,14 +153,18 @@ fn falling_sphere() -> PhysicsWorld {
 /// margin `4.25 h + 8 h² = 0.140625`: no record); substep 1 at `y = 0.5265625`,
 /// `v = −4.5` (gap `0.0265625`, inside the margin `0.1484375`): recorded with
 /// depth `−0.0265625`, approach `4.5`. The point is short of the field, so it
-/// is held back to arrive, `v = −gap / h = −0.85` (the `3.65` taken is given
-/// back in the next substep), and does not bounce yet. Substep 2 moves it with
-/// `v = −0.85 − 0.25 = −1.1` to `0.0078125` below the field: recorded with
-/// depth `0.0078125`, approach `1.1`; the overlap is corrected, the sphere has
-/// arrived with `−1.1 − 3.65 = −4.75` and leaves with `0.3 · 4.75 = 1.425`.
-/// Substep 3 rises with `v = 1.175` to a gap of `0.03671875`, inside its margin
+/// is held back to arrive after the next substep's gravity, `v = −gap / h +
+/// |g| h = −0.6` (the `3.9` taken is given back in the next substep), and does
+/// not bounce yet. Substep 2 moves it with `v = −0.6 − 0.25 = −0.85` onto the
+/// field: recorded with depth `0`, approach `0.85`; the sphere has arrived with
+/// `−0.85 − 3.9 = −4.75` and leaves with `0.3 · 4.75 = 1.425`. Substep 3 rises
+/// with `v = 1.175` to a gap of `0.03671875`, inside its margin
 /// `1.175 h + 8 h² = 0.04453125`: recorded with depth `−0.03671875`, approach
 /// `−1.175`.
+///
+/// (Superseded: until the speculative bound was changed, the point of substep 1
+/// bounced at once from the approach it had, `v ← max(−e v, −gap / h)`, 0.027 m
+/// above the field, and the step recorded that one point only.)
 fn falling_sphere_want() -> Vec<Want> {
     let (y0, v0, g, h, rad, e) = (0.8f64, -4.0f64, -8.0f64, 1.0f64 / 32.0, 0.5f64, 0.3f64);
     let mut y = y0;
@@ -198,7 +202,8 @@ fn falling_sphere_want() -> Vec<Want> {
                     came.max(0.0)
                 };
             } else {
-                let closing = -gap / h;
+                // to arrive after the next substep's gravity
+                let closing = -gap / h - g * h;
                 if came < closing {
                     carry = Some((closing - came, gap));
                     v = closing;
@@ -213,7 +218,7 @@ fn falling_sphere_want() -> Vec<Want> {
     // The derivation in the doc comment, as numbers.
     assert_eq!(out.len(), 3);
     assert!((out[0].depth + 0.026_562_5).abs() < 1e-12 && (out[0].approach - 4.5).abs() < 1e-12);
-    assert!((out[1].depth - 0.007_812_5).abs() < 1e-12 && (out[1].approach - 1.1).abs() < 1e-12);
+    assert!(out[1].depth.abs() < 1e-12 && (out[1].approach - 0.85).abs() < 1e-12);
     assert!((out[2].depth + 0.036_718_75).abs() < 1e-12 && (out[2].approach + 1.175).abs() < 1e-12);
     assert_eq!([out[0].substep, out[1].substep, out[2].substep], [1, 2, 3]);
     out
