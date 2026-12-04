@@ -316,6 +316,20 @@ fn probe_h(w: &PhysicsWorld) -> u64 {
     h
 }
 
+fn probe_state(name: &str, step: usize, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "STATE|{name}|{step}|{i}|{:.9e} {:.9e} {:.9e}|{:.9e} {:.9e} {:.9e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
 fn probe_end(name: &str, w: &PhysicsWorld) {
     for (i, b) in w.bodies.iter().enumerate() {
         println!(
@@ -352,6 +366,9 @@ fn probe_trace() {
     for step in 0..400 {
         w.step(Fix128::from_ratio(1, 30));
         println!("TRACE|sleep|{step}|{:016x}", probe_h(&w));
+            if step <= 22 {
+                probe_state("sleep", step, &w);
+            }
     }
     probe_end("sleep", &w);
 }

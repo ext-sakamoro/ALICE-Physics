@@ -1807,6 +1807,20 @@ fn probe_h(w: &PhysicsWorld) -> u64 {
     h
 }
 
+fn probe_state(name: &str, step: usize, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "STATE|{name}|{step}|{i}|{:.9e} {:.9e} {:.9e}|{:.9e} {:.9e} {:.9e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
 fn probe_end(name: &str, w: &PhysicsWorld) {
     for (i, b) in w.bodies.iter().enumerate() {
         println!(
@@ -1839,6 +1853,9 @@ fn probe_trace() {
             for step in 0..steps {
                 w.step(dt);
                 println!("TRACE|{name}|{step}|{:016x}", probe_h(&w));
+            if step <= 22 {
+                probe_state(&name, step, &w);
+            }
             }
             probe_end(&name, &w);
         }
