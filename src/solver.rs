@@ -85,6 +85,7 @@ struct StepMemory {
     unsettled: Vec<usize>,
     touches: [Vec<(usize, usize, u32)>; 3],
     impulses: Vec<(u64, [Fix128; 3])>,
+    carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3],
 }
 
 /// Type of rigid body
@@ -9740,12 +9741,13 @@ impl PhysicsWorld {
     /// **17 byte (state 1 + idle_time Fix128 16)** に (sleep は経過時間基準)
     /// v5 = v4 + 弾性 joint の島の再帰の記録と cloth の運動状態
     /// v6 = v5 + **step の記憶** (body ごとの直前の substep の始めの姿勢、body ごとの安定な id と次の id、外から動かされた body と外から足された・変えられた関節、直前の substep の接触点 3 集合、TGS の warm start の力積)
+    /// v7 = v6 + **先読みの接触点の上限が取り去った進入** (直前の substep で上限 `vn ≥ −gap / h` が取り去った法線速度と残した隙間、点ごと、3 集合: 次の substep でその点が表面に届いた時の反発が読む、無いと保存と読み込みの間に着地した衝突の反発が上限つきの進入だけから決まる)
     ///
     /// 被覆を足す時はここを上げ、[`Self::deserialize_state`] で分岐する
     /// (不一致を silent に読み替えない — 旧 version の blob は `false` で拒否、
     /// v1 / v2 の blob は v3 実装に対して version 不一致で拒否される、
     /// 既存の v1→v2 bump と同じ方針)
-    pub const STATE_VERSION: u16 = 6;
+    pub const STATE_VERSION: u16 = 7;
 
     /// Serialize world state (for rollback netcode).
     ///
@@ -9891,7 +9893,10 @@ impl PhysicsWorld {
     /// `body_touch`: count `u32`, then per point two indices `u64` and a feature `u32`), then the
     /// TGS warm-start impulses (count `u32`, then per entry the contact id `u64` and the normal
     /// and two tangent impulses, each `Fix128` as `hi` `i64` + `lo` `u64`, sorted by id; none
-    /// without `std`).
+    /// without `std`), then (v7) what the speculative bound took from contact points in the last
+    /// substep as three sorted lists (`static_carry`, `sdf_carry`, `body_carry`: count `u32`,
+    /// then per point its key as in the touch sets, the normal speed taken and the gap left,
+    /// each `Fix128`, both positive).
     fn write_step_memory(&self, data: &mut Vec<u8>) {
         for body in &self.bodies {
             let p = body.prev_position;
@@ -9974,6 +9979,18 @@ impl PhysicsWorld {
             for f in imp {
                 data.extend_from_slice(&f.hi.to_le_bytes());
                 data.extend_from_slice(&f.lo.to_le_bytes());
+            }
+        }
+        for set in [&self.static_carry, &self.sdf_carry, &self.body_carry] {
+            data.extend_from_slice(&(set.len() as u32).to_le_bytes());
+            for &((x, y, f), (taken, left)) in set {
+                data.extend_from_slice(&(x as u64).to_le_bytes());
+                data.extend_from_slice(&(y as u64).to_le_bytes());
+                data.extend_from_slice(&f.to_le_bytes());
+                for v in [taken, left] {
+                    data.extend_from_slice(&v.hi.to_le_bytes());
+                    data.extend_from_slice(&v.lo.to_le_bytes());
+                }
             }
         }
     }
@@ -10083,6 +10100,23 @@ impl PhysicsWorld {
             }
             impulses.push((id, imp));
         }
+        let mut carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3] = Default::default();
+        for (set, &(lx, ly)) in carries.iter_mut().zip(limits.iter()) {
+            let count = r.u32()?;
+            for _ in 0..count {
+                let (x, y, f) = (r.u64()?, r.u64()?, r.u32()?);
+                let (taken, left) = (r.fix()?, r.fix()?);
+                if x >= lx || y >= ly || taken <= Fix128::ZERO || left <= Fix128::ZERO {
+                    return None;
+                }
+                let key = (usize::try_from(x).ok()?, usize::try_from(y).ok()?, f);
+                // sorted, as the solver keeps them (it searches them)
+                if set.last().is_some_and(|last| last.0 >= key) {
+                    return None;
+                }
+                set.push((key, (taken, left)));
+            }
+        }
         if r.at != data.len() {
             return None;
         }
@@ -10094,6 +10128,7 @@ impl PhysicsWorld {
             unsettled,
             touches,
             impulses,
+            carries,
         })
     }
 
@@ -10123,6 +10158,10 @@ impl PhysicsWorld {
         self.static_touch = static_touch;
         self.sdf_touch = sdf_touch;
         self.body_touch = body_touch;
+        let [static_carry, sdf_carry, body_carry] = memory.carries;
+        self.static_carry = static_carry;
+        self.sdf_carry = sdf_carry;
+        self.body_carry = body_carry;
         #[cfg(feature = "std")]
         {
             // the live set is empty between steps (`sweep` clears it); the hit and miss

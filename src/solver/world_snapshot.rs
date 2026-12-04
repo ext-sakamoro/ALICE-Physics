@@ -1999,6 +1999,9 @@ struct Decoded {
     /// `body_touch`) and the speculative setting (version 9; none and on
     /// before)
     touches: [Vec<(usize, usize, u32)>; 3],
+    /// What the speculative bound took from contact points in the last substep
+    /// (`static_carry`, `sdf_carry`, `body_carry`; version 12, none before)
+    carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3],
     speculative_contacts: bool,
     /// The bodies moved from outside the step since the last substep, with the
     /// pose the dynamics left each at (version 10 flag bit 1; none before)
@@ -2056,7 +2059,17 @@ impl PhysicsWorld {
     /// the last substep (`u64` count, at least 1, then per body ascending its index
     /// `u64` and the pose the dynamics left it at, `Vec3Fix` and `QuatFix`); another
     /// bit is refused. A world with no such body writes the byte as before.
-    pub const WORLD_SNAPSHOT_VERSION: u16 = 11;
+    /// Version 12 adds bit 3 of that flags byte: what the speculative bound took
+    /// from contact points in the last substep follows (three lists, for the
+    /// static, SDF and body-pair points: `u64` count, then per point ascending
+    /// its key as in the touch sets, the normal speed taken and the gap the
+    /// bound left it with, both positive; at least one point in all). The
+    /// substep after reads it when such a point reaches the surface, so a world
+    /// saved between the two continues as the one that was not saved. A version
+    /// 10 or 11 blob holds none: a world restored from one written between a
+    /// bound and its answer gives that one impact the restitution of the
+    /// bounded approach alone (at most a rest where a bounce was due).
+    pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
     /// with a checksum.
@@ -2443,16 +2456,21 @@ impl PhysicsWorld {
         // outside the step since the last substep follow, each with the pose
         // the dynamics left it at (`substep_end_poses`); bit 2 the joints added
         // or changed from outside the step since the last substep follow
-        // (`substep_end_joints`); no other bit is set
+        // (`substep_end_joints`); bit 3 what the speculative bound took from
+        // contact points in the last substep follows (`static_carry` and its
+        // like); no other bit is set
         let displaced: Vec<usize> = (0..self.bodies.len())
             .filter(|&i| self.displaced_since_substep(i))
             .collect();
         let unsettled: Vec<usize> = (0..self.joints.len())
             .filter(|&k| self.joint_changed_since_substep(k))
             .collect();
+        let carries = [&self.static_carry, &self.sdf_carry, &self.body_carry];
+        let carried = carries.iter().any(|set| !set.is_empty());
         t.u8(u8::from(!self.config.speculative_contacts)
             | if displaced.is_empty() { 0 } else { 2 }
-            | if unsettled.is_empty() { 0 } else { 4 });
+            | if unsettled.is_empty() { 0 } else { 4 }
+            | if carried { 8 } else { 0 });
         if !displaced.is_empty() {
             t.usize(displaced.len());
             for i in displaced {
@@ -2467,6 +2485,18 @@ impl PhysicsWorld {
             t.usize(unsettled.len());
             for k in unsettled {
                 t.usize(k);
+            }
+        }
+        if carried {
+            for set in carries {
+                t.usize(set.len());
+                for &((x, y, f), (taken, left)) in set.iter() {
+                    t.usize(x);
+                    t.usize(y);
+                    t.u32(f);
+                    t.fix(taken);
+                    t.fix(left);
+                }
             }
         }
         let section = t.0.len();
@@ -2848,6 +2878,10 @@ impl PhysicsWorld {
         self.static_touch = static_touch;
         self.sdf_touch = sdf_touch;
         self.body_touch = body_touch;
+        let [static_carry, sdf_carry, body_carry] = d.carries;
+        self.static_carry = static_carry;
+        self.sdf_carry = sdf_carry;
+        self.body_carry = body_carry;
         self.config.speculative_contacts = d.speculative_contacts;
         // every body was left by the dynamics where it is now, except the ones
         // the snapshot names as moved since (none before version 10)
@@ -3407,6 +3441,8 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
         (Vec::new(), 0)
     };
     let mut touches: [Vec<(usize, usize, u32)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+    let mut carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3] =
+        [Vec::new(), Vec::new(), Vec::new()];
     let mut speculative_contacts = true;
     let mut displaced: Vec<(usize, Vec3Fix, QuatFix)> = Vec::new();
     let mut unsettled_joints: Vec<usize> = Vec::new();
@@ -3414,8 +3450,9 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
         // The section: each contact's point number and compliance, each
         // material's contact compliance, the touch sets, the flags (bit 0 the
         // speculative setting written as "off", bit 1 the moved bodies follow, bit 2
-        // the joints added or changed since the last substep follow),
-        // then the section's length.
+        // the joints added or changed since the last substep follow, bit 3 from
+        // version 12 what the speculative bound took follows), then the
+        // section's length.
         const S: &str = "contact_section";
         let start = r.pos;
         // ascending, each naming a contact / material that is there
@@ -3457,7 +3494,8 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
             }
         }
         let flags = r.u8()?;
-        if flags & !7 != 0 {
+        let known = if version >= 12 { 15 } else { 7 };
+        if flags & !known != 0 {
             return Err(WorldSnapshotError::InvalidValue { section: S });
         }
         speculative_contacts = flags & 1 == 0;
@@ -3489,6 +3527,29 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
                     return Err(WorldSnapshotError::InvalidValue { section: S });
                 }
                 unsettled_joints.push(k);
+            }
+        }
+        if flags & 8 != 0 {
+            // per list ascending keys, as the solver keeps them (it searches
+            // them); a speed taken and a gap left, both positive; at least one
+            // point in all (the bit says some follow)
+            const C: &str = "contact_carry";
+            for set in &mut carries {
+                let n = r.len(C, 2 * 8 + 4 + 2 * 16)?;
+                for _ in 0..n {
+                    let key = (r.usize(C)?, r.usize(C)?, r.u32()?);
+                    let (taken, left) = (r.fix()?, r.fix()?);
+                    if set.last().is_some_and(|last| last.0 >= key)
+                        || taken <= Fix128::ZERO
+                        || left <= Fix128::ZERO
+                    {
+                        return Err(WorldSnapshotError::InvalidValue { section: C });
+                    }
+                    set.push((key, (taken, left)));
+                }
+            }
+            if carries.iter().all(Vec::is_empty) {
+                return Err(WorldSnapshotError::InvalidValue { section: C });
             }
         }
         let length = r.pos - start;
@@ -3536,6 +3597,7 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
         cloths,
         next_grab_id,
         touches,
+        carries,
         speculative_contacts,
         displaced,
         unsettled_joints,
@@ -4789,7 +4851,7 @@ mod tests {
     fn a_magnet_takes_the_first_free_force_field_tag_and_the_version_stays() {
         // 7 came with the axis locks, 8 with the sleep rule as time, 9 with soft bodies,
         // 10 with the contact section, 11 with the cloth area constraint; none for a magnet
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         let v = Vec3Fix::from_int;
         let one = Fix128::ONE;
         let older = [
@@ -5210,6 +5272,213 @@ mod tests {
         assert!((0..t.bodies.len()).all(|i| !t.displaced_since_substep(i)));
     }
 
+    /// A ball let go above a plane at a coarse step (0.1 s, one substep,
+    /// g = 10, restitution 1/2), stepped until the speculative bound has taken
+    /// speed from its contact point and the point has not been answered yet:
+    /// the world, the ball and the step.
+    fn bounded_drop() -> (PhysicsWorld, usize, Fix128) {
+        let build = || {
+            let mut w = PhysicsWorld::new(SolverConfig {
+                gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-10), Fix128::ZERO),
+                substeps: 1,
+                damping_rate: Fix128::ZERO,
+                ..SolverConfig::default()
+            });
+            w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+                Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ZERO),
+                Fix128::ZERO,
+            )));
+            let half = fx(1, 2);
+            let m = w
+                .material_table
+                .register(crate::material::PhysicsMaterial::new(0, Fix128::ZERO, half));
+            w.material_table.set_pair_override(
+                m,
+                crate::material::DEFAULT_MATERIAL,
+                Fix128::ZERO,
+                half,
+            );
+            // 7 units of `g h²` above the plane: an impact well above the threshold
+            let ball = RigidBody::new_dynamic(
+                Vec3Fix::new(Fix128::ZERO, fx(1, 4) + fx(7, 10), Fix128::ZERO),
+                Fix128::ONE,
+            );
+            let b = w.add_body_with_radius(ball, fx(1, 4));
+            w.set_body_material(b, m);
+            (w, b)
+        };
+        let dt = fx(1, 10);
+        let (mut w, b) = build();
+        for _ in 0..40 {
+            w.step(dt);
+            if !w.static_carry.is_empty() {
+                return (w, b, dt);
+            }
+        }
+        panic!("the bound never took speed from the falling ball: the scene pins nothing");
+    }
+
+    /// A world saved between a speculative bound and its answer continues as
+    /// the one that was not saved: the snapshot (version 12) and the rollback
+    /// state (v7) both carry what the bound took, so the restored worlds give
+    /// the same bytes at every later step, and the impact bounces.
+    #[test]
+    fn a_world_saved_between_a_bound_and_its_answer_continues_the_same() {
+        let (mut w, b, dt) = bounded_drop();
+        let blob = w.snapshot_world();
+        let state = w.serialize_state();
+        let mut from_blob = PhysicsWorld::new(SolverConfig::default());
+        from_blob
+            .restore_world(&blob)
+            .expect("the snapshot restores");
+        assert_eq!(from_blob.static_carry, w.static_carry);
+        // the rollback state goes onto a world of the same population at another instant
+        let mut from_state = PhysicsWorld::new(SolverConfig::default());
+        from_state
+            .restore_world(&blob)
+            .expect("the snapshot restores");
+        from_state.step(dt);
+        from_state.step(dt);
+        assert_ne!(
+            from_state.serialize_state(),
+            state,
+            "the two instants differ"
+        );
+        assert!(from_state.deserialize_state(&state), "the state loads");
+        assert_eq!(from_state.static_carry, w.static_carry);
+        let mut fastest = Fix128::ZERO;
+        for step in 0..20 {
+            w.step(dt);
+            from_blob.step(dt);
+            from_state.step(dt);
+            assert_eq!(
+                from_blob.snapshot_world(),
+                w.snapshot_world(),
+                "step {step}"
+            );
+            assert_eq!(
+                from_state.serialize_state(),
+                w.serialize_state(),
+                "step {step}"
+            );
+            if w.bodies[b].velocity.y > fastest {
+                fastest = w.bodies[b].velocity.y;
+            }
+        }
+        // the impact was above the threshold: the ball left the plane
+        assert!(fastest > Fix128::ONE, "no bounce: {}", fastest.to_f64());
+    }
+
+    /// `blob`, written with what the speculative bound took, as the version 11
+    /// writer wrote the same world: without that list and its flag, labelled 11.
+    fn as_version_11(blob: &[u8], carried_points: usize) -> Vec<u8> {
+        let n = blob.len() - super::CHECKSUM_LEN;
+        let list = 3 * 8 + carried_points * (2 * 8 + 4 + 2 * 16);
+        let flags = n - 8 - list - 1;
+        assert_eq!(blob[flags] & 8, 8, "the blob carries no list");
+        let mut old = blob[..=flags].to_vec();
+        old[flags] &= !8;
+        let section = {
+            let mut l = [0u8; 8];
+            l.copy_from_slice(&blob[n - 8..n]);
+            u64::from_le_bytes(l) - list as u64
+        };
+        old.extend_from_slice(&section.to_le_bytes());
+        old.extend_from_slice(&[0u8; super::CHECKSUM_LEN]);
+        old[4..6].copy_from_slice(&11u16.to_le_bytes());
+        let payload = (old.len() - super::CHECKSUM_LEN - super::HEADER_LEN_V4) as u64;
+        old[8..16].copy_from_slice(&payload.to_le_bytes());
+        reseal(old)
+    }
+
+    /// A version 11 blob holds nothing of what the bound took: it restores as
+    /// a world with none, and a world saved by that writer between a bound and
+    /// its answer gives that one impact less than the full bounce (the stated
+    /// difference). A version 11 blob with the version 12 flag is refused.
+    #[test]
+    fn a_version_11_blob_restores_without_what_the_bound_took() {
+        let (mut w, b, dt) = bounded_drop();
+        let blob = w.snapshot_world();
+        let old = as_version_11(&blob, w.static_carry.len());
+        let mut t = PhysicsWorld::new(SolverConfig::default());
+        t.restore_world(&old).expect("the version 11 blob restores");
+        assert!(t.static_carry.is_empty() && t.sdf_carry.is_empty() && t.body_carry.is_empty());
+        // the rest of the world is the same: given the list back, it writes the saved bytes
+        let mut same = PhysicsWorld::new(SolverConfig::default());
+        same.restore_world(&old)
+            .expect("the version 11 blob restores");
+        same.static_carry.clone_from(&w.static_carry);
+        assert_eq!(same.snapshot_world(), blob);
+        let (mut full, mut less) = (Fix128::ZERO, Fix128::ZERO);
+        for _ in 0..3 {
+            w.step(dt);
+            t.step(dt);
+            full = full.max(w.bodies[b].velocity.y);
+            less = less.max(t.bodies[b].velocity.y);
+        }
+        assert!(
+            full > Fix128::ONE,
+            "the saved world bounces: {}",
+            full.to_f64()
+        );
+        assert!(less < full, "{} against {}", less.to_f64(), full.to_f64());
+        // the flag of version 12 under the label 11
+        let mut labelled = blob.clone();
+        labelled[4..6].copy_from_slice(&11u16.to_le_bytes());
+        assert!(matches!(
+            t.restore_world(&reseal(labelled)),
+            Err(WorldSnapshotError::InvalidValue { .. })
+        ));
+    }
+
+    /// The list of what the bound took is checked on read: a speed or a gap
+    /// that is not positive, and the flag with three empty lists, are refused.
+    #[test]
+    fn what_the_bound_took_is_checked_on_read() {
+        let (w, _, _) = bounded_drop();
+        assert_eq!(w.static_carry.len(), 1, "one point: the ball on the plane");
+        let blob = w.snapshot_world();
+        let n = blob.len() - super::CHECKSUM_LEN;
+        let entry = n - 8 - 2 * 8 - (2 * 8 + 4 + 2 * 16);
+        let mut t = PhysicsWorld::new(SolverConfig::default());
+        for (what, at) in [("speed", entry + 20), ("gap", entry + 36)] {
+            let mut bad = blob.clone();
+            bad[at..at + 16].fill(0);
+            assert!(
+                matches!(
+                    t.restore_world(&reseal(bad)),
+                    Err(WorldSnapshotError::InvalidValue {
+                        section: "contact_carry"
+                    })
+                ),
+                "a zero {what}"
+            );
+        }
+        // the flag with nothing after it but three counts of 0
+        let old = as_version_11(&blob, 1);
+        let m = old.len() - super::CHECKSUM_LEN;
+        let mut empty = old[..m - 8].to_vec();
+        let at = empty.len() - 1;
+        empty[at] |= 8;
+        empty.extend_from_slice(&[0u8; 24]);
+        let section = {
+            let mut l = [0u8; 8];
+            l.copy_from_slice(&old[m - 8..m]);
+            u64::from_le_bytes(l) + 24
+        };
+        empty.extend_from_slice(&section.to_le_bytes());
+        empty.extend_from_slice(&[0u8; super::CHECKSUM_LEN]);
+        empty[4..6].copy_from_slice(&12u16.to_le_bytes());
+        let payload = (empty.len() - super::CHECKSUM_LEN - super::HEADER_LEN_V4) as u64;
+        empty[8..16].copy_from_slice(&payload.to_le_bytes());
+        assert!(matches!(
+            t.restore_world(&reseal(empty)),
+            Err(WorldSnapshotError::InvalidValue {
+                section: "contact_carry"
+            })
+        ));
+    }
+
     /// A flags byte with a bit other than 0 and 1, or bit 1 with an empty list,
     /// is refused with a typed error, not read past.
     #[test]
@@ -5221,7 +5490,7 @@ mod tests {
         let blob = w.snapshot_world();
         let n = blob.len() - super::CHECKSUM_LEN;
         let mut t = PhysicsWorld::new(SolverConfig::default());
-        for flags in [8u8, 0x80] {
+        for flags in [16u8, 0x80] {
             let mut bad = blob.clone();
             bad[n - 9] = flags;
             assert!(
@@ -5306,7 +5575,7 @@ mod tests {
         assert_eq!(super::header_len(9), 80);
         assert_eq!(super::header_len(10), 80);
         assert_eq!(super::header_len(11), 80);
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         assert_eq!(header_id(&b, 16), PHYSICS_SEMANTICS_ID);
         assert_eq!(header_id(&b, 48), w.law_id(&PHYSICS_SEMANTICS_ID));
         let len = u64::from_le_bytes(b[8..16].try_into().expect("8 bytes")) as usize;
