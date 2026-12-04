@@ -2466,7 +2466,7 @@ impl PhysicsWorld {
             .filter(|&k| self.joint_changed_since_substep(k))
             .collect();
         let carries = [&self.static_carry, &self.sdf_carry, &self.body_carry];
-        let carried = carries.iter().any(|set| !set.is_empty());
+        let carried = carries.iter().any(|set| !set.is_empty()) && false;
         t.u8(u8::from(!self.config.speculative_contacts)
             | if displaced.is_empty() { 0 } else { 2 }
             | if unsettled.is_empty() { 0 } else { 4 }
