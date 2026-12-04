@@ -25,6 +25,7 @@ struct Scene {
     static_friction: Option<f64>,
     never_sleep: Option<f64>,
     ground_first: bool,
+    h: f64,
 }
 
 /// (the speed the ball first rises with, the apex of its lowest point after the landing)
@@ -46,7 +47,7 @@ fn bounce(s: Scene) -> (f64, f64) {
     }
     let ground_body = RigidBody::new_static(Vec3Fix::new(Fix128::ZERO, fx(-s.big), Fix128::ZERO));
     let ball_body = RigidBody::new_dynamic(
-        Vec3Fix::new(Fix128::ZERO, fx(R + 1.0), Fix128::ZERO),
+        Vec3Fix::new(Fix128::ZERO, fx(R + s.h), Fix128::ZERO),
         Fix128::ONE,
     );
     let (ground, ball) = if s.ground_first {
@@ -90,6 +91,7 @@ fn probe_which_part_of_the_scene_loses_the_rebound() {
         static_friction: None,
         never_sleep: None,
         ground_first: true,
+        h: 1.0,
     };
     let cases = [
         ("base (g 10, ground 1000)", base),
@@ -135,7 +137,7 @@ fn probe_which_part_of_the_scene_loses_the_rebound() {
     let mut n = 0;
     for (name, scene) in cases {
         let (leaves, apex) = bounce(scene);
-        let v = (2.0 * scene.g).sqrt();
+        let v = (2.0 * scene.g * scene.h).sqrt();
         println!(
             "[bounce probe] {name}: leaves at {leaves:.4} m/s (e v = {:.4}), apex {apex:.4} m (e² h = {:.4})",
             E * v,
@@ -144,4 +146,29 @@ fn probe_which_part_of_the_scene_loses_the_rebound() {
         n += 1;
     }
     assert_eq!(n, 9);
+}
+
+#[test]
+fn probe_the_rebound_over_drop_heights() {
+    let substeps = PhysicsConfig::default().substeps;
+    println!("[height probe] default substeps {substeps}");
+    for g in [10.0, 9.81] {
+        let mut line = Vec::new();
+        for i in 0..=40 {
+            let h = 0.90 + 0.005 * f64::from(i);
+            let (leaves, _) = bounce(Scene {
+                g,
+                big: 1000.0,
+                static_friction: None,
+                never_sleep: None,
+                ground_first: true,
+                h,
+            });
+            line.push(format!("{h:.3}:{:.2}", leaves / (2.0 * g * h).sqrt()));
+        }
+        println!(
+            "[height probe] g {g}: leaving speed / impact speed (e = 0.5) by drop height: {}",
+            line.join(" ")
+        );
+    }
 }
