@@ -77,6 +77,21 @@ pub use world_snapshot::{LawCheck, LegacyPolicy, SnapshotIds, WorldSnapshotError
 /// the counter (`next_body_stable_id += 1` per added body) cannot overflow after a load.
 pub(crate) const STABLE_ID_LIMIT: u64 = 1 << 63;
 
+/// The largest gap a carry in `set` left a point of `body` with (against
+/// `collider` only, when one is named): what the detection adds to that
+/// body's margin so that a point the bound sent to arrive is found again.
+fn carried_gap(
+    set: &[((usize, usize, u32), BoundCarry)],
+    body: usize,
+    collider: Option<usize>,
+) -> Fix128 {
+    set.iter()
+        .filter(|e| e.0 .0 == body && collider.map_or(true, |c| e.0 .1 == c))
+        .map(|e| e.1.left)
+        .max()
+        .unwrap_or(Fix128::ZERO)
+}
+
 /// What the speculative bound of one substep did to the bodies of a contact
 /// point, and the gap it left the point with: the velocity changes its normal
 /// impulse made (`dv_a`, `dw_a` on the first body of the point's key, `dv_b`,
@@ -3528,13 +3543,9 @@ impl PhysicsWorld {
     /// body `body` with: the detection keeps such a point within its margin
     /// plus this, so a point the bound sent to arrive is found again even when
     /// the bodies it stopped have no margin of their own.
-    fn carry_left(&self, list: usize, body: usize) -> Fix128 {
+    fn carry_left(&self, list: usize, body: usize, collider: Option<usize>) -> Fix128 {
         let set = [&self.static_carry, &self.sdf_carry][list];
-        set.iter()
-            .filter(|e| e.0 .0 == body)
-            .map(|e| e.1.left)
-            .max()
-            .unwrap_or(Fix128::ZERO)
+        carried_gap(set, body, collider)
     }
 
     /// Takes back what the speculative bounds of the substep before did
@@ -8063,7 +8074,7 @@ impl PhysicsWorld {
                             self.sdf_collision_radius,
                         );
                         sdf_speculative_margin(body, radius, carrier, self.config.gravity, h)
-                            + self.carry_left(1, c.body_index)
+                            + self.carry_left(1, c.body_index, Some(c.collider_index))
                     } else {
                         Fix128::ZERO
                     };
@@ -8133,6 +8144,9 @@ impl PhysicsWorld {
             })
             .collect();
         let carriers = &carriers;
+        // (a point the bound of the substep before sent to arrive is kept
+        // within the gap that bound left as well, on every path alike)
+        let sdf_carry = &self.sdf_carry;
 
         // Each push-out is recorded into `log` (observation only: the record
         // is built from values the push-out computes and never read back).
@@ -8150,6 +8164,7 @@ impl PhysicsWorld {
                     let radius = body_sphere_radius(radii, idx, default_radius);
                     let margin = if speculative {
                         sdf_speculative_margin(body, radius, carriers[collider_index], gravity, h)
+                            + carried_gap(sdf_carry, idx, Some(collider_index))
                     } else {
                         Fix128::ZERO
                     };
@@ -8423,7 +8438,7 @@ impl PhysicsWorld {
             };
             // (a point the bound of the substep before sent to arrive is kept
             // within the gap that bound left as well)
-            let margin = margin + self.carry_left(0, i);
+            let margin = margin + self.carry_left(0, i, None);
             // Every collider is met at the pose the body was predicted at.
             let per_collider = self.static_points(i, radius, margin);
             // Under the position-based backend a sleeping body whose points are
@@ -13400,7 +13415,20 @@ mod tests {
         //       外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)
         assert_eq!(
             bytes.len(),
-            12 + 2 * 208 + 2 * 17 + 1 + 8 + 8 + 4 + 4 + 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4
+            12 + 2 * 208
+                + 2 * 17
+                + 1
+                + 8
+                + 8
+                + 4
+                + 4
+                + 2 * 112
+                + 2 * 8
+                + 8
+                + 2 * 4
+                + 3 * 4
+                + 4
+                + 3 * 4
         );
         let mut dst = quiet_world();
         dst.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
@@ -13448,7 +13476,7 @@ mod tests {
         // 外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)、
         // その前に soft body 数 4 + 次の grab id 4、その前に再帰の記録 8 (島 0)、その前に
         // fingerprint 8、その前が flag 以下の v5 までの領域は記憶の始め `end` から数える
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 3 * 4;
         let end = bytes.len() - memory;
         let flag_pos = end - 8 - 8 - 8 - 1;
 
@@ -13687,7 +13715,8 @@ mod tests {
             "v1 blob は version 不一致で拒否されるべき"
         );
         // ⚠️ v5 blob (step の記憶が無い) も version 不一致で拒否される
-        let mut v5 = bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4)].to_vec();
+        let mut v5 =
+            bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 3 * 4)].to_vec();
         v5[4] = 5;
         assert!(
             !dst.deserialize_state(&v5),
@@ -13712,7 +13741,7 @@ mod tests {
         one.extend_from_slice(&0u64.to_le_bytes()); // v4: 弾性の島の再帰の記録 (島 0)
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: soft body 数
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: 次の grab id
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 3 * 4;
         let end = bytes.len() - memory;
         one.extend_from_slice(&bytes[end..end + 112]); // v6: 1 体目の直前の姿勢
         one.extend_from_slice(&0u64.to_le_bytes()); // v6: 1 体目の安定な id
@@ -14840,7 +14869,8 @@ mod tests {
         // v6: body 0 体でも header 12 + flag 1 + fingerprint 8 + 再帰の記録の島の数 8
         //     + cloth 数 4 + 次の grab id 4 + 次の body の安定な id 8
         //     + 外から動いた body と関節の数 4 × 2 + 接触点 3 集合と TGS の力積の数 4 × 4
-        assert_eq!(bytes.len(), 69);
+        //     + 上限がしたことの 3 集合の数 4 × 3 (v7)
+        assert_eq!(bytes.len(), 81);
         let mut dst = quiet_world();
         assert!(dst.deserialize_state(&bytes));
         assert_eq!(dst.body_count(), 0);
@@ -14882,7 +14912,7 @@ mod tests {
     fn deserialize_state_refuses_an_unusable_next_id_and_bad_bytes_before_writing() {
         let src = snapshot_world();
         let bytes = src.serialize_state();
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 3 * 4;
         let next_at = bytes.len() - memory + 2 * 112 + 2 * 8;
         let sleep_at = 12 + 2 * 208;
         let flag_at = sleep_at + 2 * 17;

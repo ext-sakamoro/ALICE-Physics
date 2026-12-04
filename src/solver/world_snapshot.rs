@@ -5581,7 +5581,7 @@ mod tests {
         assert_eq!(super::header_len(6), 80);
         let w = variant_world();
         let b = w.snapshot_world();
-        assert_eq!(&b[4..6], &11u16.to_le_bytes());
+        assert_eq!(&b[4..6], &12u16.to_le_bytes());
         assert_eq!(super::header_len(7), 80);
         assert_eq!(super::header_len(8), 80);
         assert_eq!(super::header_len(9), 80);
