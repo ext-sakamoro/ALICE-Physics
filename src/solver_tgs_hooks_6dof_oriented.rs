@@ -986,7 +986,7 @@ impl TgsHooks for Pgs6DofOrientedHooks<'_> {
         // the normal velocity is raised to the bounce (0 for an approach not
         // above the restitution threshold), never lowered.
         for i in 0..self.contacts.len() {
-            if !self.lands[i] || self.bounce_after[i] <= Fix128::ZERO {
+            if !self.lands[i] {
                 continue;
             }
             let bounce = self.bounce_after[i];
