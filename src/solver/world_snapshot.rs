@@ -27,6 +27,7 @@
 //! The field-by-field coverage, the format and the errors are documented on
 //! [`PhysicsWorld::snapshot_world`] and [`WorldSnapshotError`].
 
+use super::BoundCarry;
 use super::{fnv1a_fold, ConstraintBatch, ContactConstraint, DistanceConstraint, PhysicsWorld};
 use super::{BodyType, Broadphase, RigidBody, SolverBackend, SolverConfig};
 use crate::body_collider::BodyCollider;
@@ -2001,7 +2002,7 @@ struct Decoded {
     touches: [Vec<(usize, usize, u32)>; 3],
     /// What the speculative bound took from contact points in the last substep
     /// (`static_carry`, `sdf_carry`, `body_carry`; version 12, none before)
-    carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3],
+    carries: [Vec<((usize, usize, u32), BoundCarry)>; 3],
     speculative_contacts: bool,
     /// The bodies moved from outside the step since the last substep, with the
     /// pose the dynamics left each at (version 10 flag bit 1; none before)
@@ -2059,16 +2060,17 @@ impl PhysicsWorld {
     /// the last substep (`u64` count, at least 1, then per body ascending its index
     /// `u64` and the pose the dynamics left it at, `Vec3Fix` and `QuatFix`); another
     /// bit is refused. A world with no such body writes the byte as before.
-    /// Version 12 adds bit 3 of that flags byte: what the speculative bound took
-    /// from contact points in the last substep follows (three lists, for the
+    /// Version 12 adds bit 3 of that flags byte: what the speculative bound did
+    /// at contact points in the last substep follows (three lists, for the
     /// static, SDF and body-pair points: `u64` count, then per point ascending
-    /// its key as in the touch sets, the normal speed taken and the gap the
-    /// bound left it with, both positive; at least one point in all). The
-    /// substep after reads it when such a point reaches the surface, so a world
-    /// saved between the two continues as the one that was not saved. A version
-    /// 10 or 11 blob holds none: a world restored from one written between a
-    /// bound and its answer gives that one impact the restitution of the
-    /// bounded approach alone (at most a rest where a bounce was due).
+    /// its key as in the touch sets, the velocity changes the bound made on the
+    /// point's two bodies, four `Vec3Fix`, and the gap it left the point with,
+    /// positive; at least one point in all). The substep after takes those
+    /// changes back before it judges the points, so a world saved between the
+    /// two continues as the one that was not saved. A version 10 or 11 blob
+    /// holds none: a world restored from one written between a bound and the
+    /// next substep keeps the bounded velocities (bodies that were slowed to
+    /// arrive stay slowed: at most a rest where a bounce was due).
     pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
@@ -2490,12 +2492,15 @@ impl PhysicsWorld {
         if carried {
             for set in carries {
                 t.usize(set.len());
-                for &((x, y, f), (taken, left)) in set.iter() {
+                for &((x, y, f), c) in set.iter() {
                     t.usize(x);
                     t.usize(y);
                     t.u32(f);
-                    t.fix(taken);
-                    t.fix(left);
+                    t.vec3(c.dv_a);
+                    t.vec3(c.dw_a);
+                    t.vec3(c.dv_b);
+                    t.vec3(c.dw_b);
+                    t.fix(c.left);
                 }
             }
         }
@@ -3441,7 +3446,7 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
         (Vec::new(), 0)
     };
     let mut touches: [Vec<(usize, usize, u32)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-    let mut carries: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3] =
+    let mut carries: [Vec<((usize, usize, u32), BoundCarry)>; 3] =
         [Vec::new(), Vec::new(), Vec::new()];
     let mut speculative_contacts = true;
     let mut displaced: Vec<(usize, Vec3Fix, QuatFix)> = Vec::new();
@@ -3531,21 +3536,28 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
         }
         if flags & 8 != 0 {
             // per list ascending keys, as the solver keeps them (it searches
-            // them); a speed taken and a gap left, both positive; at least one
-            // point in all (the bit says some follow)
+            // them); a positive gap left; at least one point in all (the bit
+            // says some follow)
             const C: &str = "contact_carry";
             for set in &mut carries {
-                let n = r.len(C, 2 * 8 + 4 + 2 * 16)?;
+                let n = r.len(C, 2 * 8 + 4 + 13 * 16)?;
                 for _ in 0..n {
                     let key = (r.usize(C)?, r.usize(C)?, r.u32()?);
-                    let (taken, left) = (r.fix()?, r.fix()?);
-                    if set.last().is_some_and(|last| last.0 >= key)
-                        || taken <= Fix128::ZERO
-                        || left <= Fix128::ZERO
-                    {
+                    let (dv_a, dw_a, dv_b, dw_b) = (r.vec3()?, r.vec3()?, r.vec3()?, r.vec3()?);
+                    let left = r.fix()?;
+                    if set.last().is_some_and(|last| last.0 >= key) || left <= Fix128::ZERO {
                         return Err(WorldSnapshotError::InvalidValue { section: C });
                     }
-                    set.push((key, (taken, left)));
+                    set.push((
+                        key,
+                        BoundCarry {
+                            dv_a,
+                            dw_a,
+                            dv_b,
+                            dw_b,
+                            left,
+                        },
+                    ));
                 }
             }
             if carries.iter().all(Vec::is_empty) {
@@ -5373,7 +5385,7 @@ mod tests {
     /// writer wrote the same world: without that list and its flag, labelled 11.
     fn as_version_11(blob: &[u8], carried_points: usize) -> Vec<u8> {
         let n = blob.len() - super::CHECKSUM_LEN;
-        let list = 3 * 8 + carried_points * (2 * 8 + 4 + 2 * 16);
+        let list = 3 * 8 + carried_points * (2 * 8 + 4 + 13 * 16);
         let flags = n - 8 - list - 1;
         assert_eq!(blob[flags] & 8, 8, "the blob carries no list");
         let mut old = blob[..=flags].to_vec();
@@ -5431,29 +5443,29 @@ mod tests {
         ));
     }
 
-    /// The list of what the bound took is checked on read: a speed or a gap
-    /// that is not positive, and the flag with three empty lists, are refused.
+    /// The list of what the bound did is checked on read: a gap that is not
+    /// positive, and the flag with three empty lists, are refused.
     #[test]
     fn what_the_bound_took_is_checked_on_read() {
         let (w, _, _) = bounded_drop();
         assert_eq!(w.static_carry.len(), 1, "one point: the ball on the plane");
         let blob = w.snapshot_world();
         let n = blob.len() - super::CHECKSUM_LEN;
-        let entry = n - 8 - 2 * 8 - (2 * 8 + 4 + 2 * 16);
+        // the entry is the static list's only one: the two empty lists' counts follow it
+        let entry = n - 8 - 2 * 8 - (2 * 8 + 4 + 13 * 16);
         let mut t = PhysicsWorld::new(SolverConfig::default());
-        for (what, at) in [("speed", entry + 20), ("gap", entry + 36)] {
-            let mut bad = blob.clone();
-            bad[at..at + 16].fill(0);
-            assert!(
-                matches!(
-                    t.restore_world(&reseal(bad)),
-                    Err(WorldSnapshotError::InvalidValue {
-                        section: "contact_carry"
-                    })
-                ),
-                "a zero {what}"
-            );
-        }
+        let gap = entry + 20 + 12 * 16;
+        let mut bad = blob.clone();
+        bad[gap..gap + 16].fill(0);
+        assert!(
+            matches!(
+                t.restore_world(&reseal(bad)),
+                Err(WorldSnapshotError::InvalidValue {
+                    section: "contact_carry"
+                })
+            ),
+            "a zero gap"
+        );
         // the flag with nothing after it but three counts of 0
         let old = as_version_11(&blob, 1);
         let m = old.len() - super::CHECKSUM_LEN;
