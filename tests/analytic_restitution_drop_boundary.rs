@@ -28,8 +28,8 @@ struct Scene {
     h: f64,
 }
 
-/// (the speed the ball first rises with, the apex of its lowest point after the landing)
-fn bounce(s: Scene) -> (f64, f64) {
+/// The ball's (lowest point, vertical speed) at the end of each of 180 frames
+fn trace_of(s: Scene) -> Vec<(f64, f64)> {
     let mut w = PhysicsWorld::new(PhysicsConfig {
         gravity: Vec3Fix::new(Fix128::ZERO, fx(-s.g), Fix128::ZERO),
         damping_rate: Fix128::ZERO,
@@ -68,6 +68,13 @@ fn bounce(s: Scene) -> (f64, f64) {
         let body = &w.bodies[ball];
         trace.push((body.position.y.to_f64() - R, body.velocity.y.to_f64()));
     }
+    trace
+}
+
+/// (the speed the ball first rises with, the apex of its lowest point after the landing),
+/// the landing taken as the first frame that ends with the ball within 1 cm of the ground
+fn bounce(s: Scene) -> (f64, f64) {
+    let trace = trace_of(s);
     let hit = trace
         .iter()
         .position(|&(y, _)| y < 1e-2)
@@ -170,5 +177,39 @@ fn probe_the_rebound_over_drop_heights() {
             "[height probe] g {g}: leaving speed / impact speed (e = 0.5) by drop height: {}",
             line.join(" ")
         );
+    }
+}
+
+#[test]
+fn probe_the_first_rise_over_drop_heights() {
+    for g in [10.0, 9.81] {
+        let mut line = Vec::new();
+        let mut worst = 0.0f64;
+        for i in 0..=40 {
+            let h = 0.90 + 0.005 * f64::from(i);
+            let trace = trace_of(Scene {
+                g,
+                big: 1000.0,
+                static_friction: None,
+                never_sleep: None,
+                ground_first: true,
+                h,
+            });
+            // the first frame that ends moving up, and the apex of that rise
+            let up = trace.iter().position(|&(_, v)| v > 0.0).expect("it rose");
+            let apex = trace[up..]
+                .iter()
+                .take_while(|&&(_, v)| v > -1.0e-9)
+                .map(|&(y, _)| y)
+                .fold(f64::NEG_INFINITY, f64::max);
+            let low = trace[..up]
+                .iter()
+                .map(|&(y, _)| y)
+                .fold(f64::INFINITY, f64::min);
+            worst = worst.max((apex / h - E * E).abs());
+            line.push(format!("{h:.3}:{:.3}/{low:+.3}", apex / h));
+        }
+        println!("[first rise] g {g}: apex / h (e² = 0.25) / lowest frame-end height before the rise, by drop height: {}", line.join(" "));
+        println!("[first rise] g {g}: worst |apex / h - e²| = {worst:.4}");
     }
 }
