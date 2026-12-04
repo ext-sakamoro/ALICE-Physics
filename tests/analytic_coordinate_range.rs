@@ -1770,18 +1770,24 @@ fn in_range_scenes_are_bit_identical_to_the_previous_solver() {
 /// 後に外から動かされた body と外から足された・変えられた関節、直前の substep の接触点、TGS の
 /// warm start の力積) を足した時に取り直した blob の形式だけが動く (記憶を書かず version を 5 に
 /// 戻すと 13 件すべてが直前の値と一致する)
+///
+/// 先読みの接触点の扱いを直した時 (`serialize_state` v7: 上限がしたことの 3 集合を末尾に足す)
+/// に取り直した blob の形式が動くので 13 件すべてが動く body の状態 (位置と速度、step ごとに
+/// 修正前と比べた) は scene 2 / 3 / 4 / 6 と TGS の scene 1 / 2 / 3 / 4 / 5 で修正前と一致する
+/// 動くのは scene 0 (球の山が静止球に着く: 届いていない点に反発を与えない、TGS は着地した点を
+/// 止める) と XPBD の scene 1 / 5 (回る箱の斜めの衝突: 表面に着いた小刻みで反発する)
 const PREVIOUS_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
-    (0, SolverBackend::Xpbd, 0x742bf890c6bb4167_u64),
+    (0, SolverBackend::Xpbd, 0x6bad7a8619b10466_u64),
     (1, SolverBackend::Xpbd, 0xb623028a6a8c85c6_u64),
-    (2, SolverBackend::Xpbd, 0x8473e4e0cb0004fc_u64),
-    (3, SolverBackend::Xpbd, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Xpbd, 0x18cc3d94bc62cd04_u64),
+    (2, SolverBackend::Xpbd, 0x9c22183a13b86e75_u64),
+    (3, SolverBackend::Xpbd, 0xa266bc7212f66e07_u64),
+    (4, SolverBackend::Xpbd, 0x4f9334d0c6e73845_u64),
     (5, SolverBackend::Xpbd, 0x44cd6f433f469052_u64),
-    (6, SolverBackend::Xpbd, 0xed2c2345e44cfa42_u64),
-    (0, SolverBackend::Tgs, 0xdbba673134a1b852_u64),
-    (1, SolverBackend::Tgs, 0x73f071dd958479bc_u64),
-    (2, SolverBackend::Tgs, 0x10e10ab535fccebe_u64),
-    (3, SolverBackend::Tgs, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Tgs, 0x457d7be72aff9d26_u64),
-    (5, SolverBackend::Tgs, 0x6454d22279f02c01_u64),
+    (6, SolverBackend::Xpbd, 0x096e6d225ffd8a53_u64),
+    (0, SolverBackend::Tgs, 0x21fe30b860e19b93_u64),
+    (1, SolverBackend::Tgs, 0x14fb250d53086dcf_u64),
+    (2, SolverBackend::Tgs, 0x210a13e1b761bb07_u64),
+    (3, SolverBackend::Tgs, 0xa266bc7212f66e07_u64),
+    (4, SolverBackend::Tgs, 0x8c73acb7396da4d7_u64),
+    (5, SolverBackend::Tgs, 0xa6afe116a508ca56_u64),
 ];

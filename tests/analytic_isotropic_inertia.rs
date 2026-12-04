@@ -341,8 +341,12 @@ fn anisotropic_hash(backend: SolverBackend, parallel: bool) -> String {
 // anisotropic bodies of this scene never take it).
 const GOLDEN_ANISOTROPIC_XPBD: &str =
     "0f804d25480989ac61dd70b4c1b318ad1795d32934be9617d37a68b1a25e632c";
+// The TGS value was re-recorded (from 065bd841…) when a point that lands
+// under the restitution threshold started to stop at the surface: the resting
+// ball of this scene kept a downward 9.7e-4 m/s after the first frame, and
+// keeps 8.6e-7 now. The XPBD bodies are where they were at every frame.
 const GOLDEN_ANISOTROPIC_TGS: &str =
-    "065bd841745bc8b81e82dc04b630c7aed4f5aaf70e31a0bdb8cccb05bbcdadbc";
+    "98d52ce5d0188dff4c2244c1f19dbde38c44119648e49fbd37694857becf7897";
 
 /// oracle (c): the anisotropic path is unchanged (pinned on the code before
 /// the isotropic case was handled separately). `step_parallel` is compared

@@ -1062,7 +1062,12 @@ fn crowd_hash(parallel: bool) -> String {
 /// outside since the last
 /// substep, the contact points of the last substep, the TGS impulses); with the memory
 /// not written and the version put back to 5 the digest is the value before.
-const GOLDEN_CROWD: &str = "4ff197867657e929094d8343fe93bd878e47b6e5b93b2fad30527a914dbd8fc0";
+// Re-recorded (from 4ff19786…) when the state format took what the speculative
+// bound did (version 7: the digest is of the state blob, so the format alone
+// moves it). The same change also answers a contact point found with a gap only
+// when it arrives; whether that moves this crowd's bodies as well was not
+// measured apart from the format.
+const GOLDEN_CROWD: &str = "4a8ac27cf4e3e2266bb78e4b373ddb22ad07832485e05f20359f24f2bc4a75b2";
 
 #[test]
 fn on_is_deterministic_and_independent_of_the_parallel_feature() {
