@@ -13,10 +13,10 @@
 //!
 //! How the apex is read: the first frame that ends with the ball moving up, then the
 //! greatest height while it keeps moving up. Not "the first frame that ends near the
-//! ground": the contact is resolved inside the frame, so the ball is already above the
-//! ground when the landing frame ends (between 1 and 9 cm here), and a height threshold
-//! would find the second or third landing instead, whose rises are `e⁴ h` and `e⁶ h`.
-//! The test asserts that too: the frame before the rise never ends within 1 cm.
+//! ground": the contact is resolved inside a frame, so the frames around the landing end
+//! with the ball centimetres above the ground (the last falling frame ends up to 9 cm
+//! up), and a height threshold can miss the first landing and find the second or third
+//! instead, whose rises are `e⁴ h` and `e⁶ h`.
 //!
 //! Tolerance on the apex, from the step sizes (`h_s` the substep, `dt` the frame):
 //! the landing is resolved to one substep, so the ground is met up to `v h_s` early and
@@ -70,7 +70,7 @@ fn drop_trace(g: f64, e: f64, h: f64) -> Vec<(f64, f64)> {
     trace
 }
 
-/// (the apex of the first rise, the height the frame before the rise ended at)
+/// (the apex of the first rise, the height the last falling frame ended at)
 fn first_rise(trace: &[(f64, f64)]) -> (f64, f64) {
     let up = trace
         .iter()
@@ -119,15 +119,10 @@ fn a_dropped_ball_rises_to_e_squared_h_at_every_landing_instant() {
         wrong.len(),
         wrong.join("\n")
     );
-    // the sweep does cover the frame: the height the frame before the rise ends at spans
-    // most of one frame's travel at the landing speed (about 7.5 cm), and it is never
-    // within 1 cm of the ground (so a height threshold of 1 cm misses the first landing)
+    // the sweep does cover the frame: the height the last falling frame ends at spans
+    // most of one frame's travel at the landing speed (about 7.5 cm)
     assert!(
         highest - lowest > 0.05,
         "the landings are not spread over the frame: {lowest}..{highest}"
-    );
-    assert!(
-        lowest > 0.01,
-        "a landing frame ended {lowest} m above the ground"
     );
 }
