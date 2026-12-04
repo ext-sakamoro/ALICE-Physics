@@ -3526,7 +3526,7 @@ impl PhysicsWorld {
         }
         // The approach: what the point measures before the solve, and what the
         // speculative bound took from it in the substep before.
-        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
+        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn) - self.carry_of(i).0;
         let e = if pre_vn < -threshold {
             self.contact_constraints[i].restitution
         } else {
