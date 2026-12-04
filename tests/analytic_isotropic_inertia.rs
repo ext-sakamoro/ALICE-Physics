@@ -364,3 +364,55 @@ fn anisotropic_tumbling_scene_is_unchanged() {
         "XPBD: anisotropic scene changed (step_parallel)"
     );
 }
+
+fn probe_h(w: &PhysicsWorld) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |f: Fix128| {
+        for b in f.hi.to_le_bytes().iter().chain(f.lo.to_le_bytes().iter()) {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for b in &w.bodies {
+        for v in [b.position, b.velocity, b.angular_velocity] {
+            mix(v.x);
+            mix(v.y);
+            mix(v.z);
+        }
+        for f in [b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w] {
+            mix(f);
+        }
+    }
+    h
+}
+
+fn probe_end(name: &str, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "END|{name}|{i}|{:.12e} {:.12e} {:.12e}|{:.12e} {:.12e} {:.12e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
+#[test]
+fn probe_trace() {
+    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+        let qs = orientations();
+        let mut w = two_ball_world(backend, v3(Fix128::ONE, fr(1, 2), fr(1, 4)), qs[5], qs[50]);
+        w.bodies[1].angular_velocity = v3(fr(2, 1), fr(-3, 2), fr(5, 4));
+        w.bodies[2].angular_velocity = v3(fr(-1, 3), fr(4, 1), fr(1, 7));
+        let name = format!("aniso {backend:?}");
+        for step in 0..90 {
+            w.bodies[1].add_torque(tau(), fr(1, 60));
+            w.step(fr(1, 60));
+            println!("TRACE|{name}|{step}|{:016x}", probe_h(&w));
+        }
+        probe_end(&name, &w);
+    }
+}
