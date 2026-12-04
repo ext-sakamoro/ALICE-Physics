@@ -1,82 +1,147 @@
-//! PROBE (not the final oracle): what a drop does at a coarse step and one substep.
+//! PROBE (not the final oracle): which part of a consumer's bounce scene loses the rebound.
 //!
-//! Prints, per backend and drop height, the step the ball first rises at, the speed it
-//! leaves with, the approach speed of the step before, and the apex.
+//! The scene: a ball of radius 1/2 dropped from 1 m onto a static sphere of radius `big`,
+//! both of one material (restitution 0.5), default configuration except gravity and
+//! damping. Varied one at a time: the ground's radius, a static friction on the material,
+//! a sleep configuration that never sleeps, the gravity. Printed: the speed the ball
+//! leaves with and the apex, against `e v` and `e² h`.
 
-use alice_physics_core::material::{PhysicsMaterial, DEFAULT_MATERIAL};
+use alice_physics_core::material::PhysicsMaterial;
 use alice_physics_core::math::{Fix128, Vec3Fix};
-use alice_physics_core::plane_collider::PlaneCollider;
-use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverBackend, SolverConfig};
-use alice_physics_core::static_collider::StaticCollider;
+use alice_physics_core::sleeping::SleepConfig;
+use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 
-const G: f64 = 10.0;
 const E: f64 = 0.5;
-const R: f64 = 0.25;
+const R: f64 = 0.5;
 
 fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
 }
 
-/// (per step: lowest point, vertical speed) of a ball dropped from rest with its lowest
-/// point `h` above the plane, stepped `steps` times at `dt` with one substep
-fn drop_trace(backend: SolverBackend, dt: f64, h: f64, steps: usize) -> Vec<(f64, f64)> {
-    let mut w = PhysicsWorld::new(SolverConfig {
-        gravity: Vec3Fix::new(Fix128::ZERO, fx(-G), Fix128::ZERO),
-        solver_backend: backend,
-        substeps: 1,
-        ..SolverConfig::default()
+#[derive(Clone, Copy, Debug)]
+struct Scene {
+    g: f64,
+    big: f64,
+    static_friction: Option<f64>,
+    never_sleep: Option<f64>,
+    ground_first: bool,
+}
+
+/// (the speed the ball first rises with, the apex of its lowest point after the landing)
+fn bounce(s: Scene) -> (f64, f64) {
+    let mut w = PhysicsWorld::new(PhysicsConfig {
+        gravity: Vec3Fix::new(Fix128::ZERO, fx(-s.g), Fix128::ZERO),
+        damping_rate: Fix128::ZERO,
+        ..PhysicsConfig::default()
     });
-    w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
-        Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ZERO),
-        Fix128::ZERO,
-    )));
-    let m = w
-        .material_table
-        .register(PhysicsMaterial::new(0, fx(0.5), fx(E)));
-    w.material_table
-        .set_pair_override(m, DEFAULT_MATERIAL, fx(0.5), fx(E));
-    let ball = RigidBody::new_dynamic(
-        Vec3Fix::new(Fix128::ZERO, fx(R + h), Fix128::ZERO),
+    if let Some(seconds) = s.never_sleep {
+        w.set_sleep_config(SleepConfig {
+            time_to_sleep: fx(seconds),
+            ..SleepConfig::default()
+        });
+    }
+    let mut material = PhysicsMaterial::new(0, fx(0.0), fx(E));
+    if let Some(mu) = s.static_friction {
+        material = material.with_static_friction(fx(mu));
+    }
+    let ground_body = RigidBody::new_static(Vec3Fix::new(Fix128::ZERO, fx(-s.big), Fix128::ZERO));
+    let ball_body = RigidBody::new_dynamic(
+        Vec3Fix::new(Fix128::ZERO, fx(R + 1.0), Fix128::ZERO),
         Fix128::ONE,
     );
-    let b = w.add_body_with_radius(ball, fx(R));
-    w.set_body_material(b, m);
-    let mut out = Vec::with_capacity(steps);
-    for _ in 0..steps {
-        w.step(fx(dt));
-        let body = &w.bodies[b];
-        out.push((body.position.y.to_f64() - R, body.velocity.y.to_f64()));
+    let (ground, ball) = if s.ground_first {
+        let g = w.add_body_with_radius(ground_body, fx(s.big));
+        let b = w.add_body_with_radius(ball_body, fx(R));
+        (g, b)
+    } else {
+        let b = w.add_body_with_radius(ball_body, fx(R));
+        let g = w.add_body_with_radius(ground_body, fx(s.big));
+        (g, b)
+    };
+    let id = w.material_table.register(material);
+    w.set_body_material(ground, id);
+    w.set_body_material(ball, id);
+    let mut trace = Vec::with_capacity(180);
+    for _ in 0..180 {
+        w.step(fx(1.0 / 60.0));
+        let body = &w.bodies[ball];
+        trace.push((body.position.y.to_f64() - R, body.velocity.y.to_f64()));
     }
-    out
+    let hit = trace
+        .iter()
+        .position(|&(y, _)| y < 1e-2)
+        .expect("it landed");
+    let leaves = trace[hit..]
+        .iter()
+        .map(|&(_, v)| v)
+        .fold(f64::NEG_INFINITY, f64::max);
+    let apex = trace[hit..]
+        .iter()
+        .map(|&(y, _)| y)
+        .fold(f64::NEG_INFINITY, f64::max);
+    (leaves, apex)
 }
 
 #[test]
-fn probe_what_a_coarse_drop_does() {
-    let dt = 0.1;
-    let unit = G * dt * dt; // the fall of one step
-    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
-        // heights in units of g dt²: the fall after n steps is n (n + 1) / 2 units
-        for units in [0.5, 1.0, 1.5, 2.9, 3.0, 3.1, 4.5, 5.9, 6.0, 6.1, 8.0, 10.0, 15.0, 45.0] {
-            let h = units * unit;
-            let trace = drop_trace(backend, dt, h, 60);
-            let first_up = trace.iter().position(|&(_, v)| v > 0.0);
-            let line: Vec<String> = trace
-                .iter()
-                .take(12)
-                .map(|&(y, v)| format!("({y:+.4},{v:+.3})"))
-                .collect();
-            let apex = first_up.map(|k| {
-                trace[k..]
-                    .iter()
-                    .take_while(|&&(_, v)| v > 0.0)
-                    .map(|&(y, _)| y)
-                    .fold(f64::NEG_INFINITY, f64::max)
-            });
-            println!(
-                "[drop probe] {backend:?} h {units:>5.1} g dt² = {h:.4} m: first rising step {first_up:?} leaves at {:?} apex {apex:?} | {}",
-                first_up.map(|k| trace[k].1),
-                line.join(" ")
-            );
-        }
+fn probe_which_part_of_the_scene_loses_the_rebound() {
+    let base = Scene {
+        g: 10.0,
+        big: 1000.0,
+        static_friction: None,
+        never_sleep: None,
+        ground_first: true,
+    };
+    let cases = [
+        ("base (g 10, ground 1000)", base),
+        ("ground 1e4", Scene { big: 1.0e4, ..base }),
+        ("ground 100", Scene { big: 100.0, ..base }),
+        ("g 9.81", Scene { g: 9.81, ..base }),
+        (
+            "static friction 0",
+            Scene {
+                static_friction: Some(0.0),
+                ..base
+            },
+        ),
+        (
+            "static friction 0.5",
+            Scene {
+                static_friction: Some(0.5),
+                ..base
+            },
+        ),
+        (
+            "sleep after 4294967295 s",
+            Scene {
+                never_sleep: Some(4_294_967_295.0),
+                ..base
+            },
+        ),
+        (
+            "sleep after 1e15 s",
+            Scene {
+                never_sleep: Some(1.0e15),
+                ..base
+            },
+        ),
+        (
+            "ball added first",
+            Scene {
+                ground_first: false,
+                ..base
+            },
+        ),
+    ];
+    let mut n = 0;
+    for (name, scene) in cases {
+        let (leaves, apex) = bounce(scene);
+        let v = (2.0 * scene.g).sqrt();
+        println!(
+            "[bounce probe] {name}: leaves at {leaves:.4} m/s (e v = {:.4}), apex {apex:.4} m (e² h = {:.4})",
+            E * v,
+            E * E
+        );
+        n += 1;
     }
+    assert_eq!(n, 9);
 }
