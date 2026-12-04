@@ -1,24 +1,32 @@
-//! A drop at a coarse step bounces by the engine's law on both backends: at rest when the
-//! approach is not above `2 |g| h`, away at `e a` from the ground when it is.
+//! A drop at a coarse step bounces by the law of the physical impact on both backends: a
+//! ball that reaches the ground faster than the restitution threshold leaves it at `e v`,
+//! one that reaches it slower stays.
 //!
 //! Scene: a ball of radius 1/4 dropped from rest onto a static plane, restitution `e = 0.5`,
 //! gravity 10 m/s², stepped at `h = 0.1 s` with ONE substep. So `g h = 1 m/s`, the
 //! restitution threshold `2 |g| h` (derived in `analytic_restitution_threshold.rs`) is
-//! 2 m/s, and one step of fall is `g h² = 0.1 m`. Heights are given in that unit.
+//! 2 m/s, and one step of fall is `g h² = 0.1 m`. Heights are given in that unit, `u`.
 //!
-//! oracle, from the free fall alone (semi-implicit Euler, `v ← v − g h`, `y ← y + v h`):
-//! after `n` steps the ball moves at `n g h` and has fallen `g h² n (n + 1) / 2`. The
-//! landing step is the first `n` with `n (n + 1) / 2 >= u` for a drop of `u` units, and
-//! the approach of that step, gravity included, is `a = n g h`. The law:
+//! oracle: the impact speed of a free fall from `u g h²` is `v = sqrt(2 g · u g h²) =
+//! g h sqrt(2 u)`, whatever the step. The law:
 //!
-//! - `a > 2 g h` (`n >= 3`): the ball leaves at `e a = e n g h`, and it leaves from the
-//!   ground (the frame it first rises in ends with its lowest point at the ground);
-//! - `a <= 2 g h` (`n <= 2`): it never rises.
+//! - `v > 2 g h` (`u > 2`): the ball leaves at `e v`;
+//! - `v` clearly under the threshold (`u <= 1.5`, `v <= 1.74 g h`): it never rises.
 //!
-//! Heights are chosen away from the triangular numbers (where the fall ends exactly on the
-//! ground and the landing step is a matter of rounding).
+//! Tolerance on the leaving speed: `e g h`. A stepped fall (semi-implicit Euler,
+//! `v ← v − g h`, `y ← y + v h`) meets the ground in the first step `n` with
+//! `n (n + 1) / 2 >= u`, moving at `n g h`; from `n (n − 1) / 2 < u <= n (n + 1) / 2`,
+//! `sqrt(2 u)` lies in `(n − 1, n + 1/2]`, so the speed a step-resolved landing can see
+//! is within `g h` of `v`, and `e` times that of `e v`. It shrinks with the step.
 //!
-//! Nothing of the engine is called for the expected values.
+//! And the rise starts at the ground. A ball that ends a step at height `y0` moving down
+//! at `|v0|` approaches at `a = |v0| + g h` in the next step and needs `y0 / a` of it to
+//! reach the ground; if it ends that step moving up at `L`, it has risen for at most
+//! `h − y0 / a`, so its height is at most `L (h − y0 / a)`, and if `y0 > a h` it cannot be
+//! moving up at all. (This reads the engine's own trace, as a statement any motion that
+//! touches the ground before reversing satisfies.)
+//!
+//! Nothing of the engine is called for the expected leaving speed.
 
 use alice_physics_core::material::{PhysicsMaterial, DEFAULT_MATERIAL};
 use alice_physics_core::math::{Fix128, Vec3Fix};
@@ -36,8 +44,8 @@ fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
 }
 
-/// The ball's (lowest point, vertical speed) at the end of each step of a drop of
-/// `units` × `g h²`
+/// The ball's (lowest point, vertical speed) at the start and at the end of each step of
+/// a drop of `units` × `g h²`
 fn drop_trace(backend: SolverBackend, units: f64) -> Vec<(f64, f64)> {
     let mut w = PhysicsWorld::new(SolverConfig {
         gravity: Vec3Fix::new(Fix128::ZERO, fx(-G), Fix128::ZERO),
@@ -55,13 +63,15 @@ fn drop_trace(backend: SolverBackend, units: f64) -> Vec<(f64, f64)> {
         .register(PhysicsMaterial::new(0, fx(0.0), fx(E)));
     w.material_table
         .set_pair_override(m, DEFAULT_MATERIAL, fx(0.0), fx(E));
+    let start = units * G * H * H;
     let ball = RigidBody::new_dynamic(
-        Vec3Fix::new(Fix128::ZERO, fx(R + units * G * H * H), Fix128::ZERO),
+        Vec3Fix::new(Fix128::ZERO, fx(R + start), Fix128::ZERO),
         Fix128::ONE,
     );
     let b = w.add_body_with_radius(ball, fx(R));
     w.set_body_material(b, m);
-    let mut trace = Vec::with_capacity(STEPS);
+    let mut trace = Vec::with_capacity(STEPS + 1);
+    trace.push((start, 0.0));
     for _ in 0..STEPS {
         w.step(fx(H));
         let body = &w.bodies[b];
@@ -70,65 +80,45 @@ fn drop_trace(backend: SolverBackend, units: f64) -> Vec<(f64, f64)> {
     trace
 }
 
-/// The landing step of a drop of `units`: the first `n` with `n (n + 1) / 2 >= units`
-fn landing_step(units: f64) -> u32 {
-    let mut n = 1u32;
-    while f64::from(n * (n + 1)) / 2.0 < units {
-        n += 1;
-    }
-    n
-}
-
 #[test]
-fn the_landing_step_of_this_test_is_the_free_falls() {
-    // 0.5 unit: reached within the first step; 1.5 and 2.9: within the second; 3.1 to 5.9:
-    // the third; 6.1: the fourth
-    for (units, n) in [
-        (0.5, 1),
-        (1.5, 2),
-        (2.9, 2),
-        (3.1, 3),
-        (5.9, 3),
-        (6.1, 4),
-        (40.3, 9),
-    ] {
-        assert_eq!(landing_step(units), n, "{units} units");
-    }
-}
-
-#[test]
-fn a_coarse_drop_rests_at_the_threshold_and_leaves_the_ground_at_e_a_above_it() {
+fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it() {
     let above = [
-        3.1, 3.7, 4.5, 5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0, 20.5, 40.3,
+        2.5, 2.9, 3.1, 3.7, 4.5, 5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0, 20.5, 40.3,
     ];
-    let at_or_below = [0.5, 0.9, 1.5, 2.0, 2.5, 2.9];
+    let under = [0.5, 0.9, 1.5];
     let mut wrong = Vec::new();
     let mut compared = 0;
     for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
         for units in above {
-            let n = landing_step(units);
-            assert!(n >= 3, "{units} units lands in step {n}");
-            let want = E * f64::from(n) * G * H;
+            let v = G * H * (2.0 * units).sqrt();
+            assert!(v > 2.0 * G * H);
+            let want = E * v;
             let trace = drop_trace(backend, units);
             compared += 1;
-            match trace.iter().position(|&(_, v)| v > 1.0e-9) {
-                None => wrong.push(format!(
-                    "{backend:?} {units} units (approach {} g h): never rises, want {want}",
-                    n
-                )),
-                Some(up) => {
-                    let (y, v) = trace[up];
-                    if (v - want).abs() > 1.0e-6 || y.abs() > 1.0e-6 {
-                        wrong.push(format!(
-                            "{backend:?} {units} units (approach {n} g h): leaves at {v:.4} from {y:+.4} m, want {want} from the ground"
-                        ));
-                    }
-                }
+            let Some(up) = trace.iter().position(|&(_, v)| v > 1.0e-9) else {
+                wrong.push(format!(
+                    "{backend:?} {units} units (impact {v:.3} m/s): never rises, want {want:.3}"
+                ));
+                continue;
+            };
+            let (y, leaves) = trace[up];
+            let (y0, v0) = trace[up - 1];
+            let approach = v0.abs() + G * H;
+            let reach = (leaves * (H - y0 / approach)).max(0.0);
+            if (leaves - want).abs() > E * G * H {
+                wrong.push(format!(
+                    "{backend:?} {units} units (impact {v:.3} m/s): leaves at {leaves:.4}, want {want:.3} within {}",
+                    E * G * H
+                ));
+            } else if y > reach + 1.0e-9 {
+                wrong.push(format!(
+                    "{backend:?} {units} units: moving up at {leaves:.4} at {y:+.4} m after a step that began {y0:.4} m up approaching at {approach:.3} (a rise from the ground reaches at most {reach:.4})"
+                ));
             }
         }
-        for units in at_or_below {
-            let n = landing_step(units);
-            assert!(n <= 2, "{units} units lands in step {n}");
+        for units in under {
+            let v = G * H * (2.0 * units).sqrt();
+            assert!(v < 1.75 * G * H);
             let trace = drop_trace(backend, units);
             compared += 1;
             let fastest = trace
@@ -137,12 +127,12 @@ fn a_coarse_drop_rests_at_the_threshold_and_leaves_the_ground_at_e_a_above_it() 
                 .fold(f64::NEG_INFINITY, f64::max);
             if fastest > 1.0e-9 {
                 wrong.push(format!(
-                    "{backend:?} {units} units (approach {n} g h, not above the threshold): rises at {fastest:.4}"
+                    "{backend:?} {units} units (impact {v:.3} m/s, under the threshold): rises at {fastest:.4}"
                 ));
             }
         }
     }
-    assert_eq!(compared, 2 * (above.len() + at_or_below.len()));
+    assert_eq!(compared, 2 * (above.len() + under.len()));
     assert!(
         wrong.is_empty(),
         "{} of {compared}:\n{}",
