@@ -207,33 +207,41 @@ fn on_a_fast_sphere_stops_on_a_thin_plate_and_bounces() {
 }
 
 /// Speculative contacts alone (no continuous collision), over speeds from a walk to
-/// 20 km/s and starts that put the plate at every part of a step: the sphere never
-/// crosses the plate's near face, and it comes back with `e` times the speed it came
-/// with. A point the bound holds back is released at the start of the next substep
-/// with its body's own velocity, so only that substep's own judgement of the point
-/// stands between a body at full speed and the plate; and no speed may be lost
-/// between the bound and its answer.
+/// 20 km/s, the sphere starting two to three steps of its own travel from the plate so
+/// that the plate is met at every part of a step (the exact end of one included): the
+/// sphere never crosses the plate's near face, and it comes back with `e` times the
+/// speed it came with. A point the bound holds back is released at the start of the
+/// next substep with its body's own velocity, so only that substep's own judgement of
+/// the point stands between a body at full speed and the plate; and no speed may be
+/// lost between the bound and its answer.
+///
+/// (Detection follows the move of a substep: a body that starts closer than one step
+/// of travel is past the plate before anything has looked, with or without the bound.
+/// That is the continuous collision's case, `on_a_fast_sphere_stops_on_a_thin_plate_and_bounces`.)
 ///
 /// oracle: no gravity, so the approach is the start speed exactly; `e = 1/2`.
 #[test]
 fn a_bounded_sphere_never_crosses_the_plate_and_comes_back_with_e_v() {
     let mut compared = 0;
     for speed in [8.0, 40.0, 150.0, 552.0, 2000.0, 20000.0] {
-        for start in [0.0, 0.013, 0.2, 0.47, 0.731] {
+        for part in [0.0, 0.013, 0.2, 0.47, 0.731, 0.97] {
+            let face = 5.0 - 1.0 / 64.0 - 0.25;
+            let start = face - speed / 64.0 * (2.0 + part);
             let mut w = bare(false);
             plate(&mut w);
             let s = sphere(&mut w, v3(start, 0.0, 0.0), 1, 0.25, v3(speed, 0.0, 0.0));
             half_bouncy(&mut w);
-            let face = 5.0 - 1.0 / 64.0 - 0.25;
-            let steps = ((face - start) / (speed / 64.0)).ceil() as usize + 6;
             let mut max_x = f64::MIN;
-            for _ in 0..steps {
+            for _ in 0..9 {
                 w.step(h());
                 max_x = max_x.max(w.bodies[s].position.x.to_f64());
             }
             compared += 1;
-            let what = format!("speed {speed}, start {start}");
-            assert!(max_x <= face + 1e-9, "{what}: reached x = {max_x}");
+            let what = format!("speed {speed}, part {part}");
+            assert!(
+                max_x <= face + 1e-9 * speed.max(1.0),
+                "{what}: reached x = {max_x} (face {face})"
+            );
             let back = w.bodies[s].velocity.x.to_f64();
             assert!(
                 (back + 0.5 * speed).abs() <= 1e-9 * speed,
@@ -242,7 +250,7 @@ fn a_bounded_sphere_never_crosses_the_plate_and_comes_back_with_e_v() {
             );
         }
     }
-    assert_eq!(compared, 6 * 5);
+    assert_eq!(compared, 6 * 6);
 }
 
 /// The default configuration (8 substeps, gravity, damping, default

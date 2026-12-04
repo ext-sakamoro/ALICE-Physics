@@ -7,9 +7,10 @@
 //! negative depth when it is still a gap. Every expected value is derived
 //! here from the scene (positions, velocities, gravity, substep width) by the
 //! integration the XPBD substep performs: `v += g·h`, `x += v·h`, detection,
-//! then the contact response (an overlap is corrected; a gap whose approach
-//! closes it within the substep bounces from the approach it had,
-//! `v ← max(−e v, −gap / h)` along the normal, Box2D v3's rule). Nothing is
+//! then the contact response (an overlap is corrected; a point still short of
+//! the field is held back to arrive, `v ← −gap / h` along the normal, with no
+//! bounce, and the substep it arrives in gives back what that took and bounces
+//! it from the speed it came with). Nothing is
 //! computed by calling the solver. Each check counts the entries it compared
 //! and fails when that count is 0.
 
@@ -151,20 +152,32 @@ fn falling_sphere() -> PhysicsWorld {
 /// h = 1/32`: substep 0 ends at `y = 0.6671875` (gap `0.1671875`, beyond the
 /// margin `4.25 h + 8 h² = 0.140625`: no record); substep 1 at `y = 0.5265625`,
 /// `v = −4.5` (gap `0.0265625`, inside the margin `0.1484375`): recorded with
-/// depth `−0.0265625`, approach `4.5`. Its approach closes the gap within the
-/// substep (`4.5 > gap / h = 0.85`), so it bounces: `v = 0.3 · 4.5 = 1.35`.
-/// Substeps 2 and 3 rise (`v = 1.1, 0.85`) to gaps `0.0609` and `0.0875`,
-/// beyond their margins (`0.0422`, `0.0344`): no more records.
+/// depth `−0.0265625`, approach `4.5`. The point is short of the field, so it
+/// is held back to arrive, `v = −gap / h = −0.85` (the `3.65` taken is given
+/// back in the next substep), and does not bounce yet. Substep 2 moves it with
+/// `v = −0.85 − 0.25 = −1.1` to `0.0078125` below the field: recorded with
+/// depth `0.0078125`, approach `1.1`; the overlap is corrected, the sphere has
+/// arrived with `−1.1 − 3.65 = −4.75` and leaves with `0.3 · 4.75 = 1.425`.
+/// Substep 3 rises with `v = 1.175` to a gap of `0.03671875`, inside its margin
+/// `1.175 h + 8 h² = 0.04453125`: recorded with depth `−0.03671875`, approach
+/// `−1.175`.
 fn falling_sphere_want() -> Vec<Want> {
     let (y0, v0, g, h, rad, e) = (0.8f64, -4.0f64, -8.0f64, 1.0f64 / 32.0, 0.5f64, 0.3f64);
     let mut y = y0;
     let mut v = v0;
     let mut out = Vec::new();
+    // what the bound of the substep before took, and the gap it left
+    let mut carry: Option<(f64, f64)> = None;
     for k in 0..4 {
+        let before = y;
         v += g * h;
         y += v * h;
         let gap = y - rad;
-        let margin = v.abs() * h + g.abs() * h * h;
+        let held = carry.take();
+        // a point the bound sent to arrive is kept within the gap it left as well
+        let margin = v.abs() * h + g.abs() * h * h + held.map_or(0.0, |c| c.1);
+        // the velocity the sphere came with: what the bound took is given back
+        let came = v - held.map_or(0.0, |c| c.0);
         if gap < margin {
             out.push(Want {
                 body: 0,
@@ -175,18 +188,34 @@ fn falling_sphere_want() -> Vec<Want> {
                 approach: -v,
                 substep: k,
             });
-            // This scene never overlaps: the gap's response.
-            assert!(gap > 0.0, "the derivation covers a gap only");
-            let closing = -gap / h;
-            if v < closing {
-                v = (-e * v).max(closing);
+            let arrived = gap <= 0.0 || held.is_some_and(|c| gap <= c.1 + (y - before).abs());
+            if arrived {
+                // the overlap is corrected; above the threshold `2 |g| h` it bounces
+                y = y.max(rad);
+                v = if came < -2.0 * g.abs() * h {
+                    -e * came
+                } else {
+                    came.max(0.0)
+                };
+            } else {
+                let closing = -gap / h;
+                if came < closing {
+                    carry = Some((closing - came, gap));
+                    v = closing;
+                } else {
+                    v = came;
+                }
             }
+        } else {
+            v = came;
         }
     }
     // The derivation in the doc comment, as numbers.
-    assert_eq!(out.len(), 1);
+    assert_eq!(out.len(), 3);
     assert!((out[0].depth + 0.026_562_5).abs() < 1e-12 && (out[0].approach - 4.5).abs() < 1e-12);
-    assert_eq!(out[0].substep, 1);
+    assert!((out[1].depth - 0.007_812_5).abs() < 1e-12 && (out[1].approach - 1.1).abs() < 1e-12);
+    assert!((out[2].depth + 0.036_718_75).abs() < 1e-12 && (out[2].approach + 1.175).abs() < 1e-12);
+    assert_eq!([out[0].substep, out[1].substep, out[2].substep], [1, 2, 3]);
     out
 }
 

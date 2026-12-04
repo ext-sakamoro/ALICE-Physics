@@ -13748,6 +13748,8 @@ mod tests {
         one.extend_from_slice(&1u64.to_le_bytes()); // v6: 次の id
                                                     // v6: 外から動いた body と関節、接触点 3 集合と TGS の力積 (すべて 0 件)
         one.extend_from_slice(&[0u8; 2 * 4 + 3 * 4 + 4]);
+        // v7: 上限がしたことの 3 集合 (すべて 0 件)
+        one.extend_from_slice(&[0u8; 3 * 4]);
         assert!(exact.deserialize_state(&one));
         assert_eq!(exact.bodies[0].position, v3(1, 2, 3));
     }
