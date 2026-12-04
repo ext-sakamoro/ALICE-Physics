@@ -3457,7 +3457,7 @@ impl PhysicsWorld {
         } else {
             Fix128::ZERO
         };
-        let target = -e * pre_vn * Fix128::from_ratio(9, 10); // MUTANT
+        let target = -e * pre_vn;
         if target.is_negative() {
             Fix128::ZERO
         } else {
