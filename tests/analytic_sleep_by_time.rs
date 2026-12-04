@@ -294,3 +294,64 @@ fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
     );
     assert_eq!(target.serialize_state(), current);
 }
+
+fn probe_h(w: &PhysicsWorld) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |f: Fix128| {
+        for b in f.hi.to_le_bytes().iter().chain(f.lo.to_le_bytes().iter()) {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for b in &w.bodies {
+        for v in [b.position, b.velocity, b.angular_velocity] {
+            mix(v.x);
+            mix(v.y);
+            mix(v.z);
+        }
+        for f in [b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w] {
+            mix(f);
+        }
+    }
+    h
+}
+
+fn probe_end(name: &str, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "END|{name}|{i}|{:.12e} {:.12e} {:.12e}|{:.12e} {:.12e} {:.12e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
+#[test]
+fn probe_trace() {
+    let mut w = PhysicsWorld::new(SolverConfig::default());
+    w.set_sleep_config(SleepConfig {
+        time_to_sleep: Fix128::from_ratio(1, 2),
+        ..SleepConfig::default()
+    });
+    w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+        Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ZERO),
+        Fix128::ZERO,
+    )));
+    for k in 0..4i64 {
+        let x = Fix128::from_int(3 * k);
+        let y = Fix128::from_int(2 + 3 * k);
+        w.add_body_with_radius(
+            RigidBody::new_dynamic(Vec3Fix::new(x, y, Fix128::ZERO), Fix128::ONE),
+            Fix128::ONE,
+        );
+    }
+    for step in 0..400 {
+        w.step(Fix128::from_ratio(1, 30));
+        println!("TRACE|sleep|{step}|{:016x}", probe_h(&w));
+    }
+    probe_end("sleep", &w);
+}

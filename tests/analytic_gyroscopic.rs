@@ -834,3 +834,51 @@ fn f_huge_omega_does_not_panic_and_keeps_l() {
         );
     }
 }
+
+fn probe_h(w: &PhysicsWorld) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |f: Fix128| {
+        for b in f.hi.to_le_bytes().iter().chain(f.lo.to_le_bytes().iter()) {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for b in &w.bodies {
+        for v in [b.position, b.velocity, b.angular_velocity] {
+            mix(v.x);
+            mix(v.y);
+            mix(v.z);
+        }
+        for f in [b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w] {
+            mix(f);
+        }
+    }
+    h
+}
+
+fn probe_end(name: &str, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "END|{name}|{i}|{:.12e} {:.12e} {:.12e}|{:.12e} {:.12e} {:.12e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
+#[test]
+fn probe_trace() {
+    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+        let mut w = isotropic_scene(backend);
+        let name = format!("gyro {backend:?}");
+        for step in 0..60 {
+            w.step(fx(FRAME_DT));
+            println!("TRACE|{name}|{step}|{:016x}", probe_h(&w));
+        }
+        probe_end(&name, &w);
+    }
+}

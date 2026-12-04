@@ -1785,3 +1785,62 @@ const PREVIOUS_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
     (4, SolverBackend::Tgs, 0x457d7be72aff9d26_u64),
     (5, SolverBackend::Tgs, 0x6454d22279f02c01_u64),
 ];
+
+fn probe_h(w: &PhysicsWorld) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    let mut mix = |f: Fix128| {
+        for b in f.hi.to_le_bytes().iter().chain(f.lo.to_le_bytes().iter()) {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+    };
+    for b in &w.bodies {
+        for v in [b.position, b.velocity, b.angular_velocity] {
+            mix(v.x);
+            mix(v.y);
+            mix(v.z);
+        }
+        for f in [b.rotation.x, b.rotation.y, b.rotation.z, b.rotation.w] {
+            mix(f);
+        }
+    }
+    h
+}
+
+fn probe_end(name: &str, w: &PhysicsWorld) {
+    for (i, b) in w.bodies.iter().enumerate() {
+        println!(
+            "END|{name}|{i}|{:.12e} {:.12e} {:.12e}|{:.12e} {:.12e} {:.12e}",
+            b.position.x.to_f64(),
+            b.position.y.to_f64(),
+            b.position.z.to_f64(),
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64()
+        );
+    }
+}
+
+#[test]
+fn probe_trace() {
+    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+        for id in 0..7 {
+            if id == 6 && backend == SolverBackend::Tgs {
+                continue;
+            }
+            let mut w = in_range_scene(id, backend);
+            let dt = if id == 6 {
+                Fix128::from_int(1 << 20)
+            } else {
+                frame()
+            };
+            let steps = if id == 6 { 4 } else { 60 };
+            let name = format!("range {id} {backend:?}");
+            for step in 0..steps {
+                w.step(dt);
+                println!("TRACE|{name}|{step}|{:016x}", probe_h(&w));
+            }
+            probe_end(&name, &w);
+        }
+    }
+}
