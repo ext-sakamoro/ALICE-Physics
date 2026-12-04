@@ -82,10 +82,10 @@ fn drop_trace(backend: SolverBackend, units: f64) -> Vec<(f64, f64)> {
 
 #[test]
 fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it() {
-    let above = [
+    let above: [f64; 15] = [
         2.5, 2.9, 3.1, 3.7, 4.5, 5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0, 20.5, 40.3,
     ];
-    let under = [0.5, 0.9, 1.5];
+    let under: [f64; 3] = [0.5, 0.9, 1.5];
     let mut wrong = Vec::new();
     let mut compared = 0;
     for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
