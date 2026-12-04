@@ -10,8 +10,20 @@
 //! oracle: the impact speed of a free fall from `u g h²` is `v = sqrt(2 g · u g h²) =
 //! g h sqrt(2 u)`, whatever the step. The law:
 //!
-//! - `v > 2 g h` (`u > 2`): the ball leaves at `e v`;
-//! - `v` clearly under the threshold (`u <= 1.5`, `v <= 1.74 g h`): it never rises.
+//! - `v > 3 g h` (`u > 4.5`): the ball leaves at `e v`, the same on both backends;
+//! - `v` clearly under the threshold (`u <= 1.5`, `v <= 1.74 g h`): it never rises;
+//! - `2 g h < v <= 3 g h` (`2 < u <= 4.5`), the band one `g h` above the threshold: the
+//!   outcome is one of two, and nothing else: the ball stays, or it leaves the ground at
+//!   `e` times a whole number of `g h` (3 or more).
+//!
+//! Why the band: a stepped engine measures the approach of the landing step, `n g h` (see
+//! the tolerance below), which is within `g h` of `v`. The threshold's own derivation
+//! (`analytic_restitution_threshold.rs`) is that a resting contact approaches by up to
+//! `2 g h` in one substep; a landing whose measured approach is exactly `2 g h` (`n = 2`)
+//! cannot be told from one, whatever `v` was, so it stays. That is a limit of resolution
+//! (it shrinks with the substep: at 8 substeps of 1/60 s the band is 4 to 6 cm/s), not a
+//! value the law leaves free: inside the band the leaving speed is still 0 or `e` times
+//! the measured approach, never something between, and never from above the ground.
 //!
 //! Tolerance on the leaving speed: `e g h`. A stepped fall (semi-implicit Euler,
 //! `v ← v − g h`, `y ← y + v h`) meets the ground in the first step `n` with
@@ -82,16 +94,21 @@ fn drop_trace(backend: SolverBackend, units: f64) -> Vec<(f64, f64)> {
 
 #[test]
 fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it() {
-    let above: [f64; 15] = [
-        2.5, 2.9, 3.1, 3.7, 4.5, 5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0, 20.5, 40.3,
-    ];
+    let above: [f64; 10] = [5.2, 5.9, 6.1, 7.0, 8.0, 9.5, 12.5, 14.0, 20.5, 40.3];
+    let band: [f64; 6] = [2.1, 2.5, 2.9, 3.1, 3.7, 4.5];
     let under: [f64; 3] = [0.5, 0.9, 1.5];
+    // the leaving speed of each drop above the band, per backend, to compare the two
+    let mut left: Vec<Vec<f64>> = Vec::new();
     let mut wrong = Vec::new();
     let mut compared = 0;
-    for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
+    for (which, backend) in [SolverBackend::Xpbd, SolverBackend::Tgs]
+        .into_iter()
+        .enumerate()
+    {
+        left.push(Vec::new());
         for units in above {
             let v = G * H * (2.0 * units).sqrt();
-            assert!(v > 2.0 * G * H);
+            assert!(v > 3.0 * G * H);
             let want = E * v;
             let trace = drop_trace(backend, units);
             compared += 1;
@@ -105,6 +122,7 @@ fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it
             let (y0, v0) = trace[up - 1];
             let approach = v0.abs() + G * H;
             let reach = (leaves * (H - y0 / approach)).max(0.0);
+            left[which].push(leaves);
             if (leaves - want).abs() > E * G * H {
                 wrong.push(format!(
                     "{backend:?} {units} units (impact {v:.3} m/s): leaves at {leaves:.4}, want {want:.3} within {}",
@@ -113,6 +131,29 @@ fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it
             } else if y > reach + 1.0e-9 {
                 wrong.push(format!(
                     "{backend:?} {units} units: moving up at {leaves:.4} at {y:+.4} m after a step that began {y0:.4} m up approaching at {approach:.3} (a rise from the ground reaches at most {reach:.4})"
+                ));
+            }
+        }
+        for units in band {
+            let v = G * H * (2.0 * units).sqrt();
+            assert!(v > 2.0 * G * H && v <= 3.0 * G * H);
+            let trace = drop_trace(backend, units);
+            compared += 1;
+            let Some(up) = trace.iter().position(|&(_, v)| v > 1.0e-9) else {
+                continue; // it stays
+            };
+            let (y, leaves) = trace[up];
+            let (y0, v0) = trace[up - 1];
+            let approach = v0.abs() + G * H;
+            let reach = (leaves * (H - y0 / approach)).max(0.0);
+            let steps = leaves / (E * G * H);
+            if (steps - steps.round()).abs() > 1.0e-6 || steps.round() < 3.0 {
+                wrong.push(format!(
+                    "{backend:?} {units} units (impact {v:.3} m/s, in the band): leaves at {leaves:.4} = e × {steps:.4} g h, not e × a whole number of g h"
+                ));
+            } else if y > reach + 1.0e-9 {
+                wrong.push(format!(
+                    "{backend:?} {units} units (in the band): moving up at {leaves:.4} at {y:+.4} m after a step that began {y0:.4} m up approaching at {approach:.3}"
                 ));
             }
         }
@@ -132,7 +173,18 @@ fn a_coarse_drop_rests_under_the_threshold_and_leaves_the_ground_at_e_v_above_it
             }
         }
     }
-    assert_eq!(compared, 2 * (above.len() + under.len()));
+    assert_eq!(compared, 2 * (above.len() + band.len() + under.len()));
+    // above the band the two backends leave at the same speed
+    if left.len() == 2 && left[0].len() == above.len() && left[1].len() == above.len() {
+        for (k, units) in above.iter().enumerate() {
+            if (left[0][k] - left[1][k]).abs() > 1.0e-6 {
+                wrong.push(format!(
+                    "{units} units: the backends leave at {:.6} and {:.6}",
+                    left[0][k], left[1][k]
+                ));
+            }
+        }
+    }
     assert!(
         wrong.is_empty(),
         "{} of {compared}:\n{}",
