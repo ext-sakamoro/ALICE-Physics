@@ -3519,7 +3519,23 @@ impl PhysicsWorld {
         // surface, and a bound with nothing kept made an impact just above the
         // threshold look like a resting contact.)
         if let Some(closing) = self.short_of_the_surface(i, vn, h) {
+            #[cfg(feature = "std")]
+            if std::env::var_os("AD_DEBUG").is_some() {
+                eprintln!(
+                    "[dbg target] i {i} short closing {:e} vn {:e} pre {:e} carried {:e} key {:?}",
+                    closing.to_f64(),
+                    vn.to_f64(),
+                    self.contact_pre_vn.get(i).copied().unwrap_or(vn).to_f64(),
+                    self.carried(i).to_f64(),
+                    self.carry_key(i)
+                );
+            }
             return closing;
+        }
+        #[cfg(feature = "std")]
+        if std::env::var_os("AD_DEBUG").is_some() {
+            let c = &self.contact_constraints[i];
+            eprintln!("[dbg target] i {i} touching depth {:e} lambda {:e} vn {:e} pre {:e} carried {:e} key {:?} thr {:e} e {:e}", c.contact.depth.to_f64(), c.cached_lambda.to_f64(), vn.to_f64(), self.contact_pre_vn.get(i).copied().unwrap_or(vn).to_f64(), self.carried(i).to_f64(), self.carry_key(i), threshold.to_f64(), c.restitution.to_f64());
         }
         // The approach: what the point measures before the solve, and what the
         // speculative bound took from it in the substep before.
@@ -6408,6 +6424,16 @@ impl PhysicsWorld {
             let mut taken = self.carried(i);
             if accumulated[i] > Fix128::ZERO && vn > pre {
                 taken = taken + (vn - pre);
+            }
+            #[cfg(feature = "std")]
+            if std::env::var_os("AD_DEBUG").is_some() {
+                eprintln!(
+                    "[dbg carry] i {i} key {key:?} taken {:e} acc {:e} vn {:e} pre {:e}",
+                    taken.to_f64(),
+                    accumulated[i].to_f64(),
+                    vn.to_f64(),
+                    pre.to_f64()
+                );
             }
             if taken > Fix128::ZERO {
                 carry[list].push((key, taken));
