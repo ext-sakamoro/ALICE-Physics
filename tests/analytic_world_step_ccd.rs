@@ -253,6 +253,47 @@ fn a_bounded_sphere_never_crosses_the_plate_and_comes_back_with_e_v() {
     assert_eq!(compared, 6 * 6);
 }
 
+/// A velocity written from outside between steps is the sphere's velocity from then
+/// on, and the plate still holds it: a sphere creeping toward the plate is given 552
+/// m/s while it is still more than two steps of that speed away (in every part of a
+/// step); it never crosses the plate and comes back with `e` times the written speed.
+/// (Written closer than one step of its travel, it is past the plate before anything
+/// has looked: a start inside one step, as in the test above.)
+#[test]
+fn a_sphere_given_a_velocity_from_outside_is_still_stopped_by_the_plate() {
+    let mut compared = 0;
+    for part in [0.0, 0.013, 0.2, 0.47, 0.731, 0.97] {
+        let (slow, fast) = (8.0, 552.0);
+        let face = 5.0 - 1.0 / 64.0 - 0.25;
+        let start = face - fast / 64.0 * (2.0 + part) - 3.0 * slow / 64.0;
+        let mut w = bare(false);
+        plate(&mut w);
+        let s = sphere(&mut w, v3(start, 0.0, 0.0), 1, 0.25, v3(slow, 0.0, 0.0));
+        half_bouncy(&mut w);
+        for _ in 0..3 {
+            w.step(h());
+        }
+        w.bodies[s].velocity = v3(fast, 0.0, 0.0);
+        let mut max_x = f64::MIN;
+        for _ in 0..9 {
+            w.step(h());
+            max_x = max_x.max(w.bodies[s].position.x.to_f64());
+        }
+        compared += 1;
+        assert!(
+            max_x <= face + 1e-6,
+            "part {part}: reached x = {max_x} (face {face})"
+        );
+        let back = w.bodies[s].velocity.x.to_f64();
+        assert!(
+            (back + 0.5 * fast).abs() <= 1e-9 * fast,
+            "part {part}: came back at {back}, e v = {}",
+            -0.5 * fast
+        );
+    }
+    assert_eq!(compared, 6);
+}
+
 /// The default configuration (8 substeps, gravity, damping, default
 /// materials) over a second at 552 m/s (1.15 m per substep, so the substep
 /// poses 4.6 and 5.75 straddle the plate without touching it), with each of

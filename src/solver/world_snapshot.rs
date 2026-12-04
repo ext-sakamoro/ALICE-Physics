@@ -2467,7 +2467,8 @@ impl PhysicsWorld {
         let unsettled: Vec<usize> = (0..self.joints.len())
             .filter(|&k| self.joint_changed_since_substep(k))
             .collect();
-        let carries = [&self.static_carry, &self.sdf_carry, &self.body_carry];
+        // (without those of a body whose velocity was written from outside since)
+        let carries = self.pending_carries();
         let carried = carries.iter().any(|set| !set.is_empty());
         t.u8(u8::from(!self.config.speculative_contacts)
             | if displaced.is_empty() { 0 } else { 2 }
@@ -2490,7 +2491,7 @@ impl PhysicsWorld {
             }
         }
         if carried {
-            for set in carries {
+            for set in &carries {
                 t.usize(set.len());
                 for &((x, y, f), c) in set.iter() {
                     t.usize(x);
@@ -5379,6 +5380,43 @@ mod tests {
         }
         // the impact was above the threshold: the ball left the plane
         assert!(fastest > Fix128::ONE, "no bounce: {}", fastest.to_f64());
+    }
+
+    /// A velocity written from outside between two steps is the body's velocity:
+    /// what the speculative bound held for it is dropped, the next move is the
+    /// written velocity with that step's gravity and nothing else, and a
+    /// snapshot taken after the write leaves the bound out as the step will.
+    #[test]
+    fn a_velocity_written_from_outside_replaces_what_the_bound_holds() {
+        let (mut w, b, dt) = bounded_drop();
+        let (y, up, g) = (
+            w.bodies[b].position.y,
+            Fix128::from_int(2),
+            Fix128::from_int(10),
+        );
+        w.bodies[b].velocity = Vec3Fix::new(Fix128::ZERO, up, Fix128::ZERO);
+        let mut restored = PhysicsWorld::new(SolverConfig::default());
+        restored
+            .restore_world(&w.snapshot_world())
+            .expect("the snapshot restores");
+        assert!(
+            restored.static_carry.is_empty(),
+            "the snapshot kept the bound"
+        );
+        w.step(dt);
+        assert!(w.static_carry.is_empty());
+        let v = up - g * dt;
+        assert_eq!(
+            w.bodies[b].velocity.y, v,
+            "the velocity after one step of gravity"
+        );
+        assert_eq!(
+            w.bodies[b].position.y,
+            y + v * dt,
+            "the move of the written velocity"
+        );
+        restored.step(dt);
+        assert_eq!(restored.snapshot_world(), w.snapshot_world());
     }
 
     /// `blob`, written with what the speculative bound took, as the version 11

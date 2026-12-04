@@ -1912,6 +1912,11 @@ pub struct PhysicsWorld {
     /// as new, so the overlap that move made is pushed out by position and never
     /// reaches the compliant solve (`forget_displaced_touches`).
     substep_end_poses: Vec<Option<(Vec3Fix, QuatFix)>>,
+    /// The velocity and angular velocity each body was left with by the
+    /// dynamics of the last substep: a body whose velocity differs was written
+    /// from outside, and what the speculative bound did to it no longer
+    /// applies (`forget_rewritten_carries`).
+    substep_end_velocities: Vec<(Vec3Fix, Vec3Fix)>,
     /// The bodies `forget_displaced_touches` found moved from outside the step
     /// at the head of this substep, ascending. In a pair where only one of the
     /// two moved, the push-out moves that one alone (`push_apart`): the overlap
@@ -2274,6 +2279,7 @@ impl PhysicsWorld {
             sdf_carry: Vec::new(),
             body_carry: Vec::new(),
             substep_end_poses: Vec::new(),
+            substep_end_velocities: Vec::new(),
             moved_from_outside: Vec::new(),
             substep_end_joints: Vec::new(),
             contact_source: Vec::new(),
@@ -3567,6 +3573,49 @@ impl PhysicsWorld {
     fn carry_left(&self, list: usize, body: usize, collider: Option<usize>) -> Fix128 {
         let set = [&self.static_carry, &self.sdf_carry][list];
         carried_gap(set, body, collider)
+    }
+
+    /// Whether body `i`'s velocity is not what the last substep's dynamics left
+    /// it with: it was written from outside the step.
+    fn velocity_written_since_substep(&self, i: usize) -> bool {
+        match (self.bodies.get(i), self.substep_end_velocities.get(i)) {
+            (Some(b), Some(&(v, w))) => b.velocity != v || b.angular_velocity != w,
+            _ => false,
+        }
+    }
+
+    /// What the speculative bound did in the last substep and still applies,
+    /// as the three lists (`static_carry`, `sdf_carry`, `body_carry`): the
+    /// carries of a body whose velocity was written from outside since are
+    /// left out. A velocity given from outside is the body's velocity; the
+    /// next substep finds its points again and judges them from it.
+    pub(crate) fn pending_carries(&self) -> [Vec<((usize, usize, u32), BoundCarry)>; 3] {
+        let kept = |set: &[((usize, usize, u32), BoundCarry)], pair: bool| {
+            set.iter()
+                .filter(|e| {
+                    !self.velocity_written_since_substep(e.0 .0)
+                        && !(pair && self.velocity_written_since_substep(e.0 .1))
+                })
+                .copied()
+                .collect::<Vec<_>>()
+        };
+        [
+            kept(&self.static_carry, false),
+            kept(&self.sdf_carry, false),
+            kept(&self.body_carry, true),
+        ]
+    }
+
+    /// Drops the carries of every body whose velocity was written from outside
+    /// since the last substep (`pending_carries`).
+    fn forget_rewritten_carries(&mut self) {
+        if self.static_carry.is_empty() && self.sdf_carry.is_empty() && self.body_carry.is_empty() {
+            return;
+        }
+        let [static_carry, sdf_carry, body_carry] = self.pending_carries();
+        self.static_carry = static_carry;
+        self.sdf_carry = sdf_carry;
+        self.body_carry = body_carry;
     }
 
     /// Adds (`back = false`) or takes away (`back = true`) what the pending
@@ -6123,7 +6172,9 @@ impl PhysicsWorld {
     #[inline]
     fn integrate_positions(&mut self, dt: Fix128) {
         // The speculative bounds of the substep before act on this move: a
-        // held-back point is carried to the surface (`shift_by_carries`).
+        // held-back point is carried to the surface (`shift_by_carries`). A
+        // velocity written from outside since stands as it is.
+        self.forget_rewritten_carries();
         self.shift_by_carries(false);
         // Locked bodies: no velocity along a locked axis from here on, and the
         // pose the end of the substep projects back to.
@@ -9251,6 +9302,9 @@ impl PhysicsWorld {
         self.substep_end_poses.clear();
         self.substep_end_poses
             .extend(self.bodies.iter().map(|b| Some((b.position, b.rotation))));
+        self.substep_end_velocities.clear();
+        self.substep_end_velocities
+            .extend(self.bodies.iter().map(|b| (b.velocity, b.angular_velocity)));
         self.substep_end_joints.clear();
         self.substep_end_joints
             .extend(self.joints.iter().copied().map(Some));
@@ -10214,7 +10268,7 @@ impl PhysicsWorld {
                 data.extend_from_slice(&f.lo.to_le_bytes());
             }
         }
-        for set in [&self.static_carry, &self.sdf_carry, &self.body_carry] {
+        for set in &self.pending_carries() {
             data.extend_from_slice(&(set.len() as u32).to_le_bytes());
             for &((x, y, f), c) in set {
                 data.extend_from_slice(&(x as u64).to_le_bytes());
