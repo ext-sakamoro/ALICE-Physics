@@ -3446,7 +3446,7 @@ impl PhysicsWorld {
             let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
             // (With `e = 0` the point arrives and stops: `−gap / h`.)
             if pre_vn < closing && pre_vn < -threshold && c.restitution > Fix128::ZERO {
-                let bounce = -c.restitution * pre_vn * Fix128::from_ratio(9, 10); // MUTANT
+                let bounce = -c.restitution * pre_vn;
                 return if bounce > closing { bounce } else { closing };
             }
             return closing;
