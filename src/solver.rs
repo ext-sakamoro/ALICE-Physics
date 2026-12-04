@@ -3415,10 +3415,17 @@ impl PhysicsWorld {
     /// The restitution target of contact `i` (Müller et al. 2020 eq. (34)):
     /// `max(−e v̄_n, 0)` with `v̄_n` the pre-solve normal velocity of the contact
     /// point, `e` taken as 0 for an approach slower than `threshold`.
-    fn restitution_target(&self, i: usize, vn: Fix128, threshold: Fix128, h: Fix128) -> Fix128 {
-        // A speculative point (a gap at detection, Catto 2013) may approach by
-        // as much as closes its present gap in one substep, `vn ≥ −gap / h`; it
-        // gets no restitution (it has not hit).
+    fn restitution_target(&self, i: usize, vn: Fix128, threshold: Fix128) -> Fix128 {
+        // A speculative point (a gap at detection, Catto 2013) has not hit
+        // until the substep brings the body to the surface. The position solve
+        // is what stops it there (`normal_correction` acts once the poses
+        // overlap), so the velocity stage gives it no target before that: no
+        // bound on its approach and no restitution. A bound of `−gap / h`
+        // slowed the body to `gap / h` one substep before the touch, and the
+        // touch then saw only that speed plus one substep of gravity: an
+        // impact just above the threshold was taken as a resting contact. A
+        // restitution given while the point still had a gap reversed the body
+        // up to `|v| h` above the surface (`tests/analytic_restitution_drop_threshold.rs`).
         let c = &self.contact_constraints[i];
         // Strictly negative: a contact placed at the time of impact (depth 0,
         // the continuous collision's) is touching and keeps its restitution.
@@ -3431,25 +3438,14 @@ impl PhysicsWorld {
                 self.contact_turn_of(c.body_a),
                 self.contact_turn_of(c.body_b),
             );
-            let gap = gap.max(Fix128::ZERO);
-            if h.is_zero() {
-                return Fix128::ZERO;
+            // Reached: the position solve pushed on it in this substep
+            // (`λ_n > 0`), or the substep closed the gap exactly. Then it is a
+            // touching contact and takes the rule below, with the approach it
+            // had before the solve.
+            let reached = c.cached_lambda > Fix128::ZERO || gap <= Fix128::ZERO;
+            if !reached {
+                return vn;
             }
-            let closing = -(gap / h);
-            // A point whose approach closes the gap within this substep hits
-            // in it: it takes its restitution from the approach it had before
-            // the solve, `max(−e v̄ₙ, −gap / h)` (as Box2D v3 does for its
-            // speculative points; clamping it to `−gap / h` alone would slow
-            // the body to `gap / h` before the touch and lose the bounce of the
-            // speed it really hit with). It bounces from at most `gap` short of
-            // the surface.
-            let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
-            // (With `e = 0` the point arrives and stops: `−gap / h`.)
-            if pre_vn < closing && pre_vn < -threshold && c.restitution > Fix128::ZERO {
-                let bounce = -c.restitution * pre_vn;
-                return if bounce > closing { bounce } else { closing };
-            }
-            return closing;
         }
         let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
         let e = if pre_vn < -threshold {
@@ -6241,9 +6237,9 @@ impl PhysicsWorld {
         // 2020, eq. (34)): the target normal velocity of the contact point is
         // `max(−e v̄_n, 0)` with `v̄_n` the pre-solve normal velocity (the
         // post-solve `vn` only reflects how far into the substep the bodies
-        // first touched, `vn = −gap / h`); a speculative point's target is
-        // `−gap / h` (`restitution_target`). The targets are fixed here, before
-        // any impulse.
+        // first touched, `vn = −gap / h`); a speculative point has no target
+        // until it reaches the surface (`restitution_target`). The targets are
+        // fixed here, before any impulse.
         let targets: Vec<Fix128> = (0..num_contacts)
             .map(|i| {
                 if !live[i] {
@@ -6258,7 +6254,7 @@ impl PhysicsWorld {
                     r_b,
                 )
                 .dot(constraint.contact.normal);
-                self.restitution_target(i, vn, restitution_threshold, dt)
+                self.restitution_target(i, vn, restitution_threshold)
             })
             .collect();
         // The normal impulses that reach the targets, as a sequential impulse
