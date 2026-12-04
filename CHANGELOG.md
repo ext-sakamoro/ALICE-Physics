@@ -329,6 +329,9 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+- 反発: 隙間つきで見つかった接触点 (先読みの点) の反発を直した (XPBD) これまでは (1) 次の小刻みで隙間を閉じる速さで近づく点に、表面に届く前に反発を与えていた: 物体は表面の手前、最大で 1 小刻みの移動 `|v| h` だけ上で跳ね返った (刻み 0.1 s・小刻み 1 の落下で最大 43 cm、既定の刻みと 8 小刻みでは 1 cm 未満) (2) 閾値以下の速さに抑えた点からは、抑えて取り去った速さを捨てていた: 閾値のすぐ上の衝突が静止か弱い反発になった 今は、届いていない点には表面に届く速さの上限だけを掛け、取り去った法線速度を点ごとに持って、点が表面に届いた小刻みで反発を決める 反発は表面から、物体が来た速さで決まる 刻みが決める分解能 (衝突の速さが閾値 `2|g|h` から `3|g|h` までの帯では、結果は静止か `e × |g|h の整数倍` のどちらか) は `restitution_target` の MODEL に書いた oracle: `tests/analytic_restitution_drop_threshold.rs` (閉形式 `e·sqrt(2 g H)`、修正前は XPBD の 18 件中 10 件が外れ)、`tests/analytic_restitution_rest_stays.rs` (置いた球は跳ねない、1200 件)
+- 反発: TGS で、閾値以下の速さで着地した点に着地の速さが残り、次の小刻みで重力が足されて新しい衝突として弱く跳ねていた (衝突の速さが `2|g|h` から `3|g|h` の帯の落下で、隙間に依る中間の速さで跳ねた) 今は、小刻みの中で隙間を閉じた点は着地した点として、閾値以下なら表面で止まる 帯より上では 2 つの解法の反発が 6 桁まで一致する (同じ oracle)
+- 保存: world の snapshot (版 12) と巻き戻しの状態 (版 7) は、先読みの点から取り去った速さを持つ 上限と反発の間で保存した world は、保存しなかった world と同じ byte を以後の全 step で出す (`a_world_saved_between_a_bound_and_its_answer_continues_the_same`) 版 11 までの snapshot は取り去った速さなしで読む: その保存が上限と反発の間で取られていた場合、その 1 回の衝突の反発は抑えた速さだけから決まる 巻き戻しの状態の版 6 は拒否する
 - `powf_pos` は結果が `2⁶³` 以上になると wrap して誤った有限の値を返していた (測った 3 件で、真値が `2⁶³` を超えるのに 4.2e18〜9.2e18 を返した) 今は `exp` と同じく表現できる最大値で止まる (`tests/analytic_coordinate_range.rs::powf_pos_saturates_from_2_pow_63_and_integer_powers_stay_exact`)
 - `sin(HALF_PI)` が `1 + 1453 ulp` と 1 を超えていた 今は厳密に 1 (`sin(π/6)` = 0.5、`cos(π)` = −1、`atan(0)` = 0、`atan2(0, 1)` = 0 も厳密になった)
 

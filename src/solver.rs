@@ -3510,6 +3510,31 @@ impl PhysicsWorld {
     /// The restitution target of contact `i` (Müller et al. 2020 eq. (34)):
     /// `max(−e v̄_n, 0)` with `v̄_n` the pre-solve normal velocity of the contact
     /// point, `e` taken as 0 for an approach slower than `threshold`.
+    ///
+    /// MODEL (what a fixed substep `h` can resolve of an impact). The solver
+    /// sees a body at the substep ends only. A body falling under `g` has, at
+    /// those ends, a speed that is a whole number of `g h` plus what it started
+    /// with, so the approach a contact measures is the continuous impact speed
+    /// `v` rounded to that grid: it differs from `v` by less than `g h`, and
+    /// which way depends on where in the substep the surface is met. Two
+    /// consequences, both held by `tests/analytic_restitution_drop_threshold.rs`:
+    ///
+    /// - above the band, `v > 3 |g| h`: the body leaves the surface, from the
+    ///   surface, with `e` times the measured approach, within `e |g| h` of
+    ///   `e v`;
+    /// - in the band `2 |g| h < v ≤ 3 |g| h`: the measured approach is either
+    ///   at the threshold `2 |g| h` (a resting contact measures exactly that:
+    ///   one substep of gravity before the solve and one in it, so the
+    ///   threshold cannot be lower) or one grid step above it. The outcome is
+    ///   therefore one of two, and nothing between: the body rests, or it
+    ///   leaves the surface with `e` times a whole number of `|g| h`. Halving
+    ///   `h` halves the band.
+    ///
+    /// A point detected with a gap (a speculative point) is not an impact yet:
+    /// it is bounded to arrive (`short_of_the_surface`), and the speed that
+    /// bound takes is added back to the approach here when the point arrives
+    /// (`carry_of`), so the two cases above are judged on the speed the body
+    /// came with and not on the bounded one.
     fn restitution_target(&self, i: usize, vn: Fix128, threshold: Fix128, h: Fix128) -> Fix128 {
         // A speculative point (a gap at detection, Catto 2013) that is still
         // short of the surface may approach by as much as closes its present
