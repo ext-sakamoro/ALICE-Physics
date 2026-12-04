@@ -441,6 +441,10 @@ pub(crate) struct Pgs6DofOrientedHooks<'a> {
     /// in the current sub-step: the normal velocity it leaves with, applied
     /// after the sub-step's positions advance (zero: none).
     bounce_after: Vec<Fix128>,
+    /// Per contact: its gap closes in this sub-step (the point lands), so its
+    /// normal velocity is raised to `bounce_after` after the positions advance,
+    /// to 0 when the approach was not above the restitution threshold.
+    lands: Vec<bool>,
     /// Per body, the free rotation of the current sub-step computed in
     /// `begin_substep` (`None`: no gyroscopic response, old path).
     free_rotation: Vec<Option<FreeRotation>>,
@@ -477,6 +481,7 @@ impl<'a> Pgs6DofOrientedHooks<'a> {
             cfg,
             restitution_bias: vec![Fix128::ZERO; n],
             bounce_after: vec![Fix128::ZERO; n],
+            lands: vec![false; n],
             free_rotation: vec![None; nb],
         }
     }
@@ -715,14 +720,17 @@ impl TgsHooks for Pgs6DofOrientedHooks<'_> {
             };
             if speculative {
                 self.restitution_bias[i] = Fix128::ZERO;
-                self.bounce_after[i] = if separation / sub_dt >= vn {
-                    bounce
-                } else {
-                    Fix128::ZERO
-                };
+                // The point lands in this sub-step, whatever its speed: an
+                // approach not above the threshold ends at rest on the surface
+                // (`bounce` 0). Left at the speed the solve closed the gap
+                // with, it met the next sub-step's gravity as a fresh approach
+                // of `gap / h + g h` and could bounce from that.
+                self.lands[i] = separation / sub_dt >= vn;
+                self.bounce_after[i] = if self.lands[i] { bounce } else { Fix128::ZERO };
             } else {
                 self.restitution_bias[i] = bounce;
                 self.bounce_after[i] = Fix128::ZERO;
+                self.lands[i] = false;
             }
             if self.cfg.warmstart {
                 let cached = self.cache.take(self.contacts[i].stable_id);
@@ -974,13 +982,14 @@ impl TgsHooks for Pgs6DofOrientedHooks<'_> {
                 None => body.advance(sub_dt),
             }
         }
-        // The restitution of the speculative contacts that closed in this
-        // sub-step: the normal velocity is raised to the bounce, never lowered.
+        // The speculative contacts that closed in this sub-step have landed:
+        // the normal velocity is raised to the bounce (0 for an approach not
+        // above the restitution threshold), never lowered.
         for i in 0..self.contacts.len() {
-            let bounce = self.bounce_after[i];
-            if bounce <= Fix128::ZERO {
+            if !self.lands[i] {
                 continue;
             }
+            let bounce = self.bounce_after[i];
             let contact = self.contacts[i];
             let vn = v_dot(self.contact_rel_velocity(i), contact.normal);
             let eff_m_n = self.effective_mass(i, contact.normal);
