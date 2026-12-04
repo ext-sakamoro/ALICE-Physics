@@ -1854,6 +1854,22 @@ pub struct PhysicsWorld {
     /// As `static_touch`, for the body pairs' contact points, as
     /// `(body_a, body_b, feature)`.
     body_touch: Vec<(usize, usize, u32)>,
+    /// The approach speed the speculative bound took from a contact point in
+    /// the last substep, per point as in `static_touch` (sorted by the same
+    /// key): a point detected with a gap is slowed to `gap / h` so that it
+    /// arrives at the surface and not through it, and gets no restitution; the
+    /// speed taken away is kept here, and the substep in which the point
+    /// touches reads its approach as what it measures plus this, so the
+    /// restitution answers the speed the body really came with
+    /// (`restitution_target`, `tests/analytic_restitution_drop_threshold.rs`).
+    /// An entry is read once: the next substep uses it, adds to it (a point
+    /// still short of the surface and bounded again) or drops it (no point
+    /// with its key).
+    static_carry: Vec<((usize, usize, u32), Fix128)>,
+    /// As `static_carry`, for the SDF colliders' contact points.
+    sdf_carry: Vec<((usize, usize, u32), Fix128)>,
+    /// As `static_carry`, for the body pairs' contact points.
+    body_carry: Vec<((usize, usize, u32), Fix128)>,
     /// The pose each body was left at by the dynamics of the last substep
     /// (`None` for a body added since). A dynamic body that starts a substep at
     /// another pose was moved from outside the step (a pose setter, a write of
@@ -2218,6 +2234,9 @@ impl PhysicsWorld {
             static_touch: Vec::new(),
             sdf_touch: Vec::new(),
             body_touch: Vec::new(),
+            static_carry: Vec::new(),
+            sdf_carry: Vec::new(),
+            body_carry: Vec::new(),
             substep_end_poses: Vec::new(),
             moved_from_outside: Vec::new(),
             substep_end_joints: Vec::new(),
@@ -2811,6 +2830,20 @@ impl PhysicsWorld {
         }
         self.body_touch.retain(|&(a, b, _)| a < b);
         self.body_touch.sort_unstable();
+        for set in [&mut self.static_carry, &mut self.sdf_carry] {
+            set.retain(|&((b, _, _), _)| b != idx);
+            for e in set.iter_mut() {
+                e.0 .0 = remap(e.0 .0);
+            }
+            set.sort_unstable_by_key(|e| e.0);
+        }
+        self.body_carry
+            .retain(|&((a, b, _), _)| a != idx && b != idx);
+        for e in &mut self.body_carry {
+            e.0 = (remap(e.0 .0), remap(e.0 .1), e.0 .2);
+        }
+        self.body_carry.retain(|&((a, b, _), _)| a < b);
+        self.body_carry.sort_unstable_by_key(|e| e.0);
         if idx < self.substep_end_poses.len() {
             self.substep_end_poses.swap_remove(idx);
         }
@@ -3412,6 +3445,30 @@ impl PhysicsWorld {
         crate::xpbd_contact::apply(&mut self.bodies[i], &mut self.contact_turn[i], delta);
     }
 
+    /// The carry list of contact `i` (0 static, 1 SDF, 2 body pair) and its key
+    /// there, as its touch set's; `None` for a contact added by hand or by the
+    /// continuous collision.
+    fn carry_key(&self, i: usize) -> Option<(usize, (usize, usize, u32))> {
+        let c = &self.contact_constraints[i];
+        match self.contact_source.get(i)?.0 {
+            ContactSource::Static(k) => Some((0, (c.body_a, k, c.feature))),
+            ContactSource::Sdf(k) | ContactSource::Field(k) => Some((1, (c.body_a, k, c.feature))),
+            ContactSource::Pair => Some((2, (c.body_a, c.body_b, c.feature))),
+            ContactSource::Other => None,
+        }
+    }
+
+    /// The approach speed the speculative bound took from contact `i`'s point
+    /// in the substep before (0 when it took none).
+    fn carried(&self, i: usize) -> Fix128 {
+        let Some((list, key)) = self.carry_key(i) else {
+            return Fix128::ZERO;
+        };
+        let set = [&self.static_carry, &self.sdf_carry, &self.body_carry][list];
+        set.binary_search_by_key(&key, |e| e.0)
+            .map_or(Fix128::ZERO, |at| set[at].1)
+    }
+
     /// The restitution target of contact `i` (Müller et al. 2020 eq. (34)):
     /// `max(−e v̄_n, 0)` with `v̄_n` the pre-solve normal velocity of the contact
     /// point, `e` taken as 0 for an approach slower than `threshold`.
@@ -3435,23 +3492,19 @@ impl PhysicsWorld {
             if h.is_zero() {
                 return Fix128::ZERO;
             }
-            let closing = -(gap / h);
-            // A point whose approach closes the gap within this substep hits
-            // in it: it takes its restitution from the approach it had before
-            // the solve, `max(−e v̄ₙ, −gap / h)` (as Box2D v3 does for its
-            // speculative points; clamping it to `−gap / h` alone would slow
-            // the body to `gap / h` before the touch and lose the bounce of the
-            // speed it really hit with). It bounces from at most `gap` short of
-            // the surface.
-            let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
-            // (With `e = 0` the point arrives and stops: `−gap / h`.)
-            if pre_vn < closing && pre_vn < -threshold && c.restitution > Fix128::ZERO {
-                let bounce = -c.restitution * pre_vn;
-                return if bounce > closing { bounce } else { closing };
-            }
-            return closing;
+            // The bound alone: the point arrives at the surface (and not
+            // through it) and has not hit, so it gets no restitution here.
+            // The approach the bound takes away is not lost: `update_velocities`
+            // keeps it per point (`static_carry` and its like), and the
+            // substep in which the point touches answers it below. (A
+            // restitution given here reversed the body while it was still
+            // `gap` above the surface, and a bound with nothing kept made an
+            // impact just above the threshold look like a resting contact.)
+            return -(gap / h);
         }
-        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
+        // The approach: what the point measures before the solve, and what the
+        // speculative bound took from it in the substep before.
+        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn) - self.carried(i);
         let e = if pre_vn < -threshold {
             self.contact_constraints[i].restitution
         } else {
@@ -6242,8 +6295,9 @@ impl PhysicsWorld {
         // `max(−e v̄_n, 0)` with `v̄_n` the pre-solve normal velocity (the
         // post-solve `vn` only reflects how far into the substep the bodies
         // first touched, `vn = −gap / h`); a speculative point's target is
-        // `−gap / h` (`restitution_target`). The targets are fixed here, before
-        // any impulse.
+        // `−gap / h` and no restitution, the approach that bound takes being
+        // kept for the substep it touches in (`restitution_target`). The
+        // targets are fixed here, before any impulse.
         let targets: Vec<Fix128> = (0..num_contacts)
             .map(|i| {
                 if !live[i] {
@@ -6302,6 +6356,54 @@ impl PhysicsWorld {
                 }
             }
         }
+        // What the speculative bound took from each point with a gap, for the
+        // substep in which that point touches (`static_carry`): the change of
+        // its normal velocity from the approach before the solve to now, when
+        // its own contact acted on it (the position solve pushed on it, or the
+        // bound raised its velocity); a point other contacts hold up gave
+        // nothing of its own. What an earlier substep took and no touch has
+        // answered yet is carried on with it.
+        let mut carry: [Vec<((usize, usize, u32), Fix128)>; 3] =
+            [Vec::new(), Vec::new(), Vec::new()];
+        for i in 0..num_contacts {
+            if !live[i] {
+                continue;
+            }
+            let constraint = self.contact_constraints[i];
+            if constraint.contact.depth >= Fix128::ZERO {
+                continue;
+            }
+            let Some((list, key)) = self.carry_key(i) else {
+                continue;
+            };
+            let mut taken = self.carried(i);
+            if constraint.cached_lambda > Fix128::ZERO || accumulated[i] > Fix128::ZERO {
+                let (r_a, r_b) = self.contact_arms(i);
+                let vn = crate::xpbd_contact::point_velocity(
+                    &self.contact_body(constraint.body_a),
+                    &self.contact_body(constraint.body_b),
+                    r_a,
+                    r_b,
+                )
+                .dot(constraint.contact.normal);
+                let pre = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
+                if vn > pre {
+                    taken = taken + (vn - pre);
+                }
+            }
+            if taken > Fix128::ZERO {
+                carry[list].push((key, taken));
+            }
+        }
+        for set in &mut carry {
+            set.sort_unstable_by_key(|e| e.0);
+            set.dedup_by_key(|e| e.0);
+        }
+        let [static_carry, sdf_carry, body_carry] = carry;
+        self.static_carry = static_carry;
+        self.sdf_carry = sdf_carry;
+        self.body_carry = body_carry;
+
         // Friction: reduce the tangential velocity of the contact point
         // (Coulomb, Müller et al. 2020 eq. (30)): the tangential impulse is
         // capped by `μ` times the substep's whole normal impulse, the position
@@ -8890,6 +8992,9 @@ impl PhysicsWorld {
         self.static_touch.retain(|&(b, _, _)| !hit(b));
         self.sdf_touch.retain(|&(b, _, _)| !hit(b));
         self.body_touch.retain(|&(a, b, _)| !hit(a) && !hit(b));
+        self.static_carry.retain(|&((b, _, _), _)| !hit(b));
+        self.sdf_carry.retain(|&((b, _, _), _)| !hit(b));
+        self.body_carry.retain(|&((a, b, _), _)| !hit(a) && !hit(b));
     }
 
     /// Record the pose every body ends this substep at (`substep_end_poses`).
