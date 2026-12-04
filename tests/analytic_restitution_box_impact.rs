@@ -152,12 +152,13 @@ fn a_box_corner_on_a_box_face_leaves_with_e_times_its_normal_approach() {
                     {
                         // a corner forward: a quarter turn about z, then 0.6155 rad about y
                         // (the angle between a cube's face diagonal and its body diagonal)
-                        let q =
-                            QuatFix::from_axis_angle(v3(0.0, 1.0, 0.0), fx(0.615_479_708_670_387))
-                                * QuatFix::from_axis_angle(
-                                    v3(0.0, 0.0, 1.0),
-                                    fx(core::f64::consts::FRAC_PI_4),
-                                );
+                        let about_z = QuatFix::from_axis_angle(
+                            v3(0.0, 0.0, 1.0),
+                            fx(core::f64::consts::FRAC_PI_4),
+                        );
+                        let about_y =
+                            QuatFix::from_axis_angle(v3(0.0, 1.0, 0.0), fx(0.615_479_708_670_387));
+                        let q = about_y.mul(about_z);
                         let b = w.get_body_mut(small).expect("cube");
                         b.rotation = q;
                         b.velocity = v3(-6.0, 0.0, 0.0);
