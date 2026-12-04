@@ -350,3 +350,78 @@ fn judge(deep: bool, expected: usize) {
         wrong.join("\n")
     );
 }
+
+/// A pair held back by the speculative bound is answered in the very next substep, also
+/// when its own sliding has reopened the gap by more than the bound left.
+///
+/// Scene (no gravity, one substep of 1/64 s, frictionless, `e = 0.3`): a sphere of radius
+/// 1/2 flies at 64 m/s (1 m per step) past a still one, offset by 0.5 m across its path,
+/// starting at `x = 2.95`. By free flight its centre is at `x = 1.95` after step 1 (surfaces
+/// `sqrt(1.95² + 0.5²) − 1 = 1.013` m apart: more than the 1 m the pair can close in a
+/// step, so nothing is done) and at `x = 0.95` after step 2 (`0.0735` m apart, closing at
+/// `0.885` m per step: the point is held back to arrive). In step 3 the held-back move
+/// closes those 0.0735 m along the line of centres while the sphere slides 0.466 m across
+/// it, which turns the line and leaves the surfaces about 0.10 m apart: more than the gap
+/// the bound left. The pair has still arrived (it is no further than that gap plus its
+/// own motion in the step), so step 3 answers it.
+///
+/// oracle: the velocities are the starting ones after steps 1 and 2 (free flight; the
+/// held-back value is never shown), and they have changed after step 3, the spheres then
+/// separating along their line of centres. (Judging "arrived" by the gap the bound left
+/// alone would hold the pair back again in step 3 and answer it a step late, or later.)
+#[test]
+fn a_sliding_pair_held_back_is_answered_in_the_next_substep() {
+    let mut compared = 0;
+    for backend in [SolverBackend::Xpbd] {
+        for swapped in [false, true] {
+            let mut w = PhysicsWorld::new(SolverConfig {
+                gravity: Vec3Fix::ZERO,
+                solver_backend: backend,
+                substeps: 1,
+                damping_rate: Fix128::ZERO,
+                ..SolverConfig::default()
+            });
+            let m = w
+                .material_table
+                .register(PhysicsMaterial::new(0, Fix128::ZERO, fx(E)));
+            w.material_table
+                .set_pair_override(m, m, Fix128::ZERO, fx(E));
+            let still = RigidBody::new(v3(0.0, 0.0, 0.0), Fix128::ONE);
+            let mut flying = RigidBody::new(v3(2.95, 0.5, 0.0), Fix128::ONE);
+            flying.velocity = v3(-64.0, 0.0, 0.0);
+            let (a, b) = if swapped {
+                let b = w.add_body_with_radius(flying, fx(R));
+                let a = w.add_body_with_radius(still, fx(R));
+                (a, b)
+            } else {
+                let a = w.add_body_with_radius(still, fx(R));
+                let b = w.add_body_with_radius(flying, fx(R));
+                (a, b)
+            };
+            w.set_body_material(a, m);
+            w.set_body_material(b, m);
+            let start = sub(f3(w.bodies[b].velocity), f3(w.bodies[a].velocity));
+            let mut changed_at = None;
+            for step in 1..=6 {
+                w.step(Fix128::from_ratio(1, 64));
+                let rel = sub(f3(w.bodies[b].velocity), f3(w.bodies[a].velocity));
+                if changed_at.is_none() && norm(sub(rel, start)) > 1.0e-9 {
+                    changed_at = Some(step);
+                }
+            }
+            compared += 1;
+            assert_eq!(
+                changed_at,
+                Some(3),
+                "{backend:?} swapped {swapped}: the velocities changed at step {changed_at:?}"
+            );
+            let rel = sub(f3(w.bodies[b].velocity), f3(w.bodies[a].velocity));
+            let line = sub(f3(w.bodies[b].position), f3(w.bodies[a].position));
+            assert!(
+                dot(rel, line) > 0.0,
+                "{backend:?} swapped {swapped}: the spheres do not separate"
+            );
+        }
+    }
+    assert_eq!(compared, 2);
+}
