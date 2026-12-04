@@ -1862,14 +1862,17 @@ pub struct PhysicsWorld {
     /// touches reads its approach as what it measures plus this, so the
     /// restitution answers the speed the body really came with
     /// (`restitution_target`, `tests/analytic_restitution_drop_threshold.rs`).
-    /// An entry is read once: the next substep uses it, adds to it (a point
-    /// still short of the surface and bounded again) or drops it (no point
-    /// with its key).
-    static_carry: Vec<((usize, usize, u32), Fix128)>,
+    /// Each entry holds the speed taken and the gap the bound left the point
+    /// with. It is read once: the next substep answers it when the point has
+    /// reached the surface or is no further from it than that gap (the bound
+    /// sent it to arrive, and what is left is what the other motion of the
+    /// bodies did to the gap), and drops it otherwise (the point moved away, or
+    /// no point has its key).
+    static_carry: Vec<((usize, usize, u32), (Fix128, Fix128))>,
     /// As `static_carry`, for the SDF colliders' contact points.
-    sdf_carry: Vec<((usize, usize, u32), Fix128)>,
+    sdf_carry: Vec<((usize, usize, u32), (Fix128, Fix128))>,
     /// As `static_carry`, for the body pairs' contact points.
-    body_carry: Vec<((usize, usize, u32), Fix128)>,
+    body_carry: Vec<((usize, usize, u32), (Fix128, Fix128))>,
     /// The pose each body was left at by the dynamics of the last substep
     /// (`None` for a body added since). A dynamic body that starts a substep at
     /// another pose was moved from outside the step (a pose setter, a write of
@@ -3445,15 +3448,15 @@ impl PhysicsWorld {
         crate::xpbd_contact::apply(&mut self.bodies[i], &mut self.contact_turn[i], delta);
     }
 
-    /// `Some(−gap / h)`, the bound on the normal velocity of contact `i`, when
-    /// its point was detected with a gap and has not reached the surface in
-    /// this substep; `None` for a point that touches: one detected touching
-    /// (a contact placed at the time of impact, depth 0, is one), one the
-    /// position solve pushed on in this substep, one the substep brought to the
-    /// surface exactly, and one the bound of the substep before sent to arrive
-    /// now (it carries what that bound took, and its approach closes what is
-    /// left of the gap).
-    fn short_of_the_surface(&self, i: usize, vn: Fix128, h: Fix128) -> Option<Fix128> {
+    /// `Some((−gap / h, gap))`, the bound on the normal velocity of contact `i`
+    /// and its gap, when its point was detected with a gap and has not reached
+    /// the surface in this substep; `None` for a point that touches: one
+    /// detected touching (a contact placed at the time of impact, depth 0, is
+    /// one), one the position solve pushed on in this substep, one the substep
+    /// brought to the surface exactly, and one the bound of the substep before
+    /// sent to arrive now (it carries what that bound took, and it is no
+    /// further from the surface than that bound left it).
+    fn short_of_the_surface(&self, i: usize, h: Fix128) -> Option<(Fix128, Fix128)> {
         let c = &self.contact_constraints[i];
         if c.contact.depth >= Fix128::ZERO || c.cached_lambda > Fix128::ZERO {
             return None;
@@ -3469,15 +3472,14 @@ impl PhysicsWorld {
         if gap <= Fix128::ZERO {
             return None;
         }
-        if h.is_zero() {
-            return Some(Fix128::ZERO);
-        }
-        let closing = -(gap / h);
-        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
-        if self.carried(i) > Fix128::ZERO && pre_vn <= closing {
+        let (taken, left) = self.carry_of(i);
+        if taken > Fix128::ZERO && gap <= left {
             return None;
         }
-        Some(closing)
+        if h.is_zero() {
+            return Some((Fix128::ZERO, gap));
+        }
+        Some((-(gap / h), gap))
     }
 
     /// The carry list of contact `i` (0 static, 1 SDF, 2 body pair) and its key
@@ -3493,15 +3495,15 @@ impl PhysicsWorld {
         }
     }
 
-    /// The approach speed the speculative bound took from contact `i`'s point
-    /// in the substep before (0 when it took none).
-    fn carried(&self, i: usize) -> Fix128 {
+    /// What the speculative bound took from contact `i`'s point in the substep
+    /// before and the gap it left it with (zeros when it took none).
+    fn carry_of(&self, i: usize) -> (Fix128, Fix128) {
         let Some((list, key)) = self.carry_key(i) else {
-            return Fix128::ZERO;
+            return (Fix128::ZERO, Fix128::ZERO);
         };
         let set = [&self.static_carry, &self.sdf_carry, &self.body_carry][list];
         set.binary_search_by_key(&key, |e| e.0)
-            .map_or(Fix128::ZERO, |at| set[at].1)
+            .map_or((Fix128::ZERO, Fix128::ZERO), |at| set[at].1)
     }
 
     /// The restitution target of contact `i` (Müller et al. 2020 eq. (34)):
@@ -3518,12 +3520,12 @@ impl PhysicsWorld {
         // to a point still short reversed the body up to `|v| h` above the
         // surface, and a bound with nothing kept made an impact just above the
         // threshold look like a resting contact.)
-        if let Some(closing) = self.short_of_the_surface(i, vn, h) {
+        if let Some((closing, _)) = self.short_of_the_surface(i, h) {
             return closing;
         }
         // The approach: what the point measures before the solve, and what the
         // speculative bound took from it in the substep before.
-        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn) - self.carried(i);
+        let pre_vn = self.contact_pre_vn.get(i).copied().unwrap_or(vn) - self.carry_of(i).0;
         let e = if pre_vn < -threshold {
             self.contact_constraints[i].restitution
         } else {
@@ -6380,16 +6382,19 @@ impl PhysicsWorld {
         // its normal velocity from the approach before the solve to now, when
         // the bound raised it (a point other contacts hold up gave nothing of
         // its own). Only a point still short of the surface keeps one: a point
-        // that reached it was answered above. What an earlier substep took and
-        // no touch has answered yet is carried on with it.
-        let mut carry: [Vec<((usize, usize, u32), Fix128)>; 3] =
+        // that reached it was answered above, and what an earlier substep
+        // took from a point that has moved away since is dropped.
+        let mut carry: [Vec<((usize, usize, u32), (Fix128, Fix128))>; 3] =
             [Vec::new(), Vec::new(), Vec::new()];
         for i in 0..num_contacts {
-            if !live[i] {
+            if !live[i] || accumulated[i] <= Fix128::ZERO {
                 continue;
             }
             let constraint = self.contact_constraints[i];
             let Some((list, key)) = self.carry_key(i) else {
+                continue;
+            };
+            let Some((_, gap)) = self.short_of_the_surface(i, dt) else {
                 continue;
             };
             let (r_a, r_b) = self.contact_arms(i);
@@ -6401,16 +6406,8 @@ impl PhysicsWorld {
             )
             .dot(constraint.contact.normal);
             let pre = self.contact_pre_vn.get(i).copied().unwrap_or(vn);
-            // (judged with the approach before the solve, as its target was)
-            if self.short_of_the_surface(i, pre, dt).is_none() {
-                continue;
-            }
-            let mut taken = self.carried(i);
-            if accumulated[i] > Fix128::ZERO && vn > pre {
-                taken = taken + (vn - pre);
-            }
-            if taken > Fix128::ZERO {
-                carry[list].push((key, taken));
+            if vn > pre {
+                carry[list].push((key, (vn - pre, gap)));
             }
         }
         for set in &mut carry {
