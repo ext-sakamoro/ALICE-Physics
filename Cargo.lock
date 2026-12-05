@@ -49,7 +49,7 @@ dependencies = [
 [[package]]
 name = "alice-analytics"
 version = "0.7.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Analytics?branch=main#cf16e1928fae6b73fa3c3e2792aa687175a29267"
+source = "git+https://github.com/ext-sakamoro/ALICE-Analytics?branch=main#fd09b3e447107fb9a57750b8077b30fe696f9d6d"
 dependencies = [
  "alice-det-math",
  "libm",
@@ -57,8 +57,8 @@ dependencies = [
 
 [[package]]
 name = "alice-crypto"
-version = "0.7.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Crypto?branch=main#b15a4b136ba7016256808a5ce24a01a5544682fd"
+version = "0.7.1"
+source = "git+https://github.com/ext-sakamoro/ALICE-Crypto?branch=main#0d3fc5ef083e2d3d37c1960d188245ecfdb6067e"
 dependencies = [
  "aes-gcm",
  "blake3",
@@ -74,7 +74,7 @@ dependencies = [
 [[package]]
 name = "alice-det-math"
 version = "0.6.1"
-source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#95934099bfe6aa31296633ac35b023ed74878791"
+source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#61e1c66afcacc49a05c2707b79aec766a3008ab4"
 
 [[package]]
 name = "alice-ml"
