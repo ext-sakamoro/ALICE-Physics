@@ -206,6 +206,94 @@ fn on_a_fast_sphere_stops_on_a_thin_plate_and_bounces() {
     );
 }
 
+/// Speculative contacts alone (no continuous collision), over speeds from a walk to
+/// 20 km/s, the sphere starting two to three steps of its own travel from the plate so
+/// that the plate is met at every part of a step (the exact end of one included): the
+/// sphere never crosses the plate's near face, and it comes back with `e` times the
+/// speed it came with. A point the bound holds back is released at the start of the
+/// next substep with its body's own velocity, so only that substep's own judgement of
+/// the point stands between a body at full speed and the plate; and no speed may be
+/// lost between the bound and its answer.
+///
+/// (Detection follows the move of a substep: a body that starts closer than one step
+/// of travel is past the plate before anything has looked, with or without the bound.
+/// That is the continuous collision's case, `on_a_fast_sphere_stops_on_a_thin_plate_and_bounces`.)
+///
+/// oracle: no gravity, so the approach is the start speed exactly; `e = 1/2`.
+#[test]
+fn a_bounded_sphere_never_crosses_the_plate_and_comes_back_with_e_v() {
+    let mut compared = 0;
+    for speed in [8.0, 40.0, 150.0, 552.0, 2000.0, 20000.0] {
+        for part in [0.0, 0.013, 0.2, 0.47, 0.731, 0.97] {
+            let face = 5.0 - 1.0 / 64.0 - 0.25;
+            let start = face - speed / 64.0 * (2.0 + part);
+            let mut w = bare(false);
+            plate(&mut w);
+            let s = sphere(&mut w, v3(start, 0.0, 0.0), 1, 0.25, v3(speed, 0.0, 0.0));
+            half_bouncy(&mut w);
+            let mut max_x = f64::MIN;
+            for _ in 0..9 {
+                w.step(h());
+                max_x = max_x.max(w.bodies[s].position.x.to_f64());
+            }
+            compared += 1;
+            let what = format!("speed {speed}, part {part}");
+            assert!(
+                max_x <= face + 1e-9 * speed.max(1.0),
+                "{what}: reached x = {max_x} (face {face})"
+            );
+            let back = w.bodies[s].velocity.x.to_f64();
+            assert!(
+                (back + 0.5 * speed).abs() <= 1e-9 * speed,
+                "{what}: came back at {back}, e v = {}",
+                -0.5 * speed
+            );
+        }
+    }
+    assert_eq!(compared, 6 * 6);
+}
+
+/// A velocity written from outside between steps is the sphere's velocity from then
+/// on, and the plate still holds it: a sphere creeping toward the plate is given 552
+/// m/s while it is still more than two steps of that speed away (in every part of a
+/// step); it never crosses the plate and comes back with `e` times the written speed.
+/// (Written closer than one step of its travel, it is past the plate before anything
+/// has looked: a start inside one step, as in the test above.)
+#[test]
+fn a_sphere_given_a_velocity_from_outside_is_still_stopped_by_the_plate() {
+    let mut compared = 0;
+    for part in [0.0, 0.013, 0.2, 0.47, 0.731, 0.97] {
+        let (slow, fast) = (8.0, 552.0);
+        let face = 5.0 - 1.0 / 64.0 - 0.25;
+        let start = face - fast / 64.0 * (2.0 + part) - 3.0 * slow / 64.0;
+        let mut w = bare(false);
+        plate(&mut w);
+        let s = sphere(&mut w, v3(start, 0.0, 0.0), 1, 0.25, v3(slow, 0.0, 0.0));
+        half_bouncy(&mut w);
+        for _ in 0..3 {
+            w.step(h());
+        }
+        w.bodies[s].velocity = v3(fast, 0.0, 0.0);
+        let mut max_x = f64::MIN;
+        for _ in 0..9 {
+            w.step(h());
+            max_x = max_x.max(w.bodies[s].position.x.to_f64());
+        }
+        compared += 1;
+        assert!(
+            max_x <= face + 1e-6,
+            "part {part}: reached x = {max_x} (face {face})"
+        );
+        let back = w.bodies[s].velocity.x.to_f64();
+        assert!(
+            (back + 0.5 * fast).abs() <= 1e-9 * fast,
+            "part {part}: came back at {back}, e v = {}",
+            -0.5 * fast
+        );
+    }
+    assert_eq!(compared, 6);
+}
+
 /// The default configuration (8 substeps, gravity, damping, default
 /// materials) over a second at 552 m/s (1.15 m per substep, so the substep
 /// poses 4.6 and 5.75 straddle the plate without touching it), with each of
@@ -974,7 +1062,12 @@ fn crowd_hash(parallel: bool) -> String {
 /// outside since the last
 /// substep, the contact points of the last substep, the TGS impulses); with the memory
 /// not written and the version put back to 5 the digest is the value before.
-const GOLDEN_CROWD: &str = "4ff197867657e929094d8343fe93bd878e47b6e5b93b2fad30527a914dbd8fc0";
+// Re-recorded (from 4ff19786…) when the state format took what the speculative
+// bound did (version 7: the digest is of the state blob, so the format alone
+// moves it). The same change also answers a contact point found with a gap only
+// when it arrives; whether that moves this crowd's bodies as well was not
+// measured apart from the format.
+const GOLDEN_CROWD: &str = "4a8ac27cf4e3e2266bb78e4b373ddb22ad07832485e05f20359f24f2bc4a75b2";
 
 #[test]
 fn on_is_deterministic_and_independent_of_the_parallel_feature() {
@@ -1131,8 +1224,9 @@ fn snapshot_carries_the_setting() {
     let blob = w.snapshot_world();
     // version 10 (damping as rates per second from version 6, the sleep rule and
     // the idle counts as time from version 8, the cloth section from version 9, the
-    // contact section from version 10, a cloth's area constraint from version 11)
-    assert_eq!(&blob[4..6], &11u16.to_le_bytes());
+    // contact section from version 10, a cloth's area constraint from version 11, what
+    // the speculative bound did from version 12)
+    assert_eq!(&blob[4..6], &12u16.to_le_bytes());
     let mut branch = PhysicsWorld::from_world_snapshot(&blob).expect("v11 blob");
     assert_eq!(branch.continuous_collision(), config);
     for _ in 0..20 {

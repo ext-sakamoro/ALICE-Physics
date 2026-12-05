@@ -181,6 +181,27 @@ If a fixture matches on Mac aarch64 but fails on Linux x86 / Windows
 - The v1.0 release event will finalise the Phase 1 fixture hashes as
   the semver-locked reference.
 
+### What a documented bugfix may move in a minor release
+
+A bugfix counts as documented when all of these are in the same change:
+
+1. an oracle that states the right answer without calling the solver
+   (a closed form or an independent reference), red before the fix and
+   green after it;
+2. the `CHANGELOG.md` "Fixed" entry naming the defect: what was wrong,
+   under which settings, and how large the error was;
+3. the list of re-recorded fixtures, each with its old and new value.
+
+Such a fix may, in a minor release, move the golden fixtures, the
+semantics identifier (`PHYSICS_SEMANTICS_ID`, declared as an id move)
+and the version of the saved state (`WORLD_SNAPSHOT_VERSION`, the
+rollback `STATE_VERSION`), on one condition for saved state: a blob of
+the version before either restores, with the difference it makes to
+the run stated in the doc of the version constant and held by a test,
+or is refused with a typed error. It never restores silently into a
+different run without that statement. The public API does not change
+in such a release; anything that needs an API change waits for a major.
+
 ## Related
 
 - [`docs/ECOSYSTEM_CONTRACTS.md`](./ECOSYSTEM_CONTRACTS.md) — partner-facing API freeze (Item H).

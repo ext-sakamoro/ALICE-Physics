@@ -109,10 +109,12 @@ fn with_restitution_it_leaves_at_one_plus_e_times_the_speed() {
         let v = sb.velocity.x.to_f64();
         assert!((v - 180.0).abs() < 1e-6, "{backend:?}: v {v} vs 180");
         let lag = x_closed - x;
-        let (behind, ahead) = match backend {
-            SolverBackend::Tgs => (e * v_big * h, 0.0),
-            _ => (0.0, (1.0 + e) * v_big * h),
-        };
+        // Both backends answer the impact in the substep the bodies meet in, never
+        // before: the body leaves up to one substep late (`e V h` behind the closed
+        // form) and never ahead of it. (The position-based backend used to give the
+        // restitution to a point still short of the surface, one substep early, and
+        // was up to `(1 + e) V h` ahead.)
+        let (behind, ahead) = (e * v_big * h, 0.0);
         assert!(
             lag >= -ahead - 1e-9 && lag <= behind + 1e-9,
             "{backend:?}: x {x}, closed form {x_closed}, lag {lag} (behind ≤ {behind}, ahead ≤ {ahead})"

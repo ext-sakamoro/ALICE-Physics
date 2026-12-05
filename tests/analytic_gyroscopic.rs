@@ -458,7 +458,12 @@ fn isotropic_scene(backend: SolverBackend) -> PhysicsWorld {
 /// angular velocity of bodies the solve did not turn; and again, with the TGS
 /// value, when damping became a rate per second with default 0, where the
 /// scene's default config had damped every body by a retention 0.99 per step).
-const GOLDEN_ISOTROPIC_XPBD: u64 = 0xb7a3_e060_1820_8cdc;
+// Re-recorded (from 0xb7a3_e060_1820_8cdc) when a contact point found with a gap
+// stopped being answered before it arrives: the two colliding spheres meet
+// exactly at the end of frame 9 and are answered in the first substep of
+// frame 10, from the surface; their velocities from then on are the ones
+// before, their positions 1.875 mm (`e v` times one substep) behind.
+const GOLDEN_ISOTROPIC_XPBD: u64 = 0xf05d_e3ae_78ae_916b;
 // The TGS value was re-recorded when the TGS orientation integrator became
 // the exact exponential map, and again when an isotropic inverse inertia
 // became the plain product `c·τ` (no rotation round trip), which changes the
@@ -489,7 +494,7 @@ fn d_isotropic_and_exempt_bodies_are_bit_identical_to_before() {
 /// Same scene under `step_parallel`; equal to the serial XPBD value (a copy of
 /// `GOLDEN_ISOTROPIC_XPBD`, re-pinned with it).
 #[cfg(feature = "parallel")]
-const GOLDEN_ISOTROPIC_PARALLEL: u64 = 0xb7a3_e060_1820_8cdc;
+const GOLDEN_ISOTROPIC_PARALLEL: u64 = 0xf05d_e3ae_78ae_916b;
 
 #[cfg(feature = "parallel")]
 #[test]

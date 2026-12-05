@@ -294,17 +294,18 @@ fn a_state_with_step_memory_of_another_world_is_refused_unchanged() {
     let blob = w.serialize_state();
     let len = blob.len();
     // the static set has one point and the SDF and body sets none: count 1 + 20 byte point,
-    // then the empty counts of the other two sets and of the impulses
-    let point = len - 4 - 4 - 4 - 20;
+    // then the empty counts of the other two sets, of the impulses and of the three lists
+    // of what the speculative bound did (v7)
+    let point = len - 3 * 4 - 4 - 4 - 4 - 20;
     assert_eq!(
         &blob[point - 4..point],
         &1u32.to_le_bytes(),
         "the static point count"
     );
     assert_eq!(
-        &blob[len - 12..],
-        &[0u8; 12],
-        "the empty SDF, body and impulse counts"
+        &blob[len - 24..],
+        &[0u8; 24],
+        "the empty SDF, body, impulse and bound counts"
     );
     let before = w.serialize_state();
     let mut cases: Vec<(&str, Vec<u8>)> = vec![
