@@ -79,7 +79,7 @@ source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#61e1c66a
 [[package]]
 name = "alice-ml"
 version = "0.4.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-ML?branch=main#c2e6ddfac47e5cb43841611523c3ffa4809f9044"
+source = "git+https://github.com/ext-sakamoro/ALICE-ML?branch=main#9435d53b127c31f849a1d746f45f18f23976ac61"
 dependencies = [
  "alice-det-math",
  "libm",
