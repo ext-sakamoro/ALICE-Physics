@@ -67,6 +67,7 @@
 //! | `CLTH` | `0x434c_5448` | `cloth_participant::ClothParticipant` |
 //! | `FILM` | `0x4649_4c4d` | `water_film::WaterFilm` |
 //! | `SMOK` | `0x534d_4f4b` | `smoke_plume::SmokePlume` |
+//! | `SPRY` | `0x5350_5259` | `water_spray::WaterSpray` |
 //!
 //! # Coupling through ports
 //!

@@ -1,0 +1,811 @@
+//! # MODEL
+//!
+//! - **Equations**: water leaving a [`crate::water_film::WaterFilm`] over an open edge
+//!   (a free overfall) leaves as a nappe. Its volume per face and substep `V = e·Q·l²`
+//!   (`e` quanta of depth `Q = 2⁻³²` m over a cell of side `l`) gives the discharge per unit
+//!   width `q = e·Q·l / h` over a substep `h` ([`brink_state`]). The critical depth is
+//!   `h_c = (q²/g)^{1/3}` ([`cbrt`]) and the depth at the brink of a free overfall from a
+//!   horizontal channel is `h_b = 0.715·h_c` (Rouse, "Discharge characteristics of the free
+//!   overfall", Civil Engineering 6(4), 1936; [`brink_depth_ratio`]), so the nappe leaves at
+//!   `u_b = q / h_b` horizontally along the face's outward normal, its centre at
+//!   `bed + h_b/2` (`WaterSpray::emit_parcel`). Each face's water of one substep is one
+//!   parcel: droplets of diameter `d` carrying the parcel's whole quanta. A parcel moves
+//!   under gravity and quadratic air drag `a = g − k|v|v` with `k = 3 ρ_a C_d / (4 ρ_w d)`
+//!   ([`SprayConfig::drag_constant`]), stepped semi-implicitly
+//!   `v₁ = (v₀ + g h) / (1 + k|v₀| h)`, `x₁ = x₀ + (v₀ + v₁) h / 2` ([`advance_parcel`]).
+//!   Without drag (`k = 0`) this is the exact parabola `x₁ = x₀ + v₀h + g h²/2`; with drag
+//!   its fixed point is the terminal speed `v_t = √(g/k)` exactly. A parcel lands at the
+//!   end of the substep in which its height is at or below the water surface `b + h` of the
+//!   target film cell under it (`WaterSpray::land_or_keep`); its quanta go to that cell
+//!   through the target's land port. A parcel below the declared floor is booked to the
+//!   floor, one outside the declared box is booked as escaped (`WaterSpray::outside`).
+//! - **Units**: SI. Lengths m, time s, speeds m/s, `g` m/s² (positive, acting along −y),
+//!   densities kg/m³, `d` m, `C_d` dimensionless. Volume travels as whole depth quanta of
+//!   the films' common cell; positions and velocities are [`Fix128`].
+//! - **Conservation**: water is conserved exactly, as integers: every quantum that leaves a
+//!   film over an open edge enters one parcel; a parcel's quanta go whole to one film cell,
+//!   the floor or the escaped count. The ledger `emitted = airborne + landed + floor +
+//!   escaped` holds to the last quantum ([`SprayLedger::airborne`], checked on every
+//!   restore in [`WaterSpray::check_state`]). Momentum is not exchanged with the air (the
+//!   air is still; drag removes the parcel's momentum and kinetic energy) nor with the film
+//!   on landing (the film takes the volume, not the momentum).
+//! - **Range of validity**: the brink ratio holds for a free overfall with a subcritical
+//!   approach on a horizontal or mild bed (approach Froude number below 1), the regime the
+//!   film hands over (critical flow or a weir at the edge). Parcels do not interact (dilute
+//!   spray). All films the spray reads or writes must share one cell size, so a quantum
+//!   keeps its volume ([`WaterSpray::new`] refuses another); a non-integer or negative
+//!   emission is refused ([`ParticipantFault::InvalidState`]); a parcel speed past
+//!   [`MAX_SPEED`] is [`ParticipantFault::OutOfRange`].
+//! - **Approximations**: the nappe is a set of ballistic parcels, not a coherent sheet (no
+//!   surface tension, no break-up law, no aeration); a parcel's droplets share one
+//!   diameter; the air is still; a landing is detected at the end of the substep, so the
+//!   landing point lies up to one substep of travel past the crossing; the surface read is
+//!   the target's as committed at the end of the previous substep ([`WaterSpray::substep`]).
+//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused`
+//! - **Tiers**: L0 only.
+
+use crate::det_hash::DetHasher;
+use crate::math::Fix128;
+use crate::water_film::{quanta_to_metres, FilmEdgeFace, FilmSprayPorts, WaterFilm};
+use crate::world_participant::{
+    ObservationSink, Participant, ParticipantFault, ParticipantKind, Port, StateError, StepRule,
+    SubstepCtx,
+};
+use core::hash::Hasher;
+
+#[cfg(not(feature = "std"))]
+use alloc::vec::Vec;
+
+/// Snapshot tag of [`WaterSpray`]: the ASCII code `SPRY`, big endian.
+pub const WATER_SPRAY_PARTICIPANT_KIND: ParticipantKind =
+    ParticipantKind::new(u32::from_be_bytes(*b"SPRY"));
+
+/// Observation channel: airborne water volume (m³).
+pub const WATER_SPRAY_OBS_AIRBORNE: u32 = 0;
+/// Observation channel: number of airborne parcels.
+pub const WATER_SPRAY_OBS_PARCELS: u32 = 1;
+/// Observation channel: water landed on films so far (m³).
+pub const WATER_SPRAY_OBS_LANDED: u32 = 2;
+
+/// Fastest parcel speed accepted (m/s); beyond it the step is out of range.
+pub const MAX_SPEED: i64 = 1000;
+
+/// Brink depth over critical depth of a free overfall, `h_b / h_c = 0.715` (Rouse 1936).
+#[must_use]
+pub fn brink_depth_ratio() -> Fix128 {
+    Fix128::from_ratio(715, 1000)
+}
+
+const STATE_VERSION: u32 = 1;
+// version, config digest, steps, ledger (4), parcel count
+const HEADER_LEN: usize = 4 + 8 + 8 + 8 * 4 + 4;
+// position (3), velocity (3), quanta
+const PER_PARCEL: usize = 16 * 6 + 8;
+
+/// A film the spray takes water from: its edge faces and the ports it writes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpraySource {
+    ports: FilmSprayPorts,
+    grid: Grid,
+    edges: Vec<FilmEdgeFace>,
+}
+
+impl SpraySource {
+    /// The source `film`, coupled through `ports` (the ones given to
+    /// [`WaterFilm::with_spray_ports`]).
+    #[must_use]
+    pub fn from_film(film: &WaterFilm, ports: FilmSprayPorts) -> Self {
+        Self {
+            ports,
+            grid: Grid::of(film),
+            edges: film.edge_faces(),
+        }
+    }
+}
+
+/// A film the spray lands on: its grid and the ports it reads and writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SprayTarget {
+    ports: FilmSprayPorts,
+    grid: Grid,
+}
+
+impl SprayTarget {
+    /// The target `film`, coupled through `ports`.
+    #[must_use]
+    pub fn from_film(film: &WaterFilm, ports: FilmSprayPorts) -> Self {
+        Self {
+            ports,
+            grid: Grid::of(film),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Grid {
+    cell: Fix128,
+    origin_x: Fix128,
+    origin_z: Fix128,
+    nx: usize,
+    nz: usize,
+}
+
+impl Grid {
+    fn of(film: &WaterFilm) -> Self {
+        let ((cell, origin_x, origin_z), (nx, nz)) = film.grid();
+        Self {
+            cell,
+            origin_x,
+            origin_z,
+            nx,
+            nz,
+        }
+    }
+
+    fn cell_under(&self, x: Fix128, z: Fix128) -> Option<usize> {
+        let fi = ((x - self.origin_x) / self.cell).floor();
+        let fk = ((z - self.origin_z) / self.cell).floor();
+        if fi.is_negative() || fk.is_negative() {
+            return None;
+        }
+        let (i, k) = (fi.hi as usize, fk.hi as usize);
+        (i < self.nx && k < self.nz).then_some(i + k * self.nx)
+    }
+
+    fn centre(&self, c: usize) -> (Fix128, Fix128) {
+        let (i, k) = (c % self.nx, c / self.nx);
+        let half = self.cell.half();
+        (
+            self.origin_x + self.cell * Fix128::from_int(i as i64) + half,
+            self.origin_z + self.cell * Fix128::from_int(k as i64) + half,
+        )
+    }
+
+    fn hash_into(&self, h: &mut DetHasher) {
+        for f in [self.cell, self.origin_x, self.origin_z] {
+            h.write_i64(f.hi);
+            h.write_u64(f.lo);
+        }
+        h.write_u64(self.nx as u64);
+        h.write_u64(self.nz as u64);
+    }
+}
+
+/// The air and droplet properties and the bounds of the spray. Start from
+/// [`SprayConfig::water_in_air`]; [`WaterSpray::new`] checks every field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SprayConfig {
+    /// Gravity (m/s², positive, acting along −y).
+    pub gravity: Fix128,
+    /// Droplet diameter `d` (m); drag needs it positive.
+    pub droplet_diameter: Fix128,
+    /// Drag coefficient `C_d` of a droplet (0 turns drag off).
+    pub drag_coefficient: Fix128,
+    /// Air density `ρ_a` (kg/m³).
+    pub air_density: Fix128,
+    /// Water density `ρ_w` (kg/m³).
+    pub water_density: Fix128,
+    /// Height below which a parcel is booked to the floor (m).
+    pub floor_y: Fix128,
+    /// Lower corner of the box outside which a parcel is booked as escaped.
+    pub bounds_min: [Fix128; 3],
+    /// Upper corner of that box.
+    pub bounds_max: [Fix128; 3],
+}
+
+impl SprayConfig {
+    /// Water droplets of diameter `d` in air at 20 °C (`ρ_a = 1.204`, `ρ_w = 998.2`,
+    /// `C_d = 0.47` of a sphere at high Reynolds number), standard gravity, the floor and
+    /// the box given.
+    #[must_use]
+    pub fn water_in_air(
+        d: Fix128,
+        floor_y: Fix128,
+        bounds_min: [Fix128; 3],
+        bounds_max: [Fix128; 3],
+    ) -> Self {
+        Self {
+            gravity: Fix128::from_ratio(980_665, 100_000),
+            droplet_diameter: d,
+            drag_coefficient: Fix128::from_ratio(47, 100),
+            air_density: Fix128::from_ratio(1204, 1000),
+            water_density: Fix128::from_ratio(9982, 10),
+            floor_y,
+            bounds_min,
+            bounds_max,
+        }
+    }
+
+    /// `k = 3 ρ_a C_d / (4 ρ_w d)` (1/m), the drag of `a = g − k|v|v`; 0 when `C_d = 0`.
+    #[must_use]
+    pub fn drag_constant(&self) -> Fix128 {
+        if self.drag_coefficient.is_zero() {
+            return Fix128::ZERO;
+        }
+        Fix128::from_int(3) * self.air_density * self.drag_coefficient
+            / (Fix128::from_int(4) * self.water_density * self.droplet_diameter)
+    }
+
+    fn valid(&self) -> bool {
+        self.gravity > Fix128::ZERO
+            && !self.drag_coefficient.is_negative()
+            && (self.drag_coefficient.is_zero()
+                || (self.droplet_diameter > Fix128::ZERO
+                    && self.air_density > Fix128::ZERO
+                    && self.water_density > Fix128::ZERO))
+            && (0..3).all(|a| self.bounds_min[a] < self.bounds_max[a])
+    }
+
+    fn hash_into(&self, h: &mut DetHasher) {
+        let mut put = |f: Fix128| {
+            h.write_i64(f.hi);
+            h.write_u64(f.lo);
+        };
+        for f in [
+            self.gravity,
+            self.droplet_diameter,
+            self.drag_coefficient,
+            self.air_density,
+            self.water_density,
+            self.floor_y,
+        ] {
+            put(f);
+        }
+        for f in self.bounds_min.iter().chain(&self.bounds_max) {
+            put(*f);
+        }
+    }
+}
+
+/// Why a spray could not be built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SprayBuildError {
+    /// A config value is out of range (gravity not positive, negative drag, drag without a
+    /// positive diameter or densities, an empty box).
+    BadConfig,
+    /// No source, or no source with an open edge.
+    NoSource,
+    /// Two films with different cell sizes (a quantum would change its volume).
+    CellMismatch,
+}
+
+/// Where the spray's water is, in quanta.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SprayLedger {
+    /// Taken from the films' edges (and [`WaterSpray::launch`]).
+    pub emitted: i64,
+    /// Given to film cells.
+    pub landed: i64,
+    /// Fallen below the floor.
+    pub floor: i64,
+    /// Left the box.
+    pub escaped: i64,
+}
+
+impl SprayLedger {
+    /// `emitted − landed − floor − escaped`: what the airborne parcels must hold.
+    #[must_use]
+    pub fn airborne(&self) -> i64 {
+        self.emitted - self.landed - self.floor - self.escaped
+    }
+}
+
+/// One parcel of droplets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parcel {
+    /// Position (m).
+    pub pos: [Fix128; 3],
+    /// Velocity (m/s).
+    pub vel: [Fix128; 3],
+    /// Water carried (depth quanta of the common cell).
+    pub quanta: i64,
+}
+
+/// The state of a nappe at its brink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BrinkState {
+    /// Discharge per unit width `q = e·Q·l / h` (m²/s).
+    pub q: Fix128,
+    /// Critical depth `h_c = (q²/g)^{1/3}` (m).
+    pub critical_depth: Fix128,
+    /// Brink depth `h_b = 0.715 h_c` (m).
+    pub brink_depth: Fix128,
+    /// Brink speed `u_b = q / h_b` (m/s).
+    pub speed: Fix128,
+}
+
+/// The brink of `e` quanta leaving one face of side `cell` over a substep `h` under
+/// gravity `g`, or `None` for `e ≤ 0`, a non-positive `h`, `cell` or `g`, or overflow.
+#[must_use]
+pub fn brink_state(e: i64, cell: Fix128, h: Fix128, g: Fix128) -> Option<BrinkState> {
+    if e <= 0 || h <= Fix128::ZERO || cell <= Fix128::ZERO || g <= Fix128::ZERO {
+        return None;
+    }
+    let q = quanta_to_metres(e).checked_mul(cell)?.checked_div(h)?;
+    // h_c = (q²/g)^{1/3} as cbrt(q)² / cbrt(g): q² of a thin film is near the 2⁻⁶⁴ ulp
+    // (q ≈ 10⁻⁷ m²/s gives q² ≈ 10⁻¹⁴), the roots keep the full relative precision
+    let cq = cbrt(q)?;
+    let critical_depth = cq.checked_mul(cq)?.checked_div(cbrt(g)?)?;
+    let brink_depth = critical_depth.checked_mul(brink_depth_ratio())?;
+    if brink_depth <= Fix128::ZERO {
+        return None;
+    }
+    Some(BrinkState {
+        q,
+        critical_depth,
+        brink_depth,
+        speed: q.checked_div(brink_depth)?,
+    })
+}
+
+/// The real cube root of `a ≥ 0` in [`Fix128`]: Newton's iteration
+/// `x ← (2x + a/x²)/3` from above (`max(a, 1)` is at or above the root), stopped at the
+/// first step that does not decrease, then raised by one ulp at a time while the raised
+/// value still cubes to at most `a` (so a cube of a [`Fix128`] returns its root exactly);
+/// `None` for a negative `a` or overflow.
+#[must_use]
+pub fn cbrt(a: Fix128) -> Option<Fix128> {
+    if a.is_negative() {
+        return None;
+    }
+    if a.is_zero() {
+        return Some(Fix128::ZERO);
+    }
+    let three = Fix128::from_int(3);
+    let mut x = if a > Fix128::ONE { a } else { Fix128::ONE };
+    // from above, Newton for x³ − a decreases monotonically to the root; 256 steps cover the
+    // 2⁶⁴ range of the start (each step at least divides the excess by 3/2)
+    for _ in 0..256 {
+        let next = (x + x + a.checked_div(x.checked_mul(x)?)?) / three;
+        if next >= x {
+            break;
+        }
+        x = next;
+    }
+    // the truncating division can leave the iterate one ulp under the root; step up while
+    // the next value still cubes to at most `a` (exact cubes then return their root)
+    let ulp = Fix128::from_raw(0, 1);
+    while let Some(up) = x.checked_add(ulp) {
+        match up.checked_mul(up).and_then(|u2| u2.checked_mul(up)) {
+            Some(c) if c <= a => x = up,
+            _ => break,
+        }
+    }
+    Some(x)
+}
+
+/// One substep `h` of a parcel under gravity `g` (along −y) and drag `k`:
+/// `v₁ = (v₀ + g h)/(1 + k|v₀| h)`, `x₁ = x₀ + (v₀ + v₁) h/2`; `None` on overflow.
+#[must_use]
+pub fn advance_parcel(p: &Parcel, h: Fix128, g: Fix128, k: Fix128) -> Option<Parcel> {
+    let accel = [Fix128::ZERO, -g, Fix128::ZERO];
+    let denom = if k.is_zero() {
+        Fix128::ONE
+    } else {
+        let s2 = p.vel[0]
+            .checked_mul(p.vel[0])?
+            .checked_add(p.vel[1].checked_mul(p.vel[1])?)?
+            .checked_add(p.vel[2].checked_mul(p.vel[2])?)?;
+        Fix128::ONE.checked_add(k.checked_mul(s2.sqrt())?.checked_mul(h)?)?
+    };
+    let mut out = *p;
+    for (a, acc) in accel.iter().enumerate() {
+        let v1 = p.vel[a].checked_add(acc.checked_mul(h)?)?;
+        let v1 = if k.is_zero() {
+            v1
+        } else {
+            v1.checked_div(denom)?
+        };
+        out.vel[a] = v1;
+        out.pos[a] = p.pos[a].checked_add(p.vel[a].checked_add(v1)?.half().checked_mul(h)?)?;
+    }
+    Some(out)
+}
+
+/// Spray from the open edges of water films, as a world participant.
+///
+/// Built from [`SpraySource`]s (films whose edge water becomes parcels) and
+/// [`SprayTarget`]s (films the parcels land on, tried in order); the world must declare
+/// each film's [`FilmSprayPorts`] fields. The payload holds the steps, the ledger and every
+/// parcel; [`Participant::check_state`] refuses another version or config digest, a
+/// length that does not match the parcel count, a parcel with no water, or a ledger whose
+/// airborne water is not the parcels' sum ([`StateError::InvalidValue`]).
+#[derive(Clone, Debug)]
+pub struct WaterSpray {
+    config: SprayConfig,
+    sources: Vec<SpraySource>,
+    targets: Vec<SprayTarget>,
+    ports: Vec<Port>,
+    digest: u64,
+    drag: Fix128,
+    steps: u64,
+    ledger: SprayLedger,
+    parcels: Vec<Parcel>,
+    reverse: bool,
+}
+
+impl WaterSpray {
+    /// A spray with no parcels.
+    ///
+    /// # Errors
+    ///
+    /// [`SprayBuildError::BadConfig`], [`SprayBuildError::NoSource`] or
+    /// [`SprayBuildError::CellMismatch`].
+    pub fn new(
+        config: SprayConfig,
+        sources: Vec<SpraySource>,
+        targets: Vec<SprayTarget>,
+    ) -> Result<Self, SprayBuildError> {
+        if !config.valid() {
+            return Err(SprayBuildError::BadConfig);
+        }
+        if sources.iter().all(|s| s.edges.is_empty()) {
+            return Err(SprayBuildError::NoSource);
+        }
+        let cell = sources[0].grid.cell;
+        if sources
+            .iter()
+            .map(|s| s.grid.cell)
+            .chain(targets.iter().map(|t| t.grid.cell))
+            .any(|c| c != cell)
+        {
+            return Err(SprayBuildError::CellMismatch);
+        }
+        let mut ports: Vec<Port> = Vec::new();
+        let mut add = |p: Port| {
+            if !ports.contains(&p) {
+                ports.push(p);
+            }
+        };
+        for s in &sources {
+            add(Port::reads_committed(s.ports.emit));
+            add(Port::reads_committed(s.ports.surface));
+        }
+        for t in &targets {
+            add(Port::reads_committed(t.ports.surface));
+            add(Port::writes(t.ports.land));
+        }
+        let mut h = DetHasher::default();
+        config.hash_into(&mut h);
+        for s in &sources {
+            h.write_u32(s.ports.emit.get());
+            h.write_u32(s.ports.surface.get());
+            s.grid.hash_into(&mut h);
+            h.write_u64(s.edges.len() as u64);
+        }
+        for t in &targets {
+            h.write_u32(t.ports.surface.get());
+            h.write_u32(t.ports.land.get());
+            t.grid.hash_into(&mut h);
+        }
+        Ok(Self {
+            drag: config.drag_constant(),
+            config,
+            sources,
+            targets,
+            ports,
+            digest: h.finish(),
+            steps: 0,
+            ledger: SprayLedger::default(),
+            parcels: Vec::new(),
+            reverse: false,
+        })
+    }
+
+    /// The airborne parcels.
+    #[must_use]
+    pub fn parcels(&self) -> &[Parcel] {
+        &self.parcels
+    }
+
+    /// The ledger.
+    #[must_use]
+    pub fn ledger(&self) -> SprayLedger {
+        self.ledger
+    }
+
+    /// The drag constant `k` (1/m).
+    #[must_use]
+    pub fn drag_constant(&self) -> Fix128 {
+        self.drag
+    }
+
+    /// Visit the parcels in reverse order (a check of order independence; the state is
+    /// the same).
+    pub fn set_reverse_order(&mut self, reverse: bool) {
+        self.reverse = reverse;
+    }
+
+    /// Add a parcel directly (a scripted source); its quanta count as emitted. `false`
+    /// (nothing added) for a parcel without water.
+    pub fn launch(&mut self, parcel: Parcel) -> bool {
+        if parcel.quanta <= 0 {
+            return false;
+        }
+        self.ledger.emitted += parcel.quanta;
+        self.parcels.push(parcel);
+        true
+    }
+
+    /// The parcel for `e` quanta leaving edge face `edge` of a source, the bed of its cell
+    /// at `bed` quanta, over a substep `h`.
+    fn emit_parcel(
+        &self,
+        grid: &Grid,
+        edge: &FilmEdgeFace,
+        bed: i64,
+        e: i64,
+        h: Fix128,
+    ) -> Option<Parcel> {
+        let b = brink_state(e, grid.cell, h, self.config.gravity)?;
+        let (cx, cz) = grid.centre(edge.cell);
+        let half = grid.cell.half();
+        let dx = Fix128::from_int(i64::from(edge.dx));
+        let dz = Fix128::from_int(i64::from(edge.dz));
+        Some(Parcel {
+            pos: [
+                cx + dx * half,
+                quanta_to_metres(bed) + b.brink_depth.half(),
+                cz + dz * half,
+            ],
+            vel: [dx * b.speed, Fix128::ZERO, dz * b.speed],
+            quanta: e,
+        })
+    }
+
+    /// Where a stepped parcel lands: `Some((target, cell))` when it is at or below the water
+    /// surface of a target cell under it (targets in order), `None` to keep it.
+    fn land_or_keep(&self, p: &Parcel, surfaces: &[&[Fix128]]) -> Option<(usize, usize)> {
+        for (ti, t) in self.targets.iter().enumerate() {
+            if let Some(c) = t.grid.cell_under(p.pos[0], p.pos[2]) {
+                let s = surfaces[ti];
+                let eta = s[2 * c].hi + s[2 * c + 1].hi;
+                if p.pos[1] <= quanta_to_metres(eta) {
+                    return Some((ti, c));
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether a parcel is outside the declared box.
+    fn outside(&self, p: &Parcel) -> bool {
+        (0..3).any(|a| p.pos[a] < self.config.bounds_min[a] || p.pos[a] > self.config.bounds_max[a])
+    }
+
+    /// The state length of this spray now (header and parcels).
+    #[must_use]
+    pub fn payload_len(&self) -> usize {
+        HEADER_LEN + PER_PARCEL * self.parcels.len()
+    }
+}
+
+fn whole(v: Fix128) -> Option<i64> {
+    (v.lo == 0 && v.hi >= 0).then_some(v.hi)
+}
+
+impl Participant for WaterSpray {
+    fn kind(&self) -> ParticipantKind {
+        WATER_SPRAY_PARTICIPANT_KIND
+    }
+
+    fn step_rule(&self) -> StepRule {
+        StepRule::FollowSubstep
+    }
+
+    fn ports(&self) -> &[Port] {
+        &self.ports
+    }
+
+    /// (1) the edge water the sources committed last substep becomes parcels, source by
+    /// source and face by face; (2) every parcel flies one substep; (3) it lands on the
+    /// first target whose surface (committed last substep) it is at or below, falls to the
+    /// floor, escapes the box, or flies on. Nothing changes on an error.
+    fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
+        let bad = |_| ParticipantFault::InvalidState;
+        let mut parcels = self.parcels.clone();
+        let mut ledger = self.ledger;
+        for s in &self.sources {
+            let emit = ctx.field(s.ports.emit).map_err(bad)?;
+            let surface = ctx.field(s.ports.surface).map_err(bad)?;
+            if emit.len() != s.edges.len() || surface.len() != 2 * s.grid.nx * s.grid.nz {
+                return Err(ParticipantFault::InvalidState);
+            }
+            for (edge, v) in s.edges.iter().zip(emit) {
+                let e = whole(*v).ok_or(ParticipantFault::InvalidState)?;
+                if e == 0 {
+                    continue;
+                }
+                let bed = surface[2 * edge.cell].hi;
+                let p = self
+                    .emit_parcel(&s.grid, edge, bed, e, h)
+                    .ok_or(ParticipantFault::OutOfRange)?;
+                ledger.emitted += e;
+                parcels.push(p);
+            }
+        }
+        let surfaces: Vec<&[Fix128]> = self
+            .targets
+            .iter()
+            .map(|t| ctx.field(t.ports.surface))
+            .collect::<Result<_, _>>()
+            .map_err(bad)?;
+        for (t, s) in self.targets.iter().zip(&surfaces) {
+            if s.len() != 2 * t.grid.nx * t.grid.nz {
+                return Err(ParticipantFault::InvalidState);
+            }
+        }
+        let max = Fix128::from_int(MAX_SPEED);
+        let mut landed: Vec<Vec<i64>> = self
+            .targets
+            .iter()
+            .map(|t| vec_zeros(t.grid.nx * t.grid.nz))
+            .collect();
+        let mut keep: Vec<Option<Parcel>> = Vec::with_capacity(parcels.len());
+        keep.resize(parcels.len(), None);
+        let n = parcels.len();
+        for j in 0..n {
+            let i = if self.reverse { n - 1 - j } else { j };
+            let p = advance_parcel(&parcels[i], h, self.config.gravity, self.drag)
+                .ok_or(ParticipantFault::OutOfRange)?;
+            if p.vel.iter().any(|v| v.abs() > max) {
+                return Err(ParticipantFault::OutOfRange);
+            }
+            if let Some((ti, c)) = self.land_or_keep(&p, &surfaces) {
+                landed[ti][c] += p.quanta;
+                ledger.landed += p.quanta;
+            } else if p.pos[1] < self.config.floor_y {
+                ledger.floor += p.quanta;
+            } else if self.outside(&p) {
+                ledger.escaped += p.quanta;
+            } else {
+                keep[i] = Some(p);
+            }
+        }
+        for (t, l) in self.targets.iter().zip(&landed) {
+            let stage = ctx.stage_field(t.ports.land).map_err(bad)?;
+            if stage.len() != l.len() {
+                return Err(ParticipantFault::InvalidState);
+            }
+            for (slot, q) in stage.iter_mut().zip(l) {
+                if *q != 0 {
+                    *slot = *slot + Fix128::from_int(*q);
+                }
+            }
+        }
+        parcels.clear();
+        self.parcels = keep.into_iter().flatten().collect();
+        self.ledger = ledger;
+        self.steps += 1;
+        Ok(())
+    }
+
+    fn observe(&self, out: &mut ObservationSink) {
+        let area = self.sources[0].grid.cell * self.sources[0].grid.cell;
+        out.push(
+            WATER_SPRAY_OBS_AIRBORNE,
+            quanta_to_metres(self.ledger.airborne()) * area,
+        );
+        out.push(
+            WATER_SPRAY_OBS_PARCELS,
+            Fix128::from_int(self.parcels.len() as i64),
+        );
+        out.push(
+            WATER_SPRAY_OBS_LANDED,
+            quanta_to_metres(self.ledger.landed) * area,
+        );
+    }
+
+    fn write_state(&self, out: &mut Vec<u8>) {
+        out.extend_from_slice(&STATE_VERSION.to_le_bytes());
+        out.extend_from_slice(&self.digest.to_le_bytes());
+        out.extend_from_slice(&self.steps.to_le_bytes());
+        for v in [
+            self.ledger.emitted,
+            self.ledger.landed,
+            self.ledger.floor,
+            self.ledger.escaped,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&(self.parcels.len() as u32).to_le_bytes());
+        for p in &self.parcels {
+            for f in p.pos.iter().chain(&p.vel) {
+                out.extend_from_slice(&f.hi.to_le_bytes());
+                out.extend_from_slice(&f.lo.to_le_bytes());
+            }
+            out.extend_from_slice(&p.quanta.to_le_bytes());
+        }
+    }
+
+    fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
+        if bytes.len() < HEADER_LEN {
+            return Err(StateError::Length {
+                expected: HEADER_LEN,
+                found: bytes.len(),
+            });
+        }
+        let n = u32_at(bytes, HEADER_LEN - 4) as usize;
+        let expected = HEADER_LEN + PER_PARCEL * n;
+        if bytes.len() != expected {
+            return Err(StateError::Length {
+                expected,
+                found: bytes.len(),
+            });
+        }
+        if u32_at(bytes, 0) != STATE_VERSION || u64_at(bytes, 4) != self.digest {
+            return Err(StateError::InvalidValue);
+        }
+        let ledger = ledger_at(bytes);
+        let mut sum = 0i128;
+        for i in 0..n {
+            let q = i64_at(bytes, HEADER_LEN + i * PER_PARCEL + 96);
+            if q <= 0 {
+                return Err(StateError::InvalidValue);
+            }
+            sum += i128::from(q);
+        }
+        if [ledger.landed, ledger.floor, ledger.escaped]
+            .iter()
+            .any(|v| *v < 0)
+            || sum != i128::from(ledger.airborne())
+        {
+            return Err(StateError::InvalidValue);
+        }
+        Ok(())
+    }
+
+    fn read_state(&mut self, bytes: &[u8]) {
+        self.steps = u64_at(bytes, 12);
+        self.ledger = ledger_at(bytes);
+        let n = u32_at(bytes, HEADER_LEN - 4) as usize;
+        self.parcels = (0..n)
+            .map(|i| {
+                let at = HEADER_LEN + i * PER_PARCEL;
+                let f = |j: usize| fix_at(bytes, at + 16 * j);
+                Parcel {
+                    pos: [f(0), f(1), f(2)],
+                    vel: [f(3), f(4), f(5)],
+                    quanta: i64_at(bytes, at + 96),
+                }
+            })
+            .collect();
+    }
+}
+
+fn vec_zeros(n: usize) -> Vec<i64> {
+    core::iter::repeat_n(0, n).collect()
+}
+
+fn ledger_at(bytes: &[u8]) -> SprayLedger {
+    SprayLedger {
+        emitted: i64_at(bytes, 20),
+        landed: i64_at(bytes, 28),
+        floor: i64_at(bytes, 36),
+        escaped: i64_at(bytes, 44),
+    }
+}
+
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    let mut x = [0u8; 4];
+    x.copy_from_slice(&b[at..at + 4]);
+    u32::from_le_bytes(x)
+}
+fn u64_at(b: &[u8], at: usize) -> u64 {
+    let mut x = [0u8; 8];
+    x.copy_from_slice(&b[at..at + 8]);
+    u64::from_le_bytes(x)
+}
+fn i64_at(b: &[u8], at: usize) -> i64 {
+    u64_at(b, at) as i64
+}
+fn fix_at(b: &[u8], at: usize) -> Fix128 {
+    Fix128::from_raw(i64_at(b, at), u64_at(b, at + 8))
+}
+
+// The spray's oracles compile as lib tests too, so its lines count in the `--lib` coverage
+// (the same file runs as the integration test `analytic_water_spray`).
+#[cfg(test)]
+#[path = "../tests/analytic_water_spray.rs"]
+mod analytic_water_spray_oracle;
