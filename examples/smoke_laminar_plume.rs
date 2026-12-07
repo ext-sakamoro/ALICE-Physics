@@ -26,8 +26,10 @@
 //! fastest centreline speed, in whole seconds), at each of the last transit's seconds (an
 //! outflow passing through the band while the box fills does not stay), and it
 //! lasts 8 s; a window over which the outflow was not steady after all is dropped and the rule
-//! looks for the next start, and the run fails when no steady window ends within the given maximum
-//! time.
+//! looks for the next start. When no steady window starts in time, the last window of the run is
+//! averaged anyway and the run fails with every condition the scene does not meet (the reach and
+//! the far field are reported alongside the outflow that never became steady), so a scene outside
+//! the closed form's range says why, not only which check it met first.
 //!
 //! It is long (minutes at 10 mm, hours at 5 mm), so it saves a checkpoint (the plume's state, the
 //! outflow history and the window sums so far) every 2 s of simulated time and resumes from it.
@@ -74,7 +76,8 @@ struct Window {
     hist: Vec<(i64, i64)>,
     hist_from: u64,
     /// The step at which the window starts (0 while not yet found), and the span (s) its
-    /// steady rule used.
+    /// steady rule used; a span of 0 with a start is the trailing window of a run whose outflow
+    /// never became steady (it is averaged only to report the scene's other conditions).
     start: u64,
     span: u64,
     samples: u64,
@@ -387,6 +390,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
             }
         }
+        if win.start == 0 && total > window_steps && n == total - window_steps {
+            // no steady start in time: average the last window anyway, so the run reports every
+            // condition of the closed form the scene fails (the reach and the far field as well
+            // as the outflow), not only the first one it met
+            win.start = n;
+            win.span = 0;
+            win.out0 = plume.outflow().heat_left;
+            win.added0 = plume.ledger().heat_added;
+            println!(
+                "no steady window by {:.1} s: the last {WINDOW_S} s are averaged to report the \
+                 scene's other conditions",
+                n as f64 / per_second as f64
+            );
+        }
         if win.start > 0 && n > win.start {
             win.samples += 1;
             let f = plume.heat();
@@ -408,7 +425,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 win.w[j] += w;
             }
         }
-        if window_done(&win, n) {
+        if window_done(&win, n) && win.span > 0 {
             let out = (plume.outflow().heat_left - win.out0) as f64;
             let added = (plume.ledger().heat_added - win.added0) as f64;
             let ratio = out / added.max(1.0);
@@ -446,11 +463,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(plume.soot_held_expected()),
         "soot ledger"
     );
+    // a window that does not end in time (a resumed run past it); a trailing window always ends
+    let never_steady = win.span == 0;
     if win.start == 0 {
         return Err(format!(
-            "scene invalid: outflow never steady: the heat leaving did not stay within \
-             {STEADY_TOLERANCE} of the heat added for a transit of the box, and a whole window, by \
-             {seconds} s"
+            "scene invalid: outflow never steady by {seconds} s (shorter than one window)"
         )
         .into());
     }
@@ -556,6 +573,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let steady = out / added.max(1.0);
     if !open {
         invalid.push("outflow: the top is closed, so the box fills".into());
+    } else if never_steady {
+        invalid.push(format!(
+            "outflow never steady: the heat leaving did not stay within {STEADY_TOLERANCE} of the \
+             heat added for a transit of the box, and a whole window, by {seconds} s (out / added \
+             {steady:.4} over the last {WINDOW_S} s)"
+        ));
     } else if steady.is_nan() || (steady - 1.0).abs() > STEADY_TOLERANCE {
         invalid.push(format!(
             "outflow not steady: out / added {steady:.4} over the window (within {STEADY_TOLERANCE})"
