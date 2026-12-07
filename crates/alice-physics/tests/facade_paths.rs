@@ -1705,8 +1705,10 @@ use alice_physics::water_film::FilmBed as _;
 use alice_physics::water_film::FilmBuildError as _;
 use alice_physics::water_film::FilmConfig as _;
 use alice_physics::water_film::FilmEdge as _;
+use alice_physics::water_film::FilmEdgeFace as _;
 use alice_physics::water_film::FilmLedger as _;
 use alice_physics::water_film::FilmScheme as _;
+use alice_physics::water_film::FilmSprayPorts as _;
 use alice_physics::water_film::FluxConstants as _;
 use alice_physics::water_film::WaterFilm as _;
 use alice_physics::water_film::DEPTH_QUANTUM_BITS as _;
@@ -1716,6 +1718,24 @@ use alice_physics::water_film::WATER_FILM_OBS_SUBCYCLES as _;
 use alice_physics::water_film::WATER_FILM_OBS_VOLUME as _;
 use alice_physics::water_film::WATER_FILM_OBS_WET_CELLS as _;
 use alice_physics::water_film::WATER_FILM_PARTICIPANT_KIND as _;
+use alice_physics::water_spray as _;
+use alice_physics::water_spray::advance_parcel as _;
+use alice_physics::water_spray::brink_depth_ratio as _;
+use alice_physics::water_spray::brink_state as _;
+use alice_physics::water_spray::cbrt as _;
+use alice_physics::water_spray::BrinkState as _;
+use alice_physics::water_spray::Parcel as _;
+use alice_physics::water_spray::SprayBuildError as _;
+use alice_physics::water_spray::SprayConfig as _;
+use alice_physics::water_spray::SprayLedger as _;
+use alice_physics::water_spray::SpraySource as _;
+use alice_physics::water_spray::SprayTarget as _;
+use alice_physics::water_spray::WaterSpray as _;
+use alice_physics::water_spray::MAX_SPEED as _;
+use alice_physics::water_spray::WATER_SPRAY_OBS_AIRBORNE as _;
+use alice_physics::water_spray::WATER_SPRAY_OBS_LANDED as _;
+use alice_physics::water_spray::WATER_SPRAY_OBS_PARCELS as _;
+use alice_physics::water_spray::WATER_SPRAY_PARTICIPANT_KIND as _;
 use alice_physics::wave_ship as _;
 use alice_physics::wave_ship::free_surface_elevation as _;
 use alice_physics::wave_ship::froude_krylov_vertical_n as _;
@@ -2024,7 +2044,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2006 paths, checked at compile time
+    // 2026 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

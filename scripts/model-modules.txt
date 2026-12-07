@@ -21,6 +21,7 @@ A	src/smoke_plume.rs
 A	src/surface_tension_csf.rs
 A	src/turbulence.rs
 A	src/water_film.rs
+A	src/water_spray.rs
 A	src/wave_ship.rs
 B	src/aeroelasticity.rs
 B	src/atmosphere.rs

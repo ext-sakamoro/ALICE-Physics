@@ -959,6 +959,7 @@ pub mod warp_risk;
 pub mod smoke_plume;
 // 窪みに溜まる・縁で溢れる・勾配を流れる・蒸発する薄い水の層 (体積は整数で厳密)
 pub mod water_film;
+pub mod water_spray;
 pub mod wave_ship;
 pub mod wind_zone;
 pub mod world_character;
