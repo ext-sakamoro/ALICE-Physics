@@ -433,11 +433,10 @@ fn sphere_capsule_toi_perpendicular_approach_matches_closed_form() {
     assert!((f(h.t) - 0.75).abs() < 1e-9);
 }
 
-/// Half-space vs two-sided plane: the sphere version is two-sided (a sphere
-/// behind the plane and moving away is a miss). A point-sized AABB in the same
-/// situation is reported as an impact at t = 0.
+/// The plane is two-sided for both: a sphere or a point box behind the plane and
+/// moving away is a miss (AUD-A-S2W2-012, resolved: the box takes its side from its
+/// centre at the start, as the sphere does).
 #[test]
-#[ignore = "known defect: AUD-A-S2W2-012: aabb_plane_toi treats the back side of the plane as solid (support distance <= 0 means impact at t = 0) while sphere_plane_toi is two-sided: a point box at y=-5 moving away from the plane y=0 returns Some(t=0), the radius-0 sphere returns None"]
 fn aabb_plane_toi_is_consistent_with_the_two_sided_sphere_version() {
     let p = v3(0.0, -5.0, 0.0);
     let n = v3(0.0, 1.0, 0.0);

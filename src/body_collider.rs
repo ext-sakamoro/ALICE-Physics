@@ -908,6 +908,7 @@ impl BodyCollider {
     /// A piece with flat faces is widened from its deepest point by
     /// [`face_manifold`] to the corners of the face it rests on. Feature numbers are `4 · piece + direction` (piece in the
     /// order [`Self::pieces`] gives them).
+    #[cfg(test)]
     pub(crate) fn static_manifold(
         &self,
         position: Vec3Fix,
