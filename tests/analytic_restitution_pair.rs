@@ -91,6 +91,9 @@ struct Outcome {
     deepest: f64,
     /// the continuous line of centres at the impact (unit, from left to right)
     line: [f64; 3],
+    /// how far the centre of mass is off `x₀ + v_cm t` across the motion (x and z: no
+    /// external force acts there), at the end of the run
+    centre_off: f64,
 }
 
 fn run(c: Case) -> Outcome {
@@ -133,6 +136,16 @@ fn run(c: Case) -> Outcome {
     let h = dt.to_f64();
     // gravity moves both alike: the relative velocity before the impact is the start's
     let before = (f3(w.bodies[a].velocity), f3(w.bodies[b].velocity));
+    let (ma, mb) = c.masses;
+    let centre = |w: &PhysicsWorld| {
+        let (pa, pb) = (f3(w.bodies[a].position), f3(w.bodies[b].position));
+        [(ma * pa[0] + mb * pb[0]) / (ma + mb), (ma * pa[2] + mb * pb[2]) / (ma + mb)]
+    };
+    let centre_0 = centre(&w);
+    let v_cm = [
+        (ma * before.0[0] + mb * before.1[0]) / (ma + mb),
+        (ma * before.0[2] + mb * before.1[2]) / (ma + mb),
+    ];
     let closing = c.speeds.0 - c.speeds.1;
     let steps = ((c.gap / closing) / h).ceil() as usize + 12;
     let mut deepest = 0.0f64;
@@ -151,6 +164,11 @@ fn run(c: Case) -> Outcome {
         strip(f3(w.bodies[b].velocity)),
     );
     let line = [reach / (2.0 * R), c.offset / (2.0 * R), 0.0];
+    let time = h * steps as f64;
+    let centre_1 = centre(&w);
+    let centre_off = (centre_1[0] - centre_0[0] - v_cm[0] * time)
+        .abs()
+        .max((centre_1[1] - centre_0[1] - v_cm[1] * time).abs());
     Outcome {
         before,
         after,
@@ -158,6 +176,7 @@ fn run(c: Case) -> Outcome {
         time: h * steps as f64,
         deepest,
         line,
+        centre_off,
     }
 }
 
@@ -227,6 +246,7 @@ fn judge(deep: bool, expected: usize) {
     let mut wrong = Vec::new();
     let (mut compared, mut worst_law, mut worst_momentum) = (0usize, 0.0f64, 0.0f64);
     let mut worst_turn = f64::NEG_INFINITY;
+    let mut worst_centre = 0.0f64;
     for c in &all {
         let o = run(*c);
         compared += 1;
@@ -235,6 +255,17 @@ fn judge(deep: bool, expected: usize) {
         let v2 = sub(o.after.1, o.after.0);
         let speed = norm(v);
         let mut why = Vec::new();
+        // the centre of mass moves on at the start's velocity: no external force acts across
+        // the motion, so an impact that waits for its substep must not hold it back (a body
+        // stopped short of the surface for the rest of the substep lags by up to `v_cm h`)
+        let centre_bound = 1.0e-9 * (1.0 + speed * o.time);
+        worst_centre = worst_centre.max(o.centre_off);
+        if o.centre_off > centre_bound {
+            why.push(format!(
+                "the centre of mass is {:.3e} off x0 + v_cm t (allowed {centre_bound:.1e})",
+                o.centre_off
+            ));
+        }
         // momentum of the pair
         let (ma, mb) = c.masses;
         let p = |x: ([f64; 3], [f64; 3])| {
@@ -338,7 +369,7 @@ fn judge(deep: bool, expected: usize) {
         }
     }
     println!(
-        "[pair] {compared} cases: worst law error {worst_law:.3e}, worst momentum change {worst_momentum:.3e}, earliest turn {worst_turn:.3e} before the surface"
+        "[pair] {compared} cases: worst law error {worst_law:.3e}, worst momentum change {worst_momentum:.3e}, earliest turn {worst_turn:.3e} before the surface, centre of mass off by {worst_centre:.3e}"
     );
     // smooth: head on and oblique; rough: head on (1920 in all, 32 of them in the test of
     // the pair first detected deep)
