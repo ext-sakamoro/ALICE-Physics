@@ -134,3 +134,38 @@ fn a_thin_body_that_crosses_the_plane_in_one_substep_ends_on_the_side_it_came_fr
     assert_eq!(compared, 6);
     assert!(wrong.is_empty(), "{} of {compared}:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// The sides are part of the rollback state: a world restored from a state
+/// saved while a thin body rests on the plane steps on as the world it was
+/// saved from, and the state holds one side entry per (body, plane) in contact.
+#[test]
+fn the_plane_sides_are_in_the_rollback_state() {
+    let h = 0.1;
+    let build = || {
+        let mut w = world(G, (1, 10), 1);
+        flat_box(&mut w, 0.02, 0.02);
+        w
+    };
+    let mut a = build();
+    for _ in 0..5 {
+        a.step(fx(h));
+    }
+    let saved = a.serialize_state();
+    let mut b = build();
+    assert!(b.deserialize_state(&saved), "the saved state reads back");
+    for _ in 0..10 {
+        a.step(fx(h));
+        b.step(fx(h));
+    }
+    assert_eq!(a.bodies[0].position, b.bodies[0].position);
+    assert_eq!(a.serialize_state(), b.serialize_state());
+    assert!(a.bodies[0].position.y.to_f64() > 0.0, "it rests in front");
+    // a side flag other than 0 / 1 is refused: the last 17 bytes before the
+    // impulses hold the one entry, its flag the last of them
+    let entry_end = saved.len() - 4; // the impulse count u32 follows (0 under XPBD)
+    assert_eq!(&saved[entry_end..], &0u32.to_le_bytes(), "no impulses under the default backend");
+    assert_eq!(saved[entry_end - 1], 1, "front");
+    let mut bad = saved.clone();
+    bad[entry_end - 1] = 2;
+    assert!(!build().deserialize_state(&bad), "a side flag of 2 is refused");
+}
