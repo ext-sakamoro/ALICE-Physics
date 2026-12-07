@@ -718,10 +718,12 @@ fn swing_digest(backend: SolverBackend) -> String {
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-const SWING_XPBD: &str = "593e081ff1e44be26821b480eaf38c6d857470f77701491c3f8a0b339f803d1a";
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+const SWING_XPBD: &str = "87330317793f2a4290033775381a3e100a550afd23b5c0cbe7504731de1bbf76";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-const SWING_TGS: &str = "e7bdf7b8d839a5248e27036750aadb72eec26b6d44daf0059af5b2542bb83c69";
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+const SWING_TGS: &str = "2091f31e341ccf313aa2c01d621c049c558380725beb705b20b507804288d9a6";
 
 /// golden (determinism): the world snapshot and the payload of the swing scene
 /// after 256 frames, for each backend, printed so the log shows the bits.

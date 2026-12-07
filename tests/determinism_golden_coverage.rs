@@ -382,6 +382,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "the_overflow_flag_scenes_have_their_pinned_sha256",
         "",
     ),
+    (
+        "static plane",
+        "determinism_static_plane.rs",
+        "static_plane_contacts_have_their_pinned_sha256",
+        "",
+    ),
 ];
 
 /// Required combinations pinned by a relation to another pinned combination:
@@ -469,6 +475,12 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     (
         "overflow flag",
         &["overflow_detected(", "set_sleep_skip("],
+        1,
+    ),
+    // bodies resting on and crossing a static plane (a sphere and shaped boxes)
+    (
+        "static plane",
+        &["StaticCollider::Plane(", "add_shaped_body("],
         1,
     ),
     // two distance constraints share a body (joints are solved the same way

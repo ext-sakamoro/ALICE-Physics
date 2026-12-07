@@ -10,13 +10,13 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd
+//! cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad
 //! ```
 //!
 //! # Entries
 //!
 //! [`PHYSICS_SEMANTICS_PINS`] has one entry per row of the `PINS` table of
-//! `tests/determinism_golden_coverage.rs` (24 rows), named by the
+//! `tests/determinism_golden_coverage.rs` (25 rows), named by the
 //! combination that row pins, with the SHA-256 golden of the test it names,
 //! plus one entry per Law output: the golden of
 //! `tests/determinism_law_outputs.rs` for each src file that calls the Law
@@ -245,6 +245,13 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "overflow flag",
         hex32("3c95da7db690095851a549449f838aa85a094a28be00c5a06e0c832f20de4dcd"),
+    ),
+    // bodies on a static plane: a sphere and a box resting at dt = 1/60 x 8, a thin box
+    // resting at dt = 1/10 and a thin box crossing it in one substep
+    // (`tests/determinism_static_plane.rs`, the bodies' states only)
+    (
+        "static plane",
+        hex32("1ad9be5bbf60db9782dbcc0a4e8af70112b71934d6d1bdb13905798ebeeafd61"),
     ),
     // the Law outputs: one golden per src file that calls the Law max / min /
     // clamp (`LAW_OUTPUT_PINS` in tests/determinism_law_outputs.rs)
@@ -1252,10 +1259,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd`.
+/// Hex: `cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd");
+    hex32("cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.

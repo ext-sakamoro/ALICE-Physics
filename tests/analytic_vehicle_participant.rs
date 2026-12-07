@@ -623,7 +623,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "d81fe378f2c284dd657fc0f83405f5ce97e05e384b3567c823175369474b4bbd"
+        "cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad"
     );
 }
 
@@ -663,10 +663,12 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-const DRIVE_XPBD: &str = "95eb1d9c15fa300475c4db2286e19398e6d20203468fd59bee967cdbc9cf08f1";
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+const DRIVE_XPBD: &str = "ff5ab7053bde2973b5cbe8baf09d9a4ca806d18564f69220e428211ac868edf0";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-const DRIVE_TGS: &str = "a866e692943afa0fb16304a21c5185c94db0981df984d9fa6063932147f51f42";
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+const DRIVE_TGS: &str = "c4905ebdd39378fa22329a60fd14c180096982d0c8ca077d315bee9a1c4158f7";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every

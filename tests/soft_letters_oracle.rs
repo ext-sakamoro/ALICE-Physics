@@ -606,7 +606,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-const THROW_DIGEST_600: &str = "1154c4f7a3bbe1e02e4efc23cb5367d83bf1f2b0ab506854f41adb2a49415538";
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+const THROW_DIGEST_600: &str = "b17818a5038834ef0ae2f5cc9e80725c6312d041650d9e1371eb7bf067b9aaf5";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -745,8 +746,9 @@ fn rollback_blob_carries_the_letters() {
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header moved; the same tree with WORLD_SNAPSHOT_VERSION set back to 10 gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
+// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const SOFT_LETTERS_WORLD_DIGEST_150: &str =
-    "101dfa13de92376556fa2ffbff841c743ad2b4b921cb92d7ac37824a3669fb0b";
+    "f977d8d53b10337edb381a29697aa3ed48cb88852f39ca50b026833a11f969e4";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {
