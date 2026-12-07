@@ -257,10 +257,10 @@ fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
     let current = w.serialize_state();
     assert_eq!(
         &current[4..6],
-        &6u16.to_le_bytes(),
+        &7u16.to_le_bytes(),
         "the current state version"
     );
-    for version in [3u16, 4, 5] {
+    for version in [3u16, 4, 5, 6] {
         let mut old = current.clone();
         old[4..6].copy_from_slice(&version.to_le_bytes());
         let mut target = pinned_scene();

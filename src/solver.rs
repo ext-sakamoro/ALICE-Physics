@@ -13297,7 +13297,7 @@ mod tests {
         //       外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)
         assert_eq!(
             bytes.len(),
-            12 + 2 * 208 + 2 * 17 + 1 + 8 + 8 + 4 + 4 + 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4
+            12 + 2 * 208 + 2 * 17 + 1 + 8 + 8 + 4 + 4 + 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4
         );
         let mut dst = quiet_world();
         dst.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
@@ -13345,7 +13345,7 @@ mod tests {
         // 外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)、
         // その前に soft body 数 4 + 次の grab id 4、その前に再帰の記録 8 (島 0)、その前に
         // fingerprint 8、その前が flag 以下の v5 までの領域は記憶の始め `end` から数える
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let end = bytes.len() - memory;
         let flag_pos = end - 8 - 8 - 8 - 1;
 
@@ -13584,7 +13584,7 @@ mod tests {
             "v1 blob は version 不一致で拒否されるべき"
         );
         // ⚠️ v5 blob (step の記憶が無い) も version 不一致で拒否される
-        let mut v5 = bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4)].to_vec();
+        let mut v5 = bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4)].to_vec();
         v5[4] = 5;
         assert!(
             !dst.deserialize_state(&v5),
@@ -13609,13 +13609,13 @@ mod tests {
         one.extend_from_slice(&0u64.to_le_bytes()); // v4: 弾性の島の再帰の記録 (島 0)
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: soft body 数
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: 次の grab id
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let end = bytes.len() - memory;
         one.extend_from_slice(&bytes[end..end + 112]); // v6: 1 体目の直前の姿勢
         one.extend_from_slice(&0u64.to_le_bytes()); // v6: 1 体目の安定な id
         one.extend_from_slice(&1u64.to_le_bytes()); // v6: 次の id
-                                                    // v6: 外から動いた body と関節、接触点 3 集合と TGS の力積 (すべて 0 件)
-        one.extend_from_slice(&[0u8; 2 * 4 + 3 * 4 + 4]);
+                                                    // v6: 外から動いた body と関節、接触点 3 集合、v7: 平面の側、TGS の力積 (すべて 0 件)
+        one.extend_from_slice(&[0u8; 2 * 4 + 3 * 4 + 4 + 4]);
         assert!(exact.deserialize_state(&one));
         assert_eq!(exact.bodies[0].position, v3(1, 2, 3));
     }
@@ -14737,7 +14737,8 @@ mod tests {
         // v6: body 0 体でも header 12 + flag 1 + fingerprint 8 + 再帰の記録の島の数 8
         //     + cloth 数 4 + 次の grab id 4 + 次の body の安定な id 8
         //     + 外から動いた body と関節の数 4 × 2 + 接触点 3 集合と TGS の力積の数 4 × 4
-        assert_eq!(bytes.len(), 69);
+        //     + 平面の側の数 4 (v7)
+        assert_eq!(bytes.len(), 73);
         let mut dst = quiet_world();
         assert!(dst.deserialize_state(&bytes));
         assert_eq!(dst.body_count(), 0);
@@ -14779,7 +14780,7 @@ mod tests {
     fn deserialize_state_refuses_an_unusable_next_id_and_bad_bytes_before_writing() {
         let src = snapshot_world();
         let bytes = src.serialize_state();
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let next_at = bytes.len() - memory + 2 * 112 + 2 * 8;
         let sleep_at = 12 + 2 * 208;
         let flag_at = sleep_at + 2 * 17;
@@ -14901,6 +14902,9 @@ mod tests {
             u32_at(&bytes, body_set) >= 2,
             "the balls touch the floor body"
         );
+        // v7: the plane sides, entries of body u64 + collider u64 + side u8
+        let sides = at;
+        at += 4 + 17 * u32_at(&bytes, sides) as usize;
         let impulses = at;
         assert!(
             u32_at(&bytes, impulses) >= 2,
@@ -14949,6 +14953,15 @@ mod tests {
         assert!(u64_at(&b, impulses + 4) < u64_at(&b, impulses + 4 + 56));
         swap(&mut b, impulses + 4, impulses + 4 + 56, 56);
         bad.push(("impulses out of order", b));
+        for k in 0..u32_at(&bytes, sides) as usize {
+            let e = sides + 4 + 17 * k;
+            let mut b = bytes.clone();
+            b[e + 16] = 2;
+            bad.push(("plane side flag not 0 or 1", b));
+            let mut b = bytes.clone();
+            b[e..e + 8].copy_from_slice(&(n as u64).to_le_bytes());
+            bad.push(("plane side naming no body", b));
+        }
         for (what, data) in bad {
             let mut dst = step_memory_world();
             dst.step(r(1, 60));
