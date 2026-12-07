@@ -6666,7 +6666,7 @@ impl PhysicsWorld {
                 }
             })
             .collect();
-        let targets: Vec<Fix128> = (0..num_contacts)
+        let mut targets: Vec<Fix128> = (0..num_contacts)
             .map(|i| {
                 if !live[i] {
                     return Fix128::ZERO;
@@ -6692,12 +6692,38 @@ impl PhysicsWorld {
         // passes converge on the coupled problem (a stack: the upper contact's
         // impulse into the lower body is answered by the lower contact).
         let mut accumulated = vec![Fix128::ZERO; num_contacts];
-        for _ in 0..self.config.iterations.max(1) {
+        for pass in 0..self.config.iterations.max(1) {
             for i in 0..num_contacts {
                 if !live[i] {
                     continue;
                 }
                 let (first, len) = self.contact_block.get(i).copied().unwrap_or((i, 1));
+                // PROBE (b), measurement only: on the first pass, a touching
+                // point takes its target from the approach it has when its
+                // turn comes (after the impulses of the contacts before it),
+                // if that is larger than the target fixed before the pass.
+                if pass == 0 && (len == 1 || first == i) {
+                    for k in first..first + len.max(1) {
+                        if !live[k] || short[k].is_some() {
+                            continue;
+                        }
+                        let c = self.contact_constraints[k];
+                        let (r_a, r_b) = self.contact_arms(k);
+                        let vn_now = crate::xpbd_contact::point_velocity(
+                            &self.contact_body(c.body_a),
+                            &self.contact_body(c.body_b),
+                            r_a,
+                            r_b,
+                        )
+                        .dot(c.contact.normal);
+                        if vn_now < -restitution_threshold {
+                            let cand = -c.restitution * vn_now;
+                            if cand > targets[k] {
+                                targets[k] = cand;
+                            }
+                        }
+                    }
+                }
                 if len > 1 {
                     if first == i {
                         self.block_restitution(first, len, &targets, &mut accumulated, dt);
