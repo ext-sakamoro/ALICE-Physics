@@ -702,6 +702,111 @@ fn the_laminar_plume_scene_starts_rising_with_its_declared_heat() {
     );
 }
 
+/// The laminar plume run's window rule as a pure state machine over a synthetic outflow
+/// history (one `(heat left, heat added)` pair per second, source 10⁶ quanta/s, span 2 s,
+/// window 8 s, a 40 s run whose trailing window starts at 32 s). Every path that ends without
+/// a steady window says why, and the trailing window is there whatever the rule did:
+/// (a) the ratio is 0 to 4 s, 1 from 5 s and 0.8 from 13 s: steady over 2 s at 6 s, sustained
+/// at 7 s, so a window opens at 7 s; at its end (15 s) the heat that left over it is
+/// (5 + 3 · 0.8) / 8 = 0.925 of the added, so it is dropped, and the outflow never comes back:
+/// `Dropped { 1, 7 }`;
+/// (b) the ratio is 0.5 to 32 s and 1 from 33 s: steady at 34 s, the window opens at 35 s
+/// (after the trailing start, 32 s) and would end at 43 s, past the run: `Unfinished { 35 }`;
+/// (c) the rule copied mid-run (as a checkpoint carries it) and continued gives the same
+/// events and outcome as the uninterrupted run, for (a), (b) and a steady run;
+/// (d) a steady run: steady at 2 s, sustained (2 s at 2 and 3 s) at 3 s, the window opens at
+/// 3 s and ends at 11 s, `Ok(3)`; (e) an outflow that never enters the band: `NeverOpened`; (f) no trailing window
+/// for a run shorter than one window.
+#[test]
+fn the_plume_window_rule_says_why_there_is_no_steady_window() {
+    use laminar_scene::{trailing_start_s, NoSteadyWindow, WindowEvent, WindowRule};
+    // the ratio out / added per second in units of 10⁻⁴, from second 1
+    let history = |ratios: &[i64]| {
+        let (mut left, mut added) = (0i64, 0i64);
+        let mut hist = vec![(0i64, 0i64)];
+        for r in ratios {
+            added += 1_000_000;
+            left += r * 100;
+            hist.push((left, added));
+        }
+        hist
+    };
+    let run = |hist: &[(i64, i64)], rule: &mut WindowRule, from: usize, to: usize| {
+        let mut ev = vec![];
+        for t in from..=to {
+            ev.push(rule.second(t as u64, &hist[..=t], Some(2)));
+            if rule.done {
+                break;
+            }
+        }
+        ev
+    };
+    let total = 40usize;
+    // (a) out of the band before 4 s, in it from 5 s, out of it from 13 s on
+    let mut a = vec![0i64; 4];
+    a.extend([10_000; 8]);
+    a.extend(std::iter::repeat_n(8_000, total - 12));
+    let hist_a = history(&a);
+    let mut rule = WindowRule::new(8);
+    let ev = run(&hist_a, &mut rule, 1, total);
+    assert_eq!(ev.iter().filter(|e| **e == WindowEvent::Opened).count(), 1);
+    assert_eq!(ev[7 - 1], WindowEvent::Opened);
+    assert_eq!(ev[15 - 1], WindowEvent::Dropped, "dropped when its 8 s end");
+    assert_eq!(
+        rule.outcome(),
+        Err(NoSteadyWindow::Dropped {
+            times: 1,
+            last_start_s: 7
+        })
+    );
+    // (b) steady only from 33 s on
+    let mut b = vec![5_000i64; 32];
+    b.extend(std::iter::repeat_n(10_000, total - 32));
+    let hist_b = history(&b);
+    let mut rule = WindowRule::new(8);
+    run(&hist_b, &mut rule, 1, total);
+    assert_eq!(
+        rule.outcome(),
+        Err(NoSteadyWindow::Unfinished { start_s: 35 })
+    );
+    // (d) steady from 1 s
+    let hist_d = history(&vec![10_000; total]);
+    let mut rule = WindowRule::new(8);
+    let ev = run(&hist_d, &mut rule, 1, total);
+    assert_eq!(rule.outcome(), Ok(3));
+    assert_eq!(ev.last(), Some(&WindowEvent::Done));
+    assert_eq!(ev.len(), 11, "the run stops when the steady window ends");
+    // (e)
+    let hist_e = history(&vec![5_000; total]);
+    let mut rule = WindowRule::new(8);
+    run(&hist_e, &mut rule, 1, total);
+    assert_eq!(rule.outcome(), Err(NoSteadyWindow::NeverOpened));
+    // (c) copy the rule at 10 s (open), 20 s (dropped), 9 s (open, steady) and 36 s (open, unfinished)
+    for (hist, cut) in [
+        (&hist_a, 10usize),
+        (&hist_a, 20),
+        (&hist_d, 9),
+        (&hist_b, 36),
+    ] {
+        let mut whole = WindowRule::new(8);
+        let ev_whole = run(hist, &mut whole, 1, total);
+        let mut first = WindowRule::new(8);
+        let mut ev = run(hist, &mut first, 1, cut);
+        if !first.done {
+            let mut resumed = first;
+            ev.extend(run(hist, &mut resumed, cut + 1, total));
+            assert_eq!(resumed, whole);
+        } else {
+            assert_eq!(first, whole);
+        }
+        assert_eq!(ev, ev_whole);
+    }
+    // (f) and the trailing start of the 40 s run
+    assert_eq!(trailing_start_s(40, 8), Some(32));
+    assert_eq!(trailing_start_s(8, 8), Some(0));
+    assert_eq!(trailing_start_s(7, 8), None);
+}
+
 /// A column of `n` cells of 1 m with walls, and the velocity `c` (m/s, so the Courant
 /// number at a step of 1 s) on every interior y face and on the top face; the floor face
 /// stays a wall.

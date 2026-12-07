@@ -187,3 +187,148 @@ pub fn sustained_steady(hist: &[(i64, i64)], span: usize) -> bool {
         && hist.len() >= 2 * span
         && (0..span).all(|k| outflow_steady(&hist[..hist.len() - k], span))
 }
+
+/// What [`WindowRule::second`] did at a whole second.
+#[allow(
+    dead_code,
+    reason = "the long run and the rule's test read it; the push-time guard does not"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowEvent {
+    /// Nothing changed.
+    Keep,
+    /// A steady window opened at this second.
+    Opened,
+    /// The open window ended here without a steady outflow over it, and was dropped.
+    Dropped,
+    /// The open window ended here with the outflow steady over it: the run averages it.
+    Done,
+}
+
+/// Why a run has no steady window to average at its end.
+#[allow(
+    dead_code,
+    reason = "the long run and the rule's test read it; the push-time guard does not"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoSteadyWindow {
+    /// The outflow never stayed steady for a transit.
+    NeverOpened,
+    /// Every window that opened was dropped (the last one at `last_start_s`).
+    Dropped { times: u64, last_start_s: u64 },
+    /// A window opened at `start_s` and the run ended before it did.
+    Unfinished { start_s: u64 },
+}
+
+/// The window the laminar plume run averages, decided once per whole second from the outflow
+/// history (one `(heat that had left, heat added)` pair per second): it opens at the first
+/// second the outflow has been [`sustained_steady`] over a transit, closes `window_s` seconds
+/// later, and is dropped (and looked for again from the next second) when the heat that left
+/// over it is not the heat added within [`STEADY_TOLERANCE`]. Pure: no plume, no clock.
+#[allow(
+    dead_code,
+    reason = "the long run and the rule's test read it; the push-time guard does not"
+)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRule {
+    /// The window's length (s).
+    pub window_s: u64,
+    /// The second the open window started (0: none open).
+    pub start_s: u64,
+    /// The transit span (s) the open window's steady rule used.
+    pub span: u64,
+    /// The heat that had left and the heat added at `start_s`.
+    pub at_start: (i64, i64),
+    /// How many windows were dropped.
+    pub dropped: u64,
+    /// The start of the last dropped window.
+    pub last_dropped_s: u64,
+    /// Whether a steady window has ended.
+    pub done: bool,
+}
+
+#[allow(
+    dead_code,
+    reason = "the long run and the rule's test read it; the push-time guard does not"
+)]
+impl WindowRule {
+    /// No window yet.
+    pub fn new(window_s: u64) -> Self {
+        Self {
+            window_s,
+            start_s: 0,
+            span: 0,
+            at_start: (0, 0),
+            dropped: 0,
+            last_dropped_s: 0,
+            done: false,
+        }
+    }
+
+    /// The rule at whole second `t_s`, `hist` ending with that second's pair, `span` the
+    /// transit (s) at that second (`None` without an upward speed).
+    pub fn second(&mut self, t_s: u64, hist: &[(i64, i64)], span: Option<usize>) -> WindowEvent {
+        let Some(&now) = hist.last() else {
+            return WindowEvent::Keep;
+        };
+        if self.done {
+            return WindowEvent::Keep;
+        }
+        if self.start_s == 0 {
+            return match span {
+                Some(sp) if t_s > 0 && sustained_steady(hist, sp) => {
+                    self.start_s = t_s;
+                    self.span = sp as u64;
+                    self.at_start = now;
+                    WindowEvent::Opened
+                }
+                _ => WindowEvent::Keep,
+            };
+        }
+        if t_s < self.start_s + self.window_s {
+            return WindowEvent::Keep;
+        }
+        let out = (now.0 - self.at_start.0) as f64;
+        let added = (now.1 - self.at_start.1) as f64;
+        let ratio = out / added.max(1.0);
+        if ratio.is_nan() || (ratio - 1.0).abs() > STEADY_TOLERANCE {
+            self.dropped += 1;
+            self.last_dropped_s = self.start_s;
+            self.start_s = 0;
+            self.span = 0;
+            WindowEvent::Dropped
+        } else {
+            self.done = true;
+            WindowEvent::Done
+        }
+    }
+
+    /// At the run's end: `Ok(start)` of the steady window, or why there is none.
+    pub fn outcome(&self) -> Result<u64, NoSteadyWindow> {
+        if self.done {
+            Ok(self.start_s)
+        } else if self.start_s > 0 {
+            Err(NoSteadyWindow::Unfinished {
+                start_s: self.start_s,
+            })
+        } else if self.dropped > 0 {
+            Err(NoSteadyWindow::Dropped {
+                times: self.dropped,
+                last_start_s: self.last_dropped_s,
+            })
+        } else {
+            Err(NoSteadyWindow::NeverOpened)
+        }
+    }
+}
+
+/// The second the trailing window of a run of `total_s` seconds starts: the last `window_s`
+/// seconds, averaged whatever the steady rule did, so a run without a steady window still
+/// reports the scene's other conditions (`None` when the run is shorter than one window).
+#[allow(
+    dead_code,
+    reason = "the long run and the rule's test read it; the push-time guard does not"
+)]
+pub fn trailing_start_s(total_s: u64, window_s: u64) -> Option<u64> {
+    total_s.checked_sub(window_s)
+}
