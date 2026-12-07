@@ -974,7 +974,9 @@ fn crowd_hash(parallel: bool) -> String {
 /// outside since the last
 /// substep, the contact points of the last substep, the TGS impulses); with the memory
 /// not written and the version put back to 5 the digest is the value before.
-const GOLDEN_CROWD: &str = "4ff197867657e929094d8343fe93bd878e47b6e5b93b2fad30527a914dbd8fc0";
+/// Re-recorded (from `4ff19786…`) when the state blob gained the static plane sides (version 7);
+/// the bodies' states (`[12..12 + n·208)`) are bit-identical to the solver before.
+const GOLDEN_CROWD: &str = "db1a98239f21a7b2b4eb787d1c2b5bf7f0a4f92908b1f003d85ba9ae74b83a81";
 
 #[test]
 fn on_is_deterministic_and_independent_of_the_parallel_feature() {

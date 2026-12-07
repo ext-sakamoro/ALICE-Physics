@@ -569,7 +569,11 @@ pub fn sphere_capsule_toi(
 
 /// TOI for a moving AABB against a static plane
 ///
-/// Finds the AABB vertex closest to the plane and computes point-plane TOI.
+/// The plane is two-sided, as in [`sphere_plane_toi`]: the side is the one the
+/// box's centre is on at the start of the motion, and the vertex nearest the
+/// plane on that side is the one that meets it (`t = 0` when the box already
+/// overlaps the plane from that side; a box behind the plane moving away from it
+/// is a miss). The normal points to the box's side.
 #[must_use]
 pub fn aabb_plane_toi(
     aabb: &AABB,
@@ -577,38 +581,32 @@ pub fn aabb_plane_toi(
     plane_normal: Vec3Fix,
     plane_offset: Fix128,
 ) -> Option<TOI> {
-    // Find the AABB vertex most in the direction of -plane_normal (closest to plane)
-    let support_x = if plane_normal.x < Fix128::ZERO {
-        aabb.max.x
-    } else {
-        aabb.min.x
-    };
-    let support_y = if plane_normal.y < Fix128::ZERO {
-        aabb.max.y
-    } else {
-        aabb.min.y
-    };
-    let support_z = if plane_normal.z < Fix128::ZERO {
-        aabb.max.z
-    } else {
-        aabb.min.z
-    };
-    let support = Vec3Fix::new(support_x, support_y, support_z);
+    let centre = (aabb.min + aabb.max) * Fix128::from_ratio(1, 2);
+    let front = !(centre.dot(plane_normal) - plane_offset).is_negative();
+    let n = if front { plane_normal } else { -plane_normal };
+    let offset = if front { plane_offset } else { -plane_offset };
+    // the vertex most in the direction of −n (nearest the plane on the box's side)
+    let pick = |c: Fix128, lo: Fix128, hi: Fix128| if c < Fix128::ZERO { hi } else { lo };
+    let support = Vec3Fix::new(
+        pick(n.x, aabb.min.x, aabb.max.x),
+        pick(n.y, aabb.min.y, aabb.max.y),
+        pick(n.z, aabb.min.z, aabb.max.z),
+    );
 
-    let dist = support.dot(plane_normal) - plane_offset;
-    let vel_toward = velocity.dot(plane_normal);
+    let dist = support.dot(n) - offset;
+    let vel_toward = velocity.dot(n);
 
-    // Moving away from plane
+    // Moving away from the plane on its own side
     if vel_toward >= Fix128::ZERO && dist > Fix128::ZERO {
         return None;
     }
 
-    // Already penetrating
+    // Already overlapping from its side
     if dist <= Fix128::ZERO {
         return Some(TOI {
             t: Fix128::ZERO,
             point: support,
-            normal: plane_normal,
+            normal: n,
         });
     }
 
@@ -616,7 +614,7 @@ pub fn aabb_plane_toi(
         return None;
     }
 
-    // Time when support vertex touches plane
+    // Time when the support vertex touches the plane
     let t = -dist / vel_toward;
 
     if t >= Fix128::ZERO && t <= Fix128::ONE {
@@ -624,7 +622,7 @@ pub fn aabb_plane_toi(
         Some(TOI {
             t,
             point,
-            normal: plane_normal,
+            normal: n,
         })
     } else {
         None

@@ -84,6 +84,7 @@ struct StepMemory {
     moved: Vec<(usize, Vec3Fix, QuatFix)>,
     unsettled: Vec<usize>,
     touches: [Vec<(usize, usize, u32)>; 3],
+    plane_side: Vec<(usize, usize, bool)>,
     impulses: Vec<(u64, [Fix128; 3])>,
 }
 
@@ -1885,6 +1886,15 @@ pub struct PhysicsWorld {
     /// as new, so the overlap that move made is pushed out by position and never
     /// reaches the compliant solve (`forget_displaced_touches`).
     substep_end_poses: Vec<Option<(Vec3Fix, QuatFix)>>,
+    /// Each body's position at the start of the substep being run, before its
+    /// positions are integrated (the side a new plane contact takes).
+    substep_start_positions: Vec<Vec3Fix>,
+    /// The side each body is on against each static plane it is in contact
+    /// with, `(body, collider, front)`, sorted: a plane is two-sided, the side
+    /// is taken when the contact begins (from the body's centre at the start
+    /// of that substep, before integration) and kept while the contact
+    /// persists, so one substep of travel past the plane never flips it.
+    plane_side: Vec<(usize, usize, bool)>,
     /// The bodies `forget_displaced_touches` found moved from outside the step
     /// at the head of this substep, ascending. In a pair where only one of the
     /// two moved, the push-out moves that one alone (`push_apart`): the overlap
@@ -2243,6 +2253,8 @@ impl PhysicsWorld {
             sdf_touch: Vec::new(),
             body_touch: Vec::new(),
             substep_end_poses: Vec::new(),
+            substep_start_positions: Vec::new(),
+            plane_side: Vec::new(),
             moved_from_outside: Vec::new(),
             substep_end_joints: Vec::new(),
             contact_source: Vec::new(),
@@ -2835,6 +2847,11 @@ impl PhysicsWorld {
         }
         self.body_touch.retain(|&(a, b, _)| a < b);
         self.body_touch.sort_unstable();
+        self.plane_side.retain(|&(b, _, _)| b != idx);
+        for e in &mut self.plane_side {
+            e.0 = remap(e.0);
+        }
+        self.plane_side.sort_unstable();
         if idx < self.substep_end_poses.len() {
             self.substep_end_poses.swap_remove(idx);
         }
@@ -5948,6 +5965,9 @@ impl PhysicsWorld {
     /// are saved so that `update_velocities` derives zero velocity.
     #[inline]
     fn integrate_positions(&mut self, dt: Fix128) {
+        self.substep_start_positions.clear();
+        self.substep_start_positions
+            .extend(self.bodies.iter().map(|b| b.position));
         // Locked bodies: no velocity along a locked axis from here on, and the
         // pose the end of the substep projects back to.
         self.axis_lock_begin();
@@ -8171,6 +8191,13 @@ impl PhysicsWorld {
     ) -> Option<crate::static_collider::StaticCollider> {
         if idx < self.static_colliders.len() {
             self.park_generation = self.park_generation.wrapping_add(1);
+            // a plane's sides follow its index; the removed plane's go
+            self.plane_side.retain(|&(_, c, _)| c != idx);
+            for e in &mut self.plane_side {
+                if e.1 > idx {
+                    e.1 -= 1;
+                }
+            }
             Some(self.static_colliders.remove(idx))
         } else {
             None
@@ -8192,6 +8219,82 @@ impl PhysicsWorld {
     /// The overlap a body starts the substep with is not turned into velocity:
     /// its previous (and predicted) position moves with it, as the push-out
     /// did; only the part that cancels this substep's approach is velocity.
+    /// The side of static collider `ci` that body `i` is met on, `Some(front)`
+    /// for a plane (`None` for the others): the side its contact holds, else
+    /// the side its centre was on at the start of the substep.
+    fn plane_side_of(&self, i: usize, ci: usize) -> Option<bool> {
+        if !matches!(
+            self.static_colliders.get(ci),
+            Some(crate::static_collider::StaticCollider::Plane(_))
+        ) {
+            return None;
+        }
+        let held = self
+            .plane_side
+            .binary_search_by(|e| (e.0, e.1).cmp(&(i, ci)))
+            .ok()
+            .map(|k| self.plane_side[k].2);
+        held.or_else(|| {
+            let crate::static_collider::StaticCollider::Plane(plane) = &self.static_colliders[ci]
+            else {
+                return None;
+            };
+            let start = self
+                .substep_start_positions
+                .get(i)
+                .copied()
+                .unwrap_or(self.bodies[i].position);
+            Some(!plane.distance_to_point(start).is_negative())
+        })
+    }
+
+    /// Body `i`'s contact points with static collider `ci` at its present pose
+    /// within `margin`, a plane met on `plane_side_of`.
+    fn static_points_with(
+        &self,
+        i: usize,
+        ci: usize,
+        radius: Fix128,
+        margin: Fix128,
+    ) -> Vec<(Contact, u32)> {
+        let body = &self.bodies[i];
+        let shaped = self.body_colliders.get(i).and_then(Option::as_ref);
+        let collider = &self.static_colliders[ci];
+        let side = self.plane_side_of(i, ci);
+        match shaped {
+            Some(c) => c.static_manifold_on(body.position, body.rotation, collider, margin, side),
+            None => {
+                let hit = match (collider, side) {
+                    (crate::static_collider::StaticCollider::Plane(plane), Some(front)) => {
+                        let n = if front { plane.normal } else { -plane.normal };
+                        let height = if front {
+                            plane.distance_to_point(body.position)
+                        } else {
+                            -plane.distance_to_point(body.position)
+                        };
+                        let r = radius + margin;
+                        (height < r).then(|| Contact {
+                            depth: r - height,
+                            normal: n,
+                            point_a: body.position - n * r,
+                            point_b: body.position - n * height,
+                        })
+                    }
+                    _ => collider.collide_sphere(body.position, radius + margin),
+                };
+                // tested as a sphere of radius `radius + margin`, then given back
+                // its own depth (a gap when negative) and its own surface point
+                hit.map(|mut c| {
+                    c.depth = c.depth - margin;
+                    c.point_a = c.point_a + c.normal * margin;
+                    (c, 0)
+                })
+                .into_iter()
+                .collect()
+            }
+        }
+    }
+
     /// Body `i`'s contact points with each static collider at its present
     /// pose, within `margin` (`(collider, points)` for the colliders it meets).
     fn static_points(
@@ -8200,25 +8303,9 @@ impl PhysicsWorld {
         radius: Fix128,
         margin: Fix128,
     ) -> Vec<(usize, Vec<(Contact, u32)>)> {
-        let body = &self.bodies[i];
-        let shaped = self.body_colliders.get(i).and_then(Option::as_ref);
         let mut out = Vec::new();
-        for (collider_index, collider) in self.static_colliders.iter().enumerate() {
-            let points = match shaped {
-                Some(c) => c.static_manifold(body.position, body.rotation, collider, margin),
-                // A sphere within `margin` of the collider: tested as one of
-                // radius `radius + margin`, then given back its own depth (a gap
-                // when negative) and its own surface point.
-                None => collider
-                    .collide_sphere(body.position, radius + margin)
-                    .map(|mut c| {
-                        c.depth = c.depth - margin;
-                        c.point_a = c.point_a + c.normal * margin;
-                        (c, 0)
-                    })
-                    .into_iter()
-                    .collect(),
-            };
+        for collider_index in 0..self.static_colliders.len() {
+            let points = self.static_points_with(i, collider_index, radius, margin);
             if !points.is_empty() {
                 out.push((collider_index, points));
             }
@@ -8231,6 +8318,12 @@ impl PhysicsWorld {
         let count = self.stage_count();
         let mut found: Vec<(usize, Contact, u32, usize, bool)> = Vec::new();
         let previous = core::mem::take(&mut self.static_touch);
+        // a side is held only while its contact persists: a pair with no point
+        // left from the last substep starts again from its start side
+        self.plane_side.retain(|&(b, c, _)| {
+            let k = previous.partition_point(|e| (e.0, e.1) < (b, c));
+            previous.get(k).is_some_and(|e| (e.0, e.1) == (b, c))
+        });
         let mut touch: Vec<(usize, usize, u32)> = Vec::new();
         for k in 0..count {
             let i = self.stage_body(k);
@@ -8334,6 +8427,20 @@ impl PhysicsWorld {
         }
         touch.sort_unstable();
         self.static_touch = touch;
+        // the plane sides follow the contact points: each (body, plane) with a
+        // point keeps the side it holds, or takes the side its centre had at
+        // the start of the substep when the contact is new; a pair without a
+        // point forgets its side. A body the step skips (parked) keeps its
+        // points and so its sides, as the stepped body that finds them again.
+        let mut pairs: Vec<(usize, usize)> = self.static_touch.iter().map(|e| (e.0, e.1)).collect();
+        pairs.dedup();
+        let mut sides: Vec<(usize, usize, bool)> = Vec::new();
+        for (i, ci) in pairs {
+            if let Some(front) = self.plane_side_of(i, ci) {
+                sides.push((i, ci, front));
+            }
+        }
+        self.plane_side = sides;
         for (i, contact, feature, collider, fresh) in found {
             self.add_detected_point(
                 i,
@@ -9001,6 +9108,7 @@ impl PhysicsWorld {
         }
         let hit = |b: usize| moved.binary_search(&b).is_ok();
         self.static_touch.retain(|&(b, _, _)| !hit(b));
+        self.plane_side.retain(|&(b, _, _)| !hit(b));
         self.sdf_touch.retain(|&(b, _, _)| !hit(b));
         self.body_touch.retain(|&(a, b, _)| !hit(a) && !hit(b));
     }
@@ -9281,19 +9389,10 @@ impl PhysicsWorld {
             }
             let shaped = self.body_colliders.get(a).and_then(Option::as_ref);
             let again: Vec<(Contact, u32)> = match self.contact_source.get(k).map(|s| s.0) {
-                Some(ContactSource::Static(ci)) => {
-                    let collider = &self.static_colliders[ci];
-                    match shaped {
-                        Some(col) => {
-                            col.static_manifold(body.position, body.rotation, collider, far)
-                        }
-                        None => collider
-                            .collide_sphere(body.position, radius)
-                            .map(|x| (x, 0))
-                            .into_iter()
-                            .collect(),
-                    }
-                }
+                Some(ContactSource::Static(ci)) => match shaped {
+                    Some(_) => self.static_points_with(a, ci, radius, far),
+                    None => self.static_points_with(a, ci, radius, Fix128::ZERO),
+                },
                 #[cfg(feature = "std")]
                 Some(ContactSource::Sdf(ci) | ContactSource::Field(ci)) => match shaped {
                     Some(col) => {
@@ -9733,12 +9832,25 @@ impl PhysicsWorld {
     /// **17 byte (state 1 + idle_time Fix128 16)** に (sleep は経過時間基準)
     /// v5 = v4 + 弾性 joint の島の再帰の記録と cloth の運動状態
     /// v6 = v5 + **step の記憶** (body ごとの直前の substep の始めの姿勢、body ごとの安定な id と次の id、外から動かされた body と外から足された・変えられた関節、直前の substep の接触点 3 集合、TGS の warm start の力積)
+    /// v7 = v6 + 静的平面の接触の側 (body と平面ごとに、接触が始まった substep の始めの重心の側、接触が続く間保つ)
     ///
     /// 被覆を足す時はここを上げ、[`Self::deserialize_state`] で分岐する
     /// (不一致を silent に読み替えない — 旧 version の blob は `false` で拒否、
     /// v1 / v2 の blob は v3 実装に対して version 不一致で拒否される、
     /// 既存の v1→v2 bump と同じ方針)
-    pub const STATE_VERSION: u16 = 6;
+    pub const STATE_VERSION: u16 = 7;
+
+    /// The format version of a rollback state blob ([`Self::serialize_state`]), read
+    /// from its header, or `None` when `data` is shorter than the header or does not
+    /// begin with [`Self::STATE_MAGIC`]. A blob whose version is not
+    /// [`Self::STATE_VERSION`] is refused by [`Self::deserialize_state`].
+    #[must_use]
+    pub fn state_version(data: &[u8]) -> Option<u16> {
+        if data.len() < 12 || data[0..4] != Self::STATE_MAGIC {
+            return None;
+        }
+        Some(u16::from_le_bytes([data[4], data[5]]))
+    }
 
     /// Serialize world state (for rollback netcode).
     ///
@@ -9757,6 +9869,7 @@ impl PhysicsWorld {
     /// | 続き | 弾性 joint の島の再帰の記録 (v4、[`crate::sleeping::IslandOrbit`]、world snapshot の `islands` と同じ符号化: 島の数 u64、島ごとに member 数 u64 + index u64、inputs 長 u64 + byte、asleep u8、状態数 u64 + 状態ごとに長さ u64 + byte) |
     /// | 続き | cloth 数 u32、cloth ごとに [`crate::cloth::Cloth`] の運動状態 (粒子数 u32 + 構造の hash u64 + 粒子ごと 160 byte + pin / grab の列 + last_dt)、world ごと次の grab id u32 構造 (三角形 / rest / config / tether) は復元しない: 不一致は拒否 (v5) |
     /// | 続き | step の記憶 (v6): body ごとに直前の substep の始めの姿勢 (`prev_position` 48 + `prev_rotation` 64 byte、新しい接触点の押し出しは直前の substep の移動 `position − prev_position` から接近を測る)、body ごとの安定な id (u64) と次に振る id (u64、どの id もこれ未満で重ならない、TGS の warm start の力積は接触と関節を両端の body の id で引くので、別の分岐で body を消して同じ body を足し直すと id が変わり、持たないと力積が当たらない)、最後の substep の後に外から動かされた body (数 u32、index で整列、body ごとに index u64 + dynamics が置いた姿勢 112 byte) と外から足された・変えられた関節 (数 u32、index で整列、index u64)、直前の substep の接触点 `static_touch` / `sdf_touch` / `body_touch` の 3 つの整列した集合 (それぞれ数 u32、点ごとに index u64 × 2 + feature u32) と TGS の warm start の力積 (数 u32、id で整列、entry ごとに id u64 + normal / tangent × 2 の `Fix128`、`std` なしでは 0 件) 外から動かされた body の接触点は次の substep で新しい点として位置で押し出され、外から足された・変えられた関節の誤差は位置で除かれる (外から書いた直後に保存すると、これが無いと読み込んだ時点の記憶で別の扱いになる、`tests/analytic_state_rollback_outside_writes.rs`) 接触点は次の substep で「前からある点 (静止の重なりを保つ)」と「新しい点 (位置で押し出す)」を分け、力積は次の tick の解法の初期値になる どれも無いと、読み込んだ時点の記憶が再生に入り、保存と読み込みの間に接触が終わった場面で別の軌道になる (`tests/analytic_state_rollback_contact_memory.rs`) XPBD の `contact_cache` は解法が読まないので入れない |
+    /// | 続き | 静的平面の接触の側 (v7): 数 u32、(body, collider) で整列、entry ごとに body u64 + collider u64 + 前の側なら 1 (u8) 無いと読み込んだ直後に平面を 1 substep で越える薄い body の側が終わりの姿勢から取り直され、保存しない再生と別の軌道になる |
     ///
     /// ⚠️ **`SleepState` + `idle_frames` を v1 で被覆に入れた** (WM-08)
     /// 旧 format は body の運動状態だけを持ち、`deserialize_state` 末尾の
@@ -9951,6 +10064,13 @@ impl PhysicsWorld {
                 data.extend_from_slice(&f.to_le_bytes());
             }
         }
+        // the plane sides (v7): count u32, per entry body u64 + collider u64 + front u8
+        data.extend_from_slice(&(self.plane_side.len() as u32).to_le_bytes());
+        for &(b, c, front) in &self.plane_side {
+            data.extend_from_slice(&(b as u64).to_le_bytes());
+            data.extend_from_slice(&(c as u64).to_le_bytes());
+            data.push(u8::from(front));
+        }
         #[cfg(feature = "std")]
         let mut entries: Vec<(u64, [Fix128; 3])> = self
             .tgs_impulse_cache
@@ -9984,6 +10104,9 @@ impl PhysicsWorld {
                 let s = self.data.get(self.at..self.at.checked_add(N)?)?;
                 self.at += N;
                 s.try_into().ok()
+            }
+            fn u8(&mut self) -> Option<u8> {
+                self.bytes::<1>().map(|b| b[0])
             }
             fn u32(&mut self) -> Option<u32> {
                 self.bytes().map(u32::from_le_bytes)
@@ -10067,6 +10190,22 @@ impl PhysicsWorld {
             }
         }
         let count = r.u32()?;
+        let mut plane_side: Vec<(usize, usize, bool)> = Vec::new();
+        for _ in 0..count {
+            let (b, c, f) = (r.u64()?, r.u64()?, r.u8()?);
+            if b >= n || c >= self.static_colliders.len() as u64 || f > 1 {
+                return None;
+            }
+            let entry = (usize::try_from(b).ok()?, usize::try_from(c).ok()?, f == 1);
+            if plane_side
+                .last()
+                .is_some_and(|last| (last.0, last.1) >= (entry.0, entry.1))
+            {
+                return None;
+            }
+            plane_side.push(entry);
+        }
+        let count = r.u32()?;
         let mut impulses: Vec<(u64, [Fix128; 3])> = Vec::new();
         for _ in 0..count {
             let id = r.u64()?;
@@ -10086,6 +10225,7 @@ impl PhysicsWorld {
             moved,
             unsettled,
             touches,
+            plane_side,
             impulses,
         })
     }
@@ -10116,6 +10256,7 @@ impl PhysicsWorld {
         self.static_touch = static_touch;
         self.sdf_touch = sdf_touch;
         self.body_touch = body_touch;
+        self.plane_side = memory.plane_side;
         #[cfg(feature = "std")]
         {
             // the live set is empty between steps (`sweep` clears it); the hit and miss
@@ -10212,6 +10353,10 @@ impl PhysicsWorld {
     ///
     /// 不一致 (`false`) の場合、`self` は一切変更されない (すべての検査は
     /// body 状態を書き込む前に完了する)
+    ///
+    /// A state of an earlier version (`state_version(data) < STATE_VERSION`) is refused:
+    /// it was written under another semantics identifier and would not replay identically
+    /// ([`Self::state_version`] names the version of a blob)
     pub fn deserialize_state(&mut self, data: &[u8]) -> bool {
         // Header 12 byte: magic 4 + version 2 + reserved 2 + count 4
         if data.len() < 12 {
@@ -13176,7 +13321,7 @@ mod tests {
         //       外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)
         assert_eq!(
             bytes.len(),
-            12 + 2 * 208 + 2 * 17 + 1 + 8 + 8 + 4 + 4 + 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4
+            12 + 2 * 208 + 2 * 17 + 1 + 8 + 8 + 4 + 4 + 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4
         );
         let mut dst = quiet_world();
         dst.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
@@ -13224,7 +13369,7 @@ mod tests {
         // 外から動いた body と関節の数 4 × 2、接触点 3 集合の数 4 × 3、TGS の力積の数 4)、
         // その前に soft body 数 4 + 次の grab id 4、その前に再帰の記録 8 (島 0)、その前に
         // fingerprint 8、その前が flag 以下の v5 までの領域は記憶の始め `end` から数える
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let end = bytes.len() - memory;
         let flag_pos = end - 8 - 8 - 8 - 1;
 
@@ -13463,7 +13608,7 @@ mod tests {
             "v1 blob は version 不一致で拒否されるべき"
         );
         // ⚠️ v5 blob (step の記憶が無い) も version 不一致で拒否される
-        let mut v5 = bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4)].to_vec();
+        let mut v5 = bytes[..bytes.len() - (2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4)].to_vec();
         v5[4] = 5;
         assert!(
             !dst.deserialize_state(&v5),
@@ -13488,13 +13633,13 @@ mod tests {
         one.extend_from_slice(&0u64.to_le_bytes()); // v4: 弾性の島の再帰の記録 (島 0)
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: soft body 数
         one.extend_from_slice(&0u32.to_le_bytes()); // v5: 次の grab id
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let end = bytes.len() - memory;
         one.extend_from_slice(&bytes[end..end + 112]); // v6: 1 体目の直前の姿勢
         one.extend_from_slice(&0u64.to_le_bytes()); // v6: 1 体目の安定な id
         one.extend_from_slice(&1u64.to_le_bytes()); // v6: 次の id
-                                                    // v6: 外から動いた body と関節、接触点 3 集合と TGS の力積 (すべて 0 件)
-        one.extend_from_slice(&[0u8; 2 * 4 + 3 * 4 + 4]);
+                                                    // v6: 外から動いた body と関節、接触点 3 集合、v7: 平面の側、TGS の力積 (すべて 0 件)
+        one.extend_from_slice(&[0u8; 2 * 4 + 3 * 4 + 4 + 4]);
         assert!(exact.deserialize_state(&one));
         assert_eq!(exact.bodies[0].position, v3(1, 2, 3));
     }
@@ -14616,7 +14761,8 @@ mod tests {
         // v6: body 0 体でも header 12 + flag 1 + fingerprint 8 + 再帰の記録の島の数 8
         //     + cloth 数 4 + 次の grab id 4 + 次の body の安定な id 8
         //     + 外から動いた body と関節の数 4 × 2 + 接触点 3 集合と TGS の力積の数 4 × 4
-        assert_eq!(bytes.len(), 69);
+        //     + 平面の側の数 4 (v7)
+        assert_eq!(bytes.len(), 73);
         let mut dst = quiet_world();
         assert!(dst.deserialize_state(&bytes));
         assert_eq!(dst.body_count(), 0);
@@ -14658,7 +14804,7 @@ mod tests {
     fn deserialize_state_refuses_an_unusable_next_id_and_bad_bytes_before_writing() {
         let src = snapshot_world();
         let bytes = src.serialize_state();
-        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4;
+        let memory = 2 * 112 + 2 * 8 + 8 + 2 * 4 + 3 * 4 + 4 + 4; // v7: + 平面の側の数 4
         let next_at = bytes.len() - memory + 2 * 112 + 2 * 8;
         let sleep_at = 12 + 2 * 208;
         let flag_at = sleep_at + 2 * 17;
@@ -14780,6 +14926,9 @@ mod tests {
             u32_at(&bytes, body_set) >= 2,
             "the balls touch the floor body"
         );
+        // v7: the plane sides, entries of body u64 + collider u64 + side u8
+        let sides = at;
+        at += 4 + 17 * u32_at(&bytes, sides) as usize;
         let impulses = at;
         assert!(
             u32_at(&bytes, impulses) >= 2,
@@ -14828,6 +14977,15 @@ mod tests {
         assert!(u64_at(&b, impulses + 4) < u64_at(&b, impulses + 4 + 56));
         swap(&mut b, impulses + 4, impulses + 4 + 56, 56);
         bad.push(("impulses out of order", b));
+        for k in 0..u32_at(&bytes, sides) as usize {
+            let e = sides + 4 + 17 * k;
+            let mut b = bytes.clone();
+            b[e + 16] = 2;
+            bad.push(("plane side flag not 0 or 1", b));
+            let mut b = bytes.clone();
+            b[e..e + 8].copy_from_slice(&(n as u64).to_le_bytes());
+            bad.push(("plane side naming no body", b));
+        }
         for (what, data) in bad {
             let mut dst = step_memory_world();
             dst.step(r(1, 60));
