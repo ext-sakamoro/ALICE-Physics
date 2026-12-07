@@ -1,0 +1,136 @@
+//! A static plane is two-sided, and the side a body is met on is the side its
+//! contact began on: one substep of travel past the plane never flips it.
+//!
+//! MODEL. A plane `n · x = d` pushes a body out along `+n` when the body is in
+//! front of it and along `−n` behind it. The side of a contact is taken when the
+//! contact begins, from the body's centre at the start of that substep (before
+//! the positions are integrated), and kept while the contact persists (it ends
+//! when the body is detected clear of the plane, its speculative margin
+//! included). A new contact after that takes its side again.
+//!
+//! Why: the positions are integrated before the contacts are detected, so a body
+//! whose centre moves more than its half thickness along `n` in one substep has
+//! its centre behind the plane when it is detected. Read from that pose the side
+//! is the far one, and the push-out drives the body through. At rest under
+//! gravity one substep moves a body `g h²`, so any body thinner than `2 g h²`
+//! along `n` was flipped (`h = 0.1 s`, `g = 10`: 0.2 m).
+//!
+//! oracle: a body resting on the plane stays on it (its centre at its half
+//! thickness, within `TOL`); a body that comes from either side ends on that side.
+use alice_physics_core::math::{Fix128, Vec3Fix};
+use alice_physics_core::plane_collider::PlaneCollider;
+use alice_physics_core::shape::Shape;
+use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverConfig};
+use alice_physics_core::static_collider::StaticCollider;
+
+fn fx(v: f64) -> Fix128 {
+    Fix128::from_f64(v)
+}
+fn v3(x: f64, y: f64, z: f64) -> Vec3Fix {
+    Vec3Fix::new(fx(x), fx(y), fx(z))
+}
+
+/// how far a body resting on the plane may sit off its half thickness: the
+/// position solve leaves the overlap of one substep of gravity at most `g h²`
+const G: f64 = 10.0;
+
+fn world(gravity: f64, h: (i64, i64), substeps: usize) -> PhysicsWorld {
+    let mut w = PhysicsWorld::new(SolverConfig {
+        gravity: v3(0.0, -gravity, 0.0),
+        substeps,
+        damping_rate: Fix128::ZERO,
+        ..SolverConfig::default()
+    });
+    w.add_static_collider(StaticCollider::Plane(PlaneCollider::new(
+        v3(0.0, 1.0, 0.0),
+        Fix128::ZERO,
+    )));
+    let _ = h;
+    w
+}
+
+fn flat_box(w: &mut PhysicsWorld, half_y: f64, y: f64) -> usize {
+    w.add_shaped_body(
+        &Shape::Box {
+            half_extents: v3(0.45, half_y, 0.3),
+        },
+        fx(500.0),
+        v3(0.0, y, 0.0),
+    )
+    .expect("box")
+}
+
+#[test]
+fn bodies_resting_on_a_plane_stay_on_it_at_a_coarse_step() {
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    let h = 0.1;
+    // half thicknesses around g h² = 0.1 (a body thinner than 2 g h² = 0.2 was flipped)
+    for half in [0.02, 0.06, 0.09, 0.1, 0.15, 0.3] {
+        let mut w = world(G, (1, 10), 1);
+        let b = flat_box(&mut w, half, half);
+        let tol = G * h * h;
+        let mut lowest = f64::INFINITY;
+        for _ in 0..20 {
+            w.step(fx(h));
+            lowest = lowest.min(w.bodies[b].position.y.to_f64());
+        }
+        compared += 1;
+        let end = w.bodies[b].position.y.to_f64();
+        if (end - half).abs() > tol || lowest < half - tol {
+            wrong.push(format!(
+                "half {half}: centre ends at {end:.6}, lowest {lowest:.6}, resting at {half} within {tol}"
+            ));
+        }
+    }
+    // a ball resting on the plane (the sphere path)
+    let mut w = world(G, (1, 10), 1);
+    let ball = w.add_body_with_radius(RigidBody::new_dynamic(v3(0.0, 0.04, 0.0), Fix128::ONE), fx(0.04));
+    for _ in 0..20 {
+        w.step(fx(h));
+    }
+    compared += 1;
+    let end = w.bodies[ball].position.y.to_f64();
+    if (end - 0.04).abs() > G * h * h {
+        wrong.push(format!("ball r 0.04: centre ends at {end:.6}, resting at 0.04"));
+    }
+    assert_eq!(compared, 7);
+    assert!(wrong.is_empty(), "{} of {compared}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_thin_body_that_crosses_the_plane_in_one_substep_ends_on_the_side_it_came_from() {
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    let h = 0.1;
+    for (half, speed) in [(0.02, 20.0), (0.02, 50.0), (0.06, 10.0)] {
+        // from the front, far enough that it is clear of the plane at the start
+        let mut w = world(G, (1, 10), 1);
+        let b = flat_box(&mut w, half, 3.0 * speed * h);
+        w.bodies[b].velocity = v3(0.0, -speed, 0.0);
+        let mut lowest = f64::INFINITY;
+        for _ in 0..30 {
+            w.step(fx(h));
+            lowest = lowest.min(w.bodies[b].position.y.to_f64());
+        }
+        compared += 1;
+        if lowest < 0.0 {
+            wrong.push(format!("half {half} at {speed} m/s from the front: its centre went to {lowest:.4}"));
+        }
+        // from behind, without gravity: it is met on the back side and stays behind
+        let mut w = world(0.0, (1, 10), 1);
+        let b = flat_box(&mut w, half, -3.0 * speed * h);
+        w.bodies[b].velocity = v3(0.0, speed, 0.0);
+        let mut highest = f64::NEG_INFINITY;
+        for _ in 0..30 {
+            w.step(fx(h));
+            highest = highest.max(w.bodies[b].position.y.to_f64());
+        }
+        compared += 1;
+        if highest > 0.0 {
+            wrong.push(format!("half {half} at {speed} m/s from behind: its centre went to {highest:.4}"));
+        }
+    }
+    assert_eq!(compared, 6);
+    assert!(wrong.is_empty(), "{} of {compared}:\n{}", wrong.len(), wrong.join("\n"));
+}

@@ -1885,6 +1885,15 @@ pub struct PhysicsWorld {
     /// as new, so the overlap that move made is pushed out by position and never
     /// reaches the compliant solve (`forget_displaced_touches`).
     substep_end_poses: Vec<Option<(Vec3Fix, QuatFix)>>,
+    /// Each body's position at the start of the substep being run, before its
+    /// positions are integrated (the side a new plane contact takes).
+    substep_start_positions: Vec<Vec3Fix>,
+    /// The side each body is on against each static plane it is in contact
+    /// with, `(body, collider, front)`, sorted: a plane is two-sided, the side
+    /// is taken when the contact begins (from the body's centre at the start
+    /// of that substep, before integration) and kept while the contact
+    /// persists, so one substep of travel past the plane never flips it.
+    plane_side: Vec<(usize, usize, bool)>,
     /// The bodies `forget_displaced_touches` found moved from outside the step
     /// at the head of this substep, ascending. In a pair where only one of the
     /// two moved, the push-out moves that one alone (`push_apart`): the overlap
@@ -2243,6 +2252,8 @@ impl PhysicsWorld {
             sdf_touch: Vec::new(),
             body_touch: Vec::new(),
             substep_end_poses: Vec::new(),
+            substep_start_positions: Vec::new(),
+            plane_side: Vec::new(),
             moved_from_outside: Vec::new(),
             substep_end_joints: Vec::new(),
             contact_source: Vec::new(),
@@ -5948,6 +5959,9 @@ impl PhysicsWorld {
     /// are saved so that `update_velocities` derives zero velocity.
     #[inline]
     fn integrate_positions(&mut self, dt: Fix128) {
+        self.substep_start_positions.clear();
+        self.substep_start_positions
+            .extend(self.bodies.iter().map(|b| b.position));
         // Locked bodies: no velocity along a locked axis from here on, and the
         // pose the end of the substep projects back to.
         self.axis_lock_begin();
@@ -8192,6 +8206,72 @@ impl PhysicsWorld {
     /// The overlap a body starts the substep with is not turned into velocity:
     /// its previous (and predicted) position moves with it, as the push-out
     /// did; only the part that cancels this substep's approach is velocity.
+    /// The side of static collider `ci` that body `i` is met on, `Some(front)`
+    /// for a plane (`None` for the others): the side its contact holds, else
+    /// the side its centre was on at the start of the substep.
+    fn plane_side_of(&self, i: usize, ci: usize) -> Option<bool> {
+        if !matches!(self.static_colliders.get(ci), Some(crate::static_collider::StaticCollider::Plane(_))) {
+            return None;
+        }
+        let held = self
+            .plane_side
+            .binary_search_by(|e| (e.0, e.1).cmp(&(i, ci)))
+            .ok()
+            .map(|k| self.plane_side[k].2);
+        held.or_else(|| {
+            let crate::static_collider::StaticCollider::Plane(plane) = &self.static_colliders[ci] else {
+                return None;
+            };
+            let start = self
+                .substep_start_positions
+                .get(i)
+                .copied()
+                .unwrap_or(self.bodies[i].position);
+            Some(!plane.distance_to_point(start).is_negative())
+        })
+    }
+
+    /// Body `i`'s contact points with static collider `ci` at its present pose
+    /// within `margin`, a plane met on `plane_side_of`.
+    fn static_points_with(&self, i: usize, ci: usize, radius: Fix128, margin: Fix128) -> Vec<(Contact, u32)> {
+        let body = &self.bodies[i];
+        let shaped = self.body_colliders.get(i).and_then(Option::as_ref);
+        let collider = &self.static_colliders[ci];
+        let side = self.plane_side_of(i, ci);
+        match shaped {
+            Some(c) => c.static_manifold_on(body.position, body.rotation, collider, margin, side),
+            None => {
+                let hit = match (collider, side) {
+                    (crate::static_collider::StaticCollider::Plane(plane), Some(front)) => {
+                        let n = if front { plane.normal } else { -plane.normal };
+                        let height = if front {
+                            plane.distance_to_point(body.position)
+                        } else {
+                            -plane.distance_to_point(body.position)
+                        };
+                        let r = radius + margin;
+                        (height < r).then(|| Contact {
+                            depth: r - height,
+                            normal: n,
+                            point_a: body.position - n * r,
+                            point_b: body.position - n * height,
+                        })
+                    }
+                    _ => collider.collide_sphere(body.position, radius + margin),
+                };
+                // tested as a sphere of radius `radius + margin`, then given back
+                // its own depth (a gap when negative) and its own surface point
+                hit.map(|mut c| {
+                    c.depth = c.depth - margin;
+                    c.point_a = c.point_a + c.normal * margin;
+                    (c, 0)
+                })
+                .into_iter()
+                .collect()
+            }
+        }
+    }
+
     /// Body `i`'s contact points with each static collider at its present
     /// pose, within `margin` (`(collider, points)` for the colliders it meets).
     fn static_points(
@@ -8200,25 +8280,9 @@ impl PhysicsWorld {
         radius: Fix128,
         margin: Fix128,
     ) -> Vec<(usize, Vec<(Contact, u32)>)> {
-        let body = &self.bodies[i];
-        let shaped = self.body_colliders.get(i).and_then(Option::as_ref);
         let mut out = Vec::new();
-        for (collider_index, collider) in self.static_colliders.iter().enumerate() {
-            let points = match shaped {
-                Some(c) => c.static_manifold(body.position, body.rotation, collider, margin),
-                // A sphere within `margin` of the collider: tested as one of
-                // radius `radius + margin`, then given back its own depth (a gap
-                // when negative) and its own surface point.
-                None => collider
-                    .collide_sphere(body.position, radius + margin)
-                    .map(|mut c| {
-                        c.depth = c.depth - margin;
-                        c.point_a = c.point_a + c.normal * margin;
-                        (c, 0)
-                    })
-                    .into_iter()
-                    .collect(),
-            };
+        for collider_index in 0..self.static_colliders.len() {
+            let points = self.static_points_with(i, collider_index, radius, margin);
             if !points.is_empty() {
                 out.push((collider_index, points));
             }
@@ -8334,6 +8398,31 @@ impl PhysicsWorld {
         }
         touch.sort_unstable();
         self.static_touch = touch;
+        // the plane sides: a body met this substep keeps the side of each
+        // plane it still touches and forgets the planes it left; a body the
+        // stage did not visit (parked) keeps its sides
+        let mut visited = vec![false; self.bodies.len()];
+        for k in 0..count {
+            visited[self.stage_body(k)] = true;
+        }
+        let mut sides: Vec<(usize, usize, bool)> = self
+            .plane_side
+            .iter()
+            .copied()
+            .filter(|e| e.0 < visited.len() && !visited[e.0])
+            .collect();
+        let mut pairs: Vec<(usize, usize)> = self.static_touch.iter().map(|e| (e.0, e.1)).collect();
+        pairs.dedup();
+        for (i, ci) in pairs {
+            if i < visited.len() && visited[i] {
+                if let Some(front) = self.plane_side_of(i, ci) {
+                    sides.push((i, ci, front));
+                }
+            }
+        }
+        sides.sort_unstable();
+        sides.dedup_by_key(|e| (e.0, e.1));
+        self.plane_side = sides;
         for (i, contact, feature, collider, fresh) in found {
             self.add_detected_point(
                 i,
@@ -9281,19 +9370,10 @@ impl PhysicsWorld {
             }
             let shaped = self.body_colliders.get(a).and_then(Option::as_ref);
             let again: Vec<(Contact, u32)> = match self.contact_source.get(k).map(|s| s.0) {
-                Some(ContactSource::Static(ci)) => {
-                    let collider = &self.static_colliders[ci];
-                    match shaped {
-                        Some(col) => {
-                            col.static_manifold(body.position, body.rotation, collider, far)
-                        }
-                        None => collider
-                            .collide_sphere(body.position, radius)
-                            .map(|x| (x, 0))
-                            .into_iter()
-                            .collect(),
-                    }
-                }
+                Some(ContactSource::Static(ci)) => match shaped {
+                    Some(_) => self.static_points_with(a, ci, radius, far),
+                    None => self.static_points_with(a, ci, radius, Fix128::ZERO),
+                },
                 #[cfg(feature = "std")]
                 Some(ContactSource::Sdf(ci) | ContactSource::Field(ci)) => match shaped {
                     Some(col) => {

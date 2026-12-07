@@ -915,6 +915,19 @@ impl BodyCollider {
         collider: &StaticCollider,
         margin: Fix128,
     ) -> Vec<(Contact, u32)> {
+        self.static_manifold_on(position, rotation, collider, margin, None)
+    }
+
+    /// [`Self::static_manifold`] with a plane met on a given side (`front`:
+    /// the side its normal points to) instead of the side the centre is on.
+    pub(crate) fn static_manifold_on(
+        &self,
+        position: Vec3Fix,
+        rotation: QuatFix,
+        collider: &StaticCollider,
+        margin: Fix128,
+        plane_side: Option<bool>,
+    ) -> Vec<(Contact, u32)> {
         let own = self.world_aabb(position, rotation);
         let mut out = Vec::new();
         for (index, (piece, piece_box)) in self
@@ -924,7 +937,7 @@ impl BodyCollider {
         {
             let hit = match collider {
                 StaticCollider::Plane(plane) => {
-                    plane_piece_contact(&piece, position, plane, margin)
+                    plane_piece_contact(&piece, position, plane, margin, plane_side)
                 }
                 StaticCollider::TriMesh(mesh) => {
                     mesh_piece_contact(&piece, &piece_box, position, mesh)
@@ -1174,12 +1187,10 @@ fn plane_piece_contact(
     reference: Vec3Fix,
     plane: &PlaneCollider,
     margin: Fix128,
+    front: Option<bool>,
 ) -> Option<Contact> {
-    let side = if plane.distance_to_point(reference) < Fix128::ZERO {
-        -plane.normal
-    } else {
-        plane.normal
-    };
+    let front = front.unwrap_or(!(plane.distance_to_point(reference) < Fix128::ZERO));
+    let side = if front { plane.normal } else { -plane.normal };
     let lowest = piece.support(-side);
     // the signed height of the lowest point over the plane, on the body's side
     let height = if side == plane.normal {
