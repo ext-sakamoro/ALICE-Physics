@@ -1942,6 +1942,10 @@ pub struct PhysicsWorld {
     /// PROTOTYPE A5: remainders that fell back to the speculative bound
     /// because the split count ran out.
     pub arrival_fallbacks: u64,
+    /// PROTOTYPE A5: the deepest point detected right after a split piece
+    /// (how far a piece overshot its planned arrival; the scheme root lands a
+    /// translating point on the surface, a rotating corner may pass it).
+    pub arrival_overshoot: Fix128,
     /// The pose each body was left at by the dynamics of the last substep
     /// (`None` for a body added since). A dynamic body that starts a substep at
     /// another pose was moved from outside the step (a pose setter, a write of
@@ -2137,6 +2141,97 @@ fn fnv1a_fold(hash: &mut u64, bytes: &[u8]) {
 /// SDF collider: its own collision radius (`add_body_with_radius`,
 /// `set_body_collision_radius`), else the world's default
 /// (`set_sdf_collision_radius`). One rule for every path.
+/// PROTOTYPE A5: when a point `gap` short of the surface arrives under the
+/// solver's own scheme. A piece of length `s` moves a body by `(v + a s) s`
+/// (semi-implicit Euler: the velocity first), so the gap closes as
+/// `gap + vn s + a_n s²`. Returns the smallest root in `(0, h]`, or `None`
+/// when the point does not arrive within `h`.
+///
+/// The roots come from the cancellation-safe form `q = −(b + sign(b)√disc)/2`,
+/// `s ∈ {q / a, c / q}` (a = a_n, b = vn, c = gap), so neither root loses
+/// digits to a difference of near-equal terms. Explicit cases: `a_n = 0` is
+/// the linear arrival `gap / −vn` (none unless approaching); `disc < 0` has
+/// no real root, the point turns back before it arrives (none).
+fn scheme_arrival(gap: Fix128, vn: Fix128, a_n: Fix128, h: Fix128) -> Option<Fix128> {
+    let in_range = |s: Fix128| s > Fix128::ZERO && s <= h;
+    if gap <= Fix128::ZERO {
+        return None;
+    }
+    if a_n.is_zero() {
+        if !vn.is_negative() {
+            return None;
+        }
+        let s = gap / (Fix128::ZERO - vn);
+        return if in_range(s) { Some(s) } else { None };
+    }
+    let disc = vn * vn - Fix128::from_int(4) * a_n * gap;
+    if disc.is_negative() {
+        return None;
+    }
+    let root = disc.sqrt();
+    let q = if vn.is_negative() {
+        (root - vn) / Fix128::from_int(2)
+    } else {
+        Fix128::ZERO - (vn + root) / Fix128::from_int(2)
+    };
+    if q.is_zero() {
+        return None;
+    }
+    let mut best: Option<Fix128> = None;
+    for s in [q / a_n, gap / q] {
+        if in_range(s) && best.map_or(true, |b| s < b) {
+            best = Some(s);
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod scheme_arrival_tests {
+    use super::*;
+    fn f(x: f64) -> Fix128 {
+        Fix128::from_f64(x)
+    }
+    /// the gap after a piece of length s under the scheme
+    fn left(gap: f64, vn: f64, a: f64, s: f64) -> f64 {
+        gap + vn * s + a * s * s
+    }
+    #[test]
+    fn falling_onto_the_ground_lands_on_it() {
+        // box of the trace: gap 0.37, vn -4, a_n -10, h 0.1
+        let s = scheme_arrival(f(0.37), f(-4.0), f(-10.0), f(0.1)).unwrap().to_f64();
+        assert!(left(0.37, -4.0, -10.0, s).abs() < 1e-15, "s {s}");
+        assert!(s < 0.37 / 4.0, "earlier than the linear root");
+    }
+    #[test]
+    fn no_acceleration_is_the_linear_arrival() {
+        let s = scheme_arrival(f(0.3), f(-6.0), Fix128::ZERO, f(0.1)).unwrap();
+        assert_eq!(s, f(0.3) / f(6.0));
+        assert_eq!(scheme_arrival(f(0.3), f(6.0), Fix128::ZERO, f(0.1)), None);
+        assert_eq!(scheme_arrival(f(0.3), Fix128::ZERO, Fix128::ZERO, f(0.1)), None);
+    }
+    #[test]
+    fn turning_back_before_arriving_has_no_arrival() {
+        // approaching at 1 but decelerated by 20: reaches 1/80 short of 0.05
+        assert_eq!(scheme_arrival(f(0.05), f(-1.0), f(20.0), f(0.1)), None);
+    }
+    #[test]
+    fn moving_away_but_pulled_back_arrives() {
+        let s = scheme_arrival(f(0.01), f(0.2), f(-10.0), f(0.1)).unwrap().to_f64();
+        assert!(left(0.01, 0.2, -10.0, s).abs() < 1e-15, "s {s}");
+        assert!(s > 0.02);
+    }
+    #[test]
+    fn beyond_the_substep_is_not_an_arrival() {
+        assert_eq!(scheme_arrival(f(1.0), f(-1.0), f(-1.0), f(0.1)), None);
+    }
+    #[test]
+    fn a_tiny_acceleration_keeps_the_digits() {
+        let s = scheme_arrival(f(0.3), f(-6.0), f(1e-12), f(0.1)).unwrap().to_f64();
+        assert!(left(0.3, -6.0, 1e-12, s).abs() < 1e-17, "s {s}");
+    }
+}
+
 fn body_sphere_radius(radii: &[Option<Fix128>], i: usize, default: Fix128) -> Fix128 {
     radii.get(i).copied().flatten().unwrap_or(default)
 }
@@ -2320,6 +2415,7 @@ impl PhysicsWorld {
             a5_full_h: None,
             arrival_splits: 0,
             arrival_fallbacks: 0,
+            arrival_overshoot: Fix128::ZERO,
             substep_end_poses: Vec::new(),
             substep_end_velocities: Vec::new(),
             moved_from_outside: Vec::new(),
@@ -6309,6 +6405,14 @@ impl PhysicsWorld {
                         self.sdf_carry.clear();
                         self.body_carry.clear();
                         self.substep(sub);
+                        for ci in 0..self.contact_constraints.len() {
+                            let cc = &self.contact_constraints[ci];
+                            let mine = (cc.body_a < nb && in_island(cc.body_a, r))
+                                || (cc.body_b < nb && in_island(cc.body_b, r));
+                            if mine && cc.contact.depth > self.arrival_overshoot {
+                                self.arrival_overshoot = cc.contact.depth;
+                            }
+                        }
                         if tr {
                             eprintln!("A5 piece r {r} sub {:.6} of h {:.6}: v {:?}", sub.to_f64(), h.to_f64(), (0..nb).filter(|&k| in_island(k, r)).map(|k| (k, self.bodies[k].velocity.x.to_f64(), self.bodies[k].velocity.y.to_f64(), self.bodies[k].position.y.to_f64())).collect::<Vec<_>>());
                         }
@@ -7089,10 +7193,17 @@ impl PhysicsWorld {
                 if std::env::var_os("PROBE_A5").is_some() {
                     eprintln!("A5 short {i} a {} b {} gap {:.6} vn_real {:.6} vn*dt {:.6}", c.body_a, c.body_b, gap.to_f64(), vn.to_f64(), (vn * dt).to_f64());
                 }
-                if !vn.is_negative() || gap > Fix128::ZERO - vn * th {
+                let accel = |body: usize| {
+                    if body >= nb || self.bodies[body].inv_mass.is_zero() {
+                        Vec3Fix::ZERO
+                    } else {
+                        self.config.gravity * self.bodies[body].gravity_scale
+                    }
+                };
+                let a_n = (accel(c.body_a) - accel(c.body_b)).dot(c.contact.normal);
+                let Some(t_hit) = scheme_arrival(gap, vn, a_n, th) else {
                     continue;
-                }
-                let t_hit = gap / (Fix128::ZERO - vn);
+                };
                 let (one, other) = if a != usize::MAX { (a, b) } else { (b, a) };
                 if one == usize::MAX {
                     continue;
