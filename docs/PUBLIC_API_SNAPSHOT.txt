@@ -22200,6 +22200,27 @@ impl core::marker::Unpin for alice_physics_core::water_film::FilmConfig
 impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmConfig
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmConfig
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmConfig
+pub struct alice_physics_core::water_film::FilmEdgeFace
+pub alice_physics_core::water_film::FilmEdgeFace::cell: usize
+pub alice_physics_core::water_film::FilmEdgeFace::dx: i8
+pub alice_physics_core::water_film::FilmEdgeFace::dz: i8
+pub alice_physics_core::water_film::FilmEdgeFace::face: usize
+impl core::clone::Clone for alice_physics_core::water_film::FilmEdgeFace
+pub fn alice_physics_core::water_film::FilmEdgeFace::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_film::FilmEdgeFace
+impl core::cmp::PartialEq for alice_physics_core::water_film::FilmEdgeFace
+pub fn alice_physics_core::water_film::FilmEdgeFace::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_film::FilmEdgeFace
+pub fn alice_physics_core::water_film::FilmEdgeFace::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::StructuralPartialEq for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::Freeze for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::Send for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::Sync for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::Unpin for alice_physics_core::water_film::FilmEdgeFace
+impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmEdgeFace
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmEdgeFace
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmEdgeFace
 pub struct alice_physics_core::water_film::FilmLedger
 pub alice_physics_core::water_film::FilmLedger::deposits: i64
 pub alice_physics_core::water_film::FilmLedger::evaporated: i64
@@ -22226,6 +22247,26 @@ impl core::marker::Unpin for alice_physics_core::water_film::FilmLedger
 impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmLedger
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmLedger
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmLedger
+pub struct alice_physics_core::water_film::FilmSprayPorts
+pub alice_physics_core::water_film::FilmSprayPorts::emit: alice_physics_core::world_participant::PortId
+pub alice_physics_core::water_film::FilmSprayPorts::land: alice_physics_core::world_participant::PortId
+pub alice_physics_core::water_film::FilmSprayPorts::surface: alice_physics_core::world_participant::PortId
+impl core::clone::Clone for alice_physics_core::water_film::FilmSprayPorts
+pub fn alice_physics_core::water_film::FilmSprayPorts::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_film::FilmSprayPorts
+impl core::cmp::PartialEq for alice_physics_core::water_film::FilmSprayPorts
+pub fn alice_physics_core::water_film::FilmSprayPorts::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_film::FilmSprayPorts
+pub fn alice_physics_core::water_film::FilmSprayPorts::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::StructuralPartialEq for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::Freeze for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::Send for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::Sync for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::Unpin for alice_physics_core::water_film::FilmSprayPorts
+impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmSprayPorts
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmSprayPorts
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmSprayPorts
 pub struct alice_physics_core::water_film::FluxConstants
 pub alice_physics_core::water_film::FluxConstants::critical: u128
 pub alice_physics_core::water_film::FluxConstants::lubrication: u128
@@ -22257,6 +22298,8 @@ pub fn alice_physics_core::water_film::WaterFilm::deposit(&mut self, alice_physi
 pub fn alice_physics_core::water_film::WaterFilm::depth_m(&self, usize, usize) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::water_film::WaterFilm::depths(&self) -> &[i64]
 pub fn alice_physics_core::water_film::WaterFilm::dry_ages(&self) -> &[u32]
+pub fn alice_physics_core::water_film::WaterFilm::edge_faces(&self) -> alloc::vec::Vec<alice_physics_core::water_film::FilmEdgeFace>
+pub fn alice_physics_core::water_film::WaterFilm::grid(&self) -> ((alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), (usize, usize))
 pub fn alice_physics_core::water_film::WaterFilm::last_band_cells(&self) -> &[usize]
 pub fn alice_physics_core::water_film::WaterFilm::last_cap_faces(&self) -> u32
 pub fn alice_physics_core::water_film::WaterFilm::last_local_substeps(&self) -> u32
@@ -22272,6 +22315,7 @@ pub fn alice_physics_core::water_film::WaterFilm::steps(&self) -> u64
 pub fn alice_physics_core::water_film::WaterFilm::subcycles(&self, alice_physics_core::math::Fix128) -> core::option::Option<u32>
 pub fn alice_physics_core::water_film::WaterFilm::substep(&self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::water_film::WaterFilm::total(&self) -> i64
+pub fn alice_physics_core::water_film::WaterFilm::with_spray_ports(self, alice_physics_core::water_film::FilmSprayPorts) -> core::result::Result<Self, alice_physics_core::water_film::FilmBuildError>
 impl alice_physics_core::world_participant::Participant for alice_physics_core::water_film::WaterFilm
 pub fn alice_physics_core::water_film::WaterFilm::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::water_film::WaterFilm::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
@@ -22308,6 +22352,197 @@ pub fn alice_physics_core::water_film::quanta_to_metres(i64) -> alice_physics_co
 pub fn alice_physics_core::water_film::simultaneous_transfer((i64, i64), (i64, i64), alice_physics_core::water_film::FluxConstants) -> core::option::Option<i64>
 pub fn alice_physics_core::water_film::simultaneous_transfer_report((i64, i64), (i64, i64), alice_physics_core::water_film::FluxConstants) -> core::option::Option<(i64, bool)>
 pub fn alice_physics_core::water_film::weir_transfer((i64, i64), (i64, i64), alice_physics_core::water_film::FluxConstants) -> core::option::Option<i64>
+pub mod alice_physics_core::water_spray
+pub enum alice_physics_core::water_spray::SprayBuildError
+pub alice_physics_core::water_spray::SprayBuildError::BadConfig
+pub alice_physics_core::water_spray::SprayBuildError::CellMismatch
+pub alice_physics_core::water_spray::SprayBuildError::NoSource
+impl core::clone::Clone for alice_physics_core::water_spray::SprayBuildError
+pub fn alice_physics_core::water_spray::SprayBuildError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SprayBuildError
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SprayBuildError
+pub fn alice_physics_core::water_spray::SprayBuildError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::SprayBuildError
+pub fn alice_physics_core::water_spray::SprayBuildError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::Freeze for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::Send for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::Sync for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::Unpin for alice_physics_core::water_spray::SprayBuildError
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SprayBuildError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SprayBuildError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SprayBuildError
+pub struct alice_physics_core::water_spray::BrinkState
+pub alice_physics_core::water_spray::BrinkState::brink_depth: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::BrinkState::critical_depth: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::BrinkState::q: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::BrinkState::speed: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::water_spray::BrinkState
+pub fn alice_physics_core::water_spray::BrinkState::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::BrinkState
+impl core::cmp::PartialEq for alice_physics_core::water_spray::BrinkState
+pub fn alice_physics_core::water_spray::BrinkState::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::BrinkState
+pub fn alice_physics_core::water_spray::BrinkState::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::BrinkState
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::BrinkState
+impl core::marker::Freeze for alice_physics_core::water_spray::BrinkState
+impl core::marker::Send for alice_physics_core::water_spray::BrinkState
+impl core::marker::Sync for alice_physics_core::water_spray::BrinkState
+impl core::marker::Unpin for alice_physics_core::water_spray::BrinkState
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::BrinkState
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::BrinkState
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::BrinkState
+pub struct alice_physics_core::water_spray::Parcel
+pub alice_physics_core::water_spray::Parcel::pos: [alice_physics_core::math::Fix128; 3]
+pub alice_physics_core::water_spray::Parcel::quanta: i64
+pub alice_physics_core::water_spray::Parcel::vel: [alice_physics_core::math::Fix128; 3]
+impl core::clone::Clone for alice_physics_core::water_spray::Parcel
+pub fn alice_physics_core::water_spray::Parcel::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::Parcel
+impl core::cmp::PartialEq for alice_physics_core::water_spray::Parcel
+pub fn alice_physics_core::water_spray::Parcel::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::Parcel
+pub fn alice_physics_core::water_spray::Parcel::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::Parcel
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::Parcel
+impl core::marker::Freeze for alice_physics_core::water_spray::Parcel
+impl core::marker::Send for alice_physics_core::water_spray::Parcel
+impl core::marker::Sync for alice_physics_core::water_spray::Parcel
+impl core::marker::Unpin for alice_physics_core::water_spray::Parcel
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::Parcel
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::Parcel
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::Parcel
+#[non_exhaustive] pub struct alice_physics_core::water_spray::SprayConfig
+pub alice_physics_core::water_spray::SprayConfig::air_density: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::SprayConfig::bounds_max: [alice_physics_core::math::Fix128; 3]
+pub alice_physics_core::water_spray::SprayConfig::bounds_min: [alice_physics_core::math::Fix128; 3]
+pub alice_physics_core::water_spray::SprayConfig::drag_coefficient: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::SprayConfig::droplet_diameter: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::SprayConfig::floor_y: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::SprayConfig::gravity: alice_physics_core::math::Fix128
+pub alice_physics_core::water_spray::SprayConfig::water_density: alice_physics_core::math::Fix128
+impl alice_physics_core::water_spray::SprayConfig
+pub fn alice_physics_core::water_spray::SprayConfig::drag_constant(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::water_spray::SprayConfig::water_in_air(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, [alice_physics_core::math::Fix128; 3], [alice_physics_core::math::Fix128; 3]) -> Self
+impl core::clone::Clone for alice_physics_core::water_spray::SprayConfig
+pub fn alice_physics_core::water_spray::SprayConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SprayConfig
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SprayConfig
+pub fn alice_physics_core::water_spray::SprayConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::SprayConfig
+pub fn alice_physics_core::water_spray::SprayConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::SprayConfig
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SprayConfig
+impl core::marker::Freeze for alice_physics_core::water_spray::SprayConfig
+impl core::marker::Send for alice_physics_core::water_spray::SprayConfig
+impl core::marker::Sync for alice_physics_core::water_spray::SprayConfig
+impl core::marker::Unpin for alice_physics_core::water_spray::SprayConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SprayConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SprayConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SprayConfig
+pub struct alice_physics_core::water_spray::SprayLedger
+pub alice_physics_core::water_spray::SprayLedger::emitted: i64
+pub alice_physics_core::water_spray::SprayLedger::escaped: i64
+pub alice_physics_core::water_spray::SprayLedger::floor: i64
+pub alice_physics_core::water_spray::SprayLedger::landed: i64
+impl alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::SprayLedger::airborne(&self) -> i64
+impl core::clone::Clone for alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::SprayLedger::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SprayLedger
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::SprayLedger::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::SprayLedger::default() -> Self
+impl core::fmt::Debug for alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::SprayLedger::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::SprayLedger
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SprayLedger
+impl core::marker::Freeze for alice_physics_core::water_spray::SprayLedger
+impl core::marker::Send for alice_physics_core::water_spray::SprayLedger
+impl core::marker::Sync for alice_physics_core::water_spray::SprayLedger
+impl core::marker::Unpin for alice_physics_core::water_spray::SprayLedger
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SprayLedger
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SprayLedger
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SprayLedger
+pub struct alice_physics_core::water_spray::SpraySource
+impl alice_physics_core::water_spray::SpraySource
+pub fn alice_physics_core::water_spray::SpraySource::from_film(&alice_physics_core::water_film::WaterFilm, alice_physics_core::water_film::FilmSprayPorts) -> Self
+impl core::clone::Clone for alice_physics_core::water_spray::SpraySource
+pub fn alice_physics_core::water_spray::SpraySource::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SpraySource
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SpraySource
+pub fn alice_physics_core::water_spray::SpraySource::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::SpraySource
+pub fn alice_physics_core::water_spray::SpraySource::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SpraySource
+impl core::marker::Freeze for alice_physics_core::water_spray::SpraySource
+impl core::marker::Send for alice_physics_core::water_spray::SpraySource
+impl core::marker::Sync for alice_physics_core::water_spray::SpraySource
+impl core::marker::Unpin for alice_physics_core::water_spray::SpraySource
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SpraySource
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SpraySource
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SpraySource
+pub struct alice_physics_core::water_spray::SprayTarget
+impl alice_physics_core::water_spray::SprayTarget
+pub fn alice_physics_core::water_spray::SprayTarget::from_film(&alice_physics_core::water_film::WaterFilm, alice_physics_core::water_film::FilmSprayPorts) -> Self
+impl core::clone::Clone for alice_physics_core::water_spray::SprayTarget
+pub fn alice_physics_core::water_spray::SprayTarget::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SprayTarget
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SprayTarget
+pub fn alice_physics_core::water_spray::SprayTarget::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::SprayTarget
+pub fn alice_physics_core::water_spray::SprayTarget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::SprayTarget
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SprayTarget
+impl core::marker::Freeze for alice_physics_core::water_spray::SprayTarget
+impl core::marker::Send for alice_physics_core::water_spray::SprayTarget
+impl core::marker::Sync for alice_physics_core::water_spray::SprayTarget
+impl core::marker::Unpin for alice_physics_core::water_spray::SprayTarget
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SprayTarget
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SprayTarget
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SprayTarget
+pub struct alice_physics_core::water_spray::WaterSpray
+impl alice_physics_core::water_spray::WaterSpray
+pub fn alice_physics_core::water_spray::WaterSpray::drag_constant(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::water_spray::WaterSpray::launch(&mut self, alice_physics_core::water_spray::Parcel) -> bool
+pub fn alice_physics_core::water_spray::WaterSpray::ledger(&self) -> alice_physics_core::water_spray::SprayLedger
+pub fn alice_physics_core::water_spray::WaterSpray::new(alice_physics_core::water_spray::SprayConfig, alloc::vec::Vec<alice_physics_core::water_spray::SpraySource>, alloc::vec::Vec<alice_physics_core::water_spray::SprayTarget>) -> core::result::Result<Self, alice_physics_core::water_spray::SprayBuildError>
+pub fn alice_physics_core::water_spray::WaterSpray::parcels(&self) -> &[alice_physics_core::water_spray::Parcel]
+pub fn alice_physics_core::water_spray::WaterSpray::payload_len(&self) -> usize
+pub fn alice_physics_core::water_spray::WaterSpray::set_reverse_order(&mut self, bool)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::water_spray::WaterSpray
+pub fn alice_physics_core::water_spray::WaterSpray::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::water_spray::WaterSpray::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::water_spray::WaterSpray::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::water_spray::WaterSpray::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::water_spray::WaterSpray::read_state(&mut self, &[u8])
+pub fn alice_physics_core::water_spray::WaterSpray::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::water_spray::WaterSpray::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::water_spray::WaterSpray::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::water_spray::WaterSpray::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::water_spray::WaterSpray
+pub fn alice_physics_core::water_spray::WaterSpray::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::water_spray::WaterSpray
+pub fn alice_physics_core::water_spray::WaterSpray::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::water_spray::WaterSpray
+impl core::marker::Send for alice_physics_core::water_spray::WaterSpray
+impl core::marker::Sync for alice_physics_core::water_spray::WaterSpray
+impl core::marker::Unpin for alice_physics_core::water_spray::WaterSpray
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::WaterSpray
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::WaterSpray
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::WaterSpray
+pub const alice_physics_core::water_spray::MAX_SPEED: i64
+pub const alice_physics_core::water_spray::WATER_SPRAY_OBS_AIRBORNE: u32
+pub const alice_physics_core::water_spray::WATER_SPRAY_OBS_LANDED: u32
+pub const alice_physics_core::water_spray::WATER_SPRAY_OBS_PARCELS: u32
+pub const alice_physics_core::water_spray::WATER_SPRAY_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::water_spray::advance_parcel(&alice_physics_core::water_spray::Parcel, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::water_spray::Parcel>
+pub fn alice_physics_core::water_spray::brink_depth_ratio() -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::water_spray::brink_state(i64, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::water_spray::BrinkState>
+pub fn alice_physics_core::water_spray::cbrt(alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::math::Fix128>
 pub mod alice_physics_core::wave_ship
 pub struct alice_physics_core::wave_ship::Jonswap
 pub alice_physics_core::wave_ship::Jonswap::gamma: alice_physics_core::math::Fix128
@@ -23363,6 +23598,16 @@ pub fn alice_physics_core::water_film::WaterFilm::semantics_id(&self) -> core::o
 pub fn alice_physics_core::water_film::WaterFilm::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::water_film::WaterFilm::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::water_film::WaterFilm::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::water_spray::WaterSpray
+pub fn alice_physics_core::water_spray::WaterSpray::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::water_spray::WaterSpray::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::water_spray::WaterSpray::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::water_spray::WaterSpray::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::water_spray::WaterSpray::read_state(&mut self, &[u8])
+pub fn alice_physics_core::water_spray::WaterSpray::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::water_spray::WaterSpray::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::water_spray::WaterSpray::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::water_spray::WaterSpray::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::wind_zone::WindZoneParticipant
 pub fn alice_physics_core::wind_zone::WindZoneParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::wind_zone::WindZoneParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
