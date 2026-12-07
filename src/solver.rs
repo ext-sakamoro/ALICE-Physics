@@ -9830,6 +9830,18 @@ impl PhysicsWorld {
     /// 既存の v1→v2 bump と同じ方針)
     pub const STATE_VERSION: u16 = 7;
 
+    /// The format version of a rollback state blob ([`Self::serialize_state`]), read
+    /// from its header, or `None` when `data` is shorter than the header or does not
+    /// begin with [`Self::STATE_MAGIC`]. A blob whose version is not
+    /// [`Self::STATE_VERSION`] is refused by [`Self::deserialize_state`].
+    #[must_use]
+    pub fn state_version(data: &[u8]) -> Option<u16> {
+        if data.len() < 12 || data[0..4] != Self::STATE_MAGIC {
+            return None;
+        }
+        Some(u16::from_le_bytes([data[4], data[5]]))
+    }
+
     /// Serialize world state (for rollback netcode).
     ///
     /// # 被覆 (v1、2026-09-30)
@@ -10328,6 +10340,10 @@ impl PhysicsWorld {
     ///
     /// 不一致 (`false`) の場合、`self` は一切変更されない (すべての検査は
     /// body 状態を書き込む前に完了する)
+    ///
+    /// A state of an earlier version (`state_version(data) < STATE_VERSION`) is refused:
+    /// it was written under another semantics identifier and would not replay identically
+    /// ([`Self::state_version`] names the version of a blob)
     pub fn deserialize_state(&mut self, data: &[u8]) -> bool {
         // Header 12 byte: magic 4 + version 2 + reserved 2 + count 4
         if data.len() < 12 {

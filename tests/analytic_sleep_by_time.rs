@@ -260,9 +260,17 @@ fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
         &7u16.to_le_bytes(),
         "the current state version"
     );
+    assert_eq!(PhysicsWorld::state_version(&current), Some(7));
+    // a short or foreign header has no version
+    assert_eq!(PhysicsWorld::state_version(&current[..11]), None);
+    assert_eq!(PhysicsWorld::state_version(&[]), None);
+    let mut foreign = current.clone();
+    foreign[0] ^= 0xff;
+    assert_eq!(PhysicsWorld::state_version(&foreign), None);
     for version in [3u16, 4, 5, 6] {
         let mut old = current.clone();
         old[4..6].copy_from_slice(&version.to_le_bytes());
+        assert_eq!(PhysicsWorld::state_version(&old), Some(version));
         let mut target = pinned_scene();
         let before = target.serialize_state();
         assert!(
