@@ -169,3 +169,56 @@ fn the_plane_sides_are_in_the_rollback_state() {
     bad[entry_end - 1] = 2;
     assert!(!build().deserialize_state(&bad), "a side flag of 2 is refused");
 }
+
+/// The stored side decides: a box that came from below rests against the
+/// plane on its back side; in the saved state its centre is put a little in
+/// front of the plane (its contact still persists, the overlap is less than
+/// its half thickness). Stepped once from that state, the box is pushed back
+/// behind the plane, as the stored side says, though its centre at the start of
+/// the substep is in front. The same state with the stored side flipped to the
+/// front ends in front. A restore that drops the sides, or re-derives them from
+/// the start pose, ends in front for both and fails the first.
+#[test]
+fn the_stored_side_decides_the_next_substep() {
+    let h = 0.1;
+    let half = 0.06;
+    let build = || {
+        let mut w = world(0.0, (1, 10), 1);
+        flat_box(&mut w, half, -0.5);
+        w
+    };
+    let mut w = build();
+    w.bodies[0].velocity = v3(0.0, 1.0, 0.0);
+    for _ in 0..10 {
+        w.step(fx(h));
+    }
+    let y = w.bodies[0].position.y.to_f64();
+    assert!(y < 0.0 && y > -half - 1e-6, "it rests against the back of the plane: {y}");
+    let mut saved = w.serialize_state();
+    // body 0: position at [12..60), velocity at [60..108); y is [28..44)
+    let put = |s: &mut [u8], at: usize, v: Fix128| {
+        s[at..at + 8].copy_from_slice(&v.hi.to_le_bytes());
+        s[at + 8..at + 16].copy_from_slice(&v.lo.to_le_bytes());
+    };
+    put(&mut saved, 28, fx(0.01));
+    for k in 0..3 {
+        put(&mut saved, 60 + 16 * k, Fix128::ZERO);
+    }
+    // the one side entry sits before the impulse count (0 under XPBD)
+    let len = saved.len();
+    assert_eq!(&saved[len - 4..], &0u32.to_le_bytes(), "no impulses");
+    assert_eq!(&saved[len - 4 - 17 - 4..len - 4 - 17], &1u32.to_le_bytes(), "one side entry");
+    assert_eq!(saved[len - 5], 0, "stored on the back side");
+    let mut back = build();
+    assert!(back.deserialize_state(&saved));
+    back.step(fx(h));
+    let yb = back.bodies[0].position.y.to_f64();
+    let mut flipped = saved.clone();
+    flipped[len - 5] = 1;
+    let mut front = build();
+    assert!(front.deserialize_state(&flipped));
+    front.step(fx(h));
+    let yf = front.bodies[0].position.y.to_f64();
+    assert!(yb < 0.0, "stored back: the centre ends at {yb}, behind the plane");
+    assert!(yf > 0.0, "stored front: the centre ends at {yf}, in front of the plane");
+}
