@@ -6158,7 +6158,7 @@ impl PhysicsWorld {
         if std::env::var_os("PROBE_A5").is_some() {
             eprintln!("A5 enter park {} plan {:?} edges {}", self.park.active, self.arrival_plan.iter().map(|e| (e.0.to_f64(), e.1, e.2)).collect::<Vec<_>>(), self.arrival_edges.len());
         }
-        if self.arrival_plan.is_empty() || self.park.active || h.is_zero() {
+        if self.arrival_plan.is_empty() || h.is_zero() {
             self.substep(h);
             return;
         }
