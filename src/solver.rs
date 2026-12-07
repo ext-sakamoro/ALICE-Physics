@@ -1929,6 +1929,16 @@ pub struct PhysicsWorld {
     sdf_carry: Vec<((usize, usize, u32), BoundCarry)>,
     /// As `static_carry`, for the body pairs' contact points.
     body_carry: Vec<((usize, usize, u32), BoundCarry)>,
+    /// PROTOTYPE A5: the points that arrive within the next substep, as
+    /// (time to arrival, body, partner or `usize::MAX`), and the contact
+    /// edges (touching or arriving) the arrival islands are built from.
+    arrival_plan: Vec<(Fix128, usize, usize)>,
+    arrival_edges: Vec<(usize, usize)>,
+    /// PROTOTYPE A5: substeps split at an arrival.
+    pub arrival_splits: u64,
+    /// PROTOTYPE A5: remainders that fell back to the speculative bound
+    /// because the split count ran out.
+    pub arrival_fallbacks: u64,
     /// The pose each body was left at by the dynamics of the last substep
     /// (`None` for a body added since). A dynamic body that starts a substep at
     /// another pose was moved from outside the step (a pose setter, a write of
@@ -2302,6 +2312,10 @@ impl PhysicsWorld {
             contact_undo_vn: Vec::new(),
             sdf_carry: Vec::new(),
             body_carry: Vec::new(),
+            arrival_plan: Vec::new(),
+            arrival_edges: Vec::new(),
+            arrival_splits: 0,
+            arrival_fallbacks: 0,
             substep_end_poses: Vec::new(),
             substep_end_velocities: Vec::new(),
             moved_from_outside: Vec::new(),
@@ -4779,7 +4793,7 @@ impl PhysicsWorld {
             // which the unit tests call on its own).
             let overflow_at_start =
                 self.participants_begin_substep(i, n, substep_dt, dt, &mut frozen);
-            self.substep(substep_dt);
+            self.substep_a5(substep_dt);
             self.participants_end_substep(overflow_at_start, &frozen);
         }
         self.kinematic_substeps_left = 0;
@@ -6123,6 +6137,187 @@ impl PhysicsWorld {
         self.events.end_frame();
     }
 
+    /// PROTOTYPE A5, measurement only: a substep in which the islands of the
+    /// points that arrive within it are split at each arrival.
+    ///
+    /// MODEL (impact at its time of impact). A point found short of the
+    /// surface that its bodies' own velocities close within this substep
+    /// arrives at `t = gap / (−vₙ)`. Its island (bodies joined by touching or
+    /// arriving points) runs `t` (it lands on the surface), then the rest of
+    /// the substep, where the velocity stage meets the impact with the
+    /// approach the bodies came with and passes it on through every touching
+    /// contact in index order. Every other body runs the whole substep as
+    /// before, so a body outside an arrival island takes the same path to the
+    /// bit. At most `MAX_SPLITS` splits per island per substep; a remainder
+    /// with an arrival left falls back to the speculative bound (counted in
+    /// `arrival_fallbacks`). Equal arrivals are one split; islands run in the
+    /// order of their smallest body index.
+    fn substep_a5(&mut self, h: Fix128) {
+        const MAX_SPLITS: usize = 4;
+        let nb = self.bodies.len();
+        if self.arrival_plan.is_empty() || self.park.active || h.is_zero() {
+            self.substep(h);
+            return;
+        }
+        let mut parent: Vec<usize> = (0..nb).collect();
+        fn root(p: &mut [usize], mut k: usize) -> usize {
+            while p[k] != k {
+                p[k] = p[p[k]];
+                k = p[k];
+            }
+            k
+        }
+        let edges = core::mem::take(&mut self.arrival_edges);
+        let plan = core::mem::take(&mut self.arrival_plan);
+        for &(a, b) in &edges {
+            if a < nb && b < nb {
+                let (ra, rb) = (root(&mut parent, a), root(&mut parent, b));
+                if ra != rb {
+                    let (lo, hi) = if ra < rb { (ra, rb) } else { (rb, ra) };
+                    parent[hi] = lo;
+                }
+            }
+        }
+        let roots: Vec<usize> = (0..nb).map(|k| root(&mut parent, k)).collect();
+        let mut island_roots: Vec<usize> = plan
+            .iter()
+            .filter(|e| e.0 < h)
+            .map(|e| roots[e.1])
+            .collect();
+        island_roots.sort_unstable();
+        island_roots.dedup();
+        if island_roots.is_empty() {
+            self.arrival_plan = plan;
+            self.arrival_edges = edges;
+            self.substep(h);
+            return;
+        }
+        let in_island = |k: usize, r: usize| roots[k] == r;
+        let in_any: Vec<bool> = (0..nb).map(|k| island_roots.binary_search(&roots[k]).is_ok()).collect();
+        let save_touch = [self.static_touch.clone(), self.sdf_touch.clone(), self.body_touch.clone()];
+        let save_carry = [self.static_carry.clone(), self.sdf_carry.clone(), self.body_carry.clone()];
+        let mut out_touch: [Vec<(usize, usize, u32)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut out_carry: [Vec<((usize, usize, u32), BoundCarry)>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+        let mut out_plan = Vec::new();
+        let mut out_edges = Vec::new();
+        // static, sdf: key (body, collider, feature); pair: (a, b, feature)
+        let key_in = |list: usize, key: (usize, usize, u32), sel: &dyn Fn(usize) -> bool| {
+            if list == 2 { sel(key.0) || sel(key.1) } else { sel(key.0) }
+        };
+        let hold = |w: &mut Self, sel: &dyn Fn(usize) -> bool| -> Vec<(usize, BodyType, Vec3Fix, Vec3Fix, Fix128, Vec3Fix)> {
+            let mut held = Vec::new();
+            for k in 0..w.bodies.len() {
+                let b = &mut w.bodies[k];
+                if sel(k) && b.body_type == BodyType::Dynamic {
+                    held.push((k, b.body_type, b.velocity, b.angular_velocity, b.inv_mass, b.inv_inertia));
+                    b.body_type = BodyType::Kinematic;
+                    b.velocity = Vec3Fix::ZERO;
+                    b.angular_velocity = Vec3Fix::ZERO;
+                    b.inv_mass = Fix128::ZERO;
+                    b.inv_inertia = Vec3Fix::ZERO;
+                }
+            }
+            held
+        };
+        let release = |w: &mut Self, held: Vec<(usize, BodyType, Vec3Fix, Vec3Fix, Fix128, Vec3Fix)>| {
+            for (k, ty, v, om, im, ii) in held {
+                let b = &mut w.bodies[k];
+                b.body_type = ty;
+                b.velocity = v;
+                b.angular_velocity = om;
+                b.inv_mass = im;
+                b.inv_inertia = ii;
+            }
+        };
+        let collect = |w: &Self, sel: &dyn Fn(usize) -> bool,
+                       ot: &mut [Vec<(usize, usize, u32)>; 3],
+                       oc: &mut [Vec<((usize, usize, u32), BoundCarry)>; 3],
+                       op: &mut Vec<(Fix128, usize, usize)>,
+                       oe: &mut Vec<(usize, usize)>| {
+            let touches = [&w.static_touch, &w.sdf_touch, &w.body_touch];
+            let carries = [&w.static_carry, &w.sdf_carry, &w.body_carry];
+            for l in 0..3 {
+                ot[l].extend(touches[l].iter().copied().filter(|&k| key_in(l, k, sel)));
+                oc[l].extend(carries[l].iter().copied().filter(|e| key_in(l, e.0, sel)));
+            }
+            op.extend(w.arrival_plan.iter().copied().filter(|e| sel(e.1)));
+            oe.extend(w.arrival_edges.iter().copied().filter(|e| sel(e.0)));
+        };
+        // the bodies outside every arrival island: the whole substep, as before
+        if (0..nb).any(|k| !in_any[k] && self.bodies[k].body_type == BodyType::Dynamic) {
+            let held = hold(self, &|k| in_any[k]);
+            self.substep(h);
+            release(self, held);
+            collect(self, &|k| !in_any[k], &mut out_touch, &mut out_carry, &mut out_plan, &mut out_edges);
+        }
+        for &r in &island_roots {
+            [self.static_touch, self.sdf_touch, self.body_touch] = save_touch.clone();
+            let held = hold(self, &|k| !in_island(k, r));
+            let mut remaining = h;
+            let mut splits = 0usize;
+            let first = |p: &[(Fix128, usize, usize)]| {
+                p.iter().filter(|e| e.1 < nb && in_island(e.1, r)).map(|e| e.0).min()
+            };
+            let mut next = first(&plan);
+            let nudge = Fix128::from_raw(0, 1u64 << 44) * h;
+            loop {
+                match next {
+                    Some(t) if splits < MAX_SPLITS && t < remaining => {
+                        let mut sub = t + nudge;
+                        if sub > remaining {
+                            sub = remaining;
+                        }
+                        self.static_carry.clear();
+                        self.sdf_carry.clear();
+                        self.body_carry.clear();
+                        self.substep(sub);
+                        self.arrival_splits += 1;
+                        splits += 1;
+                        remaining = remaining - sub;
+                        if remaining <= Fix128::ZERO {
+                            break;
+                        }
+                        next = first(&self.arrival_plan);
+                    }
+                    Some(t) if t < remaining => {
+                        // out of splits: the speculative bound (the carries of
+                        // the last split stand), counted
+                        self.arrival_fallbacks += 1;
+                        self.substep(remaining);
+                        break;
+                    }
+                    _ => {
+                        self.static_carry.clear();
+                        self.sdf_carry.clear();
+                        self.body_carry.clear();
+                        self.substep(remaining);
+                        break;
+                    }
+                }
+            }
+            release(self, held);
+            collect(self, &|k| in_island(k, r), &mut out_touch, &mut out_carry, &mut out_plan, &mut out_edges);
+        }
+        let _ = save_carry;
+        for l in 0..3 {
+            out_touch[l].sort_unstable();
+            out_touch[l].dedup();
+            out_carry[l].sort_unstable_by_key(|e| e.0);
+            out_carry[l].dedup_by_key(|e| e.0);
+        }
+        let [st, sd, bt] = out_touch;
+        self.static_touch = st;
+        self.sdf_touch = sd;
+        self.body_touch = bt;
+        let [sc, dc, bc] = out_carry;
+        self.static_carry = sc;
+        self.sdf_carry = dc;
+        self.body_carry = bc;
+        self.arrival_plan = out_plan;
+        self.arrival_edges = out_edges;
+        self.record_substep_end_poses();
+    }
+
     /// Single substep
     fn substep(&mut self, dt: Fix128) {
         self.forget_displaced_touches();
@@ -6797,6 +6992,69 @@ impl PhysicsWorld {
         self.static_carry = static_carry;
         self.sdf_carry = sdf_carry;
         self.body_carry = body_carry;
+
+        // PROTOTYPE A5: which points arrive within the next substep (their
+        // time to arrival on the velocities without the bound), and the
+        // edges of the islands that arrive together.
+        {
+            let nb = self.bodies.len();
+            let mut bound_v = vec![(Vec3Fix::ZERO, Vec3Fix::ZERO); nb];
+            for set in [&self.static_carry, &self.sdf_carry, &self.body_carry] {
+                for &((a, _, _), c) in set {
+                    if a < nb {
+                        bound_v[a].0 = bound_v[a].0 + c.dv_a;
+                        bound_v[a].1 = bound_v[a].1 + c.dw_a;
+                    }
+                }
+            }
+            for &((_, b, _), c) in &self.body_carry {
+                if b < nb {
+                    bound_v[b].0 = bound_v[b].0 + c.dv_b;
+                    bound_v[b].1 = bound_v[b].1 + c.dw_b;
+                }
+            }
+            let movable = |k: usize| k < nb && !self.bodies[k].inv_mass.is_zero();
+            let mut plan = Vec::new();
+            let mut edges = Vec::new();
+            for i in 0..num_contacts {
+                if !live[i] {
+                    continue;
+                }
+                let c = self.contact_constraints[i];
+                let partner = |k: usize| if movable(k) { k } else { usize::MAX };
+                let (a, b) = (partner(c.body_a), partner(c.body_b));
+                let Some((_, gap)) = short[i] else {
+                    if a != usize::MAX && b != usize::MAX {
+                        edges.push((a, b));
+                    }
+                    continue;
+                };
+                let (r_a, r_b) = self.contact_arms(i);
+                let at = |body: usize, r: Vec3Fix| {
+                    if body >= nb {
+                        return Vec3Fix::ZERO;
+                    }
+                    let bd = &self.bodies[body];
+                    let (v, w) = (bd.velocity - bound_v[body].0, bd.angular_velocity - bound_v[body].1);
+                    v + w.cross(r)
+                };
+                let vn = (at(c.body_a, r_a) - at(c.body_b, r_b)).dot(c.contact.normal);
+                if !vn.is_negative() || gap > Fix128::ZERO - vn * dt {
+                    continue;
+                }
+                let t_hit = gap / (Fix128::ZERO - vn);
+                let (one, other) = if a != usize::MAX { (a, b) } else { (b, a) };
+                if one == usize::MAX {
+                    continue;
+                }
+                plan.push((t_hit, one, other));
+                if other != usize::MAX {
+                    edges.push((one, other));
+                }
+            }
+            self.arrival_plan = plan;
+            self.arrival_edges = edges;
+        }
 
         // Friction: reduce the tangential velocity of the contact point
         // (Coulomb, Müller et al. 2020 eq. (30)): the tangential impulse is
