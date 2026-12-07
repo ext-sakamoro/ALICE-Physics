@@ -6633,7 +6633,7 @@ impl PhysicsWorld {
         // substep's hook / modifier pre-pass (the position pass skipped it), and
         // with a body that can move. Kept contacts read the friction /
         // restitution the pre-pass wrote back.
-        let live: Vec<bool> = (0..num_contacts)
+        let mut live: Vec<bool> = (0..num_contacts)
             .map(|i| {
                 let constraint = self.contact_constraints[i];
                 let (body_a, body_b) = (
@@ -6666,8 +6666,27 @@ impl PhysicsWorld {
                 }
             })
             .collect();
+        // PROTOTYPE A, measurement only: a body pair's point still short of
+        // the surface gets no velocity bound and no carry. The bodies move
+        // with their own velocities; the position solve meets the point at
+        // its present depth when they reach it (`normal_correction` does
+        // nothing for a gap), so nothing virtual is integrated.
+        let mut free_pair = vec![false; num_contacts];
+        for i in 0..num_contacts {
+            if live[i]
+                && short[i].is_some()
+                && self.contact_source.get(i).map(|s| s.0) == Some(ContactSource::Pair)
+            {
+                live[i] = false;
+                free_pair[i] = true;
+            }
+        }
         let mut targets: Vec<Fix128> = (0..num_contacts)
             .map(|i| {
+                if free_pair[i] {
+                    // no bound: a block solve sees no lower limit at this point
+                    return Fix128::from_int(-1_000_000);
+                }
                 if !live[i] {
                     return Fix128::ZERO;
                 }
