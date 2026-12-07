@@ -59,6 +59,13 @@ on:
         required: false
         default: false
         type: boolean
+      only:
+        # 週次の 1 つの job だけを走らせる (空 = 週次と同じ全項目) 長い検証場面を runner を占有せずに
+        # 確かめるための入力で、今は laminar-plume だけを受ける (他の job はすべて skip)
+        description: '週次のうち 1 つの job だけを走らせる (laminar-plume、空 = 全項目)'
+        required: false
+        default: ''
+        type: string
   pull_request:
     branches: [main]
     paths:
@@ -191,7 +198,7 @@ jobs:
     #   and not yet measured. A core plan over the cap is not run and the job fails with the counts.
     # Each plan is uploaded as a record (kept 30 days; the runs are read back 21 days).
     name: Mutation plan (shards of the diff, ranges set aside)
-    if: github.event_name != 'workflow_dispatch' || inputs.scope == ''
+    if: (github.event_name != 'workflow_dispatch' || inputs.scope == '') && inputs.only == ''
     runs-on: ubuntu-latest
     timeout-minutes: 75
     permissions:
@@ -735,7 +742,7 @@ jobs:
     # missing, fails the ratchet. Record a new baseline with `--write` after reviewing it.
     name: Mutation ratchet (weekly shards vs the missed baseline)
     needs: [mutants-plan, mutants]
-    if: ${{ !cancelled() && inputs.diff_base == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == '')) }}
+    if: ${{ !cancelled() && inputs.diff_base == '' && inputs.only == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == '')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -756,7 +763,7 @@ jobs:
 
   loom:
     name: loom (batch colouring protocol, --cfg loom)
-    if: inputs.diff_base == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -775,7 +782,7 @@ jobs:
 
   miri:
     name: Miri (UB 検出、parallel feature)
-    if: inputs.diff_base == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
@@ -819,7 +826,7 @@ jobs:
     # PR では走らせない (本 file の他 job と同じ方針): `runtime:` の 1 本だけで
     # CI Test job に +154..+309 s かかる実測がある (armaly_backward_step.rs の理由文)
     name: Ignored tests (runtime = must pass / src gap = must fail)
-    if: inputs.diff_base == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5')
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5')
     runs-on: ubuntu-latest
     timeout-minutes: 180
     steps:
@@ -849,7 +856,7 @@ jobs:
     # 見落とさないため、同じ 2 step を週に 1 回 opt-level 0 (test profile) で走らせる
     # 0 件の実行は red (test result の行が無い・passed が 0)
     name: Whole suite at opt-level 0 (the two ci-test steps of CI, unoptimised)
-    if: inputs.diff_base == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5')
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5')
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
@@ -869,16 +876,34 @@ jobs:
             [ "${lines:-0}" -gt 0 ] && [ "${passed:-0}" -gt 0 ] || { echo "::error::no test ran at opt-level 0 (features '${features:-default}')"; exit 1; }
           done
 
+  only-input:
+    # `only` に週次の job でない名前 (打ち間違い) を渡すと全 job が skip され、0 job の green になる
+    # それを赤にする
+    name: The only input names a weekly job
+    if: github.event_name == 'workflow_dispatch' && inputs.only != '' && inputs.only != 'laminar-plume'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: refuse an unknown job name
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          echo "::error::only=$ONLY is not a weekly job this input accepts (laminar-plume, or empty for every job)"
+          exit 1
+
   laminar-plume:
     # 層流の点源 plume の検証場面 (examples/smoke_laminar_plume.rs、上面開放、0.32 × 0.64 × 0.32 m) を
     # 10 mm で 2 通り走らせる (窓は規則で決まる: 直前 4 s の流出 ≥ 0.95·源となった最初の秒 t0 から 8 s、
     # 実測 t0 = 18 s、最大 40 s): 熱 400 K/s は閉形式の成立条件 (plume の届く範囲が箱の内、その外の
     # 遠方場の N·t < 0.1、窓の間の流出が源と 5 % 以内) を満たし指数を出す (exit 0、SCENE ... valid)、
     # 熱 100 K/s は届く範囲が箱に入らず「scene invalid: reach」で失敗する (成立域の境界の記録)
+    # 100 K/s は 60 s までに流出が定常にならないので、run は最後の 8 s を平均して到達と遠方場も
+    # 判定し、満たさない条件を全部 1 行で出す (2026-11-19 から 12-07 までは流出の判定で先に
+    # 止まり到達を判定しなかったので、この job は 1 度も通っていなかった)
     # 5 mm と 2.5 mm は Paperspace (checkpoint 付き)、指数の許容は細分化の収束を測ってから足す
     # 結果の行が 1 本も無い時は red (比較 0 件)
     name: Laminar plume scene at 10 mm (validity of the closed form, exponents)
-    if: inputs.diff_base == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
+    if: inputs.diff_base == '' && (inputs.only == '' || inputs.only == 'laminar-plume') && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 150
     steps:
@@ -912,7 +937,7 @@ jobs:
 
   bench-regress:
     name: Bench regression (criterion, informational)
-    if: inputs.diff_base == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event.schedule != '30 17 * * 1-5')  # the nightly run is the in-diff mutants only
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -954,7 +979,7 @@ jobs:
 
   coverage-full:
     name: Coverage (lib + integration tests, weekly ratchet)
-    if: inputs.diff_base == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 240
     steps:

@@ -26,8 +26,10 @@
 //! fastest centreline speed, in whole seconds), at each of the last transit's seconds (an
 //! outflow passing through the band while the box fills does not stay), and it
 //! lasts 8 s; a window over which the outflow was not steady after all is dropped and the rule
-//! looks for the next start, and the run fails when no steady window ends within the given maximum
-//! time.
+//! looks for the next start. When no steady window starts in time, the last window of the run is
+//! averaged anyway and the run fails with every condition the scene does not meet (the reach and
+//! the far field are reported alongside the outflow that never became steady), so a scene outside
+//! the closed form's range says why, not only which check it met first.
 //!
 //! It is long (minutes at 10 mm, hours at 5 mm), so it saves a checkpoint (the plume's state, the
 //! outflow history and the window sums so far) every 2 s of simulated time and resumes from it.
@@ -49,14 +51,20 @@ use alice_physics_core::world_participant::Participant;
 use std::io::Write;
 use std::time::Instant;
 
-const MAGIC: &[u8; 8] = b"SMKLAM06";
+const MAGIC: &[u8; 8] = b"SMKLAM07";
+/// The format before the trailing window and the rule's drop count were stored: its outflow
+/// history and steady window resume, its trailing window starts afresh (a run resumed past the
+/// trailing window's start cannot report it).
+const MAGIC_V6: &[u8; 8] = b"SMKLAM06";
 /// The format before the window's span was stored: its outflow history resumes, its window
 /// (opened under an earlier rule) is dropped.
 const MAGIC_V5: &[u8; 8] = b"SMKLAM05";
 /// Earlier formats: a run resumes from their plume's state alone (its outflow history and
 /// window start afresh), and a coarse run's state prolongs from any of them.
 const MAGIC_OLD: [&[u8; 8]; 4] = [b"SMKLAM01", b"SMKLAM02", b"SMKLAM03", b"SMKLAM04"];
-use scene::{sustained_steady, transit_span_s, STEADY_TOLERANCE};
+use scene::{
+    trailing_start_s, transit_span_s, NoSteadyWindow, WindowEvent, WindowRule, STEADY_TOLERANCE,
+};
 /// The window's length (s).
 const WINDOW_S: u64 = 8;
 /// The far field is where the window-mean excess is within this fraction of the centreline's
@@ -68,18 +76,11 @@ const MAX_N_T: f64 = 0.1;
 /// it is the same whatever the cell.
 const FAR_FIELD_MARGIN_M: f64 = 0.02;
 
-/// The outflow history and the sums over the averaging window.
-struct Window {
-    /// The heat that had left and the heat added, at each whole second from `hist_from`.
-    hist: Vec<(i64, i64)>,
-    hist_from: u64,
-    /// The step at which the window starts (0 while not yet found), and the span (s) its
-    /// steady rule used.
-    start: u64,
-    span: u64,
+/// Sums over an averaging window: from the step after `from` (0 = not started).
+struct Sums {
+    from: u64,
     samples: u64,
-    /// The heat that had left through the top, and the heat the source had added, when the
-    /// window began.
+    /// The heat that had left through the top, and the heat the source had added, at `from`.
     out0: i64,
     added0: i64,
     /// The centreline speed summed per layer `j`.
@@ -87,6 +88,74 @@ struct Window {
     /// The excess temperature summed per layer and radius bin (`j · bins + b`, bin `b` holds
     /// the cells whose centre is `b..b+1` cells from the box's axis).
     prof: Vec<f64>,
+}
+
+impl Sums {
+    fn new(ny: usize, bins: usize) -> Self {
+        Self {
+            from: 0,
+            samples: 0,
+            out0: 0,
+            added0: 0,
+            w: vec![0.0; ny],
+            prof: vec![0.0; ny * bins],
+        }
+    }
+
+    fn reset(&mut self) {
+        self.from = 0;
+        self.samples = 0;
+        self.out0 = 0;
+        self.added0 = 0;
+        self.w
+            .iter_mut()
+            .chain(self.prof.iter_mut())
+            .for_each(|v| *v = 0.0);
+    }
+
+    fn put(&self, out: &mut Vec<u8>) {
+        for v in [
+            self.from,
+            self.samples,
+            self.out0 as u64,
+            self.added0 as u64,
+        ] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in self.w.iter().chain(&self.prof) {
+            out.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+    }
+
+    /// Read from `o` (bytes of `rest`); returns the offset after.
+    fn get(&mut self, rest: &[u8], mut o: usize) -> Result<usize, String> {
+        let at = |o: usize| -> Result<u64, String> {
+            rest.get(o..o + 8)
+                .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+                .ok_or_else(|| "checkpoint length".to_string())
+        };
+        self.from = at(o)?;
+        self.samples = at(o + 8)?;
+        self.out0 = at(o + 16)? as i64;
+        self.added0 = at(o + 24)? as i64;
+        o += 32;
+        for v in self.w.iter_mut().chain(self.prof.iter_mut()) {
+            *v = f64::from_bits(at(o)?);
+            o += 8;
+        }
+        Ok(o)
+    }
+}
+
+/// The outflow history, the steady window's rule and sums, and the trailing window's sums.
+struct Window {
+    /// The heat that had left and the heat added, at each whole second from `hist_from`.
+    hist: Vec<(i64, i64)>,
+    hist_from: u64,
+    rule: WindowRule,
+    steady: Sums,
+    /// The last [`WINDOW_S`] seconds of the run, summed whatever the rule does.
+    trail: Sums,
 }
 
 /// Natural log of a measured quantity, for the log-log fits.
@@ -121,14 +190,20 @@ fn save(path: &str, step: u64, plume: &SmokePlume, win: &Window) -> std::io::Res
         out.extend_from_slice(&l.to_le_bytes());
         out.extend_from_slice(&a.to_le_bytes());
     }
-    out.extend_from_slice(&win.start.to_le_bytes());
-    out.extend_from_slice(&win.span.to_le_bytes());
-    out.extend_from_slice(&win.samples.to_le_bytes());
-    out.extend_from_slice(&win.out0.to_le_bytes());
-    out.extend_from_slice(&win.added0.to_le_bytes());
-    for v in win.w.iter().chain(&win.prof) {
-        out.extend_from_slice(&v.to_bits().to_le_bytes());
+    let r = &win.rule;
+    for v in [
+        r.start_s,
+        r.span,
+        r.at_start.0 as u64,
+        r.at_start.1 as u64,
+        r.dropped,
+        r.last_dropped_s,
+        u64::from(r.done),
+    ] {
+        out.extend_from_slice(&v.to_le_bytes());
     }
+    win.steady.put(&mut out);
+    win.trail.put(&mut out);
     // write beside, then rename: a run stopped mid-write keeps the previous checkpoint
     let tmp = format!("{path}.tmp");
     std::fs::File::create(&tmp)?.write_all(&out)?;
@@ -139,7 +214,7 @@ fn save(path: &str, step: u64, plume: &SmokePlume, win: &Window) -> std::io::Res
 /// accepts them; the rest of the bytes is returned.
 fn read_plume<'a>(b: &'a [u8], plume: &mut SmokePlume) -> Result<(u64, bool, &'a [u8]), String> {
     let old = MAGIC_OLD.iter().any(|m| &b[..8] == *m);
-    if !(old || &b[..8] == MAGIC || &b[..8] == MAGIC_V5) {
+    if !(old || &b[..8] == MAGIC || &b[..8] == MAGIC_V6 || &b[..8] == MAGIC_V5) {
         return Err("not a laminar plume checkpoint".into());
     }
     let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
@@ -152,18 +227,12 @@ fn read_plume<'a>(b: &'a [u8], plume: &mut SmokePlume) -> Result<(u64, bool, &'a
     Ok((u64_at(8), old, &b[24 + len..]))
 }
 
-/// Forget the window (start, span and sums); the outflow history stays.
-fn drop_window(win: &mut Window) {
-    win.start = 0;
-    win.span = 0;
-    win.samples = 0;
-    win.w
-        .iter_mut()
-        .chain(win.prof.iter_mut())
-        .for_each(|v| *v = 0.0);
-}
-
-fn load(path: &str, plume: &mut SmokePlume, win: &mut Window) -> Result<Option<u64>, String> {
+fn load(
+    path: &str,
+    plume: &mut SmokePlume,
+    win: &mut Window,
+    per_second: u64,
+) -> Result<Option<u64>, String> {
     let Ok(b) = std::fs::read(path) else {
         return Ok(None);
     };
@@ -173,35 +242,62 @@ fn load(path: &str, plume: &mut SmokePlume, win: &mut Window) -> Result<Option<u
         println!("{path}: an earlier format, resuming from the plume's state alone");
         return Ok(Some(step));
     }
-    let at = |o: usize| u64::from_le_bytes(rest[o..o + 8].try_into().unwrap());
-    win.hist_from = at(0);
-    let len = at(8) as usize;
+    let at = |o: usize| -> Result<u64, String> {
+        rest.get(o..o + 8)
+            .map(|b| u64::from_le_bytes(b.try_into().unwrap()))
+            .ok_or_else(|| format!("{path}: checkpoint length"))
+    };
+    win.hist_from = at(0)?;
+    let len = at(8)? as usize;
     win.hist = (0..len)
-        .map(|h| (at(16 + 16 * h) as i64, at(24 + 16 * h) as i64))
-        .collect();
-    let v5 = &b[..8] == MAGIC_V5;
+        .map(|h| Ok((at(16 + 16 * h)? as i64, at(24 + 16 * h)? as i64)))
+        .collect::<Result<_, String>>()?;
     let mut o = 16 + 16 * len;
-    win.start = at(o);
-    o += 8;
-    if !v5 {
-        win.span = at(o);
+    let magic = &b[..8];
+    if magic == MAGIC {
+        let r = &mut win.rule;
+        r.start_s = at(o)?;
+        r.span = at(o + 8)?;
+        r.at_start = (at(o + 16)? as i64, at(o + 24)? as i64);
+        r.dropped = at(o + 32)?;
+        r.last_dropped_s = at(o + 40)?;
+        r.done = at(o + 48)? != 0;
+        o = win.steady.get(rest, o + 56)?;
+        o = win.trail.get(rest, o)?;
+    } else {
+        // v5 / v6: the window's start (a step), [span], samples, out0, added0, sums
+        let v5 = magic == MAGIC_V5;
+        let start = at(o)?;
         o += 8;
-    }
-    win.samples = at(o);
-    win.out0 = at(o + 8) as i64;
-    win.added0 = at(o + 16) as i64;
-    o += 24;
-    for v in win.w.iter_mut().chain(win.prof.iter_mut()) {
-        *v = f64::from_bits(at(o));
-        o += 8;
+        let span = if v5 {
+            0
+        } else {
+            o += 8;
+            at(o - 8)?
+        };
+        let (samples, out0, added0) = (at(o)?, at(o + 8)? as i64, at(o + 16)? as i64);
+        o += 24;
+        for v in win.steady.w.iter_mut().chain(win.steady.prof.iter_mut()) {
+            *v = f64::from_bits(at(o)?);
+            o += 8;
+        }
+        if v5 && start > 0 {
+            // opened under the rule before the sustained one: dropped, the history stays
+            println!("{path}: its window was opened under an earlier rule and is dropped");
+            win.steady.reset();
+        } else if start > 0 {
+            win.rule.start_s = start / per_second;
+            win.rule.span = span;
+            win.rule.at_start = (out0, added0);
+            win.steady.from = start;
+            win.steady.samples = samples;
+            win.steady.out0 = out0;
+            win.steady.added0 = added0;
+        }
+        println!("{path}: an earlier format without the trailing window; it starts afresh");
     }
     if o != rest.len() {
         return Err(format!("{path}: checkpoint length"));
-    }
-    if v5 && win.start > 0 {
-        // opened under the rule before the sustained one: dropped, the history stays
-        println!("{path}: its window was opened under an earlier rule and is dropped");
-        drop_window(win);
     }
     Ok(Some(step))
 }
@@ -291,17 +387,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut win = Window {
         hist: vec![],
         hist_from: 0,
-        start: 0,
-        span: 0,
-        samples: 0,
-        out0: 0,
-        added0: 0,
-        w: vec![0.0; ny],
-        prof: vec![0.0; ny * bins],
+        rule: WindowRule::new(WINDOW_S),
+        steady: Sums::new(ny, bins),
+        trail: Sums::new(ny, bins),
     };
     let mut n = 0u64;
     if let Some(p) = &ckpt {
-        if let Some(s) = load(p, &mut plume, &mut win)? {
+        if let Some(s) = load(p, &mut plume, &mut win, per_second)? {
             println!(
                 "resumed at step {s} ({:.2} s)",
                 s as f64 / per_second as f64
@@ -349,13 +441,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // the steps this process runs (a resumed run starts past 0)
     let first = n;
     let mut max_sub = 0;
-    let window_done = |win: &Window, n: u64| win.start > 0 && n >= win.start + window_steps;
-    while n < total && !window_done(&win, n) {
+    // the last window of the run, summed whatever the steady rule does
+    // (a run of exactly one window starts it at step 0, where `Sums::new` already holds from 0 and
+    // out0 = added0 = 0, the outflow and the heat added of a fresh run; a resumed run carries them)
+    let trail_from = trailing_start_s(seconds as u64, WINDOW_S).map(|t| t * per_second);
+    // a run resumed past the trailing window's start from a checkpoint without its sums
+    let trail_missed = matches!(trail_from, Some(t) if n > t && win.trail.from != t);
+    let accumulate = |sums: &mut Sums, plume: &SmokePlume| {
+        sums.samples += 1;
+        let f = plume.heat();
+        let g = plume.velocity();
+        let temp = |i: usize, j: usize, k: usize| {
+            from_quanta(f.quanta()[f.index(i, j, k)], HEAT_QUANTUM_BITS).to_f64()
+        };
+        for j in 0..ny {
+            for k in 0..nz {
+                for i in 0..nx {
+                    sums.prof[j * bins + bin_of(i, k)] += temp(i, j, k);
+                }
+            }
+            // the centreline: the four cells around the box's axis
+            let w: f64 = [(ci - 1, ck - 1), (ci, ck - 1), (ci - 1, ck), (ci, ck)]
+                .iter()
+                .map(|&(i, k)| g.cell_velocity(i, j, k).1.to_f64() / 4.0)
+                .sum();
+            sums.w[j] += w;
+        }
+    };
+    while n < total && !win.rule.done {
+        if trail_from == Some(n) && win.trail.from != n {
+            win.trail.reset();
+            win.trail.from = n;
+            win.trail.out0 = plume.outflow().heat_left;
+            win.trail.added0 = plume.ledger().heat_added;
+        }
         plume
             .advance(step)
             .map_err(|e| format!("advance at step {n}: {e:?}"))?;
         n += 1;
         max_sub = max_sub.max(plume.last_transport_substeps());
+        if win.rule.start_s > 0 && n > win.steady.from {
+            accumulate(&mut win.steady, &plume);
+        }
+        if matches!(trail_from, Some(t) if n > t) && win.trail.from == trail_from.unwrap_or(0) {
+            accumulate(&mut win.trail, &plume);
+        }
         if n % per_second == 0 {
             if win.hist.is_empty() {
                 win.hist_from = n / per_second;
@@ -372,53 +502,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         .sum::<f64>()
                 })
                 .fold(0.0, f64::max);
-            let h = &win.hist;
-            if let Some(span) = transit_span_s(w_max) {
-                if win.start == 0 && sustained_steady(h, span) {
-                    let now = h[h.len() - 1];
-                    win.start = n;
-                    win.span = span as u64;
-                    win.out0 = now.0;
-                    win.added0 = now.1;
+            let t_s = n / per_second;
+            match win.rule.second(t_s, &win.hist, transit_span_s(w_max)) {
+                WindowEvent::Opened => {
+                    win.steady.reset();
+                    win.steady.from = n;
+                    (win.steady.out0, win.steady.added0) = win.rule.at_start;
                     println!(
-                        "window starts at {:.1} s (steady for a transit of {span} s)",
-                        n as f64 / per_second as f64
+                        "window starts at {t_s}.0 s (steady for a transit of {} s)",
+                        win.rule.span
                     );
                 }
-            }
-        }
-        if win.start > 0 && n > win.start {
-            win.samples += 1;
-            let f = plume.heat();
-            let g = plume.velocity();
-            let temp = |i: usize, j: usize, k: usize| {
-                from_quanta(f.quanta()[f.index(i, j, k)], HEAT_QUANTUM_BITS).to_f64()
-            };
-            for j in 0..ny {
-                for k in 0..nz {
-                    for i in 0..nx {
-                        win.prof[j * bins + bin_of(i, k)] += temp(i, j, k);
-                    }
+                WindowEvent::Dropped => {
+                    let out = (plume.outflow().heat_left - win.steady.out0) as f64;
+                    let added = (plume.ledger().heat_added - win.steady.added0) as f64;
+                    println!(
+                        "the window from {}.0 s was not steady (out / added {:.4}): dropped",
+                        win.rule.last_dropped_s,
+                        out / added.max(1.0)
+                    );
+                    win.steady.reset();
                 }
-                // the centreline: the four cells around the box's axis
-                let w: f64 = [(ci - 1, ck - 1), (ci, ck - 1), (ci - 1, ck), (ci, ck)]
-                    .iter()
-                    .map(|&(i, k)| g.cell_velocity(i, j, k).1.to_f64() / 4.0)
-                    .sum();
-                win.w[j] += w;
-            }
-        }
-        if window_done(&win, n) {
-            let out = (plume.outflow().heat_left - win.out0) as f64;
-            let added = (plume.ledger().heat_added - win.added0) as f64;
-            let ratio = out / added.max(1.0);
-            if ratio.is_nan() || (ratio - 1.0).abs() > STEADY_TOLERANCE {
-                // not steady over the whole window after all: look for the next start
-                println!(
-                    "the window from {:.1} s was not steady (out / added {ratio:.4}): dropped",
-                    win.start as f64 / per_second as f64
-                );
-                drop_window(&mut win);
+                WindowEvent::Done | WindowEvent::Keep => {}
             }
         }
         if n % (2 * per_second) == 0 {
@@ -446,23 +551,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(plume.soot_held_expected()),
         "soot ledger"
     );
-    if win.start == 0 {
-        return Err(format!(
-            "scene invalid: outflow never steady: the heat leaving did not stay within \
-             {STEADY_TOLERANCE} of the heat added for a transit of the box, and a whole window, by \
-             {seconds} s"
-        )
-        .into());
-    }
-    if n < win.start + window_steps {
-        return Err(format!(
-            "the window from {:.1} s does not end within {seconds} s",
-            win.start as f64 / per_second as f64
-        )
-        .into());
-    }
+    // the window the run averages: the steady one, or the trailing one with the reason
+    let (sums, never_steady) = match win.rule.outcome() {
+        Ok(_) => (&win.steady, None),
+        Err(why) => {
+            let complete = !trail_missed
+                && trail_from.is_some_and(|t| win.trail.from == t)
+                && win.trail.samples == window_steps;
+            if !complete {
+                return Err(format!(
+                    "scene invalid: outflow never steady ({why:?}) by {seconds} s, and the trailing \
+                     window of {WINDOW_S} s is not complete (a run shorter than one window, or \
+                     resumed past its start from an earlier checkpoint)"
+                )
+                .into());
+            }
+            println!(
+                "no steady window by {seconds} s ({why:?}): the last {WINDOW_S} s are averaged to \
+                 report the scene's other conditions"
+            );
+            (&win.trail, Some(why))
+        }
+    };
 
-    let s = win.samples as f64;
+    let s = sums.samples as f64;
     let z0 = scene::source_top_m();
     let inscribed = nx.min(nz) / 2;
     let (mut reach_max, mut missing, mut min_cells) = (0usize, 0usize, f64::INFINITY);
@@ -476,7 +588,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let pm: Vec<f64> = (0..bins)
             .map(|b| {
                 if bin_cells[b] > 0.0 {
-                    win.prof[j * bins + b] / s / bin_cells[b]
+                    sums.prof[j * bins + b] / s / bin_cells[b]
                 } else {
                     f64::NAN
                 }
@@ -511,7 +623,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             m0 += e;
             m2 += e * r * r;
         }
-        let (tc, w) = (p0 - far, win.w[j] / s);
+        let (tc, w) = (p0 - far, sums.w[j] / s);
         let cells = (m2 / m0).sqrt() / dx;
         if j % 4 == 0 {
             println!(
@@ -551,11 +663,27 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "far field stratified: N·t {n_t:.3} (at most {MAX_N_T})"
         ));
     }
-    let out = (plume.outflow().heat_left - win.out0) as f64;
-    let added = (plume.ledger().heat_added - win.added0) as f64;
+    let out = (plume.outflow().heat_left - sums.out0) as f64;
+    let added = (plume.ledger().heat_added - sums.added0) as f64;
     let steady = out / added.max(1.0);
     if !open {
         invalid.push("outflow: the top is closed, so the box fills".into());
+    } else if let Some(why) = never_steady {
+        let how = match why {
+            NoSteadyWindow::NeverOpened => "no window opened".to_string(),
+            NoSteadyWindow::Dropped {
+                times,
+                last_start_s,
+            } => format!("{times} window(s) dropped, the last from {last_start_s} s"),
+            NoSteadyWindow::Unfinished { start_s } => {
+                format!("the window from {start_s} s did not end")
+            }
+        };
+        invalid.push(format!(
+            "outflow never steady: the heat leaving did not stay within {STEADY_TOLERANCE} of the \
+             heat added for a transit of the box, and a whole window, by {seconds} s ({how}; out / \
+             added {steady:.4} over the last {WINDOW_S} s)"
+        ));
     } else if steady.is_nan() || (steady - 1.0).abs() > STEADY_TOLERANCE {
         invalid.push(format!(
             "outflow not steady: out / added {steady:.4} over the window (within {STEADY_TOLERANCE})"
