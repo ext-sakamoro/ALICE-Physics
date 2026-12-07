@@ -246,8 +246,10 @@ fn the_overflow_flag_scenes_have_their_pinned_sha256() {
 /// `PHYSICS_SEMANTICS_PINS`. A change of the state's format moves this and not the physics
 /// digest above (state version 6: with the step memory not written and the version put back to
 /// 5 this is red and the physics digest and SHA-256 stay green).
+/// Re-recorded (from `5090da2c…`) at state version 7 (the static plane sides): the physics
+/// digest and SHA-256 above stay green and every scene's bodies' states are bit-identical.
 const EXPECTED_STATE_SHA256: &str =
-    "5090da2ca6e941ea5b67cab39f23114715fb840cd29432a1aa2353268208e908";
+    "8a501f04a15e455745aa5ed0a28dc211eae9cfdd31920fbc63a45dccb75642cb";
 
 #[test]
 fn the_overflow_flag_scenes_have_their_pinned_state_format() {

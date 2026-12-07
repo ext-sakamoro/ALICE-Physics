@@ -282,7 +282,8 @@ fn a_rollback_right_after_the_save_replays_bit_for_bit() {
 /// one byte short, one byte more, a contact point past the colliders, and two contact points out
 /// of order. The blob is the Mesh ledge's state after the ball came to touch it (one static
 /// contact point); the step memory ends the blob, so its last 4 bytes are the TGS impulse count
-/// (0 under XPBD) and the 20 bytes before them the one static contact point.
+/// (0 under XPBD), the 4 before them the plane side count (0, no plane), and before the empty
+/// SDF and body counts the one static contact point.
 #[test]
 fn a_state_with_step_memory_of_another_world_is_refused_unchanged() {
     let (ledge, backend, body) = (Ledge::Mesh, SolverBackend::Xpbd, Body::Ball);
@@ -294,17 +295,18 @@ fn a_state_with_step_memory_of_another_world_is_refused_unchanged() {
     let blob = w.serialize_state();
     let len = blob.len();
     // the static set has one point and the SDF and body sets none: count 1 + 20 byte point,
-    // then the empty counts of the other two sets and of the impulses
-    let point = len - 4 - 4 - 4 - 20;
+    // then the empty counts of the other two sets, of the plane sides (a mesh ledge, no
+    // plane) and of the impulses
+    let point = len - 4 - 4 - 4 - 4 - 20;
     assert_eq!(
         &blob[point - 4..point],
         &1u32.to_le_bytes(),
         "the static point count"
     );
     assert_eq!(
-        &blob[len - 12..],
-        &[0u8; 12],
-        "the empty SDF, body and impulse counts"
+        &blob[len - 16..],
+        &[0u8; 16],
+        "the empty SDF, body, plane side and impulse counts"
     );
     let before = w.serialize_state();
     let mut cases: Vec<(&str, Vec<u8>)> = vec![

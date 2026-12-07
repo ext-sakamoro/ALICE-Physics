@@ -1753,19 +1753,19 @@ fn in_range_scenes_are_bit_identical_to_the_previous_solver() {
 /// 接近速度に前の接触が運んだ荷重が入った) 前の値は残し、他の 12 件が前の solver と bit 一致で
 /// あることを示す
 const CURRENT_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
-    (0, SolverBackend::Xpbd, 0x742bf890c6bb4167_u64),
-    (1, SolverBackend::Xpbd, 0xb623028a6a8c85c6_u64),
-    (2, SolverBackend::Xpbd, 0x8473e4e0cb0004fc_u64),
-    (3, SolverBackend::Xpbd, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Xpbd, 0x18cc3d94bc62cd04_u64),
-    (5, SolverBackend::Xpbd, 0x44cd6f433f469052_u64),
-    (6, SolverBackend::Xpbd, 0xed2c2345e44cfa42_u64),
-    (0, SolverBackend::Tgs, 0x892334616974d525_u64),
-    (1, SolverBackend::Tgs, 0x73f071dd958479bc_u64),
-    (2, SolverBackend::Tgs, 0x10e10ab535fccebe_u64),
-    (3, SolverBackend::Tgs, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Tgs, 0x457d7be72aff9d26_u64),
-    (5, SolverBackend::Tgs, 0x6454d22279f02c01_u64),
+    (0, SolverBackend::Xpbd, 0xc3d09406ea8b0d98_u64),
+    (1, SolverBackend::Xpbd, 0xe9ea766b22359ac5_u64),
+    (2, SolverBackend::Xpbd, 0x0b12019496e1a1d5_u64),
+    (3, SolverBackend::Xpbd, 0x940c0d98bfabc327_u64),
+    (4, SolverBackend::Xpbd, 0x9e098c472d3851a5_u64),
+    (5, SolverBackend::Xpbd, 0x43baabab37ec8a39_u64),
+    (6, SolverBackend::Xpbd, 0x2f9b24e72e468df3_u64),
+    (0, SolverBackend::Tgs, 0x0f48eb0753697aaa_u64),
+    (1, SolverBackend::Tgs, 0x5497d15834c519ef_u64),
+    (2, SolverBackend::Tgs, 0x00e44083129f7027_u64),
+    (3, SolverBackend::Tgs, 0x940c0d98bfabc327_u64),
+    (4, SolverBackend::Tgs, 0x3ce645f9056f3ff7_u64),
+    (5, SolverBackend::Tgs, 0x450bda149c85fb96_u64),
 ];
 
 /// [`in_range_fingerprints`] を範囲の検査を足す前の solver で走らせた値
@@ -1801,18 +1801,23 @@ const CURRENT_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
 /// 後に外から動かされた body と外から足された・変えられた関節、直前の substep の接触点、TGS の
 /// warm start の力積) を足した時に取り直した blob の形式だけが動く (記憶を書かず version を 5 に
 /// 戻すと 13 件すべてが直前の値と一致する)
+///
+/// 静的平面の接触の側 (`serialize_state` v7、平面の側の数 4 と entry) を足した時に 12 件を取り直した
+/// blob の形式だけが動く (body の運動状態 `[12..12 + n·208)` は 13 件すべてで直前の solver と bit 一致、
+/// 別に測った) scene 0 の TGS は前の solver を v7 の形式で走らせられないので v6 の形式の値のまま
+/// (現在の値との違いを示す役は変わらない)
 const PREVIOUS_FINGERPRINTS: [(u32, SolverBackend, u64); 13] = [
-    (0, SolverBackend::Xpbd, 0x742bf890c6bb4167_u64),
-    (1, SolverBackend::Xpbd, 0xb623028a6a8c85c6_u64),
-    (2, SolverBackend::Xpbd, 0x8473e4e0cb0004fc_u64),
-    (3, SolverBackend::Xpbd, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Xpbd, 0x18cc3d94bc62cd04_u64),
-    (5, SolverBackend::Xpbd, 0x44cd6f433f469052_u64),
-    (6, SolverBackend::Xpbd, 0xed2c2345e44cfa42_u64),
+    (0, SolverBackend::Xpbd, 0xc3d09406ea8b0d98_u64),
+    (1, SolverBackend::Xpbd, 0xe9ea766b22359ac5_u64),
+    (2, SolverBackend::Xpbd, 0x0b12019496e1a1d5_u64),
+    (3, SolverBackend::Xpbd, 0x940c0d98bfabc327_u64),
+    (4, SolverBackend::Xpbd, 0x9e098c472d3851a5_u64),
+    (5, SolverBackend::Xpbd, 0x43baabab37ec8a39_u64),
+    (6, SolverBackend::Xpbd, 0x2f9b24e72e468df3_u64),
     (0, SolverBackend::Tgs, 0xdbba673134a1b852_u64),
-    (1, SolverBackend::Tgs, 0x73f071dd958479bc_u64),
-    (2, SolverBackend::Tgs, 0x10e10ab535fccebe_u64),
-    (3, SolverBackend::Tgs, 0x67919b94ca406d18_u64),
-    (4, SolverBackend::Tgs, 0x457d7be72aff9d26_u64),
-    (5, SolverBackend::Tgs, 0x6454d22279f02c01_u64),
+    (1, SolverBackend::Tgs, 0x5497d15834c519ef_u64),
+    (2, SolverBackend::Tgs, 0x00e44083129f7027_u64),
+    (3, SolverBackend::Tgs, 0x940c0d98bfabc327_u64),
+    (4, SolverBackend::Tgs, 0x3ce645f9056f3ff7_u64),
+    (5, SolverBackend::Tgs, 0x450bda149c85fb96_u64),
 ];
