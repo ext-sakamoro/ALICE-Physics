@@ -98,8 +98,8 @@ use crate::det_hash::DetHasher;
 use crate::math::Fix128;
 use crate::sdf_collider::SdfField;
 use crate::world_participant::{
-    ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError, StepRule,
-    SubstepCtx,
+    ObservationSink, Participant, ParticipantFault, ParticipantKind, Port, PortId, StateError,
+    StepRule, SubstepCtx,
 };
 use core::hash::Hasher;
 
@@ -775,6 +775,44 @@ pub struct WaterFilm {
     // the faces of the grid (x faces then z faces) as cell pairs, `NO_CELL` past an edge;
     // built once from the grid's shape and shared by every copy
     faces: Arc<[(u32, u32)]>,
+    // water (quanta) that left over each face of the grid during the last advance, indexed
+    // like `faces` (non-zero only on faces past an open edge); not state: written to the
+    // spray port in the substep that produced it
+    face_out: Vec<i64>,
+    // the ports of the spray coupling ([`Self::with_spray_ports`]), empty without it
+    spray: Option<FilmSprayPorts>,
+    spray_ports: Vec<Port>,
+}
+
+/// The ports through which a [`WaterFilm`] hands the water leaving its open edges to a
+/// spray participant ([`crate::water_spray::WaterSpray`]) and takes back what lands on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilmSprayPorts {
+    /// Written each substep ([`crate::world_participant::FieldMode::Replace`],
+    /// [`crate::world_participant::FieldLayout::Channels`] with one channel per edge face,
+    /// [`WaterFilm::edge_faces`]): the quanta that left over the face during the substep.
+    pub emit: PortId,
+    /// Written each substep (`Replace`, two channels per cell): the bed and the depth of
+    /// cell `c` in quanta at channels `2c` and `2c + 1`.
+    pub surface: PortId,
+    /// Read committed ([`crate::world_participant::FieldMode::Sum`], one channel per cell):
+    /// whole quanta landed on the cell in the previous substep, added to it as a deposit
+    /// before the film steps.
+    pub land: PortId,
+}
+
+/// A face of the grid past an open edge, in the order the spray coupling numbers them
+/// ([`WaterFilm::edge_faces`]: x faces row by row, then z faces).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilmEdgeFace {
+    /// Index of the face in the film's face list.
+    pub face: usize,
+    /// The cell inside the grid.
+    pub cell: usize,
+    /// Outward direction along x (`-1`, `0`, `1`).
+    pub dx: i8,
+    /// Outward direction along z (`-1`, `0`, `1`).
+    pub dz: i8,
 }
 
 /// A face side past the edge of the grid.
@@ -801,6 +839,15 @@ fn build_faces(nx: usize, nz: usize) -> Arc<[(u32, u32)]> {
         }
     }
     faces.into()
+}
+
+fn alloc_ports(p: &[Port]) -> Vec<Port> {
+    p.to_vec()
+}
+
+/// The integer a coupling channel holds, or `None` when it has a fraction or is negative.
+fn whole_quanta(v: Fix128) -> Option<i64> {
+    (v.lo == 0 && v.hi >= 0).then_some(v.hi)
 }
 
 fn side_cell(c: u32) -> Option<usize> {
@@ -881,8 +928,12 @@ impl WaterFilm {
             last_local_substeps: 0,
             fed_share: 1,
             faces: Arc::from(Vec::new()),
+            face_out: Vec::new(),
+            spray: None,
+            spray_ports: Vec::new(),
         };
         film.faces = build_faces(film.bed.nx, film.bed.nz);
+        film.face_out = vec_of(film.faces.len(), 0);
         film.digest = film.config_digest();
         let l = film.bed.cell;
         let h = film.config.film_depth_max;
@@ -989,6 +1040,141 @@ impl WaterFilm {
     #[must_use]
     pub fn total(&self) -> i64 {
         self.depth.iter().sum()
+    }
+
+    /// The faces past an open edge, in the order of the spray port's channels: x faces row
+    /// by row (`k` then `i`), then z faces. Empty for [`FilmEdge::Closed`], where no water
+    /// leaves.
+    #[must_use]
+    pub fn edge_faces(&self) -> Vec<FilmEdgeFace> {
+        if self.config.edge != FilmEdge::Open {
+            return Vec::new();
+        }
+        let nxf = (self.bed.nx + 1) * self.bed.nz;
+        self.faces
+            .iter()
+            .enumerate()
+            .filter_map(|(f, (a, b))| {
+                let along_x = f < nxf;
+                let (cell, out) = match (side_cell(*a), side_cell(*b)) {
+                    (None, Some(c)) => (c, -1i8),
+                    (Some(c), None) => (c, 1i8),
+                    _ => return None,
+                };
+                Some(FilmEdgeFace {
+                    face: f,
+                    cell,
+                    dx: if along_x { out } else { 0 },
+                    dz: if along_x { 0 } else { out },
+                })
+            })
+            .collect()
+    }
+
+    /// The film's cell size and the lower corner of cell `(0, 0)` as `(cell, x, z)`, and
+    /// the grid `(nx, nz)`.
+    #[must_use]
+    pub fn grid(&self) -> ((Fix128, Fix128, Fix128), (usize, usize)) {
+        (
+            (self.bed.cell, self.bed.origin_x, self.bed.origin_z),
+            (self.bed.nx, self.bed.nz),
+        )
+    }
+
+    /// The same film coupled to a spray participant through `ports`: each substep it adds
+    /// the quanta landed on it in the previous substep (read committed from
+    /// [`FilmSprayPorts::land`]) as deposits, steps, then writes the water that left over
+    /// each edge face ([`FilmSprayPorts::emit`]) and its bed and depth
+    /// ([`FilmSprayPorts::surface`]). The three ids must differ; the fields must be
+    /// declared in the world with the layouts and modes [`FilmSprayPorts`] names. A film
+    /// with no open edge (a landing target only) neither declares nor writes `emit`.
+    ///
+    /// # Errors
+    ///
+    /// [`FilmBuildError::BadConfig`] when two of the ids are the same.
+    pub fn with_spray_ports(mut self, ports: FilmSprayPorts) -> Result<Self, FilmBuildError> {
+        if ports.emit == ports.surface || ports.emit == ports.land || ports.surface == ports.land {
+            return Err(FilmBuildError::BadConfig);
+        }
+        self.spray = Some(ports);
+        // a film with no open edge (a closed film, a landing target only) emits nothing, so it
+        // neither declares nor writes the emit field (a field holds at least one value)
+        self.spray_ports = if self.edge_faces().is_empty() {
+            alloc_ports(&[
+                Port::writes(ports.surface),
+                Port::reads_committed(ports.land),
+            ])
+        } else {
+            alloc_ports(&[
+                Port::writes(ports.emit),
+                Port::writes(ports.surface),
+                Port::reads_committed(ports.land),
+            ])
+        };
+        Ok(self)
+    }
+
+    /// Add `q` whole quanta to cell `c` as a deposit (the ledger counts it).
+    fn deposit_quanta(&mut self, c: usize, q: i64) {
+        self.depth[c] += q;
+        self.fed[c] += q;
+        self.ledger.deposits += q;
+        self.refresh_wet(c);
+    }
+
+    // one coupled substep: landings in, step, edge outflow and surface out
+    fn spray_substep(
+        &mut self,
+        ctx: &mut SubstepCtx<'_>,
+        h: Fix128,
+        ports: FilmSprayPorts,
+    ) -> Result<(), ParticipantFault> {
+        let ncell = self.depth.len();
+        let landed: Vec<i64> = {
+            let land = ctx
+                .field(ports.land)
+                .map_err(|_| ParticipantFault::InvalidState)?;
+            if land.len() != ncell {
+                return Err(ParticipantFault::InvalidState);
+            }
+            land.iter()
+                .map(|v| whole_quanta(*v))
+                .collect::<Option<Vec<i64>>>()
+                .ok_or(ParticipantFault::InvalidState)?
+        };
+        let edges = self.edge_faces();
+        let mut next = self.clone();
+        for (c, q) in landed.iter().enumerate() {
+            if *q > 0 {
+                next.deposit_quanta(c, *q);
+            }
+        }
+        next.advance(h)?;
+        if !edges.is_empty() {
+            let emit = ctx
+                .stage_field(ports.emit)
+                .map_err(|_| ParticipantFault::InvalidState)?;
+            if emit.len() != edges.len() {
+                return Err(ParticipantFault::InvalidState);
+            }
+            for (slot, e) in emit.iter_mut().zip(&edges) {
+                *slot = Fix128::from_int(next.face_out[e.face]);
+            }
+        }
+        {
+            let surface = ctx
+                .stage_field(ports.surface)
+                .map_err(|_| ParticipantFault::InvalidState)?;
+            if surface.len() != 2 * ncell {
+                return Err(ParticipantFault::InvalidState);
+            }
+            for c in 0..ncell {
+                surface[2 * c] = Fix128::from_int(next.bed.heights[c]);
+                surface[2 * c + 1] = Fix128::from_int(next.depth[c]);
+            }
+        }
+        *self = next;
+        Ok(())
     }
     /// The ledger.
     #[must_use]
@@ -1168,6 +1354,7 @@ impl WaterFilm {
         // a deposit is spread over the advance it fed: each substep counts its share as a
         // pool's inflow, so the throughflow is the deposit's rate
         next.fed_share = n;
+        next.face_out.iter_mut().for_each(|o| *o = 0);
         for _ in 0..n {
             if let Err(e) = next.step_once(dt) {
                 // keep the report of a refused substep (the band), not its state
@@ -1342,11 +1529,17 @@ impl WaterFilm {
                 }
                 match a {
                     Some(c) => delta[c] -= t,
-                    None => edge_out -= t,
+                    None => {
+                        edge_out -= t;
+                        self.face_out[f] -= t;
+                    }
                 }
                 match b {
                     Some(c) => delta[c] += t,
-                    None => edge_out += t,
+                    None => {
+                        edge_out += t;
+                        self.face_out[f] += t;
+                    }
                 }
                 moved += t.unsigned_abs();
                 continue;
@@ -1478,11 +1671,17 @@ impl WaterFilm {
                     }
                     match a {
                         Some(c) => delta[c] -= t,
-                        None => edge_out -= t,
+                        None => {
+                            edge_out -= t;
+                            self.face_out[*f] -= t;
+                        }
                     }
                     match b {
                         Some(c) => delta[c] += t,
-                        None => edge_out += t,
+                        None => {
+                            edge_out += t;
+                            self.face_out[*f] += t;
+                        }
                     }
                     moved += t.unsigned_abs();
                 }
@@ -1557,8 +1756,15 @@ impl Participant for WaterFilm {
         StepRule::Subcycle
     }
 
-    fn substep(&mut self, _ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
-        self.advance(h).map(|_| ())
+    fn ports(&self) -> &[Port] {
+        &self.spray_ports
+    }
+
+    fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
+        match self.spray {
+            Some(ports) => self.spray_substep(ctx, h, ports),
+            None => self.advance(h).map(|_| ()),
+        }
     }
 
     fn observe(&self, out: &mut ObservationSink) {
