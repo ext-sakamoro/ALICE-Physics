@@ -170,7 +170,7 @@ fn the_plane_sides_are_in_the_rollback_state() {
     assert!(!build().deserialize_state(&bad), "a side flag of 2 is refused");
 }
 
-/// The stored side decides: a box that came from below rests against the
+/// The stored side decides: a box under gravity pointing up rests against the
 /// plane on its back side; in the saved state its centre is put a little in
 /// front of the plane (its contact still persists, the overlap is less than
 /// its half thickness). Stepped once from that state, the box is pushed back
@@ -182,14 +182,14 @@ fn the_plane_sides_are_in_the_rollback_state() {
 fn the_stored_side_decides_the_next_substep() {
     let h = 0.1;
     let half = 0.06;
+    // gravity points up, to the plane from below: the box rests on its back side
     let build = || {
-        let mut w = world(0.0, (1, 10), 1);
-        flat_box(&mut w, half, -0.5);
+        let mut w = world(-G, (1, 10), 1);
+        flat_box(&mut w, half, -half);
         w
     };
     let mut w = build();
-    w.bodies[0].velocity = v3(0.0, 1.0, 0.0);
-    for _ in 0..10 {
+    for _ in 0..20 {
         w.step(fx(h));
     }
     let y = w.bodies[0].position.y.to_f64();
