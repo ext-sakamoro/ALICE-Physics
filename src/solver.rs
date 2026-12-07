@@ -6793,14 +6793,18 @@ impl PhysicsWorld {
             set.sort_unstable_by_key(|e| e.0);
             set.dedup_by_key(|e| e.0);
         }
-        // PROTOTYPE A3, measurement only: the next substep moves a bounded
-        // body with its own velocity scaled to its earliest arrival,
-        // `s = closing / vn_real` (`vn_real` the point's normal velocity
-        // without the bound's impulses), shared across each arriving pair; it
-        // does not move it with the bound's impulse. A partner at rest moves
-        // nothing, so the bound cannot push it into its other contacts. The
-        // carry of each body becomes `(s − 1) v_real` (its first entry holds
-        // it, its others none), so the undo restores `v_real` exactly.
+        // PROTOTYPE A4, measurement only: the next substep moves a bounded
+        // body with its own velocity, less only the part of its own normal
+        // approach at the point that would carry the point past its gap:
+        // `Δv = f δ n` on its linear velocity (`δ = closing − vn_real`, the
+        // approach to give up; `f` the body's share of `vn_real`, its own
+        // normal velocity at the point over the pair's), never on its spin or
+        // tangential motion. A partner whose point is at rest gives up
+        // nothing, so the bound cannot push it into its other contacts. Points
+        // of one body along the same normal take the largest correction (the
+        // fastest point arrives, the others are still short); along different
+        // normals the corrections add. The carry of each body is its `Δv` (its
+        // first entry holds it), so the undo restores `v_real` exactly.
         {
             let nb = self.bodies.len();
             let mut bound_v = vec![(Vec3Fix::ZERO, Vec3Fix::ZERO); nb];
@@ -6824,8 +6828,20 @@ impl PhysicsWorld {
                     (body.velocity - bound_v[k].0, body.angular_velocity - bound_v[k].1)
                 })
                 .collect();
-            let mut s = vec![Fix128::ONE; nb];
-            let mut pairs: Vec<(usize, usize)> = Vec::new();
+            // per body: (normal, magnitude along it) groups
+            let mut corr: Vec<Vec<(Vec3Fix, Fix128)>> = vec![Vec::new(); nb];
+            let put = |k: usize, n: Vec3Fix, m: Fix128, corr: &mut Vec<Vec<(Vec3Fix, Fix128)>>| {
+                let near = Fix128::ONE - Fix128::from_ratio(1, 1_000_000_000);
+                for g in corr[k].iter_mut() {
+                    if g.0.dot(n) > near {
+                        if m.abs() > g.1.abs() {
+                            g.1 = m;
+                        }
+                        return;
+                    }
+                }
+                corr[k].push((n, m));
+            };
             for i in 0..num_contacts {
                 if !live[i] || accumulated[i] <= Fix128::ZERO {
                     continue;
@@ -6837,55 +6853,51 @@ impl PhysicsWorld {
                     continue;
                 }
                 let c = self.contact_constraints[i];
+                let n = c.contact.normal;
                 let (r_a, r_b) = self.contact_arms(i);
-                let at = |body: usize, r: Vec3Fix| {
-                    if body < nb && !self.bodies[body].inv_mass.is_zero() {
-                        real[body].0 + real[body].1.cross(r)
-                    } else if body < nb {
-                        self.bodies[body].velocity + self.bodies[body].angular_velocity.cross(r)
+                let own = |body: usize, r: Vec3Fix| -> Fix128 {
+                    if body >= nb {
+                        return Fix128::ZERO;
+                    }
+                    let (v, w) = if self.bodies[body].inv_mass.is_zero() {
+                        (self.bodies[body].velocity, self.bodies[body].angular_velocity)
                     } else {
-                        Vec3Fix::ZERO
-                    }
+                        real[body]
+                    };
+                    (v + w.cross(r)).dot(n)
                 };
-                let vn_real = (at(c.body_a, r_a) - at(c.body_b, r_b)).dot(c.contact.normal);
-                let t_hit = if vn_real < closing && vn_real.is_negative() {
-                    let q = closing / vn_real;
-                    if q.is_negative() { Fix128::ZERO } else if q > Fix128::ONE { Fix128::ONE } else { q }
-                } else {
-                    Fix128::ONE
-                };
-                for body in [c.body_a, c.body_b] {
-                    if body < nb && !self.bodies[body].inv_mass.is_zero() && t_hit < s[body] {
-                        s[body] = t_hit;
-                    }
+                let (u_a, u_b) = (own(c.body_a, r_a), own(c.body_b, r_b));
+                let vn_real = u_a - u_b;
+                if !(vn_real < closing) || !vn_real.is_negative() {
+                    continue;
                 }
-                if c.body_a < nb && c.body_b < nb {
-                    pairs.push((c.body_a, c.body_b));
+                let delta = closing - vn_real;
+                let dyn_a = c.body_a < nb && !self.bodies[c.body_a].inv_mass.is_zero();
+                let dyn_b = c.body_b < nb && !self.bodies[c.body_b].inv_mass.is_zero();
+                let (f_a, f_b) = match (dyn_a, dyn_b) {
+                    (true, true) => (u_a / vn_real, Fix128::ZERO - u_b / vn_real),
+                    (true, false) => (Fix128::ONE, Fix128::ZERO),
+                    (false, true) => (Fix128::ZERO, Fix128::ONE),
+                    (false, false) => continue,
+                };
+                if dyn_a {
+                    put(c.body_a, n, f_a * delta, &mut corr);
+                }
+                if dyn_b {
+                    put(c.body_b, n, Fix128::ZERO - f_b * delta, &mut corr);
                 }
             }
-            for _ in 0..64 {
-                let mut changed = false;
-                for &(a, b) in &pairs {
-                    let m = if s[a] < s[b] { s[a] } else { s[b] };
-                    for k in [a, b] {
-                        if !self.bodies[k].inv_mass.is_zero() && m < s[k] {
-                            s[k] = m;
-                            changed = true;
-                        }
-                    }
-                }
-                if !changed {
-                    break;
-                }
-            }
+            let dv: Vec<Vec3Fix> = corr
+                .iter()
+                .map(|gs| gs.iter().fold(Vec3Fix::ZERO, |acc, &(n, m)| acc + n * m))
+                .collect();
             let mut held = vec![false; nb];
             let mut give = |k: usize| -> (Vec3Fix, Vec3Fix) {
                 if k >= nb || self.bodies[k].inv_mass.is_zero() || held[k] {
                     return (Vec3Fix::ZERO, Vec3Fix::ZERO);
                 }
                 held[k] = true;
-                let f = s[k] - Fix128::ONE;
-                (real[k].0 * f, real[k].1 * f)
+                (dv[k], Vec3Fix::ZERO)
             };
             for list in 0..3 {
                 for e in carry[list].iter_mut() {
@@ -6897,6 +6909,9 @@ impl PhysicsWorld {
                         let (dv_b, dw_b) = give(b);
                         e.1.dv_b = dv_b;
                         e.1.dw_b = dw_b;
+                    } else {
+                        e.1.dv_b = Vec3Fix::ZERO;
+                        e.1.dw_b = Vec3Fix::ZERO;
                     }
                 }
             }
@@ -6904,9 +6919,9 @@ impl PhysicsWorld {
                 if self.bodies[k].inv_mass.is_zero() {
                     continue;
                 }
-                let f = s[k] - Fix128::ONE;
-                self.bodies[k].velocity = real[k].0 + if held[k] { real[k].0 * f } else { Vec3Fix::ZERO };
-                self.bodies[k].angular_velocity = real[k].1 + if held[k] { real[k].1 * f } else { Vec3Fix::ZERO };
+                let d = if held[k] { dv[k] } else { Vec3Fix::ZERO };
+                self.bodies[k].velocity = real[k].0 + d;
+                self.bodies[k].angular_velocity = real[k].1;
             }
         }
         let [static_carry, sdf_carry, body_carry] = carry;
