@@ -6155,6 +6155,9 @@ impl PhysicsWorld {
     fn substep_a5(&mut self, h: Fix128) {
         const MAX_SPLITS: usize = 4;
         let nb = self.bodies.len();
+        if std::env::var_os("PROBE_A5").is_some() {
+            eprintln!("A5 enter park {} plan {:?} edges {}", self.park.active, self.arrival_plan.iter().map(|e| (e.0.to_f64(), e.1, e.2)).collect::<Vec<_>>(), self.arrival_edges.len());
+        }
         if self.arrival_plan.is_empty() || self.park.active || h.is_zero() {
             self.substep(h);
             return;
@@ -7039,6 +7042,9 @@ impl PhysicsWorld {
                     v + w.cross(r)
                 };
                 let vn = (at(c.body_a, r_a) - at(c.body_b, r_b)).dot(c.contact.normal);
+                if std::env::var_os("PROBE_A5").is_some() {
+                    eprintln!("A5 short {i} a {} b {} gap {:.6} vn_real {:.6} vn*dt {:.6}", c.body_a, c.body_b, gap.to_f64(), vn.to_f64(), (vn * dt).to_f64());
+                }
                 if !vn.is_negative() || gap > Fix128::ZERO - vn * dt {
                     continue;
                 }
