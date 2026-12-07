@@ -84,6 +84,7 @@ struct StepMemory {
     moved: Vec<(usize, Vec3Fix, QuatFix)>,
     unsettled: Vec<usize>,
     touches: [Vec<(usize, usize, u32)>; 3],
+    plane_side: Vec<(usize, usize, bool)>,
     impulses: Vec<(u64, [Fix128; 3])>,
 }
 
@@ -2846,6 +2847,11 @@ impl PhysicsWorld {
         }
         self.body_touch.retain(|&(a, b, _)| a < b);
         self.body_touch.sort_unstable();
+        self.plane_side.retain(|&(b, _, _)| b != idx);
+        for e in &mut self.plane_side {
+            e.0 = remap(e.0);
+        }
+        self.plane_side.sort_unstable();
         if idx < self.substep_end_poses.len() {
             self.substep_end_poses.swap_remove(idx);
         }
@@ -8185,6 +8191,13 @@ impl PhysicsWorld {
     ) -> Option<crate::static_collider::StaticCollider> {
         if idx < self.static_colliders.len() {
             self.park_generation = self.park_generation.wrapping_add(1);
+            // a plane's sides follow its index; the removed plane's go
+            self.plane_side.retain(|&(_, c, _)| c != idx);
+            for e in &mut self.plane_side {
+                if e.1 > idx {
+                    e.1 -= 1;
+                }
+            }
             Some(self.static_colliders.remove(idx))
         } else {
             None
@@ -9090,6 +9103,7 @@ impl PhysicsWorld {
         }
         let hit = |b: usize| moved.binary_search(&b).is_ok();
         self.static_touch.retain(|&(b, _, _)| !hit(b));
+        self.plane_side.retain(|&(b, _, _)| !hit(b));
         self.sdf_touch.retain(|&(b, _, _)| !hit(b));
         self.body_touch.retain(|&(a, b, _)| !hit(a) && !hit(b));
     }
@@ -9813,12 +9827,13 @@ impl PhysicsWorld {
     /// **17 byte (state 1 + idle_time Fix128 16)** に (sleep は経過時間基準)
     /// v5 = v4 + 弾性 joint の島の再帰の記録と cloth の運動状態
     /// v6 = v5 + **step の記憶** (body ごとの直前の substep の始めの姿勢、body ごとの安定な id と次の id、外から動かされた body と外から足された・変えられた関節、直前の substep の接触点 3 集合、TGS の warm start の力積)
+    /// v7 = v6 + 静的平面の接触の側 (body と平面ごとに、接触が始まった substep の始めの重心の側、接触が続く間保つ)
     ///
     /// 被覆を足す時はここを上げ、[`Self::deserialize_state`] で分岐する
     /// (不一致を silent に読み替えない — 旧 version の blob は `false` で拒否、
     /// v1 / v2 の blob は v3 実装に対して version 不一致で拒否される、
     /// 既存の v1→v2 bump と同じ方針)
-    pub const STATE_VERSION: u16 = 6;
+    pub const STATE_VERSION: u16 = 7;
 
     /// Serialize world state (for rollback netcode).
     ///
@@ -9837,6 +9852,7 @@ impl PhysicsWorld {
     /// | 続き | 弾性 joint の島の再帰の記録 (v4、[`crate::sleeping::IslandOrbit`]、world snapshot の `islands` と同じ符号化: 島の数 u64、島ごとに member 数 u64 + index u64、inputs 長 u64 + byte、asleep u8、状態数 u64 + 状態ごとに長さ u64 + byte) |
     /// | 続き | cloth 数 u32、cloth ごとに [`crate::cloth::Cloth`] の運動状態 (粒子数 u32 + 構造の hash u64 + 粒子ごと 160 byte + pin / grab の列 + last_dt)、world ごと次の grab id u32 構造 (三角形 / rest / config / tether) は復元しない: 不一致は拒否 (v5) |
     /// | 続き | step の記憶 (v6): body ごとに直前の substep の始めの姿勢 (`prev_position` 48 + `prev_rotation` 64 byte、新しい接触点の押し出しは直前の substep の移動 `position − prev_position` から接近を測る)、body ごとの安定な id (u64) と次に振る id (u64、どの id もこれ未満で重ならない、TGS の warm start の力積は接触と関節を両端の body の id で引くので、別の分岐で body を消して同じ body を足し直すと id が変わり、持たないと力積が当たらない)、最後の substep の後に外から動かされた body (数 u32、index で整列、body ごとに index u64 + dynamics が置いた姿勢 112 byte) と外から足された・変えられた関節 (数 u32、index で整列、index u64)、直前の substep の接触点 `static_touch` / `sdf_touch` / `body_touch` の 3 つの整列した集合 (それぞれ数 u32、点ごとに index u64 × 2 + feature u32) と TGS の warm start の力積 (数 u32、id で整列、entry ごとに id u64 + normal / tangent × 2 の `Fix128`、`std` なしでは 0 件) 外から動かされた body の接触点は次の substep で新しい点として位置で押し出され、外から足された・変えられた関節の誤差は位置で除かれる (外から書いた直後に保存すると、これが無いと読み込んだ時点の記憶で別の扱いになる、`tests/analytic_state_rollback_outside_writes.rs`) 接触点は次の substep で「前からある点 (静止の重なりを保つ)」と「新しい点 (位置で押し出す)」を分け、力積は次の tick の解法の初期値になる どれも無いと、読み込んだ時点の記憶が再生に入り、保存と読み込みの間に接触が終わった場面で別の軌道になる (`tests/analytic_state_rollback_contact_memory.rs`) XPBD の `contact_cache` は解法が読まないので入れない |
+    /// | 続き | 静的平面の接触の側 (v7): 数 u32、(body, collider) で整列、entry ごとに body u64 + collider u64 + 前の側なら 1 (u8) 無いと読み込んだ直後に平面を 1 substep で越える薄い body の側が終わりの姿勢から取り直され、保存しない再生と別の軌道になる |
     ///
     /// ⚠️ **`SleepState` + `idle_frames` を v1 で被覆に入れた** (WM-08)
     /// 旧 format は body の運動状態だけを持ち、`deserialize_state` 末尾の
@@ -10031,6 +10047,13 @@ impl PhysicsWorld {
                 data.extend_from_slice(&f.to_le_bytes());
             }
         }
+        // the plane sides (v7): count u32, per entry body u64 + collider u64 + front u8
+        data.extend_from_slice(&(self.plane_side.len() as u32).to_le_bytes());
+        for &(b, c, front) in &self.plane_side {
+            data.extend_from_slice(&(b as u64).to_le_bytes());
+            data.extend_from_slice(&(c as u64).to_le_bytes());
+            data.push(u8::from(front));
+        }
         #[cfg(feature = "std")]
         let mut entries: Vec<(u64, [Fix128; 3])> = self
             .tgs_impulse_cache
@@ -10064,6 +10087,9 @@ impl PhysicsWorld {
                 let s = self.data.get(self.at..self.at.checked_add(N)?)?;
                 self.at += N;
                 s.try_into().ok()
+            }
+            fn u8(&mut self) -> Option<u8> {
+                self.bytes::<1>().map(|b| b[0])
             }
             fn u32(&mut self) -> Option<u32> {
                 self.bytes().map(u32::from_le_bytes)
@@ -10147,6 +10173,19 @@ impl PhysicsWorld {
             }
         }
         let count = r.u32()?;
+        let mut plane_side: Vec<(usize, usize, bool)> = Vec::new();
+        for _ in 0..count {
+            let (b, c, f) = (r.u64()?, r.u64()?, r.u8()?);
+            if b >= n || c >= self.static_colliders.len() as u64 || f > 1 {
+                return None;
+            }
+            let entry = (usize::try_from(b).ok()?, usize::try_from(c).ok()?, f == 1);
+            if plane_side.last().is_some_and(|last| (last.0, last.1) >= (entry.0, entry.1)) {
+                return None;
+            }
+            plane_side.push(entry);
+        }
+        let count = r.u32()?;
         let mut impulses: Vec<(u64, [Fix128; 3])> = Vec::new();
         for _ in 0..count {
             let id = r.u64()?;
@@ -10166,6 +10205,7 @@ impl PhysicsWorld {
             moved,
             unsettled,
             touches,
+            plane_side,
             impulses,
         })
     }
@@ -10196,6 +10236,7 @@ impl PhysicsWorld {
         self.static_touch = static_touch;
         self.sdf_touch = sdf_touch;
         self.body_touch = body_touch;
+        self.plane_side = memory.plane_side;
         #[cfg(feature = "std")]
         {
             // the live set is empty between steps (`sweep` clears it); the hit and miss
