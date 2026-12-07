@@ -6657,7 +6657,7 @@ impl PhysicsWorld {
         // `−gap / h` and no restitution (`restitution_target`). Which points
         // are short of the surface is read once, here, against the carries of
         // the substep before; the targets are fixed before any impulse.
-        let short: Vec<Option<(Fix128, Fix128)>> = (0..num_contacts)
+        let mut short: Vec<Option<(Fix128, Fix128)>> = (0..num_contacts)
             .map(|i| {
                 if live[i] {
                     self.short_of_the_surface(i, dt)
@@ -6677,8 +6677,15 @@ impl PhysicsWorld {
                 && short[i].is_some()
                 && self.contact_source.get(i).map(|s| s.0) == Some(ContactSource::Pair)
             {
-                live[i] = false;
-                free_pair[i] = true;
+                // A2: met by the position solve in this substep (an impulse
+                // was needed): a touching point with its pre-solve approach.
+                // Not met: no velocity stage at all.
+                if self.contact_constraints[i].cached_lambda > Fix128::ZERO {
+                    short[i] = None;
+                } else {
+                    live[i] = false;
+                    free_pair[i] = true;
+                }
             }
         }
         let mut targets: Vec<Fix128> = (0..num_contacts)
