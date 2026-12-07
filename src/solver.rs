@@ -6196,6 +6196,13 @@ impl PhysicsWorld {
             return;
         }
         let in_island = |k: usize, r: usize| roots[k] == r;
+        let tr = std::env::var_os("PROBE_A5").is_some();
+        if tr {
+            for &r in &island_roots {
+                eprintln!("A5 island root {r} members {:?} parked {:?}", (0..nb).filter(|&k| roots[k] == r).collect::<Vec<_>>(), (0..nb).filter(|&k| roots[k] == r && self.park.active && self.park.parked.get(k).copied().unwrap_or(false)).collect::<Vec<_>>());
+            }
+            eprintln!("A5 edges {:?}", edges);
+        }
         let in_any: Vec<bool> = (0..nb).map(|k| island_roots.binary_search(&roots[k]).is_ok()).collect();
         let save_touch = [self.static_touch.clone(), self.sdf_touch.clone(), self.body_touch.clone()];
         let save_carry = [self.static_carry.clone(), self.sdf_carry.clone(), self.body_carry.clone()];
@@ -6274,6 +6281,9 @@ impl PhysicsWorld {
                         self.sdf_carry.clear();
                         self.body_carry.clear();
                         self.substep(sub);
+                        if tr {
+                            eprintln!("A5 piece r {r} sub {:.6} of h {:.6}: v {:?}", sub.to_f64(), h.to_f64(), (0..nb).filter(|&k| in_island(k, r)).map(|k| (k, self.bodies[k].velocity.x.to_f64(), self.bodies[k].velocity.y.to_f64(), self.bodies[k].position.y.to_f64())).collect::<Vec<_>>());
+                        }
                         self.arrival_splits += 1;
                         splits += 1;
                         remaining = remaining - sub;
@@ -6878,7 +6888,11 @@ impl PhysicsWorld {
                     r_b,
                 )
                 .dot(constraint.contact.normal);
-                self.restitution_target(i, vn, restitution_threshold, short[i])
+                let tgt = self.restitution_target(i, vn, restitution_threshold, short[i]);
+                if std::env::var_os("PROBE_A5").is_some() {
+                    eprintln!("A5 vel dt {:.6} c{i} {}-{} vn {:.6} short {:?} thr {:.6} target {:.6} pre {:.6} undo {:.6}", dt.to_f64(), constraint.body_a, constraint.body_b, vn.to_f64(), short[i].map(|s| (s.0.to_f64(), s.1.to_f64())), restitution_threshold.to_f64(), tgt.to_f64(), self.contact_pre_vn.get(i).map(|x| x.to_f64()).unwrap_or(f64::NAN), self.contact_undo_vn.get(i).map(|x| x.to_f64()).unwrap_or(f64::NAN));
+                }
+                tgt
             })
             .collect();
         // The normal impulses that reach the targets, as a sequential impulse
