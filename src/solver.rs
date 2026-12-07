@@ -1934,6 +1934,9 @@ pub struct PhysicsWorld {
     /// edges (touching or arriving) the arrival islands are built from.
     arrival_plan: Vec<(Fix128, usize, usize)>,
     arrival_edges: Vec<(usize, usize)>,
+    /// PROTOTYPE A5: the whole substep's length while a piece of it runs (the
+    /// velocity stage takes its threshold and speculative closing from it).
+    a5_full_h: Option<Fix128>,
     /// PROTOTYPE A5: substeps split at an arrival.
     pub arrival_splits: u64,
     /// PROTOTYPE A5: remainders that fell back to the speculative bound
@@ -2314,6 +2317,7 @@ impl PhysicsWorld {
             body_carry: Vec::new(),
             arrival_plan: Vec::new(),
             arrival_edges: Vec::new(),
+            a5_full_h: None,
             arrival_splits: 0,
             arrival_fallbacks: 0,
             substep_end_poses: Vec::new(),
@@ -6181,6 +6185,29 @@ impl PhysicsWorld {
                 }
             }
         }
+        // R1: every pair of moving bodies whose bounding spheres can meet
+        // within this substep, from this substep's poses and velocities, so a
+        // partner the island can touch is never held
+        let reach = |k: usize| {
+            let b = &self.bodies[k];
+            body_sphere_radius(&self.body_collision_radii, k, self.sdf_collision_radius)
+                + b.velocity.length() * h
+        };
+        let moving: Vec<usize> = (0..nb).filter(|&k| self.bodies[k].body_type == BodyType::Dynamic).collect();
+        let slop = Fix128::from_ratio(1, 1000);
+        for x in 0..moving.len() {
+            for y in (x + 1)..moving.len() {
+                let (i, j) = (moving[x], moving[y]);
+                let d = (self.bodies[i].position - self.bodies[j].position).length();
+                if d <= reach(i) + reach(j) + slop {
+                    let (ri, rj) = (root(&mut parent, i), root(&mut parent, j));
+                    if ri != rj {
+                        let (lo, hi) = if ri < rj { (ri, rj) } else { (rj, ri) };
+                        parent[hi] = lo;
+                    }
+                }
+            }
+        }
         let roots: Vec<usize> = (0..nb).map(|k| root(&mut parent, k)).collect();
         let mut island_roots: Vec<usize> = plan
             .iter()
@@ -6260,6 +6287,7 @@ impl PhysicsWorld {
             release(self, held);
             collect(self, &|k| !in_any[k], &mut out_touch, &mut out_carry, &mut out_plan, &mut out_edges);
         }
+        self.a5_full_h = Some(h);
         for &r in &island_roots {
             [self.static_touch, self.sdf_touch, self.body_touch] = save_touch.clone();
             let held = hold(self, &|k| !in_island(k, r));
@@ -6311,6 +6339,7 @@ impl PhysicsWorld {
             release(self, held);
             collect(self, &|k| in_island(k, r), &mut out_touch, &mut out_carry, &mut out_plan, &mut out_edges);
         }
+        self.a5_full_h = None;
         let _ = save_carry;
         for l in 0..3 {
             out_touch[l].sort_unstable();
@@ -6835,7 +6864,8 @@ impl PhysicsWorld {
         // resting bodies do not bounce on the gravity of one substep
         // (the same rule as the 2D solver). The factor 2 is derived in, and
         // held at both sides by, tests/analytic_restitution_threshold.rs.
-        let restitution_threshold = self.config.gravity.length() * dt * Fix128::from_int(2);
+        let th = self.a5_full_h.unwrap_or(dt);
+        let restitution_threshold = self.config.gravity.length() * th * Fix128::from_int(2);
         let num_contacts = self.contact_constraints.len();
         // Which contacts take part: not a sensor's, not discarded by the
         // substep's hook / modifier pre-pass (the position pass skipped it), and
@@ -6868,7 +6898,7 @@ impl PhysicsWorld {
         let short: Vec<Option<(Fix128, Fix128)>> = (0..num_contacts)
             .map(|i| {
                 if live[i] {
-                    self.short_of_the_surface(i, dt)
+                    self.short_of_the_surface(i, th)
                 } else {
                     None
                 }
@@ -7059,7 +7089,7 @@ impl PhysicsWorld {
                 if std::env::var_os("PROBE_A5").is_some() {
                     eprintln!("A5 short {i} a {} b {} gap {:.6} vn_real {:.6} vn*dt {:.6}", c.body_a, c.body_b, gap.to_f64(), vn.to_f64(), (vn * dt).to_f64());
                 }
-                if !vn.is_negative() || gap > Fix128::ZERO - vn * dt {
+                if !vn.is_negative() || gap > Fix128::ZERO - vn * th {
                     continue;
                 }
                 let t_hit = gap / (Fix128::ZERO - vn);
