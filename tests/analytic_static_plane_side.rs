@@ -188,8 +188,9 @@ fn the_stored_side_decides_the_next_substep() {
         flat_box(&mut w, half, -half);
         w
     };
+    // 5 steps (0.5 s): in contact and still awake (a body at rest sleeps after 1 s)
     let mut w = build();
-    for _ in 0..20 {
+    for _ in 0..5 {
         w.step(fx(h));
     }
     let y = w.bodies[0].position.y.to_f64();
