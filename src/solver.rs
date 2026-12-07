@@ -8308,6 +8308,12 @@ impl PhysicsWorld {
         let count = self.stage_count();
         let mut found: Vec<(usize, Contact, u32, usize, bool)> = Vec::new();
         let previous = core::mem::take(&mut self.static_touch);
+        // a side is held only while its contact persists: a pair with no point
+        // left from the last substep starts again from its start side
+        self.plane_side.retain(|&(b, c, _)| {
+            let k = previous.partition_point(|e| (e.0, e.1) < (b, c));
+            previous.get(k).is_some_and(|e| (e.0, e.1) == (b, c))
+        });
         let mut touch: Vec<(usize, usize, u32)> = Vec::new();
         for k in 0..count {
             let i = self.stage_body(k);
@@ -8411,30 +8417,19 @@ impl PhysicsWorld {
         }
         touch.sort_unstable();
         self.static_touch = touch;
-        // the plane sides: a body met this substep keeps the side of each
-        // plane it still touches and forgets the planes it left; a body the
-        // stage did not visit (parked) keeps its sides
-        let mut visited = vec![false; self.bodies.len()];
-        for k in 0..count {
-            visited[self.stage_body(k)] = true;
-        }
-        let mut sides: Vec<(usize, usize, bool)> = self
-            .plane_side
-            .iter()
-            .copied()
-            .filter(|e| e.0 < visited.len() && !visited[e.0])
-            .collect();
+        // the plane sides follow the contact points: each (body, plane) with a
+        // point keeps the side it holds, or takes the side its centre had at
+        // the start of the substep when the contact is new; a pair without a
+        // point forgets its side. A body the step skips (parked) keeps its
+        // points and so its sides, as the stepped body that finds them again.
         let mut pairs: Vec<(usize, usize)> = self.static_touch.iter().map(|e| (e.0, e.1)).collect();
         pairs.dedup();
+        let mut sides: Vec<(usize, usize, bool)> = Vec::new();
         for (i, ci) in pairs {
-            if i < visited.len() && visited[i] {
-                if let Some(front) = self.plane_side_of(i, ci) {
-                    sides.push((i, ci, front));
-                }
+            if let Some(front) = self.plane_side_of(i, ci) {
+                sides.push((i, ci, front));
             }
         }
-        sides.sort_unstable();
-        sides.dedup_by_key(|e| (e.0, e.1));
         self.plane_side = sides;
         for (i, contact, feature, collider, fresh) in found {
             self.add_detected_point(
