@@ -1887,7 +1887,13 @@ pub struct PhysicsWorld {
     /// reaches the compliant solve (`forget_displaced_touches`).
     substep_end_poses: Vec<Option<(Vec3Fix, QuatFix)>>,
     /// Each body's position at the start of the substep being run, before its
-    /// positions are integrated (the side a new plane contact takes).
+    /// positions are integrated (the side a new plane contact takes). Rebuilt
+    /// at the start of every step (`run_step`, before the TGS tick detects its
+    /// contacts and before the XPBD park check reads them) and again before
+    /// every XPBD substep integrates (`integrate_positions`), so every read in
+    /// a step sees this step's positions; emptied when the body list changes
+    /// or a snapshot is restored. Not part of the snapshot: nothing outside a
+    /// step reads it, and a step rebuilds it before its first read.
     substep_start_positions: Vec<Vec3Fix>,
     /// The side each body is on against each static plane it is in contact
     /// with, `(body, collider, front)`, sorted: a plane is two-sided, the side
@@ -2418,6 +2424,7 @@ impl PhysicsWorld {
         body.make_rotations_unit();
         let idx = self.bodies.len();
         self.bodies.push(body);
+        self.substep_start_positions.clear();
         self.body_materials.push(crate::material::DEFAULT_MATERIAL);
         self.body_collision_radii.push(None);
         self.body_colliders.push(None);
@@ -2467,6 +2474,7 @@ impl PhysicsWorld {
         body.make_rotations_unit();
         let idx = self.bodies.len();
         self.bodies.push(body);
+        self.substep_start_positions.clear();
         self.body_materials.push(crate::material::DEFAULT_MATERIAL);
         self.body_collision_radii.push(Some(radius));
         self.body_colliders.push(None);
@@ -2852,6 +2860,9 @@ impl PhysicsWorld {
             e.0 = remap(e.0);
         }
         self.plane_side.sort_unstable();
+        // the start positions are by slot: the body moved into `idx` must not
+        // read the removed body's (the next step rebuilds them)
+        self.substep_start_positions.clear();
         if idx < self.substep_end_poses.len() {
             self.substep_end_poses.swap_remove(idx);
         }
@@ -4409,6 +4420,10 @@ impl PhysicsWorld {
     /// The step body behind [`Self::try_step`] (checks already done, `dt > 0`).
     fn run_step(&mut self, dt: Fix128) {
         self.make_body_rotations_unit();
+        // the TGS tick detects its contacts and the XPBD park check reads them
+        // before any substep integrates: both take a new plane contact's side
+        // from this step's positions, never from an earlier step's
+        self.record_substep_start_positions();
         self.wake_on_sdf_shape_change();
         self.stage_work = StageWork::default();
         self.begin_sdf_contact_log();
@@ -5965,9 +5980,7 @@ impl PhysicsWorld {
     /// are saved so that `update_velocities` derives zero velocity.
     #[inline]
     fn integrate_positions(&mut self, dt: Fix128) {
-        self.substep_start_positions.clear();
-        self.substep_start_positions
-            .extend(self.bodies.iter().map(|b| b.position));
+        self.record_substep_start_positions();
         // Locked bodies: no velocity along a locked axis from here on, and the
         // pose the end of the substep projects back to.
         self.axis_lock_begin();
@@ -8239,6 +8252,12 @@ impl PhysicsWorld {
             else {
                 return None;
             };
+            // every reader runs in a step after `record_substep_start_positions`
+            debug_assert_eq!(
+                self.substep_start_positions.len(),
+                self.bodies.len(),
+                "a new plane contact's side read before this step's start positions"
+            );
             let start = self
                 .substep_start_positions
                 .get(i)
@@ -9111,6 +9130,14 @@ impl PhysicsWorld {
         self.plane_side.retain(|&(b, _, _)| !hit(b));
         self.sdf_touch.retain(|&(b, _, _)| !hit(b));
         self.body_touch.retain(|&(a, b, _)| !hit(a) && !hit(b));
+    }
+
+    /// Record every body's present position as the start of the substep about
+    /// to run (`substep_start_positions`).
+    fn record_substep_start_positions(&mut self) {
+        self.substep_start_positions.clear();
+        self.substep_start_positions
+            .extend(self.bodies.iter().map(|b| b.position));
     }
 
     /// Record the pose every body ends this substep at (`substep_end_poses`).
@@ -10500,6 +10527,8 @@ impl PhysicsWorld {
             self.body_materials.push(crate::material::DEFAULT_MATERIAL);
         }
         self.body_materials.truncate(n);
+        // not in the snapshot: the next step rebuilds it before its first read
+        self.substep_start_positions.clear();
         // every body and joint as the dynamics left it; the step memory (applied last) names the
         // ones written from outside the step since the last substep
         self.record_substep_end_poses();
