@@ -341,6 +341,67 @@ fn characterization_div_quotient_wraps_from_2_pow_63() {
     assert_eq!(Fix128::ONE.checked_div(eps()), Some(Fix128::ZERO));
 }
 
+/// `checked_div` refuses a quotient outside the `Fix128` range, as `checked_mul`
+/// / `checked_add` / `checked_sub` do (oracle: the true quotient in exact
+/// integers, `2⁶³` is the first value that does not fit and `−2⁶³` the last
+/// negative one that does). Inside the range it is bit-identical to `/`.
+/// Through the following metrics: a gap of `2¹⁰ m` closing at `2⁻⁶⁴ m/s` has a
+/// time to collision of `2⁷⁴ s`, outside the range, so `None` as the doc says.
+#[test]
+fn checked_div_refuses_a_quotient_outside_the_range() {
+    let half = Fix128::from_ratio(1, 2);
+    let max = Fix128::from_raw(i64::MAX, u64::MAX);
+    let min = Fix128::from_raw(i64::MIN, 0);
+    // out of range: |q| ≥ 2⁶³ (positive) or q < −2⁶³
+    assert_eq!(pow2(62).checked_div(half), None, "2⁶² / 0.5 = 2⁶³");
+    assert_eq!(Fix128::ONE.checked_div(eps()), None, "1 / 2⁻⁶⁴ = 2⁶⁴");
+    assert_eq!(
+        (-Fix128::from_int(50)).checked_div(eps()),
+        None,
+        "−50 · 2⁶⁴"
+    );
+    assert_eq!(Fix128::from_int(50).checked_div(-eps()), None, "−50 · 2⁶⁴");
+    assert_eq!(min.checked_div(-Fix128::ONE), None, "−2⁶³ / −1 = 2⁶³");
+    assert_eq!(max.checked_div(half), None, "(2⁶³ − 2⁻⁶⁴) · 2");
+    // the edges that fit
+    assert_eq!(
+        (-pow2(62)).checked_div(half),
+        Some(min),
+        "−2⁶² / 0.5 = −2⁶³"
+    );
+    assert_eq!(min.checked_div(Fix128::ONE), Some(min));
+    assert_eq!(max.checked_div(Fix128::ONE), Some(max));
+    assert_eq!(pow2(61).checked_div(half), Some(pow2(62)));
+    // inside the range: the same bits as `/`
+    let values = [
+        Fix128::from_ratio(1, 3),
+        Fix128::from_ratio(-7, 5),
+        Fix128::from_int(12345),
+        eps(),
+        pow2(40),
+        -pow2(20),
+    ];
+    for &a in &values {
+        for &b in &values {
+            if a.abs() < pow2(30) && b.abs() >= pow2(0) / pow2(20) {
+                assert_eq!(a.checked_div(b), Some(a / b), "{a:?} / {b:?}");
+            }
+        }
+    }
+    // through the following metrics
+    use alice_physics_core::vehicle_dynamics::scenario::{time_headway, time_to_collision};
+    assert_eq!(time_to_collision(pow2(10), eps(), Fix128::ZERO), None);
+    assert_eq!(time_headway(pow2(10), eps()), None);
+    assert_eq!(
+        time_to_collision(
+            Fix128::from_int(30),
+            Fix128::from_int(20),
+            Fix128::from_int(10)
+        ),
+        Some(Fix128::from_int(3))
+    );
+}
+
 /// `sqrt` は非負の全域で厳密な floor (`r² ≤ N < (r+1)²`, `N = raw·2⁶⁴`)
 #[test]
 fn sqrt_is_the_exact_floor_over_the_whole_positive_range() {
