@@ -14468,6 +14468,7 @@ pub const fn alice_physics_core::solver::PhysicsWorld::sleep_skip(&self) -> bool
 pub fn alice_physics_core::solver::PhysicsWorld::solve_contact_constraints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B) -> core::result::Result<(), alice_physics_core::semantics::PeerMismatch>
 pub fn alice_physics_core::solver::PhysicsWorld::solve_joints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B, alice_physics_core::math::Fix128)
 pub const fn alice_physics_core::solver::PhysicsWorld::stage_work(&self) -> alice_physics_core::solver::StageWork
+pub fn alice_physics_core::solver::PhysicsWorld::state_version(&[u8]) -> core::option::Option<u16>
 pub fn alice_physics_core::solver::PhysicsWorld::static_collider_count(&self) -> usize
 pub fn alice_physics_core::solver::PhysicsWorld::static_hits(&self) -> &[alice_physics_core::event::StaticHit]
 pub fn alice_physics_core::solver::PhysicsWorld::step(&mut self, alice_physics_core::math::Fix128)
@@ -19860,6 +19861,7 @@ pub const fn alice_physics_core::solver::PhysicsWorld::sleep_skip(&self) -> bool
 pub fn alice_physics_core::solver::PhysicsWorld::solve_contact_constraints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B) -> core::result::Result<(), alice_physics_core::semantics::PeerMismatch>
 pub fn alice_physics_core::solver::PhysicsWorld::solve_joints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B, alice_physics_core::math::Fix128)
 pub const fn alice_physics_core::solver::PhysicsWorld::stage_work(&self) -> alice_physics_core::solver::StageWork
+pub fn alice_physics_core::solver::PhysicsWorld::state_version(&[u8]) -> core::option::Option<u16>
 pub fn alice_physics_core::solver::PhysicsWorld::static_collider_count(&self) -> usize
 pub fn alice_physics_core::solver::PhysicsWorld::static_hits(&self) -> &[alice_physics_core::event::StaticHit]
 pub fn alice_physics_core::solver::PhysicsWorld::step(&mut self, alice_physics_core::math::Fix128)
@@ -27780,6 +27782,7 @@ pub const fn alice_physics_core::solver::PhysicsWorld::sleep_skip(&self) -> bool
 pub fn alice_physics_core::solver::PhysicsWorld::solve_contact_constraints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B) -> core::result::Result<(), alice_physics_core::semantics::PeerMismatch>
 pub fn alice_physics_core::solver::PhysicsWorld::solve_joints_with_bridge<B: alice_physics_core::gpu_bridge::GpuSolverBridge + ?core::marker::Sized>(&mut self, &mut B, alice_physics_core::math::Fix128)
 pub const fn alice_physics_core::solver::PhysicsWorld::stage_work(&self) -> alice_physics_core::solver::StageWork
+pub fn alice_physics_core::solver::PhysicsWorld::state_version(&[u8]) -> core::option::Option<u16>
 pub fn alice_physics_core::solver::PhysicsWorld::static_collider_count(&self) -> usize
 pub fn alice_physics_core::solver::PhysicsWorld::static_hits(&self) -> &[alice_physics_core::event::StaticHit]
 pub fn alice_physics_core::solver::PhysicsWorld::step(&mut self, alice_physics_core::math::Fix128)
