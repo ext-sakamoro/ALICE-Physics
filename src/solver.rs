@@ -10386,15 +10386,10 @@ impl PhysicsWorld {
     /// ([`Self::state_version`] names the version of a blob)
     pub fn deserialize_state(&mut self, data: &[u8]) -> bool {
         // Header 12 byte: magic 4 + version 2 + reserved 2 + count 4
-        if data.len() < 12 {
-            return false;
-        }
         // ⚠️ magic / version を検査しないと **旧 blob (先頭が body 数) を
         // 新 format として誤って解釈する** 不一致は明示的に拒否する
-        if data[0..4] != Self::STATE_MAGIC {
-            return false;
-        }
-        if u16::from_le_bytes([data[4], data[5]]) != Self::STATE_VERSION {
+        // (短い blob・magic 違いは `state_version` が `None`)
+        if Self::state_version(data) != Some(Self::STATE_VERSION) {
             return false;
         }
         // ⚠️ reserved も検査する — 検査しないと **blob の中に silent に
