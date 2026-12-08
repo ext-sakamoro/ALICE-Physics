@@ -5915,3 +5915,7 @@ mod wall_solve {
         assert!((push[0].to_f64() - 0.5).abs() <= 1.0e-12);
     }
 }
+
+#[cfg(test)]
+#[path = "thick_chain_killing_tests.rs"]
+mod killing_tests;
