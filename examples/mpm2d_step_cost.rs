@@ -1,7 +1,8 @@
 //! Measurements (not oracles) of the 2D material point method's cost per frame: the explicit
 //! step against the backward Euler step on blocks the size of a letter and on the live letter
-//! scene. Every test here is ignored; run them with
-//! .
+//! scene. Run with `cargo run --release --features mpm2d --example mpm2d_step_cost`; add
+//! `-- --full` for the 0.02 m cells of the letter-sized block (several seconds a frame, left
+//! out of the default so the CI run of every example stays short).
 //! They print wall times and iteration counts and assert only that the steps succeed. The clock
 //! reads each carry their own allow, so no allow here covers a whole function or the file.
 
@@ -33,14 +34,12 @@ fn solve() -> ImplicitSolve {
 /// letter scene (0.827 m² ≈ 0.91 × 0.91 m, E 2e6 Pa, ρ 1000, ν 0.3, on the ground, under its
 /// own weight, 2 × 2 particles per cell) at cells 0.02 and 0.04 m: explicit at a third of the
 /// cell crossing time against implicit at 1 and 2 steps per frame (Jacobi preconditioner).
-/// Prints the wall time per frame and the solve's iterations. Run with
-/// `cargo test --release --test analytic_mpm2d_implicit -- --ignored --nocapture`.
-#[test]
-#[ignore = "measurement: prints the cost per frame of explicit and implicit steps"]
-fn measure_the_cost_per_frame_of_a_letter_sized_block() {
+/// Prints the wall time per frame and the solve's iterations.
+fn measure_the_cost_per_frame_of_a_letter_sized_block(full: bool) {
     use std::time::Instant;
     let (e, rho, side): (f64, f64, f64) = (2.0e6, 1000.0, 0.91);
-    for cell in [0.04f64, 0.02] {
+    let cells: &[f64] = if full { &[0.04, 0.02] } else { &[0.04] };
+    for &cell in cells {
         let c = (e / ((1.0 - NU * NU) * rho)).sqrt();
         let build = |dt: f64| {
             let nodes = ((side + 0.3) / cell).ceil() as usize + 4;
@@ -126,10 +125,7 @@ fn measure_the_cost_per_frame_of_a_letter_sized_block() {
 /// and E 2e5 Pa as the live step runs it: carried by an elastic backing (`foundation_loads`,
 /// κ 2e5 N/m⁴, damping ratio 0.5, anchors set `ρ g / κ` above the rest positions so the backing
 /// carries the weight) and pressed by a hand (`particles_within` 0.06 m of the top arm's
-/// middle, `shared_loads` 20 N/m down), every load computed every step. Run with
-/// `cargo test --release --test analytic_mpm2d_implicit -- --ignored --nocapture`.
-#[test]
-#[ignore = "measurement: prints the cost per frame of one letter"]
+/// middle, `shared_loads` 20 N/m down), every load computed every step.
 fn measure_the_cost_per_frame_of_one_letter() {
     use std::time::Instant;
     let (rho, cell, kappa): (f64, f64, f64) = (1000.0, 0.04, 2.0e5);
@@ -237,8 +233,6 @@ fn measure_the_cost_per_frame_of_one_letter() {
 /// per frame. Prints each run's cost per frame, the press deflection at the hand, the largest
 /// particle distance from the explicit run at the end of the press, and the hand point's
 /// oscillation after the release (peak-to-peak over the first and the last 20 frames).
-#[test]
-#[ignore = "measurement: prints the implicit step's cost and its difference from explicit on the live letter"]
 fn measure_the_implicit_step_on_the_live_letter() {
     use std::time::Instant;
     let (rho, cell, kappa, e): (f64, f64, f64, f64) = (1000.0, 0.04, 2.0e5, 2.0e5);
@@ -384,4 +378,11 @@ fn measure_the_implicit_step_on_the_live_letter() {
             p2p(&after[40..])
         );
     }
+}
+
+fn main() {
+    let full = std::env::args().any(|a| a == "--full");
+    measure_the_cost_per_frame_of_a_letter_sized_block(full);
+    measure_the_cost_per_frame_of_one_letter();
+    measure_the_implicit_step_on_the_live_letter();
 }

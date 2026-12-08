@@ -74,7 +74,7 @@
 //! the mesh (the `Fix128` floor of the residual norm, [`crate::linear_elastic_fem::RESIDUAL_NORM_FLOOR`],
 //! against the right-hand side's size): about `1e-9` on a 36-vertex column of 1.25 cm
 //! tetrahedra (`tests/support/deformable_column.rs`), `6e-8` on the 153-vertex column of
-//! `tests/analytic_deformable_integrators.rs` at one step per frame.
+//! `examples/deformable_integrators_cost.rs` at one step per frame.
 //!
 //! **Approximations.** P1 (constant strain) tetrahedra (`build_elements`); Hooke's law in the
 //! element frame (no hyperelastic law, no plasticity, no thermal strain here,
@@ -154,10 +154,12 @@
 //! shear response of the P1 mesh; its bending is a known defect above)
 //! ([`CorotationalTransientSolver`]): measured on the same Kuhn-split column of 1.25 cm
 //! tetrahedra (`E = 1.27e6 Pa`, `ν = 0.49`, `ρ = 1100 kg/m³`,
-//! `tests/analytic_deformable_integrators.rs`) it reaches 0.6–1 % of the static sag at one
-//! step per frame for 0.0002 s (24 tetrahedra) to 0.026 s (384) per frame, where the XPBD
-//! Neo-Hookean body of [`crate::deformable`] needs 256 substeps per frame for 2.8 % at 17 to
-//! 100 times the cost. No lighter tier yet (a coarse cage with the fine surface embedded is
+//! `tests/analytic_deformable_integrators.rs`) it reaches 0.6–1.6 % of the static sag at one
+//! step per frame in at most one stiffness product per free unknown, where the XPBD
+//! Neo-Hookean body of [`crate::deformable`] spends ten times those passes over the
+//! tetrahedra (64 substeps × 8 iterations) and is still further off (21–25 %), and needs
+//! 256 substeps per frame for 2.8 % (the wall clock is printed by
+//! `examples/deformable_integrators_cost.rs`). No lighter tier yet (a coarse cage with the fine surface embedded is
 //! the candidate; its error against this L0 will be measured by the same sag and period
 //! problems).
 //!
