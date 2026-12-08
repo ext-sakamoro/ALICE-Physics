@@ -123,10 +123,10 @@ fn participants_without_an_identifier_keep_the_law_id() {
     assert_eq!(
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
-// re-pinned under PHYSICS_SEMANTICS_ID cb67b8c2… (the new pin static plane): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
+// re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
         hex(&law_id(&world(&[None, None]))),
-        "e29ab249f30d00c3942025537456e0c46f0a08b2e49557bb3682017f0a086b4e",
-        "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order"
+        "eea893baaa400f729d388428ce3874082b75a5fb1b2bb8a0c0110ac06d3d5a1d",
+        "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order, then with the static plane and dynamic vehicle pins"
     );
 }
 

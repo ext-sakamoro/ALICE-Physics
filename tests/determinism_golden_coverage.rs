@@ -347,6 +347,18 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "dynamic vehicle",
+        "vehicle_update_bits.rs",
+        "hard_brake_without_abs_bits_are_pinned",
+        "",
+    ),
+    (
+        "dynamic vehicle without aerodynamics",
+        "vehicle_update_bits.rs",
+        "hard_brake_without_abs_without_aerodynamics_bits_are_pinned",
+        "",
+    ),
+    (
         "secondary chain",
         "determinism_golden.rs",
         "determinism_secondary_chain",
@@ -464,6 +476,14 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     ),
     // a sheet with self-contact on: the collision between parts of one cloth
     ("cloth self contact", &["self_collision = true"], 1),
+    // the tyre vehicle: its update on a chassis of a world, stepped
+    ("dynamic vehicle", &["DynamicVehicle::new("], 1),
+    // the tyre vehicle with drag and lift areas set to 0
+    (
+        "dynamic vehicle without aerodynamics",
+        &["DynamicVehicle::new(", "drag_area = Fix128::ZERO"],
+        1,
+    ),
     ("secondary chain", &["SecondaryChain::"], 1),
     // the sleep rule in seconds: a rule set on the world, bodies read as sleeping
     ("sleep by time", &["set_sleep_config(", "is_sleeping("], 1),

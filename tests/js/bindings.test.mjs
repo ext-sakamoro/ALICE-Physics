@@ -346,12 +346,13 @@ test("one impulse changes the digest, the same calls do not", () => {
 // must give these exact bytes in WebAssembly as on every native platform
 // re-pinned under world snapshot version 11 (a cloth's area constraint): only the version in the header
 // moved; the same value as GOLDEN_STATE_DIGEST in tests/state_digest.rs
+// re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved
 test("the jointed scene's digest and law id are the golden the native platforms compute", () => {
   const w = jointedScene();
   for (let i = 0; i < 120; i++) w.step(DT);
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex(w.stateDigest()), "7e5dca41b964c70fc6049e24b9d3c64e915b05d66f4d930867c574e56a3dc2a0");
-  assert.equal(hex(w.lawId()), "4335e32c7216e4ece87757b639381027a8fe22cf820b6fde75ab834d778b16c8");
+  assert.equal(hex(w.stateDigest()), "2c9f8bdfb80f7e00a5fa985c2497b8fb475e90d39d57147bc65176c37b9f6dc5");
+  assert.equal(hex(w.lawId()), "cfd5c515b3a0fa12d8cbe0cfb8e8925c75b54ba7b0379fc524eeb5cc51d12372");
 });
 
 test("setRotation normalises, refuses the zero quaternion and a bad id, and is saved by snapshotWorld", () => {
