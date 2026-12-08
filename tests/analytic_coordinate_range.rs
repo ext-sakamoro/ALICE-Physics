@@ -403,6 +403,56 @@ fn checked_div_refuses_a_quotient_outside_the_range() {
     );
 }
 
+/// `/` saturates a quotient outside the `Fix128` range to `MAX` or `MIN` by
+/// the sign of the true quotient (oracle: the true quotient in exact integers,
+/// `2⁶³` is the first value that does not fit and `−2⁶³` the last negative one
+/// that does). Inside the range it is unchanged: the same bits as
+/// `checked_div`. A zero divisor still gives `ZERO`.
+#[test]
+fn div_saturates_a_quotient_outside_the_range_by_its_sign() {
+    let half = Fix128::from_ratio(1, 2);
+    let max = Fix128::from_raw(i64::MAX, u64::MAX);
+    let min = Fix128::from_raw(i64::MIN, 0);
+    // out of range: positive true quotient → MAX, negative → MIN
+    assert_eq!(pow2(62) / half, max, "2⁶² / 0.5 = 2⁶³");
+    assert_eq!(Fix128::ONE / eps(), max, "1 / 2⁻⁶⁴ = 2⁶⁴");
+    assert_eq!(Fix128::from_int(50) / eps(), max, "50 · 2⁶⁴");
+    assert_eq!((-Fix128::from_int(50)) / eps(), min, "−50 · 2⁶⁴");
+    assert_eq!(Fix128::from_int(50) / -eps(), min, "−50 · 2⁶⁴");
+    assert_eq!(min / -Fix128::ONE, max, "−2⁶³ / −1 = 2⁶³");
+    assert_eq!(max / half, max, "(2⁶³ − 2⁻⁶⁴) · 2");
+    assert_eq!((-max) / half, min, "−(2⁶³ − 2⁻⁶⁴) · 2");
+    assert_eq!(min / half, min, "−2⁶⁴");
+    // the edges that fit are exact
+    assert_eq!((-pow2(62)) / half, min, "−2⁶² / 0.5 = −2⁶³");
+    assert_eq!(min / Fix128::ONE, min);
+    assert_eq!(max / Fix128::ONE, max);
+    assert_eq!(pow2(61) / half, pow2(62));
+    // a zero divisor is still ZERO
+    assert_eq!(max / Fix128::ZERO, Fix128::ZERO);
+    // inside the range: the same bits as checked_div
+    let values = [
+        Fix128::from_ratio(1, 3),
+        Fix128::from_ratio(-7, 5),
+        Fix128::from_int(12345),
+        eps(),
+        pow2(40),
+        -pow2(20),
+        max,
+        min,
+    ];
+    let mut compared = 0;
+    for &a in &values {
+        for &b in &values {
+            if let Some(q) = a.checked_div(b) {
+                assert_eq!(a / b, q, "{a:?} / {b:?}");
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared >= 40, "in-range pairs compared: {compared}");
+}
+
 /// `sqrt` は非負の全域で厳密な floor (`r² ≤ N < (r+1)²`, `N = raw·2⁶⁴`)
 #[test]
 fn sqrt_is_the_exact_floor_over_the_whole_positive_range() {
