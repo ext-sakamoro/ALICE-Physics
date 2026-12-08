@@ -279,8 +279,13 @@ impl MagicFormulaTire {
     /// Magic Formula force (see [`TireModel::force`] for the law).
     fn force(&self, input: &TireInput) -> TireForce {
         let fz = input.normal_load;
-        // F_z ≤ 0 or a non-positive static coefficient gives D ≤ 0, which zeroes
-        // that axis below (and keeps it out of the ellipse scaling)
+        // no contact, no force: F_z ≤ 0 gives exactly zero whatever the grip
+        // (a negative μ_s would otherwise make D = μ_s F_z positive)
+        if fz <= Fix128::ZERO {
+            return TireForce::default();
+        }
+        // a non-positive static coefficient gives D ≤ 0, which zeroes that
+        // axis below (and keeps it out of the ellipse scaling)
         let d_x = input.grip.longitudinal_static * fz;
         let d_y = input.grip.transverse_static * fz;
         let mut nx = if d_x > Fix128::ZERO {
@@ -1003,7 +1008,6 @@ mod tests {
     /// any grip, including negative static coefficients (`μ_s F_z` is then
     /// positive, so a gate on `D = μ_s F_z > 0` alone lets a force through).
     #[test]
-    #[ignore = "known defect: the Magic Formula gates on D = μ_s F_z > 0 only, so F_z < 0 with μ_s < 0 gives a force"]
     fn non_positive_load_gives_zero_force_for_negative_grip() {
         let negative = AnisotropicFriction {
             longitudinal_static: Fix128::from_ratio(-9, 10),
