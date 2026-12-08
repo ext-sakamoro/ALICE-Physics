@@ -14,6 +14,10 @@
 
 use alice_physics_core::math::{Fix128, Mat3Fix, QuatFix, Vec3Fix};
 
+#[path = "support/wrapping_div.rs"]
+mod wrapping_div;
+use wrapping_div::old_div;
+
 // ---------------------------------------------------------------------------
 // 256 bit の厳密演算 (2 の補数、little endian u64 × 4)
 // ---------------------------------------------------------------------------
@@ -194,6 +198,9 @@ fn spec_scaled(m: Mat3Fix) -> Option<Mat3Fix> {
 }
 
 /// 修正前の `Mat3Fix::inverse` と `Mat3Fix::determinant` の写し (wrap する演算のまま)
+///
+/// 除算も修正前の wrap する `/` (`old_div`) で行う 現在の `/` は範囲外を飽和させるので、
+/// それを通すと旧式の結果が再現しない
 fn old_inverse(m: Mat3Fix) -> Option<Mat3Fix> {
     let det = m.col0.x * (m.col1.y * m.col2.z - m.col1.z * m.col2.y)
         - m.col1.x * (m.col0.y * m.col2.z - m.col0.z * m.col2.y)
@@ -201,7 +208,7 @@ fn old_inverse(m: Mat3Fix) -> Option<Mat3Fix> {
     if det.is_zero() {
         return None;
     }
-    let inv_det = Fix128::ONE / det;
+    let inv_det = old_div(Fix128::ONE, det);
     let c00 = m.col1.y * m.col2.z - m.col1.z * m.col2.y;
     let c01 = m.col0.z * m.col2.y - m.col0.y * m.col2.z;
     let c02 = m.col0.y * m.col1.z - m.col0.z * m.col1.y;
@@ -374,6 +381,36 @@ fn det_at_or_above_two_pow_63_is_none() {
     // 負の窓のすぐ外: −3037000500 の 2 乗は 2⁶³ を越える
     let w = Fix128::from_int(-3_037_000_500);
     assert_eq!(diag(w, w, Fix128::ONE).inverse(), None);
+}
+
+#[test]
+fn old_div_wraps_out_of_range_and_matches_div_in_range() {
+    // 修正前の `/` の記録: 範囲外の商は下位 128 bit を残す
+    assert_eq!(old_div(Fix128::ONE, pow2(-64)), Fix128::ZERO);
+    assert_eq!(old_div(pow2(62), pow2(-1)), Fix128::from_raw(i64::MIN, 0));
+    // 1 / 2⁻⁶³ = 2⁶³ は −2⁶³ に、−1 / 2⁻⁶³ = −2⁶³ はそのまま
+    assert_eq!(
+        old_div(Fix128::ONE, pow2(-63)),
+        Fix128::from_raw(i64::MIN, 0)
+    );
+    assert_eq!(
+        old_div(-Fix128::ONE, pow2(-63)),
+        Fix128::from_raw(i64::MIN, 0)
+    );
+    assert_eq!(old_div(Fix128::ONE, Fix128::ZERO), Fix128::ZERO);
+    // 範囲内の商は現在の `/` と bit 一致 (符号 4 通り)
+    let mut r = Lcg(0x6f6c_645f_6469_7600);
+    let mut compared = 0;
+    for _ in 0..4000 {
+        let a = r.fix_scaled(64, 40);
+        let b = r.fix_scaled(64, 40);
+        if b.is_zero() || a.checked_div(b).is_none() {
+            continue;
+        }
+        assert_eq!(old_div(a, b), a / b, "{a:?} / {b:?}");
+        compared += 1;
+    }
+    assert!(compared > 1000, "compared {compared}");
 }
 
 #[test]

@@ -23,6 +23,10 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::spatial::SpatialGrid;
 
+#[path = "support/wrapping_div.rs"]
+mod wrapping_div;
+use wrapping_div::old_div;
+
 /// The cell formula before the range fix (valid only while `x * inv` and
 /// `hi + half` do not overflow, which the callers below guarantee).
 fn old_axis(x: Fix128, inv: Fix128, dim: usize) -> usize {
@@ -38,7 +42,7 @@ fn old_hash(p: Vec3Fix, cell: Fix128, dim: usize) -> usize {
     let inv = if cell.is_zero() {
         Fix128::ONE
     } else {
-        Fix128::ONE / cell
+        old_div(Fix128::ONE, cell)
     };
     old_axis(p.x, inv, dim) + old_axis(p.y, inv, dim) * dim + old_axis(p.z, inv, dim) * dim * dim
 }
