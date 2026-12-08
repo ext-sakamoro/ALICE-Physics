@@ -342,3 +342,37 @@ fn a_rank_one_system_with_a_diagonal_is_solved() {
     );
     assert_solves(&D, &wanted, &got, &[(26, 11), (23, 11), (0, 1), (18, 11)]);
 }
+
+#[test]
+fn of_two_held_rows_that_reach_zero_together_the_first_held_is_let_go() {
+    // oracle (by hand, every value a sum of halvings so each is exact in the fixed point):
+    // M is of rank 2 (row 1 is half row 0, row 3 is row 0 plus a quarter of row 2). After 3
+    // solves rows 0 and 2 are held at (1, 1/4); row 3 is short and their own, with shares
+    // (1, 1/4) along the direction that leaves rows 0 and 2 as they are, so both reach zero
+    // at the same reach 1/1 = (1/4)/(1/4) = 1. Of equals the first held, row 0, is let go:
+    // rows 2 and 3 are solved at the 5th solve to (1/16, 5/4), which leaves rows 0 and 1
+    // clear (by 1 and 15/2), Found. Letting go row 2 instead leaves (0, 0, 0, 1) and no end
+    // by the 5th solve
+    let m = rows(&[
+        &[8, 4, -8, 6],
+        &[4, 2, -4, 3],
+        &[-8, -4, 16, -4],
+        &[6, 3, -4, 5],
+    ]);
+    let w = ints(&[6, -4, -4, 6]);
+    let (got, how) = hold_walls(&m, &w, &no_slack(4), 4);
+    assert_eq!(how, WallsHeld::OutOfTurns);
+    assert_eq!(got, ints(&[0, 0, 0, 1]), "after the exchange");
+    let (got, how) = hold_walls(&m, &w, &no_slack(4), 5);
+    assert_eq!(how, WallsHeld::Found);
+    assert_eq!(
+        got,
+        [
+            Fix128::ZERO,
+            Fix128::ZERO,
+            Fix128::from_ratio(1, 16),
+            Fix128::from_ratio(5, 4)
+        ],
+        "found at the 5th solve"
+    );
+}
