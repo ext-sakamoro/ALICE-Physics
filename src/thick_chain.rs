@@ -795,14 +795,21 @@ enum WallsHeld {
 ///   solved together ([`HeldRows`], in the order they were held);
 /// - when a held row's multiplier would come out not above zero, the multipliers move
 ///   towards the solution only as far as the first of them reaches zero, that row is let
-///   go, and the rest are solved again (so no multiplier is ever below zero);
+///   go (of rows that reach zero together, the first held), and the rest are solved again
+///   (so no multiplier is ever below zero);
 /// - when the row to hold is one the held rows already hold (it is passed over: its slope
 ///   is theirs to [`WALL_PIVOT_BITS`]) and is short all the same (the rows' values
 ///   disagree), its multiplier is raised and the held ones lowered along the one direction
 ///   that leaves every row's `w` as it is, until a held multiplier reaches zero: that row
-///   is let go for the new one. `q` falls in proportion along it. Where no held multiplier
+///   is let go for the new one (of rows that reach zero together, the first held). `q` falls in proportion along it. Where no held multiplier
 ///   falls along it, nothing bounds `q`: no such multipliers exist (the walls ask for what
 ///   no push gives), and [`WallsHeld::NoPush`] is returned.
+///
+/// The ties are part of the rule, not left to chance: which of equals is held or let go
+/// changes the rows held next and so where the search ends within `turns` (on some rows a
+/// different choice gives no end by the same solve). The first in the order held is the one
+/// the code's order of rows gives without a further rule, and with it the bits of a pass do
+/// not depend on anything but the rows (`thick_chain_killing_tests`).
 ///
 /// In exact arithmetic the search ends: each row held lowers `q`, and a row let go may
 /// move nothing (a held multiplier already at zero) but leaves fewer rows held, so no
