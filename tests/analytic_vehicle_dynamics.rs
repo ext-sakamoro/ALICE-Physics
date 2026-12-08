@@ -1475,6 +1475,100 @@ fn sloped_torque_curve_delivers_the_curve_torque_at_the_engine_speed() {
     );
 }
 
+/// Momentum balance of chassis plus wheels over `frames` frames at full
+/// throttle: returns `(M Δv + I_w Σ Δω / r, (R / r) Σ_k T dt)` with `T` the flat
+/// 300 Nm curve (full torque from rest: the drive reads the idle-floored speed)
+/// and `R = ratio`. The road forces are internal to the pair (per wheel
+/// `I_w dω/dt = τ − r F`), so the two agree up to rounding whatever the tyres do.
+fn flat_curve_balance(sim: &mut Sim<FlatGround>, ratio: f64, frames: usize) -> (f64, f64) {
+    let spin_sum = |sim: &Sim<FlatGround>| sim.veh.wheels.iter().map(|w| f(w.omega)).sum::<f64>();
+    let v0 = f(sim.body().velocity.z);
+    let s0 = spin_sum(sim);
+    sim.frames(frames);
+    let momentum = M * (f(sim.body().velocity.z) - v0) + I_WHEEL * (spin_sum(sim) - s0) / R_WHEEL;
+    let impulse = ENGINE_TORQUE * ratio / R_WHEEL * DT * frames as f64;
+    (momentum, impulse)
+}
+
+/// Reverse gear through the vehicle: the single gear `R = −3.5`, full
+/// throttle from rest for 2 s. The drive carries the sign of `R`: the momentum
+/// balance `M Δv + I_w Σ Δω / r = (R / r) T t` holds with `R < 0` (to 1e-9 of
+/// the impulse), the car moves backwards and the driven wheels spin backwards.
+#[test]
+fn reverse_gear_drives_the_car_backwards_with_the_full_curve_torque() {
+    let ratio = -GEARS[0];
+    let mut cfg = config(1.2, 1.2);
+    cfg.powertrain.gear_ratios = vec![fx(ratio)];
+    let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+    sim.frames(120);
+    sim.veh.input.throttle = Fix128::ONE;
+    let (momentum, impulse) = flat_curve_balance(&mut sim, ratio, 120);
+    assert!(impulse < -1000.0, "reverse impulse {impulse}");
+    assert!(
+        (momentum - impulse).abs() <= 1.0e-9 * impulse.abs(),
+        "momentum change {momentum} N s, reverse drive impulse {impulse} N s"
+    );
+    assert!(f(sim.body().velocity.z) < -2.0, "the car reverses");
+    for (w, wc) in sim.veh.wheels.iter().zip(&sim.veh.config.base.wheels) {
+        if wc.driven {
+            assert!(
+                f(w.omega) < 0.0,
+                "driven wheel spins backwards: {}",
+                f(w.omega)
+            );
+        }
+    }
+}
+
+/// Locked differential through the vehicle: at 10 m/s the rear wheels are
+/// set to different spins (30 and 40 rad/s), then 1 s at full throttle in
+/// gear 1. Locked, the driven pair is one spin group: after every frame both
+/// spins are equal, and the momentum balance with the whole axle torque
+/// `(R / r) T t` holds to 1e-9 (the spin equalising is internal, so it does not
+/// enter). The open differential, run the same way, keeps the two spins apart
+/// after the first frame, so the equality is the locked group's doing.
+#[test]
+fn locked_differential_holds_the_driven_pair_at_one_spin_with_the_whole_axle_torque() {
+    let ratio = GEARS[0];
+    let run = |diff: Differential| {
+        let mut cfg = config(1.2, 1.2);
+        cfg.powertrain.differential = diff;
+        let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+        sim.frames(120);
+        sim.set_speed(10.0);
+        let driven: Vec<usize> = (0..sim.veh.wheels.len())
+            .filter(|&i| sim.veh.config.base.wheels[i].driven)
+            .collect();
+        assert_eq!(driven.len(), 2);
+        sim.veh.wheels[driven[0]].omega = fx(30.0);
+        sim.veh.wheels[driven[1]].omega = fx(40.0);
+        sim.veh.input.throttle = Fix128::ONE;
+        let mut max_gap = 0.0f64;
+        let mut balance = (0.0, 0.0);
+        for _ in 0..60 {
+            let (m, i) = flat_curve_balance(&mut sim, ratio, 1);
+            balance = (balance.0 + m, balance.1 + i);
+            let gap = f(sim.veh.wheels[driven[0]].omega - sim.veh.wheels[driven[1]].omega).abs();
+            max_gap = max_gap.max(gap);
+        }
+        (max_gap, balance)
+    };
+    let (locked_gap, (momentum, impulse)) = run(Differential::Locked);
+    assert_eq!(
+        locked_gap, 0.0,
+        "locked pair spins apart by {locked_gap} rad/s"
+    );
+    assert!(
+        (momentum - impulse).abs() <= 1.0e-9 * impulse,
+        "locked: momentum change {momentum} N s, whole-axle impulse {impulse} N s"
+    );
+    let (open_gap, _) = run(Differential::Open);
+    assert!(
+        open_gap > 0.1,
+        "the open pair keeps its spin difference: {open_gap} rad/s"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 10. Hydroplaning
 // ---------------------------------------------------------------------------
