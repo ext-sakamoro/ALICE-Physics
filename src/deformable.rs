@@ -69,8 +69,8 @@
 //! more iterations do not help because the multipliers reset every substep (measured: a
 //! 1.25 cm column at 64 substeps per frame sags 18 % more than the finite element solve, at
 //! 256 substeps 2.8 %, at 4 substeps it collapses). For a stiff solid an implicit solve
-//! (`crate::dynamic_fem`) reaches 1 % at one step per frame, 17–100 times cheaper (measured
-//! by `tests/analytic_deformable_integrators.rs`); no plasticity, viscosity, damage or thermal
+//! (`crate::dynamic_fem`) reaches 1 % at one step per frame with at most a tenth of the passes
+//! over the tetrahedra (asserted by `tests/analytic_deformable_integrators.rs`); no plasticity, viscosity, damage or thermal
 //! strain (`solve_neo_hookean` has only the elastic law); contact
 //! with SDF colliders (`resolve_sdf_collisions`) is a position projection to the surface with
 //! the normal velocity dropped
@@ -98,12 +98,14 @@
 //!
 //! **Tiers.** This body is not the reference tier for a stiff solid. Measured on the same
 //! Kuhn-split column of 1.25 cm tetrahedra (`E = 1.27e6 Pa`, `ν = 0.49`, `ρ = 1100 kg/m³`,
-//! base fixed, reference = the static linear finite element sag on the same mesh,
-//! `tests/analytic_deformable_integrators.rs`): the Neo-Hookean XPBD body needs 64 substeps
-//! per frame for 21 % and 256 for 2.8 % of the sag (0.013 and 0.05 s per frame on 24
-//! tetrahedra; 0.24 s per frame at 64 substeps on 384), while the implicit Newmark solve of
-//! `crate::dynamic_fem` on the same tetrahedra reaches 0.6–1 % at one step per frame for
-//! 0.0002 and 0.026 s per frame: 17 to 100 times cheaper at better accuracy. So L0 for a
+//! base fixed, reference = the static linear finite element sag on the same mesh): the
+//! Neo-Hookean XPBD body needs 64 substeps per frame for 21–25 % and 256 for 2.8 % of the
+//! sag, 512 and 2048 passes over the tetrahedra a frame at 8 iterations, while the implicit
+//! Newmark solve of `crate::dynamic_fem` on the same tetrahedra reaches 0.6–1.6 % at one
+//! step per frame in at most one pass per free unknown (43 on the 24-tetrahedron column,
+//! 149 on the 384 one): a tenth of the work or less at better accuracy (asserted on the
+//! 24-tetrahedron column by `tests/analytic_deformable_integrators.rs`; the wall clock,
+//! machine-dependent, is printed by `examples/deformable_integrators_cost.rs`). So L0 for a
 //! stiff elastic solid is the implicit finite element step (co-rotational for large rotation),
 //! and this body is the coupling path (contact with the rest of the world through its
 //! particles) and a candidate for a coarse cage tier, its error against L0 to be measured by

@@ -1,18 +1,35 @@
-//! A measurement, not a check: the cost of a correct frame of a stiff elastic solid by two
-//! integrators on the same tetrahedra, against the same reference.
+//! A stiff elastic solid, one frame at a time, by the two integrators on the same
+//! tetrahedra: the implicit Newmark solve at one step per frame reaches the static sag with a
+//! tenth of the work XPBD spends and still misses it by more.
 //!
-//! (a) [`DeformableBody`] with `Material::NeoHookean`: XPBD, explicit-like substepping, at the
-//!     substeps its Gauss–Seidel convergence needs (`h ≲ 1/√(Σ w|∇C|²)`, 64 per frame at
-//!     1.25 cm cells for this material).
-//! (b) [`dynamic_fem::TransientSolver`]: implicit Newmark (average acceleration,
-//!     unconditionally stable for linear elasticity) on P1 tetrahedra, 1 and 2 steps per
-//!     frame, each a deterministic `Fix128` conjugate gradient solve to a fixed tolerance.
+//! MODEL (`src/deformable.rs`, Approximations; `src/dynamic_fem.rs`). (a) [`DeformableBody`]
+//! with `Material::NeoHookean`: XPBD at the substeps its Gauss–Seidel convergence needs
+//! (`h ≲ 1/√(Σ w|∇C|²)`, 64 per frame at 1.25 cm cells for this material), first order in
+//! the substep. (b) [`dynamic_fem::TransientSolver`]: Newmark average acceleration on P1
+//! tetrahedra, one step per frame, each a `Fix128` conjugate gradient solve.
 //!
-//! Reference: the static linear elastic solve on the same mesh (the sag of a column under its
-//! own weight with its base fixed), and the closed form `ρ g H² / (2E)`. The Newmark run has
-//! no damping, so its sag oscillates about the static value: its mean over the second half of
-//! the run is what is compared. Run with
-//! `cargo test --release --test analytic_deformable_integrators -- --ignored --nocapture`.
+//! Reference: the static linear elastic solve on the same mesh, the sag of a fixed-base
+//! column under its own weight (`tests/analytic_deformable_static_sag.rs` holds that solve
+//! against the closed form `ρ g H² / (2E)` within the base layer's share).
+//!
+//! oracle, accuracy: the Newmark run has no damping, so each mode oscillates about the static
+//! value with the same amplitude, its phase advancing `θ = 2 atan(ω Δt / 2)` a step (average
+//! acceleration keeps `|λ| = 1`). The mean of `N` consecutive samples of `A cos(kθ + φ)` is
+//! at most `A / (N sin(θ / 2))`; with the largest deviation `R` seen in the window standing
+//! for `A`, and `θ` of the column's slowest axial mode (the fixed-free rod,
+//! `ω = π / (2H) · √(E/ρ)`, the slowest so the smallest `sin(θ/2)`), the mean sag of the
+//! second half of the run lies within `R / (N sin(θ/2))` of the static sag, plus the
+//! solve's tolerance.
+//!
+//! oracle, work (deterministic, no clock): one pass over the tetrahedra is one XPBD
+//! iteration of one substep, or one conjugate gradient iteration (one stiffness product). A
+//! conjugate gradient solve on `n` free unknowns ends within `n` iterations, so a Newmark
+//! frame costs at most `n` passes; XPBD at 64 substeps × 8 iterations costs 512, more than
+//! ten times that on this column (`n` = 48), and its sag is further from the reference.
+//!
+//! Measured on this column: Newmark mean sag +0.6 % of the static sag with 43 iterations a
+//! step; XPBD 64 × 8 +24.5 %, 128 × 8 +8 % (`examples/deformable_integrators_cost.rs`
+//! prints these with the wall clock).
 #![cfg(feature = "std")]
 
 use alice_physics_core::deformable::{DeformableBody, DeformableConfig, Material, NeoHookeanLaw};
@@ -22,7 +39,6 @@ use alice_physics_core::linear_elastic_fem::{
 };
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::sdf_fem_mesh::SdfTetMesh;
-use std::time::Instant;
 
 #[path = "support/deformable_column.rs"]
 mod column;
@@ -33,7 +49,8 @@ const POISSON: f64 = 0.49;
 const YOUNG_PA: f64 = 2.0 * SHEAR_MODULUS_PA * (1.0 + POISSON);
 const DENSITY: f64 = 1100.0;
 const G: f64 = 9.81;
-const FRAMES: usize = 60;
+/// the conjugate gradient's relative tolerance
+const CG_TOLERANCE: f64 = 1e-6;
 
 /// the mesh in mm with the finite element boundary conditions (base fixed, gravity loads)
 fn fem_setup(mesh: &SdfTetMesh) -> (SdfTetMesh, ElasticMaterial, BoundaryConditions) {
@@ -131,117 +148,92 @@ fn xpbd_body(mesh: &SdfTetMesh, substeps: usize, iterations: usize) -> Deformabl
     body
 }
 
-/// (seconds per frame, sag after the run, metres)
-fn run_xpbd(mesh: &SdfTetMesh, substeps: usize, iterations: usize) -> (f64, f64) {
+/// top sag of an XPBD Neo-Hookean body after `frames` frames, metres
+fn xpbd_sag(mesh: &SdfTetMesh, substeps: usize, iterations: usize, frames: usize) -> f64 {
     let mut body = xpbd_body(mesh, substeps, iterations);
     let dt = Fix128::from_ratio(1, 60);
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "timing harness: the wall-clock start of the measured run, printed, never asserted"
-    )]
-    let t = Instant::now();
-    for _ in 0..FRAMES {
+    for _ in 0..frames {
         body.step(dt);
     }
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "timing harness: the wall-clock cost of the measured run, printed, never asserted"
-    )]
-    let secs = t.elapsed().as_secs_f64();
-    (secs / FRAMES as f64, top_sag_of_body(mesh, &body))
+    top_sag_of_body(mesh, &body)
 }
 
-/// (seconds per frame, conjugate gradient iterations per step, mean sag over the second half
-/// of the run, metres)
-fn run_newmark(mesh: &SdfTetMesh, steps_per_frame: usize, tolerance: f64) -> (f64, f64, f64) {
+/// (top sag after every frame, metres; conjugate gradient iterations of every step), one
+/// Newmark step a frame
+fn newmark_run(mesh: &SdfTetMesh, frames: usize) -> (Vec<f64>, Vec<u32>) {
     let (mm, material, bc) = fem_setup(mesh);
     // tonne per mm³: 1100 kg/m³ = 1.1e-9 t/mm³
     let dynamics = DynamicsConfig::try_new(
         Fix128::from_f64(DENSITY * 1e-12),
-        Fix128::from_ratio(1, 60 * steps_per_frame as i64),
+        Fix128::from_ratio(1, 60),
         MassLumping::Lumped,
     )
     .expect("density and dt positive");
-    let config =
-        SolverConfig::try_new(20_000, Fix128::from_f64(tolerance)).expect("budget and tolerance");
-    let mut solver = match TransientSolver::new(&mm, &material, &bc, &dynamics, &config) {
-        Ok(s) => s,
-        Err(e) => {
-            println!("  newmark  {steps_per_frame} step/frame tol {tolerance:.0e}: the consistent acceleration solve failed: {e:?} (the attainable residual depends on the mesh, see the MODEL's valid range)");
-            return (f64::NAN, f64::NAN, f64::NAN);
-        }
-    };
+    let config = SolverConfig::try_new(20_000, Fix128::from_f64(CG_TOLERANCE))
+        .expect("budget and tolerance");
+    let mut solver =
+        TransientSolver::new(&mm, &material, &bc, &dynamics, &config).expect("the column starts");
     let top = top_vertices(mesh);
-    let mut iterations = 0u64;
-    let mut sag_sum = 0.0;
-    let mut sag_count = 0;
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "timing harness: the wall-clock start of the measured run, printed, never asserted"
-    )]
-    let t = Instant::now();
-    for frame in 0..FRAMES {
-        for _ in 0..steps_per_frame {
-            match solver.step() {
-                Ok(it) => iterations += u64::from(it),
-                Err(e) => {
-                    println!("  newmark  {steps_per_frame} step/frame tol {tolerance:.0e}: the solve stopped at frame {frame}: {e:?}");
-                    return (f64::NAN, f64::NAN, f64::NAN);
-                }
-            }
-        }
-        if frame >= FRAMES / 2 {
-            let u = solver.displacements();
-            sag_sum +=
-                top.iter().map(|&i| -u[3 * i + 1].to_f64()).sum::<f64>() / top.len() as f64 * 1e-3;
-            sag_count += 1;
-        }
+    let mut sags = Vec::with_capacity(frames);
+    let mut iterations = Vec::with_capacity(frames);
+    for _ in 0..frames {
+        iterations.push(solver.step().expect("a Newmark step solves"));
+        let u = solver.displacements();
+        sags.push(
+            top.iter().map(|&i| -u[3 * i + 1].to_f64()).sum::<f64>() / top.len() as f64 * 1e-3,
+        );
     }
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "timing harness: the wall-clock cost of the measured run, printed, never asserted"
-    )]
-    let secs = t.elapsed().as_secs_f64();
-    (
-        secs / FRAMES as f64,
-        iterations as f64 / (FRAMES * steps_per_frame) as f64,
-        sag_sum / f64::from(sag_count),
-    )
-}
-
-fn closed_form_sag(h: f64) -> f64 {
-    DENSITY * G * h * h / (2.0 * YOUNG_PA)
+    (sags, iterations)
 }
 
 #[test]
-#[ignore = "a measurement, not a check"]
-fn cost_and_error_of_xpbd_and_newmark_on_the_same_columns() {
-    // the oracle's column (20 tetrahedra) and a taller, wider one (768) at the same cell
-    for (name, half_w, half_h) in [
-        ("column 0.0125 × 0.05 m", 0.00625, 0.025),
-        ("column 0.025 × 0.2 m", 0.0125, 0.1),
-    ] {
-        let mesh = column_mesh(0.0125, half_w, half_h);
-        let fem = static_sag(&mesh);
-        let closed = closed_form_sag(height(&mesh));
-        println!(
-            "== {name}: {} vertices, {} tets; static fem sag {fem:.4e} m, closed form {closed:.4e} m",
-            mesh.vertices.len(),
-            mesh.tets.len()
-        );
-        for (substeps, iterations) in [(4, 8), (64, 8), (128, 8)] {
-            let (per_frame, sag) = run_xpbd(&mesh, substeps, iterations);
-            println!(
-                "  xpbd nh  substeps {substeps:3} iterations {iterations}: {per_frame:.4} s/frame, sag {sag:.4e} m ({:+.3} of fem)",
-                (sag - fem) / fem
-            );
-        }
-        for (steps, tolerance) in [(1, 1e-6), (2, 1e-6), (1, 1e-9)] {
-            let (per_frame, cg, sag) = run_newmark(&mesh, steps, tolerance);
-            println!(
-                "  newmark  {steps} step/frame tol {tolerance:.0e}: {per_frame:.4} s/frame, {cg:.0} cg iterations/step, mean sag {sag:.4e} m ({:+.3} of fem)",
-                (sag - fem) / fem
-            );
-        }
-    }
+fn one_newmark_step_a_frame_reaches_the_static_sag_with_a_tenth_of_the_xpbd_work() {
+    let mesh = column_mesh(0.0125, 0.00625, 0.025);
+    let fem = static_sag(&mesh);
+    assert!(fem > 0.0, "the column sags under its weight: {fem:e}");
+
+    // accuracy
+    let frames = 120;
+    let (sags, iterations) = newmark_run(&mesh, frames);
+    let window = &sags[frames / 2..];
+    let n = window.len() as f64;
+    let mean = window.iter().sum::<f64>() / n;
+    let amplitude = window.iter().map(|s| (s - fem).abs()).fold(0.0, f64::max);
+    let omega = std::f64::consts::PI / (2.0 * height(&mesh)) * (YOUNG_PA / DENSITY).sqrt();
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "analytic reference: the phase a step of the slowest mode and the bound on the window's mean, in f64 from the closed form, never by the code under test"
+    )]
+    let bound = {
+        let theta = 2.0 * (omega / 60.0 / 2.0).atan();
+        amplitude / (n * (theta / 2.0).sin()) + CG_TOLERANCE * fem
+    };
+    assert!(
+        amplitude > 0.0,
+        "the undamped run oscillates about the static sag (else the bound is vacuous)"
+    );
+    assert!(
+        (mean - fem).abs() <= bound,
+        "Newmark mean sag {mean:e} m vs static {fem:e} m: off by {:e}, bound {bound:e} (R {amplitude:e})",
+        (mean - fem).abs()
+    );
+
+    // work
+    let free = 3 * (mesh.vertices.len() - base_vertices(&mesh).len());
+    let most = iterations.iter().copied().max().expect("frames > 0") as usize;
+    assert!(
+        most <= free,
+        "a conjugate gradient solve on {free} free unknowns took {most} iterations"
+    );
+    let (substeps, xpbd_iterations) = (64, 8);
+    let xpbd_work = substeps * xpbd_iterations;
+    assert!(
+        xpbd_work >= 10 * free,
+        "XPBD's {xpbd_work} passes a frame are at least ten times Newmark's at most {free}"
+    );
+    let xpbd = xpbd_sag(&mesh, substeps, xpbd_iterations, 60);
+    assert!(
+        (xpbd - fem).abs() > (mean - fem).abs(),
+        "XPBD at {xpbd_work} passes a frame ({xpbd:e} m) is further from the static sag {fem:e} m than Newmark ({mean:e} m)"
+    );
 }

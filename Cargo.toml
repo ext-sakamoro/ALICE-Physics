@@ -168,7 +168,7 @@ required-features = ["mpm2d"]
 name = "analytic_mpm2d_walls"
 required-features = ["mpm2d"]
 
-[[test]]
+[[example]]
 name = "mpm2d_step_cost"
 required-features = ["mpm2d"]
 
@@ -182,6 +182,14 @@ required-features = ["privacy-crypto"]
 
 [[example]]
 name = "basic_physics"
+required-features = ["std"]
+
+[[example]]
+name = "deformable_integrators_cost"
+required-features = ["std"]
+
+[[example]]
+name = "deformable_step_cost"
 required-features = ["std"]
 
 [[example]]

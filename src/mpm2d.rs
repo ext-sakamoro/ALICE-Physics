@@ -71,7 +71,7 @@
 //!   ([`Mpm2dError::Invalid`], `"implicit: walls"`, nothing changed): the walls are in the
 //!   explicit step only. Cost (measured, a 0.91 m square block, E 2e6 Pa,
 //!   Jacobi preconditioner): about 10 times the explicit step's per frame at cells 0.02 and
-//!   0.04 m (`tests/analytic_mpm2d_implicit.rs::measure_the_cost_per_frame_of_a_letter_sized_block`).
+//!   0.04 m (`examples/mpm2d_step_cost.rs`, the 0.02 m cells with `--full`).
 //! - **Approximations.** Plane strain (no out-of-plane strain). The fixed co-rotated model
 //!   is linear elasticity under rotation at small strain and its own large-strain law beyond
 //!   it. One material per world. The ground is frictionless and only stops downward motion
