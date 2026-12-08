@@ -116,6 +116,12 @@ fn airborne_start_bits_are_pinned() {
 /// `handbrake` for 120 frames, every frame hashed: chassis state and every
 /// wheel field the update writes.
 fn run_locked(brake: Fix128, handbrake: Fix128) -> String {
+    run_locked_aero(brake, handbrake, true)
+}
+
+/// `run_locked` with the aerodynamics on (`passenger_car`) or with drag and
+/// lift areas set to 0.
+fn run_locked_aero(brake: Fix128, handbrake: Fix128, aero: bool) -> String {
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     let speed = Fix128::from_int(20);
     let mut body = RigidBody::new_dynamic(
@@ -124,7 +130,12 @@ fn run_locked(brake: Fix128, handbrake: Fix128) -> String {
     );
     body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, speed);
     let chassis = world.add_body(body);
-    let mut v = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
+    let mut config = DynamicVehicleConfig::passenger_car();
+    if !aero {
+        config.aero.drag_area = Fix128::ZERO;
+        config.aero.lift_area = Fix128::ZERO;
+    }
+    let mut v = DynamicVehicle::new(config);
     for (w, cfg) in v.wheels.iter_mut().zip(&v.config.base.wheels) {
         w.omega = speed / cfg.radius;
     }
@@ -185,8 +196,16 @@ fn run_locked(brake: Fix128, handbrake: Fix128) -> String {
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
-const HANDBRAKE_LOCK: &str = "cf013bb6bb1210143f4dd4bca1a324be651d416eca602f6c7dc87f324988203f";
-const HARD_BRAKE_NO_ABS: &str = "9dff63e3bb637415d68a9341d8b088f941cee2109b624f471fd35c9b41ecd79a";
+// Drag and lift are taken on the velocity the frame starts with; the two
+// digests above the aerodynamics-off pair moved when that changed (from the
+// velocity after the frame's contact and friction impulses), the pair with
+// drag and lift areas 0 did not.
+const HANDBRAKE_LOCK: &str = "c2ae6fed969016fe79abc3fa139ba23bde08566d8749afd92661fbee69718fd3";
+const HARD_BRAKE_NO_ABS: &str = "c3874e8b1e1c5b68ce62e3a50f154ae2704b5bf2c98a8cd8846c31233e6a1f3c";
+const HANDBRAKE_LOCK_AERO_OFF: &str =
+    "9fd109108b0e98b64bd37a6c500f2fcff0f7a4ddf64d501ddf5593aa4c895d29";
+const HARD_BRAKE_NO_ABS_AERO_OFF: &str =
+    "fc3789646f27d7a1d93482b7efd0cf85b1d48cab8ac0aae41e93e3347789c499";
 
 /// golden (exact bits): rear wheels locked by the handbrake while the car
 /// slides and turns. A held spin does not respond to the friction impulse, so
@@ -199,8 +218,31 @@ fn handbrake_lock_bits_are_pinned() {
 }
 
 /// golden (exact bits): full service brake without ABS, all four wheels
-/// held, the car sliding and turning (see `handbrake_lock_bits_are_pinned`).
+/// held, the car sliding and turning (see `handbrake_lock_bits_are_pinned`);
+/// the identifier pin `dynamic vehicle` (aerodynamics on).
 #[test]
 fn hard_brake_without_abs_bits_are_pinned() {
     assert_eq!(run_locked(Fix128::ONE, Fix128::ZERO), HARD_BRAKE_NO_ABS);
+}
+
+/// golden (exact bits): the handbrake scene with drag and lift areas 0. It
+/// does not depend on when the aerodynamics reads the velocity, so it pins the
+/// rest of the update unchanged across that choice.
+#[test]
+fn handbrake_lock_without_aerodynamics_bits_are_pinned() {
+    assert_eq!(
+        run_locked_aero(Fix128::ZERO, Fix128::ONE, false),
+        HANDBRAKE_LOCK_AERO_OFF
+    );
+}
+
+/// golden (exact bits): the hard-brake scene with drag and lift areas 0 (see
+/// `handbrake_lock_without_aerodynamics_bits_are_pinned`); the identifier pin
+/// `dynamic vehicle without aerodynamics`.
+#[test]
+fn hard_brake_without_abs_without_aerodynamics_bits_are_pinned() {
+    assert_eq!(
+        run_locked_aero(Fix128::ONE, Fix128::ZERO, false),
+        HARD_BRAKE_NO_ABS_AERO_OFF
+    );
 }

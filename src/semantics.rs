@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad
+//! 9257a7b85a2ff8d53a1031102e6761e80c1011386203c92bb15fcfa7ad777d07
 //! ```
 //!
 //! # Entries
@@ -216,6 +216,18 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "cloth self contact",
         hex32("368ee3a4fced97de90a7105dd0e9015d6154fb014c6078cff4ff6450a8811e2a"),
+    ),
+    // the tyre vehicle (`vehicle_dynamics::DynamicVehicle`) braking hard without ABS on a flat
+    // road while it turns: suspension, the friction solve with held wheels and the aerodynamics
+    // on the frame's entry velocity
+    (
+        "dynamic vehicle",
+        hex32("c3874e8b1e1c5b68ce62e3a50f154ae2704b5bf2c98a8cd8846c31233e6a1f3c"),
+    ),
+    // the same scene with drag and lift areas 0: the update without the aerodynamics
+    (
+        "dynamic vehicle without aerodynamics",
+        hex32("fc3789646f27d7a1d93482b7efd0cf85b1d48cab8ac0aae41e93e3347789c499"),
     ),
     (
         "physics2d",
@@ -1259,10 +1271,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad`.
+/// Hex: `9257a7b85a2ff8d53a1031102e6761e80c1011386203c92bb15fcfa7ad777d07`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("cb67b8c2a1559f75b7d1ff0689dec351d2c6e18c98b7e36de7d280854432c3ad");
+    hex32("9257a7b85a2ff8d53a1031102e6761e80c1011386203c92bb15fcfa7ad777d07");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1311,4 +1323,8 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///   the substeps) and the `Fix128` product rounds to nearest, ties to even, so the goldens
 ///   moved and a snapshot of that build does not step to that build's bits here
 ///   (`tests/world_snapshot_previous_semantics.rs` checks it is refused on every restore path).
+///   `d81fe378…`, the identifier before the `dynamic vehicle` pins, is not listed: the tyre
+///   vehicle's aerodynamics reads the frame's entry velocity now (not the velocity after the
+///   frame's contact and friction impulses), so a world under that identifier holding a
+///   `DynamicVehicle` with drag or lift does not step to that build's bits here.
 pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];
