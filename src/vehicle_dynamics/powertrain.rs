@@ -64,9 +64,10 @@
 //!   tests (l. 359–786) compare curve, rpm and axle torque to f64 closed
 //!   forms (interpolation, rev limit, idle floor, engine braking, throttle
 //!   blend and clamp, legacy mapping, degenerate tables, reverse gear, shifting).
-//!   validation missing: engine-braking coast-down through the vehicle (the
-//!   vehicle tests run with `from_engine_config`'s `k_b = 0.5 · 300 / 7000`, but no
-//!   test compares a coast-down to the closed form; unit oracles only);
+//!   `tests/analytic_vehicle_dynamics.rs::engine_braking_coast_down_follows_the_linear_torque_ode`
+//!   (throttle 0 in gear 1, `k_b = 0.02 Nm/rpm`: the coast-down follows
+//!   `m_eff dv/dt = −c (1 + κ) v / r²`, `c = k_b R² 60 / 2π`, with the brush slip
+//!   `κ ∝ v`, within the frame-integration bound);
 //!   validation missing: a sloped torque curve through the vehicle (every
 //!   vehicle-level run pins a flat 300 Nm curve);
 //!   validation missing: a closed-form oracle for the locked differential through
