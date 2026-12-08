@@ -21,7 +21,7 @@
 //! |---|---|---|
 //! | `Fix128` `*` | `\|a·b\| < 2⁶³` | wrap (mod 2¹²⁸)、`checked_mul` は `None` |
 //! | `Fix128` `+` `-` | `\|a ± b\| < 2⁶³` | wrap |
-//! | `Fix128` `/` | `\|a/b\| < 2⁶³` | wrap (`checked_div` は 0 除算しか見ない) |
+//! | `Fix128` `/` | `\|a/b\| < 2⁶³` | wrap (`checked_div` は範囲外と 0 除算を `None`) |
 //! | `sqrt` | 非負の全域 | (超えない) |
 //! | `sin` `cos` | 全域 (誤差は 1 ulp 以内、π/2 を 188 bit で持って還元) | (超えない) |
 //! | `exp` | `x < 43` | saturate (文書どおり) |
@@ -324,7 +324,7 @@ fn characterization_add_wraps_at_2_pow_63() {
 }
 
 /// characterization: 商が `2⁶³` 以上になると `/` は wrap する
-/// (`u128 → i64` の切り捨て) `checked_div` は 0 除算しか見ないので `Some` を返す
+/// (`u128 → i64` の切り捨て) `checked_div` は範囲外を `None` で拒む
 #[test]
 fn characterization_div_quotient_wraps_from_2_pow_63() {
     let half = Fix128::from_ratio(1, 2);
@@ -338,7 +338,8 @@ fn characterization_div_quotient_wraps_from_2_pow_63() {
     assert_eq!(pow2(62) / quarter, Fix128::ZERO);
     // 1 / 2⁻⁶⁴ = 2⁶⁴ も 0
     assert_eq!(Fix128::ONE / eps(), Fix128::ZERO);
-    assert_eq!(Fix128::ONE.checked_div(eps()), Some(Fix128::ZERO));
+    // checked_div refuses it
+    assert_eq!(Fix128::ONE.checked_div(eps()), None);
 }
 
 /// `checked_div` refuses a quotient outside the `Fix128` range, as `checked_mul`
