@@ -3,69 +3,74 @@
 //! # MODEL — tyre contact-patch force from slip
 //!
 //! - **方程式 (equations)**: steady-state slip-to-force laws selected by
-//!   `TireModel` (`TireModel::force`, l. 408-413). Brush (Fiala): theoretical
+//!   `TireModel` (`TireModel::force`, l. 418-423). Brush (Fiala): theoretical
 //!   slip `σ = (κ, tan α) / (1 + κ)`, `λ = |(C_κ σ_x / μ_x,s, C_α σ_y / μ_y,s)|
 //!   / (3 F_z)`, evaluated as `|b| / d` with `b = (C_κ κ μ_y,s, C_α tan α μ_x,s)`,
-//!   `d = 3 F_z (1 + κ) μ_x,s μ_y,s` (`BrushTire::force`, l. 211-224); adhesion
+//!   `d = 3 F_z (1 + κ) μ_x,s μ_y,s` (`BrushTire::force`, l. 216-229); adhesion
 //!   (`λ < 1`): `F = (C_κ σ_x, −C_α σ_y) (1 − λ + λ²/3)` (`BrushTire::force`,
-//!   l. 226-239); sliding (`λ ≥ 1`, `w = 1/λ`): `μ_i = μ_i,k + (μ_i,s − μ_i,k) w`,
+//!   l. 231-244); sliding (`λ ≥ 1`, `w = 1/λ`): `μ_i = μ_i,k + (μ_i,s − μ_i,k) w`,
 //!   `F = F_z (μ_x u_x, −μ_y u_y)`, `u` the unit vector along `w b/|b| +
 //!   (1 − w) (κ, tan α)/|…|`; `1 + κ ≤ 0` clamps `d` to 0 so `w = 0`, pure
-//!   kinetic Coulomb against the slip (`BrushTire::force`, l. 223, l. 246-259).
+//!   kinetic Coulomb against the slip (`BrushTire::force`, l. 228, l. 251-264).
 //!   Magic Formula: `f(s) = sin(C atan(B s − E (B s − atan(B s))))` (`mf_curve`,
-//!   l. 333-340), `(f_x, f_y) = (f(κ), −f(atan(tan α)))`, divided by
+//!   l. 343-350), `(f_x, f_y) = (f(κ), −f(atan(tan α)))`, divided by
 //!   `n = |(f_x, f_y)|` when `n > 1`, `F = (μ_x,s F_z f_x, μ_y,s F_z f_y)`
-//!   (`MagicFormulaTire::force`, l. 284-306). Small-slip slope `C_κ` (brush) or
+//!   (`MagicFormulaTire::force`, l. 294-316). Small-slip slope `C_κ` (brush) or
 //!   `B_x C_x μ F_z` (Magic Formula), 0 for `F_z ≤ 0` or `μ ≤ 0`, feeds the
-//!   vehicle's implicit spin update (`TireModel::longitudinal_slope`, l. 421-429).
+//!   vehicle's implicit spin update (`TireModel::longitudinal_slope`, l. 431-439).
 //! - **単位 (units)**: every quantity is `Fix128`; `F_z` and the output in N
-//!   (`TireInput`, l. 116-117; `TireForce`, l. 124-131); `C_κ` N per unit slip
-//!   ratio, `C_α` N per unit `tan α` (`BrushTire`, l. 143-146); `κ`, `tan α`,
+//!   (`TireInput`, l. 121-122; `TireForce`, l. 129-136); `C_κ` N per unit slip
+//!   ratio, `C_α` N per unit `tan α` (`BrushTire`, l. 148-151); `κ`, `tan α`,
 //!   `μ`, `C`, `E` dimensionless, `B_x` per unit slip ratio, `B_y` per radian
-//!   as the lateral curve is fed `atan(tan α)` (`MagicFormulaTire`, l. 155-166;
-//!   `MagicFormulaTire::force`, l. 293). No `f32` or `f64` on the force path
-//!   (l. 106-430); the `f64` below is the unit oracles (l. 432-436).
+//!   as the lateral curve is fed `atan(tan α)` (`MagicFormulaTire`, l. 160-171;
+//!   `MagicFormulaTire::force`, l. 303). No `f32` or `f64` on the force path
+//!   (l. 111-440); the `f64` below is the unit oracles (l. 442-446).
 //! - **保存則 (conservation)**: no state, hence no stored energy: the force is
-//!   a function of the instantaneous input alone (`TireModel::force`, l. 408).
-//!   Brush, given `C_κ, C_α > 0` (public, unchecked, l. 143-146): `F_x` has the
-//!   sign of `κ` and `F_y` of `−tan α` on both branches — `1 − λ + λ²/3 > 0`,
-//!   `1 + κ > 0` in adhesion, `μ_i ≥ 0` (`axis_grip`, l. 312-315) and a blend
+//!   a function of the instantaneous input alone (`TireModel::force`, l. 418).
+//!   Brush, given `C_κ, C_α > 0` (public, unchecked, l. 148-151): `F_x` never has
+//!   the opposite sign of `κ` and `F_y` of `−tan α` on both branches — `1 − λ + λ²/3 > 0`,
+//!   `1 + κ > 0` in adhesion, `μ_i ≥ 0` (`axis_grip`, l. 322-325) and a blend
 //!   of two same-quadrant directions in sliding (`BrushTire::force`,
-//!   l. 226-259) — so the power against the slip velocity `(−κ, tan α)` is
-//!   non-positive. Magic Formula: that sign holds only for `B > 0`, `0 < C ≤ 2`,
-//!   `E ≤ 1` per axis (inner argument keeps the sign of `s`, `|C atan(…)| < π`);
+//!   l. 231-264) — so the power against the slip velocity `(−κ, tan α)` is
+//!   non-positive. Magic Formula: a sufficient condition for that sign is `B > 0`,
+//!   `0 < C ≤ 2`, `E ≤ 1` per axis (inner argument keeps the sign of `s`, `|C atan(…)| < π`);
 //!   the code does not enforce it — `B`, `C`, `E` are public fields read as
-//!   given (`MagicFormulaTire`, l. 155-166; `mf_curve`, l. 337-339) — so `E > 1`
+//!   given (`MagicFormulaTire`, l. 160-171; `mf_curve`, l. 347-349) — so `E > 1`
 //!   or `C > 2` can turn the force with the slip (positive power);
-//!   `passenger_car` is inside the condition (l. 268-277). Both models stay in
+//!   `passenger_car` is inside the condition (l. 273-282). Both models stay in
 //!   the static ellipse: brush `|F| = 1 − (1 − λ)³ ≤ 1` in ellipse units in
 //!   adhesion, `μ_i ≤ μ_i,s`, `|u| = 1` in sliding (`BrushTire::force`,
-//!   l. 229-236, l. 253-258; `axis_grip`, l. 314); Magic Formula by the radial
-//!   projection (`MagicFormulaTire::force`, l. 297-302).
-//! - **適用範囲 (range)**: `F_z ≤ 0`, zero static grip on both axes, or
-//!   `κ = tan α = 0` give exactly zero force (`BrushTire::force`, l. 191-203,
-//!   l. 224-239; `MagicFormulaTire::force`, l. 284-296; `mf_curve`, l. 334-336);
+//!   l. 234-241, l. 258-263; `axis_grip`, l. 324); Magic Formula by the radial
+//!   projection (`MagicFormulaTire::force`, l. 307-312).
+//! - **適用範囲 (range)**: `F_z ≤ 0` gives exactly zero force whatever the grip
+//!   (no contact, no force; `BrushTire::force`, l. 196-208; `MagicFormulaTire::force`,
+//!   l. 287-291); zero static grip on both axes, or `κ = tan α = 0`, give exactly zero
+//!   force (`BrushTire::force`, l. 229-244; `MagicFormulaTire::force`, l. 294-306; `mf_curve`, l. 344-346);
 //!   zero static grip on one axis removes it and the other follows its
-//!   one-dimensional law (`BrushTire::force`, l. 211-222, l. 248-249;
-//!   `MagicFormulaTire::force`, l. 286-296). Brush only: negative static
+//!   one-dimensional law (`BrushTire::force`, l. 216-227, l. 253-254;
+//!   `MagicFormulaTire::force`, l. 296-306). Brush only: negative static
 //!   coefficients read 0, kinetic ones clamp into `[0, μ_i,s]` (`axis_grip`,
-//!   l. 312-315); the Magic Formula never reads the kinetic ones (l. 284-285).
+//!   l. 322-325); the Magic Formula never reads the kinetic ones (l. 294-295).
 //!   Magnitudes scale by the larger component, never squaring raw slip
-//!   (`magnitude_and_direction`, l. 320-329); the unit oracles sweep
-//!   `|κ|, |tan α| ≤ 1e6`, `F_z` 100 to 20000 N (l. 508-514). `C_κ`, `C_α`, `B`,
-//!   `C`, `E` are not range-checked (l. 143-146, l. 155-166). Written for forward
+//!   (`magnitude_and_direction`, l. 330-339); the unit oracles sweep
+//!   `|κ|, |tan α| ≤ 1e6`, `F_z` 100 to 20000 N (l. 518-524). `C_κ`, `C_α`, `B`,
+//!   `C`, `E` are not range-checked (l. 148-151, l. 160-171). The static coefficients
+//!   come from the road (`TireInput::grip`): `μ_s > 0` is required, `μ_s ≤ 0` is accepted
+//!   and yields zero force on that axis (the Magic Formula gates on `D = μ_s F_z > 0`,
+//!   l. 294-296; the brush reads it as 0, `axis_grip`, l. 322-325); the parameters are
+//!   refused at construction from 6.0. Written for forward
 //!   travel (`κ = +1` drives); the vehicle mirrors slip and force for `v_x < 0`
-//!   (`tyre_force`, mod.rs l. 449-477).
+//!   (`tyre_force`, mod.rs l. 464-492).
 //! - **近似 (approximations)**: steady state, no relaxation length, no camber,
 //!   turn slip, conicity, ply-steer, temperature, pressure or wear — only `κ`,
-//!   `tan α`, one `F_z` and the grip enter (`TireInput`, l. 111-122); brush
-//!   stiffnesses independent of load (`BrushTire::force`, l. 214, l. 219;
-//!   `TireModel::longitudinal_slope`, l. 426); the Magic Formula ignores the
+//!   `tan α`, one `F_z` and the grip enter (`TireInput`, l. 116-127); brush
+//!   stiffnesses independent of load (`BrushTire::force`, l. 219, l. 224;
+//!   `TireModel::longitudinal_slope`, l. 436); the Magic Formula ignores the
 //!   kinetic coefficients, its post-peak fall-off being the sliding law
-//!   (`MagicFormulaTire::force`, l. 284-285), has no shifts `S_h`, `S_v` and no
-//!   load dependence of `B`, `C`, `E` (`mf_curve`, l. 337-339), and combines the
+//!   (`MagicFormulaTire::force`, l. 294-295), has no shifts `S_h`, `S_v` and no
+//!   load dependence of `B`, `C`, `E` (`mf_curve`, l. 347-349), and combines the
 //!   pure-slip curves by radial projection onto the ellipse, not Pacejka's
-//!   combined-slip weighting (`MagicFormulaTire::force`, l. 297-302).
+//!   combined-slip weighting (`MagicFormulaTire::force`, l. 307-312).
 //! - **検証 (validation)**: through the vehicle (brush model only),
 //!   `tests/analytic_vehicle_dynamics.rs::stopping_distance_dry_locked_wheels`
 //!   (locked wheel −μ_k F_z), `::slope_above_static_friction_slides_with_kinetic_deceleration`,
