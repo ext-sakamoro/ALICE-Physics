@@ -376,3 +376,27 @@ fn of_two_held_rows_that_reach_zero_together_the_first_held_is_let_go() {
         "found at the 5th solve"
     );
 }
+
+#[test]
+fn of_two_held_rows_that_reach_zero_together_on_the_way_to_the_solution_the_first_held_is_let_go() {
+    // oracle (exact rationals, then the fixed point run on the same rows): on the way from
+    // the multipliers to the held rows' solution two held rows reach zero at the same part of
+    // the way; the first held of equals is let go, and the search ends Found at the 4th solve
+    // with (0, 0, 0, 91/72, 1/36). Letting go the later held instead (`<=` for `<`) leaves
+    // (0, 0, 0, 1, 0) and no end by the 4th solve. The tie survives the fixed point's rounding
+    // on these rows (the real code and the `<=` change give these two different ends)
+    let m = rows(&[
+        &[14, 10, 3, 6, -12],
+        &[10, 19, -12, 6, -9],
+        &[3, -12, 18, 0, 0],
+        &[6, 6, 0, 4, -2],
+        &[-12, -9, 0, -2, 19],
+    ]);
+    let w = ints(&[6, -2, -4, 5, -2]);
+    let (got, how) = hold_walls(&m, &w, &no_slack(5), 4);
+    assert_eq!(how, WallsHeld::Found, "the first held of equals is let go");
+    assert_eq!(&got[..3], &[Fix128::ZERO; 3], "rows 0-2 are clear");
+    let near = |x: Fix128, want: f64| (x.to_f64() - want).abs() < 1e-12;
+    assert!(near(got[3], 91.0 / 72.0), "row 3: {}", got[3].to_f64());
+    assert!(near(got[4], 1.0 / 36.0), "row 4: {}", got[4].to_f64());
+}
