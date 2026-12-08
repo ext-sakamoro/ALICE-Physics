@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6620 |
+| 🟢 Not ignored (run by CI) | 6621 |
 | 🔴 Red by design | 76 |
 | ⏱ Gated (runtime / diagnostic / manual) | 42 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6738** |
+| **Total** | **6739** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -182,7 +182,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `what_a_step_costs_on_a_logo_sized_block` (deformable_step_cost.rs) — a measurement, not a check
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6620)
+## 🟢 Not ignored (6621)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -476,6 +476,7 @@ Per-file counts (the test names are in `tests/`):
 | `coupling_channel_inventory.rs` | 10 |
 | `fix128_vs_f64_coupling_hypotheses.rs` | 10 |
 | `indep_aero_atmosphere.rs` | 10 |
+| `mat3_inverse_range.rs` | 10 |
 | `analytic_adaptive_dt.rs` | 9 |
 | `analytic_anisotropic_friction_wiring.rs` | 9 |
 | `analytic_character_state_wiring.rs` | 9 |
@@ -503,7 +504,6 @@ Per-file counts (the test names are in `tests/`):
 | `audit_prestressed.rs` | 9 |
 | `indep_crowd_social_force.rs` | 9 |
 | `law_g2_tie_classes.rs` | 9 |
-| `mat3_inverse_range.rs` | 9 |
 | `state_digest.rs` | 9 |
 | `vehicle_dynamics_degenerate.rs` | 9 |
 | `analytic_added_mass_coupling.rs` | 8 |
