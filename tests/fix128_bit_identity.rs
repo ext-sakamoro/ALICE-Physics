@@ -5,6 +5,8 @@
 //! bit long division, and four wrapping 128-bit products). Each operation is compared through its
 //! public entry point on edge values, on dense bands around typical physics values and on seeded
 //! random values of every magnitude. Every golden and identifier of the engine depends on these bits.
+//! Since 6.0.0 the division reference saturates a quotient outside the range by its sign (it kept
+//! the low 128 bits before); inside the range it is unchanged.
 
 use alice_physics_core::math::Fix128;
 
@@ -74,6 +76,12 @@ fn div_ref(a: Fix128, b: Fix128) -> Fix128 {
             r = r.wrapping_sub(b_full);
             quot_lo |= 1u64 << i;
         }
+    }
+    // 6.0.0: a quotient outside the range saturates by its sign instead of
+    // keeping the low 128 bits (the only change to the reference)
+    let in_range = quot_hi < 1 << 63 || (quot_hi == 1 << 63 && quot_lo == 0 && neg);
+    if !in_range {
+        return if neg { raw(i128::MIN) } else { raw(i128::MAX) };
     }
     let result = Fix128 {
         hi: quot_hi as i64,

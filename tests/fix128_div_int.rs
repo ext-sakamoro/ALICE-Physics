@@ -20,13 +20,17 @@ fn bits(v: Fix128) -> (i64, u64) {
     (v.hi, v.lo)
 }
 
-/// The closed form: magnitude rounded down, sign of the two signs, `MIN` wraps as `/` does.
+/// The closed form: magnitude rounded down, sign of the two signs; `MIN / −1` (`+2⁶³`, out of
+/// the range) saturates to the largest value as `/` does.
 fn closed_form(v: i128, n: i64) -> Fix128 {
     if n == 0 {
         return Fix128::ZERO;
     }
     let q = v.unsigned_abs() / u128::from(n.unsigned_abs());
     let neg = (v < 0) != (n < 0);
+    if !neg && q > i128::MAX as u128 {
+        return raw(i128::MAX);
+    }
     raw(if neg {
         (q as i128).wrapping_neg()
     } else {
@@ -106,9 +110,9 @@ fn boundary_values_match_the_long_division() {
 }
 
 /// The cases the rounding rule decides, written out: the remainder is dropped from the
-/// magnitude, so a negative quotient rounds toward zero, and `MIN` keeps the wrap of `/`.
+/// magnitude, so a negative quotient rounds toward zero, and `MIN / −1` saturates as `/` does.
 #[test]
-fn rounding_and_wrap_are_those_of_the_division() {
+fn rounding_and_saturation_are_those_of_the_division() {
     // -7 ulp / 6 = -1 ulp (toward zero; the floor of the number would be -2 ulp)
     assert_eq!(bits(raw(-7).div_int(6)), bits(raw(-1)));
     assert_eq!(bits(raw(7).div_int(-6)), bits(raw(-1)));
@@ -122,10 +126,11 @@ fn rounding_and_wrap_are_those_of_the_division() {
         bits(Fix128::from_int(-6).div_int(6)),
         bits(Fix128::from_int(-1))
     );
-    // MIN: |MIN| = 2¹²⁷ and the negation wraps back, as for `/`
+    // MIN: |MIN| = 2¹²⁷; MIN / 1 is exact, MIN / −1 = +2⁶³ is out of the range and
+    // saturates to the largest value, as for `/` (it wrapped back to MIN before 6.0.0)
     let min = raw(i128::MIN);
     assert_eq!(bits(min.div_int(1)), bits(min));
-    assert_eq!(bits(min.div_int(-1)), bits(min));
+    assert_eq!(bits(min.div_int(-1)), bits(raw(i128::MAX)));
     assert_eq!(bits(min.div_int(2)), bits(raw(i128::MIN / 2)));
     // a zero divisor returns zero, as `/` does
     assert_eq!(bits(Fix128::ONE.div_int(0)), bits(Fix128::ZERO));

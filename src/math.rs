@@ -224,8 +224,9 @@ impl Fix128 {
     ///
     /// which is below `2¹²⁸` for every `|n| ≥ 1` and so needs no truncation: one 128-by-64-bit
     /// integer division gives the same quotient. The sign step is the one `/` takes, so the
-    /// result rounds the magnitude down (toward zero, `-7 ulp / 6 = -1 ulp`) and `MIN` keeps the
-    /// wrap of `/` (`MIN.div_int(1) == MIN`, `MIN.div_int(-1) == MIN`). `n = 0` returns `ZERO`, as
+    /// result rounds the magnitude down (toward zero, `-7 ulp / 6 = -1 ulp`) and the one quotient
+    /// outside the range, `MIN.div_int(-1) = +2⁶³`, saturates to the largest value as `/` does
+    /// (`MIN.div_int(1) == MIN`). `n = 0` returns `ZERO`, as
     /// `/` does for a zero divisor. `tests/fix128_div_int.rs` checks the identity on boundary
     /// values and 20 000 samples.
     #[inline]
@@ -238,6 +239,13 @@ impl Fix128 {
         let a = if self.is_negative() { -self } else { self };
         let magnitude = ((a.hi as u128) << 64) | u128::from(a.lo);
         let quotient = magnitude / u128::from(n.unsigned_abs());
+        if !neg && quotient > i128::MAX as u128 {
+            // MIN / −1: +2⁶³ is out of the range
+            return Self {
+                hi: i64::MAX,
+                lo: u64::MAX,
+            };
+        }
         let result = Self {
             hi: (quotient >> 64) as i64,
             lo: quotient as u64,
@@ -596,16 +604,8 @@ fn divide_limbs<const N: usize>(numerator: &mut [u32], divisor: u128, quotient: 
 }
 
 /// The low 128 bits of `floor(a * 2^64 / b)`. `b` must not be zero.
-fn div_shifted(a: u128, b: u128) -> u128 {
-    let [a0, a1, a2, a3] = limbs_of(a);
-    let mut numerator = [0, 0, a0, a1, a2, a3, 0];
-    let mut quotient = [0u32; 6];
-    divide_limbs(&mut numerator, b, &mut quotient);
-    limbs_to_u128(&[quotient[0], quotient[1], quotient[2], quotient[3]])
-}
-
-/// `(a · 2⁶⁴) / b` whole, or `None` when it does not fit in 128 bits (the bits
-/// [`div_shifted`] drops). `b` must be non-zero.
+/// `floor(a · 2⁶⁴ / b)` whole, or `None` when it does not fit in 128 bits.
+/// `b` must be non-zero.
 fn div_shifted_wide(a: u128, b: u128) -> Option<u128> {
     let [a0, a1, a2, a3] = limbs_of(a);
     let mut numerator = [0, 0, a0, a1, a2, a3, 0];
@@ -620,6 +620,36 @@ fn div_shifted_wide(a: u128, b: u128) -> Option<u128> {
         quotient[2],
         quotient[3],
     ]))
+}
+
+/// The `Fix128` with magnitude `q` (raw, from [`div_shifted_wide`]) and sign
+/// `neg`, saturated to the largest / most negative value by that sign when it is outside the range
+/// (`q ≥ 2⁶³` raw positive, `q > 2⁶³` raw negative) or did not fit at all.
+#[inline]
+fn signed_quotient_saturating(q: Option<u128>, neg: bool) -> Fix128 {
+    let edge = 1u128 << 127;
+    match q {
+        Some(q) if q < edge || (q == edge && neg) => {
+            let r = Fix128 {
+                hi: (q >> 64) as i64,
+                lo: q as u64,
+            };
+            if neg {
+                r.neg()
+            } else {
+                r
+            }
+        }
+        // the most negative and the most positive values
+        _ if neg => Fix128 {
+            hi: i64::MIN,
+            lo: 0,
+        },
+        _ => Fix128 {
+            hi: i64::MAX,
+            lo: u64::MAX,
+        },
+    }
 }
 
 /// A divisor below `2⁶⁴` prepared once for several divisions: shifted so its top bit is set, with
@@ -671,9 +701,10 @@ impl WordDivisor {
         (q, r)
     }
 
-    /// The low 128 bits of `floor(a · 2⁶⁴ / b)`, the value `div_shifted(a, b)` returns.
+    /// `floor(a · 2⁶⁴ / b)` whole, or `None` when it does not fit in 128 bits: the value
+    /// `div_shifted_wide(a, b)` returns.
     #[inline]
-    fn div_shifted(self, a: u128) -> u128 {
+    fn div_shifted_wide(self, a: u128) -> Option<u128> {
         // a · 2⁶⁴ · 2^shift as four words, high first; the quotient by d · 2^shift is the same
         let wide = a << self.shift;
         let top = if self.shift == 0 {
@@ -689,7 +720,10 @@ impl WordDivisor {
             *qi = qd;
             r = rd;
         }
-        (u128::from(q[2]) << 64) | u128::from(q[3])
+        if q[0] != 0 || q[1] != 0 {
+            return None;
+        }
+        Some((u128::from(q[2]) << 64) | u128::from(q[3]))
     }
 }
 
@@ -1016,7 +1050,8 @@ impl Fix128 {
 /// ⚠️ **Not the same direction as [`Mul`], which floors toward
 /// −∞.** This operator takes the magnitudes apart, divides them and reapplies
 /// the sign, so the result is symmetric about zero: `(-a) / b == -(a / b)`
-/// exactly. `Mul` is not — `(-a) * b` is one raw unit below `-(a * b)`
+/// exactly whenever both quotients are in the range (a saturated quotient
+/// has no negation in range). `Mul` is not — `(-a) * b` is one raw unit below `-(a * b)`
 /// whenever the product has a remainder. Measured on `a = 1/3`, `b = 1/7`.
 ///
 /// The difference matters wherever the *direction* of the bias decides an
@@ -1025,6 +1060,16 @@ impl Fix128 {
 /// quadrature weight that is one unit light on one side of zero and not the
 /// other. Division is the safer of the two there, because the sign cannot
 /// change which way the error leans.
+///
+/// # Quotient outside the range
+///
+/// Saturates to the largest (`2⁶³ − 2⁻⁶⁴`) or the most negative (`−2⁶³`)
+/// value by the sign of the true
+/// quotient (`|q| ≥ 2⁶³`; `−2⁶³` itself is exact), as [`Fix128::powf_pos`]
+/// does, so `1 / 2⁻⁶⁴` is the largest value and keeps its sign and size instead of
+/// wrapping (before 6.0.0 the low 128 bits were kept: `1 / 2⁻⁶⁴` was `0`).
+/// [`Fix128::checked_div`] returns `None` there instead
+/// (`tests/analytic_coordinate_range.rs::div_saturates_a_quotient_outside_the_range_by_its_sign`).
 ///
 /// # Division by zero
 ///
@@ -1055,18 +1100,8 @@ impl Div for Fix128 {
             return Self::ZERO;
         }
 
-        // I64F64 division: the low 128 bits of (a_full << 64) / b_full
-        let quotient = div_shifted(a_full, b_full);
-        let result = Self {
-            hi: (quotient >> 64) as i64,
-            lo: quotient as u64,
-        };
-
-        if neg {
-            result.neg()
-        } else {
-            result
-        }
+        // I64F64 division: (a_full << 64) / b_full, saturated outside the range
+        signed_quotient_saturating(div_shifted_wide(a_full, b_full), neg)
     }
 }
 
@@ -1740,16 +1775,8 @@ impl Div<Fix128> for Vec3Fix {
             // the sign rule and the magnitude of `Fix128 / Fix128`
             let neg = x.is_negative() != rhs_negative;
             let a = if x.is_negative() { -x } else { x };
-            let q = divisor.div_shifted(((a.hi as u128) << 64) | u128::from(a.lo));
-            let r = Fix128 {
-                hi: (q >> 64) as i64,
-                lo: q as u64,
-            };
-            if neg {
-                -r
-            } else {
-                r
-            }
+            let q = divisor.div_shifted_wide(((a.hi as u128) << 64) | u128::from(a.lo));
+            signed_quotient_saturating(q, neg)
         };
         Self {
             x: one(self.x),

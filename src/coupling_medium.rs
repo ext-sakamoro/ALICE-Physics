@@ -259,19 +259,10 @@ fn checked_sub_vec(a: Vec3Fix, b: Vec3Fix) -> Option<Vec3Fix> {
     ))
 }
 
-/// `a / b`, or `None` for `b = 0` or a quotient out of range. The division
-/// itself ([`Fix128`]'s `/`) does not report a wrap, so the quotient is
-/// multiplied back: a quotient in range reproduces `a` to within `|b|·2⁻⁶⁴`
-/// plus the rounding of the product, a wrapped one misses it by far more.
+/// `a / b`, or `None` for `b = 0` or a quotient out of range
+/// ([`Fix128::checked_div`]).
 fn checked_quotient(a: Fix128, b: Fix128) -> Option<Fix128> {
-    if b.is_zero() {
-        return None;
-    }
-    let q = a / b;
-    let back = q.checked_mul(b)?;
-    let miss = wide(back).checked_sub(wide(a))?.unsigned_abs();
-    let allowed = (wide(b).unsigned_abs() >> 64) + 2;
-    (miss <= allowed).then_some(q)
+    a.checked_div(b)
 }
 
 fn checked_quotient_vec(a: Vec3Fix, b: Fix128) -> Option<Vec3Fix> {

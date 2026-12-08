@@ -126,7 +126,8 @@ fn mul_fits(a: Fix128, b: Fix128) -> bool {
     let sign_ext = if (l2 as i64) < 0 { u64::MAX } else { 0 };
     l3 == sign_ext
 }
-/// Reference `Div`: truncation toward zero of (|a| << 64) / |b|, wrapping to 128 bits.
+/// Reference `Div`: truncation toward zero of (|a| << 64) / |b|, saturated to the largest
+/// or the most negative value by the sign when the true quotient is outside the range.
 fn div_ref(a: Fix128, b: Fix128) -> Fix128 {
     if b.is_zero() {
         return Fix128::ZERO;
@@ -137,15 +138,26 @@ fn div_ref(a: Fix128, b: Fix128) -> Fix128 {
     // restoring division of the 192-bit numerator ua << 64
     let mut rem: u128 = 0;
     let mut quot: u128 = 0;
+    // a quotient bit shifted past bit 127: the quotient is at least 2^128 raw
+    let mut beyond = false;
     for i in (0..192).rev() {
         let bit = if i >= 64 { (ua >> (i - 64)) & 1 } else { 0 };
         let overflow = rem >> 127;
         rem = (rem << 1) | bit;
+        beyond |= quot >> 127 != 0;
         quot <<= 1;
         if overflow != 0 || rem >= ub {
             rem = rem.wrapping_sub(ub);
             quot |= 1;
         }
+    }
+    let edge = 1u128 << 127;
+    if beyond || quot > edge || (quot == edge && !neg) {
+        return if neg {
+            from_raw(i128::MIN)
+        } else {
+            from_raw(i128::MAX)
+        };
     }
     let q = from_raw(quot as i128);
     if neg {
@@ -520,14 +532,28 @@ fn div_matches_192_bit_reference_and_truncates_toward_zero() {
         }
     );
     assert_eq!(f(-1.0) / f(3.0), Fix128::from_ratio(-1, 3));
+    let mut symmetric = 0;
     for _ in 0..500 {
         let (a, b) = (rng.fix(), rng.fix());
         if b.is_zero() {
             continue;
         }
-        assert_eq!((-a) / b, -(a / b), "odd symmetry");
-        assert_eq!(a / (-b), -(a / b));
+        // odd symmetry wherever both quotients are in range; a saturated quotient
+        // has no negation in range (−MIN is not representable), so there the
+        // signs are what is checked
+        match (a.checked_div(b), (-a).checked_div(b)) {
+            (Some(_), Some(_)) => {
+                assert_eq!((-a) / b, -(a / b), "odd symmetry");
+                assert_eq!(a / (-b), -(a / b));
+                symmetric += 1;
+            }
+            _ => {
+                let q = a / b;
+                assert!(q == div_ref(a, b) && (-a) / b == div_ref(-a, b));
+            }
+        }
     }
+    assert!(symmetric > 100, "{symmetric}");
     assert_eq!(f(7.0) / Fix128::ZERO, Fix128::ZERO);
     assert_eq!(f(7.0).checked_div(Fix128::ZERO), None);
     assert_eq!(f(7.0).checked_div(f(2.0)), Some(f(3.5)));
@@ -1376,12 +1402,10 @@ fn polar_rotation_result_is_orthogonal_to_a_few_ulp() {
 
 /// A quotient whose true value does not fit in `Fix128`.
 ///
-/// The `Div` impl computes the integer part as a `u128` and stores it with
-/// `quot_hi as i64`, keeping only the low 64 bits: `1 / 2^-64 = 2^64` and
-/// `50 / 2^-64 = 50 * 2^64` both come back as exactly `0`. `checked_div`
-/// returns `None` for an out-of-range quotient (the branch below accepts it).
-/// The `Div` doc covers division by zero and the rounding direction, not
-/// overflow.
+/// Before 6.0.0 the `Div` impl kept only the low 128 bits of the quotient:
+/// `1 / 2^-64 = 2^64` and `50 / 2^-64 = 50 * 2^64` both came back as exactly
+/// `0` (AUD-A-S1W5-030). It now saturates by the sign of the true quotient;
+/// `checked_div` returns `None` (the branch below accepts it).
 ///
 /// Oracle, independent of the remedy (saturate, or report an error): when the
 /// true quotient exceeds the representable range, a returned value keeps the
@@ -1389,7 +1413,6 @@ fn polar_rotation_result_is_orthogonal_to_a_few_ulp() {
 /// instead return `None`. Found downstream as a zero safety factor in
 /// `layer_adhesion` (`fos_is_never_below_one_when_applied_is_below_allowable`).
 #[test]
-#[ignore = "known defect: AUD-A-S1W5-030: Fix128::div truncates an out-of-range integer quotient to its low 64 bits, so 1 / 2^-64 and 50 / 2^-64 return exactly 0 (Fix128::checked_div returns None for these); the Div doc covers division by zero and rounding but not overflow"]
 fn out_of_range_quotient_keeps_its_sign_and_magnitude() {
     let tiny = ulp(); // 2^-64
     let half = Fix128 { hi: 0, lo: 1 << 63 };

@@ -6,16 +6,16 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6596 |
-| 🔴 Red by design | 78 |
+| 🟢 Not ignored (run by CI) | 6617 |
+| 🔴 Red by design | 76 |
 | ⏱ Gated (runtime / diagnostic / manual) | 42 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6716** |
+| **Total** | **6735** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (78)
+## 🔴 Red by design (76)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -29,7 +29,6 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
 - `a_solid_ball_slides_then_rolls_at_five_sevenths_of_its_launch_speed` (indep_contact_restitution_friction.rs) — src gap: contact friction is translational only, a solid ball gets no spin and never rolls
-- `aabb_plane_toi_is_consistent_with_the_two_sided_sphere_version` (audit_ccd.rs) — known defect: AUD-A-S2W2-012: aabb_plane_toi treats the back side of the plane as solid (support distance <= 0…
 - `adaptive_toi_substeps_bounds_euclidean_travel_per_substep` (audit_ccd.rs) — known defect: AUD-A-S2W2-014: adaptive_toi_substeps sizes sub-steps from the L-infinity speed, so a body movin…
 - `buoyancy_field_holds_a_body_at_its_equilibrium_depth` (analytic_external_force_substep.rs) — src gap: the buoyancy field is a frame-head impulse while gravity is per substep, so a floating body at equili…
 - `capsule_bottom_does_not_sink_into_a_static_body_it_lands_on` (audit_character.rs) — known defect: AUD-A-S3W3-009: sweep_against_bodies casts a point-sphere from the capsule centre, so landing on…
@@ -60,7 +59,6 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `max_queries_bounds_what_one_dispatch_covers` (audit_gpu_sdf.rs) — known defect: AUD-A-S5W2-009: GpuDispatchConfig::max_queries is documented as \"Maximum queries per dispatch\"…
 - `optimize_does_not_restore_material_carved_by_disjoint_craters` (audit_sdf_destruction.rs) — known defect: AUD-A-S5W3-009: optimize() is documented as removing shapes fully contained by newer ones, but d…
 - `origin_y_offsets_the_surface` (audit_heightfield.rs) — known defect: AUD-A-S4W3-006: origin.y is never read (sample_height / signed_distance / aabb use the stored he…
-- `out_of_range_quotient_keeps_its_sign_and_magnitude` (audit_math.rs) — known defect: AUD-A-S1W5-030: Fix128::div truncates an out-of-range integer quotient to its low 64 bits, so 1 …
 - `pipeline_colliding_metric_names_do_not_corrupt_each_other` (audit_pipeline.rs) — known defect: AUD-A-S5W3-016: two metrics whose hashes agree modulo SLOTS share one slot: the second metric's …
 - `polar_rotation_is_idempotent_bit_for_bit_on_general_gradients` (audit_math.rs) — known defect: AUD-A-S1W5-027: polar_rotation is not idempotent for general (non-diagonal) gradients: 105 of 20…
 - `puck_pure_shear_above_s_is_inter_fibre_not_fibre_tension` (audit_laminate_failure.rs) — known defect: AUD-A-S4W2-005: sigma1 = 0, sigma2 = -50, tau = 75 (> S) の puck が FibreTension を返す (Hashin の fib…
@@ -184,7 +182,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `what_a_step_costs_on_a_logo_sized_block` (deformable_step_cost.rs) — a measurement, not a check
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6596)
+## 🟢 Not ignored (6617)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -196,8 +194,8 @@ Per-file counts (the test names are in `tests/`):
 | `audit_solver.rs` | 42 |
 | `audit_trimesh.rs` | 41 |
 | `engineering_oracles_fluid.rs` | 40 |
+| `analytic_coordinate_range.rs` | 39 |
 | `analytic_maxwell_fdtd.rs` | 38 |
-| `analytic_coordinate_range.rs` | 37 |
 | `analytic_raycast_wiring.rs` | 37 |
 | `analytic_world_api.rs` | 37 |
 | `analytic_world_participant_wiring.rs` | 37 |
@@ -206,9 +204,9 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_character_up_axis.rs` | 35 |
 | `audit_coupled_iteration.rs` | 35 |
 | `engineering_oracles_solid.rs` | 34 |
+| `audit_math.rs` | 33 |
 | `audit_query.rs` | 33 |
 | `secondary_chain_oracle.rs` | 33 |
-| `audit_math.rs` | 32 |
 | `audit_raycast.rs` | 32 |
 | `analytic_world_character.rs` | 31 |
 | `audit_motor.rs` | 31 |
@@ -216,6 +214,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_shape_query.rs` | 29 |
 | `audit_cfd_solver_rans.rs` | 29 |
 | `analytic_crowd_force.rs` | 28 |
+| `analytic_vehicle_dynamics.rs` | 28 |
 | `audit_cfd_solver.rs` | 28 |
 | `audit_heightfield.rs` | 28 |
 | `analytic_static_collider.rs` | 27 |
@@ -257,7 +256,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_multiphase_wiring.rs` | 21 |
 | `analytic_neural_wiring.rs` | 21 |
 | `analytic_rope_wiring.rs` | 21 |
-| `analytic_vehicle_dynamics.rs` | 21 |
 | `audit_coupled_field.rs` | 21 |
 | `audit_multiphase.rs` | 21 |
 | `audit_neural.rs` | 21 |
@@ -314,6 +312,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_phase_change_wiring.rs` | 17 |
 | `audit_articulation.rs` | 17 |
 | `audit_audio_physics.rs` | 17 |
+| `audit_ccd.rs` | 17 |
 | `audit_fatigue.rs` | 17 |
 | `audit_interpolation.rs` | 17 |
 | `audit_laminate_failure.rs` | 17 |
@@ -335,7 +334,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_views.rs` | 16 |
 | `armaly_backward_step.rs` | 16 |
 | `audit_animation_blend.rs` | 16 |
-| `audit_ccd.rs` | 16 |
 | `audit_ellipsoid.rs` | 16 |
 | `audit_flow_viz.rs` | 16 |
 | `audit_gpu_sdf.rs` | 16 |
@@ -596,6 +594,7 @@ Per-file counts (the test names are in `tests/`):
 | `indep_free_rotation_closed_forms.rs` | 6 |
 | `indep_medium_conservation.rs` | 6 |
 | `p3_quadrature_fix128.rs` | 6 |
+| `vehicle_update_bits.rs` | 6 |
 | `wm01_overflow_is_not_silent.rs` | 6 |
 | `wm08_checksum_coverage.rs` | 6 |
 | `analytic_bounding_radius_range.rs` | 5 |
@@ -644,6 +643,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_dynamic_collider_pose.rs` | 4 |
 | `analytic_shaped_static_contact.rs` | 4 |
 | `analytic_slider_reaction_limit.rs` | 4 |
+| `analytic_static_plane_side.rs` | 4 |
 | `analytic_step_default_projection.rs` | 4 |
 | `analytic_vec_small_length.rs` | 4 |
 | `analytic_world_query_boundaries.rs` | 4 |
@@ -739,6 +739,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_c_fatigue.rs` | 2 |
 | `audit_neural_alloc.rs` | 2 |
 | `cfd_parallel_determinism.rs` | 2 |
+| `determinism_static_plane.rs` | 2 |
 | `fix128_one_product_definition.rs` | 2 |
 | `float_environment.rs` | 2 |
 | `indep_world_try_step_noop.rs` | 2 |
@@ -746,7 +747,6 @@ Per-file counts (the test names are in `tests/`):
 | `participant_panic_leaves_world_faulted.rs` | 2 |
 | `poisoned_world_fault.rs` | 2 |
 | `test_profile_checks.rs` | 2 |
-| `vehicle_update_bits.rs` | 2 |
 | `wm07_rollback_event_parity.rs` | 2 |
 | `world_query_previous_bits.rs` | 2 |
 | `analytic_add_force_is_immediate.rs` | 1 |
