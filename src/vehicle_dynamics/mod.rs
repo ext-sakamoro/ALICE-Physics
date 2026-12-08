@@ -140,6 +140,8 @@
 //!   `::rolling_resistance_coast_down_is_linear`, `::launch_within_grip_follows_drive_torque`,
 //!   `::launch_beyond_grip_is_limited_by_rear_axle_load`,
 //!   `::gear_top_speed_converges_to_rev_limit`,
+//!   `::terminal_speed_under_drag_follows_the_drive_drag_balance` (the drive–drag ODE
+//!   `v* tanh` / `v* coth` from 0.9 / 1.1 `v*`, within two frames of acceleration),
 //!   `::hydroplaning_reduces_deceleration_only_above_onset_speed`,
 //!   `::cross_wind_force_follows_relative_velocity_squared`,
 //!   `::cross_wind_on_the_road_is_carried_by_lateral_tyre_force`; degenerate inputs (zero dt, no
@@ -152,8 +154,6 @@
 //!   pinned, no sweep of dt);
 //!   validation missing: convergence of the stopping distance in dt (the tolerance is
 //!   derived from one frame of travel, not measured at two dt);
-//!   validation missing: terminal speed under aerodynamic drag with the drive
-//!   (v* = √(2 F / (ρ C_dA)), no steady-state oracle);
 //!   validation missing: the Magic Formula tyre, the locked differential, the handbrake,
 //!   the bump stop and a height-field / mesh / SDF road through the vehicle (unit
 //!   oracles only).

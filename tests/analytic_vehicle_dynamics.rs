@@ -1151,6 +1151,57 @@ fn gear_top_speed_converges_to_rev_limit() {
     }
 }
 
+/// Full throttle in the top gear (ratio 0.8) with drag `C_dA = 0.7 m²`,
+/// `ρ = 1.225`, no rolling resistance, no lift: the axle force is the flat
+/// curve times the ratio, `F = T · 0.8 / r = 800 N`, and the speed follows
+/// `m_eff dv/dt = F − ½ ρ C_dA v²`, `m_eff = M + 4 I_w / r²` (all four wheels
+/// spin up with the car), whose solution from `v₀ < v*` is
+/// `v(t) = v* tanh(F t / (m_eff v*) + atanh(v₀ / v*))`,
+/// `v* = √(2 F / (ρ C_dA))`. Started at `0.9 v*` with rolling wheels and
+/// compared after 20 s and 60 s; then the terminal speed itself from above
+/// (`1.1 v*`, `v(t) = v* coth(F t / (m_eff v*) + acoth(v₀ / v*))`).
+/// Tolerance: two frames of the largest acceleration on the path,
+/// `2 (F / m_eff) dt` = 0.026 m/s. Measured: the car runs 0.009–0.013 m/s
+/// below the closed form at both times from both sides (about one frame of
+/// that acceleration), and a run held at `v*` settles below it by about the
+/// same; the source of that offset is not identified (the summed tyre force
+/// is 800.00 N).
+#[test]
+fn terminal_speed_under_drag_follows_the_drive_drag_balance() {
+    let ratio = GEARS[4];
+    let f_drive = ENGINE_TORQUE * ratio / R_WHEEL;
+    let v_star = (2.0 * f_drive / (RHO * CDA)).sqrt();
+    let m_eff = M + 4.0 * I_WHEEL / (R_WHEEL * R_WHEEL);
+    let s = f_drive / (m_eff * v_star);
+    for (v0, from_below) in [(0.9 * v_star, true), (1.1 * v_star, false)] {
+        let mut cfg = wind_config();
+        cfg.powertrain.current_gear = 4;
+        let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+        sim.frames(120);
+        sim.set_speed(v0);
+        sim.veh.input.throttle = Fix128::ONE;
+        let mut frames = 0usize;
+        for t in [20.0, 60.0] {
+            while (frames as f64) * DT < t {
+                sim.frame();
+                frames += 1;
+            }
+            let x = s * t;
+            let want = if from_below {
+                v_star * (x + (v0 / v_star).atanh()).tanh()
+            } else {
+                v_star / (x + (v_star / v0).atanh()).tanh()
+            };
+            let got = f(sim.body().velocity.z);
+            let tol = 2.0 * f_drive / m_eff * DT;
+            assert!(
+                (got - want).abs() <= tol,
+                "from {v0:.3} m/s at t = {t} s: {got} m/s, closed form {want} ± {tol} (v* = {v_star})"
+            );
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 10. Hydroplaning
 // ---------------------------------------------------------------------------
