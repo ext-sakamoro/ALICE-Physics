@@ -2538,14 +2538,15 @@ mod tests {
         );
     }
 
-    /// A spin held at 0 by the brake does not respond to the friction impulse,
-    /// so its Newton step must not include the wheel's `r²/I`: rear wheels
-    /// locked by the handbrake while the car slides straight at 20 m/s carry
-    /// exactly the locked brush force `−μ_k F_z` (oracle: the brush law at
+    /// Rear wheels locked by the handbrake while the car slides straight at
+    /// 20 m/s carry the locked brush force `−μ_k F_z` (oracle: the brush law at
     /// `κ = −1`, `tire::tests::brush_locked_wheel_is_exactly_minus_mu_kinetic_fz`),
-    /// each rear wheel within 1e-9 N, once locked.
+    /// each rear wheel within 1e-9 N, once locked. This pins the force value,
+    /// not the `r²/I` condition of the held spin's Newton step: that condition
+    /// changes the converged force by less than the solve tolerance, and only
+    /// the exact-bit goldens in `tests/vehicle_update_bits.rs` see it.
     #[test]
-    fn handbrake_locked_wheels_carry_the_kinetic_force_without_spin_coupling() {
+    fn handbrake_locked_wheels_carry_the_kinetic_brush_force() {
         let mut v = DynamicVehicle::new(config());
         let cond = dry(Fix128::ZERO);
         let mut body = chassis();
