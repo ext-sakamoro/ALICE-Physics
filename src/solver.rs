@@ -9407,7 +9407,6 @@ impl PhysicsWorld {
             }
             return;
         }
-        let body = self.bodies[a];
         let radius = body_sphere_radius(&self.body_collision_radii, a, self.sdf_collision_radius);
         for k in 0..self.contact_constraints.len() {
             let c = self.contact_constraints[k];
@@ -9423,6 +9422,7 @@ impl PhysicsWorld {
                 #[cfg(feature = "std")]
                 Some(ContactSource::Sdf(ci) | ContactSource::Field(ci)) => match shaped {
                     Some(col) => {
+                        let body = &self.bodies[a];
                         col.sdf_manifold(body.position, body.rotation, &self.sdf_colliders[ci], 0.0)
                     }
                     None => Vec::new(),
