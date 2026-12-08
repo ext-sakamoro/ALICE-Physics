@@ -191,7 +191,15 @@
 # self-contact sweeps 213 s + 192 s), so a run whose baseline is that long reads every
 # mutant as a timeout; under `ci-test` the same suite takes 28 s.
 profile = "ci-test"
-
+#
+# `ThickChain::step_between` lines 2425-2455 (src/thick_chain.rs): the block under
+#   `#[cfg(test)]` that records what each pass between walls ended with in the
+#   test-only `WALL_PASSES` (rows pressed, least multiplier, shortest and
+#   furthest row) for the lib tests to read. It is not compiled into the
+#   library, so a mutant there cannot change any production result; it is a
+#   test instrument, like the `tests::` helpers above. Excluded by its line
+#   range in that one function, so the production code around it stays
+#   covered; the range moves with the block when lines above it change.
 exclude_re = [
     "tests::",
     "replace > with >= in scaled_exp_neg",
@@ -232,4 +240,5 @@ exclude_re = [
     "replace < with <= in Cloth::build_constraints$",
     "replace < with <= in Cloth::mesh_edges$",
     "replace \\|\\| with && in Cloth::solve_bend$",
+    "thick_chain\\.rs:24(2[5-9]|[34][0-9]|5[0-5]):.*in ThickChain::step_between$",
 ]

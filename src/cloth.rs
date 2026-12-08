@@ -10369,3 +10369,7 @@ mod predict_and_stretch_unit_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "cloth_killing_tests.rs"]
+mod killing_tests;
