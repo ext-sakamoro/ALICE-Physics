@@ -8,7 +8,12 @@
 //! shift) and hashes, every frame, the chassis state and every field of the
 //! vehicle state.
 
+use alice_physics_core::anisotropic_friction::AnisotropicFriction;
 use alice_physics_core::vehicle::{Vehicle, VehicleConfig};
+use alice_physics_core::vehicle_dynamics::surface::{FlatGround, RoadCondition, Weather};
+use alice_physics_core::vehicle_dynamics::{
+    DriverInput, DynamicVehicle, DynamicVehicleConfig, Environment,
+};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
 use sha2::{Digest, Sha256};
 
@@ -104,4 +109,98 @@ fn airborne_start_bits_are_pinned() {
         run(Fix128::from_int(3), -Fix128::from_ratio(1, 3)),
         AIRBORNE_START
     );
+}
+
+/// `DynamicVehicle::passenger_car` (no ABS) sliding at 20 m/s on dry asphalt
+/// with its wheels rolling, steered 0.1, then held by `brake` and
+/// `handbrake` for 120 frames, every frame hashed: chassis state and every
+/// wheel field the update writes.
+fn run_locked(brake: Fix128, handbrake: Fix128) -> String {
+    let mut world = PhysicsWorld::new(PhysicsConfig::default());
+    let speed = Fix128::from_int(20);
+    let mut body = RigidBody::new_dynamic(
+        Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(785, 1000), Fix128::ZERO),
+        Fix128::from_int(1000),
+    );
+    body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, speed);
+    let chassis = world.add_body(body);
+    let mut v = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
+    for (w, cfg) in v.wheels.iter_mut().zip(&v.config.base.wheels) {
+        w.omega = speed / cfg.radius;
+    }
+    let road = FlatGround {
+        height: Fix128::ZERO,
+    };
+    let cond = RoadCondition {
+        material: AnisotropicFriction::tyre_asphalt(),
+        weather: Weather::Dry,
+        rolling_resistance: Fix128::ZERO,
+    };
+    let env = Environment {
+        condition: &cond,
+        wind: None,
+        time: Fix128::ZERO,
+    };
+    let dt = Fix128::from_ratio(1, 60);
+    let mut h = Sha256::new();
+    for _ in 0..120 {
+        v.input = DriverInput {
+            throttle: Fix128::ZERO,
+            brake,
+            handbrake,
+            steering: Fix128::from_ratio(1, 10),
+        };
+        v.update(&mut world.bodies[chassis], &road, &env, dt);
+        world.step(dt);
+        let b = &world.bodies[chassis];
+        put3(&mut h, b.position);
+        put3(&mut h, b.velocity);
+        put(&mut h, b.rotation.w);
+        put3(
+            &mut h,
+            Vec3Fix::new(b.rotation.x, b.rotation.y, b.rotation.z),
+        );
+        put3(&mut h, b.angular_velocity);
+        put(&mut h, v.engine_rpm);
+        for w in &v.wheels {
+            for f in [
+                w.compression,
+                w.normal_load,
+                w.steer_angle,
+                w.omega,
+                w.spin_angle,
+                w.slip_ratio,
+                w.slip_tan_alpha,
+                w.longitudinal_force,
+                w.lateral_force,
+                w.brake_torque,
+            ] {
+                put(&mut h, f);
+            }
+            h.update([u8::from(w.grounded), u8::from(w.abs_active)]);
+            put3(&mut h, w.contact_point);
+            put3(&mut h, w.contact_normal);
+        }
+    }
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+}
+
+const HANDBRAKE_LOCK: &str = "cf013bb6bb1210143f4dd4bca1a324be651d416eca602f6c7dc87f324988203f";
+const HARD_BRAKE_NO_ABS: &str = "9dff63e3bb637415d68a9341d8b088f941cee2109b624f471fd35c9b41ecd79a";
+
+/// golden (exact bits): rear wheels locked by the handbrake while the car
+/// slides and turns. A held spin does not respond to the friction impulse, so
+/// its Newton step carries no `r²/I` term; the force it converges to is the
+/// same either way, but the iterate the solve stops at is not, so only an
+/// exact-bit comparison sees a wrong step.
+#[test]
+fn handbrake_lock_bits_are_pinned() {
+    assert_eq!(run_locked(Fix128::ZERO, Fix128::ONE), HANDBRAKE_LOCK);
+}
+
+/// golden (exact bits): full service brake without ABS, all four wheels
+/// held, the car sliding and turning (see `handbrake_lock_bits_are_pinned`).
+#[test]
+fn hard_brake_without_abs_bits_are_pinned() {
+    assert_eq!(run_locked(Fix128::ONE, Fix128::ZERO), HARD_BRAKE_NO_ABS);
 }

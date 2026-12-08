@@ -2537,4 +2537,49 @@ mod tests {
             "drift along the slope over 600 frames: {drift:?} m"
         );
     }
+
+    /// A spin held at 0 by the brake does not respond to the friction impulse,
+    /// so its Newton step must not include the wheel's `r²/I`: rear wheels
+    /// locked by the handbrake while the car slides straight at 20 m/s carry
+    /// exactly the locked brush force `−μ_k F_z` (oracle: the brush law at
+    /// `κ = −1`, `tire::tests::brush_locked_wheel_is_exactly_minus_mu_kinetic_fz`),
+    /// each rear wheel within 1e-9 N, once locked.
+    #[test]
+    fn handbrake_locked_wheels_carry_the_kinetic_force_without_spin_coupling() {
+        let mut v = DynamicVehicle::new(config());
+        let cond = dry(Fix128::ZERO);
+        let mut body = chassis();
+        body.inv_inertia = Vec3Fix::ZERO;
+        let speed = Fix128::from_int(20);
+        body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, speed);
+        let r = v.config.base.wheels[0].radius;
+        for w in &mut v.wheels {
+            w.omega = speed / r;
+        }
+        v.input = DriverInput {
+            throttle: Fix128::ZERO,
+            brake: Fix128::ZERO,
+            handbrake: Fix128::ONE,
+            steering: Fix128::ZERO,
+        };
+        // 1500 N m on 1.2 kg m² stops 66.7 rad/s within 4 frames; run 10
+        for _ in 0..10 {
+            v.update(&mut body, &flat(), &env(&cond), dt60());
+        }
+        let mu_k = AnisotropicFriction::tyre_asphalt().longitudinal_kinetic;
+        let mut rear = 0;
+        for w in &v.wheels {
+            if w.omega.is_zero() {
+                rear += 1;
+                let want = -(mu_k * w.normal_load);
+                assert!(
+                    tol(w.longitudinal_force, want, fx(1, 1_000_000_000)),
+                    "locked wheel {:?} vs −μ_k F_z {:?}",
+                    w.longitudinal_force.to_f64(),
+                    want.to_f64()
+                );
+            }
+        }
+        assert_eq!(rear, 2, "the handbrake locks the two rear wheels");
+    }
 }
