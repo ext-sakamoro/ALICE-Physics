@@ -84,8 +84,11 @@
 //!   `brush_locked_wheel_is_exactly_minus_mu_kinetic_fz`,
 //!   `brush_stays_inside_static_friction_ellipse`, `mf_stays_inside_static_friction_ellipse`,
 //!   `signs_follow_the_slip_conventions_for_both_models` (sampled signs).
-//!   validation missing: the Magic Formula model in any tests/ run (every
-//!   vehicle-level oracle uses the brush model);
+//!   `tests/analytic_vehicle_dynamics.rs::stopping_distance_locked_wheels_magic_formula`
+//!   (the Magic Formula at `κ = −1` through the vehicle: sliding deceleration
+//!   `μ_s g |f(1)|` within 5e-4 relative and the stopping distance);
+//!   validation missing: the Magic Formula below the locked limit through the
+//!   vehicle (driving, cornering or ABS at partial slip);
 //!   validation missing: the slip curve's peak and post-peak shape through
 //!   the vehicle at a swept load (pinned only in the unit oracles);
 //!   validation missing: any oracle at `B`, `C`, `E` outside the sign

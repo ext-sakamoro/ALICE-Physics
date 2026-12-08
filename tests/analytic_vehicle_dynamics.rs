@@ -44,7 +44,7 @@ use alice_physics_core::vehicle_dynamics::powertrain::{Differential, Powertrain,
 use alice_physics_core::vehicle_dynamics::surface::{
     FlatGround, InclinedPlane, RoadCondition, RoadSurface, Weather,
 };
-use alice_physics_core::vehicle_dynamics::tire::{BrushTire, TireModel};
+use alice_physics_core::vehicle_dynamics::tire::{BrushTire, MagicFormulaTire, TireModel};
 use alice_physics_core::vehicle_dynamics::{
     AbsConfig, AeroConfig, BrakeSystem, DynamicVehicle, DynamicVehicleConfig, Environment,
 };
@@ -358,6 +358,61 @@ fn stopping_distance_dry_locked_wheels() {
         s.distance,
         s.expected,
         s.tol
+    );
+}
+
+/// The Magic Formula tyre (`MagicFormulaTire::passenger_car`) with all four
+/// wheels locked from 20 m/s on the dry road (`μ_s = 1`). A locked wheel has
+/// slip ratio `κ = −1`, and the model ignores the kinetic coefficient, so each
+/// tyre carries `μ_s F_z |f(1)|`, `f(s) = sin(C atan(B s − E (B s − atan(B s))))`
+/// at the longitudinal `B, C, E`; with `Σ F_z = M g` the deceleration is
+/// `a = μ_s g |f(1)|` and `s = v0² / (2 a)`. Tolerance as `locked_stop` (one
+/// frame of travel for the integration, one for the lock onset, `v_floor² / a`
+/// below the slip velocity floor). The deceleration itself is also measured
+/// over 60 frames of full sliding (frames 30–90, above `v_floor`) against `a`
+/// within 5e-4 relative; measured 3.6e-5, which is the mean `Σ F_z` over the
+/// window exceeding `M g` by the same 3.6e-5 (the heave and pitch after the
+/// brake onset are still settling); the tyre force itself equals
+/// `μ_s |f(1)| Σ F_z` to the printed digits.
+#[test]
+fn stopping_distance_locked_wheels_magic_formula() {
+    let mf = MagicFormulaTire::passenger_car();
+    let (b, c, e) = (f(mf.b_x), f(mf.c_x), f(mf.e_x));
+    let curve = |s: f64| (c * (b * s - e * (b * s - (b * s).atan())).atan()).sin();
+    let mut cfg = config(1.2, 1.2);
+    cfg.tire = TireModel::MagicFormula(mf);
+    cfg.brakes.max_torque_front = fx(LOCK_TORQUE);
+    cfg.brakes.max_torque_rear = fx(LOCK_TORQUE);
+    let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+    let g = sim.g();
+    let t_lock = I_WHEEL * (V0_STOP / R_WHEEL) / (LOCK_TORQUE - MU_S * M * g * R_WHEEL);
+    assert!(t_lock < DT, "lock onset {t_lock} s must fit in one frame");
+    let v_floor = f(sim.veh.config.slip_velocity_floor);
+    let a = MU_S * g * curve(1.0).abs();
+    sim.frames(120);
+    sim.set_speed(V0_STOP);
+    let z0 = f(sim.body().position.z);
+    sim.veh.input.brake = Fix128::ONE;
+    let expected = V0_STOP * V0_STOP / (2.0 * a);
+    sim.frames(30);
+    let v_a = f(sim.body().velocity.z);
+    sim.frames(60);
+    let v_b = f(sim.body().velocity.z);
+    let a_meas = (v_a - v_b) / (60.0 * DT);
+    assert!(
+        (a_meas - a).abs() <= 5.0e-4 * a,
+        "Magic Formula sliding deceleration {a_meas} m/s², closed form {a} (rel 5e-4)"
+    );
+    sim.frames((1.5 * V0_STOP / a / DT) as usize + 30);
+    let distance = f(sim.body().position.z) - z0;
+    let tol = 2.0 * V0_STOP * DT + v_floor * v_floor / a;
+    assert!(
+        (distance - expected).abs() <= tol,
+        "Magic Formula locked: s = {distance} m, closed form {expected} ± {tol} (a = {a})"
+    );
+    assert!(
+        sim.veh.wheels.iter().all(|w| w.omega.is_zero()),
+        "wheels locked"
     );
 }
 

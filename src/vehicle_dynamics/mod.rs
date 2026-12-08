@@ -154,9 +154,10 @@
 //!   pinned, no sweep of dt);
 //!   validation missing: convergence of the stopping distance in dt (the tolerance is
 //!   derived from one frame of travel, not measured at two dt);
-//!   validation missing: the Magic Formula tyre, the locked differential, the handbrake,
-//!   the bump stop and a height-field / mesh / SDF road through the vehicle (unit
-//!   oracles only).
+//!   `tests/analytic_vehicle_dynamics.rs::stopping_distance_locked_wheels_magic_formula`
+//!   covers the Magic Formula tyre at the locked limit only; validation missing: the Magic Formula below that limit, the
+//!   locked differential, the handbrake, the bump stop and a height-field / mesh / SDF
+//!   road through the vehicle (unit oracles only).
 //! - **段 (tiers)**: L0 only — the reference tier; `crate::vehicle` is a separate older
 //!   model, not a lighter tier of this one (its force laws differ, no error against this
 //!   model is measured).
