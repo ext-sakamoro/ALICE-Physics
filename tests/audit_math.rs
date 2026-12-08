@@ -1378,10 +1378,10 @@ fn polar_rotation_result_is_orthogonal_to_a_few_ulp() {
 ///
 /// The `Div` impl computes the integer part as a `u128` and stores it with
 /// `quot_hi as i64`, keeping only the low 64 bits: `1 / 2^-64 = 2^64` and
-/// `50 / 2^-64 = 50 * 2^64` both come back as exactly `0`. `checked_div` only
-/// rejects a zero divisor (its doc says it is bit-identical to `/` otherwise),
-/// so it returns the same truncated value. The `Div` doc covers division by
-/// zero and the rounding direction, not overflow.
+/// `50 / 2^-64 = 50 * 2^64` both come back as exactly `0`. `checked_div`
+/// returns `None` for an out-of-range quotient (the branch below accepts it).
+/// The `Div` doc covers division by zero and the rounding direction, not
+/// overflow.
 ///
 /// Oracle, independent of the remedy (saturate, or report an error): when the
 /// true quotient exceeds the representable range, a returned value keeps the
@@ -1389,7 +1389,7 @@ fn polar_rotation_result_is_orthogonal_to_a_few_ulp() {
 /// instead return `None`. Found downstream as a zero safety factor in
 /// `layer_adhesion` (`fos_is_never_below_one_when_applied_is_below_allowable`).
 #[test]
-#[ignore = "known defect: AUD-A-S1W5-030: Fix128::div truncates an out-of-range integer quotient to its low 64 bits, so 1 / 2^-64 and 50 / 2^-64 return exactly 0, and Fix128::checked_div only rejects a zero divisor, so it returns the same truncated value; the Div doc covers division by zero and rounding but not overflow"]
+#[ignore = "known defect: AUD-A-S1W5-030: Fix128::div truncates an out-of-range integer quotient to its low 64 bits, so 1 / 2^-64 and 50 / 2^-64 return exactly 0 (Fix128::checked_div returns None for these); the Div doc covers division by zero and rounding but not overflow"]
 fn out_of_range_quotient_keeps_its_sign_and_magnitude() {
     let tiny = ulp(); // 2^-64
     let half = Fix128 { hi: 0, lo: 1 << 63 };

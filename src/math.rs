@@ -604,6 +604,24 @@ fn div_shifted(a: u128, b: u128) -> u128 {
     limbs_to_u128(&[quotient[0], quotient[1], quotient[2], quotient[3]])
 }
 
+/// `(a · 2⁶⁴) / b` whole, or `None` when it does not fit in 128 bits (the bits
+/// [`div_shifted`] drops). `b` must be non-zero.
+fn div_shifted_wide(a: u128, b: u128) -> Option<u128> {
+    let [a0, a1, a2, a3] = limbs_of(a);
+    let mut numerator = [0, 0, a0, a1, a2, a3, 0];
+    let mut quotient = [0u32; 6];
+    divide_limbs(&mut numerator, b, &mut quotient);
+    if quotient[4] != 0 || quotient[5] != 0 {
+        return None;
+    }
+    Some(limbs_to_u128(&[
+        quotient[0],
+        quotient[1],
+        quotient[2],
+        quotient[3],
+    ]))
+}
+
 /// A divisor below `2⁶⁴` prepared once for several divisions: shifted so its top bit is set, with
 /// the reciprocal `v = floor((2¹²⁸ − 1) / d) − 2⁶⁴` of Möller and Granlund, "Improved division by
 /// invariant integers" (IEEE Trans. Computers 60(2), 2011), Algorithm 4. Each 128-by-64-bit step
@@ -957,20 +975,39 @@ impl Fix128 {
         crate::fix128_kernels::ln(self)
     }
 
-    /// Checked division: `None` when `rhs == 0`, otherwise `Some(self / rhs)`.
+    /// Checked division: `None` when `rhs == 0` or the quotient is outside the
+    /// `Fix128` range (`q ≥ 2⁶³` or `q < −2⁶³`, as [`Fix128::checked_mul`] /
+    /// [`Fix128::checked_add`]), otherwise `Some(self / rhs)`.
     ///
     /// The `Div` operator returns `ZERO` for a zero divisor (deterministic, no
-    /// panic, no NaN) which is convenient in solver hot paths but hides bugs
-    /// in caller code that never expected a zero — use this in validation and
-    /// setup paths. Bit-identical to `/` for every non-zero divisor.
-    #[inline]
+    /// panic, no NaN) and keeps the low 128 bits of an out-of-range quotient,
+    /// which is convenient in solver hot paths but hides bugs in caller code
+    /// that never expected either — use this in validation and setup paths.
+    /// Bit-identical to `/` whenever it returns `Some`
+    /// (`tests/analytic_coordinate_range.rs::checked_div_refuses_a_quotient_outside_the_range`).
     #[must_use]
     pub fn checked_div(self, rhs: Self) -> Option<Self> {
         if rhs.is_zero() {
-            None
-        } else {
-            Some(self / rhs)
+            return None;
         }
+        let neg = self.is_negative() != rhs.is_negative();
+        let a = if self.is_negative() { self.neg() } else { self };
+        let b = if rhs.is_negative() { rhs.neg() } else { rhs };
+        // magnitudes as u128 (−2⁶³ maps to 2¹²⁷: `neg` leaves it unchanged and the
+        // shift drops the sign extension)
+        let a_full = ((a.hi as u128) << 64) | (a.lo as u128);
+        let b_full = ((b.hi as u128) << 64) | (b.lo as u128);
+        let q = div_shifted_wide(a_full, b_full)?;
+        // in range: below 2¹²⁷, or exactly 2¹²⁷ for a negative result (−2⁶³)
+        let edge = 1u128 << 127;
+        if q > edge || (q == edge && !neg) {
+            return None;
+        }
+        let result = Self {
+            hi: (q >> 64) as i64,
+            lo: q as u64,
+        };
+        Some(if neg { result.neg() } else { result })
     }
 }
 
