@@ -999,6 +999,29 @@ mod tests {
         }
     }
 
+    /// No contact, no force: a non-positive load gives exactly zero force for
+    /// any grip, including negative static coefficients (`μ_s F_z` is then
+    /// positive, so a gate on `D = μ_s F_z > 0` alone lets a force through).
+    #[test]
+    #[ignore = "known defect: the Magic Formula gates on D = μ_s F_z > 0 only, so F_z < 0 with μ_s < 0 gives a force"]
+    fn non_positive_load_gives_zero_force_for_negative_grip() {
+        let negative = AnisotropicFriction {
+            longitudinal_static: Fix128::from_ratio(-9, 10),
+            longitudinal_kinetic: Fix128::from_ratio(-8, 10),
+            transverse_static: Fix128::from_ratio(-9, 10),
+            transverse_kinetic: Fix128::from_ratio(-8, 10),
+            slip_threshold_m_s: Fix128::from_ratio(1, 20),
+        };
+        for model in [brush(), mf()] {
+            for fz in [0.0, -1.0, -5000.0] {
+                for (k, t) in [(0.1, 0.2), (-1.0, 0.0), (1.0e6, -1.0e6)] {
+                    let f = model.force(&input(k, t, fz, negative));
+                    assert_eq!(f, TireForce::default(), "Fz {fz} κ {k} tanα {t}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn zero_grip_gives_exactly_zero_force_and_slope() {
         // doc: friction ellipse with zero semi-axes ⇒ F = 0
