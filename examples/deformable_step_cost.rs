@@ -2,11 +2,10 @@
 //! the seven-letter logo (about 13 000 tetrahedra, 4 500 particles), with the logo's
 //! configuration (8 iterations, 4 substeps, shape stiffness 1, volume compliance 1e-3, no
 //! edge compliance). Run with
-//! `cargo test --release --test deformable_step_cost -- --ignored --nocapture`, under a
+//! `cargo run --release --example deformable_step_cost`, under a
 //! sampling profiler to see where the time goes. The body is one block, not the letters:
 //! the cost per constraint does not depend on the shape, and the letters' shape data is not
 //! in this repository.
-#![cfg(feature = "std")]
 
 use alice_physics_core::deformable::{DeformableBody, DeformableConfig, Material, NeoHookeanLaw};
 use alice_physics_core::math::{Fix128, Vec3Fix};
@@ -102,8 +101,6 @@ fn logo_sized_body(material: Material) -> DeformableBody {
     body
 }
 
-#[test]
-#[ignore = "a measurement, not a check"]
 fn what_a_step_costs_on_a_logo_sized_block() {
     let mut body = logo_sized_body(Material::Constraints);
     let (n, tets) = (body.particle_count(), body.tetrahedra.len());
@@ -133,8 +130,6 @@ fn what_a_step_costs_on_a_logo_sized_block() {
 /// cell (`h ≲ 1/√(Σ w|∇C|²)`, 64 per frame at 1.25 cm cells of the oracle; this block's cells
 /// are 2 cm, so 40 would do, 64 is measured for the comparison with the oracle's setting):
 /// the cost of a correct L0 frame.
-#[test]
-#[ignore = "a measurement, not a check"]
 fn what_a_converged_neo_hookean_step_costs_on_a_logo_sized_block() {
     let law = NeoHookeanLaw::new(Fix128::from_f64(1.2725e6), Fix128::from_f64(0.49))
         .expect("E > 0, ν in range");
@@ -162,4 +157,9 @@ fn what_a_converged_neo_hookean_step_costs_on_a_logo_sized_block() {
         "{n} particles, {tets} tets, Neo-Hookean: {per_step:?} a step (iterations {}, substeps {})",
         body.config.iterations, body.config.substeps
     );
+}
+
+fn main() {
+    what_a_step_costs_on_a_logo_sized_block();
+    what_a_converged_neo_hookean_step_costs_on_a_logo_sized_block();
 }
