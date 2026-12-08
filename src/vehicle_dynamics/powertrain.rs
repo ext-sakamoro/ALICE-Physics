@@ -68,8 +68,9 @@
 //!   (throttle 0 in gear 1, `k_b = 0.02 Nm/rpm`: the coast-down follows
 //!   `m_eff dv/dt = −c (1 + κ) v / r²`, `c = k_b R² 60 / 2π`, with the brush slip
 //!   `κ ∝ v`, within the frame-integration bound);
-//!   validation missing: a sloped torque curve through the vehicle (every
-//!   vehicle-level run pins a flat 300 Nm curve);
+//!   `tests/analytic_vehicle_dynamics.rs::sloped_torque_curve_delivers_the_curve_torque_at_the_engine_speed`
+//!   (a curve rising 0.05 Nm/rpm swept over ≈ 1330–2580 rpm at full throttle:
+//!   `M Δv + I_w Σ Δω / r` equals `(R / r) Σ T(ω_k R 60 / 2π) dt` to rounding);
 //!   validation missing: a closed-form oracle for the locked differential through
 //!   the vehicle (`locked_differential_shares_spin`, mod.rs, runs it through
 //!   `DynamicVehicle::update` but takes its expected value from `axle_torque`) and a
