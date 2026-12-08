@@ -200,6 +200,13 @@ profile = "ci-test"
 #   test instrument, like the `tests::` helpers above. Excluded by its line
 #   range in that one function, so the production code around it stays
 #   covered; the range moves with the block when lines above it change.
+#
+# `hold_walls` lines 876 and 912 (src/thick_chain.rs): `if lowered > 0 { lowered } else { 0 }`
+#   and `if moved > 0 { moved } else { 0 }` clamp a multiplier at zero. With `>=` the only
+#   input that takes the other branch is exactly zero, and both branches then store
+#   `Fix128::ZERO` (the fixed point has one zero); the branch does nothing else (no counter,
+#   no row order, no solve), so every result is bit for bit the same: no test can tell them
+#   apart. Excluded by line in that one function; the lines move when code above them does.
 exclude_re = [
     "tests::",
     "replace > with >= in scaled_exp_neg",
@@ -241,4 +248,5 @@ exclude_re = [
     "replace < with <= in Cloth::mesh_edges$",
     "replace \\|\\| with && in Cloth::solve_bend$",
     "thick_chain\\.rs:24(2[5-9]|[34][0-9]|5[0-5]):.*in ThickChain::step_between$",
+    "thick_chain\\.rs:(876|912):.*replace > with >= in hold_walls$",
 ]
