@@ -192,6 +192,8 @@ struct Sim<R: RoadSurface> {
     cond: RoadCondition,
     wind: Option<WindZone>,
     t: Fix128,
+    /// Frame step (`dt()` unless a test refines it).
+    dt: Fix128,
 }
 
 impl<R: RoadSurface> Sim<R> {
@@ -217,6 +219,7 @@ impl<R: RoadSurface> Sim<R> {
             cond,
             wind: None,
             t: Fix128::ZERO,
+            dt: dt(),
         }
     }
 
@@ -227,9 +230,9 @@ impl<R: RoadSurface> Sim<R> {
             time: self.t,
         };
         self.veh
-            .update(&mut self.world.bodies[self.car], &self.road, &env, dt());
-        self.world.step(dt());
-        self.t = self.t + dt();
+            .update(&mut self.world.bodies[self.car], &self.road, &env, self.dt);
+        self.world.step(self.dt);
+        self.t = self.t + self.dt;
     }
 
     fn frames(&mut self, n: usize) {
@@ -1209,51 +1212,116 @@ fn gear_top_speed_converges_to_rev_limit() {
 /// Full throttle in the top gear (ratio 0.8) with drag `C_dA = 0.7 m²`,
 /// `ρ = 1.225`, no rolling resistance, no lift: the axle force is the flat
 /// curve times the ratio, `F = T · 0.8 / r = 800 N`, and the speed follows
-/// `m_eff dv/dt = F − ½ ρ C_dA v²`, `m_eff = M + 4 I_w / r²` (all four wheels
-/// spin up with the car), whose solution from `v₀ < v*` is
-/// `v(t) = v* tanh(F t / (m_eff v*) + atanh(v₀ / v*))`,
-/// `v* = √(2 F / (ρ C_dA))`. Started at `0.9 v*` with rolling wheels and
-/// compared after 20 s and 60 s; then the terminal speed itself from above
-/// (`1.1 v*`, `v(t) = v* coth(F t / (m_eff v*) + acoth(v₀ / v*))`).
-/// Tolerance: two frames of the largest acceleration on the path,
-/// `2 (F / m_eff) dt` = 0.026 m/s. Measured: the car runs 0.009–0.013 m/s
-/// below the closed form at both times from both sides (about one frame of
-/// that acceleration), and a run held at `v*` settles below it by about the
-/// same; the source of that offset is not identified (the summed tyre force
-/// is 800.00 N).
-#[test]
-fn terminal_speed_under_drag_follows_the_drive_drag_balance() {
+/// `m_eff dv/dt = F − k v²`, `k = ½ ρ C_dA`, `m_eff = M + 4 I_w / r²` (all four
+/// wheels spin up with the car), whose solution from `v₀ < v*` is
+/// `v(t) = v* tanh(F t / (m_eff v*) + atanh(v₀ / v*))` and from `v₀ > v*`
+/// `v(t) = v* coth(F t / (m_eff v*) + acoth(v₀ / v*))`, `v* = √(F / k)`.
+/// Runs from `0.9 v*` and `1.1 v*`, compared 20 s and 60 s after a 1 s
+/// settle. The driven wheels start near the drive slip `(F / 2) / C_κ`; the
+/// ODE starts from the speed measured after the settle, with the measured
+/// slip `κ` in the inertia, `m_eff = M + 2 I_w / r² + 2 I_w (1 + κ) / r²`
+/// (the driven wheels turn at `(1 + κ) v / r`; from zero slip the spin-up
+/// would first take `2 I_w κ v₀ / r²` of momentum from the car, 4e-3 m/s,
+/// which the ODE does not have).
+///
+/// Tolerance: the frame integration of a contracting ODE, whose global error
+/// is at most `dt max|v''| / (2 λ)` with `λ = 2 k v* / m_eff` the contraction
+/// rate and `|v''| = 2 k v |v'| / m_eff ≤ 2 k v₀ |F − k v₀²| / m_eff²` on the
+/// monotone path, i.e. `dt v₀ |F − k v₀²| / (2 m_eff v*)` (1.5e-3 m/s at
+/// `1.1 v*`), plus `(g dt)² / (4 v*)` for the heave velocity of one frame of
+/// gravity in `|v|` (a speed below `g dt` in the vertical shifts the balance
+/// by `v_y² / (4 v*)`).
+fn terminal_speed_error(dt_s: Fix128) -> [(f64, f64, f64); 4] {
     let ratio = GEARS[4];
     let f_drive = ENGINE_TORQUE * ratio / R_WHEEL;
-    let v_star = (2.0 * f_drive / (RHO * CDA)).sqrt();
-    let m_eff = M + 4.0 * I_WHEEL / (R_WHEEL * R_WHEEL);
-    let s = f_drive / (m_eff * v_star);
-    for (v0, from_below) in [(0.9 * v_star, true), (1.1 * v_star, false)] {
+    let k = 0.5 * RHO * CDA;
+    let v_star = (f_drive / k).sqrt();
+    let kappa0 = f_drive / 2.0 / C_KAPPA;
+    let h = f(dt_s);
+    let mut out = [(0.0, 0.0, 0.0); 4];
+    let mut n = 0;
+    for start in [0.9 * v_star, 1.1 * v_star] {
         let mut cfg = wind_config();
         cfg.powertrain.current_gear = 4;
         let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
-        sim.frames(120);
-        sim.set_speed(v0);
+        sim.dt = dt_s;
+        let g = sim.g();
+        sim.frames((2.0 / h) as usize);
+        sim.set_speed(start);
+        for (w, wc) in sim.veh.wheels.iter_mut().zip(&sim.veh.config.base.wheels) {
+            if wc.driven {
+                w.omega = fx(start * (1.0 + kappa0) / R_WHEEL);
+            }
+        }
         sim.veh.input.throttle = Fix128::ONE;
+        // one second for the drive slip to settle, then the ODE starts from
+        // the measured speed with the measured slip in the wheel inertia
+        let settle = (1.0 / h).round() as usize;
+        sim.frames(settle);
+        let v0 = f(sim.body().velocity.z);
+        let driven: Vec<f64> = sim
+            .veh
+            .wheels
+            .iter()
+            .zip(&sim.veh.config.base.wheels)
+            .filter(|(_, wc)| wc.driven)
+            .map(|(w, _)| f(w.slip_ratio))
+            .collect();
+        let kappa = driven.iter().sum::<f64>() / driven.len() as f64;
+        let m_eff = M
+            + 2.0 * I_WHEEL / (R_WHEEL * R_WHEEL)
+            + 2.0 * I_WHEEL * (1.0 + kappa) / (R_WHEEL * R_WHEEL);
+        let s = f_drive / (m_eff * v_star);
         let mut frames = 0usize;
         for t in [20.0, 60.0] {
-            while (frames as f64) * DT < t {
+            while (frames as f64) * h < t - 0.5 * h {
                 sim.frame();
                 frames += 1;
             }
             let x = s * t;
-            let want = if from_below {
+            let want = if v0 < v_star {
                 v_star * (x + (v0 / v_star).atanh()).tanh()
             } else {
                 v_star / (x + (v_star / v0).atanh()).tanh()
             };
             let got = f(sim.body().velocity.z);
-            let tol = 2.0 * f_drive / m_eff * DT;
-            assert!(
-                (got - want).abs() <= tol,
-                "from {v0:.3} m/s at t = {t} s: {got} m/s, closed form {want} ± {tol} (v* = {v_star})"
-            );
+            let tol = h * v0 * (f_drive - k * v0 * v0).abs() / (2.0 * m_eff * v_star)
+                + (g * h) * (g * h) / (4.0 * v_star);
+            out[n] = (got, want, tol);
+            n += 1;
         }
+    }
+    out
+}
+
+#[test]
+fn terminal_speed_under_drag_follows_the_drive_drag_balance() {
+    for (i, (got, want, tol)) in terminal_speed_error(dt()).into_iter().enumerate() {
+        assert!(
+            (got - want).abs() <= tol,
+            "run {i}: {got} m/s, closed form {want} ± {tol}"
+        );
+    }
+}
+
+/// The error against the ODE is first order in `dt`: halving the step halves
+/// it (ratio in `[1.6, 2.4]` at each of the four sample points, each error
+/// above 1e-5 m/s so the ratio is not noise).
+#[test]
+fn terminal_speed_error_halves_with_dt() {
+    let coarse = terminal_speed_error(dt());
+    let fine = terminal_speed_error(Fix128::from_ratio(1, 120));
+    for (i, (c, fi)) in coarse.iter().zip(fine.iter()).enumerate() {
+        let (ec, ef) = (c.0 - c.1, fi.0 - fi.1);
+        assert!(
+            ef.abs() > 1.0e-5,
+            "run {i}: fine error {ef} too small to compare"
+        );
+        let r = ec / ef;
+        assert!(
+            (1.6..=2.4).contains(&r),
+            "run {i}: error {ec} at dt, {ef} at dt/2, ratio {r}"
+        );
     }
 }
 
