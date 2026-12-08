@@ -84,12 +84,6 @@ src/thermal_stress.rs
 src/thin_wall.rs
 src/transient_thermal.rs
 src/turbulence.rs
-src/vehicle.rs
-src/vehicle_dynamics/mod.rs
-src/vehicle_dynamics/powertrain.rs
-src/vehicle_dynamics/scenario.rs
-src/vehicle_dynamics/surface.rs
-src/vehicle_dynamics/tire.rs
 src/vibration_wall.rs
 src/wave_ship.rs
 src/world_character.rs

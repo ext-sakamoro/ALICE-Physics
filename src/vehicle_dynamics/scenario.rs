@@ -2,6 +2,81 @@
 //! metrics (time to collision, time headway), a stopping-distance meter and a
 //! lossless input replay.
 //!
+//! # MODEL — following metrics, stopping-distance meter and the runner
+//!
+//! - **方程式 (equations)**: `TTC = max(gap, 0) / (v_rear − v_front)` for
+//!   `v_rear > v_front` (time_to_collision, l. 137-141); headway
+//!   `max(gap, 0) / v_rear` for `v_rear > 0` (time_headway, l. 150-153); with
+//!   `gap = (p_front − p_rear)·dir − extent` and speeds `v·dir` along the unit
+//!   `dir` (longitudinal_state, l. 170-171). The meter adds per frame
+//!   `|Δp − up (Δp·up)|` of the chassis origin (sample, l. 257-258; horizontal,
+//!   l. 185-186) and latches when the horizontal velocity `v_h` has
+//!   `v_h·dir(v_h,prev) ≤ rest_speed`, or `|v_h| ≤ rest_speed` if the previous
+//!   `v_h` is zero (sample, l. 260-268). A frame sets every input (step,
+//!   l. 377-378), runs `DynamicVehicle::update` per vehicle in index order at
+//!   environment time `time`, then `PhysicsWorld::step(dt)` once, `time += dt`,
+//!   `frame += 1` (advance, l. 429-440). A recording holds `dt`, `time`, `frame`,
+//!   the world blob and each vehicle's body index, engine speed, gear, input and
+//!   wheels at the start (start_recording, l. 451-469), then each frame's inputs
+//!   (advance, l. 441-444).
+//! - **単位 (units)**: `gap` m, speeds m/s, `TTC` / headway s, all `Fix128`
+//!   (time_to_collision, l. 136; time_headway, l. 149); distance m, `rest_speed`
+//!   m/s (StoppingDistanceMeter, l. 225-228); `dt`, `time` s (Scenario,
+//!   l. 328-330); engine speed rpm (VehicleSnapshot, l. 499); bytes hold each
+//!   `Fix128` as little-endian `hi: i64`, `lo: u64` (put_fix, l. 803-806).
+//! - **保存則 (conservation)**: none of its own: the metrics are functions of
+//!   their arguments (time_to_collision, l. 136-142), the meter only reads the
+//!   chassis (sample, l. 252-272), the runner orders calls (advance, l. 428-446).
+//!   Each `update` gets its own chassis body alone, so vehicles meet only in
+//!   `PhysicsWorld::step`, whose balance is the world's (advance, l. 434-438).
+//! - **適用範囲 (range)**: `TTC` is `None` for `v_rear ≤ v_front`
+//!   (time_to_collision, l. 137-140), headway for `v_rear ≤ 0` (time_headway,
+//!   l. 150-152); the divisor is then non-zero, the only case `checked_div`
+//!   refuses (time_to_collision, l. 141; time_headway, l. 153). An overlapping,
+//!   closing pair gives `TTC = 0` (time_to_collision, l. 141). A negative
+//!   `rest_speed` reads 0 (new, l. 241); a positive one latches on the first
+//!   frame the forward speed is at or below it (sample, l. 267-268). `dt ≤ 0`
+//!   is a no-op, nothing recorded (step, l. 374-376; step_with, l. 391-393;
+//!   run_tracks, l. 412-414). Vehicles past the end of `inputs`, missing and
+//!   short tracks get `DriverInput::default()` (step, l. 378; run_tracks,
+//!   l. 417-421). `restore` rejects, before writing anything, a differing
+//!   vehicle count (restore, l. 621-626), chassis body index (l. 628-634) or
+//!   wheel count (l. 635-642), and a world blob `PhysicsWorld::deserialize_state`
+//!   refuses (restore, l. 645-647): that function checks the blob's magic,
+//!   version and reserved bytes, its body count against the world's, its length
+//!   from that count and its population fingerprint, all before writing a body
+//!   (deserialize_state, src/solver.rs l. 7192-7242). `from_bytes` errors on
+//!   another magic or version, a short input, a count that does not fit
+//!   `usize`, a flag byte not 0 / 1 and trailing bytes (from_bytes, l. 736-786;
+//!   Reader::take, l. 863-866; Reader::flag, l. 890-896).
+//! - **近似 (approximations)**: `TTC` and headway divide a gap by a speed:
+//!   constant speeds, no acceleration term (time_to_collision, l. 137-141;
+//!   time_headway, l. 150-153). The gap is between body origins less a given
+//!   `extent`, not between hulls, and only components along `dir` count
+//!   (longitudinal_state, l. 170-171). The meter follows the chassis origin, so
+//!   horizontal motion of the body from pitch is travel (sample, l. 257-259);
+//!   the stop is judged against the previous frame's velocity direction, not a
+//!   fixed heading (sample, l. 260-265). The recording stores no configuration,
+//!   road, condition or wind; `restore` writes only the world blob, wheel
+//!   states, engine speed, gear, input, `dt`, `time`, `frame`, so the scenario
+//!   is rebuilt identically (start_recording, l. 451-469; restore, l. 648-656).
+//! - **検証 (validation)**: `tests/analytic_vehicle_scenario.rs`
+//!   `::ttc_and_headway_closed_form_on_values`, `::ttc_on_the_runner_matches_closed_form`,
+//!   `::stopping_distance_meter_matches_locked_closed_form` (s = v0² / (2 μ_k g)),
+//!   `::stopping_distance_meter_is_horizontal_path_length` (3-4-5 path),
+//!   `::separated_cars_together_equal_each_alone_bitwise`,
+//!   `::run_tracks_and_step_with_equal_step`, `::wind_and_time_reach_every_vehicle`
+//!   (Δv = ½ ρ C_dA w² dt / M, gust at t = 1/6 s), `::replay_round_trip_is_bit_exact`,
+//!   `::replay_detects_one_bit_input_change_and_missing_restore`, `::zero_vehicles`,
+//!   `::short_tracks_mean_released_inputs`, `::non_positive_dt_is_a_no_op`,
+//!   `::decode_rejects_malformed_bytes`, `::restore_rejects_mismatched_scenarios`.
+//!   validation missing: convergence of the measured stopping distance in
+//!   dt (the frame-quantisation term 2 v0 dt is derived, not swept at two
+//!   or more dt);
+//!   validation missing: TTC under a closing acceleration (not modelled, no
+//!   oracle yet).
+//! - **段 (tiers)**: L0 only.
+//!
 //! # Runner
 //!
 //! [`Scenario`] owns the world, the road, the road condition and the
