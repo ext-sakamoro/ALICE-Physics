@@ -1997,6 +1997,57 @@ mod tests {
         assert!(vy1 > vy0 / Fix128::from_int(12) && vy1 < vy0 / Fix128::from_int(7));
     }
 
+    /// The longitudinal Newton step couples the chassis and the free wheel
+    /// spin (`1/m_x + r²/I`): the frame must end on the implicit fixed point
+    /// `λ_x = F_x(κ') dt` with `κ' = (ω' r − v') / v̄`, `ω'` and `v'` the end
+    /// spin and the end chassis speed. Wheels spun 0.1 m/s faster than the
+    /// road, no drive, brake or engine braking, below the slip floor.
+    #[test]
+    fn longitudinal_friction_lands_on_the_implicit_fixed_point() {
+        let mut cfg = config();
+        cfg.powertrain.engine_brake_per_rpm = Fix128::ZERO;
+        let mut v = DynamicVehicle::new(cfg);
+        let cond = dry(Fix128::ZERO);
+        let mut body = chassis();
+        body.inv_inertia = Vec3Fix::ZERO;
+        let vz0 = fx(3, 10);
+        body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, vz0);
+        let r = v.config.base.wheels[0].radius;
+        for w in &mut v.wheels {
+            w.omega = (vz0 + fx(1, 10)) / r;
+        }
+        let dt = dt60();
+        v.update(&mut body, &flat(), &env(&cond), dt);
+        let vz1 = body.velocity.z;
+        let m = Fix128::from_int(1000);
+        let applied: Fix128 = v
+            .wheels
+            .iter()
+            .fold(Fix128::ZERO, |a, w| a + w.longitudinal_force);
+        assert!(tol(m * (vz1 - vz0) / dt, applied, fx(1, 1_000_000)));
+        assert!(applied > Fix128::ZERO, "the faster wheels push the car");
+        let den = v.config.slip_velocity_floor;
+        let mut want = Fix128::ZERO;
+        for (i, w) in v.wheels.iter().enumerate() {
+            let ri = v.config.base.wheels[i].radius;
+            let f = tyre_force(
+                &v.config.tire,
+                (w.omega * ri - vz1) / den,
+                Fix128::ZERO,
+                vz1,
+                w.normal_load,
+                AnisotropicFriction::tyre_asphalt(),
+            );
+            want = want + f.longitudinal;
+        }
+        assert!(
+            (applied - want).abs() <= want.abs() * fx(1, 100),
+            "applied {:?} vs F_x(κ') {:?}",
+            applied.to_f64(),
+            want.to_f64()
+        );
+    }
+
     /// Pitched chassis on a frictionless road: the contacts push only along
     /// the road normal, so the impulse is `Σ F_z n dt` (no horizontal part
     /// although the strut axis `up` is tilted), and `F_z = strut · (up·n)`.
