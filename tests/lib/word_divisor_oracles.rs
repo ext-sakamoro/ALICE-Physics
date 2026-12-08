@@ -1,6 +1,6 @@
 //! Lib tests of `WordDivisor` (the divisor prepared once, Möller and Granlund's
 //! reciprocal step) against the u128 division: both corrections of `div_2by1`
-//! (the second one only on inputs found to reach it), and `div_shifted`
+//! (the second one only on inputs found to reach it), and `div_shifted_wide`
 //! against two u128 divisions and the long division.
 //!
 //! Included from `src/math.rs` as a `#[cfg(test)]` module, so they run with
@@ -100,10 +100,11 @@ fn word_divisor_steps_equal_the_u128_division() {
 
 // oracle: `floor(a · 2⁶⁴ / b)` from two u128 divisions, `a / b` for the top part and
 // `((a % b) · 2⁶⁴) / b` for the low word (`a % b < b < 2⁶⁴`, so the shift does not overflow);
-// the result is its low 128 bits
+// the quotient fits in 128 bits iff the top part is below `2⁶⁴`; otherwise both return `None`
 #[test]
 fn word_divisor_shifted_quotient_equals_two_u128_divisions() {
     let mut compared = 0;
+    let (mut fit, mut beyond) = (0, 0);
     let mut x = 0x1234_5678_9abc_def1u64;
     for b in word_divisors() {
         let w = WordDivisor::new(b);
@@ -127,11 +128,23 @@ fn word_divisor_shifted_quotient_equals_two_u128_divisions() {
             nums.push((u128::from(x) << 64) | u128::from(y));
         }
         for &a in &nums {
-            let want = ((a / bb) << 64).wrapping_add(((a % bb) << 64) / bb);
-            assert_eq!(w.div_shifted(a), want, "b {b:#x} a {a:#x}");
-            assert_eq!(div_shifted(a, bb), want, "long division, b {b:#x} a {a:#x}");
+            let top = a / bb;
+            let want = if top >> 64 == 0 {
+                fit += 1;
+                Some((top << 64) + ((a % bb) << 64) / bb)
+            } else {
+                beyond += 1;
+                None
+            };
+            assert_eq!(w.div_shifted_wide(a), want, "b {b:#x} a {a:#x}");
+            assert_eq!(
+                div_shifted_wide(a, bb),
+                want,
+                "long division, b {b:#x} a {a:#x}"
+            );
             compared += 1;
         }
     }
     assert!(compared > 2_000, "{compared}");
+    assert!(fit > 100 && beyond > 100, "fit {fit} beyond {beyond}");
 }

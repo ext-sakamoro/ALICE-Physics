@@ -21,7 +21,7 @@
 //! |---|---|---|
 //! | `Fix128` `*` | `\|a·b\| < 2⁶³` | wrap (mod 2¹²⁸)、`checked_mul` は `None` |
 //! | `Fix128` `+` `-` | `\|a ± b\| < 2⁶³` | wrap |
-//! | `Fix128` `/` | `\|a/b\| < 2⁶³` | wrap (`checked_div` は範囲外と 0 除算を `None`) |
+//! | `Fix128` `/` | `\|a/b\| < 2⁶³` | 符号で飽和 (`checked_div` は範囲外と 0 除算を `None`) |
 //! | `sqrt` | 非負の全域 | (超えない) |
 //! | `sin` `cos` | 全域 (誤差は 1 ulp 以内、π/2 を 188 bit で持って還元) | (超えない) |
 //! | `exp` | `x < 43` | saturate (文書どおり) |
@@ -323,21 +323,23 @@ fn characterization_add_wraps_at_2_pow_63() {
     assert_eq!(max + eps(), Fix128::from_raw(i64::MIN, 0));
 }
 
-/// characterization: 商が `2⁶³` 以上になると `/` は wrap する
-/// (`u128 → i64` の切り捨て) `checked_div` は範囲外を `None` で拒む
+/// characterization: 商が `2⁶³` 以上になると `/` は真の商の符号で最大値 / 最小値に
+/// 飽和する (6.0.0 以前は `u128 → i64` の切り捨てで wrap した) `checked_div` は範囲外を
+/// `None` で拒む
 #[test]
-fn characterization_div_quotient_wraps_from_2_pow_63() {
+fn characterization_div_quotient_saturates_from_2_pow_63() {
     let half = Fix128::from_ratio(1, 2);
     let quarter = Fix128::from_ratio(1, 4);
+    let max = Fix128::from_raw(i64::MAX, u64::MAX);
     // 範囲内: 正しい
     assert_eq!(pow2(61) / half, pow2(62));
     assert_eq!(pow2(31) / quarter, pow2(33));
-    // 2⁶² / 0.5 = 2⁶³ は表せず i64::MIN (負) になる
-    assert_eq!(pow2(62) / half, Fix128::from_raw(i64::MIN, 0));
-    // 2⁶² / 0.25 = 2⁶⁴ は厳密に 0
-    assert_eq!(pow2(62) / quarter, Fix128::ZERO);
-    // 1 / 2⁻⁶⁴ = 2⁶⁴ も 0
-    assert_eq!(Fix128::ONE / eps(), Fix128::ZERO);
+    // 2⁶² / 0.5 = 2⁶³ は表せず最大値 (以前は i64::MIN)
+    assert_eq!(pow2(62) / half, max);
+    // 2⁶² / 0.25 = 2⁶⁴ も最大値 (以前は厳密に 0)
+    assert_eq!(pow2(62) / quarter, max);
+    // 1 / 2⁻⁶⁴ = 2⁶⁴ も最大値 (以前は 0)
+    assert_eq!(Fix128::ONE / eps(), max);
     // checked_div refuses it
     assert_eq!(Fix128::ONE.checked_div(eps()), None);
 }
