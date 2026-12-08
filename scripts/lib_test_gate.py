@@ -7,7 +7,8 @@ from tests/ lands at 0 % lib coverage and turns the ratchet red after the land.
 This gate catches it in seconds, without running the coverage:
 
   * new file   every `src/**/*.rs` added by the commits being landed must hold a
-               `#[cfg(test)]` module, or bring a tests/ oracle into the lib tests
+               `#[cfg(test)]` module (or be one: `#![cfg(test)]`, a test module
+               kept in its own file), or bring a tests/ oracle into the lib tests
                with `#[path = "../tests/…"]`; otherwise it is an error. A file
                that needs neither (a `mod.rs` that only re-exports) is listed in
                scripts/lib-test-exempt.txt with a reason.
@@ -36,7 +37,7 @@ import subprocess
 import sys
 
 EXEMPT = os.path.join("scripts", "lib-test-exempt.txt")
-TEST_MOD = re.compile(r"#\[cfg\(\s*(?:all\(\s*)?test\b")
+TEST_MOD = re.compile(r"#!?\[cfg\(\s*(?:all\(\s*)?test\b")
 PATH_ORACLE = re.compile(r'#\[path\s*=\s*"[^"]*\btests/[^"]+\.rs"\]')
 NEW_FN = re.compile(r"^\+\s*pub(?:\(crate\))?\s+(?:const\s+)?(?:unsafe\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)")
 

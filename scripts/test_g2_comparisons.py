@@ -77,6 +77,19 @@ class Inventory(unittest.TestCase):
         self.assertIn(("bin", "n > 0", "boolean operand"), got)
         self.assertEqual(len(rows), 8, rows)  # the test module is not counted
 
+    def test_a_file_that_is_a_test_module_is_not_listed(self):
+        # a test module kept in its own file (`#![cfg(test)]`, included with #[path]) is
+        # skipped whole; the same file without the attribute is listed
+        body = "pub fn t(a: f64) -> bool { a < 1.0e-9 }\n"
+        for head, want in (("#![cfg(test)]\n", {"src/lib.rs"}), ("", {"src/lib.rs", "src/t.rs"})):
+            with tempfile.TemporaryDirectory() as d:
+                (Path(d) / "src").mkdir()
+                (Path(d) / "src" / "lib.rs").write_text("pub fn f(a: f32) -> bool { a > 0.5 }\n", encoding="utf-8")
+                (Path(d) / "src" / "t.rs").write_text("//! tests\n" + head + body, encoding="utf-8")
+                r = subprocess.run([SCAN, "--comparisons", "src"], cwd=d, capture_output=True, text=True)
+                self.assertEqual(r.returncode, 0, r.stderr)
+                self.assertEqual({l.split("\t")[0] for l in r.stdout.splitlines()}, want, r.stdout)
+
     def test_a_comparison_with_the_running_best_is_an_incumbent(self):
         src = """pub fn m(v: &[(u32, f32)]) -> Option<u32> {
     let mut best: Option<(u32, f32)> = None;

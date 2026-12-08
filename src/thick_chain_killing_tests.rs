@@ -8,6 +8,7 @@
 //! integers); the multipliers found are compared with the exact solution of the
 //! complementarity problem.
 
+#![cfg(test)]
 #![allow(
     clippy::float_arithmetic,
     clippy::cast_precision_loss,

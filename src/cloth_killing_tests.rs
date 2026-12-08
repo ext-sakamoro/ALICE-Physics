@@ -4,6 +4,8 @@
 //! and cells of a range. Every point is on a grid of halves, so each squared distance is
 //! exact in the fixed point and compared with `==`.
 
+#![cfg(test)]
+
 use super::{
     point_segment_distance_sq, requests_more_than_the_budget_delivers,
     rest_point_triangle_distance_sq, rest_segment_distance_sq, CrossingGrid, Fix128, Vec3Fix,

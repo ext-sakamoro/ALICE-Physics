@@ -58,6 +58,14 @@ class Gate(unittest.TestCase):
         text = 'pub fn f() {}\n#[cfg(all(test, feature = "std"))]\nmod tests {}\n'
         self.assertEqual(self.check({"src/b.rs": text})[0], [])
 
+    def test_a_file_that_is_a_test_module_passes(self):
+        # a test module kept in its own file, included with #[cfg(test)] #[path = ..]
+        text = "//! tests of a.rs\n#![cfg(test)]\nuse super::a;\n#[test]\nfn t() { a(); }\n"
+        self.assertEqual(self.check({"src/a_tests.rs": text})[0], [])
+        # an inner attribute that is not cfg(test) is not taken for one
+        errors = self.check({"src/a_tests.rs": "#![allow(dead_code)]\npub fn g() {}\n"})[0]
+        self.assertTrue(any("src/a_tests.rs" in e for e in errors), errors)
+
     def test_a_path_include_of_a_tests_oracle_passes(self):
         text = 'pub fn f() {}\n#[cfg(feature = "std")]\n#[path = "../tests/b_oracle.rs"]\nmod oracle;\n'
         self.assertEqual(self.check({"src/b.rs": text})[0], [])

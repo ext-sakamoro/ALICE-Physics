@@ -32,7 +32,9 @@
 //! compound condition (`a < b && ok`), a helper predicate, `(a < b).then(..)`,
 //! an array indexed by a comparison and `PartialOrd::lt(&a, &b)`.
 //!
-//! Items under `#[cfg(test)]` (or a `cfg(all(test, ..))`) are skipped. Each
+//! Items under `#[cfg(test)]` (or a `cfg(all(test, ..))`) are skipped, and so is
+//! a whole file whose inner attributes say so (`#![cfg(test)]`, a test module kept
+//! in its own file and included with `#[path]`). Each
 //! finding is one line: `file<TAB>enclosing fn<TAB>shape<TAB>operands<TAB>line<TAB>spans`,
 //! the operands as `a op b` in normalized token form, the spans as
 //! `l:c-l:c|l:c-l:c` (line 1-based, column 0-based, end exclusive) of the two
@@ -934,6 +936,9 @@ fn main() {
                 std::process::exit(2);
             }
         };
+        if is_cfg_test(&ast.attrs) {
+            continue;
+        }
         let rel = path.to_string_lossy().replace('\\', "/");
         if comparisons {
             let mut c = Comparisons {

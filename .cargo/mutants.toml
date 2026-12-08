@@ -192,7 +192,7 @@
 # mutant as a timeout; under `ci-test` the same suite takes 28 s.
 profile = "ci-test"
 #
-# `ThickChain::step_between` lines 2425-2455 (src/thick_chain.rs): the block under
+# `ThickChain::step_between` lines 2432-2462 (src/thick_chain.rs): the block under
 #   `#[cfg(test)]` that records what each pass between walls ended with in the
 #   test-only `WALL_PASSES` (rows pressed, least multiplier, shortest and
 #   furthest row) for the lib tests to read. It is not compiled into the
@@ -201,7 +201,7 @@ profile = "ci-test"
 #   range in that one function, so the production code around it stays
 #   covered; the range moves with the block when lines above it change.
 #
-# `hold_walls` lines 876 and 912 (src/thick_chain.rs): `if lowered > 0 { lowered } else { 0 }`
+# `hold_walls` lines 883 and 919 (src/thick_chain.rs): `if lowered > 0 { lowered } else { 0 }`
 #   and `if moved > 0 { moved } else { 0 }` clamp a multiplier at zero. With `>=` the only
 #   input that takes the other branch is exactly zero, and both branches then store
 #   `Fix128::ZERO` (the fixed point has one zero); the branch does nothing else (no counter,
@@ -247,6 +247,6 @@ exclude_re = [
     "replace < with <= in Cloth::build_constraints$",
     "replace < with <= in Cloth::mesh_edges$",
     "replace \\|\\| with && in Cloth::solve_bend$",
-    "thick_chain\\.rs:24(2[5-9]|[34][0-9]|5[0-5]):.*in ThickChain::step_between$",
-    "thick_chain\\.rs:(876|912):.*replace > with >= in hold_walls$",
+    "thick_chain\\.rs:24(3[2-9]|[45][0-9]|6[0-2]):.*in ThickChain::step_between$",
+    "thick_chain\\.rs:(883|919):.*replace > with >= in hold_walls$",
 ]
