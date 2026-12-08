@@ -1408,6 +1408,73 @@ fn engine_braking_coast_down_follows_the_linear_torque_ode() {
     }
 }
 
+/// Full throttle in gear 1 (`R = 3.5`) on a sloped torque curve,
+/// `T(rpm) = 150 + 0.05 (rpm − 1000)` Nm between 1000 and 5000 rpm, set to
+/// 10 m/s, 1 s to settle, then 5 s measured (the engine sweeps ≈ 1330–2580 rpm),
+/// no rolling resistance, no aerodynamics.
+///
+/// Oracle: the momentum balance of chassis plus wheels. The road forces act
+/// between the tyres and the chassis; per wheel `I_w dω/dt = τ − r F`, so
+/// `M dv/dt + Σ I_w (dω/dt) / r = τ_axle / r`, and over the run
+/// `M Δv + I_w Σ Δω / r = (R / r) Σ_k T(ω_k R 60 / 2π) dt`, with `ω_k` the
+/// mean driven-wheel spin at the start of frame `k` (the speed the engine
+/// reads) and `T` the f64 curve above. The tyre model does not enter: the
+/// brush tyre's slip (≈ 1.5 %, stiffer than linear at the transferred load)
+/// only sets `ω_k`. The torque integral is compared against the momentum
+/// change to 1e-9 of the impulse: both sides are exact up to rounding (f64
+/// sums over 300 frames, Fix128 below that); measured 3e-16. A 2 % error in the
+/// curve's slope moves the impulse by ≈ 1e-3.
+#[test]
+fn sloped_torque_curve_delivers_the_curve_torque_at_the_engine_speed() {
+    let ratio = GEARS[0];
+    let (r1, t1, slope) = (1000.0, 150.0, 0.05);
+    let curve = |rpm: f64| t1 + slope * (rpm - r1);
+    let mut cfg = config(1.2, 1.2);
+    cfg.powertrain.curve = TorqueCurve {
+        points: vec![(fx(r1), fx(t1)), (fx(5000.0), fx(curve(5000.0)))],
+    };
+    let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+    sim.frames(120);
+    sim.set_speed(10.0);
+    sim.veh.input.throttle = Fix128::ONE;
+    sim.frames(60);
+    let driven: Vec<usize> = (0..sim.veh.wheels.len())
+        .filter(|&i| sim.veh.config.base.wheels[i].driven)
+        .collect();
+    let spin_sum = |sim: &Sim<FlatGround>| sim.veh.wheels.iter().map(|w| f(w.omega)).sum::<f64>();
+    let rpm_per = ratio * 60.0 / (2.0 * std::f64::consts::PI);
+    let v_start = f(sim.body().velocity.z);
+    let s_start = spin_sum(&sim);
+    let mut impulse = 0.0;
+    let (mut rpm_lo, mut rpm_hi) = (f64::MAX, 0.0f64);
+    for _ in 0..300 {
+        let w = driven
+            .iter()
+            .map(|&i| f(sim.veh.wheels[i].omega))
+            .sum::<f64>()
+            / driven.len() as f64;
+        let rpm = w * rpm_per;
+        rpm_lo = rpm_lo.min(rpm);
+        rpm_hi = rpm_hi.max(rpm);
+        impulse += curve(rpm) * ratio / R_WHEEL * DT;
+        sim.frame();
+    }
+    let momentum =
+        M * (f(sim.body().velocity.z) - v_start) + I_WHEEL * (spin_sum(&sim) - s_start) / R_WHEEL;
+    assert!(
+        rpm_lo > r1 && rpm_hi < 5000.0,
+        "stays on the slope: {rpm_lo}..{rpm_hi} rpm"
+    );
+    assert!(
+        rpm_hi - rpm_lo > 500.0,
+        "the engine speed sweeps the slope: {rpm_lo}..{rpm_hi}"
+    );
+    assert!(
+        (momentum - impulse).abs() <= 1.0e-9 * impulse,
+        "momentum change {momentum} N s, curve torque impulse {impulse} N s"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // 10. Hydroplaning
 // ---------------------------------------------------------------------------
