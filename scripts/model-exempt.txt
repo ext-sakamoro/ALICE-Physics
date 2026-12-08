@@ -8,6 +8,7 @@ src/body_collider.rs	collider shape attached to a body (shape)
 src/box_collider.rs	box shape
 src/bvh.rs	bounding volume hierarchy (search structure)
 src/character_state.rs	locomotion state machine (which controller mode is active), no equation of motion
+src/cloth_killing_tests.rs	tests of cloth.rs kept in src for the mutant run
 src/collider.rs	collider shapes and overlap tests (geometry)
 src/collider_mutants_tests.rs	tests of collider.rs kept in src for the mutant run
 src/collision_mesh_gen.rs	collision mesh generation (geometry)
@@ -85,6 +86,7 @@ src/solver_tgs_backend.rs	adapter between the world's bodies / contacts and the 
 src/spatial.rs	spatial hash (search structure)
 src/static_collider.rs	static collider shapes
 src/support_volume.rs	support volume estimate for printing (geometry)
+src/thick_chain_killing_tests.rs	tests of thick_chain.rs kept in src for the mutant run
 src/torus.rs	torus shape
 src/trimesh.rs	triangle mesh shape
 src/warp_risk.rs	print warp risk score (heuristic over the thermal modules), the law is thermal.rs
