@@ -1325,6 +1325,89 @@ fn terminal_speed_error_halves_with_dt() {
     }
 }
 
+/// Coast-down on engine braking alone: throttle 0 in gear 1 (`R = 3.5`) with
+/// `k_b = engine_brake_per_rpm = 0.02 Nm/rpm`, no rolling resistance, no
+/// aerodynamics, no service brake. The axle torque is `−k_b · rpm_c · R` with
+/// the crank speed `rpm_c = ω R · 60 / 2π` coupled to the driven wheels, so it
+/// is linear in their spin: `τ = −c ω`, `c = k_b R² 60 / 2π`.
+///
+/// The driven wheels turn at `ω = (1 + κ) v / r`; the small-slip brush tyre gives
+/// a slip proportional to the force and so to the speed, `κ = a v` with
+/// `a = −c / (2 r² C_κ)` (each driven wheel carries half the axle torque,
+/// `F ≈ c v / (2 r²)`, at `κ = F / C_κ`; `κ < 0` under braking). The run's slip is
+/// checked against it to 5 % (measured 0.8 %), not fed into the reference. The
+/// term matters: with `a = 0` the reference misses by 9.5e-3 m/s at 10 s, over the
+/// tolerance. Free front wheels turn at
+/// `v / r`. Newton for the chassis and the two axles gives
+/// `(M + 2 I_w / r² + 2 I_w (1 + 2 a v) / r²) dv/dt = −c (1 + a v) v / r²`
+/// (the `2 a v` is `d((1 + a v) v)/dv` in the rear spin rate). This ODE is the
+/// reference, integrated in f64 with RK4 at `dt / 50` from the measured `v₀`;
+/// for `a = 0` it is `v₀ exp(−λ t)`. Tolerance: the frame integration of
+/// `dv/dt = −λ v` (λ = 0.025 /s) drifts by at most `v₀ λ² t dt / 2` (local error
+/// `λ² v dt² / 2`, summed over `t / dt` frames).
+#[test]
+fn engine_braking_coast_down_follows_the_linear_torque_ode() {
+    let ratio = GEARS[0];
+    let k_b = 0.02;
+    let c = k_b * ratio * ratio * 60.0 / (2.0 * std::f64::consts::PI);
+    let mut cfg = config(1.2, 1.2);
+    cfg.powertrain.engine_brake_per_rpm = fx(k_b);
+    let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+    sim.frames(120);
+    sim.set_speed(20.0);
+    sim.veh.input.throttle = Fix128::ZERO;
+    sim.frames(60);
+    let v0 = f(sim.body().velocity.z);
+    // the small-slip brush tyre: each driven wheel carries half the axle torque,
+    // F = c ω / (2 r) ≈ c v / (2 r²), at the slip κ = F / C_κ, so κ = a v with
+    // a = c / (2 r² C_κ) (closed form; the run's own slip is only cross-checked)
+    let a = -c / (2.0 * R_WHEEL * R_WHEEL * C_KAPPA);
+    let driven: Vec<f64> = sim
+        .veh
+        .wheels
+        .iter()
+        .zip(&sim.veh.config.base.wheels)
+        .filter(|(_, wc)| wc.driven)
+        .map(|(w, _)| f(w.slip_ratio))
+        .collect();
+    let kappa = driven.iter().sum::<f64>() / driven.len() as f64;
+    assert!(
+        (kappa - a * v0).abs() <= 0.05 * (a * v0).abs(),
+        "slip {kappa} against the small-slip brush value {}",
+        a * v0
+    );
+    let r2 = R_WHEEL * R_WHEEL;
+    let accel = |v: f64| {
+        let m_eff = M + 2.0 * I_WHEEL / r2 + 2.0 * I_WHEEL * (1.0 + 2.0 * a * v) / r2;
+        -c * (1.0 + a * v) * v / (r2 * m_eff)
+    };
+    let lambda = c / (r2 * (M + 4.0 * I_WHEEL / r2));
+    let h = DT / 50.0;
+    let (mut v_ref, mut t_ref) = (v0, 0.0);
+    let mut frames = 0usize;
+    for t in [10.0, 30.0] {
+        while (frames as f64) * DT < t - 0.5 * DT {
+            sim.frame();
+            frames += 1;
+        }
+        while t_ref < t - 0.5 * h {
+            let k1 = accel(v_ref);
+            let k2 = accel(v_ref + 0.5 * h * k1);
+            let k3 = accel(v_ref + 0.5 * h * k2);
+            let k4 = accel(v_ref + h * k3);
+            v_ref += h * (k1 + 2.0 * k2 + 2.0 * k3 + k4) / 6.0;
+            t_ref += h;
+        }
+        let got = f(sim.body().velocity.z);
+        let tol = v0 * lambda * lambda * t * DT / 2.0;
+        assert!(
+            (got - v_ref).abs() <= tol,
+            "coast-down at {t} s: {got} m/s, ODE {v_ref} ± {tol} (a = {a}, κ = {kappa} at {v0} m/s)"
+        );
+        assert!(got < v0 * 0.9, "the car slows on engine braking alone");
+    }
+}
+
 // ---------------------------------------------------------------------------
 // 10. Hydroplaning
 // ---------------------------------------------------------------------------
