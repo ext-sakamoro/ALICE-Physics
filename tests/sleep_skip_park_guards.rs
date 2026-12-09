@@ -292,3 +292,37 @@ fn adding_a_body_leaves_the_parked_proxies_in_place() {
         (6, 7, 0, 0)
     );
 }
+
+/// A distance constraint that names a body past the world (index 4 in a world
+/// of 4) is passed over by the parking check, as every index past the world is
+/// (the joint loop's twin is pinned by `tests/audit_dangling_joint.rs`): the
+/// step runs into it where the constraint is solved, after the substep has
+/// moved the awake body, and the world is faulted there.
+#[test]
+fn a_distance_constraint_past_the_world_is_passed_over_by_the_parking_check() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut w = sleeping_row(3);
+    let mut b = RigidBody::new_dynamic(Vec3Fix::from_int(0, 100, 0), Fix128::ONE);
+    b.velocity = Vec3Fix::from_int(0, -1, 0);
+    w.add_body_with_radius(b, half());
+    w.add_distance_constraint(DistanceConstraint {
+        body_a: 0,
+        body_b: 4,
+        local_anchor_a: Vec3Fix::ZERO,
+        local_anchor_b: Vec3Fix::ZERO,
+        target_distance: Fix128::ONE,
+        compliance: Fix128::ZERO,
+        cached_lambda: Fix128::ZERO,
+    });
+    let start = w.bodies[3].position;
+    let caught = catch_unwind(AssertUnwindSafe(|| w.try_step(dt())));
+    assert!(
+        !matches!(caught, Ok(Ok(()))),
+        "the dangling constraint is reached in the step"
+    );
+    assert!(w.fault().is_some(), "the world is faulted");
+    assert!(
+        w.bodies[3].position.y < start.y,
+        "the awake body had moved: the fault came from the constraint solve, not the parking check"
+    );
+}
