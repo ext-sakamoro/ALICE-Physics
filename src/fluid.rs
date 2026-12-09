@@ -672,6 +672,8 @@ impl Fluid {
         let mut body_corrections = vec![Vec3Fix::ZERO; n_bodies];
         let mut particle_corrections = vec![Vec3Fix::ZERO; n * n_bodies];
         let mut body_samples = vec![(Fix128::ZERO, Vec3Fix::ZERO); n * n_bodies];
+        let mut pair_start = vec![0usize; n + 1];
+        let mut pairs: Vec<(usize, Fix128, Vec3Fix, Fix128)> = Vec::new();
         if self.config.iterations == 0 {
             // the steps after the constraints (viscosity, cohesion, vorticity) read the grid
             self.rebuild_grid();
@@ -683,9 +685,11 @@ impl Fluid {
             //    only, so the pair's push is not equal and opposite (the fluid-side total and
             //    the solids' forces then differ; see MODEL "Newton 3")
             self.rebuild_grid();
+            pairs.clear();
             for i in 0..n {
+                pair_start[i] = pairs.len();
                 self.grid
-                    .query_neighbors_into(self.predicted[i], h_sq, &mut neighbors_buf);
+                    .query_neighbors_into(self.predicted[i], &mut neighbors_buf);
                 let mut density = Fix128::ZERO;
                 let mut sum_grad_sq = Fix128::ZERO;
                 let mut grad_i = Vec3Fix::ZERO;
@@ -693,14 +697,20 @@ impl Fluid {
                 for &j in &neighbors_buf {
                     let delta = self.predicted[i] - self.predicted_point(j);
                     let r_sq = delta.length_squared();
+                    if r_sq >= h_sq {
+                        continue; // poly6 is exactly 0 here and the gradient is skipped
+                    }
 
                     density = density + self.config.particle_mass * poly6(r_sq, h);
 
-                    if j != i && r_sq < h_sq && !r_sq.is_zero() {
+                    if j != i && !r_sq.is_zero() {
                         let r = r_sq.sqrt();
-                        let grad = delta / r * (spiky_grad(r, h) * vol);
+                        let dir = delta / r;
+                        let sg = spiky_grad(r, h);
+                        let grad = dir * (sg * vol);
                         grad_i = grad_i + grad;
                         sum_grad_sq = sum_grad_sq + grad.length_squared();
+                        pairs.push((j, r_sq, dir, sg));
                     }
                 }
 
@@ -730,21 +740,11 @@ impl Fluid {
                 };
             }
 
+            pair_start[n] = pairs.len();
             for (i, slot) in corrections.iter_mut().enumerate() {
-                self.grid
-                    .query_neighbors_into(self.predicted[i], h_sq, &mut neighbors_buf);
                 let mut correction = Vec3Fix::ZERO;
-                for &j in &neighbors_buf {
-                    if j == i {
-                        continue;
-                    }
-                    let delta = self.predicted[i] - self.predicted_point(j);
-                    let r_sq = delta.length_squared();
-                    if r_sq >= h_sq || r_sq.is_zero() {
-                        continue;
-                    }
-                    let r = r_sq.sqrt();
-                    let grad = delta / r * spiky_grad(r, h);
+                for &(j, r_sq, dir, sg) in &pairs[pair_start[i]..pair_start[i + 1]] {
+                    let grad = dir * sg;
                     let mut lambda_sum = self.lambdas[i];
                     if j < n {
                         lambda_sum = lambda_sum + self.lambdas[j];
@@ -900,7 +900,6 @@ impl Fluid {
     fn apply_viscosity(&mut self) {
         let n = self.particle_count();
         let h = self.config.kernel_radius;
-        let h_sq = h * h;
         let c = self.config.viscosity * self.particle_volume();
 
         let velocities_copy: Vec<Vec3Fix> = self.velocities.clone();
@@ -908,7 +907,7 @@ impl Fluid {
 
         for i in 0..n {
             self.grid
-                .query_neighbors_into(self.positions[i], h_sq, &mut neighbors_buf);
+                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut sum = Vec3Fix::ZERO;
 
             for &j in &neighbors_buf {
@@ -943,7 +942,7 @@ impl Fluid {
 
         for i in 0..n {
             self.grid
-                .query_neighbors_into(self.positions[i], h_sq, &mut neighbors_buf);
+                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut force = Vec3Fix::ZERO;
 
             for &j in &neighbors_buf {
@@ -984,7 +983,7 @@ impl Fluid {
         let mut curls: Vec<Vec3Fix> = vec![Vec3Fix::ZERO; n];
         for (i, curl_out) in curls.iter_mut().enumerate() {
             self.grid
-                .query_neighbors_into(self.positions[i], h_sq, &mut neighbors_buf);
+                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut curl = Vec3Fix::ZERO;
             for &j in &neighbors_buf {
                 if i == j || j >= n {
@@ -1008,7 +1007,7 @@ impl Fluid {
         // where N = normalize(gradient of |omega|)
         for i in 0..n {
             self.grid
-                .query_neighbors_into(self.positions[i], h_sq, &mut neighbors_buf);
+                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut grad_mag_curl = Vec3Fix::ZERO;
             for &j in &neighbors_buf {
                 if i == j || j >= n {
@@ -1417,9 +1416,8 @@ mod tests {
         grid.insert(2, Vec3Fix::from_f32(10.0, 0.0, 0.0));
         grid.build();
 
-        let h_sq = Fix128::from_ratio(1, 5) * Fix128::from_ratio(1, 5);
         let mut neighbors = Vec::new();
-        grid.query_neighbors_into(Vec3Fix::ZERO, h_sq, &mut neighbors);
+        grid.query_neighbors_into(Vec3Fix::ZERO, &mut neighbors);
         assert!(neighbors.contains(&0), "Should find self");
         assert!(neighbors.contains(&1), "Should find nearby particle");
     }

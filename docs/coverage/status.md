@@ -30,7 +30,7 @@ crate has today.
 | `docs/coverage/opt.toml` | 120 | 1 | 0 | 0 | 118 | 1 |
 | `docs/coverage/optics.toml` | 121 | 0 | 0 | 0 | 121 | 0 |
 | `docs/coverage/orbit.toml` | 138 | 24 | 3 | 3 | 108 | 0 |
-| `docs/coverage/part.toml` | 122 | 26 | 2 | 3 | 91 | 0 |
+| `docs/coverage/part.toml` | 122 | 27 | 2 | 2 | 91 | 0 |
 | `docs/coverage/plasma.toml` | 156 | 3 | 1 | 0 | 152 | 0 |
 | `docs/coverage/quantum.toml` | 169 | 0 | 0 | 0 | 169 | 0 |
 | `docs/coverage/rel.toml` | 112 | 0 | 0 | 0 | 112 | 0 |
@@ -41,7 +41,7 @@ crate has today.
 | `docs/coverage/stat.toml` | 107 | 0 | 0 | 0 | 107 | 0 |
 | `docs/coverage/struct.toml` | 152 | 33 | 0 | 10 | 109 | 0 |
 | `docs/coverage/therm.toml` | 128 | 17 | 0 | 3 | 108 | 0 |
-| **total** | 4293 | 584 | 74 | 103 | 3520 | 12 |
+| **total** | 4293 | 585 | 74 | 102 | 3520 | 12 |
 
 ## `docs/coverage/acous.toml`
 
@@ -507,7 +507,7 @@ crate has today.
 | long-range | 4 | 0 | 0 | 0 | 4 | 0 |
 | many-body and bonded | 8 | 0 | 0 | 0 | 8 | 0 |
 | material point method | 7 | 0 | 0 | 0 | 7 | 0 |
-| neighbour search and boundary | 10 | 2 | 0 | 2 | 6 | 0 |
+| neighbour search and boundary | 10 | 3 | 0 | 1 | 6 | 0 |
 | pair potential | 12 | 5 | 1 | 0 | 6 | 0 |
 
 ## `docs/coverage/plasma.toml`

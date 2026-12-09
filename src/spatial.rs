@@ -197,15 +197,12 @@ impl SpatialGrid {
 
     /// Collect all particle indices in the 3x3x3 neighborhood of `pos`.
     ///
-    /// Results are appended to `neighbors` (which is cleared first).
-    // LIMITATION(COV-PART-052): `_radius_sq` is reserved for future distance filtering.
-    /// `_radius_sq` is reserved for future distance filtering.
-    pub fn query_neighbors_into(
-        &self,
-        pos: Vec3Fix,
-        _radius_sq: Fix128,
-        neighbors: &mut Vec<usize>,
-    ) {
+    /// Results are appended to `neighbors` (which is cleared first). The result is
+    /// every index in the 27 cells around `pos`, not filtered by distance: a caller that
+    /// needs the pairs within a radius `h` (at most the cell size) checks `|p_i - p_j|² < h²`
+    /// itself, once per candidate (the fluid solver keeps the pairs that pass and reuses
+    /// them within the same constraint iteration).
+    pub fn query_neighbors_into(&self, pos: Vec3Fix, neighbors: &mut Vec<usize>) {
         neighbors.clear();
         if self.grid_dim == 0 {
             return;
@@ -278,9 +275,8 @@ mod tests {
         grid.insert(2, Vec3Fix::from_f32(10.0, 0.0, 0.0));
         grid.build();
 
-        let h_sq = Fix128::from_ratio(1, 5) * Fix128::from_ratio(1, 5);
         let mut neighbors = Vec::new();
-        grid.query_neighbors_into(Vec3Fix::ZERO, h_sq, &mut neighbors);
+        grid.query_neighbors_into(Vec3Fix::ZERO, &mut neighbors);
         assert!(neighbors.contains(&0), "Should find self");
         assert!(neighbors.contains(&1), "Should find nearby particle");
     }
@@ -293,7 +289,7 @@ mod tests {
         grid.clear();
 
         let mut neighbors = Vec::new();
-        grid.query_neighbors_into(Vec3Fix::ZERO, Fix128::ONE, &mut neighbors);
+        grid.query_neighbors_into(Vec3Fix::ZERO, &mut neighbors);
         assert!(neighbors.is_empty(), "Grid should be empty after clear");
     }
 
@@ -352,7 +348,7 @@ mod tests {
         let empty = SpatialGrid::new(Fix128::ONE, 0);
         assert_eq!(empty.hash(on_x(big)), 0);
         let mut out = vec![7];
-        empty.query_neighbors_into(Vec3Fix::ZERO, Fix128::ONE, &mut out);
+        empty.query_neighbors_into(Vec3Fix::ZERO, &mut out);
         assert!(out.is_empty());
     }
 }

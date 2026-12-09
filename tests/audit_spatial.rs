@@ -40,7 +40,7 @@ fn build(cell: f64, dim: usize, pts: &[Vec3Fix]) -> SpatialGrid {
 
 fn query(g: &SpatialGrid, p: Vec3Fix) -> Vec<usize> {
     let mut out = vec![999_999];
-    g.query_neighbors_into(p, Fix128::ONE, &mut out);
+    g.query_neighbors_into(p, &mut out);
     out
 }
 
@@ -196,11 +196,11 @@ fn inserted_particles_are_not_visible_before_build() {
 fn query_clears_the_output_buffer_first() {
     let g = build(1.0, 4, &[v3(0.5, 0.5, 0.5)]);
     let mut out = vec![11, 22, 33];
-    g.query_neighbors_into(v3(0.5, 0.5, 0.5), Fix128::ONE, &mut out);
+    g.query_neighbors_into(v3(0.5, 0.5, 0.5), &mut out);
     assert_eq!(out, vec![0]);
     // far from anything: still cleared
     let mut out = vec![11];
-    g.query_neighbors_into(v3(-1.5, -1.5, -1.5), Fix128::ONE, &mut out);
+    g.query_neighbors_into(v3(-1.5, -1.5, -1.5), &mut out);
     assert!(out.is_empty());
 }
 
@@ -237,7 +237,7 @@ fn zero_dimension_grid_does_not_panic() {
         g.insert(0, Vec3Fix::ZERO);
         g.build();
         let mut out = Vec::new();
-        g.query_neighbors_into(Vec3Fix::ZERO, Fix128::ONE, &mut out);
+        g.query_neighbors_into(Vec3Fix::ZERO, &mut out);
         out.len()
     });
     assert_eq!(r.ok(), Some(0), "grid_dim = 0 panicked");

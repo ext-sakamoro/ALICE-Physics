@@ -62,7 +62,7 @@ fn try_hash(g: &SpatialGrid, p: Vec3Fix) -> Result<usize, ()> {
 fn try_query(g: &SpatialGrid, p: Vec3Fix) -> Result<Vec<usize>, ()> {
     catch_unwind(AssertUnwindSafe(|| {
         let mut out = vec![usize::MAX];
-        g.query_neighbors_into(p, Fix128::ONE, &mut out);
+        g.query_neighbors_into(p, &mut out);
         out
     }))
     .map_err(|_| ())
