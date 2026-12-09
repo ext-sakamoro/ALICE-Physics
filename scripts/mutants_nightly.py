@@ -347,9 +347,9 @@ def anchor(runs: list[dict], start: Path | None = None) -> tuple[str | None, str
             return rec["head"], (f"{why}; run {r['id']} is the latest weekly run that measured its core"
                                  + (f" (with the later run(s) {others}, every axis)" if others else "")
                                  + (f" ({passed} later weekly run(s) passed over: core not measured)" if passed else ""))
+    measured = ", ".join(a + " by run " + str(latest[a]["id"]) for a in AXES if a in latest)
     why = f"{why}, and no weekly run in the window measured its core ({passed} weekly record(s) read)" + (
-        f" on every axis (measured: {', '.join(f'{a} by run {latest[a]['id']}' for a in AXES if a in latest)})"
-        if latest else "")
+        f" on every axis (measured: {measured})" if latest else "")
     began = read_start(start) if start is not None else None
     if began:
         return began[0], f"{why}; the committed starting point ({start.name}: {began[1]})"
