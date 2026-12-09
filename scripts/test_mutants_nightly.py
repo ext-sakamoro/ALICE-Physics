@@ -104,6 +104,14 @@ def weekly(run_id: int, day: int, head: str, ranges: list[dict], steps=None, ski
             "jobs": jobs, "record": rec, "record_error": None}
 
 
+def weekly_axis(run_id: int, day: int, head: str, axis: str) -> dict:
+    """a scheduled weekly run of one axis (2026-12-09 on): the core of that axis alone, at the one-axis cap"""
+    rec, entries = mn.weekly_record(head, [], f"2026-11-{day:02d}T18:00:00Z", {axis: CORE_N[axis]}, {axis: CORE_PER[axis]})
+    assert rec["core"]["axes"] == [axis] and rec["state"] == "accepted"
+    return {"id": run_id, "event": "schedule", "head_sha": head, "created_at": f"2026-11-{day:02d}T18:00:00Z", "conclusion": "success",
+            "jobs": jobs_of(entries), "record": rec, "record_error": None}
+
+
 BIG = {"default": 1634, "features": 1634}
 
 
@@ -356,6 +364,32 @@ class Base(unittest.TestCase):
         # range shards of the same run do not count as core shards, in either direction
         with_range = weekly(7, 21, B, [{"base": A, "head": B, "counts": BIG, "per": P, "since": "2026-11-19T22:00:00Z"}], steps=KILLED)
         self.assertTrue(mn.core_measured(with_range), "its range shards were killed, its core ran")
+
+    def test_the_anchor_needs_every_axis_measured_and_is_the_head_of_the_older_of_the_one_axis_runs(self):
+        only_clock = [by_the_clock(2, 19, C, D)]
+        sun = weekly_axis(5, 14, A, "default")
+        wed = weekly_axis(6, 17, B, "features")
+        self.assertEqual((mn.core_measured(sun), mn.core_measured(wed)), (("default",), ("features",)))
+        self.assertEqual(mn.core_measured(weekly(4, 10, D, [])), ("default", "features"), "a record of both axes")
+        self.assertEqual(mn.core_axes({"core": {"counts": CORE_N}}), ("default", "features"), "written before the axes")
+        # one axis measured is no anchor: the lines after it were not tested on the other axis
+        sha, why = mn.anchor(only_clock + [wed])
+        self.assertIsNone(sha)
+        self.assertIn("on every axis (measured: features by run 6)", why)
+        # both: the older run's head, whichever axis it had
+        sha, why = mn.anchor(only_clock + [sun, wed])
+        self.assertEqual(sha, A)
+        self.assertIn("run 5 is the latest weekly run that measured its core (with the later run(s) [6], every axis)", why)
+        later_sun = weekly_axis(7, 21, C, "default")
+        self.assertEqual(mn.anchor(only_clock + [sun, wed, later_sun])[0], B, "features at B is now the older")
+        # a one-axis run that did not measure is passed over, and the axis is taken from an older run
+        bad = weekly_axis(8, 24, D, "features")
+        bad["jobs"] = []
+        sha, why = mn.anchor(only_clock + [sun, wed, later_sun, bad])
+        self.assertEqual(sha, B)
+        self.assertIn("(1 later weekly run(s) passed over", why)
+        # a two-axis record still anchors alone
+        self.assertEqual(mn.anchor(only_clock + [sun, weekly(9, 25, D, [])])[0], D)
 
     def test_a_record_that_says_its_base_came_from_elsewhere_is_never_a_base(self):
         run = night(2, 19, B, C)
@@ -691,8 +725,9 @@ class Core(unittest.TestCase):
         self.assertEqual([e["artifact"] for e in core][3:5], ["mutants-out-3-default", "mutants-out-0-parallel"])
         self.assertEqual(len({e["artifact"] for e in core}), 7)
         self.assertTrue(all(e["head"] == D and e["base"] == "" for e in core))
-        self.assertEqual(rec["core"], {"counts": {"default": 400, "features": 401}, "per": {"default": 100, "features": 200},
-                                       "shards": {"default": 4, "features": 3}, "jobs": 7})
+        self.assertEqual(rec["core"], {"axes": ["default", "features"], "counts": {"default": 400, "features": 401},
+                                       "per": {"default": 100, "features": 200},
+                                       "shards": {"default": 4, "features": 3}, "jobs": 7, "cap": mn.CORE_CAP})
 
     def test_the_cap_is_what_the_weekly_jobs_at_a_time_end_before_the_next_night(self):
         rounds = mn.WEEKLY_BUDGET_H * 60 // mn.JOB_MIN
@@ -1792,13 +1827,13 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len([e for e in entries if e["kind"] == "diff"]), 34, "and the range is not cut to a cap")
 
     def test_the_nightly_and_the_weekly_schedule_share_one_group_that_queues(self):
-        # both crons are in this one file, under one group for the whole workflow: a weekly run that is
+        # the crons (the nights and one weekly schedule per axis) are in this one file, under one group for the whole workflow: a weekly run that is
         # still going makes the nightly wait (cancel-in-progress false: the running one is never cut).
         # Only a diff_base dispatch leaves that group, for the one group of such dispatches: the first
         # operand of the suffix is false on every other event, so the schedules' group is the workflow's
         # name alone
         on, rest = self.TEXT.split("\non:\n", 1)[1].split("\nconcurrency:\n", 1)
-        self.assertEqual(on.count("    - cron: "), 2)
+        self.assertEqual(on.count("    - cron: "), 1 + len(mn.WEEKLY_AXIS))
         block = rest.split("\n\n", 1)[0]
         self.assertEqual(block, "  group: ${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && "
                                 "inputs.diff_base != '' && '-diff' || '' }}\n  cancel-in-progress: false")
@@ -1934,19 +1969,52 @@ class WeeklyPlanStep(unittest.TestCase):
             summary = (d / "summary").read_text() if (d / "summary").exists() else ""
             return got, out, rec, summary
 
+    DISPATCH = {"EVENT": "workflow_dispatch", "SCHEDULE": ""}
+
     def test_the_core_is_counted_timed_and_cut_on_both_axes(self):
-        got, out, rec, summary = self.run_step(4864, "85,13")
+        # a dispatch without a scope tests both axes, at the two-axis cap
+        got, out, rec, summary = self.run_step(4864, "85,13", **self.DISPATCH)
         self.assertEqual(got.returncode, 0, got.stderr[-2000:])
         self.assertEqual({k: out[k] for k in ("mode", "over", "jobs", "core")},
                          {"mode": "weekly", "over": "false", "jobs": "50", "core": "50"})
         matrix = json.loads(out["matrix"])["include"]
         self.assertEqual(sorted({(e["features"], e["of"]) for e in matrix}), [("", 25), (mn.AXES["features"], 25)])
-        self.assertEqual(rec["core"], {"counts": CORE_N, "per": CORE_PER, "shards": {"default": 25, "features": 25}, "jobs": 50})
+        self.assertEqual(rec["core"], {"axes": ["default", "features"], "counts": CORE_N, "per": CORE_PER,
+                                       "shards": {"default": 25, "features": 25}, "jobs": 50, "cap": mn.CORE_CAP})
         self.assertIn("default axis: 4864 core mutants, unmutated baseline 85 s build + 13 s test, 199 mutants a shard", summary)
         self.assertIn("features axis: 4864 core mutants", summary)
 
+    def test_each_scheduled_weekly_run_tests_the_core_of_one_axis_at_the_one_axis_cap(self):
+        n = 199 * mn.CORE_CAP + 1   # over the two-axis cap, under the one-axis cap
+        self.assertLess(mn.CORE_CAP, mn.shards_for(n, 199))
+        self.assertLessEqual(mn.shards_for(n, 199), mn.core_cap(1))
+        for cron, axis in (("30 17 * * 6", "default"), ("0 15 * * 2", "features")):
+            with self.subTest(cron=cron):
+                self.assertEqual(mn.WEEKLY_AXIS[cron], axis)
+                got, out, rec, summary = self.run_step(n, "85,13", SCHEDULE=cron)
+                self.assertEqual(got.returncode, 0, got.stderr[-2000:])
+                self.assertEqual((out["mode"], out["over"], rec["state"]), ("weekly", "false", "accepted"))
+                self.assertEqual((rec["core"]["axes"], rec["core"]["cap"]), ([axis], mn.core_cap(1)))
+                matrix = json.loads(out["matrix"])["include"]
+                self.assertEqual({e["features"] for e in matrix}, {mn.AXES[axis]})
+                self.assertEqual(len(matrix), mn.shards_for(n, 199))
+                self.assertIn(f"{axis} axis: {n} core mutants", summary)
+                other = "features" if axis == "default" else "default"
+                self.assertNotIn(f"{other} axis:", summary)
+
+    def test_the_workflow_schedules_each_axis_once_a_week_and_the_other_weekly_jobs_on_sunday(self):
+        text = (self.ROOT / ".github" / "workflows" / "quality-deep.yml").read_text(encoding="utf-8")
+        crons = re.findall(r"- cron: '([^']+)'", text)
+        self.assertEqual(sorted(set(crons) - {mn.NIGHTLY_CRON}), sorted(mn.WEEKLY_AXIS))
+        self.assertEqual(sorted(mn.WEEKLY_AXIS.values()), sorted(mn.AXES))
+        # a job that is not the nightly's runs on Sunday only, or names both weekly schedules (the ratchet)
+        sunday_only = text.count("github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2'")
+        self.assertEqual(text.count("github.event.schedule != '30 17 * * 1-5'"), sunday_only)
+        self.assertGreater(sunday_only, 0)
+        self.assertIn("github.event.schedule == '30 17 * * 6' || github.event.schedule == '0 15 * * 2'", text)
+
     def test_a_core_over_the_cap_is_marked_and_has_no_core_job(self):
-        got, out, rec, _ = self.run_step(199 * mn.CORE_CAP + 1, "85,13")
+        got, out, rec, _ = self.run_step(199 * mn.CORE_CAP + 1, "85,13", **self.DISPATCH)
         self.assertEqual(got.returncode, 0, got.stderr[-2000:])
         self.assertEqual((out["over"], out["core"], out["jobs"], rec["state"]), ("true", "0", "0", "over-cap"))
         self.assertIn(f"::error::the core plan takes {mn.CORE_CAP + 1} shards on an axis", got.stdout)

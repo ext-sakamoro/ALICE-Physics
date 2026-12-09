@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- CI: 週次の変異試験 (quality-deep) は core を軸ごとに別の晩に試す (default は日曜 02:30 JST、features は水曜 00:00 JST、どちらも 6 並列) core は 1 軸 4751 個で 45 / 46 shard になり、2 軸を 1 回で試す上限 30 を超えて週次の core が試されていなかった shard を長くしても総量 (約 71-75 runner 時間) は変わらないので、1 回 1 軸 (上限 60、約 37 時間) にした 夜間の起点は全軸を測った週次 run の古い方の head 週次の他の項目 (Miri / loom / bench / ignored / coverage 等) は日曜だけ `scripts/mutants_ratchet.py --write` は試した軸の行だけを書き換える
 - 試験: 眠った body を止める (sleep skip の park) 条件を、拒否ごとに作業の計数 (`StageWork` の parked / sleep_scanned / tree_inserts / tree_removes) で固定した (`tests/sleep_skip_park_guards.rs`、9 本) skip off / BVH 以外 / 0 速度が idle でない / body に付いた SDF collider (範囲外の body を指すものは止めない) / 関節・距離拘束 / 角速度の閾値 / static body の proxy の保持と入れ直し / body の追加 park は結果を変えない設計なので、結果の比較 (`tests/sleep_skip.rs`) では見えず、park_begin / park_check の変異 28 個が生き残っていた 残る 2 個は等価 (`scripts/mutants-equivalent.txt`、proxies が空なのは key が無い時だけ)
 - 試験: 回転の積分と転がり摩擦の 2 本 (`world_reaction_torque_spin_rate_matches_free_rotation`、`a_solid_ball_slides_then_rolls_at_five_sevenths_of_its_launch_speed`) は既に通るので `#[ignore]` を外した
 - solver: SDF と静的 collider の接触の余裕 (`contact_margin`) と SDF 接触の記録 (`sdf_contact_record`) を 1 つの関数にし、検出・manifold・眠った body の再生がそれを呼ぶ (結果は bit まで同じ、静的 collider の余裕は従来どおり投機接触が off の時 0) 試験: 眠った sensor は SDF 床の上で接触を再生しない (`a_parked_sensor_on_an_sdf_floor_replays_no_contact`)、投機の余裕の幅を項ごとに閉形式で固定する (`the_speculative_margin_has_the_closed_form_width`、余裕の 15/16 の gap は記録され 17/16 は記録されない)

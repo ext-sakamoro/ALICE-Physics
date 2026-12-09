@@ -131,7 +131,23 @@ WEEKLY_BUDGET_H = 48
 WEEKLY_PARALLEL = 6  # `max-parallel` of the shard matrix in a weekly run
 NIGHTLY_PARALLEL = 4  # and in any other run
 JOB_MIN = 280        # a shard job: the 270 min stop and the setup around it
-CORE_CAP = (WEEKLY_BUDGET_H * 60 // JOB_MIN) * WEEKLY_PARALLEL // len(AXES)
+
+
+def core_cap(axes: int) -> int:
+    """the core shards an axis may take in a weekly run that tests the core of `axes` axes: what WEEKLY_PARALLEL
+    jobs at a time end in WEEKLY_BUDGET_H when every job runs to JOB_MIN, shared by the axes"""
+    if axes <= 0:
+        raise ValueError(f"a weekly run tests the core of at least one axis, not {axes}")
+    return (WEEKLY_BUDGET_H * 60 // JOB_MIN) * WEEKLY_PARALLEL // axes
+
+
+CORE_CAP = core_cap(len(AXES))   # a run that tests both axes (a dispatch without a scope)
+# Since 2026-12-09 each scheduled weekly run tests the core of one axis: the core of 4751 mutants an axis took 45 and
+# 46 shards (124 s build + 43 s test a mutant's baseline), over the cap of 30 a two-axis run has, and longer shards do
+# not help (the work is per mutant: about 71-75 runner-hours a week at any stop the job limit allows). One axis a run
+# has the cap of 60 and ends in about 37 h. The schedule says which axis (the workflow's `on.schedule`); a weekly run
+# names its axes in its record, and the nights' anchor is a head every axis was measured at (`anchor`).
+WEEKLY_AXIS = {"30 17 * * 6": "default", "0 15 * * 2": "features"}
 RECORD_ARTIFACT = "mutants-record"
 RECORD_FILE = "mutants-record.json"
 MEASURED_STEP = "Measured (every planned mutant of this shard has an outcome)"
@@ -218,18 +234,28 @@ def measured(run: dict, base: str, head: str, jobs: int) -> bool:
                for j in mine)
 
 
-def core_measured(run: dict) -> bool:
-    """whether a weekly run tested its core: the plan was accepted (not over the cap) and every core shard job
-    it planned ran its mutants step to the end"""
+def core_axes(rec: dict) -> tuple[str, ...]:
+    """the axes whose core a weekly record planned: its `axes`, or (a record written before 2026-12-09, when every
+    weekly run tested both) the axes of its counts"""
+    core = rec.get("core") or {}
+    named = core.get("axes") or list(core.get("counts") or {})
+    return tuple(a for a in AXES if a in named)
+
+
+def core_measured(run: dict) -> tuple[str, ...]:
+    """the axes whose core a weekly run tested (empty when it tested none): the plan was accepted (not over the
+    cap) and every core shard job it planned ran its mutants step to the end"""
     rec = run.get("record") or {}
     if rec.get("kind") != "weekly" or rec.get("state") != "accepted":
-        return False
+        return ()
     jobs = (rec.get("core") or {}).get("jobs", 0)
     mine = [j for j in run.get("jobs", []) if "(core shard " in j.get("name", "")]
     if jobs <= 0 or len(mine) != jobs:
-        return False
-    return all(any(s.get("name", "").startswith(CORE_STEP) and s.get("conclusion") == "success" for s in j.get("steps", []))
-               for j in mine)
+        return ()
+    if all(any(s.get("name", "").startswith(CORE_STEP) and s.get("conclusion") == "success" for s in j.get("steps", []))
+           for j in mine):
+        return core_axes(rec)
+    return ()
 
 
 def check_records(runs: list[dict]) -> None:
@@ -303,15 +329,27 @@ def anchor(runs: list[dict], start: Path | None = None) -> tuple[str | None, str
     if sha:
         return sha, why
     passed = 0
+    latest: dict[str, dict] = {}   # the latest weekly run that measured each axis' core
     for r in by_time(runs):
         rec = r.get("record")
         if not rec or rec.get("kind") != "weekly":
             continue
-        if core_measured(r):
+        axes = core_measured(r)
+        if not axes:
+            passed += 1
+            continue
+        for a in axes:
+            latest.setdefault(a, r)
+        if set(latest) == set(AXES):
+            # every axis measured: the anchor is the head of the oldest of those runs (the lines after it were
+            # not tested on that run's axis), which is this one
+            others = sorted({x["id"] for x in latest.values()} - {r["id"]})
             return rec["head"], (f"{why}; run {r['id']} is the latest weekly run that measured its core"
+                                 + (f" (with the later run(s) {others}, every axis)" if others else "")
                                  + (f" ({passed} later weekly run(s) passed over: core not measured)" if passed else ""))
-        passed += 1
-    why = f"{why}, and no weekly run in the window measured its core ({passed} weekly record(s) read)"
+    why = f"{why}, and no weekly run in the window measured its core ({passed} weekly record(s) read)" + (
+        f" on every axis (measured: {', '.join(f'{a} by run {latest[a]['id']}' for a in AXES if a in latest)})"
+        if latest else "")
     began = read_start(start) if start is not None else None
     if began:
         return began[0], f"{why}; the committed starting point ({start.name}: {began[1]})"
@@ -613,20 +651,23 @@ def core_entries(head: str, shards: dict[str, int]) -> list[dict]:
     return [{"kind": "core", "shard": k, "of": shards[a], "features": f, "base": "", "head": head,
              "label": f"core shard {k}/{shards[a]}, {a}",
              "artifact": f"mutants-out-{k}-{'default' if a == 'default' else 'parallel'}"}
-            for a, f in AXES.items() for k in range(shards[a])]
+            for a, f in AXES.items() if a in shards for k in range(shards[a])]
 
 
 def weekly_record(head: str, ranges: list[dict], now: str, counts: dict[str, int], per: dict[str, int],
-                  cap: int = CORE_CAP) -> tuple[dict, list[dict]]:
-    """(the record of a weekly plan, its matrix entries): the core shards, sized by `per` (each axis' baseline
-    of this run) for the `counts` core mutants of each axis, and every open range. A core plan over `cap`
-    shards on an axis has no core entry and the state `over-cap`; the open ranges are still taken."""
-    if set(counts) != set(AXES) or set(per) != set(AXES):
-        raise ValueError(f"the core counts and shard sizes must name exactly {sorted(AXES)}, "
+                  cap: int | None = None) -> tuple[dict, list[dict]]:
+    """(the record of a weekly plan, its matrix entries): the core shards of the axes `counts` names, sized by
+    `per` (each axis' baseline of this run) for its core mutants, and every open range. A core plan over `cap`
+    shards on an axis (by default `core_cap` of the number of axes) has no core entry and the state `over-cap`;
+    the open ranges are still taken."""
+    axes = [a for a in AXES if a in counts]
+    if not axes or set(counts) != set(axes) or set(per) != set(counts):
+        raise ValueError(f"the core counts and shard sizes must name the same axes, one or more of {sorted(AXES)}, "
                          f"got {sorted(counts)} / {sorted(per)}")
     if min(counts.values()) <= 0:
         raise ValueError(f"an axis has no core mutant to test (counts {counts}): nothing would be compared")
-    shards = {a: shards_for(counts[a], per[a]) for a in AXES}
+    cap = core_cap(len(axes)) if cap is None else cap
+    shards = {a: shards_for(counts[a], per[a]) for a in axes}
     over = max(shards.values()) > cap
     entries = [] if over else core_entries(head, shards)
     core_jobs = len(entries)
@@ -648,7 +689,8 @@ def weekly_record(head: str, ranges: list[dict], now: str, counts: dict[str, int
         entries += mine
         taken.append({"base": o["base"], "head": o["head"], "jobs": len(mine)})
     rec = {"v": 1, "kind": "weekly", "state": "over-cap" if over else "accepted", "head": head,
-           "core": {"counts": counts, "per": per, "shards": shards, "jobs": core_jobs}, "taken": taken,
+           "core": {"axes": axes, "counts": counts, "per": per, "shards": shards, "jobs": core_jobs, "cap": cap},
+           "taken": taken,
            "deferred": deferred, "oversize": oversize,
            "open": ranges, "stale": [range_id(o["base"], o["head"]) for o in stale(ranges, now)]}
     return rec, entries
@@ -1002,8 +1044,8 @@ def main(argv: list[str] | None = None) -> int:
             said = []
             if rec["state"] == "over-cap":
                 said.append(f"the core plan takes {max(core['shards'].values())} shards on an axis, over the cap of "
-                            f"{CORE_CAP} ({WEEKLY_PARALLEL} jobs at a time for {WEEKLY_BUDGET_H} h): no core shard is run "
-                            "this week")
+                            f"{core['cap']} ({WEEKLY_PARALLEL} jobs at a time for {WEEKLY_BUDGET_H} h, "
+                            f"{len(core['axes'])} axis/axes this run): no core shard is run this week")
             for o in rec["oversize"]:
                 said.append(f"open range {range_id(o['base'], o['head'])} takes {o['jobs']} jobs, more than the "
                             f"{MATRIX_MAX} a matrix holds: no weekly run can take it, it has to be recorded again in pieces")

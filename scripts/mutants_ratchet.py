@@ -18,7 +18,8 @@ with scripts/mutants-missed-baseline.txt. It fails when
     its mutants were not checked.
 
 A baseline entry that was not tested in a complete run (the code is gone) is
-left alone. Mutants are compared without their line and column
+left alone. `--write` replaces the entries of the axes the run tested and keeps
+those of the other axes (a scheduled weekly run tests one axis). Mutants are compared without their line and column
 (`src/x.rs:12:5: replace f -> T with ...` becomes `src/x.rs: replace f -> T with ...`)
 so that edits elsewhere in the file do not move them; repeated identical
 mutants are counted. Each entry carries its feature axis, taken from the
@@ -156,7 +157,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     run = read_run(dirs, mutants_equivalent.valid_keys(Path(args.equivalent), Path(args.source_root)))
     if args.write:
-        lines = sorted(run["missed"].elements())
+        # a run tests the axes of its directories: the entries of the other axes are kept as they are (a scheduled
+        # weekly run tests one axis since 2026-12-09)
+        axes = {axis_of(d) for d in dirs}
+        kept = [m for m in read_baseline(Path(args.baseline)).elements()
+                if m.startswith("[") and m[1:m.index("]")] not in axes] if Path(args.baseline).is_file() else []
+        lines = sorted(list(run["missed"].elements()) + kept)
         Path(args.baseline).write_text(
             "# missed mutants of the weekly run, without line numbers: [axis] file: mutation\n"
             "# written by scripts/mutants_ratchet.py --write; a new missed mutant fails\n"

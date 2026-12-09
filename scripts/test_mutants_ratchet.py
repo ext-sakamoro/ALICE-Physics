@@ -164,6 +164,20 @@ class Ratchet(unittest.TestCase):
         self.assertEqual(mr.main(["--out", str(d), "--baseline", str(b), "--write"]), 0)
         self.assertEqual(mr.main(["--out", str(d), "--baseline", str(b)]), 0)
 
+    def test_write_of_a_one_axis_run_keeps_the_other_axis_entries(self):
+        b = self.root / "b.txt"
+        par = "[parallel] " + mr.normalise(C)
+        b.write_text(f"# x\n[default] {mr.normalise(B)}\n{par}\n", encoding="utf-8")
+        d = run_dir(self.root, "mutants-out-0-default", missed=[A], caught=[B])
+        self.assertEqual(mr.main(["--out", str(d), "--baseline", str(b), "--write"]), 0)
+        lines = [x for x in b.read_text(encoding="utf-8").splitlines() if not x.startswith("#")]
+        self.assertEqual(lines, ["[default] " + mr.normalise(A), par])
+        # and a run of both axes replaces both
+        p = run_dir(self.root, "mutants-out-0-parallel", caught=[C])
+        self.assertEqual(mr.main(["--out", str(d), str(p), "--baseline", str(b), "--write"]), 0)
+        lines = [x for x in b.read_text(encoding="utf-8").splitlines() if not x.startswith("#")]
+        self.assertEqual(lines, ["[default] " + mr.normalise(A)])
+
 
 if __name__ == "__main__":
     unittest.main()
