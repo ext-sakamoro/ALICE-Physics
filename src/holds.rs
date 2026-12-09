@@ -297,3 +297,11 @@ impl Holds {
         self.joint_of(world, body).is_some()
     }
 }
+
+// The oracle (the blow from a point, the critically damped holds, `form` and `form_matched`
+// against the least-sum pairing) also runs as part of the lib tests, so the coverage the lib
+// tests measure includes this module.
+#[cfg(test)]
+// `form_matched`: form_matched_holds_each_body_at_its_least_sum_place_and_refuses_whole
+#[path = "../tests/analytic_holds.rs"]
+mod analytic_holds_oracle;

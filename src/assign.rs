@@ -274,3 +274,10 @@ fn alternating_path(
     }
     None
 }
+
+// The oracle (every permutation of up to eight points, ties, relabelling, the no-meeting
+// property, the pinned digest, the refusals) also runs as part of the lib tests, so the
+// coverage the lib tests measure includes this module.
+#[cfg(test)]
+#[path = "../tests/analytic_assign.rs"]
+mod analytic_assign_oracle;
