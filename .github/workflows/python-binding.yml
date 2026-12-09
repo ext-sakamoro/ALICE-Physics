@@ -97,7 +97,7 @@ jobs:
         with:
           shared-key: python-binding-${{ matrix.os }}
       # the runner image's own python3 (no setup-python pin): when the image moves to a Python newer than pyo3
-      # supports, this job goes red first. The wheel is built without --release (the debug profile), so pyo3's
+      # supports, this job goes red first, at scripts/binding_interpreter.py with the two versions. The wheel is built without --release (the debug profile), so pyo3's
       # alignment check aborts on a pyclass aligned above CPython's 16 bytes (src/python.rs also asserts it at
       # compile time); the import in test_binding.py fails when the module init is not exported
       - name: Build the wheel
@@ -105,6 +105,8 @@ jobs:
         run: |
           py=$(command -v python3 || command -v python)
           "$py" --version
+          # the image's python3 inside the locked pyo3-ffi's CPython range, or a red with both versions
+          "$py" scripts/binding_interpreter.py --venv .venv --pyo3 . --interpreter "$py"
           "$py" -m venv .venv
           if [ -x .venv/bin/python ]; then vpy=.venv/bin/python; else vpy=.venv/Scripts/python.exe; fi
           echo "VPY=$vpy" >> "$GITHUB_ENV"

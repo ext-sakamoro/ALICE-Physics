@@ -108,8 +108,8 @@ mpm2d = []
 
 [dependencies]
 rayon = { version = "1.8", optional = true }
-pyo3 = { version = "0.27", features = ["extension-module"], optional = true }
-numpy = { version = "0.27", optional = true }
+pyo3 = { version = "0.30", features = ["extension-module"], optional = true }
+numpy = { version = "0.30", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 getrandom = { version = "0.2", optional = true, default-features = false }
 js-sys = { version = "0.3", optional = true }

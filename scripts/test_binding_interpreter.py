@@ -6,6 +6,7 @@ Author: Moroya Sakamoto
 from __future__ import annotations
 
 import io
+import json
 import os
 import stat
 import sys
@@ -128,6 +129,95 @@ class Preflight(unittest.TestCase):
         self.assertTrue(build[0].startswith('"$py_venv/bin/maturin" build -i "$py_venv/bin/python" '), build[0])
         self.assertIn('"$py_venv/bin/pip" install -q --force-reinstall', step)
         self.assertIn('"$py_venv/bin/python" python/tests/test_binding.py', step)
+
+
+INLINE = """
+const SUPPORTED_VERSIONS_CPYTHON: SupportedVersions = SupportedVersions {
+    min: PythonVersion { major: 3, minor: 7 },
+    max: PythonVersion {
+        major: 3,
+        minor: 14,
+    },
+};
+"""
+
+NAMED = """
+const PY_3_9: PythonVersion = PythonVersion { major: 3, minor: 9 };
+const PY_3_15: PythonVersion = PythonVersion {
+    major: 3,
+    minor: 15,
+};
+const SUPPORTED_VERSIONS_CPYTHON: SupportedVersions = SupportedVersions {
+    min: PY_3_9,
+    max: PY_3_15,
+};
+const SUPPORTED_VERSIONS_PYPY: SupportedVersions = SupportedVersions {
+    min: PY_3_9,
+    max: PY_3_9,
+};
+"""
+
+WORKFLOW = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "python-binding.yml").read_text(
+    encoding="utf-8")
+
+
+class Pyo3Range(unittest.TestCase):
+    """the wheel job's check that the image's python3 is inside the locked pyo3-ffi's CPython range"""
+
+    def test_both_forms_of_the_range_are_read(self):
+        # pyo3-ffi 0.27 / 0.28 write the bounds inline, 0.30 names consts
+        self.assertEqual(bi.supported_range(INLINE), ((3, 7), (3, 14)))
+        self.assertEqual(bi.supported_range(NAMED), ((3, 9), (3, 15)))
+
+    def test_an_unreadable_range_is_an_error_not_a_pass(self):
+        for text, why in (("", "no SUPPORTED_VERSIONS_CPYTHON"),
+                          (INLINE.replace("max:", "top:"), "has no max"),
+                          (NAMED.replace("const PY_3_15", "const PY_X"), "PY_3_15, which is not a PythonVersion")):
+            with self.subTest(why=why), self.assertRaisesRegex(bi.Mismatch, why):
+                bi.supported_range(text)
+
+    def test_a_python_above_the_max_fails_with_both_versions_and_one_inside_passes(self):
+        with self.assertRaisesRegex(bi.Mismatch, r"/img/python3 is Python 3\.15, newer than pyo3-ffi 0\.27\.2 "
+                                                 r"supports \(max 3\.14\).*move pyo3"):
+            bi.check_pyo3(("CPython", 3, 15), "/img/python3", "0.27.2", INLINE)
+        with self.assertRaisesRegex(bi.Mismatch, r"older than pyo3-ffi 0\.30\.1 supports \(min 3\.9\)"):
+            bi.check_pyo3(("CPython", 3, 8), "py", "0.30.1", NAMED)
+        for minor in (7, 14):
+            self.assertIn("inside pyo3-ffi 0.27.2's 3.7..=3.14", bi.check_pyo3(("CPython", 3, minor), "py", "0.27.2", INLINE))
+        self.assertIn("inside", bi.check_pyo3(("CPython", 3, 15), "py", "0.30.1", NAMED))
+
+    def test_the_locked_pyo3_ffi_is_the_one_package_cargo_metadata_resolves(self):
+        class Out:
+            def __init__(self, rc, stdout="", stderr=""):
+                self.returncode, self.stdout, self.stderr = rc, stdout, stderr
+
+        def meta(*pkgs):
+            return lambda cmd, **_: Out(0, json.dumps({"packages": [
+                {"name": n, "version": v, "manifest_path": f"/reg/{n}-{v}/Cargo.toml"} for n, v in pkgs]}))
+
+        self.assertEqual(bi.locked_pyo3_ffi(Path("/r"), run=meta(("pyo3", "0.30.1"), ("pyo3-ffi", "0.30.1"))),
+                         ("0.30.1", Path("/reg/pyo3-ffi-0.30.1/build.rs")))
+        for run, why in ((meta(("pyo3", "0.30.1")), "0 pyo3-ffi packages"),
+                         (meta(("pyo3-ffi", "0.27.2"), ("pyo3-ffi", "0.30.1")), "2 pyo3-ffi packages"),
+                         (lambda cmd, **_: Out(101, stderr="lock needs update"), "cargo metadata failed.*lock")):
+            with self.subTest(why=why), self.assertRaisesRegex(bi.Mismatch, why):
+                bi.locked_pyo3_ffi(Path("/r"), run=run)
+        # --locked: a lock that does not match the manifest is an error, not a fresh resolution
+        seen = []
+        bi.locked_pyo3_ffi(Path("/r"), run=lambda cmd, **_: (seen.append(cmd), meta(("pyo3-ffi", "1"))(cmd))[1])
+        self.assertIn("--locked", seen[0])
+        self.assertEqual(seen[0][seen[0].index("--features") + 1], "python")
+
+    def test_the_wheel_job_checks_the_range_before_it_builds(self):
+        step = WORKFLOW[WORKFLOW.index("- name: Build the wheel"):]
+        step = step[:step.index("- name:", 10)]
+        lines = [ln.strip() for ln in step.splitlines()]
+        ask = [i for i, ln in enumerate(lines) if "scripts/binding_interpreter.py" in ln]
+        build = [i for i, ln in enumerate(lines) if "maturin build" in ln]
+        self.assertEqual(len(ask), 1, step)
+        self.assertEqual(len(build), 1, step)
+        self.assertLess(ask[0], build[0])
+        self.assertIn('--pyo3 . --interpreter "$py"', lines[ask[0]])
 
 
 if __name__ == "__main__":
