@@ -1299,8 +1299,10 @@ fn polar_rotation_closed_forms_and_error_variants() {
 }
 
 /// The body comment of polar_rotation claims "feeding one back in returns it bit for bit".
+/// AUD-A-S1W5-027 (105 of 200 sampled matrices changed by 1 ulp when fed back) is closed by
+/// the odd product (round to nearest, ties to even): red on its parent 8d524a36, green from
+/// 1f9eb099, 20 runs of 20 at the 2026-12-09 tip.
 #[test]
-#[ignore = "known defect: AUD-A-S1W5-027: polar_rotation is not idempotent for general (non-diagonal) gradients: 105 of 200 sampled matrices change by 1 ulp when their own result is fed back (the result is not exactly orthogonal, so the first step is not exactly 1/2(F+F)); only exactly orthogonal inputs and the diagonal cases are bit-stable"]
 fn polar_rotation_is_idempotent_bit_for_bit_on_general_gradients() {
     let fm = Mat3Fix::from_cols(
         Vec3Fix::new(f(1.0), f(0.3), f(-0.2)),

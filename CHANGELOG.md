@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- 試験: `polar_rotation_is_idempotent_bit_for_bit_on_general_gradients` (AUD-A-S1W5-027) の `#[ignore]` を外した Fix128 の積を最近接偶数への丸めにした変更 (1f9eb099) で通るようになっていた (親 8d524a36 で red、1f9eb099 から green、20 回中 20 回 green)
 - CI: `scripts/run_ignored.py` は ignore された試験を 1 本ずつ別の process で走らせ、時間の上限 (1800 s) を試験ごとに掛ける (名前は binary の `--list --ignored` から取り、1 本も無ければ失敗) 従来は binary ごとの上限だったので、約 20 分の `runtime:` 試験を 2 本持つ `analytic_fluid_sdf_body` は 2 本目の途中で止められていた 止められた試験・報告の前に終わった試験は試験の名前で出る `--binary` / `--skip-binary` を足し、fluid の 2 本は週次の別の job で走らせる
 - CI: 週次の変異試験 (quality-deep) は core を軸ごとに別の晩に試す (default は日曜 02:30 JST、features は水曜 00:00 JST、どちらも 6 並列) core は 1 軸 4751 個で 45 / 46 shard になり、2 軸を 1 回で試す上限 30 を超えて週次の core が試されていなかった shard を長くしても総量 (約 71-75 runner 時間) は変わらないので、1 回 1 軸 (上限 60、約 37 時間) にした 夜間の起点は全軸を測った週次 run の古い方の head 週次の他の項目 (Miri / loom / bench / ignored / coverage 等) は日曜だけ `scripts/mutants_ratchet.py --write` は試した軸の行だけを書き換える
 - 試験: 眠った body を止める (sleep skip の park) 条件を、拒否ごとに作業の計数 (`StageWork` の parked / sleep_scanned / tree_inserts / tree_removes) で固定した (`tests/sleep_skip_park_guards.rs`、9 本) skip off / BVH 以外 / 0 速度が idle でない / body に付いた SDF collider (範囲外の body を指すものは止めない) / 関節・距離拘束 / 角速度の閾値 / static body の proxy の保持と入れ直し / body の追加 park は結果を変えない設計なので、結果の比較 (`tests/sleep_skip.rs`) では見えず、park_begin / park_check の変異 28 個が生き残っていた 残る 2 個は等価 (`scripts/mutants-equivalent.txt`、proxies が空なのは key が無い時だけ)
