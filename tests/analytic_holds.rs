@@ -10,7 +10,8 @@
     reason = "analytic reference: f64 exp evaluates the closed form the world is compared with"
 )]
 
-use alice_physics_core::holds::{HoldError, Holds};
+use alice_physics_core::assign::AssignError;
+use alice_physics_core::holds::{HoldError, Holds, MatchError};
 use alice_physics_core::{BodyType, Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
 
 fn fx(x: f64) -> Fix128 {
@@ -498,4 +499,54 @@ fn held_for_long_with_sleep_on_it_stays_at_its_place() {
     let (worst, allowed, compared) = held_for_long(true);
     assert_eq!(compared, 1021);
     assert!(worst <= allowed, "{worst} m, allowed {allowed} m");
+}
+
+/// `form_matched` holds each body at the place of the least-sum pairing (crossed: each takes the place nearest it),
+/// returns the pairing, and refuses whole what `form` refuses or what cannot be paired
+#[test]
+fn form_matched_holds_each_body_at_its_least_sum_place_and_refuses_whole() {
+    let mut w = world(0.0, 4);
+    let a = body(&mut w, v(0.0, 0.0, 0.0), 1.0);
+    let b = body(&mut w, v(4.0, 0.0, 0.0), 1.0);
+    let c = body(&mut w, v(8.0, 0.0, 0.0), 1.0);
+    let hands = Holds::new(&mut w);
+    let places = [v(8.0, 1.0, 0.0), v(0.0, 1.0, 0.0), v(4.0, 1.0, 0.0)];
+    let before = w.joints.len();
+    // what form refuses, and a count that cannot be paired: nothing changes
+    let fixed = w.add_body(RigidBody::new_static(Vec3Fix::ZERO));
+    assert_eq!(
+        hands.form_matched(&mut w, &[a, fixed, c], &places, fx(4.0)),
+        Err(MatchError::Hold(HoldError::NotDynamic(fixed)))
+    );
+    assert_eq!(
+        hands.form_matched(&mut w, &[a, b], &places, fx(4.0)),
+        Err(MatchError::Assign(AssignError::LengthMismatch {
+            from: 2,
+            to: 3
+        }))
+    );
+    assert_eq!(
+        hands.form_matched(&mut w, &[a, b, c], &places, fx(0.0)),
+        Err(MatchError::Hold(HoldError::BadOmega))
+    );
+    assert_eq!(
+        hands.form_matched(&mut w, &[a, a, c], &places, fx(4.0)),
+        Err(MatchError::Hold(HoldError::AlreadyHeld(a)))
+    );
+    assert_eq!(w.joints.len(), before, "refused whole");
+    let pairing = hands
+        .form_matched(&mut w, &[a, b, c], &places, fx(4.0))
+        .unwrap();
+    assert_eq!(pairing, vec![1, 2, 0], "each body to the place above it");
+    assert_eq!(w.joints.len(), before + 3);
+    for _ in 0..600 {
+        w.step(fx(DT));
+    }
+    for (body, place) in [(a, [0.0, 1.0]), (b, [4.0, 1.0]), (c, [8.0, 1.0])] {
+        let p = pos(&w, body);
+        assert!(
+            (p[0] - place[0]).abs() < 1e-3 && (p[1] - place[1]).abs() < 1e-3,
+            "body {body} at {p:?}, its place {place:?}"
+        );
+    }
 }

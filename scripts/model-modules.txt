@@ -31,6 +31,7 @@ B	src/sdf_wind_field.rs
 B	src/wind_zone.rs
 C	src/anisotropic_friction.rs
 C	src/articulation.rs
+C	src/assign.rs
 C	src/ccd.rs
 C	src/character.rs
 C	src/force.rs
