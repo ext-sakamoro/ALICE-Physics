@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- 布の frame 終わりの分離の交差検査を速くする (結果は bit 単位で不変): 格子が三角形と辺の今の box を持って受け入れた修正の頂点で更新し、候補ごとに box を計算し直さない / query の重複を並べ替えでなく印で除く (答えは「どれかが交差する」の真偽で順序に依らない) / 1 つの修正の query を、それを要した最初の試行の box で 1 回だけ行い、半分に縮めた後の試行は同じ候補を box で絞る (縮めた試行の chord と辺の box は元の box に含まれる) / 格子の cell を最大の要素の辺でなく要素の box の辺の平均で決める (要素は box が触れる全 cell に登録されるので、cell の大きさは費用だけを変える) 試験: 格子の候補が全要素の候補と一致すること (3 つの crumple) と、格子あり・なしで位置・速度・計数が bit 一致することを従来どおり確かめる
 
 - 試験: `polar_rotation_is_idempotent_bit_for_bit_on_general_gradients` (AUD-A-S1W5-027) の `#[ignore]` を外した Fix128 の積を最近接偶数への丸めにした変更 (1f9eb099) で通るようになっていた (親 8d524a36 で red、1f9eb099 から green、20 回中 20 回 green)
 - CI: `scripts/run_ignored.py` は ignore された試験を 1 本ずつ別の process で走らせ、時間の上限 (1800 s) を試験ごとに掛ける (名前は binary の `--list --ignored` から取り、1 本も無ければ失敗) 従来は binary ごとの上限だったので、約 20 分の `runtime:` 試験を 2 本持つ `analytic_fluid_sdf_body` は 2 本目の途中で止められていた 止められた試験・報告の前に終わった試験は試験の名前で出る `--binary` / `--skip-binary` を足し、fluid の 2 本は週次の別の job で走らせる
