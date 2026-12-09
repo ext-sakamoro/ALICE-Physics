@@ -24,8 +24,10 @@
 //! oracle, work (deterministic, no clock): one pass over the tetrahedra is one XPBD
 //! iteration of one substep, or one conjugate gradient iteration (one stiffness product). A
 //! conjugate gradient solve on `n` free unknowns ends within `n` iterations, so a Newmark
-//! frame costs at most `n` passes; XPBD at 64 substeps × 8 iterations costs 512, more than
-//! ten times that on this column (`n` = 48), and its sag is further from the reference.
+//! frame costs at most `n` passes (`n` = 48 on this column). The test compares XPBD's 64
+//! substeps × 8 iterations = 512 passes a frame with the largest iteration count the run's
+//! own solves returned, not with the bound `n`: XPBD spends at least ten times that, and
+//! its sag is further from the reference.
 //!
 //! Measured on this column: Newmark mean sag +0.6 % of the static sag with 43 iterations a
 //! step; XPBD 64 × 8 +24.5 %, 128 × 8 +8 % (`examples/deformable_integrators_cost.rs`
@@ -228,8 +230,12 @@ fn one_newmark_step_a_frame_reaches_the_static_sag_with_a_tenth_of_the_xpbd_work
     let (substeps, xpbd_iterations) = (64, 8);
     let xpbd_work = substeps * xpbd_iterations;
     assert!(
-        xpbd_work >= 10 * free,
-        "XPBD's {xpbd_work} passes a frame are at least ten times Newmark's at most {free}"
+        most > 0,
+        "the Newmark run solved something (else the ratio is vacuous)"
+    );
+    assert!(
+        xpbd_work >= 10 * most,
+        "XPBD's {xpbd_work} passes a frame are at least ten times the {most} the run's own Newmark solves took at most"
     );
     let xpbd = xpbd_sag(&mesh, substeps, xpbd_iterations, 60);
     assert!(
