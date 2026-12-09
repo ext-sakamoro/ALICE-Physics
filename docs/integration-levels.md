@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 5 |
-| standalone | a Rust API that only examples call | 134 |
+| standalone | a Rust API that only examples call | 135 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -60,7 +60,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 10 items) | 2 / 8 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
-| `holds` | binding (world API 1 of 10 items) | 0 / 1 / 8 / 1 / 0 | WebAssembly |
+| `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `input_log` | binding | 0 / 0 / 7 / 6 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
 | `rope_participant` | binding | 0 / 0 / 6 / 1 / 0 | C ABI, Python, WebAssembly |
@@ -72,6 +72,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `anisotropic_friction` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `anomaly` | standalone | 0 / 0 / 0 / 54 / 0 | — |
 | `articulation` | standalone | 0 / 0 / 0 / 17 / 0 | — |
+| `assign` | standalone | 0 / 0 / 0 / 2 / 0 | — |
 | `atmosphere` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `axis_lock` | standalone (step 6, world API 3 of 18 items) | 6 / 3 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `beam_stress` | standalone | 0 / 0 / 0 / 18 / 0 | — |

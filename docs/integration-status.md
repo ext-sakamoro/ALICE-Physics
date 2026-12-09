@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2966 |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2970 |
 | live | reached without examples (crate-internal roots or a binding) | 925 |
-| | **total** | **3922** |
+| | **total** | **3926** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -108,7 +108,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2966)
+## L1 — example-only (2970)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -118,6 +118,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/anisotropic_friction.rs`: `AnisotropicFriction`, `AnisotropicFriction::friction_force`, `AnisotropicFriction::skate_ice`, `AnisotropicFriction::ski_snow`, `AnisotropicFriction::tyre_asphalt`
 - `src/anomaly.rs`: `AnomalyCallback`, `AnomalyEvent`, `CompositeDetector`, `CompositeDetector::anomaly_score`, `CompositeDetector::count`, `CompositeDetector::is_anomaly`, `CompositeDetector::new`, `CompositeDetector::observe`, `CompositeDetector::observe_with_callback`, `CompositeDetector::reset`, `CompositeDetector::with_thresholds`, `DEFAULT_WINDOW`, `EwmaDetector`, `EwmaDetector::alpha`, `EwmaDetector::anomaly_score`, `EwmaDetector::count`, `EwmaDetector::ewma`, `EwmaDetector::is_anomaly`, `EwmaDetector::new`, `EwmaDetector::observe`, `EwmaDetector::reset`, `EwmaDetector::set_alpha`, `EwmaDetector::set_threshold_k`, `EwmaDetector::std_dev`, `EwmaDetector::threshold_k`, `MadDetector`, `MadDetector::anomaly_score`, `MadDetector::clear`, `MadDetector::count`, `MadDetector::is_anomaly`, `MadDetector::mad`, `MadDetector::median`, `MadDetector::new`, `MadDetector::observe`, `MadDetector::set_threshold_k`, `MadDetector::threshold_k`, `StreamingMedian`, `StreamingMedian::WINDOW`, `StreamingMedian::clear`, `StreamingMedian::count`, `StreamingMedian::is_full`, `StreamingMedian::median`, `StreamingMedian::new`, `StreamingMedian::push`, `ZScoreDetector`, `ZScoreDetector::count`, `ZScoreDetector::is_anomaly`, `ZScoreDetector::mean`, `ZScoreDetector::new`, `ZScoreDetector::observe`, `ZScoreDetector::reset`, `ZScoreDetector::std_dev`, `ZScoreDetector::variance`, `ZScoreDetector::z_score`
 - `src/articulation.rs`: `ArticulatedBody`, `ArticulatedBody::add_link`, `ArticulatedBody::apply_motors`, `ArticulatedBody::body_indices`, `ArticulatedBody::dof_count`, `ArticulatedBody::forward_kinematics`, `ArticulatedBody::joints`, `ArticulatedBody::link_count`, `ArticulatedBody::new`, `ArticulatedBody::set_motor`, `FeatherstoneSolver`, `FeatherstoneSolver::new`, `FeatherstoneSolver::solve`, `FeatherstoneSolver::solve_with_mass_splitting`, `LINK_ROOT`, `Link`, `build_ragdoll`
+- `src/assign.rs`: `AssignError`, `assign_min_sq`
 - `src/atmosphere.rs`: `AtmosphereState`, `Isa1976`, `Isa1976::MAX_GEOPOTENTIAL_ALTITUDE_M`, `Isa1976::at_geometric_altitude`, `Isa1976::at_geopotential_altitude`, `Isa1976::geopotential_altitude_m`, `IsaError`
 - `src/audio_physics.rs`: `AudioConfig`, `AudioEvent`, `AudioEventType`, `AudioGenerator`, `AudioGenerator::begin_frame`, `AudioGenerator::get_events`, `AudioGenerator::new`, `AudioGenerator::process_contact`, `AudioGenerator::set_material`, `AudioMaterial`, `AudioMaterial::METAL`, `AudioMaterial::RUBBER`, `AudioMaterial::STONE`, `AudioMaterial::WOOD`, `MaterialType`, `PhysicsWorld::emit_contact_audio`
 - `src/axis_lock.rs`: `AxisLock::ANGULAR`, `AxisLock::ANGULAR_X`, `AxisLock::ANGULAR_Y`, `AxisLock::ANGULAR_Z`, `AxisLock::LINEAR`, `AxisLock::LINEAR_X`, `AxisLock::LINEAR_Y`, `AxisLock::LINEAR_Z`, `AxisLock::contains`
@@ -180,7 +181,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/gpu_sdf.rs`: `GpuDispatchConfig`, `GpuSdfBatch`, `GpuSdfBatch::add_query`, `GpuSdfBatch::clear`, `GpuSdfBatch::extract_contacts`, `GpuSdfBatch::new`, `GpuSdfBatch::num_workgroups`, `GpuSdfBatch::prepare_output`, `GpuSdfBatch::query_bytes`, `GpuSdfBatch::query_count`, `GpuSdfBatch::result_bytes_mut`, `GpuSdfContact`, `GpuSdfInstancedBatch`, `GpuSdfMultiDispatch`, `GpuSdfMultiDispatch::add_batch`, `GpuSdfMultiDispatch::new`, `GpuSdfMultiDispatch::total_dispatches`, `GpuSdfMultiDispatch::total_queries`, `SDF_EVAL_WGSL`, `batch_size`, `execute_batch_cpu`
 - `src/heatmap.rs`: `Heatmap`, `HeatmapConfig`, `PhysicsWorld::stress_heatmap`, `SliceAxis`, `generate_stress_heatmap`, `generate_temperature_heatmap`, `heatmap_to_rgba`
 - `src/heightfield.rs`: `HeightField::flat`, `HeightField::set_height`, `HeightField::signed_distance`
-- `src/holds.rs`: `Holds::holds`
+- `src/holds.rs`: `Holds::form_matched`, `Holds::holds`, `MatchError`
 - `src/hyperelastic.rs`: `HyperelasticModel`, `HyperelasticModel::natural_rubber`, `HyperelasticModel::silicone_soft`, `HyperelasticModel::tpu_soft`, `Stretch`, `Stretch::UNITY`, `Stretch::equibiaxial`, `Stretch::i1`, `Stretch::i2`, `Stretch::uniaxial`, `Stretch::volume_ratio`, `cauchy_stress`, `small_strain_moduli`, `small_strain_shear_modulus`, `strain_energy_density`, `tangent_constants`, `uniaxial_cauchy_stress`, `volumetric_modulus`
 - `src/ik_physics_bridge.rs`: `IkTarget`, `IkTarget::blended`, `IkTarget::snap`, `IkTargetSet`, `IkTargetSet::apply`, `IkTargetSet::new`, `IkTargetSet::push`
 - `src/input_log.rs`: `InputLog::from_bytes_bounded`, `InputLog::replay`, `InputLog::to_bytes`, `LogDecodeError`, `LogInput`, `TOUCH_LOG_MAX_BYTES`

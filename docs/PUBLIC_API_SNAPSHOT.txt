@@ -538,6 +538,29 @@ impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::articulatio
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::articulation::Link
 pub const alice_physics_core::articulation::LINK_ROOT: usize
 pub fn alice_physics_core::articulation::build_ragdoll(alice_physics_core::math::Vec3Fix, usize) -> (alice_physics_core::articulation::ArticulatedBody, alloc::vec::Vec<alice_physics_core::solver::RigidBody>)
+pub mod alice_physics_core::assign
+pub enum alice_physics_core::assign::AssignError
+pub alice_physics_core::assign::AssignError::LengthMismatch
+pub alice_physics_core::assign::AssignError::LengthMismatch::from: usize
+pub alice_physics_core::assign::AssignError::LengthMismatch::to: usize
+pub alice_physics_core::assign::AssignError::Overflow
+impl core::clone::Clone for alice_physics_core::assign::AssignError
+pub fn alice_physics_core::assign::AssignError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::assign::AssignError
+impl core::cmp::PartialEq for alice_physics_core::assign::AssignError
+pub fn alice_physics_core::assign::AssignError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::assign::AssignError
+pub fn alice_physics_core::assign::AssignError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::assign::AssignError
+impl core::marker::StructuralPartialEq for alice_physics_core::assign::AssignError
+impl core::marker::Freeze for alice_physics_core::assign::AssignError
+impl core::marker::Send for alice_physics_core::assign::AssignError
+impl core::marker::Sync for alice_physics_core::assign::AssignError
+impl core::marker::Unpin for alice_physics_core::assign::AssignError
+impl core::marker::UnsafeUnpin for alice_physics_core::assign::AssignError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::assign::AssignError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::assign::AssignError
+pub fn alice_physics_core::assign::assign_min_sq(&[alice_physics_core::math::Vec3Fix], &[alice_physics_core::math::Vec3Fix]) -> core::result::Result<alloc::vec::Vec<usize>, alice_physics_core::assign::AssignError>
 pub mod alice_physics_core::atmosphere
 pub enum alice_physics_core::atmosphere::IsaError
 pub alice_physics_core::atmosphere::IsaError::AltitudeOutOfRange
@@ -5875,9 +5898,29 @@ impl core::marker::Unpin for alice_physics_core::holds::HoldError
 impl core::marker::UnsafeUnpin for alice_physics_core::holds::HoldError
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::holds::HoldError
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::holds::HoldError
+pub enum alice_physics_core::holds::MatchError
+pub alice_physics_core::holds::MatchError::Assign(alice_physics_core::assign::AssignError)
+pub alice_physics_core::holds::MatchError::Hold(alice_physics_core::holds::HoldError)
+impl core::clone::Clone for alice_physics_core::holds::MatchError
+pub fn alice_physics_core::holds::MatchError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::holds::MatchError
+impl core::cmp::PartialEq for alice_physics_core::holds::MatchError
+pub fn alice_physics_core::holds::MatchError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::holds::MatchError
+pub fn alice_physics_core::holds::MatchError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::holds::MatchError
+impl core::marker::StructuralPartialEq for alice_physics_core::holds::MatchError
+impl core::marker::Freeze for alice_physics_core::holds::MatchError
+impl core::marker::Send for alice_physics_core::holds::MatchError
+impl core::marker::Sync for alice_physics_core::holds::MatchError
+impl core::marker::Unpin for alice_physics_core::holds::MatchError
+impl core::marker::UnsafeUnpin for alice_physics_core::holds::MatchError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::holds::MatchError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::holds::MatchError
 pub struct alice_physics_core::holds::Holds
 impl alice_physics_core::holds::Holds
 pub fn alice_physics_core::holds::Holds::form(&self, &mut alice_physics_core::solver::PhysicsWorld, &[usize], &[alice_physics_core::math::Vec3Fix], alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::holds::HoldError>
+pub fn alice_physics_core::holds::Holds::form_matched(&self, &mut alice_physics_core::solver::PhysicsWorld, &[usize], &[alice_physics_core::math::Vec3Fix], alice_physics_core::math::Fix128) -> core::result::Result<alloc::vec::Vec<usize>, alice_physics_core::holds::MatchError>
 pub fn alice_physics_core::holds::Holds::hold(&self, &mut alice_physics_core::solver::PhysicsWorld, usize, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::holds::HoldError>
 pub fn alice_physics_core::holds::Holds::holds(&self, &alice_physics_core::solver::PhysicsWorld, usize) -> bool
 pub fn alice_physics_core::holds::Holds::move_to(&self, &mut alice_physics_core::solver::PhysicsWorld, usize, alice_physics_core::math::Vec3Fix) -> core::result::Result<(), alice_physics_core::holds::HoldError>
