@@ -6,16 +6,16 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6621 |
-| 🔴 Red by design | 76 |
+| 🟢 Not ignored (run by CI) | 6624 |
+| 🔴 Red by design | 74 |
 | ⏱ Gated (runtime / diagnostic / manual) | 42 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6739** |
+| **Total** | **6740** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (76)
+## 🔴 Red by design (74)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -28,7 +28,6 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `a_face_one_cell_wide_is_still_a_face` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets reduces the bottom of a one-cell-wide column to a single vertex (0.0125 ×…
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
-- `a_solid_ball_slides_then_rolls_at_five_sevenths_of_its_launch_speed` (indep_contact_restitution_friction.rs) — src gap: contact friction is translational only, a solid ball gets no spin and never rolls
 - `adaptive_toi_substeps_bounds_euclidean_travel_per_substep` (audit_ccd.rs) — known defect: AUD-A-S2W2-014: adaptive_toi_substeps sizes sub-steps from the L-infinity speed, so a body movin…
 - `buoyancy_field_holds_a_body_at_its_equilibrium_depth` (analytic_external_force_substep.rs) — src gap: the buoyancy field is a frame-head impulse while gravity is per substep, so a floating body at equili…
 - `capsule_bottom_does_not_sink_into_a_static_body_it_lands_on` (audit_character.rs) — known defect: AUD-A-S3W3-009: sweep_against_bodies casts a point-sphere from the capsule centre, so landing on…
@@ -95,7 +94,6 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `values_that_fill_the_window_are_not_anomalous_when_mad_is_zero` (audit_anomaly.rs) — known defect: AUD-A-S4W1-013: MAD = 0 branch flags 10.5 (40 of 100 window samples) as anomalous with score +in…
 - `vec3_normalize_small_nonzero_vectors` (audit_math.rs) — known defect: AUD-A-S1W5-022: Vec3Fix::normalize / try_normalize / normalize_with_length treat any vector with…
 - `world_hover_holds_altitude` (analytic_rotor.rs) — src gap: frame 先頭の外力 impulse と substep 重力の splitting (world 側に substep 内で外力を掛ける経路が無い)
-- `world_reaction_torque_spin_rate_matches_free_rotation` (analytic_rotor.rs) — src gap: 回転の積分で角速度が substep ごとに ω ← (2/h) sin(ωh/2) と目減りする (率 ω³h/24、h は substep 幅)
 
 ## 📌 Pins: tests that turn red when a known defect is fixed (1)
 
@@ -182,7 +180,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `what_a_step_costs_on_a_logo_sized_block` (deformable_step_cost.rs) — a measurement, not a check
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6621)
+## 🟢 Not ignored (6624)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -491,6 +489,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_quadratic_hyperelastic.rs` | 9 |
 | `analytic_ragdoll_wiring.rs` | 9 |
 | `analytic_rans_wall_function.rs` | 9 |
+| `analytic_rotor.rs` | 9 |
 | `analytic_static_contact_response.rs` | 9 |
 | `analytic_structural_creep_per_material.rs` | 9 |
 | `analytic_thermoplastic_softening.rs` | 9 |
@@ -520,7 +519,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_netcode_prediction.rs` | 8 |
 | `analytic_pressure_distributed.rs` | 8 |
 | `analytic_print_orientation_wiring.rs` | 8 |
-| `analytic_rotor.rs` | 8 |
 | `analytic_sdf_generation_wake.rs` | 8 |
 | `analytic_step_multigrid.rs` | 8 |
 | `analytic_tgs_joints_in_substep.rs` | 8 |
@@ -576,6 +574,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_query_box_range.rs` | 6 |
 | `analytic_sdf_distance_query.rs` | 6 |
 | `analytic_sleep_by_time.rs` | 6 |
+| `analytic_sleep_skip_contact_memory.rs` | 6 |
 | `analytic_support_volume_wiring.rs` | 6 |
 | `analytic_thermoelastic.rs` | 6 |
 | `analytic_thermoelastic_channel.rs` | 6 |
@@ -608,7 +607,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_math_ln.rs` | 5 |
 | `analytic_quadratic_mesh_edges_wiring.rs` | 5 |
 | `analytic_shaped_sphere_contacts.rs` | 5 |
-| `analytic_sleep_skip_contact_memory.rs` | 5 |
 | `analytic_solver_tgs_dispatch_wiring.rs` | 5 |
 | `analytic_state_rollback_contact_memory.rs` | 5 |
 | `analytic_state_rollback_outside_writes.rs` | 5 |
@@ -627,6 +625,7 @@ Per-file counts (the test names are in `tests/`):
 | `engineering_oracles.rs` | 5 |
 | `faulted_world_refuses_changes.rs` | 5 |
 | `fix128_product_rounding.rs` | 5 |
+| `indep_contact_restitution_friction.rs` | 5 |
 | `indep_world_try_step_faults.rs` | 5 |
 | `maxwell_fdtd_state.rs` | 5 |
 | `mms_linear_elastic.rs` | 5 |
@@ -656,7 +655,6 @@ Per-file counts (the test names are in `tests/`):
 | `determinism_golden_coverage.rs` | 4 |
 | `determinism_physics2d_step_digest.rs` | 4 |
 | `determinism_zero_tie.rs` | 4 |
-| `indep_contact_restitution_friction.rs` | 4 |
 | `indep_shaped_sphere_rest_heights.rs` | 4 |
 | `law_g7_boundaries.rs` | 4 |
 | `locking_p1.rs` | 4 |
