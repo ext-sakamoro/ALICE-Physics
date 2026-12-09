@@ -62,6 +62,9 @@ use alice_physics::articulation::ArticulatedBody as _;
 use alice_physics::articulation::FeatherstoneSolver as _;
 use alice_physics::articulation::Link as _;
 use alice_physics::articulation::LINK_ROOT as _;
+use alice_physics::assign as _;
+use alice_physics::assign::assign_min_sq as _;
+use alice_physics::assign::AssignError as _;
 use alice_physics::atmosphere as _;
 use alice_physics::atmosphere::AtmosphereState as _;
 use alice_physics::atmosphere::Isa1976 as _;
@@ -524,6 +527,7 @@ use alice_physics::heightfield::HeightField as _;
 use alice_physics::holds as _;
 use alice_physics::holds::HoldError as _;
 use alice_physics::holds::Holds as _;
+use alice_physics::holds::MatchError as _;
 use alice_physics::hyperelastic as _;
 use alice_physics::hyperelastic::cauchy_stress as _;
 use alice_physics::hyperelastic::small_strain_moduli as _;
@@ -2044,7 +2048,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2026 paths, checked at compile time
+    // 2030 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
