@@ -7,6 +7,8 @@ on: its mutants change nothing and every one is reported missed. And `-- --lib`
 runs only the unit tests, so the integration oracles in tests/ never see the
 mutants. This script reads the diff and prints, as JSON:
 
+  * a test file with a line `// mutants: covers <module>[, <module>]` is selected
+    whenever that module changes (reason "covers"), whatever the use limit;
   * `features`: the features to add so every changed module compiles (taken
     from the `cfg` attributes on the `mod` declarations on the way from
     src/lib.rs to the file, from the `cfg` attributes of every node (item,
@@ -35,7 +37,10 @@ mutants. This script reads the diff and prints, as JSON:
     mutant of it changes nothing and would read missed; the lines are turned
     into context lines in the diff written to `--out` (no mutant is made there)
     and listed by file, line count and cfg, so the run reports them as not
-    exercised instead of missed.
+    exercised instead of missed. The same holds for an item whose cfg needs a
+    feature off that this job turns on (`#[cfg(not(feature = "parallel"))]` in
+    the job built with `parallel`); an item's own feature is not turned on when
+    another changed item needs it off, so the job without it tests that side.
 
 The spans and attributes come from a Rust parser (`syn`, scripts/cfg-items), not
 from a line scanner: an item header that spans several lines (a long signature,
@@ -235,6 +240,36 @@ def features_for(cfg: str) -> tuple[list[str], bool]:
     return sorted(n for n in r[0] if n != "std"), True
 
 
+def _eval(node, on: set[str]) -> bool:
+    """`node` evaluated on the host test run with exactly the features `on` (plus `std`, a default feature)."""
+    if node[0] == "pred":
+        _, name, value = node
+        if name == "feature":
+            return value == "std" or value in on
+        return (name, value) not in HOST_FALSE
+    op, kids = node
+    if op == "not":
+        return not _eval(kids[0], on)
+    if op == "all":
+        return all(_eval(k, on) for k in kids)
+    return any(_eval(k, on) for k in kids)
+
+
+def compiled_with(cfg: str, on: set[str]) -> bool:
+    """Whether a node under `cfg` is compiled by a host test run with the features `on`."""
+    if not cfg.strip():
+        return True
+    return features_for(cfg)[1] and _eval(parse_cfg(f"all({cfg})"), on)
+
+
+def features_off(cfg: str) -> set[str]:
+    """The features that must be off for `cfg` to hold (`not(feature = "parallel")`), empty when it cannot."""
+    if not cfg.strip():
+        return set()
+    r = _solve(parse_cfg(f"all({cfg})"), True)
+    return set() if r is None else r[1]
+
+
 def required_features(cargo_toml: str) -> dict[str, list[str]]:
     """`{test name: required-features}` from the `[[test]]` tables of Cargo.toml."""
     out: dict[str, list[str]] = {}
@@ -383,6 +418,16 @@ def test_fns(text: str) -> list[tuple[str, bool, bool]]:
     return out
 
 
+COVERS_RE = re.compile(r"^\s*//[/!]?\s*mutants:\s*covers\s+([A-Za-z_][\w ,]*?)\s*$", re.M)
+
+
+def covered_modules(text: str) -> set[str]:
+    """The modules a test file says it covers (`// mutants: covers solver, islands`): the file runs whenever
+    one of them changes, also when more files than the use limit name that module (the change in a module
+    named by hundreds of files is then still tested by the files written for it)."""
+    return {m.strip() for line in COVERS_RE.findall(text) for m in line.split(",") if m.strip()}
+
+
 def fast_subset(texts: dict[str, str]) -> tuple[list[str], dict[str, list[int]]]:
     """(tests to skip, `{target: [marked, all]}`) for the selected test files
     `{target: text}`. A skip is an exact name for every test binary of the run, so
@@ -461,13 +506,16 @@ def item_gates(spans: list[Span], lines: list[int]) -> list[str]:
     return found
 
 
-def unbuildable_lines(spans: list[Span], lines: list[int]) -> dict[str, list[int]]:
+def unbuildable_lines(spans: list[Span], lines: list[int], on: set[str] | None = None) -> dict[str, list[int]]:
     """`{cfg: [changed lines]}` for the changed lines inside a node whose cfg cannot
     hold on the host test run (every such node counts, nested or not, and of any
-    kind: an item, a `mod` declaration, or a file's own `#![cfg(...)]`)."""
+    kind: an item, a `mod` declaration, or a file's own `#![cfg(...)]`). With `on`,
+    also a node whose cfg does not hold with exactly those features: the run's own
+    features turn it off (`#[cfg(not(feature = "parallel"))]` in a job built with
+    `parallel`), so it is not compiled there either."""
     out: dict[str, list[int]] = {}
     for s in spans:
-        if not features_for(s.cfg)[1]:
+        if not features_for(s.cfg)[1] or (on is not None and not compiled_with(s.cfg, on)):
             hit = [n for n in lines if s.start <= n <= s.end]
             if hit:
                 out.setdefault(s.cfg, []).extend(hit)
@@ -547,6 +595,14 @@ def plan(diff: str, base_features: list[str], root: Path = ROOT) -> dict:
     seen_modules: set[str] = set()
     kept, skipped = [], []
     not_exercised: list[dict] = []
+    # A feature a changed node turns on (`#[cfg(feature = "parallel")] fn`) is optional: it is not added when
+    # another changed node needs it off (`#[cfg(not(feature = "parallel"))]`). Adding it would compile that node
+    # out of this job, and its mutants would read missed; left off, the job tests the `not` side and the
+    # `feature` side is not exercised here (the job whose matrix features hold it tests that side). Features of
+    # the matrix entry, of the module path and of the selected tests are not optional.
+    optional: set[str] = set()
+    off_needed: set[str] = set()
+    planned: list[tuple[int, str, list[Span], list[int]]] = []
     for path, text in split_diff(diff):
         path = path.replace("\\", "/")  # a diff written on Windows by another tool
         if path.startswith("tests/"):
@@ -564,7 +620,8 @@ def plan(diff: str, base_features: list[str], root: Path = ROOT) -> dict:
                 for cfg in item_gates(cfg_spans(source), changed_lines(text)):
                     item_feats, item_buildable = features_for(cfg)
                     if item_buildable:
-                        features.update(item_feats)
+                        optional.update(item_feats)
+                        off_needed |= features_off(cfg)
             kept.append(text)
             continue
         feats, buildable = features_for(" , ".join(module_path_gates(path, root)))
@@ -579,16 +636,16 @@ def plan(diff: str, base_features: list[str], root: Path = ROOT) -> dict:
             for cfg in item_gates(spans, lines):
                 item_feats, item_buildable = features_for(cfg)
                 if item_buildable:
-                    features.update(item_feats)
-            dropped = unbuildable_lines(spans, lines)
-            for cfg, hit in sorted(dropped.items()):
-                not_exercised.append({"file": path, "lines": len(set(hit)), "cfg": cfg})
-            text = neutralise(text, {n for hit in dropped.values() for n in hit})
+                    optional.update(item_feats)
+                    off_needed |= features_off(cfg)
+            planned.append((len(kept), path, spans, lines))
         kept.append(text)
         token = re.compile(rf"(^|_){re.escape(module)}(_|$)")
         for t in test_names:
             if token.search(t):
                 select(t, "name")
+            elif module in covered_modules(text_of(t)):
+                select(t, "covers")
         if module in seen_modules:
             continue
         seen_modules.add(module)
@@ -605,6 +662,13 @@ def plan(diff: str, base_features: list[str], root: Path = ROOT) -> dict:
         else:
             for t in mine:
                 select(t, "uses")
+    features |= optional - off_needed
+    on = {f for f in features if f}
+    for at, path, spans, lines in planned:
+        dropped = unbuildable_lines(spans, lines, on)
+        for cfg, hit in sorted(dropped.items()):
+            not_exercised.append({"file": path, "lines": len(set(hit)), "cfg": cfg})
+        kept[at] = neutralise(kept[at], {n for hit in dropped.values() for n in hit})
     if unread and seen_modules:
         not_selected.append({"unread_reexports": len(unread), "example": unread[0][:80]})
     skip, fast = fast_subset({t: text_of(t) for t in tests})
@@ -664,10 +728,10 @@ def main(argv: list[str] | None = None) -> int:
                 f.write(f"- not exercised by this job: {n['file']}: {n['lines']} changed line(s) under "
                         f"#[cfg({n['cfg']})]\n")
             total = sum(n["lines"] for n in p["not_exercised"])
-            f.write(f"- not exercised (host-unbuildable cfg): {total} changed line(s)\n")
+            f.write(f"- not exercised (cfg not compiled in this job): {total} changed line(s)\n")
     for n in p["not_exercised"]:
         print(f"note: {n['file']}: {n['lines']} changed line(s) under #[cfg({n['cfg']})] are not compiled "
-              "on the host test run; not exercised by this job (not mutated)", file=sys.stderr)
+              "in this job's host test run; not exercised by this job (not mutated)", file=sys.stderr)
     return 0
 
 

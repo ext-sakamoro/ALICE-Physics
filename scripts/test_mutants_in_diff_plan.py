@@ -191,7 +191,66 @@ pub fn magnet_force_at(x: u8) -> u8 {
             mp.ROOT = old
         self.assertEqual(summary.read_text(encoding="utf-8").splitlines(), [
             '- not exercised by this job: src/geom.rs: 1 changed line(s) under #[cfg(feature = "wasm")]',
-            "- not exercised (host-unbuildable cfg): 1 changed line(s)"])
+            "- not exercised (cfg not compiled in this job): 1 changed line(s)"])
+
+    # the two sides of one function, as src/solver.rs writes detect_sdf_contacts
+    BOTH_SIDES = """\
+pub fn plain() -> u8 {
+    1
+}
+
+#[cfg(feature = "parallel")]
+pub fn detect(x: u8) -> u8 {
+    x + 1
+}
+
+#[cfg(not(feature = "parallel"))]
+pub fn detect(x: u8) -> u8 {
+    x + 2
+}
+"""
+
+    def both_sides(self, *lines: int) -> str:
+        return "".join(f"diff --git a/src/geom.rs b/src/geom.rs\n--- a/src/geom.rs\n+++ b/src/geom.rs\n"
+                       f"@@ -{n} +{n} @@\n-old\n+new\n" for n in lines[:1]) + "".join(
+            f"@@ -{n} +{n} @@\n-old\n+new\n" for n in lines[1:])
+
+    def plan_both(self, lines, base=()):
+        (self.root / "src/geom.rs").write_text(self.BOTH_SIDES, encoding="utf-8")
+        return mp.plan(self.both_sides(*lines), list(base), self.root)
+
+    def test_a_changed_not_feature_fn_keeps_the_other_side_s_feature_off_in_the_default_job(self):
+        # line 8 is the parallel side, line 13 the not(parallel) side (12-08 nightly: the default job turned
+        # parallel on for line 8, compiled line 13 out, and its two mutants read missed)
+        p = self.plan_both([8, 13])
+        self.assertEqual(p["features"], [])
+        self.assertEqual(mp.changed_lines(p["diff"]), [13])
+        self.assertEqual(p["not_exercised"], [{"file": "src/geom.rs", "lines": 1, "cfg": 'feature = "parallel"'}])
+
+    def test_the_job_built_with_the_feature_tests_its_side_and_reports_the_not_side(self):
+        p = self.plan_both([8, 13], base=["parallel"])
+        self.assertEqual(p["features"], ["parallel"])
+        self.assertEqual(mp.changed_lines(p["diff"]), [8])
+        self.assertEqual([(n["file"], n["lines"], n["cfg"].replace(" ", "")) for n in p["not_exercised"]],
+                         [("src/geom.rs", 1, 'not(feature="parallel")')])
+
+    def test_with_only_the_feature_side_changed_the_feature_is_still_turned_on(self):
+        p = self.plan_both([8])
+        self.assertEqual(p["features"], ["parallel"])
+        self.assertEqual((mp.changed_lines(p["diff"]), p["not_exercised"]), ([8], []))
+
+    def test_a_not_side_change_alone_runs_without_the_feature(self):
+        p = self.plan_both([13])
+        self.assertEqual((p["features"], mp.changed_lines(p["diff"]), p["not_exercised"]), ([], [13], []))
+
+    def test_a_feature_a_selected_test_requires_wins_and_the_not_side_is_reported(self):
+        (self.root / "Cargo.toml").write_text(CARGO + '\n[[test]]\nname = "audit_geom"\n'
+                                              'required-features = ["parallel"]\n', encoding="utf-8")
+        (self.root / "tests/audit_geom.rs").write_text("", encoding="utf-8")
+        p = self.plan_both([8, 13])
+        self.assertEqual(p["features"], ["parallel"])
+        self.assertEqual(mp.changed_lines(p["diff"]), [8])
+        self.assertEqual(p["not_exercised"][0]["cfg"].replace(" ", ""), 'not(feature="parallel")')
 
     def test_a_file_with_only_host_unbuildable_changes_keeps_no_changed_line(self):
         (self.root / "src/geom.rs").write_text(self.WASM_FN, encoding="utf-8")
@@ -488,6 +547,26 @@ class Selection(unittest.TestCase):
         # by name and by the diff still
         self.assertEqual(p["tests"], ["analytic_self_contact", "audit_cloth"])
 
+    def test_a_file_that_says_it_covers_the_module_runs_past_the_use_limit(self):
+        # 12-08 nightly: tests/sleep_skip.rs, the oracle of the park replay in src/solver.rs, was not run
+        # because more than the limit of files name the solver
+        self.write("park_cases", "//! mutants: covers rope, cloth\nuse x_core::cloth::Cloth;\n#[test]\nfn p() {}\n")
+        self.write("wrong_module", "// mutants: covers clothing\n#[test]\nfn w() {}\n")
+        self.write("prose", "// this file covers cloth, as `mutants: covers cloth` would say\n#[test]\nfn q() {}\n")
+        for n in range(mp.USE_LIMIT + 1):
+            self.write(f"user_{n}", "use x_core::cloth::Cloth;\n#[test]\nfn u() {}\n")
+        p = self.plan("src/cloth.rs")
+        self.assertEqual(p["why"]["park_cases"], ["covers"])
+        self.assertEqual(sorted(p["tests"]), ["audit_cloth", "park_cases"])
+        self.assertTrue(any(n.get("module") == "cloth" for n in p["not_selected"]))
+        # without the change of a covered module it does not run
+        self.assertNotIn("park_cases", self.plan("src/math.rs")["tests"])
+
+    def test_covered_modules_reads_line_and_doc_comments(self):
+        self.assertEqual(mp.covered_modules("//! mutants: covers solver\n"), {"solver"})
+        self.assertEqual(mp.covered_modules("  // mutants: covers solver, islands\n"), {"solver", "islands"})
+        self.assertEqual(mp.covered_modules("let s = \"mutants: covers solver\";\n"), set())
+
     def test_exactly_the_limit_still_runs_them(self):
         for k in range(mp.USE_LIMIT - 2):
             self.write(f"user_{k}", "use x_core::cloth::Cloth;\n#[test]\nfn u%d() {}\n" % k)
@@ -638,6 +717,15 @@ class Cfg(unittest.TestCase):
 
     def test_a_wasm_target_is_unbuildable(self):
         self.assertEqual(mp.features_for('all (target_arch = "wasm32" , feature = "a")'), ([], False))
+
+    def test_compiled_with_evaluates_against_the_job_s_features(self):
+        self.assertTrue(mp.compiled_with('not(feature = "parallel")', set()))
+        self.assertFalse(mp.compiled_with('not(feature = "parallel")', {"parallel"}))
+        self.assertTrue(mp.compiled_with('feature = "std"', set()))
+        self.assertFalse(mp.compiled_with('feature = "wasm"', {"wasm"}))
+        self.assertTrue(mp.compiled_with('any(feature = "a", feature = "b")', {"b"}))
+        self.assertEqual(mp.features_off('all(feature = "simd", not(feature = "parallel"))'), {"parallel"})
+        self.assertEqual(mp.features_off('feature = "wasm"'), set())
 
     def test_several_cfgs_joined_must_all_hold(self):
         self.assertEqual(mp.features_for('feature = "a" , feature = "b"'), (["a", "b"], True))

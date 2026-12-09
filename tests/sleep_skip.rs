@@ -21,6 +21,8 @@
 //!    moves drags a sleeping body awake; a force field or an impulse on a
 //!    sleeping body does *not* wake it (its velocity is reset at the next step)
 //!    unless `wake_body` is called; `wake_body` wakes it.
+//!
+//! mutants: covers solver
 
 use alice_physics_core::force::{ForceField, ForceFieldInstance};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
