@@ -860,3 +860,104 @@ fn a_static_collider_records_its_own_frame() {
     }
     assert!(compared > 0, "compared nothing");
 }
+
+// ---------------------------------------------------------------------------
+// The width of the speculative margin
+// ---------------------------------------------------------------------------
+
+/// One substep of `h = 1/8` with the sphere's centre `gap + 1/2` above the
+/// plane at the predicted pose: `Some(depth)` of the single record, `None`
+/// when nothing is recorded.
+fn margin_record(mut w: PhysicsWorld, body: usize) -> Option<f64> {
+    w.step(r(1, 8));
+    let got = w.last_step_sdf_contacts();
+    assert!(got.len() <= 1, "one body, one collider: {got:?}");
+    got.first().map(|c| {
+        assert_eq!(c.body_index, body);
+        c.depth.to_f64()
+    })
+}
+
+/// Static plane `y = 0`, gravity `−8`, `h = 1/8`. The sphere (radius `1/2`)
+/// slides along `x` at 4 m/s and spins at 2 rad/s, so at the predicted pose
+/// (`y − 8 h²`) its margin is `(|v| + |ω| R) h + |g| h² = (4 + 1)/8 + 1/8 =
+/// 3/4`. `y0` is chosen so that the predicted gap is the margin times `f`.
+fn sliding_spinning(f: f64) -> (PhysicsWorld, f64) {
+    let (h, g, rad, m) = (0.125, 8.0, 0.5, 0.75);
+    let gap = m * f;
+    let y0 = rad + gap + g * h * h;
+    let mut w = PhysicsWorld::new(config(1, -8));
+    w.set_sdf_collision_radius(r(1, 2));
+    w.add_sdf_collider(SdfCollider::new_static(
+        Box::new(plane([0.0, 1.0, 0.0])),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    ));
+    let mut b = RigidBody::new_dynamic(v3(0.0, y0, 0.0), Fix128::ONE);
+    b.velocity = v3(4.0, 0.0, 0.0);
+    b.angular_velocity = v3(0.0, 2.0, 0.0);
+    w.add_body(b);
+    (w, gap)
+}
+
+/// A plane carried by a body at `x = 4` that moves at 1 m/s along `x` and
+/// spins at 2 rad/s about `y` (the plane `y = 0` of the carrier stays the
+/// plane `y = 0`), no gravity, `h = 1/8`. The sphere sits 3 m off in `z` and
+/// moves with the carrier, so the relative velocity is 0 and the margin is
+/// the carried term alone, `|ω_c| (|x − x_c| + R) h` with
+/// `|x − x_c| = √(9 + y0²)` at the predicted pose. `y0` solves
+/// `y0 − R = f · margin(y0)` (a contraction, iterated to f64 precision).
+fn carried(f: f64) -> (PhysicsWorld, f64) {
+    let (h, wc, rad) = (0.125, 2.0, 0.5);
+    let margin = |y: f64| wc * ((9.0 + y * y).sqrt() + rad) * h;
+    let mut y0 = 1.0;
+    for _ in 0..200 {
+        y0 = rad + f * margin(y0);
+    }
+    let gap = y0 - rad;
+    assert!((gap - f * margin(y0)).abs() < 1e-12);
+    let mut w = PhysicsWorld::new(config(1, 0));
+    w.set_sdf_collision_radius(r(1, 2));
+    let mut c = RigidBody::new_dynamic(v3(4.0, 0.0, 0.0), Fix128::ONE);
+    c.velocity = v3(1.0, 0.0, 0.0);
+    c.angular_velocity = v3(0.0, 2.0, 0.0);
+    let c = w.add_body(c);
+    let mut b = RigidBody::new_dynamic(v3(4.0, y0, 3.0), Fix128::ONE);
+    b.velocity = v3(1.0, 0.0, 0.0);
+    w.add_body(b);
+    w.add_sdf_collider(SdfCollider::new_dynamic(
+        Box::new(plane([0.0, 1.0, 0.0])),
+        c,
+    ));
+    (w, gap)
+}
+
+/// The margin is exactly `(|v − v_c| + |ω| R + |ω_c| (|x − x_c| + R)) h +
+/// |g| h²`: a gap of 15/16 of it is recorded (depth `−gap`), a gap of 17/16
+/// of it is not, for each term. A margin off by more than 1/16 in either
+/// direction flips one of the two.
+#[test]
+fn the_speculative_margin_has_the_closed_form_width() {
+    let mut compared = 0;
+    for (name, scene, body) in [
+        (
+            "sliding, spinning",
+            sliding_spinning as fn(f64) -> (PhysicsWorld, f64),
+            0usize,
+        ),
+        ("carried", carried, 1),
+    ] {
+        let (w, gap) = scene(15.0 / 16.0);
+        let depth = margin_record(w, body)
+            .unwrap_or_else(|| panic!("{name}: a gap of 15/16 of the margin is not recorded"));
+        assert!(close(depth, -gap), "{name}: depth {depth} vs {}", -gap);
+        let (w, _) = scene(17.0 / 16.0);
+        assert_eq!(
+            margin_record(w, body),
+            None,
+            "{name}: a gap of 17/16 of the margin is recorded"
+        );
+        compared += 2;
+    }
+    assert_eq!(compared, 4);
+}

@@ -2135,9 +2135,9 @@ fn sdf_contact_within(
 /// `|v − v_c| + |ω| R + |ω_c| (|x − x_c| + R)` (`R` the body's bounding radius,
 /// `v_c`, `ω_c`, `x_c` the motion and position of the body carrying the field,
 /// none for a static field), so a point the margin leaves out cannot reach the
-/// field within `h`; gravity adds at most `|g| h²`.
-#[cfg(feature = "std")]
-fn sdf_speculative_margin(
+/// field within `h`; gravity adds at most `|g| h²`. With no carrier it is the
+/// margin against a static collider, `(|v| + |ω| R) h + |g| h²`.
+fn speculative_margin(
     body: &RigidBody,
     radius: Fix128,
     carrier: Option<(Vec3Fix, Vec3Fix, Vec3Fix)>,
@@ -2153,6 +2153,51 @@ fn sdf_speculative_margin(
     };
     (v_rel.length() + body.angular_velocity.length() * radius + carried) * h
         + gravity.length() * h * h
+}
+
+/// The margin the contact detection keeps for `body` in a substep of width
+/// `h`: [`speculative_margin`] while `config.speculative_contacts` is on, else
+/// zero. Every detection pass and the parked bodies' replay (`park_replay_of`)
+/// take it from here, so a replayed contact is found with the margin an awake
+/// body's detection uses.
+fn contact_margin(
+    config: &PhysicsConfig,
+    body: &RigidBody,
+    radius: Fix128,
+    carrier: Option<(Vec3Fix, Vec3Fix, Vec3Fix)>,
+    h: Fix128,
+) -> Fix128 {
+    if config.speculative_contacts {
+        speculative_margin(body, radius, carrier, config.gravity, h)
+    } else {
+        Fix128::ZERO
+    }
+}
+
+/// The record of an SDF contact of body `body_index` against collider
+/// `collider_index` found in `substep`, as the detection logs it and the
+/// parked bodies' replay repeats it.
+#[cfg(feature = "std")]
+fn sdf_contact_record(
+    body_index: usize,
+    collider_index: usize,
+    body: &RigidBody,
+    contact: &crate::collider::Contact,
+    substep: usize,
+    sdf: &crate::sdf_collider::SdfCollider,
+) -> crate::sdf_collider::SdfContact {
+    crate::sdf_collider::SdfContact {
+        body_index,
+        collider_index,
+        point: contact.point_b,
+        normal: contact.normal,
+        depth: contact.depth,
+        approach_speed: -body.velocity.dot(contact.normal),
+        substep,
+        collider_position: sdf.position,
+        collider_rotation: sdf.rotation,
+        collider_scale: sdf.scale,
+    }
 }
 
 /// One substep of a free dynamic body's linear motion, exactly as
@@ -5090,34 +5135,21 @@ impl PhysicsWorld {
                     .bodies
                     .get(sdf.body_index)
                     .map(|c| (c.position, c.velocity, c.angular_velocity));
-                let margin = if self.config.speculative_contacts {
-                    sdf_speculative_margin(body, radius, carrier, self.config.gravity, h)
-                } else {
-                    Fix128::ZERO
-                };
+                let margin = contact_margin(&self.config, body, radius, carrier, h);
                 if let Some(contact) = sdf_contact_within(collider, body, radius, sdf, margin) {
-                    out.sdf.push(crate::sdf_collider::SdfContact {
-                        body_index: i,
+                    out.sdf.push(sdf_contact_record(
+                        i,
                         collider_index,
-                        point: contact.point_b,
-                        normal: contact.normal,
-                        depth: contact.depth,
-                        approach_speed: -body.velocity.dot(contact.normal),
-                        substep: 0,
-                        collider_position: sdf.position,
-                        collider_rotation: sdf.rotation,
-                        collider_scale: sdf.scale,
-                    });
+                        body,
+                        &contact,
+                        0,
+                        sdf,
+                    ));
                 }
             }
         }
         if !self.static_colliders.is_empty() {
-            let margin = if self.config.speculative_contacts {
-                (body.velocity.length() + body.angular_velocity.length() * radius) * h
-                    + self.config.gravity.length() * h * h
-            } else {
-                Fix128::ZERO
-            };
+            let margin = contact_margin(&self.config, body, radius, None, h);
             for (collider_index, points) in self.static_points(i, radius, margin) {
                 for (_, feature) in points {
                     out.static_points.push((collider_index, feature));
@@ -7908,20 +7940,16 @@ impl PhysicsWorld {
             let manifold = shaped
                 .map(|col| {
                     let body = &self.bodies[c.body_index];
-                    let margin = if self.config.speculative_contacts {
-                        let carrier = self
-                            .bodies
-                            .get(owner)
-                            .map(|b| (b.position, b.velocity, b.angular_velocity));
-                        let radius = body_sphere_radius(
-                            &self.body_collision_radii,
-                            c.body_index,
-                            self.sdf_collision_radius,
-                        );
-                        sdf_speculative_margin(body, radius, carrier, self.config.gravity, h)
-                    } else {
-                        Fix128::ZERO
-                    };
+                    let carrier = self
+                        .bodies
+                        .get(owner)
+                        .map(|b| (b.position, b.velocity, b.angular_velocity));
+                    let radius = body_sphere_radius(
+                        &self.body_collision_radii,
+                        c.body_index,
+                        self.sdf_collision_radius,
+                    );
+                    let margin = contact_margin(&self.config, body, radius, carrier, h);
                     col.sdf_manifold(
                         body.position,
                         body.rotation,
@@ -7976,9 +8004,8 @@ impl PhysicsWorld {
         let radii = &self.body_collision_radii;
         let substep = self.sdf_contact_substep;
         // A point within the speculative margin is kept as a contact with a gap
-        // (`sdf_speculative_margin`, the rule of the static colliders).
-        let speculative = self.config.speculative_contacts;
-        let gravity = self.config.gravity;
+        // (`contact_margin`, the rule of the static colliders).
+        let config = &self.config;
         let carriers: Vec<Option<(Vec3Fix, Vec3Fix, Vec3Fix)>> = sdf_colliders
             .iter()
             .map(|sdf| {
@@ -8003,24 +8030,16 @@ impl PhysicsWorld {
                         continue;
                     }
                     let radius = body_sphere_radius(radii, idx, default_radius);
-                    let margin = if speculative {
-                        sdf_speculative_margin(body, radius, carriers[collider_index], gravity, h)
-                    } else {
-                        Fix128::ZERO
-                    };
+                    let margin = contact_margin(config, body, radius, carriers[collider_index], h);
                     if let Some(contact) = sdf_contact_within(collider, body, radius, sdf, margin) {
-                        log.push(crate::sdf_collider::SdfContact {
-                            body_index: idx,
+                        log.push(sdf_contact_record(
+                            idx,
                             collider_index,
-                            point: contact.point_b,
-                            normal: contact.normal,
-                            depth: contact.depth,
-                            approach_speed: -body.velocity.dot(contact.normal),
+                            body,
+                            &contact,
                             substep,
-                            collider_position: sdf.position,
-                            collider_rotation: sdf.rotation,
-                            collider_scale: sdf.scale,
-                        });
+                            sdf,
+                        ));
                     }
                 }
             };
@@ -8359,12 +8378,7 @@ impl PhysicsWorld {
             // the margin leaves out can reach the floor, and gravity adds at
             // most `|g| h²`; a pivot the body turns on stays a contact instead of
             // leaving the floor between substeps and landing again.
-            let margin = if self.config.speculative_contacts {
-                (body.velocity.length() + body.angular_velocity.length() * radius) * h
-                    + self.config.gravity.length() * h * h
-            } else {
-                Fix128::ZERO
-            };
+            let margin = contact_margin(&self.config, &body, radius, None, h);
             // Every collider is met at the pose the body was predicted at.
             let per_collider = self.static_points(i, radius, margin);
             // Under the position-based backend a sleeping body whose points are

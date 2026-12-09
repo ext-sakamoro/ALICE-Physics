@@ -10,6 +10,8 @@
 //! and `last_step_sdf_contacts` did not. `step_parallel` never parks, so it showed the
 //! same split against `step`. A parked body now replays what detection found for it
 //! when it was parked.
+//!
+//! mutants: covers solver
 
 #![cfg(feature = "std")]
 
@@ -188,6 +190,70 @@ fn a_gravity_change_while_parked_is_seen_by_the_replayed_contacts() {
         w.config.gravity = Vec3Fix::new(Fix128::ZERO, fx(-G / 4.0), Fix128::ZERO);
     }
     twins(&mut on, &mut off, 10, "after the gravity change");
+}
+
+/// A ball asleep on an SDF floor, either inside the speculative margin
+/// (`0.05` above, under gravity) or overlapping it (`R / 2` deep, no gravity),
+/// as a solid body or as a sensor.
+fn asleep_on_sdf(sensor: bool, overlap: bool, skip: bool) -> PhysicsWorld {
+    let mut cfg = config();
+    if overlap {
+        cfg.gravity = Vec3Fix::ZERO;
+    }
+    let mut w = PhysicsWorld::new(cfg);
+    w.set_sleep_skip(skip);
+    sdf_floor(&mut w);
+    let y = if overlap { R / 2.0 } else { R + 0.05 };
+    let b = w.add_body_with_radius(
+        RigidBody::new_dynamic(Vec3Fix::new(Fix128::ZERO, fx(y), Fix128::ZERO), Fix128::ONE)
+            .with_sensor(sensor),
+        fx(R),
+    );
+    w.islands.sleep_data[b].state = SleepState::Sleeping;
+    w.islands.sleep_data[b].idle_time = Fix128::from_int(100);
+    w
+}
+
+/// Detection never makes an SDF contact for a sensor (it passes through), so
+/// a parked sensor must not replay one: the replay of a sensor is empty, as
+/// the detection without the skip. In the margin scene a solid ball is parked
+/// while it holds a contact, so an empty log for the sensor there is the sensor
+/// rule and not a scene without contact. (A solid ball overlapping the floor is
+/// pushed out and never parked; a sensor overlapping it is parked.)
+#[test]
+fn a_parked_sensor_on_an_sdf_floor_replays_no_contact() {
+    let (mut on, mut off) = (
+        asleep_on_sdf(false, false, true),
+        asleep_on_sdf(false, false, false),
+    );
+    assert!(
+        twins(&mut on, &mut off, 10, "solid, in the margin") > 0,
+        "solid, in the margin: never parked"
+    );
+    assert!(
+        !on.last_step_sdf_contacts().is_empty(),
+        "solid, in the margin: no contact, the scene does not reach one"
+    );
+    let mut compared = 0;
+    for overlap in [false, true] {
+        let ctx = if overlap {
+            "overlapping"
+        } else {
+            "in the margin"
+        };
+        let (mut on, mut off) = (
+            asleep_on_sdf(true, overlap, true),
+            asleep_on_sdf(true, overlap, false),
+        );
+        let parked = twins(&mut on, &mut off, 10, &format!("sensor, {ctx}"));
+        assert!(parked > 0, "sensor, {ctx}: never parked");
+        assert!(
+            on.last_step_sdf_contacts().is_empty(),
+            "sensor, {ctx}: a sensor has no SDF contact"
+        );
+        compared += 1;
+    }
+    assert_eq!(compared, 2);
 }
 
 #[cfg(feature = "parallel")]
