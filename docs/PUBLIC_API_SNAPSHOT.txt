@@ -15471,7 +15471,7 @@ pub fn alice_physics_core::spatial::SpatialGrid::clear(&mut self)
 pub fn alice_physics_core::spatial::SpatialGrid::hash(&self, alice_physics_core::math::Vec3Fix) -> usize
 pub fn alice_physics_core::spatial::SpatialGrid::insert(&mut self, usize, alice_physics_core::math::Vec3Fix)
 pub fn alice_physics_core::spatial::SpatialGrid::new(alice_physics_core::math::Fix128, usize) -> Self
-pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, &mut alloc::vec::Vec<usize>)
+pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, &mut alloc::vec::Vec<usize>)
 impl core::marker::Freeze for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Send for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Sync for alice_physics_core::spatial::SpatialGrid
@@ -20122,7 +20122,7 @@ pub fn alice_physics_core::spatial::SpatialGrid::clear(&mut self)
 pub fn alice_physics_core::spatial::SpatialGrid::hash(&self, alice_physics_core::math::Vec3Fix) -> usize
 pub fn alice_physics_core::spatial::SpatialGrid::insert(&mut self, usize, alice_physics_core::math::Vec3Fix)
 pub fn alice_physics_core::spatial::SpatialGrid::new(alice_physics_core::math::Fix128, usize) -> Self
-pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, &mut alloc::vec::Vec<usize>)
+pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, &mut alloc::vec::Vec<usize>)
 impl core::marker::Freeze for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Send for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Sync for alice_physics_core::spatial::SpatialGrid
@@ -28864,7 +28864,7 @@ pub fn alice_physics_core::spatial::SpatialGrid::clear(&mut self)
 pub fn alice_physics_core::spatial::SpatialGrid::hash(&self, alice_physics_core::math::Vec3Fix) -> usize
 pub fn alice_physics_core::spatial::SpatialGrid::insert(&mut self, usize, alice_physics_core::math::Vec3Fix)
 pub fn alice_physics_core::spatial::SpatialGrid::new(alice_physics_core::math::Fix128, usize) -> Self
-pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, &mut alloc::vec::Vec<usize>)
+pub fn alice_physics_core::spatial::SpatialGrid::query_neighbors_into(&self, alice_physics_core::math::Vec3Fix, &mut alloc::vec::Vec<usize>)
 impl core::marker::Freeze for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Send for alice_physics_core::spatial::SpatialGrid
 impl core::marker::Sync for alice_physics_core::spatial::SpatialGrid

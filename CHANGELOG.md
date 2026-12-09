@@ -17,6 +17,8 @@ were introduced during that release window.
 
 ### Changed
 
+- **破壊的変更** (5.0.0 に含める) `SpatialGrid::query_neighbors_into(pos, neighbors)` は半径の引数を取らない これまでの `_radius_sq` は使われておらず、結果は常に `pos` の周り 27 cell の全 index だった (距離では絞らない) 半径で絞る呼び出し側は `|p_i − p_j|² < h²` を自分で調べる 移行: `query_neighbors_into(pos, h_sq, &mut out)` は `query_neighbors_into(pos, &mut out)` で同じ結果 coverage の COV-PART-052 を implemented+oracle にした
+- 流体 (PBF): 密度の制約の反復ごとに、λ を求める pass で半径の内側の対 (j、r²、向き、spiky の勾配) を一度だけ記録し、位置を直す pass はその対を使う これまでは 2 つの pass がそれぞれ近傍を問い合わせ、候補 (粒子 1 つあたり 27 cell で約 146、半径の内側は約 33) ごとに差と距離を計算し直していた 同じ値を同じ式で使うので結果は bit 一致 (`analytic_fluid_sdf_body` の場面、1,984 粒子、30 frame の body の力と最終の位置・速度の SHA-256 が変更前と一致、流体の試験 18 本が green) 1 frame の時間は 1.03 s から 0.68 s (x86_64、1 thread、release)
 - 試験: `polar_rotation_is_idempotent_bit_for_bit_on_general_gradients` (AUD-A-S1W5-027) の `#[ignore]` を外した Fix128 の積を最近接偶数への丸めにした変更 (1f9eb099) で通るようになっていた (親 8d524a36 で red、1f9eb099 から green、20 回中 20 回 green)
 - CI: `scripts/run_ignored.py` は ignore された試験を 1 本ずつ別の process で走らせ、時間の上限 (1800 s) を試験ごとに掛ける (名前は binary の `--list --ignored` から取り、1 本も無ければ失敗) 従来は binary ごとの上限だったので、約 20 分の `runtime:` 試験を 2 本持つ `analytic_fluid_sdf_body` は 2 本目の途中で止められていた 止められた試験・報告の前に終わった試験は試験の名前で出る `--binary` / `--skip-binary` を足し、fluid の 2 本は週次の別の job で走らせる
 - CI: 週次の変異試験 (quality-deep) は core を軸ごとに別の晩に試す (default は日曜 02:30 JST、features は水曜 00:00 JST、どちらも 6 並列) core は 1 軸 4751 個で 45 / 46 shard になり、2 軸を 1 回で試す上限 30 を超えて週次の core が試されていなかった shard を長くしても総量 (約 71-75 runner 時間) は変わらないので、1 回 1 軸 (上限 60、約 37 時間) にした 夜間の起点は全軸を測った週次 run の古い方の head 週次の他の項目 (Miri / loom / bench / ignored / coverage 等) は日曜だけ `scripts/mutants_ratchet.py --write` は試した軸の行だけを書き換える

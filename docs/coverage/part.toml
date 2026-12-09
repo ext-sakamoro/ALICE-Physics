@@ -575,10 +575,10 @@ id = "COV-PART-052"
 axis = "neighbour search and boundary"
 item = "general-purpose uniform hash grid for particle neighbours"
 source = "LAMMPS neighbor bin; Teschner 2003 spatial hashing"
-status = "partial"
+status = "implemented+oracle"
 evidence = "src/spatial.rs::SpatialGrid tests/audit_spatial.rs::query_returns_every_particle_within_one_cell_size tests/audit_spatial.rs::query_is_exactly_the_3x3x3_cell_neighbourhood"
 oracle_candidate = ""
-limitation = "src/spatial.rs::query_neighbors_into '`_radius_sq` is reserved for future distance filtering.'"
+limitation = ""
 
 [[item]]
 id = "COV-PART-053"

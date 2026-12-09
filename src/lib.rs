@@ -1402,7 +1402,7 @@ mod compile_smoke_tests {
         grid.insert(0, Vec3Fix::ZERO);
         grid.build();
         let mut neighbors = Vec::new();
-        grid.query_neighbors_into(Vec3Fix::ZERO, Fix128::ONE, &mut neighbors);
+        grid.query_neighbors_into(Vec3Fix::ZERO, &mut neighbors);
         assert!(neighbors.contains(&0));
     }
 
