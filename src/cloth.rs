@@ -1833,7 +1833,54 @@ impl Cloth {
     /// kinematically driven vertex sweeping into a free triangle must still push that
     /// triangle away; dropping them was the reason the old particle-particle pass never
     /// saw the driven boundary of a crumpling sheet.
+    ///
+    /// The pairs come from a [`CrossingGrid`] of the triangles' boxes: each vertex takes
+    /// the triangles filed under a cell of its box grown by `margin` (a superset of the
+    /// triangles whose grown box holds it), the same tests follow, and the result is sorted
+    /// into the order of the scan over every triangle and every vertex, so the list is the
+    /// same as [`Self::collect_vertex_face_candidates_all`]'s.
     fn collect_vertex_face_candidates(&self, margin: Fix128) -> Vec<(u32, u32)> {
+        #[cfg(test)]
+        if crossing_verify::force_brute() {
+            return self.collect_vertex_face_candidates_all(margin);
+        }
+        let n = self.particle_count();
+        let grid = CrossingGrid::new(&self.positions, &self.triangles, &[], Fix128::ZERO);
+        let mut out: Vec<(u32, u32)> = Vec::new();
+        for i in 0..n {
+            let p = self.positions[i];
+            for ti in grid.query(true, padded_bounds(&[p], margin), &[]) {
+                let tri = self.triangles[ti as usize];
+                if i == tri[0] || i == tri[1] || i == tri[2] {
+                    continue;
+                }
+                if self.all_pinned(&[tri[0], tri[1], tri[2], i]) {
+                    continue; // nothing in this pair can move
+                }
+                let tri_box = padded_bounds(
+                    &[
+                        self.positions[tri[0]],
+                        self.positions[tri[1]],
+                        self.positions[tri[2]],
+                    ],
+                    margin,
+                );
+                if boxes_disjoint(tri_box, (p, p)) {
+                    continue;
+                }
+                out.push((i as u32, ti));
+            }
+        }
+        out.sort_unstable_by_key(|&(i, t)| (t, i));
+        #[cfg(test)]
+        crossing_verify::same_candidates(&out, || self.collect_vertex_face_candidates_all(margin));
+        out
+    }
+
+    /// [`Self::collect_vertex_face_candidates`] by a scan over every triangle and every
+    /// vertex (the reference the grid's list is compared with).
+    #[cfg(test)]
+    fn collect_vertex_face_candidates_all(&self, margin: Fix128) -> Vec<(u32, u32)> {
         let n = self.particle_count();
         let mut out: Vec<(u32, u32)> = Vec::new();
         for (ti, tri) in self.triangles.iter().enumerate() {
@@ -1896,7 +1943,49 @@ impl Cloth {
     /// `closest_points_on_segments`, which is where "no isolated closest pair" is decided.
     /// A flat grid's row-mates are exactly that case, which is why this pass does not fire
     /// on an undeformed sheet.
+    ///
+    /// The pairs come from a [`CrossingGrid`] of the edges' boxes: each edge takes the
+    /// edges after it filed under a cell of its box grown by `margin`, ascending, and the
+    /// same tests follow, so the list is the same as
+    /// [`Self::collect_edge_edge_candidates_all`]'s, in the same order.
     fn collect_edge_edge_candidates(&self, margin: Fix128) -> Vec<[u32; 4]> {
+        #[cfg(test)]
+        if crossing_verify::force_brute() {
+            return self.collect_edge_edge_candidates_all(margin);
+        }
+        let mesh_edges = self.mesh_edges();
+        let grid = CrossingGrid::new(&self.positions, &[], &mesh_edges, Fix128::ZERO);
+        let mut out: Vec<[u32; 4]> = Vec::new();
+        for (ai, &[a0, a1]) in mesh_edges.iter().enumerate() {
+            let (a0, a1) = (a0 as usize, a1 as usize);
+            let padded = padded_bounds(&[self.positions[a0], self.positions[a1]], margin);
+            for bi in grid.query(false, padded, &[]) {
+                if bi as usize <= ai {
+                    continue;
+                }
+                let [b0, b1] = mesh_edges[bi as usize];
+                let (b0, b1) = (b0 as usize, b1 as usize);
+                if a0 == b0 || a0 == b1 || a1 == b0 || a1 == b1 {
+                    continue; // shares a vertex: distance is 0 by construction
+                }
+                if self.all_pinned(&[a0, a1, b0, b1]) {
+                    continue; // nothing in this pair can move
+                }
+                let tight = padded_bounds(&[self.positions[b0], self.positions[b1]], Fix128::ZERO);
+                if !boxes_disjoint(padded, tight) {
+                    out.push([a0 as u32, a1 as u32, b0 as u32, b1 as u32]);
+                }
+            }
+        }
+        #[cfg(test)]
+        crossing_verify::same_candidates(&out, || self.collect_edge_edge_candidates_all(margin));
+        out
+    }
+
+    /// [`Self::collect_edge_edge_candidates`] by a scan over every pair of edges (the
+    /// reference the grid's list is compared with).
+    #[cfg(test)]
+    fn collect_edge_edge_candidates_all(&self, margin: Fix128) -> Vec<[u32; 4]> {
         let edges: Vec<([usize; 2], _)> = self
             .mesh_edges()
             .iter()
@@ -9754,11 +9843,48 @@ mod crossing_grid_tests {
     }
 
     fn run(thickness: Fix128, bump: i64, frames: usize, verify: bool, brute: bool) -> (Cloth, u64) {
+        run_counted(thickness, bump, frames, verify, brute).0
+    }
+
+    /// [`run`], with the number of substep candidate lists compared as well.
+    fn run_counted(
+        thickness: Fix128,
+        bump: i64,
+        frames: usize,
+        verify: bool,
+        brute: bool,
+    ) -> ((Cloth, u64), u64) {
         crossing_verify::set(verify, brute);
         let c = crumple(thickness, bump, frames);
         let n = crossing_verify::checked();
+        let m = crossing_verify::candidates_checked();
         crossing_verify::set(false, false);
-        (c, n)
+        ((c, n), m)
+    }
+
+    /// The substep candidates (vertex-face and edge-edge) from the grid are the scan's list,
+    /// element for element and in order, on every substep of the three crumples (the
+    /// comparison runs inside each collection), and a run with the grid ends in the same
+    /// bits as one with the scan.
+    #[test]
+    fn the_substep_grid_gives_the_scans_candidate_lists() {
+        for (thickness, bump, frames) in [
+            (Fix128::from_ratio(1, 2), 1, 30),
+            (Fix128::from_ratio(5, 100), 1, 60),
+            (Fix128::from_ratio(2, 100), 2, 60),
+        ] {
+            let ((grid, _), compared) = run_counted(thickness, bump, frames, true, false);
+            assert!(
+                compared > 0,
+                "no substep candidate list was compared: the case tests nothing ({thickness:?})"
+            );
+            let ((brute, _), _) = run_counted(thickness, bump, frames, false, true);
+            assert_eq!(grid.positions, brute.positions, "positions ({thickness:?})");
+            assert_eq!(
+                grid.velocities, brute.velocities,
+                "velocities ({thickness:?})"
+            );
+        }
     }
 
     #[test]
@@ -9835,12 +9961,34 @@ pub(crate) mod crossing_verify {
         static VERIFY: Cell<bool> = const { Cell::new(false) };
         static BRUTE: Cell<bool> = const { Cell::new(false) };
         static CHECKED: Cell<u64> = const { Cell::new(0) };
+        static CANDIDATES: Cell<u64> = const { Cell::new(0) };
     }
 
     pub(crate) fn set(verify: bool, brute: bool) {
         VERIFY.with(|c| c.set(verify));
         BRUTE.with(|c| c.set(brute));
         CHECKED.with(|c| c.set(0));
+        CANDIDATES.with(|c| c.set(0));
+    }
+
+    /// Substep candidate lists (vertex-face and edge-edge) compared so far (since `set`).
+    pub(crate) fn candidates_checked() -> u64 {
+        CANDIDATES.with(Cell::get)
+    }
+
+    /// With `verify` on, assert that the grid's substep candidate list equals the scan's.
+    pub(crate) fn same_candidates<T: PartialEq + core::fmt::Debug>(
+        got: &[T],
+        all: impl FnOnce() -> Vec<T>,
+    ) {
+        if VERIFY.with(Cell::get) {
+            assert_eq!(
+                got,
+                all().as_slice(),
+                "the grid's substep candidates differ from the scan's"
+            );
+            CANDIDATES.with(|c| c.set(c.get() + 1));
+        }
     }
 
     pub(crate) fn force_brute() -> bool {
