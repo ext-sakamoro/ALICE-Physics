@@ -847,6 +847,8 @@ pub mod laminate_failure;
 // Content identifier of the rules a world is configured with.
 mod fix128_kernels;
 pub mod holds;
+// Pairing points with places at the least sum of squared distances (exact, deterministic).
+pub mod assign;
 pub mod input_log;
 pub mod law_id;
 pub mod layer_adhesion;

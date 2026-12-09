@@ -12,7 +12,8 @@
 //! **Equations.** A blow: each dynamic body at distance `d` from `center`, `0 < d < R`, gets the impulse
 //! `J = s (1 − d/R) (x − c)/d` ([`PhysicsWorld::apply_radial_impulse`](crate::solver::PhysicsWorld::apply_radial_impulse)), so `Δv = J / m`. A hold: a spring joint
 //! (`rest_length` 0) between the body and a static anchor at the place, `k = m ω²`, `c = 2 m ω` (critical damping,
-//! `ζ = 1`) ([`Holds::hold`](crate::holds::Holds::hold), [`Holds::form`](crate::holds::Holds::form)); the anchor is lifted by the sag `g / ω²` so the body rests at the place
+//! `ζ = 1`) ([`Holds::hold`](crate::holds::Holds::hold), [`Holds::form`](crate::holds::Holds::form); [`Holds::form_matched`](crate::holds::Holds::form_matched) first pairs the
+//! bodies with the places at the least sum of squared distances, [`crate::assign`]); the anchor is lifted by the sag `g / ω²` so the body rests at the place
 //! under gravity (`Holds::lifted`). The world's spring solve makes each substep the backward Euler step of
 //! `m x'' = −k (x − x_a) − c x'`, so a held body follows `x(t) = x_t + (x0 + (v0 + ω x0) t) e^(−ωt)` within the
 //! scheme's first-order error in `h` ([`Holds::move_to`](crate::holds::Holds::move_to) moves the place, keeping `k`).
@@ -40,14 +41,17 @@
 //! place is (no contact with the hand); the trajectory is the scheme's, first order in `h` against the continuous
 //! closed form.
 //!
-//! **Validation.** `tests/analytic_holds.rs::a_blow_gives_each_body_the_impulse_it_states::a_blow_goes_along_the_way_from_the_centre_in_any_direction::a_negative_blow_pulls_in_and_equal_bodies_either_side_cancel::a_blow_leaves_what_cannot_move_and_what_has_no_way_alone::a_hold_follows_the_closed_form_at_any_mass::a_hold_follows_the_closed_form_at_more_substeps_and_closer::under_gravity_it_comes_to_the_place_not_below_it::a_hold_does_not_overshoot::let_go_it_keeps_its_velocity_and_falls_as_free_fall::what_cannot_be_held_is_refused_and_nothing_changes::a_hold_is_in_the_digest_and_survives_a_snapshot_bit_for_bit`
+//! **Validation.** `tests/analytic_holds.rs::a_blow_gives_each_body_the_impulse_it_states::a_blow_goes_along_the_way_from_the_centre_in_any_direction::a_negative_blow_pulls_in_and_equal_bodies_either_side_cancel::a_blow_leaves_what_cannot_move_and_what_has_no_way_alone::a_hold_follows_the_closed_form_at_any_mass::a_hold_follows_the_closed_form_at_more_substeps_and_closer::under_gravity_it_comes_to_the_place_not_below_it::a_hold_does_not_overshoot::let_go_it_keeps_its_velocity_and_falls_as_free_fall::what_cannot_be_held_is_refused_and_nothing_changes::a_hold_is_in_the_digest_and_survives_a_snapshot_bit_for_bit::form_matched_holds_each_body_at_its_least_sum_place_and_refuses_whole`
 //!
 //! **Tiers.** L0 only.
 
+use crate::assign::{assign_min_sq, AssignError};
 use crate::filter::CollisionFilter;
 use crate::joint::{Joint, SpringJoint};
 use crate::math::{Fix128, Vec3Fix};
 use crate::solver::{BodyType, PhysicsWorld, RigidBody};
+#[cfg(not(feature = "std"))]
+use alloc::vec::Vec;
 
 /// Why a hold was refused
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +66,15 @@ pub enum HoldError {
     BadOmega,
     /// The body is already held
     AlreadyHeld(usize),
+}
+
+/// Why [`Holds::form_matched`] was refused
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MatchError {
+    /// A body cannot be held (as [`Holds::form`] refuses it)
+    Hold(HoldError),
+    /// The bodies cannot be paired with the places ([`crate::assign::assign_min_sq`])
+    Assign(AssignError),
 }
 
 impl PhysicsWorld {
@@ -228,6 +241,37 @@ impl Holds {
             self.add_hold(world, body, target, omega);
         }
         Ok(())
+    }
+
+    /// Hold `bodies` at `targets`, each body at the place [`crate::assign::assign_min_sq`] pairs it with: the pairing
+    /// with the least sum of squared distances from where the bodies are now, ties to the lexicographically smallest.
+    /// Returns the pairing (`bodies[k]` goes to `targets[π(k)]`). All, or on an error none, as [`Self::form`]
+    ///
+    /// # Errors
+    /// [`MatchError::Hold`] for a body [`Self::form`] refuses (checked before the pairing) or `ω ≤ 0`,
+    /// [`MatchError::Assign`] when the counts differ or a distance leaves the `Fix128` range.
+    pub fn form_matched(
+        &self,
+        world: &mut PhysicsWorld,
+        bodies: &[usize],
+        targets: &[Vec3Fix],
+        omega: Fix128,
+    ) -> Result<Vec<usize>, MatchError> {
+        if omega <= Fix128::ZERO {
+            return Err(MatchError::Hold(HoldError::BadOmega));
+        }
+        for (k, &body) in bodies.iter().enumerate() {
+            self.holdable(world, body).map_err(MatchError::Hold)?;
+            if bodies[..k].contains(&body) {
+                return Err(MatchError::Hold(HoldError::AlreadyHeld(body)));
+            }
+        }
+        let from: Vec<Vec3Fix> = bodies.iter().map(|&b| world.bodies[b].position).collect();
+        let pairing = assign_min_sq(&from, targets).map_err(MatchError::Assign)?;
+        let places: Vec<Vec3Fix> = pairing.iter().map(|&j| targets[j]).collect();
+        self.form(world, bodies, &places, omega)
+            .map_err(MatchError::Hold)?;
+        Ok(pairing)
     }
 
     /// Let go of everything these hands hold. Returns how many

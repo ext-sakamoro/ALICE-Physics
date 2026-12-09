@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6638 |
+| 🟢 Not ignored (run by CI) | 6645 |
 | 🔴 Red by design | 73 |
 | ⏱ Gated (runtime / diagnostic / manual) | 36 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6747** |
+| **Total** | **6754** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -173,7 +173,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6638)
+## 🟢 Not ignored (6645)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -266,6 +266,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_debug_render_wiring.rs` | 19 |
 | `analytic_elastoplastic_fem.rs` | 19 |
 | `analytic_heatmap_wiring.rs` | 19 |
+| `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
@@ -280,7 +281,6 @@ Per-file counts (the test names are in `tests/`):
 | `participant_crowd_md.rs` | 19 |
 | `analytic_filament_db_wiring.rs` | 18 |
 | `analytic_flip.rs` | 18 |
-| `analytic_holds.rs` | 18 |
 | `analytic_hyperelastic_wiring.rs` | 18 |
 | `analytic_sdf_force_wiring.rs` | 18 |
 | `analytic_spherical_terrain.rs` | 18 |
@@ -560,6 +560,7 @@ Per-file counts (the test names are in `tests/`):
 | `trimesh_raycast_bruteforce.rs` | 7 |
 | `wm07_reset_and_rollback_contract.rs` | 7 |
 | `analytic_analytics_bridge_wiring.rs` | 6 |
+| `analytic_assign.rs` | 6 |
 | `analytic_bvh_leaf_aabb_wiring.rs` | 6 |
 | `analytic_geometry_helpers.rs` | 6 |
 | `analytic_isotropic_inertia.rs` | 6 |
