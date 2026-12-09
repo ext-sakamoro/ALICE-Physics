@@ -945,8 +945,8 @@ struct ParkCache {
     position: Vec3Fix,
     rotation: QuatFix,
     /// The angular velocity the velocity derivation gives a body whose rotation
-    /// did not change (not always exactly zero: `x·(−y)` and `−(x·y)` can differ
-    /// by one ulp in fixed point).
+    /// did not change: zero, as `q·q̄` has an exactly zero vector part (the product
+    /// is odd and commutative, `tests/sleep_skip_park_guards.rs`).
     angular_velocity: Vec3Fix,
     radius: Option<Fix128>,
     /// Recorded for a `BodyType::Static` body (only position and radius matter,

@@ -326,3 +326,35 @@ fn a_distance_constraint_past_the_world_is_passed_over_by_the_parking_check() {
         "the awake body had moved: the fault came from the constraint solve, not the parking check"
     );
 }
+
+/// A rotation times its own conjugate has a vector part of exactly zero: each
+/// component is `w·(−x) + x·w + y·(−z) − z·(−y)`, the product is odd and
+/// commutative (`tests/fix128_product_rounding.rs`) and the addition exact, so
+/// the terms cancel in pairs. The angular velocity the velocity derivation
+/// gives an unchanged rotation is then zero whatever the substep width, which
+/// is why park_check's comparison does not depend on `1 / h`.
+#[test]
+fn a_rotation_times_its_conjugate_has_an_exactly_zero_vector_part() {
+    let mut seen = 0;
+    for a in 1..8i64 {
+        for b in 1..8i64 {
+            for c in -3..4i64 {
+                let q = QuatFix::new(
+                    Fix128::from_ratio(a, 7),
+                    Fix128::from_ratio(b, 11),
+                    Fix128::from_ratio(c, 13),
+                    Fix128::from_ratio(5, 9),
+                )
+                .normalize();
+                let d = q.mul(q.conjugate());
+                assert_eq!(
+                    (d.x, d.y, d.z),
+                    (Fix128::ZERO, Fix128::ZERO, Fix128::ZERO),
+                    "{q:?}"
+                );
+                seen += 1;
+            }
+        }
+    }
+    assert_eq!(seen, 343);
+}
