@@ -25,9 +25,9 @@
 //! bodies at the places this pairing gives them, with the holds' own model.
 //!
 //! **Range.** `from.len() == to.len()`, else [`AssignError::LengthMismatch`]; no points, no pairs. A cost, a sum the
-//! method forms or a potential that leaves the `Fix128` range is [`AssignError::Overflow`] (coordinates within about
-//! `±1.5·10⁹` m keep every cost in range; the potentials stay within the sum of the costs). The no-meeting property
-//! is the one of the paper's: discs of radius `R` whose starts and whose places are each at least `2√2 R` apart.
+//! method forms or a potential that leaves the `Fix128` range is [`AssignError::Overflow`] (coordinates within
+//! `±√(2⁶³/3)/2 ≈ ±8.7·10⁸` m keep each cost `3·(2x)²` in range; a sum or a potential can still leave it). Paths do
+//! not meet as in the paper: discs of radius `R` whose starts and whose places are each at least `2√2 R` apart.
 //!
 //! **Approximations.** The cost is the `Fix128` value of the squared distance: inputs on a grid of `2⁻³²` m or
 //! coarser give exact squares and sums, finer inputs carry the product's rounding into the cost, and the minimum is
