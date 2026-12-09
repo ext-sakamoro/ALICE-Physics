@@ -25,17 +25,23 @@ OK_RUN = (
 )
 
 
-def run_main(entries, binaries, runs):
-    """`main()` with the table, the build and the binaries replaced."""
+def run_main(entries, binaries, runs, argv=()):
+    """`main()` with the table, the build and the binaries replaced (a binary's run
+    is given as (rc, output) of the whole binary, turned into run_binary's problems)."""
     def fake_run(label, exe, skip):
         rc, out = runs[exe]
-        return ri.parse_outcomes(out), out, rc
+        problems = []
+        if rc == ri.TIMED_OUT:
+            problems.append(f"`{label}::x` ran past 1 s and was killed")
+        elif ri.crashed(rc, out):
+            problems.append(f"`{label}::x` stopped before reporting (exit {rc})")
+        return ri.parse_outcomes(out), out, problems
     with mock.patch.object(ri, "collect_table", return_value=(entries, [])), \
          mock.patch.object(ri, "build_binaries", return_value=binaries), \
          mock.patch.object(ri, "run_binary", side_effect=fake_run), \
          mock.patch.object(ri, "native_features", return_value="std"), \
          mock.patch.object(ri, "emit"), \
-         mock.patch.object(sys, "argv", ["run_ignored.py"]):
+         mock.patch.object(sys, "argv", ["run_ignored.py", *argv]):
         return ri.main()
 
 
@@ -75,6 +81,27 @@ class Main(unittest.TestCase):
     def test_an_empty_table_fails(self):
         self.assertEqual(run_main([], [("a", "exe-a")], {"exe-a": (0, OK_RUN)}), 1)
 
+    def test_a_binary_that_listed_nothing_fails_the_run(self):
+        empty = "running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n"
+        self.assertEqual(run_main([GAP], [("a", "exe-a")], {"exe-a": (0, empty)}), 1)
+
+    def test_a_timed_out_test_fails_the_run(self):
+        self.assertEqual(run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (ri.TIMED_OUT, OK_RUN)}), 1)
+
+    def test_binary_selects_its_targets_and_their_entries_and_skip_binary_leaves_them_out(self):
+        other = dict(RUNTIME, binary="b", name="other_slow")
+        ok_b = ("running 1 test\ntest other_slow ... ok\n"
+                "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+        bins = [("a", "exe-a"), ("b", "exe-b")]
+        runs = {"exe-a": (101, OK_RUN), "exe-b": (0, ok_b)}
+        # without the filter, b's entry is checked and passes too
+        self.assertEqual(run_main([RUNTIME, GAP, other], bins, runs), 0)
+        # b's runtime test fails: only the run that includes b sees it
+        bad_b = (101, ok_b.replace("other_slow ... ok", "other_slow ... FAILED").replace("ok. 1 passed; 0 failed", "FAILED. 0 passed; 1 failed"))
+        self.assertEqual(run_main([RUNTIME, GAP, other], bins, dict(runs, **{"exe-b": bad_b}), ["--skip-binary", "b"]), 0)
+        self.assertEqual(run_main([RUNTIME, GAP, other], bins, dict(runs, **{"exe-b": bad_b}), ["--binary", "b"]), 1)
+        self.assertEqual(run_main([RUNTIME, GAP, other], bins, runs, ["--binary", "b"]), 0)
+
     def test_a_runtime_test_that_did_not_run_fails(self):
         out = ("running 1 test\ntest gap_one ... FAILED\n"
                "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out\n")
@@ -82,20 +109,53 @@ class Main(unittest.TestCase):
 
 
 
-class BinaryTimeout(unittest.TestCase):
-    def test_a_binary_that_runs_too_long_is_killed_and_reported(self):
+# a libtest binary in Python: `--list --ignored --format terse` lists three tests;
+# `--exact NAME` runs one (`slow_*` sleeps, `crash_*` exits without a report)
+FAKE_LIBTEST = """import sys, time
+names = ["m::fast_one", "m::slow_one", "m::slow_two", "m::crash_one", "m::manual_one"]
+a = sys.argv[1:]
+if "--list" in a:
+    print("\\n".join(f"{n}: test" for n in names)); sys.exit(0)
+n = a[a.index("--exact") + 1]
+if n.split("::")[-1].startswith("slow"):
+    time.sleep(3)
+if n.split("::")[-1].startswith("crash"):
+    sys.exit(134)
+print(f"test {n} ... ok"); print("test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 4 filtered out")
+"""
+
+
+class PerTest(unittest.TestCase):
+    def fake(self):
         import tempfile
 
         with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as f:
-            f.write("import time\nprint('test a ... ok', flush=True)\ntime.sleep(30)\n")
+            f.write(FAKE_LIBTEST)
+        self.addCleanup(Path(f.name).unlink)
         orig = ri._run
-        # run_binary builds a libtest command line; run a sleeping script instead
-        with mock.patch.object(ri, "_run", lambda cmd, **kw: orig([sys.executable, f.name], **kw)):
-            got, log, rc = ri.run_binary("slow", "unused", [], timeout=1)
-        Path(f.name).unlink()
-        self.assertEqual(rc, ri.TIMED_OUT)
-        self.assertIn("test a ... ok", log)
-        self.assertEqual(got, {"a": "ok"})
+        # run_binary builds libtest command lines; run them against the fake
+        return mock.patch.object(ri, "_run", lambda cmd, **kw: orig([sys.executable, f.name, *cmd[1:]], **kw))
+
+    def test_each_test_has_its_own_limit_and_a_slow_or_crashed_one_is_named(self):
+        with self.fake():
+            got, log, problems = ri.run_binary("b", "exe", ["manual_one"], timeout=2)
+        # the two slow tests are killed each at its own limit; the fast one after them still ran
+        self.assertEqual(got, {"fast_one": "ok"})
+        self.assertEqual(problems, ["`b::m::slow_one` ran past 2 s and was killed",
+                                    "`b::m::slow_two` ran past 2 s and was killed",
+                                    "`b::m::crash_one` stopped before reporting (exit 134)"])
+        self.assertNotIn("manual_one", log)
+
+    def test_two_tests_each_under_the_limit_both_run_where_their_sum_is_over_it(self):
+        with self.fake():
+            got, _, problems = ri.run_binary("b", "exe", ["manual_one", "crash_one"], timeout=5)
+        self.assertEqual(got, {"fast_one": "ok", "slow_one": "ok", "slow_two": "ok"})
+        self.assertEqual(problems, [])
+
+    def test_the_names_come_from_the_binary_list(self):
+        with self.fake():
+            self.assertEqual(ri.list_ignored("exe"), ["m::fast_one", "m::slow_one", "m::slow_two", "m::crash_one",
+                                                      "m::manual_one"])
 
 class ConsoleEncoding(unittest.TestCase):
     def test_list_prints_non_ascii_on_a_cp1252_console(self) -> None:

@@ -287,37 +287,70 @@ def crashed(returncode: int, output: str) -> bool:
     return returncode not in (0, 101) or not reported
 
 
-# A binary is killed after this many seconds and reported by name: one slow
-# binary used to run the whole job into its 180-minute limit, which says nothing
-# about which test hung. Override with RUN_IGNORED_BINARY_TIMEOUT (seconds).
-BINARY_TIMEOUT = int(os.environ.get("RUN_IGNORED_BINARY_TIMEOUT", "1800"))
-TIMED_OUT = -1000  # exit code run_binary returns for a binary it killed
+# Each ignored test runs in a process of its own and is killed after this many
+# seconds, reported by name. Until 2026-12-09 the limit was per binary, so a
+# binary holding two slow `runtime:` tests (analytic_fluid_sdf_body: two of about
+# 20 min) was killed in its second test whatever either test cost (weekly run
+# 47581953812). Override with RUN_IGNORED_TEST_TIMEOUT (seconds).
+TEST_TIMEOUT = int(os.environ.get("RUN_IGNORED_TEST_TIMEOUT", "1800"))
+TIMED_OUT = -1000  # exit code run_one returns for a test it killed
+
+
+def list_ignored(exe: str) -> list[str]:
+    """The full names of the ignored tests of one binary (`--list --ignored`)."""
+    proc = _run([exe, "--list", "--ignored", "--format", "terse"], stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT)
+    if proc.returncode != 0:
+        raise SystemExit(f"{exe} --list --ignored exited {proc.returncode}: {proc.stdout[-500:]}")
+    names = []
+    for raw in strip_escapes(proc.stdout).splitlines():
+        line = raw.strip()
+        if line.endswith(": test"):
+            names.append(line[: -len(": test")])
+    return names
+
+
+def run_one(exe: str, name: str, timeout: int) -> tuple[str, int]:
+    """Run the one ignored test `name` of `exe`; return its output and exit code
+    (TIMED_OUT, with the output before the kill, when it ran past `timeout`)."""
+    cmd = [exe, "--ignored", "--exact", name, "--test-threads=1"]
+    try:
+        proc = _run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
+        return proc.stdout, proc.returncode
+    except subprocess.TimeoutExpired as e:
+        partial = e.stdout or ""
+        return (partial if isinstance(partial, str) else partial.decode("utf-8", "replace")), TIMED_OUT
 
 
 def run_binary(
     label: str, exe: str, skip: list[str], timeout: int | None = None
-) -> tuple[dict[str, str], str, int]:
-    """Run only the ignored tests in one binary; return outcomes, output and exit code.
+) -> tuple[dict[str, str], str, list[str]]:
+    """Run the ignored tests of one binary, each in its own process; return the
+    outcomes, the joined output and the problems (a test killed at `timeout`
+    seconds, TEST_TIMEOUT by default, or one that stopped before its report).
 
-    `skip` names the `manual:` tests of this binary, passed as libtest `--skip`
-    so they are neither run nor counted as missing. A binary that runs past
-    `timeout` seconds (BINARY_TIMEOUT by default) is killed; the exit code is
-    then TIMED_OUT and the outcomes are those reported before the kill.
+    `skip` names the `manual:` tests of this binary: they are neither run nor
+    counted as missing. The names come from the binary itself (`--list --ignored`),
+    so a test the table does not know still runs and is reported as drift.
     """
-    cmd = [exe, "--ignored", "--test-threads=1"]
-    for name in skip:
-        cmd += ["--skip", name]
-    try:
-        proc = _run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    timeout=BINARY_TIMEOUT if timeout is None else timeout)
-        out, rc = proc.stdout, proc.returncode
-    except subprocess.TimeoutExpired as e:
-        partial = e.stdout or ""
-        out = partial if isinstance(partial, str) else partial.decode("utf-8", "replace")
-        rc = TIMED_OUT
-    outcomes = parse_outcomes(out)
+    limit = TEST_TIMEOUT if timeout is None else timeout
+    outcomes: dict[str, str] = {}
+    logs: list[str] = []
+    problems: list[str] = []
+    for full in list_ignored(exe):
+        name = full.split("::")[-1]
+        if name in skip:
+            continue
+        out, rc = run_one(exe, full, limit)
+        logs.append(out)
+        got = parse_outcomes(out)
+        outcomes.update(got)
+        if rc == TIMED_OUT:
+            problems.append(f"`{label}::{full}` ran past {limit} s and was killed")
+        elif crashed(rc, out) or name not in got:
+            problems.append(f"`{label}::{full}` stopped before reporting (exit {rc})")
     print(f"  [{label}] {len(outcomes)} ignored test(s) ran", flush=True)
-    return outcomes, out, rc
+    return outcomes, "".join(logs), problems
 
 
 # ---------------------------------------------------------------------- report
@@ -365,9 +398,19 @@ def main() -> int:
             pass
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--list", action="store_true", help="print the derived table and stop")
+    ap.add_argument("--binary", action="append", default=[], metavar="TARGET",
+                    help="run only these test targets (their table entries alone are checked; default axis only)")
+    ap.add_argument("--skip-binary", action="append", default=[], metavar="TARGET",
+                    help="leave these test targets out (and their table entries): another job runs them")
     args = ap.parse_args()
+    if args.binary and args.skip_binary:
+        raise SystemExit("--binary and --skip-binary do not go together")
 
     entries, notes = collect_table()
+    if args.binary:
+        entries = [e for e in entries if e["binary"] in args.binary]
+    elif args.skip_binary:
+        entries = [e for e in entries if e["binary"] not in args.skip_binary]
     counts = {c: sum(1 for e in entries if e["category"] == c) for c in (CAT_RUNTIME, CAT_EXPECTED_RED, CAT_MANUAL, CAT_UNTRIAGED)}
 
     header = [
@@ -390,6 +433,9 @@ def main() -> int:
         return 0
 
     axes = [("default features", []), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()])]
+    if args.binary:
+        # the test targets alone, built and run on the default axis (the lib axis has none of them)
+        axes = [("default features", [a for t in args.binary for a in ("--test", t)])]
 
     # a run that checked nothing is a failure, not a quiet pass
     broken: list[str] = []
@@ -398,27 +444,24 @@ def main() -> int:
 
     outcomes: dict[tuple[str, str], str] = {}
     logs: dict[str, str] = {}
+    listed = 0
     for axis_label, extra in axes:
         print(f"\n===== axis: {axis_label}", flush=True)
-        binaries = build_binaries(extra)
+        binaries = [(label, exe) for label, exe in build_binaries(extra)
+                    if label not in args.skip_binary and (not args.binary or label in args.binary)]
         if not binaries:
             broken.append(f"axis `{axis_label}`: the build produced no test binary")
         for label, exe in binaries:
             skip = [e["name"] for e in entries if e["category"] == CAT_MANUAL and e["binary"] == label]
-            got, log, rc = run_binary(label, exe, skip)
-            if rc == TIMED_OUT:
-                broken.append(
-                    f"axis `{axis_label}`: `{label}` ran past {BINARY_TIMEOUT} s and was killed; "
-                    "the ignored tests after the slow one did not run"
-                )
-            elif crashed(rc, log):
-                broken.append(
-                    f"axis `{axis_label}`: `{label}` stopped before reporting (exit {rc}); "
-                    "the ignored tests after the crash did not run"
-                )
+            got, log, problems = run_binary(label, exe, skip)
+            listed += len(got) + sum(1 for p in problems if "ran past" in p or "stopped before" in p)
+            for p in problems:
+                broken.append(f"axis `{axis_label}`: {p}")
             for name, verdict in got.items():
                 outcomes[(label, name)] = verdict
                 logs[f"{label}::{name}"] = log
+    if listed == 0:
+        broken.append("no binary listed an ignored test (`--list --ignored` gave 0 names): nothing was run")
 
     errors: list[dict] = []
     inversions: list[dict] = []

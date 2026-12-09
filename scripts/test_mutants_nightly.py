@@ -1632,7 +1632,7 @@ class Workflow(unittest.TestCase):
     def test_a_diff_base_dispatch_is_never_a_nightly_record_and_runs_no_weekly_job(self):
         self.assertIn("""          elif [ "$EVENT" = pull_request ] || [ -n "$DIFF_BASE" ]; then mode="pr\"""", self.TEXT)
         weekly_only = [ln for ln in self.TEXT.splitlines() if ln.startswith("    if:") and "github.event.schedule" in ln]
-        self.assertEqual(len(weekly_only), 8)
+        self.assertEqual(len(weekly_only), 9)
         self.assertTrue(all("inputs.diff_base == ''" in ln for ln in weekly_only), weekly_only)
 
     def test_a_night_reads_the_gaps_after_its_base_goes_on_and_ends_red(self):
