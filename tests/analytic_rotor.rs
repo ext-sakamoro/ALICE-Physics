@@ -248,7 +248,6 @@ fn world_hover_holds_altitude() {
 }
 
 #[test]
-#[ignore = "src gap: 回転の積分で角速度が substep ごとに ω ← (2/h) sin(ωh/2) と目減りする (率 ω³h/24、h は substep 幅)"]
 fn world_reaction_torque_spin_rate_matches_free_rotation() {
     // Physical expectation: the reaction torque −Q ŷ spins a sphere-inertia
     // body (I = 0.4 m) at ω_y(t) = −Q t / I. Measured today after 10 s:

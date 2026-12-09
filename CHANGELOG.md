@@ -17,6 +17,7 @@ were introduced during that release window.
 
 ### Changed
 
+- 試験: 回転の積分と転がり摩擦の 2 本 (`world_reaction_torque_spin_rate_matches_free_rotation`、`a_solid_ball_slides_then_rolls_at_five_sevenths_of_its_launch_speed`) は既に通るので `#[ignore]` を外した
 - solver: SDF と静的 collider の接触の余裕 (`contact_margin`) と SDF 接触の記録 (`sdf_contact_record`) を 1 つの関数にし、検出・manifold・眠った body の再生がそれを呼ぶ (結果は bit まで同じ、静的 collider の余裕は従来どおり投機接触が off の時 0) 試験: 眠った sensor は SDF 床の上で接触を再生しない (`a_parked_sensor_on_an_sdf_floor_replays_no_contact`)、投機の余裕の幅を項ごとに閉形式で固定する (`the_speculative_margin_has_the_closed_form_width`、余裕の 15/16 の gap は記録され 17/16 は記録されない)
 - 検査: `scripts/mutants_in_diff_plan.py` は、変更行が要る feature だけを有効にし、変更行が `not(feature)` 側にある時はその feature を外した job で試す (片側の job で compile されない行は「この job では試していない」として数える) test file に `mutants: covers <module>` と書くと、use の数の上限に関わらずその module の変異で選ぶ (`tests/sleep_skip.rs`)
 - 依存: pyo3 / numpy を 0.27 から 0.30 にした (Cargo.toml と Cargo.lock、pyo3 系と numpy だけが動き indoc / memoffset / unindent が外れた) runner の macOS image の Python が 3.15 になり、pyo3-ffi 0.27 の上限 3.14 を超えて binding の build が落ちていた 検査: binding の job は build の前に `scripts/binding_interpreter.py --pyo3` で lock の pyo3-ffi が支える CPython の範囲 (build.rs の `SUPPORTED_VERSIONS_CPYTHON`) と interpreter の版を比べ、範囲外なら両方の版を書いて落ちる
