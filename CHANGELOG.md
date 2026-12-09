@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- 布の frame 終わりの分離の交差検査を速くする (結果は bit 単位で不変): 格子が三角形と辺の今の box を持って受け入れた修正の頂点で更新し、候補ごとに box を計算し直さない / query の重複を並べ替えでなく印で除く (答えは「どれかが交差する」の真偽で順序に依らない) / 1 つの修正の query を、それを要した最初の試行の box で 1 回だけ行い、半分に縮めた後の試行は同じ候補を box で絞る (縮めた試行の chord と辺の box は元の box に含まれる) / 格子の cell を最大の要素の辺でなく要素の box の辺の平均で決める (要素は box が触れる全 cell に登録されるので、cell の大きさは費用だけを変える) 試験: 格子の候補が全要素の候補と一致すること (3 つの crumple) と、格子あり・なしで位置・速度・計数が bit 一致することを従来どおり確かめる
 
 - **破壊的変更** (5.0.0 に含める) `SpatialGrid::query_neighbors_into(pos, neighbors)` は半径の引数を取らない これまでの `_radius_sq` は使われておらず、結果は常に `pos` の周り 27 cell の全 index だった (距離では絞らない) 半径で絞る呼び出し側は `|p_i − p_j|² < h²` を自分で調べる 移行: `query_neighbors_into(pos, h_sq, &mut out)` は `query_neighbors_into(pos, &mut out)` で同じ結果 coverage の COV-PART-052 を implemented+oracle にした
 - 流体 (PBF): 密度の制約の反復ごとに、λ を求める pass で半径の内側の対 (j、r²、向き、spiky の勾配) を一度だけ記録し、位置を直す pass はその対を使う これまでは 2 つの pass がそれぞれ近傍を問い合わせ、候補 (粒子 1 つあたり 27 cell で約 146、半径の内側は約 33) ごとに差と距離を計算し直していた 同じ値を同じ式で使うので結果は bit 一致 (`analytic_fluid_sdf_body` の場面、1,984 粒子、30 frame の body の力と最終の位置・速度の SHA-256 が変更前と一致、流体の試験 18 本が green) 1 frame の時間は 1.03 s から 0.68 s (x86_64、1 thread、release)

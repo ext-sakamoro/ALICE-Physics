@@ -408,14 +408,33 @@ struct CrossingGrid {
     /// The triangles and edges at each vertex.
     vert_tris: Vec<Vec<u32>>,
     vert_edges: Vec<Vec<u32>>,
+    /// The current box of each triangle / edge (its vertices' positions, no pad).
+    tri_box: Vec<(Vec3Fix, Vec3Fix)>,
+    edge_box: Vec<(Vec3Fix, Vec3Fix)>,
+    /// The query that last returned each triangle / edge, to return it once per query.
+    tri_mark: Vec<u32>,
+    edge_mark: Vec<u32>,
+    query_id: u32,
+}
+
+/// The grid's candidates of one correction's crossing check, made on the first trial that
+/// needs each (see [`Cloth::move_creates_crossing_in`]): per vertex of the correction, per
+/// moved edge, and the moved edges.
+#[derive(Default)]
+struct TrialCandidates {
+    tris: Vec<Option<Vec<u32>>>,
+    moved: Option<Vec<u32>>,
+    edges: Vec<Option<Vec<u32>>>,
 }
 
 impl CrossingGrid {
     /// Cells per axis, at most.
     const MAX_DIM: usize = 32;
 
-    /// The grid of `tris` and `edges` at `pos`; the cell is the largest element box side
-    /// (at least `floor`, and at least the largest extent over `MAX_DIM`).
+    /// The grid of `tris` and `edges` at `pos`; the cell is the mean element box side (at
+    /// least `floor`, and at least the largest extent over `MAX_DIM`). An element is filed
+    /// under every cell its box meets, so the cell size changes only the cost of a query,
+    /// never its answer.
     fn new(pos: &[Vec3Fix], tris: &[[usize; 3]], edges: &[[u32; 2]], floor: Fix128) -> Self {
         let n = pos.len();
         let (lo, hi) = if n == 0 {
@@ -430,23 +449,21 @@ impl CrossingGrid {
             let d = b.1 - b.0;
             max2(max2(d.x, d.y), d.z)
         };
-        for t in tris {
-            cell = max2(
-                cell,
-                side(padded_bounds(
-                    &[pos[t[0]], pos[t[1]], pos[t[2]]],
-                    Fix128::ZERO,
-                )),
-            );
-        }
-        for e in edges {
-            cell = max2(
-                cell,
-                side(padded_bounds(
-                    &[pos[e[0] as usize], pos[e[1] as usize]],
-                    Fix128::ZERO,
-                )),
-            );
+        let tri_box: Vec<(Vec3Fix, Vec3Fix)> = tris
+            .iter()
+            .map(|t| padded_bounds(&[pos[t[0]], pos[t[1]], pos[t[2]]], Fix128::ZERO))
+            .collect();
+        let edge_box: Vec<(Vec3Fix, Vec3Fix)> = edges
+            .iter()
+            .map(|e| padded_bounds(&[pos[e[0] as usize], pos[e[1] as usize]], Fix128::ZERO))
+            .collect();
+        let count = tri_box.len() + edge_box.len();
+        if count > 0 {
+            let mut sum = Fix128::ZERO;
+            for &b in tri_box.iter().chain(edge_box.iter()) {
+                sum = sum + side(b);
+            }
+            cell = max2(cell, sum / Fix128::from_int(count as i64));
         }
         if cell <= Fix128::ZERO {
             cell = Fix128::ONE;
@@ -471,15 +488,17 @@ impl CrossingGrid {
             edge_range: vec![[0; 6]; edges.len()],
             vert_tris: vec![Vec::new(); n],
             vert_edges: vec![Vec::new(); n],
+            tri_mark: vec![0; tri_box.len()],
+            edge_mark: vec![0; edge_box.len()],
+            tri_box,
+            edge_box,
+            query_id: 0,
         };
         for (k, t) in tris.iter().enumerate() {
             for &v in t {
                 g.vert_tris[v].push(k as u32);
             }
-            let r = g.range(padded_bounds(
-                &[pos[t[0]], pos[t[1]], pos[t[2]]],
-                Fix128::ZERO,
-            ));
+            let r = g.range(g.tri_box[k]);
             g.tri_range[k] = r;
             g.file(true, k as u32, r);
         }
@@ -487,10 +506,7 @@ impl CrossingGrid {
             for &v in e {
                 g.vert_edges[v as usize].push(k as u32);
             }
-            let r = g.range(padded_bounds(
-                &[pos[e[0] as usize], pos[e[1] as usize]],
-                Fix128::ZERO,
-            ));
+            let r = g.range(g.edge_box[k]);
             g.edge_range[k] = r;
             g.file(false, k as u32, r);
         }
@@ -577,10 +593,9 @@ impl CrossingGrid {
         es.dedup();
         for k in ts {
             let t = tris[k as usize];
-            let r = self.range(padded_bounds(
-                &[pos[t[0]], pos[t[1]], pos[t[2]]],
-                Fix128::ZERO,
-            ));
+            let b = padded_bounds(&[pos[t[0]], pos[t[1]], pos[t[2]]], Fix128::ZERO);
+            self.tri_box[k as usize] = b;
+            let r = self.range(b);
             if r != self.tri_range[k as usize] {
                 self.unfile(true, k, self.tri_range[k as usize]);
                 self.file(true, k, r);
@@ -589,10 +604,9 @@ impl CrossingGrid {
         }
         for k in es {
             let e = edges[k as usize];
-            let r = self.range(padded_bounds(
-                &[pos[e[0] as usize], pos[e[1] as usize]],
-                Fix128::ZERO,
-            ));
+            let b = padded_bounds(&[pos[e[0] as usize], pos[e[1] as usize]], Fix128::ZERO);
+            self.edge_box[k as usize] = b;
+            let r = self.range(b);
             if r != self.edge_range[k as usize] {
                 self.unfile(false, k, self.edge_range[k as usize]);
                 self.file(false, k, r);
@@ -602,31 +616,47 @@ impl CrossingGrid {
     }
 
     /// The triangles (`tri`) or edges filed under a cell of the box `b`, plus those at a
-    /// vertex of `extra` (their filed boxes may be stale), ascending and without repeats.
+    /// vertex of `extra` (their filed boxes may be stale), each once, in no set order.
     fn query(
-        &self,
+        &mut self,
         tri: bool,
         b: (Vec3Fix, Vec3Fix),
         extra: &[(usize, Vec3Fix, Vec3Fix)],
     ) -> Vec<u32> {
-        let list = if tri {
-            &self.tri_cells
+        if self.query_id == u32::MAX {
+            self.tri_mark.iter_mut().for_each(|m| *m = 0);
+            self.edge_mark.iter_mut().for_each(|m| *m = 0);
+            self.query_id = 0;
+        }
+        self.query_id += 1;
+        let id = self.query_id;
+        let r = self.range(b);
+        let (dx, dy) = (self.dim[0], self.dim[1]);
+        let (list, verts, mark) = if tri {
+            (&self.tri_cells, &self.vert_tris, &mut self.tri_mark)
         } else {
-            &self.edge_cells
+            (&self.edge_cells, &self.vert_edges, &mut self.edge_mark)
         };
         let mut out: Vec<u32> = Vec::new();
-        for c in self.cells_of(self.range(b)) {
-            out.extend_from_slice(&list[c]);
+        let mut take = |k: u32| {
+            if mark[k as usize] != id {
+                mark[k as usize] = id;
+                out.push(k);
+            }
+        };
+        for z in r[2]..=r[5] {
+            for y in r[1]..=r[4] {
+                for x in r[0]..=r[3] {
+                    list[x + dx * (y + dy * z)]
+                        .iter()
+                        .copied()
+                        .for_each(&mut take);
+                }
+            }
         }
         for o in extra {
-            out.extend_from_slice(if tri {
-                &self.vert_tris[o.0]
-            } else {
-                &self.vert_edges[o.0]
-            });
+            verts[o.0].iter().copied().for_each(&mut take);
         }
-        out.sort_unstable();
-        out.dedup();
         out
     }
 }
@@ -2931,27 +2961,30 @@ impl Cloth {
         // pass after it (the flags and the crossing check stay as for any correction)
         let moves = old.iter().filter(|o| o.2 != Vec3Fix::ZERO).count();
         let mut f = omega;
+        let mut grid = self.crossing_grid.take();
+        let mut cands = TrialCandidates::default();
         for _ in 0..CORRECTION_TRIALS {
             for &(i, p, d) in &old {
                 self.positions[i] = p + d * f;
             }
-            if !self.move_creates_crossing(&old, thickness, edges) {
+            if !self.move_creates_crossing_in(&old, thickness, edges, grid.as_mut(), &mut cands) {
                 for &(i, _, _) in &old {
                     moving[i] = true;
                 }
-                if let Some(mut g) = self.crossing_grid.take() {
+                if let Some(g) = grid.as_mut() {
                     g.refresh(
                         old.iter().map(|o| o.0),
                         &self.positions,
                         &self.triangles,
                         edges,
                     );
-                    self.crossing_grid = Some(g);
                 }
+                self.crossing_grid = grid;
                 return moves;
             }
             f = f.half();
         }
+        self.crossing_grid = grid;
         for &(i, p, _) in &old {
             self.positions[i] = p;
         }
@@ -2961,55 +2994,106 @@ impl Cloth {
 
     /// Whether moving the vertices of `old` (index, previous position, -) to their current
     /// positions makes a vertex chord pierce a triangle, or an edge pair meet within
-    /// `thickness` and end on the far side. Exact box rejects come first. During a
-    /// frame-end separation the candidates come from [`CrossingGrid`] (every element whose
-    /// box can overlap, ascending), otherwise from every element: both give the same
-    /// elements past the box test, in the same order, so the same answer.
+    /// `thickness` and end on the far side, checking every element (the check outside a
+    /// frame-end separation); [`Self::move_creates_crossing_in`] gives the same answer
+    /// from the grid's candidates.
+    #[cfg(test)]
     fn move_creates_crossing(
         &self,
         old: &[(usize, Vec3Fix, Vec3Fix)],
         thickness: Fix128,
         edges: &[[u32; 2]],
     ) -> bool {
+        self.move_creates_crossing_in(old, thickness, edges, None, &mut TrialCandidates::default())
+    }
+
+    /// [`Self::move_creates_crossing`], with the candidates from `grid` when it is the grid
+    /// of this mesh. Exact box rejects come first. A query is made once per vertex chord
+    /// and per moved edge of a correction and kept in `cands` for its later trials: a
+    /// trial moves the same vertices by a halved step `d·f` (`f ≥ 0`, multiplication by
+    /// `f` monotone per component), so its chord and edge boxes lie inside those of the
+    /// trial that made the query, and no other position or filed box changes between the
+    /// trials ([`CrossingGrid::refresh`] runs only on the accepted one). The boxes of the
+    /// elements at no vertex of `old` are read from the grid (they equal the ones computed
+    /// from the positions). With or without the grid the same elements pass the box test,
+    /// and every element's test is a pure function of the positions, so the answer — any
+    /// of them true — is the same in any order.
+    fn move_creates_crossing_in(
+        &self,
+        old: &[(usize, Vec3Fix, Vec3Fix)],
+        thickness: Fix128,
+        edges: &[[u32; 2]],
+        grid: Option<&mut CrossingGrid>,
+        cands: &mut TrialCandidates,
+    ) -> bool {
         let from = |i: usize| {
             old.iter()
                 .find(|o| o.0 == i)
                 .map_or(self.positions[i], |o| o.1)
         };
-        let grid = self.crossing_grid.as_ref().filter(|g| {
+        let mut grid = grid.filter(|g| {
             g.tri_range.len() == self.triangles.len() && g.edge_range.len() == edges.len()
         });
-        let tri_box = |k: usize| {
+        #[cfg(test)]
+        let used_grid = grid.is_some();
+        let in_old = |i: usize| old.iter().any(|o| o.0 == i);
+        let tri_box = |g: Option<&CrossingGrid>, k: usize| {
             let t = self.triangles[k];
-            padded_bounds(
-                &[
-                    self.positions[t[0]],
-                    self.positions[t[1]],
-                    self.positions[t[2]],
-                ],
-                Fix128::ZERO,
-            )
+            match g {
+                Some(g) if !t.iter().any(|&i| in_old(i)) => g.tri_box[k],
+                _ => padded_bounds(
+                    &[
+                        self.positions[t[0]],
+                        self.positions[t[1]],
+                        self.positions[t[2]],
+                    ],
+                    Fix128::ZERO,
+                ),
+            }
         };
-        let edge_box = |f: &[u32; 2]| {
-            let (f0, f1) = (f[0] as usize, f[1] as usize);
-            padded_bounds(
-                &[from(f0), self.positions[f0], from(f1), self.positions[f1]],
-                Fix128::ZERO,
-            )
+        let edge_box = |g: Option<&CrossingGrid>, k: usize| {
+            let (f0, f1) = (edges[k][0] as usize, edges[k][1] as usize);
+            match g {
+                Some(g) if !in_old(f0) && !in_old(f1) => g.edge_box[k],
+                _ => padded_bounds(
+                    &[from(f0), self.positions[f0], from(f1), self.positions[f1]],
+                    Fix128::ZERO,
+                ),
+            }
         };
-        for &(v, p0, _) in old {
+        if cands.tris.len() != old.len() {
+            cands.tris = vec![None; old.len()];
+        }
+        for (j, &(v, p0, _)) in old.iter().enumerate() {
             let chord = padded_bounds(&[p0, self.positions[v]], Fix128::ZERO);
-            let keep = |k: &u32| {
-                let k = *k as usize;
-                !self.triangles[k].contains(&v) && !boxes_disjoint(chord, tri_box(k))
-            };
-            let tris: Vec<u32> = match grid {
-                Some(g) => g.query(true, chord, old).into_iter().filter(keep).collect(),
-                None => (0..self.triangles.len() as u32).filter(keep).collect(),
+            let tris: Vec<u32> = match grid.as_deref_mut() {
+                Some(g) => {
+                    let q = cands.tris[j].get_or_insert_with(|| g.query(true, chord, old));
+                    let g = &*g;
+                    q.iter()
+                        .copied()
+                        .filter(|&k| {
+                            let k = k as usize;
+                            !self.triangles[k].contains(&v)
+                                && !boxes_disjoint(chord, tri_box(Some(g), k))
+                        })
+                        .collect()
+                }
+                None => (0..self.triangles.len() as u32)
+                    .filter(|&k| {
+                        let k = k as usize;
+                        !self.triangles[k].contains(&v) && !boxes_disjoint(chord, tri_box(None, k))
+                    })
+                    .collect(),
             };
             #[cfg(test)]
-            crossing_verify::same(grid.is_some(), &tris, || {
-                (0..self.triangles.len() as u32).filter(keep).collect()
+            crossing_verify::same(used_grid, &tris, || {
+                (0..self.triangles.len() as u32)
+                    .filter(|&k| {
+                        let k = k as usize;
+                        !self.triangles[k].contains(&v) && !boxes_disjoint(chord, tri_box(None, k))
+                    })
+                    .collect()
             });
             for k in tris {
                 let tri = self.triangles[k as usize];
@@ -3023,38 +3107,63 @@ impl Cloth {
                 }
             }
         }
-        let moved: Vec<u32> = match grid {
-            Some(g) => {
-                let mut m: Vec<u32> = old
-                    .iter()
-                    .flat_map(|o| g.vert_edges[o.0].iter().copied())
-                    .collect();
-                m.sort_unstable();
-                m.dedup();
-                m
-            }
+        let moved: Vec<u32> = match grid.as_deref() {
+            Some(g) => cands
+                .moved
+                .get_or_insert_with(|| {
+                    let mut m: Vec<u32> = old
+                        .iter()
+                        .flat_map(|o| g.vert_edges[o.0].iter().copied())
+                        .collect();
+                    m.sort_unstable();
+                    m.dedup();
+                    m
+                })
+                .clone(),
             None => (0..edges.len() as u32)
                 .filter(|&k| edge_moved(old, &edges[k as usize]))
                 .collect(),
         };
-        for ei in moved {
+        if cands.edges.len() != moved.len() {
+            cands.edges = vec![None; moved.len()];
+        }
+        for (j, ei) in moved.into_iter().enumerate() {
             let e = &edges[ei as usize];
             let (e0, e1) = (e[0] as usize, e[1] as usize);
             let eb = padded_bounds(
                 &[from(e0), self.positions[e0], from(e1), self.positions[e1]],
                 thickness,
             );
-            let keep = |k: &u32| {
-                let f = &edges[*k as usize];
-                !edges_share_a_vertex(e, f) && !boxes_disjoint(eb, edge_box(f))
-            };
-            let fs: Vec<u32> = match grid {
-                Some(g) => g.query(false, eb, old).into_iter().filter(keep).collect(),
-                None => (0..edges.len() as u32).filter(keep).collect(),
+            let fs: Vec<u32> = match grid.as_deref_mut() {
+                Some(g) => {
+                    let q = cands.edges[j].get_or_insert_with(|| g.query(false, eb, old));
+                    let g = &*g;
+                    q.iter()
+                        .copied()
+                        .filter(|&k| {
+                            let f = &edges[k as usize];
+                            !edges_share_a_vertex(e, f)
+                                && !boxes_disjoint(eb, edge_box(Some(g), k as usize))
+                        })
+                        .collect()
+                }
+                None => (0..edges.len() as u32)
+                    .filter(|&k| {
+                        let f = &edges[k as usize];
+                        !edges_share_a_vertex(e, f)
+                            && !boxes_disjoint(eb, edge_box(None, k as usize))
+                    })
+                    .collect(),
             };
             #[cfg(test)]
-            crossing_verify::same(grid.is_some(), &fs, || {
-                (0..edges.len() as u32).filter(keep).collect()
+            crossing_verify::same(used_grid, &fs, || {
+                (0..edges.len() as u32)
+                    .filter(|&k| {
+                        let f = &edges[k as usize];
+                        !edges_share_a_vertex(e, f)
+                            && !boxes_disjoint(eb, edge_box(None, k as usize))
+                    })
+                    .collect()
             });
             for fi in fs {
                 let f = &edges[fi as usize];
@@ -9802,7 +9911,7 @@ mod crossing_grid_tests {
             })
             .collect();
         let edges: Vec<[u32; 2]> = (0..63).map(|k| [k, k + 1]).collect();
-        let g = CrossingGrid::new(&pos, &[], &edges, Fix128::from_ratio(1, 4));
+        let mut g = CrossingGrid::new(&pos, &[], &edges, Fix128::from_ratio(1, 4));
         let mut compared = 0;
         for k in 0..64 {
             for pad in [0, 1, 3] {
@@ -9854,9 +9963,11 @@ pub(crate) mod crossing_verify {
 
     pub(crate) fn same(used_grid: bool, got: &[u32], all: impl FnOnce() -> Vec<u32>) {
         if used_grid && VERIFY.with(Cell::get) {
+            let mut got = got.to_vec();
+            got.sort_unstable();
             assert_eq!(
                 got,
-                all().as_slice(),
+                all(),
                 "the grid's candidates differ from every element's"
             );
             CHECKED.with(|c| c.set(c.get() + 1));
