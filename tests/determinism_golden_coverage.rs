@@ -400,6 +400,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "static_plane_contacts_have_their_pinned_sha256",
         "",
     ),
+    (
+        "sdf collider contacts",
+        "determinism_sdf_collider.rs",
+        "sdf_collider_contacts_have_their_pinned_sha256",
+        "",
+    ),
 ];
 
 /// Required combinations pinned by a relation to another pinned combination:
@@ -501,6 +507,13 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     (
         "static plane",
         &["StaticCollider::Plane(", "add_shaped_body("],
+        1,
+    ),
+    // spheres with a collision radius stepped against a static SDF collider (the ground of
+    // a product's pile)
+    (
+        "sdf collider contacts",
+        &["add_sdf_collider(", "add_body_with_radius("],
         1,
     ),
     // two distance constraints share a body (joints are solved the same way

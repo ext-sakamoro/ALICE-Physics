@@ -623,7 +623,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "9257a7b85a2ff8d53a1031102e6761e80c1011386203c92bb15fcfa7ad777d07"
+        "12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc"
     );
 }
 

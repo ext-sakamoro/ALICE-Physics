@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "9257a7b85a2ff8d53a1031102e6761e80c1011386203c92bb15fcfa7ad777d07";
+const PINNED_ID_HEX: &str = "12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -923,6 +923,7 @@ const SINCE: &[(&str, Since)] = &[
     ("sleep by time", Since::DetMath(DET_MATH_0_5_0)),
     ("overflow flag", Since::DetMath(DET_MATH_0_5_0)),
     ("static plane", Since::FunctionPins),
+    ("sdf collider contacts", Since::FunctionPins),
     ("law output: anomaly", Since::DetMath(DET_MATH_0_5_0)),
     (
         "law output: convex_decompose",
@@ -1139,6 +1140,7 @@ const PINNED_AFTER_3X: &[&str] = &[
     "overflow flag",
     "joint break",
     "static plane",
+    "sdf collider contacts",
 ];
 
 /// An identifier of an earlier `alice-det-math` generation (a row of another generation, or the
