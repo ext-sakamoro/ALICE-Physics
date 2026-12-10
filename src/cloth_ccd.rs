@@ -20,8 +20,8 @@
 //! The search keeps the including boxes in order of their start time (the deepest first among equal
 //! starts) and splits the coarser
 //! variable (`t` on ties; `(u, v)` split together into four). The earliest box is a hit when
-//! its `t` width is at most `2^-T` and its `F` box is at most `eps_b` wide in every component
-//! or lies inside the `delta` box. So a reported hit can be up to `delta + eps_b` away in
+//! its `t` width is at most `2^-T` and each component of its `F` box is at most `eps_b` wide or
+//! lies inside `[-delta, delta]`. So a reported hit can be up to `delta + eps_b` away in
 //! L∞ (Euclidean up to `√3 (delta + eps_b)`), and its `t_lo` is never later than the true
 //! first time.
 //!
@@ -238,9 +238,13 @@ fn judge(
     if !fb.iter().all(|(lo, hi)| meets(lo, hi, &r)) {
         return Some(Verdict::Out);
     }
-    let narrow = fb.iter().all(|(lo, hi)| hi.sub(lo).cmp_value(&e).is_le());
-    let within = fb.iter().all(|(lo, hi)| inside(lo, hi, &r));
-    Some(if t_done && (narrow || within) {
+    // resolved per component: each one is either at most eps_b wide or inside the delta box, so
+    // every point of the box is within delta + eps_b in every component (near a face only the
+    // normal component needs the fine resolution; the tangential ones are inside the box early)
+    let settled = fb
+        .iter()
+        .all(|(lo, hi)| hi.sub(lo).cmp_value(&e).is_le() || inside(lo, hi, &r));
+    Some(if t_done && settled {
         Verdict::Resolved
     } else {
         Verdict::Open
