@@ -2550,12 +2550,11 @@ impl Cloth {
                 if boxes_disjoint(tri_box, padded_bounds(&[p0, p1], Fix128::ZERO)) {
                     return;
                 }
-                let Some((t_scaled, det)) = segment_pierces_triangle(p0, p1, a, b, c) else {
+                let Some(t) = segment_pierces_triangle(p0, p1, a, b, c) else {
                     return;
                 };
 
                 // Entry point, and the barycentric weights the gradients need
-                let t = t_scaled / det;
                 let entry = p0 + (p1 - p0) * t;
                 let Some((q, w)) = closest_point_on_triangle(entry, a, b, c) else {
                     return;
@@ -4176,51 +4175,246 @@ fn boxes_disjoint(a: (Vec3Fix, Vec3Fix), b: (Vec3Fix, Vec3Fix)) -> bool {
         || hi_b.z < lo_a.z
 }
 
-/// Does the segment `p0 → p1` pass through the interior of triangle `(a, b, c)`?
+/// Does the segment `p0 → p1` pass through the triangle `(a, b, c)` (its closed interior,
+/// and the closed segment)? If so, the crossing parameter `t ∈ [0, 1]` along the segment.
 ///
-/// Möller–Trumbore without the division: the determinant is normalised to a positive
-/// sign and every acceptance test is then a comparison, so no rounding enters the
-/// decision. Returns `(t_scaled, det)` with the crossing parameter `t = t_scaled / det`
-/// for callers that need the entry point; `det` is strictly positive on return.
+/// The decision is exact. Möller–Trumbore's determinant and its three numerators are
+/// triple products of coordinate differences. They are computed on the raw `Fix128`
+/// integers in [`exact_wide`] (no rounding), so the answer is the one exact geometry
+/// gives. In particular a segment and a triangle whose closed boxes are apart are never
+/// reported, which the box filters of the grid rely on. With products rounded to `Fix128`, a
+/// segment one raw unit below an axis-aligned edge could round a numerator to 0 and be
+/// accepted.
 ///
-/// `None` covers three distinct rejections that a caller never needs to tell apart —
+/// The returned `t` is `t_scaled / det` from the `Fix128` products as before (so the
+/// entry point of an accepted crossing is unchanged), clamped into `[0, 1]`. Where those
+/// rounded values cannot give it (the rounded determinant is not positive), `t` is the
+/// exact quotient rounded down.
+///
+/// `None` covers three distinct rejections that a caller never needs to tell apart:
 /// parallel to the plane, outside the barycentric triangle, outside the segment's
-/// parameter range — because in all three the segment does not cross this triangle and
-/// there is nothing to repair.
+/// parameter range. In all three the segment does not cross this triangle and there is
+/// nothing to repair.
 fn segment_pierces_triangle(
     p0: Vec3Fix,
     p1: Vec3Fix,
     a: Vec3Fix,
     b: Vec3Fix,
     c: Vec3Fix,
-) -> Option<(Fix128, Fix128)> {
-    let dir = p1 - p0;
-    let e1 = b - a;
-    let e2 = c - a;
-    let h = dir.cross(e2);
-    let mut det = e1.dot(h);
+) -> Option<Fix128> {
+    use exact_wide::Wide;
+    let d = |x: Vec3Fix, y: Vec3Fix| {
+        [
+            Wide::diff(x.x, y.x),
+            Wide::diff(x.y, y.y),
+            Wide::diff(x.z, y.z),
+        ]
+    };
+    let cross = |x: &[Wide; 3], y: &[Wide; 3]| {
+        [
+            x[1].mul(&y[2]).sub(&x[2].mul(&y[1])),
+            x[2].mul(&y[0]).sub(&x[0].mul(&y[2])),
+            x[0].mul(&y[1]).sub(&x[1].mul(&y[0])),
+        ]
+    };
+    let dot =
+        |x: &[Wide; 3], y: &[Wide; 3]| x[0].mul(&y[0]).add(&x[1].mul(&y[1])).add(&x[2].mul(&y[2]));
+    let (dir, e1, e2, s) = (d(p1, p0), d(b, a), d(c, a), d(p0, a));
+    let h = cross(&dir, &e2);
+    let q = cross(&s, &e1);
+    let mut det = dot(&e1, &h);
     if det.is_zero() {
         return None; // segment parallel to the triangle's plane
     }
-    let s = p0 - a;
-    let q = s.cross(e1);
-    let mut u = s.dot(h);
-    let mut v = dir.dot(q);
-    let mut t = e2.dot(q);
-
-    if det < Fix128::ZERO {
-        det = Fix128::ZERO - det;
-        u = Fix128::ZERO - u;
-        v = Fix128::ZERO - v;
-        t = Fix128::ZERO - t;
+    let (mut u, mut v, mut t) = (dot(&s, &h), dot(&dir, &q), dot(&e2, &q));
+    if det.is_negative() {
+        det = det.neg();
+        u = u.neg();
+        v = v.neg();
+        t = t.neg();
     }
-    if u < Fix128::ZERO || v < Fix128::ZERO || u + v > det {
+    if u.is_negative() || v.is_negative() || u.add(&v).cmp_value(&det).is_gt() {
         return None; // outside the triangle
     }
-    if t < Fix128::ZERO || t > det {
+    if t.is_negative() || t.cmp_value(&det).is_gt() {
         return None; // outside the segment
     }
-    Some((t, det))
+    // the parameter as the rounded products give it, where they can
+    let (rdir, re1, re2) = (p1 - p0, b - a, c - a);
+    let mut rdet = re1.dot(rdir.cross(re2));
+    let mut rt = re2.dot((p0 - a).cross(re1));
+    if rdet < Fix128::ZERO {
+        rdet = Fix128::ZERO - rdet;
+        rt = Fix128::ZERO - rt;
+    }
+    if rdet > Fix128::ZERO {
+        return Some(max2(Fix128::ZERO, min2(rt / rdet, Fix128::ONE)));
+    }
+    Some(t.ratio_in_unit(&det))
+}
+
+/// Exact signed integers wide enough for triple products of `Fix128` raw differences
+/// (a difference needs 129 bits, a triple product 387, a sum of three 389), as sign and
+/// magnitude in eight 64-bit limbs. Only what [`segment_pierces_triangle`] needs.
+mod exact_wide {
+    use super::Fix128;
+    use core::cmp::Ordering;
+
+    const LIMBS: usize = 8;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(super) struct Wide {
+        neg: bool,
+        mag: [u64; LIMBS],
+    }
+
+    fn raw(f: Fix128) -> i128 {
+        (i128::from(f.hi) << 64) | i128::from(f.lo)
+    }
+
+    fn cmp_mag(a: &[u64; LIMBS], b: &[u64; LIMBS]) -> Ordering {
+        for k in (0..LIMBS).rev() {
+            match a[k].cmp(&b[k]) {
+                Ordering::Equal => {}
+                o => return o,
+            }
+        }
+        Ordering::Equal
+    }
+
+    fn add_mag(a: &[u64; LIMBS], b: &[u64; LIMBS]) -> [u64; LIMBS] {
+        let mut out = [0u64; LIMBS];
+        let mut carry = 0u128;
+        for k in 0..LIMBS {
+            let s = u128::from(a[k]) + u128::from(b[k]) + carry;
+            out[k] = s as u64;
+            carry = s >> 64;
+        }
+        debug_assert!(carry == 0, "exact_wide: sum overflows {LIMBS} limbs");
+        out
+    }
+
+    /// `a - b` for `a ≥ b`.
+    fn sub_mag(a: &[u64; LIMBS], b: &[u64; LIMBS]) -> [u64; LIMBS] {
+        let mut out = [0u64; LIMBS];
+        let mut borrow = 0u64;
+        for k in 0..LIMBS {
+            let (d1, o1) = a[k].overflowing_sub(b[k]);
+            let (d2, o2) = d1.overflowing_sub(borrow);
+            out[k] = d2;
+            borrow = u64::from(o1 || o2);
+        }
+        out
+    }
+
+    impl Wide {
+        fn from_i128(r: i128) -> Self {
+            let m = r.unsigned_abs();
+            let mut mag = [0u64; LIMBS];
+            mag[0] = m as u64;
+            mag[1] = (m >> 64) as u64;
+            Self { neg: r < 0, mag }
+        }
+
+        /// `x − y` of the raw integers, exactly.
+        pub(super) fn diff(x: Fix128, y: Fix128) -> Self {
+            Self::from_i128(raw(x)).sub(&Self::from_i128(raw(y)))
+        }
+
+        pub(super) fn is_zero(&self) -> bool {
+            self.mag.iter().all(|&l| l == 0)
+        }
+
+        pub(super) fn is_negative(&self) -> bool {
+            self.neg && !self.is_zero()
+        }
+
+        pub(super) fn neg(&self) -> Self {
+            Self {
+                neg: !self.neg,
+                mag: self.mag,
+            }
+        }
+
+        pub(super) fn add(&self, o: &Self) -> Self {
+            if self.neg == o.neg {
+                return Self {
+                    neg: self.neg,
+                    mag: add_mag(&self.mag, &o.mag),
+                };
+            }
+            match cmp_mag(&self.mag, &o.mag) {
+                Ordering::Less => Self {
+                    neg: o.neg,
+                    mag: sub_mag(&o.mag, &self.mag),
+                },
+                _ => Self {
+                    neg: self.neg,
+                    mag: sub_mag(&self.mag, &o.mag),
+                },
+            }
+        }
+
+        pub(super) fn sub(&self, o: &Self) -> Self {
+            self.add(&o.neg())
+        }
+
+        pub(super) fn mul(&self, o: &Self) -> Self {
+            let mut out = [0u64; LIMBS];
+            for i in 0..LIMBS {
+                if self.mag[i] == 0 {
+                    continue;
+                }
+                let mut carry = 0u128;
+                for j in 0..LIMBS - i {
+                    let cur = u128::from(out[i + j])
+                        + u128::from(self.mag[i]) * u128::from(o.mag[j])
+                        + carry;
+                    out[i + j] = cur as u64;
+                    carry = cur >> 64;
+                }
+                debug_assert!(carry == 0, "exact_wide: product overflows {LIMBS} limbs");
+            }
+            Self {
+                neg: self.neg != o.neg,
+                mag: out,
+            }
+        }
+
+        /// The order of the values (sign included).
+        pub(super) fn cmp_value(&self, o: &Self) -> Ordering {
+            match (self.is_negative(), o.is_negative()) {
+                (false, true) => Ordering::Greater,
+                (true, false) => Ordering::Less,
+                (false, false) => cmp_mag(&self.mag, &o.mag),
+                (true, true) => cmp_mag(&o.mag, &self.mag),
+            }
+        }
+
+        /// `self / den` as a `Fix128` rounded down, for `0 ≤ self ≤ den`, `den > 0`.
+        pub(super) fn ratio_in_unit(&self, den: &Self) -> Fix128 {
+            if self.cmp_value(den).is_ge() {
+                return Fix128::ONE;
+            }
+            let mut rem = self.mag;
+            let mut q: u64 = 0;
+            for _ in 0..64 {
+                // rem <<= 1 (rem < den < 2^(64·LIMBS − 1), so the shift does not overflow)
+                let mut c = 0u64;
+                for l in &mut rem {
+                    let n = (*l << 1) | c;
+                    c = *l >> 63;
+                    *l = n;
+                }
+                q <<= 1;
+                if cmp_mag(&rem, &den.mag).is_ge() {
+                    rem = sub_mag(&rem, &den.mag);
+                    q |= 1;
+                }
+            }
+            Fix128::from_raw(0, q)
+        }
+    }
 }
 
 /// A body as a resident cloth sees it for contact: a sphere of `reach` (the body's
@@ -9888,6 +10082,226 @@ mod separation_stage_tests {
 /// three crumples (one far outside the stated thickness range, two inside it) every
 /// check's candidates past the box test equal every element's (`crossing_verify`), and
 /// the run with the grid ends in the same bits as the run without it.
+#[cfg(test)]
+mod exact_pierce_tests {
+    use super::*;
+
+    /// The pierce test as it was before it was made exact: every product rounded to
+    /// `Fix128`. Kept here to show where the two decide differently.
+    fn rounded(p0: Vec3Fix, p1: Vec3Fix, a: Vec3Fix, b: Vec3Fix, c: Vec3Fix) -> bool {
+        let (dir, e1, e2) = (p1 - p0, b - a, c - a);
+        let h = dir.cross(e2);
+        let mut det = e1.dot(h);
+        if det.is_zero() {
+            return false;
+        }
+        let s = p0 - a;
+        let q = s.cross(e1);
+        let (mut u, mut v, mut t) = (s.dot(h), dir.dot(q), e2.dot(q));
+        if det < Fix128::ZERO {
+            det = Fix128::ZERO - det;
+            u = Fix128::ZERO - u;
+            v = Fix128::ZERO - v;
+            t = Fix128::ZERO - t;
+        }
+        !(u < Fix128::ZERO || v < Fix128::ZERO || u + v > det || t < Fix128::ZERO || t > det)
+    }
+
+    /// The same Möller–Trumbore decision on plain `i128` integers: an oracle independent of
+    /// both `Fix128` and the wide integers, exact while the triple products fit (here the
+    /// coordinates are integers below 2^20, so they stay below 2^66).
+    fn oracle(p: [[i128; 3]; 5]) -> bool {
+        let sub = |x: [i128; 3], y: [i128; 3]| [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+        let cross = |x: [i128; 3], y: [i128; 3]| {
+            [
+                x[1] * y[2] - x[2] * y[1],
+                x[2] * y[0] - x[0] * y[2],
+                x[0] * y[1] - x[1] * y[0],
+            ]
+        };
+        let dot = |x: [i128; 3], y: [i128; 3]| x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+        let [p0, p1, a, b, c] = p;
+        let (dir, e1, e2, s) = (sub(p1, p0), sub(b, a), sub(c, a), sub(p0, a));
+        let h = cross(dir, e2);
+        let q = cross(s, e1);
+        let mut det = dot(e1, h);
+        if det == 0 {
+            return false;
+        }
+        let (mut u, mut v, mut t) = (dot(s, h), dot(dir, q), dot(e2, q));
+        if det < 0 {
+            det = -det;
+            u = -u;
+            v = -v;
+            t = -t;
+        }
+        !(u < 0 || v < 0 || u + v > det || t < 0 || t > det)
+    }
+
+    /// An integer `n` as `n` raw units (`n · 2⁻⁶⁴`).
+    fn raw_units(n: i128) -> Fix128 {
+        Fix128::from_raw((n >> 64) as i64, n as u64)
+    }
+
+    fn v_raw(p: [i128; 3]) -> Vec3Fix {
+        Vec3Fix::new(raw_units(p[0]), raw_units(p[1]), raw_units(p[2]))
+    }
+
+    /// A chord one raw unit below the axis-aligned edge `ab` of a triangle in the plane
+    /// z = 0, crossing that plane. The chord misses the triangle (and its box), but the
+    /// rounded product `s_y · e1_x = −2⁻⁶⁶` becomes 0, so the rounded test accepted it.
+    #[test]
+    fn a_chord_one_raw_unit_off_an_axis_aligned_edge_is_not_a_pierce() {
+        let q = Fix128::from_ratio(1, 4);
+        let (a, b, c) = (
+            Vec3Fix::ZERO,
+            Vec3Fix::new(q, Fix128::ZERO, Fix128::ZERO),
+            Vec3Fix::new(Fix128::ZERO, q, Fix128::ZERO),
+        );
+        let y = raw_units(-1);
+        let p0 = Vec3Fix::new(Fix128::from_ratio(1, 20), y, Fix128::from_ratio(1, 2));
+        let p1 = Vec3Fix::new(Fix128::from_ratio(1, 20), y, Fix128::from_ratio(-1, 2));
+        assert!(
+            rounded(p0, p1, a, b, c),
+            "the rounded test no longer accepts it: the case shows nothing"
+        );
+        assert_eq!(segment_pierces_triangle(p0, p1, a, b, c), None);
+        assert!(boxes_disjoint(
+            padded_bounds(&[p0, p1], Fix128::ZERO),
+            padded_bounds(&[a, b, c], Fix128::ZERO)
+        ));
+        // on the edge (y = 0) it is a pierce, at t = 1/2
+        let (p0, p1) = (
+            Vec3Fix::new(
+                Fix128::from_ratio(1, 20),
+                Fix128::ZERO,
+                Fix128::from_ratio(1, 2),
+            ),
+            Vec3Fix::new(
+                Fix128::from_ratio(1, 20),
+                Fix128::ZERO,
+                Fix128::from_ratio(-1, 2),
+            ),
+        );
+        assert_eq!(
+            segment_pierces_triangle(p0, p1, a, b, c),
+            Some(Fix128::from_ratio(1, 2))
+        );
+    }
+
+    /// The same chord as a cloth's frame: the scan over every triangle and every vertex and
+    /// the grid list the same offenders, here none (with the rounded test the scan listed
+    /// `[3, 0, 1, 2]` and the grid did not).
+    #[test]
+    fn the_full_scan_and_the_grid_list_the_same_offenders_one_raw_unit_off_an_edge() {
+        let q = Fix128::from_ratio(1, 4);
+        let off = raw_units(-1);
+        let (a, b, c) = (
+            Vec3Fix::ZERO,
+            Vec3Fix::new(q, Fix128::ZERO, Fix128::ZERO),
+            Vec3Fix::new(Fix128::ZERO, q, Fix128::ZERO),
+        );
+        let x = Fix128::from_ratio(1, 20);
+        let p0 = Vec3Fix::new(x, off, Fix128::from_ratio(1, 2));
+        let p1 = Vec3Fix::new(x, off, Fix128::from_ratio(-1, 2));
+        let start = vec![a, b, c, p0];
+        let mut cloth = Cloth::from_mesh(start.clone(), vec![[0, 1, 2]], Fix128::ONE);
+        cloth.positions[3] = p1;
+        crossing_verify::set(false, true);
+        let full = cloth.self_contact_offenders(&start);
+        crossing_verify::set(false, false);
+        let grid = cloth.self_contact_offenders(&start);
+        assert_eq!(
+            full, grid,
+            "offenders differ between the full scan and the grid"
+        );
+        assert!(full.is_empty(), "{full:?}");
+        // one raw unit inside the edge it is an offender for both
+        cloth.positions[3] = Vec3Fix::new(x, raw_units(1), Fix128::from_ratio(-1, 2));
+        let start_in = vec![
+            a,
+            b,
+            c,
+            Vec3Fix::new(x, raw_units(1), Fix128::from_ratio(1, 2)),
+        ];
+        crossing_verify::set(false, true);
+        let full = cloth.self_contact_offenders(&start_in);
+        crossing_verify::set(false, false);
+        let grid = cloth.self_contact_offenders(&start_in);
+        assert_eq!(full, vec![[3, 0, 1, 2]]);
+        assert_eq!(grid, full);
+    }
+
+    /// Chords and triangles on integer coordinates of a few raw units, many of them on or
+    /// one unit off an edge, a vertex or the plane: the exact test agrees with the `i128`
+    /// oracle on every case, the rounded test does not, and every accepted chord meets the
+    /// triangle's box.
+    #[test]
+    fn the_pierce_test_is_exact_near_edges_and_vertices() {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = |span: u64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % (2 * span + 1)) as i128 - span as i128
+        };
+        let (mut cases, mut accepted, mut rounded_wrong) = (0usize, 0usize, 0usize);
+        for k in 0..20_000 {
+            // a triangle with an axis-aligned edge, at a scale of 2^10..2^19 raw units
+            let sc = 1i128 << (10 + k % 10);
+            let a = [next(4) * sc, next(4) * sc, 0];
+            let b = [a[0] + sc * (1 + next(3).abs()), a[1], next(2)];
+            let c = [a[0], a[1] + sc * (1 + next(3).abs()), next(2)];
+            // a chord through the plane, its foot near an edge or a vertex (offset −1..1)
+            let anchor = [a, b, c][(k % 3) as usize];
+            let foot = [
+                anchor[0] + next(1) + sc * next(1) / 2,
+                anchor[1] + next(1),
+                0,
+            ];
+            let p0 = [
+                foot[0] + next(2),
+                foot[1] + next(2),
+                sc * (1 + next(2).abs()),
+            ];
+            let p1 = [
+                foot[0] + next(2),
+                foot[1] + next(2),
+                -sc * (1 + next(2).abs()),
+            ];
+            let want = oracle([p0, p1, a, b, c]);
+            let (vp0, vp1, va, vb, vc) = (v_raw(p0), v_raw(p1), v_raw(a), v_raw(b), v_raw(c));
+            let got = segment_pierces_triangle(vp0, vp1, va, vb, vc);
+            assert_eq!(
+                got.is_some(),
+                want,
+                "case {k}: {p0:?} {p1:?} {a:?} {b:?} {c:?}"
+            );
+            if let Some(t) = got {
+                assert!(t >= Fix128::ZERO && t <= Fix128::ONE);
+                assert!(!boxes_disjoint(
+                    padded_bounds(&[vp0, vp1], Fix128::ZERO),
+                    padded_bounds(&[va, vb, vc], Fix128::ZERO)
+                ));
+                accepted += 1;
+            }
+            if rounded(vp0, vp1, va, vb, vc) != want {
+                rounded_wrong += 1;
+            }
+            cases += 1;
+        }
+        assert_eq!(cases, 20_000);
+        assert!(
+            accepted > 1_000,
+            "too few pierces to test the acceptance: {accepted}"
+        );
+        assert!(
+            rounded_wrong > 0,
+            "the rounded test agrees everywhere: the cases are not near enough to an edge"
+        );
+    }
+}
+
 #[cfg(test)]
 mod crossing_grid_tests {
     use super::*;
