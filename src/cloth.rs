@@ -168,9 +168,13 @@ use crate::math::{Fix128, Vec3Fix};
 use crate::sdf_collider::SdfCollider;
 
 #[cfg(not(feature = "std"))]
+use alloc::collections::BTreeMap;
+#[cfg(not(feature = "std"))]
 use alloc::vec;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
+#[cfg(feature = "std")]
+use std::collections::BTreeMap;
 
 // ============================================================================
 // Cloth Configuration
@@ -392,7 +396,11 @@ struct NearCache {
 /// overlapping ones; the exact box test still follows). Cells are cubes of side `cell`
 /// from `origin`, at most [`CrossingGrid::MAX_DIM`] per axis; a coordinate outside maps
 /// to the border cell on its side, which keeps the mapping monotone, so two boxes that
-/// overlap always share a cell. The boxes of the elements at a vertex are refreshed after
+/// overlap always share a cell. Only cells that hold an element are stored (a map from the
+/// cell index), so the cell can be as small as the elements. An element whose box covers
+/// more than [`CrossingGrid::BIG_CELLS`] cells is kept in a list that every query returns,
+/// and a query whose box covers more cells than there are elements returns every element:
+/// both only widen the superset. The boxes of the elements at a vertex are refreshed after
 /// every correction that moved it ([`CrossingGrid::refresh`]).
 #[derive(Clone, Debug)]
 struct CrossingGrid {
@@ -400,8 +408,11 @@ struct CrossingGrid {
     cell: Fix128,
     inv_cell: Fix128,
     dim: [usize; 3],
-    tri_cells: Vec<Vec<u32>>,
-    edge_cells: Vec<Vec<u32>>,
+    tri_cells: BTreeMap<u64, Vec<u32>>,
+    edge_cells: BTreeMap<u64, Vec<u32>>,
+    /// The triangles / edges whose range covers more than `BIG_CELLS` cells (filed nowhere).
+    tri_big: Vec<u32>,
+    edge_big: Vec<u32>,
     /// The cell range (`lo`, `hi` per axis) each triangle / edge is filed under.
     tri_range: Vec<[usize; 6]>,
     edge_range: Vec<[usize; 6]>,
@@ -428,8 +439,11 @@ struct TrialCandidates {
 }
 
 impl CrossingGrid {
-    /// Cells per axis, at most.
-    const MAX_DIM: usize = 32;
+    /// Cells per axis, at most (cell indices then fit a `u64` key).
+    const MAX_DIM: usize = 4096;
+
+    /// An element whose box covers more cells than this is kept in the always-returned list.
+    const BIG_CELLS: usize = 4096;
 
     /// The grid of `tris` and `edges` at `pos`; the cell is the mean element box side (at
     /// least `floor`, and at least the largest extent over `MAX_DIM`). An element is filed
@@ -476,14 +490,15 @@ impl CrossingGrid {
             }
         };
         let dim = [axis_dim(ext.x), axis_dim(ext.y), axis_dim(ext.z)];
-        let cells = dim[0] * dim[1] * dim[2];
         let mut g = Self {
             origin: lo,
             cell,
             inv_cell: Fix128::ONE / cell,
             dim,
-            tri_cells: vec![Vec::new(); cells],
-            edge_cells: vec![Vec::new(); cells],
+            tri_cells: BTreeMap::new(),
+            edge_cells: BTreeMap::new(),
+            tri_big: Vec::new(),
+            edge_big: Vec::new(),
             tri_range: vec![[0; 6]; tris.len()],
             edge_range: vec![[0; 6]; edges.len()],
             vert_tris: vec![Vec::new(); n],
@@ -539,37 +554,65 @@ impl CrossingGrid {
         ]
     }
 
-    /// Every cell index of the range `r`.
-    fn cells_of(&self, r: [usize; 6]) -> impl Iterator<Item = usize> + '_ {
-        let (dx, dy) = (self.dim[0], self.dim[1]);
+    /// Every cell key of the range `r`.
+    fn cells_of(&self, r: [usize; 6]) -> impl Iterator<Item = u64> + '_ {
+        let (dx, dy) = (self.dim[0] as u64, self.dim[1] as u64);
         (r[2]..=r[5]).flat_map(move |z| {
-            (r[1]..=r[4]).flat_map(move |y| (r[0]..=r[3]).map(move |x| x + dx * (y + dy * z)))
+            (r[1]..=r[4]).flat_map(move |y| {
+                (r[0]..=r[3]).map(move |x| x as u64 + dx * (y as u64 + dy * z as u64))
+            })
         })
+    }
+
+    /// The number of cells of the range `r`.
+    fn cell_count(r: [usize; 6]) -> usize {
+        (r[3] - r[0] + 1) * (r[4] - r[1] + 1) * (r[5] - r[2] + 1)
     }
 
     /// File element `k` (a triangle when `tri`) under every cell of `r`.
     fn file(&mut self, tri: bool, k: u32, r: [usize; 6]) {
-        let cells: Vec<usize> = self.cells_of(r).collect();
-        let list = if tri {
+        if Self::cell_count(r) > Self::BIG_CELLS {
+            if tri {
+                self.tri_big.push(k);
+            } else {
+                self.edge_big.push(k);
+            }
+            return;
+        }
+        let cells: Vec<u64> = self.cells_of(r).collect();
+        let map = if tri {
             &mut self.tri_cells
         } else {
             &mut self.edge_cells
         };
         for c in cells {
-            list[c].push(k);
+            map.entry(c).or_default().push(k);
         }
     }
 
     /// Take element `k` out of every cell of `r`.
     fn unfile(&mut self, tri: bool, k: u32, r: [usize; 6]) {
-        let cells: Vec<usize> = self.cells_of(r).collect();
-        let list = if tri {
+        if Self::cell_count(r) > Self::BIG_CELLS {
+            if tri {
+                self.tri_big.retain(|&x| x != k);
+            } else {
+                self.edge_big.retain(|&x| x != k);
+            }
+            return;
+        }
+        let cells: Vec<u64> = self.cells_of(r).collect();
+        let map = if tri {
             &mut self.tri_cells
         } else {
             &mut self.edge_cells
         };
         for c in cells {
-            list[c].retain(|&x| x != k);
+            if let Some(list) = map.get_mut(&c) {
+                list.retain(|&x| x != k);
+                if list.is_empty() {
+                    map.remove(&c);
+                }
+            }
         }
     }
 
@@ -631,11 +674,28 @@ impl CrossingGrid {
         self.query_id += 1;
         let id = self.query_id;
         let r = self.range(b);
-        let (dx, dy) = (self.dim[0], self.dim[1]);
-        let (list, verts, mark) = if tri {
-            (&self.tri_cells, &self.vert_tris, &mut self.tri_mark)
+        let wide = Self::cell_count(r) > self.tri_box.len() + self.edge_box.len();
+        let keys: Vec<u64> = if wide {
+            Vec::new()
         } else {
-            (&self.edge_cells, &self.vert_edges, &mut self.edge_mark)
+            self.cells_of(r).collect()
+        };
+        let (map, big, verts, mark, count) = if tri {
+            (
+                &self.tri_cells,
+                &self.tri_big,
+                &self.vert_tris,
+                &mut self.tri_mark,
+                self.tri_box.len(),
+            )
+        } else {
+            (
+                &self.edge_cells,
+                &self.edge_big,
+                &self.vert_edges,
+                &mut self.edge_mark,
+                self.edge_box.len(),
+            )
         };
         let mut out: Vec<u32> = Vec::new();
         let mut take = |k: u32| {
@@ -644,16 +704,17 @@ impl CrossingGrid {
                 out.push(k);
             }
         };
-        for z in r[2]..=r[5] {
-            for y in r[1]..=r[4] {
-                for x in r[0]..=r[3] {
-                    list[x + dx * (y + dy * z)]
-                        .iter()
-                        .copied()
-                        .for_each(&mut take);
+        if wide {
+            // the box covers more cells than there are elements: every element
+            (0..count as u32).for_each(&mut take);
+        } else {
+            for c in keys {
+                if let Some(list) = map.get(&c) {
+                    list.iter().copied().for_each(&mut take);
                 }
             }
         }
+        big.iter().copied().for_each(&mut take);
         for o in extra {
             verts[o.0].iter().copied().for_each(&mut take);
         }
@@ -10487,6 +10548,67 @@ mod crossing_grid_tests {
         assert_eq!(inv_g, inv_b);
         assert_eq!(g.positions, b.positions, "repair positions");
         assert_eq!(g.velocities, b.velocities, "repair velocities");
+    }
+
+    /// Short edges on a lattice and one long diagonal edge, with the cell sized to the mean
+    /// box: the long edge covers more than `BIG_CELLS` cells, so it is kept in the list every
+    /// query returns, and a query box over the whole set covers more cells than there are
+    /// elements, so it returns every element; both still return every overlapping element.
+    #[test]
+    fn a_big_element_and_a_wide_query_still_return_every_overlapping_element() {
+        let mut pos: Vec<Vec3Fix> = Vec::new();
+        let mut edges: Vec<[u32; 2]> = Vec::new();
+        for k in 0..64i64 {
+            let (x, y, z) = (k % 4, (k / 4) % 4, k / 16);
+            let p = Vec3Fix::new(
+                Fix128::from_int(x),
+                Fix128::from_int(y),
+                Fix128::from_int(z),
+            );
+            pos.push(p);
+            pos.push(p + Vec3Fix::new(Fix128::from_ratio(1, 100), Fix128::ZERO, Fix128::ZERO));
+            edges.push([2 * k as u32, 2 * k as u32 + 1]);
+        }
+        let n = pos.len() as u32;
+        pos.push(Vec3Fix::ZERO);
+        pos.push(Vec3Fix::new(
+            Fix128::from_int(3),
+            Fix128::from_int(3),
+            Fix128::from_int(3),
+        ));
+        edges.push([n, n + 1]);
+        let mut g = CrossingGrid::new(&pos, &[], &edges, Fix128::from_ratio(1, 1000));
+        let big = (edges.len() - 1) as u32;
+        let r = g.range(g.edge_box[big as usize]);
+        assert!(
+            CrossingGrid::cell_count(r) > CrossingGrid::BIG_CELLS,
+            "the long edge is not big: {r:?}"
+        );
+        assert_eq!(g.edge_big, vec![big]);
+        let mut compared = 0;
+        for (k, &p) in pos.iter().enumerate().take(n as usize) {
+            for pad in [0, 1, 40] {
+                let q = padded_bounds(&[p], Fix128::from_ratio(pad, 20));
+                let got = g.query(false, q, &[]);
+                for (i, e) in edges.iter().enumerate() {
+                    let b = padded_bounds(&[pos[e[0] as usize], pos[e[1] as usize]], Fix128::ZERO);
+                    if !boxes_disjoint(q, b) {
+                        assert!(
+                            got.contains(&(i as u32)),
+                            "edge {i} overlaps query {k}/{pad} but is not returned"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert!(compared > 200, "{compared}");
+        // a box over everything covers more cells than there are elements: all of them
+        let all = padded_bounds(&pos, Fix128::ONE);
+        assert!(CrossingGrid::cell_count(g.range(all)) > edges.len());
+        let mut got = g.query(false, all, &[]);
+        got.sort_unstable();
+        assert_eq!(got, (0..edges.len() as u32).collect::<Vec<_>>());
     }
 
     /// The grid's query is a superset of the boxes that overlap the query box, here over
