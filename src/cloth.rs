@@ -4379,6 +4379,49 @@ mod exact_wide {
             Self { neg: r < 0, mag }
         }
 
+        /// The raw integer of `f` (`f · 2^64`), exactly.
+        pub(super) fn from_raw(f: Fix128) -> Self {
+            Self::from_i128(raw(f))
+        }
+
+        /// A non-negative integer.
+        pub(super) fn from_u128(m: u128) -> Self {
+            let mut mag = [0u64; LIMBS];
+            mag[0] = m as u64;
+            mag[1] = (m >> 64) as u64;
+            Self { neg: false, mag }
+        }
+
+        /// `self · 2^n`; `None` when the result does not fit the limbs (the caller refuses).
+        pub(super) fn shl(&self, n: u32) -> Option<Self> {
+            let (limbs, bits) = ((n / 64) as usize, n % 64);
+            let mut mag = [0u64; LIMBS];
+            for k in 0..LIMBS {
+                if self.mag[k] == 0 {
+                    continue;
+                }
+                let lo = k + limbs;
+                if lo >= LIMBS {
+                    return None;
+                }
+                mag[lo] |= self.mag[k] << bits;
+                if bits > 0 {
+                    let carry = self.mag[k] >> (64 - bits);
+                    if carry != 0 {
+                        if lo + 1 >= LIMBS {
+                            return None;
+                        }
+                        mag[lo + 1] |= carry;
+                    }
+                }
+            }
+            // keep one bit of headroom below the top limb for the sums that follow
+            if mag[LIMBS - 1] >> 62 != 0 {
+                return None;
+            }
+            Some(Self { neg: self.neg, mag })
+        }
+
         /// `x − y` of the raw integers, exactly.
         pub(super) fn diff(x: Fix128, y: Fix128) -> Self {
             Self::from_i128(raw(x)).sub(&Self::from_i128(raw(y)))
@@ -11200,3 +11243,11 @@ mod predict_and_stretch_unit_tests {
 #[cfg(test)]
 #[path = "cloth_killing_tests.rs"]
 mod killing_tests;
+
+// ALLOW-DEAD: continuous collision detection and its oracles land first; the next change wires it into the offender test and the frame repair
+#[allow(
+    dead_code,
+    reason = "continuous collision detection lands with its oracles before the offender test and the repair call it"
+)]
+#[path = "cloth_ccd.rs"]
+mod ccd;
