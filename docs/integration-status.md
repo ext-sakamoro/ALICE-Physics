@@ -9,8 +9,8 @@ References are resolved to one definition each, so items that share a name are t
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
 | L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2970 |
-| live | reached without examples (crate-internal roots or a binding) | 925 |
-| | **total** | **3926** |
+| live | reached without examples (crate-internal roots or a binding) | 935 |
+| | **total** | **3936** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
