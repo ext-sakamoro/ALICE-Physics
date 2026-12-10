@@ -118,7 +118,7 @@ fn the_cells_of_a_range_are_every_cell_in_it_once() {
     assert_eq!(one.cells_of([0; 6]).collect::<Vec<_>>(), [0]);
     let mut g = grid();
     g.dim = [2, 3, 2];
-    let all: Vec<usize> = g.cells_of([0, 0, 0, 1, 2, 1]).collect();
-    assert_eq!(all, (0..12).collect::<Vec<_>>());
+    let all: Vec<u64> = g.cells_of([0, 0, 0, 1, 2, 1]).collect();
+    assert_eq!(all, (0..12).collect::<Vec<u64>>());
     assert_eq!(g.cells_of([1, 1, 1, 1, 2, 1]).collect::<Vec<_>>(), [9, 11]);
 }
