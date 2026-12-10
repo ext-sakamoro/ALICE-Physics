@@ -18,12 +18,14 @@
 //! exactly in the wide integers of the exact pierce test, and the inclusion test is exact.
 //!
 //! The search keeps the including boxes in order of their start time (the deepest first among equal
-//! starts) and splits the coarser
-//! variable (`t` on ties; `(u, v)` split together into four). The earliest box is a hit when
-//! its `t` width is at most `2^-T` and each component of its `F` box is at most `eps_b` wide or
-//! lies inside `[-delta, delta]`. So a reported hit can be up to `delta + eps_b` away in
-//! L∞ (Euclidean up to `√3 (delta + eps_b)`), and its `t_lo` is never later than the true
-//! first time.
+//! starts, then insertion order) and splits the parameter whose range contributes more to the
+//! width of the components not yet settled: `t`, or `(u, v)` together into four (Tight-Inclusion's
+//! split rule; `t` on ties). The earliest box is a hit when its `t` width is at most `2^-T` and
+//! each component of its `F` box is at most `eps_b` wide or lies inside `[-delta, delta]`
+//! (the reference stops when all components are inside or the widest is narrow; the per-component
+//! mix is a deviation that keeps the same bound). So a reported hit can be up to
+//! `delta + eps_b` away in L∞ (Euclidean up to `√3 (delta + eps_b)`), and its `t_lo` is never
+//! later than the true first time.
 //!
 //! A pair already within `delta` at `t = 0` is not searched: it is [`Ccd::StartsInside`] and
 //! the caller handles it. More than `max_boxes` boxes, or a split past the exact range
@@ -155,17 +157,19 @@ fn corner(kind: Kind, pts: &Moving, k: usize, at: &CornerAt<'_>) -> Option<Wide>
     v.shl(0)
 }
 
-/// Per component, the `[min, max]` of the 8 corner values of `b`, scaled by `2^(mt + muv)`.
-fn f_box(kind: Kind, pts: &Moving, b: &SearchBox, t_fixed: bool) -> Option<[(Wide, Wide); 3]> {
+/// The 8 corner values of `b` per component, scaled by `2^(mt + muv)`, indexed
+/// `4·t + 2·u + v` (0 = low end, 1 = high end); with `t_fixed` the t-high corners repeat t-low.
+fn corner_values(kind: Kind, pts: &Moving, b: &SearchBox, t_fixed: bool) -> Option<[[Wide; 8]; 3]> {
     let one = Wide::from_u128(1);
     let (ku1, kv1) = (b.ku.add(&one), b.kv.add(&one));
-    let ts: &[u128] = if t_fixed { &[b.kt] } else { &[b.kt, b.kt + 1] };
-    let mut out: [Option<(Wide, Wide)>; 3] = [None, None, None];
-    for (k, slot) in out.iter_mut().enumerate() {
-        for &kt in ts {
-            for ku in [&b.ku, &ku1] {
-                for kv in [&b.kv, &kv1] {
-                    let c = corner(
+    let zero = Wide::from_u128(0);
+    let mut out = [[zero; 8]; 3];
+    for (k, vals) in out.iter_mut().enumerate() {
+        for ti in 0..2usize {
+            let kt = if t_fixed { b.kt } else { b.kt + ti as u128 };
+            for (ui, ku) in [&b.ku, &ku1].into_iter().enumerate() {
+                for (vi, kv) in [&b.kv, &kv1].into_iter().enumerate() {
+                    vals[4 * ti + 2 * ui + vi] = corner(
                         kind,
                         pts,
                         k,
@@ -177,19 +181,62 @@ fn f_box(kind: Kind, pts: &Moving, b: &SearchBox, t_fixed: bool) -> Option<[(Wid
                             muv: b.muv,
                         },
                     )?;
-                    *slot = Some(match slot.take() {
-                        None => (c, c),
-                        Some((lo, hi)) => (
-                            if c.cmp_value(&lo).is_lt() { c } else { lo },
-                            if c.cmp_value(&hi).is_gt() { c } else { hi },
-                        ),
-                    });
                 }
             }
         }
     }
-    let [a, b2, c] = out;
-    Some([a?, b2?, c?])
+    Some(out)
+}
+
+fn min_max(vals: &[Wide]) -> (Wide, Wide) {
+    let mut lo = vals[0];
+    let mut hi = vals[0];
+    for c in &vals[1..] {
+        if c.cmp_value(&lo).is_lt() {
+            lo = *c;
+        }
+        if c.cmp_value(&hi).is_gt() {
+            hi = *c;
+        }
+    }
+    (lo, hi)
+}
+
+fn abs_diff(a: &Wide, b: &Wide) -> Wide {
+    let d = a.sub(b);
+    if d.is_negative() {
+        d.neg()
+    } else {
+        d
+    }
+}
+
+/// Split `t` or `(u, v)`? (Wang et al. 2021, Tight-Inclusion: the parameter whose range
+/// contributes more to the width of the `F` box.) Over the components that are not settled,
+/// the `t` contribution is the largest `|F(t_hi) − F(t_lo)|` at a fixed `(u, v)` corner and the
+/// `(u, v)` contribution the largest spread over the `(u, v)` corners at a fixed `t`; `t` on ties.
+fn split_t_by_contribution(vals: &[[Wide; 8]; 3], settled: [bool; 3]) -> bool {
+    let zero = Wide::from_u128(0);
+    let (mut ct, mut cuv) = (zero, zero);
+    for (k, v) in vals.iter().enumerate() {
+        if settled[k] {
+            continue;
+        }
+        for c in 0..4 {
+            let d = abs_diff(&v[4 + c], &v[c]);
+            if d.cmp_value(&ct).is_gt() {
+                ct = d;
+            }
+        }
+        for ti in 0..2 {
+            let (lo, hi) = min_max(&v[4 * ti..4 * ti + 4]);
+            let d = hi.sub(&lo);
+            if d.cmp_value(&cuv).is_gt() {
+                cuv = d;
+            }
+        }
+    }
+    ct.cmp_value(&cuv).is_ge()
 }
 
 fn in_domain(kind: Kind, b: &SearchBox) -> Option<bool> {
@@ -222,33 +269,34 @@ enum Verdict {
 
 fn judge(
     kind: Kind,
-    pts: &Moving,
+    vals: &[[Wide; 8]; 3],
     b: &SearchBox,
     p: &CcdParams,
-    t_fixed: bool,
     t_done: bool,
-) -> Option<Verdict> {
+) -> Option<(Verdict, [bool; 3])> {
     if !in_domain(kind, b)? {
-        return Some(Verdict::Out);
+        return Some((Verdict::Out, [true; 3]));
     }
-    let fb = f_box(kind, pts, b, t_fixed)?;
+    let fb: [(Wide, Wide); 3] = [min_max(&vals[0]), min_max(&vals[1]), min_max(&vals[2])];
     let s = b.mt + b.muv;
     let r = Wide::from_raw(p.delta).shl(s)?;
     let e = Wide::from_raw(p.eps_b).shl(s)?;
     if !fb.iter().all(|(lo, hi)| meets(lo, hi, &r)) {
-        return Some(Verdict::Out);
+        return Some((Verdict::Out, [true; 3]));
     }
     // resolved per component: each one is either at most eps_b wide or inside the delta box, so
     // every point of the box is within delta + eps_b in every component (near a face only the
     // normal component needs the fine resolution; the tangential ones are inside the box early)
-    let settled = fb
-        .iter()
-        .all(|(lo, hi)| hi.sub(lo).cmp_value(&e).is_le() || inside(lo, hi, &r));
-    Some(if t_done && settled {
-        Verdict::Resolved
-    } else {
-        Verdict::Open
-    })
+    let settled = fb.map(|(lo, hi)| hi.sub(&lo).cmp_value(&e).is_le() || inside(&lo, &hi, &r));
+    let all = settled.iter().all(|&x| x);
+    Some((
+        if t_done && all {
+            Verdict::Resolved
+        } else {
+            Verdict::Open
+        },
+        settled,
+    ))
 }
 
 /// May a box be split to depth sum `depth_next`? (the exact range, [`MAX_DEPTH_SUM`])
@@ -267,6 +315,7 @@ fn search(
     pts: &Moving,
     p: &CcdParams,
     t_fixed: bool,
+    popped: &mut usize,
 ) -> Result<Option<Fix128>, Fix128> {
     let t_depth = p.t_depth.min(MAX_T_DEPTH);
     let root = SearchBox {
@@ -295,7 +344,11 @@ fn search(
     while let Some(Reverse((_, _, id))) = queue.pop() {
         let b = &boxes[id];
         let t_done = t_fixed || b.mt >= t_depth;
-        let Some(v) = judge(kind, pts, b, p, t_fixed, t_done) else {
+        *popped += 1;
+        let Some(vals) = corner_values(kind, pts, b, t_fixed) else {
+            return Err(t_lo_fix(b));
+        };
+        let Some((v, settled)) = judge(kind, &vals, b, p, t_done) else {
             return Err(t_lo_fix(b));
         };
         match v {
@@ -303,8 +356,13 @@ fn search(
             Verdict::Resolved => return Ok(Some(t_lo_fix(b))),
             Verdict::Open => {}
         }
-        // split the coarser variable, t on ties (t only while it is searched and below 64)
-        let split_t = !t_fixed && b.mt < MAX_T_DEPTH && b.mt <= b.muv;
+        // split the parameter that contributes more to the width of the unsettled components
+        // (t on ties; t only while it is searched and below 64; t alone once everything else is
+        // settled and only the resolution in t is missing)
+        let all_settled = settled.iter().all(|&x| x);
+        let split_t = !t_fixed
+            && b.mt < MAX_T_DEPTH
+            && (all_settled || split_t_by_contribution(&vals, settled));
         if !split_allowed(b.mt + b.muv + 1) || boxes.len() + 4 > p.max_boxes {
             return Err(t_lo_fix(b));
         }
@@ -353,12 +411,23 @@ fn search(
 }
 
 fn run(kind: Kind, pts: Moving, p: &CcdParams) -> Ccd {
-    match search(kind, &pts, p, true) {
+    run_counted(kind, pts, p).0
+}
+
+/// [`run`] and the number of boxes popped over both searches (for the tests' cost bounds).
+fn run_counted(kind: Kind, pts: Moving, p: &CcdParams) -> (Ccd, usize) {
+    let mut popped = 0usize;
+    let r = run_inner(kind, pts, p, &mut popped);
+    (r, popped)
+}
+
+fn run_inner(kind: Kind, pts: Moving, p: &CcdParams, popped: &mut usize) -> Ccd {
+    match search(kind, &pts, p, true, popped) {
         Ok(Some(_)) => return Ccd::StartsInside,
         Err(t) => return Ccd::Capped { t_lo: t },
         Ok(None) => {}
     }
-    match search(kind, &pts, p, false) {
+    match search(kind, &pts, p, false, popped) {
         Ok(Some(t_lo)) => Ccd::Hit { t_lo },
         Ok(None) => Ccd::Clear,
         Err(t_lo) => Ccd::Capped { t_lo },
@@ -570,7 +639,12 @@ mod ccd_tests {
         let foot = [p[0].x.to_f64(), p[0].y.to_f64(), 0.0];
         assert_eq!(point_tri(foot, f(a[0]), f(b[0]), f(c[0])), 0.0);
         assert!(foot[0] + 2.0 > 0.25 && foot[1] + 2.0 > 0.25 && -(foot[0] + foot[1]) / 2.0 > 0.25);
-        let r = vertex_face(p, a, b, c, &params(q(1, 4)));
+        // this pair is resolved by the per-component rule: the tangential components are inside
+        // [-delta, delta] while only the normal one is narrowed (the deviation from the reference
+        // stop rule that MODEL states); the box count is bounded so a regression shows as a number
+        let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &params(q(1, 4)));
+        std::eprintln!("ccd boxes popped: {popped}");
+        assert!(popped <= 1024, "boxes popped {popped}");
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
@@ -589,7 +663,12 @@ mod ccd_tests {
             [v(128, -128, 0), v(128, -128, 64)],
             [v(-128, 128, 0), v(-128, 128, 64)],
         );
-        let r = vertex_face(p, a, b, c, &params(q(1, 4)));
+        // this pair is resolved by the per-component rule: the tangential components are inside
+        // [-delta, delta] while only the normal one is narrowed (the deviation from the reference
+        // stop rule that MODEL states); the box count is bounded so a regression shows as a number
+        let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &params(q(1, 4)));
+        std::eprintln!("ccd boxes popped: {popped}");
+        assert!(popped <= 1024, "boxes popped {popped}");
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
@@ -748,6 +827,7 @@ mod ccd_tests {
             ((seed >> 33) % 129) as i64 - 64 // [-1, 1] in steps of 1/64
         };
         let (mut hits, mut clear, mut inside) = (0, 0, 0);
+        let mut max_popped = 0usize;
         const N: usize = 1 << 10;
         for i in 0..240 {
             let kind = if i % 2 == 0 {
@@ -757,7 +837,8 @@ mod ccd_tests {
             };
             let pts: Moving =
                 core::array::from_fn(|_| [v(rnd(), rnd(), rnd()), v(rnd(), rnd(), rnd())]);
-            let r = run(kind, pts, &pr);
+            let (r, popped) = run_counted(kind, pts, &pr);
+            max_popped = max_popped.max(popped);
             let speed = pts
                 .iter()
                 .map(|m| dot(sub(f(m[1]), f(m[0])), sub(f(m[1]), f(m[0]))).sqrt())
@@ -799,6 +880,7 @@ mod ccd_tests {
                 assert_eq!(r, Ccd::StartsInside, "pair {i}: Euclidean inside at t = 0");
             }
         }
+        std::eprintln!("ccd ensemble max boxes popped: {max_popped}");
         assert!(
             hits > 10 && clear > 10,
             "ensemble too one-sided: hits {hits}, clear {clear}, inside {inside}"
