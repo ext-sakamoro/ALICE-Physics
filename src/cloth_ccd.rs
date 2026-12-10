@@ -17,7 +17,8 @@
 //! `2^(m_t + m_uv)` (the box depths in `t` and in `(u, v)`), is an integer: it is computed
 //! exactly in the wide integers of the exact pierce test, and the inclusion test is exact.
 //!
-//! The search keeps the including boxes in order of their start time and splits the coarser
+//! The search keeps the including boxes in order of their start time (the deepest first among equal
+//! starts) and splits the coarser
 //! variable (`t` on ties; `(u, v)` split together into four). The earliest box is a hit when
 //! its `t` width is at most `2^-T` and its `F` box is at most `eps_b` wide in every component
 //! or lies inside the `delta` box. So a reported hit can be up to `delta + eps_b` away in
@@ -272,14 +273,18 @@ fn search(
         muv: 0,
     };
     let mut boxes: Vec<SearchBox> = Vec::new();
-    // (start time as a 64-bit fraction, depth sum, insertion order): earliest first
+    // (start time as a 64-bit fraction, depth sum counted down, insertion order): earliest first,
+    // and among boxes with the same start the deepest first, so one box near contact is refined to
+    // its resolution instead of every including sibling at that start (resting contact includes a
+    // whole patch of (u, v) at once); any box with an earlier start is still popped first, so the
+    // returned start stays conservative
     let mut queue: BinaryHeap<Reverse<(u128, u32, usize)>> = BinaryHeap::new();
     let push = |b: SearchBox,
                 boxes: &mut Vec<SearchBox>,
                 queue: &mut BinaryHeap<Reverse<(u128, u32, usize)>>| {
         let key = b.kt << (MAX_T_DEPTH - b.mt);
         let depth = b.mt + b.muv;
-        queue.push(Reverse((key, depth, boxes.len())));
+        queue.push(Reverse((key, u32::MAX - depth, boxes.len())));
         boxes.push(b);
     };
     push(root, &mut boxes, &mut queue);
