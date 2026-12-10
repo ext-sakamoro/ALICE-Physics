@@ -522,12 +522,16 @@ mod ccd_tests {
     /// crossing time, while the chord test against the end triangle sees nothing (zero chord).
     #[test]
     fn a_moving_triangle_passing_a_static_vertex_is_a_hit() {
-        let p = v(16, 16, 0);
+        let p = v(-32, -32, 0);
         let tri = [
             [v(-128, -128, -64), v(-128, -128, 64)],
             [v(128, -128, -64), v(128, -128, 64)],
             [v(-128, 128, -64), v(-128, 128, 64)],
         ];
+        // precondition (independent reference): the vertex lies inside the triangle's span, so
+        // the crossing at t = 1/2 is a true pierce, not a near miss beyond an edge
+        let mid = |m: [Vec3Fix; 2]| lerp(f(m[0]), f(m[1]), 0.5);
+        assert_eq!(point_tri(f(p), mid(tri[0]), mid(tri[1]), mid(tri[2])), 0.0);
         let r = vertex_face(still(p), tri[0], tri[1], tri[2], &params(Fix128::ZERO));
         let t = t_of(r);
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
@@ -546,12 +550,17 @@ mod ccd_tests {
     /// 1 − 2t, minimum separation 1/4, so t* = 3/8.
     #[test]
     fn vertex_onto_a_static_triangle_meets_the_closed_form_time() {
-        let p = [v(16, 16, 64), v(16, 16, -64)];
+        let p = [v(-32, -32, 64), v(-32, -32, -64)];
         let (a, b, c) = (
             still(v(-128, -128, 0)),
             still(v(128, -128, 0)),
             still(v(-128, 128, 0)),
         );
+        // precondition: the vertex is over the face, farther than delta from every edge line
+        // (otherwise the L-infinity gap to an edge could set the time instead of the face)
+        let foot = [p[0].x.to_f64(), p[0].y.to_f64(), 0.0];
+        assert_eq!(point_tri(foot, f(a[0]), f(b[0]), f(c[0])), 0.0);
+        assert!(foot[0] + 2.0 > 0.25 && foot[1] + 2.0 > 0.25 && -(foot[0] + foot[1]) / 2.0 > 0.25);
         let r = vertex_face(p, a, b, c, &params(q(1, 4)));
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
@@ -565,7 +574,7 @@ mod ccd_tests {
     /// Oracle 4: both primitives moving toward each other: gap 1 − 2t, t* = 3/8.
     #[test]
     fn both_primitives_moving_meet_the_closed_form_time() {
-        let p = [v(16, 16, 64), v(16, 16, 0)];
+        let p = [v(-32, -32, 64), v(-32, -32, 0)];
         let (a, b, c) = (
             [v(-128, -128, 0), v(-128, -128, 64)],
             [v(128, -128, 0), v(128, -128, 64)],
@@ -605,7 +614,7 @@ mod ccd_tests {
     #[test]
     fn a_pair_starting_inside_delta_is_named_and_not_searched() {
         let pr = params(q(1, 4));
-        let p = [v(16, 16, 8), v(16, 16, 64)]; // starts at delta / 2, moves away
+        let p = [v(-32, -32, 8), v(-32, -32, 64)]; // starts at delta / 2, moves away
         let (a, b, c) = (
             still(v(-128, -128, 0)),
             still(v(128, -128, 0)),
@@ -641,12 +650,12 @@ mod ccd_tests {
             still(v(-128, 128, 0)),
         );
         assert_eq!(
-            vertex_face(still(v(16, 16, 8)), a, b, c, &pr),
+            vertex_face(still(v(-32, -32, 8)), a, b, c, &pr),
             Ccd::StartsInside,
             "static inside"
         );
         assert_eq!(
-            vertex_face(still(v(16, 16, 64)), a, b, c, &pr),
+            vertex_face(still(v(-32, -32, 64)), a, b, c, &pr),
             Ccd::Clear,
             "static outside"
         );
@@ -672,7 +681,7 @@ mod ccd_tests {
             still(v(128, -128, 0)),
             still(v(-128, 128, 0)),
         );
-        let r = vertex_face([v(16, 16, 64), v(16, 16, -64)], a, b, c, &pr);
+        let r = vertex_face([v(-32, -32, 64), v(-32, -32, -64)], a, b, c, &pr);
         assert!(
             matches!(r, Ccd::Capped { .. }) && t_of(r) <= q(1, 2),
             "{r:?}"
