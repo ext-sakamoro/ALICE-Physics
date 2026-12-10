@@ -2512,74 +2512,90 @@ impl Cloth {
                 &mut hits,
             );
 
-            for tri in &self.triangles {
+            // Every pair adds its own terms to `delta` / `hits` / `found` from the
+            // positions as they stand at the start of the pass, and those sums are exact
+            // (wrapping) additions, so the pairs may be visited in any order.
+            let tri_side: Vec<Option<((Vec3Fix, Vec3Fix), Vec3Fix)>> = self
+                .triangles
+                .iter()
+                .map(|tri| {
+                    let (a, b, c) = (
+                        self.positions[tri[0]],
+                        self.positions[tri[1]],
+                        self.positions[tri[2]],
+                    );
+                    // zero-area triangle has no side to be on
+                    (b - a)
+                        .cross(c - a)
+                        .try_normalize()
+                        .map(|face| (padded_bounds(&[a, b, c], thickness), face))
+                })
+                .collect();
+            self.for_chord_triangle_candidates(start, n, thickness, |k, i| {
+                let tri = self.triangles[k];
+                let Some((tri_box, face)) = tri_side[k] else {
+                    return;
+                };
                 let (a, b, c) = (
                     self.positions[tri[0]],
                     self.positions[tri[1]],
                     self.positions[tri[2]],
                 );
-                let tri_box = padded_bounds(&[a, b, c], thickness);
-                let Some(face) = (b - a).cross(c - a).try_normalize() else {
-                    continue; // zero-area triangle has no side to be on
+                if i == tri[0] || i == tri[1] || i == tri[2] {
+                    return;
+                }
+                let p0 = start[i];
+                let p1 = self.positions[i];
+                // Chord AABB vs triangle AABB (cheap reject before the predicate)
+                if boxes_disjoint(tri_box, padded_bounds(&[p0, p1], Fix128::ZERO)) {
+                    return;
+                }
+                let Some((t_scaled, det)) = segment_pierces_triangle(p0, p1, a, b, c) else {
+                    return;
                 };
 
-                for i in 0..n {
-                    if i == tri[0] || i == tri[1] || i == tri[2] {
-                        continue;
-                    }
-                    let p0 = start[i];
-                    let p1 = self.positions[i];
-                    // Chord AABB vs triangle AABB (cheap reject before the predicate)
-                    if boxes_disjoint(tri_box, padded_bounds(&[p0, p1], Fix128::ZERO)) {
-                        continue;
-                    }
-                    let Some((t_scaled, det)) = segment_pierces_triangle(p0, p1, a, b, c) else {
-                        continue;
-                    };
+                // Entry point, and the barycentric weights the gradients need
+                let t = t_scaled / det;
+                let entry = p0 + (p1 - p0) * t;
+                let Some((q, w)) = closest_point_on_triangle(entry, a, b, c) else {
+                    return;
+                };
+                // One independent computation, oriented toward the side the chord
+                // started on (accumulating a normal would make it order-dependent).
+                let normal = if face.dot(p0 - q) < Fix128::ZERO {
+                    -face
+                } else {
+                    face
+                };
 
-                    // Entry point, and the barycentric weights the gradients need
-                    let t = t_scaled / det;
-                    let entry = p0 + (p1 - p0) * t;
-                    let Some((q, w)) = closest_point_on_triangle(entry, a, b, c) else {
-                        continue;
-                    };
-                    // One independent computation, oriented toward the side the chord
-                    // started on (accumulating a normal would make it order-dependent).
-                    let normal = if face.dot(p0 - q) < Fix128::ZERO {
-                        -face
-                    } else {
-                        face
-                    };
-
-                    let (wp, wa, wb, wc) = (
-                        self.inv_masses[i],
-                        self.inv_masses[tri[0]],
-                        self.inv_masses[tri[1]],
-                        self.inv_masses[tri[2]],
-                    );
-                    let denom = wp + wa * w[0] * w[0] + wb * w[1] * w[1] + wc * w[2] * w[2];
-                    if denom.is_zero() {
-                        continue;
-                    }
-                    let c_val = normal.dot(p1 - q) - thickness;
-                    if c_val >= Fix128::ZERO {
-                        // The chord only grazed the plane at its start (`p0` exactly on
-                        // it), so the end is already clear and there is nothing to undo.
-                        // This does **not** count as progress: counting it would keep the
-                        // loop spinning for all `SELF_CONTACT_PASSES` with no correction.
-                        continue;
-                    }
-                    let s = c_val / denom;
-                    found += 1;
-
-                    delta[i] = delta[i] - normal * (s * wp);
-                    hits[i] += 1;
-                    for (k, &idx) in tri.iter().enumerate() {
-                        delta[idx] = delta[idx] + normal * (s * self.inv_masses[idx] * w[k]);
-                        hits[idx] += 1;
-                    }
+                let (wp, wa, wb, wc) = (
+                    self.inv_masses[i],
+                    self.inv_masses[tri[0]],
+                    self.inv_masses[tri[1]],
+                    self.inv_masses[tri[2]],
+                );
+                let denom = wp + wa * w[0] * w[0] + wb * w[1] * w[1] + wc * w[2] * w[2];
+                if denom.is_zero() {
+                    return;
                 }
-            }
+                let c_val = normal.dot(p1 - q) - thickness;
+                if c_val >= Fix128::ZERO {
+                    // The chord only grazed the plane at its start (`p0` exactly on
+                    // it), so the end is already clear and there is nothing to undo.
+                    // This does **not** count as progress: counting it would keep the
+                    // loop spinning for all `SELF_CONTACT_PASSES` with no correction.
+                    return;
+                }
+                let s = c_val / denom;
+                found += 1;
+
+                delta[i] = delta[i] - normal * (s * wp);
+                hits[i] += 1;
+                for (k, &idx) in tri.iter().enumerate() {
+                    delta[idx] = delta[idx] + normal * (s * self.inv_masses[idx] * w[k]);
+                    hits[idx] += 1;
+                }
+            });
 
             if found == 0 {
                 break;
@@ -3341,27 +3357,88 @@ impl Cloth {
         }
     }
 
+    /// Calls `f(triangle, vertex)` for every vertex `i < n` and every triangle whose box
+    /// (at `positions`) meets the box of the vertex's chord `start[i] → positions[i]` grown
+    /// by `pad`, each pair once and in no set order; the pairs it leaves out are exactly
+    /// those whose boxes are apart. (Under the test switch `force_brute`, every pair.)
+    fn for_chord_triangle_candidates(
+        &self,
+        start: &[Vec3Fix],
+        n: usize,
+        pad: Fix128,
+        mut f: impl FnMut(usize, usize),
+    ) {
+        #[cfg(test)]
+        if crossing_verify::force_brute() {
+            for k in 0..self.triangles.len() {
+                for i in 0..n {
+                    f(k, i);
+                }
+            }
+            return;
+        }
+        let mut grid = CrossingGrid::new(&self.positions, &self.triangles, &[], pad);
+        for (i, (&from, &to)) in start.iter().zip(&self.positions).enumerate().take(n) {
+            let chord = padded_bounds(&[from, to], pad);
+            let got: Vec<u32> = grid
+                .query(true, chord, &[])
+                .into_iter()
+                .filter(|&k| !boxes_disjoint(chord, grid.tri_box[k as usize]))
+                .collect();
+            #[cfg(test)]
+            crossing_verify::same(true, &got, || {
+                (0..self.triangles.len() as u32)
+                    .filter(|&k| {
+                        let t = self.triangles[k as usize];
+                        let b = padded_bounds(
+                            &[
+                                self.positions[t[0]],
+                                self.positions[t[1]],
+                                self.positions[t[2]],
+                            ],
+                            Fix128::ZERO,
+                        );
+                        !boxes_disjoint(chord, b)
+                    })
+                    .collect()
+            });
+            for k in got {
+                f(k as usize, i);
+            }
+        }
+    }
+
     /// The surviving self-intersection events over the frame `start → positions`, each as the
     /// vertices it involves: a pierced triangle as `[vertex, a, b, c]`, a crossed edge pair as
     /// `[p, q, r, s]`. `remaining_self_contact_crossings` is the length of this list.
     fn self_contact_offenders(&self, start: &[Vec3Fix]) -> Vec<[usize; 4]> {
         let n = self.particle_count().min(start.len());
-        let mut out = Vec::new();
-        for tri in &self.triangles {
+        // (triangle, vertex) pairs, sorted into the triangle-major order of a scan over
+        // every triangle and every vertex; a pierce puts a point in both boxes, so the
+        // triangles whose box misses the chord's are not tested
+        let mut pierced: Vec<(usize, usize)> = Vec::new();
+        self.for_chord_triangle_candidates(start, n, Fix128::ZERO, |k, i| {
+            let tri = self.triangles[k];
+            if i == tri[0] || i == tri[1] || i == tri[2] {
+                return;
+            }
             let (a, b, c) = (
                 self.positions[tri[0]],
                 self.positions[tri[1]],
                 self.positions[tri[2]],
             );
-            for (i, from) in start.iter().enumerate().take(n) {
-                if i == tri[0] || i == tri[1] || i == tri[2] {
-                    continue;
-                }
-                if segment_pierces_triangle(*from, self.positions[i], a, b, c).is_some() {
-                    out.push([i, tri[0], tri[1], tri[2]]);
-                }
+            if segment_pierces_triangle(start[i], self.positions[i], a, b, c).is_some() {
+                pierced.push((k, i));
             }
-        }
+        });
+        pierced.sort_unstable();
+        let mut out: Vec<[usize; 4]> = pierced
+            .into_iter()
+            .map(|(k, i)| {
+                let tri = self.triangles[k];
+                [i, tri[0], tri[1], tri[2]]
+            })
+            .collect();
 
         let thickness = self.config.self_collision_distance;
         for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(start, thickness) {
@@ -9894,6 +9971,78 @@ mod crossing_grid_tests {
                 "counters ({thickness:?})"
             );
         }
+    }
+
+    /// A crumpled sheet whose vertices are thrown across it over the frame: the chord broad
+    /// phase of the offender scan and of the swept repair finds the pairs of a scan over
+    /// every triangle and every vertex, so both give the same list and the same bits.
+    #[test]
+    fn the_chord_grid_gives_the_offenders_and_the_repair_of_the_full_scan() {
+        let base = crumple(Fix128::from_ratio(5, 100), 1, 30);
+        let start = base.positions.clone();
+        let mut moved = base.clone();
+        let mut seed: u64 = 0x9e37_79b9_7f4a_7c15;
+        for (i, p) in moved.positions.iter_mut().enumerate() {
+            if i % 3 != 0 || base.inv_masses[i].is_zero() {
+                continue;
+            }
+            let mut r = |span: i64| {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                Fix128::from_ratio(((seed >> 33) % (2 * span as u64 + 1)) as i64 - span, 16)
+            };
+            *p = *p + Vec3Fix::new(r(24), r(24), r(24));
+        }
+        // the pierces a scan over every triangle and every vertex finds
+        let mut pierces = 0usize;
+        for tri in &moved.triangles {
+            for (i, &from) in start.iter().enumerate() {
+                if tri.contains(&i) {
+                    continue;
+                }
+                let (a, b, c) = (
+                    moved.positions[tri[0]],
+                    moved.positions[tri[1]],
+                    moved.positions[tri[2]],
+                );
+                if segment_pierces_triangle(from, moved.positions[i], a, b, c).is_some() {
+                    pierces += 1;
+                }
+            }
+        }
+        assert!(
+            pierces > 20,
+            "the scene crosses too little to test the scan: {pierces}"
+        );
+
+        crossing_verify::set(true, false);
+        let grid = moved.self_contact_offenders(&start);
+        let checked = crossing_verify::checked();
+        crossing_verify::set(false, true);
+        let brute = moved.self_contact_offenders(&start);
+        crossing_verify::set(false, false);
+        assert!(
+            checked >= start.len() as u64,
+            "candidate lists compared: {checked}"
+        );
+        assert!(brute.len() >= pierces, "{} < {pierces}", brute.len());
+        assert_eq!(grid, brute, "offenders");
+
+        let dt = Fix128::from_ratio(1, 60);
+        let (mut g, mut b) = (moved.clone(), moved.clone());
+        crossing_verify::set(true, false);
+        let inv_g = g.repair_frame_crossings(&start, dt);
+        crossing_verify::set(false, true);
+        let inv_b = b.repair_frame_crossings(&start, dt);
+        crossing_verify::set(false, false);
+        assert_ne!(
+            b.positions, moved.positions,
+            "the repair moved nothing: the case tests nothing"
+        );
+        assert_eq!(inv_g, inv_b);
+        assert_eq!(g.positions, b.positions, "repair positions");
+        assert_eq!(g.velocities, b.velocities, "repair velocities");
     }
 
     /// The grid's query is a superset of the boxes that overlap the query box, here over
