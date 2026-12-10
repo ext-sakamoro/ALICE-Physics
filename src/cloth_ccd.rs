@@ -344,8 +344,16 @@ fn search(
 }
 
 fn run(kind: Kind, pts: Moving, p: &CcdParams) -> Ccd {
-    let _ = (kind, pts, p);
-    todo!("the box search is wired in by the next change")
+    match search(kind, &pts, p, true) {
+        Ok(Some(_)) => return Ccd::StartsInside,
+        Err(t) => return Ccd::Capped { t_lo: t },
+        Ok(None) => {}
+    }
+    match search(kind, &pts, p, false) {
+        Ok(Some(t_lo)) => Ccd::Hit { t_lo },
+        Ok(None) => Ccd::Clear,
+        Err(t_lo) => Ccd::Capped { t_lo },
+    }
 }
 
 /// Vertex `p` against triangle `(a, b, c)`, each given as `[start, end]`.
