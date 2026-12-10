@@ -16,7 +16,7 @@
 //! # Entries
 //!
 //! [`PHYSICS_SEMANTICS_PINS`] has one entry per row of the `PINS` table of
-//! `tests/determinism_golden_coverage.rs` (25 rows), named by the
+//! `tests/determinism_golden_coverage.rs` (26 rows), named by the
 //! combination that row pins, with the SHA-256 golden of the test it names,
 //! plus one entry per Law output: the golden of
 //! `tests/determinism_law_outputs.rs` for each src file that calls the Law
@@ -264,6 +264,13 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "static plane",
         hex32("1ad9be5bbf60db9782dbcc0a4e8af70112b71934d6d1bdb13905798ebeeafd61"),
+    ),
+    // spheres with a collision radius on a static SDF collider: a flat field with two
+    // columns landing on each other and an inclined field, dt = 1/60 x 2
+    // (`tests/determinism_sdf_collider.rs`, the bodies' states only)
+    (
+        "sdf collider contacts",
+        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
     ),
     // the Law outputs: one golden per src file that calls the Law max / min /
     // clamp (`LAW_OUTPUT_PINS` in tests/determinism_law_outputs.rs)

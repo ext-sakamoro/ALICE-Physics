@@ -923,6 +923,7 @@ const SINCE: &[(&str, Since)] = &[
     ("sleep by time", Since::DetMath(DET_MATH_0_5_0)),
     ("overflow flag", Since::DetMath(DET_MATH_0_5_0)),
     ("static plane", Since::FunctionPins),
+    ("sdf collider contacts", Since::FunctionPins),
     ("law output: anomaly", Since::DetMath(DET_MATH_0_5_0)),
     (
         "law output: convex_decompose",
@@ -1139,6 +1140,7 @@ const PINNED_AFTER_3X: &[&str] = &[
     "overflow flag",
     "joint break",
     "static plane",
+    "sdf collider contacts",
 ];
 
 /// An identifier of an earlier `alice-det-math` generation (a row of another generation, or the

@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6645 |
+| 🟢 Not ignored (run by CI) | 6646 |
 | 🔴 Red by design | 73 |
 | ⏱ Gated (runtime / diagnostic / manual) | 36 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6754** |
+| **Total** | **6755** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -173,7 +173,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6645)
+## 🟢 Not ignored (6646)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -767,6 +767,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_c_plastic.rs` | 1 |
 | `c_world_fault_codes.rs` | 1 |
 | `determinism_cloth_step_digest.rs` | 1 |
+| `determinism_sdf_collider.rs` | 1 |
 | `law_check_cast.rs` | 1 |
 | `ray_query_previous_bits.rs` | 1 |
 | `tgs_joints_static_colliders.rs` | 1 |
