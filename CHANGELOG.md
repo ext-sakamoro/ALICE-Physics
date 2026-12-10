@@ -15,6 +15,9 @@ were introduced during that release window.
 
 ## [Unreleased]
 
+### Added
+- 布の連続衝突判定 (`cloth::ccd`、crate 内): 頂点と面、辺と辺の組を両方とも動かしたまま、最小の離れ delta (L∞) に入る最初の時刻を求める 隙間の関数は (t, u, v) について多重線形なので、box の 8 隅の値で範囲が決まり (Tight-Inclusion と同じ形)、隅の値は Fix128 と 2 進の分数から整数で厳密に計算する 結果は Clear / StartsInside (開始時に delta 内、探索しない) / Hit (返す t_lo は真の時刻より後にならない) / Capped (box の予算か厳密な範囲の上限) 報告する当たりは L∞ で delta + eps_b まで離れうる 探索の本体と試験 11 本 (閉形式の衝突時刻、止まった頂点を三角形が通り過ぎる組、独立な距離計算との突き合わせ) を入れ、frame の交差検査と修復への配線は次の変更で行う
+
 ### Changed
 - CI の `cargo test` を `--no-fail-fast` で走らせる: 既定では最初に落ちた test binary で止まり、後ろの binary が走らないので、識別子の変更で動く golden が 1 回の CI で 1〜2 個ずつしか見えなかった 落ちた時も全 binary を走らせて、動いた値を 1 回で読む (結果の判定は変わらない)
 - **Breaking:** semantics id moved: new pin 'sdf collider contacts' `PHYSICS_SEMANTICS_ID` が `9257a7b8…` → `12b69825…` に動く (`12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc`) 半径付きの球が静的な SdfCollider に当たる経路を step する pin が無く、この経路の変更が識別子に現れなかった 新しい pin `tests/determinism_sdf_collider.rs` は、平らな場で 2 列の球が地面と互いに落ちる場面と傾いた場の場面 (dt = 1/60 × 2、4 s) の物体の状態の SHA-256 (`75f67544…`、x86_64 / arm64 Linux と Windows で同じ bit) `PREVIOUS_PHYSICS_SEMANTICS_IDS` は空のまま
