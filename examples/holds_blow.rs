@@ -12,7 +12,9 @@
 //! Author: Moroya Sakamoto
 
 use alice_physics_core::holds::Holds;
-use alice_physics_core::input_log::{InputLog, LogInput};
+use alice_physics_core::input_log::{
+    Coded, InputLog, LogInput, ReplayBudget, ReplayHeader, Verdict,
+};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
 
 const DT: f64 = 1.0 / 60.0;
@@ -104,4 +106,47 @@ fn main() {
         code.len()
     );
     assert!(same);
+
+    // the second form also says what it replays against: the generation (rules, stepping, dt), the first state and the
+    // step count; a checked replay compares them before the first step and the digest after the last
+    let mut start = scene();
+    let _ = Holds::new(&mut start);
+    let header = ReplayHeader::of(&start, dt, steps, &digest);
+    let code = log.to_code_v2(&header);
+    let (coded, back) = InputLog::<Vec<u8>>::from_code_any(&code).expect("the code reads");
+    assert_eq!(coded, Coded::V2(header));
+    let budget = ReplayBudget { max_steps: steps };
+    let mut again = scene();
+    let holds_again = Holds::new(&mut again);
+    let verdict = back
+        .replay_checked(&mut again, &header, dt, budget, |world, input| {
+            hand(world, &holds_again, input)
+        })
+        .expect("within the budget");
+    println!("second form ({} characters): {verdict:?}", code.len());
+    assert_eq!(verdict, Verdict::Same);
+    // a world stepped at another dt is another generation, and nothing runs
+    let mut other = scene();
+    let holds_other = Holds::new(&mut other);
+    let verdict = back
+        .replay_checked(
+            &mut other,
+            &header,
+            Fix128::from_f64(DT / 2.0),
+            budget,
+            |world, input| hand(world, &holds_other, input),
+        )
+        .expect("within the budget");
+    println!("at half the step: {verdict:?}");
+    assert_eq!(verdict, Verdict::OtherGeneration);
+    // the first form replayed with its step count: the same digest, or it cannot tell
+    let mut v1 = scene();
+    let holds_v1 = Holds::new(&mut v1);
+    let verdict = back
+        .replay_v1_checked(&mut v1, steps, head, dt, budget, |world, input| {
+            hand(world, &holds_v1, input)
+        })
+        .expect("within the budget");
+    println!("first form: {verdict:?}");
+    assert_eq!(verdict, Verdict::Same);
 }

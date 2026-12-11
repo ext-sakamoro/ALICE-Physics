@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 5 |
-| standalone | a Rust API that only examples call | 135 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 4 |
+| standalone | a Rust API that only examples call | 136 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -61,7 +61,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_shape_query` | world API (step 2 of 10 items) | 2 / 8 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
-| `input_log` | binding | 0 / 0 / 7 / 6 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
 | `rope_participant` | binding | 0 / 0 / 6 / 1 / 0 | C ABI, Python, WebAssembly |
 | `acoustic_wave` | standalone | 0 / 0 / 0 / 6 / 0 | — |
@@ -117,6 +116,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `gpu_sdf` | standalone (step 2 of 23 items) | 2 / 0 / 0 / 21 / 0 | C ABI, Python, WebAssembly |
 | `hyperelastic` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `ik_physics_bridge` | standalone | 0 / 0 / 0 / 7 / 0 | — |
+| `input_log` | standalone (binding 7 of 25 items) | 0 / 0 / 7 / 18 / 0 | WebAssembly |
 | `interface_capture` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `interpolation` | standalone (step 1 of 19 items) | 1 / 0 / 0 / 18 / 0 | C ABI, Python, WebAssembly |
 | `joint` | standalone (step 18, binding 5 of 47 items) | 18 / 0 / 5 / 24 / 0 | C ABI, Python, WebAssembly |

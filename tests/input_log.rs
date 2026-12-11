@@ -280,3 +280,247 @@ fn a_letter_alone_at_the_end_is_refused() {
     let log = InputLog::<Input>::new();
     assert!(InputLog::<Input>::from_code(&log.to_code(&[0; 32])).is_ok());
 }
+
+// ── The second form: what a code is replayed against (generation, first state, steps) ───────────────────────────
+
+use alice_physics_core::input_log::{Coded, ReplayBudget, ReplayError, ReplayHeader, Verdict};
+
+const STEPS: u64 = 360;
+
+fn budget() -> ReplayBudget {
+    ReplayBudget { max_steps: STEPS }
+}
+
+/// The live run's header and log, its header made from a fresh first state
+fn live_v2() -> (ReplayHeader, InputLog<Input>) {
+    let (reached, log) = live();
+    (ReplayHeader::of(&world(), dt(), STEPS, &reached), log)
+}
+
+#[test]
+fn a_second_form_code_carries_every_field_and_the_log() {
+    let (header, log) = live_v2();
+    let code = log.to_code_v2(&header);
+    assert!(code.starts_with("v2."), "{code}");
+    let (coded, back) = InputLog::<Input>::from_code_any(&code).expect("a code");
+    assert_eq!(coded, Coded::V2(header));
+    assert_eq!(back, log);
+    // every field takes part: a code with one field changed reads back with that field changed
+    let other = ReplayHeader {
+        steps: header.steps + 1,
+        ..header
+    };
+    let (coded, _) = InputLog::<Input>::from_code_any(&log.to_code_v2(&other)).expect("a code");
+    assert_eq!(coded, Coded::V2(other));
+}
+
+#[test]
+fn a_first_form_code_reads_as_the_first_form() {
+    // written by the first form before the second existed: digest head de ad be ef, one rest at step 3
+    let (coded, log) = InputLog::<Input>::from_code_any("deadbeef-AwI").expect("a code");
+    assert_eq!(
+        coded,
+        Coded::V1 {
+            reached: [0xde, 0xad, 0xbe, 0xef]
+        }
+    );
+    assert_eq!(log.entries(), &[(3, Input::Rest)]);
+    let mut one = InputLog::new();
+    one.record(3, Input::Rest).expect("in order");
+    let mut d = [0u8; 32];
+    d[..4].copy_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+    assert_eq!(one.to_code(&d), "deadbeef-AwI");
+}
+
+#[test]
+fn a_checked_replay_from_the_same_first_state_is_the_same() {
+    let (header, log) = live_v2();
+    let mut w = world();
+    assert_eq!(
+        log.replay_checked(&mut w, &header, dt(), budget(), apply),
+        Ok(Verdict::Same)
+    );
+}
+
+#[test]
+fn one_changed_input_is_diverged() {
+    let (header, _) = live_v2();
+    let mut other = InputLog::new();
+    for (step, input) in plan() {
+        let input = if input == Input::Blow(10, 3) {
+            Input::Blow(11, 3)
+        } else {
+            input
+        };
+        other.record(step, input).expect("in order");
+    }
+    let mut w = world();
+    assert_eq!(
+        other.replay_checked(&mut w, &header, dt(), budget(), apply),
+        Ok(Verdict::Diverged)
+    );
+}
+
+/// A world with other rules (one more solver iteration) is another generation, and no step runs
+#[test]
+fn other_rules_are_another_generation_and_no_step_runs() {
+    let (header, log) = live_v2();
+    let mut w = PhysicsWorld::new(PhysicsConfig {
+        iterations: PhysicsConfig::default().iterations + 1,
+        ..PhysicsConfig::default()
+    });
+    for k in 0..8 {
+        w.add_body(RigidBody::new(
+            Vec3Fix::new(fx(f64::from(k)), fx(1.0), fx(0.0)),
+            Fix128::ONE,
+        ));
+    }
+    let before = w.state_digest();
+    let mut given = 0;
+    assert_eq!(
+        log.replay_checked(&mut w, &header, dt(), budget(), |_, _| given += 1),
+        Ok(Verdict::OtherGeneration)
+    );
+    assert_eq!(w.state_digest(), before);
+    assert_eq!(given, 0);
+}
+
+/// A step length one raw unit longer is another generation
+#[test]
+fn a_step_length_one_unit_longer_is_another_generation() {
+    let (header, log) = live_v2();
+    let longer = Fix128::from_raw(dt().hi, dt().lo.wrapping_add(1));
+    assert_ne!(longer, dt());
+    let mut w = world();
+    assert_eq!(
+        log.replay_checked(&mut w, &header, longer, budget(), apply),
+        Ok(Verdict::OtherGeneration)
+    );
+    assert_ne!(
+        ReplayHeader::generation_of(&world(), longer),
+        ReplayHeader::generation_of(&world(), dt())
+    );
+}
+
+/// Same rules, one body moved by one raw unit: another first state, and no step runs
+#[test]
+fn a_moved_body_is_another_first_state_and_no_step_runs() {
+    let (header, log) = live_v2();
+    let mut w = world();
+    let x = w.bodies[0].position.x;
+    w.bodies[0].position.x = Fix128::from_raw(x.hi, x.lo.wrapping_add(1));
+    let before = w.state_digest();
+    assert_eq!(
+        log.replay_checked(&mut w, &header, dt(), budget(), apply),
+        Ok(Verdict::FirstStateDiffers)
+    );
+    assert_eq!(w.state_digest(), before);
+}
+
+/// The generation is compared before the first state: both differing reads as another generation
+#[test]
+fn the_generation_is_compared_before_the_first_state() {
+    let (header, log) = live_v2();
+    let other = ReplayHeader {
+        generation: [header.generation[0] ^ 1, 0, 0, 0],
+        first: [header.first[0] ^ 1, 0, 0, 0],
+        ..header
+    };
+    let mut w = world();
+    assert_eq!(
+        log.replay_checked(&mut w, &other, dt(), budget(), apply),
+        Ok(Verdict::OtherGeneration)
+    );
+}
+
+#[test]
+fn a_code_past_the_budget_is_refused_before_anything_runs() {
+    let (header, log) = live_v2();
+    let tight = ReplayBudget {
+        max_steps: STEPS - 1,
+    };
+    let mut w = world();
+    let before = w.state_digest();
+    assert_eq!(
+        log.replay_checked(&mut w, &header, dt(), tight, apply),
+        Err(ReplayError::OverBudget {
+            steps: STEPS,
+            max: STEPS - 1
+        })
+    );
+    assert_eq!(w.state_digest(), before);
+    assert_eq!(
+        log.replay_v1_checked(&mut w, STEPS, header.reached, dt(), tight, apply),
+        Err(ReplayError::OverBudget {
+            steps: STEPS,
+            max: STEPS - 1
+        })
+    );
+    assert_eq!(w.state_digest(), before);
+}
+
+#[test]
+fn a_first_form_code_is_the_same_or_cannot_tell() {
+    let (header, log) = live_v2();
+    let mut w = world();
+    assert_eq!(
+        log.replay_v1_checked(&mut w, STEPS, header.reached, dt(), budget(), apply),
+        Ok(Verdict::Same)
+    );
+    let mut w = world();
+    let wrong = [
+        header.reached[0] ^ 1,
+        header.reached[1],
+        header.reached[2],
+        header.reached[3],
+    ];
+    assert_eq!(
+        log.replay_v1_checked(&mut w, STEPS, wrong, dt(), budget(), apply),
+        Ok(Verdict::V1CannotTell)
+    );
+}
+
+#[test]
+fn what_is_not_a_second_form_code_is_refused() {
+    let (header, log) = live_v2();
+    let good = log.to_code_v2(&header);
+    let body = good.split_once('-').expect("a body").1;
+    let g = |h: &str| format!("{h}-{body}");
+    for bad in [
+        g("v2."),
+        g("v2.0011223"),
+        g("v2.00112233.44556677.360"),
+        g("v2.00112233.44556677.360.8899aabb.00"),
+        g("v2.0011223x.44556677.360.8899aabb"),
+        g("v2.00112233.4455667X.360.8899aabb"),
+        g("v2.00112233.44556677.0360.8899aabb"),
+        g("v2.00112233.44556677.+360.8899aabb"),
+        g("v2.00112233.44556677..8899aabb"),
+        g("v2.00112233.44556677.18446744073709551616.8899aabb"),
+        g("v2.00112233.44556677.360.8899AABB"),
+        "v2.00112233.44556677.360.8899aabb".to_string(),
+    ] {
+        assert_eq!(
+            InputLog::<Input>::from_code_any(&bad),
+            Err(LogError::NotACode),
+            "{bad}"
+        );
+    }
+    // the largest step count reads back
+    let max = ReplayHeader {
+        steps: u64::MAX,
+        ..header
+    };
+    let (coded, _) = InputLog::<Input>::from_code_any(&log.to_code_v2(&max)).expect("a code");
+    assert_eq!(coded, Coded::V2(max));
+}
+
+/// The generation of a fixed world and step length: pins the bytes the hash reads and their order
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [0, 0, 0, 0];
+
+#[test]
+fn the_generation_of_a_fixed_world_is_pinned() {
+    let g = ReplayHeader::generation_of(&world(), dt());
+    println!("generation of the test world: {g:02x?}");
+    assert_eq!(g, GENERATION_OF_THE_TEST_WORLD);
+}

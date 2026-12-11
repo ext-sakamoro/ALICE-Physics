@@ -6052,6 +6052,26 @@ impl core::marker::UnsafeUnpin for alice_physics_core::ik_physics_bridge::IkTarg
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::ik_physics_bridge::IkTargetSet
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::ik_physics_bridge::IkTargetSet
 pub mod alice_physics_core::input_log
+pub enum alice_physics_core::input_log::Coded
+pub alice_physics_core::input_log::Coded::V1
+pub alice_physics_core::input_log::Coded::V1::reached: [u8; 4]
+pub alice_physics_core::input_log::Coded::V2(alice_physics_core::input_log::ReplayHeader)
+impl core::clone::Clone for alice_physics_core::input_log::Coded
+pub fn alice_physics_core::input_log::Coded::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::input_log::Coded
+impl core::cmp::PartialEq for alice_physics_core::input_log::Coded
+pub fn alice_physics_core::input_log::Coded::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::input_log::Coded
+pub fn alice_physics_core::input_log::Coded::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::input_log::Coded
+impl core::marker::StructuralPartialEq for alice_physics_core::input_log::Coded
+impl core::marker::Freeze for alice_physics_core::input_log::Coded
+impl core::marker::Send for alice_physics_core::input_log::Coded
+impl core::marker::Sync for alice_physics_core::input_log::Coded
+impl core::marker::Unpin for alice_physics_core::input_log::Coded
+impl core::marker::UnsafeUnpin for alice_physics_core::input_log::Coded
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::Coded
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::Coded
 pub enum alice_physics_core::input_log::LogDecodeError
 pub alice_physics_core::input_log::LogDecodeError::BodyOutOfRange
 pub alice_physics_core::input_log::LogDecodeError::Malformed
@@ -6095,17 +6115,63 @@ impl core::marker::Unpin for alice_physics_core::input_log::LogError
 impl core::marker::UnsafeUnpin for alice_physics_core::input_log::LogError
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::LogError
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::LogError
+pub enum alice_physics_core::input_log::ReplayError
+pub alice_physics_core::input_log::ReplayError::OverBudget
+pub alice_physics_core::input_log::ReplayError::OverBudget::max: u64
+pub alice_physics_core::input_log::ReplayError::OverBudget::steps: u64
+impl core::clone::Clone for alice_physics_core::input_log::ReplayError
+pub fn alice_physics_core::input_log::ReplayError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::input_log::ReplayError
+impl core::cmp::PartialEq for alice_physics_core::input_log::ReplayError
+pub fn alice_physics_core::input_log::ReplayError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::input_log::ReplayError
+pub fn alice_physics_core::input_log::ReplayError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::input_log::ReplayError
+impl core::marker::StructuralPartialEq for alice_physics_core::input_log::ReplayError
+impl core::marker::Freeze for alice_physics_core::input_log::ReplayError
+impl core::marker::Send for alice_physics_core::input_log::ReplayError
+impl core::marker::Sync for alice_physics_core::input_log::ReplayError
+impl core::marker::Unpin for alice_physics_core::input_log::ReplayError
+impl core::marker::UnsafeUnpin for alice_physics_core::input_log::ReplayError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::ReplayError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::ReplayError
+pub enum alice_physics_core::input_log::Verdict
+pub alice_physics_core::input_log::Verdict::Diverged
+pub alice_physics_core::input_log::Verdict::FirstStateDiffers
+pub alice_physics_core::input_log::Verdict::OtherGeneration
+pub alice_physics_core::input_log::Verdict::Same
+pub alice_physics_core::input_log::Verdict::V1CannotTell
+impl core::clone::Clone for alice_physics_core::input_log::Verdict
+pub fn alice_physics_core::input_log::Verdict::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::input_log::Verdict
+impl core::cmp::PartialEq for alice_physics_core::input_log::Verdict
+pub fn alice_physics_core::input_log::Verdict::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::input_log::Verdict
+pub fn alice_physics_core::input_log::Verdict::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::input_log::Verdict
+impl core::marker::StructuralPartialEq for alice_physics_core::input_log::Verdict
+impl core::marker::Freeze for alice_physics_core::input_log::Verdict
+impl core::marker::Send for alice_physics_core::input_log::Verdict
+impl core::marker::Sync for alice_physics_core::input_log::Verdict
+impl core::marker::Unpin for alice_physics_core::input_log::Verdict
+impl core::marker::UnsafeUnpin for alice_physics_core::input_log::Verdict
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::Verdict
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::Verdict
 pub struct alice_physics_core::input_log::InputLog<I>
 impl alice_physics_core::input_log::InputLog<alice_physics_core::touch::Touch>
 pub fn alice_physics_core::input_log::InputLog<alice_physics_core::touch::Touch>::from_bytes_bounded(&[u8], u64, u32) -> core::result::Result<Self, alice_physics_core::input_log::LogDecodeError>
 impl<I: alice_physics_core::input_log::LogInput> alice_physics_core::input_log::InputLog<I>
 pub fn alice_physics_core::input_log::InputLog<I>::entries(&self) -> &[(u64, I)]
 pub fn alice_physics_core::input_log::InputLog<I>::from_code(&str) -> core::result::Result<([u8; 4], Self), alice_physics_core::input_log::LogError>
+pub fn alice_physics_core::input_log::InputLog<I>::from_code_any(&str) -> core::result::Result<(alice_physics_core::input_log::Coded, Self), alice_physics_core::input_log::LogError>
 pub fn alice_physics_core::input_log::InputLog<I>::new() -> Self
 pub fn alice_physics_core::input_log::InputLog<I>::record(&mut self, u64, I) -> core::result::Result<(), alice_physics_core::input_log::LogError>
 pub fn alice_physics_core::input_log::InputLog<I>::replay(&self, &mut alice_physics_core::solver::PhysicsWorld, u64, alice_physics_core::math::Fix128, impl core::ops::function::FnMut(&mut alice_physics_core::solver::PhysicsWorld, &I))
+pub fn alice_physics_core::input_log::InputLog<I>::replay_checked(&self, &mut alice_physics_core::solver::PhysicsWorld, &alice_physics_core::input_log::ReplayHeader, alice_physics_core::math::Fix128, alice_physics_core::input_log::ReplayBudget, impl core::ops::function::FnMut(&mut alice_physics_core::solver::PhysicsWorld, &I)) -> core::result::Result<alice_physics_core::input_log::Verdict, alice_physics_core::input_log::ReplayError>
+pub fn alice_physics_core::input_log::InputLog<I>::replay_v1_checked(&self, &mut alice_physics_core::solver::PhysicsWorld, u64, [u8; 4], alice_physics_core::math::Fix128, alice_physics_core::input_log::ReplayBudget, impl core::ops::function::FnMut(&mut alice_physics_core::solver::PhysicsWorld, &I)) -> core::result::Result<alice_physics_core::input_log::Verdict, alice_physics_core::input_log::ReplayError>
 pub fn alice_physics_core::input_log::InputLog<I>::to_bytes(&self) -> alloc::vec::Vec<u8>
 pub fn alice_physics_core::input_log::InputLog<I>::to_code(&self, &[u8; 32]) -> alloc::string::String
+pub fn alice_physics_core::input_log::InputLog<I>::to_code_v2(&self, &alice_physics_core::input_log::ReplayHeader) -> alloc::string::String
 impl<I: core::clone::Clone> core::clone::Clone for alice_physics_core::input_log::InputLog<I>
 pub fn alice_physics_core::input_log::InputLog<I>::clone(&self) -> Self
 impl<I: core::cmp::Eq> core::cmp::Eq for alice_physics_core::input_log::InputLog<I>
@@ -6123,6 +6189,49 @@ impl<I> core::marker::Unpin for alice_physics_core::input_log::InputLog<I> where
 impl<I> core::marker::UnsafeUnpin for alice_physics_core::input_log::InputLog<I> where alloc::vec::Vec<(u64, I)>: core::marker::UnsafeUnpin
 impl<I> core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::InputLog<I> where alloc::vec::Vec<(u64, I)>: core::panic::unwind_safe::RefUnwindSafe
 impl<I> core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::InputLog<I> where alloc::vec::Vec<(u64, I)>: core::panic::unwind_safe::UnwindSafe
+pub struct alice_physics_core::input_log::ReplayBudget
+pub alice_physics_core::input_log::ReplayBudget::max_steps: u64
+impl core::clone::Clone for alice_physics_core::input_log::ReplayBudget
+pub fn alice_physics_core::input_log::ReplayBudget::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::input_log::ReplayBudget
+impl core::cmp::PartialEq for alice_physics_core::input_log::ReplayBudget
+pub fn alice_physics_core::input_log::ReplayBudget::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::input_log::ReplayBudget
+pub fn alice_physics_core::input_log::ReplayBudget::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::input_log::ReplayBudget
+impl core::marker::StructuralPartialEq for alice_physics_core::input_log::ReplayBudget
+impl core::marker::Freeze for alice_physics_core::input_log::ReplayBudget
+impl core::marker::Send for alice_physics_core::input_log::ReplayBudget
+impl core::marker::Sync for alice_physics_core::input_log::ReplayBudget
+impl core::marker::Unpin for alice_physics_core::input_log::ReplayBudget
+impl core::marker::UnsafeUnpin for alice_physics_core::input_log::ReplayBudget
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::ReplayBudget
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::ReplayBudget
+pub struct alice_physics_core::input_log::ReplayHeader
+pub alice_physics_core::input_log::ReplayHeader::first: [u8; 4]
+pub alice_physics_core::input_log::ReplayHeader::generation: [u8; 4]
+pub alice_physics_core::input_log::ReplayHeader::reached: [u8; 4]
+pub alice_physics_core::input_log::ReplayHeader::steps: u64
+impl alice_physics_core::input_log::ReplayHeader
+pub fn alice_physics_core::input_log::ReplayHeader::generation_of(&alice_physics_core::solver::PhysicsWorld, alice_physics_core::math::Fix128) -> [u8; 4]
+pub fn alice_physics_core::input_log::ReplayHeader::of(&alice_physics_core::solver::PhysicsWorld, alice_physics_core::math::Fix128, u64, &[u8; 32]) -> Self
+impl core::clone::Clone for alice_physics_core::input_log::ReplayHeader
+pub fn alice_physics_core::input_log::ReplayHeader::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::input_log::ReplayHeader
+impl core::cmp::PartialEq for alice_physics_core::input_log::ReplayHeader
+pub fn alice_physics_core::input_log::ReplayHeader::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::input_log::ReplayHeader
+pub fn alice_physics_core::input_log::ReplayHeader::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::input_log::ReplayHeader
+impl core::marker::StructuralPartialEq for alice_physics_core::input_log::ReplayHeader
+impl core::marker::Freeze for alice_physics_core::input_log::ReplayHeader
+impl core::marker::Send for alice_physics_core::input_log::ReplayHeader
+impl core::marker::Sync for alice_physics_core::input_log::ReplayHeader
+impl core::marker::Unpin for alice_physics_core::input_log::ReplayHeader
+impl core::marker::UnsafeUnpin for alice_physics_core::input_log::ReplayHeader
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::input_log::ReplayHeader
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::input_log::ReplayHeader
+pub const alice_physics_core::input_log::REPLAY_GENERATION_DOMAIN: &[u8]
 pub const alice_physics_core::input_log::TOUCH_LOG_MAX_BYTES: usize
 pub trait alice_physics_core::input_log::LogInput: core::marker::Sized
 pub fn alice_physics_core::input_log::LogInput::read(&mut &[u8]) -> core::option::Option<Self>
