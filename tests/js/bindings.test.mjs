@@ -351,7 +351,8 @@ test("the jointed scene's digest and law id are the golden the native platforms 
   const w = jointedScene();
   for (let i = 0; i < 120; i++) w.step(DT);
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex(w.stateDigest()), "2c9f8bdfb80f7e00a5fa985c2497b8fb475e90d39d57147bc65176c37b9f6dc5");
+// re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
+  assert.equal(hex(w.stateDigest()), "922830e570fed46b6d96ef6c036165cf0e34503a24ed912f516d90b5e38e7355");
   assert.equal(hex(w.lawId()), "cfd5c515b3a0fa12d8cbe0cfb8e8925c75b54ba7b0379fc524eeb5cc51d12372");
 });
 
