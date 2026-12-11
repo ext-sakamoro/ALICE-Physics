@@ -870,6 +870,37 @@ mod ccd_tests {
         assert_eq!(vertex_face(p, a, b, c, &pr), Ccd::Clear);
     }
 
+    /// The split rule decides the cost at a small eps_b: vertex onto a face with delta 1/4 and
+    /// eps_b = delta / 1024 (t resolution 2^-11). Measured: Tight-Inclusion's split 7,394 boxes,
+    /// coarser-variable-first 53,773 (same answer); the bound pins the reference rule.
+    #[test]
+    fn a_small_eps_b_face_approach_stays_within_the_box_bound() {
+        let delta = q(1, 4);
+        let pr = CcdParams {
+            delta,
+            eps_b: delta / Fix128::from_int(1024),
+            t_depth: 20,
+            max_boxes: 1 << 16,
+        };
+        let p = [v(-32, -32, 64), v(-32, -32, -64)];
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &pr);
+        std::eprintln!("ccd boxes popped (small eps_b): {popped}");
+        assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
+        let (t, star) = (t_of(r), q(3, 8));
+        // t* - t_lo <= 2^-11 + eps_b / s_n = 2^-11 + 2^-12
+        assert!(
+            t <= star && star - t <= Fix128::from_raw(0, 3 << 52),
+            "t_lo {:?}",
+            t.to_f64()
+        );
+        assert!(popped <= 10_000, "boxes popped {popped}");
+    }
+
     /// Oracle 9 (0d item 17): a pair already within delta at t = 0 is not searched.
     #[test]
     fn a_pair_starting_inside_delta_is_named_and_not_searched() {
