@@ -846,6 +846,30 @@ mod ccd_tests {
         assert_eq!(vertex_face(p, a, b, c, &pr), Ccd::Clear);
     }
 
+    /// A closer near miss, at an L-infinity gap of delta + 1.5 eps_b (35/128 = 0.2734 >
+    /// 1/4 + 1/64 = 0.2656): still never within delta + eps_b, so clear.
+    #[test]
+    fn a_close_near_miss_beyond_an_edge_is_clear() {
+        let pr = params(q(1, 4));
+        let x = q(35, 128);
+        let p = [
+            Vec3Fix::new(x, x, Fix128::ONE),
+            Vec3Fix::new(x, x, Fix128::ZERO - Fix128::ONE),
+        ];
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        // precondition: L-infinity gap (x + y) / 2 = 35/128 lies strictly between delta + eps_b and delta + 2 eps_b
+        let gap = (x + x).to_f64() / 2.0;
+        assert!(
+            gap > 0.25 + 1.0 / 64.0 && gap < 0.25 + 2.0 / 64.0,
+            "gap {gap}"
+        );
+        assert_eq!(vertex_face(p, a, b, c, &pr), Ccd::Clear);
+    }
+
     /// Oracle 9 (0d item 17): a pair already within delta at t = 0 is not searched.
     #[test]
     fn a_pair_starting_inside_delta_is_named_and_not_searched() {
