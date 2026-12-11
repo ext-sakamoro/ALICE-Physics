@@ -462,13 +462,13 @@ jobs:
       # (Cargo.toml [profile.ci-test]); the steps below it stay at opt-level 0
       - name: Test (unit + integration + doc, profile ci-test)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', default') }}
-        run: cargo test --profile ci-test
+        run: cargo test --no-fail-fast --profile ci-test
 
       # the profile keeps its checks: one test per check, each red or not built when it is off
       - name: Test (profile ci-test keeps debug assertions and overflow checks, zero executed is red)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', default') }}
         shell: bash
-        run: scripts/run_tests.sh test_profile_checks=2 -- cargo test --profile ci-test --test test_profile_checks
+        run: scripts/run_tests.sh test_profile_checks=2 -- cargo test --no-fail-fast --profile ci-test --test test_profile_checks
 
       # ALICE-Law G4 / G8 (G11's compared-nothing test): the f32 goldens and the snapshot form by name,
       # run_tests.sh failing unless each binary ran that many tests
@@ -476,7 +476,7 @@ jobs:
       - name: Test (ALICE-Law G4 goldens and G8 snapshot form, zero executed is red)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', default') }}
         shell: bash
-        run: scripts/run_tests.sh determinism_golden_f32=13,world_snapshot_v4=12,state_digest=9 -- cargo test --test determinism_golden_f32 --test world_snapshot_v4 --test state_digest
+        run: scripts/run_tests.sh determinism_golden_f32=13,world_snapshot_v4=12,state_digest=9 -- cargo test --no-fail-fast --test determinism_golden_f32 --test world_snapshot_v4 --test state_digest
 
       # the 2D material point method is behind the `mpm2d` feature (off by default), so the
       # default run above does not build it: its oracles run here by name
@@ -484,8 +484,8 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         shell: bash
         run: |
-          scripts/run_tests.sh analytic_mpm2d=21,analytic_mpm2d_implicit=8,analytic_mpm2d_mass=1,analytic_mpm2d_walls=8 -- cargo test --profile ci-test --features mpm2d --test analytic_mpm2d --test analytic_mpm2d_implicit --test analytic_mpm2d_mass --test analytic_mpm2d_walls
-          scripts/run_tests.sh lib=1 -- cargo test --profile ci-test --features mpm2d --lib mpm2d::
+          scripts/run_tests.sh analytic_mpm2d=21,analytic_mpm2d_implicit=8,analytic_mpm2d_mass=1,analytic_mpm2d_walls=8 -- cargo test --no-fail-fast --profile ci-test --features mpm2d --test analytic_mpm2d --test analytic_mpm2d_implicit --test analytic_mpm2d_mass --test analytic_mpm2d_walls
+          scripts/run_tests.sh lib=1 -- cargo test --no-fail-fast --profile ci-test --features mpm2d --lib mpm2d::
 
       # 1.2.0: the C ABI consumers (Unity P/Invoke, unreal-plugin/) link the
       # cdylib / staticlib — assert both are actually produced, not just the rlib.
@@ -495,21 +495,21 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         # quoted: a bare trailing `ffi::` makes YAML read the line as a mapping
         # (actionlint syntax-check; two pushes were red on this, 2026-09-15)
-        run: 'cargo test --lib --features "ffi" "ffi::"'
+        run: 'cargo test --no-fail-fast --lib --features "ffi" "ffi::"'
 
       # a participant panic inside a step, through the Rust step and through the C step
       # (alice_physics_world_step, feature ffi): the world records a fault and refuses the next step
       - name: Test (participant panic leaves the world faulted, ffi + gpu-solver-bridge)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         shell: bash
-        run: scripts/run_tests.sh participant_panic_leaves_world_faulted=2,faulted_world_refuses_changes=5,panic_paths_fault_the_world=3,c_world_fault_codes=1 -- cargo test --test participant_panic_leaves_world_faulted --test faulted_world_refuses_changes --test panic_paths_fault_the_world --test c_world_fault_codes --features "ffi,gpu-solver-bridge"
+        run: scripts/run_tests.sh participant_panic_leaves_world_faulted=2,faulted_world_refuses_changes=5,panic_paths_fault_the_world=3,c_world_fault_codes=1 -- cargo test --no-fail-fast --test participant_panic_leaves_world_faulted --test faulted_world_refuses_changes --test panic_paths_fault_the_world --test c_world_fault_codes --features "ffi,gpu-solver-bridge"
 
       # The WebAssembly and Python bindings were compiled by no CI step: the
       # wasm unit tests run natively, the Python module (an extension module
       # that links against the interpreter at import time) is type-checked
       - name: Test (WebAssembly binding, lib)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
-        run: 'cargo test --lib --features "wasm" "wasm::"'
+        run: 'cargo test --no-fail-fast --lib --features "wasm" "wasm::"'
 
       - name: Check (Python binding)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
@@ -528,18 +528,18 @@ jobs:
 
       - name: Test (parallel — unit + integration, profile ci-test)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', parallel') }}
-        run: cargo test --profile ci-test --features "parallel"
+        run: cargo test --no-fail-fast --profile ci-test --features "parallel"
 
       # full native feature set: the gpu-solver-bridge tests were only linted
       # (clippy), never run, before 1.2.0 — the quality-deep mutants job found
       # them failing in the unmutated tree
       - name: Test (full native feature set, lib)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
-        run: cargo test --lib --features "std,simd,parallel,ffi,gpu-solver-bridge"
+        run: cargo test --no-fail-fast --lib --features "std,simd,parallel,ffi,gpu-solver-bridge"
       # the alice-crypto re-exports and KeyedRappor are behind their own feature
       - name: Test (privacy-crypto, lib)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
-        run: cargo test --lib --features privacy-crypto privacy
+        run: cargo test --no-fail-fast --lib --features privacy-crypto privacy
 
       # PHYSICS_SEMANTICS_ID and its table are constants no cfg gates: the same
       # file runs in `cargo test` above (default features) and here with the
@@ -547,7 +547,7 @@ jobs:
       # scripts/preflight.sh runs the same command
       - name: Test (semantics identifier, parallel + gpu-solver-bridge)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', parallel') }}
-        run: cargo test --test physics_semantics_id --features "parallel,gpu-solver-bridge"
+        run: cargo test --no-fail-fast --test physics_semantics_id --features "parallel,gpu-solver-bridge"
 
       # ALICE-Law G7: the peer entry checked against the resolved
       # alice-analytics, the closed list of boundaries, and every bridge path
@@ -557,8 +557,8 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         shell: bash
         run: |
-          scripts/run_tests.sh physics_semantics_id=20 -- cargo test --test physics_semantics_id --features "analytics,neural"
-          scripts/run_tests.sh law_g7_boundaries=4 -- cargo test --test law_g7_boundaries --features "analytics,gpu-solver-bridge"
+          scripts/run_tests.sh physics_semantics_id=20 -- cargo test --no-fail-fast --test physics_semantics_id --features "analytics,neural"
+          scripts/run_tests.sh law_g7_boundaries=4 -- cargo test --no-fail-fast --test law_g7_boundaries --features "analytics,gpu-solver-bridge"
 
       # The alice-physics facade (crates/alice-physics): every importable item of the core's
       # public API resolves through it (facade_paths, generated by scripts/facade_check.py),
@@ -567,9 +567,9 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         shell: bash
         run: |
-          scripts/run_tests.sh facade_paths=1 -- cargo test -p alice-physics --features "std,simd,parallel,ffi,gpu-solver-bridge" --test facade_paths
-          scripts/run_tests.sh facade_identity=3 -- cargo test -p alice-physics --features "std,simd,parallel,ffi,gpu-solver-bridge" --test facade_identity
-          cargo test -p alice-physics --doc
+          scripts/run_tests.sh facade_paths=1 -- cargo test --no-fail-fast -p alice-physics --features "std,simd,parallel,ffi,gpu-solver-bridge" --test facade_paths
+          scripts/run_tests.sh facade_identity=3 -- cargo test --no-fail-fast -p alice-physics --features "std,simd,parallel,ffi,gpu-solver-bridge" --test facade_identity
+          cargo test --no-fail-fast -p alice-physics --doc
 
       # Integration tests gated on neural / analytics / gpu-solver-bridge:
       # the steps above enable those features only with --lib, so a file under
@@ -585,7 +585,7 @@ jobs:
       # were scalar with dead intrinsics and no test caught the mismatch claim).
       - name: Test (SIMD, lib)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
-        run: cargo test --lib --features "simd"
+        run: cargo test --no-fail-fast --lib --features "simd"
 
       # ALICE-Law G14: round-to-nearest-even and no flush-to-zero, asserted at run
       # time in both profiles; scripts/run_tests.sh float_environment=2 fails unless
@@ -594,8 +594,8 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         shell: bash
         run: |
-          scripts/run_tests.sh float_environment=2 -- cargo test --test float_environment
-          scripts/run_tests.sh float_environment=2 -- cargo test --release --test float_environment
+          scripts/run_tests.sh float_environment=2 -- cargo test --no-fail-fast --test float_environment
+          scripts/run_tests.sh float_environment=2 -- cargo test --no-fail-fast --release --test float_environment
       # ALICE-Law G3, syntax-tree check (tools/no-outer-fneg-of-fma, byte-identical to
       # ALICE-LOL's, built with --locked): its own tests over the shared probes
       # (tools/fneg-fma-ir-probes), then the check over src/ tests/ examples/ benches/ with
@@ -605,7 +605,7 @@ jobs:
         shell: bash
         run: |
           cargo fmt --manifest-path tools/no-outer-fneg-of-fma/Cargo.toml -- --check
-          cargo test --quiet --locked --manifest-path tools/no-outer-fneg-of-fma/Cargo.toml
+          cargo test --no-fail-fast --quiet --locked --manifest-path tools/no-outer-fneg-of-fma/Cargo.toml
           cargo run --quiet --locked --release --manifest-path tools/no-outer-fneg-of-fma/Cargo.toml -- --root .
 
   # Every example is built in release and executed (scripts/run_examples.py):
@@ -768,7 +768,7 @@ jobs:
       # Their contract tests never ran in CI before 1.2.0, so a sibling's stub
       # went unnoticed then; this job runs them.
       - name: Test (lib, neural + analytics)
-        run: cargo test --lib --features "neural,analytics"
+        run: cargo test --no-fail-fast --lib --features "neural,analytics"
 
   js-binding:
     if: github.event_name != 'schedule'
@@ -945,7 +945,7 @@ jobs:
       - name: World residents via wasmtime
         env:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
-        run: scripts/run_tests.sh analytic_wind_zone_participant=13,analytic_buoyancy_zone_participant=20 -- cargo test --test analytic_wind_zone_participant --test analytic_buoyancy_zone_participant --target wasm32-wasip1 -- --nocapture
+        run: scripts/run_tests.sh analytic_wind_zone_participant=13,analytic_buoyancy_zone_participant=20 -- cargo test --no-fail-fast --test analytic_wind_zone_participant --test analytic_buoyancy_zone_participant --target wasm32-wasip1 -- --nocapture
 
       # the overflow flag's recorded bits on the scenes where the flag once depended on
       # the broad-phase kind and the sleep skip: wasm must agree with every native leg

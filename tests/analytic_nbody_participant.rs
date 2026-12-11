@@ -568,7 +568,8 @@ fn three_body_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
-const THREE_BODY_XPBD: &str = "d8d55c98d5cb66429cd62a9d9ddf459f5c3dc7c380346c6cd105e7feee460e89";
+// re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (d8d55c98… → eb3d3dc9…)
+const THREE_BODY_XPBD: &str = "eb3d3dc93ae45f7e8cc1bee1fb623bd1b9c23627dc3f187bd6e25b830a851295";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -580,8 +581,12 @@ const THREE_BODY_TGS: &str = "c84bbe4f20a1cbeeba95fc74ec54342bdeb516ae858cece1ce
 /// everywhere.
 #[test]
 fn three_body_scene_digest_is_pinned() {
-    assert_eq!(three_body_digest(SolverBackend::Xpbd), THREE_BODY_XPBD);
-    assert_eq!(three_body_digest(SolverBackend::Tgs), THREE_BODY_TGS);
+    let xpbd = three_body_digest(SolverBackend::Xpbd);
+    let tgs = three_body_digest(SolverBackend::Tgs);
+    println!("three-body digest xpbd {xpbd}");
+    println!("three-body digest tgs {tgs}");
+    assert_eq!(xpbd, THREE_BODY_XPBD);
+    assert_eq!(tgs, THREE_BODY_TGS);
 }
 
 /// oracle (parallel): `try_step_parallel` gives the same blob on 1, 2 and 8

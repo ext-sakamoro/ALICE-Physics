@@ -353,7 +353,8 @@ test("the jointed scene's digest and law id are the golden the native platforms 
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
   assert.equal(hex(w.stateDigest()), "922830e570fed46b6d96ef6c036165cf0e34503a24ed912f516d90b5e38e7355");
-  assert.equal(hex(w.lawId()), "cfd5c515b3a0fa12d8cbe0cfb8e8925c75b54ba7b0379fc524eeb5cc51d12372");
+  // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…)
+  assert.equal(hex(w.lawId()), "fd30df55123272614883f6a020bac55beabf7003d883b44c6cd3f6a657d6fcd8");
 });
 
 test("setRotation normalises, refuses the zero quaternion and a bad id, and is saved by snapshotWorld", () => {
