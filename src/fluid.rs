@@ -108,6 +108,12 @@
 //!   as a sum of these and hides the profile; the per-bin oracle reads the bins. The boundary itself is complete: two
 //!   layers fill the kernel support at walls, edges and corners
 //!   (`tests/analytic_fluid_boundary_support.rs`).
+//! - periodic axes ([`FluidConfig::periodic`]): a particle within `h` of a periodic face is
+//!   repeated, shifted by the period, in the neighbour grid (fluid and boundary particles
+//!   alike, corners and edges by every combination of shifts, as many periods as reach
+//!   `h`), and positions wrap into `[lo, hi)` at the end of each substep; with a period
+//!   shorter than `h` a particle also sees its own images, as in the periodic medium it
+//!   stands for. Density-map solids and SDF colliders are not repeated.
 //! - frame damping is an artificial drag: `damping` (0.99 per frame) removes 1 % of the
 //!   velocity every frame. Where the only driving force is weak (cohesion pulling a stretched
 //!   block together, about 1e-3 m/s^2) it sets the speed (terminal drift `a dt / (1 - d)`,
@@ -126,6 +132,13 @@
 //! wall force only for a linear one); column density; a resting block staying at rest;
 //! a block laid out 15 % wide contracting to rho_0; the same answer at 4 substeps and
 //! at 2.5x the mass.
+//! Periodic axes: `tests/analytic_fluid_periodic.rs::a_lattice_filling_a_fully_periodic_box_has_one_density::the_same_lattice_without_periodic_axes_has_thinner_faces::two_particles_across_the_seam_push_each_other_apart_equally::a_block_across_the_seam_ends_as_the_same_block_away_from_it::a_uniform_stream_through_the_seam_stays_uniform_and_inside_the_period::a_period_shorter_than_the_kernel_radius_gives_the_same_lattice_density::an_empty_or_reversed_range_is_not_a_period`:
+//! a lattice filling a box periodic on every axis has one density, bit for bit, equal to
+//! rho_0 (translation invariance; without the images a corner particle has under half);
+//! mirrored particles across the seam move exactly oppositely; a block across the seam
+//! ends bit-equal (modulo the period) to the same block away from it; a uniform stream
+//! through the seam stays uniform and inside the period; periods of one spacing, `h` and
+//! `1.5 h` give the density of the large box bit for bit (the same infinite lattice).
 //!
 //! **Tiers.** L0 only.
 //!
@@ -183,6 +196,63 @@ pub struct FluidConfig {
     /// Artificial pressure `k` of `s_corr = -k (W(r) / W(0.2 h))^4`, in units of the
     /// reference multiplier `1 / S_ref`; `0` (default) disables it
     pub artificial_pressure: Fix128,
+    /// Periodic axes (x, y, z): `Some(axis)` makes the axis wrap with period
+    /// `hi - lo` (see [`PeriodicAxis`]); `None` (default) leaves it open. A particle sees
+    /// every periodic image of the particles and boundary particles within its kernel
+    /// radius, and positions are wrapped into `[lo, hi)` at the end of every substep.
+    /// Density-map solids and SDF colliders are not repeated.
+    pub periodic: [Option<PeriodicAxis>; 3],
+}
+
+/// One periodic axis `[lo, hi)` of a fluid ([`FluidConfig::periodic`]): only a non-empty
+/// range can be made, so every value of this type is a valid period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeriodicAxis {
+    lo: Fix128,
+    hi: Fix128,
+}
+
+impl PeriodicAxis {
+    /// The axis `[lo, hi)`; `None` when `hi <= lo` (no period).
+    #[must_use]
+    pub fn new(lo: Fix128, hi: Fix128) -> Option<Self> {
+        if hi > lo {
+            Some(Self { lo, hi })
+        } else {
+            None
+        }
+    }
+
+    /// Lower end (included)
+    #[must_use]
+    pub fn lo(&self) -> Fix128 {
+        self.lo
+    }
+
+    /// Upper end (excluded)
+    #[must_use]
+    pub fn hi(&self) -> Fix128 {
+        self.hi
+    }
+
+    /// The shifts `k (hi - lo)` (k = 0 included) that bring `c` within `reach` of the
+    /// range: `lo - reach <= c + shift < hi + reach`, in increasing order
+    fn shifts_within(&self, c: Fix128, reach: Fix128, out: &mut Vec<Fix128>) {
+        out.clear();
+        let l = self.hi - self.lo;
+        // start from the shift that puts c at or above lo - reach, then step up
+        let mut s = Fix128::ZERO;
+        while c + s >= self.lo - reach {
+            s = s - l;
+        }
+        while c + s < self.lo - reach {
+            s = s + l;
+        }
+        while c + s < self.hi + reach {
+            out.push(s);
+            s = s + l;
+        }
+    }
 }
 
 impl FluidConfig {
@@ -226,6 +296,7 @@ impl Default for FluidConfig {
             rest_spacing,
             epsilon: Fix128::from_ratio(1, 100),
             artificial_pressure: Fix128::ZERO,
+            periodic: [None; 3],
         }
     }
 }
@@ -343,6 +414,9 @@ pub struct Fluid {
     body_particle_forces: Vec<Vec3Fix>,
     /// Particle centres still inside a density-map solid after the last substep's contact
     contact_left_inside: usize,
+    /// Periodic images in the grid after the fluid and boundary entries: the entry they
+    /// repeat and the shift (a sum of `±period` per periodic axis)
+    images: Vec<(usize, Vec3Fix)>,
 }
 
 impl Fluid {
@@ -386,6 +460,7 @@ impl Fluid {
             body_forces: Vec::new(),
             body_particle_forces: Vec::new(),
             contact_left_inside: 0,
+            images: Vec::new(),
         }
     }
 
@@ -640,6 +715,41 @@ impl Fluid {
         for (k, b) in self.boundary.iter().enumerate() {
             self.grid.insert(n + k, *b);
         }
+        self.images.clear();
+        if self.config.periodic.iter().any(Option::is_some) {
+            let h = self.config.kernel_radius;
+            let base_count = n + self.boundary.len();
+            // per axis, every shift by a whole number of periods that brings the entry
+            // within h of the range (the unshifted copy included; an open axis has only
+            // that one); every combination other than the unshifted one is an image, so a
+            // particle inside the range finds every copy within its kernel radius, its own
+            // included when the period is shorter than h
+            let mut shifts: [Vec<Fix128>; 3] = [Vec::new(), Vec::new(), Vec::new()];
+            for e in 0..base_count {
+                let p = self.predicted_point(e);
+                for (axis, slot) in shifts.iter_mut().enumerate() {
+                    match self.config.periodic[axis] {
+                        Some(range) => range.shifts_within(axis_of(p, axis), h, slot),
+                        None => {
+                            slot.clear();
+                            slot.push(Fix128::ZERO);
+                        }
+                    }
+                }
+                for &sx in &shifts[0] {
+                    for &sy in &shifts[1] {
+                        for &sz in &shifts[2] {
+                            if sx.is_zero() && sy.is_zero() && sz.is_zero() {
+                                continue;
+                            }
+                            let shift = Vec3Fix::new(sx, sy, sz);
+                            self.grid.insert(base_count + self.images.len(), p + shift);
+                            self.images.push((e, shift));
+                        }
+                    }
+                }
+            }
+        }
         self.grid.build();
     }
 
@@ -746,6 +856,7 @@ impl Fluid {
                 for &(j, r_sq, dir, sg) in &pairs[pair_start[i]..pair_start[i + 1]] {
                     let grad = dir * sg;
                     let mut lambda_sum = self.lambdas[i];
+                    let j = self.entry_base(j);
                     if j < n {
                         lambda_sum = lambda_sum + self.lambdas[j];
                     } else {
@@ -865,16 +976,72 @@ impl Fluid {
         if !self.config.vorticity_strength.is_zero() {
             self.apply_vorticity_confinement(dt);
         }
+
+        // 8. Periodic axes: back into `[lo, hi)` (last, so the grid and its images above
+        //    stay consistent with the positions they were built on)
+        self.wrap_periodic();
+    }
+
+    /// Positions (and predicted positions) brought into `[lo, hi)` on each periodic axis
+    fn wrap_periodic(&mut self) {
+        for (axis, range) in self.config.periodic.iter().enumerate() {
+            let Some(range) = *range else { continue };
+            let (lo, hi) = (range.lo, range.hi);
+            let l = hi - lo;
+            for (p, q) in self.positions.iter_mut().zip(self.predicted.iter_mut()) {
+                let mut c = axis_of(*p, axis);
+                while c < lo {
+                    c = c + l;
+                }
+                while c >= hi {
+                    c = c - l;
+                }
+                set_axis(p, axis, c);
+                set_axis(q, axis, c);
+            }
+        }
+    }
+
+    /// The fluid or boundary entry a grid entry stands for (itself unless it is an image)
+    #[inline]
+    fn entry_base(&self, j: usize) -> usize {
+        let base_count = self.predicted.len() + self.boundary.len();
+        if j < base_count {
+            j
+        } else {
+            self.images[j - base_count].0
+        }
+    }
+
+    /// The shift of a grid entry (zero unless it is a periodic image)
+    #[inline]
+    fn entry_shift(&self, j: usize) -> Vec3Fix {
+        let base_count = self.predicted.len() + self.boundary.len();
+        if j < base_count {
+            Vec3Fix::ZERO
+        } else {
+            self.images[j - base_count].1
+        }
+    }
+
+    /// Current position of a fluid grid entry (`entry_base(j) < n`), image shift included
+    #[inline]
+    fn fluid_point(&self, j: usize) -> Vec3Fix {
+        self.positions[self.entry_base(j)] + self.entry_shift(j)
     }
 
     /// Predicted position of grid entry `j` (boundary particles do not move)
     #[inline]
     fn predicted_point(&self, j: usize) -> Vec3Fix {
         let n = self.predicted.len();
+        let base_count = n + self.boundary.len();
         if j < n {
             self.predicted[j]
-        } else {
+        } else if j < base_count {
             self.boundary[j - n]
+        } else {
+            let (e, shift) = self.images[j - base_count];
+            self.predicted_point(e) + shift
         }
     }
 
@@ -911,13 +1078,14 @@ impl Fluid {
             let mut sum = Vec3Fix::ZERO;
 
             for &j in &neighbors_buf {
-                if i == j || j >= n {
+                let b = self.entry_base(j);
+                if i == j || b >= n {
                     continue;
                 }
-                let delta = self.positions[i] - self.positions[j];
+                let delta = self.positions[i] - self.fluid_point(j);
                 let r_sq = delta.length_squared();
                 let w = poly6(r_sq, h);
-                sum = sum + (velocities_copy[j] - velocities_copy[i]) * w;
+                sum = sum + (velocities_copy[b] - velocities_copy[i]) * w;
             }
 
             self.velocities[i] = self.velocities[i] + sum * c;
@@ -946,10 +1114,10 @@ impl Fluid {
             let mut force = Vec3Fix::ZERO;
 
             for &j in &neighbors_buf {
-                if i == j || j >= n {
+                if i == j || self.entry_base(j) >= n {
                     continue;
                 }
-                let delta = self.positions[j] - self.positions[i];
+                let delta = self.fluid_point(j) - self.positions[i];
                 let r_sq = delta.length_squared();
                 if r_sq.is_zero() || r_sq >= h_sq {
                     continue;
@@ -986,10 +1154,11 @@ impl Fluid {
                 .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut curl = Vec3Fix::ZERO;
             for &j in &neighbors_buf {
-                if i == j || j >= n {
+                let b = self.entry_base(j);
+                if i == j || b >= n {
                     continue;
                 }
-                let delta = self.positions[j] - self.positions[i];
+                let delta = self.fluid_point(j) - self.positions[i];
                 let r_sq = delta.length_squared();
                 if r_sq.is_zero() || r_sq >= h_sq {
                     continue;
@@ -997,7 +1166,7 @@ impl Fluid {
                 let r = r_sq.sqrt();
                 let grad_mag = spiky_grad(r, h) * vol;
                 let grad = delta / r * grad_mag;
-                let vel_diff = self.velocities[j] - self.velocities[i];
+                let vel_diff = self.velocities[b] - self.velocities[i];
                 curl = curl + vel_diff.cross(grad);
             }
             *curl_out = curl;
@@ -1010,10 +1179,11 @@ impl Fluid {
                 .query_neighbors_into(self.positions[i], &mut neighbors_buf);
             let mut grad_mag_curl = Vec3Fix::ZERO;
             for &j in &neighbors_buf {
-                if i == j || j >= n {
+                let b = self.entry_base(j);
+                if i == j || b >= n {
                     continue;
                 }
-                let delta = self.positions[j] - self.positions[i];
+                let delta = self.fluid_point(j) - self.positions[i];
                 let r_sq = delta.length_squared();
                 if r_sq.is_zero() || r_sq >= h_sq {
                     continue;
@@ -1021,7 +1191,7 @@ impl Fluid {
                 let r = r_sq.sqrt();
                 let grad_w = spiky_grad(r, h) * vol;
                 // PBF eq. 16 uses |ω_j| at the neighbour
-                grad_mag_curl = grad_mag_curl + delta / r * (grad_w * curls[j].length());
+                grad_mag_curl = grad_mag_curl + delta / r * (grad_w * curls[b].length());
             }
             if grad_mag_curl.length_squared().is_zero() {
                 continue;
@@ -1114,6 +1284,26 @@ impl Fluid {
             }
         }
         self.contact_left_inside = left;
+    }
+}
+
+/// Component `axis` (0 x, 1 y, 2 z) of `p`
+#[inline]
+fn axis_of(p: Vec3Fix, axis: usize) -> Fix128 {
+    match axis {
+        0 => p.x,
+        1 => p.y,
+        _ => p.z,
+    }
+}
+
+/// Set component `axis` (0 x, 1 y, 2 z) of `p`
+#[inline]
+fn set_axis(p: &mut Vec3Fix, axis: usize, c: Fix128) {
+    match axis {
+        0 => p.x = c,
+        1 => p.y = c,
+        _ => p.z = c,
     }
 }
 
