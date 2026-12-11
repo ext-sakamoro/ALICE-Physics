@@ -690,7 +690,7 @@ mod ccd_tests {
         // stop rule that MODEL states); the box count is bounded so a regression shows as a number
         let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &params(q(1, 4)));
         std::eprintln!("ccd boxes popped: {popped}");
-        assert!(popped <= 1024, "boxes popped {popped}");
+        assert!(popped <= 700, "boxes popped {popped} (Tight-Inclusion split measured 545; the coarser-first split needs over 950)");
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
@@ -715,7 +715,7 @@ mod ccd_tests {
         // stop rule that MODEL states); the box count is bounded so a regression shows as a number
         let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &params(q(1, 4)));
         std::eprintln!("ccd boxes popped: {popped}");
-        assert!(popped <= 1024, "boxes popped {popped}");
+        assert!(popped <= 700, "boxes popped {popped} (Tight-Inclusion split measured 545; the coarser-first split needs over 950)");
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
@@ -804,6 +804,46 @@ mod ccd_tests {
             20,
             "capped at t_depth"
         );
+    }
+
+    /// The returned time is the start of the resolved box, not a point inside it: with
+    /// delta 0 and a non-dyadic contact time t* = 1/3 (vertex from z = 1 to z = -2 through a
+    /// static face), t_lo <= t* and t* - t_lo <= 2^-20 (eps_b / s_n is negligible here).
+    #[test]
+    fn the_returned_time_is_the_box_start_at_a_non_dyadic_contact() {
+        let p = [v(-32, -32, 64), v(-32, -32, -128)];
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        assert_eq!(point_tri([-0.5, -0.5, 0.0], f(a[0]), f(b[0]), f(c[0])), 0.0);
+        let r = vertex_face(p, a, b, c, &params(Fix128::ZERO));
+        let (t, star) = (t_of(r), q(1, 3));
+        assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
+        assert!(
+            t <= star && star - t <= Fix128::from_raw(0, TW),
+            "t_lo {:?} vs 1/3",
+            t.to_f64()
+        );
+    }
+
+    /// A near miss is clear: the vertex passes through the face plane beyond the hypotenuse at
+    /// an L-infinity gap delta + 4 eps_b from the triangle (0.3125 > 1/4 + 1/64), so the pair
+    /// is never within delta + eps_b; stopping on the t width alone (without the per-component
+    /// settle test) would report a hit from a box that is wide in (u, v).
+    #[test]
+    fn a_near_miss_beyond_an_edge_is_clear() {
+        let pr = params(q(1, 4));
+        let p = [v(20, 20, 64), v(20, 20, -64)];
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        // precondition: the foot (0.3125, 0.3125) is outside, L-infinity gap (x + y) / 2 = 0.3125
+        assert!(point_tri([0.3125, 0.3125, 0.0], f(a[0]), f(b[0]), f(c[0])) > 0.4);
+        assert_eq!(vertex_face(p, a, b, c, &pr), Ccd::Clear);
     }
 
     /// Oracle 9 (0d item 17): a pair already within delta at t = 0 is not searched.
