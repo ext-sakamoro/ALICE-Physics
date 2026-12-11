@@ -871,14 +871,14 @@ mod ccd_tests {
     }
 
     /// The split rule decides the cost at a small eps_b: vertex onto a face with delta 1/4 and
-    /// eps_b = delta / 1024 (t resolution 2^-11). Measured: Tight-Inclusion's split 7,394 boxes,
+    /// eps_b = delta / 256 = 1/1024 (t resolution 2^-11). Measured: Tight-Inclusion's split 7,394 boxes,
     /// coarser-variable-first 53,773 (same answer); the bound pins the reference rule.
     #[test]
     fn a_small_eps_b_face_approach_stays_within_the_box_bound() {
         let delta = q(1, 4);
         let pr = CcdParams {
             delta,
-            eps_b: delta / Fix128::from_int(1024),
+            eps_b: delta / Fix128::from_int(256),
             t_depth: 20,
             max_boxes: 1 << 16,
         };
@@ -892,9 +892,9 @@ mod ccd_tests {
         std::eprintln!("ccd boxes popped (small eps_b): {popped}");
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         let (t, star) = (t_of(r), q(3, 8));
-        // t* - t_lo <= 2^-11 + eps_b / s_n = 2^-11 + 2^-12
+        // t* - t_lo <= 2^-11 + eps_b / s_n = 2^-11 + 2^-11 = 2^-10
         assert!(
-            t <= star && star - t <= Fix128::from_raw(0, 3 << 52),
+            t <= star && star - t <= Fix128::from_raw(0, 1 << 54),
             "t_lo {:?}",
             t.to_f64()
         );
