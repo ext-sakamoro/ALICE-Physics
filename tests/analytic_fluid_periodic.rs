@@ -1,0 +1,314 @@
+//! Periodic axes of the fluid (`FluidConfig::periodic`).
+//!
+//! Oracles (each states its own reference, none is computed by the code under test):
+//!
+//! - translation invariance: a simple cubic lattice that fills a box periodic on all
+//!   three axes has no edge, so every particle sees the same neighbourhood and every
+//!   density is the same number, bit for bit (`Fix128` sums are exact, so the order of
+//!   the neighbours does not matter); the value is the lattice sum that
+//!   `FluidConfig::lattice_mass` makes `rho_0`, so it is `rho_0` to rounding
+//! - Newton 3 across the seam: two overlapping particles on either side of a periodic
+//!   face push each other apart with exactly opposite velocities
+//! - shift invariance: a block that straddles the seam ends in the same shape, bit for
+//!   bit, as the same block placed away from it (positions compared modulo the period)
+//! - a uniform stream through the seam stays uniform and inside the period
+//! - a period shorter than the kernel radius stands for the same infinite lattice, so the
+//!   density is bit-equal to that of the large box (the images of a particle's own copies
+//!   are counted, as in the periodic medium)
+//! - an empty or reversed range is not a period (`PeriodicAxis::new` gives `None`)
+//!
+//! Author: Moroya Sakamoto
+
+use alice_physics::fluid::{Fluid, FluidConfig, PeriodicAxis};
+use alice_physics::math::{Fix128, Vec3Fix};
+
+fn f(n: i64, d: i64) -> Fix128 {
+    Fix128::from_ratio(n, d)
+}
+
+/// Default config without gravity
+fn config() -> FluidConfig {
+    FluidConfig {
+        gravity: Vec3Fix::ZERO,
+        ..FluidConfig::default()
+    }
+}
+
+/// `k` lattice points of spacing `s` per axis, starting half a spacing above `lo`
+fn lattice(lo: Fix128, s: Fix128, k: i64) -> Vec<Vec3Fix> {
+    let half = s / Fix128::from_int(2);
+    let mut out = Vec::new();
+    for z in 0..k {
+        for y in 0..k {
+            for x in 0..k {
+                out.push(Vec3Fix::new(
+                    lo + half + s * Fix128::from_int(x),
+                    lo + half + s * Fix128::from_int(y),
+                    lo + half + s * Fix128::from_int(z),
+                ));
+            }
+        }
+    }
+    out
+}
+
+fn axis(lo: Fix128, hi: Fix128) -> Option<PeriodicAxis> {
+    Some(PeriodicAxis::new(lo, hi).expect("a non-empty range"))
+}
+
+/// The density of a lattice of `k` points per axis that fills a box periodic on all three
+/// axes, after one frame (every particle's density, checked to be one value)
+fn periodic_lattice_density(k: i64) -> (Fix128, usize) {
+    let cfg0 = config();
+    let s = cfg0.rest_spacing;
+    let lo = f(-2, 5);
+    let l = s * Fix128::from_int(k);
+    let cfg = FluidConfig {
+        periodic: [axis(lo, lo + l); 3],
+        ..cfg0
+    };
+    let mut fluid = Fluid::new(lattice(lo, s, k), cfg);
+    fluid.step(f(1, 60));
+    let first = fluid.densities[0];
+    let differing = fluid.densities.iter().filter(|d| **d != first).count();
+    (first, differing)
+}
+
+/// `x` brought into `[lo, lo + l)`
+fn wrap(mut x: Fix128, lo: Fix128, l: Fix128) -> Fix128 {
+    while x < lo {
+        x = x + l;
+    }
+    while x >= lo + l {
+        x = x - l;
+    }
+    x
+}
+
+#[test]
+fn a_lattice_filling_a_fully_periodic_box_has_one_density() {
+    let (first, differing) = periodic_lattice_density(8);
+    let ratio = (first / config().rest_density).to_f64();
+    println!("density / rho_0 = {ratio:.15}, particles with another density: {differing}");
+    assert_eq!(differing, 0, "a lattice with no edge must have one density");
+    assert!(
+        (ratio - 1.0).abs() < 1e-12,
+        "the lattice mass makes this lattice rho_0: got {ratio}"
+    );
+}
+
+#[test]
+fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
+    // the control of the oracle above: without the periodic images the face particles
+    // see half a neighbourhood, so the one-density result is the images' doing
+    let cfg = config();
+    let s = cfg.rest_spacing;
+    let mut fluid = Fluid::new(lattice(f(-2, 5), s, 8), cfg);
+    fluid.step(f(1, 60));
+    let lo_d = fluid
+        .densities
+        .iter()
+        .copied()
+        .fold(fluid.densities[0], |a, b| if b < a { b } else { a });
+    let ratio = (lo_d / cfg.rest_density).to_f64();
+    println!("smallest density / rho_0 without periodic axes = {ratio:.6}");
+    assert!(
+        ratio < 0.5,
+        "a corner particle has about 1/8 of the support: {ratio}"
+    );
+}
+
+#[test]
+fn two_particles_across_the_seam_push_each_other_apart_equally() {
+    let cfg0 = config();
+    let s = cfg0.rest_spacing;
+    let lo = Fix128::ZERO;
+    let l = s * Fix128::from_int(8);
+    let cfg = FluidConfig {
+        periodic: [axis(lo, lo + l), None, None],
+        ..cfg0
+    };
+    let gap = s / Fix128::from_int(4); // well inside the kernel: C > 0
+    let a = Vec3Fix::new(lo + gap / Fix128::from_int(2), Fix128::ZERO, Fix128::ZERO);
+    let b = Vec3Fix::new(
+        lo + l - gap / Fix128::from_int(2),
+        Fix128::ZERO,
+        Fix128::ZERO,
+    );
+    // two mirrored 3x3 sheets (spacing s/4 in y and z) on either side of the seam, packed
+    // well above rho_0 so the constraint pushes them apart; entries alternate a, b
+    let mut pos = Vec::new();
+    for y in 0..3 {
+        for z in 0..3 {
+            let dy = s * Fix128::from_int(y) / Fix128::from_int(4);
+            let dz = s * Fix128::from_int(z) / Fix128::from_int(4);
+            pos.push(Vec3Fix::new(a.x, dy, dz));
+            pos.push(Vec3Fix::new(b.x, dy, dz));
+        }
+    }
+    let mut fluid = Fluid::new(pos, cfg);
+    fluid.step(f(1, 60));
+
+    let mut px = Fix128::ZERO;
+    for v in &fluid.velocities {
+        px = px + v.x;
+    }
+    let va = fluid.velocities[0].x;
+    let vb = fluid.velocities[1].x;
+    println!(
+        "v_a = {:.6e}, v_b = {:.6e}, sum p_x = {:?}",
+        va.to_f64(),
+        vb.to_f64(),
+        px
+    );
+    assert!(
+        va > Fix128::ZERO,
+        "the sheet just above lo is pushed up: {va:?}"
+    );
+    let mut unpaired = 0;
+    for pair in fluid.velocities.chunks(2) {
+        if pair[0].x != -pair[1].x || pair[0].y != pair[1].y || pair[0].z != pair[1].z {
+            unpaired += 1;
+        }
+    }
+    assert_eq!(
+        unpaired, 0,
+        "every mirrored pair moves exactly oppositely in x"
+    );
+    assert!(px.is_zero(), "total x momentum stays exactly 0: {px:?}");
+}
+
+#[test]
+fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
+    let cfg0 = config();
+    let s = cfg0.rest_spacing;
+    let lo = Fix128::ZERO;
+    let l = s * Fix128::from_int(16);
+    let cfg = FluidConfig {
+        periodic: [axis(lo, lo + l), None, None],
+        ..cfg0
+    };
+    // a 4x4x4 block, laid out 10 % wide so it moves, once centred in the period and once
+    // shifted by half the period, so it straddles the seam
+    let wide = s * f(11, 10);
+    let block = |x0: Fix128| {
+        let mut out = Vec::new();
+        for z in 0..4 {
+            for y in 0..4 {
+                for x in 0..4 {
+                    out.push(Vec3Fix::new(
+                        wrap(x0 + wide * Fix128::from_int(x), lo, l),
+                        wide * Fix128::from_int(y),
+                        wide * Fix128::from_int(z),
+                    ));
+                }
+            }
+        }
+        out
+    };
+    let x_mid = l / Fix128::from_int(2) - wide * f(3, 2);
+    let shift = l / Fix128::from_int(2);
+    let mut away = Fluid::new(block(x_mid), cfg);
+    let mut across = Fluid::new(block(x_mid + shift), cfg);
+    for _ in 0..30 {
+        away.step(f(1, 60));
+        across.step(f(1, 60));
+    }
+    let mut moved = Fix128::ZERO;
+    let mut differing = 0;
+    for (i, (p, q)) in away.positions.iter().zip(&across.positions).enumerate() {
+        let start = block(x_mid)[i];
+        moved = moved + (p.x - start.x).abs() + (p.y - start.y).abs();
+        let expect = wrap(p.x + shift, lo, l);
+        if q.x != expect || q.y != p.y || q.z != p.z {
+            differing += 1;
+        }
+    }
+    println!(
+        "total movement {:.6} m, particles that differ: {differing}",
+        moved.to_f64()
+    );
+    assert!(
+        moved > s,
+        "the scene must move for the comparison to mean something"
+    );
+    assert_eq!(differing, 0, "the seam must be invisible");
+}
+
+#[test]
+fn a_uniform_stream_through_the_seam_stays_uniform_and_inside_the_period() {
+    let cfg0 = config();
+    let s = cfg0.rest_spacing;
+    let k = 6;
+    let lo = Fix128::ZERO;
+    let l = s * Fix128::from_int(k);
+    let cfg = FluidConfig {
+        periodic: [axis(lo, lo + l); 3],
+        ..cfg0
+    };
+    let mut fluid = Fluid::new(lattice(lo, s, k), cfg);
+    let u = Fix128::from_int(2); // 2 m/s: the stream crosses the period in 0.3 s
+    for v in &mut fluid.velocities {
+        *v = Vec3Fix::new(u, Fix128::ZERO, Fix128::ZERO);
+    }
+    for _ in 0..60 {
+        fluid.step(f(1, 60));
+    }
+    let v0 = fluid.velocities[0];
+    let d0 = fluid.densities[0];
+    let mut outside = 0;
+    let mut other_v = 0;
+    let mut other_d = 0;
+    for (p, (v, d)) in fluid
+        .positions
+        .iter()
+        .zip(fluid.velocities.iter().zip(&fluid.densities))
+    {
+        for c in [p.x, p.y, p.z] {
+            if c < lo || c >= lo + l {
+                outside += 1;
+            }
+        }
+        if *v != v0 {
+            other_v += 1;
+        }
+        if *d != d0 {
+            other_d += 1;
+        }
+    }
+    println!(
+        "after 1 s: v = {:.6} m/s, outside {outside}, other velocity {other_v}, other density {other_d}",
+        v0.x.to_f64()
+    );
+    assert_eq!(outside, 0, "positions are wrapped into the period");
+    assert_eq!(
+        other_v, 0,
+        "a uniform stream has no velocity gradient to act on"
+    );
+    assert_eq!(other_d, 0, "the lattice keeps one density while it streams");
+    assert!(v0.x > Fix128::ONE, "the stream still moves: {:?}", v0.x);
+}
+
+#[test]
+fn a_period_shorter_than_the_kernel_radius_gives_the_same_lattice_density() {
+    // k = 1 is a period of one spacing (s = h / 2), k = 2 a period of h, k = 3 of 1.5 h:
+    // each box tiles the same infinite lattice as k = 8, so the density is the same sum
+    let (big, _) = periodic_lattice_density(8);
+    for k in [1, 2, 3] {
+        let (d, differing) = periodic_lattice_density(k);
+        println!(
+            "k = {k}: density / rho_0 = {:.15}, other densities {differing}",
+            (d / config().rest_density).to_f64()
+        );
+        assert_eq!(differing, 0, "k = {k}: one density");
+        assert_eq!(d, big, "k = {k}: the same infinite lattice as k = 8");
+    }
+}
+
+#[test]
+fn an_empty_or_reversed_range_is_not_a_period() {
+    assert_eq!(PeriodicAxis::new(Fix128::ONE, Fix128::ONE), None);
+    assert_eq!(PeriodicAxis::new(Fix128::ONE, Fix128::ZERO), None);
+    let a = PeriodicAxis::new(Fix128::ZERO, Fix128::ONE).expect("a period");
+    assert_eq!((a.lo(), a.hi()), (Fix128::ZERO, Fix128::ONE));
+}

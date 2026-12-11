@@ -1073,7 +1073,7 @@ pub use filter::CollisionFilter;
 pub use flow_viz::{
     generate_flow_arrows, generate_streamlines, FlowArrow, FlowVizConfig, Streamlines,
 };
-pub use fluid::{Fluid, FluidConfig};
+pub use fluid::{Fluid, FluidConfig, PeriodicAxis};
 #[cfg(feature = "std")]
 pub use fluid_netcode::{FluidDelta, FluidSnapshot};
 pub use force::{apply_force_fields, ForceField, ForceFieldInstance};
@@ -1251,7 +1251,7 @@ pub mod prelude {
     pub use crate::flow_viz::{
         generate_flow_arrows, generate_streamlines, FlowArrow, FlowVizConfig, Streamlines,
     };
-    pub use crate::fluid::{Fluid, FluidConfig};
+    pub use crate::fluid::{Fluid, FluidConfig, PeriodicAxis};
     #[cfg(feature = "std")]
     pub use crate::fluid_netcode::{FluidDelta, FluidSnapshot};
     pub use crate::force::{apply_force_fields, ForceField, ForceFieldInstance};
