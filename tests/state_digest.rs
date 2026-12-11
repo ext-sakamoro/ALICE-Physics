@@ -245,13 +245,15 @@ fn hex(b: &[u8]) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const GOLDEN_STATE_DIGEST: &str =
-    "2c9f8bdfb80f7e00a5fa985c2497b8fb475e90d39d57147bc65176c37b9f6dc5";
+    // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (2c9f8bdf… → 922830e5…)
+    "922830e570fed46b6d96ef6c036165cf0e34503a24ed912f516d90b5e38e7355";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
-const GOLDEN_LAW_ID: &str = "cfd5c515b3a0fa12d8cbe0cfb8e8925c75b54ba7b0379fc524eeb5cc51d12372";
+// re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…, the value the JS binding test read from CI for the same scene)
+const GOLDEN_LAW_ID: &str = "fd30df55123272614883f6a020bac55beabf7003d883b44c6cd3f6a657d6fcd8";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -264,7 +266,8 @@ const GOLDEN_LAW_ID: &str = "cfd5c515b3a0fa12d8cbe0cfb8e8925c75b54ba7b0379fc524e
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
-    "90b86703323fabcbf7b0123cff573a1b9eddadcc755a60ecbd797174f2faa4e1";
+    // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (90b86703… → 707a4493…)
+    "707a449335ba6fadd91507131d4603dfc92150ee8db3d4cbd10ec05a2ea62d76";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {
@@ -290,6 +293,10 @@ fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {
 #[test]
 fn the_digest_of_the_binding_scene_is_the_golden_on_every_platform() {
     let w = binding_scene();
-    assert_eq!(hex(&w.state_digest()), GOLDEN_STATE_DIGEST);
-    assert_eq!(hex(&w.law_id(&PHYSICS_SEMANTICS_ID)), GOLDEN_LAW_ID);
+    let digest = hex(&w.state_digest());
+    let law_id = hex(&w.law_id(&PHYSICS_SEMANTICS_ID));
+    println!("binding scene digest {digest}");
+    println!("binding scene law id {law_id}");
+    assert_eq!(digest, GOLDEN_STATE_DIGEST);
+    assert_eq!(law_id, GOLDEN_LAW_ID);
 }

@@ -664,7 +664,8 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
-const DRIVE_XPBD: &str = "7135c6058e0792cfbba35b7be92538cae25ba8813ba8e2afbebb2f4804e486fd";
+// re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (7135c605… → 031dfa53…)
+const DRIVE_XPBD: &str = "031dfa536a2ca1856463f62b7ce7d073ab9e3ea180e1e7a32d4958589502053e";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -675,8 +676,12 @@ const DRIVE_TGS: &str = "e1693468b219b1dc032286f1c18990741f21fde96230a453f914aef
 /// operating system and on wasm32).
 #[test]
 fn drive_digest_is_pinned() {
-    assert_eq!(drive_digest(SolverBackend::Xpbd), DRIVE_XPBD);
-    assert_eq!(drive_digest(SolverBackend::Tgs), DRIVE_TGS);
+    let xpbd = drive_digest(SolverBackend::Xpbd);
+    let tgs = drive_digest(SolverBackend::Tgs);
+    println!("drive digest xpbd {xpbd}");
+    println!("drive digest tgs {tgs}");
+    assert_eq!(xpbd, DRIVE_XPBD);
+    assert_eq!(tgs, DRIVE_TGS);
 }
 
 /// oracle (parallel): `try_step_parallel` gives the same blob on 1, 2 and 8

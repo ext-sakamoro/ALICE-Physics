@@ -607,7 +607,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
-const THROW_DIGEST_600: &str = "c36520df282995583e58f1aef50414b71d78fac86c87653f3ef2c3ca33cfe2ed";
+// re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c36520df… → 0de62760…)
+const THROW_DIGEST_600: &str = "0de6276087bfe27b1a5e23c35dc3318f0a33a823fc3672f93fcaa6efaadbfa7a";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -748,7 +749,8 @@ fn rollback_blob_carries_the_letters() {
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const SOFT_LETTERS_WORLD_DIGEST_150: &str =
-    "c7ae3746c4c54d87dc03896d29d6076543558208820b67e0d0abb4f8d6e94628";
+    // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c7ae3746… → 16af9bea…)
+    "16af9bea4558541dbb0f06b9bc963702fb69f4ef0ade4a34480830016c1f4d95";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {

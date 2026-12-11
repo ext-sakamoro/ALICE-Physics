@@ -125,7 +125,8 @@ fn participants_without_an_identifier_keep_the_law_id() {
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
         hex(&law_id(&world(&[None, None]))),
-        "eea893baaa400f729d388428ce3874082b75a5fb1b2bb8a0c0110ac06d3d5a1d",
+        // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (eea893ba… → a0547445…)
+        "a054744514e1cc29b91c7e90186c3eabde68daac60ae75d282c3c10a8ad19e6b",
         "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order, then with the static plane and dynamic vehicle pins"
     );
 }

@@ -516,7 +516,8 @@ fn what_is_not_a_second_form_code_is_refused() {
 }
 
 /// The generation of a fixed world and step length: pins the bytes the hash reads and their order
-const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [0, 0, 0, 0];
+// recorded from CI under PHYSICS_SEMANTICS_ID 12b69825… (x86_64 / arm64 Linux, the same on every job)
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [117, 30, 16, 237];
 
 #[test]
 fn the_generation_of_a_fixed_world_is_pinned() {
