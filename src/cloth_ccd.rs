@@ -20,12 +20,17 @@
 //! The search keeps the including boxes in order of their start time (the deepest first among equal
 //! starts, then insertion order) and splits the parameter whose range contributes more to the
 //! width of the components not yet settled: `t`, or `(u, v)` together into four (Tight-Inclusion's
-//! split rule; `t` on ties). The earliest box is a hit when its `t` width is at most `2^-T` and
+//! split rule; `t` on ties). The earliest box is a hit when its `t` width is at most the pair's
+//! `t` tolerance `2^-k` (the coarsest width over which `F` moves at most `eps_b`, from the speed
+//! bound `v` of the pair, never finer than `2^-T`, see `t_tol_depth`) and
 //! each component of its `F` box is at most `eps_b` wide or lies inside `[-delta, delta]`
 //! (the reference stops when all components are inside or the widest is narrow; the per-component
 //! mix is a deviation that keeps the same bound). So a reported hit can be up to
 //! `delta + eps_b` away in L∞ (Euclidean up to `√3 (delta + eps_b)`), and its `t_lo` is never
-//! later than the true first time.
+//! later than the true first time `t*`. How early it can be: a resolved box may hold points
+//! `delta + eps_b` away, so the search can stop `eps_b / s_n` before `t*` (`s_n` the normal
+//! approach speed): head-on `t* − t_lo ≤ 2^-k + eps_b / s_n`; for a grazing approach
+//! (`s_n → 0`) there is no bound beyond `t_lo ≤ t*`.
 //!
 //! A pair already within `delta` at `t = 0` is not searched: it is [`Ccd::StartsInside`] and
 //! the caller handles it. More than `max_boxes` boxes, or a split past the exact range
@@ -74,7 +79,8 @@ pub(super) struct CcdParams {
     pub delta: Fix128,
     /// Largest `F` box width of a resolved hit, `> 0`.
     pub eps_b: Fix128,
-    /// Resolution in `t`: a hit's box is at most `2^-t_depth` wide (`≤ 64`).
+    /// The finest resolution in `t` (`≤ 64`): a pair resolves `t` to `2^-k`, the coarsest width
+    /// over which `F` moves at most `eps_b` (see [`t_tol_depth`]), but never finer than `2^-t_depth`.
     pub t_depth: u32,
     /// Box budget per pair.
     pub max_boxes: usize,
@@ -310,6 +316,46 @@ fn t_lo_fix(b: &SearchBox) -> Fix128 {
 
 /// The search over `(t, u, v)` (or over `(u, v)` at `t = 0` when `t_fixed`). `Some(t_lo)` of
 /// the first resolved box, `None` when every box is out; `Err(t_lo)` on the cap.
+fn inf_norm(d: Vec3Fix) -> Fix128 {
+    let a = |x: Fix128| {
+        if x < Fix128::ZERO {
+            Fix128::ZERO - x
+        } else {
+            x
+        }
+    };
+    let (x, y, z) = (a(d.x), a(d.y), a(d.z));
+    let m = if x > y { x } else { y };
+    if m > z {
+        m
+    } else {
+        z
+    }
+}
+
+/// The `t` resolution of a pair, as a depth `k`: the smallest `k ≤ min(t_depth, 64)` with
+/// `v · 2^-k ≤ eps_b`, where `v` bounds `|dF/dt|` in L∞ (vertex–face: `|Δp| + max |Δa, Δb, Δc|`;
+/// edge–edge: `max |Δa, Δb| + max |Δc, Δd|`; `F` is a point minus a convex combination, so it
+/// moves at most `v` over `t ∈ [0, 1]`). Over a box `2^-k` wide in `t`, `F` changes by at most
+/// `eps_b` in `t` (Tight-Inclusion's per-variable tolerance from the distance tolerance).
+fn t_tol_depth(kind: Kind, pts: &Moving, p: &CcdParams) -> u32 {
+    let d = |m: [Vec3Fix; 2]| inf_norm(m[1] - m[0]);
+    let mx = |a: Fix128, b: Fix128| if a > b { a } else { b };
+    let v = match kind {
+        Kind::VertexFace => d(pts[0]) + mx(d(pts[1]), mx(d(pts[2]), d(pts[3]))),
+        Kind::EdgeEdge => mx(d(pts[0]), d(pts[1])) + mx(d(pts[2]), d(pts[3])),
+    };
+    let cap = p.t_depth.min(MAX_T_DEPTH);
+    let (vw, ew) = (Wide::from_raw(v), Wide::from_raw(p.eps_b));
+    for k in 0..cap {
+        match ew.shl(k) {
+            Some(e) if vw.cmp_value(&e).is_le() => return k,
+            _ => {}
+        }
+    }
+    cap
+}
+
 fn search(
     kind: Kind,
     pts: &Moving,
@@ -317,7 +363,7 @@ fn search(
     t_fixed: bool,
     popped: &mut usize,
 ) -> Result<Option<Fix128>, Fix128> {
-    let t_depth = p.t_depth.min(MAX_T_DEPTH);
+    let t_depth = t_tol_depth(kind, pts, p);
     let root = SearchBox {
         kt: 0,
         mt: 0,
@@ -648,7 +694,8 @@ mod ccd_tests {
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
-            t <= star && star - t <= Fix128::from_raw(0, TW),
+            // t* − t_lo ≤ t_tol + eps_b / s_n: 2^-7 + (1/64) / 2 = 1/64 (head-on, s_n = 2)
+            t <= star && star - t <= q(1, 64),
             "t_lo {:?} vs 3/8",
             t.to_f64()
         );
@@ -672,7 +719,8 @@ mod ccd_tests {
         let (t, star) = (t_of(r), q(3, 8));
         assert!(matches!(r, Ccd::Hit { .. }), "{r:?}");
         assert!(
-            t <= star && star - t <= Fix128::from_raw(0, TW),
+            // t* − t_lo ≤ t_tol + eps_b / s_n: 2^-7 + (1/64) / 2 = 1/64 (head-on, s_n = 2)
+            t <= star && star - t <= q(1, 64),
             "t_lo {:?} vs 3/8",
             t.to_f64()
         );
@@ -696,6 +744,66 @@ mod ccd_tests {
         assert_eq!(edge_edge(a, b, c, d, &pr), Ccd::Clear);
         let (c, d) = edge(q(1, 8));
         assert_eq!(edge_edge(a, b, c, d, &pr), Ccd::StartsInside);
+    }
+
+    /// Grazing approach (0d item 23): normal speed 0.1 while the vertex slides at 1.5 over
+    /// the face, so the stop may come up to eps_b / s_n early; only the conservative side is
+    /// asserted, and how early it stops is printed (it is what shrinks a caller's step fraction).
+    #[test]
+    fn a_grazing_approach_stops_no_later_than_contact() {
+        let pr = params(q(1, 4));
+        let p = [v(-96, -64, 19), v(0, -64, 13)]; // z 0.297 -> 0.203, slides x -1.5 -> 0
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        // precondition: the foot stays over the face, farther than delta from every edge line
+        for foot in [[-1.5, -1.0, 0.0], [0.0, -1.0, 0.0]] {
+            assert_eq!(point_tri(foot, f(a[0]), f(b[0]), f(c[0])), 0.0);
+        }
+        let (r, popped) = run_counted(Kind::VertexFace, [p, a, b, c], &pr);
+        // z(t) = 19/64 - 6t/64 reaches 1/4 = 16/64 at t* = 1/2
+        let star = q(1, 2);
+        let t = t_of(r);
+        std::eprintln!(
+            "ccd grazing: t* - t_lo = {} (popped {popped})",
+            (star - t).to_f64()
+        );
+        assert!(t <= star, "{r:?}");
+    }
+
+    /// The t tolerance of a pair: the coarsest 2^-k with v 2^-k <= eps_b, capped at t_depth.
+    #[test]
+    fn the_t_tolerance_follows_speed_and_eps_b() {
+        let k = |pts: Moving, eps_b: Fix128, t_depth: u32| {
+            t_tol_depth(
+                Kind::VertexFace,
+                &pts,
+                &CcdParams {
+                    delta: Fix128::ZERO,
+                    eps_b,
+                    t_depth,
+                    max_boxes: 1,
+                },
+            )
+        };
+        let o = v(0, 0, 0);
+        let moving = |dz: i64| -> Moving { [[o, v(0, 0, dz)], still(o), still(o), still(o)] };
+        let e = q(1, 64);
+        assert_eq!(k(moving(0), e, 20), 0, "no motion");
+        assert_eq!(k(moving(128), e, 20), 7, "v 2: 2/128 <= 1/64");
+        assert_eq!(
+            k(moving(96), e, 20),
+            7,
+            "v 1.5: 1.5/64 > 1/64, 1.5/128 <= 1/64"
+        );
+        assert_eq!(k(moving(192), e, 20), 8, "v 3: 3/128 > 1/64, 3/256 <= 1/64");
+        assert_eq!(
+            k(moving(128), Fix128::from_raw(0, 1 << 24), 20),
+            20,
+            "capped at t_depth"
+        );
     }
 
     /// Oracle 9 (0d item 17): a pair already within delta at t = 0 is not searched.
