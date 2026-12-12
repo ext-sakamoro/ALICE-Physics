@@ -3636,7 +3636,8 @@ impl Cloth {
     /// "no crossing left" assertion: vertex–triangle pairs whose vertex starts strictly on
     /// one side of the triangle's plane (exact `orient3d` on the start pose) and ends strictly
     /// on the other while inside the triangle (exact predicates on the end pose). It looks at
-    /// the two poses only, never at the path between them.
+    /// the two poses only, never at the path between them, so it bounds the crossings from
+    /// above: 0 here means no vertex ends crossed, a positive count does not certify one.
     #[cfg(test)]
     fn end_pose_wrong_side(&self, start: &[Vec3Fix]) -> usize {
         let n = self.particle_count().min(start.len());
@@ -5950,9 +5951,14 @@ pub(crate) mod zone_probe {
 #[cfg(test)]
 const PREMISE_SAMPLES: u32 = 64;
 
-/// "No crossing left" over the frame `start → positions`, by two methods that share no
-/// code: the sampled vertex–triangle count over the path is 0, and no vertex ends inside a
-/// triangle on the other side of its plane from where it started (end-pose orient3d).
+/// "No crossing left" over the frame `start → positions`, by two counts: the sampled
+/// vertex–triangle count over the path is 0, and no vertex ends inside a triangle on the
+/// other side of its plane from where it started (end-pose orient3d). The two look at
+/// different poses but share the exact predicate [`exact_vf_probe_scaled`], so a fault in
+/// that predicate would hide in both; it is pinned on its own integer closed forms in
+/// `the_exact_vertex_triangle_probe_matches_its_closed_forms`. The end-pose count is an upper
+/// check, not a crossing count: a vertex that passes the plane outside the triangle and ends
+/// under it counts there without a crossing.
 #[cfg(test)]
 fn assert_nothing_left(cloth: &Cloth, start: &[Vec3Fix]) {
     let sampled = cloth.sampled_vf_crossings(start, PREMISE_SAMPLES);
@@ -9353,6 +9359,65 @@ mod impact_zone_tests {
             cloth.velocities[i] = rise * Fix128::from_int(60);
         }
         (cloth, start)
+    }
+
+    /// The exact vertex–triangle predicate both premise counts rest on, against integer
+    /// closed forms. Triangle `a = (0, 0, 0)`, `b = (4, 0, 0)`, `c = (0, 4, 0)` in z = 0, so
+    /// `n = (b − a) × (c − a) = (0, 0, 16)` and the side of `x` is the sign of `16 · x_z`.
+    /// Edge tests `((v − u) × (x − u)) · n`, worked by hand:
+    /// - `(1, 1, ±1)`: ab 64, bc 128, ca 64, all > 0 → inside, side ±1;
+    /// - `(1, 1, 0)`: the same edge values, side 0, inside;
+    /// - `(2, 0, 1)` on edge ab: ab 0, bc 128, ca 128 → inside (≥ 0, not all 0), side +1;
+    /// - `(0, 0, 1)` on vertex a: ab 0, bc 256, ca 0 → inside, side +1;
+    /// - `(5, 5, 1)`: bc `(−4, 4, 0) × (1, 5, 1) · n = −384` → outside, side +1.
+    /// A degenerate triangle `(0, 0, 0)`, `(4, 0, 0)`, `(8, 0, 0)` has `n = 0`: side 0 and
+    /// every edge test 0, so not inside (the "not all zero" clause).
+    #[test]
+    fn the_exact_vertex_triangle_probe_matches_its_closed_forms() {
+        use num_bigint::BigInt;
+        let pt = |x: i64, y: i64, z: i64| [BigInt::from(x), BigInt::from(y), BigInt::from(z)];
+        let (a, b, c) = (pt(0, 0, 0), pt(4, 0, 0), pt(0, 4, 0));
+        let probe = |x: [BigInt; 3]| exact_vf_probe_scaled(&x, &a, &b, &c);
+        assert_eq!(probe(pt(1, 1, 1)), (1, true), "interior, above");
+        assert_eq!(probe(pt(1, 1, -1)), (-1, true), "interior, below");
+        assert_eq!(probe(pt(1, 1, 0)), (0, true), "interior, in the plane");
+        assert_eq!(probe(pt(2, 0, 1)), (1, true), "over edge ab");
+        assert_eq!(probe(pt(0, 0, 1)), (1, true), "over vertex a");
+        assert_eq!(probe(pt(5, 5, 1)), (1, false), "outside edge bc");
+        let line = (pt(0, 0, 0), pt(4, 0, 0), pt(8, 0, 0));
+        assert_eq!(
+            exact_vf_probe_scaled(&pt(1, 1, 1), &line.0, &line.1, &line.2),
+            (0, false),
+            "a degenerate triangle has no inside"
+        );
+    }
+
+    /// The sampled count refuses a crossing it cannot place: a lone vertex moves from
+    /// `(3/8, 1/4, 3/8)` to `(5/8, −1/4, 5/8)` over the frame while the unit square A stays
+    /// at y = 0. It meets the plane at `t = 1/2` at `(1/2, 0, 1/2)`, on A's diagonal
+    /// `x + z = 1`, so the samples bracketing the crossing (`k = 31`, `x + z ≈ 0.992`, and
+    /// `k = 33`, `x + z ≈ 1.008`; `k = 32` lies in the plane and is skipped) lie in different
+    /// triangles. Against either triangle the side changes while "inside" does not hold at
+    /// both brackets, and the count panics instead of guessing.
+    #[test]
+    #[should_panic(expected = "changes side near an edge")]
+    fn the_sampled_count_refuses_a_crossing_on_an_edge() {
+        let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
+        let from = Vec3Fix::new(
+            Fix128::from_ratio(3, 8),
+            Fix128::from_ratio(1, 4),
+            Fix128::from_ratio(3, 8),
+        );
+        let to = Vec3Fix::new(
+            Fix128::from_ratio(5, 8),
+            -Fix128::from_ratio(1, 4),
+            Fix128::from_ratio(5, 8),
+        );
+        cloth.positions.push(from);
+        let mut start = cloth.positions.clone();
+        start[4] = from;
+        cloth.positions[4] = to;
+        let _ = cloth.sampled_vf_crossings(&start, PREMISE_SAMPLES);
     }
 
     /// The vertex-chord count is blind to a triangle that sweeps past a vertex that stays
