@@ -246,8 +246,8 @@ fn sleep_by_time_scene_has_its_pinned_sha256() {
 /// `u32` idle step count, 5 bytes), to version 5 with the cloths and to version 6 with the
 /// step memory (the previous poses, the contact points and the TGS impulses), to version 7
 /// with the static-plane contact sides and to version 8 with the cloth particles written
-/// between steps: a blob that says an
-/// earlier version is refused, not read with the new layout, and the world it was offered
+/// between steps (a world with no such particle writes version 7, the same bytes): a blob
+/// that says an earlier version is refused, not read with the new layout, and the world it was offered
 /// to is left as it was. The same blob with its version put back is read, so the refusal
 /// is the version's.
 #[test]
@@ -259,17 +259,17 @@ fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
     let current = w.serialize_state();
     assert_eq!(
         &current[4..6],
-        &8u16.to_le_bytes(),
-        "the current state version"
+        &7u16.to_le_bytes(),
+        "the current state version with no cloth particle written between steps"
     );
-    assert_eq!(PhysicsWorld::state_version(&current), Some(8));
+    assert_eq!(PhysicsWorld::state_version(&current), Some(7));
     // a short or foreign header has no version
     assert_eq!(PhysicsWorld::state_version(&current[..11]), None);
     assert_eq!(PhysicsWorld::state_version(&[]), None);
     let mut foreign = current.clone();
     foreign[0] ^= 0xff;
     assert_eq!(PhysicsWorld::state_version(&foreign), None);
-    for version in [3u16, 4, 5, 6, 7] {
+    for version in [3u16, 4, 5, 6] {
         let mut old = current.clone();
         old[4..6].copy_from_slice(&version.to_le_bytes());
         assert_eq!(PhysicsWorld::state_version(&old), Some(version));
