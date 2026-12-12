@@ -152,8 +152,25 @@ fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
 
 #[test]
 fn two_particles_across_the_seam_push_each_other_apart_equally() {
+    // Two mirrored 3x3 sheets packed across the seam of a periodic x range, compared with
+    // the same two sheets in open space (no periodic axis, no boundary): with the images at
+    // the right place, the seam is invisible, so every position and velocity must equal the
+    // open-space run's translated by its exact Fix128 shift. The reference is the same
+    // physics without the seam, so the comparison covers the density solve and the terms
+    // after it (XSPH, cohesion, vorticity confinement), which read the images through
+    // separate paths.
+    //
+    // Order of magnitude of the push [own reasoning, not asserted]: each particle has its
+    // 8 sheet neighbours and the 9 opposite ones within r <= 0.6 s, i.e. lattice weights
+    // (4 - |r/s|^2)^3 of about 50 against 330 for the rest lattice, so rho is about
+    // 18 x 55 / 330 = 3 rho_0 and C = rho / rho_0 - 1 is about 2; one correction moves a
+    // particle a fraction of the gap s/4 = 0.025 m in a substep of 1/120 s, a speed of order
+    // 1 m/s (measured 2.45 m/s). Without the cross-seam pair the sheets have no x force from
+    // the solve at all (every particle of a sheet has the same x); the terms after the solve
+    // leave 2.3e-5 m/s, which is why `v_a > 0` alone cannot tell the two apart.
     let cfg0 = config();
     let s = cfg0.rest_spacing;
+    let h = cfg0.kernel_radius;
     let lo = Fix128::ZERO;
     let l = s * Fix128::from_int(8);
     let cfg = FluidConfig {
@@ -161,25 +178,41 @@ fn two_particles_across_the_seam_push_each_other_apart_equally() {
         ..cfg0
     };
     let gap = s / Fix128::from_int(4); // well inside the kernel: C > 0
-    let a = Vec3Fix::new(lo + gap / Fix128::from_int(2), Fix128::ZERO, Fix128::ZERO);
-    let b = Vec3Fix::new(
-        lo + l - gap / Fix128::from_int(2),
-        Fix128::ZERO,
-        Fix128::ZERO,
-    );
-    // two mirrored 3x3 sheets (spacing s/4 in y and z) on either side of the seam, packed
-    // well above rho_0 so the constraint pushes them apart; entries alternate a, b
-    let mut pos = Vec::new();
-    for y in 0..3 {
-        for z in 0..3 {
-            let dy = s * Fix128::from_int(y) / Fix128::from_int(4);
-            let dz = s * Fix128::from_int(z) / Fix128::from_int(4);
-            pos.push(Vec3Fix::new(a.x, dy, dz));
-            pos.push(Vec3Fix::new(b.x, dy, dz));
+    let two = Fix128::from_int(2);
+    let a_x = lo + gap / two;
+    let b_x = lo + l - gap / two;
+    // open space: a at x_mid + gap/2, b at x_mid - gap/2, i.e. a moved by x_mid and b by
+    // x_mid - l (the image of b that a sees in the periodic run sits at b - l)
+    let x_mid = l / two;
+    let shift_a = x_mid;
+    let shift_b = x_mid - l;
+    let sheets = |xa: Fix128, xb: Fix128| {
+        // entries alternate a, b
+        let mut pos = Vec::new();
+        for y in 0..3 {
+            for z in 0..3 {
+                let dy = s * Fix128::from_int(y) / Fix128::from_int(4);
+                let dz = s * Fix128::from_int(z) / Fix128::from_int(4);
+                pos.push(Vec3Fix::new(xa, dy, dz));
+                pos.push(Vec3Fix::new(xb, dy, dz));
+            }
         }
+        pos
+    };
+    let mut fluid = Fluid::new(sheets(a_x, b_x), cfg);
+    let mut open = Fluid::new(sheets(a_x + shift_a, b_x + shift_b), cfg0);
+    // the open-space run is the seam run without the seam: no periodic axis, no boundary,
+    // and every particle more than h from the planes x = lo and x = lo + l
+    assert!(open.config.periodic.iter().all(Option::is_none));
+    assert!(open.boundary.is_empty() && fluid.boundary.is_empty());
+    for p in &open.positions {
+        assert!(
+            p.x - lo > h && lo + l - p.x > h,
+            "open run near a seam plane: {p:?}"
+        );
     }
-    let mut fluid = Fluid::new(pos, cfg);
     fluid.step(f(1, 60));
+    open.step(f(1, 60));
 
     let mut px = Fix128::ZERO;
     for v in &fluid.velocities {
@@ -187,11 +220,27 @@ fn two_particles_across_the_seam_push_each_other_apart_equally() {
     }
     let va = fluid.velocities[0].x;
     let vb = fluid.velocities[1].x;
+    let mut compared = 0;
+    let mut differing = 0;
+    for (k, (p, q)) in fluid.positions.iter().zip(&open.positions).enumerate() {
+        let shift = if k % 2 == 0 { shift_a } else { shift_b };
+        let back = Vec3Fix::new(q.x - shift, q.y, q.z);
+        compared += 1;
+        if *p != back || fluid.velocities[k] != open.velocities[k] {
+            differing += 1;
+        }
+    }
     println!(
-        "v_a = {:.6e}, v_b = {:.6e}, sum p_x = {:?}",
+        "v_a = {:.6e}, v_b = {:.6e}, open-space v_a = {:.6e}, sum p_x = {:?}, compared {compared}, differing {differing}",
         va.to_f64(),
         vb.to_f64(),
+        open.velocities[0].x.to_f64(),
         px
+    );
+    assert_eq!(compared, 18, "every particle is compared");
+    assert_eq!(
+        differing, 0,
+        "across the seam, every particle matches the open-space run bit for bit"
     );
     assert!(
         va > Fix128::ZERO,

@@ -51,5 +51,8 @@ probe M5_empty_range_accepted an_empty_or_reversed_range_is_not_a_period \
 # an image is placed at the unshifted position
 probe M6_image_unshifted two_particles_across_the_seam_push_each_other_apart_equally \
     'self.predicted_point(e) + shift' 'self.predicted_point(e)'
+# the terms after the solve (XSPH, cohesion, vorticity) read an image unshifted
+probe M7_post_solve_image_unshifted two_particles_across_the_seam_push_each_other_apart_equally \
+    'self.positions[self.entry_base(j)] + self.entry_shift(j)' 'self.positions[self.entry_base(j)]'
 
 exit "$fail"
