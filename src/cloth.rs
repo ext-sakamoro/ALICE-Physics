@@ -9271,7 +9271,7 @@ mod impact_zone_tests {
     /// frame and flagged a zone's common translation as a crossing, which froze it. The
     /// continuous test the zones now take (rev 17 Z1) sees relative motion only. Here patch A
     /// (the unit square) rises by 3/4 through patch B (a smaller square 1/4 above it, at rest,
-    /// inside A's first triangle), so A passes wholly through B and the end pose holds no
+    /// straddling A's diagonal), so A passes wholly through B and the end pose holds no
     /// intersection. The trajectory pairs merge A and B into one zone; its translation, closed
     /// form with eight particles of 1 kg (four moved 3/4, four did not), is `d = 3/8` upward,
     /// and its velocity is the mean `(4 · 45) / 8 = 45/2` m/s. After that move A and B keep
@@ -9279,15 +9279,15 @@ mod impact_zone_tests {
     /// finds no hit, and the frame ends with no crossing and the momentum unchanged.
     #[test]
     fn a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form() {
-        let (mut cloth, start) = sweep_past_static_patch();
+        let (mut cloth, start) = sweep_past_static_patch(STRADDLE);
         let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert!(
             pairs > 0 && sampled > 0,
             "the patches must cross for the case to test the stage (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
-        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ≤ 6/8,
-        // at least (2/8)/√2 ≈ 0.177 from A's diagonal x + z = 1
-        assert_clear_of_edges(&cloth, &start, 0.125);
+        // B's corners lie at least 2/8 from A's edges x = 0 and z = 0 and at x + z ∈
+        // {5/8, 7/8, 9/8}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9314,22 +9314,29 @@ mod impact_zone_tests {
         assert_nothing_left(&cloth, &start);
     }
 
-    /// The scene of `a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form`:
-    /// patch A (the unit square, 1 kg each) rises by 3/4 at 45 m/s over a frame of 1/60 s,
-    /// sweeping past patch B (corners (1/8, 1/8)–(3/8, 3/8), 1 kg each) a quarter above it,
-    /// which stays put. Self-contact on, thickness 1/100, no edge or bend constraints. B lies
-    /// inside A's first triangle, clear of A's diagonal (`x + z ≤ 6/8`), so no edge of A meets
-    /// an edge of B: the only hits are A's face against B's vertices, which the chord repair
-    /// does not see, and A ends 1/2 above B, beyond the thickness, so separation finds nothing
-    /// and the end pose holds no key. The zone stage alone decides the frame.
-    fn sweep_past_static_patch() -> (Cloth, Vec<Vec3Fix>) {
+    const STRADDLE: (i64, i64) = (2, 3);
+    const INSIDE: (i64, i64) = (1, 1);
+
+    /// Patch A (the unit square, 1 kg each) rises by 3/4 at 45 m/s over a frame of 1/60 s,
+    /// sweeping past patch B (a 2/8 square with its low corner at `(corner.0, corner.1)/8`,
+    /// 1 kg each) a quarter above it, which stays put. Self-contact on, thickness 1/100, no
+    /// edge or bend constraints. A ends 1/2 above B, beyond the thickness.
+    /// - `STRADDLE` (B at (2/8, 3/8)–(4/8, 5/8)) crosses A's diagonal: every particle of A
+    ///   meets B, so the zone holds all eight (the closed form of
+    ///   `a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form`).
+    /// - `INSIDE` (B at (1/8, 1/8)–(3/8, 3/8)) lies inside A's first triangle, clear of the
+    ///   diagonal (`x + z ≤ 6/8`): no edge of A meets an edge of B, the only hits are A's face
+    ///   against B's vertices, which the chord repair does not see, and separation leaves no
+    ///   end-pose key, so the zone stage alone decides the frame.
+    fn sweep_past_static_patch(corner: (i64, i64)) -> (Cloth, Vec<Vec3Fix>) {
         let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
         cloth.config.self_collision = true;
         cloth.config.self_collision_distance = Fix128::from_ratio(1, 100);
         cloth.edge_constraints.clear();
         cloth.bend_constraints.clear();
         let q = Fix128::from_ratio(1, 4);
-        for (x, z) in [(1i64, 1i64), (3, 1), (1, 3), (3, 3)] {
+        let (x0, z0) = corner;
+        for (x, z) in [(x0, z0), (x0 + 2, z0), (x0, z0 + 2), (x0 + 2, z0 + 2)] {
             let p = Vec3Fix::new(Fix128::from_ratio(x, 8), q, Fix128::from_ratio(z, 8));
             cloth.positions.push(p);
             cloth.prev_positions.push(p);
@@ -9355,7 +9362,7 @@ mod impact_zone_tests {
     /// the pairs. This is why the test premises take the sampled count, not the chords.
     #[test]
     fn the_chord_count_misses_a_sheet_sweeping_past_static_vertices() {
-        let (cloth, start) = sweep_past_static_patch();
+        let (cloth, start) = sweep_past_static_patch(INSIDE);
         // B's corners: at least 1/8 from A's edges x = 0 and z = 0, ≈ 0.177 from its diagonal
         assert_clear_of_edges(&cloth, &start, 0.125);
         let (pairs, sampled, chords) = cloth.crossing_premise(&start);
@@ -9374,7 +9381,7 @@ mod impact_zone_tests {
     #[test]
     fn a_sheet_swept_past_static_vertices_is_kept_on_its_side_by_the_zones() {
         let dt = Fix128::from_ratio(1, 60);
-        let (mut off, start) = sweep_past_static_patch();
+        let (mut off, start) = sweep_past_static_patch(INSIDE);
         // as in the_chord_count_misses_a_sheet_sweeping_past_static_vertices
         assert_clear_of_edges(&off, &start, 0.125);
         let ((), _) = with_zones(false, || off.resolve_self_contact_over_frame(&start, dt));
@@ -9389,7 +9396,7 @@ mod impact_zone_tests {
             "the frame leaves an end-pose key: a rule built on those keys could fire on it"
         );
 
-        let (mut on, start) = sweep_past_static_patch();
+        let (mut on, start) = sweep_past_static_patch(INSIDE);
         let ((), fired) = with_zones(true, || on.resolve_self_contact_over_frame(&start, dt));
         assert!(!fired.is_empty(), "the zone stage did not fire");
         assert_nothing_left(&on, &start);
