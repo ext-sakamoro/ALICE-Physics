@@ -8,6 +8,7 @@ Python ints (the f32 inputs, or raw Fix128 integers, scaled to a common power of
 
 <state>: lbs:<k> (frame k of the bin's body), a .f32 file (xyz f32), or a .r128 file
 (u32 n, then n*3 little-endian i128 Fix128 raw = value * 2^64).
+Exits non-zero when a state tests no (edge, triangle) pair at all.
 Prints per state: proper (strict crossing), touching (a zero sign: on the plane / on an edge),
 and the proper pairs not present in the rest state (frame 0).
 """
@@ -139,6 +140,10 @@ def main():
     for arg in sys.argv[2:]:
         ints, V = read_state(arg, frames)
         pr, tc, cp, nc = count(ints, V, T, E)
+        if nc == 0:
+            # a state in which no (edge, triangle) pair was even tested is a count of nothing,
+            # not a count of zero
+            sys.exit(f'{arg}: no edge-triangle pair tested')
         tris_hit = len({t for _, t in pr})
         print(f'{arg} candidates {nc} proper {len(pr)} touching {tc} coplanar {cp} '
               f'proper_not_in_rest {len(pr - rest)} tris_pierced {tris_hit}', flush=True)
