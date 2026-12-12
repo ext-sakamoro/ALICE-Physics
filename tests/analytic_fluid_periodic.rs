@@ -19,8 +19,8 @@
 //!
 //! Author: Moroya Sakamoto
 
-use alice_physics::fluid::{Fluid, FluidConfig, PeriodicAxis};
-use alice_physics::math::{Fix128, Vec3Fix};
+use alice_physics_core::fluid::{Fluid, FluidConfig, PeriodicAxis};
+use alice_physics_core::math::{Fix128, Vec3Fix};
 
 fn f(n: i64, d: i64) -> Fix128 {
     Fix128::from_ratio(n, d)
