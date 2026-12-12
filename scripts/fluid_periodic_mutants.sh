@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# One mutation per oracle of tests/analytic_fluid_periodic.rs, each run through
+# scripts/mutant_probe.py against the oracle it must turn red (filter = the exact test
+# name, with a base run first). Prints one line per mutation:
+#
+#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
+#
+# and exits 0 only when every mutation is KILLED. Run from the repository root:
+#
+#   bash scripts/fluid_periodic_mutants.sh
+#
+# Author: Moroya Sakamoto
+set -u
+cd "$(dirname "$0")/.." || exit 9
+
+T=analytic_fluid_periodic
+F=src/fluid.rs
+verdict() {
+    case "$1" in
+        0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
+        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; *) echo "EXIT_$1" ;;
+    esac
+}
+fail=0
+probe() { # name test from to
+    python3 scripts/mutant_probe.py --file "$F" --from "$3" --to "$4" --base \
+        -- --locked --profile ci-test --test "$T" "$2" -- --exact > "/tmp/mut-$1.log" 2>&1
+    local rc=$?
+    echo "MUT|$1|$2|exit=$rc|$(verdict "$rc")"
+    [ "$rc" = 0 ] || fail=1
+}
+
+# periodic images are never generated
+probe M1_no_images a_lattice_filling_a_fully_periodic_box_has_one_density \
+    'if sx.is_zero() && sy.is_zero() && sz.is_zero() {' 'if true {'
+# positions are never brought back into [lo, hi)
+probe M2_no_wrap a_block_across_the_seam_ends_as_the_same_block_away_from_it \
+    $'        self.wrap_periodic();\n    }' '    }'
+probe M2_no_wrap_stream a_uniform_stream_through_the_seam_stays_uniform_and_inside_the_period \
+    $'        self.wrap_periodic();\n    }' '    }'
+# only one copy per axis (a period shorter than h needs several)
+probe M3_one_copy_per_axis a_period_shorter_than_the_kernel_radius_gives_the_same_lattice_density \
+    $'            out.push(s);\n            s = s + l;' $'            out.push(s);\n            break;'
+# the density leaves out the particle itself (the control's 17/33 becomes 106/330)
+probe M4_no_self_density the_same_lattice_without_periodic_axes_has_thinner_faces \
+    'density = density + self.config.particle_mass * poly6(r_sq, h);' \
+    'if j != i { density = density + self.config.particle_mass * poly6(r_sq, h); }'
+# an empty range is accepted as a period
+probe M5_empty_range_accepted an_empty_or_reversed_range_is_not_a_period \
+    '        if hi > lo {' '        if hi >= lo {'
+# an image is placed at the unshifted position
+probe M6_image_unshifted two_particles_across_the_seam_push_each_other_apart_equally \
+    'self.predicted_point(e) + shift' 'self.predicted_point(e)'
+
+exit "$fail"
