@@ -8,9 +8,9 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 |----------|-------|
 | 🟢 Not ignored (run by CI) | 6652 |
 | 🔴 Red by design | 73 |
-| ⏱ Gated (runtime / diagnostic / manual) | 36 |
+| ⏱ Gated (runtime / diagnostic / manual) | 37 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6761** |
+| **Total** | **6762** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -131,7 +131,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (36)
+## ⏱ Gated (37)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -165,6 +165,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `p3_separates_from_p2_in_order_and_in_error` (analytic_hyperelastic_mms_order.rs) — runtime: about 30 s in release (P3 n = 2 and 3 plus P2 n = 3, Fix128 Newton on 20-node elements); run by run_i…
 - `pushed_slowly_no_chain_is_fed_below_the_push_of_its_squeeze_energy` (analytic_thick_chain_entry.rs) — runtime: about 45 s at opt-level 2, measured 2026-11-19 (nine pushes of 15 s each, up to 80 links); run by the…
 - `reattachment_lengthens_under_grid_refinement` (armaly_backward_step.rs) — runtime only: 256x16 cells for 8192 steps, release-only (about 190 s, measured 2026-10-03); the measured value…
+- `reservoir_height_follows_the_measured_dam_break_and_converges` (analytic_fluid_dam_break.rs) — runtime: two resolutions of a 3D dam break (about 5k and 40k particles), run on the weekly ignored job
 - `the_cube_lying_on_the_floor_carries_only_the_column_above_it_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the 120-frame test above runs every tim…
 - `the_cube_two_kernel_radii_above_the_floor_feels_archimedes_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the stored-state test above runs every …
 - `the_example_writes_the_stored_state_again` (analytic_fluid_newton_fixture.rs) — runtime: about 3.5 min in release (124 frames of 3008 particles); run by run_ignored.py
