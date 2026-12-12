@@ -318,6 +318,12 @@ pub struct SelfContactStats {
     pub cluster_converged: u64,
     /// Corrections dropped because every halving of them still crossed the surface.
     pub clipped_corrections: u64,
+    /// Free particles (non-zero inverse mass) found away from where the last step left
+    /// them at the start of a step: a direct write to `positions` between steps. Such a
+    /// write stays an unswept jump at the frame start (only pinned particles are swept).
+    pub raw_free_jumps: u64,
+    /// Calls of [`Cloth::teleport_pins`] (pinned particles moved without a swept path).
+    pub pin_teleports: u64,
 }
 
 /// Cloth simulation
@@ -375,6 +381,25 @@ pub struct Cloth {
     /// The grid of the mesh's edge and triangle boxes the crossing check reads during one
     /// frame-end separation (`None` outside it; not part of the state).
     crossing_grid: Option<CrossingGrid>,
+    /// Every particle's position at the end of the last step (set at construction, at the
+    /// end of every step and by [`Cloth::teleport_pins`]). A pinned particle (inverse mass
+    /// 0) found elsewhere at the start of a step was written there: the step moves it from
+    /// here to the written position along a straight path inside the frame, so the
+    /// substeps and the frame-end self-contact see the motion ([`Cloth::take_pin_paths`]).
+    pin_frame_end: Vec<Vec3Fix>,
+    /// Test-only record of the poses at every substep boundary of the last step, the
+    /// frame-end pose last (the simulated path, for path-sampled crossing counts).
+    #[cfg(test)]
+    subframe_poses: Vec<Vec<Vec3Fix>>,
+}
+
+/// A pinned particle moved inside one step from `start` to `target` (see
+/// [`Cloth::take_pin_paths`]).
+#[derive(Clone, Copy, Debug)]
+struct PinPath {
+    particle: usize,
+    start: Vec3Fix,
+    target: Vec3Fix,
 }
 
 /// Per-particle sorted lists of the particles whose geodesic distance over the edge
@@ -1086,9 +1111,13 @@ impl Cloth {
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
+            pin_frame_end: Vec::new(),
+            #[cfg(test)]
+            subframe_poses: Vec::new(),
         };
 
         cloth.build_constraints();
+        cloth.pin_frame_end = cloth.positions.clone();
         cloth
     }
 
@@ -1127,8 +1156,12 @@ impl Cloth {
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
+            pin_frame_end: Vec::new(),
+            #[cfg(test)]
+            subframe_poses: Vec::new(),
         };
         cloth.build_constraints();
+        cloth.pin_frame_end = cloth.positions.clone();
         cloth
     }
 
@@ -1474,15 +1507,95 @@ impl Cloth {
     }
 
     fn step_awake(&mut self, dt: Fix128, spheres: &mut [ContactSphere]) {
+        let paths = self.take_pin_paths(dt);
         let frame_start = self.snapshot_for_self_contact();
-        let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
-        for _ in 0..self.config.substeps {
+        #[cfg(test)]
+        self.subframe_poses.clear();
+        let substeps = self.config.substeps;
+        let substep_dt = dt / Fix128::from_int(substeps as i64);
+        for k in 1..=substeps {
+            self.place_pins_on_paths(&paths, k, substeps);
             self.substep(substep_dt, spheres);
+            #[cfg(test)]
+            self.subframe_poses.push(self.positions.clone());
         }
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
         self.apply_frame_damping(dt);
+        self.finish_pin_paths(&paths, dt);
+    }
+
+    /// Start of a step: every pinned particle found away from where the last step left it
+    /// ([`Self::pin_frame_end`]) was written there between steps. It is put back at its
+    /// last-step end and returned as a path to that written target, moved along by
+    /// [`Self::place_pins_on_paths`] inside the frame, with velocity `(target − start)/dt`.
+    /// A free particle found elsewhere is left where it was written (an unswept jump) and
+    /// counted in [`SelfContactStats::raw_free_jumps`].
+    fn take_pin_paths(&mut self, dt: Fix128) -> Vec<PinPath> {
+        let n = self.particle_count();
+        if self.pin_frame_end.len() != n {
+            self.pin_frame_end = self.positions.clone();
+            return Vec::new();
+        }
+        let mut paths = Vec::new();
+        for i in 0..n {
+            let (at, end) = (self.positions[i], self.pin_frame_end[i]);
+            if at == end {
+                continue;
+            }
+            if self.inv_masses[i].is_zero() {
+                paths.push(PinPath {
+                    particle: i,
+                    start: end,
+                    target: at,
+                });
+                self.positions[i] = end;
+                self.prev_positions[i] = end;
+                self.velocities[i] = (at - end) / dt;
+            } else {
+                self.self_contact_stats.raw_free_jumps += 1;
+            }
+        }
+        paths
+    }
+
+    /// Put each path's particle at `τ = k / n` of its path (the target itself at `k = n`).
+    fn place_pins_on_paths(&mut self, paths: &[PinPath], k: usize, n: usize) {
+        for p in paths {
+            let at = if k >= n {
+                p.target
+            } else {
+                p.start
+                    + (p.target - p.start) * Fix128::from_int(k as i64) / Fix128::from_int(n as i64)
+            };
+            self.prev_positions[p.particle] = self.positions[p.particle];
+            self.positions[p.particle] = at;
+        }
+    }
+
+    /// End of a step: the swept pins keep their path velocity (frame damping does not
+    /// apply to a prescribed motion), and every particle's end position is recorded.
+    fn finish_pin_paths(&mut self, paths: &[PinPath], dt: Fix128) {
+        for p in paths {
+            self.velocities[p.particle] = (p.target - p.start) / dt;
+        }
+        self.pin_frame_end.clone_from(&self.positions);
+    }
+
+    /// Move pinned particles to new positions without a swept path: the next step starts
+    /// them there (no continuous test sees the jump). Counted in
+    /// [`SelfContactStats::pin_teleports`]. A direct write to `positions` is swept instead.
+    pub fn teleport_pins(&mut self, moves: &[(usize, Vec3Fix)]) {
+        if self.pin_frame_end.len() != self.particle_count() {
+            self.pin_frame_end = self.positions.clone();
+        }
+        for &(i, at) in moves {
+            self.positions[i] = at;
+            self.prev_positions[i] = at;
+            self.pin_frame_end[i] = at;
+        }
+        self.self_contact_stats.pin_teleports += 1;
     }
 
     /// Step with SDF collision
@@ -1491,9 +1604,12 @@ impl Cloth {
     pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
         self.place_grabs();
         self.sleeping = None;
+        let paths = self.take_pin_paths(dt);
         let frame_start = self.snapshot_for_self_contact();
-        let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
-        for _ in 0..self.config.substeps {
+        let substeps = self.config.substeps;
+        let substep_dt = dt / Fix128::from_int(substeps as i64);
+        for k in 1..=substeps {
+            self.place_pins_on_paths(&paths, k, substeps);
             self.substep(substep_dt, &mut []);
             self.resolve_sdf_collisions(sdf_colliders);
         }
@@ -1501,6 +1617,7 @@ impl Cloth {
             self.resolve_self_contact_over_frame(&start, dt);
         }
         self.apply_frame_damping(dt);
+        self.finish_pin_paths(&paths, dt);
         self.record_grabs(dt);
     }
 
@@ -10886,6 +11003,8 @@ mod separation_stage_tests {
             cluster_solves: 1,
             cluster_converged: 1,
             clipped_corrections: 0,
+            raw_free_jumps: 0,
+            pin_teleports: 0,
         };
         assert_eq!(first, capped, "after the capped call");
         // the separated stack converges within the budget: only the call is counted
@@ -11972,3 +12091,192 @@ mod ccd;
 )]
 #[path = "cloth_contour.rs"]
 mod contour;
+
+/// Pinned particles written between steps are swept inside the step (the pin paths of
+/// [`Cloth::take_pin_paths`]): the crumple's raw boundary writes cross nothing along the
+/// path the step simulates.
+#[cfg(all(test, feature = "std"))]
+mod pin_path_tests {
+    use super::*;
+    use std::eprintln;
+
+    /// Sampled vertex–triangle crossings of one straight segment `a → b` of the simulated
+    /// path, with the counter of [`Cloth::sampled_vf_crossings`] (exact side and inside
+    /// tests at `t = k / samples`). A pair whose bracketing samples disagree on "inside"
+    /// at a side change is a refusal at that `samples`; the segment is recounted with
+    /// `samples` doubled, from 64 up to 1024. Returns (crossings, refusals left, samples
+    /// used). Pairs whose swept boxes do not overlap are skipped (no crossing is possible).
+    fn segment_crossings(
+        triangles: &[[usize; 3]],
+        a: &[Vec3Fix],
+        b: &[Vec3Fix],
+    ) -> (usize, usize, u32) {
+        let vmin = |u: Vec3Fix, v: Vec3Fix| {
+            Vec3Fix::new(
+                if u.x < v.x { u.x } else { v.x },
+                if u.y < v.y { u.y } else { v.y },
+                if u.z < v.z { u.z } else { v.z },
+            )
+        };
+        let vmax = |u: Vec3Fix, v: Vec3Fix| {
+            Vec3Fix::new(
+                if u.x > v.x { u.x } else { v.x },
+                if u.y > v.y { u.y } else { v.y },
+                if u.z > v.z { u.z } else { v.z },
+            )
+        };
+        let lo = |i: usize| vmin(a[i], b[i]);
+        let hi = |i: usize| vmax(a[i], b[i]);
+        let mut samples = 64u32;
+        loop {
+            let (mut crossings, mut refusals) = (0usize, 0usize);
+            for p in 0..a.len() {
+                let (plo, phi) = (lo(p), hi(p));
+                for t in triangles {
+                    if t.contains(&p) {
+                        continue;
+                    }
+                    let tlo = vmin(vmin(lo(t[0]), lo(t[1])), lo(t[2]));
+                    let thi = vmax(vmax(hi(t[0]), hi(t[1])), hi(t[2]));
+                    if phi.x < tlo.x
+                        || phi.y < tlo.y
+                        || phi.z < tlo.z
+                        || plo.x > thi.x
+                        || plo.y > thi.y
+                        || plo.z > thi.z
+                    {
+                        continue;
+                    }
+                    let mut last: Option<(i8, bool)> = None;
+                    for k in 0..=samples {
+                        let at = |i: usize| scaled_sample(a[i], b[i], k, samples);
+                        let (side, inside) =
+                            exact_vf_probe_scaled(&at(p), &at(t[0]), &at(t[1]), &at(t[2]));
+                        if side == 0 {
+                            continue;
+                        }
+                        if let Some((s0, in0)) = last {
+                            if s0 != side {
+                                if in0 != inside {
+                                    refusals += 1;
+                                } else if inside {
+                                    crossings += 1;
+                                }
+                            }
+                        }
+                        last = Some((side, inside));
+                    }
+                }
+            }
+            if refusals == 0 || samples >= 1024 {
+                return (crossings, refusals, samples);
+            }
+            samples *= 2;
+        }
+    }
+
+    /// One crumple frame on the simulated path: crossings and refusals summed over its
+    /// segments, the largest `samples` a segment needed, and the strict end-pose pierces.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    struct PathFrame {
+        frame: usize,
+        /// The chord from the previous frame end to this end (the motion the frame-end
+        /// self-contact works on): crossings, refusals, samples used.
+        chord: (usize, usize, u32),
+        crossings: usize,
+        refusals: usize,
+        max_samples: u32,
+        segments: usize,
+    }
+
+    /// The 9x9 crumple with raw pin writes (as `tests/analytic_self_contact.rs`), measured
+    /// along the simulated path: the previous frame's end, every substep boundary
+    /// ([`Cloth::subframe_poses`]), and this frame's end.
+    fn crumple_on_path(steps: usize) -> Vec<PathFrame> {
+        const RES: usize = 9;
+        let mut cloth = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(8),
+            Fix128::from_int(8),
+            RES,
+            RES,
+            Fix128::from_ratio(1, 100),
+        );
+        cloth.config.self_collision = true;
+        cloth.config.self_collision_distance = Fix128::from_ratio(5, 100);
+        let bump = Fix128::from_ratio(1, 8);
+        cloth.positions[4 * RES + 4].y = bump;
+        cloth.prev_positions[4 * RES + 4].y = bump;
+        let pinned = |i: usize| {
+            let (r, c) = (i / RES, i % RES);
+            r == 0 || c == 0 || r == RES - 1 || c == RES - 1
+        };
+        let rest = cloth.positions.clone();
+        for i in 0..RES * RES {
+            if pinned(i) {
+                cloth.inv_masses[i] = Fix128::ZERO;
+            }
+        }
+        let dt = Fix128::from_ratio(1, 60);
+        let center = Fix128::from_int(4);
+        let total = Fix128::from_int(steps as i64);
+        let mut prev_end = cloth.positions.clone();
+        let mut rows = Vec::with_capacity(steps);
+        for s in 0..steps {
+            let shrink =
+                Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+            for (i, r) in rest.iter().enumerate() {
+                if pinned(i) {
+                    cloth.positions[i].x = center + (r.x - center) * shrink;
+                    cloth.positions[i].z = center + (r.z - center) * shrink;
+                }
+            }
+            cloth.step(dt);
+            let mut poses = vec![prev_end.clone()];
+            poses.extend(cloth.subframe_poses.iter().cloned());
+            poses.push(cloth.positions.clone());
+            let mut row = PathFrame {
+                frame: s,
+                chord: segment_crossings(&cloth.triangles, &prev_end, &cloth.positions),
+                crossings: 0,
+                refusals: 0,
+                max_samples: 0,
+                segments: poses.len() - 1,
+            };
+            for w in poses.windows(2) {
+                let (c, r, k) = segment_crossings(&cloth.triangles, &w[0], &w[1]);
+                row.crossings += c;
+                row.refusals += r;
+                row.max_samples = row.max_samples.max(k);
+            }
+            eprintln!("{row:?}");
+            prev_end = cloth.positions.clone();
+            rows.push(row);
+        }
+        rows
+    }
+
+    /// The crumple's raw boundary writes are swept inside each step: along the simulated
+    /// path (previous end, each substep boundary, this end; every segment sampled with
+    /// exact side and inside tests), no vertex passes through a triangle in any of the 20
+    /// frames, and no segment is refused (a refusal is not a 0). Today without the pin
+    /// paths the writes jump at the frame start and the crumple ends pierced at frames
+    /// 17-19 (5, 10, 15 strict pierces).
+    #[test]
+    fn the_crumple_pin_writes_cross_nothing_along_the_simulated_path() {
+        let rows = crumple_on_path(20);
+        assert_eq!(rows.len(), 20);
+        assert!(
+            rows.iter().all(|r| r.segments >= 2),
+            "no substep pose was recorded"
+        );
+        let bad: Vec<_> = rows
+            .iter()
+            .filter(|r| r.crossings + r.refusals > 0)
+            .collect();
+        assert!(
+            bad.is_empty(),
+            "frames crossing on the path or refused: {bad:?}"
+        );
+    }
+}

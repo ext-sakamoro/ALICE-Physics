@@ -1342,6 +1342,8 @@ fn a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_cr
             cluster_solves: 66,
             cluster_converged: 56,
             clipped_corrections: 147_116,
+            raw_free_jumps: 0,
+            pin_teleports: 0,
         },
         "総当たりの経路と計数が違う"
     );
@@ -2432,7 +2434,16 @@ fn the_strict_pierce_counter_counts_a_crossing_and_not_a_separation_or_a_touch()
 
 /// The crumple of `run_crumple_lifted` (self-contact on, default radius, lift 0), with
 /// the strict pierces counted right after each frame's pin write and at the end of the step
-fn crumple_pierces_by_frame(steps: usize) -> Vec<(usize, Pierces, Pierces)> {
+/// One frame of the crumple, measured with the strict counter right after the raw pin
+/// write and at the end of the step.
+#[derive(Debug, Clone, Copy)]
+struct CrumpleFrame {
+    frame: usize,
+    at_write: Pierces,
+    at_end: Pierces,
+}
+
+fn crumple_pierces_by_frame(steps: usize) -> Vec<CrumpleFrame> {
     const RES: usize = 9;
     let mut cloth = Cloth::new_grid(
         Vec3Fix::ZERO,
@@ -2468,47 +2479,39 @@ fn crumple_pierces_by_frame(steps: usize) -> Vec<(usize, Pierces, Pierces)> {
         let at_write = strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned);
         cloth.step(dt);
         let at_end = strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned);
-        rows.push((s, at_write, at_end));
+        rows.push(CrumpleFrame {
+            frame: s,
+            at_write,
+            at_end,
+        });
     }
     rows
 }
 
-/// With self-contact on, the crumple's cloth is never pierced: not right after the
-/// pinned boundary is assigned, and not at the end of any step.
+/// With self-contact on, the crumple's cloth ends every step unpierced, although the
+/// test moves the pinned boundary by writing `positions` between steps.
 ///
-/// Measured (20 steps): 0 through frame 16; frames 17, 18, 19 hold 5, 10, 15 pierces
-/// right after the write and the same at the end, every one of them with a pinned vertex
-/// (0 free). The write moves the pinned rows by up to 0.175 m outside `step`, so no CCD
-/// and no impact zone sees that motion, and the step does not remove a pierce it is
-/// handed. The same counts hold on the code before the impact zones, whose own count
-/// read 0 there. The root fix is a pin path inside `step` that sweeps the pins' motion.
+/// A raw write to a pinned particle is the target of a straight path the next step sweeps
+/// (from where the last step left it), so the substeps and the frame-end self-contact see
+/// the motion. The state right after the write is a request the simulation never passes
+/// through, so it is not checked here (it still holds 5, 10, 15 pierces at frames 17-19,
+/// counted in `at_write`). Before the pin paths the writes jumped at the frame start and
+/// the step ended frames 17, 18, 19 with 5, 10, 15 strict pierces (all with a pinned
+/// vertex). The path between the frame ends is checked in the library's
+/// `the_crumple_pin_writes_cross_nothing_along_the_simulated_path`.
 #[test]
-#[ignore = "known defect: pin-write-pierce: assigning the pinned boundary between frames pierces the crumple (frames 17-19 of 20: 5, 10, 15 pierces, all with a pinned vertex); no CCD sees the write"]
 fn the_crumple_is_not_pierced_by_its_pin_writes() {
     let rows = crumple_pierces_by_frame(20);
-    let pierced: Vec<_> = rows
-        .iter()
-        .filter(|(_, w, e)| w.total() + e.total() > 0)
-        .collect();
+    assert_eq!(rows.len(), 20);
+    let written: usize = rows.iter().map(|r| r.at_write.total()).sum();
     assert!(
-        pierced.is_empty(),
-        "pierced frames (frame, at write, at end): {pierced:?}"
+        written > 0,
+        "the scene no longer writes the pins into a pierced request"
     );
-}
-
-/// Companion of `the_crumple_is_not_pierced_by_its_pin_writes`, run by CI: pins today's
-/// pierces so a change in them is seen (it fails when the defect is fixed; then the
-/// ignored test above is un-ignored and this one is removed).
-#[test]
-fn the_crumple_pin_writes_pierce_it_at_the_recorded_counts() {
-    let rows = crumple_pierces_by_frame(20);
-    let at: Vec<(usize, usize, usize, usize)> = rows
+    let pierced: Vec<(usize, Pierces)> = rows
         .iter()
-        .filter(|(_, w, e)| w.total() + e.total() > 0)
-        .map(|(s, w, e)| (*s, w.free, w.mixed, e.mixed))
+        .filter(|r| r.at_end.total() > 0)
+        .map(|r| (r.frame, r.at_end))
         .collect();
-    assert_eq!(at, vec![(17, 0, 5, 5), (18, 0, 10, 10), (19, 0, 15, 15)]);
-    assert!(rows
-        .iter()
-        .all(|(_, w, e)| w.free == 0 && e.free == 0 && w.all_pinned == 0 && e.all_pinned == 0));
+    assert!(pierced.is_empty(), "frames ending pierced: {pierced:?}");
 }
