@@ -1598,6 +1598,29 @@ impl Cloth {
         self.self_contact_stats.pin_teleports += 1;
     }
 
+    /// The particles written between steps: index and the end of the last step, for each
+    /// particle whose position differs from [`Self::pin_frame_end`] (in index order). Empty
+    /// right after a step. Saved with the state so a restored cloth sweeps the same paths.
+    pub(crate) fn pending_writes(&self) -> Vec<(usize, Vec3Fix)> {
+        if self.pin_frame_end.len() != self.particle_count() {
+            return Vec::new();
+        }
+        (0..self.particle_count())
+            .filter(|&i| self.positions[i] != self.pin_frame_end[i])
+            .map(|i| (i, self.pin_frame_end[i]))
+            .collect()
+    }
+
+    /// Set [`Self::pin_frame_end`] from a saved state: the current positions, except the
+    /// listed particles, which were written between steps and ended the last step at the
+    /// given point. Every index must be in range (the readers check it).
+    pub(crate) fn restore_pending_writes(&mut self, pending: &[(usize, Vec3Fix)]) {
+        self.pin_frame_end = self.positions.clone();
+        for &(i, end) in pending {
+            self.pin_frame_end[i] = end;
+        }
+    }
+
     /// Step with SDF collision
     #[cfg(feature = "std")]
     #[inline(always)]
@@ -4339,7 +4362,12 @@ impl Cloth {
         push_fix(out, self.config.self_collision_distance);
         // bit 0: tether, bit 1: area constraint (a cloth without one writes the byte as
         // before the area constraint existed)
-        let flags = u8::from(self.rest_tether.is_some()) | (u8::from(self.area.is_some()) << 1);
+        // bit 2: particles written between steps (a cloth with none writes the byte and the
+        // sections as before the bit existed)
+        let pending = self.pending_writes();
+        let flags = u8::from(self.rest_tether.is_some())
+            | (u8::from(self.area.is_some()) << 1)
+            | (u8::from(!pending.is_empty()) << 2);
         out.push(flags);
         if let Some(t) = self.rest_tether {
             push_fix(out, t.stiffness);
@@ -4350,6 +4378,13 @@ impl Cloth {
             u(out, a.rest_areas.len());
             for &r in &a.rest_areas {
                 push_fix(out, r);
+            }
+        }
+        if !pending.is_empty() {
+            u(out, pending.len());
+            for &(i, end) in &pending {
+                u(out, i);
+                push_vec3(out, end);
             }
         }
         u(out, self.rest_positions.len());
@@ -4463,6 +4498,12 @@ impl Cloth {
             push_vec3(out, g.applied[1]);
         }
         push_fix(out, self.last_dt);
+        let pending = self.pending_writes();
+        out.extend_from_slice(&(pending.len() as u32).to_le_bytes());
+        for &(i, end) in &pending {
+            out.extend_from_slice(&(i as u32).to_le_bytes());
+            push_vec3(out, end);
+        }
     }
 
     /// Read one body's section written by [`Self::write_rollback`]. With `apply`
@@ -4515,7 +4556,16 @@ impl Cloth {
             }
         }
         let last_dt = cur.fix()?;
+        let k = usize::try_from(cur.u32()?).ok()?;
+        let mut pending = Vec::with_capacity(if apply { k } else { 0 });
+        for _ in 0..k {
+            let (i, end) = (cur.index(n)?, cur.vec3()?);
+            if apply {
+                pending.push((i, end));
+            }
+        }
         if apply {
+            self.restore_pending_writes(&pending);
             self.pinned = pinned;
             self.pin_released = released;
             self.grabs = grabs;

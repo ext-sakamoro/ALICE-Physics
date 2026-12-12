@@ -2936,7 +2936,14 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     // bit 0: rest tether; bit 1: triangle area constraint (version 11; a version 9 or
     // 10 blob has no area constraint, and its byte is the tether's bool)
     let flags = r.u8()?;
-    let known = if version >= 11 { 0b11 } else { 0b01 };
+    // bit 2: particles written between steps (version 12)
+    let known = if version >= 12 {
+        0b111
+    } else if version >= 11 {
+        0b11
+    } else {
+        0b01
+    };
     if flags & !known != 0 {
         return Err(bad());
     }
@@ -2956,6 +2963,20 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     } else {
         None
     };
+    let mut pending = Vec::new();
+    if flags & 0b100 != 0 {
+        let m = r.len(S, 8 + 48)?;
+        if m == 0 {
+            return Err(bad());
+        }
+        for _ in 0..m {
+            let i = r.usize(S)?;
+            if i >= n {
+                return Err(bad());
+            }
+            pending.push((i, r.vec3()?));
+        }
+    }
     let rn = r.len(S, 48)?;
     if rn != n {
         return Err(bad());
@@ -3002,6 +3023,7 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     // the exact sleep is on, as for a body just added (it changes no bit)
     cloth.set_sleep(true);
     cloth.set_grab_state(grabs, last_dt);
+    cloth.restore_pending_writes(&pending);
     Ok(cloth)
 }
 
