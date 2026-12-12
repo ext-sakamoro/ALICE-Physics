@@ -3507,6 +3507,10 @@ impl Cloth {
                 // were not)
                 if self.inv_masses[i].is_zero() {
                     frozen[r] = true;
+                    #[cfg(all(test, feature = "std"))]
+                    if self.positions[i] != start[i] {
+                        zone_probe::record_moving_pin();
+                    }
                     continue;
                 }
                 let m = Fix128::ONE / self.inv_masses[i];
@@ -5990,6 +5994,7 @@ pub(crate) mod zone_probe {
         static OFF: Cell<bool> = const { Cell::new(false) };
         static LOG: RefCell<Vec<Fired>> = const { RefCell::new(Vec::new()) };
         static STALLS: Cell<usize> = const { Cell::new(0) };
+        static MOVING_PINS: Cell<usize> = const { Cell::new(0) };
         static CROSSING_ONLY: Cell<bool> = const { Cell::new(false) };
     }
 
@@ -6012,6 +6017,15 @@ pub(crate) mod zone_probe {
     /// Stalls since the last call, and reset.
     pub(crate) fn take_stalls() -> usize {
         STALLS.with(|c| c.replace(0))
+    }
+    /// A zone round froze a zone around a pinned member that is not at its frame-start
+    /// value (a pin on its path): the free members go back to the start, the pin does not.
+    pub(crate) fn record_moving_pin() {
+        MOVING_PINS.with(|c| c.set(c.get() + 1));
+    }
+    /// Moving pins met by zone freezes since the last call, and reset.
+    pub(crate) fn take_moving_pins() -> usize {
+        MOVING_PINS.with(|c| c.replace(0))
     }
 
     pub(crate) fn off() -> bool {
@@ -12231,7 +12245,14 @@ mod pin_path_tests {
                     cloth.positions[i].z = center + (r.z - center) * shrink;
                 }
             }
+            zone_probe::take_stalls();
+            zone_probe::take_moving_pins();
             cloth.step(dt);
+            eprintln!(
+                "frame {s}: zone stalls {}, zone rounds holding a pin off its start {}",
+                zone_probe::take_stalls(),
+                zone_probe::take_moving_pins()
+            );
             let mut poses = vec![prev_end.clone()];
             poses.extend(cloth.subframe_poses.iter().cloned());
             poses.push(cloth.positions.clone());
