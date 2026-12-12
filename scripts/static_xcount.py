@@ -191,6 +191,10 @@ def count(points, tris, edges):
 
 
 def main():
+    if len(sys.argv) < 3:
+        # a .bin with no state compares nothing: refuse instead of exiting 0
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
     tris, frames = read_bin(sys.argv[1])
     edges = edges_of(tris)
     rest, _, _, _ = count(to_ints_f32(frames[0]), tris, edges)

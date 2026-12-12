@@ -106,7 +106,27 @@ class BroadPhase(unittest.TestCase):
         self.assertEqual(got, sorted(brute))
 
 
+def write_two_far_triangles(path):
+    T = [(0, 1, 2), (3, 4, 5)]
+    V = [(0, 0, 0), (1, 0, 0), (0, 1, 0), (100, 100, 100), (101, 100, 100), (100, 101, 100)]
+    b = struct.pack('<5I', len(V), len(T), 0, 0, 1)
+    b += b''.join(struct.pack('<3I', *t) for t in T)
+    b += b''.join(struct.pack('<3f', *p) for p in V)
+    with open(path, 'wb') as f:
+        f.write(b)
+
+
 class NothingTested(unittest.TestCase):
+    def test_no_state_argument_exits_2(self):
+        # a .bin alone names no state, so nothing is compared: exit 2, not 0
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, 'two.bin')
+            write_two_far_triangles(path)
+            r = subprocess.run([sys.executable, os.path.join(HERE, 'static_xcount.py'), path],
+                               capture_output=True, text=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual(r.stdout, '')
+
     def test_a_state_with_no_pair_tested_fails(self):
         # two triangles far apart: no candidate pair, so the state must be refused
         T = [(0, 1, 2), (3, 4, 5)]
