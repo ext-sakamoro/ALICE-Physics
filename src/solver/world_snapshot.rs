@@ -5157,7 +5157,10 @@ mod tests {
         assert_eq!(&ws[4..6], &12u16.to_le_bytes());
         assert_eq!(&ts[4..6], &11u16.to_le_bytes());
         assert_eq!(PhysicsWorld::state_version(&w.serialize_state()), Some(8));
-        assert_eq!(PhysicsWorld::state_version(&tele.serialize_state()), Some(7));
+        assert_eq!(
+            PhysicsWorld::state_version(&tele.serialize_state()),
+            Some(7)
+        );
         // the version 7 blob carries no list at all: the written world's blob is the
         // teleported one plus its list (count `u64`, index `u64`, position 3 × `Fix128`)
         assert_eq!(
@@ -5173,7 +5176,10 @@ mod tests {
     fn a_blob_without_the_list_restores_every_particle_as_its_own_end() {
         let (mut w, tele) = pin_written_worlds();
         let free = w.cloths[0].positions.len() - 1;
-        assert!(w.cloths[0].inv_masses[free] > Fix128::ZERO, "the last particle is free");
+        assert!(
+            w.cloths[0].inv_masses[free] > Fix128::ZERO,
+            "the last particle is free"
+        );
         let shift = v(0, 0, 1) * fx(1, 20);
         w.cloths[0].positions[free] = w.cloths[0].positions[free] + shift;
         let held: Vec<usize> = w.cloths[0].pending_writes().iter().map(|p| p.0).collect();
