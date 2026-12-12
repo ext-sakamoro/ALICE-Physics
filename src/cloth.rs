@@ -3552,9 +3552,8 @@ impl Cloth {
     /// misses cannot certify itself.
     #[cfg(test)]
     fn crossing_premise(&self, start: &[Vec3Fix]) -> (usize, usize) {
-        let n = self.particle_count().min(start.len());
         let mut chords = 0usize;
-        for i in 0..n {
+        for (i, (&from, &to)) in start.iter().zip(&self.positions).enumerate() {
             for t in &self.triangles {
                 if t.contains(&i) {
                     continue;
@@ -3564,7 +3563,7 @@ impl Cloth {
                     self.positions[t[1]],
                     self.positions[t[2]],
                 );
-                if segment_pierces_triangle(start[i], self.positions[i], a, b, c).is_some() {
+                if segment_pierces_triangle(from, to, a, b, c).is_some() {
                     chords += 1;
                 }
             }
