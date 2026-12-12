@@ -27,8 +27,38 @@
 //! The same scene at two resolutions, `s = 0.55 / 11` and `s = 0.55 / 22` (kernel radius
 //! `2 s`): at every sample time the fine run's error is not larger than the coarse run's
 //! (convergence direction, both printed), and the fine run is within `0.1 x 0.55 m` of the
-//! measurement. The probe reads the water height on the vertical line through H4 as the
-//! highest fluid particle centre within `s` of the line (horizontally) plus `s / 2`.
+//! measurement.
+//!
+//! Predicted direction, written before the run with this probe: from t = 1.5 s on the
+//! reservoir drains slowly and the error is set by resolution (wall layer of one spacing,
+//! kernel smoothing over `2 s`), so the fine error is expected to be the smaller one; at
+//! t = 0.25-0.5 s the experiment's gate lifts over a finite time while the scene releases
+//! the water at once, a resolution-independent difference, so those two points are
+//! expected to be close to a tie and are the likely place for a failure.
+//!
+//! # Probe [own]
+//!
+//! The source does not define the gauge: the test description says only "four vertical
+//! height probes" and "vertical water height history at probes H4 and H2" (Issa and
+//! Violeau 2006, sections 2.1 and 3.1), with no gauge type, footprint or treatment of spray.
+//! The comparison is therefore not gauge-matched. The probe here is the water volume in a
+//! vertical cylinder of radius `R` around the H4 line divided by its area: with `N(t)` the
+//! fluid particles whose centre is within `R` of the line (horizontally, any height),
+//! `H(t) = 0.55 m x N(t) / N(0)`. At t = 0 the cylinder holds whole lattice columns of the
+//! initial 0.55 m, so `H(0) = 0.55 m` exactly, and each particle stands for the volume of
+//! one lattice column cell over the cylinder's lattice area (the disk holds 50 lattice
+//! columns at the coarse spacing and 202 at the fine one, 0.995 and 1.005 of `pi R^2 / s^2`).
+//! A single particle anywhere above the line moves `H` by `0.55 m / N(0)` (0.000 220 m
+//! coarse, 0.000 054 m fine), unlike the highest-particle probe, which a single thrown
+//! particle set (the earlier run read 0.741 m at t = 0.5 s, above the initial 0.55 m).
+//!
+//! `R = 0.2 m`: 4 spacings at the coarse resolution and 8 at the fine one, so the count
+//! is not dominated by the disk edge (the edge holds about `2 pi R / s` = 25 and 50 lattice
+//! columns per layer, against 50 and 202 inside); the cylinder stays clear of the walls and
+//! the gate by more than two kernel radii (0.38 m to the right wall, 0.45 m to the gate
+//! line at 1.992 m, 0.3 m to each side wall, against `2 h` = 0.2 m coarse). A linear tilt
+//! of the surface across the disk averages out exactly; the curvature term is of order
+//! `H'' R^2 / 8`, small against the band.
 //!
 //! Wall time per resolution is measured outside the test (the simulation keeps no clock):
 //! the runner timestamps each output line, and each resolution prints a first line
@@ -135,19 +165,27 @@ fn scene(n: i64) -> (Fluid, Fix128, Fix128) {
     (fluid, x0 + fx(2.638), Fix128::ZERO)
 }
 
-/// Water height at the probe line: the highest centre within `s` (horizontally) plus `s/2`
-fn probe_height(fluid: &Fluid, px: Fix128, pz: Fix128) -> f64 {
-    let s = fluid.config.rest_spacing;
-    let s_sq = s * s;
-    let mut top: Option<Fix128> = None;
-    for p in &fluid.positions {
-        let dx = p.x - px;
-        let dz = p.z - pz;
-        if dx * dx + dz * dz <= s_sq && top.is_none_or(|t| p.y > t) {
-            top = Some(p.y);
-        }
-    }
-    top.map_or(0.0, |t| (t + s / Fix128::from_int(2)).to_f64())
+/// Probe radius around the H4 line (m)
+const PROBE_RADIUS: f64 = 0.2;
+
+/// Fluid particles whose centre is within `PROBE_RADIUS` of the vertical line (x, z)
+fn column_count(fluid: &Fluid, px: Fix128, pz: Fix128) -> usize {
+    let r = fx(PROBE_RADIUS);
+    let r_sq = r * r;
+    fluid
+        .positions
+        .iter()
+        .filter(|p| {
+            let dx = p.x - px;
+            let dz = p.z - pz;
+            dx * dx + dz * dz <= r_sq
+        })
+        .count()
+}
+
+/// Water height at the probe: `0.55 m x N(t) / N(0)` (see the module doc)
+fn probe_height(count: usize, count_at_rest: usize) -> f64 {
+    DEPTH * (count as f64 / count_at_rest as f64)
 }
 
 /// H4 at the sample times for `n` layers (frames of 1/60 s, 15 frames per 0.25 s)
@@ -160,17 +198,47 @@ fn run(n: i64) -> Vec<f64> {
         fluid.boundary.len(),
         fluid.config.substeps
     );
+    let at_rest = column_count(&fluid, px, pz);
+    println!("n = {n}: {at_rest} particles in the probe cylinder at rest");
     let mut out = Vec::new();
     for k in 1..=H4_MEASURED.len() {
         for _ in 0..15 {
             fluid.step(dt);
         }
-        let h = probe_height(&fluid, px, pz);
+        let h = probe_height(column_count(&fluid, px, pz), at_rest);
         println!("n = {n}: t = {:.2} s, H4 = {h:.4} m", k as f64 * 0.25);
         out.push(h);
     }
     println!("n = {n}: done");
     out
+}
+
+#[test]
+fn the_probe_reads_the_initial_depth_and_one_far_particle_moves_it_by_one_share() {
+    // the probe's own oracle (no stepping): at rest the cylinder holds whole lattice
+    // columns, so H = 0.55 m exactly; one particle placed 10 m above the line changes the
+    // reading by exactly one share 0.55 m / N(0), the bound of a single-particle effect
+    for (n, columns) in [(11_i64, 50_usize), (22, 202)] {
+        let (fluid, px, pz) = scene(n);
+        let at_rest = column_count(&fluid, px, pz);
+        println!("n = {n}: {at_rest} particles in the probe cylinder");
+        assert_eq!(
+            at_rest,
+            columns * n as usize,
+            "whole lattice columns in the cylinder"
+        );
+        assert!((probe_height(at_rest, at_rest) - DEPTH).abs() <= 1e-15);
+        let mut positions = fluid.positions.clone();
+        positions.push(Vec3Fix::new(px, Fix128::from_int(10), pz));
+        let spray = Fluid::new(positions, fluid.config);
+        let moved = probe_height(column_count(&spray, px, pz), at_rest) - DEPTH;
+        let share = DEPTH / at_rest as f64;
+        println!("n = {n}: one far particle moves H by {moved:.3e} m, one share {share:.3e} m");
+        assert!(
+            (moved - share).abs() <= 1e-15,
+            "one particle moves H by one share: {moved}, share {share}"
+        );
+    }
 }
 
 #[test]
