@@ -466,6 +466,7 @@ use alice_physics::flow_viz::Streamlines as _;
 use alice_physics::fluid as _;
 use alice_physics::fluid::Fluid as _;
 use alice_physics::fluid::FluidConfig as _;
+use alice_physics::fluid::PeriodicAxis as _;
 use alice_physics::fluid_boundary_map as _;
 use alice_physics::fluid_boundary_map::split_two as _;
 use alice_physics::fluid_boundary_map::BoundaryMap as _;
@@ -1097,6 +1098,7 @@ use alice_physics::prelude::Particle as _;
 use alice_physics::prelude::ParticleEmitter as _;
 use alice_physics::prelude::ParticleSystem as _;
 use alice_physics::prelude::PdController as _;
+use alice_physics::prelude::PeriodicAxis as _;
 use alice_physics::prelude::Phase as _;
 use alice_physics::prelude::PhaseChangeConfig as _;
 use alice_physics::prelude::PhaseChangeModifier as _;
@@ -1945,6 +1947,7 @@ use alice_physics::ParticleEmitter as _;
 use alice_physics::ParticleSystem as _;
 use alice_physics::PdController as _;
 use alice_physics::PeerMismatch as _;
+use alice_physics::PeriodicAxis as _;
 use alice_physics::Phase as _;
 use alice_physics::PhaseChangeConfig as _;
 use alice_physics::PhaseChangeModifier as _;
@@ -2048,7 +2051,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2030 paths, checked at compile time
+    // 2033 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
