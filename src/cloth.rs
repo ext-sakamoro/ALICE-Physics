@@ -386,6 +386,10 @@ pub struct Cloth {
     /// 0) found elsewhere at the start of a step was written there: the step moves it from
     /// here to the written position along a straight path inside the frame, so the
     /// substeps and the frame-end self-contact see the motion ([`Cloth::take_pin_paths`]).
+    ///
+    /// Invariant: equal to `positions` except at [`Cloth::pending_writes`] (free particles
+    /// included), which is empty after a step. The state (digest, world snapshot,
+    /// rollback) carries exactly that list, so a restored cloth is in the same state.
     pin_frame_end: Vec<Vec3Fix>,
     /// Test-only record of the poses at every substep boundary of the last step, the
     /// frame-end pose last (the simulated path, for path-sampled crossing counts).
@@ -4498,10 +4502,11 @@ impl Cloth {
             push_vec3(out, g.applied[1]);
         }
         push_fix(out, self.last_dt);
+        // the writes made between steps, `u64` count and index as in the digest
         let pending = self.pending_writes();
-        out.extend_from_slice(&(pending.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(pending.len() as u64).to_le_bytes());
         for &(i, end) in &pending {
-            out.extend_from_slice(&(i as u32).to_le_bytes());
+            out.extend_from_slice(&(i as u64).to_le_bytes());
             push_vec3(out, end);
         }
     }
@@ -4556,10 +4561,19 @@ impl Cloth {
             }
         }
         let last_dt = cur.fix()?;
-        let k = usize::try_from(cur.u32()?).ok()?;
+        let k = usize::try_from(cur.u64()?).ok()?;
+        if k > n {
+            return None;
+        }
         let mut pending = Vec::with_capacity(if apply { k } else { 0 });
+        let mut last = None;
         for _ in 0..k {
-            let (i, end) = (cur.index(n)?, cur.vec3()?);
+            // in range and ascending, as the writer lists them
+            let i = usize::try_from(cur.u64()?)
+                .ok()
+                .filter(|&i| i < n && last.is_none_or(|l| i > l))?;
+            last = Some(i);
+            let end = cur.vec3()?;
             if apply {
                 pending.push((i, end));
             }
