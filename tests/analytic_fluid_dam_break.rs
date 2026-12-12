@@ -32,8 +32,8 @@
 //!
 //! Author: Moroya Sakamoto
 
-use alice_physics::fluid::{Fluid, FluidConfig};
-use alice_physics::math::{Fix128, Vec3Fix};
+use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::math::{Fix128, Vec3Fix};
 
 /// `(t, H4)` in (s, m) from `test_case_2_exp_data.xls`, column `H4 (m)`
 const H4_MEASURED: [(f64, f64); 10] = [

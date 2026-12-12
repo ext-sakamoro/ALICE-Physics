@@ -1,6 +1,7 @@
 //! Position-Based Fluids (PBF)
 //!
-//! SPH-based fluid simulation using XPBD density constraints.
+//! SPH-based fluid simulation: PBF density constraints with an epsilon-softened multiplier
+//! `lambda` (Macklin and Muller 2013; there is no compliance term, so this is not XPBD).
 //! Supports SDF boundary containment and surface tension.
 //!
 //! # Algorithm (Macklin & Muller 2013)
@@ -25,6 +26,11 @@
 //!   `lambda` is known
 //! - XSPH viscosity `v_i += c sum_j (m / rho_0) W_ij (v_j - v_i)` over fluid neighbours,
 //!   an added kinematic viscosity of order `nu = c h^2 / dt`
+//! - vorticity confinement (paper section 5) `omega_i = sum_j (m / rho_0) (v_j - v_i) x
+//!   grad W_ij`, `N = eta / |eta|` with `eta_i = sum_j (m / rho_0) |omega_j| grad W_ij`,
+//!   `dv_i = eps_v dt (N x omega_i)`, default `eps_v = 0.001`
+//! - cohesion `dv_i = kappa dt (m / rho_0) sum_j (x_j - x_i) / r W_ij` (poly6) over fluid
+//!   neighbours, default `kappa = 0.01`
 //!
 //! **Units.** SI (m, s, kg); `eps` and the surface weights are unit-free.
 //!
@@ -32,7 +38,8 @@
 //! particles and density-map solids are fixed and take momentum out, as a wall does (the
 //! force they take is reported by [`Fluid::boundary_force`] and [`Fluid::body_forces`]).
 //! Mass is conserved exactly (particles are neither made nor removed). Kinetic energy is not
-//! conserved: XSPH dissipates it at the rate of the added viscosity below.
+//! conserved: XSPH dissipates it at the rate of the added viscosity below, and vorticity
+//! confinement adds energy (its `N x omega` push is balanced by no potential).
 //!
 //! **Approximations.** Departures from the paper, each measured on a 4x8x4 column at
 //! `h = 2 s` with the default iteration and substep counts:

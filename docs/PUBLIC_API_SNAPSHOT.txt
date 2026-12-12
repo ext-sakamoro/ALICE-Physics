@@ -5314,7 +5314,7 @@ pub alice_physics_core::fluid::FluidConfig::gravity: alice_physics_core::math::V
 pub alice_physics_core::fluid::FluidConfig::iterations: usize
 pub alice_physics_core::fluid::FluidConfig::kernel_radius: alice_physics_core::math::Fix128
 pub alice_physics_core::fluid::FluidConfig::particle_mass: alice_physics_core::math::Fix128
-pub alice_physics_core::fluid::FluidConfig::periodic: [core::option::Option<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128)>; 3]
+pub alice_physics_core::fluid::FluidConfig::periodic: [core::option::Option<alice_physics_core::fluid::PeriodicAxis>; 3]
 pub alice_physics_core::fluid::FluidConfig::relaxation: alice_physics_core::math::Fix128
 pub alice_physics_core::fluid::FluidConfig::rest_density: alice_physics_core::math::Fix128
 pub alice_physics_core::fluid::FluidConfig::rest_spacing: alice_physics_core::math::Fix128
@@ -5342,6 +5342,27 @@ impl core::marker::Unpin for alice_physics_core::fluid::FluidConfig
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidConfig
+pub struct alice_physics_core::fluid::PeriodicAxis
+impl alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::lo(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<Self>
+impl core::clone::Clone for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::PeriodicAxis
+impl core::cmp::PartialEq for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Freeze for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Send for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Sync for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Unpin for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::PeriodicAxis
 pub mod alice_physics_core::fluid_boundary_map
 pub struct alice_physics_core::fluid_boundary_map::BoundaryMap
 impl alice_physics_core::fluid_boundary_map::BoundaryMap
@@ -13170,6 +13191,7 @@ pub alice_physics_core::prelude::FluidConfig::gravity: alice_physics_core::math:
 pub alice_physics_core::prelude::FluidConfig::iterations: usize
 pub alice_physics_core::prelude::FluidConfig::kernel_radius: alice_physics_core::math::Fix128
 pub alice_physics_core::prelude::FluidConfig::particle_mass: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::FluidConfig::periodic: [core::option::Option<alice_physics_core::fluid::PeriodicAxis>; 3]
 pub alice_physics_core::prelude::FluidConfig::relaxation: alice_physics_core::math::Fix128
 pub alice_physics_core::prelude::FluidConfig::rest_density: alice_physics_core::math::Fix128
 pub alice_physics_core::prelude::FluidConfig::rest_spacing: alice_physics_core::math::Fix128
@@ -14248,6 +14270,27 @@ impl core::marker::Unpin for alice_physics_core::motor::PdController
 impl core::marker::UnsafeUnpin for alice_physics_core::motor::PdController
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::motor::PdController
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::motor::PdController
+pub struct alice_physics_core::prelude::PeriodicAxis
+impl alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::lo(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<Self>
+impl core::clone::Clone for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::PeriodicAxis
+impl core::cmp::PartialEq for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Freeze for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Send for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Sync for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Unpin for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::PeriodicAxis
 pub struct alice_physics_core::prelude::PhaseChangeConfig
 pub alice_physics_core::prelude::PhaseChangeConfig::ambient_temperature: f32
 pub alice_physics_core::prelude::PhaseChangeConfig::boil_temperature: f32
@@ -26375,6 +26418,7 @@ pub alice_physics_core::FluidConfig::gravity: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::FluidConfig::iterations: usize
 pub alice_physics_core::FluidConfig::kernel_radius: alice_physics_core::math::Fix128
 pub alice_physics_core::FluidConfig::particle_mass: alice_physics_core::math::Fix128
+pub alice_physics_core::FluidConfig::periodic: [core::option::Option<alice_physics_core::fluid::PeriodicAxis>; 3]
 pub alice_physics_core::FluidConfig::relaxation: alice_physics_core::math::Fix128
 pub alice_physics_core::FluidConfig::rest_density: alice_physics_core::math::Fix128
 pub alice_physics_core::FluidConfig::rest_spacing: alice_physics_core::math::Fix128
@@ -27544,6 +27588,27 @@ impl core::marker::Unpin for alice_physics_core::semantics::PeerMismatch
 impl core::marker::UnsafeUnpin for alice_physics_core::semantics::PeerMismatch
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::semantics::PeerMismatch
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::semantics::PeerMismatch
+pub struct alice_physics_core::PeriodicAxis
+impl alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::lo(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::PeriodicAxis::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<Self>
+impl core::clone::Clone for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::PeriodicAxis
+impl core::cmp::PartialEq for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::PeriodicAxis
+pub fn alice_physics_core::fluid::PeriodicAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Freeze for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Send for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Sync for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::Unpin for alice_physics_core::fluid::PeriodicAxis
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::PeriodicAxis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::PeriodicAxis
 pub struct alice_physics_core::PhaseChangeConfig
 pub alice_physics_core::PhaseChangeConfig::ambient_temperature: f32
 pub alice_physics_core::PhaseChangeConfig::boil_temperature: f32
