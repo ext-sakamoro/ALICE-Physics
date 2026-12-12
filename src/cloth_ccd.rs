@@ -3,7 +3,7 @@
 //!
 //! # MODEL
 //!
-//! Positions move as `x(t) = x0 + t (x1 − x0)`, `t ∈ [0, 1]`. For a vertex–face pair
+//! **Equations.** Positions move as `x(t) = x0 + t (x1 − x0)`, `t ∈ [0, 1]`. For a vertex–face pair
 //! `(p; a, b, c)` the gap function is `F(t, u, v) = p(t) − ((1 − u − v) a(t) + u b(t) + v c(t))`
 //! over `u, v ≥ 0, u + v ≤ 1`; for an edge–edge pair `(a, b; c, d)` it is
 //! `F(t, u, v) = ((1 − u) a(t) + u b(t)) − ((1 − v) c(t) + v d(t))` over `u, v ∈ [0, 1]`.
@@ -38,8 +38,36 @@
 //! earliest unresolved `t_lo` (conservative). No friction, no normals: this decides
 //! contact and its time only.
 //!
-//! Tests: `ccd_tests` in this file (closed-form times of impact, a moving triangle passing a
-//! static vertex, the error side against an independent sampled distance, the depth bound).
+//! **Units.** Positions, `delta` and `eps_b` in m (`Fix128`, L∞); `t` is the fraction of the
+//! step in `[0, 1]` (non-dimensional), `u, v` barycentric (non-dimensional); `max_boxes` is a
+//! count.
+//!
+//! **Conservation.** None to state: the test moves no position and applies no impulse, so it
+//! adds or removes no mass, momentum or energy. What it guarantees is one-sided: a reported `t_lo`
+//! is never later than the true first time within `delta`, and a pair reported `Clear` has no
+//! `t` in `[0, 1]` within `delta` (no false negative).
+//!
+//! **Valid range.** Linear motion over the step; positions whose corner values fit the wide
+//! integers (`m_t + m_uv ≤ MAX_DEPTH_SUM`). Outside it nothing is guessed: a split past the exact
+//! range or past `max_boxes` ends in `Capped` (conservative `t_lo`), a pair within `delta` at
+//! `t = 0` ends in `StartsInside` without a search.
+//!
+//! **Approximations.** Straight-line trajectories over the step (a rotation inside the step is
+//! not followed); an L∞ box instead of the Euclidean distance; a hit may be up to
+//! `delta + eps_b` away and up to `2^-k + eps_b / s_n` early (no bound for a grazing approach);
+//! no friction, no normals, no response.
+//!
+//! **Validation.** In this file: `a_moving_triangle_passing_a_static_vertex_is_a_hit`,
+//! `vertex_onto_a_static_triangle_meets_the_closed_form_time`,
+//! `both_primitives_moving_meet_the_closed_form_time` (closed-form times of impact),
+//! `a_grazing_approach_stops_no_later_than_contact`, `a_close_near_miss_beyond_an_edge_is_clear`,
+//! `a_small_eps_b_face_approach_stays_within_the_box_bound`,
+//! `a_pair_starting_inside_delta_is_named_and_not_searched`, `a_small_budget_caps_conservatively`,
+//! `corner_values_are_exact_at_the_depth_bound` and
+//! `the_ensemble_has_no_false_negative_and_a_bounded_error_side` (the error side against an
+//! independent sampled distance). The cloth's use of it: `tests/analytic_cloth_ccd_offenders.rs`.
+//!
+//! **Tiers.** L0 only: no lighter tier.
 
 use super::exact_wide::Wide;
 use crate::math::{Fix128, Vec3Fix};
