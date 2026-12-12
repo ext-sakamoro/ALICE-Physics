@@ -68,6 +68,9 @@ python3 scripts/test_workflow_timeouts.py
 python3 scripts/workflow_timeouts.py
 python3 scripts/test_verify_mutants_check.py
 
+step "ci.yml: static-xcount (tests)"
+python3 scripts/test_static_xcount.py
+
 step "cargo fmt --check (every workspace member)"
 cargo fmt --all -- --check
 

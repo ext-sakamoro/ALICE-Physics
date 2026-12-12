@@ -1317,6 +1317,12 @@ jobs:
           python3 scripts/workflow_timeouts.py
           # the pass / fail rules of verify.yml's mutant jobs
           python3 scripts/test_verify_mutants_check.py
+      # the static edge-triangle intersection counter that checks cloth self-contact by a
+      # method independent of src/ (exact integers, own broad phase, standard library only):
+      # known counts on hand-built scenes, the sweep against all pairs, and the refusal of a
+      # state in which no pair was tested
+      - name: static-xcount (tests)
+        run: python3 scripts/test_static_xcount.py
 
   feature-powerset:
     if: github.event_name != 'schedule'

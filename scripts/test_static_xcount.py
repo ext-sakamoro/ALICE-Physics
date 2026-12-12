@@ -1,7 +1,7 @@
 """Tests of scripts/static_xcount.py: the exact segment-triangle sign test, the pair counts on
 hand-built scenes with a known answer, and the refusal of a state that tested no pair.
 
-Run: python scripts/test_static_xcount.py (needs numpy and scipy, as the counter does).
+Run: python scripts/test_static_xcount.py (standard library only).
 """
 import os
 import struct
@@ -13,16 +13,14 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-import numpy as np  # noqa: E402
+import random  # noqa: E402
 
-from static_xcount import count, edges_of, seg_tri  # noqa: E402
+from static_xcount import candidates, count, edges_of, seg_tri  # noqa: E402
 
 
 def scene(points, tris):
-    T = np.array(tris, np.int64)
-    ints = [list(p) for p in points]
-    V = np.array(points, np.float64)
-    return count(ints, V, T, edges_of(T))
+    tris = [tuple(t) for t in tris]
+    return count([list(p) for p in points], tris, edges_of(tris))
 
 
 class SegTri(unittest.TestCase):
@@ -35,7 +33,10 @@ class SegTri(unittest.TestCase):
         self.assertEqual(seg_tri((20, 20, -1), (20, 20, 1), A, B, C), 0)  # outside the triangle
         self.assertEqual(seg_tri((5, 0, -1), (5, 0, 1), A, B, C), 1)  # through the edge AB
         self.assertEqual(seg_tri((1, 1, 0), (1, 1, 5), A, B, C), 1)  # ends on the face
-        self.assertEqual(seg_tri((1, 1, 0), (2, 2, 0), A, B, C), 3)  # coplanar
+        self.assertEqual(seg_tri((1, 1, 0), (2, 2, 0), A, B, C), 3)  # coplanar, inside
+        self.assertEqual(seg_tri((20, 20, 0), (30, 20, 0), A, B, C), 0)  # coplanar, apart
+        self.assertEqual(seg_tri((5, 5, 0), (9, 9, 0), A, B, C), 3)  # coplanar, from the hypotenuse
+        self.assertEqual(seg_tri((-1, 5, 0), (1, 5, 0), A, B, C), 3)  # coplanar, across edge CA
 
     def test_one_raw_unit_at_fix128_scale(self):
         S = 2 ** 64
@@ -78,6 +79,31 @@ class Counts(unittest.TestCase):
         self.assertEqual(touch, 0)
         self.assertEqual(copl, 0)
         self.assertEqual({t for _, t in proper}, {0, 1})
+
+
+class BroadPhase(unittest.TestCase):
+    def test_sweep_finds_every_box_overlap(self):
+        # integer boxes on a coarse lattice, so many boxes touch exactly at a face; the sweep
+        # must return exactly the all-pairs closed-box overlaps that share no vertex
+        rng = random.Random(7)
+        pts = [[rng.randrange(0, 12) for _ in range(3)] for _ in range(150)]
+        tris = []
+        while len(tris) < 50:
+            t = tuple(rng.sample(range(len(pts)), 3))
+            if t not in tris:
+                tris.append(t)
+        edges = edges_of(tris)
+        brute = []
+        for e, (i, j) in enumerate(edges):
+            for t, tri in enumerate(tris):
+                if {i, j} & set(tri):
+                    continue
+                if all(min(pts[i][k], pts[j][k]) <= max(pts[v][k] for v in tri)
+                       and min(pts[v][k] for v in tri) <= max(pts[i][k], pts[j][k]) for k in range(3)):
+                    brute.append((e, t))
+        got = candidates(pts, tris, edges)
+        self.assertGreater(len(brute), 100)
+        self.assertEqual(got, sorted(brute))
 
 
 class NothingTested(unittest.TestCase):
