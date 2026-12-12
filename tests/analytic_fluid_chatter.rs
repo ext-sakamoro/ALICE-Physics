@@ -12,8 +12,12 @@
 //! - vorticity confinement off
 //! - iterations doubled
 //!
+//! A measurement, not a pass/fail oracle: it prints the table and asserts only that every
+//! speed is finite. It runs for tens of minutes (11 variants x 900 frames), so it is ignored
+//! by default:
+//!
 //! ```bash
-//! cargo run --release --example fluid_chatter_table --features std
+//! cargo test --release --test analytic_fluid_chatter -- --ignored --nocapture
 //! ```
 //!
 //! Author: Moroya Sakamoto
@@ -68,7 +72,9 @@ fn chatter(config: FluidConfig) -> (f64, f64) {
     (early, late)
 }
 
-fn main() {
+#[test]
+#[ignore = "runtime: 11 variants x 900 frames, tens of minutes; run with --ignored"]
+fn chatter_table_of_a_resting_column() {
     let paper = FluidConfig {
         viscosity: Fix128::from_ratio(1, 100),
         ..FluidConfig::default()
@@ -134,5 +140,9 @@ fn main() {
     for (name, config) in rows {
         let (early, late) = chatter(config);
         println!("| {name} | {early:.4} | {late:.4} |");
+        assert!(
+            early.is_finite() && late.is_finite(),
+            "{name}: speeds {early} {late}"
+        );
     }
 }
