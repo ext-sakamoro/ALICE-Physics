@@ -9271,7 +9271,7 @@ mod impact_zone_tests {
     /// frame and flagged a zone's common translation as a crossing, which froze it. The
     /// continuous test the zones now take (rev 17 Z1) sees relative motion only. Here patch A
     /// (the unit square) rises by 3/4 through patch B (a smaller square 1/4 above it, at rest,
-    /// straddling A's diagonal), so A passes wholly through B and the end pose holds no
+    /// inside A's first triangle), so A passes wholly through B and the end pose holds no
     /// intersection. The trajectory pairs merge A and B into one zone; its translation, closed
     /// form with eight particles of 1 kg (four moved 3/4, four did not), is `d = 3/8` upward,
     /// and its velocity is the mean `(4 · 45) / 8 = 45/2` m/s. After that move A and B keep
@@ -9285,9 +9285,9 @@ mod impact_zone_tests {
             pairs > 0 && sampled > 0,
             "the patches must cross for the case to test the stage (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
-        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ∈
-        // {4/8 .. 9/8} \ {1}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
-        assert_clear_of_edges(&cloth, &start, 0.088);
+        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ≤ 6/8,
+        // at least (2/8)/√2 ≈ 0.177 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.125);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9316,8 +9316,12 @@ mod impact_zone_tests {
 
     /// The scene of `a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form`:
     /// patch A (the unit square, 1 kg each) rises by 3/4 at 45 m/s over a frame of 1/60 s,
-    /// sweeping past patch B (corners (2/8, 3/8)–(4/8, 5/8), 1 kg each) a quarter above it,
-    /// which stays put. Self-contact on, thickness 1/100, no edge or bend constraints.
+    /// sweeping past patch B (corners (1/8, 1/8)–(3/8, 3/8), 1 kg each) a quarter above it,
+    /// which stays put. Self-contact on, thickness 1/100, no edge or bend constraints. B lies
+    /// inside A's first triangle, clear of A's diagonal (`x + z ≤ 6/8`), so no edge of A meets
+    /// an edge of B: the only hits are A's face against B's vertices, which the chord repair
+    /// does not see, and A ends 1/2 above B, beyond the thickness, so separation finds nothing
+    /// and the end pose holds no key. The zone stage alone decides the frame.
     fn sweep_past_static_patch() -> (Cloth, Vec<Vec3Fix>) {
         let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
         cloth.config.self_collision = true;
@@ -9325,7 +9329,7 @@ mod impact_zone_tests {
         cloth.edge_constraints.clear();
         cloth.bend_constraints.clear();
         let q = Fix128::from_ratio(1, 4);
-        for (x, z) in [(2i64, 3i64), (4, 3), (2, 5), (4, 5)] {
+        for (x, z) in [(1i64, 1i64), (3, 1), (1, 3), (3, 3)] {
             let p = Vec3Fix::new(Fix128::from_ratio(x, 8), q, Fix128::from_ratio(z, 8));
             cloth.positions.push(p);
             cloth.prev_positions.push(p);
@@ -9352,7 +9356,8 @@ mod impact_zone_tests {
     #[test]
     fn the_chord_count_misses_a_sheet_sweeping_past_static_vertices() {
         let (cloth, start) = sweep_past_static_patch();
-        assert_clear_of_edges(&cloth, &start, 0.088);
+        // B's corners: at least 1/8 from A's edges x = 0 and z = 0, ≈ 0.177 from its diagonal
+        assert_clear_of_edges(&cloth, &start, 0.125);
         let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert_eq!(chords, 0, "a chord saw the sweep: the case shows nothing");
         assert_eq!(sampled, 4, "each of B's four vertices is crossed once");
@@ -9370,12 +9375,18 @@ mod impact_zone_tests {
     fn a_sheet_swept_past_static_vertices_is_kept_on_its_side_by_the_zones() {
         let dt = Fix128::from_ratio(1, 60);
         let (mut off, start) = sweep_past_static_patch();
-        assert_clear_of_edges(&off, &start, 0.088);
+        // as in the_chord_count_misses_a_sheet_sweeping_past_static_vertices
+        assert_clear_of_edges(&off, &start, 0.125);
         let ((), _) = with_zones(false, || off.resolve_self_contact_over_frame(&start, dt));
         let left = off.sampled_vf_crossings(&start, PREMISE_SAMPLES);
         assert!(
             left > 0,
             "the repair alone resolved the sweep: the scene does not test the zones"
+        );
+        let keys = off.self_contact_keys(&start);
+        assert!(
+            keys.new.is_empty() && keys.carried.is_empty(),
+            "the frame leaves an end-pose key: a rule built on those keys could fire on it"
         );
 
         let (mut on, start) = sweep_past_static_patch();
