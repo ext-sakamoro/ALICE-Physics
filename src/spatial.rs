@@ -195,6 +195,20 @@ impl SpatialGrid {
         self.indices = final_buf;
     }
 
+    /// Test-only: the largest number of entries in one cell and the number of cells with at
+    /// least one entry, after `build()`
+    #[cfg(test)]
+    pub(crate) fn occupancy(&self) -> (usize, usize) {
+        let mut largest = 0;
+        let mut occupied = 0;
+        for w in self.cell_offsets.windows(2) {
+            let c = w[1] - w[0];
+            largest = largest.max(c);
+            occupied += usize::from(c > 0);
+        }
+        (largest, occupied)
+    }
+
     /// Collect all particle indices in the 3x3x3 neighborhood of `pos`.
     ///
     /// Results are appended to `neighbors` (which is cleared first). The result is
