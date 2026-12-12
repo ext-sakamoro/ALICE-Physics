@@ -247,13 +247,7 @@ fn a_pair_that_stays_crossed_counts_the_same_in_the_next_frame() {
 /// (nothing moves), counted 1.
 #[test]
 fn a_fold_through_its_own_neighbour_counts_one() {
-    let start = vec![
-        v(0, 0, 0),
-        v(4, 0, 0),
-        v(0, 4, 0),
-        v(1, 1, -1),
-        v(2, 1, 1),
-    ];
+    let start = vec![v(0, 0, 0), v(4, 0, 0), v(0, 4, 0), v(1, 1, -1), v(2, 1, 1)];
     let cloth = mesh(start.clone(), vec![[0, 1, 2], [0, 3, 4]]);
     assert_eq!(cloth.remaining_self_contact_crossings(&start), 1);
 }

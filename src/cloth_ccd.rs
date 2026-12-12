@@ -481,7 +481,6 @@ fn run_inner(kind: Kind, pts: Moving, p: &CcdParams, popped: &mut usize) -> Ccd 
 }
 
 /// Vertex `p` against triangle `(a, b, c)`, each given as `[start, end]`.
-// ALLOW-UNWIRED: wiring debt cloth-ccd-offender-test, oracle src/cloth_ccd.rs::ccd_tests
 pub(super) fn vertex_face(
     p: [Vec3Fix; 2],
     a: [Vec3Fix; 2],
@@ -493,7 +492,6 @@ pub(super) fn vertex_face(
 }
 
 /// Edge `(a, b)` against edge `(c, d)`, each point given as `[start, end]`.
-// ALLOW-UNWIRED: wiring debt cloth-ccd-offender-test, oracle src/cloth_ccd.rs::ccd_tests
 pub(super) fn edge_edge(
     a: [Vec3Fix; 2],
     b: [Vec3Fix; 2],

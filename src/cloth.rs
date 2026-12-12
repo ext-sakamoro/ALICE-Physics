@@ -168,13 +168,13 @@ use crate::math::{Fix128, Vec3Fix};
 use crate::sdf_collider::SdfCollider;
 
 #[cfg(not(feature = "std"))]
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, BTreeSet};
 #[cfg(not(feature = "std"))]
 use alloc::vec;
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 #[cfg(feature = "std")]
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // ============================================================================
 // Cloth Configuration
@@ -3469,128 +3469,194 @@ impl Cloth {
         }
     }
 
-    /// The surviving self-intersection events over the frame `start → positions`, each as the
-    /// vertices it involves: a pierced triangle as `[vertex, a, b, c]`, a crossed edge pair as
-    /// `[p, q, r, s]`. `remaining_self_contact_crossings` is the length of this list.
+    /// The vertex sets the frame repair acts on: the continuous-test pair behind each **new**
+    /// key of the frame (`[p, a, b, c]` for a vertex–triangle pair, `[p, q, r, s]` for an
+    /// edge pair), sorted and deduplicated. Carried keys (tangles already present at
+    /// `start`) are not listed: no translation of their frame-start positions undoes them.
     fn self_contact_offenders(&self, start: &[Vec3Fix]) -> Vec<[usize; 4]> {
-        let n = self.particle_count().min(start.len());
-        // (triangle, vertex) pairs, sorted into the triangle-major order of a scan over
-        // every triangle and every vertex; a pierce puts a point in both boxes, so the
-        // triangles whose box misses the chord's are not tested
-        let mut pierced: Vec<(usize, usize)> = Vec::new();
-        self.for_chord_triangle_candidates(start, n, Fix128::ZERO, |k, i| {
-            let tri = self.triangles[k];
-            if i == tri[0] || i == tri[1] || i == tri[2] {
-                return;
-            }
-            let (a, b, c) = (
-                self.positions[tri[0]],
-                self.positions[tri[1]],
-                self.positions[tri[2]],
-            );
-            if segment_pierces_triangle(start[i], self.positions[i], a, b, c).is_some() {
-                pierced.push((k, i));
-            }
-        });
-        pierced.sort_unstable();
-        let mut out: Vec<[usize; 4]> = pierced
+        let mut out: Vec<[usize; 4]> = self
+            .self_contact_keys(start)
+            .new
             .into_iter()
-            .map(|(k, i)| {
-                let tri = self.triangles[k];
-                [i, tri[0], tri[1], tri[2]]
+            .map(|(_, quad)| quad)
+            .collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The self-intersection keys of the frame `start → positions`.
+    ///
+    /// # MODEL
+    ///
+    /// A key names one intersection segment of a triangle pair `(A, B)` at one pose
+    /// ([`tri_pair_key`]): a vertex poking through a triangle, an edge pair, a fold through
+    /// a neighbour, or (not in general position) the pair itself. The keys of a frame are
+    ///
+    /// - **new**: end-pose keys found next to a continuous-test hit and absent from the
+    ///   start pose. A vertex–triangle hit `(p, T)` looks at the edges incident to `p`
+    ///   against `T` and its 1-ring (the triangles sharing a vertex with `T`); an edge–edge
+    ///   hit `(e1, e2)` looks at each edge against the triangles incident to the other
+    ///   edge's endpoints. The continuous test runs with `delta = 0` (a crossing is a sign
+    ///   change, not proximity) and `eps_b = h / 1024`, `h` the self-contact distance
+    ///   (never below `2^-40`); a near miss inside `eps_b` reports a hit, which only adds a
+    ///   neighbourhood to look in, never a key by itself. A `Capped` pair counts as a hit.
+    /// - **carried**: keys of a global static scan of `start` that a global static scan of
+    ///   the end pose still holds.
+    ///
+    /// Each new key carries the vertices of the first hit, in hit order, that found it.
+    fn self_contact_keys(&self, start: &[Vec3Fix]) -> SelfContactKeys {
+        let n = self.particle_count();
+        // a particle without a recorded start did not move in this frame
+        let from: Vec<Vec3Fix> = (0..n)
+            .map(|i| start.get(i).copied().unwrap_or(self.positions[i]))
+            .collect();
+        let before = self.static_self_keys(&from);
+        let after = self.static_self_keys(&self.positions);
+        let carried: Vec<SelfKey> = before.intersection(&after).copied().collect();
+
+        let mut vert_tris: Vec<Vec<usize>> = vec![Vec::new(); n];
+        for (k, t) in self.triangles.iter().enumerate() {
+            for &v in t {
+                vert_tris[v].push(k);
+            }
+        }
+        let ring = |vs: &[usize]| {
+            let mut r: Vec<usize> = vs
+                .iter()
+                .flat_map(|&v| vert_tris[v].iter().copied())
+                .collect();
+            r.sort_unstable();
+            r.dedup();
+            r
+        };
+        let pos = &self.positions;
+        let mut new: BTreeMap<SelfKey, [usize; 4]> = BTreeMap::new();
+        let mut look = |edge: [usize; 2], sides: &[usize], near: &[usize], quad: [usize; 4]| {
+            for &a in sides {
+                for &b in near {
+                    if a == b || !edge_pierces_triangle(pos, edge, self.triangles[b]) {
+                        continue;
+                    }
+                    if let Some(key) = tri_pair_key(pos, a, self.triangles[a], b, self.triangles[b])
+                    {
+                        if !before.contains(&key) {
+                            new.entry(key).or_insert(quad);
+                        }
+                    }
+                }
+            }
+        };
+
+        let params = ccd::CcdParams {
+            delta: Fix128::ZERO,
+            eps_b: max2(
+                self.config.self_collision_distance / Fix128::from_int(1024),
+                Fix128::from_raw(0, 1 << 24),
+            ),
+            t_depth: 20,
+            max_boxes: 4096,
+        };
+        let hit = |c: ccd::Ccd| matches!(c, ccd::Ccd::Hit { .. } | ccd::Ccd::Capped { .. });
+        let tri_swept: Vec<(Vec3Fix, Vec3Fix)> = self
+            .triangles
+            .iter()
+            .map(|t| {
+                padded_bounds(
+                    &[
+                        from[t[0]], from[t[1]], from[t[2]], pos[t[0]], pos[t[1]], pos[t[2]],
+                    ],
+                    params.eps_b,
+                )
             })
             .collect();
-
-        let thickness = self.config.self_collision_distance;
-        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(start, thickness) {
+        for p in 0..n {
+            let chord = padded_bounds(&[from[p], pos[p]], Fix128::ZERO);
+            for (k, t) in self.triangles.iter().enumerate() {
+                if t.contains(&p)
+                    || boxes_disjoint(chord, tri_swept[k])
+                    || self.all_pinned(&[p, t[0], t[1], t[2]])
+                {
+                    continue;
+                }
+                let m = |i: usize| [from[i], pos[i]];
+                if !hit(ccd::vertex_face(m(p), m(t[0]), m(t[1]), m(t[2]), &params)) {
+                    continue;
+                }
+                let near = ring(&[t[0], t[1], t[2]]);
+                let quad = [p, t[0], t[1], t[2]];
+                for &a in &vert_tris[p] {
+                    let ta = self.triangles[a];
+                    for &q in &ta {
+                        if q != p {
+                            look([p, q], &[a], &near, quad);
+                        }
+                    }
+                }
+            }
+        }
+        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(&from, params.eps_b) {
             let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
-            let Some(contact) = edge_pair_frame_contact(
-                (start[i0], self.positions[i0]),
-                (start[i1], self.positions[i1]),
-                (start[j0], self.positions[j0]),
-                (start[j1], self.positions[j1]),
-                thickness,
-            ) else {
+            let m = |i: usize| [from[i], pos[i]];
+            if !hit(ccd::edge_edge(m(i0), m(i1), m(j0), m(j1), &params)) {
                 continue;
+            }
+            let quad = [i0, i1, j0, j1];
+            let sides = |a: usize, b: usize| -> Vec<usize> {
+                vert_tris[a]
+                    .iter()
+                    .copied()
+                    .filter(|k| vert_tris[b].contains(k))
+                    .collect()
             };
-            // Met **and** ended on the far side. A pair that met and separated again on the
-            // side it started on is not interpenetrating at the end of the frame, which is
-            // the property this function reports on; the repair still acts on it, because
-            // its threshold is `thickness` rather than zero.
-            if contact.gap < Fix128::ZERO {
-                out.push([i0, i1, j0, j1]);
+            let (s1, s2) = (sides(i0, i1), sides(j0, j1));
+            look([i0, i1], &s1, &ring(&[j0, j1]), quad);
+            look([j0, j1], &s2, &ring(&[i0, i1]), quad);
+        }
+        SelfContactKeys {
+            new: new.into_iter().collect(),
+            carried,
+        }
+    }
+
+    /// The keys of every intersecting triangle pair at the pose `pos` (exact static test).
+    fn static_self_keys(&self, pos: &[Vec3Fix]) -> BTreeSet<SelfKey> {
+        let mut out = BTreeSet::new();
+        if self.triangles.is_empty() {
+            return out;
+        }
+        let mut grid = CrossingGrid::new(pos, &self.triangles, &[], Fix128::ZERO);
+        for (ia, &ta) in self.triangles.iter().enumerate() {
+            let bx = grid.tri_box[ia];
+            for ib in grid.query(true, bx, &[]) {
+                let ib = ib as usize;
+                if ib <= ia || boxes_disjoint(bx, grid.tri_box[ib]) {
+                    continue;
+                }
+                if let Some(key) = tri_pair_key(pos, ia, ta, ib, self.triangles[ib]) {
+                    out.insert(key);
+                }
             }
         }
         out
     }
 
-    /// Number of surviving self-intersection events over the frame `start → positions`.
+    /// Number of self-intersection keys of the frame `start → positions`: new keys (made in
+    /// this frame) plus carried keys (present at `start` and still present at the end). See
+    /// `self_contact_keys` for the definition.
     ///
-    /// This is the invariant `step` maintains, exposed so that a caller (or a test) can
-    /// check it instead of trusting that it holds. `0` is the only value that means
-    /// "no part of the cloth is left on the far side of another part"; any positive value
-    /// is the number of surviving tunnelling events, not a quality score.
+    /// `0` means the end pose has no edge–triangle intersection that a hit of this frame
+    /// made and none left over from the start. Any positive value counts intersection
+    /// segments by kind (a vertex through a sheet, an edge pair, a fold), not tangles: the
+    /// unit depends on the mesh.
     ///
-    /// # ⚠️ The invariant is stated at the **end** of the frame
-    ///
-    /// Both halves are built the same way, and the distinction matters for what `0` is
-    /// allowed to mean:
-    ///
-    /// - **detection** asks whether the two primitives met *anywhere inside* the frame —
-    ///   a chord against a triangle, and for edges the roots of the coplanarity cubic
-    ///   (`edge_pair_frame_contact`);
-    /// - **counting** then asks whether that encounter *left them on the far side at the
-    ///   end of the frame* — the chord's two endpoints straddling the triangle, and for
-    ///   edges `gap < 0` against the side the edge started on.
-    ///
-    /// ⚠️ **A pair that passes through and comes back inside one frame is therefore not
-    /// counted, by either half.** This is not a weakness introduced with the edge-edge
-    /// half: the vertex-face chord test has always had it, because a vertex that leaves
-    /// and returns ends the frame with a chord that no longer pierces anything. The older
-    /// wording here — "the cloth did not pass through itself over this frame" — claimed
-    /// the whole interval and was the inaccurate part.
-    /// `a_pair_that_crosses_and_returns_inside_one_interval_is_not_counted` pins the case.
-    ///
-    /// The practical range of that gap is small, because the **repair** does not share the
-    /// end-of-frame condition: `resolve_self_contact_over_frame` fires on the detection
-    /// stage, so an excursion is still pushed back out while it is happening. It only
-    /// escapes notice here if the repair failed to act on it at all.
-    ///
-    /// # The two kinds of event, and why both are needed
-    ///
-    /// A surface can pass through itself in two independent ways, and neither implies the
-    /// other:
-    ///
-    /// - a **frame chord** `start[i] → positions[i]` that pierces a non-incident triangle
-    ///   at its current position, counted once per (vertex, triangle) pair;
-    /// - an **edge pair** that met inside the frame and ended it on opposite sides of where
-    ///   it started, counted once per pair of non-adjacent mesh edges.
-    ///
-    /// ⚠️ Two sheets can cross in an X with every vertex far from every face, so a count
-    /// that reads only the first kind returns `0` for a cloth that visibly passes through
-    /// itself. Before 1.5.x this function counted only chords, and that is exactly the
-    /// configuration it was blind to (`an_edge_pair_that_swaps_sides_in_one_frame_is_seen_by_the_crossings_invariant`
-    /// pins the case; the measured residual on the 9x9 crumple scene was 22 edge-edge
-    /// crossings while this function reported 0).
-    ///
-    /// The two counts are summed because both are event counts of the same invariant, but
-    /// they are not interchangeable units: `3` can mean three pierced triangles, three
-    /// crossed edge pairs, or any mix.
-    ///
-    /// # Shared with the repair
-    ///
-    /// Each kind is detected with **the same predicate the repair uses** —
-    /// `segment_pierces_triangle` and `edge_pair_frame_contact` respectively, both also
-    /// called from `resolve_self_contact_over_frame`. The two cannot drift apart into a
-    /// repair that fixes one thing and a check that measures another.
-    ///
-    /// The edge-edge half is biased toward over-reporting (see `edge_pair_frame_contact`),
-    /// so a non-zero value may include a pair that came within `thickness` at a bracketed
-    /// instant without strictly passing through. It is never biased the other way: a
-    /// completed crossing is always counted.
+    /// The definition is stated at the end of the frame: a pair that passes through and
+    /// comes back inside one frame leaves no intersection and is not counted
+    /// (`a_pair_that_crosses_and_returns_inside_one_interval_is_not_counted`).
     #[must_use]
     pub fn remaining_self_contact_crossings(&self, start: &[Vec3Fix]) -> usize {
-        self.self_contact_offenders(start).len()
+        let keys = self.self_contact_keys(start);
+        keys.new.len() + keys.carried.len()
     }
 
     /// Resolve SDF collisions for all particles
@@ -4206,6 +4272,130 @@ fn max2(a: Fix128, b: Fix128) -> Fix128 {
         a
     } else {
         b
+    }
+}
+
+/// One self-intersection segment of a triangle pair, as `[kind, ids…]` (see
+/// [`tri_pair_key`]); ordered lexicographically.
+type SelfKey = [u32; 6];
+
+/// `SelfKey` kind: a vertex poking through a triangle, `[0, v, t0, t1, t2, 0]`.
+const KEY_VERTEX_TRIANGLE: u32 = 0;
+/// `SelfKey` kind: an edge of each triangle through the other, `[1, a0, a1, b0, b1, 0]`.
+const KEY_EDGE_EDGE: u32 = 1;
+/// `SelfKey` kind: two triangles sharing a vertex, one edge through the other triangle,
+/// `[2, e0, e1, t0, t1, t2]`.
+const KEY_FOLD: u32 = 2;
+/// `SelfKey` kind: an intersection not in general position (an endpoint through a vertex
+/// or along an edge), keyed by the triangle pair, `[3, ia, ib, 0, 0, 0]`.
+const KEY_DEGENERATE: u32 = 3;
+
+/// The self-intersection keys of one frame (`Cloth::self_contact_keys`).
+struct SelfContactKeys {
+    /// Keys made in the frame, each with the vertices of the continuous-test hit that found it.
+    new: Vec<(SelfKey, [usize; 4])>,
+    /// Keys present at the frame start and still present at its end.
+    carried: Vec<SelfKey>,
+}
+
+/// Whether the static segment `edge` crosses triangle `tri` at `pos` (the exact
+/// [`segment_pierces_triangle`] predicate). A triangle that contains either endpoint of the
+/// edge is skipped: the edge touches it at that vertex by construction.
+fn edge_pierces_triangle(pos: &[Vec3Fix], edge: [usize; 2], tri: [usize; 3]) -> bool {
+    if tri.contains(&edge[0]) || tri.contains(&edge[1]) {
+        return false;
+    }
+    segment_pierces_triangle(
+        pos[edge[0]],
+        pos[edge[1]],
+        pos[tri[0]],
+        pos[tri[1]],
+        pos[tri[2]],
+    )
+    .is_some()
+}
+
+/// The key of the intersection of triangles `ta` (index `ia`) and `tb` (index `ib`) at
+/// `pos`, or `None` when they do not intersect (or share an edge).
+///
+/// In general position two intersecting triangles meet in one segment whose two endpoints
+/// are edge–triangle points: both from edges of `A` (they share a vertex `v`: key `(v, B)`),
+/// both from `B` (`(w, A)`), or one from each (the edge pair). Triangles sharing a vertex
+/// `s` meet in a segment from `s` to one edge–triangle point: a fold key `(e, B)`. Any other
+/// count of edge–triangle points (an endpoint through a vertex or along an edge) is keyed by
+/// the triangle pair. A coplanar overlap has no transversal point and is not seen here.
+fn tri_pair_key(
+    pos: &[Vec3Fix],
+    ia: usize,
+    ta: [usize; 3],
+    ib: usize,
+    tb: [usize; 3],
+) -> Option<SelfKey> {
+    let shared = ta.iter().filter(|v| tb.contains(v)).count();
+    if shared >= 2 {
+        return None;
+    }
+    let edges = |t: [usize; 3]| [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]];
+    let through = |t: [usize; 3], other: [usize; 3]| -> Vec<[usize; 2]> {
+        edges(t)
+            .into_iter()
+            .filter(|&e| edge_pierces_triangle(pos, e, other))
+            .collect()
+    };
+    let (a, b) = (through(ta, tb), through(tb, ta));
+    let total = a.len() + b.len();
+    if total == 0 {
+        return None;
+    }
+    let id = |v: usize| v as u32;
+    let tri = |t: [usize; 3]| {
+        let mut s = [id(t[0]), id(t[1]), id(t[2])];
+        s.sort_unstable();
+        s
+    };
+    let edge = |e: [usize; 2]| {
+        let (lo, hi) = (e[0].min(e[1]), e[0].max(e[1]));
+        [id(lo), id(hi)]
+    };
+    let degenerate = || Some([KEY_DEGENERATE, id(ia.min(ib)), id(ia.max(ib)), 0, 0, 0]);
+    let common = |e: [usize; 2], f: [usize; 2]| if f.contains(&e[0]) { e[0] } else { e[1] };
+    if shared == 1 {
+        if total != 1 {
+            return degenerate();
+        }
+        let (e, t) = if a.len() == 1 { (a[0], tb) } else { (b[0], ta) };
+        let (e, t) = (edge(e), tri(t));
+        return Some([KEY_FOLD, e[0], e[1], t[0], t[1], t[2]]);
+    }
+    match (a.len(), b.len()) {
+        (2, 0) => {
+            let t = tri(tb);
+            Some([
+                KEY_VERTEX_TRIANGLE,
+                id(common(a[0], a[1])),
+                t[0],
+                t[1],
+                t[2],
+                0,
+            ])
+        }
+        (0, 2) => {
+            let t = tri(ta);
+            Some([
+                KEY_VERTEX_TRIANGLE,
+                id(common(b[0], b[1])),
+                t[0],
+                t[1],
+                t[2],
+                0,
+            ])
+        }
+        (1, 1) => {
+            let (x, y) = (edge(a[0]), edge(b[0]));
+            let (lo, hi) = if x <= y { (x, y) } else { (y, x) };
+            Some([KEY_EDGE_EDGE, lo[0], lo[1], hi[0], hi[1], 0])
+        }
+        _ => degenerate(),
     }
 }
 
