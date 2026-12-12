@@ -2489,6 +2489,87 @@ fn crumple_pierces_by_frame(steps: usize) -> Vec<CrumpleFrame> {
     rows
 }
 
+/// The crumple put at rest in the middle of its run ([`Cloth::settle_to_rest`]) and run on:
+/// a reset is not swept, so it is safe only if the pose it writes is itself unpierced.
+/// Measured by the independent strict counter: the rest shape has 0 pierces, the settled
+/// pose has 0, and every later frame end has 0 while the boundary is moved again from
+/// rest (the same schedule restarted, frames 10 to 19 of 20).
+#[test]
+fn the_crumple_put_at_rest_mid_run_ends_every_later_frame_unpierced() {
+    const RES: usize = 9;
+    const STEPS: usize = 20;
+    const SETTLE: usize = 10;
+    let mut cloth = Cloth::new_grid(
+        Vec3Fix::ZERO,
+        Fix128::from_int(8),
+        Fix128::from_int(8),
+        RES,
+        RES,
+        Fix128::from_ratio(1, 100),
+    );
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = default_radius();
+    let bump = Fix128::from_ratio(1, 8);
+    cloth.positions[4 * RES + 4].y = bump;
+    cloth.prev_positions[4 * RES + 4].y = bump;
+    let rest = cloth.positions.clone();
+    cloth
+        .set_rest_positions(&rest)
+        .expect("one rest position per particle");
+    for i in 0..RES * RES {
+        if crumple_pinned(i) {
+            cloth.inv_masses[i] = Fix128::ZERO;
+        }
+    }
+    assert_eq!(
+        strict_pierces(&rest, &cloth.triangles, &crumple_pinned).total(),
+        0,
+        "the rest shape is pierced"
+    );
+    let dt = Fix128::from_ratio(1, 60);
+    let center = Fix128::from_int(4);
+    let total = Fix128::from_int(STEPS as i64);
+    let write_pins = |cloth: &mut Cloth, s: usize| {
+        let shrink = Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+        for (i, r) in rest.iter().enumerate() {
+            if crumple_pinned(i) {
+                cloth.positions[i].x = center + (r.x - center) * shrink;
+                cloth.positions[i].z = center + (r.z - center) * shrink;
+            }
+        }
+    };
+    for s in 0..SETTLE {
+        write_pins(&mut cloth, s);
+        cloth.step(dt);
+    }
+    let moved = (0..RES * RES)
+        .filter(|&i| !crumple_pinned(i) && cloth.positions[i] != rest[i])
+        .count();
+    assert!(
+        moved > 0,
+        "the free particles are still at rest at the settle frame"
+    );
+    assert!(cloth.settle_to_rest());
+    assert_eq!(
+        strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned).total(),
+        0,
+        "the settled pose is pierced"
+    );
+    let mut pierced = Vec::new();
+    for s in SETTLE..STEPS {
+        write_pins(&mut cloth, s - SETTLE);
+        cloth.step(dt);
+        let p = strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned);
+        if p.total() > 0 {
+            pierced.push((s, p));
+        }
+    }
+    assert!(
+        pierced.is_empty(),
+        "frames ending pierced after the settle: {pierced:?}"
+    );
+}
+
 /// With self-contact on, the crumple's cloth ends every step unpierced, although the
 /// test moves the pinned boundary by writing `positions` between steps.
 ///
