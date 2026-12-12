@@ -361,3 +361,182 @@ fn diagnose_arm_b_iterations_x4() {
 fn diagnose_arm_c_substeps_x2() {
     diagnose("c", 0, 8, 4);
 }
+
+/// Start-up diagnosis at `n` layers. Three things are printed:
+///
+/// 1. The density of each fluid particle before any step, by region. It is computed here in
+///    f64 with the poly6 kernel `315 / (64 pi h^9) (h^2 - r^2)^3` over the fluid and the
+///    boundary particles. This is the same kernel the solver uses, but not the solver's
+///    code. The regions are taken in this order: right wall (within `h` of the water's
+///    right face), floor (`y < h`), side walls (within `h` of either side), surface
+///    (within `h` of the top), interior.
+/// 2. The gap from the water's outermost layer to the nearest boundary layer on the right
+///    wall, the floor and the near side wall, in spacings. A lattice continued across the
+///    wall gives exactly 1.
+/// 3. For each substep of the first 0.25 s, the largest upward speed, the particle's
+///    position and its region at t = 0. Each substep is run as one `step` of `dt / S`
+///    with `substeps = 1`.
+///
+/// Decision, written before the run:
+/// - E2 (the start is not at `C = 0`) is confirmed if some region starts with mean
+///   `rho/rho0 - 1 > 0.01` and the first substeps' largest upward speeds are in that
+///   region. The interior lattice is exactly `rho0` by `lattice_mass`.
+/// - E1 alone (a start at `C = 0`, with the kick coming from the correction-to-velocity
+///   update) shows every region at or below `1.01`, with the large upward speeds arising
+///   later, at the release front.
+fn startup(n: i64) {
+    let (mut fluid, _, _) = scene(n);
+    let h = fluid.config.kernel_radius.to_f64();
+    let s = DEPTH / n as f64;
+    let m = fluid.config.particle_mass.to_f64();
+    let rho0 = fluid.config.rest_density.to_f64();
+    let h2 = h * h;
+    let k = 315.0 / (64.0 * std::f64::consts::PI * h.powi(9));
+    let fl: Vec<[f64; 3]> = fluid
+        .positions
+        .iter()
+        .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
+        .collect();
+    let bd: Vec<[f64; 3]> = fluid
+        .boundary
+        .iter()
+        .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
+        .collect();
+    // cells of side h over every point (fluid first, then boundary)
+    let cell = |p: &[f64; 3]| -> (i64, i64, i64) {
+        (
+            (p[0] / h).floor() as i64,
+            (p[1] / h).floor() as i64,
+            (p[2] / h).floor() as i64,
+        )
+    };
+    let mut grid: std::collections::HashMap<(i64, i64, i64), Vec<usize>> =
+        std::collections::HashMap::new();
+    for (i, p) in fl.iter().chain(bd.iter()).enumerate() {
+        grid.entry(cell(p)).or_default().push(i);
+    }
+    let point = |i: usize| -> [f64; 3] {
+        if i < fl.len() {
+            fl[i]
+        } else {
+            bd[i - fl.len()]
+        }
+    };
+    let (mut right, mut top, mut lo_z, mut hi_z) = (f64::MIN, f64::MIN, f64::MAX, f64::MIN);
+    for p in &fl {
+        right = right.max(p[0]);
+        top = top.max(p[1]);
+        lo_z = lo_z.min(p[2]);
+        hi_z = hi_z.max(p[2]);
+    }
+    let region = |p: &[f64; 3]| -> usize {
+        if p[0] > right - h {
+            0
+        } else if p[1] < h {
+            1
+        } else if p[2] < lo_z + h || p[2] > hi_z - h {
+            2
+        } else if p[1] > top - h {
+            3
+        } else {
+            4
+        }
+    };
+    const NAMES: [&str; 5] = ["right wall", "floor", "side walls", "surface", "interior"];
+    let mut stats = [(0usize, 0.0f64, 0.0f64); 5];
+    for p in &fl {
+        let (cx, cy, cz) = cell(p);
+        let mut rho = 0.0;
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(list) = grid.get(&(cx + dx, cy + dy, cz + dz)) {
+                        for &j in list {
+                            let q = point(j);
+                            let r2 = (p[0] - q[0]).powi(2)
+                                + (p[1] - q[1]).powi(2)
+                                + (p[2] - q[2]).powi(2);
+                            if r2 < h2 {
+                                rho += m * k * (h2 - r2).powi(3);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let ratio = rho / rho0;
+        let st = &mut stats[region(p)];
+        st.0 += 1;
+        st.1 += ratio;
+        st.2 = st.2.max(ratio);
+    }
+    println!(
+        "startup n = {n}: s = {s}, h = {h}, {} fluid, {} boundary",
+        fl.len(),
+        bd.len()
+    );
+    for (name, (count, sum, max)) in NAMES.iter().zip(stats) {
+        let mean = if count > 0 { sum / count as f64 } else { 0.0 };
+        println!("startup n = {n}: t = 0 {name}: {count} particles, rho/rho0 mean {mean:.4} max {max:.4}");
+    }
+    // the nearest boundary layer beyond the water on three faces, along one line each
+    let mut wall_x = f64::MAX;
+    let mut floor_y = f64::MIN;
+    let mut side_z = f64::MIN;
+    for q in &bd {
+        if q[0] > right && q[0] < wall_x {
+            wall_x = q[0];
+        }
+        if q[1] < 0.0 && q[1] > floor_y {
+            floor_y = q[1];
+        }
+        if q[2] < lo_z && q[2] > side_z {
+            side_z = q[2];
+        }
+    }
+    let bottom = fl.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+    println!(
+        "startup n = {n}: gap/s right wall {:.4}, floor {:.4}, side wall {:.4} (lattice continued = 1)",
+        (wall_x - right) / s,
+        (bottom - floor_y) / s,
+        (lo_z - side_z) / s
+    );
+    // the first 0.25 s, one substep per call
+    let sub = fluid.config.substeps as i64;
+    let dt = Fix128::from_ratio(1, 60 * sub);
+    fluid.config.substeps = 1;
+    let start_region: Vec<usize> = fl.iter().map(region).collect();
+    for k in 1..=(15 * sub) {
+        fluid.step(dt);
+        let mut best = (f64::MIN, 0usize);
+        for (i, v) in fluid.velocities.iter().enumerate() {
+            let vy = v.y.to_f64();
+            if vy > best.0 {
+                best = (vy, i);
+            }
+        }
+        let p = fluid.positions[best.1];
+        println!(
+            "startup n = {n}: substep {k} (t = {:.4} s): max vy {:.4} m/s at ({:.4}, {:.4}, {:.4}), started in {}",
+            k as f64 / (60 * sub) as f64,
+            best.0,
+            p.x.to_f64(),
+            p.y.to_f64(),
+            p.z.to_f64(),
+            NAMES[start_region[best.1]]
+        );
+    }
+    println!("startup n = {n}: done");
+}
+
+#[test]
+#[ignore = "runtime: start-up diagnosis at n = 11, minutes"]
+fn diagnose_startup_n11() {
+    startup(11);
+}
+
+#[test]
+#[ignore = "runtime: start-up diagnosis at n = 22, tens of minutes"]
+fn diagnose_startup_n22() {
+    startup(22);
+}
