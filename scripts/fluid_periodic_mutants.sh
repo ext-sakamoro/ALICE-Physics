@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# One mutation per oracle of tests/analytic_fluid_periodic.rs, each run through
+# One mutation per oracle of tests/analytic_fluid_periodic.rs and of the neighbour grid's
+# growth (src/fluid.rs grid_tests), each run through
 # scripts/mutant_probe.py against the oracle it must turn red (filter = the exact test
 # name, with a base run first). Prints one line per mutation:
 #
@@ -54,5 +55,20 @@ probe M6_image_unshifted two_particles_across_the_seam_push_each_other_apart_equ
 # the terms after the solve (XSPH, cohesion, vorticity) read an image unshifted
 probe M7_post_solve_image_unshifted two_particles_across_the_seam_push_each_other_apart_equally \
     'self.positions[self.entry_base(j)] + self.entry_shift(j)' 'self.positions[self.entry_base(j)]'
+
+# the neighbour grid's growth (library tests in src/fluid.rs, module grid_tests)
+probe_lib() { # name test from to
+    python3 scripts/mutant_probe.py --file "$F" --from "$3" --to "$4" --base \
+        -- --locked --profile ci-test --lib "fluid::grid_tests::$2" -- --exact > "/tmp/mut-$1.log" 2>&1
+    local rc=$?
+    echo "MUT|$1|$2|exit=$rc|$(verdict "$rc")"
+    [ "$rc" = 0 ] || fail=1
+}
+# the grid grows to half of what the entries need
+probe_lib G1_grid_too_small a_block_beyond_the_initial_extent_gets_one_lattice_cell_per_grid_cell \
+    '                m = m.max(c + 1).max(-c);' '                m = m.max((c + 1) / 2).max(-c / 2);'
+# the periodic images are left out of the grid's bounds
+probe_lib G2_images_out_of_bounds periodic_images_are_inside_the_grown_grid \
+    'let entries = n + self.boundary.len() + self.images.len();' 'let entries = n + self.boundary.len();'
 
 exit "$fail"

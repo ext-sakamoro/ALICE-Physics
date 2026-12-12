@@ -424,14 +424,29 @@ pub struct Fluid {
     /// Periodic images in the grid after the fluid and boundary entries: the entry they
     /// repeat and the shift (a sum of `±period` per periodic axis)
     images: Vec<(usize, Vec3Fix)>,
+    /// Cells per axis of `grid`: starts at `INITIAL_GRID_DIM` and only grows (see
+    /// `rebuild_grid`)
+    grid_dim: usize,
+    /// Test-only: keep the initial grid size (the reference of the sizing oracles)
+    #[cfg(test)]
+    fixed_grid: bool,
 }
+
+/// Cells per axis of a new fluid's neighbour grid (cell side = kernel radius, centred on
+/// the origin)
+const INITIAL_GRID_DIM: usize = 32;
+
+/// Largest neighbour grid the fluid grows to (cells per axis): `128^3` cells, two `usize`
+/// per cell; entries beyond it land in the border cells (still correct, see
+/// [`SpatialGrid`])
+const MAX_GRID_DIM: usize = 128;
 
 impl Fluid {
     /// Create fluid with initial particle positions
     #[must_use]
     pub fn new(positions: Vec<Vec3Fix>, config: FluidConfig) -> Self {
         let n = positions.len();
-        let grid_dim = 32;
+        let grid_dim = INITIAL_GRID_DIM;
         let inv_rest_density = if config.rest_density.is_zero() {
             Fix128::ONE
         } else {
@@ -468,6 +483,9 @@ impl Fluid {
             body_particle_forces: Vec::new(),
             contact_left_inside: 0,
             images: Vec::new(),
+            grid_dim,
+            #[cfg(test)]
+            fixed_grid: false,
         }
     }
 
@@ -715,17 +733,10 @@ impl Fluid {
     /// The spatial grid on the predicted fluid positions and the fixed boundary particles
     fn rebuild_grid(&mut self) {
         let n = self.particle_count();
-        self.grid.clear();
-        for i in 0..n {
-            self.grid.insert(i, self.predicted[i]);
-        }
-        for (k, b) in self.boundary.iter().enumerate() {
-            self.grid.insert(n + k, *b);
-        }
+        let base_count = n + self.boundary.len();
         self.images.clear();
         if self.config.periodic.iter().any(Option::is_some) {
             let h = self.config.kernel_radius;
-            let base_count = n + self.boundary.len();
             // per axis, every shift by a whole number of periods that brings the entry
             // within h of the range (the unshifted copy included; an open axis has only
             // that one); every combination other than the unshifted one is an image, so a
@@ -749,15 +760,65 @@ impl Fluid {
                             if sx.is_zero() && sy.is_zero() && sz.is_zero() {
                                 continue;
                             }
-                            let shift = Vec3Fix::new(sx, sy, sz);
-                            self.grid.insert(base_count + self.images.len(), p + shift);
-                            self.images.push((e, shift));
+                            self.images.push((e, Vec3Fix::new(sx, sy, sz)));
                         }
                     }
                 }
             }
         }
+        self.fit_grid();
+        self.grid.clear();
+        for i in 0..n {
+            self.grid.insert(i, self.predicted[i]);
+        }
+        for (k, b) in self.boundary.iter().enumerate() {
+            self.grid.insert(n + k, *b);
+        }
+        for k in 0..self.images.len() {
+            let e = base_count + k;
+            self.grid.insert(e, self.predicted_point(e));
+        }
         self.grid.build();
+    }
+
+    /// Grow the neighbour grid so that every entry (fluid, boundary and periodic images)
+    /// has its own cell: with cell side `h` and `grid_dim = 2 m` cells centred on the
+    /// origin, the cell of `x` is `floor(x / h) + m` ([`SpatialGrid`], half-open cells
+    /// `[k h, (k + 1) h)`), so `m` must satisfy `-m <= floor(x / h) <= m - 1` on every axis.
+    /// Entries beyond `MAX_GRID_DIM / 2` cells from the origin keep the border cell (a
+    /// single stray particle does not make the grid unbounded). Only grows: a grid that
+    /// fits stays as it is.
+    fn fit_grid(&mut self) {
+        #[cfg(test)]
+        if self.fixed_grid {
+            return;
+        }
+        let h = self.config.kernel_radius;
+        if h <= Fix128::ZERO {
+            return;
+        }
+        let cap = (MAX_GRID_DIM / 2) as i64;
+        let limit = h * Fix128::from_int(cap);
+        let inv = Fix128::ONE / h;
+        let mut m = (self.grid_dim / 2) as i64;
+        let n = self.particle_count();
+        let entries = n + self.boundary.len() + self.images.len();
+        'entries: for e in 0..entries {
+            let p = self.predicted_point(e);
+            for x in [p.x, p.y, p.z] {
+                if x >= limit || x < -limit {
+                    m = cap;
+                    break 'entries;
+                }
+                let c = (x * inv).hi;
+                m = m.max(c + 1).max(-c);
+            }
+        }
+        let dim = (2 * m.min(cap)) as usize;
+        if dim > self.grid_dim {
+            self.grid_dim = dim;
+            self.grid = SpatialGrid::new(h, dim);
+        }
     }
 
     /// Single substep
@@ -2051,5 +2112,125 @@ mod periodic_tests {
             let ratio = (*d / cfg.rest_density).to_f64();
             assert!((ratio - 1.0).abs() < 1e-12, "rho / rho_0 = {ratio}");
         }
+    }
+}
+
+/// The neighbour grid's size: it grows to give every entry its own cell, and the result
+/// does not depend on the size (a grid that is too small clamps far entries into its
+/// border cells, which is still correct, only slower).
+///
+/// Occupancy bound (derived): the cell of `x` is `floor(x / h) + m`
+/// (`SpatialGrid::axis_cell`, src/spatial.rs: `(x * inv_cell_size).hi`, the floor), so cells
+/// are half-open `[k h, (k + 1) h)` (up to the rounding of `1 / h`, far below the spacing).
+/// A lattice of spacing `s = h / 2` puts exactly 2 points per axis in such a cell, 8 per
+/// cell; with closed cells it would be 3 per axis, 27. Fluid and boundary particles are
+/// separate lattices (a boundary point that coincides with a fluid point counts in both),
+/// so a cell that two lattices reach holds at most 16. The scenes below are single
+/// lattices (bound 8).
+#[cfg(test)]
+mod grid_tests {
+    use super::*;
+
+    fn r(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    /// A block of `nx x 4 x 4` particles at spacing `1/10` from `x_lo` (cell side 1/5)
+    fn block(x_lo: Fix128, nx: i64) -> Vec<Vec3Fix> {
+        let s = r(1, 10);
+        let half = r(1, 20);
+        let mut pos = Vec::new();
+        for i in 0..nx {
+            for j in 0..4 {
+                for k in 0..4 {
+                    pos.push(Vec3Fix::new(
+                        x_lo + half + s * Fix128::from_int(i),
+                        half + s * Fix128::from_int(j),
+                        half + s * Fix128::from_int(k),
+                    ));
+                }
+            }
+        }
+        pos
+    }
+
+    fn quiet(periodic: [Option<PeriodicAxis>; 3]) -> FluidConfig {
+        FluidConfig {
+            periodic,
+            gravity: Vec3Fix::ZERO,
+            ..FluidConfig::default()
+        }
+    }
+
+    /// Run `frames` frames with the grown grid and with the initial fixed one; return both
+    fn twins(pos: Vec<Vec3Fix>, cfg: FluidConfig, frames: usize) -> (Fluid, Fluid) {
+        let mut grown = Fluid::new(pos.clone(), cfg);
+        let mut fixed = Fluid::new(pos, cfg);
+        fixed.fixed_grid = true;
+        for _ in 0..frames {
+            grown.step(r(1, 60));
+            fixed.step(r(1, 60));
+        }
+        (grown, fixed)
+    }
+
+    #[test]
+    fn the_grid_size_does_not_change_the_result_inside_or_outside_the_initial_extent() {
+        // the initial grid spans +-16 cells of 1/5 = +-3.2 around the origin; the second
+        // block runs from 2.4 to 4.4, beyond it
+        for (x_lo, label) in [(r(-1, 1), "inside"), (r(12, 5), "outside")] {
+            let (grown, fixed) = twins(block(x_lo, 20), quiet([None, None, None]), 3);
+            let compared = grown.positions.len();
+            assert!(compared > 0);
+            assert_eq!(grown.positions, fixed.positions, "{label}: positions");
+            assert_eq!(grown.velocities, fixed.velocities, "{label}: velocities");
+            assert_eq!(grown.densities, fixed.densities, "{label}: densities");
+        }
+    }
+
+    #[test]
+    fn a_block_beyond_the_initial_extent_gets_one_lattice_cell_per_grid_cell() {
+        // block x in [2.4, 4.4): before growing, every particle beyond 3.2 shares the border
+        // cells; after, no cell holds more than the single-lattice bound 8
+        let mut fluid = Fluid::new(block(r(12, 5), 20), quiet([None, None, None]));
+        fluid.rebuild_grid();
+        let (largest, occupied) = fluid.grid.occupancy();
+        println!("grown: largest {largest}, occupied cells {occupied}");
+        assert!(largest >= 1 && occupied > 0, "the grid holds the block");
+        assert!(
+            largest <= 8,
+            "one lattice: at most 8 per cell, got {largest}"
+        );
+        let mut fixed = Fluid::new(block(r(12, 5), 20), quiet([None, None, None]));
+        fixed.fixed_grid = true;
+        fixed.rebuild_grid();
+        let (largest_fixed, _) = fixed.grid.occupancy();
+        println!("initial grid: largest {largest_fixed}");
+        assert!(
+            largest_fixed > 8,
+            "the scene does need the growth: {largest_fixed}"
+        );
+    }
+
+    #[test]
+    fn periodic_images_are_inside_the_grown_grid() {
+        // periodic x range [16/5, 4) (cells 16..19), lattice fully periodic: the images of
+        // the first two layers sit in [4, 4.2), cell 20; a grid sized without them would
+        // put them in the border cell with the last two base layers (16 per cell)
+        let lo = r(16, 5);
+        let axis = PeriodicAxis::new(lo, Fix128::from_int(4));
+        let mut fluid = Fluid::new(block(lo, 8), quiet([axis, None, None]));
+        fluid.rebuild_grid();
+        assert!(!fluid.images.is_empty(), "the scene has images");
+        let (largest, occupied) = fluid.grid.occupancy();
+        println!(
+            "periodic: {} images, largest {largest}, occupied cells {occupied}",
+            fluid.images.len()
+        );
+        assert!(largest >= 1 && occupied > 0);
+        assert!(
+            largest <= 8,
+            "images have their own cells: largest {largest}"
+        );
     }
 }
