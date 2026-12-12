@@ -8,9 +8,9 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 |----------|-------|
 | 🟢 Not ignored (run by CI) | 6653 |
 | 🔴 Red by design | 73 |
-| ⏱ Gated (runtime / diagnostic / manual) | 41 |
+| ⏱ Gated (runtime / diagnostic / manual) | 43 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6767** |
+| **Total** | **6769** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -131,7 +131,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (41)
+## ⏱ Gated (43)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -151,6 +151,8 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `diagnose_arm_a_scene_defaults` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm a, n = 22, tens of minutes
 - `diagnose_arm_b_iterations_x4` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm b, n = 22, iterations x 4, about two hours
 - `diagnose_arm_c_substeps_x2` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm c, n = 22, substeps x 2, about two hours
+- `diagnose_startup_n11` (analytic_fluid_dam_break.rs) — runtime: start-up diagnosis at n = 11, minutes
+- `diagnose_startup_n22` (analytic_fluid_dam_break.rs) — runtime: start-up diagnosis at n = 22, tens of minutes
 - `duct_profile_develops_toward_the_parabola` (analytic_cfd_flow_bc.rs) — runtime only: 4096 steps on 24x16 cells with 200 GS sweeps, release-only; the accuracy it asks for is reached,…
 - `finest_level_residual_floor_by_preconditioner` (analytic_fem_convergence.rs) — 4 solves at 12,800 tets (about 45 s in release, measured 2026-10-03); the stopping-rule diagnostic
 - `gs_control_rates` (analytic_multigrid.rs) — diagnostic: GS control rates for oracle 2
