@@ -271,3 +271,93 @@ fn reservoir_height_follows_the_measured_dam_break_and_converges() {
         "the fine run must stay within 0.1 x 0.55 m of the data"
     );
 }
+
+/// Diagnosis of the 2-resolution result (n = 22 further from the data than n = 11 before
+/// 1.5 s, with a rise of H between 0.75 s and 1.00 s while the reservoir drains). Not an
+/// oracle: it prints, per sample, `H` and the max and mean `rho / rho0` of the fluid in the
+/// probe cylinder, and the cylinder's particles by height band.
+///
+/// Arms (n = 22, otherwise the scene's defaults): `a` as the scene; `b` constraint iterations
+/// x 4 (40); `c` substeps x 2 (8, half the time step, already CFL-matched to the spacing in
+/// the scene). The densities are the solver's last-iteration values of the last substep.
+///
+/// Written before the run. H1 (the fine overread and rebound are compression the fixed
+/// iteration count does not remove) is confirmed if in `a` the mean `rho / rho0` in the
+/// cylinder exceeds 1 by about the relative overread of `H` (0.0447 / 0.50 = 9 % at 0.25 s)
+/// and rises with the 0.75 -> 1.00 s rebound, and `b` (or `c`) brings both the excess density
+/// and the overread down (H series monotone, mean excess at least halved). H1 is refuted if
+/// in `a` the mean `rho / rho0` stays within 1 % of 1 while `H` overreads (the count then
+/// changes by flow, not compression), or if neither `b` nor `c` moves `H` by more than the
+/// coarse-fine gap at the same sample. `b` alone helping points at the iteration count;
+/// `c` alone at the time step; both at the density error per substep.
+fn diagnose(arm: &str, iterations: usize, substeps: usize, samples: usize) {
+    let n = 22;
+    let (mut fluid, px, pz) = scene(n);
+    if iterations > 0 {
+        fluid.config.iterations = iterations;
+    }
+    if substeps > 0 {
+        fluid.config.substeps = substeps;
+    }
+    let dt = Fix128::from_ratio(1, 60);
+    let rho0 = fluid.config.rest_density.to_f64();
+    let r_sq = PROBE_RADIUS * PROBE_RADIUS;
+    let at_rest = column_count(&fluid, px, pz);
+    println!(
+        "arm {arm}: n = {n}, iterations {}, substeps {}, {at_rest} in the cylinder at rest",
+        fluid.config.iterations, fluid.config.substeps
+    );
+    let (pxf, pzf) = (px.to_f64(), pz.to_f64());
+    for k in 1..=samples {
+        for _ in 0..15 {
+            fluid.step(dt);
+        }
+        let mut count = 0usize;
+        let mut sum = 0.0;
+        let mut max: f64 = 0.0;
+        // bands: below the floor, then 0.1 m bands from 0 to 0.6, then above
+        let mut bands = [0usize; 8];
+        for (p, d) in fluid.positions.iter().zip(&fluid.densities) {
+            let (dx, dz) = (p.x.to_f64() - pxf, p.z.to_f64() - pzf);
+            if dx * dx + dz * dz > r_sq {
+                continue;
+            }
+            let ratio = d.to_f64() / rho0;
+            count += 1;
+            sum += ratio;
+            max = max.max(ratio);
+            let y = p.y.to_f64();
+            let band = if y < 0.0 {
+                0
+            } else {
+                ((y / 0.1) as usize + 1).min(7)
+            };
+            bands[band] += 1;
+        }
+        let mean = if count > 0 { sum / count as f64 } else { 0.0 };
+        println!(
+            "arm {arm}: t = {:.2} s, H4 = {:.4} m, rho/rho0 mean {mean:.4} max {max:.4}, bands {bands:?}",
+            k as f64 * 0.25,
+            probe_height(count, at_rest)
+        );
+    }
+    println!("arm {arm}: done");
+}
+
+#[test]
+#[ignore = "runtime: diagnosis arm a, n = 22, tens of minutes"]
+fn diagnose_arm_a_scene_defaults() {
+    diagnose("a", 0, 0, 6);
+}
+
+#[test]
+#[ignore = "runtime: diagnosis arm b, n = 22, iterations x 4, about two hours"]
+fn diagnose_arm_b_iterations_x4() {
+    diagnose("b", 40, 0, 4);
+}
+
+#[test]
+#[ignore = "runtime: diagnosis arm c, n = 22, substeps x 2, about two hours"]
+fn diagnose_arm_c_substeps_x2() {
+    diagnose("c", 0, 8, 4);
+}
