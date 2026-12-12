@@ -9370,6 +9370,7 @@ mod impact_zone_tests {
     /// - `(2, 0, 1)` on edge ab: ab 0, bc 128, ca 128 → inside (≥ 0, not all 0), side +1;
     /// - `(0, 0, 1)` on vertex a: ab 0, bc 256, ca 0 → inside, side +1;
     /// - `(5, 5, 1)`: bc `(−4, 4, 0) × (1, 5, 1) · n = −384` → outside, side +1.
+    ///
     /// A degenerate triangle `(0, 0, 0)`, `(4, 0, 0)`, `(8, 0, 0)` has `n = 0`: side 0 and
     /// every edge test 0, so not inside (the "not all zero" clause).
     #[test]
