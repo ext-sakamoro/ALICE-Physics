@@ -148,7 +148,9 @@
 //! and in this file `impact_zones_are_the_identity_where_the_repair_converges`,
 //! `two_patches_driven_together_merge_into_one_zone_with_the_closed_form_motion` (closed-form
 //! translation, velocity and exact linear momentum),
-//! `a_zone_whose_translation_the_chord_test_flags_is_frozen`,
+//! `a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form`,
+//! `a_vertex_that_meets_a_frozen_zone_in_a_later_round_is_frozen_with_it` (bit copy of the
+//! frame start), `impact_zone_cost_of_near_miss_pairs_on_the_crumple` (zones from near misses),
 //! `the_self_contact_stages_alone_reduce_the_edge_edge_violations` and
 //! `impact_zone_report_on_the_crumple_sweep` (the per-scene cost); the fold branch:
 //! `the_exact_fold_is_corrected_by_the_fold_branch`, `one_ulp_off_the_fold_is_corrected_by_the_fold_branch`,
@@ -3269,31 +3271,40 @@ impl Cloth {
     /// still cycled). This stage makes the end-of-frame invariant hold by construction, after
     /// Bridson, Fedkiw and Anderson (2002) and Harmon et al. (2008):
     ///
-    /// 1. every surviving offender — a chord piercing a non-incident triangle, or an edge pair
-    ///    that met and ended on the far side (`self_contact_offenders`, the same predicates
-    ///    as `remaining_self_contact_crossings`) — merges its vertices into one zone;
+    /// 1. every pair whose continuous test over the frame is a hit (`zone_pairs`: a
+    ///    vertex–triangle or edge pair that comes within the test's `eps_b`, crossing or not)
+    ///    merges its four vertices into one zone; zones that share a particle merge. The
+    ///    zones follow the trajectory, as in Harmon et al. (2008, Sec. 3, Algorithm 1: one
+    ///    constraint per impending collision, zones merged when they share vertices), not the
+    ///    end pose: a vertex that passes wholly through a sheet in one frame leaves no
+    ///    intersection at the end and is still caught;
     /// 2. a zone moves as one rigid body from its frame-start positions: every member ends at
     ///    `start[i] + d` with one translation `d`, the mass-weighted mean of the members'
     ///    displacements, and takes the mass-weighted mean velocity (linear momentum kept);
-    /// 3. a zone is **frozen** (`d = 0`, at rest relative to its start) when it contains a
-    ///    pinned particle, or when an offender lies wholly inside a zone that already
-    ///    existed (a translation the chord test still flags);
-    /// 4. repeat until no offender survives.
+    /// 3. a zone is **frozen** (every member back on its frame-start value, copied bit for
+    ///    bit, at rest) when it contains a pinned particle, when a pair lies wholly inside a
+    ///    zone that already existed (a translation the test still flags), or when it merges
+    ///    with a frozen zone: a zone that holds a frozen particle is never translated;
+    /// 4. repeat until no pair is a hit.
+    ///
+    /// The end-pose count (`remaining_self_contact_crossings`) measures the result and does
+    /// not choose the zones.
     ///
     /// A common translation is exact in `Fix128` (the same vector is added to every member,
     /// so the members' differences are the frame-start differences bit for bit); a rotation
     /// is not, which is why the zone does not turn and its angular momentum is not kept.
     ///
-    /// Termination: zones only merge or freeze. A frozen zone is at its frame start, so its
-    /// chords are empty and its edges do not move, and the worst case — every free particle
-    /// in one frozen zone — is the frame start itself, which has no offender.
+    /// Termination: zones only merge or freeze, and a frozen particle does not move at all.
+    /// A pair whose four points do not move is never a hit (its test is `Clear` or
+    /// `StartsInside`), so once every pair left sits in frozen zones the loop ends; the
+    /// worst case, every free particle in one frozen zone, is the frame start itself.
     fn resolve_impact_zones(&mut self, start: &[Vec3Fix]) -> bool {
         #[cfg(all(test, feature = "std"))]
         if zone_probe::off() {
             return false;
         }
         let n = self.particle_count().min(start.len());
-        let mut offenders = self.self_contact_offenders(start);
+        let mut offenders = self.zone_pairs(start);
         if offenders.is_empty() {
             return false;
         }
@@ -3324,9 +3335,12 @@ impl Cloth {
         }
         // Each round that acts merges two zones or freezes one that was not frozen, so
         // `2 · (zones and loose particles) + (zones not frozen)` falls by at least one per
-        // round and the loop ends. A round that does neither can only meet offenders whose
-        // vertices all sit in frozen zones, i.e. at their frame-start positions: the frame
-        // started crossed there, nothing a translation can undo, and the loop stops.
+        // round and the loop ends. A zone that holds a frozen particle is frozen as a whole
+        // (the merge keeps the flag), and a frozen particle is put back on its frame-start
+        // value by copy, so it does not move at all. A round that neither merges nor freezes
+        // can only meet pairs whose four points all sit in frozen zones; such a pair does not
+        // move, so its continuous test is `Clear` or `StartsInside` and it is not a zone pair:
+        // the next round finds no pair and the loop ends.
         loop {
             if offenders.is_empty() {
                 return true;
@@ -3402,7 +3416,7 @@ impl Cloth {
                     self.velocities[i] = momentum[r] * inv_m;
                 }
             }
-            offenders = self.self_contact_offenders(start);
+            offenders = self.zone_pairs(start);
             #[cfg(all(test, feature = "std"))]
             if offenders.is_empty() {
                 let mut size = vec![0usize; n];
@@ -3413,7 +3427,20 @@ impl Cloth {
                     }
                 }
                 let max_zone = size.iter().copied().max().unwrap_or(0);
-                zone_probe::record(before, zone_probe::energy_and_momentum(self), max_zone);
+                let zones = size.iter().filter(|&&k| k > 0).count();
+                let frozen_free: usize = size
+                    .iter()
+                    .enumerate()
+                    .filter(|&(r, _)| frozen[r])
+                    .map(|(_, &k)| k)
+                    .sum();
+                zone_probe::record(
+                    before,
+                    zone_probe::energy_and_momentum(self),
+                    max_zone,
+                    zones,
+                    frozen_free,
+                );
             }
         }
     }
@@ -3469,10 +3496,42 @@ impl Cloth {
         }
     }
 
-    /// The vertex sets the frame repair acts on: the continuous-test pair behind each **new**
-    /// key of the frame (`[p, a, b, c]` for a vertex–triangle pair, `[p, q, r, s]` for an
-    /// edge pair), sorted and deduplicated. Carried keys (tangles already present at
-    /// `start`) are not listed: no translation of their frame-start positions undoes them.
+    /// The vertex sets the impact zones are built from: every pair whose continuous test over
+    /// the frame `start → positions` is a hit ([`Self::self_contact_hits`]), as
+    /// `[p, a, b, c]` or `[p, q, r, s]`, sorted and deduplicated. The zones follow the
+    /// trajectory, not the end pose: a vertex that passes wholly through a sheet in one frame
+    /// leaves no intersection at the end, and its pair is still a zone pair. A particle
+    /// without a recorded start did not move in this frame.
+    fn zone_pairs(&self, start: &[Vec3Fix]) -> Vec<[usize; 4]> {
+        let from: Vec<Vec3Fix> = (0..self.particle_count())
+            .map(|i| start.get(i).copied().unwrap_or(self.positions[i]))
+            .collect();
+        let mut out: Vec<[usize; 4]> = self
+            .self_contact_hits(&from)
+            .into_iter()
+            .map(|(quad, _)| quad)
+            .collect();
+        #[cfg(all(test, feature = "std"))]
+        if zone_probe::crossing_only() {
+            let vol = |x: &[Vec3Fix], q: [usize; 4]| {
+                let (a, b, c, d) = (x[q[0]], x[q[1]], x[q[2]], x[q[3]]);
+                (b - a).cross(c - a).dot(d - a)
+            };
+            out.retain(|&q| {
+                let (v0, v1) = (vol(&from, q), vol(&self.positions, q));
+                (v0 > Fix128::ZERO && v1 < Fix128::ZERO) || (v0 < Fix128::ZERO && v1 > Fix128::ZERO)
+            });
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    /// The vertex sets behind each **new** key of the frame (`[p, a, b, c]` for a
+    /// vertex–triangle pair, `[p, q, r, s]` for an edge pair), sorted and deduplicated.
+    /// Carried keys (tangles already present at `start`) are not listed. The tests read the
+    /// end-pose offenders through it; the zones do not (they take `zone_pairs`).
+    #[cfg(test)]
     fn self_contact_offenders(&self, start: &[Vec3Fix]) -> Vec<[usize; 4]> {
         let mut out: Vec<[usize; 4]> = self
             .self_contact_keys(start)
@@ -3483,6 +3542,34 @@ impl Cloth {
         out.sort_unstable();
         out.dedup();
         out
+    }
+
+    /// Test premise "the frame crosses", counted two ways that share no code: the
+    /// continuous-test pairs the zones are built from (`zone_pairs`), and the vertex chords
+    /// `start[i] → positions[i]` that pierce a non-incident triangle at its end position (the
+    /// exact `segment_pierces_triangle`, brute force over every vertex and triangle). A scene
+    /// that means to cross asserts both are positive, so a pass-through the continuous test
+    /// misses cannot certify itself.
+    #[cfg(test)]
+    fn crossing_premise(&self, start: &[Vec3Fix]) -> (usize, usize) {
+        let n = self.particle_count().min(start.len());
+        let mut chords = 0usize;
+        for i in 0..n {
+            for t in &self.triangles {
+                if t.contains(&i) {
+                    continue;
+                }
+                let (a, b, c) = (
+                    self.positions[t[0]],
+                    self.positions[t[1]],
+                    self.positions[t[2]],
+                );
+                if segment_pierces_triangle(start[i], self.positions[i], a, b, c).is_some() {
+                    chords += 1;
+                }
+            }
+        }
+        (self.zone_pairs(start).len(), chords)
     }
 
     /// The self-intersection keys of the frame `start → positions`.
@@ -3548,6 +3635,51 @@ impl Cloth {
             }
         };
 
+        let hits = self.self_contact_hits(&from);
+        for &(quad, is_vf) in &hits {
+            if is_vf {
+                let [p, t0, t1, t2] = quad;
+                let near = ring(&[t0, t1, t2]);
+                for &a in &vert_tris[p] {
+                    let ta = self.triangles[a];
+                    for &q in &ta {
+                        if q != p {
+                            look([p, q], &[a], &near, quad);
+                        }
+                    }
+                }
+            } else {
+                let [i0, i1, j0, j1] = quad;
+                let sides = |a: usize, b: usize| -> Vec<usize> {
+                    vert_tris[a]
+                        .iter()
+                        .copied()
+                        .filter(|k| vert_tris[b].contains(k))
+                        .collect()
+                };
+                let (s1, s2) = (sides(i0, i1), sides(j0, j1));
+                look([i0, i1], &s1, &ring(&[j0, j1]), quad);
+                look([j0, j1], &s2, &ring(&[i0, i1]), quad);
+            }
+        }
+        SelfContactKeys {
+            new: new.into_iter().collect(),
+            carried,
+        }
+    }
+
+    /// The continuous-test hits of the frame `from → positions`: every vertex–triangle pair
+    /// (`[p, a, b, c]`, flag `true`) and every edge pair (`[p, q, r, s]`, flag `false`) whose
+    /// test returns `Hit` or `Capped`, in scan order (vertex–triangle pairs by vertex then
+    /// triangle, then edge pairs in candidate order). The test runs with `delta = 0` and
+    /// `eps_b = h / 1024` (`h` the self-contact distance, never below `2^-40`), so a pair
+    /// that comes within `eps_b` without crossing is a hit too; `StartsInside` and `Clear`
+    /// are not hits. A pair whose four points do not move (start and end equal bit for bit)
+    /// is never a hit: its test is `Clear` or `StartsInside`
+    /// (`a_pair_with_zero_motion_is_clear_above_delta_and_starts_inside_at_or_below`).
+    fn self_contact_hits(&self, from: &[Vec3Fix]) -> Vec<([usize; 4], bool)> {
+        let n = self.particle_count().min(from.len());
+        let pos = &self.positions;
         let params = ccd::CcdParams {
             delta: Fix128::ZERO,
             eps_b: max2(
@@ -3558,6 +3690,7 @@ impl Cloth {
             max_boxes: 4096,
         };
         let hit = |c: ccd::Ccd| matches!(c, ccd::Ccd::Hit { .. } | ccd::Ccd::Capped { .. });
+        let mut out = Vec::new();
         let tri_swept: Vec<(Vec3Fix, Vec3Fix)> = self
             .triangles
             .iter()
@@ -3580,43 +3713,19 @@ impl Cloth {
                     continue;
                 }
                 let m = |i: usize| [from[i], pos[i]];
-                if !hit(ccd::vertex_face(m(p), m(t[0]), m(t[1]), m(t[2]), &params)) {
-                    continue;
-                }
-                let near = ring(&[t[0], t[1], t[2]]);
-                let quad = [p, t[0], t[1], t[2]];
-                for &a in &vert_tris[p] {
-                    let ta = self.triangles[a];
-                    for &q in &ta {
-                        if q != p {
-                            look([p, q], &[a], &near, quad);
-                        }
-                    }
+                if hit(ccd::vertex_face(m(p), m(t[0]), m(t[1]), m(t[2]), &params)) {
+                    out.push(([p, t[0], t[1], t[2]], true));
                 }
             }
         }
         for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(&from, params.eps_b) {
             let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
             let m = |i: usize| [from[i], pos[i]];
-            if !hit(ccd::edge_edge(m(i0), m(i1), m(j0), m(j1), &params)) {
-                continue;
+            if hit(ccd::edge_edge(m(i0), m(i1), m(j0), m(j1), &params)) {
+                out.push(([i0, i1, j0, j1], false));
             }
-            let quad = [i0, i1, j0, j1];
-            let sides = |a: usize, b: usize| -> Vec<usize> {
-                vert_tris[a]
-                    .iter()
-                    .copied()
-                    .filter(|k| vert_tris[b].contains(k))
-                    .collect()
-            };
-            let (s1, s2) = (sides(i0, i1), sides(j0, j1));
-            look([i0, i1], &s1, &ring(&[j0, j1]), quad);
-            look([j0, j1], &s2, &ring(&[i0, i1]), quad);
         }
-        SelfContactKeys {
-            new: new.into_iter().collect(),
-            carried,
-        }
+        out
     }
 
     /// The keys of every intersecting triangle pair at the pose `pos` (exact static test).
@@ -5669,12 +5778,28 @@ pub(crate) mod zone_probe {
         pub after: Measure,
         /// free (not pinned) particles in the largest zone
         pub max_zone: usize,
+        /// zones (distinct roots holding a free particle) at the end of the call
+        pub zones: usize,
+        /// free particles in frozen zones at the end of the call
+        pub frozen: usize,
     }
 
     std::thread_local! {
         static OFF: Cell<bool> = const { Cell::new(false) };
         static LOG: RefCell<Vec<Fired>> = const { RefCell::new(Vec::new()) };
         static STALLS: Cell<usize> = const { Cell::new(0) };
+        static CROSSING_ONLY: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Measurement arm of rev 18 (c), "Z5 off": the zones take only the hit pairs whose
+    /// trajectory crosses (the sign of the pair's signed volume differs between the frame
+    /// start and the trial positions). The sign is a rounded `Fix128` product, not an exact
+    /// predicate: this arm measures a cost and decides nothing in production.
+    pub(crate) fn crossing_only() -> bool {
+        CROSSING_ONLY.with(Cell::get)
+    }
+    pub(crate) fn set_crossing_only(v: bool) {
+        CROSSING_ONLY.with(|c| c.set(v));
     }
 
     /// A zone call stopped on a round that neither merged nor froze (the frame started
@@ -5699,12 +5824,20 @@ pub(crate) mod zone_probe {
     pub(crate) fn take() -> Vec<Fired> {
         LOG.with(|l| core::mem::take(&mut *l.borrow_mut()))
     }
-    pub(crate) fn record(before: Measure, after: Measure, max_zone: usize) {
+    pub(crate) fn record(
+        before: Measure,
+        after: Measure,
+        max_zone: usize,
+        zones: usize,
+        frozen: usize,
+    ) {
         LOG.with(|l| {
             l.borrow_mut().push(Fired {
                 before,
                 after,
                 max_zone,
+                zones,
+                frozen,
             })
         });
     }
@@ -6349,9 +6482,11 @@ mod tests {
             "自己接触 OFF で粒子が布を素通りしなかった (y = {}) この scene は貫通を試せていない",
             off.positions[0].y.to_f32()
         );
+        // 1 frame で布を丸ごと抜けるので終端の交差 (key) は無い: 貫通は軌跡で 2 通りに数える
+        let (pairs, chords) = off.crossing_premise(&start_off);
         assert!(
-            off.remaining_self_contact_crossings(&start_off) > 0,
-            "自己接触 OFF で貫通が検出されない"
+            pairs > 0 && chords > 0,
+            "自己接触 OFF で貫通が検出されない (pairs {pairs}, chords {chords})"
         );
 
         let (on, start_on) = scene(true);
@@ -7520,10 +7655,17 @@ mod tests {
             half,
             "frame 2 で元の隙間 +1/2 に戻っていない 往復が閉じていない"
         );
+        // 計数は終端の key (交差の線分) なので、元の側へ戻った frame 2 は 0 (戻りは交差を
+        // 解消する移動で、終端に交差を残さない) 戻りそのものは軌跡で見る: ゾーンが組む連続
+        // 判定の組は frame 2 でも非 0 (非 0 を見る経路をここに残す)
         assert_eq!(
             cloth.remaining_self_contact_crossings(&start2),
-            1,
-            "frame 2 を単独で測った時に戻りの交差が数えられていない"
+            0,
+            "frame 2 の終端は元の側なのに交差が数えられた"
+        );
+        assert!(
+            !cloth.zone_pairs(&start2).is_empty(),
+            "frame 2 の戻りを連続判定が見ていない"
         );
 
         // ⚠️ 2 frame を 1 区間として測ると 0 — これが記録したい限界
@@ -8730,6 +8872,45 @@ mod impact_zone_tests {
         );
     }
 
+    /// Item 35 rev 18 (c): what the near-miss zone pairs cost (Z5 on: every hit forms a zone;
+    /// Z5 off: only hit pairs whose trajectory crosses), on the crumple of 20 frames, same
+    /// scene, same frames. Printed per arm: zone calls, zones, free particles frozen and KE
+    /// lost, summed over the frames. Both arms must end every call with no crossing left
+    /// (an arm that leaves one fails outright); the switch line (frozen-particle-frames
+    /// above 1.25x, or KE lost above 1.10x, of Z5 off) is read from the print, not asserted,
+    /// since it chooses the rule rather than checks it.
+    #[test]
+    fn impact_zone_cost_of_near_miss_pairs_on_the_crumple() {
+        let arm = |crossing_only: bool| {
+            zone_probe::set_crossing_only(crossing_only);
+            let ((_, left), fired) = with_zones(true, || crumple(20));
+            zone_probe::set_crossing_only(false);
+            let zones: usize = fired.iter().map(|f| f.zones).sum();
+            let frozen: usize = fired.iter().map(|f| f.frozen).sum();
+            let ke: f64 = fired.iter().map(|f| f.before.0 - f.after.0).sum();
+            eprintln!(
+                "Z5 {}: zone calls {:>3}, zones {zones:>4}, frozen particle-frames {frozen:>4}, \
+                 KE lost {ke:.6e} J, crossings left {left}",
+                if crossing_only { "off" } else { "on " },
+                fired.len()
+            );
+            (left, frozen, ke)
+        };
+        let (left_on, frozen_on, ke_on) = arm(false);
+        let (left_off, frozen_off, ke_off) = arm(true);
+        eprintln!(
+            "Z5 on / off: frozen particle-frames {:.4}, KE lost {:.4} (switch above 1.25 or 1.10)",
+            frozen_on as f64 / frozen_off.max(1) as f64,
+            if ke_off > 0.0 {
+                ke_on / ke_off
+            } else {
+                f64::NAN
+            }
+        );
+        assert_eq!(left_on, 0, "Z5 on leaves a crossing");
+        assert_eq!(left_off, 0, "Z5 off leaves a crossing");
+    }
+
     /// Two separate patches (two squares, two triangles each) driven into each other: patch
     /// A (four particles of 1 kg) at rest at y = 0, patch B (4, 4, 2, 2 kg) a quarter above it,
     /// moving down by 1/2 over the frame at −32 m/s so every vertex of B ends below A. The
@@ -8773,9 +8954,12 @@ mod impact_zone_tests {
                 .fold(Vec3Fix::ZERO, |s, (v, w)| s + *v * (Fix128::ONE / *w))
         };
         let p_before = momentum(&cloth);
+        // the patches pass wholly through each other: the end pose holds no intersection
+        // (no key), the trajectory does (rev 17 Z1); counted by the zones' test and by chords
+        let (pairs, chords) = cloth.crossing_premise(&start);
         assert!(
-            cloth.remaining_self_contact_crossings(&start) > 0,
-            "the patches must cross for the case to test the stage"
+            pairs > 0 && chords > 0,
+            "the patches must cross for the case to test the stage (pairs {pairs}, chords {chords})"
         );
 
         let (_, fired) = with_zones(true, || {
@@ -8902,18 +9086,19 @@ mod impact_zone_tests {
         );
     }
 
-    /// A zone whose own translation the chord test flags is frozen. The chord test compares
-    /// a vertex's frame chord with the triangle at the end of the frame, so a vertex above a
-    /// triangle that moves up with it by more than their gap is reported as a crossing even
-    /// though nothing moved relative to anything. Here patch A (the unit square) rises by
-    /// 3/4 under patch B (a smaller square 1/4 above it, at rest, straddling A's diagonal):
-    /// A's diagonal crosses B's edges, the zone merges them, and the zone's common
-    /// translation `d = 3/8` upward (equal masses: four particles of A moved 3/4, four of B
-    /// none) leaves B's vertices chord-crossing A's translated triangles, which nothing can
-    /// translate away. The zone must stop: its members end where they started, at rest, and
-    /// the frame ends with no crossing.
+    /// A zone's own translation is not a hit, so the zone moves instead of freezing. The
+    /// former chord rule compared a vertex's frame chord with the triangle at the end of the
+    /// frame and flagged a zone's common translation as a crossing, which froze it. The
+    /// continuous test the zones now take (rev 17 Z1) sees relative motion only. Here patch A
+    /// (the unit square) rises by 3/4 through patch B (a smaller square 1/4 above it, at rest,
+    /// straddling A's diagonal), so A passes wholly through B and the end pose holds no
+    /// intersection. The trajectory pairs merge A and B into one zone; its translation, closed
+    /// form with eight particles of 1 kg (four moved 3/4, four did not), is `d = 3/8` upward,
+    /// and its velocity is the mean `(4 · 45) / 8 = 45/2` m/s. After that move A and B keep
+    /// their start offsets bit for bit, no pair moves relative to another, the next round
+    /// finds no hit, and the frame ends with no crossing and the momentum unchanged.
     #[test]
-    fn a_zone_whose_translation_the_chord_test_flags_is_frozen() {
+    fn a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form() {
         let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
         cloth.config.self_collision = true;
         let q = Fix128::from_ratio(1, 4);
@@ -8933,9 +9118,10 @@ mod impact_zone_tests {
             cloth.positions[i] = s0 + rise;
             cloth.velocities[i] = rise * Fix128::from_int(60);
         }
+        let (pairs, chords) = cloth.crossing_premise(&start);
         assert!(
-            !cloth.self_contact_offenders(&start).is_empty(),
-            "the patches must cross for the case to test the stage"
+            pairs > 0 && chords > 0,
+            "the patches must cross for the case to test the stage (pairs {pairs}, chords {chords})"
         );
 
         let (_, fired) = with_zones(true, || {
@@ -8943,19 +9129,26 @@ mod impact_zone_tests {
         });
 
         assert_eq!(fired.len(), 1);
+        let d = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(3, 8), Fix128::ZERO);
+        let v = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(45, 2), Fix128::ZERO);
         for (i, &s0) in start.iter().enumerate() {
             assert_eq!(
-                cloth.positions[i], s0,
-                "particle {i} is not back at its start"
+                cloth.positions[i],
+                s0 + d,
+                "particle {i}: not at start + 3/8"
             );
             assert_eq!(
-                cloth.velocities[i],
-                Vec3Fix::ZERO,
-                "particle {i} is not at rest"
+                cloth.velocities[i], v,
+                "particle {i}: not at the mean velocity"
             );
         }
+        assert!(
+            cloth.zone_pairs(&start).is_empty(),
+            "the moved zone still has a hit"
+        );
         assert_eq!(cloth.remaining_self_contact_crossings(&start), 0);
     }
+
     /// A square patch of four particles (two triangles) at height `y`, corners `(x0, z0)` and
     /// `(x1, z1)` in eighths of a metre, at rest, with inverse masses `inv`; returns the index
     /// of its first particle.
@@ -9025,7 +9218,11 @@ mod impact_zone_tests {
                 p.y = Fix128::from_ratio(1, 4);
             }
         }
-        assert!(cloth.remaining_self_contact_crossings(&start) > 0);
+        let (pairs, chords) = cloth.crossing_premise(&start);
+        assert!(
+            pairs > 0 && chords > 0,
+            "the patches must cross (pairs {pairs}, chords {chords})"
+        );
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9061,7 +9258,11 @@ mod impact_zone_tests {
         for p in start.iter_mut().skip(4) {
             p.y = Fix128::from_ratio(1, 4);
         }
-        assert!(cloth.remaining_self_contact_crossings(&start) > 0);
+        let (pairs, chords) = cloth.crossing_premise(&start);
+        assert!(
+            pairs > 0 && chords > 0,
+            "the patches must cross (pairs {pairs}, chords {chords})"
+        );
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9074,53 +9275,6 @@ mod impact_zone_tests {
             assert_eq!(cloth.positions[i], s0, "particle {i} position");
             assert_eq!(cloth.velocities[i], Vec3Fix::ZERO, "particle {i} velocity");
         }
-    }
-
-    /// The scene of `a_frozen_zone_stays_frozen_when_a_later_round_merges_it` with patch B at
-    /// corners `b` (eighths, y = 1/4) and patch C at corners `[6, 5, 7, 6]` falling from
-    /// `c_start` to −1/2. Asserts what both placements share: C is not an offender of the
-    /// frame as the solver left it, the zones fire once, every particle ends at its start
-    /// and at rest, and no round stalls. Returns the size of the zone.
-    fn frozen_merge_zone(b: [i64; 4], c_start: Fix128) -> usize {
-        let mut cloth = empty_cloth();
-        push_patch(&mut cloth, Fix128::ZERO, [0, 0, 8, 8], [Fix128::ONE; 4]);
-        push_patch(&mut cloth, Fix128::from_ratio(1, 4), b, [Fix128::ONE; 4]);
-        let c = push_patch(&mut cloth, c_start, [6, 5, 7, 6], [Fix128::ONE; 4]);
-        let start = cloth.positions.clone();
-        for i in 0..4 {
-            cloth.positions[i].y = Fix128::from_ratio(3, 4);
-            cloth.velocities[i] = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(45), Fix128::ZERO);
-        }
-        for i in c..c + 4 {
-            cloth.positions[i].y = Fix128::from_ratio(-1, 2);
-            cloth.velocities[i] = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-56), Fix128::ZERO);
-        }
-        // C is not an offender of the frame as the solver left it: only A and B are
-        let first = cloth.self_contact_offenders(&start);
-        assert!(!first.is_empty());
-        assert!(
-            first.iter().all(|set| set.iter().all(|&v| v < c)),
-            "C must not be an offender in round 1"
-        );
-
-        let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
-        });
-
-        assert_eq!(fired.len(), 1);
-        for (i, &s0) in start.iter().enumerate() {
-            assert_eq!(
-                cloth.positions[i], s0,
-                "particle {i} is not back at its start"
-            );
-            assert_eq!(
-                cloth.velocities[i],
-                Vec3Fix::ZERO,
-                "particle {i} is not at rest"
-            );
-        }
-        assert_eq!(zone_probe::take_stalls(), 0);
-        fired[0].max_zone
     }
 
     fn v3(x: (i64, i64), y: (i64, i64), z: (i64, i64)) -> Vec3Fix {
@@ -9446,47 +9600,79 @@ mod impact_zone_tests {
         );
     }
 
-    /// A frozen zone that a later round merges with a moving patch stays frozen. A (the unit
-    /// square, triangles `(0,0) (8,0) (0,8)` and `(8,0) (8,8) (0,8)` in eighths) rises 3/4
-    /// under B at `[2, 3, 4, 5]`, 1/4 above it and at rest; C, inside A's second triangle and
-    /// clear of B, falls from 7/16 to −1/2. Round by round (equal masses):
-    /// 1. the offenders are B's edges crossing A's diagonal `x + z = 8`; the zone is the
-    ///    diagonal's ends (1, 2) and B's 5, 6, 7, moved by the mean `2·(3/4)/5 = 3/10`. C's
-    ///    chord stays below A (at 3/4);
-    /// 2. B's vertices chord-cross A's triangles, which are not wholly in the zone (0 and 3
-    ///    are not members), so the zone grows to A's four and B's three, moved by
-    ///    `4·(3/4)/7 = 3/7`. Over C, A's second triangle is at `3/10 + (9/20)·(x + z − 8)/8`
-    ///    ≥ 3/10 + (9/20)·(3/8) ≈ 0.469 > 7/16, so C's chord still misses it;
-    /// 3. A is flat at 3/7 < 7/16: C's chord crosses it. B's chords cross A's translated
-    ///    triangles inside the zone, so the zone freezes, and in the same round C's
-    ///    vertex-face sets merge C into it with C's vertex as the new root: C is frozen only
-    ///    because the merge carries the flag over (`frozen[a] || frozen[b]`).
-    ///
-    /// Everything ends at its start and at rest; a merge that dropped the flag would move the
-    /// zone by its members' mean displacement. The zone's size: B does not move, so a corner
-    /// of B is in an offender only through an edge of it crossing A's diagonal (round 1) or
-    /// through its own chord after round 1 moved it (round 2); corner (2, 3) does neither —
-    /// `(2,3)–(4,3)` would need x = 5 and `(2,3)–(2,5)` z = 6 to meet the diagonal — so the
-    /// zone is A's 4, B's other 3 and C's 4: eleven (seven without C). The control
-    /// `the_corner_whose_edge_crosses_a_counts_in_the_zone` moves B so that every corner has a
-    /// crossing edge, and the count is twelve.
+    /// A zone that holds a frozen particle is frozen as a whole, also when a later round
+    /// merges a new pair into it (rev 18, Z4 CHANGE 1). Patch A (pinned corner 0) lies at
+    /// y = 0; patch B falls from 1/4 to −1/4 through it; a loose particle C (no triangle)
+    /// falls from 1/2 to 1/8 above B's middle. Over the frame C stays above B (their gap is
+    /// `1/4 + t/8`) and above A, so round 1's pairs are A–B only: their zone holds the pinned
+    /// corner and freezes, B goes back to y = 1/4. Round 2 sees C's fall through the frozen
+    /// B: C joins the frozen zone and is frozen with it, never translated. Round 3 meets no
+    /// moving pair (a pair that does not move is not a hit) and the stage ends. Every free
+    /// particle ends on its frame-start value bit for bit and at rest; the zone is A's three
+    /// free corners, B's four and C: eight.
     #[test]
-    fn a_frozen_zone_stays_frozen_when_a_later_round_merges_it() {
-        let zone = frozen_merge_zone([2, 3, 4, 5], Fix128::from_ratio(7, 16));
-        assert_eq!(zone, 11, "C joined, B's corner (2, 3) did not");
-    }
+    fn a_vertex_that_meets_a_frozen_zone_in_a_later_round_is_frozen_with_it() {
+        let mut cloth = empty_cloth();
+        push_patch(&mut cloth, Fix128::ZERO, [0, 0, 8, 8], [Fix128::ONE; 4]);
+        let b = push_patch(
+            &mut cloth,
+            Fix128::from_ratio(1, 4),
+            [2, 2, 5, 5],
+            [Fix128::ONE; 4],
+        );
+        cloth.inv_masses[0] = Fix128::ZERO;
+        let c = cloth.positions.len();
+        let pc = Vec3Fix::new(
+            Fix128::from_ratio(7, 16),
+            Fix128::from_ratio(1, 2),
+            Fix128::from_ratio(7, 16),
+        );
+        cloth.positions.push(pc);
+        cloth.prev_positions.push(pc);
+        cloth.velocities.push(Vec3Fix::ZERO);
+        cloth.inv_masses.push(Fix128::ONE);
+        let start = cloth.positions.clone();
+        for i in b..b + 4 {
+            cloth.positions[i].y = Fix128::from_ratio(-1, 4);
+            cloth.velocities[i] = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-30), Fix128::ZERO);
+        }
+        cloth.positions[c].y = Fix128::from_ratio(1, 8);
+        cloth.velocities[c] = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-22), Fix128::ZERO);
+        let first = cloth.zone_pairs(&start);
+        assert!(!first.is_empty(), "A and B must meet in round 1");
+        assert!(
+            first.iter().all(|set| !set.contains(&c)),
+            "C must not be a pair in round 1: {first:?}"
+        );
 
-    /// Control for the zone size above: B at `[1, 4, 5, 6]`, still clear of C (x 6..7). A's
-    /// diagonal `x + z = 8` now crosses two opposite edges of B, `(1,4)–(5,4)` at x = 4 and
-    /// `(1,6)–(5,6)` at x = 2 (inside both edges; no corner is on the diagonal: `x + z` is 5,
-    /// 9, 7, 11), so every corner of B is in round 1's zone. The rounds shift with it: round
-    /// 1 moves the six by `2·(3/4)/6 = 1/4`, A's second triangle over C is then at least
-    /// `1/4 + (1/2)·(3/8) = 7/16`, round 2 moves the eight by 3/8, so C starts at 13/32,
-    /// between the two. The zone is A's 4, B's 4 and C's 4: twelve.
-    #[test]
-    fn the_corner_whose_edge_crosses_a_counts_in_the_zone() {
-        let zone = frozen_merge_zone([1, 4, 5, 6], Fix128::from_ratio(13, 32));
-        assert_eq!(zone, 12, "every corner of B joined");
+        let (_, fired) = with_zones(true, || {
+            cloth.resolve_impact_zones(&start);
+        });
+
+        assert_eq!(fired.len(), 1);
+        assert_eq!(
+            fired[0].max_zone, 8,
+            "A's three free corners, B's four and C"
+        );
+        for (i, &s0) in start.iter().enumerate() {
+            // bit for bit: the freeze copies the frame-start value (rev 18, Z4 CHANGE 2)
+            assert!(
+                cloth.positions[i].x.hi == s0.x.hi
+                    && cloth.positions[i].x.lo == s0.x.lo
+                    && cloth.positions[i].y.hi == s0.y.hi
+                    && cloth.positions[i].y.lo == s0.y.lo
+                    && cloth.positions[i].z.hi == s0.z.hi
+                    && cloth.positions[i].z.lo == s0.z.lo,
+                "particle {i} is not on its frame-start bits"
+            );
+            assert_eq!(
+                cloth.velocities[i],
+                Vec3Fix::ZERO,
+                "particle {i} is not at rest"
+            );
+        }
+        assert!(cloth.zone_pairs(&start).is_empty());
+        assert_eq!(zone_probe::take_stalls(), 0);
     }
 
     /// The re-separation after the zones fired: the proximity passes push apart two patches
@@ -9538,7 +9724,7 @@ mod impact_zone_tests {
     }
 
     /// An edge pair that meets and ends exactly touching (gap 0, both edges' closest points
-    /// interior) has not crossed: it is not an offender; one 1/64 further it is. Edge a lies
+    /// interior) has not crossed: it is not an offender, and its meeting is a zone pair. Edge a lies
     /// along x at z = 1/2, y = 0; edge b along z at x = 1/2 moves down from y = 1/4.
     #[test]
     fn an_edge_pair_that_ends_exactly_touching_is_not_an_offender() {
@@ -9579,9 +9765,16 @@ mod impact_zone_tests {
         .expect("the edges meet inside the frame");
         assert_eq!(contact.gap, Fix128::ZERO, "the pair ends exactly touching");
         assert!(touching.self_contact_offenders(&start).is_empty());
+        // the meeting is an impending collision of the trajectory: a zone pair (Harmon's rule)
+        assert!(!touching.zone_pairs(&start).is_empty());
 
+        // One 1/64 further the edges have passed over each other, but the two triangles lie
+        // in parallel planes (y = 0 and y = −1/64) and do not intersect: the end pose holds no
+        // intersection segment, so no offender either (the count is of end-pose keys). The
+        // pass is still a zone pair.
         let (crossed, start) = build(Fix128::from_ratio(-1, 64));
-        assert!(!crossed.self_contact_offenders(&start).is_empty());
+        assert!(crossed.self_contact_offenders(&start).is_empty());
+        assert!(!crossed.zone_pairs(&start).is_empty());
     }
 
     /// The zones' stop on a round that does nothing is never taken: such a round would need
@@ -9610,6 +9803,12 @@ mod impact_zone_tests {
             assert!(
                 cloth.self_contact_offenders(&frames[k].0).is_empty(),
                 "frame {k}: a configuration that does not move has an offender"
+            );
+            // rev 18 Z4: a configuration that does not move has no zone pair either, crossed
+            // or not, so a round whose pairs all sit in frozen zones forms none
+            assert!(
+                cloth.zone_pairs(&frames[k].0).is_empty(),
+                "frame {k}: a configuration that does not move has a zone pair"
             );
         }
         assert!(
@@ -9646,7 +9845,9 @@ mod impact_zone_tests {
         start[4].y = Fix128::from_ratio(1, 4);
         cloth.velocities[4] = v3((0, 1), (-3, 1), (0, 1));
         let driven = cloth.positions.clone();
-        assert!(cloth.self_contact_offenders(&start).contains(&[3, 0, 1, 2]));
+        // the pinned vertex 3 is driven through the pinned triangle: the free particle 4 is
+        // in a hit pair with them, so the zones see the frame (rev 17 Z1)
+        assert!(!cloth.zone_pairs(&start).is_empty());
 
         let (stalls, fired) = with_zones(true, || {
             assert!(cloth.resolve_impact_zones(&start));
@@ -9659,8 +9860,8 @@ mod impact_zone_tests {
         );
         assert!(fired.is_empty(), "a stalled call reports no resolved zone");
         assert!(
-            cloth.self_contact_offenders(&start).contains(&[3, 0, 1, 2]),
-            "the crossing the frame started with is still there"
+            !cloth.zone_pairs(&start).is_empty(),
+            "the driven pinned vertex still moves, so its pair is still a hit"
         );
         assert_eq!(
             cloth.positions[4], start[4],
@@ -10485,47 +10686,46 @@ mod exact_pierce_tests {
         );
     }
 
-    /// The same chord as a cloth's frame: the scan over every triangle and every vertex and
-    /// the grid list the same offenders, here none (with the rounded test the scan listed
-    /// `[3, 0, 1, 2]` and the grid did not).
+    /// The end-pose key scan through the grid finds what a scan over every triangle pair
+    /// finds, one raw unit either side of an edge. Triangle A lies in z = 0 with an edge on
+    /// the x axis; triangle B is vertical in y = `off`, its edge from z = 1/2 to −1/2 at
+    /// x = 1/20 passing one raw unit outside A's x-axis edge (`off = −1`) or inside it
+    /// (`off = +1`), its third vertex at x = 1/20 − 1 so its other edges stay clear of A.
+    /// Outside: no key. Inside: one key, the same for both scans.
     #[test]
-    fn the_full_scan_and_the_grid_list_the_same_offenders_one_raw_unit_off_an_edge() {
+    fn the_grid_and_every_pair_give_the_same_keys_one_raw_unit_off_an_edge() {
         let q = Fix128::from_ratio(1, 4);
-        let off = raw_units(-1);
         let (a, b, c) = (
             Vec3Fix::ZERO,
             Vec3Fix::new(q, Fix128::ZERO, Fix128::ZERO),
             Vec3Fix::new(Fix128::ZERO, q, Fix128::ZERO),
         );
         let x = Fix128::from_ratio(1, 20);
-        let p0 = Vec3Fix::new(x, off, Fix128::from_ratio(1, 2));
-        let p1 = Vec3Fix::new(x, off, Fix128::from_ratio(-1, 2));
-        let start = vec![a, b, c, p0];
-        let mut cloth = Cloth::from_mesh(start.clone(), vec![[0, 1, 2]], Fix128::ONE);
-        cloth.positions[3] = p1;
-        crossing_verify::set(false, true);
-        let full = cloth.self_contact_offenders(&start);
-        crossing_verify::set(false, false);
-        let grid = cloth.self_contact_offenders(&start);
-        assert_eq!(
-            full, grid,
-            "offenders differ between the full scan and the grid"
-        );
-        assert!(full.is_empty(), "{full:?}");
-        // one raw unit inside the edge it is an offender for both
-        cloth.positions[3] = Vec3Fix::new(x, raw_units(1), Fix128::from_ratio(-1, 2));
-        let start_in = vec![
-            a,
-            b,
-            c,
-            Vec3Fix::new(x, raw_units(1), Fix128::from_ratio(1, 2)),
-        ];
-        crossing_verify::set(false, true);
-        let full = cloth.self_contact_offenders(&start_in);
-        crossing_verify::set(false, false);
-        let grid = cloth.self_contact_offenders(&start_in);
-        assert_eq!(full, vec![[3, 0, 1, 2]]);
-        assert_eq!(grid, full);
+        let keys = |off: Fix128| {
+            let half = Fix128::from_ratio(1, 2);
+            let pos = vec![
+                a,
+                b,
+                c,
+                Vec3Fix::new(x, off, half),
+                Vec3Fix::new(x, off, -half),
+                Vec3Fix::new(x - Fix128::ONE, off, half),
+            ];
+            let cloth = Cloth::from_mesh(pos.clone(), vec![[0, 1, 2], [3, 4, 5]], Fix128::ONE);
+            let grid = cloth.static_self_keys(&pos);
+            let mut every = BTreeSet::new();
+            for (ia, &ta) in cloth.triangles.iter().enumerate() {
+                for (ib, &tb) in cloth.triangles.iter().enumerate().skip(ia + 1) {
+                    if let Some(key) = tri_pair_key(&pos, ia, ta, ib, tb) {
+                        every.insert(key);
+                    }
+                }
+            }
+            assert_eq!(grid, every, "keys differ between the grid and every pair");
+            grid.len()
+        };
+        assert_eq!(keys(raw_units(-1)), 0, "one raw unit outside the edge");
+        assert_eq!(keys(raw_units(1)), 1, "one raw unit inside the edge");
     }
 
     /// Chords and triangles on integer coordinates of a few raw units, many of them on or
@@ -10685,11 +10885,11 @@ mod crossing_grid_tests {
 
     /// Two sheets, one at rest and one whose 36 vertices over it fall through it over the
     /// frame (one pierce each), the second sheet's rows in the opposite order so the list
-    /// has to be sorted into triangle order: the chord broad phase of the offender scan and
-    /// of the swept repair finds the pairs of a scan over every triangle and every vertex,
-    /// so both give the same list and the same bits.
+    /// has to be sorted into triangle order: the chord broad phase of the swept repair finds
+    /// the pairs of a scan over every triangle and every vertex, so both give the same bits;
+    /// every pierce is a zone pair, and the end pose of the pass-through holds no key.
     #[test]
-    fn the_chord_grid_gives_the_offenders_and_the_repair_of_the_full_scan() {
+    fn the_chord_grid_gives_the_repair_of_the_full_scan_and_every_pierce_is_a_zone_pair() {
         const RES: usize = 7;
         let mut pos: Vec<Vec3Fix> = Vec::new();
         let mut tris: Vec<[usize; 3]> = Vec::new();
@@ -10755,23 +10955,21 @@ mod crossing_grid_tests {
             "the scene crosses too little to test the scan: {pierces}"
         );
 
-        crossing_verify::set(true, false);
-        let grid = moved.self_contact_offenders(&start);
-        let checked = crossing_verify::checked();
-        crossing_verify::set(false, true);
-        let brute = moved.self_contact_offenders(&start);
-        crossing_verify::set(false, false);
-        assert!(
-            checked >= start.len() as u64,
-            "candidate lists compared: {checked}"
-        );
-        assert!(brute.len() >= pierces, "{} < {pierces}", brute.len());
-        assert_eq!(grid, brute, "offenders");
+        // the zones take the trajectory pairs: every chord pierce is a vertex–triangle hit
+        // (rev 17 Z1); the end pose of a whole pass-through holds no key
+        let pairs = moved.zone_pairs(&start);
+        assert!(pairs.len() >= pierces, "{} < {pierces}", pairs.len());
+        assert_eq!(moved.remaining_self_contact_crossings(&start), 0);
 
         let dt = Fix128::from_ratio(1, 60);
         let (mut g, mut b) = (moved.clone(), moved.clone());
         crossing_verify::set(true, false);
         let inv_g = g.repair_frame_crossings(&start, dt);
+        let checked = crossing_verify::checked();
+        assert!(
+            checked >= start.len() as u64,
+            "candidate lists compared: {checked}"
+        );
         crossing_verify::set(false, true);
         let inv_b = b.repair_frame_crossings(&start, dt);
         crossing_verify::set(false, false);
@@ -11441,3 +11639,11 @@ mod killing_tests;
 )]
 #[path = "cloth_ccd.rs"]
 mod ccd;
+
+// ALLOW-DEAD: the contour energy and its gradient land with their oracle first; the carried-key repair step calls them next
+#[allow(
+    dead_code,
+    reason = "the contour gradient lands with its oracle before the carried-key repair step calls it"
+)]
+#[path = "cloth_contour.rs"]
+mod contour;

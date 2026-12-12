@@ -927,6 +927,45 @@ mod ccd_tests {
         assert!(popped <= 10_000, "boxes popped {popped}");
     }
 
+    /// Item 35 rev 18, Z4 CHANGE 3: a pair with zero motion (start and end equal bit for bit, as a
+    /// frozen zone leaves it) is `Clear` above `delta` and `StartsInside` at or below it, never
+    /// `Hit` and never `Capped`, so a round whose pairs all sit in frozen zones forms no zone.
+    /// The scene keeps the normal component of `F` exact: a flat triangle in `z = 0` with the
+    /// vertex above its interior (vf), and an edge along x in `z = 0` under an edge along y at
+    /// height `d` (ee). The `F` box's z component is then `[d, d]` at every `(t, u, v)`, so the
+    /// boundary at `delta` is decided by the comparison itself, one raw unit either side.
+    #[test]
+    fn a_pair_with_zero_motion_is_clear_above_delta_and_starts_inside_at_or_below() {
+        let delta = q(1, 4);
+        let pr = params(delta);
+        let ulp = Fix128::from_raw(0, 1);
+        let (a, b, c) = (
+            still(v(-128, -128, 0)),
+            still(v(128, -128, 0)),
+            still(v(-128, 128, 0)),
+        );
+        let (e0, e1) = (still(v(-128, -32, 0)), still(v(128, -32, 0)));
+        let cases = [
+            (delta + ulp, Ccd::Clear),
+            (delta, Ccd::StartsInside),
+            (delta - ulp, Ccd::StartsInside),
+        ];
+        let mut compared = 0;
+        for (d, want) in cases {
+            let p = Vec3Fix::new(q(-32, 64), q(-32, 64), d);
+            let got = vertex_face(still(p), a, b, c, &pr);
+            assert_eq!(got, want, "vf at height delta {:+e}", (d - delta).to_f64());
+            let (f0, f1) = (
+                still(Vec3Fix::new(q(-32, 64), q(-128, 64), d)),
+                still(Vec3Fix::new(q(-32, 64), q(128, 64), d)),
+            );
+            let got = edge_edge(e0, e1, f0, f1, &pr);
+            assert_eq!(got, want, "ee at height delta {:+e}", (d - delta).to_f64());
+            compared += 2;
+        }
+        assert_eq!(compared, 6);
+    }
+
     /// Oracle 9 (0d item 17): a pair already within delta at t = 0 is not searched.
     #[test]
     fn a_pair_starting_inside_delta_is_named_and_not_searched() {
