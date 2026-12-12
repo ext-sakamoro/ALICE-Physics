@@ -391,7 +391,7 @@ fn startup(n: i64) {
     let m = fluid.config.particle_mass.to_f64();
     let rho0 = fluid.config.rest_density.to_f64();
     let h2 = h * h;
-    let k = 315.0 / (64.0 * std::f64::consts::PI * h.powi(9));
+    let k = 315.0 / (64.0 * std::f64::consts::PI * (h2 * h2 * h2 * h2 * h));
     let fl: Vec<[f64; 3]> = fluid
         .positions
         .iter()
@@ -410,8 +410,8 @@ fn startup(n: i64) {
             (p[2] / h).floor() as i64,
         )
     };
-    let mut grid: std::collections::HashMap<(i64, i64, i64), Vec<usize>> =
-        std::collections::HashMap::new();
+    let mut grid: std::collections::BTreeMap<(i64, i64, i64), Vec<usize>> =
+        std::collections::BTreeMap::new();
     for (i, p) in fl.iter().chain(bd.iter()).enumerate() {
         grid.entry(cell(p)).or_default().push(i);
     }
@@ -453,11 +453,10 @@ fn startup(n: i64) {
                     if let Some(list) = grid.get(&(cx + dx, cy + dy, cz + dz)) {
                         for &j in list {
                             let q = point(j);
-                            let r2 = (p[0] - q[0]).powi(2)
-                                + (p[1] - q[1]).powi(2)
-                                + (p[2] - q[2]).powi(2);
+                            let d = [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+                            let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                             if r2 < h2 {
-                                rho += m * k * (h2 - r2).powi(3);
+                                rho += m * k * (h2 - r2) * (h2 - r2) * (h2 - r2);
                             }
                         }
                     }
