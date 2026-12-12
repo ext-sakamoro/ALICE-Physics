@@ -99,9 +99,24 @@ fn a_lattice_filling_a_fully_periodic_box_has_one_density() {
 
 #[test]
 fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
-    // the control of the oracle above: without the periodic images the face particles
-    // see half a neighbourhood, so the one-density result is the images' doing
-    let cfg = config();
+    // The control of the oracle above: without the periodic images a corner particle sees
+    // one octant of its neighbourhood, so the one-density result is the images' doing.
+    //
+    // Expected value (derived from the kernel, not measured). Poly6 is
+    // `W(r) = 315 / (64 pi h^9) (h^2 - r^2)^3`; with `h = 2 s` and a lattice offset `n s`
+    // (n an integer vector) the weight is proportional to `(4 - |n|^2)^3` for `|n|^2 < 4`:
+    //   |n|^2 = 0: 1 point, weight 64; 1: 6 points, 27; 2: 12 points, 8; 3: 8 points, 1
+    // full lattice: 64 + 6 x 27 + 12 x 8 + 8 x 1 = 330
+    // corner (the octant with every component >= 0, the particle itself included):
+    //   64 + 3 x 27 + 3 x 8 + 1 x 1 = 170
+    // `lattice_mass` makes the full sum `rho_0`, so the corner has `rho / rho_0 = 170 / 330
+    // = 17 / 33 = 0.515151...` (dimensionless). One iteration and no gravity: the density
+    // is evaluated once, on the unmoved lattice, so the value is exact up to Fix128 rounding
+    // (2^-64 relative per operation, a few hundred operations: far below 1e-12).
+    let cfg = FluidConfig {
+        iterations: 1,
+        ..config()
+    };
     let s = cfg.rest_spacing;
     let mut fluid = Fluid::new(lattice(f(-2, 5), s, 8), cfg);
     fluid.step(f(1, 60));
@@ -111,10 +126,13 @@ fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
         .copied()
         .fold(fluid.densities[0], |a, b| if b < a { b } else { a });
     let ratio = (lo_d / cfg.rest_density).to_f64();
-    println!("smallest density / rho_0 without periodic axes = {ratio:.6}");
+    let expected = 17.0 / 33.0;
+    println!(
+        "smallest density / rho_0 without periodic axes = {ratio:.15}, derived {expected:.15}"
+    );
     assert!(
-        ratio < 0.5,
-        "a corner particle has about 1/8 of the support: {ratio}"
+        (ratio - expected).abs() < 1e-12,
+        "a corner particle sees one octant of the lattice: {ratio}, derived {expected}"
     );
 }
 
@@ -183,13 +201,23 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     let cfg0 = config();
     let s = cfg0.rest_spacing;
     let lo = Fix128::ZERO;
-    let l = s * Fix128::from_int(16);
+    // 32 s = 3.2 m: half the period (1.6 m) exceeds the 0.858 m travel, so a displacement
+    // unwraps uniquely
+    let l = s * Fix128::from_int(32);
     let cfg = FluidConfig {
         periodic: [axis(lo, lo + l), None, None],
         ..cfg0
     };
-    // a 4x4x4 block, laid out 10 % wide so it moves, once centred in the period and once
-    // shifted by half the period, so it straddles the seam
+    // a 4x4x4 block, laid out 10 % wide and moving at u = 2 m/s along x, once centred in
+    // the period and once shifted by half the period, so it straddles the seam and then
+    // travels through it.
+    //
+    // Precondition (derived): the density correction, XSPH and cohesion act in pairs, so
+    // they leave the mean velocity unchanged; frame damping keeps 0.99 per frame. The mean
+    // x displacement over 30 frames of 1/60 s is then at least
+    // u dt sum_{f=1}^{30} 0.99^f = 2 / 60 x 0.99 (1 - 0.99^30) / 0.01 = 0.858 m.
+    // Vorticity confinement (eps_v = 0.001) is the only term outside that sum; the
+    // precondition asks for 0.5 m (5 s), which leaves 0.358 m to it.
     let wide = s * f(11, 10);
     let block = |x0: Fix128| {
         let mut out = Vec::new();
@@ -208,29 +236,45 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     };
     let x_mid = l / Fix128::from_int(2) - wide * f(3, 2);
     let shift = l / Fix128::from_int(2);
+    let u = Vec3Fix::new(Fix128::from_int(2), Fix128::ZERO, Fix128::ZERO);
     let mut away = Fluid::new(block(x_mid), cfg);
     let mut across = Fluid::new(block(x_mid + shift), cfg);
+    for v in away
+        .velocities
+        .iter_mut()
+        .chain(across.velocities.iter_mut())
+    {
+        *v = u;
+    }
     for _ in 0..30 {
         away.step(f(1, 60));
         across.step(f(1, 60));
     }
+    // `away` is periodic too; it may cross the seam late, so unwrap its displacement into
+    // (-l/2, l/2] before averaging
+    let half_l = l / Fix128::from_int(2);
     let mut moved = Fix128::ZERO;
     let mut differing = 0;
     for (i, (p, q)) in away.positions.iter().zip(&across.positions).enumerate() {
         let start = block(x_mid)[i];
-        moved = moved + (p.x - start.x).abs() + (p.y - start.y).abs();
+        let mut dx = p.x - start.x;
+        if dx < -half_l {
+            dx = dx + l;
+        }
+        moved = moved + dx;
         let expect = wrap(p.x + shift, lo, l);
         if q.x != expect || q.y != p.y || q.z != p.z {
             differing += 1;
         }
     }
+    let mean = moved / Fix128::from_int(away.positions.len() as i64);
     println!(
-        "total movement {:.6} m, particles that differ: {differing}",
-        moved.to_f64()
+        "mean x displacement {:.6} m (at least 0.5 m required, 0.858 m without vorticity), particles that differ: {differing}",
+        mean.to_f64()
     );
     assert!(
-        moved > s,
-        "the scene must move for the comparison to mean something"
+        mean >= f(1, 2),
+        "the block must travel 0.5 m for the comparison to mean something: {mean:?}"
     );
     assert_eq!(differing, 0, "the seam must be invisible");
 }
