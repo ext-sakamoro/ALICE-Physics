@@ -2549,6 +2549,26 @@ fn the_crumple_put_at_rest_mid_run_ends_every_later_frame_unpierced() {
         moved > 0,
         "the free particles are still at rest at the settle frame"
     );
+    // the settle starts from a contacting pose: free edge pairs within twice the contact
+    // thickness (the truth counter of this file, not the solver's own)
+    let near = edge_edge_separation(
+        &cloth.positions,
+        &cloth.triangles,
+        default_radius() * Fix128::from_int(2),
+        &crumple_pinned,
+        true,
+    );
+    eprintln!(
+        "settle frame {SETTLE}: moved {moved}, free pairs within 2r {} of {}, capped calls {}",
+        near.violations,
+        near.population,
+        cloth.self_contact_stats().capped_calls
+    );
+    assert!(near.population > 0, "no free edge pair was compared");
+    assert!(
+        near.violations > 0,
+        "the pose at the settle frame has no free pair in contact"
+    );
     assert!(cloth.settle_to_rest());
     assert_eq!(
         strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned).total(),
