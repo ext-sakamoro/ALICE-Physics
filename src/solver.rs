@@ -9884,7 +9884,10 @@ impl PhysicsWorld {
 
     /// The version [`Self::serialize_state`] writes when no cloth holds a particle
     /// written between steps: the v8 list would be all empty, so the blob is the v7
-    /// format byte for byte (v7 and v8 differ only in that list). Both are read.
+    /// format byte for byte (v7 and v8 differ only in that list). Both are read. The
+    /// version names the content: the writer says 8 only when a particle was written
+    /// between steps, and must not be changed to always write 8 (the bytes and the
+    /// checksum of a world with nothing written would change).
     pub const STATE_VERSION_WITHOUT_WRITES: u16 = 7;
 
     /// The format version of a rollback state blob ([`Self::serialize_state`]), read
