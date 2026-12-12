@@ -612,6 +612,69 @@ fn a_released_body_comes_back_to_rest_and_is_put_exactly_there() {
     assert!(s > 40, "settled too soon, at step {s}");
 }
 
+/// The bodies at the end of playing `top` on three sheets (what `replay` plays, with the bodies kept)
+fn end_bodies(top: &InputLog<Touch>) -> TouchBodies {
+    let mut p = LayeredPlayback::new(sheets(3), &hand(), Vec::new(), config(STEPS, BUDGET))
+        .expect("playback");
+    let entries = top.entries();
+    let mut next = 0;
+    while p.step_now() < STEPS {
+        let step = p.step_now();
+        while next < entries.len() && entries[next].0 <= step {
+            p.touch(&entries[next].1).expect("touch");
+            next += 1;
+        }
+        p.advance().expect("step");
+    }
+    p.finish().1
+}
+
+/// Two drag histories that end at the same rest step on in the same bits: from each end,
+/// 30 steps of every body with no writes give equal positions, previous positions and
+/// state digests (oracle: a body put at rest by a reset carries nothing of how it got
+/// there; measured before the reset was made to leave nothing pending, the positions
+/// were already equal and only the digest differed)
+#[test]
+fn two_histories_at_the_same_rest_step_on_in_the_same_bits() {
+    let a = end_bodies(&log(&[
+        (5, grab_at(1, 0, 0)),
+        (20, Touch::drag(at(1, 20, 0))),
+        (40, Touch::Release),
+    ]));
+    let b = end_bodies(&log(&[
+        (5, grab_at(1, 0, 0)),
+        (20, Touch::drag(at(1, 0, 20))),
+        (40, Touch::Release),
+    ]));
+    for i in 0..3 {
+        let mut ca = a.cloth(i).expect("a").clone();
+        let mut cb = b.cloth(i).expect("b").clone();
+        assert_eq!(ca.state_digest(), cb.state_digest(), "body {i} at the end");
+        for k in 0..30 {
+            ca.step(Fix128::from_ratio(1, 60));
+            cb.step(Fix128::from_ratio(1, 60));
+            assert_eq!(ca.positions, cb.positions, "body {i} step {k}");
+            assert_eq!(ca.prev_positions, cb.prev_positions, "body {i} step {k}");
+            assert_eq!(ca.state_digest(), cb.state_digest(), "body {i} step {k}");
+        }
+    }
+}
+
+/// A body put at rest once is counted once per particle: 5 × 5 = 25 for the dragged
+/// sheet, 0 for the two never touched (oracle: the particle count of `sheets`)
+#[test]
+fn a_settle_counts_every_particle_of_the_body_it_puts_at_rest() {
+    let b = end_bodies(&log(&[
+        (5, grab_at(1, 0, 0)),
+        (20, Touch::drag(at(1, 20, 0))),
+        (40, Touch::Release),
+    ]));
+    assert!(b.active().is_empty(), "every body at rest at the end");
+    let count = |i: usize| b.cloth(i).expect("body").self_contact_stats().settle_writes;
+    assert_eq!(count(1), (RES * RES) as u64);
+    assert_eq!((count(0), count(2)), (0, 0));
+}
+
 /// Two logs that differ in the middle and both end at rest: the same last frame, different histories
 #[test]
 fn the_history_digest_tells_apart_two_logs_that_end_at_the_same_rest() {

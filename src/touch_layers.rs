@@ -221,14 +221,13 @@ impl TouchBodies {
         (0..self.hands.len()).any(|h| self.held_by(h) == Some(b))
     }
 
-    /// Put body `b` exactly at rest and stop stepping it
+    /// Put body `b` exactly at rest ([`Cloth::settle_to_rest`], a reset that leaves nothing
+    /// pending) and stop stepping it. A body whose rest shape no longer matches its
+    /// particles (its fields were changed after [`Self::new`]) is not settled and keeps moving.
     fn settle(&mut self, b: usize) {
-        let cloth = &mut self.cloths[b];
-        let rest = cloth.rest_positions().to_vec();
-        cloth.positions.clone_from(&rest);
-        cloth.prev_positions = rest;
-        cloth.velocities.iter_mut().for_each(|v| *v = Vec3Fix::ZERO);
-        self.active.retain(|&a| a != b);
+        if self.cloths[b].settle_to_rest() {
+            self.active.retain(|&a| a != b);
+        }
     }
 
     /// One touch by hand `layer`, given before the step. A grab first lets go of what the hand held; a grab of a

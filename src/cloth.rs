@@ -324,6 +324,9 @@ pub struct SelfContactStats {
     pub raw_free_jumps: u64,
     /// Calls of [`Cloth::teleport_pins`] (pinned particles moved without a swept path).
     pub pin_teleports: u64,
+    /// Particles put at rest by [`Cloth::settle_to_rest`] (every particle of the cloth,
+    /// once per call that settled it). A reset is not swept: the next step starts there.
+    pub settle_writes: u64,
 }
 
 /// Cloth simulation
@@ -1600,6 +1603,29 @@ impl Cloth {
             self.pin_frame_end[i] = at;
         }
         self.self_contact_stats.pin_teleports += 1;
+    }
+
+    /// Put every particle exactly at its rest position with zero velocity, as a reset: the
+    /// next step starts there (no path is swept to it) and nothing is left pending. A
+    /// pinned particle is moved to its rest position too and stays pinned there (its
+    /// inverse mass is unchanged). Each particle written is counted in
+    /// [`SelfContactStats::settle_writes`]. Returns `false`, writing nothing, when the
+    /// cloth has no rest shape of one position per particle.
+    #[must_use]
+    pub fn settle_to_rest(&mut self) -> bool {
+        let n = self.particle_count();
+        if self.rest_positions.len() != n
+            || self.prev_positions.len() != n
+            || self.velocities.len() != n
+        {
+            return false;
+        }
+        self.positions.clone_from(&self.rest_positions);
+        self.prev_positions.clone_from(&self.rest_positions);
+        self.velocities.iter_mut().for_each(|v| *v = Vec3Fix::ZERO);
+        self.pin_frame_end.clone_from(&self.rest_positions);
+        self.self_contact_stats.settle_writes += n as u64;
+        true
     }
 
     /// The particles written between steps: index and the end of the last step, for each
@@ -11100,6 +11126,7 @@ mod separation_stage_tests {
             clipped_corrections: 0,
             raw_free_jumps: 0,
             pin_teleports: 0,
+            settle_writes: 0,
         };
         assert_eq!(first, capped, "after the capped call");
         // the separated stack converges within the budget: only the call is counted
@@ -12380,5 +12407,71 @@ mod pin_path_tests {
             bad.is_empty(),
             "frames crossing on the path or refused: {bad:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod settle_tests {
+    use super::*;
+
+    fn sheet() -> Cloth {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::ONE,
+            Fix128::ONE,
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        c.config.gravity = Vec3Fix::ZERO;
+        c.set_rest_tether(Fix128::ONE, Fix128::ZERO);
+        c
+    }
+
+    /// The reset contract (oracle: the doc of `settle_to_rest`): every particle, pinned
+    /// ones included, at its rest position with zero velocity, nothing pending, all 9
+    /// particles of the 3 × 3 sheet counted once; the pinned particle keeps its pin and
+    /// stays at rest through the next step (no path is swept, no jump is counted).
+    #[test]
+    fn settle_to_rest_puts_every_particle_at_rest_with_nothing_pending() {
+        let mut c = sheet();
+        c.pin(0);
+        let rest = c.rest_positions().to_vec();
+        let off = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 10), Fix128::ZERO);
+        for p in &mut c.positions {
+            *p = *p + off;
+        }
+        c.velocities[4] = off;
+        assert_eq!(c.pending_writes().len(), 9, "every particle written");
+        assert!(c.settle_to_rest());
+        assert_eq!(c.positions, rest);
+        assert_eq!(c.prev_positions, rest);
+        assert!(c.velocities.iter().all(|v| *v == Vec3Fix::ZERO));
+        assert!(c.pending_writes().is_empty(), "nothing left pending");
+        assert_eq!(c.self_contact_stats().settle_writes, 9);
+        assert!(c.inv_masses[0].is_zero(), "the pin is kept");
+        c.step(Fix128::from_ratio(1, 60));
+        assert_eq!(c.positions[0], rest[0], "the pinned particle stays at rest");
+        let st = c.self_contact_stats();
+        assert_eq!((st.raw_free_jumps, st.pin_teleports), (0, 0));
+        assert!(c.settle_to_rest());
+        assert_eq!(c.self_contact_stats().settle_writes, 18, "counted per call");
+    }
+
+    /// A cloth with no rest shape is not settled: nothing is written or counted.
+    #[test]
+    fn settle_to_rest_without_a_rest_shape_writes_nothing() {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::ONE,
+            Fix128::ONE,
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        let before = c.positions.clone();
+        assert!(!c.settle_to_rest());
+        assert_eq!(c.positions, before);
+        assert_eq!(c.self_contact_stats().settle_writes, 0);
     }
 }
