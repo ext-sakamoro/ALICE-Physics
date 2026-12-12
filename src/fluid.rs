@@ -2036,6 +2036,50 @@ mod periodic_tests {
     }
 
     #[test]
+    fn wrapping_acts_on_every_periodic_axis_each_with_its_own_range() {
+        // x in [0, 1), y in [0, 2), z in [-1, 1): each coordinate outside its range comes
+        // back by a whole number of its own period (expected values by hand); with x open
+        // and only y, z periodic, x is left alone and y, z still wrap
+        let all = FluidConfig {
+            periodic: [
+                PeriodicAxis::new(Fix128::ZERO, Fix128::ONE),
+                PeriodicAxis::new(Fix128::ZERO, Fix128::from_int(2)),
+                PeriodicAxis::new(-Fix128::ONE, Fix128::ONE),
+            ],
+            ..FluidConfig::default()
+        };
+        let mut fluid = Fluid::new(
+            vec![
+                Vec3Fix::new(r(5, 4), r(-1, 2), r(3, 2)), // -> (1/4, 3/2, -1/2)
+                Vec3Fix::new(r(-1, 4), r(5, 2), r(-3, 2)), // -> (3/4, 1/2, 1/2)
+            ],
+            all,
+        );
+        fluid.wrap_periodic();
+        assert_eq!(
+            fluid.positions,
+            vec![
+                Vec3Fix::new(r(1, 4), r(3, 2), r(-1, 2)),
+                Vec3Fix::new(r(3, 4), r(1, 2), r(1, 2)),
+            ]
+        );
+        assert_eq!(fluid.positions, fluid.predicted);
+
+        let yz = FluidConfig {
+            periodic: [None, all.periodic[1], all.periodic[2]],
+            ..FluidConfig::default()
+        };
+        let mut fluid = Fluid::new(vec![Vec3Fix::new(r(5, 4), r(9, 2), r(5, 2))], yz);
+        fluid.wrap_periodic();
+        // x stays 5/4; y 9/2 - 2 * 2 = 1/2; z 5/2 - 2 * 2 = 1/2
+        assert_eq!(
+            fluid.positions,
+            vec![Vec3Fix::new(r(5, 4), r(1, 2), r(1, 2))]
+        );
+        assert_eq!(fluid.positions, fluid.predicted);
+    }
+
+    #[test]
     fn a_particle_at_a_corner_of_three_periodic_axes_has_seven_images_at_whole_periods() {
         // h = 1/5 (default), range [0, 1) on all three axes: at c = 1/16 each axis has the
         // shifts {0, +1} (1/16 + 1 < 1 + 1/5, 1/16 - 1 < -1/5), so 2^3 - 1 = 7 images; a
