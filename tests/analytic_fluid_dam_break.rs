@@ -1,0 +1,205 @@
+//! Dam break against measured data: SPHERIC benchmark Test 2.
+//!
+//! # Reference (measured, not computed by this crate)
+//!
+//! K. M. T. Kleefsman, G. Fekken, A. E. P. Veldman, B. Iwanowski and B. Buchner, "A
+//! volume-of-fluid based simulation method for wave impact problems", J. Comput. Phys.
+//! 206 (2005) 363-393: the MARIN dam break with a box on the tank floor, published as
+//! SPHERIC Test 2 (R. Issa and D. Violeau, "Test-case 2: 3D dambreaking", release 1.1,
+//! March 2006), <https://spheric-sph.org/tests/test-02>, archive `SPHERIC_Test2.zip`:
+//!
+//! - geometry: `test_case_2_v1p1.pdf` p. 4, Fig. 6 (side and top views, metres) and Fig. 7
+//!   (the box): tank 3.22 x 1 x 1, water 1.228 long x 1 wide x 0.55 high at the right end,
+//!   box 0.161 long x 0.403 wide x 0.161 high, its far side 0.744 from the left wall, 0.295
+//!   from each side wall; probe H4 in the reservoir, 2.638 from the left wall (0.496 x 3 +
+//!   1.150, Fig. 6 top view), mid-width
+//! - water: density 1000 kg/m^3 (p. 7, Table 4)
+//! - data: `test_case_2_exp_data.xls` (sha256
+//!   `8126f8c8f6effb9e8bfb245a2d098186e9ebee2ef6e75fcb1b3166af17883d8c`), sheet
+//!   `Experimental_data`, column `H4 (m)` against `Time (s)`, sampled about every 1 ms;
+//!   the points below are the rows nearest to t = 0.25, 0.50, ..., 2.50 s (row number in
+//!   the comment), values copied as printed by the spreadsheet. Before 0.25 s the gate is
+//!   still opening; after about 2.7 s the wave reflected from the left wall returns to the
+//!   reservoir (the H4 record rises again), so the window is 0.25-2.50 s.
+//!
+//! # Gate
+//!
+//! The same scene at two resolutions, `s = 0.55 / 11` and `s = 0.55 / 22` (kernel radius
+//! `2 s`): at every sample time the fine run's error is not larger than the coarse run's
+//! (convergence direction, both printed), and the fine run is within `0.1 x 0.55 m` of the
+//! measurement. The probe reads the water height on the vertical line through H4 as the
+//! highest fluid particle centre within `s` of the line (horizontally) plus `s / 2`.
+//!
+//! Author: Moroya Sakamoto
+
+use alice_physics::fluid::{Fluid, FluidConfig};
+use alice_physics::math::{Fix128, Vec3Fix};
+
+/// `(t, H4)` in (s, m) from `test_case_2_exp_data.xls`, column `H4 (m)`
+const H4_MEASURED: [(f64, f64); 10] = [
+    (0.250_010_095_006_052_4, 0.500_333_333_333_333_3), // row 251
+    (0.500_024_079_948_228_3, 0.426_133_333_333_333_36), // row 501
+    (0.750_012_245_001_429_7, 0.347_400_000_000_000_04), // row 751
+    (1.000_026_229_943_605_6, 0.278_866_666_666_666_65), // row 1001
+    (1.250_014_394_996_807, 0.223_066_666_666_666_66),  // row 1251
+    (1.500_028_379_938_983_7, 0.181_933_333_333_333_34), // row 1501
+    (1.750_042_364_881_159_6, 0.153_066_666_666_666_66), // row 1751
+    (2.000_030_529_934_361, 0.129_533_333_333_333_33),  // row 2001
+    (2.250_018_694_987_562_5, 0.115_266_666_666_666_67), // row 2251
+    (2.500_032_679_929_738_3, 0.103_799_999_999_999_99), // row 2501
+];
+
+/// Water depth behind the gate (m)
+const DEPTH: f64 = 0.55;
+
+fn fx(v: f64) -> Fix128 {
+    Fix128::from_f64(v)
+}
+
+/// The scene at `n` particle layers over the water depth: the fluid, its probe position
+/// (x, z) and the substep count used
+fn scene(n: i64) -> (Fluid, Fix128, Fix128) {
+    let s = fx(DEPTH) / Fix128::from_int(n);
+    let h = s + s;
+    let rho0 = Fix128::from_int(1000);
+    let config = FluidConfig {
+        kernel_radius: h,
+        rest_spacing: s,
+        particle_mass: FluidConfig::lattice_mass(rho0, h, s),
+        gravity: Vec3Fix::new(Fix128::ZERO, -Fix128::from_ratio(981, 100), Fix128::ZERO),
+        // a frame of 1/60 s; substeps grow with the resolution so a particle crosses at
+        // most about 0.8 s per substep at the 2 sqrt(g H) front speed
+        substeps: (2 * n / 11) as usize,
+        ..FluidConfig::default()
+    };
+    // the tank is centred on the origin in x and z (the neighbour grid is centred there)
+    let (len, width, height) = (fx(3.22), Fix128::ONE, Fix128::ONE);
+    let x0 = -len / Fix128::from_int(2);
+    let z0 = -width / Fix128::from_int(2);
+    let half = s / Fix128::from_int(2);
+    let count = |extent: Fix128| -> i64 {
+        let mut k = 0;
+        while s * Fix128::from_int(k + 1) <= extent {
+            k += 1;
+        }
+        k
+    };
+
+    // the water: a lattice against the right wall and the floor
+    let (nx, ny, nz) = (count(fx(1.228)), n, count(width));
+    let right = x0 + len;
+    let mut positions = Vec::new();
+    for k in 0..nz {
+        for j in 0..ny {
+            for i in 0..nx {
+                positions.push(Vec3Fix::new(
+                    right - half - s * Fix128::from_int(i),
+                    half + s * Fix128::from_int(j),
+                    z0 + half + s * Fix128::from_int(k),
+                ));
+            }
+        }
+    }
+
+    // the tank (two layers of boundary particles) and the box, filled with them
+    let mut boundary = Fluid::box_boundary(
+        Vec3Fix::new(x0, Fix128::ZERO, z0),
+        Vec3Fix::new(x0 + len, height, z0 + width),
+        s,
+        2,
+    );
+    let box_hi_x = x0 + fx(0.744);
+    let box_lo_x = box_hi_x - fx(0.161);
+    let box_lo_z = z0 + fx(0.295);
+    let box_hi_z = z0 + width - fx(0.295);
+    let box_hi_y = fx(0.161);
+    let mut x = box_lo_x + half;
+    while x < box_hi_x {
+        let mut y = half;
+        while y < box_hi_y {
+            let mut z = box_lo_z + half;
+            while z < box_hi_z {
+                boundary.push(Vec3Fix::new(x, y, z));
+                z = z + s;
+            }
+            y = y + s;
+        }
+        x = x + s;
+    }
+
+    let fluid = Fluid::new(positions, config).with_boundary(boundary);
+    (fluid, x0 + fx(2.638), Fix128::ZERO)
+}
+
+/// Water height at the probe line: the highest centre within `s` (horizontally) plus `s/2`
+fn probe_height(fluid: &Fluid, px: Fix128, pz: Fix128) -> f64 {
+    let s = fluid.config.rest_spacing;
+    let s_sq = s * s;
+    let mut top: Option<Fix128> = None;
+    for p in &fluid.positions {
+        let dx = p.x - px;
+        let dz = p.z - pz;
+        if dx * dx + dz * dz <= s_sq && top.map_or(true, |t| p.y > t) {
+            top = Some(p.y);
+        }
+    }
+    top.map_or(0.0, |t| (t + s / Fix128::from_int(2)).to_f64())
+}
+
+/// H4 at the sample times for `n` layers (frames of 1/60 s, 15 frames per 0.25 s)
+fn run(n: i64) -> Vec<f64> {
+    let started = std::time::Instant::now();
+    let (mut fluid, px, pz) = scene(n);
+    let dt = Fix128::from_ratio(1, 60);
+    println!(
+        "n = {n}: {} fluid, {} boundary particles, {} substeps",
+        fluid.particle_count(),
+        fluid.boundary.len(),
+        fluid.config.substeps
+    );
+    let mut out = Vec::new();
+    for k in 1..=H4_MEASURED.len() {
+        for _ in 0..15 {
+            fluid.step(dt);
+        }
+        let h = probe_height(&fluid, px, pz);
+        println!("n = {n}: t = {:.2} s, H4 = {h:.4} m", k as f64 * 0.25);
+        out.push(h);
+    }
+    println!(
+        "n = {n}: wall time {:.1} s",
+        started.elapsed().as_secs_f64()
+    );
+    out
+}
+
+#[test]
+#[ignore = "runtime: two resolutions of a 3D dam break (about 5k and 40k particles), run on the weekly ignored job"]
+fn reservoir_height_follows_the_measured_dam_break_and_converges() {
+    let coarse = run(11);
+    let fine = run(22);
+    let mut worse = 0;
+    let mut outside = 0;
+    for (k, (t, h_exp)) in H4_MEASURED.iter().enumerate() {
+        let e_c = coarse[k] - h_exp;
+        let e_f = fine[k] - h_exp;
+        println!(
+            "t = {t:.3} s: measured {h_exp:.4}, coarse {:.4} ({e_c:+.4}), fine {:.4} ({e_f:+.4})",
+            coarse[k], fine[k]
+        );
+        if e_f.abs() > e_c.abs() {
+            worse += 1;
+        }
+        if e_f.abs() > 0.1 * DEPTH {
+            outside += 1;
+        }
+    }
+    assert_eq!(
+        worse, 0,
+        "the fine run must not be further from the data than the coarse run"
+    );
+    assert_eq!(
+        outside, 0,
+        "the fine run must stay within 0.1 x 0.55 m of the data"
+    );
+}
