@@ -9882,6 +9882,11 @@ impl PhysicsWorld {
     /// 既存の v1→v2 bump と同じ方針)
     pub const STATE_VERSION: u16 = 8;
 
+    /// The version [`Self::serialize_state`] writes when no cloth holds a particle
+    /// written between steps: the v8 list would be all empty, so the blob is the v7
+    /// format byte for byte (v7 and v8 differ only in that list). Both are read.
+    pub const STATE_VERSION_WITHOUT_WRITES: u16 = 7;
+
     /// The format version of a rollback state blob ([`Self::serialize_state`]), read
     /// from its header, or `None` when `data` is shorter than the header or does not
     /// begin with [`Self::STATE_MAGIC`]. A blob whose version is not
@@ -9938,7 +9943,13 @@ impl PhysicsWorld {
 
         // Header: magic + version + reserved
         data.extend_from_slice(&Self::STATE_MAGIC);
-        data.extend_from_slice(&Self::STATE_VERSION.to_le_bytes());
+        let with_writes = self.cloths.iter().any(|c| !c.pending_writes().is_empty());
+        let version = if with_writes {
+            Self::STATE_VERSION
+        } else {
+            Self::STATE_VERSION_WITHOUT_WRITES
+        };
+        data.extend_from_slice(&version.to_le_bytes());
         data.extend_from_slice(&0u16.to_le_bytes());
 
         // Body count
@@ -10021,7 +10032,7 @@ impl PhysicsWorld {
         // cloths (v5): their motion state; the structure is checked by hash
         data.extend_from_slice(&(self.cloths.len() as u32).to_le_bytes());
         for b in &self.cloths {
-            b.write_rollback(&mut data);
+            b.write_rollback(&mut data, with_writes);
         }
         data.extend_from_slice(&self.next_grab_id.to_le_bytes());
         // the memory a step reads from the step before (v6)
@@ -10404,9 +10415,11 @@ impl PhysicsWorld {
         // ⚠️ magic / version を検査しないと **旧 blob (先頭が body 数) を
         // 新 format として誤って解釈する** 不一致は明示的に拒否する
         // (短い blob・magic 違いは `state_version` が `None`)
-        if Self::state_version(data) != Some(Self::STATE_VERSION) {
-            return false;
-        }
+        let with_writes = match Self::state_version(data) {
+            Some(Self::STATE_VERSION) => true,
+            Some(Self::STATE_VERSION_WITHOUT_WRITES) => false,
+            _ => return false,
+        };
         // ⚠️ reserved も検査する — 検査しないと **blob の中に silent に
         // 無視される byte が残り**、「1 byte でも壊れたらどれかの field に
         // 反映される」という不変条件に穴が空く (将来 flag に使う時は
@@ -10455,7 +10468,7 @@ impl PhysicsWorld {
         // cloths (v5): checked before any byte is written, written after the
         // rigid bodies; a blob of other cloths (count, particles, structure)
         // is refused with the world unchanged, and so is a byte after them
-        let Some(memory_at) = self.read_cloth_rollback(data, soft_at, false) else {
+        let Some(memory_at) = self.read_cloth_rollback(data, soft_at, false, with_writes) else {
             return false;
         };
         // the step memory (v6), which ends the blob exactly: checked here, written last
@@ -10583,7 +10596,7 @@ impl PhysicsWorld {
         // step で全 body を park し直させ、挿入時の述語をもう一度通す
         self.park_generation = self.park_generation.wrapping_add(1);
 
-        self.read_cloth_rollback(data, soft_at, true)
+        self.read_cloth_rollback(data, soft_at, true, with_writes)
             .expect("checked before the rigid bodies were written");
         self.apply_step_memory(memory);
         true
@@ -10593,13 +10606,19 @@ impl PhysicsWorld {
     /// [`Self::serialize_state`]); with `apply` false only check it.
     /// The cloths' section of a rollback blob at `offset`: checked (and with `apply`,
     /// written). Returns where the section ends.
-    fn read_cloth_rollback(&mut self, data: &[u8], offset: usize, apply: bool) -> Option<usize> {
+    fn read_cloth_rollback(
+        &mut self,
+        data: &[u8],
+        offset: usize,
+        apply: bool,
+        with_writes: bool,
+    ) -> Option<usize> {
         let mut cur = crate::cloth::Cursor::new(data, offset);
         if usize::try_from(cur.u32()?).ok()? != self.cloths.len() {
             return None;
         }
         for b in &mut self.cloths {
-            b.read_rollback(&mut cur, apply)?;
+            b.read_rollback(&mut cur, apply, with_writes)?;
         }
         let next = cur.u32()?;
         if apply {

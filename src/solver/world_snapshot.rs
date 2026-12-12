@@ -2064,6 +2064,11 @@ impl PhysicsWorld {
     /// a write saved between steps is taken as already done (not swept).
     pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
+    /// The version [`Self::snapshot_world`] writes when no cloth holds a particle
+    /// written between steps: no cloth sets bit 2, so the blob is the version 11 format
+    /// byte for byte. Both are read.
+    pub const WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES: u16 = 11;
+
     /// Write every piece of state [`Self::step`] reads into one versioned blob
     /// with a checksum.
     ///
@@ -2198,7 +2203,12 @@ impl PhysicsWorld {
         let locks = self.axis_locks_in_use();
         let mut w = W(Vec::new());
         w.0.extend_from_slice(&Self::WORLD_SNAPSHOT_MAGIC);
-        w.u16(Self::WORLD_SNAPSHOT_VERSION);
+        let with_writes = self.cloths.iter().any(|c| !c.pending_writes().is_empty());
+        w.u16(if with_writes {
+            Self::WORLD_SNAPSHOT_VERSION
+        } else {
+            Self::WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES
+        });
         w.u16(0);
         w.u64(0); // payload length, patched below
         w.0.extend_from_slice(&PHYSICS_SEMANTICS_ID);
@@ -5133,6 +5143,26 @@ mod tests {
         );
     }
 
+    /// The writers name the format by what they hold: the world snapshot says 12 and the
+    /// rollback state 8 only when a cloth holds a particle written between steps, and
+    /// otherwise 11 and 7, whose bytes are the formats before the list (the written
+    /// world restores its list from both; the teleported twin holds none).
+    #[test]
+    fn the_writers_say_the_later_version_only_with_a_written_particle() {
+        let (w, tele) = pin_written_worlds();
+        let (ws, ts) = (w.snapshot_world(), tele.snapshot_world());
+        assert_eq!(&ws[4..6], &12u16.to_le_bytes());
+        assert_eq!(&ts[4..6], &11u16.to_le_bytes());
+        assert_eq!(PhysicsWorld::state_version(&w.serialize_state()), Some(8));
+        assert_eq!(PhysicsWorld::state_version(&tele.serialize_state()), Some(7));
+        // the version 7 blob carries no list at all: the written world's blob is the
+        // teleported one plus its list (count `u64`, index `u64`, position 3 × `Fix128`)
+        assert_eq!(
+            w.serialize_state().len(),
+            tele.serialize_state().len() + 8 + 8 + 48
+        );
+    }
+
     /// An older blob (version 11) has no list of written particles: its cloth restores
     /// with each particle's last-step end at its position, so a write saved between steps
     /// is taken as done (the teleported twin, not swept). A blob labelled 11 that carries
@@ -5406,7 +5436,8 @@ mod tests {
         assert_eq!(super::header_len(6), 80);
         let w = variant_world();
         let b = w.snapshot_world();
-        assert_eq!(&b[4..6], &12u16.to_le_bytes());
+        // no cloth particle written between steps: the version 11 bytes
+        assert_eq!(&b[4..6], &11u16.to_le_bytes());
         assert_eq!(super::header_len(7), 80);
         assert_eq!(super::header_len(8), 80);
         assert_eq!(super::header_len(9), 80);

@@ -211,11 +211,12 @@ fn checked(
 /// constraint in the flag byte after its config, version 12 a cloth's particles
 /// written between steps behind bit 2 of that byte).
 #[test]
-fn the_writer_emits_version_12() {
+fn the_writer_emits_version_11_without_written_cloth_particles() {
     assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
+    assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES, 11);
     let b = scene().snapshot_world();
     assert_eq!(&b[..MAGIC_END], b"APWS");
-    assert_eq!(&b[VERSION_AT..VERSION_AT + 2], &12u16.to_le_bytes());
+    assert_eq!(&b[VERSION_AT..VERSION_AT + 2], &11u16.to_le_bytes());
 }
 
 /// The header holds `PHYSICS_SEMANTICS_ID` at `[16..48)` and the world's

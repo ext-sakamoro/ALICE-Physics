@@ -90,10 +90,13 @@ use crate::world_participant::{
 pub const CLOTH_PARTICIPANT_KIND: ParticipantKind =
     ParticipantKind::new(u32::from_be_bytes(*b"CLTH"));
 
-/// Version of the payload [`ClothParticipant`] writes (2 appends the particles written
-/// between steps, see [`crate::cloth::Cloth`]'s rollback section; a version 1 payload is
-/// refused).
+/// Version of the payload [`ClothParticipant`] writes when particles were written
+/// between steps: 2 appends them (see [`crate::cloth::Cloth`]'s rollback section).
 const CLOTH_STATE_VERSION: u32 = 2;
+
+/// Version written when no particle was written between steps: the payload of
+/// version 1, byte for byte (versions 1 and 2 differ only in that list). Both are read.
+const CLOTH_STATE_VERSION_WITHOUT_WRITES: u32 = 1;
 
 /// A cloth stepped by the world's substeps.
 pub struct ClothParticipant {
@@ -217,18 +220,26 @@ impl Participant for ClothParticipant {
     fn observe(&self, _out: &mut ObservationSink) {}
 
     fn write_state(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&CLOTH_STATE_VERSION.to_le_bytes());
-        self.cloth.write_rollback(out);
+        let with_writes = !self.cloth.pending_writes().is_empty();
+        let version = if with_writes {
+            CLOTH_STATE_VERSION
+        } else {
+            CLOTH_STATE_VERSION_WITHOUT_WRITES
+        };
+        out.extend_from_slice(&version.to_le_bytes());
+        self.cloth.write_rollback(out, with_writes);
     }
 
     fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
         let mut cur = Cursor::new(bytes, 0);
-        if cur.u32() != Some(CLOTH_STATE_VERSION) {
-            return Err(StateError::InvalidValue);
-        }
+        let with_writes = match cur.u32() {
+            Some(CLOTH_STATE_VERSION) => true,
+            Some(CLOTH_STATE_VERSION_WITHOUT_WRITES) => false,
+            _ => return Err(StateError::InvalidValue),
+        };
         let mut probe = self.cloth.clone();
         probe
-            .read_rollback(&mut cur, false)
+            .read_rollback(&mut cur, false, with_writes)
             .ok_or(StateError::InvalidValue)?;
         if cur.pos != bytes.len() {
             return Err(StateError::Length {
@@ -240,9 +251,10 @@ impl Participant for ClothParticipant {
     }
 
     fn read_state(&mut self, bytes: &[u8]) {
-        let mut cur = Cursor::new(bytes, 4);
+        let mut cur = Cursor::new(bytes, 0);
         // check_state accepted these bytes, so the read cannot fail
-        let _ = self.cloth.read_rollback(&mut cur, true);
+        let with_writes = cur.u32() == Some(CLOTH_STATE_VERSION);
+        let _ = self.cloth.read_rollback(&mut cur, true, with_writes);
     }
 }
 

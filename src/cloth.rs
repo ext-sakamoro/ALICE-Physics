@@ -4473,8 +4473,11 @@ impl Cloth {
     /// particle count `u32`, [`Self::structure_hash`] `u64`, per particle position /
     /// previous position / velocity / inverse mass, the pinned list, the inverse masses
     /// pins replaced, the grabs, `last_dt`. The sleep flag is not carried (it changes
-    /// no bit): a restored body has the exact sleep on.
-    pub(crate) fn write_rollback(&self, out: &mut Vec<u8>) {
+    /// no bit): a restored body has the exact sleep on. With `with_pending` the
+    /// particles written between steps follow (`u64` count, then ascending index `u64`
+    /// and where the last step ended it); a format without them (an empty list) writes
+    /// the bytes of the format before the list existed.
+    pub(crate) fn write_rollback(&self, out: &mut Vec<u8>, with_pending: bool) {
         let c = self;
         out.extend_from_slice(&(c.positions.len() as u32).to_le_bytes());
         out.extend_from_slice(&self.structure_hash().to_le_bytes());
@@ -4502,6 +4505,9 @@ impl Cloth {
             push_vec3(out, g.applied[1]);
         }
         push_fix(out, self.last_dt);
+        if !with_pending {
+            return;
+        }
         // the writes made between steps, `u64` count and index as in the digest
         let pending = self.pending_writes();
         out.extend_from_slice(&(pending.len() as u64).to_le_bytes());
@@ -4514,8 +4520,15 @@ impl Cloth {
     /// Read one body's section written by [`Self::write_rollback`]. With `apply`
     /// false nothing is written: the section is only checked against this body
     /// (particle count, structure hash, every index in range). Returns `None` when
-    /// the blob is short, mismatched or holds an index out of range.
-    pub(crate) fn read_rollback(&mut self, cur: &mut Cursor<'_>, apply: bool) -> Option<()> {
+    /// the blob is short, mismatched or holds an index out of range. `with_pending`
+    /// says whether the section carries the list of particles written between steps;
+    /// without it the cloth restores with none pending.
+    pub(crate) fn read_rollback(
+        &mut self,
+        cur: &mut Cursor<'_>,
+        apply: bool,
+        with_pending: bool,
+    ) -> Option<()> {
         let n = self.positions.len();
         if usize::try_from(cur.u32()?).ok()? != n || cur.u64()? != self.structure_hash() {
             return None;
@@ -4561,7 +4574,11 @@ impl Cloth {
             }
         }
         let last_dt = cur.fix()?;
-        let k = usize::try_from(cur.u64()?).ok()?;
+        let k = if with_pending {
+            usize::try_from(cur.u64()?).ok()?
+        } else {
+            0
+        };
         if k > n {
             return None;
         }
