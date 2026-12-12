@@ -110,11 +110,25 @@ fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
     // corner (the octant with every component >= 0, the particle itself included):
     //   64 + 3 x 27 + 3 x 8 + 1 x 1 = 170
     // `lattice_mass` makes the full sum `rho_0`, so the corner has `rho / rho_0 = 170 / 330
-    // = 17 / 33 = 0.515151...` (dimensionless). One iteration and no gravity: the density
-    // is evaluated once, on the unmoved lattice, so the value is exact up to Fix128 rounding
-    // (2^-64 relative per operation, a few hundred operations: far below 1e-12).
+    // = 17 / 33 = 0.515151...` (dimensionless).
+    // Conditions the derivation assumes, each set below rather than taken from a default:
+    //   substeps 1 and iterations 1: the density is read exactly once, before any
+    //     correction moves a particle (with the default 2 substeps the second read sees the
+    //     first substep's correction; CI measured 0.515152319, 1.6e-6 from 17/33);
+    //   gravity 0: the predicted positions equal the lattice;
+    //   XSPH viscosity, cohesion, vorticity confinement and s_corr all 0: they act after
+    //     the density read and cannot change it with one substep, but are off so that no
+    //     unlisted term is in the step.
+    // The value is then exact up to Fix128 rounding (2^-64 relative per operation, a few
+    // hundred operations: far below 1e-12).
     let cfg = FluidConfig {
+        substeps: 1,
         iterations: 1,
+        gravity: Vec3Fix::ZERO,
+        viscosity: Fix128::ZERO,
+        surface_tension: Fix128::ZERO,
+        vorticity_strength: Fix128::ZERO,
+        artificial_pressure: Fix128::ZERO,
         ..config()
     };
     let s = cfg.rest_spacing;

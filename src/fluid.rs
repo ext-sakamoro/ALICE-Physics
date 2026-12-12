@@ -1912,3 +1912,144 @@ mod tests {
         assert_eq!(a.velocities, b.velocities);
     }
 }
+
+/// Periodic axes in the library's own tests (the integration oracles live in
+/// `tests/analytic_fluid_periodic.rs`); every expected value is written from the definition,
+/// with ranges and offsets that are exact binary fractions so no comparison sits on a
+/// rounding edge.
+#[cfg(test)]
+mod periodic_tests {
+    use super::*;
+
+    fn r(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    #[test]
+    fn an_empty_or_reversed_range_is_not_a_period() {
+        assert!(PeriodicAxis::new(r(1, 2), r(1, 2)).is_none());
+        assert!(PeriodicAxis::new(Fix128::ONE, Fix128::ZERO).is_none());
+        let a = PeriodicAxis::new(Fix128::ZERO, Fix128::ONE).expect("hi > lo is a period");
+        assert_eq!((a.lo(), a.hi()), (Fix128::ZERO, Fix128::ONE));
+    }
+
+    #[test]
+    fn the_shifts_are_every_whole_period_within_reach_edges_included_and_excluded() {
+        // range [0, 1/8), reach 5/16, c = 1/16: the condition
+        // `lo - reach <= c + k/8 < hi + reach` is `-5/16 <= 1/16 + k/8 < 7/16`, so
+        // k = -3 (c + s = -5/16, the lower edge, included) .. k = 2; k = 3 gives exactly
+        // 7/16 and is excluded
+        let a = PeriodicAxis::new(Fix128::ZERO, r(1, 8)).expect("period");
+        let mut out = Vec::new();
+        a.shifts_within(r(1, 16), r(5, 16), &mut out);
+        let expected: Vec<Fix128> = (-3..=2).map(|k| r(k, 8)).collect();
+        assert_eq!(out, expected);
+        // a point in the middle of a long range has only its own copy
+        let b = PeriodicAxis::new(Fix128::ZERO, Fix128::ONE).expect("period");
+        b.shifts_within(r(1, 2), r(1, 4), &mut out);
+        assert_eq!(out, vec![Fix128::ZERO]);
+        // near the top: one copy below, k = -1 (c - 1 = -1/8 >= -1/4)
+        b.shifts_within(r(7, 8), r(1, 4), &mut out);
+        assert_eq!(out, vec![-Fix128::ONE, Fix128::ZERO]);
+    }
+
+    #[test]
+    fn wrapping_brings_positions_back_into_the_range_and_leaves_open_axes_alone() {
+        let cfg = FluidConfig {
+            periodic: [PeriodicAxis::new(Fix128::ZERO, Fix128::ONE), None, None],
+            ..FluidConfig::default()
+        };
+        let five = Fix128::from_int(5);
+        let mut fluid = Fluid::new(
+            vec![
+                Vec3Fix::new(r(5, 4), five, Fix128::ZERO), // one period above: 1/4
+                Vec3Fix::new(r(-1, 4), five, Fix128::ZERO), // below lo: 3/4
+                Vec3Fix::new(r(17, 8), five, Fix128::ZERO), // two periods above: 1/8
+                Vec3Fix::new(Fix128::ONE, five, Fix128::ZERO), // hi itself is outside: 0
+            ],
+            cfg,
+        );
+        fluid.wrap_periodic();
+        let xs: Vec<Fix128> = fluid.positions.iter().map(|p| p.x).collect();
+        assert_eq!(xs, vec![r(1, 4), r(3, 4), r(1, 8), Fix128::ZERO]);
+        assert!(fluid.positions.iter().all(|p| p.y == five));
+        assert_eq!(fluid.positions, fluid.predicted);
+    }
+
+    #[test]
+    fn a_particle_at_a_corner_of_three_periodic_axes_has_seven_images_at_whole_periods() {
+        // h = 1/5 (default), range [0, 1) on all three axes: at c = 1/16 each axis has the
+        // shifts {0, +1} (1/16 + 1 < 1 + 1/5, 1/16 - 1 < -1/5), so 2^3 - 1 = 7 images; a
+        // particle at the centre has none
+        let axis = PeriodicAxis::new(Fix128::ZERO, Fix128::ONE);
+        let cfg = FluidConfig {
+            periodic: [axis, axis, axis],
+            ..FluidConfig::default()
+        };
+        let c = r(1, 16);
+        let mut fluid = Fluid::new(
+            vec![
+                Vec3Fix::new(c, c, c),
+                Vec3Fix::new(r(1, 2), r(1, 2), r(1, 2)),
+            ],
+            cfg,
+        );
+        fluid.rebuild_grid();
+        assert_eq!(fluid.images.len(), 7);
+        let base_count = fluid.particle_count();
+        for (k, &(e, shift)) in fluid.images.iter().enumerate() {
+            assert_eq!(e, 0, "every image is of the corner particle");
+            for s in [shift.x, shift.y, shift.z] {
+                assert!(s.is_zero() || s == Fix128::ONE, "a whole period: {s:?}");
+            }
+            assert_eq!(
+                fluid.predicted_point(base_count + k),
+                Vec3Fix::new(c, c, c) + shift,
+                "an image sits at its particle plus its shift"
+            );
+            assert_eq!(fluid.entry_base(base_count + k), 0);
+        }
+    }
+
+    #[test]
+    fn a_fully_periodic_lattice_has_rest_density_everywhere() {
+        // 4^3 lattice at the rest spacing s = 1/10 in a period of 4 s on every axis: each
+        // particle sees the infinite lattice, and `lattice_mass` makes that sum rho_0
+        // (offsets with |n|^2 >= 4, i.e. r >= h = 2 s, carry W = 0, so the copies at +-2 s
+        // of the same particle add nothing). One substep, one iteration, no gravity and no
+        // later terms: the density is read once on the unmoved lattice.
+        let s = r(1, 10);
+        let l = s * Fix128::from_int(4);
+        let axis = PeriodicAxis::new(Fix128::ZERO, l);
+        let cfg = FluidConfig {
+            periodic: [axis, axis, axis],
+            substeps: 1,
+            iterations: 1,
+            gravity: Vec3Fix::ZERO,
+            viscosity: Fix128::ZERO,
+            surface_tension: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            artificial_pressure: Fix128::ZERO,
+            ..FluidConfig::default()
+        };
+        let half = s / Fix128::from_int(2);
+        let mut pos = Vec::new();
+        for i in 0..4 {
+            for j in 0..4 {
+                for k in 0..4 {
+                    pos.push(Vec3Fix::new(
+                        half + s * Fix128::from_int(i),
+                        half + s * Fix128::from_int(j),
+                        half + s * Fix128::from_int(k),
+                    ));
+                }
+            }
+        }
+        let mut fluid = Fluid::new(pos, cfg);
+        fluid.step(r(1, 60));
+        for d in &fluid.densities {
+            let ratio = (*d / cfg.rest_density).to_f64();
+            assert!((ratio - 1.0).abs() < 1e-12, "rho / rho_0 = {ratio}");
+        }
+    }
+}
