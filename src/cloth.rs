@@ -3718,7 +3718,7 @@ impl Cloth {
                 }
             }
         }
-        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(&from, params.eps_b) {
+        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(from, params.eps_b) {
             let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
             let m = |i: usize| [from[i], pos[i]];
             if hit(ccd::edge_edge(m(i0), m(i1), m(j0), m(j1), &params)) {
