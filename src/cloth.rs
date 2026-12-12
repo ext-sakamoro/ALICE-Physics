@@ -3544,14 +3544,17 @@ impl Cloth {
         out
     }
 
-    /// Test premise "the frame crosses", counted two ways that share no code: the
-    /// continuous-test pairs the zones are built from (`zone_pairs`), and the vertex chords
-    /// `start[i] → positions[i]` that pierce a non-incident triangle at its end position (the
-    /// exact `segment_pierces_triangle`, brute force over every vertex and triangle). A scene
-    /// that means to cross asserts both are positive, so a pass-through the continuous test
-    /// misses cannot certify itself.
+    /// Test premise "the frame crosses", counted by methods that share no code: the
+    /// continuous-test pairs the zones are built from (`zone_pairs`), the sampled
+    /// vertex–triangle crossings ([`Self::sampled_vf_crossings`], `PREMISE_SAMPLES` samples),
+    /// and the vertex chords `start[i] → positions[i]` that pierce a non-incident triangle at
+    /// its end position (exact `segment_pierces_triangle`, brute force). A scene that means
+    /// to cross asserts the first two are positive, so a pass-through the continuous test
+    /// misses cannot certify itself. The chord count is reported but not required: it cannot
+    /// see a triangle sweeping past a vertex that stays put (pinned in
+    /// `the_chord_count_misses_a_sheet_sweeping_past_static_vertices`).
     #[cfg(test)]
-    fn crossing_premise(&self, start: &[Vec3Fix]) -> (usize, usize) {
+    fn crossing_premise(&self, start: &[Vec3Fix]) -> (usize, usize, usize) {
         let mut chords = 0usize;
         for (i, (&from, &to)) in start.iter().zip(&self.positions).enumerate() {
             for t in &self.triangles {
@@ -3568,7 +3571,89 @@ impl Cloth {
                 }
             }
         }
-        (self.zone_pairs(start).len(), chords)
+        (
+            self.zone_pairs(start).len(),
+            self.sampled_vf_crossings(start, PREMISE_SAMPLES),
+            chords,
+        )
+    }
+
+    /// Test-only count of vertex–triangle crossings over the frame `start → positions`,
+    /// independent of the continuous test and of the chord test: every vertex against every
+    /// triangle that does not contain it (brute force, no grid), all four points moving
+    /// linearly, sampled at `t = k / samples`, `k = 0..=samples`. The side of the vertex is
+    /// the sign of `det(b − a, c − a, p − a)` and "inside" is the sign agreement of the three
+    /// edge tests `((e_{j+1} − e_j) × (p − e_j)) · n` against the face normal `n`; both are
+    /// computed exactly on the raw `Fix128` integers scaled by `samples` (`num_bigint`), so
+    /// the sampled positions are exact and so is every sign. A crossing is a change of side
+    /// between two consecutive samples with a non-zero side (samples whose volume is exactly
+    /// zero are skipped, so a touch-and-continue across them is counted as a candidate) where
+    /// the vertex is inside the triangle at both bracketing samples.
+    ///
+    /// Exact for net crossings (side at `t = 0` differs from side at `t = 1`) of a vertex that
+    /// stays away from the triangle's edges; a lower bound otherwise (two crossings between
+    /// two samples cancel). A crossing whose bracketing samples disagree on "inside" lies
+    /// within one sample's relative motion of an edge: the count refuses it (panics), so a
+    /// scene must keep its crossing point more than `Δ = max relative displacement / samples`
+    /// from the edges, and asserts that. Vertex–triangle only: edge–edge passes are not
+    /// counted.
+    #[cfg(test)]
+    fn sampled_vf_crossings(&self, start: &[Vec3Fix], samples: u32) -> usize {
+        let n = self.particle_count().min(start.len());
+        let mut count = 0usize;
+        for p in 0..n {
+            for &t in &self.triangles {
+                if t.contains(&p) {
+                    continue;
+                }
+                let mut last: Option<(i8, bool)> = None;
+                for k in 0..=samples {
+                    let at = |i: usize| scaled_sample(start[i], self.positions[i], k, samples);
+                    let (side, inside) =
+                        exact_vf_probe_scaled(&at(p), &at(t[0]), &at(t[1]), &at(t[2]));
+                    if side == 0 {
+                        continue;
+                    }
+                    if let Some((s0, in0)) = last {
+                        if s0 != side {
+                            assert!(
+                                in0 == inside,
+                                "sampled_vf_crossings: vertex {p} against {t:?} changes side near an edge between samples (more samples, or move the crossing)"
+                            );
+                            if inside {
+                                count += 1;
+                            }
+                        }
+                    }
+                    last = Some((side, inside));
+                }
+            }
+        }
+        count
+    }
+
+    /// Test-only end-pose check that pairs with [`Self::sampled_vf_crossings`] in every
+    /// "no crossing left" assertion: vertex–triangle pairs whose vertex starts strictly on
+    /// one side of the triangle's plane (exact `orient3d` on the start pose) and ends strictly
+    /// on the other while inside the triangle (exact predicates on the end pose). It looks at
+    /// the two poses only, never at the path between them.
+    #[cfg(test)]
+    fn end_pose_wrong_side(&self, start: &[Vec3Fix]) -> usize {
+        let n = self.particle_count().min(start.len());
+        let mut count = 0usize;
+        for p in 0..n {
+            for &t in &self.triangles {
+                if t.contains(&p) {
+                    continue;
+                }
+                let pose = |x: &[Vec3Fix]| exact_vf_probe(x[p], x[t[0]], x[t[1]], x[t[2]]);
+                let ((s0, _), (s1, inside1)) = (pose(start), pose(&self.positions));
+                if s0 != 0 && s1 == -s0 && inside1 {
+                    count += 1;
+                }
+            }
+        }
+        count
     }
 
     /// The self-intersection keys of the frame `start → positions`.
@@ -5861,6 +5946,95 @@ pub(crate) mod zone_probe {
     }
 }
 
+/// Samples per frame of the sampled crossing counter in the test premises.
+#[cfg(test)]
+const PREMISE_SAMPLES: u32 = 64;
+
+/// "No crossing left" over the frame `start → positions`, by two methods that share no
+/// code: the sampled vertex–triangle count over the path is 0, and no vertex ends inside a
+/// triangle on the other side of its plane from where it started (end-pose orient3d).
+#[cfg(test)]
+fn assert_nothing_left(cloth: &Cloth, start: &[Vec3Fix]) {
+    let sampled = cloth.sampled_vf_crossings(start, PREMISE_SAMPLES);
+    let wrong = cloth.end_pose_wrong_side(start);
+    assert!(
+        sampled == 0 && wrong == 0,
+        "a crossing is left (sampled {sampled}, wrong side at the end {wrong})"
+    );
+}
+
+/// The premise counters' resolution: no vertex moves relative to another by more than
+/// `2 · max |displacement| / PREMISE_SAMPLES` between two samples, so a scene whose crossing
+/// points lie at least `edge_distance` (m) from every triangle edge involved, with
+/// `edge_distance` above that bound, cannot hit the counter's ambiguous case. The distance is
+/// the scene's own closed form, stated where it is passed.
+#[cfg(test)]
+fn assert_clear_of_edges(cloth: &Cloth, start: &[Vec3Fix], edge_distance: f64) {
+    let reach = start
+        .iter()
+        .zip(&cloth.positions)
+        .map(|(a, b)| (*b - *a).length().to_f64())
+        .fold(0.0f64, f64::max)
+        * 2.0
+        / f64::from(PREMISE_SAMPLES);
+    assert!(
+        edge_distance > reach,
+        "the crossing is {edge_distance} m from an edge, within the sampling reach {reach} m"
+    );
+}
+
+/// A point in raw `Fix128` units times `samples`: `start · (samples − k) + end · k`, exact
+/// (test-only, for the sampled crossing counter).
+#[cfg(test)]
+fn scaled_sample(start: Vec3Fix, end: Vec3Fix, k: u32, samples: u32) -> [num_bigint::BigInt; 3] {
+    use num_bigint::BigInt;
+    let raw = |f: Fix128| (i128::from(f.hi) << 64) | i128::from(f.lo);
+    let w = |a: Fix128, b: Fix128| {
+        BigInt::from(raw(a)) * BigInt::from(samples - k) + BigInt::from(raw(b)) * BigInt::from(k)
+    };
+    [w(start.x, end.x), w(start.y, end.y), w(start.z, end.z)]
+}
+
+/// (side, inside) of vertex `x` against triangle `[a, b, c]`, exact on integer points:
+/// side = sign of `det(b − a, c − a, x − a)`; inside = the three edge tests
+/// `((v − u) × (x − u)) · n` are all `≥ 0` and not all zero, `n = (b − a) × (c − a)`.
+#[cfg(test)]
+fn exact_vf_probe_scaled(
+    x: &[num_bigint::BigInt; 3],
+    a: &[num_bigint::BigInt; 3],
+    b: &[num_bigint::BigInt; 3],
+    c: &[num_bigint::BigInt; 3],
+) -> (i8, bool) {
+    use num_bigint::{BigInt, Sign};
+    type P = [BigInt; 3];
+    let sub = |u: &P, v: &P| -> P { [&u[0] - &v[0], &u[1] - &v[1], &u[2] - &v[2]] };
+    let cross = |u: &P, v: &P| -> P {
+        [
+            &u[1] * &v[2] - &u[2] * &v[1],
+            &u[2] * &v[0] - &u[0] * &v[2],
+            &u[0] * &v[1] - &u[1] * &v[0],
+        ]
+    };
+    let dot = |u: &P, v: &P| -> BigInt { &u[0] * &v[0] + &u[1] * &v[1] + &u[2] * &v[2] };
+    let sign = |v: &BigInt| match v.sign() {
+        Sign::Minus => -1i8,
+        Sign::NoSign => 0,
+        Sign::Plus => 1,
+    };
+    let n = cross(&sub(b, a), &sub(c, a));
+    let side = sign(&dot(&n, &sub(x, a)));
+    let edge = |u: &P, v: &P| sign(&dot(&cross(&sub(v, u), &sub(x, u)), &n));
+    let e = [edge(a, b), edge(b, c), edge(c, a)];
+    (side, e.iter().all(|&s| s >= 0) && e.iter().any(|&s| s > 0))
+}
+
+/// [`exact_vf_probe_scaled`] on one pose.
+#[cfg(test)]
+fn exact_vf_probe(x: Vec3Fix, a: Vec3Fix, b: Vec3Fix, c: Vec3Fix) -> (i8, bool) {
+    let one = |v: Vec3Fix| scaled_sample(v, v, 0, 1);
+    exact_vf_probe_scaled(&one(x), &one(a), &one(b), &one(c))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -6482,13 +6656,17 @@ mod tests {
             off.positions[0].y.to_f32()
         );
         // 1 frame で布を丸ごと抜けるので終端の交差 (key) は無い: 貫通は軌跡で 2 通りに数える
-        let (pairs, chords) = off.crossing_premise(&start_off);
+        let (pairs, sampled, chords) = off.crossing_premise(&start_off);
         assert!(
-            pairs > 0 && chords > 0,
-            "自己接触 OFF で貫通が検出されない (pairs {pairs}, chords {chords})"
+            pairs > 0 && sampled > 0,
+            "自己接触 OFF で貫通が検出されない (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
+        // the fall line x + z = 6.75 is 0.25/√2 ≈ 0.177 from the diagonal x + z = 7 and
+        // 0.25 from the edge z = 3 of the triangle it crosses
+        assert_clear_of_edges(&off, &start_off, 0.17);
 
         let (on, start_on) = scene(true);
+        assert_nothing_left(&on, &start_on);
         assert_eq!(
             on.remaining_self_contact_crossings(&start_on),
             0,
@@ -8955,11 +9133,14 @@ mod impact_zone_tests {
         let p_before = momentum(&cloth);
         // the patches pass wholly through each other: the end pose holds no intersection
         // (no key), the trajectory does (rev 17 Z1); counted by the zones' test and by chords
-        let (pairs, chords) = cloth.crossing_premise(&start);
+        let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert!(
-            pairs > 0 && chords > 0,
-            "the patches must cross for the case to test the stage (pairs {pairs}, chords {chords})"
+            pairs > 0 && sampled > 0,
+            "the patches must cross for the case to test the stage (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
+        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ∈
+        // {4/8 .. 9/8} \ {1}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -8983,7 +9164,7 @@ mod impact_zone_tests {
             p_before,
             Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-384), Fix128::ZERO)
         );
-        assert_eq!(cloth.remaining_self_contact_crossings(&start), 0);
+        assert_nothing_left(&cloth, &start);
     }
 
     /// Segment-segment distance², written here independently of the crate's
@@ -9098,30 +9279,15 @@ mod impact_zone_tests {
     /// finds no hit, and the frame ends with no crossing and the momentum unchanged.
     #[test]
     fn a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form() {
-        let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
-        cloth.config.self_collision = true;
-        let q = Fix128::from_ratio(1, 4);
-        for (x, z) in [(2i64, 3i64), (4, 3), (2, 5), (4, 5)] {
-            let p = Vec3Fix::new(Fix128::from_ratio(x, 8), q, Fix128::from_ratio(z, 8));
-            cloth.positions.push(p);
-            cloth.prev_positions.push(p);
-            cloth.velocities.push(Vec3Fix::ZERO);
-            cloth.inv_masses.push(Fix128::ONE);
-        }
-        cloth.triangles.push([4, 5, 6]);
-        cloth.triangles.push([5, 7, 6]);
-        cloth.inv_masses.fill(Fix128::ONE);
-        let start = cloth.positions.clone();
-        let rise = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(3, 4), Fix128::ZERO);
-        for (i, &s0) in start.iter().enumerate().take(4) {
-            cloth.positions[i] = s0 + rise;
-            cloth.velocities[i] = rise * Fix128::from_int(60);
-        }
-        let (pairs, chords) = cloth.crossing_premise(&start);
+        let (mut cloth, start) = sweep_past_static_patch();
+        let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert!(
-            pairs > 0 && chords > 0,
-            "the patches must cross for the case to test the stage (pairs {pairs}, chords {chords})"
+            pairs > 0 && sampled > 0,
+            "the patches must cross for the case to test the stage (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
+        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ∈
+        // {4/8 .. 9/8} \ {1}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9145,7 +9311,77 @@ mod impact_zone_tests {
             cloth.zone_pairs(&start).is_empty(),
             "the moved zone still has a hit"
         );
-        assert_eq!(cloth.remaining_self_contact_crossings(&start), 0);
+        assert_nothing_left(&cloth, &start);
+    }
+
+    /// The scene of `a_zone_whose_common_translation_is_not_a_hit_moves_in_closed_form`:
+    /// patch A (the unit square, 1 kg each) rises by 3/4 at 45 m/s over a frame of 1/60 s,
+    /// sweeping past patch B (corners (2/8, 3/8)–(4/8, 5/8), 1 kg each) a quarter above it,
+    /// which stays put. Self-contact on, thickness 1/100, no edge or bend constraints.
+    fn sweep_past_static_patch() -> (Cloth, Vec<Vec3Fix>) {
+        let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::ONE);
+        cloth.config.self_collision = true;
+        cloth.config.self_collision_distance = Fix128::from_ratio(1, 100);
+        cloth.edge_constraints.clear();
+        cloth.bend_constraints.clear();
+        let q = Fix128::from_ratio(1, 4);
+        for (x, z) in [(2i64, 3i64), (4, 3), (2, 5), (4, 5)] {
+            let p = Vec3Fix::new(Fix128::from_ratio(x, 8), q, Fix128::from_ratio(z, 8));
+            cloth.positions.push(p);
+            cloth.prev_positions.push(p);
+            cloth.velocities.push(Vec3Fix::ZERO);
+            cloth.inv_masses.push(Fix128::ONE);
+        }
+        cloth.triangles.push([4, 5, 6]);
+        cloth.triangles.push([5, 7, 6]);
+        cloth.inv_masses.fill(Fix128::ONE);
+        let start = cloth.positions.clone();
+        let rise = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(3, 4), Fix128::ZERO);
+        for (i, &s0) in start.iter().enumerate().take(4) {
+            cloth.positions[i] = s0 + rise;
+            cloth.velocities[i] = rise * Fix128::from_int(60);
+        }
+        (cloth, start)
+    }
+
+    /// The vertex-chord count is blind to a triangle that sweeps past a vertex that stays
+    /// put: B's vertices do not move (their chords are points) and A's vertices pass outside
+    /// B, so no chord pierces a triangle, while A's triangles pass through all four of B's
+    /// vertices. The sampled count sees the four crossings and the continuous test reports
+    /// the pairs. This is why the test premises take the sampled count, not the chords.
+    #[test]
+    fn the_chord_count_misses_a_sheet_sweeping_past_static_vertices() {
+        let (cloth, start) = sweep_past_static_patch();
+        assert_clear_of_edges(&cloth, &start, 0.088);
+        let (pairs, sampled, chords) = cloth.crossing_premise(&start);
+        assert_eq!(chords, 0, "a chord saw the sweep: the case shows nothing");
+        assert_eq!(sampled, 4, "each of B's four vertices is crossed once");
+        assert!(pairs > 0, "the continuous test reports no pair");
+    }
+
+    /// The zone stage decides this scene; the swept repair cannot. With the zones off, the
+    /// frame's self-contact stages (repair over the frame, separation) leave A on the far
+    /// side of B: the repair looks at vertex chords, which do not see the sweep (see
+    /// `the_chord_count_misses_a_sheet_sweeping_past_static_vertices`). With the zones on,
+    /// nothing is left, counted over the path and on the end pose. Under the former rule
+    /// (zones only from the end-pose keys, of which a whole pass-through has none) the zones
+    /// do not fire and the crossing stays: the rule's tooth for item (b).
+    #[test]
+    fn a_sheet_swept_past_static_vertices_is_kept_on_its_side_by_the_zones() {
+        let dt = Fix128::from_ratio(1, 60);
+        let (mut off, start) = sweep_past_static_patch();
+        assert_clear_of_edges(&off, &start, 0.088);
+        let ((), _) = with_zones(false, || off.resolve_self_contact_over_frame(&start, dt));
+        let left = off.sampled_vf_crossings(&start, PREMISE_SAMPLES);
+        assert!(
+            left > 0,
+            "the repair alone resolved the sweep: the scene does not test the zones"
+        );
+
+        let (mut on, start) = sweep_past_static_patch();
+        let ((), fired) = with_zones(true, || on.resolve_self_contact_over_frame(&start, dt));
+        assert!(!fired.is_empty(), "the zone stage did not fire");
+        assert_nothing_left(&on, &start);
     }
 
     /// A square patch of four particles (two triangles) at height `y`, corners `(x0, z0)` and
@@ -9217,11 +9453,14 @@ mod impact_zone_tests {
                 p.y = Fix128::from_ratio(1, 4);
             }
         }
-        let (pairs, chords) = cloth.crossing_premise(&start);
+        let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert!(
-            pairs > 0 && chords > 0,
-            "the patches must cross (pairs {pairs}, chords {chords})"
+            pairs > 0 && sampled > 0,
+            "the patches must cross (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
+        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ∈
+        // {4/8 .. 9/8} \ {1}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
@@ -9243,7 +9482,7 @@ mod impact_zone_tests {
             assert_eq!(cloth.positions[i], s0 + d, "particle {i} position");
             assert_eq!(cloth.velocities[i], v, "particle {i} velocity");
         }
-        assert_eq!(cloth.remaining_self_contact_crossings(&start), 0);
+        assert_nothing_left(&cloth, &start);
     }
 
     /// A zone with a pinned member is frozen: the free members end at their start, at rest,
@@ -9257,11 +9496,14 @@ mod impact_zone_tests {
         for p in start.iter_mut().skip(4) {
             p.y = Fix128::from_ratio(1, 4);
         }
-        let (pairs, chords) = cloth.crossing_premise(&start);
+        let (pairs, sampled, chords) = cloth.crossing_premise(&start);
         assert!(
-            pairs > 0 && chords > 0,
-            "the patches must cross (pairs {pairs}, chords {chords})"
+            pairs > 0 && sampled > 0,
+            "the patches must cross (pairs {pairs}, sampled {sampled}, chords {chords})"
         );
+        // B's corners lie at least 1/8 from A's edges x = 0 and z = 0 and at x + z ∈
+        // {4/8 .. 9/8} \ {1}, at least (1/8)/√2 ≈ 0.088 from A's diagonal x + z = 1
+        assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
             cloth.resolve_impact_zones(&start);
