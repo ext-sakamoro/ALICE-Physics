@@ -5831,9 +5831,10 @@ mod tests {
             b.angular_damping_rate = fx(2 * i + 2, 11);
         }
         let blob = src.snapshot_world();
+        // no cloth particle is written between steps, so the writer says 11
         assert_eq!(
             &blob[4..6],
-            &PhysicsWorld::WORLD_SNAPSHOT_VERSION.to_le_bytes()
+            &PhysicsWorld::WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES.to_le_bytes()
         );
         let mut t = PhysicsWorld::new(SolverConfig::default());
         t.restore_world(&blob)
