@@ -427,9 +427,9 @@ pub struct Fluid {
     /// Cells per axis of `grid`: starts at `INITIAL_GRID_DIM` and only grows (see
     /// `rebuild_grid`)
     grid_dim: usize,
-    /// Test-only: keep the initial grid size (the reference of the sizing oracles)
-    #[cfg(test)]
-    fixed_grid: bool,
+    /// Largest `grid_dim` the grid grows to: `MAX_GRID_DIM`, or `INITIAL_GRID_DIM` to keep
+    /// the initial grid (the reference of the sizing oracles)
+    max_grid_dim: usize,
 }
 
 /// Cells per axis of a new fluid's neighbour grid (cell side = kernel radius, centred on
@@ -484,8 +484,7 @@ impl Fluid {
             contact_left_inside: 0,
             images: Vec::new(),
             grid_dim,
-            #[cfg(test)]
-            fixed_grid: false,
+            max_grid_dim: MAX_GRID_DIM,
         }
     }
 
@@ -785,33 +784,32 @@ impl Fluid {
     /// has its own cell: with cell side `h` and `grid_dim = 2 m` cells centred on the
     /// origin, the cell of `x` is `floor(x / h) + m` ([`SpatialGrid`], half-open cells
     /// `[k h, (k + 1) h)`), so `m` must satisfy `-m <= floor(x / h) <= m - 1` on every axis.
-    /// Entries beyond `MAX_GRID_DIM / 2` cells from the origin keep the border cell (a
+    /// Entries beyond `max_grid_dim / 2` cells from the origin keep the border cell (a
     /// single stray particle does not make the grid unbounded). Only grows: a grid that
     /// fits stays as it is.
     fn fit_grid(&mut self) {
-        #[cfg(test)]
-        if self.fixed_grid {
-            return;
-        }
         let h = self.config.kernel_radius;
         if h <= Fix128::ZERO {
             return;
         }
-        let cap = (MAX_GRID_DIM / 2) as i64;
+        let cap = (self.max_grid_dim / 2) as i64;
         let limit = h * Fix128::from_int(cap);
         let inv = Fix128::ONE / h;
         let mut m = (self.grid_dim / 2) as i64;
         let n = self.particle_count();
         let entries = n + self.boundary.len() + self.images.len();
-        'entries: for e in 0..entries {
+        for e in 0..entries {
             let p = self.predicted_point(e);
             for x in [p.x, p.y, p.z] {
                 if x >= limit || x < -limit {
                     m = cap;
-                    break 'entries;
+                } else {
+                    let c = (x * inv).hi;
+                    m = m.max(c + 1).max(-c);
                 }
-                let c = (x * inv).hi;
-                m = m.max(c + 1).max(-c);
+            }
+            if m >= cap {
+                break;
             }
         }
         let dim = (2 * m.min(cap)) as usize;
@@ -2166,7 +2164,7 @@ mod grid_tests {
     fn twins(pos: Vec<Vec3Fix>, cfg: FluidConfig, frames: usize) -> (Fluid, Fluid) {
         let mut grown = Fluid::new(pos.clone(), cfg);
         let mut fixed = Fluid::new(pos, cfg);
-        fixed.fixed_grid = true;
+        fixed.max_grid_dim = INITIAL_GRID_DIM;
         for _ in 0..frames {
             grown.step(r(1, 60));
             fixed.step(r(1, 60));
@@ -2202,7 +2200,7 @@ mod grid_tests {
             "one lattice: at most 8 per cell, got {largest}"
         );
         let mut fixed = Fluid::new(block(r(12, 5), 20), quiet([None, None, None]));
-        fixed.fixed_grid = true;
+        fixed.max_grid_dim = INITIAL_GRID_DIM;
         fixed.rebuild_grid();
         let (largest_fixed, _) = fixed.grid.occupancy();
         println!("initial grid: largest {largest_fixed}");
