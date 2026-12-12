@@ -30,6 +30,10 @@
 //! measurement. The probe reads the water height on the vertical line through H4 as the
 //! highest fluid particle centre within `s` of the line (horizontally) plus `s / 2`.
 //!
+//! Wall time per resolution is measured outside the test (the simulation keeps no clock):
+//! the runner timestamps each output line, and each resolution prints a first line
+//! (`n = .. fluid, .. boundary particles`) and a last line (`n = ..: done`).
+//!
 //! Author: Moroya Sakamoto
 
 use alice_physics_core::fluid::{Fluid, FluidConfig};
@@ -139,7 +143,7 @@ fn probe_height(fluid: &Fluid, px: Fix128, pz: Fix128) -> f64 {
     for p in &fluid.positions {
         let dx = p.x - px;
         let dz = p.z - pz;
-        if dx * dx + dz * dz <= s_sq && top.map_or(true, |t| p.y > t) {
+        if dx * dx + dz * dz <= s_sq && top.is_none_or(|t| p.y > t) {
             top = Some(p.y);
         }
     }
@@ -148,7 +152,6 @@ fn probe_height(fluid: &Fluid, px: Fix128, pz: Fix128) -> f64 {
 
 /// H4 at the sample times for `n` layers (frames of 1/60 s, 15 frames per 0.25 s)
 fn run(n: i64) -> Vec<f64> {
-    let started = std::time::Instant::now();
     let (mut fluid, px, pz) = scene(n);
     let dt = Fix128::from_ratio(1, 60);
     println!(
@@ -166,10 +169,7 @@ fn run(n: i64) -> Vec<f64> {
         println!("n = {n}: t = {:.2} s, H4 = {h:.4} m", k as f64 * 0.25);
         out.push(h);
     }
-    println!(
-        "n = {n}: wall time {:.1} s",
-        started.elapsed().as_secs_f64()
-    );
+    println!("n = {n}: done");
     out
 }
 
