@@ -212,12 +212,16 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     // the period and once shifted by half the period, so it straddles the seam and then
     // travels through it.
     //
-    // Precondition (derived): the density correction, XSPH and cohesion act in pairs, so
-    // they leave the mean velocity unchanged; frame damping keeps 0.99 per frame. The mean
-    // x displacement over 30 frames of 1/60 s is then at least
-    // u dt sum_{f=1}^{30} 0.99^f = 2 / 60 x 0.99 (1 - 0.99^30) / 0.01 = 0.858 m.
-    // Vorticity confinement (eps_v = 0.001) is the only term outside that sum; the
-    // precondition asks for 0.5 m (5 s), which leaves 0.358 m to it.
+    // Precondition (derived): the density correction, XSPH (read from a copy of the
+    // velocities, symmetric weight) and cohesion act in antisymmetric pairs, so they leave
+    // the mean velocity unchanged; frame damping (0.99) is applied after each frame. Without
+    // vorticity confinement the mean x displacement over 30 frames of 1/60 s is therefore
+    // u dt sum_{f=0}^{29} 0.99^f = 2 / 60 x (1 - 0.99^30) / 0.01 = 0.867665 m, checked below
+    // on a twin run with eps_v = 0 (Fix128 rounding: far below 1e-9 m).
+    // Vorticity confinement is the only term outside those pairs. The velocity starts
+    // uniform, so the curl and the confinement are exactly 0 at the first frame; what it
+    // adds by frame 30 is measured as the difference between the two runs and must stay
+    // below the 0.367 m margin that the 0.5 m precondition leaves.
     let wide = s * f(11, 10);
     let block = |x0: Fix128| {
         let mut out = Vec::new();
@@ -239,16 +243,25 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     let u = Vec3Fix::new(Fix128::from_int(2), Fix128::ZERO, Fix128::ZERO);
     let mut away = Fluid::new(block(x_mid), cfg);
     let mut across = Fluid::new(block(x_mid + shift), cfg);
+    let mut free = Fluid::new(
+        block(x_mid),
+        FluidConfig {
+            vorticity_strength: Fix128::ZERO,
+            ..cfg
+        },
+    );
     for v in away
         .velocities
         .iter_mut()
         .chain(across.velocities.iter_mut())
+        .chain(free.velocities.iter_mut())
     {
         *v = u;
     }
     for _ in 0..30 {
         away.step(f(1, 60));
         across.step(f(1, 60));
+        free.step(f(1, 60));
     }
     // `away` is periodic too; it may cross the seam late, so unwrap its displacement into
     // (-l/2, l/2] before averaging
@@ -267,10 +280,34 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
             differing += 1;
         }
     }
-    let mean = moved / Fix128::from_int(away.positions.len() as i64);
+    let count = Fix128::from_int(away.positions.len() as i64);
+    let mean = moved / count;
+    let mut moved_free = Fix128::ZERO;
+    for (i, p) in free.positions.iter().enumerate() {
+        moved_free = moved_free + (p.x - block(x_mid)[i].x);
+    }
+    let mean_free = moved_free / count;
+    // u dt sum_{f=0}^{29} 0.99^f, summed term by term (no libm)
+    let mut expected_free = 0.0f64;
+    let mut retained = 1.0f64;
+    for _ in 0..30 {
+        expected_free += 2.0 / 60.0 * retained;
+        retained *= 0.99;
+    }
+    let confinement = (mean - mean_free).to_f64();
     println!(
-        "mean x displacement {:.6} m (at least 0.5 m required, 0.858 m without vorticity), particles that differ: {differing}",
-        mean.to_f64()
+        "mean x displacement {:.9} m, without vorticity {:.9} m (derived {expected_free:.9}), added by confinement {confinement:.3e} m, particles that differ: {differing}",
+        mean.to_f64(),
+        mean_free.to_f64()
+    );
+    assert!(
+        (mean_free.to_f64() - expected_free).abs() < 1e-9,
+        "pairwise terms keep the mean: travel {} m, derived {expected_free}",
+        mean_free.to_f64()
+    );
+    assert!(
+        confinement.abs() < 0.367,
+        "vorticity confinement must stay within the margin the precondition leaves: {confinement}"
     );
     assert!(
         mean >= f(1, 2),
