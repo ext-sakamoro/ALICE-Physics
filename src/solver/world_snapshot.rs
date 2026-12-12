@@ -2056,7 +2056,13 @@ impl PhysicsWorld {
     /// the last substep (`u64` count, at least 1, then per body ascending its index
     /// `u64` and the pose the dynamics left it at, `Vec3Fix` and `QuatFix`); another
     /// bit is refused. A world with no such body writes the byte as before.
-    pub const WORLD_SNAPSHOT_VERSION: u16 = 11;
+    /// Version 12 sets bit 2 of a cloth's flags byte when particles were written
+    /// between steps; after the area section follows `u64` count (at least 1) then per
+    /// particle ascending its index `u64` and where the last step ended it (`Vec3Fix`).
+    /// A cloth with no such particle writes its bytes as before. An older blob has no
+    /// list: its cloths restore with every particle's last-step end at its position, so
+    /// a write saved between steps is taken as already done (not swept).
+    pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
     /// with a checksum.
@@ -2126,7 +2132,7 @@ impl PhysicsWorld {
     /// | `ccd` | saved | [`PhysicsWorld::continuous_collision`] (version 3) |
     /// | `body_axis_locks` | saved | from version 8 always (a count of 0 without locks); a version 7 blob has them only when a body had a lock, a version 1 to 6 blob none |
     /// | `axis_lock_starts` | not covered | scratch of one substep, empty between steps |
-    /// | `cloths` / next grab id | saved | every [`crate::cloth::Cloth`]: particles (position, previous, velocity, inverse mass), triangles, pins and the inverse masses they replaced, wind, [`crate::cloth::ClothConfig`], rest tether, triangle area constraint (compliance and rest areas, version 11; an older blob restores it off), rest positions, grabs, `last_dt` (version 9; an older blob restores no cloth). The sleep flag and the sleep snapshot are rebuilt (sleep on, awake): they change no bit, and if the body was at its fixed point the next step is the identity and puts it back to sleep with the same bits |
+    /// | `cloths` / next grab id | saved | every [`crate::cloth::Cloth`]: particles (position, previous, velocity, inverse mass), triangles, pins and the inverse masses they replaced, wind, [`crate::cloth::ClothConfig`], rest tether, triangle area constraint (compliance and rest areas, version 11; an older blob restores it off), the particles written between steps with where the last step ended them (version 12; an older blob restores none), rest positions, grabs, `last_dt` (version 9; an older blob restores no cloth). The sleep flag and the sleep snapshot are rebuilt (sleep on, awake): they change no bit, and if the body was at its fixed point the next step is the identity and puts it back to sleep with the same bits |
     ///
     /// Not in the table because they are not [`PhysicsWorld`] fields:
     /// motors the caller applies itself with [`crate::motor::apply_motors`]
@@ -2182,7 +2188,7 @@ impl PhysicsWorld {
     /// | section | content |
     /// |---|---|
     /// | `continuous_collision` | `enabled: u8` (`0` / `1`), `motion_threshold` ([`PhysicsWorld::continuous_collision`]) |
-    /// | `cloths` (version 9) | `count: u64`, per body: `particles: u64`, positions / previous positions / velocities (`Vec3Fix` each) and inverse masses (`Fix128`), `triangles: u64` then `u64 × 3` each, `pinned: u64` then `u64` each, `pin_released: u64` then (`u64`, `Fix128`) each, `wind`, config (`iterations: u64`, `substeps: u64`, `gravity`, `damping`, `stretch_compliance`, `bend_compliance`, `sdf_friction`, `thickness`, `self_collision: u8`, `self_collision_distance`), flags (`u8`: bit 0 tether, bit 1 area constraint from version 11), `stiffness`, `damping` when bit 0, area `compliance`, `rest_areas: u64` then `Fix128` each when bit 1, `rest: u64` then `Vec3Fix` each, `grabs: u64` then per grab `id: u32`, `particle: u64`, `target`, `applied` × 2, then `last_dt`; after every cloth `next_grab_id: u32` |
+    /// | `cloths` (version 9) | `count: u64`, per body: `particles: u64`, positions / previous positions / velocities (`Vec3Fix` each) and inverse masses (`Fix128`), `triangles: u64` then `u64 × 3` each, `pinned: u64` then `u64` each, `pin_released: u64` then (`u64`, `Fix128`) each, `wind`, config (`iterations: u64`, `substeps: u64`, `gravity`, `damping`, `stretch_compliance`, `bend_compliance`, `sdf_friction`, `thickness`, `self_collision: u8`, `self_collision_distance`), flags (`u8`: bit 0 tether, bit 1 area constraint from version 11, bit 2 written particles from version 12), `stiffness`, `damping` when bit 0, area `compliance`, `rest_areas: u64` then `Fix128` each when bit 1, `count: u64` (at least 1) then ascending `index: u64` and `Vec3Fix` each when bit 2, `rest: u64` then `Vec3Fix` each, `grabs: u64` then per grab `id: u32`, `particle: u64`, `target`, `applied` × 2, then `last_dt`; after every cloth `next_grab_id: u32` |
     ///
     /// The version is raised for it because the reader rejects trailing
     /// bytes: a section appended to a version 2 blob could not be told apart
@@ -2971,7 +2977,7 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
         }
         for _ in 0..m {
             let i = r.usize(S)?;
-            if i >= n {
+            if i >= n || pending.last().is_some_and(|&(l, _)| i <= l) {
                 return Err(bad());
             }
             pending.push((i, r.vec3()?));
@@ -5068,6 +5074,83 @@ mod tests {
         let mut u = PhysicsWorld::new(SolverConfig::default());
         assert_eq!(
             u.restore_world(&with_area),
+            Err(WorldSnapshotError::InvalidValue { section: "cloths" })
+        );
+    }
+
+    /// The sectioned cloth with particle 0 pinned, after 3 frames: `(written,
+    /// teleported)`, where `written` then has particle 0 written to a new point between
+    /// steps (to be swept by the next step) and `teleported` has it moved there by
+    /// [`crate::cloth::Cloth::teleport_pins`] (taken as done, not swept).
+    fn pin_written_worlds() -> (PhysicsWorld, PhysicsWorld) {
+        let build = || {
+            let mut w = sectioned_world();
+            w.cloths[0].pin(0);
+            for _ in 0..3 {
+                w.step(fx(1, 60));
+            }
+            w
+        };
+        let (mut written, mut teleported) = (build(), build());
+        let to = written.cloths[0].positions[0] + v(0, 0, 1) * fx(1, 10);
+        written.cloths[0].positions[0] = to;
+        teleported.cloths[0].teleport_pins(&[(0, to)]);
+        (written, teleported)
+    }
+
+    /// A pinned particle written between steps is saved with where the last step left
+    /// it: the world snapshot and the rollback state both restore the same cloth (digest
+    /// and pending list), and the restored world sweeps it the same way on the next step.
+    /// oracle: the source world itself, stepped once; the teleported twin shows the
+    /// sweep changes the step (else the check would not see a dropped list).
+    #[test]
+    fn a_pin_written_between_steps_restores_the_same_sweep() {
+        let (mut w, mut tele) = pin_written_worlds();
+        let pending = w.cloths[0].pending_writes();
+        assert_eq!(pending.len(), 1, "one particle written between steps");
+        assert!(tele.cloths[0].pending_writes().is_empty());
+        let d = w.cloths[0].state_digest();
+        let mut t = PhysicsWorld::new(SolverConfig::default());
+        t.restore_world(&w.snapshot_world()).expect("restore");
+        assert_eq!(t.cloths[0].pending_writes(), pending);
+        assert_eq!(t.cloths[0].state_digest(), d);
+        let saved = w.serialize_state();
+        w.step(fx(1, 60));
+        let after = w.cloths[0].state_digest();
+        assert!(w.deserialize_state(&saved), "the rollback applies");
+        assert_eq!(w.cloths[0].pending_writes(), pending);
+        assert_eq!(w.cloths[0].state_digest(), d);
+        w.step(fx(1, 60));
+        t.step(fx(1, 60));
+        tele.step(fx(1, 60));
+        assert_eq!(w.cloths[0].state_digest(), after, "rollback then step");
+        assert_eq!(t.cloths[0].state_digest(), after, "snapshot then step");
+        assert_ne!(
+            tele.cloths[0].state_digest(),
+            after,
+            "the sweep changes the step"
+        );
+    }
+
+    /// An older blob (version 11) has no list of written particles: its cloth restores
+    /// with each particle's last-step end at its position, so a write saved between steps
+    /// is taken as done (the teleported twin, not swept). A blob labelled 11 that carries
+    /// the list (bit 2) is refused rather than read without it.
+    #[test]
+    fn a_version_11_blob_takes_a_write_as_done_and_refuses_the_written_bit() {
+        let (w, mut tele) = pin_written_worlds();
+        let mut t = PhysicsWorld::new(SolverConfig::default());
+        t.restore_world(&relabelled(&tele.snapshot_world(), 11))
+            .expect("a version 11 blob restores");
+        assert!(t.cloths[0].pending_writes().is_empty());
+        assert_eq!(t.cloths[0].positions[0], w.cloths[0].positions[0]);
+        assert_eq!(t.cloths[0].state_digest(), tele.cloths[0].state_digest());
+        t.step(fx(1, 60));
+        tele.step(fx(1, 60));
+        assert_eq!(t.cloths[0].state_digest(), tele.cloths[0].state_digest());
+        let mut u = PhysicsWorld::new(SolverConfig::default());
+        assert_eq!(
+            u.restore_world(&relabelled(&w.snapshot_world(), 11)),
             Err(WorldSnapshotError::InvalidValue { section: "cloths" })
         );
     }

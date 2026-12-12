@@ -9874,12 +9874,13 @@ impl PhysicsWorld {
     /// v5 = v4 + 弾性 joint の島の再帰の記録と cloth の運動状態
     /// v6 = v5 + **step の記憶** (body ごとの直前の substep の始めの姿勢、body ごとの安定な id と次の id、外から動かされた body と外から足された・変えられた関節、直前の substep の接触点 3 集合、TGS の warm start の力積)
     /// v7 = v6 + 静的平面の接触の側 (body と平面ごとに、接触が始まった substep の始めの重心の側、接触が続く間保つ)
+    /// v8 = v7 + cloth ごとに段の間に書かれた点 (`u64` 個数、点ごとに昇順の index `u64` と前段の終わりの位置)
     ///
     /// 被覆を足す時はここを上げ、[`Self::deserialize_state`] で分岐する
     /// (不一致を silent に読み替えない — 旧 version の blob は `false` で拒否、
     /// v1 / v2 の blob は v3 実装に対して version 不一致で拒否される、
     /// 既存の v1→v2 bump と同じ方針)
-    pub const STATE_VERSION: u16 = 7;
+    pub const STATE_VERSION: u16 = 8;
 
     /// The format version of a rollback state blob ([`Self::serialize_state`]), read
     /// from its header, or `None` when `data` is shorter than the header or does not

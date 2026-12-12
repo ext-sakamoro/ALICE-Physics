@@ -90,8 +90,10 @@ use crate::world_participant::{
 pub const CLOTH_PARTICIPANT_KIND: ParticipantKind =
     ParticipantKind::new(u32::from_be_bytes(*b"CLTH"));
 
-/// Version of the payload [`ClothParticipant`] writes.
-const CLOTH_STATE_VERSION: u32 = 1;
+/// Version of the payload [`ClothParticipant`] writes (2 appends the particles written
+/// between steps, see [`crate::cloth::Cloth`]'s rollback section; a version 1 payload is
+/// refused).
+const CLOTH_STATE_VERSION: u32 = 2;
 
 /// A cloth stepped by the world's substeps.
 pub struct ClothParticipant {
