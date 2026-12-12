@@ -78,8 +78,9 @@ fn one_step_per_frame_is_the_world_cloth_bit_for_bit() {
         a.step(r(1, 60));
         b.step(r(1, 60));
         let mut want = Vec::new();
-        want.extend_from_slice(&CLOTH_STATE_VERSION.to_le_bytes());
-        b.cloths[0].write_rollback(&mut want);
+        // nothing is written between steps, so the payload is the earlier version
+        want.extend_from_slice(&CLOTH_STATE_VERSION_WITHOUT_WRITES.to_le_bytes());
+        b.cloths[0].write_rollback(&mut want, false);
         assert_eq!(
             a.participant_state(0).expect("payload"),
             want,
@@ -108,7 +109,10 @@ fn the_payload_round_trips_and_bad_payloads_are_refused() {
     let mut p = ClothParticipant::new(sheet(1));
     let mut start = Vec::new();
     p.write_state(&mut start);
-    assert_eq!(&start[..4], &CLOTH_STATE_VERSION.to_le_bytes());
+    assert_eq!(
+        &start[..4],
+        &CLOTH_STATE_VERSION_WITHOUT_WRITES.to_le_bytes()
+    );
     assert_eq!(p.check_state(&start), Ok(()));
 
     // move the cloth, then read the start back: the bytes come back exactly
