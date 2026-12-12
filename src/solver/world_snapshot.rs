@@ -2066,7 +2066,10 @@ impl PhysicsWorld {
 
     /// The version [`Self::snapshot_world`] writes when no cloth holds a particle
     /// written between steps: no cloth sets bit 2, so the blob is the version 11 format
-    /// byte for byte. Both are read.
+    /// byte for byte. Both are read. The version names the content: the writer says 12
+    /// only when a particle was written between steps, and must not be changed to
+    /// always write 12 (a blob of a world with nothing written would change its bytes,
+    /// and every digest of it with them).
     pub const WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES: u16 = 11;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
@@ -5161,6 +5164,25 @@ mod tests {
             w.serialize_state().len(),
             tele.serialize_state().len() + 8 + 8 + 48
         );
+    }
+
+    /// A blob without the list (rollback version 7) read into a world whose cloth holds
+    /// written particles, one pinned and one free, leaves none pending: every particle's
+    /// last-step end is put at its restored position, free particles included.
+    #[test]
+    fn a_blob_without_the_list_restores_every_particle_as_its_own_end() {
+        let (mut w, tele) = pin_written_worlds();
+        let free = w.cloths[0].positions.len() - 1;
+        assert!(w.cloths[0].inv_masses[free] > Fix128::ZERO, "the last particle is free");
+        let shift = v(0, 0, 1) * fx(1, 20);
+        w.cloths[0].positions[free] = w.cloths[0].positions[free] + shift;
+        let held: Vec<usize> = w.cloths[0].pending_writes().iter().map(|p| p.0).collect();
+        assert_eq!(held, vec![0, free], "a pinned and a free particle written");
+        let old = tele.serialize_state();
+        assert_eq!(PhysicsWorld::state_version(&old), Some(7));
+        assert!(w.deserialize_state(&old), "a version 7 blob applies");
+        assert!(w.cloths[0].pending_writes().is_empty());
+        assert_eq!(w.cloths[0].positions, tele.cloths[0].positions);
     }
 
     /// An older blob (version 11) has no list of written particles: its cloth restores
