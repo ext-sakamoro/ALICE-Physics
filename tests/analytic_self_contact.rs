@@ -234,6 +234,92 @@ fn brief(v: Vec3Fix) -> String {
     format!("({x:.6}, {y:.6}, {z:.6})")
 }
 
+/// Whether segment `p0 → p1` passes strictly through the interior of triangle `(a, b, c)`:
+/// the same Möller–Trumbore quantities as `segment_pierces_triangle`, with every
+/// inequality strict, so an endpoint on the triangle, a point on its border, or a segment
+/// in its plane is not a pierce. This is the truth for "the mesh passes through itself"
+/// (a touch is not a tangle); it shares no code with the crate's own counts.
+fn segment_strictly_pierces_triangle(
+    p0: Vec3Fix,
+    p1: Vec3Fix,
+    a: Vec3Fix,
+    b: Vec3Fix,
+    c: Vec3Fix,
+) -> bool {
+    let dir = p1 - p0;
+    let e1 = b - a;
+    let e2 = c - a;
+    let h = dir.cross(e2);
+    let mut det = e1.dot(h);
+    if det.is_zero() {
+        return false;
+    }
+    let s = p0 - a;
+    let q = s.cross(e1);
+    let mut u = s.dot(h);
+    let mut v = dir.dot(q);
+    let mut t = e2.dot(q);
+    if det < Fix128::ZERO {
+        det = Fix128::ZERO - det;
+        u = Fix128::ZERO - u;
+        v = Fix128::ZERO - v;
+        t = Fix128::ZERO - t;
+    }
+    u > Fix128::ZERO && v > Fix128::ZERO && u + v < det && t > Fix128::ZERO && t < det
+}
+
+/// Edge-through-triangle pierces of a mesh, split by how many of the 5 vertices are pinned
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Pierces {
+    /// no vertex pinned
+    free: usize,
+    /// 1 to 4 vertices pinned
+    mixed: usize,
+    /// all 5 vertices pinned
+    all_pinned: usize,
+}
+
+impl Pierces {
+    const fn total(self) -> usize {
+        self.free + self.mixed + self.all_pinned
+    }
+}
+
+/// Every mesh edge against every triangle that shares none of its vertices, strict
+/// (`segment_strictly_pierces_triangle`). Independent of `remaining_self_contact_crossings`.
+fn strict_pierces(
+    pos: &[Vec3Fix],
+    triangles: &[[usize; 3]],
+    pinned: &dyn Fn(usize) -> bool,
+) -> Pierces {
+    let mut edges = std::collections::BTreeSet::new();
+    for t in triangles {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            edges.insert((a.min(b), a.max(b)));
+        }
+    }
+    let mut out = Pierces::default();
+    for &(a, b) in &edges {
+        for t in triangles {
+            if t.contains(&a) || t.contains(&b) {
+                continue;
+            }
+            if segment_strictly_pierces_triangle(pos[a], pos[b], pos[t[0]], pos[t[1]], pos[t[2]]) {
+                match [a, b, t[0], t[1], t[2]]
+                    .iter()
+                    .filter(|&&i| pinned(i))
+                    .count()
+                {
+                    0 => out.free += 1,
+                    5 => out.all_pinned += 1,
+                    _ => out.mixed += 1,
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 頂点 `p` と三角形 `(a, b, c)` が頂点を共有しているか
 const fn shares_vertex(p: usize, tri: [usize; 3]) -> bool {
     p == tri[0] || p == tri[1] || p == tri[2]
@@ -2271,4 +2357,158 @@ fn a_mesh_far_layer_touching_at_rest_keeps_its_contact_despite_a_long_edge_elsew
         "the mesh-far layer stayed {:.5} from the lower one",
         d2.sqrt().to_f64()
     );
+}
+
+// ---------------------------------------------------------------------------
+// The pin write: pierces made by assigning the pinned boundary between frames
+// ---------------------------------------------------------------------------
+
+/// The strict pierce counter is not blind and does not count touches.
+///
+/// Triangle A lies in the plane y = 0. Triangle B is upright, and its edge
+/// (1, −1, 1) → (1, 1, 1) passes through A's interior at (1, 0, 1): 1 strict pierce
+/// (B's other edge reaches A only at A's border (2, 0, 2), a touch). Lifting B by 5
+/// separates the pair: 0. Lowering B onto A so that an endpoint lies on A is a touch,
+/// counted by the inclusive `segment_pierces_triangle` and not by the strict one.
+/// With vertex 3 pinned the pierce is counted as mixed.
+#[test]
+fn the_strict_pierce_counter_counts_a_crossing_and_not_a_separation_or_a_touch() {
+    let v = |x: i64, y: i64, z: i64| {
+        Vec3Fix::new(
+            Fix128::from_int(x),
+            Fix128::from_int(y),
+            Fix128::from_int(z),
+        )
+    };
+    let tris = [[0usize, 1, 2], [3, 4, 5]];
+    let crossing = [
+        v(0, 0, 0),
+        v(4, 0, 0),
+        v(0, 0, 4),
+        v(1, -1, 1),
+        v(1, 1, 1),
+        v(3, 1, 3),
+    ];
+    let none = |_: usize| false;
+    assert_eq!(
+        strict_pierces(&crossing, &tris, &none),
+        Pierces {
+            free: 1,
+            mixed: 0,
+            all_pinned: 0
+        }
+    );
+    let mut apart = crossing;
+    for p in &mut apart[3..] {
+        p.y = p.y + Fix128::from_int(5);
+    }
+    assert_eq!(strict_pierces(&apart, &tris, &none).total(), 0);
+    let mut touching = crossing;
+    for p in &mut touching[3..] {
+        p.y = p.y + Fix128::ONE;
+    }
+    assert!(
+        segment_pierces_triangle(
+            touching[3],
+            touching[4],
+            touching[0],
+            touching[1],
+            touching[2]
+        )
+        .is_some(),
+        "the touch must be a touch for the inclusive test, or this case shows nothing"
+    );
+    assert_eq!(strict_pierces(&touching, &tris, &none).total(), 0);
+    let pin3 = |i: usize| i == 3;
+    assert_eq!(
+        strict_pierces(&crossing, &tris, &pin3),
+        Pierces {
+            free: 0,
+            mixed: 1,
+            all_pinned: 0
+        }
+    );
+}
+
+/// The crumple of `run_crumple_lifted` (self-contact on, default radius, lift 0), with
+/// the strict pierces counted right after each frame's pin write and at the end of the step
+fn crumple_pierces_by_frame(steps: usize) -> Vec<(usize, Pierces, Pierces)> {
+    const RES: usize = 9;
+    let mut cloth = Cloth::new_grid(
+        Vec3Fix::ZERO,
+        Fix128::from_int(8),
+        Fix128::from_int(8),
+        RES,
+        RES,
+        Fix128::from_ratio(1, 100),
+    );
+    cloth.config.self_collision = true;
+    cloth.config.self_collision_distance = default_radius();
+    let bump = Fix128::from_ratio(1, 8);
+    cloth.positions[4 * RES + 4].y = bump;
+    cloth.prev_positions[4 * RES + 4].y = bump;
+    let rest = cloth.positions.clone();
+    for i in 0..RES * RES {
+        if crumple_pinned(i) {
+            cloth.inv_masses[i] = Fix128::ZERO;
+        }
+    }
+    let dt = Fix128::from_ratio(1, 60);
+    let center = Fix128::from_int(4);
+    let total = Fix128::from_int(steps as i64);
+    let mut rows = Vec::with_capacity(steps);
+    for s in 0..steps {
+        let shrink = Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+        for (i, r) in rest.iter().enumerate() {
+            if crumple_pinned(i) {
+                cloth.positions[i].x = center + (r.x - center) * shrink;
+                cloth.positions[i].z = center + (r.z - center) * shrink;
+            }
+        }
+        let at_write = strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned);
+        cloth.step(dt);
+        let at_end = strict_pierces(&cloth.positions, &cloth.triangles, &crumple_pinned);
+        rows.push((s, at_write, at_end));
+    }
+    rows
+}
+
+/// With self-contact on, the crumple's cloth is never pierced: not right after the
+/// pinned boundary is assigned, and not at the end of any step.
+///
+/// Measured (20 steps): 0 through frame 16; frames 17, 18, 19 hold 5, 10, 15 pierces
+/// right after the write and the same at the end, every one of them with a pinned vertex
+/// (0 free). The write moves the pinned rows by up to 0.175 m outside `step`, so no CCD
+/// and no impact zone sees that motion, and the step does not remove a pierce it is
+/// handed. The same counts hold on the code before the impact zones, whose own count
+/// read 0 there. The root fix is a pin path inside `step` that sweeps the pins' motion.
+#[test]
+#[ignore = "known defect: pin-write-pierce: assigning the pinned boundary between frames pierces the crumple (frames 17-19 of 20: 5, 10, 15 pierces, all with a pinned vertex); no CCD sees the write"]
+fn the_crumple_is_not_pierced_by_its_pin_writes() {
+    let rows = crumple_pierces_by_frame(20);
+    let pierced: Vec<_> = rows
+        .iter()
+        .filter(|(_, w, e)| w.total() + e.total() > 0)
+        .collect();
+    assert!(
+        pierced.is_empty(),
+        "pierced frames (frame, at write, at end): {pierced:?}"
+    );
+}
+
+/// Companion of `the_crumple_is_not_pierced_by_its_pin_writes`, run by CI: pins today's
+/// pierces so a change in them is seen (it fails when the defect is fixed; then the
+/// ignored test above is un-ignored and this one is removed).
+#[test]
+fn the_crumple_pin_writes_pierce_it_at_the_recorded_counts() {
+    let rows = crumple_pierces_by_frame(20);
+    let at: Vec<(usize, usize, usize, usize)> = rows
+        .iter()
+        .filter(|(_, w, e)| w.total() + e.total() > 0)
+        .map(|(s, w, e)| (*s, w.free, w.mixed, e.mixed))
+        .collect();
+    assert_eq!(at, vec![(17, 0, 5, 5), (18, 0, 10, 10), (19, 0, 15, 15)]);
+    assert!(rows
+        .iter()
+        .all(|(_, w, e)| w.free == 0 && e.free == 0 && w.all_pinned == 0 && e.all_pinned == 0));
 }
