@@ -141,6 +141,33 @@ class UnwiredItems(unittest.TestCase):
         })
         self.assertIn("only_tested", unwired(wg.check(r)))
 
+    # known defect wiring-guard-cfg-test-field: remove_cfg_test blanks a #[cfg(test)] item
+    # up to the next "{" or ";", so on a struct field it also blanks the struct's closing
+    # brace and the file reads as unbalanced; remove expectedFailure when the guard skips
+    # attributes on fields and initialisers
+    @unittest.expectedFailure
+    def test_a_cfg_test_field_does_not_unbalance_the_braces(self):
+        r = crate({
+            "src/lib.rs": LIB,
+            "src/a.rs": """
+                pub struct S {
+                    pub v: u32,
+                    #[cfg(test)]
+                    flag: bool,
+                }
+                pub const N: usize = 4;
+                pub fn make() -> S {
+                    S {
+                        v: 1,
+                        #[cfg(test)]
+                        flag: false,
+                    }
+                }
+            """,
+            "src/b.rs": "pub fn x() -> usize { crate::a::make().v as usize + crate::a::N }\n",
+        })
+        self.assertNotIn("unbalanced_braces", kinds(wg.check(r)))
+
     def test_referenced_only_from_the_tests_directory_does_not_count(self):
         r = crate({
             "src/lib.rs": LIB,
