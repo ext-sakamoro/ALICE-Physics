@@ -4816,8 +4816,9 @@ mod tests {
     #[test]
     fn a_magnet_takes_the_first_free_force_field_tag_and_the_version_stays() {
         // 7 came with the axis locks, 8 with the sleep rule as time, 9 with soft bodies,
-        // 10 with the contact section, 11 with the cloth area constraint; none for a magnet
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        // 10 with the contact section, 11 with the cloth area constraint, 12 with the cloth
+        // particles written between steps; none for a magnet
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         let v = Vec3Fix::from_int;
         let one = Fix128::ONE;
         let older = [
@@ -5405,13 +5406,14 @@ mod tests {
         assert_eq!(super::header_len(6), 80);
         let w = variant_world();
         let b = w.snapshot_world();
-        assert_eq!(&b[4..6], &11u16.to_le_bytes());
+        assert_eq!(&b[4..6], &12u16.to_le_bytes());
         assert_eq!(super::header_len(7), 80);
         assert_eq!(super::header_len(8), 80);
         assert_eq!(super::header_len(9), 80);
         assert_eq!(super::header_len(10), 80);
         assert_eq!(super::header_len(11), 80);
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        assert_eq!(super::header_len(12), 80);
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         assert_eq!(header_id(&b, 16), PHYSICS_SEMANTICS_ID);
         assert_eq!(header_id(&b, 48), w.law_id(&PHYSICS_SEMANTICS_ID));
         let len = u64::from_le_bytes(b[8..16].try_into().expect("8 bytes")) as usize;
