@@ -27,7 +27,7 @@
 use crate::math::{Fix128, Vec3Fix};
 
 #[cfg(feature = "std")]
-use crate::sdf_collider::SdfField;
+use crate::sdf_collider::{SdfField, WalledFieldRefusal};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -168,21 +168,32 @@ impl ThinWallReport {
 /// set is taken as on the surface, so a wall thinner than the offset still
 /// reports the offset.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the field has walls ([`SdfField::walled`]): the march steps by the
-/// distance as if the field were Lipschitz across them.
+/// [`WalledFieldRefusal::Walled`] when the field has walls
+/// ([`SdfField::walled`]): the march steps by the distance as if the field
+/// were Lipschitz across them. Nothing is evaluated then.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn measure_thickness_at(
     sdf: &dyn SdfField,
     surface_point: Vec3Fix,
     outward_normal: (f32, f32, f32),
     config: &ThinWallConfig,
-) -> Option<Fix128> {
+) -> Result<Option<Fix128>, WalledFieldRefusal> {
     if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
-        panic!("measure_thickness_at: {refusal}");
+        return Err(refusal);
     }
+    Ok(measure_checked(sdf, surface_point, outward_normal, config))
+}
+
+/// [`measure_thickness_at`] after its check.
+#[cfg(feature = "std")]
+fn measure_checked(
+    sdf: &dyn SdfField,
+    surface_point: Vec3Fix,
+    outward_normal: (f32, f32, f32),
+    config: &ThinWallConfig,
+) -> Option<Fix128> {
     // Inward normal = -outward
     let inward = (-outward_normal.0, -outward_normal.1, -outward_normal.2);
 
@@ -283,19 +294,19 @@ pub fn measure_thickness_at(
 /// on-surface SDF root finding, or from a Poisson-disk surface sampling pass.
 /// For a bounding-box grid sweep use [`analyze_thickness_grid`].
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the field has walls ([`SdfField::walled`]): the march steps by the
-/// distance as if the field were Lipschitz across them.
+/// [`WalledFieldRefusal::Walled`] when the field has walls
+/// ([`SdfField::walled`]): the march steps by the distance as if the field
+/// were Lipschitz across them. Nothing is evaluated then.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn analyze_thickness(
     sdf: &dyn SdfField,
     surface_points: &[Vec3Fix],
     config: &ThinWallConfig,
-) -> ThinWallReport {
+) -> Result<ThinWallReport, WalledFieldRefusal> {
     if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
-        panic!("analyze_thickness: {refusal}");
+        return Err(refusal);
     }
     let mut report = ThinWallReport {
         sampled_count: surface_points.len(),
@@ -305,7 +316,7 @@ pub fn analyze_thickness(
 
     for &p in surface_points {
         let normal = sdf.normal(p.x.to_f32(), p.y.to_f32(), p.z.to_f32());
-        match measure_thickness_at(sdf, p, normal, config) {
+        match measure_checked(sdf, p, normal, config) {
             Some(thickness) => {
                 if thickness < report.min_thickness_seen {
                     report.min_thickness_seen = thickness;
@@ -330,7 +341,7 @@ pub fn analyze_thickness(
         report.min_thickness_seen = Fix128::ZERO;
     }
 
-    report
+    Ok(report)
 }
 
 /// Sample the SDF on a regular grid inside `[aabb_min, aabb_max]`, extract
@@ -343,19 +354,21 @@ pub fn analyze_thickness(
 /// `grid_step_mm` controls sampling density — smaller is more thorough but
 /// scales O(n³). A reasonable default is `min_thickness_mm × 0.5`.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the field has walls ([`SdfField::walled`]), through
-/// [`analyze_thickness`].
+/// [`WalledFieldRefusal::Walled`] when the field has walls
+/// ([`SdfField::walled`]), before the grid is sampled.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn analyze_thickness_grid(
     sdf: &dyn SdfField,
     aabb_min: Vec3Fix,
     aabb_max: Vec3Fix,
     grid_step_mm: Fix128,
     config: &ThinWallConfig,
-) -> ThinWallReport {
+) -> Result<ThinWallReport, WalledFieldRefusal> {
+    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+        return Err(refusal);
+    }
     let surface_points = sample_surface_points(sdf, aabb_min, aabb_max, grid_step_mm);
     analyze_thickness(sdf, &surface_points, config)
 }

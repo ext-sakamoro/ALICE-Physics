@@ -2099,7 +2099,13 @@ fn sdf_contact_of(
 ) -> Option<crate::collider::Contact> {
     match collider {
         Some(c) => c.sdf_contact(body.position, body.rotation, sdf),
-        None => crate::sdf_collider::collide_sphere_sdf(body.position, radius, sdf),
+        None => crate::sdf_collider::collide_sphere_checked(
+            body.position,
+            radius,
+            &*sdf.field,
+            &sdf.frame(),
+            0.0,
+        ),
     }
 }
 
@@ -2119,7 +2125,7 @@ fn sdf_contact_within(
     let m = margin.to_f32();
     match collider {
         Some(c) => c.sdf_contact_within(body.position, body.rotation, sdf, m),
-        None => crate::sdf_collider::collide_sphere_sdf_within(
+        None => crate::sdf_collider::collide_sphere_checked(
             body.position,
             radius,
             &*sdf.field,
