@@ -407,6 +407,9 @@ struct PinPath {
     particle: usize,
     start: Vec3Fix,
     target: Vec3Fix,
+    /// The velocity the writer left on the particle; the sweep moves positions only, so the
+    /// step ends with this value back (see [`Cloth::finish_pin_paths`]).
+    velocity: Vec3Fix,
 }
 
 /// Per-particle sorted lists of the particles whose geodesic distance over the edge
@@ -1530,13 +1533,15 @@ impl Cloth {
             self.resolve_self_contact_over_frame(&start, dt);
         }
         self.apply_frame_damping(dt);
-        self.finish_pin_paths(&paths, dt);
+        self.finish_pin_paths(&paths);
     }
 
     /// Start of a step: every pinned particle found away from where the last step left it
     /// ([`Self::pin_frame_end`]) was written there between steps. It is put back at its
     /// last-step end and returned as a path to that written target, moved along by
-    /// [`Self::place_pins_on_paths`] inside the frame, with velocity `(target − start)/dt`.
+    /// [`Self::place_pins_on_paths`] inside the frame. Inside the frame its velocity is
+    /// `(target − start)/dt`; the velocity the writer left is kept on the path and put back at
+    /// the end of the step.
     /// A free particle found elsewhere is left where it was written (an unswept jump) and
     /// counted in [`SelfContactStats::raw_free_jumps`].
     fn take_pin_paths(&mut self, dt: Fix128) -> Vec<PinPath> {
@@ -1556,6 +1561,7 @@ impl Cloth {
                     particle: i,
                     start: end,
                     target: at,
+                    velocity: self.velocities[i],
                 });
                 self.positions[i] = end;
                 self.prev_positions[i] = end;
@@ -1581,11 +1587,13 @@ impl Cloth {
         }
     }
 
-    /// End of a step: the swept pins keep their path velocity (frame damping does not
-    /// apply to a prescribed motion), and every particle's end position is recorded.
-    fn finish_pin_paths(&mut self, paths: &[PinPath], dt: Fix128) {
+    /// End of a step: the swept pins get back the velocity their writer left (the sweep moves
+    /// positions only; a pinned particle's velocity is never updated by the step, so a path
+    /// velocity left here would outlive the motion and launch the particle when it is let
+    /// go), and every particle's end position is recorded.
+    fn finish_pin_paths(&mut self, paths: &[PinPath]) {
         for p in paths {
-            self.velocities[p.particle] = (p.target - p.start) / dt;
+            self.velocities[p.particle] = p.velocity;
         }
         self.pin_frame_end.clone_from(&self.positions);
     }
@@ -1670,7 +1678,7 @@ impl Cloth {
             self.resolve_self_contact_over_frame(&start, dt);
         }
         self.apply_frame_damping(dt);
-        self.finish_pin_paths(&paths, dt);
+        self.finish_pin_paths(&paths);
         self.record_grabs(dt);
     }
 
