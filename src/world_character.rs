@@ -315,6 +315,7 @@ impl PhysicsWorld {
                 platform_velocity: ctrl.platform_velocity,
             };
         }
+        self.refuse_walled_sdfs(filter, "move_character");
         let half = config.height.half() - config.radius;
         let sweep = Sweep {
             world: self,

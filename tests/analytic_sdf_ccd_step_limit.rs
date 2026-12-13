@@ -19,10 +19,9 @@
 
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_ccd::{
-    ray_march_sdf, sphere_trace_sdf_field, try_sphere_trace_sdf_field, SdfCcdConfig,
-    SdfCcdRefusal,
+    ray_march_sdf, sphere_trace_sdf_field, try_sphere_trace_sdf_field, SdfCcdConfig, SdfCcdRefusal,
 };
-use alice_physics_core::sdf_collider::{SdfCollider, SdfField, SdfFrame};
+use alice_physics_core::sdf_collider::{SdfCollider, SdfField, SdfFrame, SdfUnion};
 use alice_physics_core::sim_modifier::{ModifiedSdf, ModifierRefusal};
 
 /// Clearance of every sphere from the walls of its cell.
@@ -41,7 +40,9 @@ fn piece(i: i32, j: i32, k: i32) -> Option<([f64; 3], f64)> {
     }
     let mut h = (i as i64 * 73_856_093) ^ (j as i64 * 19_349_663) ^ (k as i64 * 83_492_791);
     let mut next = || {
-        h = h.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        h = h
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
         ((h >> 33) as u32) as f64 / u32::MAX as f64
     };
     if next() < 0.4 {
@@ -71,7 +72,11 @@ impl Cells {
             Some((c, rho)) => {
                 let d = [x - c[0] as f32, y - c[1] as f32, z - c[2] as f32];
                 let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                let n = if l > 0.0 { (d[0] / l, d[1] / l, d[2] / l) } else { (0.0, 1.0, 0.0) };
+                let n = if l > 0.0 {
+                    (d[0] / l, d[1] / l, d[2] / l)
+                } else {
+                    (0.0, 1.0, 0.0)
+                };
                 (l - rho as f32, n)
             }
         }
@@ -167,7 +172,9 @@ fn ray_truth(o: [f64; 3], d: [f64; 3], tmax: f64) -> (Option<f64>, f64) {
 }
 
 fn lcg(s: &mut u64) -> f64 {
-    *s = s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+    *s = s
+        .wrapping_mul(6_364_136_223_846_793_005)
+        .wrapping_add(1_442_695_040_888_963_407);
     ((*s >> 33) as u32) as f64 / u32::MAX as f64
 }
 
@@ -178,8 +185,16 @@ fn rays(n: usize) -> Vec<([f64; 3], [f64; 3])> {
         .map(|_| {
             let (u, v) = (lcg(&mut s), lcg(&mut s));
             let (th, ph) = (2.0 * std::f64::consts::PI * u, (2.0 * v - 1.0).acos());
-            let o = [7.0 * ph.sin() * th.cos(), 7.0 * ph.sin() * th.sin(), 7.0 * ph.cos()];
-            let p = [4.0 * (2.0 * lcg(&mut s) - 1.0), 4.0 * (2.0 * lcg(&mut s) - 1.0), 4.0 * (2.0 * lcg(&mut s) - 1.0)];
+            let o = [
+                7.0 * ph.sin() * th.cos(),
+                7.0 * ph.sin() * th.sin(),
+                7.0 * ph.cos(),
+            ];
+            let p = [
+                4.0 * (2.0 * lcg(&mut s) - 1.0),
+                4.0 * (2.0 * lcg(&mut s) - 1.0),
+                4.0 * (2.0 * lcg(&mut s) - 1.0),
+            ];
             let mut d = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
             let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
             d = [d[0] / l, d[1] / l, d[2] / l];
@@ -205,16 +220,34 @@ const TMAX: f64 = 16.0;
 
 fn march_all(walls: bool, max_iterations: usize) -> Tally {
     let col = SdfCollider::new_static(Box::new(Cells { walls }), Vec3Fix::ZERO, QuatFix::IDENTITY);
-    let config = SdfCcdConfig { max_iterations, step_safety: 1.0, ..SdfCcdConfig::default() };
+    march_placed(&col, QuatFix::IDENTITY, Vec3Fix::ZERO, max_iterations)
+}
+
+/// The rays of [`rays`] in the field's own frame, cast in the world through a
+/// collider placed at `position` with `rotation`; the truth is in the field's frame.
+fn march_placed(
+    col: &SdfCollider,
+    rotation: QuatFix,
+    position: Vec3Fix,
+    max_iterations: usize,
+) -> Tally {
+    let config = SdfCcdConfig {
+        max_iterations,
+        step_safety: 1.0,
+        ..SdfCcdConfig::default()
+    };
     let tol = f64::from(config.tolerance);
     let mut tally = Tally::default();
     for (o, d) in rays(5000) {
         let (root, least) = ray_truth(o, d, TMAX);
+        let o_world = rotation.rotate_vec(Vec3Fix::from_f32(o[0] as f32, o[1] as f32, o[2] as f32))
+            + position;
+        let d_world = rotation.rotate_vec(Vec3Fix::from_f32(d[0] as f32, d[1] as f32, d[2] as f32));
         let got = ray_march_sdf(
-            Vec3Fix::from_f32(o[0] as f32, o[1] as f32, o[2] as f32),
-            Vec3Fix::from_f32(d[0] as f32, d[1] as f32, d[2] as f32),
+            o_world,
+            d_world,
             Fix128::from_f32(TMAX as f32),
-            &col,
+            col,
             &config,
         );
         match (root, got) {
@@ -253,6 +286,47 @@ fn a_march_that_stops_at_walls_finds_every_piece() {
     assert!(t.misses >= 300, "too few clear rays to judge: {t:?}");
     assert_eq!(t.stepped_over, 0, "{t:?}");
     assert_eq!(t.false_hits, 0, "{t:?}");
+    assert_eq!(t.late, 0, "{t:?}");
+}
+
+/// A rotated, moved collider: the march turns the ray's direction into the
+/// field's frame before asking for the step limit, or it stops at the wrong walls.
+#[test]
+fn a_placed_and_rotated_field_is_marched_in_its_own_frame() {
+    let rotation = QuatFix::from_axis_angle(
+        Vec3Fix::from_f32(1.0, 2.0, 3.0).normalize(),
+        Fix128::from_f64(0.7),
+    );
+    let position = Vec3Fix::from_f32(3.0, -2.0, 5.0);
+    let col = SdfCollider::new_static(Box::new(Cells { walls: true }), position, rotation);
+    let t = march_placed(&col, rotation, position, 1 << 16);
+    println!("{t:?}");
+    assert!(t.crossings >= 300, "too few crossings to judge: {t:?}");
+    assert_eq!(t.stepped_over, 0, "{t:?}");
+    assert_eq!(t.false_hits, 0, "{t:?}");
+    assert_eq!(t.late, 0, "{t:?}");
+}
+
+/// A union with a field without walls keeps the walls of the walled part: the step
+/// stops at the nearer of the parts' limits.
+#[test]
+fn a_union_keeps_the_walls_of_its_walled_part() {
+    struct Far;
+    impl SdfField for Far {
+        fn distance(&self, x: f32, _y: f32, _z: f32) -> f32 {
+            1000.0 - x
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (-1.0, 0.0, 0.0)
+        }
+    }
+    let union = SdfUnion::new(Cells { walls: true }, Far);
+    assert!(union.walled());
+    let col = SdfCollider::new_static(Box::new(union), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let t = march_placed(&col, QuatFix::IDENTITY, Vec3Fix::ZERO, 1 << 16);
+    println!("{t:?}");
+    assert!(t.crossings >= 300, "too few crossings to judge: {t:?}");
+    assert_eq!(t.stepped_over, 0, "{t:?}");
     assert_eq!(t.late, 0, "{t:?}");
 }
 
@@ -311,9 +385,16 @@ fn the_budget_counts_a_step_per_wall_crossed() {
     };
     let distance_steps = (len / TOL).ceil() as usize + 1;
     let crossings = (3.0 * len).ceil() as usize + 3;
-    assert!(run(distance_steps).is_none(), "the budget of distance steps alone reached the piece");
+    assert!(
+        run(distance_steps).is_none(),
+        "the budget of distance steps alone reached the piece"
+    );
     let hit = run(distance_steps + crossings).expect("the derived budget reaches the piece");
-    assert!((hit.t.to_f64() - 60.25).abs() < 0.05, "hit at {}", hit.t.to_f64());
+    assert!(
+        (hit.t.to_f64() - 60.25).abs() < 0.05,
+        "hit at {}",
+        hit.t.to_f64()
+    );
 }
 
 /// A field that breaks the contract (a sphere closer to the wall than the step passes
@@ -342,7 +423,11 @@ fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
         }
     }
     let col = SdfCollider::new_static(Box::new(Close), Vec3Fix::ZERO, QuatFix::IDENTITY);
-    let config = SdfCcdConfig { tolerance: 1e-5, step_safety: 1.0, ..SdfCcdConfig::default() };
+    let config = SdfCcdConfig {
+        tolerance: 1e-5,
+        step_safety: 1.0,
+        ..SdfCcdConfig::default()
+    };
     let got = ray_march_sdf(
         Vec3Fix::from_f32(0.5, 0.5, 0.5),
         Vec3Fix::from_f32(1.0, 0.0, 0.0),
@@ -350,12 +435,19 @@ fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
         &col,
         &config,
     );
-    assert!(got.is_none(), "expected the contract-breaking piece to be stepped over");
+    assert!(
+        got.is_none(),
+        "expected the contract-breaking piece to be stepped over"
+    );
 }
 
 fn sphere_trace_all(walls: bool, r: f32) -> Tally {
     let field = Cells { walls };
-    let config = SdfCcdConfig { step_safety: 1.0, max_iterations: 1 << 16, ..SdfCcdConfig::default() };
+    let config = SdfCcdConfig {
+        step_safety: 1.0,
+        max_iterations: 1 << 16,
+        ..SdfCcdConfig::default()
+    };
     let tol = f64::from(config.tolerance);
     let mut tally = Tally::default();
     for (o, d) in rays(1500) {
@@ -368,7 +460,9 @@ fn sphere_trace_all(walls: bool, r: f32) -> Tally {
         for i in -SPAN..=SPAN {
             for j in -SPAN..=SPAN {
                 for k in -SPAN..=SPAN {
-                    let Some((c, rho)) = piece(i, j, k) else { continue };
+                    let Some((c, rho)) = piece(i, j, k) else {
+                        continue;
+                    };
                     let oc = [o[0] - c[0], o[1] - c[1], o[2] - c[2]];
                     let a = disp[0] * disp[0] + disp[1] * disp[1] + disp[2] * disp[2];
                     let b = oc[0] * disp[0] + oc[1] * disp[1] + oc[2] * disp[2];
@@ -382,7 +476,11 @@ fn sphere_trace_all(walls: bool, r: f32) -> Tally {
                         }
                     }
                     let s = (-b / a).clamp(0.0, 1.0);
-                    let q = [oc[0] + s * disp[0], oc[1] + s * disp[1], oc[2] + s * disp[2]];
+                    let q = [
+                        oc[0] + s * disp[0],
+                        oc[1] + s * disp[1],
+                        oc[2] + s * disp[2],
+                    ];
                     least = least.min((q[0] * q[0] + q[1] * q[1] + q[2] * q[2]).sqrt() - rr);
                 }
             }
@@ -456,7 +554,10 @@ fn a_sphere_larger_than_the_clearance_is_refused() {
     );
     assert_eq!(
         got,
-        Err(SdfCcdRefusal::RadiusOverWallClearance { radius: r, clearance: CLEAR })
+        Err(SdfCcdRefusal::RadiusOverWallClearance {
+            radius: r,
+            clearance: CLEAR
+        })
     );
 }
 

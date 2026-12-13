@@ -167,6 +167,11 @@ impl ThinWallReport {
 /// there; the gap outside is not wall. A point within the offset of the zero
 /// set is taken as on the surface, so a wall thinner than the offset still
 /// reports the offset.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]): the march steps by the
+/// distance as if the field were Lipschitz across them.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn measure_thickness_at(
@@ -175,6 +180,9 @@ pub fn measure_thickness_at(
     outward_normal: (f32, f32, f32),
     config: &ThinWallConfig,
 ) -> Option<Fix128> {
+    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+        panic!("measure_thickness_at: {refusal}");
+    }
     // Inward normal = -outward
     let inward = (-outward_normal.0, -outward_normal.1, -outward_normal.2);
 
@@ -274,6 +282,11 @@ pub fn measure_thickness_at(
 /// Callers typically obtain surface points from a marching-cubes mesh, from
 /// on-surface SDF root finding, or from a Poisson-disk surface sampling pass.
 /// For a bounding-box grid sweep use [`analyze_thickness_grid`].
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]): the march steps by the
+/// distance as if the field were Lipschitz across them.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn analyze_thickness(
@@ -281,6 +294,9 @@ pub fn analyze_thickness(
     surface_points: &[Vec3Fix],
     config: &ThinWallConfig,
 ) -> ThinWallReport {
+    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+        panic!("analyze_thickness: {refusal}");
+    }
     let mut report = ThinWallReport {
         sampled_count: surface_points.len(),
         min_thickness_seen: Fix128::from_int(i64::MAX >> 1),
@@ -326,6 +342,11 @@ pub fn analyze_thickness(
 ///
 /// `grid_step_mm` controls sampling density — smaller is more thorough but
 /// scales O(n³). A reasonable default is `min_thickness_mm × 0.5`.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]), through
+/// [`analyze_thickness`].
 #[cfg(feature = "std")]
 #[must_use]
 pub fn analyze_thickness_grid(
@@ -347,6 +368,10 @@ pub fn analyze_thickness_grid(
 /// as the last one when the extent is not a multiple of the step, so every
 /// point lies inside `[aabb_min, aabb_max]` and the whole box is scanned.
 /// Exposed for tests and advanced callers.
+///
+/// Reads only the sign of the field, so a field with walls
+/// ([`SdfField::walled`]) is accepted: its zero set keeps a clearance from
+/// every wall, and the field there is positive.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn sample_surface_points(

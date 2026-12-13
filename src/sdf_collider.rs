@@ -168,6 +168,78 @@ pub trait SdfField: Send + Sync {
     fn wall_clearance(&self) -> f32 {
         f32::INFINITY
     }
+
+    /// Whether the field is made of pieces separated by walls (default: the
+    /// clearance is finite). Read when the field is used, not when it is
+    /// built: a wrapper answers for the field it holds at the time it is
+    /// asked. Every entry that steps or bounds by the distance as if the field
+    /// were Lipschitz everywhere refuses a field that answers `true` (see
+    /// [`WalledFieldRefusal`]).
+    fn walled(&self) -> bool {
+        self.wall_clearance().is_finite()
+    }
+}
+
+/// Why an entry refused a field with walls ([`SdfField::walled`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WalledFieldRefusal {
+    /// The entry steps or bounds by the distance as if the field were
+    /// Lipschitz across its walls, which it is not.
+    Walled,
+    /// A reach (a radius, a margin, or both; world units) is larger than the
+    /// field's wall clearance (world units): within the reach a piece across
+    /// a wall can be nearer than the field read at the centre says. A
+    /// clearance of 0 is a field that declares walls but no clearance (a
+    /// wrapper that changes the distance of a field with walls).
+    ReachOverClearance {
+        /// The reach asked for
+        reach: f32,
+        /// The clearance of the field
+        clearance: f32,
+    },
+}
+
+impl core::fmt::Display for WalledFieldRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Walled => write!(
+                f,
+                "the field has walls, and this entry steps by the distance as if it had none"
+            ),
+            Self::ReachOverClearance { reach, clearance } => write!(
+                f,
+                "a reach of {reach} is larger than the field's wall clearance {clearance}"
+            ),
+        }
+    }
+}
+
+/// `Some` when `field` has walls: for an entry that steps or bounds by the
+/// distance as if the field were Lipschitz everywhere.
+#[inline]
+pub(crate) fn walled_refusal<F: SdfQuery + ?Sized>(field: &F) -> Option<WalledFieldRefusal> {
+    field.query_walled().then_some(WalledFieldRefusal::Walled)
+}
+
+/// `Some` when `field` has walls and `reach` (world units) is not within its
+/// clearance (local units times `scale`), or the clearance is not positive:
+/// for an entry that reads the field at one point and trusts it within
+/// `reach` of that point. `None` for a field without walls.
+#[inline]
+pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
+    field: &F,
+    scale: f32,
+    reach: f32,
+) -> Option<WalledFieldRefusal> {
+    if !field.query_walled() {
+        return None;
+    }
+    let clearance = field.query_wall_clearance() * scale;
+    if clearance > 0.0 && reach <= clearance {
+        None
+    } else {
+        Some(WalledFieldRefusal::ReachOverClearance { reach, clearance })
+    }
 }
 
 /// Type alias for a normal-returning closure used in [`ClosureSdf`]
@@ -252,6 +324,12 @@ pub trait SdfQuery {
     fn query_wall_clearance(&self) -> f32 {
         f32::INFINITY
     }
+
+    /// Whether the field has walls, as [`SdfField::walled`] (default: the
+    /// clearance is finite).
+    fn query_walled(&self) -> bool {
+        self.query_wall_clearance().is_finite()
+    }
 }
 
 impl<T: SdfField + ?Sized> SdfQuery for T {
@@ -273,6 +351,11 @@ impl<T: SdfField + ?Sized> SdfQuery for T {
     #[inline]
     fn query_wall_clearance(&self) -> f32 {
         self.wall_clearance()
+    }
+
+    #[inline]
+    fn query_walled(&self) -> bool {
+        self.walled()
     }
 }
 
@@ -453,6 +536,11 @@ impl<A: SdfField, B: SdfField> SdfField for SdfUnion<A, B> {
     /// The smaller of the parts' clearances.
     fn wall_clearance(&self) -> f32 {
         crate::det_math::min(self.a.wall_clearance(), self.b.wall_clearance())
+    }
+
+    /// Walled when either part is.
+    fn walled(&self) -> bool {
+        self.a.walled() || self.b.walled()
     }
 }
 
@@ -815,6 +903,12 @@ pub fn sync_dynamic_sdf_colliders(
 /// - `point_b` = nearest surface point
 ///
 /// Optimization: evaluates distance first (1 eval), then normal only on hit (4 evals).
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_point_sdf(point: Vec3Fix, sdf: &SdfCollider) -> Option<Contact> {
@@ -827,6 +921,12 @@ pub fn collide_point_sdf(point: Vec3Fix, sdf: &SdfCollider) -> Option<Contact> {
 /// result is bit for bit that of [`collide_point_sdf`] for a collider with
 /// the same field and [`SdfCollider::frame`]. A point on the surface or
 /// outside (world distance `>= 0`) gives `None`.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_point_sdf_field<F: SdfQuery + ?Sized>(
@@ -850,6 +950,9 @@ pub(crate) fn collide_point_sdf_within<F: SdfQuery + ?Sized>(
     frame: &SdfFrame,
     margin: f32,
 ) -> Option<Contact> {
+    if let Some(refusal) = reach_refusal(field, frame.scale_f32(), margin) {
+        panic!("collide_point_sdf: {refusal}");
+    }
     let (lx, ly, lz) = frame.world_to_local(point);
 
     // Early-out: distance only (1 eval instead of 5)
@@ -881,6 +984,12 @@ pub(crate) fn collide_point_sdf_within<F: SdfQuery + ?Sized>(
 ///
 /// Optimization: evaluates distance first (1 eval), then normal only on hit (4 evals).
 /// Most bodies are NOT colliding, so this saves 4 evals per non-colliding body.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_sphere_sdf(center: Vec3Fix, radius: Fix128, sdf: &SdfCollider) -> Option<Contact> {
@@ -894,6 +1003,12 @@ pub fn collide_sphere_sdf(center: Vec3Fix, radius: Fix128, sdf: &SdfCollider) ->
 /// the same field and [`SdfCollider::frame`]. A sphere that does not reach
 /// the surface (`radius - world distance <= 0`) gives `None`; with zero
 /// `radius` this is the point test with the touching case excluded.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_sphere_sdf_field<F: SdfQuery + ?Sized>(
@@ -918,6 +1033,9 @@ pub(crate) fn collide_sphere_sdf_within<F: SdfQuery + ?Sized>(
     frame: &SdfFrame,
     margin: f32,
 ) -> Option<Contact> {
+    if let Some(refusal) = reach_refusal(field, frame.scale_f32(), radius.to_f32() + margin) {
+        panic!("collide_sphere_sdf: {refusal}");
+    }
     let (lx, ly, lz) = frame.world_to_local(center);
 
     // Early-out: distance only (1 eval)
@@ -955,6 +1073,12 @@ pub(crate) fn collide_sphere_sdf_within<F: SdfQuery + ?Sized>(
 ///
 /// Samples 3 points along the capsule axis (endpoints + midpoint),
 /// returns the deepest penetrating contact.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_capsule_sdf(
@@ -1050,6 +1174,12 @@ pub(crate) fn collide_points_sdf(
 /// `box_sample_points`) and returns the deepest penetrating contact. Exact for a
 /// flat field; for a curved one the deepest point of the box can lie between the
 /// samples.
+///
+/// # Panics
+///
+/// When the field has walls ([`SdfField::walled`]) and the reach (radius plus
+/// margin) is larger than its clearance, or it has no positive clearance:
+/// the field read at one point is trusted only within the clearance.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn collide_aabb_sdf(min: Vec3Fix, max: Vec3Fix, sdf: &SdfCollider) -> Option<Contact> {
