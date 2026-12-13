@@ -6,16 +6,16 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6669 |
-| 🔴 Red by design | 74 |
-| ⏱ Gated (runtime / diagnostic / manual) | 36 |
+| 🟢 Not ignored (run by CI) | 6689 |
+| 🔴 Red by design | 73 |
+| ⏱ Gated (runtime / diagnostic / manual) | 43 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6779** |
+| **Total** | **6805** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (74)
+## 🔴 Red by design (73)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -85,7 +85,6 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `submerged_cube_feels_the_archimedes_force` (analytic_fluid_pbf_density.rs) — known defect: a cube of boundary particles in place of fluid is pushed up by 1.535 rho_0 g V (measured, s = 0.…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 - `the_answer_does_not_depend_on_the_increment_count` (analytic_corotational.rs) — the red is correct: bit-identical displacements across increment counts need an exact fixed point of the frame…
-- `the_crumple_is_not_pierced_by_its_pin_writes` (analytic_self_contact.rs) — known defect: pin-write-pierce: assigning the pinned boundary between frames pierces the crumple (frames 17-19…
 - `the_full_step_keeps_the_edge_edge_violations_at_the_recorded_baseline` (analytic_self_contact.rs) — known defect: AUD-A-S6W1-013: start 0 of the free-pair ensemble below reads 6 free pairs inside the thickness;…
 - `the_particle_pair_minimum_is_attained_by_two_pinned_vertices` (analytic_self_contact.rs) — known defect: AUD-A-S6W1-013: start 0 of the free-pair ensemble below; with the new transcendentals a free ver…
 - `the_reattachment_length_matches_gartling` (armaly_backward_step.rs) — src gap: measured 2026-10-02 on this scene (ny = 8, default SemiLagrangian, L = 16 so nx = 128 is a power of t…
@@ -113,7 +112,7 @@ remains.
 
 - (none)
 
-## ⚠️ Known defects without an id (14)
+## ⚠️ Known defects without an id (13)
 
 A known-defect reason should start with `AUD-…` so pins, external causes and
 `scripts/audit_refs.py` can refer to it.
@@ -126,14 +125,13 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
 - `a_face_one_cell_wide_is_still_a_face` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets reduces the bottom of a one-cell-wide column to a single vertex (0.0125 ×…
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
-- `the_crumple_is_not_pierced_by_its_pin_writes` (analytic_self_contact.rs) — known defect: pin-write-pierce: assigning the pinned boundary between frames pierces the crumple (frames 17-19…
 - `a_domino_falls_over_only_past_atan_w_over_h` (analytic_static_contact_response.rs) — known defect: under TGS the 9° domino on a static body and on an SDF floor rebounds above Housner's plastic bo…
 - `a_chain_put_deeper_in_a_wall_than_a_substep_reaches_settles_at_the_minimum` (analytic_thick_chain_bend_step.rs) — known defect: thick-chain-walls-past-reach: a chain put deeper in a wall than a substep reaches is refused. Wi…
 - `a_ball_jointed_pendulum_keeps_its_length_and_does_not_gain_energy_under_tgs` (tgs_joints_static_colliders.rs) — known defect: AUD-A-P1A-001: the TGS ball joint lets the pendulum anchor drift more than the scheme explains: …
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (36)
+## ⏱ Gated (43)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -149,6 +147,12 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `cavity_size_sweep` (mesh_quality.rs) — diagnostic: the table behind a_cavity_narrower_than_a_cell_leaves_no_trace
 - `cavity_trace_by_size` (mesh_quality.rs) — diagnostic: the evidence table for what each cavity size leaves behind
 - `channel_error_is_second_order_in_the_cell_size` (analytic_cfd_flow_bc.rs) — runtime only: 43k steps across three resolutions, release-only; the accuracy it asks for is reached, see the d…
+- `chatter_table_of_a_resting_column` (analytic_fluid_chatter.rs) — runtime: 11 variants x 900 frames, tens of minutes; run with --ignored
+- `diagnose_arm_a_scene_defaults` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm a, n = 22, tens of minutes
+- `diagnose_arm_b_iterations_x4` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm b, n = 22, iterations x 4, about two hours
+- `diagnose_arm_c_substeps_x2` (analytic_fluid_dam_break.rs) — runtime: diagnosis arm c, n = 22, substeps x 2, about two hours
+- `diagnose_startup_n11` (analytic_fluid_dam_break.rs) — runtime: start-up diagnosis at n = 11, minutes
+- `diagnose_startup_n22` (analytic_fluid_dam_break.rs) — runtime: start-up diagnosis at n = 22, tens of minutes
 - `duct_profile_develops_toward_the_parabola` (analytic_cfd_flow_bc.rs) — runtime only: 4096 steps on 24x16 cells with 200 GS sweeps, release-only; the accuracy it asks for is reached,…
 - `finest_level_residual_floor_by_preconditioner` (analytic_fem_convergence.rs) — 4 solves at 12,800 tets (about 45 s in release, measured 2026-10-03); the stopping-rule diagnostic
 - `gs_control_rates` (analytic_multigrid.rs) — diagnostic: GS control rates for oracle 2
@@ -167,6 +171,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `p3_separates_from_p2_in_order_and_in_error` (analytic_hyperelastic_mms_order.rs) — runtime: about 30 s in release (P3 n = 2 and 3 plus P2 n = 3, Fix128 Newton on 20-node elements); run by run_i…
 - `pushed_slowly_no_chain_is_fed_below_the_push_of_its_squeeze_energy` (analytic_thick_chain_entry.rs) — runtime: about 45 s at opt-level 2, measured 2026-11-19 (nine pushes of 15 s each, up to 80 links); run by the…
 - `reattachment_lengthens_under_grid_refinement` (armaly_backward_step.rs) — runtime only: 256x16 cells for 8192 steps, release-only (about 190 s, measured 2026-10-03); the measured value…
+- `reservoir_height_follows_the_measured_dam_break_and_converges` (analytic_fluid_dam_break.rs) — runtime: two resolutions of a 3D dam break (about 5k and 40k particles), run on the weekly ignored job
 - `the_cube_lying_on_the_floor_carries_only_the_column_above_it_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the 120-frame test above runs every tim…
 - `the_cube_two_kernel_radii_above_the_floor_feels_archimedes_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the stored-state test above runs every …
 - `the_example_writes_the_stored_state_again` (analytic_fluid_newton_fixture.rs) — runtime: about 3.5 min in release (124 frames of 3008 particles); run by run_ignored.py
@@ -175,7 +180,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6669)
+## 🟢 Not ignored (6689)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -207,10 +212,10 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_shape_query.rs` | 29 |
 | `audit_cfd_solver_rans.rs` | 29 |
 | `analytic_crowd_force.rs` | 28 |
+| `analytic_self_contact.rs` | 28 |
 | `analytic_vehicle_dynamics.rs` | 28 |
 | `audit_cfd_solver.rs` | 28 |
 | `audit_heightfield.rs` | 28 |
-| `analytic_self_contact.rs` | 27 |
 | `analytic_static_collider.rs` | 27 |
 | `analytic_world_step_ccd.rs` | 27 |
 | `audit_force.rs` | 27 |
@@ -342,6 +347,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_fem_mesh_wiring.rs` | 15 |
 | `analytic_thermoplastic_coupling.rs` | 15 |
 | `analytic_thick_chain_bend_statics.rs` | 15 |
+| `analytic_touch_layers.rs` | 15 |
 | `analytic_wind_zone_participant.rs` | 15 |
 | `audit_fsi_advanced.rs` | 15 |
 | `audit_modal.rs` | 15 |
@@ -387,7 +393,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sim_modifier_wiring.rs` | 13 |
 | `analytic_sketch_wiring.rs` | 13 |
 | `analytic_spring_joint.rs` | 13 |
-| `analytic_touch_layers.rs` | 13 |
 | `analytic_vehicle_participant.rs` | 13 |
 | `audit_dynamic_fem.rs` | 13 |
 | `audit_spatial.rs` | 13 |
@@ -508,6 +513,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_cubic_fem.rs` | 8 |
 | `analytic_fillet_stress_wiring.rs` | 8 |
 | `analytic_fluid_block_wiring.rs` | 8 |
+| `analytic_fluid_box_boundary.rs` | 8 |
 | `analytic_ik_physics_bridge_wiring.rs` | 8 |
 | `analytic_math_util_wiring.rs` | 8 |
 | `analytic_metric_broadphase.rs` | 8 |
@@ -541,6 +547,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_coupled_wiring.rs` | 7 |
 | `analytic_deformable_static_sag.rs` | 7 |
 | `analytic_electromagnetic_wiring.rs` | 7 |
+| `analytic_fluid_periodic.rs` | 7 |
 | `analytic_frame_input_wire.rs` | 7 |
 | `analytic_hyperelastic_degenerate.rs` | 7 |
 | `analytic_joint_reaction_per_type.rs` | 7 |
@@ -717,6 +724,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_cast_large_direction.rs` | 2 |
 | `analytic_cfd_fractional_step_time_order.rs` | 2 |
 | `analytic_compliant_rest.rs` | 2 |
+| `analytic_fluid_dam_break.rs` | 2 |
 | `analytic_gjk_separation_distance.rs` | 2 |
 | `analytic_impulse_sign_exact.rs` | 2 |
 | `analytic_impulsive_burn_vis_viva.rs` | 2 |
