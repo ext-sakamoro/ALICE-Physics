@@ -2,6 +2,8 @@
 //! given its next point as the pin's target, the step takes it there, and the record of
 //! targets is cleared by the step. Beside it a twin whose corner is written to the same
 //! points directly: the step does not read the targets yet, so both end on the same bits.
+//! A third twin moves its corner with `Cloth::teleport_pins` (no swept path); the count of
+//! such moves is in `SelfContactStats::pin_teleports`.
 //!
 //!     cargo run --release --example cloth_move_pin
 //!
@@ -21,13 +23,14 @@ fn sheet() -> Cloth {
 
 fn main() {
     let dt = Fix128::from_ratio(1, 60);
-    let (mut moved, mut written) = (sheet(), sheet());
+    let (mut moved, mut written, mut teleported) = (sheet(), sheet(), sheet());
     let start = moved.positions[4];
     let step = Vec3Fix::new(Fix128::from_ratio(1, 100), Fix128::ZERO, Fix128::ZERO);
     for frame in 1..=30i64 {
         let to = start + step * Fix128::from_int(frame);
         moved.move_pin(4, to).expect("particle 4 is pinned");
         written.positions[4] = to;
+        teleported.teleport_pins(&[(4, to)]);
         if frame == 1 {
             println!(
                 "targets before the first step: {:?}",
@@ -36,6 +39,7 @@ fn main() {
         }
         moved.step(dt);
         written.step(dt);
+        teleported.step(dt);
         assert!(moved.pin_moves().is_empty(), "the step clears the targets");
     }
     println!(
@@ -50,5 +54,10 @@ fn main() {
     println!(
         "moved and directly written end on the same bits: {}",
         moved.state_bytes() == written.state_bytes()
+    );
+    println!(
+        "teleported twin: {} teleports, corner x = {:.4}",
+        teleported.self_contact_stats().pin_teleports,
+        teleported.positions[4].x.to_f64()
     );
 }

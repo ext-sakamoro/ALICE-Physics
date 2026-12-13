@@ -8,6 +8,11 @@
 //! `self_collision` on the frame repair keeps that count at zero; with it off the same
 //! scene tunnels, so a zero is not a vacuous result of the instrument.
 //!
+//! Each frame also prints where the two halves of the count disagree
+//! (`SelfCrossingCounts::halves_disagree`: events that left no new intersection,
+//! intersections no event explains) and counts the frames whose last self-contact stage
+//! stopped with crossings left (`Cloth::last_self_contact_error`).
+//!
 //! ```bash
 //! cargo run --release --example cloth_self_contact_crumple --features std
 //! ```
@@ -18,7 +23,9 @@ use alice_physics_core::math::Fix128;
 const RES: usize = 9;
 const STEPS: usize = 120;
 
-fn crossings(self_collision: bool) -> usize {
+/// Crossings over the run, the summed `halves_disagree`, and the frames that ended with a
+/// self-contact error.
+fn crossings(self_collision: bool) -> (usize, (usize, usize), usize) {
     let mut cloth = Cloth::new_grid(
         alice_physics_core::math::Vec3Fix::ZERO,
         Fix128::from_int(8),
@@ -47,6 +54,8 @@ fn crossings(self_collision: bool) -> usize {
     let centre = Fix128::from_int(4);
     let total = Fix128::from_int(STEPS as i64);
     let mut count = 0usize;
+    let mut disagree = (0usize, 0usize);
+    let mut errors = 0usize;
     for s in 0..STEPS {
         let shrink = Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
         for (i, r) in rest.iter().enumerate() {
@@ -58,14 +67,23 @@ fn crossings(self_collision: bool) -> usize {
         let before = cloth.positions.clone();
         cloth.step(dt);
         count += cloth.remaining_self_contact_crossings(&before);
+        let (e, f) = cloth
+            .self_contact_crossing_counts(&before)
+            .halves_disagree();
+        disagree = (disagree.0 + e, disagree.1 + f);
+        errors += usize::from(cloth.last_self_contact_error().is_some());
     }
-    count
+    (count, disagree, errors)
 }
 
 fn main() {
-    let on = crossings(true);
-    let off = crossings(false);
+    let (on, on_disagree, on_errors) = crossings(true);
+    let (off, off_disagree, _) = crossings(false);
     println!("self-contact crossings over {STEPS} frames: ON = {on}, OFF = {off}");
+    println!(
+        "halves disagree (events without flip, flips without event): ON = {on_disagree:?}, OFF = {off_disagree:?}"
+    );
+    println!("frames ending with a self-contact error (ON): {on_errors}");
     assert_eq!(
         on, 0,
         "the frame repair must keep the cloth from passing through itself"
