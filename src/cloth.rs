@@ -400,16 +400,13 @@ pub struct Cloth {
     subframe_poses: Vec<Vec<Vec3Fix>>,
 }
 
-/// A pinned particle moved inside one step from `start` to `target` (see
-/// [`Cloth::take_pin_paths`]).
+/// A pinned particle written between steps: it starts the frame where the last step left it
+/// ([`Cloth::pin_frame_end`], in the frame-start pose of the continuous test) and is held at
+/// `target` for the solve (see [`Cloth::take_pin_paths`]).
 #[derive(Clone, Copy, Debug)]
 struct PinPath {
     particle: usize,
-    start: Vec3Fix,
     target: Vec3Fix,
-    /// The velocity the writer left on the particle; the sweep moves positions only, so it is
-    /// put back before the frame damping (see [`Cloth::finish_pin_paths`]).
-    velocity: Vec3Fix,
 }
 
 /// Per-particle sorted lists of the particles whose geodesic distance over the edge
@@ -1517,14 +1514,14 @@ impl Cloth {
     }
 
     fn step_awake(&mut self, dt: Fix128, spheres: &mut [ContactSphere]) {
-        let paths = self.take_pin_paths(dt);
+        let paths = self.take_pin_paths();
         let frame_start = self.snapshot_for_self_contact();
         #[cfg(test)]
         self.subframe_poses.clear();
         let substeps = self.config.substeps;
         let substep_dt = dt / Fix128::from_int(substeps as i64);
-        for k in 1..=substeps {
-            self.place_pins_on_paths(&paths, k, substeps);
+        self.place_pins_on_paths(&paths);
+        for _ in 0..substeps {
             self.substep(substep_dt, spheres);
             #[cfg(test)]
             self.subframe_poses.push(self.positions.clone());
@@ -1532,19 +1529,21 @@ impl Cloth {
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
-        self.finish_pin_paths(&paths);
+        self.finish_pin_paths();
         self.apply_frame_damping(dt);
     }
 
     /// Start of a step: every pinned particle found away from where the last step left it
     /// ([`Self::pin_frame_end`]) was written there between steps. It is put back at its
-    /// last-step end and returned as a path to that written target, moved along by
-    /// [`Self::place_pins_on_paths`] inside the frame. Inside the frame its velocity is
-    /// `(target − start)/dt`; the velocity the writer left is kept on the path and put back at
-    /// the end of the step.
+    /// last-step end for the frame-start pose and returned as a path to that written target;
+    /// [`Self::place_pins_on_paths`] holds it at the target for the whole solve, and the
+    /// path is used only by the frame's continuous self-contact test. Its previous position
+    /// and its velocity are not touched: a pinned particle's velocity is its writer's (the
+    /// sweep never sets it, and no `(target − start)/dt` is formed), and the frame damping acts
+    /// on it as on a frame without a written pin.
     /// A free particle found elsewhere is left where it was written (an unswept jump) and
     /// counted in [`SelfContactStats::raw_free_jumps`].
-    fn take_pin_paths(&mut self, dt: Fix128) -> Vec<PinPath> {
+    fn take_pin_paths(&mut self) -> Vec<PinPath> {
         let n = self.particle_count();
         if self.pin_frame_end.len() != n {
             self.pin_frame_end = self.positions.clone();
@@ -1559,13 +1558,9 @@ impl Cloth {
             if self.inv_masses[i].is_zero() {
                 paths.push(PinPath {
                     particle: i,
-                    start: end,
                     target: at,
-                    velocity: self.velocities[i],
                 });
                 self.positions[i] = end;
-                self.prev_positions[i] = end;
-                self.velocities[i] = (at - end) / dt;
             } else {
                 self.self_contact_stats.raw_free_jumps += 1;
             }
@@ -1573,29 +1568,18 @@ impl Cloth {
         paths
     }
 
-    /// Put each path's particle at `τ = k / n` of its path (the target itself at `k = n`).
-    fn place_pins_on_paths(&mut self, paths: &[PinPath], k: usize, n: usize) {
+    /// Put each path's particle back at its target before the substeps, where it stays for the
+    /// solve as on a tree without the sweep (with self-contact off the step is then that
+    /// tree's step, bit for bit). Its previous position is not touched.
+    fn place_pins_on_paths(&mut self, paths: &[PinPath]) {
         for p in paths {
-            let at = if k >= n {
-                p.target
-            } else {
-                p.start
-                    + (p.target - p.start) * Fix128::from_int(k as i64) / Fix128::from_int(n as i64)
-            };
-            self.prev_positions[p.particle] = self.positions[p.particle];
-            self.positions[p.particle] = at;
+            self.positions[p.particle] = p.target;
         }
     }
 
-    /// End of a step, before the frame damping: the swept pins get back the velocity their
-    /// writer left (the sweep moves positions only; the substeps never update a pinned
-    /// particle's velocity, so a path velocity left here would outlive the motion and launch
-    /// the particle when it is let go). The frame damping then acts on that value as it does
-    /// on an unswept frame. Every particle's end position is recorded (damping moves none).
-    fn finish_pin_paths(&mut self, paths: &[PinPath]) {
-        for p in paths {
-            self.velocities[p.particle] = p.velocity;
-        }
+    /// End of a step: every particle's end position is recorded (the frame damping moves
+    /// none).
+    fn finish_pin_paths(&mut self) {
         self.pin_frame_end.clone_from(&self.positions);
     }
 
@@ -1666,19 +1650,19 @@ impl Cloth {
     pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
         self.place_grabs();
         self.sleeping = None;
-        let paths = self.take_pin_paths(dt);
+        let paths = self.take_pin_paths();
         let frame_start = self.snapshot_for_self_contact();
         let substeps = self.config.substeps;
         let substep_dt = dt / Fix128::from_int(substeps as i64);
-        for k in 1..=substeps {
-            self.place_pins_on_paths(&paths, k, substeps);
+        self.place_pins_on_paths(&paths);
+        for _ in 0..substeps {
             self.substep(substep_dt, &mut []);
             self.resolve_sdf_collisions(sdf_colliders);
         }
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
-        self.finish_pin_paths(&paths);
+        self.finish_pin_paths();
         self.apply_frame_damping(dt);
         self.record_grabs(dt);
     }
