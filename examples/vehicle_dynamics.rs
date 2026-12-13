@@ -364,7 +364,27 @@ fn tyre_curves() {
     let grip = condition.grip(Fix128::ZERO, fx(220.0));
     let fz = 2500.0;
     let brush = car_config().tire;
-    let mf = TireModel::MagicFormula(MagicFormulaTire::passenger_car());
+    // the passenger-car coefficients through the checking constructor
+    let car = MagicFormulaTire::passenger_car();
+    let built = MagicFormulaTire::try_new(
+        car.b_x(),
+        car.c_x(),
+        car.e_x(),
+        car.b_y(),
+        car.c_y(),
+        car.e_y(),
+    )
+    .expect("the passenger-car coefficients are inside the sign condition");
+    println!(
+        "[vehicle_dynamics] Magic Formula B_x {} C_x {} E_x {}, B_y {} C_y {} E_y {}",
+        built.b_x().to_f64(),
+        built.c_x().to_f64(),
+        built.e_x().to_f64(),
+        built.b_y().to_f64(),
+        built.c_y().to_f64(),
+        built.e_y().to_f64()
+    );
+    let mf = TireModel::MagicFormula(built);
     let peak = grip.longitudinal_static.to_f64() * fz;
     for kappa in [-0.02, -0.05, -0.12, -0.3, -1.0] {
         let input = TireInput {
