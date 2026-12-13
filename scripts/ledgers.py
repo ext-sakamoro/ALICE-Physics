@@ -187,10 +187,11 @@ def regenerate(root: Path, allow_missing: bool) -> tuple[list[str], list[str], l
             ran.append("C header")
         except RuntimeError as e:
             errors.append(f"C header: {e}")
-    elif allow_missing:
-        skipped.append("C header (cbindgen not installed)")
     else:
-        errors.append("C header: cbindgen not installed")
+        # cheap to install and the header is checked in: a missing cbindgen fails even the quick check,
+        # so a local green never stands on a header nobody compared
+        errors.append(f"C header: cbindgen not installed "
+                      f"(cargo install cbindgen --locked --version {CBINDGEN_VERSION})")
     return errors, skipped, ran
 
 

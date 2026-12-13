@@ -170,7 +170,8 @@ class Cbindgen(unittest.TestCase):
         if not HAVE:
             if REQUIRE:
                 self.fail(f"cbindgen {ledgers.CBINDGEN_VERSION} is required (ALICE_REQUIRE_CBINDGEN=1), "
-                          f"found {c.cbindgen_version() or 'none'}")
+                          f"found {c.cbindgen_version() or 'none'}: "
+                          f"cargo install cbindgen --locked --version {ledgers.CBINDGEN_VERSION}")
             self.skipTest(f"cbindgen {ledgers.CBINDGEN_VERSION} not installed")
 
     def copy(self, ffi_text: str | None = None) -> Path:
