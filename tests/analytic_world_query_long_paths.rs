@@ -64,6 +64,7 @@ fn sphere_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn capsule_cast(
@@ -75,6 +76,7 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 #[track_caller]
@@ -304,7 +306,8 @@ fn ctrl(p: [f64; 3], config: CharacterConfig) -> CharacterController {
 
 fn settled(w: &PhysicsWorld, p: [f64; 3], config: CharacterConfig) -> CharacterController {
     let mut c = ctrl(p, config);
-    w.move_character(&mut c, Vec3Fix::ZERO);
+    w.move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert!(c.grounded, "the scene's floor holds the controller");
     c
 }
@@ -329,7 +332,9 @@ fn a_single_long_move_stops_at_a_mesh_wall_beyond_the_floor() {
     let mut c = settled(&w, [0.0, STAND, 0.0], CharacterConfig::default());
     // oracle: the floor is parallel to the move; the wall x = 12 stops the
     // capsule a skin width short: x = 12 − r − s = 11.69, y = h/2 + s.
-    let res = w.move_character(&mut c, v3(15.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(15.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [12.0 - R - SKIN, STAND, 0.0], MOVE_TOL);
     assert!(res.grounded);
 }

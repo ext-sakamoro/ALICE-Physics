@@ -243,7 +243,9 @@ fn scene(q: QuatFix, entry: Entry, before: bool) -> Obs {
     match entry {
         Entry::NewStatic | Entry::SetPose | Entry::UpdateCache => {
             let c = collider(q, entry);
-            let hit = collide_sphere_sdf(probe_at(), radius(), &c).expect("the probe overlaps");
+            let hit = collide_sphere_sdf(probe_at(), radius(), &c)
+                .expect("the field has no walls")
+                .expect("the probe overlaps");
             o.contact(hit.depth, hit.normal);
             w.add_sdf_collider(c);
         }
@@ -440,9 +442,13 @@ fn free_functions(q: QuatFix) -> Vec<Fix128> {
     let frame = SdfFrame::new(origin(), q, Fix128::ONE);
     let f = field();
     let mut o = Obs { values: Vec::new() };
-    let hit = collide_sphere_sdf_field(probe_at(), radius(), &*f, &frame).expect("overlaps");
+    let hit = collide_sphere_sdf_field(probe_at(), radius(), &*f, &frame)
+        .expect("the field has no walls")
+        .expect("overlaps");
     o.contact(hit.depth, hit.normal);
-    let hit = collide_point_sdf_field(probe_at(), &*f, &frame).expect("inside");
+    let hit = collide_point_sdf_field(probe_at(), &*f, &frame)
+        .expect("the field has no walls")
+        .expect("inside");
     o.contact(hit.depth, hit.normal);
     // From local (-1.5, 0.2, 0) towards +x through the ball.
     let start = origin() + turn().rotate_vec(v3(-1.5, 0.2, 0.0));
@@ -454,6 +460,7 @@ fn free_functions(q: QuatFix) -> Vec<Fix128> {
         &frame,
         &SdfCcdConfig::default(),
     )
+    .expect("the field has no walls")
     .expect("the sweep reaches the ball");
     o.s(toi.t);
     o.v(toi.point);

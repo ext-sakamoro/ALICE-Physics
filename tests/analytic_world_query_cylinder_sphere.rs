@@ -227,13 +227,16 @@ enum Outcome {
 
 fn outcome(scene: &Scene, c: &Cast) -> Outcome {
     let (least, contact) = scene.reference(c);
-    let h = scene.world.cast_sphere(
-        c.fixed[0],
-        fx(c.r),
-        c.fixed[1],
-        fx(MAX_T),
-        &RayFilter::default(),
-    );
+    let h = scene
+        .world
+        .cast_sphere(
+            c.fixed[0],
+            fx(c.r),
+            c.fixed[1],
+            fx(MAX_T),
+            &RayFilter::default(),
+        )
+        .expect("no SDF collider in this world has walls");
     match h {
         Some(_) if contact.is_none() => Outcome::Extra,
         Some(h) if h.t.is_zero() => Outcome::Start,

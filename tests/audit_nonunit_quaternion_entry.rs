@@ -276,7 +276,10 @@ fn lidar_scene(q: QuatFix, entry: Entry) -> Obs {
     );
     let mut o = Obs::new(NEAR);
     let mut scan = |w: &PhysicsWorld, o: &mut Obs| {
-        let s = lidar.scan_from_body(w, b).expect("body exists");
+        let s = lidar
+            .scan_from_body(w, b)
+            .expect("no SDF collider in this world has walls")
+            .expect("body exists");
         let hits = s.ranges.iter().filter(|r| r.is_some()).count();
         assert!(
             hits > 0 && hits < s.ranges.len(),

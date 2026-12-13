@@ -54,6 +54,7 @@ fn cast_sphere_hits_at_the_closed_form_distance_for_any_direction_length() {
                 Fix128::from_int(1 << 34),
                 &RayFilter::new(),
             )
+            .expect("no SDF collider in this world has walls")
             .unwrap_or_else(|| panic!("{name}: no hit"));
         assert_eq!(hit.t, face() - r, "{name}");
         assert_eq!(
@@ -76,6 +77,7 @@ fn cast_ray_hits_at_the_closed_form_distance_for_any_direction_length() {
                 Fix128::from_int(1 << 34),
                 &RayFilter::new(),
             )
+            .expect("no SDF collider in this world has walls")
             .unwrap_or_else(|| panic!("{name}: no hit"));
         assert_eq!(hit.t, face(), "{name}");
         assert_eq!(hit.normal, Vec3Fix::from_int(-1, 0, 0), "{name}");

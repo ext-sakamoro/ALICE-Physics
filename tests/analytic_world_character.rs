@@ -105,7 +105,8 @@ fn ctrl_at(p: [f64; 3]) -> CharacterController {
 /// A controller resting on a surface: one zero move sets `grounded`.
 fn settled(w: &PhysicsWorld, p: [f64; 3]) -> CharacterController {
     let mut c = ctrl_at(p);
-    w.move_character(&mut c, Vec3Fix::ZERO);
+    w.move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     c
 }
 
@@ -118,7 +119,9 @@ fn walking_on_a_plane_keeps_the_standing_height() {
     let mut c = ctrl_at([0.0, STAND, 0.0]);
     // oracle: a horizontal move is parallel to the floor: nothing is hit, the
     // centre moves by the full displacement at height h/2 + s.
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, STAND, 0.0], EXACT);
     assert_eq!(res.position, c.position);
     assert!(res.grounded && c.grounded, "standing on the plane");
@@ -128,7 +131,9 @@ fn walking_on_a_plane_keeps_the_standing_height() {
     // standing height: the floor normal (0, 1, 0) cancels the vertical part,
     // x = 1 is kept whole, y = h/2 + s.
     let mut c = ctrl_at([0.0, STAND + 0.29, 0.0]);
-    let res = w.move_character(&mut c, v3(1.0, -0.5, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, -0.5, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, STAND, 0.0], EXACT);
     assert!(res.grounded);
     assert_eq!(res.velocity, v3(1.0, -0.5, 0.0), "velocity = input");
@@ -151,11 +156,15 @@ fn walking_on_a_triangle_mesh_floor_keeps_the_standing_height() {
     // y = 0 gives centre y = 0.91 and the horizontal part (2, 0.5) kept whole
     // (the move crosses the diagonal edge of the two triangles).
     let mut c = ctrl_at([-1.0, STAND + 0.29, 0.0]);
-    let res = w.move_character(&mut c, v3(2.0, -0.5, 0.5));
+    let res = w
+        .move_character(&mut c, v3(2.0, -0.5, 0.5))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, STAND, 0.5], ITER);
     assert!(res.grounded);
     // oracle: walking on: parallel, the full displacement.
-    let res = w.move_character(&mut c, v3(-0.5, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(-0.5, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.5, STAND, 1.5], ITER);
     assert!(res.grounded);
 }
@@ -173,11 +182,15 @@ fn walking_on_a_height_field_floor_keeps_the_standing_height() {
     )));
     // oracle: landing: centre y = 0.25 + 0.91, horizontal (2, 0) kept.
     let mut c = ctrl_at([2.0, 0.25 + STAND + 0.29, 2.0]);
-    let res = w.move_character(&mut c, v3(2.0, -0.5, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, -0.5, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [4.0, 0.25 + STAND, 2.0], ITER);
     assert!(res.grounded);
     // oracle: walking on: parallel, the full displacement.
-    let res = w.move_character(&mut c, v3(0.0, 0.0, 1.5));
+    let res = w
+        .move_character(&mut c, v3(0.0, 0.0, 1.5))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [4.0, 0.25 + STAND, 3.5], ITER);
     assert!(res.grounded);
 }
@@ -197,7 +210,9 @@ fn moving_into_a_wall_stops_at_radius_plus_skin_and_keeps_the_tangential_part() 
     assert!(c.grounded);
     // oracle: D = (3, 0, 1): x stops at 2 − r − s, the tangential z = 1 is kept
     // whole (slide = D − n (D·n) for the part after contact), y unchanged.
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R - SKIN, STAND, 1.0], EXACT);
     assert!(res.grounded);
 }
@@ -210,7 +225,9 @@ fn a_box_body_wall_is_its_box_not_a_sphere() {
     static_box(&mut w, [3.0, 2.0, 0.0], [1.0, 2.0, 5.0]);
     let mut c = settled(&w, [0.0, STAND, 0.0]);
     // oracle: as the plane wall: x = 2 − r − s, z = 1 kept.
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R - SKIN, STAND, 1.0], ITER);
 }
 
@@ -234,7 +251,9 @@ fn a_box_corner_stops_the_capsule_where_the_old_sphere_approximation_passes_thro
     // n = (x + 1, 0, 0.2)/r, −d·n = √(r² − 0.2²)/r; one slide (max_slides = 1):
     // stops s / (−d·n) short of the contact along d.
     let mut c = CharacterController::new(start, config);
-    let res = w.move_character(&mut c, d);
+    let res = w
+        .move_character(&mut c, d)
+        .expect("no SDF collider in this world has walls");
     let dx = (R * R - 0.04f64).sqrt();
     assert_pos(res.position, [-1.0 - dx - SKIN * R / dx, 1.0, 1.2], ITER);
 
@@ -264,7 +283,9 @@ fn an_acute_corner_stops_a_skin_width_from_both_walls() {
     // oracle: the point on the bisector z = 0 at distance r + s from both walls:
     // 0.5 (2 − x) = r + s, x = 2 − 2 (r + s); y unchanged (walls are vertical).
     for d in [[3.0, 0.0, 0.5], [3.0, 0.0, 0.0], [3.0, 0.0, -1.0]] {
-        let res = w.move_character(&mut c, v3(d[0], d[1], d[2]));
+        let res = w
+            .move_character(&mut c, v3(d[0], d[1], d[2]))
+            .expect("no SDF collider in this world has walls");
         assert_pos(res.position, [2.0 - 2.0 * (R + SKIN), 5.0, 0.0], ITER);
         assert!(!res.grounded);
     }
@@ -295,7 +316,9 @@ fn a_slope_below_the_limit_is_walkable_and_grounded() {
     assert_pos(c.position, c0, EXACT);
     assert!(c.grounded, "30° is below the 45° limit");
     // oracle: walking up, D = (1, 0, 0): c + D − n (D·n), D·n = −sin 30°.
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     let dn = -a.sin();
     assert_pos(
         res.position,
@@ -316,7 +339,9 @@ fn a_slope_above_the_limit_is_not_grounded_and_slides() {
 
     // oracle: gravity, D = (0, −1, 0): slides down the plane,
     // c + D − n (D·n) with D·n = −cos 60°.
-    let res = w.move_character(&mut c, v3(0.0, -1.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, -1.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     let dn = -a.cos();
     assert_pos(
         res.position,
@@ -330,7 +355,9 @@ fn a_slope_above_the_limit_is_not_grounded_and_slides() {
     // t − s / sin 60° = 0; the rest (pushing up the slope) is projected onto the
     // horizontal wall normal (−1, 0, 0): nothing is left, the capsule stays.
     let mut c = settled(&w, c0);
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, c0, EXACT);
     assert!(!res.grounded);
 }
@@ -347,7 +374,9 @@ fn a_ledge_lower_than_the_step_height_is_stepped_onto() {
     assert!(c.grounded);
     // oracle: up by the step height, across, down onto the top: centre
     // y = 0.2 + h/2 + s, x = 2 (the full horizontal displacement).
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0, 0.2 + STAND, 0.0], ITER);
     assert!(res.grounded);
     assert_eq!(c.ground_body_index, Some(b), "standing on the ledge body");
@@ -362,7 +391,9 @@ fn a_ledge_higher_than_the_step_height_blocks() {
     let mut c = settled(&w, [0.0, STAND, 0.0]);
     // oracle: the bottom hemisphere centre (y = 0.31) is below the top: the face
     // x = 1 stops the centre at x = 1 − r − s.
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0 - R - SKIN, STAND, 0.0], ITER);
     assert!(res.grounded);
 }
@@ -377,12 +408,15 @@ fn without_a_step_height_the_low_ledge_edge_blocks() {
         ..CharacterConfig::default()
     };
     let mut c = CharacterController::new(v3(0.0, STAND, 0.0), config);
-    w.move_character(&mut c, Vec3Fix::ZERO);
+    w.move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     // oracle: the bottom hemisphere centre (y = 0.31, 0.11 above the edge
     // (1, 0.2)) touches the edge at x = 1 − √(r² − 0.11²), normal
     // n = (x − 1, 0.11, 0)/r (steeper than the limit: a wall), −d·n = √(r² −
     // 0.11²)/r: stops s / (−d·n) short of the contact along d = (1, 0, 0).
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     let dx = (R * R - 0.11f64 * 0.11).sqrt();
     assert_pos(res.position, [1.0 - dx - SKIN * R / dx, STAND, 0.0], ITER);
 }
@@ -403,7 +437,9 @@ fn a_low_ceiling_limits_the_step_rise() {
     // oracle: the rise is the ceiling gap less a skin, 0.15 − s = 0.14 (> 0.12 − s,
     // enough to clear the ledge); across, then down onto the top: centre
     // y = 0.12 + h/2 + s, x = 2.
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0, 0.12 + STAND, 0.0], ITER);
     assert_eq!(c.ground_body_index, Some(b));
 }
@@ -422,7 +458,9 @@ fn a_raised_move_that_gets_less_far_is_not_taken() {
     // oracle: the raised move lands back on the floor near x = 0, short of the
     // plain sweep, so the plain sweep stands: stopped at the ledge edge as with no
     // step height, x = 1 − √(r² − 0.11²) − s·r/√(r² − 0.11²).
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     let dx = (R * R - 0.11f64 * 0.11).sqrt();
     assert_pos(res.position, [1.0 - dx - SKIN * R / dx, STAND, 0.0], ITER);
     assert!(res.grounded);
@@ -450,20 +488,26 @@ fn the_own_body_is_excluded_by_the_filter_and_ground_bodies_carry_their_velocity
     // grounded on body `p`, platform velocity = (2, 0, 0).
     let mut c = ctrl_at([0.0, STAND, 0.0]);
     let filter = RayFilter::default().excluding_body(own);
-    let res = w.move_character_with_filter(&mut c, Vec3Fix::ZERO, &filter);
+    let res = w
+        .move_character_with_filter(&mut c, Vec3Fix::ZERO, &filter)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, STAND, 0.0], EXACT);
     assert!(res.grounded);
     assert_eq!(c.ground_body_index, Some(p));
     assert_eq!(res.platform_velocity, v3(2.0, 0.0, 0.0));
     // oracle: the next move adds the platform velocity (the existing
     // `move_and_slide` semantics): D + platform = (1, 0, 0) + (2, 0, 0).
-    let res = w.move_character_with_filter(&mut c, v3(1.0, 0.0, 0.0), &filter);
+    let res = w
+        .move_character_with_filter(&mut c, v3(1.0, 0.0, 0.0), &filter)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [3.0, STAND, 0.0], ITER);
 
     // oracle: without the filter the character starts inside its own body and
     // does not move (see `starting_overlap_does_not_move`).
     let mut c = ctrl_at([0.0, STAND, 0.0]);
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, STAND, 0.0], EXACT);
 }
 
@@ -486,7 +530,9 @@ fn characterisation_old_move_and_slide_falls_through_a_plane_floor() {
     assert!(!res.grounded);
 
     let mut c = ctrl_at([0.0, STAND, 0.0]);
-    let res = w.move_character(&mut c, v3(0.0, -2.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, -2.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, STAND, 0.0], EXACT);
     assert!(res.grounded);
 }
@@ -500,12 +546,16 @@ fn zero_displacement_does_not_move() {
     // expected: the position is unchanged bit for bit; grounded is detected.
     let mut c = ctrl_at([0.25, STAND, -0.5]);
     let before = c.position;
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, before);
     assert!(res.grounded);
     // expected: in the air: unchanged, not grounded.
     let mut c = ctrl_at([0.25, 5.0, -0.5]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(0.25, 5.0, -0.5));
     assert!(!res.grounded);
 }
@@ -515,7 +565,9 @@ fn an_empty_world_moves_the_full_displacement() {
     let w = world();
     // expected: nothing to hit: position + D exactly, not grounded.
     let mut c = ctrl_at([1.0, 2.0, 3.0]);
-    let res = w.move_character(&mut c, v3(-4.0, 5.5, 0.25));
+    let res = w
+        .move_character(&mut c, v3(-4.0, 5.5, 0.25))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(-3.0, 7.5, 3.25));
     assert!(!res.grounded);
     assert_eq!(c.ground_body_index, None);
@@ -526,13 +578,17 @@ fn large_displacements_are_swept_whole() {
     // expected: 1e9 in an empty world: exactly position + D.
     let w = world();
     let mut c = ctrl_at([0.0, 0.0, 0.0]);
-    let res = w.move_character(&mut c, v3(1e9, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1e9, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(1e9, 0.0, 0.0));
     // oracle: a fall of 1e9 onto the plane y = 0 lands at h/2 + s (no tunnelling).
     let mut w = world();
     floor_plane(&mut w, 0.0);
     let mut c = ctrl_at([0.0, 10.0, 0.0]);
-    let res = w.move_character(&mut c, v3(0.0, -1e9, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, -1e9, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, STAND, 0.0], EXACT);
     assert!(res.grounded);
 }
@@ -547,10 +603,14 @@ fn starting_overlap_does_not_move() {
     // box x, z ∈ [−1, 1], y ∈ [0, 2]; the capsule centre (0.5, 1, 0) is inside
     static_box(&mut w, [0.0, 1.0, 0.0], [1.0, 1.0, 1.0]);
     let mut c = ctrl_at([0.5, 1.0, 0.0]);
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(0.5, 1.0, 0.0));
     assert!(!res.grounded);
-    let res = w.move_character(&mut c, v3(0.0, -3.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, -3.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(0.5, 1.0, 0.0));
 }
 
@@ -563,7 +623,9 @@ fn huge_coordinates_give_the_same_answers() {
     let mut c = settled(&w, [o, o + STAND, o]);
     assert!(c.grounded);
     // oracle: as at the origin: x = o + 2 − r − s, z = o + 1, y = o + 0.91.
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [o + 2.0 - R - SKIN, o + STAND, o + 1.0], ITER);
     assert!(res.grounded);
 }
@@ -594,7 +656,9 @@ fn a_capsule_embedded_in_a_plane_floor_is_pushed_up_to_the_standing_height() {
     // oracle: pushed along the floor normal +Y by d + s: y = (h/2 − r) + r + s =
     // h/2 + s = 0.91, x and z unchanged (zero displacement), on the ground.
     let mut c = ctrl_at([0.25, 0.8, -0.5]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.25, STAND, -0.5], EXACT);
     assert_eq!(res.position, c.position);
     assert!(res.grounded, "a skin width above the floor");
@@ -602,7 +666,9 @@ fn a_capsule_embedded_in_a_plane_floor_is_pushed_up_to_the_standing_height() {
     // oracle: depth 0.25 (segment bottom 0.05 above the floor) ends at the same
     // height.
     let mut c = ctrl_at([0.0, 0.65, 0.0]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, STAND, 0.0], EXACT);
 }
 
@@ -613,7 +679,9 @@ fn after_the_push_out_the_move_is_made_from_the_freed_position() {
     // oracle: pushed to y = h/2 + s, then D = (1, 0, 0.5) is parallel to the
     // floor and taken whole: (x + 1, 0.91, z + 0.5).
     let mut c = ctrl_at([0.0, 0.8, 0.0]);
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.5));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.5))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, STAND, 0.5], EXACT);
     assert!(res.grounded);
 }
@@ -626,7 +694,9 @@ fn a_capsule_embedded_in_a_box_wall_from_the_side_ends_radius_plus_skin_from_the
     // embedded by 0.1: centre x = 2 − r + 0.1 = 1.8 (segment at distance 0.2)
     // oracle: pushed along −X by 0.1 + s: x = 2 − r − s = 1.69, y and z kept.
     let mut c = ctrl_at([1.8, 1.0, 0.5]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R - SKIN, 1.0, 0.5], ITER);
     assert!(!res.grounded, "a wall is not ground");
 }
@@ -641,13 +711,17 @@ fn a_capsule_embedded_in_a_sphere_body_is_pushed_out_along_the_centre_line() {
     // oracle: pushed along the centre line (1, 0, 1)/√2 to distance R + r + s =
     // 1.31: x = z = 1.31/√2.
     let mut c = ctrl_at([0.9, 1.0, 0.9]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     let k = (1.0 + R + SKIN) / 2f64.sqrt();
     assert_pos(res.position, [k, 1.0, k], EXACT);
 
     // oracle: from the side along −X: centre (−1.2, 1, 0) ends at x = −1.31.
     let mut c = ctrl_at([-1.2, 1.0, 0.0]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [-(1.0 + R + SKIN), 1.0, 0.0], EXACT);
 }
 
@@ -664,7 +738,9 @@ fn a_capsule_embedded_in_a_floor_and_a_wall_is_freed_from_both() {
     // oracle: deepest first (the floor), then the wall: y = h/2 + s,
     // x = 2 − r − s.
     let mut c = ctrl_at([1.75, 0.8, 0.0]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R - SKIN, STAND, 0.0], EXACT);
     assert!(res.grounded);
 }
@@ -678,10 +754,14 @@ fn a_capsule_deep_inside_a_large_box_is_left_blocked() {
     static_box(&mut w, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let mut c = ctrl_at([1.0, 2.0, 3.0]);
     // expected: unchanged bit for bit, for a zero and a non-zero displacement
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(1.0, 2.0, 3.0));
     assert!(!res.grounded);
-    let res = w.move_character(&mut c, v3(0.0, 5.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, 5.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(1.0, 2.0, 3.0));
 
     // expected: a capsule whose segment crosses a plane floor (centre y = 0.3,
@@ -689,7 +769,9 @@ fn a_capsule_deep_inside_a_large_box_is_left_blocked() {
     let mut w = world();
     floor_plane(&mut w, 0.0);
     let mut c = ctrl_at([0.0, 0.3, 0.0]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(0.0, 0.3, 0.0));
 }
 
@@ -702,7 +784,9 @@ fn a_capsule_clear_of_everything_is_not_pushed() {
     // floor: no overlap, nothing moves (bit for bit).
     let p = v3(5.0 - 1.31, STAND, 0.0);
     let mut c = CharacterController::new_default(p);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, p);
 }
 
@@ -719,7 +803,9 @@ fn a_capsule_taller_than_the_gap_between_floor_and_ceiling_is_left_blocked() {
     // segment into the other (no position is clear).
     // expected: unchanged bit for bit, also for a move.
     let mut c = ctrl_at([0.0, 0.75, 0.0]);
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(0.0, 0.75, 0.0));
     assert!(!res.grounded);
 }
@@ -737,7 +823,9 @@ fn overlaps_are_pushed_out_deepest_first() {
     // (0, 0.31)); then along u = (1.2, 0.31)/|·| by R + r + s − |(1.2, 0.31)|,
     // which leaves the floor clear.
     let mut c = ctrl_at([0.0, 0.8, 0.0]);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     let (ux, uy) = (1.2_f64, 0.31_f64);
     let len = ux.hypot(uy);
     let push = 1.0 + R + SKIN - len;
@@ -762,7 +850,9 @@ fn at_most_max_slides_pushes_are_made() {
         ..CharacterConfig::default()
     };
     let mut c = CharacterController::new(v3(1.75, 0.8, 0.0), config);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.position, v3(1.75, 0.8, 0.0));
     // oracle: with max_slides = 2 it is freed: (2 − r − s, h/2 + s, 0).
     let config = CharacterConfig {
@@ -770,6 +860,8 @@ fn at_most_max_slides_pushes_are_made() {
         ..CharacterConfig::default()
     };
     let mut c = CharacterController::new(v3(1.75, 0.8, 0.0), config);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R - SKIN, STAND, 0.0], EXACT);
 }

@@ -69,6 +69,7 @@ fn cast(w: &PhysicsWorld, o: [f64; 3], d: [f64; 3], max: f64) -> Option<WorldRay
         fx(max),
         &RayFilter::default(),
     )
+    .expect("no SDF collider in this world has walls")
 }
 
 /// The bounding-sphere answer of the existing API, for the comparison scenes.
@@ -949,15 +950,30 @@ fn degenerate_queries_return_nothing() {
         (Vec3Fix::UNIT_X, Fix128::ZERO),
         (Vec3Fix::UNIT_X, fx(-5.0)),
     ] {
-        assert_eq!(w.cast_ray(o, d, max, &f), None);
-        assert!(w.cast_ray_all(o, d, max, &f).is_empty());
-        assert!(!w.cast_ray_any(o, d, max, &f));
+        assert_eq!(
+            w.cast_ray(o, d, max, &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
+        assert!(w
+            .cast_ray_all(o, d, max, &f)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(!w
+            .cast_ray_any(o, d, max, &f)
+            .expect("no SDF collider in this world has walls"));
         assert!(w.ray_caster(f).candidates(o, d, max).is_empty());
     }
     let empty = world();
-    assert_eq!(empty.cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &f), None);
+    assert_eq!(
+        empty
+            .cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
     assert!(empty
         .cast_ray_all(o, Vec3Fix::UNIT_X, fx(100.0), &f)
+        .expect("no SDF collider in this world has walls")
         .is_empty());
 }
 
@@ -1007,12 +1023,14 @@ fn zero_max_t_is_empty_even_inside_a_solid() {
         QuatFix::IDENTITY,
     );
     assert_eq!(cast(&w, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 0.0), None);
-    assert!(!w.cast_ray_any(
-        Vec3Fix::ZERO,
-        Vec3Fix::UNIT_X,
-        Fix128::ZERO,
-        &RayFilter::default()
-    ));
+    assert!(!w
+        .cast_ray_any(
+            Vec3Fix::ZERO,
+            Vec3Fix::UNIT_X,
+            Fix128::ZERO,
+            &RayFilter::default()
+        )
+        .expect("no SDF collider in this world has walls"));
     assert_eq!(
         cast(&w, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 1e-6).map(|h| h.t),
         Some(Fix128::ZERO)
@@ -1091,15 +1109,25 @@ fn closest_all_any_agree() {
         .collect();
     let f = RayFilter::default();
     let o = v3(-10.0, 0.0, 0.0);
-    let all = w.cast_ray_all(o, Vec3Fix::UNIT_X, fx(100.0), &f);
+    let all = w
+        .cast_ray_all(o, Vec3Fix::UNIT_X, fx(100.0), &f)
+        .expect("no SDF collider in this world has walls");
     let ts: Vec<f64> = all.iter().map(|h| h.t.to_f64()).collect();
     assert_eq!(ts, vec![9.0, 14.0, 19.0]);
     let order: Vec<Option<usize>> = all.iter().map(|h| h.body).collect();
     assert_eq!(order, vec![Some(ids[1]), Some(ids[2]), Some(ids[0])]);
-    assert_eq!(w.cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &f), Some(all[0]));
-    assert!(w.cast_ray_any(o, Vec3Fix::UNIT_X, fx(100.0), &f));
+    assert_eq!(
+        w.cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        Some(all[0])
+    );
+    assert!(w
+        .cast_ray_any(o, Vec3Fix::UNIT_X, fx(100.0), &f)
+        .expect("no SDF collider in this world has walls"));
     let off = v3(-10.0, 5.0, 0.0);
-    assert!(!w.cast_ray_any(off, Vec3Fix::UNIT_X, fx(100.0), &f));
+    assert!(!w
+        .cast_ray_any(off, Vec3Fix::UNIT_X, fx(100.0), &f)
+        .expect("no SDF collider in this world has walls"));
 }
 
 /// Layer mask, excluded body, sensors, static and SDF switches each remove exactly
@@ -1130,7 +1158,11 @@ fn filter_removes_what_it_names() {
     let o = v3(-10.0, 0.0, 0.0);
     let d = Vec3Fix::UNIT_X;
     let m = fx(100.0);
-    let hit_body = |w: &PhysicsWorld, f: RayFilter| w.cast_ray(o, d, m, &f).and_then(|h| h.body);
+    let hit_body = |w: &PhysicsWorld, f: RayFilter| {
+        w.cast_ray(o, d, m, &f)
+            .expect("no SDF collider in this world has walls")
+            .and_then(|h| h.body)
+    };
     assert_eq!(hit_body(&w, RayFilter::default()), Some(near));
     assert_eq!(
         hit_body(&w, RayFilter::default().with_layer_mask(1)),
@@ -1158,7 +1190,11 @@ fn filter_removes_what_it_names() {
         v3(5.0, 0.0, 0.0),
         QuatFix::IDENTITY,
     ));
-    let target = |f: RayFilter| w.cast_ray(o, d, m, &f).map(|h| h.target);
+    let target = |f: RayFilter| {
+        w.cast_ray(o, d, m, &f)
+            .expect("no SDF collider in this world has walls")
+            .map(|h| h.target)
+    };
     assert_eq!(
         target(RayFilter::default()),
         Some(RayTarget::StaticCollider(0))
@@ -1184,6 +1220,7 @@ fn sdf_attached_to_a_body_follows_the_body_filter() {
     let o = v3(0.0, 0.0, 0.0);
     let h = w
         .cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert_eq!((h.target, h.body), (RayTarget::Sdf(0), Some(b)));
     assert_eq!(
@@ -1192,7 +1229,8 @@ fn sdf_attached_to_a_body_follows_the_body_filter() {
             Vec3Fix::UNIT_X,
             fx(100.0),
             &RayFilter::default().excluding_body(b)
-        ),
+        )
+        .expect("no SDF collider in this world has walls"),
         None
     );
 }
@@ -1269,14 +1307,17 @@ fn results_are_reproducible_and_order_independent() {
     let b = build(&[6.0, 0.0, 3.0]);
     let ha = a
         .cast_ray(o, d, fx(100.0), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     let hb = b
         .cast_ray(o, d, fx(100.0), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert_eq!((ha.t, ha.point, ha.normal), (hb.t, hb.point, hb.normal));
     assert_eq!(
         ha,
         a.cast_ray(o, d, fx(100.0), &RayFilter::default())
+            .expect("no SDF collider in this world has walls")
             .expect("hit")
     );
 }

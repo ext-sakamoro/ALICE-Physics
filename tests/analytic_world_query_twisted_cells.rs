@@ -61,6 +61,7 @@ fn sphere_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn capsule_cast(
@@ -72,10 +73,12 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_s(w: &PhysicsWorld, c: [f64; 3], r: f64) -> Vec<RayTarget> {
     w.overlap_sphere(p3(c), fx(r), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 #[track_caller]
@@ -354,7 +357,9 @@ fn landing_on_a_saddle_keeps_the_capsule_off_the_surface() {
     let surface = |x: f64, z: f64| (1.0 - x) * (1.0 - z);
     for (x, z) in [(1.03, 0.97), (1.0, 1.0), (0.97, 1.02)] {
         let mut c = ctrl([x, 6.0, z], CharacterConfig::default());
-        let res = w.move_character(&mut c, v3(0.0, -10.0, 0.0));
+        let res = w
+            .move_character(&mut c, v3(0.0, -10.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         let p = f3(res.position);
         let lower = [p[0], p[1] - (0.9 - R), p[2]];
         let upper = [p[0], p[1] + (0.9 - R), p[2]];

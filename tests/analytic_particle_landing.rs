@@ -52,7 +52,9 @@ fn drop_onto_floor(h: i64, g: i64, dt: Fix128, max_travel: Fix128) -> (usize, La
     let mut rng = DeterministicRng::new(1);
     let targets = [LandingTarget::Field(&floor)];
     for step in 0..100_000 {
-        let events = ps.step_with_landing(dt, &mut rng, &targets, max_travel, 0);
+        let events = ps
+            .step_with_landing(dt, &mut rng, &targets, max_travel, 0)
+            .expect("no landing target has walls");
         if let Some(e) = events.first() {
             return (step, *e);
         }
@@ -193,7 +195,9 @@ fn a_band_thinner_than_one_step_of_travel_is_never_skipped() {
                 let mut landed = None;
                 // the band is reached within 1 / (travel * eps) + 1 steps
                 for _ in 0..(1000 / travel_per_step + 2) {
-                    let ev = ps.step_with_landing(dt, &mut rng, &targets, eps.half(), 0);
+                    let ev = ps
+                        .step_with_landing(dt, &mut rng, &targets, eps.half(), 0)
+                        .expect("no landing target has walls");
                     if let Some(e) = ev.first() {
                         landed = Some(*e);
                         break;
@@ -260,13 +264,15 @@ fn rain_scene(seed: u64) -> RainRun {
     let mut all = Vec::new();
     let mut per_target = [0usize; 3];
     for _ in 0..300 {
-        let events = ps.step_with_landing(
-            Fix128::from_ratio(1, 60),
-            &mut rng,
-            &targets,
-            Fix128::from_ratio(1, 20),
-            0,
-        );
+        let events = ps
+            .step_with_landing(
+                Fix128::from_ratio(1, 60),
+                &mut rng,
+                &targets,
+                Fix128::from_ratio(1, 20),
+                0,
+            )
+            .expect("no landing target has walls");
         for e in &events {
             per_target[e.target] += 1;
             match e.target {
@@ -327,13 +333,15 @@ fn landed_particles_return_to_the_emitter_and_the_live_count_is_conserved() {
     let mut total = 0;
     let mut saturated = false;
     for _ in 0..600 {
-        let events = ps.step_with_landing(
-            Fix128::from_ratio(1, 60),
-            &mut rng,
-            &targets,
-            Fix128::from_ratio(1, 10),
-            0,
-        );
+        let events = ps
+            .step_with_landing(
+                Fix128::from_ratio(1, 60),
+                &mut rng,
+                &targets,
+                Fix128::from_ratio(1, 10),
+                0,
+            )
+            .expect("no landing target has walls");
         if saturated {
             assert_eq!(
                 ps.alive_count(),
@@ -373,7 +381,9 @@ fn without_targets_it_is_bit_identical_to_step() {
     let (mut ra, mut rb) = (DeterministicRng::new(5), DeterministicRng::new(5));
     for _ in 0..120 {
         a.step(Fix128::from_ratio(1, 60), &mut ra);
-        let ev = b.step_with_landing(Fix128::from_ratio(1, 60), &mut rb, &[], Fix128::ONE, 0);
+        let ev = b
+            .step_with_landing(Fix128::from_ratio(1, 60), &mut rb, &[], Fix128::ONE, 0)
+            .expect("no landing target has walls");
         assert!(ev.is_empty());
     }
     let key = |ps: &ParticleSystem| -> Vec<_> {
@@ -392,13 +402,15 @@ fn without_targets_it_is_bit_identical_to_step() {
 fn zero_max_travel_panics() {
     let mut ps = ParticleSystem::new(4, Vec3Fix::ZERO);
     ps.add_emitter(respawn_only(Vec3Fix::ZERO));
-    let _ = ps.step_with_landing(
-        Fix128::ONE,
-        &mut DeterministicRng::new(1),
-        &[],
-        Fix128::ZERO,
-        0,
-    );
+    let _ = ps
+        .step_with_landing(
+            Fix128::ONE,
+            &mut DeterministicRng::new(1),
+            &[],
+            Fix128::ZERO,
+            0,
+        )
+        .expect("no landing target has walls");
 }
 
 #[test]
@@ -406,13 +418,15 @@ fn zero_max_travel_panics() {
 fn bad_respawn_emitter_panics() {
     let mut ps = ParticleSystem::new(4, Vec3Fix::ZERO);
     ps.add_emitter(respawn_only(Vec3Fix::ZERO));
-    let _ = ps.step_with_landing(
-        Fix128::ONE,
-        &mut DeterministicRng::new(1),
-        &[],
-        Fix128::ONE,
-        1,
-    );
+    let _ = ps
+        .step_with_landing(
+            Fix128::ONE,
+            &mut DeterministicRng::new(1),
+            &[],
+            Fix128::ONE,
+            1,
+        )
+        .expect("no landing target has walls");
 }
 
 #[test]
@@ -429,13 +443,15 @@ fn a_step_needing_more_than_the_sample_cap_panics() {
         Fix128::from_int(100),
         Fix128::ONE,
     ));
-    let _ = ps.step_with_landing(
-        Fix128::ONE,
-        &mut DeterministicRng::new(1),
-        &[LandingTarget::Field(&floor)],
-        Fix128::ONE,
-        0,
-    );
+    let _ = ps
+        .step_with_landing(
+            Fix128::ONE,
+            &mut DeterministicRng::new(1),
+            &[LandingTarget::Field(&floor)],
+            Fix128::ONE,
+            0,
+        )
+        .expect("no landing target has walls");
 }
 
 #[test]
@@ -455,12 +471,16 @@ fn zero_dt_is_a_no_op_and_a_resting_particle_inside_lands_at_the_end_of_the_step
     let mut rng = DeterministicRng::new(1);
 
     // dt = 0: documented early return, nothing moves and nothing lands
-    let ev = ps.step_with_landing(Fix128::ZERO, &mut rng, &targets, Fix128::ONE, 0);
+    let ev = ps
+        .step_with_landing(Fix128::ZERO, &mut rng, &targets, Fix128::ONE, 0)
+        .expect("no landing target has walls");
     assert!(ev.is_empty());
     assert_eq!(ps.particles[0].position, inside);
 
     // zero displacement still probes the single (end) sample
-    let ev = ps.step_with_landing(Fix128::ONE, &mut rng, &targets, Fix128::ONE, 0);
+    let ev = ps
+        .step_with_landing(Fix128::ONE, &mut rng, &targets, Fix128::ONE, 0)
+        .expect("no landing target has walls");
     assert_eq!(ev.len(), 1);
     assert_eq!(ev[0].time_in_step, Fix128::ONE);
     assert!(
@@ -539,7 +559,9 @@ fn landings_on_the_stroke(field: &ClosureSdf, max_travel: Fix128) -> Vec<(f32, [
                 for _ in 0..40 {
                     let from = ps.particles[0].position;
                     let travel = (ps.particles[0].velocity + ps.gravity * dt) * dt;
-                    let ev = ps.step_with_landing(dt, &mut rng, &targets, max_travel, 0);
+                    let ev = ps
+                        .step_with_landing(dt, &mut rng, &targets, max_travel, 0)
+                        .expect("no landing target has walls");
                     if let Some(e) = ev.first() {
                         let (px, py, pz) = e.position.to_f32();
                         let off = off_segment(e.position, from, travel);

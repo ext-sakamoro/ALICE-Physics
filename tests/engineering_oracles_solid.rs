@@ -418,7 +418,9 @@ fn thin_wall_thickness_matches_slab_and_shell_geometry() {
     let cfg = ThinWallConfig::default();
     let slab = ClosureSdf::new(|x, _y, _z| x.abs() - 1.0, |x, _, _| (x.signum(), 0.0, 0.0));
     let p = Vec3Fix::from_int(1, 0, 0);
-    let t = measure_thickness_at(&slab, p, (1.0, 0.0, 0.0), &cfg).expect("slab is bounded");
+    let t = measure_thickness_at(&slab, p, (1.0, 0.0, 0.0), &cfg)
+        .expect("the field has no walls")
+        .expect("slab is bounded");
     assert_abs(t, 2.0, 0.005, "slab thickness = 2h");
 
     let shell = ClosureSdf::new(
@@ -432,7 +434,9 @@ fn thin_wall_thickness_matches_slab_and_shell_geometry() {
         },
     );
     let p = Vec3Fix::from_int(10, 0, 0);
-    let t = measure_thickness_at(&shell, p, (1.0, 0.0, 0.0), &cfg).expect("shell is bounded");
+    let t = measure_thickness_at(&shell, p, (1.0, 0.0, 0.0), &cfg)
+        .expect("the field has no walls")
+        .expect("shell is bounded");
     assert_abs(t, 2.0, 0.005, "shell thickness = R_out − R_in");
     // and a thinner shell, off-axis sample point (0, 0, 10) with normal +Z
     let thin = ClosureSdf::new(
@@ -446,7 +450,9 @@ fn thin_wall_thickness_matches_slab_and_shell_geometry() {
         },
     );
     let p = Vec3Fix::from_int(0, 0, 10);
-    let t = measure_thickness_at(&thin, p, (0.0, 0.0, 1.0), &cfg).expect("shell is bounded");
+    let t = measure_thickness_at(&thin, p, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
+        .expect("shell is bounded");
     assert_abs(t, 0.5, 0.005, "0.5 mm shell");
     assert!(t < cfg.min_thickness_mm, "0.5 mm < 0.8 mm nozzle rule");
 }

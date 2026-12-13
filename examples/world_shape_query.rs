@@ -59,6 +59,7 @@ fn main() {
             Fix128::from_int(100),
             &filter,
         )
+        .expect("no SDF collider in this world has walls")
         .expect("the sphere meets the box");
     println!(
         "cast_sphere:  {:?} at t = {:.6}, normal {:?}",
@@ -78,6 +79,7 @@ fn main() {
             Fix128::from_int(100),
             &filter,
         )
+        .expect("no SDF collider in this world has walls")
         .expect("the capsule meets the box");
     println!(
         "cast_capsule: {:?} at t = {:.6}, point {:?}",
@@ -90,7 +92,9 @@ fn main() {
 
     let center = v3(1.4, 2.4, 0.0);
     let radius = Fix128::from_f64(0.5);
-    let found = world.overlap_sphere(center, radius, &filter);
+    let found = world
+        .overlap_sphere(center, radius, &filter)
+        .expect("no SDF collider in this world has walls");
     let old = alice_physics_core::query::overlap_sphere(
         center,
         radius,
@@ -104,10 +108,12 @@ fn main() {
     assert!(found.is_empty());
     assert_eq!(old.len(), 1);
 
-    let found = world.overlap_aabb(
-        &AABB::new(v3(-3.0, -0.2, -3.0), v3(-2.0, 0.1, -2.0)),
-        &filter,
-    );
+    let found = world
+        .overlap_aabb(
+            &AABB::new(v3(-3.0, -0.2, -3.0), v3(-2.0, 0.1, -2.0)),
+            &filter,
+        )
+        .expect("no SDF collider in this world has walls");
     println!("overlap_aabb:   {found:?}");
     assert_eq!(found, vec![RayTarget::StaticCollider(ground)]);
 }

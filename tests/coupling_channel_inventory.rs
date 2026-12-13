@@ -415,7 +415,7 @@ fn thermal_field_moves_the_sdf_and_not_the_fluid() {
         if hot {
             thermal.apply_heat_at(probe.0, probe.1, probe.2, 5_000.0, 1.5);
         }
-        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere()));
+        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
         sdf.add_modifier(Box::new(thermal));
 
         let dt_fix = Fix128::from_ratio(16, 1000);
@@ -499,7 +499,7 @@ fn stepping_the_modifier_chain_never_reconciles_the_two_f32_temperature_fields()
         thermal.apply_heat_at(probe.0, probe.1, probe.2, heat_thermal, 1.5);
         phase.apply_heat_at(probe.0, probe.1, probe.2, heat_phase, 1.5);
 
-        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere()));
+        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
         sdf.add_modifier(Box::new(thermal));
         sdf.add_modifier(Box::new(phase));
 
@@ -603,7 +603,7 @@ fn a_point_has_two_temperatures_and_stepping_does_not_close_the_gap() {
     );
 
     // Advance both through the composition, the only place they meet.
-    let mut sdf = ModifiedSdf::new(Box::new(unit_sphere()));
+    let mut sdf = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     sdf.add_modifier(Box::new(thermal));
     sdf.add_modifier(Box::new(phase));
     for _ in 0..STEPS {
@@ -893,7 +893,7 @@ fn chain_order_matters_materially_only_because_of_fracture() {
     // (a) offset-only chain, both orders.
     let offsets_only = |swapped: bool| {
         let (thermal, phase) = heated_pair();
-        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere()));
+        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
         if swapped {
             sdf.add_modifier(Box::new(phase));
             sdf.add_modifier(Box::new(thermal));
@@ -914,7 +914,7 @@ fn chain_order_matters_materially_only_because_of_fracture() {
     let with_fracture = |fracture_first: bool| {
         let (thermal, phase) = heated_pair();
         let f = cracked();
-        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere()));
+        let mut sdf = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
         if fracture_first {
             sdf.add_modifier(Box::new(f));
             sdf.add_modifier(Box::new(thermal));

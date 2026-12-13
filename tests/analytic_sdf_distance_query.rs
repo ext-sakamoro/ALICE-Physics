@@ -172,11 +172,12 @@ fn boxed_sphere() -> Box<dyn SdfField> {
 #[test]
 fn four_entry_points_are_bit_identical_to_the_reference_formula() {
     let distance_only = DistanceSdfQuery::new(sphere_d);
-    let modified_empty = ModifiedSdf::new(boxed_sphere());
-    let mut modified = ModifiedSdf::new(boxed_sphere());
+    let modified_empty = ModifiedSdf::new(boxed_sphere()).expect("the field has no walls");
+    let mut modified = ModifiedSdf::new(boxed_sphere()).expect("the field has no walls");
     modified.add_modifier(Box::new(Ripple));
-    let single_identity = SingleModifiedSdf::new(boxed_sphere(), Identity);
-    let single = SingleModifiedSdf::new(boxed_sphere(), Ripple);
+    let single_identity =
+        SingleModifiedSdf::new(boxed_sphere(), Identity).expect("the field has no walls");
+    let single = SingleModifiedSdf::new(boxed_sphere(), Ripple).expect("the field has no walls");
     let destructible_empty = DestructibleSdf::new(boxed_sphere());
     let mut destructible = DestructibleSdf::new(boxed_sphere());
     destructible.apply_destruction(DestructionShape::sphere(
@@ -346,8 +347,10 @@ fn ccd_and_contacts_match_analytic_normal_query() {
     for frame in &frames {
         for (start, disp, r) in cases {
             let r = Fix128::from_f32(r);
-            let a = sphere_trace_sdf_field(start, disp, r, &analytic, frame, &config);
-            let b = sphere_trace_sdf_field(start, disp, r, &fd, frame, &config);
+            let a = sphere_trace_sdf_field(start, disp, r, &analytic, frame, &config)
+                .expect("the field has no walls");
+            let b = sphere_trace_sdf_field(start, disp, r, &fd, frame, &config)
+                .expect("the field has no walls");
             match (a, b) {
                 (Some(a), Some(b)) => {
                     assert_eq!(a.t, b.t, "toi t");
@@ -370,8 +373,8 @@ fn ccd_and_contacts_match_analytic_normal_query() {
             Vec3Fix::from_f32(0.9, 0.9, 0.4),
             Vec3Fix::from_f32(0.0, 3.0, 0.0),
         ] {
-            let a = collide_point_sdf_field(c, &analytic, frame);
-            let b = collide_point_sdf_field(c, &fd, frame);
+            let a = collide_point_sdf_field(c, &analytic, frame).expect("the field has no walls");
+            let b = collide_point_sdf_field(c, &fd, frame).expect("the field has no walls");
             assert_eq!(a.is_some(), b.is_some());
             if let (Some(a), Some(b)) = (a, b) {
                 assert_eq!(a.depth, b.depth);
@@ -380,8 +383,9 @@ fn ccd_and_contacts_match_analytic_normal_query() {
                 hits += 1;
             }
             let r = Fix128::from_f32(0.6);
-            let a = collide_sphere_sdf_field(c, r, &analytic, frame);
-            let b = collide_sphere_sdf_field(c, r, &fd, frame);
+            let a =
+                collide_sphere_sdf_field(c, r, &analytic, frame).expect("the field has no walls");
+            let b = collide_sphere_sdf_field(c, r, &fd, frame).expect("the field has no walls");
             assert_eq!(a.is_some(), b.is_some());
             if let (Some(a), Some(b)) = (a, b) {
                 assert_eq!(a.depth, b.depth);
@@ -416,6 +420,7 @@ fn borrowed_non_send_closure_is_called() {
         &SdfFrame::IDENTITY,
         &SdfCcdConfig::default(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     let want = (5.0 - 1.5 - 0.5) / 10.0;
     assert!((toi.t.to_f32() - want).abs() < 1e-3);

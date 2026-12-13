@@ -65,7 +65,7 @@ fn main() {
     // 1. modifier_count on a freshly built ModifiedSdf: zero, and the SDF
     //    passes through unmodified (no modifiers in the chain yet).
     // ------------------------------------------------------------------
-    let modified = ModifiedSdf::new(Box::new(ground()));
+    let modified = ModifiedSdf::new(Box::new(ground())).expect("the field has no walls");
     assert_eq!(
         modified.modifier_count(),
         0,

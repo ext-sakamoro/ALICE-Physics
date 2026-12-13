@@ -883,7 +883,9 @@ fn law_output_thin_wall() {
             min_step_mm: black_box(step),
             ..ThinWallConfig::default()
         };
-        match measure_thickness_at(field, Vec3Fix::from_int(0, 1, 0), (0.0, 1.0, 0.0), &config) {
+        match measure_thickness_at(field, Vec3Fix::from_int(0, 1, 0), (0.0, 1.0, 0.0), &config)
+            .expect("the field has no walls")
+        {
             Some(t) => {
                 r.u32(1);
                 r.fix(t);

@@ -59,7 +59,10 @@ fn main() {
     let mut per_target = [0usize; 3];
     let mut last: Option<LandingEvent> = None;
     for _ in 0..600 {
-        for e in rain.step_with_landing(dt, &mut rng, &targets, max_travel, 0) {
+        for e in rain
+            .step_with_landing(dt, &mut rng, &targets, max_travel, 0)
+            .expect("no landing target has walls")
+        {
             per_target[e.target] += 1;
             last = Some(e);
         }

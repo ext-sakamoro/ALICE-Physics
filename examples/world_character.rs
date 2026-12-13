@@ -65,7 +65,9 @@ fn main() {
     let mut ctrl = CharacterController::new_default(v3(0.0, 1.5, 0.0));
     let filter = RayFilter::default();
 
-    let r = world.move_character_with_filter(&mut ctrl, v3(1.0, -1.0, 0.0), &filter);
+    let r = world
+        .move_character_with_filter(&mut ctrl, v3(1.0, -1.0, 0.0), &filter)
+        .expect("no SDF collider in this world has walls");
     show(
         "land on the plane",
         r.position,
@@ -73,7 +75,9 @@ fn main() {
         [1.0, 0.91, 0.0],
     );
 
-    let r = world.move_character(&mut ctrl, v3(4.0, 0.0, 1.0));
+    let r = world
+        .move_character(&mut ctrl, v3(4.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     show(
         "slide along the wall",
         r.position,
@@ -82,8 +86,12 @@ fn main() {
     );
 
     let mut climber = CharacterController::new_default(v3(0.0, 0.91, 5.0));
-    world.move_character(&mut climber, Vec3Fix::ZERO);
-    let r = world.move_character(&mut climber, v3(1.5, 0.0, 0.0));
+    world
+        .move_character(&mut climber, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
+    let r = world
+        .move_character(&mut climber, v3(1.5, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     show(
         "step onto the ledge",
         r.position,

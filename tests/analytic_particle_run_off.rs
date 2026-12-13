@@ -87,6 +87,7 @@ fn on_an_incline_the_speed_reaches_the_closed_form() {
         for _ in 0..10 * per_second {
             landed += s
                 .step_with_run_off(step, &mut rng, &targets, travel(), run_off(drag, 0.9))
+                .expect("no landing target has walls")
                 .landed
                 .len();
         }
@@ -119,7 +120,8 @@ fn a_drop_that_died_and_came_back_is_free() {
         let mut rng = DeterministicRng::new(3);
         // it lands and runs (the floor is flat, so it rests)
         for _ in 0..60 {
-            s.step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(2.0, 0.9));
+            s.step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(2.0, 0.9))
+                .expect("no landing target has walls");
         }
         assert_eq!(s.particle_on_surface(0), Some(0), "on the floor");
         // it dies of age in the plain step
@@ -154,7 +156,9 @@ fn a_drop_that_died_and_came_back_is_free() {
             None,
             "a new life is not on the floor"
         );
-        let events = s.step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(2.0, 0.9));
+        let events = s
+            .step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(2.0, 0.9))
+            .expect("no landing target has walls");
         assert!(
             events.dripped.is_empty(),
             "nothing drips: {:?}",
@@ -197,7 +201,9 @@ fn on_a_sphere_the_drop_drips_at_the_cosine_it_was_told() {
         let mut rng = DeterministicRng::new(1);
         let mut dripped = None;
         for _ in 0..24_000 {
-            let e = s.step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(3.0, drip_cos));
+            let e = s
+                .step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(3.0, drip_cos))
+                .expect("no landing target has walls");
             if !e.dripped.is_empty() {
                 assert_eq!(e.dripped, vec![0]);
                 dripped = Some(s.particles[0].position);
@@ -214,7 +220,8 @@ fn on_a_sphere_the_drop_drips_at_the_cosine_it_was_told() {
         assert_eq!(s.particle_on_surface(0), None);
         // free again: it falls
         let before = f(s.particles[0].velocity.y);
-        s.step_with_run_off(dt(), &mut rng, &[], travel(), run_off(3.0, drip_cos));
+        s.step_with_run_off(dt(), &mut rng, &[], travel(), run_off(3.0, drip_cos))
+            .expect("no landing target has walls");
         assert!(f(s.particles[0].velocity.y) < before);
     }
 }
@@ -239,7 +246,9 @@ fn past_an_edge_the_drop_falls_free() {
     let mut rng = DeterministicRng::new(1);
     let mut dripped_at = None;
     for _ in 0..4800 {
-        let e = s.step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(1.0, 0.9));
+        let e = s
+            .step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(1.0, 0.9))
+            .expect("no landing target has walls");
         if !e.dripped.is_empty() {
             dripped_at = Some(s.particles[0].position);
             break;
@@ -262,6 +271,7 @@ fn a_query_surface_holds_the_drop_where_it_is_occupied() {
     for _ in 0..4800 {
         left |= !s
             .step_with_run_off(dt(), &mut rng, &targets, travel(), run_off(0.0, 2.0))
+            .expect("no landing target has walls")
             .dripped
             .is_empty();
         if left {
@@ -292,13 +302,15 @@ fn run_rain(s: &mut ParticleSystem, rng: &mut DeterministicRng, frames: usize) -
     let targets = [LandingTarget::Field(&ball)];
     let (mut landed, mut dripped) = (0, 0);
     for _ in 0..frames {
-        let e = s.step_with_run_off(
-            Fix128::from_ratio(1, 60),
-            rng,
-            &targets,
-            travel(),
-            run_off(3.0, 0.5),
-        );
+        let e = s
+            .step_with_run_off(
+                Fix128::from_ratio(1, 60),
+                rng,
+                &targets,
+                travel(),
+                run_off(3.0, 0.5),
+            )
+            .expect("no landing target has walls");
         landed += e.landed.len();
         dripped += e.dripped.len();
     }
@@ -431,7 +443,8 @@ fn held_on(shape: fn(f32, f32, f32) -> f32, max_travel: Fix128) -> Vec<f64> {
                     &targets,
                     max_travel,
                     run_off(6.0, 0.5),
-                );
+                )
+                .expect("no landing target has walls");
                 if s.particle_on_surface(0).is_some() {
                     let (px, py, pz) = s.particles[0].position.to_f32();
                     out.push(f64::from(shape(px, py, pz)));
@@ -495,7 +508,8 @@ fn a_slide_round_a_curve_does_not_cut_across_it() {
     let mut worst = 1.0f64;
     let mut was: Option<f64> = None;
     for _ in 0..200 {
-        s.step_with_run_off(dt, &mut rng, &targets, max_travel, rule);
+        s.step_with_run_off(dt, &mut rng, &targets, max_travel, rule)
+            .expect("no landing target has walls");
         if s.particle_on_surface(0).is_none() {
             if was.is_some() {
                 break;
