@@ -208,11 +208,13 @@ class Check(unittest.TestCase):
             self.assertEqual(len(problems), 1, problems)
             self.assertIn("0.0.1", problems[0])
             self.assertIn(g.CBINDGEN_VERSION, problems[0])
-        # missing: an error for the full check, a skip for the quick one
-        problems, skipped, _ = run_check(root, writers, cbindgen="")
-        self.assertEqual(problems, ["C header: cbindgen not installed"])
-        problems, skipped, _ = run_check(root, writers, allow=True, cbindgen="")
-        self.assertEqual((problems, skipped), ([], ["C header (cbindgen not installed)"]))
+        # missing: an error for the full check and the quick one alike, naming the install line
+        for allow in (False, True):
+            problems, skipped, _ = run_check(root, writers, allow=allow, cbindgen="")
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("C header: cbindgen not installed", problems[0])
+            self.assertIn(f"cargo install cbindgen --locked --version {g.CBINDGEN_VERSION}", problems[0])
+            self.assertEqual(skipped, [])
 
     def test_the_version_is_read_from_the_tool_line(self):
         self.assertEqual(g.version_of("cargo-public-api 0.52.0\n"), "0.52.0")
