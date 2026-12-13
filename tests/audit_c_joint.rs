@@ -59,8 +59,10 @@ fn self_referential_ball_joint_with_coincident_anchors_is_a_free_body() {
     let (mut with, a) = world(Some((Vec3Fix::ZERO, Vec3Fix::ZERO)));
     let (mut without, b) = world(None);
     for _ in 0..frames {
-        with.step(dt());
-        without.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
+        without
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let p = with.bodies[a].position;
     assert!(finite(p) && finite(with.bodies[a].velocity));
@@ -85,8 +87,10 @@ fn self_referential_ball_joint_with_distinct_anchors_is_a_free_body() {
     let (mut with, a) = world(Some((la, lb)));
     let (mut without, b) = world(None);
     for _ in 0..frames {
-        with.step(dt());
-        without.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
+        without
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let p = with.bodies[a].position;
     assert!(

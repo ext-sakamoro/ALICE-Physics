@@ -310,7 +310,9 @@ mod tests {
         let snap1 = WorldSnapshot::capture(&world);
 
         // Simulate
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let snap2 = WorldSnapshot::capture(&world);
 
         let interp = InterpolationState::new(snap1, snap2);
@@ -407,7 +409,9 @@ mod tests {
         let first = interp.current.clone();
 
         // step して 2 回目: 旧 current が prev へ、新 capture が current
-        world.step(Fix128::from_ratio(1, 4));
+        world
+            .step(Fix128::from_ratio(1, 4))
+            .expect("nothing in this scene is refused");
         interp.capture_and_push(&world);
         assert_eq!(interp.prev.bodies, first.bodies);
         assert_eq!(

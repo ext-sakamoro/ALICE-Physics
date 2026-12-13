@@ -2457,12 +2457,12 @@ mod tests {
         let dt = dt60();
         for _ in 0..120 {
             v.update(&mut world.bodies[idx], &road, &e, dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         let start = world.bodies[idx].position;
         for _ in 0..frames {
             v.update(&mut world.bodies[idx], &road, &e, dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         assert_eq!(v.grounded_wheels(), 4);
         (
@@ -2499,13 +2499,13 @@ mod tests {
         let dt = dt60();
         for _ in 0..240 {
             v.update(&mut world.bodies[idx], &road, &env(&cond), dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         assert!(v.wheels.iter().all(|w| w.anchor.is_some()));
         let start = world.bodies[idx].position;
         for _ in 0..600 {
             v.update(&mut world.bodies[idx], &road, &env(&cond), dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         let d = world.bodies[idx].position - start;
         let horiz = (d.x * d.x + d.z * d.z).sqrt();

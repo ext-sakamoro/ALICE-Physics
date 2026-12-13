@@ -35,7 +35,7 @@ fn main() {
     );
 
     let dt = Fix128::from_ratio(1, 60);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
 
     println!("World Auditor Observation Example");
     println!("==================================");

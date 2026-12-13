@@ -49,8 +49,8 @@ fn main() {
     let dt = Fix128::from_ratio(1, 60);
     let mut most_contacts = 0;
     for _ in 0..90 {
-        bvh.step(dt);
-        tree.step(dt);
+        bvh.step(dt).expect("nothing in this scene is refused");
+        tree.step(dt).expect("nothing in this scene is refused");
         most_contacts = most_contacts.max(tree.contact_constraints.len());
     }
     let same = bvh

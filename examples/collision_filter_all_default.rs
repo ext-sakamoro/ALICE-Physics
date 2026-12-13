@@ -131,7 +131,9 @@ fn main() {
         ids.push(add_pair(&mut world, k as i64, *fa, *fb));
     }
 
-    world.step(Fix128::from_ratio(1, 64));
+    world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
 
     let pairs: Vec<(usize, usize)> = world
         .contact_events()

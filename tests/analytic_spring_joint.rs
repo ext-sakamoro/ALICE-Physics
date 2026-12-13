@@ -161,7 +161,7 @@ fn pos(w: &PhysicsWorld, i: usize) -> [f64; 3] {
 fn run(w: &mut PhysicsWorld, body: usize, frames: usize) -> Vec<[f64; 3]> {
     (0..frames)
         .map(|_| {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             pos(w, body)
         })
         .collect()
@@ -217,7 +217,7 @@ fn tangential_velocity_is_damped_and_the_body_does_not_orbit() {
     let mut prev = [r0, 0.0, 0.0];
     let mut l_end = f64::NAN;
     for n in 0..120 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let p = pos(&w, body);
         let t = (n + 1) as f64 * DT;
         assert!(
@@ -293,7 +293,7 @@ fn result_does_not_depend_on_substeps_or_iterations() {
         let body = add_spring_body(&mut w, m, omega, 1.0, [x0, 0.3, 0.0], [v0, 0.0, 0.7]);
         (0..frames)
             .map(|_| {
-                w.step(fx(DT));
+                w.step(fx(DT)).expect("nothing in this scene is refused");
                 w.get_body(body).expect("body").position
             })
             .collect::<Vec<_>>()
@@ -316,7 +316,7 @@ fn springs_of_different_frequency_share_a_world() {
     let ref_slow = reference(1.0, 0.0, 5.0, 1.0, substeps, frames, 1.0);
     let ref_fast = reference(-0.6, 0.0, 20.0, 1.0, substeps, frames, 1.0);
     for n in 0..frames {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let t = (n + 1) as f64 * DT;
         let ps = pos(&w, slow);
         let pf = pos(&w, fast);
@@ -396,7 +396,7 @@ fn replay_is_bit_identical() {
         )));
         let mut trace = Vec::new();
         for _ in 0..200 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             for i in [b, c] {
                 let body = w.get_body(i).expect("body");
                 trace.push((body.position, body.rotation, body.velocity));
@@ -423,7 +423,7 @@ fn tgs_backend_follows_the_same_law() {
     let refx = reference(x0, 0.0, omega, 1.0, substeps, frames, 1.0);
     let refy = reference(0.0, v0, omega, 1.0, substeps, frames, 1.0);
     for n in 0..frames {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let p = pos(&w, body);
         let t = (n + 1) as f64 * DT;
         assert!((p[0] - closed(t, x0, 0.0, omega)).abs() <= bound(x0, 0.0, omega, h));
@@ -461,8 +461,9 @@ fn parallel_step_follows_the_same_law() {
     let refx = reference(x0, 0.0, omega, 1.0, substeps, frames, 1.0);
     let refy = reference(0.0, v0, omega, 1.0, substeps, frames, 1.0);
     for n in 0..frames {
-        seq.step(fx(DT));
-        par.step_parallel(fx(DT));
+        seq.step(fx(DT)).expect("nothing in this scene is refused");
+        par.step_parallel(fx(DT))
+            .expect("nothing in this scene is refused");
         let p = pos(&par, b1);
         assert_eq!(
             seq.get_body(b0).expect("body").position,
@@ -500,7 +501,7 @@ fn hanging_body_settles_at_the_static_extension() {
                 fx(c),
             )));
             for _ in 0..600 {
-                w.step(fx(DT));
+                w.step(fx(DT)).expect("nothing in this scene is refused");
             }
             let y = pos(&w, body)[1];
             let expected = -(rest + m * g / k);
@@ -538,7 +539,7 @@ fn damper_acts_on_relative_velocity_of_a_moving_anchor() {
         w.get_body_mut(anchor)
             .expect("anchor")
             .set_kinematic_target(v3(speed * t, 0.0, 0.0), QuatFix::IDENTITY);
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let p = pos(&w, body);
         let a = pos(&w, anchor);
         let ex = p[0] - a[0];
@@ -582,7 +583,7 @@ fn positive_rest_length_damps_along_the_axis_only() {
     )));
     let l0 = m * rest * speed;
     for _ in 0..60 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     let p = pos(&w, body);
     let v = to3(w.get_body(body).expect("body").velocity);

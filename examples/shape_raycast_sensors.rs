@@ -258,7 +258,7 @@ fn main() {
         Fix128::from_int(10),
     );
     for _ in 0..30 {
-        sim.step(dt);
+        sim.step(dt).expect("nothing in this scene is refused");
     }
     let reading = contact.read(&sim, dt);
     println!(

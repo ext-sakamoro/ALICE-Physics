@@ -86,7 +86,7 @@ fn sweep_evicts_a_contact_that_stops_recurring() {
     let far_away = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(1000), Fix128::ZERO);
 
     // Frame 1: first touch.
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let s1 = w.tgs_cache_stats();
     assert_eq!(
         (s1.hits, s1.misses),
@@ -98,7 +98,7 @@ fn sweep_evicts_a_contact_that_stops_recurring() {
     // have nudged it slightly) — same contact, same id 0, now a hit.
     w.bodies[ball].position = touching;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let s2 = w.tgs_cache_stats();
     assert_eq!(
         (s2.hits, s2.misses),
@@ -110,7 +110,7 @@ fn sweep_evicts_a_contact_that_stops_recurring() {
     // nothing alive and evicts the frame-2 entry.
     w.bodies[ball].position = far_away;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let s3 = w.tgs_cache_stats();
     assert_eq!(
         (s3.hits, s3.misses),
@@ -122,7 +122,7 @@ fn sweep_evicts_a_contact_that_stops_recurring() {
     // evicted in frame 3, so this is a fresh miss, not a stale hit.
     w.bodies[ball].position = touching;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let s4 = w.tgs_cache_stats();
     assert_eq!(
         (s4.hits, s4.misses),
@@ -178,7 +178,7 @@ fn reset_tgs_cache_stats_clears_counters_without_touching_cached_impulses() {
     w.set_body_collision_radius(ball, Fix128::ONE);
     let dt = r(1, 60);
 
-    w.step(dt); // frame 1: miss.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 1: miss.
     let s1 = w.tgs_cache_stats();
     assert_eq!((s1.hits, s1.misses), (0, 1));
 
@@ -188,7 +188,7 @@ fn reset_tgs_cache_stats_clears_counters_without_touching_cached_impulses() {
 
     w.bodies[ball].position = Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ZERO);
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt); // frame 2: the entry survived the reset, so this is a hit.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 2: the entry survived the reset, so this is a hit.
     let s2 = w.tgs_cache_stats();
     assert_eq!(
         (s2.hits, s2.misses),
@@ -207,7 +207,7 @@ fn reset_tgs_cache_stats_clears_counters_without_touching_cached_impulses() {
 fn tgs_step_on_an_empty_world_does_not_panic_and_reports_zero_stats() {
     let mut w = tgs_world();
     for _ in 0..5 {
-        w.step(r(1, 60));
+        w.step(r(1, 60)).expect("nothing in this scene is refused");
     }
     let s = w.tgs_cache_stats();
     assert_eq!((s.hits, s.misses), (0, 0));
@@ -233,7 +233,7 @@ fn tgs_step_with_a_single_contact_free_body_reports_zero_stats_but_still_falls()
     ));
     let dt = r(1, 60);
     for _ in 0..10 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let s = w.tgs_cache_stats();
     assert_eq!(

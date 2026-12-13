@@ -76,7 +76,7 @@ fn pd_controlled_mass_overshoot_matches_second_order_closed_form() {
         let v = world.bodies[body_idx].velocity.x;
         let force = controller.compute(x, v);
         world.bodies[body_idx].add_force(Vec3Fix::new(force, Fix128::ZERO, Fix128::ZERO), dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let x_now = world.bodies[body_idx].position.x.to_f64();
         if x_now > peak_x {
             peak_x = x_now;

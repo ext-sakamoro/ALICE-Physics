@@ -228,7 +228,7 @@ fn run_hover(frames: u32) -> (RigidBody, f64, f64) {
     for _ in 0..frames {
         let b = world.get_body_mut(idx).unwrap();
         r.apply(b, fx(RHO), fx(n), dt).unwrap();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     (*world.get_body(idx).unwrap(), g, q)
 }
@@ -325,7 +325,7 @@ fn world_rotor_below_hover_speed_sinks_at_the_net_acceleration() {
     for _ in 0..120 {
         let b = world.get_body_mut(idx).unwrap();
         r.apply(b, fx(RHO), fx(n), dt).unwrap();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let b = world.get_body(idx).unwrap();
     rel_close("v_y", b.velocity.y.to_f64(), -(g - t / mass) * 2.0, 1e-9);

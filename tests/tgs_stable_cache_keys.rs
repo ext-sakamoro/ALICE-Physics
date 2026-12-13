@@ -73,8 +73,8 @@ fn a_new_contact_ahead_in_the_list_does_not_shuffle_the_others() {
 
     let mut touched = false;
     for frame in 0..90 {
-        x.step(dt);
-        y.step(dt);
+        x.step(dt).expect("nothing in this scene is refused");
+        y.step(dt).expect("nothing in this scene is refused");
         // The extra pair is in the contact set (it lands exactly at y = 11, the
         // ground's top plus its radius, so the height alone cannot tell).
         touched |= x.contact_constraints.iter().any(|c| {
@@ -133,8 +133,8 @@ fn removing_a_distance_constraint_keeps_the_others_on_their_own_impulse() {
     let mut x = build(true);
     let mut y = build(false);
     for _ in 0..20 {
-        x.step(dt);
-        y.step(dt);
+        x.step(dt).expect("nothing in this scene is refused");
+        y.step(dt).expect("nothing in this scene is refused");
     }
     assert_eq!(
         snapshot(&x),
@@ -143,8 +143,8 @@ fn removing_a_distance_constraint_keeps_the_others_on_their_own_impulse() {
     );
     x.distance_constraints.remove(0);
     for frame in 0..30 {
-        x.step(dt);
-        y.step(dt);
+        x.step(dt).expect("nothing in this scene is refused");
+        y.step(dt).expect("nothing in this scene is refused");
         assert_eq!(
             snapshot(&x),
             snapshot(&y),
@@ -179,10 +179,10 @@ fn a_pair_whose_index_order_flips_still_hits_its_cached_impulse() {
     // at start-of-tick positions; a sphere exactly touching is not a contact,
     // so the first ticks alternate between touching and not).
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     w.reset_tgs_cache_stats();
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let before = w.tgs_cache_stats();
     assert!(
         before.hits > 0 && before.misses == 0,
@@ -194,7 +194,7 @@ fn a_pair_whose_index_order_flips_still_hits_its_cached_impulse() {
     assert_eq!(w.bodies[0].position.x, Fix128::ZERO);
     assert!(w.bodies[1].is_static());
     w.reset_tgs_cache_stats();
-    w.step(dt);
+    w.step(dt).expect("nothing in this scene is refused");
     let stats = w.tgs_cache_stats();
     assert!(
         stats.hits > 0,
@@ -231,7 +231,7 @@ fn a_pendulum_keeps_its_impulse_across_remove_body() {
             Fix128::from_int(5),
         ));
         for _ in 0..5 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         if push_unregistered {
             w.bodies
@@ -247,7 +247,7 @@ fn a_pendulum_keeps_its_impulse_across_remove_body() {
             );
         }
         w.reset_tgs_cache_stats();
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         let stats = w.tgs_cache_stats();
         assert!(
             stats.hits > 0,

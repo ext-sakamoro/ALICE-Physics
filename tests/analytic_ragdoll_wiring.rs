@@ -381,7 +381,8 @@ fn bones_keep_their_spacing_without_gravity() {
     let d0: Vec<f64> = pairs.iter().map(|&(a, b)| dist(&w, a, b)).collect();
     assert!(d0.iter().all(|d| *d > 0.2 && *d < 0.42), "{d0:?}");
     for _ in 0..120 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     for (k, &(a, b)) in pairs.iter().enumerate() {
         let d = dist(&w, a, b);

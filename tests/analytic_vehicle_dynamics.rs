@@ -231,7 +231,9 @@ impl<R: RoadSurface> Sim<R> {
         };
         self.veh
             .update(&mut self.world.bodies[self.car], &self.road, &env, self.dt);
-        self.world.step(self.dt);
+        self.world
+            .step(self.dt)
+            .expect("nothing in this scene is refused");
         self.t = self.t + self.dt;
     }
 
@@ -1738,7 +1740,9 @@ fn cross_wind_force_follows_relative_velocity_squared() {
         sim.veh
             .update(&mut sim.world.bodies[sim.car], &sim.road, &env, dt());
         let dv = sim.body().velocity - before;
-        sim.world.step(dt());
+        sim.world
+            .step(dt())
+            .expect("nothing in this scene is refused");
         assert_eq!(sim.veh.grounded_wheels(), 0, "car is airborne");
         let rel = (WIND * WIND + v * v).sqrt();
         let k = 0.5 * RHO * CDA * rel * DT / M;

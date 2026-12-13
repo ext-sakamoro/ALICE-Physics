@@ -115,7 +115,8 @@ fn hanging(kind: Kind, substeps: usize, iterations: usize) -> (PhysicsWorld, usi
 fn run(kind: Kind, substeps: usize, iterations: usize, frames: usize) -> Vec3Fix {
     let (mut w, b) = hanging(kind, substeps, iterations);
     for _ in 0..frames {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     w.bodies[b].position
 }
@@ -227,7 +228,8 @@ fn step_parallel_matches_step_for_compliant_joints() {
                 let serial = run(kind, substeps, iterations, SHORT_FRAMES);
                 let (mut w, b) = hanging(kind, substeps, iterations);
                 for _ in 0..SHORT_FRAMES {
-                    w.step_parallel(fx(1.0 / 60.0));
+                    w.step_parallel(fx(1.0 / 60.0))
+                        .expect("nothing in this scene is refused");
                 }
                 assert_eq!(
                     w.bodies[b].position, serial,

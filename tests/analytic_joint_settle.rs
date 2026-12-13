@@ -70,7 +70,7 @@ fn lone(mass: i64, steps: usize) -> (Vec3Fix, Fix128) {
     let i = body(&mut w, 0, 0, 0, mass);
     w.bodies[i].velocity = drift();
     for _ in 0..steps {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     (w.bodies[i].velocity, w.bodies[i].position.z)
 }
@@ -103,7 +103,7 @@ fn kinetic_energy(w: &PhysicsWorld) -> f64 {
 fn a_joint_created_violated_closes_by_position_with_equal_shares() {
     let mut w = world();
     let (a, b) = drifting_pair(&mut w, 1, 1);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let (v, z) = lone(1, 1);
     let half = Fix128::from_ratio(1, 2);
     for i in [a, b] {
@@ -120,7 +120,7 @@ fn a_joint_created_violated_closes_by_position_with_equal_shares() {
 fn a_joint_created_violated_closes_by_inverse_mass_shares() {
     let mut w = world();
     let (a, b) = drifting_pair(&mut w, 1, 3);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     // w_a = 1, w_b = 1/3: A takes 3/4 of the 1 m error, B 1/4, both meet at x = 3/4
     let bound = 1.0 / (1u64 << 56) as f64;
     for (i, mass) in [(a, 1), (b, 3)] {
@@ -143,11 +143,11 @@ fn a_joint_created_violated_closes_by_inverse_mass_shares() {
 fn a_body_moved_by_a_pose_write_alone_returns_to_its_partner() {
     let mut w = world();
     let (a, b) = drifting_pair(&mut w, 0, 1);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let before = w.bodies[a].position;
     let moved = Vec3Fix::new(before.x, before.y + Fix128::from_int(2), before.z);
     w.bodies[b].set_position(moved);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let (v, z) = lone(1, 2);
     // A is where the dynamics alone take it; B returns onto A
     let expected = Vec3Fix::new(before.x, before.y, z);
@@ -194,7 +194,7 @@ fn a_violated_fixed_and_slider_chain_gains_no_energy() {
     )));
     assert_eq!(kinetic_energy(&w), 0.0);
     for _ in 0..60 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert!(
             kinetic_energy(&w) <= 0.0,
             "kinetic energy {} from a placement error",
@@ -209,9 +209,9 @@ fn an_error_the_dynamics_made_still_moves_the_partner() {
     let a = body(&mut w, 0, 0, 0, 1);
     let b = body(&mut w, 0, 0, 0, 1);
     w.add_joint(centre_ball(a, b));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     w.bodies[a].velocity = Vec3Fix::from_int(1, 0, 0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     // the velocity write is not a pose move: the stretch is the dynamics', so the pair shares
     // the momentum (1 kg·m/s over 2 kg) and moves together
     for i in [a, b] {
@@ -251,7 +251,7 @@ fn a_stretched_spring_and_a_compliant_joint_are_left_to_the_dynamics() {
         let a = body(&mut w, 0, 0, 0, 1);
         let b = body(&mut w, 2, 0, 0, 1);
         w.add_joint(make(a, b));
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert!(
             w.bodies[a].velocity.x > Fix128::ZERO,
             "joint {n}: body A not pulled"
@@ -289,7 +289,7 @@ fn a_joint_created_far_off_settles_without_breaking_or_gaining_energy() {
     // roundings of 2⁻⁶⁴ each (bound 2⁻⁵⁶ m, as for the inverse-mass shares)
     let bound = 1.0 / (1u64 << 56) as f64;
     for step in 0..60 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             w.joints.len(),
             1,

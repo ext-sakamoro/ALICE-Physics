@@ -107,12 +107,12 @@ fn one_step_changes_the_velocity_by_the_summed_field_law() {
     let s = dipole_sample(ma.0, ma.1, p) + dipole_sample(mb.0, mb.1, p);
     let f = induced_dipole_force(&s, &steel_response(), volume);
     assert_ne!(f, Vec3Fix::ZERO);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     // the force enters before the step's integration as `v + F·inv_mass·dt`: the same step of a
     // world without the magnets, whose ball starts with exactly that velocity, ends in the same
     // bits (a force summed per magnet instead of per field would not)
     let (mut kicked, kb, _) = world_with_ball(false, p, Vec3Fix::ZERO + f * inv_mass * dt());
-    kicked.step(dt());
+    kicked.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(
         (w.bodies[b].position, w.bodies[b].velocity),
         (kicked.bodies[kb].position, kicked.bodies[kb].velocity)
@@ -169,7 +169,7 @@ fn each_body_is_clamped_at_its_own_contact_distance() {
         law_at(at_large),
         "the clamp changes the large ball's force"
     );
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     for (b, at, radius, f) in [
         (small, at_small, r_small, f_small),
         (large, at_large, r_large, f_large),
@@ -180,7 +180,7 @@ fn each_body_is_clamped_at_its_own_contact_distance() {
         let mut body = RigidBody::new_dynamic(at, ball_mass());
         body.velocity = Vec3Fix::ZERO + f * inv_mass * dt();
         let k = kicked.add_body_with_radius(body, radius);
-        kicked.step(dt());
+        kicked.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             (w.bodies[b].position, w.bodies[b].velocity),
             (kicked.bodies[k].position, kicked.bodies[k].velocity),
@@ -208,7 +208,7 @@ fn a_body_of_another_material_feels_nothing() {
         }
         (0..120)
             .map(|_| {
-                w.step(dt());
+                w.step(dt()).expect("nothing in this scene is refused");
                 w.bodies[b].position
             })
             .collect()
@@ -262,7 +262,7 @@ fn below_the_magnet_gravity_balances_at_r_star_and_the_balance_is_unstable() {
         let mut moved = Vec::new();
         let mut v1 = Fix128::ZERO;
         for k in 0..60 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             if k == 0 {
                 v1 = w.bodies[b].velocity.y;
             }
@@ -316,7 +316,7 @@ fn flyby_drift(h: Fix128, steps: usize) -> f64 {
     let e0 = energy(&w);
     let mut worst = 0.0f64;
     for _ in 0..steps {
-        w.step(h);
+        w.step(h).expect("nothing in this scene is refused");
         worst = worst.max((energy(&w) - e0).abs());
     }
     worst
@@ -338,7 +338,7 @@ fn the_flyby_energy_drift_is_the_integrators_and_halves_with_the_step() {
 fn trail_from(w: &mut PhysicsWorld, b: usize, steps: usize) -> Vec<(Vec3Fix, Vec3Fix)> {
     (0..steps)
         .map(|_| {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             (w.bodies[b].position, w.bodies[b].velocity)
         })
         .collect()

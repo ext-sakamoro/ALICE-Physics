@@ -440,7 +440,7 @@ fn frame_head_kick_is_first_order() {
         let (mut rmax, mut rmin) = (1.0_f64, 1.0_f64);
         for _ in 0..steps {
             l.kick_bodies(&mut world.bodies, dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
             let r = sep_norm(world.bodies[0].position, world.bodies[1].position);
             rmax = rmax.max(r);
             rmin = rmin.min(r);

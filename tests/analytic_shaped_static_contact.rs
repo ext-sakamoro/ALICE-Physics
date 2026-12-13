@@ -177,7 +177,8 @@ fn rest_height(floor: StaticCollider, shape: &Shape, rotation: QuatFix, h: f64) 
         .expect("a valid shape");
     w.get_body_mut(b).expect("body").set_rotation(rotation);
     for _ in 0..600 {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     let body = w.get_body(b).expect("body");
     (body.position.y.to_f64(), body.velocity.length().to_f64())
@@ -213,11 +214,13 @@ fn after_overlap(floor: StaticCollider, add: impl FnOnce(&mut PhysicsWorld) -> u
     let mut w = PhysicsWorld::new(config(0.0));
     w.add_static_collider(floor);
     let b = add(&mut w);
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let one = w.get_body(b).expect("body");
     let (y1, v1) = (one.position.y.to_f64(), one.velocity.length().to_f64());
     for _ in 0..119 {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     let two = w.get_body(b).expect("body");
     [
@@ -283,7 +286,8 @@ fn a_shaped_scene_replays_to_the_same_bits() {
             ids.push(b);
         }
         for _ in 0..240 {
-            w.step(fx(1.0 / 60.0));
+            w.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
         }
         ids.iter()
             .map(|&b| {

@@ -71,7 +71,8 @@ fn slide_by_wall(backend: SolverBackend, hz: f64, gap: f64) -> (f64, f64) {
     w.set_body_material(b, m);
     w.get_body_mut(b).expect("box").velocity = Vec3Fix::new(fx(3.0), Fix128::ZERO, Fix128::ZERO);
     for _ in 0..(0.5 * hz) as usize {
-        w.step(fx(1.0 / hz));
+        w.step(fx(1.0 / hz))
+            .expect("nothing in this scene is refused");
     }
     let v = w.get_body(b).expect("box").velocity;
     (v.x.to_f64(), v.z.to_f64())
@@ -111,7 +112,8 @@ fn roll_past_box(backend: SolverBackend, hz: f64) -> (f64, f64) {
     w.set_body_material(b, m);
     w.get_body_mut(b).expect("ball").velocity = Vec3Fix::new(fx(2.0), Fix128::ZERO, Fix128::ZERO);
     for _ in 0..hz as usize {
-        w.step(fx(1.0 / hz));
+        w.step(fx(1.0 / hz))
+            .expect("nothing in this scene is refused");
     }
     let v = w.get_body(b).expect("ball").velocity;
     (v.x.to_f64(), v.z.to_f64())
@@ -154,7 +156,8 @@ fn slide_past_body(backend: SolverBackend, hz: f64, gap: f64) -> (f64, f64, f64)
     w.set_body_material(k, m);
     w.get_body_mut(b).expect("slider").velocity = Vec3Fix::new(fx(3.0), Fix128::ZERO, Fix128::ZERO);
     for _ in 0..(0.5 * hz) as usize {
-        w.step(fx(1.0 / hz));
+        w.step(fx(1.0 / hz))
+            .expect("nothing in this scene is refused");
     }
     let v = w.get_body(b).expect("slider").velocity;
     let rest = w.get_body(k).expect("resting box").velocity.length();

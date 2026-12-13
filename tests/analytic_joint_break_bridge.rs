@@ -129,7 +129,7 @@ fn an_installed_bridge_breaks_through_plain_step() {
     let mut w = hung(15);
     w.set_gpu_solver_bridge(Some(Box::new(JointReference::default())))
         .expect("the bridge computes under this build's semantics");
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert!(w.joints.is_empty());
     assert_eq!(w.events.joint_break_events()[0].force, Fix128::from_int(16));
 }
@@ -168,9 +168,11 @@ fn a_joint_breaking_on_the_bridge_paths_transmits_nothing() {
     installed
         .set_gpu_solver_bridge(Some(Box::new(JointReference::default())))
         .expect("the bridge computes under this build's semantics");
-    installed.step(h());
+    installed
+        .step(h())
+        .expect("nothing in this scene is refused");
     let mut plain = free();
-    plain.step(h());
+    plain.step(h()).expect("nothing in this scene is refused");
     assert!(installed.joints.is_empty());
     assert_eq!(installed.bodies[1].position, plain.bodies[1].position);
     assert_eq!(installed.bodies[1].velocity, plain.bodies[1].velocity);

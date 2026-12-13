@@ -93,13 +93,21 @@ fn tail_add_then_remove_before_any_body_sleeps_matches_never_added() {
         RigidBody::new_dynamic(Vec3Fix::from_int(50, 50, 50), Fix128::ONE),
         Fix128::from_ratio(1, 4),
     );
-    with_extra.step(dt());
+    with_extra
+        .step(dt())
+        .expect("nothing in this scene is refused");
     with_extra.remove_body(extra); // tail index: a plain pop, no swap
-    with_extra.step(dt());
+    with_extra
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     let mut never_added = base_scene(Broadphase::default());
-    never_added.step(dt());
-    never_added.step(dt());
+    never_added
+        .step(dt())
+        .expect("nothing in this scene is refused");
+    never_added
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     assert_eq!(
         with_extra.snapshot_world(),
@@ -138,7 +146,7 @@ fn tail_add_then_remove_before_any_body_sleeps_matches_never_added() {
             Fix128::from_ratio(1, 4),
         );
         for _ in 0..30 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
     }
     let motion = |w: &PhysicsWorld| -> Vec<_> {
@@ -208,15 +216,23 @@ fn tail_add_then_remove_does_not_converge_with_dynamic_tree() {
         RigidBody::new_dynamic(Vec3Fix::from_int(50, 50, 50), Fix128::ONE),
         Fix128::from_ratio(1, 4),
     );
-    with_extra.step(dt());
+    with_extra
+        .step(dt())
+        .expect("nothing in this scene is refused");
     with_extra.remove_body(extra); // tail index: a plain pop, no swap
 
     let mut never_added = base_scene(Broadphase::DynamicTree);
-    never_added.step(dt());
+    never_added
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     for _ in 0..30 {
-        with_extra.step(dt());
-        never_added.step(dt());
+        with_extra
+            .step(dt())
+            .expect("nothing in this scene is refused");
+        never_added
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
 
     assert_eq!(
@@ -237,16 +253,28 @@ fn tail_add_then_remove_does_not_converge_with_dynamic_tree() {
 #[test]
 fn broadphase_kind_round_trip_matches_never_switching() {
     let mut round_trip = base_scene(Broadphase::Bvh);
-    round_trip.step(dt());
+    round_trip
+        .step(dt())
+        .expect("nothing in this scene is refused");
     round_trip.set_broadphase(Broadphase::DynamicTree);
-    round_trip.step(dt());
+    round_trip
+        .step(dt())
+        .expect("nothing in this scene is refused");
     round_trip.set_broadphase(Broadphase::Bvh);
-    round_trip.step(dt());
+    round_trip
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     let mut never_switched = base_scene(Broadphase::Bvh);
-    never_switched.step(dt());
-    never_switched.step(dt());
-    never_switched.step(dt());
+    never_switched
+        .step(dt())
+        .expect("nothing in this scene is refused");
+    never_switched
+        .step(dt())
+        .expect("nothing in this scene is refused");
+    never_switched
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     assert_eq!(
         round_trip.snapshot_world(),
@@ -259,12 +287,12 @@ fn broadphase_kind_round_trip_matches_never_switching() {
 #[test]
 fn advance_then_restore_matches_the_older_snapshot() {
     let mut w = base_scene(Broadphase::default());
-    w.step(dt());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
+    w.step(dt()).expect("nothing in this scene is refused");
     let old_snapshot = w.snapshot_world();
 
     for _ in 0..10 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert_ne!(
         w.snapshot_world(),
@@ -350,7 +378,7 @@ fn all_bodies_sleeping(w: &PhysicsWorld) -> bool {
 fn resting_scene_reaches_sleep_by_step_120() {
     let mut w = resting_scene(Broadphase::default());
     for _ in 0..120 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         all_bodies_sleeping(&w),
@@ -383,12 +411,16 @@ fn distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges
 
     let mut baseline = resting_scene(Broadphase::default());
     for _ in 0..total_steps {
-        baseline.step(dt());
+        baseline
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
 
     let mut with_transient = resting_scene(Broadphase::default());
     for _ in 0..settle_and_sleep_steps {
-        with_transient.step(dt());
+        with_transient
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     // No collision radius: this is a probe for the sleep-reset defect only,
     // not for the separate DynamicTree persistent-tree-leaf measurement in
@@ -397,7 +429,9 @@ fn distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges
     // conflate the two.
     let transient = with_transient.add_body(RigidBody::new_static(v3(1000.0, 1000.0, 1000.0)));
     for _ in 0..resident_steps {
-        with_transient.step(dt());
+        with_transient
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
 
     with_transient.remove_body(transient); // tail: nothing else added since
@@ -407,7 +441,7 @@ fn distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges
         {
             let mut b = resting_scene(Broadphase::default());
             for _ in 0..(settle_and_sleep_steps + resident_steps) {
-                b.step(dt());
+                b.step(dt()).expect("nothing in this scene is refused");
             }
             b.snapshot_world()
         },
@@ -416,7 +450,9 @@ fn distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges
     );
 
     for _ in 0..after_remove_steps {
-        with_transient.step(dt());
+        with_transient
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
 
     assert_eq!(

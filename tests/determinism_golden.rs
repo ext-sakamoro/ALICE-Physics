@@ -172,7 +172,7 @@ fn determinism_cascade() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..200 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let hash = hash_world(&world);
@@ -214,7 +214,7 @@ fn determinism_freefall() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let hash = hash_world(&world);
@@ -250,7 +250,7 @@ fn determinism_kinematic_drift() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let hash = hash_world(&world);
@@ -330,7 +330,7 @@ fn determinism_joint_pendulum() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..240 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let hash = hash_world(&world);
@@ -372,7 +372,7 @@ fn determinism_joint_break() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     // the slider and the lower joint broke, the upper one holds
     assert_eq!(world.joints.len(), 1);
@@ -602,7 +602,9 @@ fn determinism_cloth_resident() {
         .add_participant(Box::new(ClothParticipant::new(cloth)))
         .expect("register");
     for _ in 0..120 {
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     let payload = world.participant_state(0).expect("payload");
     assert_golden(
@@ -656,7 +658,9 @@ fn determinism_cloth_body_contact() {
         .add_participant(Box::new(ClothParticipant::new(cloth)))
         .expect("register");
     for _ in 0..120 {
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     let mut bytes = world.participant_state(0).expect("payload");
     serialise_body(&mut bytes, &world.bodies[ball]);
@@ -1029,7 +1033,7 @@ fn determinism_sdf_ccd_glance() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..90 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let hash = hash_world(&world);

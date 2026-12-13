@@ -77,14 +77,14 @@ fn observe(w: &PhysicsWorld) -> String {
 fn restored_world_matches_the_original_after_every_later_step() {
     for (k, m) in [(0, 0), (0, 4), (3, 3), (12, 20)] {
         let mut a = scene();
-        a.step_n(k, dt());
+        a.step_n(k, dt()).expect("nothing in this scene is refused");
         let blob = a.snapshot_world();
         let mut b = PhysicsWorld::from_world_snapshot(&blob).expect("restore");
         assert_eq!(observe(&a), observe(&b), "k={k} at restore");
         assert_eq!(b.snapshot_world(), blob, "k={k} re-snapshot");
         for i in 0..m {
-            a.step(dt());
-            b.step(dt());
+            a.step(dt()).expect("nothing in this scene is refused");
+            b.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(observe(&a), observe(&b), "k={k} step {i}");
         }
         assert_eq!(a.snapshot_world(), b.snapshot_world(), "k={k} m={m}");
@@ -96,7 +96,8 @@ fn restored_world_matches_the_original_after_every_later_step() {
 #[test]
 fn scene_has_a_sleeping_body_at_k12() {
     let mut a = scene();
-    a.step_n(12, dt());
+    a.step_n(12, dt())
+        .expect("nothing in this scene is refused");
     assert!(a.is_sleeping(3));
     assert!(!a.is_sleeping(1));
 }
@@ -106,10 +107,11 @@ fn scene_has_a_sleeping_body_at_k12() {
 #[test]
 fn branches_are_independent() {
     let mut a = scene();
-    a.step_n(5, dt());
+    a.step_n(5, dt()).expect("nothing in this scene is refused");
     let blob = a.snapshot_world();
     let mut b = PhysicsWorld::from_world_snapshot(&blob).unwrap();
-    b.step_n(10, dt());
+    b.step_n(10, dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(a.snapshot_world(), blob);
     assert_ne!(b.snapshot_world(), blob);
 }
@@ -117,7 +119,8 @@ fn branches_are_independent() {
 #[test]
 fn restore_world_replaces_a_different_population() {
     let mut src = scene();
-    src.step_n(4, dt());
+    src.step_n(4, dt())
+        .expect("nothing in this scene is refused");
     let blob = src.snapshot_world();
     let mut dst = PhysicsWorld::new(PhysicsConfig::default());
     for i in 0..9 {
@@ -128,8 +131,10 @@ fn restore_world_replaces_a_different_population() {
     }
     dst.restore_world(&blob).unwrap();
     assert_eq!(observe(&dst), observe(&src));
-    src.step_n(6, dt());
-    dst.step_n(6, dt());
+    src.step_n(6, dt())
+        .expect("nothing in this scene is refused");
+    dst.step_n(6, dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(dst.snapshot_world(), src.snapshot_world());
 }
 
@@ -138,17 +143,18 @@ fn step_n_is_step_repeated_and_zero_is_a_no_op() {
     for n in [0usize, 1, 5, 17] {
         let mut a = scene();
         let mut b = scene();
-        a.step_n(n, dt());
+        a.step_n(n, dt()).expect("nothing in this scene is refused");
         for _ in 0..n {
-            b.step(dt());
+            b.step(dt()).expect("nothing in this scene is refused");
         }
         assert_eq!(a.snapshot_world(), b.snapshot_world(), "n={n}");
     }
     let mut a = scene();
     let before = a.snapshot_world();
-    a.step_n(0, dt());
+    a.step_n(0, dt()).expect("nothing in this scene is refused");
     assert_eq!(a.snapshot_world(), before);
-    a.step_n(3, -dt());
+    a.step_n(3, -dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(
         a.snapshot_world(),
         before,
@@ -163,7 +169,7 @@ fn empty_world_round_trips() {
     let mut b = PhysicsWorld::from_world_snapshot(&blob).unwrap();
     assert!(b.bodies.is_empty());
     assert_eq!(b.snapshot_world(), blob);
-    b.step_n(3, dt());
+    b.step_n(3, dt()).expect("nothing in this scene is refused");
     assert_eq!(b.snapshot_world().len(), blob.len());
 }
 
@@ -185,7 +191,7 @@ fn config_comes_from_the_snapshot() {
 
 fn blob() -> Vec<u8> {
     let mut a = scene();
-    a.step_n(2, dt());
+    a.step_n(2, dt()).expect("nothing in this scene is refused");
     a.snapshot_world()
 }
 

@@ -59,12 +59,12 @@ fn main() {
         .expect("corner in reach");
     for _ in 0..30 {
         world.cloth_move_grab(grab, Vec3Fix::from_f32(-0.9, 0.0, -0.5));
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     world.cloth_release_with_velocity(grab, Vec3Fix::from_f32(40.0, 0.0, -25.0));
     let mut asleep_at = None;
     for f in 1..=900u32 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         if world.cloths[e].is_asleep() {
             asleep_at = Some(f);
             break;
@@ -82,7 +82,7 @@ fn main() {
     for _ in 0..10 {
         target = target + Vec3Fix::from_f32(0.02, 0.0, 0.01);
         world.cloth_move_grab(second, target);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     world.cloth_release(second);
     let v = world.cloths[e].velocities[held];
@@ -106,7 +106,7 @@ fn main() {
     let c = &mut world.cloths[e];
     c.positions[near].x = c.positions[near].x + r(1, 100);
     assert!(c.pin_released().is_empty() && c.sleep_enabled());
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     // a cloth over any triangle mesh: one triangle sheet, as the lattice is built
     let sheet = Cloth::from_mesh(
         vec![

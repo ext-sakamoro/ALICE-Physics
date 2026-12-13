@@ -115,7 +115,7 @@ fn crossings(w: &mut PhysicsWorld, bob: usize, l: f64, seconds: f64) -> (Vec<f64
     let mut out = Vec::new();
     let mut prev = w.get_body(bob).expect("bob").position.x.to_f64();
     for n in 1..=steps {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let x = w.get_body(bob).expect("bob").position.x.to_f64();
         if prev < 0.0 && x >= 0.0 {
             out.push((n as f64 - 1.0 - prev / (x - prev)) * DT);
@@ -196,7 +196,7 @@ fn periods_and_amplitudes(w: &mut PhysicsWorld, bob: usize, seconds: f64) -> Vec
     let mut amp: f64 = 0.0;
     let mut prev = w.get_body(bob).expect("bob").position.x.to_f64();
     for n in 1..=steps {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let p = w.get_body(bob).expect("bob").position;
         let (x, y) = (p.x.to_f64(), p.y.to_f64());
         amp = amp.max(x.atan2(-y).abs());
@@ -318,7 +318,7 @@ fn a_ball_on_a_tilted_static_plane_stays_at_its_radius_under_tgs() {
         );
         let (mut lo, mut hi) = (f64::MAX, f64::MIN);
         for k in 0..120 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             let p = w.get_body(b).expect("ball").position;
             let dist = p.x.to_f64() * n[0] + p.y.to_f64() * n[1];
             if k >= 30 {

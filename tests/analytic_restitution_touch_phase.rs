@@ -71,7 +71,7 @@ fn drop_trace(g: f64, e: f64, h: f64) -> Vec<(f64, f64)> {
     w.set_body_material(ball, id);
     let mut trace = Vec::with_capacity(FRAMES);
     for _ in 0..FRAMES {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let body = &w.bodies[ball];
         trace.push((body.position.y.to_f64() - R, body.velocity.y.to_f64()));
     }

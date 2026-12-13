@@ -75,8 +75,8 @@ fn one_step_per_frame_is_the_world_cloth_bit_for_bit() {
     let mut b = world(4);
     b.add_cloth(sheet(1));
     for frame in 0..60 {
-        a.step(r(1, 60));
-        b.step(r(1, 60));
+        a.step(r(1, 60)).expect("nothing in this scene is refused");
+        b.step(r(1, 60)).expect("nothing in this scene is refused");
         let mut want = Vec::new();
         want.extend_from_slice(&CLOTH_STATE_VERSION.to_le_bytes());
         b.cloths[0].write_rollback(&mut want);

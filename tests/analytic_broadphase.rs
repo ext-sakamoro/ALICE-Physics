@@ -108,8 +108,8 @@ fn the_two_broadphases_step_a_dense_scene_identically() {
     assert_same(&bvh, &tree, "start");
     let mut touched = false;
     for step in 0..60 {
-        bvh.step(dt());
-        tree.step(dt());
+        bvh.step(dt()).expect("nothing in this scene is refused");
+        tree.step(dt()).expect("nothing in this scene is refused");
         assert_same(&bvh, &tree, &format!("step {step}"));
         touched |= !bvh.contact_constraints.is_empty();
     }
@@ -124,7 +124,7 @@ fn the_two_broadphases_agree_across_structural_changes() {
     let mut tree = scene(Broadphase::DynamicTree, 40);
     for w in [&mut bvh, &mut tree] {
         for _ in 0..10 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
     }
     assert_same(&bvh, &tree, "after 10 steps");
@@ -139,8 +139,8 @@ fn the_two_broadphases_agree_across_structural_changes() {
         w.set_body_collision_radius(11, fx(0.9));
     }
     for step in 0..25 {
-        bvh.step(dt());
-        tree.step(dt());
+        bvh.step(dt()).expect("nothing in this scene is refused");
+        tree.step(dt()).expect("nothing in this scene is refused");
         assert_same(&bvh, &tree, &format!("after the changes, step {step}"));
     }
 }
@@ -157,8 +157,10 @@ fn switching_the_broadphase_mid_run_changes_nothing() {
         if step == 20 {
             switching.set_broadphase(Broadphase::Bvh);
         }
-        steady.step(dt());
-        switching.step(dt());
+        steady.step(dt()).expect("nothing in this scene is refused");
+        switching
+            .step(dt())
+            .expect("nothing in this scene is refused");
         assert_same(&steady, &switching, &format!("step {step}"));
     }
 }
@@ -174,7 +176,7 @@ fn the_default_is_the_bvh_and_keeps_no_tree() {
             fx(0.5),
         );
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.broadphase_stats().proxies, 0);
     assert_eq!(w.broadphase_stats().height, 0);
     assert!(w.broadphase_proxy_aabb(0).is_none());
@@ -196,7 +198,7 @@ fn the_tree_holds_one_proxy_per_body_with_a_radius() {
         );
     }
     let bare = w.add_body(RigidBody::new(v3(0.0, 9.0, 0.0), Fix128::ONE));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let stats = w.broadphase_stats();
     assert_eq!(stats.proxies, 6, "six bodies have a radius, one does not");
     assert!(
@@ -206,7 +208,7 @@ fn the_tree_holds_one_proxy_per_body_with_a_radius() {
     );
     assert!(w.broadphase_proxy_aabb(bare).is_none());
     w.clear_body_collision_radius(2);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.broadphase_stats().proxies, 5, "body 2 left the tree");
     assert!(w.broadphase_proxy_aabb(2).is_none());
     w.set_broadphase(Broadphase::Bvh);
@@ -227,7 +229,7 @@ fn a_proxy_is_fattened_by_the_margin_and_follows_a_body_that_leaves_it() {
     let a = w.add_body_with_radius(RigidBody::new(v3(0.0, 0.0, 0.0), Fix128::ONE), fx(0.5));
     // A second body far away so the pair search has something to do.
     w.add_body_with_radius(RigidBody::new(v3(20.0, 0.0, 0.0), Fix128::ONE), fx(0.5));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let first = w.broadphase_proxy_aabb(a).expect("a proxy");
     let close = |got: Vec3Fix, want: [f64; 3]| {
         let g = [got.x.to_f64(), got.y.to_f64(), got.z.to_f64()];
@@ -239,12 +241,12 @@ fn a_proxy_is_fattened_by_the_margin_and_follows_a_body_that_leaves_it() {
 
     // Move 0.3 in x: the tight box [-0.2, 0.8] is inside the fat box: unchanged.
     w.get_body_mut(a).expect("body").position = v3(0.3, 0.0, 0.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.broadphase_proxy_aabb(a), Some(first), "inside: kept");
 
     // Move to x = 2: the tight box [1.5, 2.5] is outside: a new fat box [1, 3].
     w.get_body_mut(a).expect("body").position = v3(2.0, 0.0, 0.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let moved = w.broadphase_proxy_aabb(a).expect("a proxy");
     assert!(close(moved.min, [1.0, -1.0, -1.0]), "re-inserted min");
     assert!(close(moved.max, [3.0, 1.0, 1.0]), "re-inserted max");
@@ -257,19 +259,23 @@ fn a_restored_state_continues_identically_under_the_tree() {
     let mut reference = scene(Broadphase::Bvh, 40);
     let mut tree = scene(Broadphase::DynamicTree, 40);
     for _ in 0..15 {
-        reference.step(dt());
-        tree.step(dt());
+        reference
+            .step(dt())
+            .expect("nothing in this scene is refused");
+        tree.step(dt()).expect("nothing in this scene is refused");
     }
     let saved = tree.serialize_state();
     // Wander off, then restore: the proxies of the wandered state are stale.
     for _ in 0..5 {
-        tree.step(dt());
+        tree.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(tree.deserialize_state(&saved), "the state loads");
     assert_same(&reference, &tree, "restored");
     for step in 0..20 {
-        reference.step(dt());
-        tree.step(dt());
+        reference
+            .step(dt())
+            .expect("nothing in this scene is refused");
+        tree.step(dt()).expect("nothing in this scene is refused");
         assert_same(&reference, &tree, &format!("after restore, step {step}"));
     }
 }
@@ -282,7 +288,7 @@ fn removing_bodies_drops_exactly_their_proxies() {
     let mut bvh = scene(Broadphase::Bvh, 30);
     let mut tree = scene(Broadphase::DynamicTree, 30);
     for w in [&mut bvh, &mut tree] {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(tree.broadphase_stats().proxies, 30);
     for w in [&mut bvh, &mut tree] {
@@ -291,13 +297,13 @@ fn removing_bodies_drops_exactly_their_proxies() {
         w.remove_body(0).expect("body 0");
     }
     for step in 0..10 {
-        bvh.step(dt());
-        tree.step(dt());
+        bvh.step(dt()).expect("nothing in this scene is refused");
+        tree.step(dt()).expect("nothing in this scene is refused");
         assert_same(&bvh, &tree, &format!("after removals, step {step}"));
     }
     assert_eq!(tree.broadphase_stats().proxies, 27, "27 bodies remain");
     // And growing again adds exactly the new bodies' proxies.
     tree.add_body_with_radius(RigidBody::new(v3(9.0, 9.0, 9.0), Fix128::ONE), fx(0.5));
-    tree.step(dt());
+    tree.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(tree.broadphase_stats().proxies, 28);
 }

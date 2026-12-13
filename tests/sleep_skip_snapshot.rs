@@ -36,7 +36,7 @@ fn grid_world(n: usize, awake: usize) -> PhysicsWorld {
 
 fn run(w: &mut PhysicsWorld, frames: usize) {
     for _ in 0..frames {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
 }
 

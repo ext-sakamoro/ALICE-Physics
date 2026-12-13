@@ -146,7 +146,7 @@ fn builders_and_mutators() {
         buoy_body.angular_velocity.z.to_f64(),
     );
 
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let shell_body = world.get_body(shell).expect("still present");
     let buoy_body = world.get_body(buoy).expect("still present");
     println!(
@@ -171,10 +171,10 @@ fn force_fields() {
         strength: Fix128::from_int(8),
     }));
     let dt = frame_dt();
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let x1 = world.bodies[crate_idx].position.x.to_f64();
     let removed = world.remove_force_field(wind).is_some();
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let x2 = world.bodies[crate_idx].position.x.to_f64();
     println!("[world_api] wind on for 1 frame: x={x1}; removed={removed}; coasting frame: x={x2}");
     println!(
@@ -190,7 +190,7 @@ fn contacts_hooks_and_events() {
     // Plain contact: the two spheres separate by substeps * depth / 2 each.
     let mut world = PhysicsWorld::new(weightless());
     let (a, b) = two_overlapping_spheres(&mut world);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     let events = world.drain_contact_events();
     let begin = events
@@ -214,14 +214,14 @@ fn contacts_hooks_and_events() {
         counter.fetch_add(1, Ordering::SeqCst);
         false
     }));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!(
         "[world_api] veto hook: x_a={xa} x_b={xb} hook_calls={}",
         veto_calls.load(Ordering::SeqCst)
     );
     world.clear_pre_solve_hooks();
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!("[world_api] after clear_pre_solve_hooks: x_a={xa} x_b={xb}");
 
@@ -232,7 +232,7 @@ fn contacts_hooks_and_events() {
     world.add_contact_modifier(Box::new(HalfDepth {
         calls: Arc::clone(&calls),
     }));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!(
         "[world_api] half-depth modifier: x_a={xa} x_b={xb} modifier_calls={}",
@@ -246,7 +246,7 @@ fn contacts_hooks_and_events() {
             body.set_velocity(Vec3Fix::ZERO);
         }
     }
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!("[world_api] after clear_contact_modifiers (pair reset): x_a={xa} x_b={xb}");
 
@@ -254,7 +254,7 @@ fn contacts_hooks_and_events() {
     let mut world = PhysicsWorld::new(weightless());
     let (a, b) = two_overlapping_spheres(&mut world);
     world.set_body_filter(a, CollisionFilter::NONE);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!(
         "[world_api] filter NONE: x_a={xa} x_b={xb} contact_events={}",
@@ -272,19 +272,19 @@ fn contacts_hooks_and_events() {
         RigidBody::new_dynamic(Vec3Fix::from_int(3, 0, 0), Fix128::ONE),
         r,
     );
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let entered = world.trigger_events().iter().filter(|t| t.entered).count();
     let (xz, xv) = xs(&world, zone, visitor);
     let drained = world.drain_trigger_events().len();
     println!(
         "[world_api] sensor frame 1: trigger_events={drained} entered={entered} x_zone={xz} x_visitor={xv}"
     );
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let persisting = world.trigger_events().len();
     if let Some(body) = world.get_body_mut(visitor) {
         body.set_position(Vec3Fix::from_int(10, 0, 0));
     }
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let exits = world
         .drain_trigger_events()
         .iter()
@@ -302,19 +302,19 @@ fn radii_and_materials() {
         Vec3Fix::from_int(3, 0, 0),
         Fix128::ONE,
     ));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!("[world_api] no radius: x_a={xa} x_b={xb}");
     world.set_body_collision_radius(a, Fix128::from_int(2));
     world.set_body_collision_radius(b, Fix128::from_int(2));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!("[world_api] radius 2 on both: x_a={xa} x_b={xb}");
 
     let mut world = PhysicsWorld::new(weightless());
     let (a, b) = two_overlapping_spheres(&mut world);
     world.clear_body_collision_radius(b);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let (xa, xb) = xs(&world, a, b);
     println!("[world_api] radius cleared on b: x_a={xa} x_b={xb}");
 
@@ -347,7 +347,7 @@ fn sdf_floor() {
                 .expect("a field without walls or with positive clearance"),
         )
         .expect("no body reads a walled collider beyond its clearance");
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let y_default = world.bodies[ball].position.y.to_f64();
 
     let mut world = PhysicsWorld::new(weightless());
@@ -362,11 +362,11 @@ fn sdf_floor() {
         )
         .expect("no body reads a walled collider beyond its clearance");
     world.set_sdf_collision_radius(Fix128::from_ratio(3, 4));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let y_wide = world.bodies[ball2].position.y.to_f64();
     let removed = world.remove_sdf_collider(floor2).is_some();
     let y_before = world.bodies[ball2].position.y.to_f64();
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let y_after = world.bodies[ball2].position.y.to_f64();
     println!(
         "[world_api] ball at y=0.25: radius 0.5 -> y={y_default}; radius 0.75 -> y={y_wide}; floor {floor} removed={removed}: y {y_before} -> {y_after}"
@@ -425,7 +425,7 @@ fn sleeping_and_removal() {
     // the default `time_to_sleep` (1 s) at this step: 60 idle steps
     let frames = 60u32;
     for _ in 0..frames {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     println!(
         "[world_api] after {frames} idle frames: resting sleeping={} wall sleeping={} active_body_count={} of {}",
@@ -532,11 +532,11 @@ mod gpu {
             })))
             .expect("the bridge computes under this build's semantics");
         let installed = world.gpu_solver_bridge_installed();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let routed = dispatches.load(Ordering::SeqCst);
         let taken = world.take_gpu_solver_bridge().is_some();
         let taken_twice = world.take_gpu_solver_bridge().is_none();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let (xa, xb) = xs(&world, a, b);
         println!(
             "[world_api] installed={installed} routed dispatches={routed} taken={taken} installed after take={} take again -> None: {taken_twice} cpu frame: x_a={xa} x_b={xb}",

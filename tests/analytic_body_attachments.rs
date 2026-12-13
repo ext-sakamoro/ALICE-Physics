@@ -94,7 +94,7 @@ type Setter = fn(&mut PhysicsWorld, usize);
 fn trajectory(w: &mut PhysicsWorld, idx: usize, steps: usize) -> Vec<(Vec3Fix, Vec3Fix)> {
     (0..steps)
         .map(|_| {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let b = w.get_body(idx).expect("body");
             (b.position, b.velocity)
         })

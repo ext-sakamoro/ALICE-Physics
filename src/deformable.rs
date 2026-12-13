@@ -1099,7 +1099,8 @@ mod tests {
         let dt = Fix128::from_ratio(1, 60);
         let mut min_dist = f32::MAX;
         for frame in 0..60 {
-            body.step_with_sdf(dt, &sphere);
+            body.step_with_sdf(dt, &sphere)
+                .expect("nothing in this scene is refused");
             for (i, p) in body.positions.iter().enumerate() {
                 let d = sphere_dist(*p);
                 min_dist = min_dist.min(d);
@@ -1132,7 +1133,8 @@ mod tests {
         let mut a = make();
         let mut b = make();
         for _ in 0..10 {
-            a.step_with_sdf(dt, &[]);
+            a.step_with_sdf(dt, &[])
+                .expect("nothing in this scene is refused");
             b.step(dt);
         }
         assert_eq!(a.positions, b.positions);

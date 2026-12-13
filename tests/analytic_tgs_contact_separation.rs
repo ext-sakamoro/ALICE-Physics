@@ -88,9 +88,11 @@ fn a_ball_written_into_the_plane_comes_out_at_rest_in_one_tick() {
             RigidBody::new_dynamic(v3(0.0, r - 1e-4, 0.0), Fix128::ONE),
             fx(r),
         );
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         sink_to(&mut w, b, v3(0.0, r - d0, 0.0), QuatFix::IDENTITY);
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         let body = w.get_body(b).expect("ball");
         assert_eq!(body.position.y, fx(r), "s {substeps}: on the surface");
         assert_eq!(body.velocity, Vec3Fix::ZERO, "s {substeps}: at rest");
@@ -142,9 +144,11 @@ fn a_tilted_plank_written_into_the_plane_comes_out_at_rest_in_one_tick() {
             .expect("box");
         w.get_body_mut(b).expect("box").rotation = q0;
         w.get_body_mut(b).expect("box").prev_rotation = q0;
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         sink_to(&mut w, b, v3(0.0, y0, 0.0), q0);
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         let body = w.get_body(b).expect("box");
         let deepest = corners
             .iter()

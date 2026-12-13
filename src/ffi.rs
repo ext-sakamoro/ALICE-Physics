@@ -2682,8 +2682,8 @@ mod tests {
             let world = &mut *c;
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..240 {
-                world.step(dt);
-                r.step(dt);
+                world.step(dt).expect("nothing in this scene is refused");
+                r.step(dt).expect("nothing in this scene is refused");
             }
             assert_eq!(world.bodies[b as usize].position, r.bodies[0].position);
             assert_eq!(world.snapshot_world(), r.snapshot_world());
@@ -2839,8 +2839,8 @@ mod tests {
             let world = &mut *c;
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..240 {
-                world.step(dt);
-                r.step(dt);
+                world.step(dt).expect("nothing in this scene is refused");
+                r.step(dt).expect("nothing in this scene is refused");
             }
             assert_eq!(world.bodies[b as usize].position, r.bodies[0].position);
             assert_eq!(world.snapshot_world(), r.snapshot_world());
@@ -2935,7 +2935,8 @@ mod tests {
             ));
             for _ in 0..60 {
                 assert_eq!(alice_physics_world_step(c, 1.0 / 120.0), 1);
-                r.step(Fix128::from_f64(1.0 / 120.0));
+                r.step(Fix128::from_f64(1.0 / 120.0))
+                    .expect("nothing in this scene is refused");
             }
             let cw = &*c;
             assert_eq!(cw.bodies[b as usize].position, r.bodies[rb].position);
@@ -3603,7 +3604,7 @@ mod tests {
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..30 {
                 assert_eq!(alice_physics_world_step(world, 1.0 / 60.0), 1);
-                rust.step(dt);
+                rust.step(dt).expect("nothing in this scene is refused");
             }
             same_state(w, &rust);
             alice_physics_world_destroy(world);
@@ -4199,7 +4200,8 @@ mod tests {
             assert_eq!((o.sleeping, o.in_contact), (0, 0));
 
             assert_eq!(alice_physics_world_step(world, 1.0 / 60.0), 1);
-            rust.step(fx(1.0 / 60.0));
+            rust.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
             for i in 0..2u32 {
                 assert_eq!(alice_physics_body_observe(world, i, &mut o), 1);
                 let r = rust.observe_body(i as usize).unwrap();

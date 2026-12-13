@@ -48,7 +48,7 @@ fn main() {
     audio.set_material(ball, AudioMaterial::METAL);
 
     for frame in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let reading = world.sample_imu(&mut imu, dt).expect("reading");
         audio.begin_frame();
         world.emit_contact_audio(&mut audio);

@@ -57,7 +57,8 @@ fn has_events_through_world_step_begin_then_end() {
         r,
     );
     assert!(!w.events.has_events());
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     assert!(w.events.has_events());
     assert_eq!(w.events.contact_events().len(), 1);
     assert_eq!(
@@ -71,7 +72,8 @@ fn has_events_through_world_step_begin_then_end() {
         RigidBody::new_dynamic(Vec3Fix::from_int(100, 0, 0), Fix128::ONE),
         r,
     );
-    far.step(Fix128::from_ratio(1, 60));
+    far.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     assert!(!far.events.has_events());
 }
 
@@ -159,7 +161,8 @@ fn world_joints_define_islands() {
             Vec3Fix::ZERO,
         )));
     }
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     let isl = w.islands.build_islands();
     let bodies: Vec<_> = isl.iter().map(|i| i.bodies.clone()).collect();
     assert_eq!(bodies, vec![vec![0, 1], vec![2, 3], vec![4]]);

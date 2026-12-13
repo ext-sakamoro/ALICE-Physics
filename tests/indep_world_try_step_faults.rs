@@ -74,9 +74,11 @@ fn try_advance(w: &mut PhysicsWorld, path: Path, dt: Fix128) -> Result<(), StepE
 
 fn plain_advance(w: &mut PhysicsWorld, path: Path, dt: Fix128) {
     match path {
-        Path::Step => w.step(dt),
+        Path::Step => w.step(dt).expect("nothing in this scene is refused"),
         #[cfg(feature = "parallel")]
-        Path::Parallel => w.step_parallel(dt),
+        Path::Parallel => w
+            .step_parallel(dt)
+            .expect("nothing in this scene is refused"),
     }
 }
 

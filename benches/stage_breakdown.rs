@@ -136,7 +136,9 @@ fn workload_chain(n: usize) -> PhysicsWorld {
 fn run_frames(world: &mut PhysicsWorld) {
     let dt = dt();
     for _ in 0..FRAMES {
-        world.step(black_box(dt));
+        world
+            .step(black_box(dt))
+            .expect("nothing in this scene is refused");
     }
 }
 

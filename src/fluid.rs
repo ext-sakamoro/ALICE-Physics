@@ -2009,7 +2009,9 @@ mod tests {
         let dt = Fix128::from_ratio(1, 60);
         let mut max_dist = f32::MIN;
         for frame in 0..120 {
-            fluid.step_with_sdf(dt, &sphere);
+            fluid
+                .step_with_sdf(dt, &sphere)
+                .expect("nothing in this scene is refused");
             for (i, p) in fluid.positions.iter().enumerate() {
                 let d = sphere_dist(*p);
                 max_dist = max_dist.max(d);
@@ -2043,7 +2045,8 @@ mod tests {
         let mut a = make();
         let mut b = make();
         for _ in 0..10 {
-            a.step_with_sdf(dt, &[]);
+            a.step_with_sdf(dt, &[])
+                .expect("nothing in this scene is refused");
             b.step(dt);
         }
         assert_eq!(a.positions, b.positions);

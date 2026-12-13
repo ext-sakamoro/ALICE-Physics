@@ -61,13 +61,17 @@ fn twins(backend: SolverBackend, history: SolverBackend) -> (PhysicsWorld, Physi
     assert!(fresh.deserialize_state(&snapshot), "fresh restore");
     let mut used = world(history, -2.0);
     for _ in 0..3 {
-        used.step(fx(0.1));
+        used.step(fx(0.1))
+            .expect("nothing in this scene is refused");
     }
     used.config.solver_backend = backend;
     assert!(used.deserialize_state(&snapshot), "used restore");
     for _ in 0..FRAMES {
-        fresh.step(fx(0.1));
-        used.step(fx(0.1));
+        fresh
+            .step(fx(0.1))
+            .expect("nothing in this scene is refused");
+        used.step(fx(0.1))
+            .expect("nothing in this scene is refused");
     }
     (fresh, used)
 }
@@ -119,14 +123,14 @@ fn a_body_moved_into_a_removed_slot_meets_the_plane_on_its_own_side() {
                 v3(0.0, 5.0, 0.0),
             )
             .expect("box");
-            w.step(fx(0.1));
+            w.step(fx(0.1)).expect("nothing in this scene is refused");
             assert!(w.remove_body(0).is_some(), "remove");
             w.config.solver_backend = backend;
             w.bodies[0].position = v3(0.0, 0.05, 0.0);
             w.bodies[0].prev_position = v3(0.0, 0.05, 0.0);
             w.bodies[0].velocity = Vec3Fix::ZERO;
             for _ in 0..FRAMES {
-                w.step(fx(0.1));
+                w.step(fx(0.1)).expect("nothing in this scene is refused");
             }
             compared += 1;
             let y = w.bodies[0].position.y.to_f64();
@@ -152,13 +156,13 @@ fn a_body_put_across_the_plane_between_steps_meets_it_where_it_was_put() {
     for history in BACKENDS {
         for backend in BACKENDS {
             let mut w = world(history, -2.0);
-            w.step(fx(0.1));
+            w.step(fx(0.1)).expect("nothing in this scene is refused");
             w.config.solver_backend = backend;
             w.bodies[0].position = v3(0.0, 0.05, 0.0);
             w.bodies[0].prev_position = v3(0.0, 0.05, 0.0);
             w.bodies[0].velocity = Vec3Fix::ZERO;
             for _ in 0..FRAMES {
-                w.step(fx(0.1));
+                w.step(fx(0.1)).expect("nothing in this scene is refused");
             }
             compared += 1;
             let y = w.bodies[0].position.y.to_f64();

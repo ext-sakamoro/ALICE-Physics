@@ -96,7 +96,7 @@ fn main() {
 
     let mut worst = [0.0_f64; 2];
     for n in 1..=180 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let t = n as f64 / 60.0;
         for (k, (body, omega, axis)) in [(slow, 4.0, 0), (fast, 12.0, 1)].into_iter().enumerate() {
             let (x, y, _) = world.bodies[body].position.to_f32();

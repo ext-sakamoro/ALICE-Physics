@@ -449,7 +449,8 @@ fn a_step_leaves_a_turned_box_resting_on_the_floor() {
         )
         .expect("a valid solid");
     w.get_body_mut(b).expect("body").rotation = rot_z(theta);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     let body = w.get_body(b).expect("body");
     let mut lowest = f64::INFINITY;
     for sx in [-1.0, 1.0] {

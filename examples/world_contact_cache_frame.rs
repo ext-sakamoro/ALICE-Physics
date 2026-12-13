@@ -69,7 +69,7 @@ fn main() {
     world.begin_frame();
     world.add_contact(ContactConstraint::new(b[0], b[1], contact_at(1)));
     world.add_contact(ContactConstraint::new(b[2], b[3], contact_at(2)));
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     world.end_frame();
     assert_eq!(world.contact_cache.manifold_count(), 2);
     assert_eq!(stale(&world, kept), Some(0));
@@ -91,7 +91,7 @@ fn main() {
         world.begin_frame();
         world.add_contact(ContactConstraint::new(b[0], b[1], contact_at(1)));
         let before_step = (stale(&world, kept), stale(&world, abandoned));
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let after_step = (stale(&world, kept), stale(&world, abandoned));
         assert_eq!(before_step, after_step, "frame {k}: step touched the cache");
         world.end_frame();

@@ -191,9 +191,11 @@ fn run(parallel: bool) {
         for frame in 0..FRAMES {
             if parallel {
                 #[cfg(feature = "parallel")]
-                plain.step_parallel(dt);
+                plain
+                    .step_parallel(dt)
+                    .expect("nothing in this scene is refused");
             } else {
-                plain.step(dt);
+                plain.step(dt).expect("nothing in this scene is refused");
             }
             for (v, w) in &mut worlds {
                 if parallel {

@@ -177,14 +177,14 @@ fn run(backend: SolverBackend, kind: Broadphase, skip: bool, what: Write) -> (En
     let one = |restore: bool| {
         let mut w = scene(backend, kind, skip);
         for _ in 0..WARM {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         write(&mut w, what);
         let blob = w.serialize_state();
         if restore {
             kick(&mut w);
             for _ in 0..BRANCH {
-                w.step(dt());
+                w.step(dt()).expect("nothing in this scene is refused");
             }
             assert!(
                 w.deserialize_state(&blob),
@@ -192,7 +192,7 @@ fn run(backend: SolverBackend, kind: Broadphase, skip: bool, what: Write) -> (En
             );
         }
         for _ in 0..REPLAY {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         end(&w)
     };
@@ -233,7 +233,7 @@ fn the_branch_differs_and_the_resting_pair_sleeps() {
         for kind in KINDS {
             let mut a = scene(backend, kind, true);
             for _ in 0..WARM {
-                a.step(dt());
+                a.step(dt()).expect("nothing in this scene is refused");
             }
             assert!(
                 a.is_sleeping(1) && a.is_sleeping(2),
@@ -241,12 +241,12 @@ fn the_branch_differs_and_the_resting_pair_sleeps() {
             );
             let mut b = scene(backend, kind, true);
             for _ in 0..WARM {
-                b.step(dt());
+                b.step(dt()).expect("nothing in this scene is refused");
             }
             kick(&mut b);
             for _ in 0..BRANCH {
-                a.step(dt());
-                b.step(dt());
+                a.step(dt()).expect("nothing in this scene is refused");
+                b.step(dt()).expect("nothing in this scene is refused");
             }
             assert_ne!(
                 end(&a),
@@ -276,7 +276,7 @@ fn pose_bytes(i: u64, p: Vec3Fix, q: QuatFix) -> Vec<u8> {
 fn a_state_naming_writes_that_do_not_fit_the_world_is_refused_unchanged() {
     let mut w = scene(SolverBackend::Xpbd, Broadphase::Bvh, false);
     for _ in 0..WARM {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let left: Vec<(Vec3Fix, QuatFix)> = (1..=2)
         .map(|i| (w.bodies[i].position, w.bodies[i].rotation))
@@ -368,32 +368,32 @@ fn a_branch_that_removes_a_body_or_a_joint_and_adds_an_equal_one_back_replays_bi
                     let one = |restore: bool| {
                         let mut w = scene_with_a_roller(backend, kind, skip);
                         for _ in 0..WARM {
-                            w.step(dt());
+                            w.step(dt()).expect("nothing in this scene is refused");
                         }
                         let blob = w.serialize_state();
                         if restore {
                             if joint {
                                 let gone = w.remove_joint(0).expect("the scene's joint");
                                 for _ in 0..BRANCH {
-                                    w.step(dt());
+                                    w.step(dt()).expect("nothing in this scene is refused");
                                 }
                                 assert_eq!(w.add_joint(gone), 0);
                             } else {
                                 let gone = w.remove_body(5).expect("the roller");
                                 for _ in 0..BRANCH {
-                                    w.step(dt());
+                                    w.step(dt()).expect("nothing in this scene is refused");
                                 }
                                 let back = w.add_body_with_radius_keeping_inertia(gone, fx(0.25));
                                 assert_eq!(back, 5);
                             }
-                            w.step(dt());
+                            w.step(dt()).expect("nothing in this scene is refused");
                             assert!(
                                 w.deserialize_state(&blob),
                                 "{backend:?} {kind:?} skip {skip} joint {joint}: refused"
                             );
                         }
                         for _ in 0..REPLAY {
-                            w.step(dt());
+                            w.step(dt()).expect("nothing in this scene is refused");
                         }
                         end(&w)
                     };
@@ -440,14 +440,14 @@ fn a_state_saved_between_a_removal_and_the_next_step_hands_out_the_same_next_id(
                 let one = |restore: bool| {
                     let mut w = scene_with_a_roller(backend, kind, skip);
                     for _ in 0..WARM {
-                        w.step(dt());
+                        w.step(dt()).expect("nothing in this scene is refused");
                     }
                     let gone = w.remove_body(5).expect("the roller");
                     let blob = w.serialize_state();
                     if restore {
                         kick(&mut w);
                         for _ in 0..BRANCH {
-                            w.step(dt());
+                            w.step(dt()).expect("nothing in this scene is refused");
                         }
                         assert!(
                             w.deserialize_state(&blob),
@@ -458,7 +458,7 @@ fn a_state_saved_between_a_removal_and_the_next_step_hands_out_the_same_next_id(
                     w.reset_tgs_cache_stats();
                     assert_eq!(w.add_body_with_radius_keeping_inertia(gone, fx(0.25)), 5);
                     for _ in 0..REPLAY {
-                        w.step(dt());
+                        w.step(dt()).expect("nothing in this scene is refused");
                     }
                     let stats = w.tgs_cache_stats();
                     (end(&w), stats.hits, stats.misses)

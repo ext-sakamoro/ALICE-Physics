@@ -53,7 +53,7 @@ fn drifting_world() -> PhysicsWorld {
 fn step_n(world: &mut PhysicsWorld, n: usize) {
     let dt = Fix128::from_ratio(1, 64);
     for _ in 0..n {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 }
 

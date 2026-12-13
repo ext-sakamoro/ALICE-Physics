@@ -87,8 +87,8 @@ fn twins_dt(
 ) -> usize {
     let mut parked_steps = 0;
     for step in 0..frames {
-        on.step(dt);
-        off.step(dt);
+        on.step(dt).expect("nothing in this scene is refused");
+        off.step(dt).expect("nothing in this scene is refused");
         assert_eq!(
             on.last_step_sdf_contacts(),
             off.last_step_sdf_contacts(),
@@ -267,8 +267,12 @@ fn the_parallel_step_gives_the_serial_bytes_while_a_ball_sleeps_on_an_sdf_floor(
     for units in UNITS {
         let (mut serial, mut parallel) = (sdf_drop(units, true), sdf_drop(units, true));
         for step in 0..40 {
-            serial.step(fx(H));
-            parallel.step_parallel(fx(H));
+            serial
+                .step(fx(H))
+                .expect("nothing in this scene is refused");
+            parallel
+                .step_parallel(fx(H))
+                .expect("nothing in this scene is refused");
             assert_eq!(
                 parallel.serialize_state(),
                 serial.serialize_state(),

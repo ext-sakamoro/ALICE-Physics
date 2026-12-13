@@ -253,14 +253,23 @@ fn check_contacts(step: fn(&mut PhysicsWorld), what: &str) {
 /// `step` finds exactly the brute-force contacts, shaped × sphere included.
 #[test]
 fn step_finds_exactly_the_brute_force_contacts_of_boxes_and_spheres() {
-    check_contacts(|w| w.step(dt()), "step");
+    check_contacts(
+        |w| w.step(dt()).expect("nothing in this scene is refused"),
+        "step",
+    );
 }
 
 /// `step_parallel` finds the same.
 #[cfg(feature = "parallel")]
 #[test]
 fn step_parallel_finds_exactly_the_brute_force_contacts_of_boxes_and_spheres() {
-    check_contacts(|w| w.step_parallel(dt()), "step_parallel");
+    check_contacts(
+        |w| {
+            w.step_parallel(dt())
+                .expect("nothing in this scene is refused")
+        },
+        "step_parallel",
+    );
 }
 
 /// The hybrid's candidates are exactly the overlapping tight boxes, fewer than

@@ -39,7 +39,8 @@ fn stepped(kind: Broadphase, xa: Fix128, xb: Fix128, ra: Fix128, rb: Fix128) -> 
     w.set_broadphase(kind);
     w.add_body_with_radius(RigidBody::new(x_at(xa), Fix128::ONE), ra);
     w.add_body_with_radius(RigidBody::new(x_at(xb), Fix128::ONE), rb);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     w
 }
 
@@ -147,7 +148,8 @@ fn stepped_with_collider(kind: Broadphase, xa: Fix128, r: Fix128, xb: Fix128) ->
         }
     ));
     w.add_body_with_radius(RigidBody::new(x_at(xb), Fix128::ONE), Fix128::ONE);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     w
 }
 
@@ -250,7 +252,8 @@ fn parked_pair(kind: Broadphase, skip: bool, xb: Fix128, r: Fix128, steps: usize
         w.islands.sleep_data[i].idle_time = Fix128::from_int(100);
     }
     for _ in 0..steps {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     w
 }

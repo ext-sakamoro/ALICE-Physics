@@ -1011,9 +1011,15 @@ fn the_world_broadphase_uses_the_collider_boxes() {
             reason = "steps is only extended under the parallel feature; without it the mut binding is unused"
         )
     )]
-    let mut steps: Vec<(&str, StepFn)> = vec![("step", |w| w.step(fx(1.0 / 60.0)))];
+    let mut steps: Vec<(&str, StepFn)> = vec![("step", |w| {
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused")
+    })];
     #[cfg(feature = "parallel")]
-    steps.push(("step_parallel", |w| w.step_parallel(fx(1.0 / 60.0))));
+    steps.push(("step_parallel", |w| {
+        w.step_parallel(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused")
+    }));
     for (what, step) in steps {
         for bp in [Broadphase::Bvh, Broadphase::DynamicTree, Broadphase::Hybrid] {
             let mut s = mixed_scene();

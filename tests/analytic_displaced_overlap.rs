@@ -49,7 +49,8 @@ fn cube_asleep_on_a_floor() -> PhysicsWorld {
         .expect("a 1 m cube of density 1000");
     assert_eq!(b, 0);
     for _ in 0..240 {
-        w.step(Fix128::from_f64(DT));
+        w.step(Fix128::from_f64(DT))
+            .expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(0), "the cube does not fall asleep");
     w
@@ -77,7 +78,8 @@ fn a_pose_set_into_the_floor_is_pushed_out_without_velocity() {
     let mut w = cube_asleep_on_a_floor();
     w.bodies[0].set_rotation(turn_30_about_z());
     w.wake_body(0);
-    w.step(Fix128::from_f64(DT));
+    w.step(Fix128::from_f64(DT))
+        .expect("nothing in this scene is refused");
     let v = speed(&w);
     assert!(
         v <= G * DT,
@@ -92,7 +94,8 @@ fn a_raw_rotation_write_into_the_floor_is_pushed_out_without_velocity() {
     // only `rotation`: `prev_rotation` keeps the pose the dynamics left
     w.bodies[0].rotation = turn_30_about_z();
     w.wake_body(0);
-    w.step(Fix128::from_f64(DT));
+    w.step(Fix128::from_f64(DT))
+        .expect("nothing in this scene is refused");
     let v = speed(&w);
     assert!(
         v <= G * DT,
@@ -107,7 +110,8 @@ fn the_tilted_cube_topples_onto_its_face_and_rests_at_half_height() {
     w.bodies[0].set_rotation(turn_30_about_z());
     w.wake_body(0);
     for _ in 0..600 {
-        w.step(Fix128::from_f64(DT));
+        w.step(Fix128::from_f64(DT))
+            .expect("nothing in this scene is refused");
     }
     let alpha = DEFAULT_CONTACT_COMPLIANCE.to_f64();
     // each side's compliance is a Fix128 of resolution 2^-64, so the two summed

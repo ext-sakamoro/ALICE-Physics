@@ -24,7 +24,8 @@ fn add_force_changes_the_velocity_at_once_and_leaves_nothing_for_the_step() {
         ..SolverConfig::default()
     });
     let i = w.add_body(body);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     assert_eq!(
         w.bodies[i].velocity.x,
         Fix128::from_ratio(3, 2),

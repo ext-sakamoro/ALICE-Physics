@@ -457,7 +457,8 @@ mod tests {
         // drive the crank pin upward and integrate
         w.bodies[l.crank].velocity = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(2), Fix128::ZERO);
         for _ in 0..60 {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
             l.closure.apply(&mut w);
         }
         assert!(

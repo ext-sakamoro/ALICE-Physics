@@ -10767,12 +10767,12 @@ mod tests {
         let c = dense_cube(&mut w, half, Vec3Fix::new(Fix128::ZERO, half, Fix128::ZERO));
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..30 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         w.bodies[c].set_rotation(eighth_turn_about(Vec3Fix::UNIT_Z));
         w.wake_body(c);
         assert!(w.displaced_since_substep(c));
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         assert!(speed_of(&w, c) <= g_dt(), "{:?}", w.bodies[c].velocity);
     }
 
@@ -10796,13 +10796,13 @@ mod tests {
         );
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..30 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         let floor_overlap = |w: &PhysicsWorld| half - w.bodies[low].position.y;
         let before = floor_overlap(&w);
         w.bodies[high].set_rotation(eighth_turn_about(Vec3Fix::UNIT_X));
         w.wake_body(high);
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         for i in [low, high] {
             assert!(
                 speed_of(&w, i) <= g_dt(),
@@ -10844,14 +10844,14 @@ mod tests {
         );
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..60 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         let y = w.bodies[ball].position.y - Fix128::from_ratio(1, 4);
         w.bodies[ball].position.y = y;
         w.wake_body(ball);
         assert!(w.displaced_since_substep(ball));
         let cube_at = w.bodies[cube].position;
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         for i in [cube, ball] {
             assert!(
                 speed_of(&w, i) <= g_dt(),
@@ -10904,7 +10904,7 @@ mod tests {
                     w.add_cloth(make())
                 };
                 for _ in 0..4 {
-                    w.step(dt);
+                    w.step(dt).expect("nothing in this scene is refused");
                 }
                 assert_eq!(
                     w.cloths[i].state_digest(),
@@ -11007,7 +11007,9 @@ mod tests {
 
         // Step for 1 second (in 10 steps of 0.1s)
         for _ in 0..10 {
-            world.step(Fix128::from_ratio(1, 10));
+            world
+                .step(Fix128::from_ratio(1, 10))
+                .expect("nothing in this scene is refused");
         }
 
         // Body should have fallen
@@ -11042,7 +11044,9 @@ mod tests {
 
         // Step simulation
         for _ in 0..100 {
-            world.step(Fix128::from_ratio(1, 60));
+            world
+                .step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
 
         // Body B should be approximately 3 units from body A
@@ -11098,7 +11102,9 @@ mod tests {
             ));
 
             for _ in 0..100 {
-                world.step(Fix128::from_ratio(1, 60));
+                world
+                    .step(Fix128::from_ratio(1, 60))
+                    .expect("nothing in this scene is refused");
             }
 
             world.serialize_state()
@@ -11171,7 +11177,9 @@ mod tests {
         // Set kinematic target
         world.bodies[k_id].set_kinematic_target(Vec3Fix::from_int(5, 0, 0), QuatFix::IDENTITY);
 
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
 
         // Should have moved to target
         let pos = world.bodies[k_id].position;
@@ -11208,7 +11216,9 @@ mod tests {
         let n_id = world.add_body(normal);
 
         for _ in 0..60 {
-            world.step(Fix128::from_ratio(1, 60));
+            world
+                .step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
 
         // No-gravity body should not have fallen
@@ -11251,7 +11261,7 @@ mod tests {
         // Simulate 2 seconds (120 frames at 60fps)
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..120 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
 
         // Body should have fallen but been stopped by SDF ground
@@ -11299,8 +11309,12 @@ mod tests {
 
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..30 {
-            world_warm.step(dt);
-            world_cold.step(dt);
+            world_warm
+                .step(dt)
+                .expect("nothing in this scene is refused");
+            world_cold
+                .step(dt)
+                .expect("nothing in this scene is refused");
         }
 
         // Both should converge, but warm-started should be closer to target distance
@@ -13094,7 +13108,9 @@ mod tests {
             c.compliance = r(1, 100);
             world.add_distance_constraint(c);
             for _ in 0..600 {
-                world.step(r(1, 60));
+                world
+                    .step(r(1, 60))
+                    .expect("nothing in this scene is refused");
             }
             (-world.bodies[b].position.y - Fix128::ONE).to_f64()
         };
@@ -13909,7 +13925,9 @@ mod tests {
             world.config.substeps = substeps;
             let b = world.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
             for _ in 0..60 {
-                world.step(r(1, 60));
+                world
+                    .step(r(1, 60))
+                    .expect("nothing in this scene is refused");
             }
             world.bodies[b].position.y.to_f64()
         };
@@ -13925,7 +13943,9 @@ mod tests {
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let b = world.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
         for _ in 0..60 {
-            world.step(r(1, 60));
+            world
+                .step(r(1, 60))
+                .expect("nothing in this scene is refused");
         }
         let y = world.bodies[b].position.y.to_f64();
         assert!(y < -3.5, "default config fell only to y = {y}");
@@ -13972,7 +13992,9 @@ mod tests {
         world.config.iterations = 1;
         let i = world.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
 
-        world.step(Fix128::ONE);
+        world
+            .step(Fix128::ONE)
+            .expect("nothing in this scene is refused");
 
         assert_eq!(world.bodies[i].velocity, v3(0, -8, 0));
         assert_eq!(world.bodies[i].position, v3(0, -5, 0));
@@ -13982,7 +14004,9 @@ mod tests {
         single.config.damping_rate = Fix128::ZERO;
         single.config.substeps = 1;
         let j = single.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
-        single.step(Fix128::ONE);
+        single
+            .step(Fix128::ONE)
+            .expect("nothing in this scene is refused");
         assert_eq!(single.bodies[j].position, v3(0, -8, 0));
     }
 
@@ -14164,8 +14188,8 @@ mod tests {
             );
             damped.bodies[d].set_angular_velocity(v3(0, 0, 2));
 
-            undamped.step(dt);
-            damped.step(dt);
+            undamped.step(dt).expect("nothing in this scene is refused");
+            damped.step(dt).expect("nothing in this scene is refused");
 
             let expected = undamped.bodies[u].angular_velocity * factor;
             assert_eq!(
@@ -14465,7 +14489,9 @@ mod tests {
         assert!(world.remove_force_field(1).is_none());
         assert_eq!(world.force_fields.len(), 1);
 
-        world.step(r(1, 4));
+        world
+            .step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert_eq!(
             world.bodies[body].velocity,
             Vec3Fix::new(r(1, 2), Fix128::ZERO, Fix128::ZERO)
@@ -14501,7 +14527,8 @@ mod tests {
                 "{ctx}"
             );
         };
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         check(&w, "parked");
         assert_eq!(w.park.proxy_live, 20);
         // Awake body 0 moved into body 1: the contact unparks it.
@@ -14511,14 +14538,17 @@ mod tests {
             Fix128::ZERO,
             Fix128::ZERO,
         ));
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         check(&w, "contact");
         assert!(w.stage_work().unparked > 0);
         w.wake_body(7);
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         check(&w, "manual wake");
         w.remove_body(3);
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         check(&w, "remove");
         w.set_sleep_skip(false);
         check(&w, "off");
@@ -14535,7 +14565,9 @@ mod tests {
         let floor = world.add_body(RigidBody::new_static(Vec3Fix::ZERO));
         let mover = world.add_body(RigidBody::new_dynamic(v3(0, 5, 0), Fix128::ONE));
         world.bodies[mover].velocity = v3(5, 0, 0);
-        world.step(r(1, 4));
+        world
+            .step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert!(world.is_sleeping(floor));
         assert!(!world.is_sleeping(mover));
         assert!(!world.is_sleeping(99));
@@ -14556,15 +14588,21 @@ mod tests {
         let idle = quick.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
         quick.set_sleep_config(cfg);
         assert_eq!(quick.islands.config, cfg);
-        quick.step(r(1, 4));
+        quick
+            .step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert!(!quick.is_sleeping(idle));
-        quick.step(r(1, 4));
+        quick
+            .step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert!(quick.is_sleeping(idle));
 
         let mut slow = quiet_world();
         let idle2 = slow.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
-        slow.step(r(1, 4));
-        slow.step(r(1, 4));
+        slow.step(r(1, 4))
+            .expect("nothing in this scene is refused");
+        slow.step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert!(!slow.is_sleeping(idle2));
     }
 
@@ -14612,7 +14650,9 @@ mod tests {
         // `add_joint` already unions; wipe that so only `step`'s rebuild counts
         world.islands.reset_unions();
         assert_ne!(world.islands.find(a), world.islands.find(b));
-        world.step(r(1, 4));
+        world
+            .step(r(1, 4))
+            .expect("nothing in this scene is refused");
         assert_eq!(world.islands.find(a), world.islands.find(b));
         assert_ne!(world.islands.find(a), world.islands.find(c));
     }
@@ -14949,7 +14989,7 @@ mod tests {
         );
         let target = || {
             let mut t = snapshot_world();
-            t.step(r(1, 60));
+            t.step(r(1, 60)).expect("nothing in this scene is refused");
             t
         };
         let with = |at: usize, value: &[u8]| {
@@ -14982,7 +15022,8 @@ mod tests {
         assert!(dst.deserialize_state(&with(next_at, &(STABLE_ID_LIMIT - 1).to_le_bytes())));
         assert_eq!(dst.next_body_stable_id, STABLE_ID_LIMIT - 1);
         dst.add_body(RigidBody::new_dynamic(v3(0, 5, 0), Fix128::ONE));
-        dst.step(r(1, 60));
+        dst.step(r(1, 60))
+            .expect("nothing in this scene is refused");
         assert_eq!(dst.body_stable_ids, vec![0, 1, STABLE_ID_LIMIT - 1]);
         assert_eq!(dst.next_body_stable_id, STABLE_ID_LIMIT);
     }
@@ -15014,7 +15055,9 @@ mod tests {
             );
         }
         for _ in 0..30 {
-            world.step(r(1, 60));
+            world
+                .step(r(1, 60))
+                .expect("nothing in this scene is refused");
         }
         world.bodies[1].position = world.bodies[1].position + v3(0, 0, 1);
         world.bodies[2].position = world.bodies[2].position + v3(0, 0, 1);
@@ -15072,7 +15115,8 @@ mod tests {
         // the round trip: a world built the same way loads it and writes the same bytes
         let mut dst = step_memory_world();
         for _ in 0..5 {
-            dst.step(r(1, 60));
+            dst.step(r(1, 60))
+                .expect("nothing in this scene is refused");
         }
         assert!(dst.deserialize_state(&bytes));
         assert_eq!(dst.serialize_state(), bytes);
@@ -15122,7 +15166,8 @@ mod tests {
         }
         for (what, data) in bad {
             let mut dst = step_memory_world();
-            dst.step(r(1, 60));
+            dst.step(r(1, 60))
+                .expect("nothing in this scene is refused");
             let before = dst.serialize_state();
             assert!(!dst.deserialize_state(&data), "{what}: accepted");
             assert_eq!(dst.serialize_state(), before, "{what}: the world changed");
@@ -15181,7 +15226,9 @@ mod tests {
         let c = RigidBody::new_dynamic(v3(100, 100, 100), Fix128::ONE);
         world.add_body_with_radius(c, Fix128::from_ratio(1, 10));
 
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
 
         assert!(world.observe_body(0).unwrap().in_contact);
         assert!(world.observe_body(1).unwrap().in_contact);
@@ -15351,7 +15398,9 @@ mod tests {
             };
             assert!(world.set_body_shape(floor, &half_unit_box()));
             for _ in 0..120 {
-                world.step(Fix128::from_ratio(1, 60));
+                world
+                    .step(Fix128::from_ratio(1, 60))
+                    .expect("nothing in this scene is refused");
             }
             let y = world.bodies[b].position.y.to_f64();
             assert!((y - 1.5).abs() < 0.02, "box_first {box_first}: y {y}");
@@ -15537,7 +15586,9 @@ mod tests {
                 Fix128::ONE,
             );
             let bare = world.add_body(RigidBody::new(Vec3Fix::from_int(-50, 0, 0), Fix128::ONE));
-            world.step(Fix128::from_ratio(1, 60));
+            world
+                .step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
             let gap = (world.bodies[b].position - world.bodies[a].position).length();
             assert!(gap > Fix128::from_ratio(3, 2), "{kind:?}: gap {gap:?}");
             assert_eq!(world.bodies[far].position, Vec3Fix::from_int(50, 0, 0));
@@ -15615,7 +15666,9 @@ mod tests {
                         fail,
                     }))
                     .expect("register");
-                world.step(Fix128::from_ratio(1, 64));
+                world
+                    .step(Fix128::from_ratio(1, 64))
+                    .expect("nothing in this scene is refused");
                 let v = world.bodies[body].velocity;
                 if fail {
                     assert_eq!(v, Vec3Fix::ZERO, "joint {with_joint}");

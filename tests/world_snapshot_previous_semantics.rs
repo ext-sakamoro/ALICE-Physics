@@ -119,7 +119,7 @@ fn writer_scene() -> PhysicsWorld {
 fn stepped() -> PhysicsWorld {
     let mut w = scene();
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     w
 }

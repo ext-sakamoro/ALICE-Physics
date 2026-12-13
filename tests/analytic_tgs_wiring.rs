@@ -64,7 +64,7 @@ fn default_backend_is_bit_identical_to_explicit_xpbd() {
         w.set_body_collision_radius(ball, r(1, 1));
         let dt = r(1, 60);
         for _ in 0..90 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         w.bodies[ball].position
     };
@@ -134,7 +134,7 @@ fn free_fall_matches_semi_implicit_euler_exactly_on_both_backends() {
             Fix128::ONE,
         ));
         for _ in 0..frames {
-            w.step(h);
+            w.step(h).expect("nothing in this scene is refused");
         }
         assert_eq!(
             w.bodies[b].position.y, expected_x,
@@ -175,7 +175,7 @@ fn single_free_body_with_no_contacts_still_falls_under_tgs() {
         Fix128::ONE,
     ));
     let before = w.bodies[b].position.y;
-    w.step(r(1, 60));
+    w.step(r(1, 60)).expect("nothing in this scene is refused");
     assert!(
         w.bodies[b].position.y < before,
         "a free dynamic body must fall under TGS gravity (before={:?}, after={:?})",
@@ -210,7 +210,7 @@ fn tgs_frame_damping_is_applied_exactly_once_per_step() {
     let b = w.add_body(body);
     let v0 = w.bodies[b].velocity;
 
-    w.step(r(1, 60));
+    w.step(r(1, 60)).expect("nothing in this scene is refused");
 
     let expected_v = v0 * damping;
     assert_eq!(
@@ -255,7 +255,7 @@ fn resting_contact_settles_and_stays_settled_under_tgs() {
     let ball = 1;
     let dt = r(1, 60);
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let separation = w.bodies[ball].position.y;
     let penetration = Fix128::from_int(11) - separation;
@@ -286,7 +286,7 @@ fn resting_contact_settles_and_stays_settled_under_xpbd() {
     let ball = 1;
     let dt = r(1, 60);
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let separation = w.bodies[ball].position.y;
     assert!(
@@ -314,7 +314,7 @@ fn resting_contact_does_not_accelerate_downward_through_the_ground() {
     let dt = r(1, 60);
     let mut min_y = Fix128::from_int(11);
     for _ in 0..60 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         if w.bodies[ball].position.y < min_y {
             min_y = w.bodies[ball].position.y;
         }
@@ -374,7 +374,7 @@ fn tgs_joint_scene_keeps_the_orbiter_near_target_distance() {
         ..PhysicsConfig::default()
     });
     for _ in 0..30 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let delta = w.bodies[orbiter].position - w.bodies[anchor].position;
     let dist_sq = delta.dot(delta);
@@ -410,7 +410,7 @@ fn xpbd_joint_scene_keeps_the_orbiter_near_target_distance() {
         ..PhysicsConfig::default()
     });
     for _ in 0..30 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let delta = w.bodies[orbiter].position - w.bodies[anchor].position;
     let dist_sq = delta.dot(delta);
@@ -457,7 +457,7 @@ fn tgs_joint_already_at_target_distance_with_zero_velocity_stays_bit_exact() {
     ));
     let (pos_a0, pos_b0) = (w.bodies[a].position, w.bodies[b].position);
     for _ in 0..20 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     assert_eq!(
         w.bodies[a].position, pos_a0,
@@ -502,7 +502,7 @@ fn tgs_joint_starting_violated_with_zero_velocity_is_corrected_by_position_pass(
         Fix128::from_int(5),
     ));
     for _ in 0..30 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let delta = w.bodies[b].position - w.bodies[a].position;
     let dist_sq = delta.dot(delta);
@@ -545,7 +545,7 @@ fn tgs_joint_with_coincident_anchors_does_not_panic() {
         Fix128::ZERO,
     ));
     for _ in 0..10 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     // Reaching here at all is the assertion; gravity still moves both
     // bodies downward since the degenerate joint applies no impulse.
@@ -564,7 +564,7 @@ fn tgs_joint_with_coincident_anchors_does_not_panic() {
 fn empty_world_under_tgs_does_not_panic() {
     let result = std::panic::catch_unwind(|| {
         let mut w = PhysicsWorld::new(tgs_cfg(-10, 4));
-        w.step(r(1, 60));
+        w.step(r(1, 60)).expect("nothing in this scene is refused");
     });
     assert!(result.is_ok(), "stepping an empty TGS world must not panic");
 }
@@ -575,7 +575,7 @@ fn empty_world_under_tgs_does_not_panic() {
 fn world_with_only_a_static_body_under_tgs_does_not_move_it() {
     let mut w = PhysicsWorld::new(tgs_cfg(-10, 4));
     let s = w.add_body(RigidBody::new_static(Vec3Fix::from_int(1, 2, 3)));
-    w.step(r(1, 60));
+    w.step(r(1, 60)).expect("nothing in this scene is refused");
     assert_eq!(w.bodies[s].position, Vec3Fix::from_int(1, 2, 3));
 }
 
@@ -597,7 +597,7 @@ fn extreme_velocity_does_not_panic_the_tgs_path() {
         b.velocity = Vec3Fix::new(huge, huge, huge);
         let b = w.add_body(b);
         w.set_body_collision_radius(b, Fix128::ONE);
-        w.step(r(1, 60));
+        w.step(r(1, 60)).expect("nothing in this scene is refused");
     });
     assert!(
         result.is_ok(),
@@ -620,7 +620,7 @@ fn switching_backend_mid_simulation_keeps_the_body_falling() {
         Fix128::ONE,
     ));
     for _ in 0..30 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let after_xpbd = w.bodies[b].position.y;
     assert!(
@@ -630,7 +630,7 @@ fn switching_backend_mid_simulation_keeps_the_body_falling() {
 
     w.config.solver_backend = SolverBackend::Tgs;
     for _ in 0..30 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let after_tgs = w.bodies[b].position.y;
     assert!(
@@ -665,7 +665,7 @@ fn kinematic_target_is_reached_under_tgs() {
     for step in 1..=5i64 {
         let target = Vec3Fix::from_int(step, 0, 0);
         w.bodies[k].set_kinematic_target(target, QuatFix::IDENTITY);
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         expected_pos = target;
     }
 
@@ -707,7 +707,7 @@ fn kinematic_target_pushes_a_dynamic_body_under_tgs() {
     for step in 1..=40i64 {
         let target = Vec3Fix::from_int(step, 0, 0);
         w.bodies[k].set_kinematic_target(target, QuatFix::IDENTITY);
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
 
     assert!(
@@ -757,7 +757,7 @@ fn tgs_body_falling_onto_sdf_ground_is_stopped_near_the_surface() {
     )
     .expect("no body reads a walled collider beyond its clearance");
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let y = w.bodies[body].position.y;
     assert!(

@@ -194,7 +194,9 @@ fn main() {
             world.add_joint(Joint::Ball(
                 BallJoint::new(0, 1, o, o).with_break_force(Fix128::from_int(limit)),
             ));
-            world.step(Fix128::from_ratio(1, 64));
+            world
+                .step(Fix128::from_ratio(1, 64))
+                .expect("nothing in this scene is refused");
             let seen = world.events.joint_break_events().len();
             let drained = world.events.drain_joint_break_events();
             println!(

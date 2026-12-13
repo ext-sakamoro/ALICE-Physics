@@ -57,7 +57,7 @@ fn main() {
                 rfoot.y.to_f32(),
             );
         }
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     println!("\nDone — 120 frames (2.0 s) simulated.");

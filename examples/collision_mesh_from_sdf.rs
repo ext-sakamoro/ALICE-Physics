@@ -93,7 +93,9 @@ fn main() {
         RigidBody::new_dynamic(v3(0.0, radius + 0.5 - 0.1, 0.0), Fix128::ONE),
         Fix128::from_f64(0.5),
     );
-    world.step(Fix128::from_ratio(1, 60));
+    world
+        .step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     println!(
         "a body dropped 0.1 into the mesh rests at y = {:.4} (R + r = {:.4})",
         world

@@ -1083,7 +1083,8 @@ fn law_output_tgs_oriented_6dof_hooks() {
     );
     w.bodies[ball].velocity = Vec3Fix::from_int(3, 0, 0);
     for _ in 0..30 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     for body in &w.bodies {
         r.vec3(body.position);

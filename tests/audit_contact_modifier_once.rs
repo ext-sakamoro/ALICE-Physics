@@ -104,7 +104,7 @@ fn collision(iterations: usize, mu: f64, modifier: Option<ScaleFriction>) -> (Ve
     if let Some(m) = modifier {
         w.add_contact_modifier(Box::new(m));
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     (
         w.get_body(a).unwrap().velocity,
         w.get_body(b).unwrap().velocity,
@@ -174,7 +174,7 @@ fn a_modifier_is_called_once_per_substep_per_contact() {
             w.add_body_with_radius(RigidBody::new(v3(x, 0.0, 0.0), Fix128::ONE), Fix128::ONE);
         }
         w.add_contact_modifier(Box::new(ZeroDepth(Arc::clone(&calls))));
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             calls.load(Ordering::SeqCst),
             substeps * 2,
@@ -294,7 +294,7 @@ mod bridge {
             w.add_contact_modifier(Box::new(m));
             w.set_gpu_solver_bridge(Some(Box::new(bridge)))
                 .expect("the bridge computes under this build's semantics");
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(
                 *frictions.lock().unwrap(),
                 vec![fx(0.1); iterations],

@@ -53,7 +53,7 @@ fn run(start_y: Fix128, steering: Fix128) -> String {
             v.shift_up();
         }
         v.update(&mut world.bodies[chassis], dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let b = &world.bodies[chassis];
         put3(&mut h, b.position);
         put3(&mut h, b.velocity);
@@ -162,7 +162,7 @@ fn run_locked_aero(brake: Fix128, handbrake: Fix128, aero: bool) -> String {
             steering: Fix128::from_ratio(1, 10),
         };
         v.update(&mut world.bodies[chassis], &road, &env, dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let b = &world.bodies[chassis];
         put3(&mut h, b.position);
         put3(&mut h, b.velocity);

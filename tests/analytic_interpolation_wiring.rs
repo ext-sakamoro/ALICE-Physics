@@ -352,7 +352,9 @@ fn capture_and_push_shifts_current_into_prev() {
     let first = interp.current.clone();
     assert!(interp.prev.is_empty(), "first push leaves prev empty");
 
-    world.step(Fix128::from_ratio(1, 2));
+    world
+        .step(Fix128::from_ratio(1, 2))
+        .expect("nothing in this scene is refused");
     interp.capture_and_push(&world);
 
     // oracle: the old current (first) is now prev, bit for bit.

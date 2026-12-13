@@ -132,7 +132,8 @@ fn rock(mu: f64, hz: f64, n: usize) -> (Vec<f64>, Vec<f64>, f64) {
     let (mut peaks, mut omegas) = (Vec::new(), Vec::new());
     let (mut sgn, mut pk, mut max_tilt, mut last_w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     for _ in 0..(3.0 * hz) as usize {
-        w.step(fx(1.0 / hz));
+        w.step(fx(1.0 / hz))
+            .expect("nothing in this scene is refused");
         let body = w.get_body(b).expect("block");
         let up = body
             .rotation

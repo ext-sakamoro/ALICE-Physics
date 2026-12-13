@@ -118,9 +118,11 @@ fn world(runner: Runner) -> PhysicsWorld {
 
 fn step(w: &mut PhysicsWorld, runner: Runner) {
     match runner {
-        Runner::Step | Runner::Tgs => w.step(dt()),
+        Runner::Step | Runner::Tgs => w.step(dt()).expect("nothing in this scene is refused"),
         #[cfg(feature = "parallel")]
-        Runner::Parallel => w.step_parallel(dt()),
+        Runner::Parallel => w
+            .step_parallel(dt())
+            .expect("nothing in this scene is refused"),
     }
 }
 

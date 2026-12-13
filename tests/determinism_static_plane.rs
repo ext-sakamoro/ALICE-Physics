@@ -75,21 +75,24 @@ fn scenes() -> Vec<Vec<u8>> {
         fx(0.5),
     );
     for _ in 0..120 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     out.push(body_states(&w));
     // a box resting on the plane, products' step
     let mut w = world(8);
     shaped_box(&mut w, v3(0.45, 0.06, 0.3), 0.06);
     for _ in 0..120 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     out.push(body_states(&w));
     // a thin box resting on the plane at a coarse step
     let mut w = world(1);
     shaped_box(&mut w, v3(0.45, 0.02, 0.3), 0.02);
     for _ in 0..20 {
-        w.step(Fix128::from_ratio(1, 10));
+        w.step(Fix128::from_ratio(1, 10))
+            .expect("nothing in this scene is refused");
     }
     out.push(body_states(&w));
     // a thin box crossing the plane within one substep, from the front
@@ -97,7 +100,8 @@ fn scenes() -> Vec<Vec<u8>> {
     shaped_box(&mut w, v3(0.45, 0.02, 0.3), 6.0);
     w.bodies[0].velocity = v3(0.0, -20.0, 0.0);
     for _ in 0..30 {
-        w.step(Fix128::from_ratio(1, 10));
+        w.step(Fix128::from_ratio(1, 10))
+            .expect("nothing in this scene is refused");
     }
     out.push(body_states(&w));
     out

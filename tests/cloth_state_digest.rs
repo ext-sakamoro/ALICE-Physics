@@ -182,7 +182,7 @@ fn restored_cloth_keeps_its_digest() {
     let id = w.cloth_grab(i, at(0.0, 0.0), r(34, 100)).unwrap();
     for f in 0..20 {
         w.cloth_move_grab(id, at(-0.5 + 0.02 * f as f32, -0.3));
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let d = w.cloths[i].state_digest();
     let blob = w.snapshot_world();
@@ -195,8 +195,8 @@ fn restored_cloth_keeps_its_digest() {
     t.restore_world(&blob).expect("restore");
     assert_eq!(t.cloths[i].state_digest(), d);
     // the restored cloth steps on to the same digest
-    w.step(dt());
-    t.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
+    t.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(t.cloths[i].state_digest(), w.cloths[i].state_digest());
 }
 
