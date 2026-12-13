@@ -135,9 +135,9 @@
 use crate::force::{field_force_at, ForceField};
 use crate::math::{Fix128, Vec3Fix};
 use crate::rng::DeterministicRng;
-use crate::sdf_collider::SdfField;
+use crate::sdf_collider::{SdfField, WalledFieldRefusal};
 #[cfg(feature = "std")]
-use crate::sdf_collider::{collide_point_sdf, SdfCollider};
+use crate::sdf_collider::{collide_point_checked, reach_refusal, SdfCollider};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -256,6 +256,41 @@ impl core::fmt::Debug for LandingTarget<'_> {
     }
 }
 
+/// A landing step refused before it moved anything: the target at `target`
+/// (its index in the slice) is an SDF collider whose field has walls and no
+/// positive clearance, so `collide_point_sdf` cannot read it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LandingRefusal {
+    /// Index of the refused target in the slice passed to the step.
+    pub target: usize,
+    /// Why its field cannot be read.
+    pub refusal: WalledFieldRefusal,
+}
+
+impl core::fmt::Display for LandingRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "landing target {}: {}", self.target, self.refusal)
+    }
+}
+
+/// `Err` for the first `LandingTarget::Collider` (in slice order) that
+/// `collide_point_sdf` would refuse (reach 0). Read once per step, before
+/// any particle moves, because the collider's field is a public field.
+/// Without `std` there is no collider target and nothing to refuse.
+fn refuse_walled_targets(targets: &[LandingTarget<'_>]) -> Result<(), LandingRefusal> {
+    #[cfg(feature = "std")]
+    for (target, t) in targets.iter().enumerate() {
+        if let LandingTarget::Collider(collider) = t {
+            if let Some(refusal) = reach_refusal(&*collider.field, collider.scale_f32, 0.0) {
+                return Err(LandingRefusal { target, refusal });
+            }
+        }
+    }
+    #[cfg(not(feature = "std"))]
+    let _ = targets;
+    Ok(())
+}
+
 impl LandingTarget<'_> {
     /// `(surface position, outward normal)` when `point` is occupied by this target.
     fn probe(&self, point: Vec3Fix) -> Option<(Vec3Fix, Vec3Fix)> {
@@ -271,8 +306,11 @@ impl LandingTarget<'_> {
                 Some((point + normal * Fix128::from_f32(-d), normal))
             }
             #[cfg(feature = "std")]
+            // `refuse_walled_targets` checked this collider (reach 0, the margin
+            // `collide_point_sdf` reads with) before the step moved anything.
             Self::Collider(collider) => {
-                collide_point_sdf(point, collider).map(|c| (c.point_b, c.normal))
+                collide_point_checked(point, &*collider.field, &collider.frame(), 0.0)
+                    .map(|c| (c.point_b, c.normal))
             }
             Self::Query(query) => query(point).map(|normal| (point, normal)),
         }
@@ -490,6 +528,12 @@ impl ParticleSystem {
     /// The cost is `O(|v·dt| / max_travel)` probes per particle per step. With no
     /// targets the result is bit-identical to [`step`](Self::step).
     ///
+    /// # Errors
+    ///
+    /// [`LandingRefusal`] when a [`LandingTarget::Collider`]'s field has walls
+    /// and no positive clearance; it is checked before any particle is
+    /// emitted or moved, so the system is then as it was.
+    ///
     /// # Panics
     ///
     /// If `max_travel <= 0`, if `respawn_emitter` is not a valid emitter index, or if a
@@ -541,7 +585,7 @@ impl ParticleSystem {
         targets: &[LandingTarget<'_>],
         max_travel: Fix128,
         respawn_emitter: usize,
-    ) -> Vec<LandingEvent> {
+    ) -> Result<Vec<LandingEvent>, LandingRefusal> {
         assert!(
             max_travel > Fix128::ZERO,
             "step_with_landing: max_travel must be positive"
@@ -552,8 +596,9 @@ impl ParticleSystem {
             self.emitters.len()
         );
         let mut events = Vec::new();
+        refuse_walled_targets(targets)?;
         if dt.is_zero() {
-            return events;
+            return Ok(events);
         }
 
         let num_emitters = self.emitters.len();
@@ -605,7 +650,7 @@ impl ParticleSystem {
                 particle.alive = false;
             }
         }
-        events
+        Ok(events)
     }
 
     /// Step like [`Self::step_with_landing`], except that a particle that lands stays on what
@@ -622,6 +667,12 @@ impl ParticleSystem {
     /// Particles die at the end of their lifetime wherever they are; emitters replace them.
     /// [`Self::particle_on_surface`] says which target a particle is on.
     ///
+    /// # Errors
+    ///
+    /// [`LandingRefusal`] when a [`LandingTarget::Collider`]'s field has walls
+    /// and no positive clearance; it is checked before any particle is
+    /// emitted or moved, so the system is then as it was.
+    ///
     /// # Panics
     ///
     /// When `max_travel` is not positive, or a free particle's step needs more samples than
@@ -633,14 +684,15 @@ impl ParticleSystem {
         targets: &[LandingTarget<'_>],
         max_travel: Fix128,
         run_off: RunOff,
-    ) -> RunOffEvents {
+    ) -> Result<RunOffEvents, LandingRefusal> {
         assert!(
             max_travel > Fix128::ZERO,
             "step_with_run_off: max_travel must be positive"
         );
         let mut events = RunOffEvents::default();
+        refuse_walled_targets(targets)?;
         if dt.is_zero() {
-            return events;
+            return Ok(events);
         }
         for ei in 0..self.emitters.len() {
             self.emit_particles(ei, dt, rng);
@@ -742,7 +794,7 @@ impl ParticleSystem {
                 position: particle.position,
             });
         }
-        events
+        Ok(events)
     }
 
     /// The target particle `index` is running down, `None` when it is free.

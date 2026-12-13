@@ -82,7 +82,7 @@
 //! Author: Moroya Sakamoto
 
 use crate::math::Fix128;
-use crate::sdf_collider::{fd_normal, SdfField, FD_NORMAL_BASE_EPS};
+use crate::sdf_collider::{fd_normal, SdfField, WalledFieldRefusal, FD_NORMAL_BASE_EPS};
 use crate::sim_field::ScalarField3D;
 use crate::world_participant::{ObservationSink, StateError};
 
@@ -131,35 +131,12 @@ pub struct ModifiedSdf {
     normal_eps: f32,
 }
 
-/// Why a modifier wrapper was refused.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum ModifierRefusal {
-    /// The original field declares walls
-    /// ([`SdfField::wall_clearance`] finite). A modifier changes the distance
-    /// by an amount it does not declare, so the wrapper cannot keep the
-    /// clearance the marches rely on; marching it as a field without walls
-    /// would step through the pieces.
-    WalledField {
-        /// The original field's wall clearance
-        clearance: f32,
-    },
-}
-
-impl core::fmt::Display for ModifierRefusal {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::WalledField { clearance } => write!(
-                f,
-                "the original field has walls (clearance {clearance}); a modifier cannot keep it"
-            ),
-        }
-    }
-}
-
-/// `Err` when `original` declares walls (see [`ModifierRefusal`]).
-fn refuse_walled(original: &dyn SdfField) -> Result<(), ModifierRefusal> {
+/// `Err` ([`WalledFieldRefusal::Walled`]) when `original` declares walls: a
+/// modifier changes the distance by an amount it does not declare, so the
+/// wrapper cannot keep the clearance the marches rely on.
+fn refuse_walled(original: &dyn SdfField) -> Result<(), WalledFieldRefusal> {
     if original.walled() {
-        Err(ModifierRefusal::WalledField {
+        Err(WalledFieldRefusal::Walled {
             clearance: original.wall_clearance(),
         })
     } else {
@@ -170,20 +147,10 @@ fn refuse_walled(original: &dyn SdfField) -> Result<(), ModifierRefusal> {
 impl ModifiedSdf {
     /// Create a new modified SDF wrapping the original field
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// When `original` declares walls; [`Self::try_new`] returns the refusal
-    /// instead.
-    #[must_use]
-    pub fn new(original: Box<dyn SdfField>) -> Self {
-        match Self::try_new(original) {
-            Ok(s) => s,
-            Err(refusal) => panic!("ModifiedSdf::new: {refusal}"),
-        }
-    }
-
-    /// [`Self::new`], refusing a field with walls instead of panicking.
-    pub fn try_new(original: Box<dyn SdfField>) -> Result<Self, ModifierRefusal> {
+    /// [`WalledFieldRefusal::Walled`] when `original` declares walls.
+    pub fn new(original: Box<dyn SdfField>) -> Result<Self, WalledFieldRefusal> {
         refuse_walled(&*original)?;
         Ok(Self {
             original,
@@ -307,19 +274,10 @@ pub struct SingleModifiedSdf<M: PhysicsModifier> {
 impl<M: PhysicsModifier> SingleModifiedSdf<M> {
     /// Create wrapper with a single modifier
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// When `original` declares walls; [`Self::try_new`] returns the refusal
-    /// instead.
-    pub fn new(original: Box<dyn SdfField>, modifier: M) -> Self {
-        match Self::try_new(original, modifier) {
-            Ok(s) => s,
-            Err(refusal) => panic!("SingleModifiedSdf::new: {refusal}"),
-        }
-    }
-
-    /// [`Self::new`], refusing a field with walls instead of panicking.
-    pub fn try_new(original: Box<dyn SdfField>, modifier: M) -> Result<Self, ModifierRefusal> {
+    /// [`WalledFieldRefusal::Walled`] when `original` declares walls.
+    pub fn new(original: Box<dyn SdfField>, modifier: M) -> Result<Self, WalledFieldRefusal> {
         refuse_walled(&*original)?;
         Ok(Self {
             original,

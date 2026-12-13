@@ -663,36 +663,46 @@ impl crate::solver::PhysicsWorld {
     ///   treated as still; pass a relative velocity for a moving target.
     ///
     /// An index out of range, `dt ≤ 0` or a zero displacement gives `None`.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`PhysicsWorld::cast_sphere`](crate::solver::PhysicsWorld::cast_sphere):
+    /// the filter admits an SDF collider with walls.
     pub fn time_of_impact(
         &self,
         body: usize,
         velocity: Vec3Fix,
         dt: Fix128,
         filter: &crate::shape_raycast::RayFilter,
-    ) -> Option<TOI> {
+    ) -> Result<Option<TOI>, crate::world_shape_query::WalledQueryRefusal> {
         if dt <= Fix128::ZERO {
-            return None;
+            return Ok(None);
         }
-        let (radius, _) = self.ray_geometry(body)?;
-        let start = self.bodies.get(body)?.position;
+        let Some((radius, _)) = self.ray_geometry(body) else {
+            return Ok(None);
+        };
+        let Some(start) = self.bodies.get(body).map(|b| b.position) else {
+            return Ok(None);
+        };
         let displacement = velocity * dt;
         let travel = displacement.length();
         if travel.is_zero() {
-            return None;
+            return Ok(None);
         }
         let filter = filter.excluding_body(body);
-        let hit = self.cast_sphere(start, radius, displacement, travel, &filter)?;
+        let Some(hit) = self.cast_sphere(start, radius, displacement, travel, &filter)? else {
+            return Ok(None);
+        };
         let t = if hit.t >= travel {
             Fix128::ONE
         } else {
             hit.t / travel
         };
-        Some(TOI {
+        Ok(Some(TOI {
             t,
             point: hit.point,
             normal: hit.normal,
-        })
+        }))
     }
 }
 

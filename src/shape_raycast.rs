@@ -1292,7 +1292,7 @@ fn ray_sdf(
     if sdf.field.distance(lx, ly, lz) * sdf.scale_f32 < 0.0 {
         return Some(inside_hit(direction));
     }
-    let toi = crate::sdf_ccd::ray_march_sdf(origin, direction, max_t, sdf, config)?;
+    let toi = crate::sdf_ccd::ray_march_checked(origin, direction, max_t, sdf, config)?;
     in_segment(toi.t, max_t).then_some(LocalHit {
         t: toi.t,
         normal: toi.normal,
@@ -1489,38 +1489,47 @@ impl PhysicsWorld {
     }
 
     /// The nearest hit of a ray with the world's geometry (see [`crate::shape_raycast`]).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`WorldRayCaster::refuse_unmarchable`].
     pub fn cast_ray(
         &self,
         origin: Vec3Fix,
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> Option<WorldRayHit> {
+    ) -> Result<Option<WorldRayHit>, crate::world_shape_query::WalledQueryRefusal> {
         self.ray_caster(*filter).closest(origin, direction, max_t)
     }
 
     /// Every collider the ray hits, one hit each, nearest first.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`WorldRayCaster::refuse_unmarchable`].
     pub fn cast_ray_all(
         &self,
         origin: Vec3Fix,
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> Vec<WorldRayHit> {
+    ) -> Result<Vec<WorldRayHit>, crate::world_shape_query::WalledQueryRefusal> {
         self.ray_caster(*filter).all(origin, direction, max_t)
     }
 
     /// Whether the ray hits anything (stops at the first hit found).
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`WorldRayCaster::refuse_unmarchable`].
     pub fn cast_ray_any(
         &self,
         origin: Vec3Fix,
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> bool {
+    ) -> Result<bool, crate::world_shape_query::WalledQueryRefusal> {
         self.ray_caster(*filter).any(origin, direction, max_t)
     }
 }
@@ -1791,7 +1800,23 @@ impl WorldRayCaster<'_> {
 
     /// The nearest hit (ties: see the module conventions).
     #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::refuse_unmarchable`].
     pub fn closest(
+        &self,
+        origin: Vec3Fix,
+        direction: Vec3Fix,
+        max_t: Fix128,
+    ) -> Result<Option<WorldRayHit>, crate::world_shape_query::WalledQueryRefusal> {
+        self.refuse_unmarchable()?;
+        Ok(self.closest_checked(origin, direction, max_t))
+    }
+
+    /// [`Self::closest`] after [`Self::refuse_unmarchable`] (or for a filter
+    /// without SDF colliders).
+    pub(crate) fn closest_checked(
         &self,
         origin: Vec3Fix,
         direction: Vec3Fix,
@@ -1808,26 +1833,70 @@ impl WorldRayCaster<'_> {
     }
 
     /// Every hit, one per collider, sorted by `t` (ties: see the module conventions).
-    #[must_use]
-    pub fn all(&self, origin: Vec3Fix, direction: Vec3Fix, max_t: Fix128) -> Vec<WorldRayHit> {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::refuse_unmarchable`].
+    pub fn all(
+        &self,
+        origin: Vec3Fix,
+        direction: Vec3Fix,
+        max_t: Fix128,
+    ) -> Result<Vec<WorldRayHit>, crate::world_shape_query::WalledQueryRefusal> {
+        self.refuse_unmarchable()?;
         let mut hits = Vec::new();
         self.for_each_hit(origin, direction, max_t, |h| {
             hits.push(h);
             true
         });
         hits.sort_by_key(|h| (h.t, h.target));
-        hits
+        Ok(hits)
     }
 
     /// Whether anything is hit.
-    #[must_use]
-    pub fn any(&self, origin: Vec3Fix, direction: Vec3Fix, max_t: Fix128) -> bool {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::refuse_unmarchable`].
+    pub fn any(
+        &self,
+        origin: Vec3Fix,
+        direction: Vec3Fix,
+        max_t: Fix128,
+    ) -> Result<bool, crate::world_shape_query::WalledQueryRefusal> {
+        self.refuse_unmarchable()?;
         let mut found = false;
         self.for_each_hit(origin, direction, max_t, |_| {
             found = true;
             false
         });
-        found
+        Ok(found)
+    }
+
+    /// `Err` when the filter includes SDF colliders and one of the world's SDF
+    /// colliders has walls but no positive clearance (the first in index
+    /// order is named): a ray is marched by the field's step limit
+    /// ([`crate::sdf_ccd::ray_march_sdf`]), which needs a positive clearance.
+    /// Every SDF collider is checked, as the shape queries do
+    /// ([`PhysicsWorld::cast_sphere`]). Read when the ray is cast, because
+    /// [`crate::sdf_collider::SdfCollider::field`] is a public field.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::world_shape_query::WalledQueryRefusal`] with
+    /// [`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] (reach 0).
+    pub fn refuse_unmarchable(&self) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+        #[cfg(feature = "std")]
+        if self.filter.include_sdf {
+            for (collider, sdf) in self.world.sdf_colliders.iter().enumerate() {
+                if let Some(refusal) =
+                    crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0)
+                {
+                    return Err(crate::world_shape_query::WalledQueryRefusal { collider, refusal });
+                }
+            }
+        }
+        Ok(())
     }
 }
 

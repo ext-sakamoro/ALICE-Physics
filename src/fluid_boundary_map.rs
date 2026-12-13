@@ -114,7 +114,7 @@
 //! Author: Moroya Sakamoto
 
 use crate::math::{Fix128, Vec3Fix};
-use crate::sdf_collider::SdfCollider;
+use crate::sdf_collider::{SdfCollider, WalledFieldRefusal};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -168,11 +168,12 @@ impl BoundaryMap {
     /// Returns an empty map (reads zero everywhere) when `step` or `kernel_radius` is not
     /// positive or the box is inverted.
     ///
-    /// # Panics
+    /// # Errors
     ///
-    /// When the field has walls ([`crate::sdf_collider::SdfField::walled`]): it is not
-    /// 1-Lipschitz across them, so skipping nodes by the distance would be wrong.
-    #[must_use]
+    /// [`WalledFieldRefusal::Walled`] when the field has walls
+    /// ([`crate::sdf_collider::SdfField::walled`]): it is not 1-Lipschitz
+    /// across them, so skipping nodes by the distance would be wrong. Nothing
+    /// is evaluated then.
     pub fn from_sdf(
         sdf: &SdfCollider,
         lo: Vec3Fix,
@@ -180,9 +181,9 @@ impl BoundaryMap {
         step: Fix128,
         rest_density: Fix128,
         kernel_radius: Fix128,
-    ) -> Self {
+    ) -> Result<Self, WalledFieldRefusal> {
         if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {
-            panic!("BoundaryMap::from_sdf: {refusal}");
+            return Err(refusal);
         }
         let empty = Self {
             lo,
@@ -198,7 +199,7 @@ impl BoundaryMap {
             || hi.y < lo.y
             || hi.z < lo.z
         {
-            return empty;
+            return Ok(empty);
         }
         let h = kernel_radius;
         let count = |a: Fix128, b: Fix128| ((b - a) / step).ceil().hi as usize + 1;
@@ -294,14 +295,14 @@ impl BoundaryMap {
                 }
             }
         }
-        Self {
+        Ok(Self {
             lo,
             step,
             inv_step,
             dims,
             rho,
             grad,
-        }
+        })
     }
 
     /// Number of grid nodes (memory: one `Fix128` and one `Vec3Fix` per node)

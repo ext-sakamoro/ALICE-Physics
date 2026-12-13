@@ -22,7 +22,7 @@ use crate::math::Fix128;
 #[cfg(feature = "std")]
 use crate::math::Vec3Fix;
 #[cfg(feature = "std")]
-use crate::sdf_collider::{SdfCollider, SdfFrame, SdfQuery};
+use crate::sdf_collider::{SdfCollider, SdfFrame, SdfPairRefusal, SdfQuery, WalledFieldRefusal};
 
 // ============================================================================
 // SDF CCD Configuration
@@ -71,15 +71,18 @@ impl Default for SdfCcdConfig {
 /// The sphere moves from `start` to `start + displacement` over [0, 1].
 /// This is [`sphere_trace_sdf_field`] with the collider's field and
 /// [`SdfCollider::frame`]; the two return the same result bit for bit.
+///
+/// # Errors
+///
+/// As [`sphere_trace_sdf_field`].
 #[cfg(feature = "std")]
-#[must_use]
 pub fn sphere_trace_sdf(
     start: Vec3Fix,
     displacement: Vec3Fix,
     radius: Fix128,
     sdf: &SdfCollider,
     config: &SdfCcdConfig,
-) -> Option<TOI> {
+) -> Result<Option<TOI>, WalledFieldRefusal> {
     sphere_trace_sdf_field(
         start,
         displacement,
@@ -113,15 +116,15 @@ pub fn sphere_trace_sdf(
 /// - `config.max_iterations == 0`: `None` (no evaluation is made)
 /// - `t` passing 1, or the iteration budget running out: `None`
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the field declares walls ([`SdfQuery::query_wall_clearance`] finite)
-/// and `radius` exceeds their clearance: the field at the centre bounds the
-/// distance to the centre's own piece only, and a piece across a wall can be
-/// within reach without the trace seeing it. [`try_sphere_trace_sdf_field`]
-/// returns the refusal instead.
+/// [`WalledFieldRefusal::ReachOverClearance`] when the field declares walls
+/// ([`SdfQuery::query_wall_clearance`] finite) and `radius` exceeds their
+/// clearance times the frame's scale (or the clearance is not positive): the
+/// field at the centre bounds the distance to the centre's own piece only,
+/// and a piece across a wall can be within reach without the trace seeing it.
+/// Nothing is evaluated then.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     start: Vec3Fix,
     displacement: Vec3Fix,
@@ -129,68 +132,11 @@ pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     field: &F,
     frame: &SdfFrame,
     config: &SdfCcdConfig,
-) -> Option<TOI> {
-    match try_sphere_trace_sdf_field(start, displacement, radius, field, frame, config) {
-        Ok(toi) => toi,
-        Err(refusal) => panic!("sphere_trace_sdf_field: {refusal}"),
-    }
-}
-
-/// Why a sweep of a field with walls was refused.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SdfCcdRefusal {
-    /// The sphere is larger than the field's wall clearance
-    /// ([`SdfField::wall_clearance`](crate::sdf_collider::SdfField::wall_clearance)),
-    /// so the field at its centre does not bound its distance to the pieces
-    /// across a wall.
-    RadiusOverWallClearance {
-        /// The sphere's radius (world units)
-        radius: f32,
-        /// The field's wall clearance, scaled to world units
-        clearance: f32,
-    },
-}
-
-impl core::fmt::Display for SdfCcdRefusal {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Self::RadiusOverWallClearance { radius, clearance } => write!(
-                f,
-                "a sphere of radius {radius} is larger than the field's wall clearance {clearance}"
-            ),
-        }
-    }
-}
-
-/// [`sphere_trace_sdf_field`], refusing instead of panicking: `Err` when the
-/// field declares walls and `radius` exceeds their clearance, otherwise the
-/// trace's result.
-#[cfg(feature = "std")]
-pub fn try_sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
-    start: Vec3Fix,
-    displacement: Vec3Fix,
-    radius: Fix128,
-    field: &F,
-    frame: &SdfFrame,
-    config: &SdfCcdConfig,
-) -> Result<Option<TOI>, SdfCcdRefusal> {
+) -> Result<Option<TOI>, WalledFieldRefusal> {
     let radius_f32 = radius.to_f32();
     if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32)
     {
-        return Err(match refusal {
-            crate::sdf_collider::WalledFieldRefusal::ReachOverClearance { reach, clearance } => {
-                SdfCcdRefusal::RadiusOverWallClearance {
-                    radius: reach,
-                    clearance,
-                }
-            }
-            crate::sdf_collider::WalledFieldRefusal::Walled => {
-                SdfCcdRefusal::RadiusOverWallClearance {
-                    radius: radius_f32,
-                    clearance: 0.0,
-                }
-            }
-        });
+        return Err(refusal);
     }
     Ok(sphere_trace_core(
         start,
@@ -278,14 +224,32 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 /// so a piece behind a wall is not stepped over; a field without walls is
 /// marched exactly as before.
 ///
-/// # Panics
+/// # Errors
 ///
-/// When the field has walls but no positive clearance
-/// ([`crate::sdf_collider::WalledFieldRefusal`]), such as a modifier wrapping
-/// a field with walls.
+/// [`WalledFieldRefusal::ReachOverClearance`] (reach 0) when the field has
+/// walls but no positive clearance, such as a modifier wrapping a field with
+/// walls. The field is checked here, where it is read, because
+/// [`SdfCollider::field`] is a public field: a check when the collider was
+/// built does not cover a field written to it later. Nothing is evaluated
+/// then.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn ray_march_sdf(
+    origin: Vec3Fix,
+    direction: Vec3Fix,
+    max_distance: Fix128,
+    sdf: &SdfCollider,
+    config: &SdfCcdConfig,
+) -> Result<Option<TOI>, WalledFieldRefusal> {
+    if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
+        return Err(refusal);
+    }
+    Ok(ray_march_checked(origin, direction, max_distance, sdf, config))
+}
+
+/// [`ray_march_sdf`] after its check (the world's ray caster checks every
+/// SDF collider before it casts, [`crate::shape_raycast::WorldRayCaster::refuse_unmarchable`]).
+#[cfg(feature = "std")]
+pub(crate) fn ray_march_checked(
     origin: Vec3Fix,
     direction: Vec3Fix,
     max_distance: Fix128,
@@ -310,9 +274,10 @@ pub fn ray_march_sdf(
     let mut t = Fix128::ZERO;
     // Fields without walls never read the limit, so their march is unchanged bit for bit.
     let walled = sdf.field.walled();
-    if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, scale, 0.0) {
-        panic!("ray_march_sdf: {refusal}");
-    }
+    debug_assert!(
+        crate::sdf_collider::reach_refusal(&*sdf.field, scale, 0.0).is_none(),
+        "ray_march_sdf checks the field before it marches"
+    );
     let ldir = if walled {
         sdf.frame().world_dir_to_local(direction)
     } else {
@@ -353,15 +318,20 @@ pub fn ray_march_sdf(
 /// Batch sphere trace: test multiple bodies against multiple SDF colliders.
 ///
 /// Returns (`body_index`, `sdf_index`, TOI) tuples for all detected impacts.
+///
+/// # Errors
+///
+/// [`SdfPairRefusal`] for the first (body, collider) pair, in body then
+/// collider order, whose sweep [`sphere_trace_sdf`] refuses; no hits are
+/// returned then.
 #[cfg(feature = "std")]
-#[must_use]
 pub fn batch_sphere_trace_sdf(
     bodies: &[crate::solver::RigidBody],
     displacements: &[Vec3Fix],
     radius: Fix128,
     sdf_colliders: &[SdfCollider],
     config: &SdfCcdConfig,
-) -> Vec<(usize, usize, TOI)> {
+) -> Result<Vec<(usize, usize, TOI)>, SdfPairRefusal> {
     let mut results = Vec::new();
 
     for (body_idx, (body, disp)) in bodies.iter().zip(displacements.iter()).enumerate() {
@@ -380,7 +350,14 @@ pub fn batch_sphere_trace_sdf(
                 continue;
             }
 
-            if let Some(toi) = sphere_trace_sdf(body.position, *disp, radius, sdf, config) {
+            let hit = sphere_trace_sdf(body.position, *disp, radius, sdf, config).map_err(
+                |refusal| SdfPairRefusal {
+                    body: body_idx,
+                    collider: sdf_idx,
+                    refusal,
+                },
+            )?;
+            if let Some(toi) = hit {
                 results.push((body_idx, sdf_idx, toi));
             }
         }
@@ -388,7 +365,7 @@ pub fn batch_sphere_trace_sdf(
 
     // Sort by earliest TOI for deterministic processing
     results.sort_by_key(|a| a.2.t);
-    results
+    Ok(results)
 }
 
 #[cfg(feature = "std")]
@@ -408,8 +385,16 @@ impl crate::solver::PhysicsWorld {
     /// [`PhysicsWorld::sdf_contacts`](crate::solver::PhysicsWorld::sdf_contacts)).
     ///
     /// `dt` is the frame step.
-    #[must_use]
-    pub fn sdf_ccd_hits(&self, dt: Fix128, config: &SdfCcdConfig) -> Vec<(usize, usize, TOI)> {
+    ///
+    /// # Errors
+    ///
+    /// As [`batch_sphere_trace_sdf`]: a walled collider whose clearance is
+    /// below [`PhysicsWorld::sdf_collision_radius`](crate::solver::PhysicsWorld::sdf_collision_radius).
+    pub fn sdf_ccd_hits(
+        &self,
+        dt: Fix128,
+        config: &SdfCcdConfig,
+    ) -> Result<Vec<(usize, usize, TOI)>, SdfPairRefusal> {
         let displacements: Vec<Vec3Fix> = self
             .bodies
             .iter()

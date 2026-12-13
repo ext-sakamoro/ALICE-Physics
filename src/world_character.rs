@@ -112,6 +112,7 @@ use crate::character::{CharacterConfig, CharacterController, MoveResult};
 use crate::math::{Fix128, Vec3Fix};
 use crate::shape_raycast::RayFilter;
 use crate::solver::PhysicsWorld;
+use crate::world_shape_query::WalledQueryRefusal;
 use crate::world_shape_query::{Penetration, WorldShapeHit};
 
 /// The controller's capsule and the constants a move uses.
@@ -140,7 +141,9 @@ impl Sweep<'_> {
     /// The capsule centred at `center` swept along `direction` for `max_t`.
     fn cast(self, center: Vec3Fix, direction: Vec3Fix, max_t: Fix128) -> Option<WorldShapeHit> {
         let off = Vec3Fix::new(Fix128::ZERO, self.half, Fix128::ZERO);
-        self.world.cast_capsule(
+        // `move_character_with_filter` refused a walled SDF collider before
+        // the first cast.
+        self.world.cast_capsule_checked(
             center - off,
             center + off,
             self.radius,
@@ -285,22 +288,31 @@ impl PhysicsWorld {
     ///
     /// Updates the controller's position, grounded state, ground body and platform
     /// velocity as [`CharacterController::move_and_slide`] does, and returns them.
+    ///
+    /// # Errors
+    ///
+    /// As [`PhysicsWorld::move_character_with_filter`].
     pub fn move_character(
         &self,
         ctrl: &mut CharacterController,
         displacement: Vec3Fix,
-    ) -> MoveResult {
+    ) -> Result<MoveResult, WalledQueryRefusal> {
         self.move_character_with_filter(ctrl, displacement, &RayFilter::default())
     }
 
     /// [`PhysicsWorld::move_character`] seeing only what `filter` sees (for
     /// instance [`RayFilter::excluding_body`] for the character's own body).
+    ///
+    /// # Errors
+    ///
+    /// [`WalledQueryRefusal`] when `filter` includes SDF colliders and any of
+    /// the world's SDF colliders has walls; `ctrl` is left as it was.
     pub fn move_character_with_filter(
         &self,
         ctrl: &mut CharacterController,
         displacement: Vec3Fix,
         filter: &RayFilter,
-    ) -> MoveResult {
+    ) -> Result<MoveResult, WalledQueryRefusal> {
         let config: CharacterConfig = ctrl.config;
         // A negative radius, skin width or height describes no capsule: refused
         // (module doc § Configuration).
@@ -308,14 +320,14 @@ impl PhysicsWorld {
             || config.skin_width.is_negative()
             || config.height.is_negative()
         {
-            return MoveResult {
+            return Ok(MoveResult {
                 position: ctrl.position,
                 grounded: ctrl.grounded,
                 velocity: ctrl.velocity,
                 platform_velocity: ctrl.platform_velocity,
-            };
+            });
         }
-        self.refuse_walled_sdfs(filter, "move_character");
+        self.refuse_walled_sdfs(filter)?;
         let half = config.height.half() - config.radius;
         let sweep = Sweep {
             world: self,
@@ -356,12 +368,12 @@ impl PhysicsWorld {
         ctrl.platform_velocity = platform_velocity;
         ctrl.velocity = displacement;
 
-        MoveResult {
+        Ok(MoveResult {
             position,
             grounded: ctrl.grounded,
             velocity: displacement,
             platform_velocity,
-        }
+        })
     }
 }
 
