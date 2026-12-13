@@ -4,7 +4,7 @@
 //! `tests/determinism_golden_coverage.rs` lists every combination of solver
 //! backend × stepping entry point and every scene feature a world step has,
 //! and checks which of them a golden pins. The goldens here pin the ones the
-//! older files left out: the TGS backend on `step`, `step_n` and `try_step`,
+//! older files left out: the TGS backend on `step` and `step_n`,
 //! the entry points other than `step` on XPBD, ball joints, sleeping,
 //! continuous collision, the non-default broadphases and a registered
 //! participant.
@@ -185,25 +185,10 @@ fn run_step_n(mut w: PhysicsWorld) -> PhysicsWorld {
     w
 }
 
-fn run_try_step(mut w: PhysicsWorld) -> PhysicsWorld {
-    for _ in 0..FRAMES {
-        w.try_step(dt()).expect("no participant can fail");
-    }
-    w
-}
-
 #[cfg(feature = "parallel")]
 fn run_step_parallel(mut w: PhysicsWorld) -> PhysicsWorld {
     for _ in 0..FRAMES {
         w.step_parallel(dt());
-    }
-    w
-}
-
-#[cfg(feature = "parallel")]
-fn run_try_step_parallel(mut w: PhysicsWorld) -> PhysicsWorld {
-    for _ in 0..FRAMES {
-        w.try_step_parallel(dt()).expect("no participant can fail");
     }
     w
 }
@@ -303,14 +288,6 @@ fn golden_path_xpbd_step_n() {
     assert_golden("xpbd step_n", &hash_world(&w), GOLDEN_XPBD_STEP);
 }
 
-/// Without participants `try_step` is `step`: same digest.
-#[test]
-fn golden_path_xpbd_try_step() {
-    let w = run_try_step(path_scene(SolverBackend::Xpbd));
-    check_path_scene(&w, "xpbd try_step");
-    assert_golden("xpbd try_step", &hash_world(&w), GOLDEN_XPBD_STEP);
-}
-
 /// The batched solve orders constraints by graph colour, not by index, so it
 /// is its own golden (see `PhysicsWorld::step_parallel`).
 #[cfg(feature = "parallel")]
@@ -324,18 +301,6 @@ fn golden_path_xpbd_step_parallel() {
     check_path_scene(&w, "xpbd step_parallel");
     assert_golden(
         "xpbd step_parallel",
-        &hash_world(&w),
-        GOLDEN_XPBD_STEP_PARALLEL,
-    );
-}
-
-#[cfg(feature = "parallel")]
-#[test]
-fn golden_path_xpbd_try_step_parallel() {
-    let w = run_try_step_parallel(path_scene(SolverBackend::Xpbd));
-    check_path_scene(&w, "xpbd try_step_parallel");
-    assert_golden(
-        "xpbd try_step_parallel",
         &hash_world(&w),
         GOLDEN_XPBD_STEP_PARALLEL,
     );
@@ -373,7 +338,7 @@ fn golden_path_xpbd_substep_with_bridge() {
 
 // ── TGS on the paths that do not consult the backend ────────────────────────
 //
-// `step_parallel`, `try_step_parallel`, `step_with_bridge` and
+// `step_parallel`, `step_with_bridge` and
 // `substep_with_bridge` run the XPBD substep loop whatever
 // `config.solver_backend` says (see their documentation). These goldens pin
 // that relation: a TGS world stepped through one of them gives the XPBD
@@ -399,19 +364,6 @@ fn golden_path_tgs_step_parallel_gives_the_xpbd_bits() {
     check_path_scene(&w, "tgs step_parallel");
     assert_stepped_with(
         "tgs step_parallel",
-        &w,
-        SolverBackend::Tgs,
-        GOLDEN_XPBD_STEP_PARALLEL,
-    );
-}
-
-#[cfg(feature = "parallel")]
-#[test]
-fn golden_path_tgs_try_step_parallel_gives_the_xpbd_bits() {
-    let w = run_try_step_parallel(path_scene(SolverBackend::Tgs));
-    check_path_scene(&w, "tgs try_step_parallel");
-    assert_stepped_with(
-        "tgs try_step_parallel",
         &w,
         SolverBackend::Tgs,
         GOLDEN_XPBD_STEP_PARALLEL,
@@ -463,13 +415,6 @@ fn golden_path_tgs_step_n() {
     let w = run_step_n(path_scene(SolverBackend::Tgs));
     check_path_scene(&w, "tgs step_n");
     assert_golden("tgs step_n", &hash_world(&w), GOLDEN_TGS_STEP);
-}
-
-#[test]
-fn golden_path_tgs_try_step() {
-    let w = run_try_step(path_scene(SolverBackend::Tgs));
-    check_path_scene(&w, "tgs try_step");
-    assert_golden("tgs try_step", &hash_world(&w), GOLDEN_TGS_STEP);
 }
 
 // ── Scene features ──────────────────────────────────────────────────────────
@@ -628,7 +573,7 @@ fn golden_participant() {
     };
     let before = momentum(&w);
     for _ in 0..FRAMES {
-        w.try_step(dt()).expect("step");
+        w.step(dt()).expect("step");
     }
     let Some(alice_physics_core::world_participant::Observed::Exact(sink)) =
         w.observe_participant(index)
