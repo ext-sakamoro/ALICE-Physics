@@ -51,9 +51,11 @@ probe M07_max_from_max_on_x_only "$F" "$B" "$WIDE" \
 probe M08_whole_spacing_out "$F" "$B" "$TANK" '                at(hi, i - n)' '                at(hi, i - n) + half * spacing'
 # the min-side shells are laid from max too (inside the box)
 probe M09_min_shells_from_max "$F" "$B" "$WHOLE" '                at(lo, i)' '                if i < 0 { at(hi, i) } else { at(lo, i) }'
-# the whole-box branch removed: a last-bit move, below the layout test's bound, so it is
-# judged by the fluid golden (determinism_golden builds a box of whole spacings)
-probe M10_whole_box_from_max_too "$F" determinism_golden determinism_fluid_pbf "$NEAR" 'if i >= n {'
+# a whole box laid from max a whole spacing out. (Removing the whole-box branch instead is an
+# equivalent mutant: when lo + n s == hi, at(hi, i - n) == at(lo, i) exactly, so it moves
+# nothing.)
+probe M10_whole_box_from_max_a_spacing_out "$F" "$B" "$WHOLE" '                at(lo, i)' \
+    '                if i >= n { at(hi, i - n) + spacing } else { at(lo, i) }'
 # the max mapping applied only where the other axis is inside its cells (corners from min)
 probe M11_corners_from_min "$F" "$B" "$TANK" \
     '                            along(min.x, max.x, nx, i),' \

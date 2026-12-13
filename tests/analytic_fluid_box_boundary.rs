@@ -61,6 +61,17 @@ struct Case {
     cells: [i64; 3],
 }
 
+/// Strictly between the two faces, compared in `Fix128`: a value one raw unit inside a face
+/// is inside, a value on the face is not (an `f64` read cannot tell these apart).
+fn within(v: Fix128, lo: Fix128, hi: Fix128) -> bool {
+    v > lo && v < hi
+}
+
+/// The coordinate of `p` on `axis`.
+fn coord(p: &Vec3Fix, axis: usize) -> Fix128 {
+    [p.x, p.y, p.z][axis]
+}
+
 fn distinct_sorted(mut v: Vec<f64>) -> Vec<(f64, usize)> {
     v.sort_by(f64::total_cmp);
     let mut out: Vec<(f64, usize)> = Vec::new();
@@ -159,24 +170,28 @@ fn check(c: &Case) {
                 c.cells[axis]
             ));
         }
-        let stray = inner
-            .iter()
-            .filter(|&&(v, _)| !(v > lo[axis] && v < hi[axis]))
-            .count();
-        if stray != 0 {
+        // the inner lattice, counted exactly: the distinct values strictly between the faces
+        // (in Fix128) are the cells, and every other value is a shell
+        let (lo_f, hi_f) = (coord(&c.min, axis), coord(&c.max, axis));
+        let mut exact: Vec<Fix128> = pts.iter().map(|p| coord(p, axis)).collect();
+        exact.sort();
+        exact.dedup();
+        let between = exact.iter().filter(|&&v| within(v, lo_f, hi_f)).count();
+        let shells_here = if axis == 1 { LAYERS } else { 2 * LAYERS };
+        if between as i64 != c.cells[axis] || exact.len() != between + shells_here {
             failures.push(format!(
-                "axis {axis}: {stray} inner values outside the faces"
+                "axis {axis}: {between} values strictly between the faces (want {}), {} beyond them (want {shells_here})",
+                c.cells[axis],
+                exact.len() - between
             ));
         }
     }
+    // no point strictly inside the open-top box, and none at or above its top, both in Fix128
     let inside = pts
         .iter()
-        .filter(|p| {
-            let q = [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()];
-            q[0] > lo[0] && q[0] < hi[0] && q[1] > lo[1] && q[2] > lo[2] && q[2] < hi[2]
-        })
+        .filter(|p| within(p.x, c.min.x, c.max.x) && p.y > c.min.y && within(p.z, c.min.z, c.max.z))
         .count();
-    let lid = pts.iter().filter(|p| p.y.to_f64() >= hi[1]).count();
+    let lid = pts.iter().filter(|p| p.y >= c.max.y).count();
     println!("{}: {} points, {compared} values compared, inside the box {inside}, at or above max.y {lid}", c.name, pts.len());
     assert!(compared > 0, "{}: no coordinate values compared", c.name);
     if inside != 0 {
@@ -256,13 +271,35 @@ fn sides_one_unit_short_of_whole_keep_their_cells() {
 fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
     let s = spacing(11);
     let h = s / Fix128::from_int(2);
-    check(&unit_box(
+    let case = unit_box(
         "overshoot",
         s,
         [8, 12, 6],
         [U - h, Fix128::ZERO, U - h],
         [8, 12, 6],
-    ));
+    );
+    check(&case);
+    // the last inner value on x and z is exactly one raw unit inside the max face
+    // (r = U - s/2, so lo + (k - 1/2) s = hi - U)
+    let pts = Fluid::box_boundary(case.min, case.max, s, LAYERS);
+    for axis in [0, 2] {
+        let hi = coord(&case.max, axis);
+        let last_inner = pts.iter().map(|p| coord(p, axis)).filter(|&v| v < hi).max();
+        assert_eq!(last_inner, Some(hi - U), "axis {axis}: last inner value");
+    }
+}
+
+/// The exact comparison the layout test uses: one raw unit inside a face is inside, the
+/// face itself is not, on both faces.
+#[test]
+fn within_counts_one_unit_inside_and_not_the_face() {
+    let (lo, hi) = (Fix128::ZERO, Fix128::ONE);
+    assert!(within(hi - U, lo, hi), "hi - U is inside");
+    assert!(!within(hi, lo, hi), "hi is outside");
+    assert!(within(lo + U, lo, hi), "lo + U is inside");
+    assert!(!within(lo, lo, hi), "lo is outside");
+    // the f64 read the test no longer uses for this cannot tell hi - U from hi
+    assert_eq!((hi - U).to_f64(), hi.to_f64());
 }
 
 /// Sides exactly half a spacing over a whole number take the lower count (the tie rule).

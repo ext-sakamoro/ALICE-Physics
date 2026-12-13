@@ -90,6 +90,26 @@ fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
 }
 
+/// The planes of the tank faces the water touches, as `scene` builds them: +x wall, floor,
+/// -z wall, +z wall. A face's boundary points are the ones beyond its plane on the outward
+/// side (its shells; the corner columns belong to both faces that meet there).
+fn tank_faces() -> [f64; 4] {
+    let (len, width) = (fx(3.22), Fix128::ONE);
+    let x0 = -len / Fix128::from_int(2);
+    let z0 = -width / Fix128::from_int(2);
+    [(x0 + len).to_f64(), 0.0, z0.to_f64(), (z0 + width).to_f64()]
+}
+
+/// The gap from the water's outer row at `row` to the nearest boundary point of the face whose
+/// plane is `plane` on `axis`, outward in +axis when `up`. Only that face's own points count.
+fn face_gap(bd: &[[f64; 3]], axis: usize, plane: f64, row: f64, up: bool) -> f64 {
+    bd.iter()
+        .map(|q| q[axis])
+        .filter(|&v| if up { v > plane } else { v < plane })
+        .map(|v| (v - row).abs())
+        .fold(f64::MAX, f64::min)
+}
+
 /// The scene at `n` particle layers over the water depth: the fluid, its probe position
 /// (x, z) and the substep count used
 fn scene(n: i64) -> (Fluid, Fix128, Fix128) {
@@ -393,29 +413,14 @@ fn the_water_meets_every_wall_one_spacing_from_its_first_shell() {
         };
         let (right, bottom, lo_z, hi_z) =
             (ext(0, true), ext(1, false), ext(2, false), ext(2, true));
-        // the nearest shell beyond the water's outer row on each face; for a wall only the
-        // points above the floor (the floor's own lattice runs on from min and its last
-        // column can sit between the water and the wall); a point less than s/4 beyond is on
-        // the water's own row (the same lattice computed another way) and is not a shell
-        let nearest = |a: usize, beyond: f64, up: bool| {
-            bd.iter()
-                .filter(|q| a == 1 || q[1] >= 0.0)
-                .map(|q| q[a])
-                .filter(|&v| {
-                    if up {
-                        v > beyond + s / 4.0
-                    } else {
-                        v < beyond - s / 4.0
-                    }
-                })
-                .map(|v| (v - beyond).abs())
-                .fold(f64::MAX, f64::min)
-        };
+        // each face's own points only (beyond its plane): the other faces' lattices run on
+        // from min and can lie between the water and a wall without being that wall
+        let [px, fy, mz, pz] = tank_faces();
         let gaps = [
-            ("+x", nearest(0, right, true)),
-            ("floor", nearest(1, bottom, false)),
-            ("-z", nearest(2, lo_z, false)),
-            ("+z", nearest(2, hi_z, true)),
+            ("+x", face_gap(&bd, 0, px, right, true)),
+            ("floor", face_gap(&bd, 1, fy, bottom, false)),
+            ("-z", face_gap(&bd, 2, mz, lo_z, false)),
+            ("+z", face_gap(&bd, 2, pz, hi_z, true)),
         ];
         println!(
             "n = {n}: gap/s {:?}",
@@ -576,35 +581,28 @@ fn startup(n: i64) {
         rem(Fix128::ONE),
         rem(Fix128::ONE)
     );
-    // the nearest boundary layer beyond the water's outer row on each face it touches
-    let (mut wall_px, mut floor_y, mut wall_mz, mut wall_pz) =
-        (f64::MAX, f64::MIN, f64::MIN, f64::MAX);
-    for q in &bd {
-        if q[0] > right && q[0] < wall_px {
-            wall_px = q[0];
-        }
-        if q[1] < 0.0 && q[1] > floor_y {
-            floor_y = q[1];
-        }
-        if q[2] < lo_z && q[2] > wall_mz {
-            wall_mz = q[2];
-        }
-        if q[2] > hi_z && q[2] < wall_pz {
-            wall_pz = q[2];
-        }
-    }
+    // the gap from the water's outer row to each face it touches, counting only that face's
+    // own points (beyond its plane): the floor's x lattice runs on from min under the water and
+    // is not the +x wall
     let bottom = fl.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+    let [px, fy, mz, pz] = tank_faces();
+    let (gap_px, gap_floor, gap_mz, gap_pz) = (
+        face_gap(&bd, 0, px, right, true),
+        face_gap(&bd, 1, fy, bottom, false),
+        face_gap(&bd, 2, mz, lo_z, false),
+        face_gap(&bd, 2, pz, hi_z, true),
+    );
     // a wall point in front of the free face: beyond it in -x by less than h, above the floor
     // and between the two side walls
     let no_wall_within_h = !bd
         .iter()
         .any(|q| q[0] < left && q[0] > left - h && q[1] >= 0.0 && q[2] > lo_z && q[2] < hi_z);
     println!(
-        "startup n = {n}: gap/s +x wall {:.4}, floor {:.4}, -z wall {:.4}, +z wall {:.4} (lattice continued = 1); free -x face: {}",
-        (wall_px - right) / s,
-        (bottom - floor_y) / s,
-        (lo_z - wall_mz) / s,
-        (wall_pz - hi_z) / s,
+        "startup n = {n}: gap/s +x wall {:.4}, floor {:.4}, -z wall {:.4}, +z wall {:.4} (each face's own points; lattice continued = 1); free -x face: {}",
+        gap_px / s,
+        gap_floor / s,
+        gap_mz / s,
+        gap_pz / s,
         if no_wall_within_h { "no wall within h" } else { "a wall within h" }
     );
     // the first 0.25 s, one substep per call
