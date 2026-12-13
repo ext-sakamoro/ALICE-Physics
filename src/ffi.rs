@@ -3928,7 +3928,10 @@ mod tests {
     }
 
     /// The C capsule cast as `(status, found)`, with no refusal out.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "test helper mirroring the C capsule cast, which takes each point, radius and limit separately"
+    )]
     unsafe fn cc(
         w: *const PhysicsWorld,
         a: AliceVec3,
