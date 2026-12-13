@@ -11,7 +11,7 @@
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 21 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 22 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -57,8 +57,12 @@ probe E04_boundary_map src/fluid_boundary_map.rs a_boundary_map_refuses_a_wrappe
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {' \
     --test analytic_walled_field_entries
 probe E05_particle_targets src/particle.rs particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_built \
-    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    #[cfg(feature = "std")]\n    for (target, t) in targets.iter().enumerate() {\n        if let LandingTarget::Collider(collider) = t {\n            if let Some(refusal) = reach_refusal(&*collider.field, collider.scale_f32, 0.0) {' \
-    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    #[cfg(feature = "std")]\n    for (target, t) in targets.iter().enumerate() {\n        if let LandingTarget::Collider(collider) = t {\n            if let Some(refusal) = reach_refusal(&*collider.field, collider.scale_f32, 0.0).filter(|_| false) {' \
+    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),\n            #[cfg(feature = "std")]\n            LandingTarget::Collider(collider) => {\n                reach_refusal(&*collider.field, collider.scale_f32, 0.0)' \
+    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),\n            #[cfg(feature = "std")]\n            LandingTarget::Collider(collider) => {\n                reach_refusal(&*collider.field, collider.scale_f32, 0.0).filter(|_| false)' \
+    --test analytic_walled_field_entries
+probe E05b_particle_field_target src/particle.rs a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused \
+    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),' \
+    $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0).filter(|_| false),' \
     --test analytic_walled_field_entries
 probe E06_sphere_trace src/sdf_ccd.rs sphere_trace_refuses_a_wrapper_over_walls \
     $'pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(\n    start: Vec3Fix,\n    displacement: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    config: &SdfCcdConfig,\n) -> Result<Option<TOI>, WalledFieldRefusal> {\n    let radius_f32 = radius.to_f32();\n    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32)' \
@@ -125,8 +129,8 @@ probe E21_step_entry src/solver/participants.rs the_steps_refuse_a_clearance_low
     $'    pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {\n        if let Some(f) = self.fault() {\n            return Err(StepError::Faulted(f));\n        }\n        if dt <= Fix128::ZERO {\n            return Ok(false);\n        }\n        #[cfg(feature = "std")]\n        if let Some(e) = self.walled_shape_refusal().filter(|_| false) {' \
     --test analytic_walled_step_refusal
 
-if [ "$count" != 21 ]; then
-    echo "MUT-COUNT|$count of 21"
+if [ "$count" != 22 ]; then
+    echo "MUT-COUNT|$count of 22"
     fail=1
 fi
 exit "$fail"

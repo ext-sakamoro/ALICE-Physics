@@ -230,7 +230,6 @@ pub(crate) fn walled_refusal<F: SdfQuery + ?Sized>(field: &F) -> Option<WalledFi
 /// clearance (local units times `scale`), or the clearance is not positive:
 /// for an entry that reads the field at one point and trusts it within
 /// `reach` of that point. `None` for a field without walls.
-#[cfg(feature = "std")]
 #[inline]
 pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
     field: &F,
