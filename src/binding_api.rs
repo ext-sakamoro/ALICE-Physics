@@ -35,6 +35,55 @@ pub(crate) const SHAPE_ELLIPSOID: u32 = 3;
 pub(crate) const SHAPE_WEDGE: u32 = 4;
 pub(crate) const SHAPE_TORUS: u32 = 5;
 
+/// The two kinds of walled query refusal the bindings report.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RefusalKind {
+    /// A shape query found an admitted SDF collider with walls (any radius).
+    Walled,
+    /// A ray found an SDF collider with walls and no positive clearance.
+    ReachOverClearance,
+}
+
+/// A walled query refusal in the bindings' units: `required` is the reach
+/// the query reads the field with (the radius; 0 for a ray), `available` the
+/// clearance in world units (clearance times the collider's scale), and
+/// `body` the body the collider is attached to (`None` for a static one).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RefusalDetail {
+    pub kind: RefusalKind,
+    pub collider: usize,
+    pub body: Option<usize>,
+    pub required: f64,
+    pub available: f64,
+    pub radius: f64,
+}
+
+/// The detail of `e`, refused for a query of `radius` (0 for a ray).
+pub(crate) fn refusal_detail(
+    w: &PhysicsWorld,
+    e: &crate::world_shape_query::WalledQueryRefusal,
+    radius: f64,
+) -> RefusalDetail {
+    use crate::sdf_collider::WalledFieldRefusal;
+    let (kind, clearance, required) = match e.refusal {
+        WalledFieldRefusal::Walled { clearance } => (RefusalKind::Walled, clearance, radius),
+        WalledFieldRefusal::ReachOverClearance { reach, clearance } => {
+            (RefusalKind::ReachOverClearance, clearance, f64::from(reach))
+        }
+    };
+    let collider = w.sdf_colliders.get(e.collider);
+    RefusalDetail {
+        kind,
+        collider: e.collider,
+        body: collider
+            .map(|c| c.body_index)
+            .filter(|&b| b < w.bodies.len()),
+        required,
+        available: f64::from(clearance) * collider.map_or(1.0, |c| f64::from(c.scale_f32)),
+        radius,
+    }
+}
+
 /// `x` as a [`Fix128`], or `None` when it is not one: not a number, or outside
 /// `-2^63 <= x < 2^63`, the range of the integer part. Past that range
 /// `Fix128::from_f64` has no right answer to give, so a binding refuses the value

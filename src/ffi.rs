@@ -1968,6 +1968,51 @@ pub struct AliceQueryTarget {
     pub index: u32,
 }
 
+/// Status of a C query: `ALICE_OK` (0) or a negative error code.
+pub const ALICE_OK: i32 = 0;
+/// A required pointer (the world or an out parameter) is null.
+pub const ALICE_ERR_NULL: i32 = -1;
+/// A number is not finite (or a vector does not have 3 finite values).
+pub const ALICE_ERR_NON_FINITE: i32 = -2;
+/// `exclude_body` is neither `ALICE_PHYSICS_NO_BODY` nor a body of the world.
+pub const ALICE_ERR_NO_SUCH_BODY: i32 = -3;
+/// The query was refused for a walled SDF collider; `out_refusal` (when not
+/// null) holds the structured reason and `alice_physics_last_error` the text.
+pub const ALICE_ERR_WALLED_REFUSED: i32 = -4;
+/// The world is faulted (reserved for the calls that change the world).
+pub const ALICE_ERR_FAULTED: i32 = -5;
+/// A panic was caught; `alice_physics_last_error` holds its text.
+pub const ALICE_ERR_PANIC: i32 = -6;
+
+/// `AliceQueryRefusal::kind`: a shape query (`cast_sphere`, `cast_capsule`,
+/// `overlap_sphere`) found an SDF collider with walls that its filter admits.
+/// Shape queries refuse every such collider, whatever the radius.
+pub const ALICE_REFUSAL_WALLED: u32 = 1;
+/// `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
+/// with walls and no positive clearance, so the ray cannot be marched.
+pub const ALICE_REFUSAL_REACH_OVER_CLEARANCE: u32 = 2;
+
+/// Why a query was refused (`ALICE_ERR_WALLED_REFUSED`), written by the
+/// refused call itself.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct AliceQueryRefusal {
+    /// `ALICE_REFUSAL_WALLED` or `ALICE_REFUSAL_REACH_OVER_CLEARANCE`.
+    pub kind: u32,
+    /// Index of the refused SDF collider.
+    pub collider: u32,
+    /// The body the collider is attached to, or `ALICE_PHYSICS_NO_BODY`.
+    pub body: u32,
+    /// The reach the query reads the field with (world units): the radius
+    /// of a sphere or capsule, 0 for a ray.
+    pub required: f64,
+    /// The field's wall clearance in world units (clearance × the
+    /// collider's scale).
+    pub available: f64,
+    /// The radius argument of the query (0 for a ray).
+    pub radius: f64,
+}
+
 /// Observation of one body (see `PhysicsWorld::observe_body`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1996,14 +2041,19 @@ fn exclude_arg(exclude_body: u32) -> Option<usize> {
     (exclude_body != ALICE_PHYSICS_NO_BODY).then_some(exclude_body as usize)
 }
 
-/// Write `hit` to `out`: 1 for a hit, 0 for none.
-fn write_hit(hit: Option<binding_api::QueryHit>, out: &mut AliceQueryHit) -> u8 {
+/// Write `hit` to `out_hit` (when there is one) and 1 / 0 to `out_found`.
+fn write_hit(
+    hit: Option<binding_api::QueryHit>,
+    out_hit: &mut AliceQueryHit,
+    out_found: &mut u8,
+) -> i32 {
     let Some(h) = hit else {
-        return 0;
+        *out_found = 0;
+        return ALICE_OK;
     };
     let [px, py, pz] = h.point;
     let [nx, ny, nz] = h.normal;
-    *out = AliceQueryHit {
+    *out_hit = AliceQueryHit {
         t: h.t,
         point: AliceVec3 {
             x: px,
@@ -2019,19 +2069,79 @@ fn write_hit(hit: Option<binding_api::QueryHit>, out: &mut AliceQueryHit) -> u8 
         target_index: u32_index(h.target.1),
         body: h.body.map_or(ALICE_PHYSICS_NO_BODY, u32_index),
     };
-    1
+    *out_found = 1;
+    ALICE_OK
+}
+
+/// `Ok(filter)` for `exclude_body`, else `ALICE_ERR_NO_SUCH_BODY`.
+fn filter_arg(w: &PhysicsWorld, exclude_body: u32) -> Result<crate::shape_raycast::RayFilter, i32> {
+    binding_api::query_filter(w, exclude_arg(exclude_body)).ok_or_else(|| {
+        guard::set_last_error(format!(
+            "alice-physics: exclude_body {exclude_body} is not a body of the world"
+        ));
+        ALICE_ERR_NO_SUCH_BODY
+    })
+}
+
+/// A finite vector, else `ALICE_ERR_NON_FINITE`.
+fn vec3_status(v: &AliceVec3, name: &str) -> Result<Vec3Fix, i32> {
+    vec3_arg(v).ok_or_else(|| {
+        guard::set_last_error(format!("alice-physics: {name} is not finite"));
+        ALICE_ERR_NON_FINITE
+    })
+}
+
+/// A finite number, else `ALICE_ERR_NON_FINITE`.
+fn finite_status(x: f64, name: &str) -> Result<Fix128, i32> {
+    binding_api::finite(x).ok_or_else(|| {
+        guard::set_last_error(format!("alice-physics: {name} is not finite"));
+        ALICE_ERR_NON_FINITE
+    })
+}
+
+/// Record a walled refusal: its text for `alice_physics_last_error`, and the
+/// structured reason in `out_refusal` when it is not null. `radius` is the
+/// query's radius argument (0 for a ray).
+unsafe fn walled_status(
+    w: &PhysicsWorld,
+    e: crate::world_shape_query::WalledQueryRefusal,
+    radius: f64,
+    out_refusal: *mut AliceQueryRefusal,
+) -> i32 {
+    guard::set_last_error(format!("alice-physics: {e}"));
+    if let Some(out) = out_refusal.as_mut() {
+        let d = binding_api::refusal_detail(w, &e, radius);
+        *out = AliceQueryRefusal {
+            kind: match d.kind {
+                binding_api::RefusalKind::Walled => ALICE_REFUSAL_WALLED,
+                binding_api::RefusalKind::ReachOverClearance => ALICE_REFUSAL_REACH_OVER_CLEARANCE,
+            },
+            collider: u32_index(d.collider),
+            body: d.body.map_or(ALICE_PHYSICS_NO_BODY, u32_index),
+            required: d.required,
+            available: d.available,
+            radius: d.radius,
+        };
+    }
+    ALICE_ERR_WALLED_REFUSED
 }
 
 /// The nearest hit of a ray with the world's geometry (`PhysicsWorld::cast_ray`
-/// with the default filter, ignoring `exclude_body` unless it is
-/// `ALICE_PHYSICS_NO_BODY`). Returns 1 and writes `out` on a hit; 0 for no
-/// hit (also a zero direction or `max_t <= 0`, as the Rust API), a null
-/// world or `out`, a non-finite value or an `exclude_body` that is not a
-/// body. `out` is left unchanged on 0.
+/// with the default filter, excluding `exclude_body` unless it is
+/// `ALICE_PHYSICS_NO_BODY`).
+///
+/// Returns `ALICE_OK` with `*out_found` 1 and `*out_hit` written on a hit, or
+/// `*out_found` 0 for no hit (also a zero direction or `max_t <= 0`, as the
+/// Rust API; `*out_hit` is then unchanged). Otherwise a negative code, with
+/// the text in `alice_physics_last_error`: `ALICE_ERR_NULL` (null world,
+/// `out_hit` or `out_found`), `ALICE_ERR_NON_FINITE`, `ALICE_ERR_NO_SUCH_BODY`,
+/// `ALICE_ERR_WALLED_REFUSED` (an SDF collider with walls and no positive
+/// clearance: kind `ALICE_REFUSAL_REACH_OVER_CLEARANCE` in `*out_refusal`
+/// when it is not null) or `ALICE_ERR_PANIC`.
 ///
 /// # Safety
 /// `world` must be a valid pointer from `alice_physics_world_create*`, or
-/// null; `out` must be valid for writes, or null.
+/// null; each out pointer must be valid for writes, or null.
 #[no_mangle]
 pub unsafe extern "C" fn alice_physics_world_cast_ray(
     world: *const PhysicsWorld,
@@ -2039,28 +2149,43 @@ pub unsafe extern "C" fn alice_physics_world_cast_ray(
     direction: AliceVec3,
     max_t: f64,
     exclude_body: u32,
-    out: *mut AliceQueryHit,
-) -> u8 {
-    ffi_guard(0, || {
-        let (Some(w), Some(out)) = (world.as_ref(), out.as_mut()) else {
-            return 0;
+    out_hit: *mut AliceQueryHit,
+    out_found: *mut u8,
+    out_refusal: *mut AliceQueryRefusal,
+) -> i32 {
+    ffi_guard(ALICE_ERR_PANIC, || {
+        let (Some(w), Some(out_hit), Some(out_found)) =
+            (world.as_ref(), out_hit.as_mut(), out_found.as_mut())
+        else {
+            guard::set_last_error("alice-physics: a required pointer is null");
+            return ALICE_ERR_NULL;
         };
-        let (Some(o), Some(d), Some(m), Some(f)) = (
-            vec3_arg(&origin),
-            vec3_arg(&direction),
-            binding_api::finite(max_t),
-            binding_api::query_filter(w, exclude_arg(exclude_body)),
-        ) else {
-            return 0;
+        let args = (|| -> Result<_, i32> {
+            Ok((
+                vec3_status(&origin, "origin")?,
+                vec3_status(&direction, "direction")?,
+                finite_status(max_t, "max_t")?,
+                filter_arg(w, exclude_body)?,
+            ))
+        })();
+        let (o, d, m, f) = match args {
+            Ok(a) => a,
+            Err(code) => return code,
         };
-        write_hit(binding_api::cast_ray(w, o, d, m, &f), out)
+        match binding_api::cast_ray(w, o, d, m, &f) {
+            Ok(hit) => write_hit(hit, out_hit, out_found),
+            Err(e) => walled_status(w, e, 0.0, out_refusal),
+        }
     })
 }
 
 /// The nearest collider a sphere of `radius` touches when its centre moves
 /// from `center` along `direction` for at most `max_t`
-/// (`PhysicsWorld::cast_sphere`). Return values and `exclude_body` as in
-/// `alice_physics_world_cast_ray`; a negative radius gives 0 (no hit).
+/// (`PhysicsWorld::cast_sphere`). Status, out parameters and `exclude_body`
+/// as in `alice_physics_world_cast_ray`; a negative radius gives `ALICE_OK`
+/// with no hit. An SDF collider with walls admitted by the filter is
+/// refused whatever the radius: `ALICE_ERR_WALLED_REFUSED` with kind
+/// `ALICE_REFUSAL_WALLED`.
 ///
 /// # Safety
 /// As `alice_physics_world_cast_ray`.
@@ -2072,29 +2197,41 @@ pub unsafe extern "C" fn alice_physics_world_cast_sphere(
     direction: AliceVec3,
     max_t: f64,
     exclude_body: u32,
-    out: *mut AliceQueryHit,
-) -> u8 {
-    ffi_guard(0, || {
-        let (Some(w), Some(out)) = (world.as_ref(), out.as_mut()) else {
-            return 0;
+    out_hit: *mut AliceQueryHit,
+    out_found: *mut u8,
+    out_refusal: *mut AliceQueryRefusal,
+) -> i32 {
+    ffi_guard(ALICE_ERR_PANIC, || {
+        let (Some(w), Some(out_hit), Some(out_found)) =
+            (world.as_ref(), out_hit.as_mut(), out_found.as_mut())
+        else {
+            guard::set_last_error("alice-physics: a required pointer is null");
+            return ALICE_ERR_NULL;
         };
-        let (Some(c), Some(r), Some(d), Some(m), Some(f)) = (
-            vec3_arg(&center),
-            binding_api::finite(radius),
-            vec3_arg(&direction),
-            binding_api::finite(max_t),
-            binding_api::query_filter(w, exclude_arg(exclude_body)),
-        ) else {
-            return 0;
+        let args = (|| -> Result<_, i32> {
+            Ok((
+                vec3_status(&center, "center")?,
+                finite_status(radius, "radius")?,
+                vec3_status(&direction, "direction")?,
+                finite_status(max_t, "max_t")?,
+                filter_arg(w, exclude_body)?,
+            ))
+        })();
+        let (c, r, d, m, f) = match args {
+            Ok(a) => a,
+            Err(code) => return code,
         };
-        write_hit(binding_api::cast_sphere(w, c, r, d, m, &f), out)
+        match binding_api::cast_sphere(w, c, r, d, m, &f) {
+            Ok(hit) => write_hit(hit, out_hit, out_found),
+            Err(e) => walled_status(w, e, radius, out_refusal),
+        }
     })
 }
 
 /// The nearest collider a capsule (segment `a`-`b` grown by `radius`)
 /// touches when it moves along `direction` for at most `max_t`
-/// (`PhysicsWorld::cast_capsule`). Return values and `exclude_body` as in
-/// `alice_physics_world_cast_ray`; a negative radius gives 0 (no hit).
+/// (`PhysicsWorld::cast_capsule`). Status, out parameters, `exclude_body`
+/// and the walled refusal as in `alice_physics_world_cast_sphere`.
 ///
 /// # Safety
 /// As `alice_physics_world_cast_ray`.
@@ -2107,39 +2244,53 @@ pub unsafe extern "C" fn alice_physics_world_cast_capsule(
     direction: AliceVec3,
     max_t: f64,
     exclude_body: u32,
-    out: *mut AliceQueryHit,
-) -> u8 {
-    ffi_guard(0, || {
-        let (Some(w), Some(out)) = (world.as_ref(), out.as_mut()) else {
-            return 0;
+    out_hit: *mut AliceQueryHit,
+    out_found: *mut u8,
+    out_refusal: *mut AliceQueryRefusal,
+) -> i32 {
+    ffi_guard(ALICE_ERR_PANIC, || {
+        let (Some(w), Some(out_hit), Some(out_found)) =
+            (world.as_ref(), out_hit.as_mut(), out_found.as_mut())
+        else {
+            guard::set_last_error("alice-physics: a required pointer is null");
+            return ALICE_ERR_NULL;
         };
-        let (Some(a), Some(b), Some(r), Some(d), Some(m), Some(f)) = (
-            vec3_arg(&a),
-            vec3_arg(&b),
-            binding_api::finite(radius),
-            vec3_arg(&direction),
-            binding_api::finite(max_t),
-            binding_api::query_filter(w, exclude_arg(exclude_body)),
-        ) else {
-            return 0;
+        let args = (|| -> Result<_, i32> {
+            Ok((
+                vec3_status(&a, "a")?,
+                vec3_status(&b, "b")?,
+                finite_status(radius, "radius")?,
+                vec3_status(&direction, "direction")?,
+                finite_status(max_t, "max_t")?,
+                filter_arg(w, exclude_body)?,
+            ))
+        })();
+        let (a, b, r, d, m, f) = match args {
+            Ok(v) => v,
+            Err(code) => return code,
         };
-        write_hit(binding_api::cast_capsule(w, a, b, r, d, m, &f), out)
+        match binding_api::cast_capsule(w, a, b, r, d, m, &f) {
+            Ok(hit) => write_hit(hit, out_hit, out_found),
+            Err(e) => walled_status(w, e, radius, out_refusal),
+        }
     })
 }
 
 /// Every collider a sphere of `radius` about `center` overlaps
 /// (`PhysicsWorld::overlap_sphere`), sorted by kind then index.
 ///
-/// Returns the number of colliders found and writes the first
-/// `min(found, capacity)` of them to `out`: when the return value exceeds
+/// Returns `ALICE_OK`, writes the exact number found to `*out_total` and the
+/// first `min(total, capacity)` of them to `out`: when `*out_total` exceeds
 /// `capacity`, call again with a larger buffer. `out` may be null when
-/// `capacity` is 0 (count only). A negative radius finds nothing (0).
-/// Returns `UINT32_MAX` for a null world, a null `out` with `capacity > 0`,
-/// a non-finite value or an `exclude_body` that is not a body.
+/// `capacity` is 0 (count only). A negative radius finds nothing. Errors as
+/// in `alice_physics_world_cast_sphere` (`ALICE_ERR_NULL` also for a null
+/// `out` with `capacity > 0` or a null `out_total`); nothing is written to
+/// `out` or `out_total` on an error.
 ///
 /// # Safety
 /// `world` must be a valid pointer from `alice_physics_world_create*`, or
-/// null; `out` must be valid for `capacity` writes of `AliceQueryTarget`.
+/// null; `out` must be valid for `capacity` writes of `AliceQueryTarget`;
+/// `out_total` and `out_refusal` must be valid for writes, or null.
 #[no_mangle]
 pub unsafe extern "C" fn alice_physics_world_overlap_sphere(
     world: *const PhysicsWorld,
@@ -2148,22 +2299,33 @@ pub unsafe extern "C" fn alice_physics_world_overlap_sphere(
     exclude_body: u32,
     out: *mut AliceQueryTarget,
     capacity: u32,
-) -> u32 {
-    ffi_guard(u32::MAX, || {
-        let Some(w) = world.as_ref() else {
-            return u32::MAX;
+    out_total: *mut u64,
+    out_refusal: *mut AliceQueryRefusal,
+) -> i32 {
+    ffi_guard(ALICE_ERR_PANIC, || {
+        let (Some(w), Some(out_total)) = (world.as_ref(), out_total.as_mut()) else {
+            guard::set_last_error("alice-physics: a required pointer is null");
+            return ALICE_ERR_NULL;
         };
         if out.is_null() && capacity > 0 {
-            return u32::MAX;
+            guard::set_last_error("alice-physics: out is null with capacity > 0");
+            return ALICE_ERR_NULL;
         }
-        let (Some(c), Some(r), Some(f)) = (
-            vec3_arg(&center),
-            binding_api::finite(radius),
-            binding_api::query_filter(w, exclude_arg(exclude_body)),
-        ) else {
-            return u32::MAX;
+        let args = (|| -> Result<_, i32> {
+            Ok((
+                vec3_status(&center, "center")?,
+                finite_status(radius, "radius")?,
+                filter_arg(w, exclude_body)?,
+            ))
+        })();
+        let (c, r, f) = match args {
+            Ok(v) => v,
+            Err(code) => return code,
         };
-        let found = binding_api::overlap_sphere(w, c, r, &f);
+        let found = match binding_api::overlap_sphere(w, c, r, &f) {
+            Ok(found) => found,
+            Err(e) => return walled_status(w, e, radius, out_refusal),
+        };
         let n = found.len().min(capacity as usize);
         if n > 0 {
             let buf = std::slice::from_raw_parts_mut(out, n);
@@ -2174,8 +2336,8 @@ pub unsafe extern "C" fn alice_physics_world_overlap_sphere(
                 };
             }
         }
-        // a count past u32 range would read as the error sentinel; clamp below it
-        u32::try_from(found.len()).map_or(u32::MAX - 1, |n| n.min(u32::MAX - 1))
+        *out_total = found.len() as u64;
+        ALICE_OK
     })
 }
 
@@ -3724,6 +3886,98 @@ mod tests {
         }
     }
 
+    /// The C ray query as `(status, found)`, with no refusal out.
+    unsafe fn cr(
+        w: *const PhysicsWorld,
+        o: AliceVec3,
+        d: AliceVec3,
+        m: f64,
+        e: u32,
+        hit: *mut AliceQueryHit,
+    ) -> (i32, u8) {
+        let mut found = 7u8;
+        let code =
+            alice_physics_world_cast_ray(w, o, d, m, e, hit, &mut found, std::ptr::null_mut());
+        (code, found)
+    }
+
+    /// The C sphere cast as `(status, found)`, with no refusal out.
+    unsafe fn cs(
+        w: *const PhysicsWorld,
+        c: AliceVec3,
+        r: f64,
+        d: AliceVec3,
+        m: f64,
+        e: u32,
+        hit: *mut AliceQueryHit,
+    ) -> (i32, u8) {
+        let mut found = 7u8;
+        let code = alice_physics_world_cast_sphere(
+            w,
+            c,
+            r,
+            d,
+            m,
+            e,
+            hit,
+            &mut found,
+            std::ptr::null_mut(),
+        );
+        (code, found)
+    }
+
+    /// The C capsule cast as `(status, found)`, with no refusal out.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn cc(
+        w: *const PhysicsWorld,
+        a: AliceVec3,
+        b: AliceVec3,
+        r: f64,
+        d: AliceVec3,
+        m: f64,
+        e: u32,
+        hit: *mut AliceQueryHit,
+    ) -> (i32, u8) {
+        let mut found = 7u8;
+        let code = alice_physics_world_cast_capsule(
+            w,
+            a,
+            b,
+            r,
+            d,
+            m,
+            e,
+            hit,
+            &mut found,
+            std::ptr::null_mut(),
+        );
+        (code, found)
+    }
+
+    /// The C overlap query as `(status, total)`, with no refusal out
+    /// (`total` stays 77 when the call writes nothing).
+    unsafe fn ov(
+        w: *const PhysicsWorld,
+        c: AliceVec3,
+        r: f64,
+        e: u32,
+        out: *mut AliceQueryTarget,
+        capacity: u32,
+    ) -> (i32, u64) {
+        let mut total = 77u64;
+        let code = alice_physics_world_overlap_sphere(
+            w,
+            c,
+            r,
+            e,
+            out,
+            capacity,
+            &mut total,
+            std::ptr::null_mut(),
+        );
+        (code, total)
+    }
+
     /// The binding hit is the Rust hit with every Fix128 converted by
     /// `Fix128::to_f64` (bit-equal f64, no further tolerance), and the
     /// target as (kind, index, body).
@@ -3756,12 +4010,10 @@ mod tests {
 
             // ray +z: the static body 0 at t = 9
             let mut hit = no_hit();
-            assert_eq!(
-                alice_physics_world_cast_ray(world, o, pz, 100.0, none, &mut hit),
-                1
-            );
+            assert_eq!(cr(world, o, pz, 100.0, none, &mut hit), (ALICE_OK, 1));
             let r = rust
                 .cast_ray(Vec3Fix::ZERO, Vec3Fix::UNIT_Z, fx(100.0), &f)
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (0, 0, 0));
             assert!((hit.t - 9.0).abs() < 1e-12, "t = {}", hit.t);
@@ -3771,12 +4023,10 @@ mod tests {
             // off-axis ray from (0.25, 0.5, 0): the lateral offset is
             // d^2 = 0.3125, so t = 10 - sqrt(1 - d^2), normal = hit - centre
             let off = v(0.25, 0.5, 0.0);
-            assert_eq!(
-                alice_physics_world_cast_ray(world, off, pz, 100.0, none, &mut hit),
-                1
-            );
+            assert_eq!(cr(world, off, pz, 100.0, none, &mut hit), (ALICE_OK, 1));
             let r = rust
                 .cast_ray(vf(0.25, 0.5, 0.0), Vec3Fix::UNIT_Z, fx(100.0), &f)
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (0, 0, 0));
             let tc = 10.0 - 0.6875f64.sqrt();
@@ -3785,10 +4035,7 @@ mod tests {
             close(hit.normal, 0.25, 0.5, tc - 10.0);
 
             // excluding body 0: body 1 at t = 19
-            assert_eq!(
-                alice_physics_world_cast_ray(world, o, pz, 100.0, 0, &mut hit),
-                1
-            );
+            assert_eq!(cr(world, o, pz, 100.0, 0, &mut hit), (ALICE_OK, 1));
             let r = rust
                 .cast_ray(
                     Vec3Fix::ZERO,
@@ -3796,17 +4043,19 @@ mod tests {
                     fx(100.0),
                     &f.excluding_body(0),
                 )
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (0, 1, 1));
             assert!((hit.t - 19.0).abs() < 1e-12, "t = {}", hit.t);
 
             // ray straight down (unnormalised direction): the plane at t = 2
             assert_eq!(
-                alice_physics_world_cast_ray(world, o, v(0.0, -3.0, 0.0), 10.0, none, &mut hit),
-                1
+                cr(world, o, v(0.0, -3.0, 0.0), 10.0, none, &mut hit),
+                (ALICE_OK, 1)
             );
             let r = rust
                 .cast_ray(Vec3Fix::ZERO, vf(0.0, -3.0, 0.0), fx(10.0), &f)
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (1, 0, none));
             assert!((hit.t - 2.0).abs() < 1e-12, "t = {}", hit.t);
@@ -3816,21 +4065,20 @@ mod tests {
             // a miss leaves the output untouched
             let mut miss = no_hit();
             assert_eq!(
-                alice_physics_world_cast_ray(world, o, v(1.0, 0.0, 0.0), 100.0, none, &mut miss),
-                0
+                cr(world, o, v(1.0, 0.0, 0.0), 100.0, none, &mut miss),
+                (ALICE_OK, 0)
             );
             assert!(rust
                 .cast_ray(Vec3Fix::ZERO, Vec3Fix::UNIT_X, fx(100.0), &f)
+                .expect("no SDF collider in this world has walls")
                 .is_none());
             assert_eq!(miss.target_kind, 7);
 
             // sphere cast radius 0.5: t = 8.5, contact (0, 0, 9)
-            assert_eq!(
-                alice_physics_world_cast_sphere(world, o, 0.5, pz, 100.0, none, &mut hit),
-                1
-            );
+            assert_eq!(cs(world, o, 0.5, pz, 100.0, none, &mut hit), (ALICE_OK, 1));
             let r = rust
                 .cast_sphere(Vec3Fix::ZERO, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f)
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (0, 0, 0));
             assert!((hit.t - 8.5).abs() < 1e-12, "t = {}", hit.t);
@@ -3840,8 +4088,8 @@ mod tests {
             // capsule (-1,0,0)-(1,0,0) radius 0.5 along +z: t = 8.5
             let (a, b) = (v(-1.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
             assert_eq!(
-                alice_physics_world_cast_capsule(world, a, b, 0.5, pz, 100.0, none, &mut hit),
-                1
+                cc(world, a, b, 0.5, pz, 100.0, none, &mut hit),
+                (ALICE_OK, 1)
             );
             let r = rust
                 .cast_capsule(
@@ -3852,6 +4100,7 @@ mod tests {
                     fx(100.0),
                     &f,
                 )
+                .expect("no SDF collider in this world has walls")
                 .unwrap();
             same_hit(&hit, r.t, r.point, r.normal, (0, 0, 0));
             assert!((hit.t - 8.5).abs() < 1e-12, "t = {}", hit.t);
@@ -3860,18 +4109,13 @@ mod tests {
             // overlap: centre (0, -1.2, 10), radius 1 meets body 0 (distance
             // 1.2 < 2) and the plane (distance 0.8 < 1), not body 1
             let mut out = [AliceQueryTarget { kind: 7, index: 7 }; 4];
-            let n = alice_physics_world_overlap_sphere(
-                world,
-                v(0.0, -1.2, 10.0),
-                1.0,
-                none,
-                out.as_mut_ptr(),
-                4,
-            );
-            let r = rust.overlap_sphere(vf(0.0, -1.2, 10.0), Fix128::ONE, &f);
+            let n = ov(world, v(0.0, -1.2, 10.0), 1.0, none, out.as_mut_ptr(), 4);
+            let r = rust
+                .overlap_sphere(vf(0.0, -1.2, 10.0), Fix128::ONE, &f)
+                .expect("no SDF collider in this world has walls");
             use crate::shape_raycast::RayTarget;
             assert_eq!(r, vec![RayTarget::Body(0), RayTarget::StaticCollider(0)]);
-            assert_eq!(n, 2);
+            assert_eq!(n, (ALICE_OK, 2));
             assert_eq!(
                 out,
                 [
@@ -3882,15 +4126,8 @@ mod tests {
                 ]
             );
             // excluding body 0 leaves the plane
-            let n = alice_physics_world_overlap_sphere(
-                world,
-                v(0.0, -1.2, 10.0),
-                1.0,
-                0,
-                out.as_mut_ptr(),
-                4,
-            );
-            assert_eq!(n, 1);
+            let n = ov(world, v(0.0, -1.2, 10.0), 1.0, 0, out.as_mut_ptr(), 4);
+            assert_eq!(n, (ALICE_OK, 1));
             assert_eq!(out[0], AliceQueryTarget { kind: 1, index: 0 });
             alice_physics_world_destroy(world);
         }
@@ -3904,6 +4141,10 @@ mod tests {
         assert_eq!(std::mem::size_of::<AliceQueryHit>(), 72);
         assert_eq!(std::mem::offset_of!(AliceQueryHit, body), 64);
         assert_eq!(std::mem::size_of::<AliceQueryTarget>(), 8);
+        // three u32 (12 bytes) padded to 16 for the f64s, then three f64
+        assert_eq!(std::mem::size_of::<AliceQueryRefusal>(), 40);
+        assert_eq!(std::mem::offset_of!(AliceQueryRefusal, required), 16);
+        assert_eq!(std::mem::offset_of!(AliceQueryRefusal, radius), 32);
         assert_eq!(std::mem::size_of::<AliceBodyObservation>(), 120);
         assert_eq!(std::mem::offset_of!(AliceBodyObservation, in_contact), 113);
     }
@@ -3918,10 +4159,7 @@ mod tests {
             let c = v(0.0, -1.2, 10.0);
             let none = ALICE_PHYSICS_NO_BODY;
             let mut out = [AliceQueryTarget { kind: 7, index: 7 }; 2];
-            assert_eq!(
-                alice_physics_world_overlap_sphere(world, c, 1.0, none, out.as_mut_ptr(), 1),
-                2
-            );
+            assert_eq!(ov(world, c, 1.0, none, out.as_mut_ptr(), 1), (ALICE_OK, 2));
             assert_eq!(out[0], AliceQueryTarget { kind: 0, index: 0 });
             assert_eq!(
                 out[1],
@@ -3929,8 +4167,8 @@ mod tests {
                 "past capacity"
             );
             assert_eq!(
-                alice_physics_world_overlap_sphere(world, c, 1.0, none, std::ptr::null_mut(), 0),
-                2
+                ov(world, c, 1.0, none, std::ptr::null_mut(), 0),
+                (ALICE_OK, 2)
             );
             alice_physics_world_destroy(world);
         }
@@ -3982,10 +4220,187 @@ mod tests {
         }
     }
 
-    /// oracle: degenerate queries give no hit (zero direction, negative
-    /// radius, max_t <= 0, as the Rust API) or are refused (null world or
-    /// output, non-finite values, an exclude index that is not a body, an
-    /// unknown body to observe), with the output untouched and no panic.
+    /// A plane `y = -50` that declares walls with clearance `clearance`
+    /// (local units).
+    struct WalledPlate {
+        clearance: f32,
+    }
+
+    impl crate::sdf_collider::SdfField for WalledPlate {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y + 50.0
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            self.clearance
+        }
+    }
+
+    /// The query scene with one static walled plate added at scale 2.
+    unsafe fn walled_scene(clearance: f32) -> *mut PhysicsWorld {
+        let (world, _) = query_twins();
+        let collider = crate::sdf_collider::SdfCollider::new_static(
+            Box::new(WalledPlate { clearance }),
+            Vec3Fix::ZERO,
+            crate::math::QuatFix::IDENTITY,
+        )
+        .with_scale(Fix128::from_int(2));
+        assert_eq!((*world).add_sdf_collider(collider), 0);
+        world
+    }
+
+    fn no_refusal() -> AliceQueryRefusal {
+        AliceQueryRefusal {
+            kind: 7,
+            collider: 7,
+            body: 7,
+            required: -1.0,
+            available: -1.0,
+            radius: -1.0,
+        }
+    }
+
+    /// oracle: a shape query refuses an admitted walled SDF collider whatever
+    /// the radius (ROOT-4): clearance 0.25 at scale 2 is 0.5 in world units,
+    /// and a sphere of radius 0.3 < 0.5 is still refused with
+    /// `ALICE_ERR_WALLED_REFUSED`, the refusal written by the call: kind
+    /// `ALICE_REFUSAL_WALLED`, collider 0, no body, required = radius = 0.3,
+    /// available = f64(0.25f32) × f64(2.0f32) = 0.5 (both exact in binary),
+    /// and no hit or found value written. The capsule and the overlap give
+    /// the same refusal with their radius; the overlap writes no total. A ray
+    /// is not refused by a positive clearance (it marches with the step
+    /// limit) and misses the plane, so it is `ALICE_OK` with found 0.
+    #[test]
+    fn walled_shape_queries_are_refused_with_the_reason_written() {
+        unsafe {
+            let world = walled_scene(0.25);
+            let none = ALICE_PHYSICS_NO_BODY;
+            let o = v(0.0, 0.0, 0.0);
+            let pz = v(0.0, 0.0, 1.0);
+            let mut hit = no_hit();
+            let mut found = 7u8;
+            let mut why = no_refusal();
+            assert_eq!(
+                alice_physics_world_cast_sphere(
+                    world, o, 0.3, pz, 100.0, none, &mut hit, &mut found, &mut why
+                ),
+                ALICE_ERR_WALLED_REFUSED
+            );
+            let walled = |radius: f64| AliceQueryRefusal {
+                kind: ALICE_REFUSAL_WALLED,
+                collider: 0,
+                body: none,
+                required: radius,
+                available: 0.5,
+                radius,
+            };
+            assert_eq!(why, walled(0.3));
+            assert_eq!((hit.target_kind, found), (7, 7), "nothing else written");
+
+            let mut why = no_refusal();
+            let (a, b) = (v(-1.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
+            assert_eq!(
+                alice_physics_world_cast_capsule(
+                    world, a, b, 0.4, pz, 100.0, none, &mut hit, &mut found, &mut why
+                ),
+                ALICE_ERR_WALLED_REFUSED
+            );
+            assert_eq!(why, walled(0.4));
+
+            let mut why = no_refusal();
+            let mut out = [AliceQueryTarget { kind: 7, index: 7 }; 2];
+            let mut total = 77u64;
+            assert_eq!(
+                alice_physics_world_overlap_sphere(
+                    world,
+                    o,
+                    1.0,
+                    none,
+                    out.as_mut_ptr(),
+                    2,
+                    &mut total,
+                    &mut why
+                ),
+                ALICE_ERR_WALLED_REFUSED
+            );
+            assert_eq!(why, walled(1.0));
+            assert_eq!((total, out[0].kind), (77, 7), "nothing else written");
+
+            // a null out_refusal is allowed: the code and the text still say why
+            alice_physics_clear_last_error();
+            assert_eq!(
+                cs(world, o, 0.3, pz, 100.0, none, &mut hit),
+                (ALICE_ERR_WALLED_REFUSED, 7)
+            );
+            let msg = guard::take_last_error().expect("the refusal recorded its text");
+            assert!(msg.contains("SDF collider 0"), "{msg}");
+
+            // the ray marches a walled field with a positive clearance
+            assert_eq!(
+                cr(world, o, v(1.0, 0.0, 0.0), 10.0, none, &mut hit),
+                (ALICE_OK, 0)
+            );
+            alice_physics_world_destroy(world);
+        }
+    }
+
+    /// oracle: a ray is refused by a walled field with no positive clearance
+    /// (it cannot be marched): `ALICE_ERR_WALLED_REFUSED`, kind
+    /// `ALICE_REFUSAL_REACH_OVER_CLEARANCE`, collider 0, required = reach 0,
+    /// available = 0 × 2 = 0, radius 0. A miss on the same world without that
+    /// collider is `ALICE_OK` with found 0, so the refusal is not a miss.
+    #[test]
+    fn a_ray_is_refused_by_a_walled_field_without_clearance() {
+        unsafe {
+            let world = walled_scene(0.0);
+            let none = ALICE_PHYSICS_NO_BODY;
+            let o = v(0.0, 0.0, 0.0);
+            let mut hit = no_hit();
+            let mut found = 7u8;
+            let mut why = no_refusal();
+            assert_eq!(
+                alice_physics_world_cast_ray(
+                    world,
+                    o,
+                    v(1.0, 0.0, 0.0),
+                    10.0,
+                    none,
+                    &mut hit,
+                    &mut found,
+                    &mut why
+                ),
+                ALICE_ERR_WALLED_REFUSED
+            );
+            assert_eq!(
+                why,
+                AliceQueryRefusal {
+                    kind: ALICE_REFUSAL_REACH_OVER_CLEARANCE,
+                    collider: 0,
+                    body: none,
+                    required: 0.0,
+                    available: 0.0,
+                    radius: 0.0,
+                }
+            );
+            assert_eq!(found, 7, "nothing else written");
+            alice_physics_world_destroy(world);
+            let (plain, _) = query_twins();
+            assert_eq!(
+                cr(plain, o, v(1.0, 0.0, 0.0), 10.0, none, &mut hit),
+                (ALICE_OK, 0)
+            );
+            alice_physics_world_destroy(plain);
+        }
+    }
+
+    /// oracle: degenerate queries give `ALICE_OK` with no hit (zero
+    /// direction, negative radius, max_t <= 0, as the Rust API), and each
+    /// refusal its own code, never `ALICE_OK`: `ALICE_ERR_NULL` (null world or
+    /// out parameter), `ALICE_ERR_NON_FINITE`, `ALICE_ERR_NO_SUCH_BODY`; an
+    /// unknown body to observe gives 0. Outputs are untouched and no panic
+    /// is caught.
     #[test]
     fn query_calls_refuse_degenerate_arguments() {
         unsafe {
@@ -3997,65 +4412,79 @@ mod tests {
             let pz = v(0.0, 0.0, 1.0);
             let zero = v(0.0, 0.0, 0.0);
             let nan = f64::NAN;
+            let ok_miss = (ALICE_OK, 0);
             let mut hit = no_hit();
-            let ray = |w, o, d, m, e, h: *mut AliceQueryHit| {
-                alice_physics_world_cast_ray(w, o, d, m, e, h)
-            };
-            assert_eq!(ray(world, o, zero, 100.0, none, &mut hit), 0, "zero dir");
-            assert_eq!(ray(world, o, pz, 0.0, none, &mut hit), 0, "max_t 0");
-            assert_eq!(ray(world, o, pz, -1.0, none, &mut hit), 0, "max_t < 0");
-            assert_eq!(ray(world, o, pz, nan, none, &mut hit), 0, "max_t nan");
-            assert_eq!(ray(world, v(nan, 0.0, 0.0), pz, 100.0, none, &mut hit), 0);
-            assert_eq!(ray(world, o, pz, 100.0, 2, &mut hit), 0, "exclude 2");
-            assert_eq!(ray(null, o, pz, 100.0, none, &mut hit), 0, "null world");
-            assert_eq!(ray(world, o, pz, 100.0, none, std::ptr::null_mut()), 0);
+            // no hit, as the Rust API: OK with found 0
             assert_eq!(
-                alice_physics_world_cast_sphere(world, o, -0.5, pz, 100.0, none, &mut hit),
-                0,
-                "negative radius"
+                cr(world, o, zero, 100.0, none, &mut hit),
+                ok_miss,
+                "zero dir"
+            );
+            assert_eq!(cr(world, o, pz, 0.0, none, &mut hit), ok_miss, "max_t 0");
+            assert_eq!(cr(world, o, pz, -1.0, none, &mut hit), ok_miss, "max_t < 0");
+            // errors: each its own code, found left as it was (7)
+            let nf = (ALICE_ERR_NON_FINITE, 7);
+            let nb = (ALICE_ERR_NO_SUCH_BODY, 7);
+            let nl = (ALICE_ERR_NULL, 7);
+            assert_eq!(cr(world, o, pz, nan, none, &mut hit), nf, "max_t nan");
+            assert_eq!(cr(world, v(nan, 0.0, 0.0), pz, 100.0, none, &mut hit), nf);
+            assert_eq!(cr(world, o, pz, 100.0, 2, &mut hit), nb, "exclude 2");
+            assert_eq!(cr(null, o, pz, 100.0, none, &mut hit), nl, "null world");
+            assert_eq!(cr(world, o, pz, 100.0, none, std::ptr::null_mut()), nl);
+            assert_eq!(
+                alice_physics_world_cast_ray(
+                    world,
+                    o,
+                    pz,
+                    100.0,
+                    none,
+                    &mut hit,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut()
+                ),
+                ALICE_ERR_NULL,
+                "null out_found"
             );
             assert_eq!(
-                alice_physics_world_cast_sphere(world, o, nan, pz, 100.0, none, &mut hit),
-                0
+                cs(world, o, -0.5, pz, 100.0, none, &mut hit),
+                ok_miss,
+                "r < 0"
             );
-            assert_eq!(
-                alice_physics_world_cast_sphere(world, o, 0.5, zero, 100.0, none, &mut hit),
-                0
-            );
-            assert_eq!(
-                alice_physics_world_cast_sphere(null, o, 0.5, pz, 100.0, none, &mut hit),
-                0
-            );
+            assert_eq!(cs(world, o, nan, pz, 100.0, none, &mut hit), nf);
+            assert_eq!(cs(world, o, 0.5, zero, 100.0, none, &mut hit), ok_miss);
+            assert_eq!(cs(null, o, 0.5, pz, 100.0, none, &mut hit), nl);
             let (a, b) = (v(-1.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
-            assert_eq!(
-                alice_physics_world_cast_capsule(world, a, b, -0.5, pz, 100.0, none, &mut hit),
-                0,
-                "negative radius"
-            );
-            assert_eq!(
-                alice_physics_world_cast_capsule(world, a, b, 0.5, zero, 100.0, none, &mut hit),
-                0
-            );
-            assert_eq!(
-                alice_physics_world_cast_capsule(world, a, b, 0.5, pz, 100.0, 9, &mut hit),
-                0
-            );
-            assert_eq!(
-                alice_physics_world_cast_capsule(null, a, b, 0.5, pz, 100.0, none, &mut hit),
-                0
-            );
+            assert_eq!(cc(world, a, b, -0.5, pz, 100.0, none, &mut hit), ok_miss);
+            assert_eq!(cc(world, a, b, 0.5, zero, 100.0, none, &mut hit), ok_miss);
+            assert_eq!(cc(world, a, b, 0.5, pz, 100.0, 9, &mut hit), nb);
+            assert_eq!(cc(null, a, b, 0.5, pz, 100.0, none, &mut hit), nl);
             assert_eq!(hit.target_kind, 7, "output untouched");
 
             let mut out = [AliceQueryTarget { kind: 7, index: 7 }; 2];
             let c = v(0.0, -1.2, 10.0);
-            let ov = |w, c, r, e, p: *mut AliceQueryTarget, n| {
-                alice_physics_world_overlap_sphere(w, c, r, e, p, n)
-            };
-            assert_eq!(ov(world, c, -1.0, none, out.as_mut_ptr(), 2), 0, "r < 0");
-            assert_eq!(ov(world, c, nan, none, out.as_mut_ptr(), 2), u32::MAX);
-            assert_eq!(ov(world, c, 1.0, 5, out.as_mut_ptr(), 2), u32::MAX);
-            assert_eq!(ov(null, c, 1.0, none, out.as_mut_ptr(), 2), u32::MAX);
-            assert_eq!(ov(world, c, 1.0, none, std::ptr::null_mut(), 2), u32::MAX);
+            let p = out.as_mut_ptr();
+            assert_eq!(ov(world, c, -1.0, none, p, 2), (ALICE_OK, 0), "r < 0");
+            assert_eq!(ov(world, c, nan, none, p, 2), (ALICE_ERR_NON_FINITE, 77));
+            assert_eq!(ov(world, c, 1.0, 5, p, 2), (ALICE_ERR_NO_SUCH_BODY, 77));
+            assert_eq!(ov(null, c, 1.0, none, p, 2), (ALICE_ERR_NULL, 77));
+            assert_eq!(
+                ov(world, c, 1.0, none, std::ptr::null_mut(), 2),
+                (ALICE_ERR_NULL, 77)
+            );
+            assert_eq!(
+                alice_physics_world_overlap_sphere(
+                    world,
+                    c,
+                    1.0,
+                    none,
+                    p,
+                    2,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut()
+                ),
+                ALICE_ERR_NULL,
+                "null out_total"
+            );
             assert_eq!(out[0].kind, 7, "output untouched");
 
             let mut obs = std::mem::zeroed::<AliceBodyObservation>();
@@ -4070,16 +4499,20 @@ mod tests {
 
             // an empty world: no hit, no overlap, nothing to observe
             let empty = alice_physics_world_create();
-            assert_eq!(ray(empty, o, pz, 100.0, none, &mut hit), 0);
-            assert_eq!(ov(empty, o, 1.0, none, out.as_mut_ptr(), 2), 0);
+            assert_eq!(cr(empty, o, pz, 100.0, none, &mut hit), ok_miss);
+            assert_eq!(ov(empty, o, 1.0, none, out.as_mut_ptr(), 2), (ALICE_OK, 0));
             assert_eq!(alice_physics_body_observe(empty, 0, &mut obs), 0);
-            assert_eq!(ray(empty, o, pz, 100.0, 0, &mut hit), 0, "exclude in empty");
+            assert_eq!(
+                cr(empty, o, pz, 100.0, 0, &mut hit),
+                (ALICE_ERR_NO_SUCH_BODY, 7),
+                "exclude in empty"
+            );
             alice_physics_world_destroy(empty);
 
-            assert!(
-                alice_physics_last_error().is_null(),
-                "a refusal must not come from a caught panic"
-            );
+            // each refusal recorded its own text; none came from a caught panic
+            let msg = guard::take_last_error().expect("the last refusal recorded its text");
+            assert!(msg.contains("exclude_body 0"), "{msg}");
+            assert!(!msg.contains("panic"), "{msg}");
             alice_physics_world_destroy(world);
         }
     }
