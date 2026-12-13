@@ -40,7 +40,14 @@ fn dt() -> Fix128 {
 
 /// A 5 x 5 sheet, its two top corners pinned, under the default gravity.
 fn sheet() -> Cloth {
-    let mut c = Cloth::new_grid(Vec3Fix::from_int(0, 2, 0), Fix128::ONE, Fix128::ONE, 5, 5, q(1, 25));
+    let mut c = Cloth::new_grid(
+        Vec3Fix::from_int(0, 2, 0),
+        Fix128::ONE,
+        Fix128::ONE,
+        5,
+        5,
+        q(1, 25),
+    );
     c.pin(0);
     c.pin(4);
     c
@@ -92,7 +99,11 @@ fn straight_and_restored(rest: Rest) -> (Vec<[u8; 32]>, Vec<[u8; 32]>) {
     }
     let blob = a.snapshot_world();
     let mut b = PhysicsWorld::from_world_snapshot(&blob).expect("a version 12 blob reads");
-    assert_eq!(b.state_digest(), a.state_digest(), "{rest:?}: the restored state");
+    assert_eq!(
+        b.state_digest(),
+        a.state_digest(),
+        "{rest:?}: the restored state"
+    );
     let (mut da, mut db) = (Vec::new(), Vec::new());
     for f in K..K + M {
         step(&mut a, f, rest);
@@ -210,7 +221,10 @@ fn cloth_section(blob: &[u8], cloth: &Cloth) -> usize {
 }
 
 fn read_u64(b: &[u8], at: usize) -> usize {
-    usize::try_from(u64::from_le_bytes(b[at..at + 8].try_into().expect("8 bytes"))).expect("fits")
+    usize::try_from(u64::from_le_bytes(
+        b[at..at + 8].try_into().expect("8 bytes"),
+    ))
+    .expect("fits")
 }
 
 /// Start of the edge list (its count) inside the state bytes of a cloth with no
@@ -223,8 +237,8 @@ fn edges_at(state: &[u8]) -> usize {
     at += 8 + 8 * read_u64(state, at); // pinned
     at += 8 + 24 * read_u64(state, at); // pin_released
     at += 48; // wind
-    // config: iterations, substeps, gravity, 5 Fix128 (damping, stretch, bend,
-    // sdf friction, thickness), self_collision u8, self_collision_distance
+              // config: iterations, substeps, gravity, 5 Fix128 (damping, stretch, bend,
+              // sdf friction, thickness), self_collision u8, self_collision_distance
     at += 8 + 8 + 48 + 16 * 5 + 1 + 16;
     assert_eq!(state[at], 0, "no tether, no area constraint");
     at += 1;
