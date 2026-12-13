@@ -56,7 +56,7 @@ typedef struct AlicePhysicsWorld AlicePhysicsWorld;
 #define ALICE_ERR_WALLED_REFUSED -4
 
 /**
- * The world is faulted (reserved for the calls that change the world).
+ * The world holds a recorded fault: the world queries read nothing from it.
  */
 #define ALICE_ERR_FAULTED -5
 
@@ -1122,9 +1122,11 @@ uint32_t alice_physics_joint_count(const AlicePhysicsWorld *world);
  * Rust API; `*out_hit` is then unchanged). Otherwise a negative code, with
  * the text in `alice_physics_last_error`: `ALICE_ERR_NULL` (null world,
  * `out_hit` or `out_found`), `ALICE_ERR_NON_FINITE`, `ALICE_ERR_NO_SUCH_BODY`,
- * `ALICE_ERR_WALLED_REFUSED` (an SDF collider with walls and no positive
- * clearance: kind `ALICE_REFUSAL_REACH_OVER_CLEARANCE` in `*out_refusal`
- * when it is not null) or `ALICE_ERR_PANIC`.
+ * `ALICE_ERR_FAULTED` (the world holds a recorded fault; checked first,
+ * nothing is read or written), `ALICE_ERR_WALLED_REFUSED` (an SDF collider
+ * with walls and no positive clearance: kind
+ * `ALICE_REFUSAL_REACH_OVER_CLEARANCE` in `*out_refusal` when it is not null)
+ * or `ALICE_ERR_PANIC`.
  *
  * # Safety
  * `world` must be a valid pointer from `alice_physics_world_create*`, or

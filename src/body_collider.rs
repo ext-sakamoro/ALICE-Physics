@@ -18,8 +18,8 @@ use crate::math::{Fix128, Mat3Fix, QuatFix, Vec3Fix};
 use crate::plane_collider::PlaneCollider;
 #[cfg(feature = "std")]
 use crate::sdf_collider::{
-    box_sample_points, collide_capsule_checked, collide_point_checked, collide_points_sdf,
-    collide_sphere_checked, SdfCollider,
+    box_sample_points, collide_aabb_sdf_unchecked, collide_capsule_checked, collide_point_checked,
+    collide_points_sdf, collide_sphere_checked, SdfCollider,
 };
 use crate::shape::{PosedShape, Shape};
 use crate::static_collider::StaticCollider;
@@ -249,26 +249,11 @@ fn convex_sdf_contact(
 /// the box. Exact for a flat field, whose deepest point of a box is a corner.
 #[cfg(feature = "std")]
 fn box_sdf_contact(b: &OrientedBox, sdf: &SdfCollider, margin: f32) -> Option<Contact> {
-    // The axis-aligned box reads the same 27 points `collide_aabb_sdf` reads
-    // (its centre and half extents from the box's own corners), without its
+    // The axis-aligned box reads `collide_aabb_sdf`'s 27 points, without its
     // check: the world checked the reach before the step.
     if b.rotation == QuatFix::IDENTITY && margin == 0.0 {
         let aabb = b.aabb();
-        let center = Vec3Fix::new(
-            (aabb.min.x + aabb.max.x).half(),
-            (aabb.min.y + aabb.max.y).half(),
-            (aabb.min.z + aabb.max.z).half(),
-        );
-        let half = Vec3Fix::new(
-            (aabb.max.x - aabb.min.x).half(),
-            (aabb.max.y - aabb.min.y).half(),
-            (aabb.max.z - aabb.min.z).half(),
-        );
-        return collide_points_sdf(
-            &box_sample_points(center, half, QuatFix::IDENTITY),
-            sdf,
-            0.0,
-        );
+        return collide_aabb_sdf_unchecked(aabb.min, aabb.max, sdf);
     }
     collide_points_sdf(
         &box_sample_points(b.center, b.half_extents, b.rotation),

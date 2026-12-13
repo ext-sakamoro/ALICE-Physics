@@ -204,18 +204,6 @@ impl<'a> SdfRoad<'a> {
     pub fn field(&self) -> &'a dyn SdfField {
         self.field
     }
-
-    /// Hit tolerance (m)
-    #[must_use]
-    pub fn tolerance(&self) -> Fix128 {
-        self.tolerance
-    }
-
-    /// Maximum tracing steps
-    #[must_use]
-    pub fn max_steps(&self) -> u32 {
-        self.max_steps
-    }
 }
 
 /// Weather state of the road surface.

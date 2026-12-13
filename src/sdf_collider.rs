@@ -1311,6 +1311,22 @@ pub fn collide_aabb_sdf(
     max: Vec3Fix,
     sdf: &SdfCollider,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
+    if let Some(refusal) = reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
+        return Err(refusal);
+    }
+    Ok(collide_aabb_sdf_unchecked(min, max, sdf))
+}
+
+/// The 27 points of [`collide_aabb_sdf`] without its reach check: the deepest
+/// penetrating contact of the box `min`..`max` (its centre and half extents
+/// from those corners). For a caller that has already checked the reach (the
+/// world, before its step).
+#[cfg(feature = "std")]
+pub(crate) fn collide_aabb_sdf_unchecked(
+    min: Vec3Fix,
+    max: Vec3Fix,
+    sdf: &SdfCollider,
+) -> Option<Contact> {
     let center = Vec3Fix::new(
         (min.x + max.x).half(),
         (min.y + max.y).half(),
@@ -1321,14 +1337,11 @@ pub fn collide_aabb_sdf(
         (max.y - min.y).half(),
         (max.z - min.z).half(),
     );
-    if let Some(refusal) = reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
-        return Err(refusal);
-    }
-    Ok(collide_points_sdf(
+    collide_points_sdf(
         &box_sample_points(center, half, QuatFix::IDENTITY),
         sdf,
         0.0,
-    ))
+    )
 }
 
 /// Detect all SDF collisions for a set of bodies.
