@@ -333,7 +333,7 @@ pub unsafe extern "C" fn alice_physics_world_step(world: *mut PhysicsWorld, dt: 
         let Some(w) = writable(world) else {
             return 0;
         };
-        step_result(w.try_step(Fix128::from_f64(dt)))
+        step_result(w.step(Fix128::from_f64(dt)))
     })
 }
 
@@ -368,7 +368,7 @@ pub unsafe extern "C" fn alice_physics_world_step_n(
         };
         let dt_fix = Fix128::from_f64(dt);
         for _ in 0..steps {
-            if step_result(w.try_step(dt_fix)) == 0 {
+            if step_result(w.step(dt_fix)) == 0 {
                 return 0;
             }
         }
@@ -4251,7 +4251,12 @@ mod tests {
         .expect("a positive clearance is accepted")
         .with_scale(Fix128::from_int(2));
         collider.field = Box::new(WalledPlate { clearance });
-        assert_eq!((*world).add_sdf_collider(collider), 0);
+        assert_eq!(
+            (*world)
+                .add_sdf_collider(collider)
+                .expect("no body reads a walled collider beyond its clearance"),
+            0
+        );
         world
     }
 

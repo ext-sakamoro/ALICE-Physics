@@ -79,7 +79,8 @@ fn scene(broadphase: Broadphase) -> (PhysicsWorld, Handles) {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,
@@ -215,7 +216,8 @@ fn adding_a_collider_with_a_nonzero_generation_wakes_nothing() {
         w.add_sdf_collider(
             SdfCollider::new_static(Box::new(far), Vec3Fix::ZERO, QuatFix::IDENTITY)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         step(&mut w, dt());
         assert!(w.is_sleeping(0), "{name}: woken by an added collider");
         runs += 1;
@@ -275,7 +277,8 @@ fn a_constant_generation_changes_nothing() {
         w.add_sdf_collider(
             SdfCollider::new_static(field, Vec3Fix::ZERO, QuatFix::IDENTITY)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         for k in 0..6i64 {
             w.add_body(RigidBody::new_dynamic(
                 Vec3Fix::new(
@@ -328,7 +331,8 @@ fn a_union_reports_the_change_of_a_part() {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,
@@ -384,7 +388,8 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
                 QuatFix::IDENTITY,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         w.add_body(RigidBody::new_dynamic(
             Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
             Fix128::ONE,
@@ -415,14 +420,16 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
         ..PhysicsConfig::default()
     });
     plain.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
-    plain.add_sdf_collider(
-        SdfCollider::new_static(
-            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
+    plain
+        .add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
         )
-        .expect("a field without walls or with positive clearance"),
-    );
+        .expect("no body reads a walled collider beyond its clearance");
     plain.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,

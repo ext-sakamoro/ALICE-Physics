@@ -251,18 +251,23 @@ fn scene(q: QuatFix, entry: Entry, before: bool) -> Obs {
                 .expect("the field has no walls")
                 .expect("the probe overlaps");
             o.contact(hit.depth, hit.normal);
-            w.add_sdf_collider(c);
+            w.add_sdf_collider(c)
+                .expect("no body reads a walled collider beyond its clearance");
         }
         Entry::FieldBeforeAdd => {
-            w.add_sdf_collider(collider(q, entry));
+            w.add_sdf_collider(collider(q, entry))
+                .expect("no body reads a walled collider beyond its clearance");
         }
         Entry::WorldField => {
-            let i = w.add_sdf_collider(collider(unit_of(q), entry));
+            let i = w
+                .add_sdf_collider(collider(unit_of(q), entry))
+                .expect("no body reads a walled collider beyond its clearance");
             w.sdf_colliders[i].rotation = q;
         }
         Entry::Restore => {
             let unit = unit_of(q);
-            w.add_sdf_collider(collider(unit, entry));
+            w.add_sdf_collider(collider(unit, entry))
+                .expect("no body reads a walled collider beyond its clearance");
             let mut blob = w.snapshot_world();
             patch_once(&mut blob, &quat_bytes(unit), &quat_bytes(q));
             patch_once(
@@ -352,7 +357,8 @@ fn a_restored_rotation_applies_as_restored_until_the_next_step() {
     w.add_sdf_collider(
         SdfCollider::new_static(field(), origin(), turn())
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let mut blob = w.snapshot_world();
     patch_once(&mut blob, &quat_bytes(turn()), &quat_bytes(q));
     patch_once(
@@ -398,7 +404,8 @@ fn added(c: SdfCollider, probe: Probe) -> Vec<Fix128> {
             }
         ));
     }
-    w.add_sdf_collider(c);
+    w.add_sdf_collider(c)
+        .expect("no body reads a walled collider beyond its clearance");
     read_world(&w, &mut o);
     w.step(dt());
     w.bodies[b].set_position(probe_at());
@@ -546,7 +553,8 @@ fn a_scale_written_before_add_takes_effect() {
     let mut c = SdfCollider::new_static(field(), origin(), turn())
         .expect("a field without walls or with positive clearance");
     c.scale = fx(2.0);
-    w.add_sdf_collider(c);
+    w.add_sdf_collider(c)
+        .expect("no body reads a walled collider beyond its clearance");
     check_scaled_contact(&w);
 }
 
@@ -556,10 +564,12 @@ fn a_scale_written_before_add_takes_effect() {
 fn a_scale_written_after_add_takes_effect_from_the_next_step() {
     let mut w = world();
     let b = w.add_body(RigidBody::new_dynamic(scaled_probe(), Fix128::ONE));
-    let i = w.add_sdf_collider(
-        SdfCollider::new_static(field(), origin(), turn())
-            .expect("a field without walls or with positive clearance"),
-    );
+    let i = w
+        .add_sdf_collider(
+            SdfCollider::new_static(field(), origin(), turn())
+                .expect("a field without walls or with positive clearance"),
+        )
+        .expect("no body reads a walled collider beyond its clearance");
     w.sdf_colliders[i].scale = fx(2.0);
     w.step(dt());
     w.bodies[b].set_position(scaled_probe());
@@ -587,7 +597,9 @@ fn a_rotation_written_after_add_takes_effect_from_the_next_step() {
     let run = |collider: SdfCollider, write: Option<QuatFix>| {
         let mut w = world();
         let b = w.add_body(RigidBody::new_dynamic(at_old, Fix128::ONE));
-        let i = w.add_sdf_collider(collider);
+        let i = w
+            .add_sdf_collider(collider)
+            .expect("no body reads a walled collider beyond its clearance");
         if let Some(q) = write {
             w.sdf_colliders[i].rotation = q;
         }
@@ -647,7 +659,8 @@ fn a_restored_pair_is_rebuilt_by_the_next_step() {
         w.add_sdf_collider(
             SdfCollider::new_static(field(), origin(), turn())
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         let mut blob = w.snapshot_world();
         patch_once(&mut blob, &quat_bytes(turn()), &quat_bytes(q));
         patch_once(

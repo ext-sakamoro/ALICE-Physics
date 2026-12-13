@@ -312,7 +312,7 @@ const NBODY_STATE_LEN: usize = 4 + 8 + 16 + 8;
 /// substep and handed to the world as forces.
 ///
 /// Register it with [`PhysicsWorld::add_participant`] and advance the world
-/// with [`PhysicsWorld::try_step`] (or `try_step_parallel`). In every
+/// with [`PhysicsWorld::step`] (or `step_parallel`). In every
 /// substep of width `h` it reads the bodies at the head of the substep and
 /// stages, for each pair `i < j` of dynamic bodies with a finite mass, the
 /// force

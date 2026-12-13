@@ -39,10 +39,12 @@ fn main() {
     );
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     world.set_sdf_collision_radius(Fix128::from_f32(0.5));
-    world.add_sdf_collider(
-        SdfCollider::new_static(Box::new(wall), Vec3Fix::ZERO, QuatFix::IDENTITY)
-            .expect("a field without walls or with positive clearance"),
-    );
+    world
+        .add_sdf_collider(
+            SdfCollider::new_static(Box::new(wall), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        )
+        .expect("no body reads a walled collider beyond its clearance");
     let bullet = world.add_body(
         RigidBody::new_dynamic(Vec3Fix::from_f32(-3.0, 0.0, 0.0), Fix128::ONE)
             .with_velocity(Vec3Fix::from_f32(300.0, 0.0, 0.0)),

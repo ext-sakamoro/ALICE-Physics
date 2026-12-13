@@ -543,7 +543,8 @@ fn cast_ray_beyond_the_direct_limit_meets_a_far_sdf_collider() {
                 QuatFix::IDENTITY,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         let hit = w
             .cast_ray(
                 Vec3Fix::ZERO,

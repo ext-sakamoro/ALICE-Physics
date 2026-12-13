@@ -993,14 +993,16 @@ mod tests {
             empty.distance_and_normal(0.0, 3.0, 0.0),
             (f32::INFINITY, (0.0, 1.0, 0.0))
         );
-        world.add_sdf_collider(
-            crate::sdf_collider::SdfCollider::new_static(
-                Box::new(ground_plane()),
-                crate::math::Vec3Fix::ZERO,
-                crate::math::QuatFix::IDENTITY,
+        world
+            .add_sdf_collider(
+                crate::sdf_collider::SdfCollider::new_static(
+                    Box::new(ground_plane()),
+                    crate::math::Vec3Fix::ZERO,
+                    crate::math::QuatFix::IDENTITY,
+                )
+                .expect("a field without walls or with positive clearance"),
             )
-            .expect("a field without walls or with positive clearance"),
-        );
+            .expect("no body reads a walled collider beyond its clearance");
         let field = world.sdf_field();
         assert!((field.distance(0.0, 3.0, 0.0) - 3.0).abs() < 1e-6);
         let (nx, ny, nz) = field.normal(0.0, 3.0, 0.0);

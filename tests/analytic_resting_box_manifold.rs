@@ -102,7 +102,8 @@ fn install(w: &mut PhysicsWorld, floor: Floor) {
             w.add_sdf_collider(
                 SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
                     .expect("a field without walls or with positive clearance"),
-            );
+            )
+            .expect("no body reads a walled collider beyond its clearance");
         }
     }
 }

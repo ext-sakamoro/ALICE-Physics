@@ -754,7 +754,8 @@ fn tgs_body_falling_onto_sdf_ground_is_stopped_near_the_surface() {
     w.add_sdf_collider(
         SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     for _ in 0..120 {
         w.step(dt);
     }

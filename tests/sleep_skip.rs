@@ -460,7 +460,8 @@ fn static_and_sdf_colliders_under_parked_bodies() {
         w.add_sdf_collider(
             SdfCollider::new_static(Box::new(sdf()), Vec3Fix::ZERO, QuatFix::IDENTITY)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         w
     });
     t.step(8, "settle");

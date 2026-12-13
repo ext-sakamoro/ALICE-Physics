@@ -240,7 +240,8 @@ fn sdf_scene(q: QuatFix, entry: Entry) -> Obs {
             carrier,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let mut o = Obs::new(NEAR_F32);
     let read = |w: &PhysicsWorld, o: &mut Obs| {
         let contacts = w.sdf_contacts();

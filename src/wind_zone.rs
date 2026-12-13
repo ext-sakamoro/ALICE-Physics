@@ -279,7 +279,7 @@ const WIND_ZONE_STATE_LEN: usize = 4 + 8 + 16 + 8;
 /// bounded wind that pushes the world's dynamic bodies inside every substep.
 ///
 /// Register it with `PhysicsWorld::add_participant` and advance the world with
-/// `try_step` (or `try_step_parallel`). In every substep of width `h` it reads
+/// `step` (or `step_parallel`). In every substep of width `h` it reads
 /// the bodies at the head of the substep and stages, for each dynamic body
 /// with a finite mass whose centre is inside the zone, the force
 /// [`WindZone::force_on`] at the zone's clock `t`, then advances `t` by `h`.

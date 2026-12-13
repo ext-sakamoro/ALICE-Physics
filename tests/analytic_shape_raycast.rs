@@ -829,14 +829,16 @@ fn unit_sphere_sdf() -> ClosureSdf {
 fn sdf_sphere_matches_closed_form_within_tolerance() {
     const F32: f64 = 1e-5;
     let mut w = world();
-    let k = w.add_sdf_collider(
-        SdfCollider::new_static(
-            Box::new(unit_sphere_sdf()),
-            v3(5.0, 0.0, 0.0),
-            QuatFix::IDENTITY,
+    let k = w
+        .add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(unit_sphere_sdf()),
+                v3(5.0, 0.0, 0.0),
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
         )
-        .expect("a field without walls or with positive clearance"),
-    );
+        .expect("no body reads a walled collider beyond its clearance");
     let h = cast(&w, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 100.0).expect("hit");
     let t = h.t.to_f64();
     assert!((4.0 - 1e-3 - F32..=4.0 + F32).contains(&t), "t = {t}");
@@ -931,7 +933,8 @@ fn origin_inside_every_solid_hits_at_zero_against_the_direction() {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     check(&w, [0.2, 0.0, 0.0]);
 }
 
@@ -1198,7 +1201,8 @@ fn filter_removes_what_it_names() {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let target = |f: RayFilter| {
         w.cast_ray(o, d, m, &f)
             .expect("no SDF collider in this world has walls")
@@ -1226,7 +1230,8 @@ fn sdf_attached_to_a_body_follows_the_body_filter() {
     let mut sdf = SdfCollider::new_dynamic(Box::new(unit_sphere_sdf()), b)
         .expect("a field without walls or with positive clearance");
     sdf.position = v3(5.0, 0.0, 0.0);
-    w.add_sdf_collider(sdf);
+    w.add_sdf_collider(sdf)
+        .expect("no body reads a walled collider beyond its clearance");
     let o = v3(0.0, 0.0, 0.0);
     let h = w
         .cast_ray(o, Vec3Fix::UNIT_X, fx(100.0), &RayFilter::default())

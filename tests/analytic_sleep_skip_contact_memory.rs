@@ -39,7 +39,8 @@ fn sdf_floor(w: &mut PhysicsWorld) {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
 }
 
 fn config() -> SolverConfig {
