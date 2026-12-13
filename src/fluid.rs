@@ -1769,7 +1769,9 @@ mod tests {
             config,
         )
         .with_sdf_body(floor, lo, hi)
-        .with_sdf_body(walls, lo, hi);
+        .expect("the solid has no walls")
+        .with_sdf_body(walls, lo, hi)
+        .expect("the solid has no walls");
         assert_eq!(f.body_count(), 2);
         assert!(f.body_forces().is_empty(), "no force before the first step");
         let frames = 240;
@@ -1853,7 +1855,8 @@ mod tests {
             floor,
             Vec3Fix::new(-h, -h, -h),
             Vec3Fix::new(sp * Fix128::from_int(4), h, sp * Fix128::from_int(4)),
-        );
+        )
+        .expect("the solid has no walls");
         let m = config.particle_mass.to_f64();
         let dt = 1.0 / 60.0;
         let mut contacts = 0;

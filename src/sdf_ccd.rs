@@ -243,7 +243,13 @@ pub fn ray_march_sdf(
     if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
         return Err(refusal);
     }
-    Ok(ray_march_checked(origin, direction, max_distance, sdf, config))
+    Ok(ray_march_checked(
+        origin,
+        direction,
+        max_distance,
+        sdf,
+        config,
+    ))
 }
 
 /// [`ray_march_sdf`] after its check (the world's ray caster checks every
@@ -350,13 +356,14 @@ pub fn batch_sphere_trace_sdf(
                 continue;
             }
 
-            let hit = sphere_trace_sdf(body.position, *disp, radius, sdf, config).map_err(
-                |refusal| SdfPairRefusal {
-                    body: body_idx,
-                    collider: sdf_idx,
-                    refusal,
-                },
-            )?;
+            let hit =
+                sphere_trace_sdf(body.position, *disp, radius, sdf, config).map_err(|refusal| {
+                    SdfPairRefusal {
+                        body: body_idx,
+                        collider: sdf_idx,
+                        refusal,
+                    }
+                })?;
             if let Some(toi) = hit {
                 results.push((body_idx, sdf_idx, toi));
             }
@@ -454,7 +461,8 @@ mod tests {
         let radius = Fix128::from_f32(0.5);
         let config = SdfCcdConfig::default();
 
-        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config);
+        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config)
+            .expect("the field has no walls");
         assert!(result.is_some(), "Should detect collision with sphere");
 
         let toi = result.unwrap();
@@ -475,7 +483,8 @@ mod tests {
         let radius = Fix128::from_f32(0.5);
         let config = SdfCcdConfig::default();
 
-        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config);
+        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config)
+            .expect("the field has no walls");
         assert!(result.is_none(), "Should miss the sphere");
     }
 
@@ -490,7 +499,8 @@ mod tests {
         let radius = Fix128::from_f32(0.5);
         let config = SdfCcdConfig::default();
 
-        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config);
+        let result = sphere_trace_sdf(start, displacement, radius, &sdf, &config)
+            .expect("the field has no walls");
         assert!(result.is_some(), "Should detect ground collision");
 
         let toi = result.unwrap();
@@ -510,7 +520,8 @@ mod tests {
         let max_dist = Fix128::from_int(20);
         let config = SdfCcdConfig::default();
 
-        let result = ray_march_sdf(origin, direction, max_dist, &sdf, &config);
+        let result = ray_march_sdf(origin, direction, max_dist, &sdf, &config)
+            .expect("the field has no walls");
         assert!(result.is_some(), "Ray should hit sphere");
     }
 
@@ -548,7 +559,8 @@ mod tests {
         ];
         let displacements = [fast_down, fast_right, fast_down, fast_right, fast_down];
 
-        let hits = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &config);
+        let hits = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &config)
+            .expect("the field has no walls");
         let keys: Vec<(usize, usize)> = hits.iter().map(|(b, s, _)| (*b, *s)).collect();
         // t 昇順、同値 (body 0 の sdf 1 / 2 は同じ field) は stable sort で挿入順
         assert_eq!(keys, vec![(3, 0), (0, 1), (0, 2), (0, 0), (3, 1)]);
@@ -582,17 +594,20 @@ mod tests {
             velocity_threshold: Fix128::ZERO,
             ..SdfCcdConfig::default()
         };
-        let all = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &lenient);
+        let all = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &lenient)
+            .expect("the field has no walls");
         assert_eq!(all.len(), 8);
         assert_eq!(all.iter().filter(|(b, _, _)| *b == 4).count(), 3);
         // zip: displacement が足りない body は評価されない
         let short =
-            batch_sphere_trace_sdf(&bodies, &displacements[..1], radius, &colliders, &config);
+            batch_sphere_trace_sdf(&bodies, &displacements[..1], radius, &colliders, &config)
+                .expect("the field has no walls");
         assert_eq!(short.len(), 3);
         assert!(short.iter().all(|(b, _, _)| *b == 0));
         // body 3 を static にすると (3, *) が消える
         bodies[3].inv_mass = Fix128::ZERO;
-        let no3 = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &config);
+        let no3 = batch_sphere_trace_sdf(&bodies, &displacements, radius, &colliders, &config)
+            .expect("the field has no walls");
         assert_eq!(no3.len(), 3);
         assert!(no3.iter().all(|(b, _, _)| *b == 0));
     }

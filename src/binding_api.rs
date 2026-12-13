@@ -687,15 +687,15 @@ pub(crate) fn cast_ray(
     direction: Vec3Fix,
     max_t: Fix128,
     filter: &RayFilter,
-) -> Option<QueryHit> {
-    w.cast_ray(origin, direction, max_t, filter)
+) -> Result<Option<QueryHit>, crate::world_shape_query::WalledQueryRefusal> {
+    Ok(w.cast_ray(origin, direction, max_t, filter)?
         .map(|h| QueryHit {
             t: h.t.to_f64(),
             point: f64x3(h.point),
             normal: f64x3(h.normal),
             target: target_code(h.target),
             body: h.body,
-        })
+        }))
 }
 
 /// [`PhysicsWorld::cast_sphere`] in f64.
@@ -706,9 +706,9 @@ pub(crate) fn cast_sphere(
     direction: Vec3Fix,
     max_t: Fix128,
     filter: &RayFilter,
-) -> Option<QueryHit> {
-    w.cast_sphere(center, radius, direction, max_t, filter)
-        .map(shape_hit)
+) -> Result<Option<QueryHit>, crate::world_shape_query::WalledQueryRefusal> {
+    Ok(w.cast_sphere(center, radius, direction, max_t, filter)?
+        .map(shape_hit))
 }
 
 /// [`PhysicsWorld::cast_capsule`] in f64.
@@ -720,9 +720,9 @@ pub(crate) fn cast_capsule(
     direction: Vec3Fix,
     max_t: Fix128,
     filter: &RayFilter,
-) -> Option<QueryHit> {
-    w.cast_capsule(a, b, radius, direction, max_t, filter)
-        .map(shape_hit)
+) -> Result<Option<QueryHit>, crate::world_shape_query::WalledQueryRefusal> {
+    Ok(w.cast_capsule(a, b, radius, direction, max_t, filter)?
+        .map(shape_hit))
 }
 
 /// [`PhysicsWorld::overlap_sphere`] as `(TARGET_*, index)` pairs, sorted.
@@ -731,11 +731,11 @@ pub(crate) fn overlap_sphere(
     center: Vec3Fix,
     radius: Fix128,
     filter: &RayFilter,
-) -> Vec<(u32, usize)> {
-    w.overlap_sphere(center, radius, filter)
+) -> Result<Vec<(u32, usize)>, crate::world_shape_query::WalledQueryRefusal> {
+    Ok(w.overlap_sphere(center, radius, filter)?
         .into_iter()
         .map(target_code)
-        .collect()
+        .collect())
 }
 
 /// [`PhysicsWorld::observe_body`] in f64; `None` for an unknown body.
@@ -1324,9 +1324,12 @@ mod tests {
         let f = RayFilter::default();
         let fx = Fix128::from_f64;
 
-        let h = cast_ray(&w, Vec3Fix::ZERO, Vec3Fix::UNIT_Z, fx(100.0), &f).unwrap();
+        let h = cast_ray(&w, Vec3Fix::ZERO, Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
         let r = w
             .cast_ray(Vec3Fix::ZERO, Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(h.t.to_bits(), r.t.to_f64().to_bits());
         assert_eq!((h.point, h.normal), (arr(r.point), arr(r.normal)));
@@ -1335,8 +1338,13 @@ mod tests {
 
         // off-axis: lateral d^2 = 0.3125, t = 10 - sqrt(1 - d^2)
         let o = vf(0.25, 0.5, 0.0);
-        let h = cast_ray(&w, o, Vec3Fix::UNIT_Z, fx(100.0), &f).unwrap();
-        let r = w.cast_ray(o, Vec3Fix::UNIT_Z, fx(100.0), &f).unwrap();
+        let h = cast_ray(&w, o, Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
+        let r = w
+            .cast_ray(o, Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
         assert_eq!((h.point, h.normal), (arr(r.point), arr(r.normal)));
         let tc = 10.0 - 0.6875f64.sqrt();
         assert!((h.t - tc).abs() < 1e-12);
@@ -1349,33 +1357,44 @@ mod tests {
             assert!((got - want).abs() < 1e-12, "{h:?}");
         }
 
-        let h = cast_ray(&w, Vec3Fix::ZERO, vf(0.0, -1.0, 0.0), fx(10.0), &f).unwrap();
+        let h = cast_ray(&w, Vec3Fix::ZERO, vf(0.0, -1.0, 0.0), fx(10.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
         assert_eq!((h.target, h.body), ((TARGET_STATIC, 0), None));
         assert!((h.t - 2.0).abs() < 1e-12);
         assert!((h.normal[1] - 1.0).abs() < 1e-12);
 
-        let h = cast_sphere(&w, Vec3Fix::ZERO, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f).unwrap();
+        let h = cast_sphere(&w, Vec3Fix::ZERO, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
         let r = w
             .cast_sphere(Vec3Fix::ZERO, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(h.t.to_bits(), r.t.to_f64().to_bits());
         assert_eq!((h.point, h.normal), (arr(r.point), arr(r.normal)));
         assert!((h.t - 8.5).abs() < 1e-12);
 
         let (a, b) = (vf(-1.0, 0.0, 0.0), vf(1.0, 0.0, 0.0));
-        let h = cast_capsule(&w, a, b, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f).unwrap();
+        let h = cast_capsule(&w, a, b, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .unwrap();
         let r = w
             .cast_capsule(a, b, fx(0.5), Vec3Fix::UNIT_Z, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(h.t.to_bits(), r.t.to_f64().to_bits());
         assert_eq!((h.point, h.normal), (arr(r.point), arr(r.normal)));
         assert!((h.t - 8.5).abs() < 1e-12);
 
         assert_eq!(
-            overlap_sphere(&w, vf(0.0, -1.2, 10.0), Fix128::ONE, &f),
+            overlap_sphere(&w, vf(0.0, -1.2, 10.0), Fix128::ONE, &f)
+                .expect("no SDF collider in this world has walls"),
             vec![(TARGET_BODY, 0), (TARGET_STATIC, 0)]
         );
-        assert!(cast_ray(&w, Vec3Fix::ZERO, Vec3Fix::UNIT_X, fx(100.0), &f).is_none());
+        assert!(cast_ray(&w, Vec3Fix::ZERO, Vec3Fix::UNIT_X, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls")
+            .is_none());
     }
 
     /// oracle: an exclude index that is not a body is refused; one that is

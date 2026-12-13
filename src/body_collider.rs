@@ -264,7 +264,11 @@ fn box_sdf_contact(b: &OrientedBox, sdf: &SdfCollider, margin: f32) -> Option<Co
             (aabb.max.y - aabb.min.y).half(),
             (aabb.max.z - aabb.min.z).half(),
         );
-        return collide_points_sdf(&box_sample_points(center, half, QuatFix::IDENTITY), sdf, 0.0);
+        return collide_points_sdf(
+            &box_sample_points(center, half, QuatFix::IDENTITY),
+            sdf,
+            0.0,
+        );
     }
     collide_points_sdf(
         &box_sample_points(b.center, b.half_extents, b.rotation),

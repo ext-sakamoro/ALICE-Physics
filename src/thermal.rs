@@ -511,7 +511,8 @@ mod tests {
     fn test_thermal_no_heat() {
         let config = ThermalConfig::default();
         let modifier = ThermalModifier::new(config, 8, (-2.0, -2.0, -2.0), (2.0, 2.0, 2.0));
-        let modified = SingleModifiedSdf::new(Box::new(unit_sphere()), modifier);
+        let modified = SingleModifiedSdf::new(Box::new(unit_sphere()), modifier)
+            .expect("the base field has no walls");
 
         // No heat applied: distance should be unchanged
         let d = modified.distance(2.0, 0.0, 0.0);
