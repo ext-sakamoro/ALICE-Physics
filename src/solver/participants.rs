@@ -501,6 +501,26 @@ impl PhysicsWorld {
             .map_or(Ok(()), |f| Err(StepError::FaultRaised(f)))
     }
 
+    /// The refusal [`Self::step`] would make for a step of `dt`, without
+    /// stepping: the same checks in the same order (see `# Checks` on
+    /// [`Self::step`]), so `Ok` here means the step will run (a non-positive
+    /// `dt` included, which runs as nothing). Reads the world only.
+    ///
+    /// For an entry point that writes the world before it steps (a replay
+    /// applying recorded inputs, a frame advance applying player inputs, a
+    /// half kick): call this before the first write, and return its error
+    /// with nothing written. [`Self::step`] makes the same checks again, so a
+    /// write in between that changes the outcome is still refused there.
+    ///
+    /// # Errors
+    ///
+    /// Each pre-step refusal of [`Self::step`]; never
+    /// [`StepError::FaultRaised`] (nothing runs).
+    pub fn check_step_refusal(&self, dt: Fix128) -> Result<(), StepError> {
+        self.check_step(dt, self.participant_substep_width(dt))
+            .map(|_| ())
+    }
+
     /// Step with batched constraint solving
     ///
     /// When `parallel` feature is enabled, processes independent constraint

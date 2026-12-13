@@ -970,8 +970,12 @@ fn netcode_config_default_lockstep_clients_agree_and_rollback_is_bit_exact() {
     let mut snapshot_frame = None;
     let mut checksums = Vec::new();
     for frame in 1..=60u64 {
-        let ca = a.advance_frame(&inputs(frame));
-        let cb = b.advance_frame(&inputs(frame));
+        let ca = a
+            .advance_frame(&inputs(frame))
+            .expect("nothing in this scene is refused");
+        let cb = b
+            .advance_frame(&inputs(frame))
+            .expect("nothing in this scene is refused");
         assert_eq!(ca, cb, "frame {frame}: clients desynced");
         assert_eq!(a.verify_checksum(frame, cb), Some(true));
         checksums.push(ca);
@@ -1001,7 +1005,9 @@ fn netcode_config_default_lockstep_clients_agree_and_rollback_is_bit_exact() {
     assert_eq!(a.checksum(), checksums[29], "restored state checksum");
     assert_eq!(a.checksum_at(31), None, "history trimmed past the rollback");
     for frame in 31..=60u64 {
-        let c = a.advance_frame(&inputs(frame));
+        let c = a
+            .advance_frame(&inputs(frame))
+            .expect("nothing in this scene is refused");
         assert_eq!(c, checksums[frame as usize - 1], "replay frame {frame}");
     }
     assert_eq!(
@@ -1016,7 +1022,8 @@ fn netcode_config_default_lockstep_clients_agree_and_rollback_is_bit_exact() {
     assert_eq!(a.snapshot_count(), cfg.max_snapshots);
     assert!(a.get_snapshot(30).is_none(), "oldest snapshot evicted");
     for frame in 61..=(cfg.checksum_history_len as u64 + 1) {
-        a.advance_frame(&inputs(frame));
+        a.advance_frame(&inputs(frame))
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(a.checksum_at(1), None, "checksum history bounded");
     assert!(a.checksum_at(2).is_some());

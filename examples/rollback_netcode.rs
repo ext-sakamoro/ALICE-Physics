@@ -81,7 +81,9 @@ fn main() {
                 state: predicted,
             },
         );
-        server.advance_frame(&[input(frame)]);
+        server
+            .advance_frame(&[input(frame)])
+            .expect("nothing in this scene is refused");
         if frame == 40 {
             server_at_40 = server.world.bodies[body].position;
         }
@@ -160,7 +162,11 @@ fn main() {
     rewound.assign_player_body(0, rb);
     let mut checksums = Vec::new();
     for frame in 1..=60u64 {
-        checksums.push(rewound.advance_frame(&[input(frame)]));
+        checksums.push(
+            rewound
+                .advance_frame(&[input(frame)])
+                .expect("nothing in this scene is refused"),
+        );
         if frame == 30 {
             rewound.save_snapshot();
         }
@@ -172,7 +178,11 @@ fn main() {
         .checksum;
     assert!(rewound.load_snapshot(30));
     let replay: Vec<_> = (31..=60u64)
-        .map(|frame| rewound.advance_frame(&[input(frame)]))
+        .map(|frame| {
+            rewound
+                .advance_frame(&[input(frame)])
+                .expect("nothing in this scene is refused")
+        })
         .collect();
     println!(
         "rolled back to frame 30 (checksum {:#x}) and replayed 30 frames: identical = {}",

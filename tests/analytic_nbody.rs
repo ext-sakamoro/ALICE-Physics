@@ -398,7 +398,8 @@ fn step_world_follows_the_leapfrog_closed_form() {
         let mut world = orbit_world(substeps);
         let (mut rmax, mut rmin) = (1.0_f64, 1.0_f64);
         for _ in 0..steps {
-            l.step_world(&mut world, dt);
+            l.step_world(&mut world, dt)
+                .expect("nothing in this scene is refused");
             let r = sep_norm(world.bodies[0].position, world.bodies[1].position);
             rmax = rmax.max(r);
             rmin = rmin.min(r);
@@ -484,7 +485,8 @@ fn step_world_keeps_slow_bodies_awake() {
     let mut vv = VelocityVerlet::new();
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..600 {
-        l.step_world(&mut world, dt);
+        l.step_world(&mut world, dt)
+            .expect("nothing in this scene is refused");
         vv.step(&l, &mut pos, &mut vel, &mass, dt).unwrap();
     }
     assert!(!world.is_sleeping(0) && !world.is_sleeping(1));
@@ -541,7 +543,8 @@ fn integration_is_bit_reproducible() {
         let mut world = orbit_world(8);
         let l = law(1.0, Fix128::from_ratio(1, 100).to_f64());
         for _ in 0..300 {
-            l.step_world(&mut world, Fix128::from_ratio(1, 50));
+            l.step_world(&mut world, Fix128::from_ratio(1, 50))
+                .expect("nothing in this scene is refused");
         }
         (world.bodies[0].position, world.bodies[1].velocity)
     };

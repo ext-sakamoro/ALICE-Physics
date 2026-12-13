@@ -99,7 +99,8 @@ fn main() {
     let holds_again = Holds::new(&mut again);
     back.replay(&mut again, steps, dt, |world, input| {
         hand(world, &holds_again, input)
-    });
+    })
+    .expect("nothing in this scene is refused");
     let same = again.state_digest() == digest;
     println!(
         "replayed from the code ({} characters): same digest {same}",
