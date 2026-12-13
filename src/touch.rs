@@ -505,3 +505,46 @@ mod would_take_tests {
         assert_eq!((compared, taken, refused), (14, 2, 12));
     }
 }
+
+#[cfg(test)]
+mod drag_tests {
+    use super::*;
+
+    /// A drag of a point whose pin the caller took off after the grab: `move_pin` refuses it
+    /// (not pinned), so the drag places it as a raw write. Derived from the code, not observed:
+    /// after the drag the point is at `to` with its previous position at `to` and no velocity,
+    /// and no target is recorded; the next step does not sweep it (a free particle is not a
+    /// pin path) and counts one raw free jump; that step is the step of a twin cloth whose
+    /// point was written to the same three values directly, byte for byte. A later change
+    /// to what a raw write of a pinned point means does not touch this case.
+    #[test]
+    fn a_drag_of_a_point_unpinned_after_the_grab_is_a_raw_write_of_a_free_particle() {
+        let one = Fix128::ONE;
+        let mut c = Cloth::new_grid(Vec3Fix::ZERO, one, one, 3, 3, Fix128::from_ratio(1, 10));
+        c.config.gravity = Vec3Fix::ZERO;
+        c.step(Fix128::from_ratio(1, 60));
+        let at = c.positions[4];
+        let grip = Grabbable::grab(&mut c, at, Fix128::from_ratio(1, 10)).expect("within reach");
+        assert_eq!(grip.point, 4);
+        c.step(Fix128::from_ratio(1, 60));
+        c.unpin(4);
+        assert!(!c.inv_masses[4].is_zero(), "the pin is off");
+        let to = at + Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 20), Fix128::ZERO);
+        let mut twin = c.clone();
+        let jumps = c.self_contact_stats().raw_free_jumps;
+        Grabbable::drag(&mut c, &grip, to);
+        assert_eq!(
+            (c.positions[4], c.prev_positions[4], c.velocities[4]),
+            (to, to, Vec3Fix::ZERO)
+        );
+        assert!(c.pin_moves().is_empty(), "no target for a free particle");
+        twin.positions[4] = to;
+        twin.prev_positions[4] = to;
+        twin.velocities[4] = Vec3Fix::ZERO;
+        assert_eq!(c.state_bytes(), twin.state_bytes());
+        c.step(Fix128::from_ratio(1, 60));
+        twin.step(Fix128::from_ratio(1, 60));
+        assert_eq!(c.self_contact_stats().raw_free_jumps, jumps + 1);
+        assert_eq!(c.state_bytes(), twin.state_bytes());
+    }
+}
