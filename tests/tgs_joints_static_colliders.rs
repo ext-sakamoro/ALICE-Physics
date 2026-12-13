@@ -63,7 +63,7 @@ fn sphere_rests_on_plane(substeps: usize) {
     w.set_body_collision_radius(ball, radius);
     let mut lowest = w.bodies[ball].position.y;
     for _ in 0..180 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         lowest = lowest.min(w.bodies[ball].position.y);
     }
     let b = &w.bodies[ball];
@@ -117,7 +117,7 @@ fn pendulum_keeps_length_and_energy(substeps: usize) {
     let e_tol = r(1, 20);
     let mut swung_down = false;
     for frame in 0..240 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         let b = &w.bodies[bob];
         // The bob's anchor sits 2 units from its centre, so measure the arm
         // to the anchor's world position.

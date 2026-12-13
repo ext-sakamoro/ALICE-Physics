@@ -415,7 +415,8 @@ fn a_body_rests_on_the_mesh_of_a_ball() {
         RigidBody::new_dynamic(v3(0.0, big_r + body_r - 0.1, 0.0), Fix128::ONE),
         fx(body_r),
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let y = w.get_body(b).expect("body").position.y.to_f64();
     // Ideal: lifted to R + r = 1.5. The mesh surface is up to `sag` below the ball.
     let sag = 3.0 * h * h / 8.0 * 4.0;

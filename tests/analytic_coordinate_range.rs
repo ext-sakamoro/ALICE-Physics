@@ -674,7 +674,7 @@ fn position_wrap_at_2_pow_63_raises_the_overflow_flag() {
     let edge = Fix128::from_raw(i64::MAX, 0);
     for backend in [SolverBackend::default(), SolverBackend::Tgs] {
         let mut w = edge_world(backend);
-        w.step(frame());
+        w.step(frame()).expect("nothing in this scene is refused");
         assert!(w.overflow_detected(), "{backend:?}");
         let b = w.get_body(0).unwrap();
         // 加算が範囲内の substep だけ進み (端の 1 未満の余り)、越える substep で止まる
@@ -686,7 +686,8 @@ fn position_wrap_at_2_pow_63_raises_the_overflow_flag() {
         // 対照: 端から 1 離れて範囲内で動く物体は flag を立てずに進む
         let mut near = edge_world(backend);
         near.bodies[0].position.x = edge - Fix128::from_int(1000);
-        near.step(frame());
+        near.step(frame())
+            .expect("nothing in this scene is refused");
         assert!(!near.overflow_detected(), "{backend:?}: 範囲内で flag");
         assert!(
             near.get_body(0).unwrap().position.x > edge - Fix128::from_int(1000),
@@ -711,7 +712,7 @@ fn xpbd_keeps_the_predicted_velocity_when_the_position_add_overflows() {
     let mut b = RigidBody::new(Vec3Fix::new(Fix128::ZERO, y0, Fix128::ZERO), Fix128::ONE);
     b.velocity = Vec3Fix::new(Fix128::ZERO, vy, Fix128::ZERO);
     w.add_body(b);
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     assert!(w.overflow_detected(), "前提: 位置の加算が範囲外になる");
     let b = w.get_body(0).unwrap();
     assert_eq!(b.position.y, y0, "位置は据え置き (wrap しない)");
@@ -727,7 +728,8 @@ fn xpbd_keeps_the_predicted_velocity_when_the_position_add_overflows() {
     let mut c = RigidBody::new(Vec3Fix::ZERO, Fix128::ONE);
     c.velocity = Vec3Fix::new(Fix128::ZERO, vy, Fix128::ZERO);
     near.add_body(c);
-    near.step(frame());
+    near.step(frame())
+        .expect("nothing in this scene is refused");
     assert!(!near.overflow_detected(), "範囲内で flag");
     let c = near.get_body(0).unwrap();
     assert!(c.position.y < Fix128::ZERO, "範囲内で進まない");
@@ -812,7 +814,7 @@ fn tgs_backend_raises_the_overflow_flag() {
         let mut w = washing_world(backend);
         let mut flagged_at = None;
         for k in 0..4 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
             if flagged_at.is_none() && w.overflow_detected() {
                 flagged_at = Some(k);
             }
@@ -824,13 +826,14 @@ fn tgs_backend_raises_the_overflow_flag() {
         }
         assert!(flagged_at.is_some(), "{backend:?}: flag が立たない");
         // sticky: 立った後の step でも落ちない
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         assert!(w.overflow_detected(), "{backend:?}: flag が落ちた");
     }
     // 対照: 同じ重力でも dt が小さければ範囲内で、どちらも flag は立たない
     for backend in [SolverBackend::default(), SolverBackend::Tgs] {
         let mut w = washing_world(backend);
-        w.step(frame());
+        w.step(frame()).expect("nothing in this scene is refused");
         assert!(!w.overflow_detected(), "{backend:?}");
         assert!(
             w.get_body(0).unwrap().position.y < Fix128::ZERO,
@@ -870,7 +873,7 @@ fn angular_speed_beyond_range_is_kept_or_flagged() {
     let h = frame() / Fix128::from_int(substeps as i64);
     for (k, w_axis) in [(30u32, pow2(30)), (31, pow2(31)), (40, pow2(40))] {
         let mut w = spinning_world(w_axis);
-        w.step(frame());
+        w.step(frame()).expect("nothing in this scene is refused");
         let b = w.get_body(0).unwrap();
         assert!(!w.overflow_detected(), "2^{k}: flag");
         let r = spin_reference(w_axis.to_f64(), substeps, h.to_f64());
@@ -903,7 +906,7 @@ fn angular_speed_beyond_range_is_kept_or_flagged() {
 fn angular_step_beyond_representable_raises_the_overflow_flag() {
     // |ω| = 3·2⁶¹·√3 ≈ 1.2e19 ≥ 2⁶³: 長さが表せない
     let mut w = spinning_world(Fix128::from_raw(3 << 61, 0));
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     assert!(w.overflow_detected());
     assert_eq!(w.get_body(0).unwrap().rotation, QuatFix::IDENTITY);
 
@@ -913,7 +916,8 @@ fn angular_step_beyond_representable_raises_the_overflow_flag() {
     b.angular_velocity = Vec3Fix::new(pow2(62), Fix128::ZERO, Fix128::ZERO);
     w.add_body(b);
     let substeps = PhysicsConfig::default().substeps as i64;
-    w.step(Fix128::from_int(2 * substeps));
+    w.step(Fix128::from_int(2 * substeps))
+        .expect("nothing in this scene is refused");
     assert!(w.overflow_detected());
 
     // 対照: 同じ ω でも h が小さく |ω|·h が表せれば flag は立たない
@@ -921,7 +925,7 @@ fn angular_step_beyond_representable_raises_the_overflow_flag() {
     let mut b = RigidBody::new(Vec3Fix::ZERO, Fix128::ONE);
     b.angular_velocity = Vec3Fix::new(pow2(62), Fix128::ZERO, Fix128::ZERO);
     w.add_body(b);
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     assert!(!w.overflow_detected());
     assert_ne!(w.get_body(0).unwrap().rotation, QuatFix::IDENTITY);
 }
@@ -957,7 +961,7 @@ fn sphere_pair(r: i64, d: i64) -> (Fix128, Fix128) {
         RigidBody::new(Vec3Fix::from_int(d, 0, 0), Fix128::ONE),
         Fix128::from_int(r),
     );
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     (
         w.get_body(0).unwrap().position.x,
         w.get_body(1).unwrap().position.x,
@@ -1002,14 +1006,14 @@ fn sphere_radius_sum_beyond_2_pow_63_raises_the_overflow_flag() {
     let r = Fix128::from_raw(1i64 << 62, 0);
     w.add_body_with_radius(RigidBody::new(Vec3Fix::ZERO, Fix128::ONE), r);
     w.add_body_with_radius(RigidBody::new(Vec3Fix::from_int(1, 0, 0), Fix128::ONE), r);
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     assert!(w.overflow_detected());
     // 対照: 半径 2⁴⁰ (和は表せ、2 乗は範囲外) なら flag は立たず押し離される
     let mut w = zero_gravity_world();
     let r = Fix128::from_raw(1i64 << 40, 0);
     w.add_body_with_radius(RigidBody::new(Vec3Fix::ZERO, Fix128::ONE), r);
     w.add_body_with_radius(RigidBody::new(Vec3Fix::from_int(1, 0, 0), Fix128::ONE), r);
-    w.step(frame());
+    w.step(frame()).expect("nothing in this scene is refused");
     assert!(!w.overflow_detected());
     assert!(w.get_body(0).unwrap().position.x < Fix128::ZERO);
 }
@@ -1432,7 +1436,7 @@ fn grid_scene(offset: Vec3Fix) -> (Vec<(Vec3Fix, Vec3Fix)>, u64) {
     }
     let mut pairs = 0;
     for _ in 0..10 {
-        w.step(frame());
+        w.step(frame()).expect("nothing in this scene is refused");
         pairs += w.stage_work().broadphase_pairs;
     }
     let state = (0..64)
@@ -1598,7 +1602,7 @@ fn run_scene(scene: Scene, offset: Vec3Fix, backend: SolverBackend) -> (Vec<Body
         }
     };
     for _ in 0..60 {
-        w.step(frame());
+        w.step(frame()).expect("nothing in this scene is refused");
     }
     let state = (0..n)
         .map(|i| {
@@ -1816,7 +1820,7 @@ fn in_range_fingerprints() -> Vec<(u32, SolverBackend, u64)> {
             };
             let steps = if id == 6 { 4 } else { 60 };
             for _ in 0..steps {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
             }
             out.push((id, backend, fnv1a(&w.serialize_state())));
         }
@@ -1856,7 +1860,7 @@ fn in_range_scenes_are_bit_identical_to_the_previous_solver() {
     for id in 0..6 {
         let mut w = in_range_scene(id, SolverBackend::default());
         for _ in 0..60 {
-            w.step(frame());
+            w.step(frame()).expect("nothing in this scene is refused");
         }
         assert!(!w.overflow_detected(), "scene {id}");
     }

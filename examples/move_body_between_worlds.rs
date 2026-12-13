@@ -49,7 +49,9 @@ fn main() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..240 {
-        destination.step(dt);
+        destination
+            .step(dt)
+            .expect("nothing in this scene is refused");
     }
     let rest = destination.get_body(moved).expect("moved body").position;
     println!(

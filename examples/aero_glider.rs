@@ -112,7 +112,7 @@ fn main() {
     for _ in 0..(120 * 60) {
         let b = world.get_body_mut(idx).expect("body");
         wing.apply(b, Vec3Fix::ZERO, rho, dt).expect("rho >= 0");
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let b = world.get_body(idx).expect("body");
     let load = wing.load(b, Vec3Fix::ZERO, rho).expect("rho >= 0");

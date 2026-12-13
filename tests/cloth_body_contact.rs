@@ -302,7 +302,9 @@ fn a_dropped_ball_comes_to_rest_on_the_sheet_without_sinking_or_drifting() {
         let mut last = s.world.bodies[s.ball].position;
         for frame in 0..300 {
             speeds.lock().expect("probe").clear();
-            s.world.step(dt());
+            s.world
+                .step(dt())
+                .expect("nothing in this scene is refused");
             let c = s.world.bodies[s.ball].position;
             let moved = (c - last).length().to_f64();
             last = c;
@@ -370,7 +372,9 @@ fn a_ball_smaller_than_a_cell_is_held_by_its_faces() {
         cloth,
     );
     for _ in 0..180 {
-        s.world.step(dt());
+        s.world
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let c = s.world.bodies[s.ball].position;
     assert!(
@@ -409,7 +413,9 @@ fn a_ball_crossing_a_face_within_one_step_is_held_on_its_start_side() {
                 );
                 let mut checked = 0;
                 for frame in 0..90 {
-                    s.world.step(dt());
+                    s.world
+                        .step(dt())
+                        .expect("nothing in this scene is refused");
                     let b = &s.world.bodies[s.ball];
                     if over_footprint(b.position) {
                         checked += 1;
@@ -480,7 +486,9 @@ fn a_ball_on_an_incline_holds_below_tan_mu_and_slides_above_it() {
         );
         let x0 = s.world.bodies[s.ball].position.x.to_f64();
         for _ in 0..frames {
-            s.world.step(dt());
+            s.world
+                .step(dt())
+                .expect("nothing in this scene is refused");
         }
         let moved = s.world.bodies[s.ball].position.x.to_f64() - x0;
         let h = 1.0 / 60.0;
@@ -532,7 +540,9 @@ fn a_ball_over_the_sheets_boundary_is_caught_by_the_edge_and_rolls_off() {
     );
     let mut closest = f64::INFINITY;
     for _ in 0..90 {
-        s.world.step(dt());
+        s.world
+            .step(dt())
+            .expect("nothing in this scene is refused");
         let c = s.world.bodies[s.ball].position;
         if c.y.to_f64() > -reach {
             closest = closest.min(closest_face(&s.world, c));
@@ -583,7 +593,9 @@ fn ball_and_cloth_momentum_together_is_conserved_through_the_contact() {
         let p0 = ball_mass * -2.0;
         let mut worst = 0.0f64;
         for _ in 0..60 {
-            s.world.step(dt());
+            s.world
+                .step(dt())
+                .expect("nothing in this scene is refused");
             let cloth_py: f64 = particles(&s.world)
                 .iter()
                 .map(|(_, v)| v.y.to_f64() * particle_mass)

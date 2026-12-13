@@ -60,13 +60,15 @@ fn main() {
     match mode {
         "step" => {
             for _ in 0..frames {
-                world.step(dt);
+                world.step(dt).expect("nothing in this scene is refused");
             }
         }
         #[cfg(feature = "parallel")]
         "step_parallel" => {
             for _ in 0..frames {
-                world.step_parallel(dt);
+                world
+                    .step_parallel(dt)
+                    .expect("nothing in this scene is refused");
             }
         }
         #[cfg(not(feature = "parallel"))]

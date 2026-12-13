@@ -77,7 +77,8 @@ fn a_kinematic_ball_carries_the_sphere_it_reaches_during_the_step() {
         (SolverBackend::Tgs, Fix128::from_ratio(11, 4)),
     ] {
         let (mut w, k, s) = scene(backend, Fix128::ZERO, c);
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let (kb, sb) = (&w.bodies[k], &w.bodies[s]);
         assert_eq!(kb.position.x, Fix128::from_int(2), "{backend:?} target");
         let x = sb.position.x.to_f64();
@@ -103,7 +104,8 @@ fn with_restitution_it_leaves_at_one_plus_e_times_the_speed() {
     let mut compared = 0;
     for backend in BACKENDS {
         let (mut w, _, s) = scene(backend, Fix128::from_ratio(1, 2), Fix128::from_ratio(11, 4));
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let sb = &w.bodies[s];
         let x = sb.position.x.to_f64();
         let v = sb.velocity.x.to_f64();
@@ -176,7 +178,8 @@ fn a_turning_kinematic_field_lifts_the_sphere_by_the_lever_times_the_turn() {
                 .expect("a field without walls or with positive clearance"),
             )
             .expect("no body reads a walled collider beyond its clearance");
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
             let sb = &w.bodies[s];
             let (y, vy) = (sb.position.y.to_f64(), sb.velocity.y.to_f64());
             let bound = 2.0 * l * theta * theta;
@@ -253,7 +256,8 @@ fn a_turning_kinematic_field_meets_a_sphere_above_it_half_way_and_carries_it() {
             .expect("a field without walls or with positive clearance"),
         )
         .expect("no body reads a walled collider beyond its clearance");
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let sb = &w.bodies[s];
         let (x, y) = (sb.position.x.to_f64(), sb.position.y.to_f64());
         // sin and cos by their series (the platform libm is not allowed); the

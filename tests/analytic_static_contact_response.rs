@@ -153,7 +153,7 @@ fn world(
 fn step(w: &mut PhysicsWorld, seconds: f64) {
     let n = (seconds / DT).round() as usize;
     for _ in 0..n {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
 }
 
@@ -170,7 +170,7 @@ fn bounce_height(backend: SolverBackend, floor: Floor, e: f64, h: f64) -> f64 {
     let mut rising = false;
     let mut apex = f64::NEG_INFINITY;
     for _ in 0..(3.0 / DT) as usize {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let body = w.get_body(b).expect("ball");
         let (y, vy) = (body.position.y.to_f64(), body.velocity.y.to_f64());
         if vy > 0.0 {
@@ -299,7 +299,7 @@ fn a_sliding_box_stops_after_v0_squared_over_two_mu_g_under_tgs() {
             w.get_body_mut(b).expect("pad").velocity = v3(v0, 0.0, 0.0);
             let n = (1.75 / dt).round() as usize;
             for _ in 0..n {
-                w.step(fx(dt));
+                w.step(fx(dt)).expect("nothing in this scene is refused");
             }
             let body = w.get_body(b).expect("pad");
             let x = body.position.x.to_f64();
@@ -464,7 +464,7 @@ fn domino_rocking(backend: SolverBackend, floor: Floor, theta: f64) -> (f64, boo
     w.get_body_mut(b).expect("domino").set_rotation(q);
     let (mut max_tilt, mut crossings, mut rebound, mut start_sign) = (0.0f64, 0, 0.0f64, 0.0f64);
     for _ in 0..(2.0 / DT).round() as usize {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let up = w
             .get_body(b)
             .expect("domino")

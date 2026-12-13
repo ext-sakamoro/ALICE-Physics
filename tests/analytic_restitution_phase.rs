@@ -113,9 +113,11 @@ fn run(p: Pair, k: usize, path: Path) -> (f64, f64) {
     w.set_body_material(a, id);
     w.set_body_material(b, id);
     match path {
-        Path::Serial => w.step(fx(DT)),
+        Path::Serial => w.step(fx(DT)).expect("nothing in this scene is refused"),
         #[cfg(feature = "parallel")]
-        Path::Batched => w.step_parallel(fx(DT)),
+        Path::Batched => w
+            .step_parallel(fx(DT))
+            .expect("nothing in this scene is refused"),
     }
     (
         w.get_body(a).expect("a").velocity.x.to_f64(),

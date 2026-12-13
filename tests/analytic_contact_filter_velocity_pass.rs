@@ -72,9 +72,11 @@ fn paths() -> Vec<Path> {
 fn advance(w: &mut PhysicsWorld, path: Path, steps: usize) {
     for _ in 0..steps {
         match path {
-            Path::Serial => w.step(fx(DT)),
+            Path::Serial => w.step(fx(DT)).expect("nothing in this scene is refused"),
             #[cfg(feature = "parallel")]
-            Path::Batched => w.step_parallel(fx(DT)),
+            Path::Batched => w
+                .step_parallel(fx(DT))
+                .expect("nothing in this scene is refused"),
         }
     }
 }

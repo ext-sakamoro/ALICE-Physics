@@ -38,7 +38,7 @@ fn steps_until_asleep(dt: Fix128, max: usize) -> Option<usize> {
         Fix128::ONE,
     );
     for n in 1..=max {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         if w.is_sleeping(i) {
             return Some(n);
         }
@@ -77,12 +77,14 @@ fn a_sequence_of_mixed_steps_sleeps_when_their_sum_reaches_one_second() {
         Fix128::ONE,
     );
     for _ in 0..30 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     assert!(!w.is_sleeping(i), "0.5 s idle: awake");
     let mut fine = 0;
     while !w.is_sleeping(i) {
-        w.step(Fix128::from_ratio(1, 120));
+        w.step(Fix128::from_ratio(1, 120))
+            .expect("nothing in this scene is refused");
         fine += 1;
         assert!(fine <= 120, "never slept");
     }
@@ -97,10 +99,12 @@ fn a_sequence_of_mixed_steps_sleeps_when_their_sum_reaches_one_second() {
         Fix128::ONE,
     );
     for _ in 0..42 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     assert!(!w.is_sleeping(j), "0.7 s idle: awake");
-    w.step(Fix128::from_ratio(1, 2));
+    w.step(Fix128::from_ratio(1, 2))
+        .expect("nothing in this scene is refused");
     assert!(
         w.is_sleeping(j),
         "0.7 + 0.5 s: asleep (1 s reached within half a step)"
@@ -133,7 +137,7 @@ fn steps_until_asleep_with(dt: Fix128, time_to_sleep: Fix128, max: usize) -> Opt
         Fix128::ONE,
     );
     for n in 1..=max {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         if w.is_sleeping(i) {
             return Some(n);
         }
@@ -192,7 +196,8 @@ fn pinned_scene() -> PhysicsWorld {
         );
     }
     for _ in 0..400 {
-        w.step(Fix128::from_ratio(1, 30));
+        w.step(Fix128::from_ratio(1, 30))
+            .expect("nothing in this scene is refused");
     }
     w
 }
@@ -252,7 +257,8 @@ fn sleep_by_time_scene_has_its_pinned_sha256() {
 fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
     let mut w = pinned_scene();
     for _ in 0..30 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     let current = w.serialize_state();
     assert_eq!(

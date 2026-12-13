@@ -26,6 +26,7 @@ use alice_physics_core::gpu_bridge::{DiffFixture, GpuDivergence, GpuSolverBridge
 use alice_physics_core::joint::Joint;
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::solver::{ContactConstraint, PhysicsConfig, PhysicsWorld, RigidBody};
+use alice_physics_core::world_participant::StepError;
 
 /// A bridge that solves the contacts it is sent with the linear law: per
 /// constraint with positive depth, the accumulated multiplier grows to the
@@ -207,6 +208,9 @@ fn a_bridge_reporting_another_identifier_is_refused_and_nothing_runs() {
     let err = world
         .step_with_bridge(&mut bridge, Fix128::from_ratio(1, 60))
         .expect_err("another identifier is refused");
+    let StepError::BridgeMismatch(err) = err else {
+        panic!("refused as a bridge mismatch, got {err:?}")
+    };
     assert_eq!(err.bridge, "step_with_bridge");
     assert_eq!(err.peer, "gpu-solver-bridge");
     assert_eq!(err.found, [0x5a; 32]);

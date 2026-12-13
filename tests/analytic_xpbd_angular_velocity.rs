@@ -79,7 +79,7 @@ fn run(inv_inertia: Vec3Fix, label: &str) {
                 .collect();
             let w0 = omegas();
             for frame in 1..=FRAMES {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
                 for (k, &i) in ids.iter().enumerate() {
                     assert_eq!(
                         w.bodies[i].angular_velocity, w0[k],

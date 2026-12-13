@@ -92,7 +92,7 @@ fn two_balls_stacked_at_rest_stay_at_rest() {
             let start = energy(&w);
             let (mut up, mut gained) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
             for _ in 0..(3.0 / step.to_f64()).ceil() as usize {
-                w.step(step);
+                w.step(step).expect("nothing in this scene is refused");
                 for &i in &ids {
                     up = up.max(w.bodies[i].velocity.y.to_f64());
                 }
@@ -165,7 +165,8 @@ fn a_newtons_cradle_passes_the_impact_through_contacts_at_rest() {
                 })
                 .collect();
             for _ in 0..60 {
-                w.step(Fix128::from_ratio(1, 60));
+                w.step(Fix128::from_ratio(1, 60))
+                    .expect("nothing in this scene is refused");
             }
             let got: Vec<f64> = ids
                 .iter()

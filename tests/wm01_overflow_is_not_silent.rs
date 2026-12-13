@@ -98,7 +98,9 @@ fn washing_world() -> PhysicsWorld {
 fn this_scene_actually_washes_to_rest() {
     let mut world = washing_world();
     let v0 = world.bodies[0].velocity.y;
-    world.step(washing_dt());
+    world
+        .step(washing_dt())
+        .expect("nothing in this scene is refused");
     let p = world.bodies[0].position.y;
     let v = world.bodies[0].velocity.y;
     assert!(
@@ -116,7 +118,9 @@ fn washing_step_is_reported_as_undecided() {
         !world.overflow_detected(),
         "前提: step 前は overflow flag が立っていない"
     );
-    world.step(washing_dt());
+    world
+        .step(washing_dt())
+        .expect("nothing in this scene is refused");
     assert!(
         world.overflow_detected(),
         "洗浄が起きた step で overflow flag が立っていない — \
@@ -137,7 +141,7 @@ fn a_healthy_scene_does_not_set_the_flag() {
     body.velocity = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO);
     world.add_body(body);
     for _ in 0..64 {
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         !world.overflow_detected(),
@@ -157,10 +161,14 @@ fn a_healthy_scene_does_not_set_the_flag() {
 #[test]
 fn the_flag_is_sticky_across_steps() {
     let mut world = washing_world();
-    world.step(washing_dt());
+    world
+        .step(washing_dt())
+        .expect("nothing in this scene is refused");
     assert!(world.overflow_detected());
     for _ in 0..8 {
-        world.step(washing_dt());
+        world
+            .step(washing_dt())
+            .expect("nothing in this scene is refused");
     }
     assert!(
         world.overflow_detected(),

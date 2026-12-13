@@ -94,9 +94,13 @@ fn entries() -> Vec<(SolverBackend, Entry)> {
 
 fn advance(w: &mut PhysicsWorld, e: Entry) {
     match e {
-        Entry::Step => w.step(fx(FRAME_DT)),
+        Entry::Step => w
+            .step(fx(FRAME_DT))
+            .expect("nothing in this scene is refused"),
         #[cfg(feature = "parallel")]
-        Entry::StepParallel => w.step_parallel(fx(FRAME_DT)),
+        Entry::StepParallel => w
+            .step_parallel(fx(FRAME_DT))
+            .expect("nothing in this scene is refused"),
     }
 }
 

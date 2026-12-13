@@ -38,7 +38,7 @@ fn main() {
 
     for _ in 0..300 {
         vehicle.update(&mut world.bodies[car], dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let c_ref = mass * g / (4.0 * k);
     let y_ref = 0.2 + radius + rest * (1.0 - c_ref);
@@ -106,7 +106,7 @@ fn main() {
     ));
     for _ in 0..300 {
         stock.update(&mut world.bodies[car], dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let y = world.bodies[car].position.y.to_f64();
     println!(

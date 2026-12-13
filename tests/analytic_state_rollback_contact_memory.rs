@@ -175,7 +175,7 @@ fn path(ledge: Ledge, backend: SolverBackend, body: Body) -> Vec<(f64, f64)> {
     let (mut w, ball) = scene(ledge, backend, body);
     (0..STEPS)
         .map(|_| {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let p = w.bodies[ball].position;
             (p.x.to_f64(), p.y.to_f64())
         })
@@ -202,22 +202,24 @@ fn replay(
 ) -> (Vec<Motion>, Vec<Motion>) {
     let (mut straight, _) = scene(ledge, backend, body);
     for _ in 0..save + REPLAY {
-        straight.step(dt());
+        straight
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let (mut w, _) = scene(ledge, backend, body);
     for _ in 0..save {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let blob = w.serialize_state();
     for _ in save..restore {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         w.deserialize_state(&blob),
         "{ledge:?} {backend:?} {body:?}: the state was refused"
     );
     for _ in 0..REPLAY {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     (motion(&straight), motion(&w))
 }
@@ -290,7 +292,7 @@ fn a_state_with_step_memory_of_another_world_is_refused_unchanged() {
     let (save, _) = on_then_off(ledge, backend, body);
     let (mut w, _) = scene(ledge, backend, body);
     for _ in 0..save {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let blob = w.serialize_state();
     let len = blob.len();
@@ -348,13 +350,13 @@ fn replay_after_write(
     let run = |restore: bool| {
         let (mut w, ball) = scene(ledge, backend, body);
         for _ in 0..save {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         write(&mut w, ball);
         let blob = w.serialize_state();
         if restore {
             for _ in 0..3 {
-                w.step(dt());
+                w.step(dt()).expect("nothing in this scene is refused");
             }
             assert!(
                 w.deserialize_state(&blob),
@@ -362,7 +364,7 @@ fn replay_after_write(
             );
         }
         for _ in 0..REPLAY {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         motion(&w)
     };

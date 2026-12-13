@@ -97,7 +97,8 @@ fn main() {
     );
 
     for _ in 0..240 {
-        w.step(Fix128::from_f64(DT));
+        w.step(Fix128::from_f64(DT))
+            .expect("nothing in this scene is refused");
     }
     for (k, &b) in bodies.iter().enumerate() {
         let at = w.bodies[b].position;

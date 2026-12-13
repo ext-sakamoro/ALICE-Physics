@@ -58,7 +58,7 @@ fn stack(masses: &[f64]) -> PhysicsWorld {
 
 fn settle(w: &mut PhysicsWorld, steps: usize) {
     for _ in 0..steps {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
 }
 
@@ -200,7 +200,7 @@ fn no_contacts_no_forces_and_immovable_pairs_are_left_out() {
         RigidBody::new_dynamic(v3(0.0, 0.0, 0.0), Fix128::ONE),
         fx(0.5),
     );
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(w.contact_forces(dt()).is_empty());
     assert!(w.contact_arrows(dt()).is_empty());
     assert!(w.contact_friction_arrows(dt()).is_empty());
@@ -210,7 +210,7 @@ fn no_contacts_no_forces_and_immovable_pairs_are_left_out() {
     let mut w = PhysicsWorld::new(SolverConfig::default());
     w.add_body_with_radius(RigidBody::new_static(v3(0.0, 0.0, 0.0)), fx(0.5));
     w.add_body_with_radius(RigidBody::new_static(v3(0.4, 0.0, 0.0)), fx(0.5));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(
         w.contact_forces(dt()).is_empty(),
         "no force between immovable bodies"

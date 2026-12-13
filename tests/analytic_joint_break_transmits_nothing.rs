@@ -64,8 +64,10 @@ fn a_joint_breaking_in_its_first_substep_leaves_the_frame_as_if_it_was_never_the
     }
     let mut compared = 0;
     for frame in 0..10 {
-        with.step(dt());
-        without.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
+        without
+            .step(dt())
+            .expect("nothing in this scene is refused");
         assert!(
             with.joints.is_empty(),
             "frame {frame}: the joint did not break"
@@ -91,7 +93,7 @@ fn a_joint_overloaded_by_a_kick_transmits_nothing_in_the_substep_it_breaks() {
     ball.break_force = Some(Fix128::from_int(100));
     let mut with = two_bodies(at, Some(Joint::Ball(ball)));
     for _ in 0..30 {
-        with.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(
         with.joints.len(),
@@ -105,8 +107,10 @@ fn a_joint_overloaded_by_a_kick_transmits_nothing_in_the_substep_it_breaks() {
     without.bodies[1] = with.bodies[1];
     let mut compared = 0;
     for frame in 0..5 {
-        with.step(dt());
-        without.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
+        without
+            .step(dt())
+            .expect("nothing in this scene is refused");
         assert!(
             with.joints.is_empty(),
             "frame {frame}: the kick did not break the joint"
@@ -137,7 +141,7 @@ fn a_joint_below_its_break_force_is_bit_identical_to_one_without() {
     };
     let mut tight = mk(Some(Fix128::from_int(40)));
     for _ in 0..300 {
-        tight.step(dt());
+        tight.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         tight.joints.is_empty(),
@@ -147,8 +151,10 @@ fn a_joint_below_its_break_force_is_bit_identical_to_one_without() {
     let mut plain = mk(None);
     let mut compared = 0;
     for frame in 0..300 {
-        breakable.step(dt());
-        plain.step(dt());
+        breakable
+            .step(dt())
+            .expect("nothing in this scene is refused");
+        plain.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             breakable.joints.len(),
             1,

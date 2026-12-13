@@ -52,7 +52,9 @@ fn main() -> std::io::Result<()> {
         Fix128::from_ratio(5, 2),
     ));
     for _ in 0..30 {
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
 
     let q = QuatFix::IDENTITY;

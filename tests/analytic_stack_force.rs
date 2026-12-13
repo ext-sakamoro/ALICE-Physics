@@ -45,7 +45,7 @@ fn stack(substeps: usize, iterations: usize) -> (f64, f64, f64) {
     w.add_body_with_radius(RigidBody::new_dynamic(v3(0.0, 2.0, 0.0), fx(3.0)), fx(0.5));
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..40 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let mut f: Vec<(f64, f64)> = w
         .contact_forces(dt)
@@ -115,7 +115,8 @@ fn elastic_hit(iterations: usize) -> (f64, f64) {
     w.set_body_material(lower, m);
     w.set_body_material(upper, m);
     w.get_body_mut(upper).expect("upper").velocity = v3(0.0, -3.0, 0.0);
-    w.step(Fix128::from_ratio(1, 240));
+    w.step(Fix128::from_ratio(1, 240))
+        .expect("nothing in this scene is refused");
     (
         w.get_body(lower).expect("lower").velocity.y.to_f64(),
         w.get_body(upper).expect("upper").velocity.y.to_f64(),

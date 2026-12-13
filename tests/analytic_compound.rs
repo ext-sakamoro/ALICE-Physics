@@ -688,7 +688,8 @@ fn a_compound_collides_as_its_children_not_as_its_hull() {
         !w.colliders_overlap(body, gap),
         "the gap is not part of the compound"
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_eq!(
         arr(w.get_body(gap).expect("probe").position),
         [0.0, 0.0, 0.0]
@@ -706,7 +707,8 @@ fn a_compound_collides_as_its_children_not_as_its_hull() {
         .add_shaped_body(&probe, fx(1.0), v3(3.5, 0.0, 0.0))
         .expect("valid");
     assert!(w.colliders_overlap(body, probe_body));
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let p = arr(w.get_body(probe_body).expect("probe").position);
     assert!(
         (p[0] - 2.0).abs() < 1e-6,
@@ -750,7 +752,8 @@ fn both_children_hold_a_probe_between_them() {
             v3(4.0, 0.0, 0.0),
         )
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let p = arr(w.get_body(probe).expect("probe").position);
     let v = w.get_body(probe).expect("probe").velocity.length().to_f64();
     assert!(

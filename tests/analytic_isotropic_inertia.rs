@@ -226,7 +226,7 @@ fn motion(w: &PhysicsWorld) -> Vec<[Vec3Fix; 3]> {
 fn run_two_balls(backend: SolverBackend, qa: QuatFix, qb: QuatFix) -> Vec<[Vec3Fix; 3]> {
     let mut w = two_ball_world(backend, v3(c(), c(), c()), qa, qb);
     for _ in 0..90 {
-        w.step(fr(1, 60));
+        w.step(fr(1, 60)).expect("nothing in this scene is refused");
     }
     motion(&w)
 }
@@ -328,9 +328,10 @@ fn anisotropic_hash(backend: SolverBackend, parallel: bool) -> String {
         w.bodies[1].add_torque(tau(), fr(1, 60));
         if parallel {
             #[cfg(feature = "parallel")]
-            w.step_parallel(fr(1, 60));
+            w.step_parallel(fr(1, 60))
+                .expect("nothing in this scene is refused");
         } else {
-            w.step(fr(1, 60));
+            w.step(fr(1, 60)).expect("nothing in this scene is refused");
         }
     }
     hash_world(&w)

@@ -168,7 +168,7 @@ fn add_force_delta_v_is_f_dt_over_m_and_one_frame_moves_v_dt() {
     assert_eq!(body.velocity, v3(r(1, 32), Fix128::ZERO, Fix128::ZERO));
     assert_eq!(body.position, Vec3Fix::ZERO, "add_force must not teleport");
 
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let body = world.get_body(idx).expect("still present");
     assert_eq!(body.position, v3(r(1, 2048), Fix128::ZERO, Fix128::ZERO));
     assert_eq!(body.velocity.x, damped(r(1, 32)));
@@ -269,7 +269,7 @@ fn set_rotation_and_set_angular_velocity_round_trip() {
         .get_body_mut(idx)
         .expect("present")
         .set_angular_velocity(Vec3Fix::ZERO);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[idx].rotation, yaw_180);
     assert_eq!(world.bodies[idx].angular_velocity, Vec3Fix::ZERO);
 }
@@ -284,7 +284,7 @@ fn with_velocity_moves_v_dt_per_frame_under_default_config() {
         RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE)
             .with_velocity(Vec3Fix::from_int(512, 0, 0)),
     );
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let body = &world.bodies[idx];
     assert_eq!(body.position.x, Fix128::from_int(8));
     assert_eq!(body.position.y, free_fall_one_frame(1));
@@ -306,7 +306,7 @@ fn with_gravity_scale_scales_free_fall_and_zero_rests() {
             )
         })
         .collect();
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     for (scale, idx) in ids.iter().enumerate() {
         let body = &world.bodies[*idx];
         let expect = free_fall_one_frame(i64::try_from(scale).expect("tiny"));
@@ -331,7 +331,7 @@ fn with_rotation_sets_rotation_and_prev_rotation() {
 
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     let idx = world.add_body(body);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[idx].rotation, yaw_180);
 }
 
@@ -366,7 +366,7 @@ fn with_angular_damping_rate_scales_frame_end_angular_velocity() {
             idx
         })
         .collect();
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let w = |k: usize| world.bodies[ids[k]].angular_velocity.y.to_f64();
     let h = dt().to_f64();
     let (want1, want2) = ((-3.0 * h).exp(), (-6.0 * h).exp());
@@ -518,21 +518,21 @@ fn wake_body_after_sleep_restores_active_body_count() {
     let mut world = PhysicsWorld::new(weightless());
     let idx = world.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
     for _ in 0..frames - 1 {
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         !world.is_sleeping(idx),
         "awake one idle step before the rule"
     );
     assert_eq!(world.active_body_count(), 1);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert!(world.is_sleeping(idx), "asleep at the step the rule names");
     assert_eq!(world.active_body_count(), 0);
 
     world.wake_body(idx);
     assert!(!world.is_sleeping(idx));
     assert_eq!(world.active_body_count(), 1);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert!(!world.is_sleeping(idx), "wake resets the idle time to 0");
     assert_eq!(world.active_body_count(), 1);
 }
@@ -553,7 +553,7 @@ fn static_body_leaves_active_body_count_after_the_first_step() {
         2,
         "nothing has been classified yet"
     );
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.active_body_count(), 1);
 }
 
@@ -572,7 +572,7 @@ fn static_body_leaves_active_body_count_after_the_first_step() {
 fn drain_contact_events_returns_the_begin_event_once_then_the_end_event() {
     let mut world = PhysicsWorld::new(weightless());
     let (a, b) = overlapping_pair(&mut world);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let (xa, xb) = separated_x();
     assert_eq!(world.bodies[a].position.x, xa);
     assert_eq!(world.bodies[b].position.x, xb);
@@ -598,7 +598,7 @@ fn drain_contact_events_returns_the_begin_event_once_then_the_end_event() {
     assert!(world.drain_contact_events().is_empty(), "second drain");
     assert!(world.contact_events().is_empty());
 
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let events = world.drain_contact_events();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].event_type, ContactEventType::End);
@@ -629,7 +629,7 @@ fn with_sensor_reports_trigger_events_enter_once_then_exit() {
         RigidBody::new_dynamic(Vec3Fix::from_int(3, 0, 0), Fix128::ONE),
         radius,
     );
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[zone].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[visitor].position, Vec3Fix::from_int(3, 0, 0));
     assert_eq!(
@@ -657,7 +657,7 @@ fn with_sensor_reports_trigger_events_enter_once_then_exit() {
     assert!(world.drain_trigger_events().is_empty(), "second drain");
     assert!(world.trigger_events().is_empty());
 
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert!(
         world.trigger_events().is_empty(),
         "persisting overlap is silent"
@@ -667,7 +667,7 @@ fn with_sensor_reports_trigger_events_enter_once_then_exit() {
         .get_body_mut(visitor)
         .expect("present")
         .set_position(Vec3Fix::from_int(10, 0, 0));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let exits = world.drain_trigger_events();
     assert_eq!(exits.len(), 1);
     assert!(!exits[0].entered, "leaving the zone is an exit event");
@@ -690,7 +690,7 @@ fn set_body_filter_prevents_the_contact() {
         let (a, b) = overlapping_pair(&mut world);
         world.set_body_filter(a, filter_a);
         world.set_body_filter(b, filter_b);
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(world.bodies[a].position, Vec3Fix::ZERO, "{name}");
         assert_eq!(
             world.bodies[b].position,
@@ -719,7 +719,7 @@ fn add_pre_solve_hook_veto_freezes_the_pair_and_clear_restores_it() {
         counter.fetch_add(1, Ordering::SeqCst);
         false
     }));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[a].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[b].position, Vec3Fix::from_int(3, 0, 0));
     assert_eq!(calls.load(Ordering::SeqCst), per_frame_when_frozen);
@@ -730,7 +730,7 @@ fn add_pre_solve_hook_veto_freezes_the_pair_and_clear_restores_it() {
     );
 
     world.clear_pre_solve_hooks();
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let (xa, xb) = separated_x();
     assert_eq!(world.bodies[a].position.x, xa);
     assert_eq!(world.bodies[b].position.x, xb);
@@ -748,7 +748,7 @@ fn add_pre_solve_hook_veto_freezes_the_pair_and_clear_restores_it() {
         counter.fetch_add(1, Ordering::SeqCst);
         true
     }));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[a].position.x, xa);
     assert_eq!(world.bodies[b].position.x, xb);
     assert_eq!(
@@ -781,7 +781,7 @@ fn add_contact_modifier_halves_or_vetoes_and_clear_restores() {
         halve_depth: true,
         approve: true,
     }));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     // The normal from the centres' difference is unit to its rounding
     // (`-1 + 2⁻⁶⁴` here), so the push along it is exact to a few `2⁻⁶⁴`.
     let ulps = |x: Fix128, want: Fix128| (x - want).abs() <= Fix128::from_raw(0, 4);
@@ -812,7 +812,7 @@ fn add_contact_modifier_halves_or_vetoes_and_clear_restores() {
         RigidBody::new_dynamic(Vec3Fix::from_int(3, 20, 0), Fix128::ONE),
         radius,
     );
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[c].position.x, xa);
     assert_eq!(world.bodies[d].position.x, xb);
     assert_eq!(
@@ -829,7 +829,7 @@ fn add_contact_modifier_halves_or_vetoes_and_clear_restores() {
         halve_depth: false,
         approve: false,
     }));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[a].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[b].position, Vec3Fix::from_int(3, 0, 0));
     assert_eq!(
@@ -850,13 +850,13 @@ fn set_body_collision_radius_enables_contact_and_clear_disables_it() {
         Vec3Fix::from_int(3, 0, 0),
         Fix128::ONE,
     ));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[a].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[b].position, Vec3Fix::from_int(3, 0, 0));
 
     world.set_body_collision_radius(a, Fix128::from_int(2));
     world.set_body_collision_radius(b, Fix128::from_int(2));
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let (xa, xb) = separated_x();
     assert_eq!(world.bodies[a].position.x, xa);
     assert_eq!(world.bodies[b].position.x, xb);
@@ -864,7 +864,7 @@ fn set_body_collision_radius_enables_contact_and_clear_disables_it() {
     let mut world = PhysicsWorld::new(weightless());
     let (a, b) = overlapping_pair(&mut world);
     world.clear_body_collision_radius(b);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[a].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[b].position, Vec3Fix::from_int(3, 0, 0));
     assert!(world.contact_events().is_empty());
@@ -910,20 +910,24 @@ fn add_force_field_accelerates_and_remove_force_field_stops_it() {
     let mut coasting = PhysicsWorld::new(weightless_undamped());
     let idx = coasting.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::from_int(2)));
     let wind = coasting.add_force_field(field.clone());
-    coasting.step(dt());
+    coasting
+        .step(dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(coasting.bodies[idx].position.x, r(1, 1024));
     assert_eq!(coasting.bodies[idx].velocity.x, r(1, 16));
     assert!(coasting.remove_force_field(wind).is_some());
     assert!(coasting.remove_force_field(wind).is_none(), "removed twice");
-    coasting.step(dt());
+    coasting
+        .step(dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(coasting.bodies[idx].position.x, r(2, 1024));
     assert_eq!(coasting.bodies[idx].velocity.x, r(1, 16));
 
     let mut pushed = PhysicsWorld::new(weightless_undamped());
     let idx = pushed.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::from_int(2)));
     pushed.add_force_field(field);
-    pushed.step(dt());
-    pushed.step(dt());
+    pushed.step(dt()).expect("nothing in this scene is refused");
+    pushed.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(pushed.bodies[idx].position.x, r(3, 1024));
     assert_eq!(pushed.bodies[idx].velocity.x, r(2, 16));
 }
@@ -954,7 +958,7 @@ fn add_sdf_collider_pushes_the_start_overlap_out_without_velocity() {
         if set_radius {
             world.set_sdf_collision_radius(radius);
         }
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             world.bodies[ball].position.y,
             radius,
@@ -981,7 +985,7 @@ fn remove_sdf_collider_and_zero_radius_leave_the_body_in_place() {
     assert!(world.remove_sdf_collider(floor).is_some());
     assert!(world.remove_sdf_collider(floor).is_none(), "removed twice");
     assert!(world.remove_sdf_collider(usize::MAX).is_none());
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[ball].position, start);
 
     let mut world = PhysicsWorld::new(weightless());
@@ -990,7 +994,7 @@ fn remove_sdf_collider_and_zero_radius_leave_the_body_in_place() {
         .add_sdf_collider(plane_floor())
         .expect("no body reads a walled collider beyond its clearance");
     world.set_sdf_collision_radius(Fix128::ZERO);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(world.bodies[ball].position, start);
 }
 
@@ -1124,11 +1128,13 @@ fn num_batches_counts_the_colours_in_serial_order() {
 fn step_with_zero_or_negative_dt_changes_nothing() {
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     overlapping_pair(&mut world);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let before = world.serialize_state();
-    world.step(Fix128::ZERO);
+    world
+        .step(Fix128::ZERO)
+        .expect("nothing in this scene is refused");
     assert_eq!(world.serialize_state(), before, "dt = 0");
-    world.step(-dt());
+    world.step(-dt()).expect("nothing in this scene is refused");
     assert_eq!(world.serialize_state(), before, "dt < 0");
 }
 
@@ -1146,7 +1152,7 @@ fn out_of_range_body_setters_are_ignored() {
             world.set_body_filter(99, CollisionFilter::NONE);
             world.set_body_material(99, 1);
         }
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         world.serialize_state()
     };
     assert_eq!(build(true), build(false));
@@ -1166,7 +1172,7 @@ fn out_of_range_body_setters_are_ignored() {
 fn wake_body_out_of_range_is_ignored() {
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     overlapping_pair(&mut world);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     let before = world.serialize_state();
     let result = catch_unwind(AssertUnwindSafe(|| world.wake_body(99)));
     assert!(result.is_ok(), "wake_body(99) must not panic");
@@ -1191,10 +1197,12 @@ fn huge_force_overflows_the_integrator_and_sets_the_sticky_flag() {
         .add_force(huge, Fix128::ONE);
     assert_eq!(world.bodies[idx].velocity, huge);
     assert!(!world.overflow_detected());
-    world.step(Fix128::from_int(32));
+    world
+        .step(Fix128::from_int(32))
+        .expect("nothing in this scene is refused");
     assert!(world.overflow_detected(), "2^62 * 4 s is out of range");
     assert_eq!(world.bodies[idx].position, Vec3Fix::ZERO);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert!(world.overflow_detected(), "sticky");
 
     let mut world = PhysicsWorld::new(weightless());
@@ -1203,7 +1211,7 @@ fn huge_force_overflows_the_integrator_and_sets_the_sticky_flag() {
         .get_body_mut(idx)
         .expect("present")
         .add_force(huge, Fix128::ONE);
-    world.step(dt());
+    world.step(dt()).expect("nothing in this scene is refused");
     assert!(!world.overflow_detected());
     assert_eq!(world.bodies[idx].position.x, Fix128::from_int(1 << 56));
 }
@@ -1336,7 +1344,7 @@ mod bridge {
         let mut world = PhysicsWorld::new(PhysicsConfig::default());
         let s = sphere_touching_a_floor(&mut world);
         for _ in 0..240 {
-            world.step(dt());
+            world.step(dt()).expect("nothing in this scene is refused");
         }
         let alpha = alice_physics_core::material::DEFAULT_CONTACT_COMPLIANCE;
         assert_eq!(
@@ -1424,7 +1432,7 @@ mod bridge {
             })))
             .expect("the bridge computes under this build's semantics");
         assert!(world.gpu_solver_bridge_installed());
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(dispatches.load(Ordering::SeqCst), per_frame());
         let k = Fix128::from_int(substeps());
         assert_eq!(
@@ -1448,7 +1456,7 @@ mod bridge {
                 .expect("the bridge computes under this build's semantics");
         }
 
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             dispatches.load(Ordering::SeqCst),
             per_frame(),

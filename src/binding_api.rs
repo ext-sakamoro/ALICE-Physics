@@ -975,8 +975,8 @@ mod tests {
         }));
         let dt = Fix128::from_ratio(1, 120);
         for _ in 0..60 {
-            a.step(dt);
-            b.step(dt);
+            a.step(dt).expect("nothing in this scene is refused");
+            b.step(dt).expect("nothing in this scene is refused");
         }
         for i in [pulled, other] {
             assert_eq!(a.bodies[i].position, b.bodies[i].position, "body {i}");
@@ -1029,7 +1029,7 @@ mod tests {
             let f = magnet_force_at(&w, 1, vf(x, y, 0.0), radius, mass).unwrap();
             assert!(f.length_squared() > Fix128::ZERO, "pull at ({x}, {y})");
             let expected = f * w.bodies[body].inv_mass * dt;
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
             assert_eq!(
                 w.bodies[body].velocity,
                 expected,
@@ -1156,7 +1156,7 @@ mod tests {
             }
             let dt = Fix128::from_ratio(1, 120);
             for _ in 0..120 {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
             }
             w
         };
@@ -1216,7 +1216,7 @@ mod tests {
         }
         let dt = Fix128::from_ratio(1, 120);
         for _ in 0..900 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         assert!(
             w.is_sleeping(b),
@@ -1237,7 +1237,7 @@ mod tests {
             assert!(set_body_material(&mut w, b, 1));
         }
         for _ in 0..120 {
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         (w, b)
     }
@@ -1277,7 +1277,8 @@ mod tests {
         .unwrap();
         assert!(set_body_material(&mut w, b, 1));
         for _ in 0..900 {
-            w.step(Fix128::from_ratio(1, 120));
+            w.step(Fix128::from_ratio(1, 120))
+                .expect("nothing in this scene is refused");
         }
         assert!(w.is_sleeping(b));
         assert!(set_body_material(&mut w, b, 1));
@@ -1464,7 +1465,8 @@ mod tests {
     fn observation_is_the_rust_observation_in_f64() {
         let mut w = scene();
         w.bodies[1].velocity = vf(1.0, 2.0, 3.0);
-        w.step(Fix128::from_f64(1.0 / 60.0));
+        w.step(Fix128::from_f64(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         let o = observe_body(&w, 1).unwrap();
         let r = w.observe_body(1).unwrap();
         assert_eq!(o.body_index, 1);
@@ -1714,7 +1716,8 @@ mod tests {
         let q = w.bodies[0].rotation;
         // the engine's own setter contract: the previous orientation is the new one too
         assert_eq!(w.bodies[0].prev_rotation, q);
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let b = &w.bodies[0];
         assert_eq!(b.angular_velocity, Vec3Fix::ZERO);
         assert!(
@@ -1738,7 +1741,8 @@ mod tests {
             core::f64::consts::PI
         ));
         for _ in 0..60 {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         let b = &w.bodies[0];
         let q = b.rotation;

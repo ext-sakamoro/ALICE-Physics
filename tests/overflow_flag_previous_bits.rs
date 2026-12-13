@@ -50,7 +50,8 @@ fn sleep(w: &mut PhysicsWorld, i: usize) {
 
 fn step(w: &mut PhysicsWorld, n: usize) {
     for _ in 0..n {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
 }
 

@@ -38,7 +38,7 @@ fn reset_world_then_same_initial_state_two_runs_bit_identical() {
         world.add_body(body);
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..120 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         world.serialize_state()
     }
@@ -74,7 +74,7 @@ fn loose_sleep_config() -> SleepConfig {
 fn step_n(world: &mut PhysicsWorld, n: usize) {
     let dt = Fix128::from_ratio(1, 64);
     for _ in 0..n {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 }
 
@@ -317,7 +317,7 @@ fn rollback_then_replaying_a_body_removal_remaps_joints_bit_exact() {
     // snapshot 地点まで進める (この時点の population = 4 body + joint(2,3))
     let mut direct = four_body_with_joint();
     for _ in 0..10 {
-        direct.step(dt);
+        direct.step(dt).expect("nothing in this scene is refused");
     }
     let snapshot = direct.serialize_state();
 
@@ -330,7 +330,7 @@ fn rollback_then_replaying_a_body_removal_remaps_joints_bit_exact() {
         "remove_body で joint が消えてはいけない"
     );
     for _ in 0..7 {
-        direct.step(dt);
+        direct.step(dt).expect("nothing in this scene is refused");
     }
     let direct_final = direct.serialize_state();
 
@@ -341,7 +341,7 @@ fn rollback_then_replaying_a_body_removal_remaps_joints_bit_exact() {
     replayed.remove_body(0);
     assert_eq!(replayed.joint_count(), 1);
     for _ in 0..7 {
-        replayed.step(dt);
+        replayed.step(dt).expect("nothing in this scene is refused");
     }
     let replayed_final = replayed.serialize_state();
 

@@ -25,7 +25,9 @@ fn bench_physics_step(c: &mut Criterion) {
             ));
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..60 {
-                world.step(black_box(dt));
+                world
+                    .step(black_box(dt))
+                    .expect("nothing in this scene is refused");
             }
             world.bodies[0].position
         });
@@ -43,7 +45,9 @@ fn bench_physics_step(c: &mut Criterion) {
             }
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..60 {
-                world.step(black_box(dt));
+                world
+                    .step(black_box(dt))
+                    .expect("nothing in this scene is refused");
             }
             world.bodies[0].position
         });
@@ -77,7 +81,9 @@ fn bench_physics_step(c: &mut Criterion) {
                 world
             },
             |mut world| {
-                world.step(black_box(Fix128::from_ratio(1, 60)));
+                world
+                    .step(black_box(Fix128::from_ratio(1, 60)))
+                    .expect("nothing in this scene is refused");
                 world.bodies[0].position
             },
             criterion::BatchSize::LargeInput,
@@ -92,7 +98,9 @@ fn bench_physics_step(c: &mut Criterion) {
         b.iter_batched(
             thousand_overlapping_spheres,
             |mut world| {
-                world.step_parallel(black_box(Fix128::from_ratio(1, 60)));
+                world
+                    .step_parallel(black_box(Fix128::from_ratio(1, 60)))
+                    .expect("nothing in this scene is refused");
                 world.bodies[0].position
             },
             criterion::BatchSize::LargeInput,

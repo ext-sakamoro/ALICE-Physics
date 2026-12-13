@@ -60,8 +60,8 @@ fn a_locked_position_axis_stays_exact_and_the_free_axes_follow_the_twin() {
             Vec3Fix::ZERO,
         ));
         for _ in 0..90 {
-            locked.step(dt());
-            twin.step(dt());
+            locked.step(dt()).expect("nothing in this scene is refused");
+            twin.step(dt()).expect("nothing in this scene is refused");
             let (p, q) = (&locked.bodies[a], &twin.bodies[b]);
             assert_eq!(p.position.z, i(3), "{backend:?}");
             assert_eq!(p.velocity.z, Fix128::ZERO, "{backend:?}");
@@ -87,8 +87,8 @@ fn locked_rotation_axes_leave_a_turn_about_the_free_axis() {
             Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, i(3)),
         ));
         for _ in 0..90 {
-            locked.step(dt());
-            twin.step(dt());
+            locked.step(dt()).expect("nothing in this scene is refused");
+            twin.step(dt()).expect("nothing in this scene is refused");
             let (p, q) = (&locked.bodies[a], &twin.bodies[b]);
             assert_eq!(
                 (p.rotation.x, p.rotation.y),
@@ -112,7 +112,7 @@ fn locked_rotation_axes_leave_a_turn_about_the_free_axis() {
         let start = all.bodies[c].rotation;
         all.set_body_axis_lock(c, AxisLock::ANGULAR);
         for _ in 0..60 {
-            all.step(dt());
+            all.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(all.bodies[c].rotation, start, "{backend:?}");
             assert_eq!(all.bodies[c].angular_velocity, Vec3Fix::ZERO);
         }
@@ -137,7 +137,7 @@ fn contacts_and_joints_do_not_move_a_locked_axis() {
             r,
         );
         for _ in 0..120 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(
                 w.bodies[shelf].position,
                 Vec3Fix::new(Fix128::ZERO, i(2), Fix128::ZERO)
@@ -165,7 +165,7 @@ fn contacts_and_joints_do_not_move_a_locked_axis() {
             Vec3Fix::ZERO,
         )));
         for _ in 0..60 {
-            j.step(dt());
+            j.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(j.bodies[bob].position.x, Fix128::ZERO, "{backend:?}");
             assert_eq!(j.bodies[bob].velocity.x, Fix128::ZERO, "{backend:?}");
         }
@@ -191,7 +191,7 @@ fn a_bounce_along_a_locked_axis_leaves_no_velocity_on_it() {
         let ball = w.add_body_with_radius(ball, Fix128::ONE);
         let mut touched = false;
         for _ in 0..60 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let b = &w.bodies[locked];
             assert_eq!(b.position.y, i(2), "{backend:?}");
             assert_eq!(b.velocity.y, Fix128::ZERO, "{backend:?}: {:?}", b.velocity);
@@ -226,7 +226,7 @@ fn remove_body_keeps_the_lock_table_aligned() {
     assert_eq!(w.body_axis_lock(0), Some(AxisLock::LINEAR_Y));
     assert_eq!(w.body_axis_lock(1), Some(AxisLock::ANGULAR_Z));
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(w.bodies[0].position.y, i(10));
     assert!(w.bodies[1].position.y < i(10));

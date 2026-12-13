@@ -342,7 +342,10 @@ fn build_category_world() -> CategoryWorld {
 #[test]
 fn integration_scene_contact_events_match_bitmask_split() {
     let mut scene = build_category_world();
-    scene.world.step(Fix128::from_ratio(1, 64));
+    scene
+        .world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
 
     let has_contact_event = |a: usize, b: usize| {
         scene
@@ -376,7 +379,10 @@ fn integration_scene_contact_events_match_bitmask_split() {
 #[test]
 fn integration_scene_contact_constraints_exclude_sensor_pair() {
     let mut scene = build_category_world();
-    scene.world.step(Fix128::from_ratio(1, 64));
+    scene
+        .world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
 
     let has_constraint = |a: usize, b: usize| {
         scene
@@ -399,7 +405,10 @@ fn integration_scene_contact_constraints_exclude_sensor_pair() {
 #[test]
 fn integration_scene_trigger_event_reports_the_sensor_pair() {
     let mut scene = build_category_world();
-    scene.world.step(Fix128::from_ratio(1, 64));
+    scene
+        .world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
 
     // `report_trigger(info.body_a, info.body_b)` keeps the detection order
     // (the lower body index first in this scene, since the BVH pair comes
@@ -442,7 +451,9 @@ fn integration_scene_degenerate_mask_zero_partner_never_collides() {
     );
     world.set_body_filter(ghost, CollisionFilter::new(layers::DEBRIS, 0));
 
-    world.step(Fix128::from_ratio(1, 64));
+    world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
     assert!(world.contact_events().is_empty());
     assert!(world.contact_constraints.is_empty());
 }

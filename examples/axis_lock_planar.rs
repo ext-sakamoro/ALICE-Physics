@@ -40,7 +40,7 @@ fn main() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let b = &world.bodies[ball];
     println!(

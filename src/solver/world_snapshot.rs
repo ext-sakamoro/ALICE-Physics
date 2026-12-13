@@ -4048,7 +4048,7 @@ mod tests {
                 ch.ground_body_index,
                 ch.platform_velocity,
             );
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
     }
 
@@ -4403,9 +4403,9 @@ mod tests {
         for n in [0usize, 1, 2, 9] {
             let mut a = scene(SolverBackend::Xpbd, Broadphase::Bvh);
             let mut b = scene(SolverBackend::Xpbd, Broadphase::Bvh);
-            a.step_n(n, dt());
+            a.step_n(n, dt()).expect("nothing in this scene is refused");
             for _ in 0..n {
-                b.step(dt());
+                b.step(dt()).expect("nothing in this scene is refused");
             }
             assert!(differing(&mut a, &mut b).is_empty(), "n={n}");
             assert_eq!(a.snapshot_world(), b.snapshot_world());
@@ -4413,10 +4413,11 @@ mod tests {
         // n = 0 leaves the world unchanged
         let mut a = scene(SolverBackend::Xpbd, Broadphase::Bvh);
         let before = a.snapshot_world();
-        a.step_n(0, dt());
+        a.step_n(0, dt()).expect("nothing in this scene is refused");
         assert_eq!(a.snapshot_world(), before);
         // and so does a non-positive dt for any n
-        a.step_n(5, Fix128::ZERO);
+        a.step_n(5, Fix128::ZERO)
+            .expect("nothing in this scene is refused");
         assert_eq!(a.snapshot_world(), before);
     }
 
@@ -4566,8 +4567,8 @@ mod tests {
         let mut b = PhysicsWorld::from_world_snapshot(&blob).expect("restore");
         assert!(differing(&mut a, &mut b).is_empty());
         for _ in 0..5 {
-            a.step(dt());
-            b.step(dt());
+            a.step(dt()).expect("nothing in this scene is refused");
+            b.step(dt()).expect("nothing in this scene is refused");
         }
         assert_eq!(differing(&mut a, &mut b), Vec::<&str>::new());
         assert_eq!(a.snapshot_world(), b.snapshot_world());
@@ -4974,8 +4975,8 @@ mod tests {
         );
         let mut a = sectioned_world();
         for _ in 0..30 {
-            a.step(fx(1, 60));
-            t.step(fx(1, 60));
+            a.step(fx(1, 60)).expect("nothing in this scene is refused");
+            t.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         assert_eq!(
             a.snapshot_world(),
@@ -5009,7 +5010,7 @@ mod tests {
     fn a_cloths_area_constraint_survives_the_world_snapshot() {
         let mut w = area_world();
         for _ in 0..10 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let blob = w.snapshot_world();
         let mut t = PhysicsWorld::new(SolverConfig::default());
@@ -5017,8 +5018,8 @@ mod tests {
         assert_eq!(t.cloths[0].area_constraint(), Some(fx(1, 1000)));
         assert_eq!(t.snapshot_world(), blob, "written again: the same blob");
         for _ in 0..30 {
-            w.step(fx(1, 60));
-            t.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
+            t.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         assert_eq!(
             w.cloths[0].positions, t.cloths[0].positions,
@@ -5063,7 +5064,7 @@ mod tests {
     fn a_damaged_contact_section_is_refused() {
         let mut w = sectioned_world();
         for _ in 0..20 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let blob = w.snapshot_world();
         let n = blob.len() - super::CHECKSUM_LEN;
@@ -5096,7 +5097,7 @@ mod tests {
     fn a_body_moved_from_outside_the_step_is_saved_as_moved() {
         let mut w = sectioned_world();
         for _ in 0..20 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let still = w.snapshot_world();
         let n = still.len() - super::CHECKSUM_LEN;
@@ -5125,7 +5126,7 @@ mod tests {
     fn a_joint_added_since_the_last_substep_is_saved_as_unsettled() {
         let mut w = sectioned_world();
         for _ in 0..20 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let n = w.snapshot_world().len() - super::CHECKSUM_LEN;
         assert_eq!(
@@ -5154,8 +5155,8 @@ mod tests {
         );
         assert_eq!(t.snapshot_world(), blob, "round trip");
         for _ in 0..3 {
-            w.step(fx(1, 60));
-            t.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
+            t.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         assert_eq!(
             t.state_digest(),
@@ -5190,7 +5191,7 @@ mod tests {
     fn a_version_9_blob_restores_with_no_body_moved() {
         let mut w = sectioned_world();
         for _ in 0..20 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let moved = w
             .bodies
@@ -5222,7 +5223,7 @@ mod tests {
     fn unknown_contact_flags_are_refused() {
         let mut w = sectioned_world();
         for _ in 0..20 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let blob = w.snapshot_world();
         let n = blob.len() - super::CHECKSUM_LEN;
@@ -5274,7 +5275,7 @@ mod tests {
             .expect("a dynamic body");
         w.set_body_material(first, id);
         for _ in 0..5 {
-            w.step(fx(1, 60));
+            w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
         let blob = w.snapshot_world();
         let mut t = PhysicsWorld::new(SolverConfig::default());

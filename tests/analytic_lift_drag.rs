@@ -740,7 +740,7 @@ fn world_glider_settles_on_the_closed_form_glide_path() {
     for _ in 0..(120 * 60) {
         let b = world.get_body_mut(idx).unwrap();
         s.apply(b, Vec3Fix::ZERO, rho, dt).unwrap();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let b = world.get_body(idx).unwrap();
     let v = to3(b.velocity);

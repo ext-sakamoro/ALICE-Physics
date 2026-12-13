@@ -60,7 +60,7 @@ fn hung(backend: SolverBackend, break_force: Fix128) -> PhysicsWorld {
 #[test]
 fn xpbd_joint_below_its_load_breaks_and_reports_m_g() {
     let mut w = hung(SolverBackend::Xpbd, Fix128::from_int(15));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert!(w.joints.is_empty(), "16 N > 15 N: the joint is removed");
     let events: Vec<JointBreakEvent> = w.events.joint_break_events().to_vec();
     assert_eq!(events.len(), 1);
@@ -79,7 +79,7 @@ fn xpbd_joint_below_its_load_breaks_and_reports_m_g() {
     assert_eq!(w.bodies[1].velocity.y, Fix128::from_ratio(-1, 8));
     // and it keeps falling: after 64 steps (1 s) it is far below the anchor
     for _ in 0..63 {
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
     }
     assert!(
         w.bodies[1].position.y < Fix128::from_int(-3),
@@ -97,7 +97,7 @@ fn xpbd_joint_at_or_above_its_load_holds_for_a_second() {
     for limit in [16, 17] {
         let mut w = hung(SolverBackend::Xpbd, Fix128::from_int(limit));
         for step in 0..64 {
-            w.step(h());
+            w.step(h()).expect("nothing in this scene is refused");
             assert_eq!(
                 w.joints.len(),
                 1,
@@ -119,7 +119,7 @@ fn unbreakable_joint_is_never_removed() {
         Vec3Fix::ZERO,
     )));
     for _ in 0..64 {
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
     }
     assert_eq!(w.joints.len(), 1);
 }
@@ -127,7 +127,7 @@ fn unbreakable_joint_is_never_removed() {
 #[test]
 fn tgs_backend_breaks_through_the_same_check() {
     let mut weak = hung(SolverBackend::Tgs, Fix128::from_int(15));
-    weak.step(h());
+    weak.step(h()).expect("nothing in this scene is refused");
     assert!(
         weak.joints.is_empty(),
         "the TGS joint projection also breaks"
@@ -140,7 +140,7 @@ fn tgs_backend_breaks_through_the_same_check() {
 
     let mut strong = hung(SolverBackend::Tgs, Fix128::from_int(17));
     for _ in 0..64 {
-        strong.step(h());
+        strong.step(h()).expect("nothing in this scene is refused");
     }
     assert_eq!(strong.joints.len(), 1);
 }
@@ -168,7 +168,7 @@ fn every_overloaded_joint_breaks_in_the_same_substep_and_the_motor_goes_with_it(
         alice_physics_core::motor::PdController::new(Fix128::ONE, Fix128::ZERO, Fix128::ONE)
             .expect("a non-negative force limit"),
     );
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     // both weak joints go, from the highest index down; the unbreakable one stays
     let indices: Vec<usize> = w
         .events
@@ -207,7 +207,7 @@ fn a_sleeping_body_left_hanging_by_a_broken_joint_wakes_and_falls() {
     ));
     let mut slept = false;
     for _ in 0..2_000 {
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         if w.is_sleeping(1) {
             slept = true;
             break;
@@ -224,14 +224,14 @@ fn a_sleeping_body_left_hanging_by_a_broken_joint_wakes_and_falls() {
     let target = w.bodies[0].position + up;
     let rotation = w.bodies[0].rotation;
     w.bodies[0].set_kinematic_target(target, rotation);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert!(w.joints.is_empty(), "the joint breaks on the pull");
     assert!(
         !w.is_sleeping(1),
         "the body it held is awake (a breaking joint wakes its island)"
     );
     for _ in 0..64 {
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
     }
     assert!(
         w.bodies[1].position.y < hung_at - Fix128::ONE,
@@ -260,7 +260,7 @@ fn a_joint_breaking_in_the_middle_swaps_the_last_joint_into_its_index() {
         alice_physics_core::motor::PdController::new(Fix128::ONE, Fix128::ZERO, Fix128::ONE)
             .expect("a non-negative force limit"),
     );
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let events = w.events.joint_break_events();
     assert_eq!(events.len(), 1);
     assert_eq!(events[0].index, 1, "reported at the index it had");
@@ -335,7 +335,9 @@ fn the_lower_joint_of_a_chain_carries_load_passed_down_in_the_same_sweep() {
             Fix128::from_int(7),
             true,
         );
-        upper_breaks.step(h());
+        upper_breaks
+            .step(h())
+            .expect("nothing in this scene is refused");
         let broken: Vec<(usize, Fix128)> = upper_breaks
             .events
             .joint_break_events()
@@ -355,7 +357,7 @@ fn the_lower_joint_of_a_chain_carries_load_passed_down_in_the_same_sweep() {
             Fix128::from_int(7),
             true,
         );
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         let mut forces: Vec<(usize, Fix128)> = w
             .events
             .joint_break_events()
@@ -381,7 +383,7 @@ fn a_hanging_chain_settles_to_m_g_below_and_two_m_g_above() {
             for (offset, breaks) in [(-1i64, true), (1, false)] {
                 let mut w = chain(backend, substeps, huge, huge, false);
                 for _ in 0..64 {
-                    w.step(h());
+                    w.step(h()).expect("nothing in this scene is refused");
                 }
                 // the transient has settled: set the threshold 0.1 N below / above the load
                 let limit = Fix128::from_int(load) + Fix128::from_ratio(offset, 10);
@@ -391,7 +393,7 @@ fn a_hanging_chain_settles_to_m_g_below_and_two_m_g_above() {
                     _ => unreachable!(),
                 };
                 for _ in 0..64 {
-                    w.step(h());
+                    w.step(h()).expect("nothing in this scene is refused");
                 }
                 let broke = w.joints.len() < 2;
                 assert_eq!(
@@ -418,7 +420,7 @@ fn a_chain_breaks_under_its_static_load_and_holds_above_its_start_up_peak() {
             let mut w = chain(backend, substeps, upper, lower, true);
             let mut seen = Vec::new();
             for _ in 0..256 {
-                w.step(h());
+                w.step(h()).expect("nothing in this scene is refused");
                 seen.extend(
                     w.events
                         .joint_break_events()
@@ -436,7 +438,7 @@ fn a_chain_breaks_under_its_static_load_and_holds_above_its_start_up_peak() {
             true,
         );
         for _ in 0..256 {
-            w.step(h());
+            w.step(h()).expect("nothing in this scene is refused");
         }
         assert_eq!(
             w.joints.len(),
@@ -458,7 +460,7 @@ fn a_broken_joint_no_longer_joins_its_bodies_in_the_islands() {
         w.islands.find(2),
         "joined before the break"
     );
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert_eq!(w.joints.len(), 1, "8 N > 7 N: the lower joint broke");
     assert_ne!(
         w.islands.find(1),

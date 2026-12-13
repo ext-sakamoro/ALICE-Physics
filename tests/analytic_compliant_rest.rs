@@ -59,7 +59,8 @@ fn a_resting_box_sinks_by_alpha_times_its_corner_load_at_every_rate() {
             )
             .expect("box");
         for _ in 0..hz as usize {
-            w.step(fx(1.0 / hz));
+            w.step(fx(1.0 / hz))
+                .expect("nothing in this scene is refused");
         }
         let weight = g / w.get_body(b).expect("box").inv_mass.to_f64();
         let forces: Vec<Fix128> = w
@@ -119,7 +120,8 @@ fn a_resting_box_keeps_its_load_depth_and_level_within_the_bounds() {
             )
             .expect("box");
         for _ in 0..hz as usize {
-            w.step(fx(1.0 / hz));
+            w.step(fx(1.0 / hz))
+                .expect("nothing in this scene is refused");
         }
         let body = w.get_body(b).expect("box");
         let weight = g / body.inv_mass.to_f64();

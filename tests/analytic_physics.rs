@@ -48,7 +48,7 @@ fn cfg(gravity_y: i64, damping_rate: Fix128, substeps: usize, iterations: usize)
 
 fn run(world: &mut PhysicsWorld, frames: usize, dt: Fix128) {
     for _ in 0..frames {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 }
 
@@ -232,7 +232,7 @@ fn compliant_constraint_oscillates_at_natural_period() {
     let dt = r(1, 240);
     let mut xs = Vec::new();
     for _ in 0..(240 * 4) {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         xs.push(world.bodies[b].position.x.to_f64() - 1.0);
     }
     let period = period_from_zero_crossings(&xs, 1.0 / 240.0);
@@ -265,7 +265,7 @@ fn rigid_pendulum_small_angle_period() {
     let dt = r(1, 240);
     let mut xs = Vec::new();
     for _ in 0..(240 * 8) {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         xs.push(world.bodies[bob].position.x.to_f64());
     }
     let period = period_from_zero_crossings(&xs, 1.0 / 240.0);
@@ -338,7 +338,7 @@ fn kinematic_body_reaches_target_exactly() {
             Fix128::ZERO,
         );
         world.bodies[k].set_kinematic_target(target, QuatFix::IDENTITY);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         assert_eq!(world.bodies[k].position, target, "frame {i}");
     }
     // gravity / damping must not touch a kinematic body

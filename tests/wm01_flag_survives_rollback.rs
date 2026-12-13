@@ -54,7 +54,8 @@ fn the_blob_length_includes_the_flag_byte() {
 #[test]
 fn rolling_back_an_overflowed_branch_keeps_undecided() {
     let mut w = washing_world();
-    w.step(washing_dt());
+    w.step(washing_dt())
+        .expect("nothing in this scene is refused");
     assert!(w.overflow_detected());
     let blob = w.serialize_state();
 
@@ -77,13 +78,15 @@ fn rolling_back_an_overflowed_branch_keeps_undecided() {
 fn restoring_a_healthy_branch_clears_undecided() {
     let healthy = {
         let mut w = washing_world();
-        w.step(healthy_dt()); // 健全な dt では洗浄しない
+        w.step(healthy_dt())
+            .expect("nothing in this scene is refused"); // 健全な dt では洗浄しない
         assert!(!w.overflow_detected(), "前提: 健全 step では立たない");
         w.serialize_state()
     };
 
     let mut w = washing_world();
-    w.step(washing_dt());
+    w.step(washing_dt())
+        .expect("nothing in this scene is refused");
     assert!(w.overflow_detected(), "前提: 立っている");
     assert!(w.deserialize_state(&healthy), "健全な blob で復元");
     assert!(

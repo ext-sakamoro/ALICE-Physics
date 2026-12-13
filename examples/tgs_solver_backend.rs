@@ -59,7 +59,7 @@ fn scene_free_fall(backend: SolverBackend) {
         Fix128::ONE,
     ));
     for _ in 0..frames {
-        w.step(h);
+        w.step(h).expect("nothing in this scene is refused");
     }
 
     println!(
@@ -96,7 +96,7 @@ fn scene_resting_contact(backend: SolverBackend) {
 
     let dt = r(1, 60);
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
 
     println!(
@@ -154,7 +154,7 @@ fn scene_joint(backend: SolverBackend) {
     }
 
     for _ in 0..frames {
-        w.step(h);
+        w.step(h).expect("nothing in this scene is refused");
     }
 
     let actual = w.bodies[orbiter].position;
@@ -201,19 +201,19 @@ fn scene_cache_stats() {
     let touching = Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ZERO);
     let far_away = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(1000), Fix128::ZERO);
 
-    w.step(dt); // frame 1: first touch, a miss.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 1: first touch, a miss.
     w.bodies[ball].position = touching;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt); // frame 2: same contact recurs, a warm-start hit.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 2: same contact recurs, a warm-start hit.
     let after_contact = w.tgs_cache_stats();
 
     w.bodies[ball].position = far_away;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt); // frame 3: zero contacts this tick — `sweep` evicts the entry.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 3: zero contacts this tick — `sweep` evicts the entry.
 
     w.bodies[ball].position = touching;
     w.bodies[ball].velocity = Vec3Fix::ZERO;
-    w.step(dt); // frame 4: same contact ID, but the cache forgot it — a miss.
+    w.step(dt).expect("nothing in this scene is refused"); // frame 4: same contact ID, but the cache forgot it — a miss.
     let after_reunion = w.tgs_cache_stats();
 
     w.reset_tgs_cache_stats();

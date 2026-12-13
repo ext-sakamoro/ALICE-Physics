@@ -55,7 +55,8 @@ fn a_static_contact_adds_no_body_and_names_the_static_target() {
         );
         let mut seen = false;
         for _ in 0..30 {
-            w.step(fx(1.0 / 60.0));
+            w.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
             assert_eq!(w.bodies.len(), 1, "{backend:?}");
             seen |= w
                 .contact_constraints
@@ -88,8 +89,11 @@ fn a_collider_that_touches_nothing_changes_no_body() {
             );
         }
         for _ in 0..60 {
-            with.step(fx(1.0 / 60.0));
-            without.step(fx(1.0 / 60.0));
+            with.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
+            without
+                .step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(with.bodies.len(), without.bodies.len());
         assert_eq!(bits(&with), bits(&without), "{backend:?}");
@@ -107,7 +111,8 @@ fn a_snapshot_with_static_contacts_restores_and_steps_on() {
         // step until the snapshot holds a contact against the static target
         let mut held = false;
         for _ in 0..60 {
-            a.step(fx(1.0 / 60.0));
+            a.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
             if a.contact_constraints
                 .iter()
                 .any(|c| c.body_b == STATIC_BODY)
@@ -131,8 +136,10 @@ fn a_snapshot_with_static_contacts_restores_and_steps_on() {
             .iter()
             .any(|c| c.body_b == STATIC_BODY));
         for _ in 0..20 {
-            a.step(fx(1.0 / 60.0));
-            b.step(fx(1.0 / 60.0));
+            a.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
+            b.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(a.state_digest(), b.state_digest(), "{backend:?}");
     }

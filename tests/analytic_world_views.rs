@@ -96,7 +96,7 @@ fn resting_box() -> (PhysicsWorld, usize, usize) {
         )
         .expect("box");
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     (w, floor, boxed)
 }
@@ -116,7 +116,7 @@ fn resting_ball() -> PhysicsWorld {
         fx(0.5),
     );
     for _ in 0..60 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     w
 }
@@ -239,7 +239,7 @@ fn sample_imu_in_free_fall_reads_g_and_matches_the_module() {
     let mut via_world = Imu::new(&w, b).expect("body");
     let mut direct = via_world.clone();
     for _ in 0..5 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let r = w.sample_imu(&mut via_world, dt()).expect("reading");
         assert_eq!(Some(r), direct.sample(&w, dt()));
         let a = r.acceleration;
@@ -260,7 +260,7 @@ fn sample_imu_degenerate_input() {
     let mut w = undamped(v3(0.0, -G, 0.0));
     let b = w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
     let mut imu = Imu::new(&w, b).expect("body");
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.sample_imu(&mut imu, Fix128::ZERO), None);
     assert_eq!(w.sample_imu(&mut imu, fx(-1.0)), None);
     // The skipped samples kept the reference: the next reading is still g.
@@ -447,7 +447,7 @@ fn impact(world: &mut PhysicsWorld, x: f64, speed: f64) -> usize {
 fn emit_contact_audio_one_impact_follows_the_formula() {
     let mut w = undamped(Vec3Fix::ZERO);
     impact(&mut w, 0.0, 4.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let events: Vec<_> = w.contact_events().to_vec();
     assert_eq!(events.len(), 1, "{events:?}");
     let e = events[0];
@@ -492,7 +492,7 @@ fn emit_contact_audio_follows_the_contact_event_order() {
     let mut w = undamped(Vec3Fix::ZERO);
     impact(&mut w, 0.0, 4.0);
     impact(&mut w, 10.0, 9.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let begins: Vec<_> = w
         .contact_events()
         .iter()
@@ -530,8 +530,8 @@ fn emit_contact_audio_degenerate_input() {
 
     let mut w = undamped(Vec3Fix::ZERO);
     impact(&mut w, 0.0, 4.0);
-    w.step(dt());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
+    w.step(dt()).expect("nothing in this scene is refused");
     let mut g = AudioGenerator::new(2, AudioConfig::default());
     w.emit_contact_audio(&mut g);
     assert!(
@@ -568,10 +568,10 @@ fn emit_contact_audio_sliding_contact_carries_the_tangential_speed() {
         fx(0.5),
     );
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     w.bodies[ball].velocity = v3(3.0, 0.0, 0.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let persist: Vec<_> = w
         .contact_events()
         .iter()

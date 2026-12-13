@@ -556,7 +556,7 @@ fn a_missing_body_is_a_participant_fault_and_changes_nothing() {
             fault: ParticipantFault::InvalidState,
         };
         assert_eq!(w.step(dt), Err(StepError::FaultRaised(fault)));
-        bare.step(dt);
+        bare.step(dt).expect("nothing in this scene is refused");
         assert_eq!(bodies_bits(&w), bodies_bits(&bare));
         assert_eq!(w.participant_state(0), state);
         assert_eq!(w.step(dt), Err(StepError::Faulted(fault)));
@@ -593,7 +593,7 @@ fn an_out_of_range_force_is_a_participant_fault() {
             fault: ParticipantFault::OutOfRange,
         }))
     );
-    bare.step(dt);
+    bare.step(dt).expect("nothing in this scene is refused");
     assert_eq!(bodies_bits(&w), bodies_bits(&bare));
     assert_eq!(w.participant_state(0), state);
 }
@@ -631,7 +631,8 @@ fn a_new_velocity_out_of_range_is_refused_by_the_medium() {
             fault: ParticipantFault::OutOfRange,
         }))
     );
-    bare.step(Fix128::ONE);
+    bare.step(Fix128::ONE)
+        .expect("nothing in this scene is refused");
     assert_eq!(bodies_bits(&w), bodies_bits(&bare));
     assert_eq!(w.participant_state(0), state);
 }
@@ -690,7 +691,8 @@ fn a_medium_with_no_bodies_changes_nothing() {
         let (_, p0) = observed(&w, 0);
         for _ in 0..30 {
             w.step(Fix128::from_ratio(1, 60)).expect("step");
-            bare.step(Fix128::from_ratio(1, 60));
+            bare.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(bodies_bits(&w), bodies_bits(&bare));
         assert_eq!(observed(&w, 0).1, p0);

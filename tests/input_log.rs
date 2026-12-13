@@ -90,7 +90,7 @@ fn live() -> ([u8; 32], InputLog<Input>) {
             log.record(step, inputs[next].1).expect("in order");
             next += 1;
         }
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     (w.state_digest(), log)
 }
@@ -128,7 +128,7 @@ fn an_input_after_the_last_step_is_given_after_it() {
     // the last step was the third: the input did not run a step more
     let mut plain = world();
     for _ in 0..3 {
-        plain.step(dt());
+        plain.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(w.state_digest(), plain.state_digest());
 }

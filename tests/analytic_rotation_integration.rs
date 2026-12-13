@@ -195,7 +195,7 @@ fn constant_torque_spins_up_as_tau_t_over_i() {
         let mut last = (0.0, 0.0);
         for n in 1..=FRAMES {
             w.bodies[id].add_torque(torque, dt());
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let t = n as f64 * dtf;
             let om = v3(w.bodies[id].angular_velocity);
             let theta = unwrap.push(angle_about(w.bodies[id].rotation, [0.0, 0.0, 1.0]));
@@ -283,7 +283,7 @@ fn free_rotation_about_a_principal_axis_conserves_omega_angle_and_energy() {
                 (0.0_f64, 0.0_f64, 0.0_f64, 0.0_f64);
             let mut last = (0.0, 0.0, 0.0);
             for n in 1..=FRAMES {
-                w.step(dt());
+                w.step(dt()).expect("nothing in this scene is refused");
                 let t = n as f64 * dtf;
                 let om = v3(w.bodies[id].angular_velocity);
                 let mag = norm(om);
@@ -347,7 +347,7 @@ fn free_rotation_result_does_not_depend_on_substeps() {
         let mut unwrap = Unwrap::new();
         let mut theta = 0.0;
         for _ in 0..DT_DEN {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             theta = unwrap.push(angle_about(w.bodies[id].rotation, [0.0, 0.0, 1.0]));
         }
         let mag = norm(v3(w.bodies[id].angular_velocity));

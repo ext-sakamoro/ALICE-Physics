@@ -118,7 +118,9 @@ fn solver_config_default_projectile_matches_discrete_closed_form_and_is_substep_
         body.velocity = Vec3Fix::from_int(3, 0, 0);
         let b = world.add_body(body);
         for _ in 0..60 {
-            world.step(dt60());
+            world
+                .step(dt60())
+                .expect("nothing in this scene is refused");
         }
         let p = world.bodies[b].position;
         xs.push(p.x.to_f64());
@@ -170,13 +172,17 @@ fn sleep_config_default_body_at_rest_sleeps_after_frames_to_sleep_not_before() {
         let mover = world.add_body(mover);
 
         for frame in 1..frames_to_sleep {
-            world.step(dt60());
+            world
+                .step(dt60())
+                .expect("nothing in this scene is refused");
             assert!(
                 !world.is_sleeping(still),
                 "rate {rate:?}: resting body slept at frame {frame} < frames_to_sleep {frames_to_sleep}"
             );
         }
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
         assert!(
             world.is_sleeping(still),
             "rate {rate:?}: resting body still awake after {frames_to_sleep} idle frames"
@@ -188,7 +194,9 @@ fn sleep_config_default_body_at_rest_sleeps_after_frames_to_sleep_not_before() {
         );
         // Sleeping body is frozen; the mover is not
         for _ in 0..10 {
-            world.step(dt60());
+            world
+                .step(dt60())
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(
             world.bodies[still].position,
@@ -222,7 +230,9 @@ fn sleep_config_default_body_at_rest_sleeps_after_frames_to_sleep_not_before() {
     );
     let mut first_sleep = None;
     for frame in 1..=600 {
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
         if world.is_sleeping(ball) {
             first_sleep = Some(frame);
             break;
@@ -550,7 +560,8 @@ fn deformable_config_default_free_cube_translates_rigidly_and_rests_on_floor() {
     let mut cube = DeformableBody::new_cube(Vec3Fix::from_int(0, 1, 0), half, Fix128::from_int(8));
     cube.config = config;
     for frame in 0..180 {
-        cube.step_with_sdf(dt60(), &floor);
+        cube.step_with_sdf(dt60(), &floor)
+            .expect("nothing in this scene is refused");
         for (i, p) in cube.positions.iter().enumerate() {
             let (x, y, z) = v3(*p);
             assert!(
@@ -614,7 +625,9 @@ fn settle_single_wheel(mass_kg: i64) -> (Vehicle, PhysicsWorld, usize, f64) {
     for frame in 0..300 {
         let before = world.bodies[chassis].position.y.to_f64();
         vehicle.update(&mut world.bodies[chassis], dt60());
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
         if frame >= 240 {
             max_dy = max_dy.max((world.bodies[chassis].position.y.to_f64() - before).abs());
         }
@@ -702,7 +715,9 @@ fn engine_config_default_full_throttle_accelerates_by_closed_form_first_frame() 
     for frame in 0..300 {
         let before = world.bodies[chassis].position.y.to_f64();
         vehicle.update(&mut world.bodies[chassis], dt60());
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
         if frame >= 240 {
             max_dy = max_dy.max((world.bodies[chassis].position.y.to_f64() - before).abs());
         }
@@ -731,11 +746,15 @@ fn engine_config_default_full_throttle_accelerates_by_closed_form_first_frame() 
     );
 
     // keeps accelerating forward for 2 s, RPM stays within [idle, max]
-    world.step(dt60());
+    world
+        .step(dt60())
+        .expect("nothing in this scene is refused");
     let mut prev = world.bodies[chassis].velocity.z.to_f64();
     for frame in 0..120 {
         vehicle.update(&mut world.bodies[chassis], dt60());
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
         let vz = world.bodies[chassis].velocity.z.to_f64();
         assert!(vz > prev, "frame {frame}: speed fell {prev} -> {vz}");
         prev = vz;

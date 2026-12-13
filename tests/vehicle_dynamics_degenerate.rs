@@ -160,7 +160,9 @@ impl Sim {
 
     fn frame(&mut self) {
         self.update(dt());
-        self.world.step(dt());
+        self.world
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
 
     fn frames(&mut self, n: usize) {
@@ -254,7 +256,9 @@ fn assert_free_fall(sim: &mut Sim, label: &str) {
             before,
             "{label}: frame {k}: update changed the velocity of a car with no contact"
         );
-        sim.world.step(dt());
+        sim.world
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let substeps = sim.world.config.substeps as f64;
     let h = DT / substeps;

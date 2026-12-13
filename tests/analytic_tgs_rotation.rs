@@ -83,7 +83,8 @@ fn run_isotropic(backend: SolverBackend, substeps: usize) -> Run {
     let mut omega_unchanged = true;
     for _ in 0..FRAMES {
         let prev = w.bodies[0].rotation;
-        w.step(fx(FRAME_DT));
+        w.step(fx(FRAME_DT))
+            .expect("nothing in this scene is refused");
         angle += turn_angle(prev, w.bodies[0].rotation);
         omega_unchanged &= w.bodies[0].angular_velocity == omega0;
     }
@@ -170,7 +171,8 @@ fn tgs_anisotropic_principal_spin_is_unchanged() {
     b.angular_velocity = v3(0.0, 0.0, 5.0);
     let mut w = world(SolverBackend::Tgs, 8, b);
     for _ in 0..FRAMES {
-        w.step(fx(FRAME_DT));
+        w.step(fx(FRAME_DT))
+            .expect("nothing in this scene is refused");
     }
     let got = hash_body(&w.bodies[0]);
     eprintln!("anisotropic TGS hash {got:#018x}");

@@ -50,7 +50,9 @@ fn run(ccd: WorldCcdConfig) -> (f64, f64) {
     world.set_body_material(plate, bouncy);
     world.set_body_material(bullet, bouncy);
 
-    world.step(Fix128::from_ratio(1, 64));
+    world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
     let b = &world.bodies[bullet];
     (b.position.x.to_f64(), b.velocity.x.to_f64())
 }

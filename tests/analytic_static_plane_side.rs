@@ -72,7 +72,7 @@ fn bodies_resting_on_a_plane_stay_on_it_at_a_coarse_step() {
         let tol = G * h * h;
         let mut lowest = f64::INFINITY;
         for _ in 0..20 {
-            w.step(fx(h));
+            w.step(fx(h)).expect("nothing in this scene is refused");
             lowest = lowest.min(w.bodies[b].position.y.to_f64());
         }
         compared += 1;
@@ -90,7 +90,7 @@ fn bodies_resting_on_a_plane_stay_on_it_at_a_coarse_step() {
         fx(0.04),
     );
     for _ in 0..20 {
-        w.step(fx(h));
+        w.step(fx(h)).expect("nothing in this scene is refused");
     }
     compared += 1;
     let end = w.bodies[ball].position.y.to_f64();
@@ -120,7 +120,7 @@ fn a_thin_body_that_crosses_the_plane_in_one_substep_ends_on_the_side_it_came_fr
         w.bodies[b].velocity = v3(0.0, -speed, 0.0);
         let mut lowest = f64::INFINITY;
         for _ in 0..30 {
-            w.step(fx(h));
+            w.step(fx(h)).expect("nothing in this scene is refused");
             lowest = lowest.min(w.bodies[b].position.y.to_f64());
         }
         compared += 1;
@@ -135,7 +135,7 @@ fn a_thin_body_that_crosses_the_plane_in_one_substep_ends_on_the_side_it_came_fr
         w.bodies[b].velocity = v3(0.0, speed, 0.0);
         let mut highest = f64::NEG_INFINITY;
         for _ in 0..30 {
-            w.step(fx(h));
+            w.step(fx(h)).expect("nothing in this scene is refused");
             highest = highest.max(w.bodies[b].position.y.to_f64());
         }
         compared += 1;
@@ -167,14 +167,14 @@ fn the_plane_sides_are_in_the_rollback_state() {
     };
     let mut a = build();
     for _ in 0..5 {
-        a.step(fx(h));
+        a.step(fx(h)).expect("nothing in this scene is refused");
     }
     let saved = a.serialize_state();
     let mut b = build();
     assert!(b.deserialize_state(&saved), "the saved state reads back");
     for _ in 0..10 {
-        a.step(fx(h));
-        b.step(fx(h));
+        a.step(fx(h)).expect("nothing in this scene is refused");
+        b.step(fx(h)).expect("nothing in this scene is refused");
     }
     assert_eq!(a.bodies[0].position, b.bodies[0].position);
     assert_eq!(a.serialize_state(), b.serialize_state());
@@ -217,7 +217,7 @@ fn the_stored_side_decides_the_next_substep() {
     // 5 steps (0.5 s): in contact and still awake (a body at rest sleeps after 1 s)
     let mut w = build();
     for _ in 0..5 {
-        w.step(fx(h));
+        w.step(fx(h)).expect("nothing in this scene is refused");
     }
     let y = w.bodies[0].position.y.to_f64();
     assert!(
@@ -245,13 +245,13 @@ fn the_stored_side_decides_the_next_substep() {
     assert_eq!(saved[len - 5], 0, "stored on the back side");
     let mut back = build();
     assert!(back.deserialize_state(&saved));
-    back.step(fx(h));
+    back.step(fx(h)).expect("nothing in this scene is refused");
     let yb = back.bodies[0].position.y.to_f64();
     let mut flipped = saved.clone();
     flipped[len - 5] = 1;
     let mut front = build();
     assert!(front.deserialize_state(&flipped));
-    front.step(fx(h));
+    front.step(fx(h)).expect("nothing in this scene is refused");
     let yf = front.bodies[0].position.y.to_f64();
     assert!(
         yb < 0.0,

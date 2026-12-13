@@ -19,7 +19,7 @@ use alice_physics_core::{
 /// Run a world for `steps` frames with the given `dt`.
 fn run_world(world: &mut PhysicsWorld, steps: usize, dt: Fix128) {
     for _ in 0..steps {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 }
 
@@ -336,7 +336,7 @@ fn test_vehicle_ground_contact() {
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
         vehicle.update(&mut world.bodies[chassis_id], dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     // Wheels should be grounded after settling
@@ -414,7 +414,7 @@ fn test_determinism_golden_hash() {
 
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..180 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
 
         // Collect final state bytes (position only — deterministic)
@@ -481,7 +481,7 @@ fn test_auto_collision_detection() {
     let dt = Fix128::from_ratio(1, 60);
     let mut had_contact = false;
     for _ in 0..10 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         if !world.contact_events().is_empty() {
             had_contact = true;
         }
@@ -539,7 +539,7 @@ fn test_collision_filtering() {
     );
 
     let dt = Fix128::from_ratio(1, 60);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
 
     // No contact events should be generated
     let events = world.contact_events();
@@ -684,14 +684,14 @@ fn test_event_lifecycle() {
     let dt = Fix128::from_ratio(1, 60);
 
     // Frame 1: Begin
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let events = world.contact_events();
     assert!(events
         .iter()
         .any(|e| e.event_type == ContactEventType::Begin));
 
     // Frame 2: Persist (bodies still overlapping after push)
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     // After push-apart, they may no longer overlap => could be End. Check events exist.
     let events2 = world.contact_events();
     assert!(
@@ -769,7 +769,7 @@ fn test_sensor_trigger_events() {
     let _id_moving = world.add_body_with_radius(moving, Fix128::from_int(2));
 
     let dt = Fix128::from_ratio(1, 60);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
 
     // Trigger events should fire
     let triggers = world.trigger_events();
@@ -1005,7 +1005,7 @@ fn test_all_subsystems_combined() {
     let dt = Fix128::from_ratio(1, 64);
     let mut had_contacts = false;
     for _ in 0..240 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         if !world.contact_events().is_empty() {
             had_contacts = true;
         }
@@ -1233,14 +1233,14 @@ fn test_event_persist_explicit() {
     let dt = Fix128::from_ratio(1, 64);
 
     // Frame 1: should get Begin
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let has_begin = world
         .contact_events()
         .iter()
         .any(|e| e.event_type == ContactEventType::Begin);
 
     // Frame 2+: if still overlapping, should get Persist
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     let has_persist = world
         .contact_events()
         .iter()
@@ -1269,14 +1269,18 @@ fn test_step_zero_and_negative_dt() {
     let pos_before = world.bodies[0].position;
 
     // dt = 0 should be no-op
-    world.step(Fix128::ZERO);
+    world
+        .step(Fix128::ZERO)
+        .expect("nothing in this scene is refused");
     assert_eq!(
         world.bodies[0].position.y.hi, pos_before.y.hi,
         "dt=0 should not move body"
     );
 
     // dt < 0 should be no-op
-    world.step(Fix128::from_int(-1));
+    world
+        .step(Fix128::from_int(-1))
+        .expect("nothing in this scene is refused");
     assert_eq!(
         world.bodies[0].position.y.hi, pos_before.y.hi,
         "dt<0 should not move body"
@@ -1316,7 +1320,7 @@ fn test_kinematic_pushes_dynamic() {
             Vec3Fix::new(target_x, Fix128::ZERO, Fix128::ZERO),
             QuatFix::IDENTITY,
         );
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     // Kinematic should have moved right from -5
@@ -1353,7 +1357,7 @@ fn test_collision_detection_mixed_radii() {
     // Step and check: no collision events should fire (B has no radius)
     let mut had_contacts = false;
     for _ in 0..20 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         if !world.contact_events().is_empty() {
             had_contacts = true;
         }
@@ -1504,7 +1508,7 @@ fn test_step_parallel_determinism() {
 
         let dt = Fix128::from_ratio(1, 64);
         for _ in 0..120 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         world.bodies[0].position
     }
@@ -1523,7 +1527,9 @@ fn test_step_parallel_determinism() {
 
         let dt = Fix128::from_ratio(1, 64);
         for _ in 0..120 {
-            world.step_parallel(dt);
+            world
+                .step_parallel(dt)
+                .expect("nothing in this scene is refused");
         }
         world.bodies[0].position
     }
@@ -1572,7 +1578,9 @@ fn test_step_parallel_with_constraints() {
 
     let dt = Fix128::from_ratio(1, 64);
     for _ in 0..60 {
-        world.step_parallel(dt);
+        world
+            .step_parallel(dt)
+            .expect("nothing in this scene is refused");
     }
 
     // Distance should be approximately maintained
@@ -1605,7 +1613,9 @@ fn test_step_parallel_self_determinism() {
 
         let dt = Fix128::from_ratio(1, 64);
         for _ in 0..200 {
-            world.step_parallel(dt);
+            world
+                .step_parallel(dt)
+                .expect("nothing in this scene is refused");
         }
         world.bodies[0].position
     }
@@ -1820,7 +1830,7 @@ fn test_set_position_resets_prev() {
 
     // Step once so prev_position diverges from position
     let dt = Fix128::from_ratio(1, 60);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     assert!(
         world.bodies[id].position != world.bodies[id].prev_position
             || world.bodies[id].position == Vec3Fix::ZERO,
@@ -2195,7 +2205,9 @@ fn test_large_dt() {
 
     // Very large dt — should not panic, overflow, or infinite loop
     let large_dt = Fix128::from_int(100);
-    world.step(large_dt);
+    world
+        .step(large_dt)
+        .expect("nothing in this scene is refused");
 
     // Body should have moved significantly downward
     assert!(
@@ -2277,7 +2289,7 @@ fn test_remove_only_body() {
 
     // World should still step without panic
     let dt = Fix128::from_ratio(1, 60);
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
 }
 
 // ============================================================================

@@ -69,9 +69,9 @@ fn grid_world(n: usize, awake: usize) -> PhysicsWorld {
 
 /// Stats of the third step (the first one parks and fills the tree).
 fn steady_stats(w: &mut PhysicsWorld) -> StageWork {
-    w.step(dt());
-    w.step(dt());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
+    w.step(dt()).expect("nothing in this scene is refused");
+    w.step(dt()).expect("nothing in this scene is refused");
     w.stage_work()
 }
 
@@ -214,8 +214,12 @@ impl Twins {
 
     fn step(&mut self, frames: usize, ctx: &str) {
         for k in 0..frames {
-            self.on.step(dt());
-            self.off.step(dt());
+            self.on
+                .step(dt())
+                .expect("nothing in this scene is refused");
+            self.off
+                .step(dt())
+                .expect("nothing in this scene is refused");
             let s = self.on.stage_work();
             self.parked += s.parked;
             self.unparked += s.unparked;
@@ -305,8 +309,8 @@ fn force_field_contact_event_velocity_matches_while_parked() {
             Fix128::from_ratio(-9, 10),
         ));
     });
-    t.on.step(dt());
-    t.off.step(dt());
+    t.on.step(dt()).expect("nothing in this scene is refused");
+    t.off.step(dt()).expect("nothing in this scene is refused");
     assert_twins(&t.on, &t.off, "overlap step");
     assert!(
         t.on.events
@@ -527,7 +531,7 @@ fn natural_pile_under_gravity_is_bit_identical() {
 #[test]
 fn empty_world_counts_nothing() {
     let mut w = PhysicsWorld::new(PhysicsConfig::default());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.stage_work(), StageWork::default());
 }
 
@@ -558,7 +562,7 @@ fn single_sleeping_body_is_parked_and_counts_idle_frames() {
 #[test]
 fn all_sleeping_world_does_no_stage_work() {
     let mut w = grid_world(500, 0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let first = w.stage_work();
     assert_eq!(first.tree_inserts, 500);
     let s = steady_stats(&mut w);
@@ -576,7 +580,7 @@ fn removing_a_sleeping_body_unparks_the_rest() {
     let mut w = grid_world(50, 0);
     steady_stats(&mut w);
     assert!(w.remove_body(10).is_some());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let s = w.stage_work();
     assert_eq!(s.parked, 0, "remove_body woke every body");
     // remove_body invalidates every parked verdict (indices moved): all 50

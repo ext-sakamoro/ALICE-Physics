@@ -56,7 +56,7 @@ fn add_joint_refuses_an_index_past_the_last_body() {
 fn a_dangling_joint_between_two_bodies_panics_in_the_next_step() {
     let mut w = world();
     w.joints.push(dangling(0, 7));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
 }
 
 #[test]
@@ -65,7 +65,7 @@ fn a_dangling_joint_between_two_bodies_panics_before_a_joint_break() {
     let mut w = world();
     w.add_joint(breaking());
     w.joints.push(dangling(0, 7));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
 }
 
 #[test]
@@ -74,8 +74,10 @@ fn a_dangling_self_joint_alone_steps_as_if_absent() {
     with.joints.push(dangling(7, 7));
     let mut without = world();
     for _ in 0..4 {
-        with.step(dt());
-        without.step(dt());
+        with.step(dt()).expect("nothing in this scene is refused");
+        without
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(states(&with), states(&without));
 }
@@ -93,8 +95,10 @@ fn a_dangling_self_joint_beside_a_breaking_joint_steps_as_if_absent() {
         let mut without = world();
         without.add_joint(breaking());
         for _ in 0..4 {
-            with.step(dt());
-            without.step(dt());
+            with.step(dt()).expect("nothing in this scene is refused");
+            without
+                .step(dt())
+                .expect("nothing in this scene is refused");
         }
         assert!(
             without.joints.is_empty(),

@@ -30,7 +30,9 @@ fn main() {
         Fix128::ONE,
     ));
     for _ in 0..60 {
-        world.step(Fix128::from_ratio(1, 60));
+        world
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     let after = world.law_id(&PHYSICS_SEMANTICS_ID);
     assert_eq!(before, after, "stepping must not change the law id");

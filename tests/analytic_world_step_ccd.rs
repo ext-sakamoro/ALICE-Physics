@@ -171,7 +171,7 @@ fn plate_scene(ccd: bool, speed: Fix128) -> (PhysicsWorld, usize) {
 #[test]
 fn off_a_fast_sphere_passes_through_a_thin_plate() {
     let (mut w, s) = plate_scene(false, Fix128::from_int(640));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(10.0, 0.0, 0.0),
@@ -191,7 +191,7 @@ fn off_a_fast_sphere_passes_through_a_thin_plate() {
 #[test]
 fn on_a_fast_sphere_stops_on_a_thin_plate_and_bounces() {
     let (mut w, s) = plate_scene(true, Fix128::from_int(640));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(5.0 - 1.0 / 64.0 - 0.25, 0.0, 0.0),
@@ -239,7 +239,8 @@ fn default_config_never_crosses_the_plate_when_on() {
         let s = sphere(&mut w, v3(0.0, 0.0, 0.0), 1, 0.25, v3(552.0, 0.0, 0.0));
         let mut max_x = f64::MIN;
         for _ in 0..60 {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
             max_x = max_x.max(w.bodies[s].position.x.to_f64());
         }
         let what = format!("ccd {ccd}, speculative {speculative}");
@@ -273,7 +274,7 @@ fn on_a_fast_sphere_stops_on_a_static_triangle() {
         );
         w.add_static_collider(StaticCollider::TriMesh(tri));
         let s = sphere(&mut w, Vec3Fix::ZERO, 1, 0.25, v3(640.0, 0.0, 0.0));
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         let want = if ccd { 4.75 } else { 10.0 };
         close(
             w.bodies[s].position,
@@ -297,7 +298,7 @@ fn head_on(ccd: bool, mass_b: i64) -> (PhysicsWorld, usize, usize) {
 #[test]
 fn off_two_fast_spheres_pass_through_each_other() {
     let (mut w, a, b) = head_on(false, 1);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(w.bodies[a].position, v3(4.0, 0.0, 0.0), POS_TOL, "a");
     close(w.bodies[b].position, v3(-4.0, 0.0, 0.0), POS_TOL, "b");
 }
@@ -308,7 +309,7 @@ fn off_two_fast_spheres_pass_through_each_other() {
 #[test]
 fn on_two_equal_spheres_stop_at_the_time_of_impact() {
     let (mut w, a, b) = head_on(true, 1);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[a].position,
         v3(-0.5, 0.0, 0.0),
@@ -342,7 +343,7 @@ fn on_two_equal_spheres_stop_at_the_time_of_impact() {
 #[test]
 fn on_unequal_spheres_keep_momentum_and_separate_at_e_times_approach() {
     let (mut w, a, b) = head_on(true, 3);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[a].position,
         v3(-0.5 - 2.25, 0.0, 0.0),
@@ -397,7 +398,7 @@ fn first_contact(w: &PhysicsWorld) -> ContactEvent {
 #[test]
 fn on_an_oblique_impact_has_the_closed_form_point_normal_and_velocity() {
     let (mut w, o, s) = oblique(true, 0.9);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let ev = first_contact(&w);
     let n = v3(-0.8, 0.6, 0.0);
     let n_event = if ev.body_a == s { n } else { -n };
@@ -428,7 +429,7 @@ fn on_an_oblique_impact_has_the_closed_form_point_normal_and_velocity() {
 fn grazing_paths_hit_only_when_they_enter_the_obstacle() {
     let miss = 1.5 + 1.0 / 1_048_576.0; // 2⁻²⁰
     let (mut w, _, s) = oblique(true, miss);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(0.0, miss, 0.0),
@@ -445,7 +446,7 @@ fn grazing_paths_hit_only_when_they_enter_the_obstacle() {
     let enter = 1.5 - 1.0 / 256.0; // 2⁻⁸
     let x_c = -(1.5f64 * 1.5 - enter * enter).sqrt();
     let (mut w, _, s) = oblique(true, enter);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let ev = first_contact(&w);
     let n = v3(x_c / 1.5, enter / 1.5, 0.0);
     close(ev.point, n, 1e-9, "grazing contact point");
@@ -455,7 +456,7 @@ fn grazing_paths_hit_only_when_they_enter_the_obstacle() {
     );
 
     let (mut w, _, s) = oblique(false, enter);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert!(w.events.contact_events().is_empty() || w.bodies[s].position.x.to_f64() > -1.0);
 }
 
@@ -467,7 +468,7 @@ fn starting_in_contact_hits_only_when_moving_into_the_obstacle() {
     w.add_body_with_radius(RigidBody::new_static(Vec3Fix::ZERO), Fix128::ONE);
     let s = sphere(&mut w, v3(-1.5, 0.0, 0.0), 1, 0.5, v3(640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(-1.5, 0.0, 0.0),
@@ -485,7 +486,7 @@ fn starting_in_contact_hits_only_when_moving_into_the_obstacle() {
     w.add_body_with_radius(RigidBody::new_static(Vec3Fix::ZERO), Fix128::ONE);
     let s = sphere(&mut w, v3(-1.5, 0.0, 0.0), 1, 0.5, v3(-640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(-11.5, 0.0, 0.0),
@@ -509,7 +510,7 @@ fn a_displacement_equal_to_the_threshold_is_not_swept() {
     let config = WorldCcdConfig::on().with_motion_threshold(Fix128::from_int(40));
     let (mut w, s) = plate_scene(false, Fix128::from_int(640));
     w.set_continuous_collision(config);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(10.0, 0.0, 0.0),
@@ -520,7 +521,7 @@ fn a_displacement_equal_to_the_threshold_is_not_swept() {
     let faster = Fix128::from_int(640) + Fix128::from_f64(1.0 / 1_048_576.0);
     let (mut w, s) = plate_scene(false, faster);
     w.set_continuous_collision(config);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(5.0 - 1.0 / 64.0 - 0.25, 0.0, 0.0),
@@ -540,7 +541,7 @@ fn a_non_positive_threshold_sweeps_every_moving_body() {
         let (mut w, s) = plate_scene(false, Fix128::from_int(8));
         w.set_continuous_collision(config);
         w.bodies[s].position = v3(4.7, 0.0, 0.0);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         let depth = first_contact(&w).depth.to_f64();
         (w.serialize_state(), depth)
     };
@@ -568,7 +569,7 @@ fn bodies_without_radius_sensors_and_resting_worlds_are_left_alone() {
     let mut b = RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE);
     b.velocity = v3(640.0, 0.0, 0.0);
     let s = w.add_body(b);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(10.0, 0.0, 0.0),
@@ -582,13 +583,13 @@ fn bodies_without_radius_sensors_and_resting_worlds_are_left_alone() {
     let mut b = RigidBody::new_sensor(Vec3Fix::ZERO);
     b.velocity = v3(640.0, 0.0, 0.0);
     let s = w.add_body_with_radius(b, f(0.25));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let x = w.bodies[s].position.x.to_f64();
     assert!(x > 5.0 || x == 0.0, "sensor swept: x = {x}");
 
     // empty world
     let mut w = bare(true);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert!(w.bodies.is_empty());
 
     // resting: on and off identical
@@ -604,7 +605,8 @@ fn bodies_without_radius_sensors_and_resting_worlds_are_left_alone() {
             f(0.5),
         );
         for _ in 0..30 {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         w.serialize_state()
     };
@@ -616,7 +618,7 @@ fn bodies_without_radius_sensors_and_resting_worlds_are_left_alone() {
 #[test]
 fn a_huge_speed_is_still_stopped() {
     let (mut w, s) = plate_scene(true, Fix128::from_int(1 << 30));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(5.0 - 1.0 / 64.0 - 0.25, 0.0, 0.0),
@@ -655,7 +657,7 @@ fn an_overlap_with_the_floor_does_not_hide_the_wall() {
     let y = -3.0 + 0.25 - 1.0 / 4096.0;
     let s = sphere(&mut w, v3(0.0, y, 0.0), 1, 0.25, v3(640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let p = w.bodies[s].position;
     assert!(
         (p.x.to_f64() - (5.0 - 1.0 / 64.0 - 0.25)).abs() <= POS_TOL,
@@ -673,7 +675,7 @@ fn an_overlap_with_a_still_body_does_not_hide_the_wall() {
     w.add_body_with_radius(RigidBody::new_static(v3(0.0, -1.2, 0.0)), Fix128::ONE);
     let s = sphere(&mut w, Vec3Fix::ZERO, 1, 0.25, v3(640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     let x = w.bodies[s].position.x.to_f64();
     assert!((x - (5.0 - 1.0 / 64.0 - 0.25)).abs() <= POS_TOL, "x = {x}");
     assert!((w.bodies[s].velocity.x.to_f64() + 320.0).abs() <= VEL_TOL);
@@ -728,7 +730,7 @@ fn thrown_from_overlaps(surround: impl FnOnce(&mut PhysicsWorld)) -> (Fix128, Fi
     surround(&mut w);
     let s = sphere(&mut w, Vec3Fix::ZERO, 1, 0.25, v3(640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     (w.bodies[s].position.x, w.bodies[s].velocity.x)
 }
 
@@ -783,7 +785,7 @@ fn a_sphere_already_in_a_thin_floor_and_moving_in_does_not_pass() {
         let y0 = 1.0 / 64.0 + 0.25 - 1.0 / 1024.0;
         let s = sphere(&mut w, v3(0.0, y0, 0.0), 1, 0.25, v3(0.0, -640.0, 0.0));
         half_bouncy(&mut w);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         let y = w.bodies[s].position.y.to_f64();
         if ccd {
             assert!(y >= y0 - POS_TOL, "on: y = {y}");
@@ -808,7 +810,7 @@ fn a_sphere_sliding_on_a_floor_is_not_stopped() {
     );
     let s = sphere(&mut w, v3(0.0, 0.25, 0.0), 1, 0.25, v3(640.0, 0.0, 0.0));
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(10.0, 0.25, 0.0),
@@ -840,7 +842,7 @@ fn a_fast_kinematic_body_pushes_a_still_dynamic_body() {
         let k = w.add_body_with_radius(k, f(0.5));
         let d = sphere(&mut w, Vec3Fix::ZERO, 1, 0.5, Vec3Fix::ZERO);
         half_bouncy(&mut w);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         close(
             w.bodies[k].position,
             v3(4.0, 0.0, 0.0),
@@ -883,7 +885,7 @@ fn a_kinematic_body_reaches_its_target_exactly_after_an_oblique_hit() {
     let k = w.add_body_with_radius(k, f(0.5));
     let d = sphere(&mut w, v3(0.1, 0.3, 0.1), 3, 0.5, Vec3Fix::ZERO);
     half_bouncy(&mut w);
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     assert_eq!(w.bodies[k].position, target);
     let gap = w.bodies[d].position - w.bodies[k].position;
     assert!(gap.length().to_f64() >= 1.0 - 1e-9, "still overlapping");
@@ -896,7 +898,7 @@ fn a_kinematic_body_reaches_its_target_exactly_after_an_oblique_hit() {
 #[test]
 fn a_speed_of_two_to_the_forty_is_stopped() {
     let (mut w, s) = plate_scene(true, Fix128::from_int(1 << 40));
-    w.step(h());
+    w.step(h()).expect("nothing in this scene is refused");
     close(
         w.bodies[s].position,
         v3(5.0 - 1.0 / 64.0 - 0.25, 0.0, 0.0),
@@ -949,9 +951,11 @@ fn crowd_hash(parallel: bool) -> String {
     for _ in 0..60 {
         if parallel {
             #[cfg(feature = "parallel")]
-            w.step_parallel(Fix128::from_ratio(1, 60));
+            w.step_parallel(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         } else {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
     }
     Sha256::digest(w.serialize_state())
@@ -1016,7 +1020,8 @@ fn stacked_with(speculative_contacts: bool) -> PhysicsWorld {
             Fix128::ONE,
         );
     }
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     for (i, body) in w.bodies.iter_mut().enumerate().skip(1) {
         let hi = 2 * (i as i64 - 1);
         body.position.y = Fix128::from_raw(hi, 0xff8e_38e3_8e38_e388);
@@ -1105,8 +1110,12 @@ fn old_snapshots_read_as_off_and_match_the_world_they_came_from() {
             "{name}"
         );
         for _ in 0..60 {
-            original.step(Fix128::from_ratio(1, 60));
-            restored.step(Fix128::from_ratio(1, 60));
+            original
+                .step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
+            restored
+                .step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(
             restored.serialize_state(),
@@ -1129,7 +1138,8 @@ fn snapshot_carries_the_setting() {
     let mut w = crowd();
     let config = WorldCcdConfig::on().with_motion_threshold(Fix128::from_ratio(3, 4));
     w.set_continuous_collision(config);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     let blob = w.snapshot_world();
     // version 10 (damping as rates per second from version 6, the sleep rule and
     // the idle counts as time from version 8, the cloth section from version 9, the
@@ -1138,8 +1148,11 @@ fn snapshot_carries_the_setting() {
     let mut branch = PhysicsWorld::from_world_snapshot(&blob).expect("v11 blob");
     assert_eq!(branch.continuous_collision(), config);
     for _ in 0..20 {
-        w.step(Fix128::from_ratio(1, 60));
-        branch.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
+        branch
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(branch.serialize_state(), w.serialize_state());
     assert_eq!(branch.snapshot_world(), w.snapshot_world());

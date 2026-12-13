@@ -93,7 +93,7 @@ fn held_for_long(sleep: bool) -> (f64, f64, u64) {
     )));
     let (mut worst, mut allowed, mut compared) = (f64::NEG_INFINITY, 0.0f64, 0u64);
     for frame in 1..=FRAMES {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         if frame >= FROM {
             let p = w.bodies[body].position;
             let off = ((p.x.to_f64() - place[0]).powi(2)
@@ -160,7 +160,7 @@ fn measure_when_the_held_body_reaches_its_fixed_point_and_sleeps() {
         let mut woke_after = false;
         let mut settled_at = w.bodies[body].position;
         for frame in 1..=60 * 600u64 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             let s = w.is_sleeping(body);
             if s && first.is_none() {
                 first = Some(frame);
@@ -214,7 +214,7 @@ fn a_sleeper_jointed_to_a_moving_body_wakes_with_it() {
             v3(0.0, 0.5, 0.0),
         )));
         for _ in 0..120 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
         }
         (w, kin, hung)
     };
@@ -233,8 +233,8 @@ fn a_sleeper_jointed_to_a_moving_body_wakes_with_it() {
         let target = v3(0.001 * step as f64, 2.0, 0.0);
         on.bodies[kin].set_kinematic_target(target, QuatFix::IDENTITY);
         off.bodies[kin].set_kinematic_target(target, QuatFix::IDENTITY);
-        on.step(fx(DT));
-        off.step(fx(DT));
+        on.step(fx(DT)).expect("nothing in this scene is refused");
+        off.step(fx(DT)).expect("nothing in this scene is refused");
         if on.is_sleeping(hung) {
             asleep_while_pulled += 1;
         }
@@ -287,7 +287,7 @@ fn measure_the_late_orbit_of_the_held_body() {
         let mut seen: Vec<(Vec3Fix, Vec3Fix)> = Vec::new();
         let mut found = None;
         for frame in 1..=60 * 600u64 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             let b = &w.bodies[body];
             let state = (b.position, b.velocity);
             if let Some(k) = seen.iter().rposition(|s| *s == state) {
@@ -350,7 +350,7 @@ fn period_and_sleep(rate: i64, frames: u64) -> (Option<usize>, Option<u64>) {
     let mut seen: Vec<(Vec3Fix, Vec3Fix)> = Vec::new();
     let mut period = None;
     for _ in 0..frames {
-        off.step(dt);
+        off.step(dt).expect("nothing in this scene is refused");
         let s = (off.bodies[body].position, off.bodies[body].velocity);
         if let Some(k) = seen.iter().rposition(|x| *x == s) {
             period = Some(seen.len() - k);
@@ -361,7 +361,7 @@ fn period_and_sleep(rate: i64, frames: u64) -> (Option<usize>, Option<u64>) {
     let (mut on, body) = build(true);
     let mut asleep = None;
     for frame in 1..=frames {
-        on.step(dt);
+        on.step(dt).expect("nothing in this scene is refused");
         if asleep.is_none() && on.is_sleeping(body) {
             asleep = Some(frame);
         }
@@ -419,7 +419,7 @@ fn held_world() -> (PhysicsWorld, usize) {
 fn run_on(w: &mut PhysicsWorld, body: usize, from: u64, to: u64) -> (Option<u64>, Vec3Fix) {
     let mut asleep = None;
     for frame in from + 1..=to {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         if asleep.is_none() && w.is_sleeping(body) {
             asleep = Some(frame);
         }
@@ -504,8 +504,8 @@ fn a_sleeping_orbit_wakes_when_its_inputs_change() {
         edit(&mut twin, body);
         twin.wake_body(body);
         for frame in 1..=30 {
-            w.step(fx(DT));
-            twin.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
+            twin.step(fx(DT)).expect("nothing in this scene is refused");
             assert!(
                 !w.is_sleeping(body),
                 "{name}: asleep at frame {frame} after the change"
@@ -559,7 +559,7 @@ fn a_sleeper_the_step_moves_wakes_and_keeps_the_move() {
         let before: Vec<(BodyState, bool)> = (0..2)
             .map(|i| (state_of(&w, i), w.is_sleeping(i)))
             .collect();
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         for (i, &(was, was_asleep)) in before.iter().enumerate() {
             let moved = state_of(&w, i) != was;
             if was_asleep && w.is_sleeping(i) {
@@ -598,7 +598,7 @@ fn a_sleeper_asleep_through_a_step_ends_it_at_rest() {
     let mut w = sphere_on_plane();
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     // a second sphere dropped on the first: the pair settles and falls asleep carrying a
     // velocity below the threshold (measured 1.5e-17 m/s)
@@ -611,7 +611,7 @@ fn a_sleeper_asleep_through_a_step_ends_it_at_rest() {
         let before: Vec<(BodyState, bool)> = (0..w.bodies.len())
             .map(|i| (state_of(&w, i), w.is_sleeping(i)))
             .collect();
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         for (i, &(was, was_asleep)) in before.iter().enumerate().skip(1) {
             if was_asleep && w.is_sleeping(i) {
                 through += 1;
@@ -658,7 +658,7 @@ fn a_contact_wakes_a_sleeper_and_its_tiny_velocity_survives() {
     let mut w = sphere_on_plane();
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     assert!(
         w.is_sleeping(1),
@@ -679,7 +679,7 @@ fn a_contact_wakes_a_sleeper_and_its_tiny_velocity_survives() {
         let before: Vec<(BodyState, bool)> = (0..w.bodies.len())
             .map(|i| (state_of(&w, i), w.is_sleeping(i)))
             .collect();
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         for (i, &(was, was_asleep)) in before.iter().enumerate().skip(1) {
             let now = state_of(&w, i);
             if !was_asleep || now == was {

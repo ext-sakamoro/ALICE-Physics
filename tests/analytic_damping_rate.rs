@@ -54,7 +54,7 @@ fn after_one_second(
     let id = w.add_body(b);
     let dt = Fix128::ONE / Fix128::from_int(i64::from(hz));
     for _ in 0..hz {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let b = w.get_body(id).expect("body");
     (
@@ -129,7 +129,8 @@ fn a_damped_flight_replays_to_the_same_bits() {
         b.velocity = v3(3.0, 1.0, -2.0);
         let id = w.add_body(b);
         for _ in 0..240 {
-            w.step(fx(1.0 / 120.0));
+            w.step(fx(1.0 / 120.0))
+                .expect("nothing in this scene is refused");
         }
         let b = w.get_body(id).expect("body");
         format!("{:?} {:?}", b.position, b.velocity)

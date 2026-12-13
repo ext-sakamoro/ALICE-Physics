@@ -135,7 +135,7 @@ fn max_from_rest(p: &[Vec3Fix], rest: &[Vec3Fix]) -> f64 {
 
 fn step(w: &mut PhysicsWorld, frames: usize) {
     for _ in 0..frames {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
 }
 
@@ -279,7 +279,7 @@ fn more_steps_per_frame_than_substeps_is_refused() {
     w.config.substeps = 2;
     let before = positions_a(&w);
     assert!(w.step(dt()).is_err(), "the step is refused");
-    w.step(dt());
+    assert!(w.step(dt()).is_err(), "and refused again, not run");
     assert_eq!(positions_a(&w), before, "a refused step runs nothing");
 }
 

@@ -282,7 +282,7 @@ fn scene(q: QuatFix, entry: Entry, before: bool) -> Obs {
     if before {
         read_world(&w, &mut o);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     o.v(w.bodies[probe].position);
     w.bodies[probe].set_position(probe_at());
     read_world(&w, &mut o);
@@ -369,7 +369,7 @@ fn a_restored_rotation_applies_as_restored_until_the_next_step() {
     reseal(&mut blob);
     w.restore_world(&blob).expect("the patched blob restores");
     assert!(w.sdf_contacts().is_empty(), "|q|^2 = 4 moves the ball away");
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     w.bodies[probe].set_position(probe_at());
     assert_eq!(w.sdf_contacts().len(), 1);
 }
@@ -407,7 +407,7 @@ fn added(c: SdfCollider, probe: Probe) -> Vec<Fix128> {
     w.add_sdf_collider(c)
         .expect("no body reads a walled collider beyond its clearance");
     read_world(&w, &mut o);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     w.bodies[b].set_position(probe_at());
     read_world(&w, &mut o);
     o.values
@@ -571,7 +571,7 @@ fn a_scale_written_after_add_takes_effect_from_the_next_step() {
         )
         .expect("no body reads a walled collider beyond its clearance");
     w.sdf_colliders[i].scale = fx(2.0);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     w.bodies[b].set_position(scaled_probe());
     check_scaled_contact(&w);
 }
@@ -604,7 +604,7 @@ fn a_rotation_written_after_add_takes_effect_from_the_next_step() {
             w.sdf_colliders[i].rotation = q;
         }
         let before = depths(&w);
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let frame = w.sdf_colliders[i].frame();
         let mut o = Obs { values: Vec::new() };
         o.v(w.bodies[b].position);
@@ -670,7 +670,7 @@ fn a_restored_pair_is_rebuilt_by_the_next_step() {
         );
         reseal(&mut blob);
         w.restore_world(&blob).expect("the patched blob restores");
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(
             w.sdf_colliders[0].frame(),
             SdfFrame::new(origin(), unit_of(q), Fix128::ONE),

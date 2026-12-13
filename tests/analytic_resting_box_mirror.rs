@@ -79,7 +79,8 @@ fn a_box_set_down_flat_stays_exactly_unturned_on_flat_floors() {
             .expect("box");
         w.set_body_material(b, m);
         for tick in 0..60 {
-            w.step(fx(1.0 / 240.0));
+            w.step(fx(1.0 / 240.0))
+                .expect("nothing in this scene is refused");
             let body = w.get_body(b).expect("box");
             let om = body.angular_velocity;
             assert_eq!(

@@ -257,7 +257,8 @@ fn two_shaped_boxes_are_separated_half_the_depth_each() {
     let b = w
         .add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 0.0, 0.0))
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let pa = arr(w.get_body(a).expect("a").position);
     let pb = arr(w.get_body(b).expect("b").position);
     assert!((pa[1] - 1.9).abs() < 1e-9, "a ends at y = {}", pa[1]);
@@ -277,7 +278,8 @@ fn boxes_that_only_their_bounding_spheres_overlap_do_not_collide() {
     let b = w
         .add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 0.0, 0.0))
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_eq!(arr(w.get_body(a).expect("a").position), [2.2, 2.2, 0.0]);
     assert_eq!(arr(w.get_body(b).expect("b").position), [0.0, 0.0, 0.0]);
     assert!(w.contact_events().is_empty());
@@ -293,7 +295,8 @@ fn a_box_on_a_static_box_is_lifted_by_the_whole_depth() {
     let top = w
         .add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 1.7, 0.0))
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_eq!(
         arr(w.get_body(floor).expect("floor").position),
         [0.0, 0.0, 0.0]
@@ -323,7 +326,8 @@ fn a_box_dropped_on_a_floor_box_rests_on_its_top_face() {
         .add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 4.0, 0.0))
         .expect("valid");
     for _ in 0..400 {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     let p = arr(w.get_body(top).expect("top").position);
     assert!((p[1] - 2.0).abs() < 1e-3, "rests at y = {}", p[1]);
@@ -348,7 +352,8 @@ fn a_shaped_body_against_a_plain_sphere_body_collides_at_its_face() {
         RigidBody::new_dynamic(v3(2.5, 0.0, 0.0), Fix128::ONE),
         fx(2.0),
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let depth = 0.5;
     let ps = arr(w.get_body(shaped).expect("shaped").position);
     let pb = arr(w.get_body(ball).expect("ball").position);
@@ -379,7 +384,8 @@ fn shaped_bodies_with_coincident_centres_are_separated() {
     let b = w
         .add_shaped_body(&shape, fx(1.0), v3(0.0, 0.0, 0.0))
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let pa = arr(w.get_body(a).expect("a").position);
     let pb = arr(w.get_body(b).expect("b").position);
     assert!((pa[0].abs() - 1.0).abs() < 1e-9, "a moved {pa:?}");
@@ -416,7 +422,8 @@ fn a_cone_and_a_wedge_sit_on_the_floor_by_their_centre_of_mass() {
         let body = w
             .add_shaped_body(&shape, fx(1.0), v3(0.0, 1.7, 0.0))
             .expect("valid");
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         let p = arr(w.get_body(body).expect("body").position);
         assert!(
             (p[1] - 2.0).abs() < 1e-6,
@@ -450,7 +457,8 @@ fn removing_a_body_keeps_the_shapes_with_their_bodies() {
     // `moved` now sits in slot `first`. The small box's bottom is at 0.8, 0.2 into the
     // floor top at 1: it is lifted by 0.2. Under the big box's shape it would be 1.7
     // into the floor, and lifted by that much.
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let p = arr(w.get_body(first).expect("the moved body").position);
     assert!(
         (p[1] - 1.5).abs() < 1e-6,
@@ -486,7 +494,8 @@ fn touching_shaped_bodies_raise_no_contact() {
         .expect("valid");
     w.add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 0.0, 0.0))
         .expect("valid");
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert!(w.contact_events().is_empty());
     assert_eq!(arr(w.get_body(0).expect("a").position), [0.0, 2.0, 0.0]);
 }
@@ -506,7 +515,7 @@ fn the_contact_event_of_a_shaped_pair_has_the_normal_and_the_closing_speed() {
         .add_shaped_body(&unit_box(), fx(1.0), v3(0.0, 0.0, 0.0))
         .expect("valid");
     w.get_body_mut(a).expect("a").velocity = v3(0.0, -2.0, 0.0);
-    w.step(fx(dt));
+    w.step(fx(dt)).expect("nothing in this scene is refused");
     let events = w.contact_events();
     assert_eq!(events.len(), 1);
     let e = &events[0];
@@ -539,7 +548,8 @@ fn a_rotated_shaped_body_collides_as_the_rotated_shape() {
         .expect("valid");
     w.get_body_mut(body).expect("body").rotation =
         QuatFix::from_axis_angle(v3(0.0, 0.0, 1.0), Fix128::HALF_PI.half());
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let p = arr(w.get_body(body).expect("body").position);
     assert!(
         (p[1] - rest).abs() < 1e-6,

@@ -260,6 +260,7 @@ mod gpu {
     use alice_physics_core::gpu_bridge::{DiffFixture, GpuDivergence, GpuSolverBridge};
     use alice_physics_core::math::{Fix128, Vec3Fix};
     use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
+    use alice_physics_core::world_participant::StepError;
     use alice_physics_core::{PeerMismatch, PHYSICS_SEMANTICS_ID};
 
     struct Other([u8; 32]);
@@ -305,11 +306,11 @@ mod gpu {
         let before = w.snapshot_world();
         assert_eq!(
             w.step_with_bridge(&mut Other(other), dt),
-            Err(expect("step_with_bridge"))
+            Err(StepError::BridgeMismatch(expect("step_with_bridge")))
         );
         assert_eq!(
             w.substep_with_bridge(&mut Other(other), dt),
-            Err(expect("substep_with_bridge"))
+            Err(StepError::BridgeMismatch(expect("substep_with_bridge")))
         );
         assert_eq!(
             w.solve_contact_constraints_with_bridge(&mut Other(other)),
