@@ -55,6 +55,11 @@ fn main() {
         "moved and directly written end on the same bits: {}",
         moved.state_bytes() == written.state_bytes()
     );
+    assert_eq!(
+        teleported.self_contact_stats().pin_teleports,
+        30,
+        "one teleport per frame"
+    );
     println!(
         "teleported twin: {} teleports, corner x = {:.4}",
         teleported.self_contact_stats().pin_teleports,
