@@ -14338,3 +14338,160 @@ mod pin_velocity_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod vertex_half_probe {
+    use super::*;
+
+    /// Replays the 9x9 lifted crumple of tests/analytic_self_contact.rs and, per frame,
+    /// splits the counter's vertex half: N = the exact moving-triangle events (current),
+    /// O = the chord against the end-pose triangle (the vertex half before bb5519d7).
+    fn replay(self_collision: bool, steps: usize, extra: u64) {
+        const RES: usize = 9;
+        let mut cloth = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(8),
+            Fix128::from_int(8),
+            RES,
+            RES,
+            Fix128::from_ratio(1, 100),
+        );
+        cloth.config.self_collision = self_collision;
+        cloth.config.self_collision_distance = Fix128::from_ratio(5, 100);
+        let bump = Fix128::from_ratio(1, 8) + Fix128::from_raw(0, extra);
+        cloth.positions[4 * RES + 4].y = bump;
+        cloth.prev_positions[4 * RES + 4].y = bump;
+        let is_boundary = |i: usize| {
+            let (r, c) = (i / RES, i % RES);
+            r == 0 || c == 0 || r == RES - 1 || c == RES - 1
+        };
+        let rest = cloth.positions.clone();
+        for i in 0..RES * RES {
+            if is_boundary(i) {
+                cloth.inv_masses[i] = Fix128::ZERO;
+            }
+        }
+        let dt = Fix128::from_ratio(1, 60);
+        let center = Fix128::from_int(4);
+        let total = Fix128::from_int(steps as i64);
+        let (mut new_sum, mut old_sum) = (0usize, 0usize);
+        for s in 0..steps {
+            let shrink =
+                Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+            for (i, r) in rest.iter().enumerate() {
+                if !is_boundary(i) {
+                    continue;
+                }
+                cloth.positions[i].x = center + (r.x - center) * shrink;
+                cloth.positions[i].z = center + (r.z - center) * shrink;
+            }
+            let from = cloth.positions.clone();
+            cloth.step(dt);
+            let n = cloth.particle_count();
+            let before = cloth.static_self_keys(&from);
+            let after = cloth.static_self_keys(&cloth.positions);
+            let state: BTreeSet<SelfKey> = after.difference(&before).copied().collect();
+            let scan = cloth.self_contact_frame_scan(&from, None);
+            let ee: BTreeSet<SelfKey> = scan
+                .keys
+                .iter()
+                .filter(|k| k[0] == KEY_EDGE_EDGE)
+                .copied()
+                .collect();
+            let nvf: BTreeSet<SelfKey> = scan
+                .keys
+                .iter()
+                .filter(|k| k[0] == KEY_VERTEX_TRIANGLE)
+                .copied()
+                .collect();
+            let mut ovf: BTreeSet<SelfKey> = BTreeSet::new();
+            for tri in &cloth.triangles {
+                for i in 0..n {
+                    if i == tri[0] || i == tri[1] || i == tri[2] {
+                        continue;
+                    }
+                    let p = &cloth.positions;
+                    if chord_crosses_triangle(from[i], p[i], p[tri[0]], p[tri[1]], p[tri[2]]) {
+                        let mut t = [tri[0] as u32, tri[1] as u32, tri[2] as u32];
+                        t.sort_unstable();
+                        ovf.insert([KEY_VERTEX_TRIANGLE, i as u32, t[0], t[1], t[2], 0]);
+                    }
+                }
+            }
+            let rest_new: BTreeSet<SelfKey> = ee.union(&state).copied().collect();
+            let new_set: BTreeSet<SelfKey> = nvf
+                .difference(&before)
+                .chain(ee.difference(&before))
+                .chain(state.iter())
+                .copied()
+                .collect();
+            let old_set: BTreeSet<SelfKey> = ovf
+                .difference(&before)
+                .chain(ee.difference(&before))
+                .chain(state.iter())
+                .copied()
+                .collect();
+            assert_eq!(new_set.len(), cloth.remaining_self_contact_crossings(&from));
+            new_sum += new_set.len();
+            old_sum += old_set.len();
+            for k in new_set.difference(&old_set) {
+                let (i, tri) = (k[1] as usize, [k[2] as usize, k[3] as usize, k[4] as usize]);
+                let moved = tri
+                    .iter()
+                    .filter(|&&v| from[v] != cloth.positions[v])
+                    .count();
+                let pinned = tri
+                    .iter()
+                    .filter(|&&v| cloth.inv_masses[v] == Fix128::ZERO)
+                    .count()
+                    + usize::from(cloth.inv_masses[i] == Fix128::ZERO);
+                let p = &cloth.positions;
+                let chord_end =
+                    chord_crosses_triangle(from[i], p[i], p[tri[0]], p[tri[1]], p[tri[2]]);
+                let chord_start =
+                    chord_crosses_triangle(from[i], p[i], from[tri[0]], from[tri[1]], from[tri[2]]);
+                println!(
+                    "PROBE extra={extra} on={self_collision} frame={s} NEW_ONLY {k:?} tri_vertices_moved={moved} pinned_of_4={pinned} chord_vs_end={chord_end} chord_vs_start={chord_start} in_rest={}",
+                    rest_new.contains(k)
+                );
+            }
+            for k in old_set.difference(&new_set) {
+                let (i, tri) = (k[1] as usize, [k[2] as usize, k[3] as usize, k[4] as usize]);
+                let mut meter = edge_meet::Meter::default();
+                let pose = |v: usize| (from[v], cloth.positions[v]);
+                let exact = edge_meet::vertex_face_meet(
+                    pose(i),
+                    pose(tri[0]),
+                    pose(tri[1]),
+                    pose(tri[2]),
+                    &mut meter,
+                )
+                .map(|f| format!("{:?}", f.meet));
+                let pinned = tri
+                    .iter()
+                    .filter(|&&v| cloth.inv_masses[v] == Fix128::ZERO)
+                    .count()
+                    + usize::from(cloth.inv_masses[i] == Fix128::ZERO);
+                println!(
+                    "PROBE extra={extra} on={self_collision} frame={s} OLD_ONLY {k:?} exact={exact:?} pinned_of_4={pinned} in_before={}",
+                    before.contains(k)
+                );
+            }
+        }
+        println!("PROBE_SUM extra={extra} on={self_collision} new={new_sum} old={old_sum}");
+    }
+
+    #[test]
+    #[ignore = "diagnostic probe"]
+    fn vertex_half_old_new_probe_runs() {
+        for k in 0..10u64 {
+            replay(false, 60, k << 24);
+            replay(true, 60, k << 24);
+        }
+        for k in 1..6u64 {
+            replay(false, 60, k << 44);
+            replay(true, 60, k << 44);
+        }
+        replay(true, 60, 34 << 24);
+    }
+}
