@@ -267,25 +267,67 @@ fn sides_one_unit_short_of_whole_keep_their_cells() {
 
 /// Sides half a spacing plus one unit short of whole: the nearest count is the whole number,
 /// and the inner lattice overshoots the face by s/2 - 1 unit with no point inside the box.
+/// Run at an odd and an even spacing (in raw units of 2^-64): the last inner value is pinned
+/// to the unit on both, so a change in either rounding of the layout turns one of them red.
+///
+/// Expected values, worked in plain integers on the raw units (min = 0, so a coordinate is its
+/// raw value; every value below is under 2^64):
+/// - odd: s = 0.55 / 11. 0.55 as f64 is 10145709240540254208 / 2^64 exactly, / 11 =
+///   922337203685477655.27..., so s = 922337203685477655 (odd).
+///   h = trunc(s / 2) = 461168601842738827. Side = 8 s + 1 - h = 6917529027641082414.
+///   The last inner value is (7 + 1/2) s = 15 s / 2 = 6917529027641082412.5, which rounds
+///   half to even to 6917529027641082412: two units inside the face.
+/// - even: s = h + h = 922337203685477654. Side = 8 s + 1 - h = 6917529027641082406.
+///   15 s / 2 = 6917529027641082405 exactly: one unit inside the face.
 #[test]
 fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
-    let s = spacing(11);
-    let h = s / Fix128::from_int(2);
-    let case = unit_box(
-        "overshoot",
-        s,
-        [8, 12, 6],
-        [U - h, Fix128::ZERO, U - h],
-        [8, 12, 6],
-    );
-    check(&case);
-    // the last inner value on x and z is exactly one raw unit inside the max face
-    // (r = U - s/2, so lo + (k - 1/2) s = hi - U)
-    let pts = Fluid::box_boundary(case.min, case.max, s, LAYERS);
-    for axis in [0, 2] {
-        let hi = coord(&case.max, axis);
-        let last_inner = pts.iter().map(|p| coord(p, axis)).filter(|&v| v < hi).max();
-        assert_eq!(last_inner, Some(hi - U), "axis {axis}: last inner value");
+    let raw = |v: u64| Fix128::from_raw(0, v);
+    let odd = spacing(11);
+    let h = odd / Fix128::from_int(2);
+    // (name, s, side, last inner value), all raw literals from the derivation above
+    let cases = [
+        (
+            "overshoot, odd s",
+            raw(922_337_203_685_477_655),
+            raw(6_917_529_027_641_082_414),
+            raw(6_917_529_027_641_082_412),
+        ),
+        (
+            "overshoot, even s",
+            raw(922_337_203_685_477_654),
+            raw(6_917_529_027_641_082_406),
+            raw(6_917_529_027_641_082_405),
+        ),
+    ];
+    // the inputs the test builds are the ones the derivation starts from
+    assert_eq!(odd, cases[0].1, "odd spacing");
+    assert_eq!(h + h, cases[1].1, "even spacing");
+    for (name, s, side, last) in cases {
+        let half = s / Fix128::from_int(2);
+        let case = unit_box(
+            name,
+            s,
+            [8, 12, 6],
+            [U - half, Fix128::ZERO, U - half],
+            [8, 12, 6],
+        );
+        assert_eq!(case.max.x, side, "{name}: side");
+        assert_eq!(case.max.z, side, "{name}: side");
+        check(&case);
+        let pts = Fluid::box_boundary(case.min, case.max, s, LAYERS);
+        for axis in [0, 2] {
+            let face = coord(&case.max, axis);
+            let last_inner = pts
+                .iter()
+                .map(|p| coord(p, axis))
+                .filter(|&v| v < face)
+                .max();
+            assert_eq!(
+                last_inner,
+                Some(last),
+                "{name}, axis {axis}: last inner value"
+            );
+        }
     }
 }
 
