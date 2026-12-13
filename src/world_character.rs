@@ -441,7 +441,9 @@ mod tests {
             ctrl.velocity = v3(4.0, 0.0, 0.0);
             ctrl.grounded = true;
             ctrl.platform_velocity = v3(0.5, 0.0, 0.0);
-            let r = w.move_character(&mut ctrl, v3(5.0, 0.0, 0.0));
+            let r = w
+                .move_character(&mut ctrl, v3(5.0, 0.0, 0.0))
+                .expect("no SDF collider in this world has walls");
             // oracle: refused, the result is the controller's current state.
             assert_eq!(r.position, v3(1.0, 2.0, 3.0));
             assert!(r.grounded);
@@ -456,7 +458,9 @@ mod tests {
     fn a_free_move_takes_the_whole_displacement() {
         let w = world();
         let mut ctrl = CharacterController::new_default(v3(1.0, 5.0, -2.0));
-        let r = w.move_character(&mut ctrl, v3(3.0, -1.0, 2.0));
+        let r = w
+            .move_character(&mut ctrl, v3(3.0, -1.0, 2.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: nothing in the way: start + displacement, nothing under it.
         assert_pos(r.position, [4.0, 4.0, 0.0], TOL);
         assert!(!r.grounded);
@@ -471,7 +475,9 @@ mod tests {
         let mut w = world();
         plane(&mut w, Vec3Fix::UNIT_Y, 0.0);
         let mut ctrl = CharacterController::new_default(v3(0.0, 0.91, 0.0));
-        let r = w.move_character(&mut ctrl, v3(1.0, -0.5, 2.0));
+        let r = w
+            .move_character(&mut ctrl, v3(1.0, -0.5, 2.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: starting a skin width above the plane, D − n (D·n) with
         // n = +Y: (1, 0, 2) added, the height stays 0.91; the probe finds the
         // floor 0.01 below (a static collider: no ground body).
@@ -488,7 +494,9 @@ mod tests {
         // The wall x = 2 (normal −X, offset −2).
         plane(&mut w, -Vec3Fix::UNIT_X, -2.0);
         let mut ctrl = CharacterController::new_default(Vec3Fix::ZERO);
-        let r = w.move_character(&mut ctrl, v3(3.0, 0.0, 1.0));
+        let r = w
+            .move_character(&mut ctrl, v3(3.0, 0.0, 1.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: the capsule stops a skin width from the wall, x = 2 − r − s =
         // 1.69; the tangential part of the whole displacement is kept, z = 1.
         assert_pos(r.position, [1.69, 0.0, 1.0], TOL);
@@ -501,7 +509,9 @@ mod tests {
             ..CharacterConfig::default()
         };
         let mut ctrl = CharacterController::new(Vec3Fix::ZERO, config);
-        let r = w.move_character(&mut ctrl, v3(3.0, 0.0, 1.0));
+        let r = w
+            .move_character(&mut ctrl, v3(3.0, 0.0, 1.0))
+            .expect("no SDF collider in this world has walls");
         assert_pos(r.position, [1.69, 0.0, 1.69 / 3.0], TOL);
     }
 
@@ -513,7 +523,9 @@ mod tests {
         let s3 = 3f64.sqrt();
         plane(&mut w, v3(-s3, 1.0, 0.0), 0.0);
         let mut ctrl = CharacterController::new_default(v3(-5.0, 0.0, 0.0));
-        let r = w.move_character(&mut ctrl, v3(10.0, 0.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(10.0, 0.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: the lower end (x, −0.6) has n·a = −√3/2·x − 0.3; the capsule is
         // a skin width from the plane when that is r + s = 0.31, x = −1.22/√3.
         // The rest projected on the plane would climb (y > 0), so it is projected
@@ -538,7 +550,9 @@ mod tests {
             .expect("valid shape");
         let mut ctrl = CharacterController::new_default(v3(0.0, 0.91, 0.0));
         ctrl.grounded = true;
-        let r = w.move_character(&mut ctrl, v3(2.5, 0.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(2.5, 0.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: raised by the step height, swept to x = 2.5 over the step,
         // lowered to a skin width above its top: y = 0.2 + 0.91.
         assert_pos(r.position, [2.5, 1.11, 0.0], ITER);
@@ -551,7 +565,9 @@ mod tests {
         // n = (−√0.0779, 0.11)/0.3; it backs off s/(−d·n) = 0.003/√0.0779, and
         // the rest, which would climb the steep normal, is cancelled.
         let mut ctrl = CharacterController::new_default(v3(0.0, 0.91, 0.0));
-        let r = w.move_character(&mut ctrl, v3(2.5, 0.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(2.5, 0.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         let q = 0.0779f64.sqrt();
         assert_pos(r.position, [2.0 - q - 0.003 / q, 0.91, 0.0], ITER);
     }
@@ -572,7 +588,9 @@ mod tests {
             .expect("valid shape");
         w.bodies[b].velocity = v3(2.0, 0.0, 0.0);
         let mut ctrl = CharacterController::new_default(v3(0.0, 1.41, 0.0));
-        let r = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+        let r = w
+            .move_character(&mut ctrl, Vec3Fix::ZERO)
+            .expect("no SDF collider in this world has walls");
         // oracle: standing a skin width above the top (0.5 + 0.91): no move,
         // the platform is the ground and its velocity is inherited.
         assert_pos(r.position, [0.0, 1.41, 0.0], TOL);
@@ -580,7 +598,9 @@ mod tests {
         assert_eq!(ctrl.ground_body_index, Some(b));
         assert_eq!(r.platform_velocity, v3(2.0, 0.0, 0.0));
         // oracle: the next move adds the platform velocity: x = 0 + 2.
-        let r = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+        let r = w
+            .move_character(&mut ctrl, Vec3Fix::ZERO)
+            .expect("no SDF collider in this world has walls");
         assert_pos(r.position, [2.0, 1.41, 0.0], ITER);
         assert_eq!(r.velocity, Vec3Fix::ZERO);
     }
@@ -590,7 +610,9 @@ mod tests {
         let mut w = world();
         plane(&mut w, Vec3Fix::UNIT_Y, 0.0);
         let mut ctrl = CharacterController::new_default(v3(0.0, 0.8, 0.0));
-        let r = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+        let r = w
+            .move_character(&mut ctrl, Vec3Fix::ZERO)
+            .expect("no SDF collider in this world has walls");
         // oracle: the segment's lowest point y = 0.2 is 0.1 deeper than r: pushed
         // up by 0.1 + s, centre 0.91.
         assert_pos(r.position, [0.0, 0.91, 0.0], TOL);
@@ -603,7 +625,9 @@ mod tests {
         plane(&mut w, Vec3Fix::UNIT_Y, 0.0);
         // The segment runs from y = −0.1 to 1.1 and crosses the plane.
         let mut ctrl = CharacterController::new_default(v3(0.0, 0.5, 0.0));
-        let r = w.move_character(&mut ctrl, v3(1.0, 0.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(1.0, 0.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: not freed; the cast starts overlapping (t = 0, normal
         // −direction): the move is 0 and its projection is 0; not ground.
         assert_pos(r.position, [0.0, 0.5, 0.0], TOL);
@@ -625,7 +649,9 @@ mod tests {
                 ..CharacterConfig::default()
             };
             let mut ctrl = CharacterController::new(Vec3Fix::ZERO, config);
-            let r = w.move_character(&mut ctrl, v3(0.0, 0.0, 1.0));
+            let r = w
+                .move_character(&mut ctrl, v3(0.0, 0.0, 1.0))
+                .expect("no SDF collider in this world has walls");
             // oracle: not freed, the cast from inside blocks the move.
             assert_pos(r.position, [0.0, 0.0, 0.0], TOL);
         }
@@ -641,7 +667,9 @@ mod tests {
             ..CharacterConfig::default()
         };
         let mut ctrl = CharacterController::new(v3(0.0, 2.0, 0.0), config);
-        let r = w.move_character(&mut ctrl, v3(0.0, -5.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(0.0, -5.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: a sphere of radius 0.5 falls onto y = 0 and stops a skin width
         // above it: centre y = 0.5 + 0.01.
         assert_pos(r.position, [0.0, 0.51, 0.0], TOL);
@@ -654,14 +682,18 @@ mod tests {
         // The character's own body: a sphere of radius 0.5 at its centre.
         let own = w.add_body_with_radius(RigidBody::new_static(Vec3Fix::ZERO), fx(0.5));
         let mut ctrl = CharacterController::new_default(Vec3Fix::ZERO);
-        let r = w.move_character(&mut ctrl, v3(1.0, 0.0, 0.0));
+        let r = w
+            .move_character(&mut ctrl, v3(1.0, 0.0, 0.0))
+            .expect("no SDF collider in this world has walls");
         // oracle: the segment crosses its own body: not freed, no move.
         assert_pos(r.position, [0.0, 0.0, 0.0], TOL);
-        let r = w.move_character_with_filter(
-            &mut ctrl,
-            v3(1.0, 0.0, 0.0),
-            &RayFilter::default().excluding_body(own),
-        );
+        let r = w
+            .move_character_with_filter(
+                &mut ctrl,
+                v3(1.0, 0.0, 0.0),
+                &RayFilter::default().excluding_body(own),
+            )
+            .expect("no SDF collider in this world has walls");
         // oracle: with its body excluded nothing is in the way: x = 1.
         assert_pos(r.position, [1.0, 0.0, 0.0], TOL);
     }

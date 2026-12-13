@@ -312,7 +312,8 @@ mod tests {
     fn test_pressure_no_force() {
         let config = PressureConfig::default();
         let modifier = PressureModifier::new(config, 8, (-2.0, -2.0, -2.0), (2.0, 2.0, 2.0));
-        let modified = SingleModifiedSdf::new(Box::new(unit_sphere()), modifier);
+        let modified = SingleModifiedSdf::new(Box::new(unit_sphere()), modifier)
+            .expect("the base field has no walls");
 
         let d = modified.distance(2.0, 0.0, 0.0);
         assert!(

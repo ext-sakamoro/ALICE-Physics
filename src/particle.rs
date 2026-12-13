@@ -135,9 +135,9 @@
 use crate::force::{field_force_at, ForceField};
 use crate::math::{Fix128, Vec3Fix};
 use crate::rng::DeterministicRng;
-use crate::sdf_collider::{SdfField, WalledFieldRefusal};
 #[cfg(feature = "std")]
 use crate::sdf_collider::{collide_point_checked, reach_refusal, SdfCollider};
+use crate::sdf_collider::{SdfField, WalledFieldRefusal};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -1738,6 +1738,7 @@ mod tests {
             for _ in 0..1200 {
                 landed += s
                     .step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9))
+                    .expect("no landing target has walls")
                     .landed
                     .len();
             }
@@ -1761,7 +1762,9 @@ mod tests {
             let mut dripped = 0;
             let mut landed_on_ceiling = false;
             for _ in 0..4 {
-                let e = s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.5));
+                let e = s
+                    .step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.5))
+                    .expect("no landing target has walls");
                 landed_on_ceiling |= e.landed.iter().any(|l| l.target == 0);
                 dripped += e.dripped.len();
             }
@@ -1779,7 +1782,8 @@ mod tests {
             s.particles[0].lifetime = Fix128::from_ratio(1, 2);
             let mut rng = DeterministicRng::new(4);
             for _ in 0..30 {
-                s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9));
+                s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9))
+                    .expect("no landing target has walls");
             }
             assert_eq!(s.particle_on_surface(0), Some(0));
             while s.particles[0].alive {
@@ -1791,7 +1795,9 @@ mod tests {
             p.position = Vec3Fix::from_f32(0.0, 2.0, 0.0);
             p.velocity = Vec3Fix::ZERO;
             assert_eq!(s.particle_on_surface(0), None);
-            let e = s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9));
+            let e = s
+                .step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9))
+                .expect("no landing target has walls");
             assert!(e.dripped.is_empty());
             assert!(s.particles[0].position.y.to_f64() < 2.0);
         }
@@ -1805,7 +1811,8 @@ mod tests {
             s.particles[0].velocity = Vec3Fix::from_f32(0.0, -2.0, 0.0);
             let mut rng = DeterministicRng::new(5);
             let free = s.state_digest(&rng);
-            s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9));
+            s.step_with_run_off(dt(), &mut rng, &targets, travel(), ro(2.0, 0.9))
+                .expect("no landing target has walls");
             assert_eq!(s.particle_on_surface(0), Some(0));
             let on = s.state_digest(&rng);
             assert_ne!(free, on);
@@ -1821,7 +1828,9 @@ mod tests {
             let mut s = drop_at(1.0);
             let mut rng = DeterministicRng::new(6);
             let before = s.state_digest(&rng);
-            let e = s.step_with_run_off(Fix128::ZERO, &mut rng, &[], travel(), ro(2.0, 0.9));
+            let e = s
+                .step_with_run_off(Fix128::ZERO, &mut rng, &[], travel(), ro(2.0, 0.9))
+                .expect("no landing target has walls");
             assert!(e.landed.is_empty() && e.dripped.is_empty());
             assert_eq!(s.state_digest(&rng), before);
         }
@@ -1831,7 +1840,8 @@ mod tests {
         fn a_travel_that_is_not_positive_is_refused() {
             let mut s = drop_at(1.0);
             let mut rng = DeterministicRng::new(7);
-            s.step_with_run_off(dt(), &mut rng, &[], Fix128::ZERO, ro(2.0, 0.9));
+            s.step_with_run_off(dt(), &mut rng, &[], Fix128::ZERO, ro(2.0, 0.9))
+                .expect("no landing target has walls");
         }
     }
 }

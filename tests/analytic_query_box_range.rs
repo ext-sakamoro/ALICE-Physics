@@ -77,7 +77,9 @@ fn raycast_hits_a_body_whose_box_leaves_the_range() {
 fn cast_ray_hits_a_body_whose_box_leaves_the_range() {
     for (name, x, r, sign, want_t) in cases() {
         let w = world_with_sphere(x, r);
-        let hit = w.cast_ray(Vec3Fix::ZERO, x_at(sign), pow2(41), &RayFilter::default());
+        let hit = w
+            .cast_ray(Vec3Fix::ZERO, x_at(sign), pow2(41), &RayFilter::default())
+            .expect("no SDF collider in this world has walls");
         let hit = hit.unwrap_or_else(|| panic!("{name}: cast_ray missed"));
         assert_eq!((hit.body, hit.t), (Some(0), want_t), "{name}: cast_ray");
     }
@@ -200,6 +202,7 @@ fn cast_ray_beyond_the_direct_limit_is_within_the_stated_bound_of_exact_closed_f
         |w: &PhysicsWorld, dir: Vec3Fix, l: i64, want: i64, k: u32, slack: u32, what: &str| {
             let hit = w
                 .cast_ray(Vec3Fix::ZERO, dir, Fix128::from_int(l), &filter)
+                .expect("no SDF collider in this world has walls")
                 .unwrap_or_else(|| panic!("silent None: {what}"));
             assert_eq!(hit.body, Some(0), "{what}");
             let err = (hit.t - Fix128::from_int(want)).abs();
@@ -350,6 +353,7 @@ fn cast_ray_beyond_the_direct_limit_meets_static_colliders_within_the_stated_bou
                      what: &str| {
         let hit = w
             .cast_ray(origin, dir, Fix128::from_int(reach), &filter)
+            .expect("no SDF collider in this world has walls")
             .unwrap_or_else(|| panic!("silent None: {what}"));
         assert_eq!(hit.body, None, "{what}");
         let err = (hit.t - Fix128::from_int(want)).abs();
@@ -544,6 +548,7 @@ fn cast_ray_beyond_the_direct_limit_meets_a_far_sdf_collider() {
                 Fix128::from_int(l),
                 &RayFilter::default(),
             )
+            .expect("no SDF collider in this world has walls")
             .unwrap_or_else(|| panic!("silent None: sdf l={l}"));
         let err = (hit.t - Fix128::from_int(l - 1)).abs().to_f64();
         assert!(err <= 2e-3, "sdf l={l}: |t − (l − 1)| = {err:e}");

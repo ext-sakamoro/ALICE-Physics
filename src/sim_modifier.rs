@@ -582,7 +582,7 @@ mod tests {
             },
         );
 
-        let modified = ModifiedSdf::new(Box::new(sphere));
+        let modified = ModifiedSdf::new(Box::new(sphere)).expect("the base field has no walls");
         let d = modified.distance(2.0, 0.0, 0.0);
         assert!(
             (d - 1.0).abs() < 0.01,
@@ -605,6 +605,7 @@ mod tests {
         );
 
         let modified = ModifiedSdf::new(Box::new(sphere))
+            .expect("the base field has no walls")
             .with_modifier(Box::new(ExpandModifier { amount: 0.5 }));
 
         // Original: distance at (2,0,0) = 1.0
@@ -631,6 +632,7 @@ mod tests {
         );
 
         let modified = ModifiedSdf::new(Box::new(sphere))
+            .expect("the base field has no walls")
             .with_modifier(Box::new(ExpandModifier { amount: 0.3 }))
             .with_modifier(Box::new(ExpandModifier { amount: 0.2 }));
 
@@ -656,7 +658,8 @@ mod tests {
             },
         );
 
-        let modified = SingleModifiedSdf::new(Box::new(sphere), ExpandModifier { amount: 0.5 });
+        let modified = SingleModifiedSdf::new(Box::new(sphere), ExpandModifier { amount: 0.5 })
+            .expect("the base field has no walls");
 
         let d = modified.distance(2.0, 0.0, 0.0);
         assert!((d - 0.5).abs() < 0.01, "Single modifier expand, got {d}");
@@ -687,6 +690,7 @@ mod tests {
     #[test]
     fn clear_modifiers_restores_original_field_and_allows_re_adding() {
         let mut modified = ModifiedSdf::new(Box::new(ground()))
+            .expect("the base field has no walls")
             .with_modifier(Box::new(ExpandModifier { amount: 0.25 }))
             .with_modifier(Box::new(ExpandModifier { amount: 0.5 }));
         assert_eq!(modified.modifier_count(), 2);
@@ -710,6 +714,7 @@ mod tests {
     #[test]
     fn modifier_mut_gives_in_place_access_by_index() {
         let mut modified = ModifiedSdf::new(Box::new(ground()))
+            .expect("the base field has no walls")
             .with_modifier(Box::new(GrowModifier { amount: 0.25 }))
             .with_modifier(Box::new(ExpandModifier { amount: 0.5 }));
         // y = 2 → 2 - 0.25 - 0.5 = 1.25
@@ -767,6 +772,7 @@ mod tests {
     #[test]
     fn distance_and_normal_of_both_wrappers_on_the_ground() {
         let multi = ModifiedSdf::new(Box::new(ground()))
+            .expect("the base field has no walls")
             .with_modifier(Box::new(ExpandModifier { amount: 0.5 }))
             .with_modifier(Box::new(InactiveModifier {
                 amount: 9.0,
@@ -779,7 +785,8 @@ mod tests {
             "{n:?}"
         );
 
-        let mut grow = SingleModifiedSdf::new(Box::new(ground()), GrowModifier { amount: 0.25 });
+        let mut grow = SingleModifiedSdf::new(Box::new(ground()), GrowModifier { amount: 0.25 })
+            .expect("the base field has no walls");
         grow.update(0.5);
         let (d, n) = grow.distance_and_normal(0.0, 2.0, 0.0);
         assert!((d - 1.25).abs() < 1e-6, "{d}");
@@ -796,7 +803,8 @@ mod tests {
                 amount: 9.0,
                 updates: 0,
             },
-        );
+        )
+        .expect("the base field has no walls");
         off.update(0.5);
         off.update(0.5);
         assert_eq!(off.modifier.updates, 2);
