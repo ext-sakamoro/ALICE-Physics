@@ -52,7 +52,8 @@ fn flat_ground(w: &mut PhysicsWorld) {
     w.add_sdf_collider(
         SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
 }
 
 /// The plane through the origin with unit normal `(0.6, 0.8, 0)`
@@ -61,7 +62,8 @@ fn inclined_ground(w: &mut PhysicsWorld) {
     w.add_sdf_collider(
         SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
 }
 
 fn stone(w: &mut PhysicsWorld, pos: Vec3Fix) -> usize {

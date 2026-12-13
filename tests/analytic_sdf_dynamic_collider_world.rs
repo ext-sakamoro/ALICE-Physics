@@ -179,10 +179,12 @@ fn a_lifted_platform_pushes_the_resting_sphere_up_by_the_lift() {
         platform.set_kinematic_target(v3(0.0, 0.75, 0.0), QuatFix::IDENTITY);
         let p = w.add_body(platform);
         let s = w.add_body(RigidBody::new_dynamic(v3(0.0, 0.5, 0.0), Fix128::ONE));
-        let k = w.add_sdf_collider(
-            SdfCollider::new_dynamic(half_space(0.0), p)
-                .expect("a field without walls or with positive clearance"),
-        );
+        let k = w
+            .add_sdf_collider(
+                SdfCollider::new_dynamic(half_space(0.0), p)
+                    .expect("a field without walls or with positive clearance"),
+            )
+            .expect("no body reads a walled collider beyond its clearance");
 
         step(&mut w, runner);
 
@@ -215,7 +217,8 @@ fn a_translated_ball_pushes_a_sphere_ahead_of_it() {
         w.add_sdf_collider(
             SdfCollider::new_dynamic(unit_ball(), c)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
 
         step(&mut w, runner);
 
@@ -244,10 +247,12 @@ fn a_rotated_half_space_pushes_along_its_rotated_normal() {
         let c = w.add_body(carrier);
         // 0.25 inside the turned solid x > 1, high above the unturned one.
         let s = w.add_body(RigidBody::new_dynamic(v3(1.25, 5.0, -2.0), Fix128::ONE));
-        let k = w.add_sdf_collider(
-            SdfCollider::new_dynamic(half_space(0.0), c)
-                .expect("a field without walls or with positive clearance"),
-        );
+        let k = w
+            .add_sdf_collider(
+                SdfCollider::new_dynamic(half_space(0.0), c)
+                    .expect("a field without walls or with positive clearance"),
+            )
+            .expect("no body reads a walled collider beyond its clearance");
 
         step(&mut w, runner);
 
@@ -284,7 +289,8 @@ fn the_carrier_is_not_pushed_by_its_own_field() {
         w.add_sdf_collider(
             SdfCollider::new_dynamic(half_space(-0.25), c)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         step(&mut w, runner);
 
         let ((pc, lc), (ps, ls)) = (momentum(&w.bodies[c]), momentum(&w.bodies[s]));
@@ -320,15 +326,19 @@ fn static_colliders_keep_their_pose_and_resolve_as_before() {
     for runner in runners() {
         let mut w = world(runner);
         let at = v3(0.0, -1.0, 0.0);
-        let k = w.add_sdf_collider(
-            SdfCollider::new_static(half_space(0.0), at, QuatFix::IDENTITY)
-                .expect("a field without walls or with positive clearance"),
-        );
+        let k = w
+            .add_sdf_collider(
+                SdfCollider::new_static(half_space(0.0), at, QuatFix::IDENTITY)
+                    .expect("a field without walls or with positive clearance"),
+            )
+            .expect("no body reads a walled collider beyond its clearance");
         // A dynamic collider whose body index names no body stays put too.
-        let orphan = w.add_sdf_collider(
-            SdfCollider::new_dynamic(unit_ball(), 99)
-                .expect("a field without walls or with positive clearance"),
-        );
+        let orphan = w
+            .add_sdf_collider(
+                SdfCollider::new_dynamic(unit_ball(), 99)
+                    .expect("a field without walls or with positive clearance"),
+            )
+            .expect("no body reads a walled collider beyond its clearance");
         let s = w.add_body(RigidBody::new_dynamic(v3(10.0, -0.75, 0.0), Fix128::ONE));
 
         step(&mut w, runner);
@@ -352,10 +362,12 @@ fn a_collider_added_for_an_existing_body_starts_at_its_pose() {
     let mut body = RigidBody::new_kinematic(v3(4.0, -2.0, 1.0));
     body.rotation = QuatFix::from_axis_angle(v3(0.0, 1.0, 0.0), Fix128::HALF_PI);
     let b = w.add_body(body);
-    let k = w.add_sdf_collider(
-        SdfCollider::new_dynamic(unit_ball(), b)
-            .expect("a field without walls or with positive clearance"),
-    );
+    let k = w
+        .add_sdf_collider(
+            SdfCollider::new_dynamic(unit_ball(), b)
+                .expect("a field without walls or with positive clearance"),
+        )
+        .expect("no body reads a walled collider beyond its clearance");
     assert_collider_on_body(&w, k, b, Runner::Step);
     // The ball at (4, −2, 1) reaches a sphere 1.25 above its centre.
     let s = w.add_body(RigidBody::new_dynamic(v3(4.0, -0.75, 1.0), Fix128::ONE));
@@ -382,7 +394,8 @@ fn a_sleeping_sphere_is_lifted_in_the_first_step_of_the_lift() {
         w.add_sdf_collider(
             SdfCollider::new_dynamic(half_space(0.0), p)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         for _ in 0..4 {
             w.step(dt());
         }

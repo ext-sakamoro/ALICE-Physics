@@ -446,7 +446,8 @@ fn world(field: SingleModifiedSdf<Same>) -> PhysicsWorld {
     w.add_sdf_collider(
         SdfCollider::new_static(Box::new(field), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w
 }
 

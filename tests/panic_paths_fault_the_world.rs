@@ -31,7 +31,8 @@ fn world_over_a_panicking_floor() -> PhysicsWorld {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w
 }
 

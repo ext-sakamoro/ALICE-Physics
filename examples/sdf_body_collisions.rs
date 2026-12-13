@@ -41,7 +41,9 @@ fn floor(offset: f32, scale: f64) -> SdfCollider {
 
 fn main() {
     let mut world = PhysicsWorld::new(SolverConfig::default());
-    world.add_sdf_collider(floor(0.0, 1.0));
+    world
+        .add_sdf_collider(floor(0.0, 1.0))
+        .expect("no body reads a walled collider beyond its clearance");
     world.set_sdf_collision_radius(Fix128::from_f64(0.5));
 
     // A plain body 0.3 above the floor: a sphere of radius 0.5 reaches 0.2 in.
@@ -112,7 +114,9 @@ fn main() {
 
     // The field scaled by 2.5 has its surface at y = 2.5.
     let mut scaled = PhysicsWorld::new(SolverConfig::default());
-    scaled.add_sdf_collider(floor(1.0, 2.5));
+    scaled
+        .add_sdf_collider(floor(1.0, 2.5))
+        .expect("no body reads a walled collider beyond its clearance");
     scaled
         .add_shaped_body(
             &Shape::Ellipsoid {

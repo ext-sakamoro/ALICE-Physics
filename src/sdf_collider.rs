@@ -21,7 +21,7 @@
 //! // CompiledSdf implements SdfField via the physics_bridge feature
 //! let sdf = CompiledSdf::compile(&node);
 //! let collider = SdfCollider::new(Box::new(bridge), position, rotation);
-//! world.add_sdf_collider(collider);
+//! world.add_sdf_collider(collider).expect("no body reads a walled collider beyond its clearance");
 //! ```
 //!
 //! Author: Moroya Sakamoto
@@ -247,6 +247,41 @@ pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
         Some(WalledFieldRefusal::ReachOverClearance { reach, clearance })
     }
 }
+
+/// The first collider (index order) whose field has walls that a point read
+/// trusted within `reach` (world units) would cross: [`reach_refusal`] at
+/// each collider's scale. For the entries that step particles against a list
+/// of colliders (`Cloth::step_with_sdf`, `DeformableBody::step_with_sdf`,
+/// `Fluid::step_with_sdf`), checked before they write anything.
+#[cfg(feature = "std")]
+pub(crate) fn colliders_reach_refusal(
+    colliders: &[SdfCollider],
+    reach: f32,
+) -> Option<crate::world_shape_query::WalledQueryRefusal> {
+    colliders.iter().enumerate().find_map(|(collider, sdf)| {
+        reach_refusal(&*sdf.field, sdf.scale.to_f32(), reach)
+            .map(|refusal| crate::world_shape_query::WalledQueryRefusal { collider, refusal })
+    })
+}
+
+/// Why `PhysicsWorld::add_sdf_collider` refused a collider with walls: the body
+/// at index `body` would read it beyond its clearance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WalledBodyRefusal {
+    /// Index of the body
+    pub body: usize,
+    /// The refusal: `ReachOverClearance` with the body shape's reach
+    pub refusal: WalledFieldRefusal,
+}
+
+impl core::fmt::Display for WalledBodyRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "body {}: {}", self.body, self.refusal)
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for WalledBodyRefusal {}
 
 /// Type alias for a normal-returning closure used in [`ClosureSdf`]
 type NormalFn = Box<dyn Fn(f32, f32, f32) -> (f32, f32, f32) + Send + Sync>;

@@ -948,7 +948,9 @@ fn add_sdf_collider_pushes_the_start_overlap_out_without_velocity() {
             v3(Fix128::ZERO, y0, Fix128::ZERO),
             Fix128::ONE,
         ));
-        world.add_sdf_collider(plane_floor());
+        world
+            .add_sdf_collider(plane_floor())
+            .expect("no body reads a walled collider beyond its clearance");
         if set_radius {
             world.set_sdf_collision_radius(radius);
         }
@@ -973,7 +975,9 @@ fn remove_sdf_collider_and_zero_radius_leave_the_body_in_place() {
     let start = v3(Fix128::ZERO, r(1, 4), Fix128::ZERO);
     let mut world = PhysicsWorld::new(weightless());
     let ball = world.add_body(RigidBody::new_dynamic(start, Fix128::ONE));
-    let floor = world.add_sdf_collider(plane_floor());
+    let floor = world
+        .add_sdf_collider(plane_floor())
+        .expect("no body reads a walled collider beyond its clearance");
     assert!(world.remove_sdf_collider(floor).is_some());
     assert!(world.remove_sdf_collider(floor).is_none(), "removed twice");
     assert!(world.remove_sdf_collider(usize::MAX).is_none());
@@ -982,7 +986,9 @@ fn remove_sdf_collider_and_zero_radius_leave_the_body_in_place() {
 
     let mut world = PhysicsWorld::new(weightless());
     let ball = world.add_body(RigidBody::new_dynamic(start, Fix128::ONE));
-    world.add_sdf_collider(plane_floor());
+    world
+        .add_sdf_collider(plane_floor())
+        .expect("no body reads a walled collider beyond its clearance");
     world.set_sdf_collision_radius(Fix128::ZERO);
     world.step(dt());
     assert_eq!(world.bodies[ball].position, start);

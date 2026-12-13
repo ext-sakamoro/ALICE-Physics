@@ -142,12 +142,14 @@ fn far_floor(body_index: usize) -> SdfCollider {
 fn nothing_is_parked_while_an_sdf_collider_is_attached_to_a_body() {
     for carrier in [0, 5] {
         let mut w = sleeping_row(6);
-        w.add_sdf_collider(far_floor(carrier));
+        w.add_sdf_collider(far_floor(carrier))
+            .expect("no body reads a walled collider beyond its clearance");
         let s = settle(&mut w);
         assert_eq!((s.parked, s.sleep_scanned), (0, 0), "carried by {carrier}");
     }
     let mut w = sleeping_row(6);
-    w.add_sdf_collider(far_floor(6));
+    w.add_sdf_collider(far_floor(6))
+        .expect("no body reads a walled collider beyond its clearance");
     let s = settle(&mut w);
     assert_eq!(
         (s.parked, s.sleep_scanned),

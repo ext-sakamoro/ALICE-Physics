@@ -571,7 +571,7 @@ pub enum WorldFault {
 }
 
 /// Why a checked world step did not run normally.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum StepError {
     /// A fault was already recorded; the world was not touched.
@@ -606,6 +606,26 @@ pub enum StepError {
         /// Bodies in the world.
         bodies: usize,
     },
+    /// The body at index `body` reads the SDF collider at index `collider`, a
+    /// field with walls, within a reach its wall clearance (times the
+    /// collider's scale) does not cover: the reach of the body's shape (a
+    /// sphere's or capsule's radius, 0 for a shape read at points), before any
+    /// margin. Checked at the start of every step, before anything is
+    /// written: the world is left unchanged, nothing ran. A collider attached
+    /// to the body is not checked against it (a body never touches its own
+    /// field), nor a static body or a sensor.
+    WalledField {
+        /// Index of the body.
+        body: usize,
+        /// Index of the SDF collider.
+        collider: usize,
+        /// The refusal: [`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`]
+        /// with the shape's reach and the scaled clearance.
+        refusal: crate::sdf_collider::WalledFieldRefusal,
+    },
+    /// `PhysicsWorld::step_with_bridge`: the bridge does not compute under
+    /// this build's [`crate::PHYSICS_SEMANTICS_ID`]; nothing ran.
+    BridgeMismatch(crate::PeerMismatch),
 }
 
 /// A kind as its four ASCII letters when they are printable (`PRBE`), else as
@@ -723,6 +743,12 @@ impl core::fmt::Display for StepError {
                 "per-body field {} has {samples} samples but the world has {bodies} bodies",
                 field.get()
             ),
+            Self::WalledField {
+                body,
+                collider,
+                refusal,
+            } => write!(f, "body {body} against SDF collider {collider}: {refusal}"),
+            Self::BridgeMismatch(m) => write!(f, "the bridge was refused: {m}"),
         }
     }
 }
