@@ -287,6 +287,34 @@ def test_a_bad_wind_zone_is_refused():
     assert w.add_wind_zone(*box, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0) == 0
 
 
+def test_a_step_that_faults_raises_and_the_next_step_is_refused():
+    # A wind of 1e6 m/s on air of density 1e6 kg/m^3 over 1e6 m^2: the drag
+    # 1/2 * rho * C_d * A * v^2 = 5e23 N is past the fixed-point range (2^63 ~ 9.2e18),
+    # so the zone faults during the step. The step still ran (gravity moved the ball):
+    # it raises RuntimeError saying the world was written. The next step is refused
+    # before it runs: RuntimeError saying the world was not written, digest unchanged.
+    w = ap.PhysicsWorld()
+    w.add_dynamic_body(0.0, 0.0, 0.0, 1.0)
+    assert w.add_wind_zone((-10.0, -10.0, -10.0), (10.0, 10.0, 10.0), (1.0, 0.0, 0.0),
+                           1e6, 0.0, 0.0, 1e6, 1.0, 1e6) == 0
+    before = bytes(w.state_digest())
+    try:
+        w.step(1.0 / 60.0)
+    except RuntimeError as e:
+        assert "(world written: true)" in str(e), str(e)
+    else:
+        raise AssertionError("a faulting step returned normally")
+    after = bytes(w.state_digest())
+    assert after != before
+    for _ in range(2):
+        try:
+            w.step_n(1.0 / 60.0, 3)
+        except RuntimeError as e:
+            assert "(world written: false)" in str(e), str(e)
+        else:
+            raise AssertionError("a faulted world stepped")
+    assert bytes(w.state_digest()) == after
+
 def _floating():
     # a ball of radius 1 and half the density of the fluid, whose surface is at y = 0
     w = ap.PhysicsWorld()
