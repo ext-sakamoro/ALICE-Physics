@@ -32,6 +32,8 @@ include = [
     "/tests/fixtures/*.bin",
     "/tests/fixtures/*.bits",
     "/tests/fixtures/fix128_reference.txt",
+    "/tests/fixtures/cloth_edge_pair_events.txt",
+    "/tests/fixtures/cloth_vertex_face_events.txt",
     "/examples/*.rs",
     "/benches/*.rs",
     "/include/alice_physics.h",

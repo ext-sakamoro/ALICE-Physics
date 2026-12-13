@@ -75,6 +75,7 @@ D	src/buckling.rs
 D	src/cloth.rs
 D	src/cloth_contour.rs
 D	src/cloth_ccd.rs
+D	src/cloth_edge_meet.rs
 D	src/cloth_participant.rs
 D	src/creep_longterm.rs
 D	src/cubic_elastic_fem.rs

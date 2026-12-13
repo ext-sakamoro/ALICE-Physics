@@ -1,5 +1,6 @@
-//! Whether two edges whose endpoints move linearly over a frame meet, decided exactly: the
-//! edge-pair half of the crossings counter's frame events. It shares no predicate with the
+//! Whether two edges whose endpoints move linearly over a frame meet, and whether a moving
+//! vertex passes through a moving triangle, decided exactly: the frame events of the crossings
+//! counter (edge pairs and vertex–face pairs). It shares no predicate with the
 //! repair (`edge_pair_frame_contact`, `segment_pierces_triangle`) or with the continuous test
 //! (`ccd`): those decide "came within a thickness", this decides "shared a point".
 //!
@@ -26,7 +27,21 @@
 //! counts 0, a graze (a double root) counts 0. `f ≡ 0` (coplanar for the whole frame) is
 //! reported apart and is never an event.
 //!
-//! **Arithmetic.** Every quantity is a polynomial in `t` with integer coefficients (the raw
+//! A vertex–face pair `(p; a, b, c)`, all four points moving linearly over the frame (the
+//! vertex–face continuous test of Provot 1997 and Bridson et al. 2002), is coplanar where the
+//! cubic `f(t) = det[b − a, c − a, p − a]` vanishes. At a coplanar instant `t*`, with
+//! `n = (b − a) × (c − a)`:
+//!
+//! - `n(t*) ≠ 0`: drop an axis `k` with `n_k(t*) ≠ 0` and require the 2D orientations
+//!   `o(a,b,p)`, `o(b,c,p)`, `o(c,a,p)` in the remaining axes to have no two opposite strict
+//!   signs (closed: a vertex on an edge or a corner of the triangle passes);
+//! - `n(t*) = 0`: the triangle has zero area there; the instant is reported apart
+//!   ([`FaceMeet::zero_area`]) and never counted.
+//!
+//! The frame rule, the event rule (odd sum of multiplicities in `(0, 1]`) and `f ≡ 0` reported
+//! apart are the same as for edge pairs.
+//!
+//! Exactness: every quantity is a polynomial in `t` with integer coefficients (the raw
 //! `Fix128` values; a common scale changes no sign), evaluated as an exact sign:
 //!
 //! - multiple roots: `f` has degree ≤ 3, so a multiple root is rational and the
@@ -56,7 +71,15 @@
 //! (this file) against the exact rational reference
 //! corpus `tests/fixtures/cloth_edge_pair_events.txt` (written by
 //! `scripts/gen_edge_pair_event_corpus.py`, which decides each row with exact algebraic
-//! roots and a 3D formulation that shares nothing with this file).
+//! roots and a 3D formulation that shares nothing with this file);
+//! `every_row_of_the_vertex_face_corpus_gets_the_reference_decision` (in `cloth.rs`) against
+//! `tests/fixtures/cloth_vertex_face_events.txt` (2551 rows, written by
+//! `scripts/gen_vertex_face_event_corpus.py` with exact roots and a 3D inside test over the
+//! triangle's normal); through the counter, `a_triangle_sweeping_over_a_still_vertex_is_one_crossing`,
+//! `two_edges_passing_beside_within_the_thickness_are_no_crossing` and
+//! `a_whole_sheet_collapsing_to_one_point_is_no_crossing`.
+//!
+//! **Tiers.** L0 only: one exact decision, no lighter tier.
 
 use crate::math::{Fix128, Vec3Fix};
 #[cfg(not(feature = "std"))]
@@ -526,8 +549,9 @@ fn sign_at(f: &[Int], g: &[Int], root: &mut Root, meter: &mut Meter) -> Result<i
     let h = pgcd(f, g, meter)?;
     if h.len() > 1 {
         loop {
-            let Root::Iso { p, q, k } = &*root else {
-                return Ok(eval_rat_root(g, root));
+            let (p, q, k) = match &*root {
+                Root::Rat(n, d) => return Ok(eval_rat(g, n, d).sign()),
+                Root::Iso { p, q, k } => (p, q, k),
             };
             let (v, _) = bern_on(&h, p, q, *k, meter)?;
             if v == 0 {
@@ -540,20 +564,14 @@ fn sign_at(f: &[Int], g: &[Int], root: &mut Root, meter: &mut Meter) -> Result<i
         }
     }
     loop {
-        let Root::Iso { p, q, k } = &*root else {
-            return Ok(eval_rat_root(g, root));
+        let (p, q, k) = match &*root {
+            Root::Rat(n, d) => return Ok(eval_rat(g, n, d).sign()),
+            Root::Iso { p, q, k } => (p, q, k),
         };
         if let (_, Some(s)) = bern_on(g, p, q, *k, meter)? {
             return Ok(s);
         }
         refine(f, root, meter)?;
-    }
-}
-
-fn eval_rat_root(g: &[Int], root: &Root) -> i8 {
-    match root {
-        Root::Rat(n, d) => eval_rat(g, n, d).sign(),
-        Root::Iso { .. } => unreachable!("called on a rational root only"),
     }
 }
 
