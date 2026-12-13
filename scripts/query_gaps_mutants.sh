@@ -1,16 +1,18 @@
 #!/usr/bin/env bash
-# Mutations for two oracles, each run through scripts/mutant_probe.py against
+# Mutations for three oracles, each run through scripts/mutant_probe.py against
 # the test it must turn red (exact name, base run first):
 # - the C world queries refuse a faulted world (src/ffi.rs faulted_status);
 # - the 27-point box law has one source (src/sdf_collider.rs
 #   collide_aabb_sdf_unchecked), read by both the public collide_aabb_sdf and
 #   the world's body collider: one mutation of it turns the direct test and the
-#   world test red.
+#   world test red;
+# - the particle fluid's SDF step refuses a field without clearance
+#   (src/fluid.rs step_with_sdf).
 # Prints one line per probe:
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 3 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 4 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/query_gaps_mutants.sh
@@ -52,8 +54,14 @@ probe A1_core_direct src/sdf_collider.rs sdf_collider::tests::test_aabb_vs_groun
 probe A1_core_world src/sdf_collider.rs a_box_lands_flat_on_a_ball_by_its_face_centre \
     "$CORE_FROM" "$CORE_TO" --test analytic_sdf_body_collider
 
-if [ "$count" != 3 ]; then
-    echo "MUT-COUNT|$count of 3"
+# the particle fluid's SDF step reads no reach refusal
+FLUID_FROM=$'colliders_reach_refusal(sdf_colliders, 0.0) {\n            return Err(refusal);'
+FLUID_TO=$'colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {\n            return Err(refusal);'
+probe R1_fluid_refusal src/fluid.rs fluid_step_with_sdf_refuses_a_field_without_clearance \
+    "$FLUID_FROM" "$FLUID_TO" --test analytic_walled_step_refusal
+
+if [ "$count" != 4 ]; then
+    echo "MUT-COUNT|$count of 4"
     fail=1
 fi
 exit "$fail"
