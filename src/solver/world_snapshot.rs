@@ -5261,6 +5261,48 @@ mod tests {
         assert_eq!(t.cloths[0].state_digest(), after, "snapshot then step");
     }
 
+    /// Version 9 writes the move list for every cloth once any cloth holds a target
+    /// (`PhysicsWorld::serialize_state`), so a cloth without one gets a count of 0: that
+    /// count is written, and the reader takes it (it refuses 0 only where no writer emits
+    /// it, the participant's state). Two cloths, a target on the second: the state is the
+    /// version 8 state plus 8 bytes (the first cloth's count) plus 8 + 8 + 48 (the second's
+    /// count, index and target), and it rolls back with both records as they were.
+    #[test]
+    fn a_cloth_without_a_target_writes_and_reads_a_count_of_0() {
+        let two = || {
+            let mut w = sectioned_world();
+            let rest = vec![v(30, 3, 0), v(31, 3, 0), v(30, 3, 1)];
+            let mut c = crate::cloth::Cloth::from_mesh(rest.clone(), vec![[0, 1, 2]], Fix128::ONE);
+            c.set_rest_positions(&rest).expect("the rest shape");
+            w.add_cloth(c);
+            let k = w.cloths.len();
+            w.cloths[k - 1].pin(0);
+            for _ in 0..3 {
+                w.step(fx(1, 60));
+            }
+            w
+        };
+        let (mut w, raw) = (two(), two());
+        let k = w.cloths.len();
+        assert_eq!(k, 2, "the sectioned cloth and the moved one");
+        let to = w.cloths[k - 1].positions[0] + v(0, 0, 1) * fx(1, 10);
+        w.cloths[k - 1].move_pin(0, to).expect("pinned");
+        let mut raw = raw;
+        raw.cloths[k - 1].positions[0] = to;
+        assert!(w.cloths[..k - 1].iter().all(|c| c.pin_moves().is_empty()));
+        let (saved, plain) = (w.serialize_state(), raw.serialize_state());
+        assert_eq!(PhysicsWorld::state_version(&saved), Some(9));
+        assert_eq!(PhysicsWorld::state_version(&plain), Some(8));
+        assert_eq!(saved.len(), plain.len() + 8 * (k - 1) + 8 + 8 + 48);
+        let d: Vec<_> = w.cloths.iter().map(|c| c.state_digest()).collect();
+        w.step(fx(1, 60));
+        assert!(w.deserialize_state(&saved), "a count of 0 is read");
+        assert!(w.cloths[..k - 1].iter().all(|c| c.pin_moves().is_empty()));
+        assert_eq!(w.cloths[k - 1].pin_moves(), &[(0, to)]);
+        let back: Vec<_> = w.cloths.iter().map(|c| c.state_digest()).collect();
+        assert_eq!(back, d);
+    }
+
     /// Records the API can reach and no reader may refuse: particle 0 unpinned after
     /// `move_pin`, and written again to its last-step end (so not pending, target ≠
     /// position). Each restores with the record as it was and the same digest.
