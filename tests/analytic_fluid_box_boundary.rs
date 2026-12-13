@@ -271,56 +271,78 @@ fn sides_one_unit_short_of_whole_keep_their_cells() {
 /// to the unit on both, so a change in either rounding of the layout turns one of them red.
 ///
 /// Expected values, worked in plain integers on the raw units (min = 0, so a coordinate is its
-/// raw value; every value below is under 2^64):
-/// - odd: s = 0.55 / 11. 0.55 as f64 is 10145709240540254208 / 2^64 exactly, / 11 =
-///   922337203685477655.27..., so s = 922337203685477655 (odd).
-///   h = trunc(s / 2) = 461168601842738827. Side = 8 s + 1 - h = 6917529027641082414.
-///   The last inner value is (7 + 1/2) s = 15 s / 2 = 6917529027641082412.5, which rounds
-///   half to even to 6917529027641082412: two units inside the face.
-/// - even: s = h + h = 922337203685477654. Side = 8 s + 1 - h = 6917529027641082406.
-///   15 s / 2 = 6917529027641082405 exactly: one unit inside the face.
+/// raw value; every value is under 2^64). For an axis of k cells:
+/// side = k s + 1 - h with h = trunc(s / 2), last inner value = (k - 1/2) s = (2k - 1) s / 2
+/// rounded half to even. The asserted axes are x (k = 8) and z (k = 6); y (k = 12, no extra)
+/// is not asserted here.
+/// - odd: 0.55 as f64 is 10145709240540254208 / 2^64 exactly; / 11 = 922337203685477655.27...,
+///   so s = 922337203685477655, h = 461168601842738827.
+///   x: side 6917529027641082414, last 6917529027641082412 (2 units inside).
+///   z: side 5072854620270127104, last 5072854620270127102 (2 units inside).
+/// - even: s = h + h = 922337203685477654.
+///   x: side 6917529027641082406, last 6917529027641082405 (1 unit inside).
+///   z: side 5072854620270127098, last 5072854620270127097 (1 unit inside).
 #[test]
 fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
+    const K: [i64; 3] = [8, 12, 6];
     let raw = |v: u64| Fix128::from_raw(0, v);
     let odd = spacing(11);
     let h = odd / Fix128::from_int(2);
-    // (name, s, side, last inner value), all raw literals from the derivation above
+    // (name, s, [(axis, k, side, last inner value)]), raw literals from the derivation above
     let cases = [
         (
             "overshoot, odd s",
             raw(922_337_203_685_477_655),
-            raw(6_917_529_027_641_082_414),
-            raw(6_917_529_027_641_082_412),
+            [
+                (
+                    0,
+                    8,
+                    raw(6_917_529_027_641_082_414),
+                    raw(6_917_529_027_641_082_412),
+                ),
+                (
+                    2,
+                    6,
+                    raw(5_072_854_620_270_127_104),
+                    raw(5_072_854_620_270_127_102),
+                ),
+            ],
         ),
         (
             "overshoot, even s",
             raw(922_337_203_685_477_654),
-            raw(6_917_529_027_641_082_406),
-            raw(6_917_529_027_641_082_405),
+            [
+                (
+                    0,
+                    8,
+                    raw(6_917_529_027_641_082_406),
+                    raw(6_917_529_027_641_082_405),
+                ),
+                (
+                    2,
+                    6,
+                    raw(5_072_854_620_270_127_098),
+                    raw(5_072_854_620_270_127_097),
+                ),
+            ],
         ),
     ];
     // the inputs the test builds are the ones the derivation starts from
     assert_eq!(odd, cases[0].1, "odd spacing");
     assert_eq!(h + h, cases[1].1, "even spacing");
-    for (name, s, side, last) in cases {
+    for (name, s, rows) in cases {
         let half = s / Fix128::from_int(2);
-        let case = unit_box(
-            name,
-            s,
-            [8, 12, 6],
-            [U - half, Fix128::ZERO, U - half],
-            [8, 12, 6],
-        );
-        assert_eq!(case.max.x, side, "{name}: side");
-        assert_eq!(case.max.z, side, "{name}: side");
+        let case = unit_box(name, s, K, [U - half, Fix128::ZERO, U - half], [8, 12, 6]);
         check(&case);
         let pts = Fluid::box_boundary(case.min, case.max, s, LAYERS);
-        for axis in [0, 2] {
-            let face = coord(&case.max, axis);
+        for (axis, k, side, last) in rows {
+            // the table row belongs to the case's own cell count on that axis
+            assert_eq!(K[axis], k, "{name}, axis {axis}: k of the table row");
+            assert_eq!(coord(&case.max, axis), side, "{name}, axis {axis}: side");
             let last_inner = pts
                 .iter()
                 .map(|p| coord(p, axis))
-                .filter(|&v| v < face)
+                .filter(|&v| v < side)
                 .max();
             assert_eq!(
                 last_inner,
