@@ -251,7 +251,8 @@ fn ttc_and_headway_closed_form_on_values() {
 fn ttc_on_the_runner_matches_closed_form() {
     let cfg = config();
     let mut sc = scenario(&[(0.0, 0.0), (0.0, 30.0 + CAR_LENGTH)], &cfg);
-    sc.run_tracks(&[], 120);
+    sc.run_tracks(&[], 120)
+        .expect("nothing in this scene is refused");
     set_speed(&mut sc, 0, 20.0);
     set_speed(&mut sc, 1, 10.0);
     let dir = Vec3Fix::UNIT_Z;
@@ -266,7 +267,7 @@ fn ttc_on_the_runner_matches_closed_form() {
     assert!((ttc0 - 3.0).abs() <= 1e-9, "initial TTC {ttc0}");
     let mut last = ttc0;
     for k in 0..60 {
-        sc.step(&[]);
+        sc.step(&[]).expect("nothing in this scene is refused");
         let br = &sc.world.bodies[rear];
         let bf = &sc.world.bodies[front];
         let (gap, vr, vf) = longitudinal_state(br, bf, dir, extent);
@@ -290,7 +291,7 @@ fn ttc_on_the_runner_matches_closed_form() {
     set_speed(&mut sc, 0, 10.0);
     set_speed(&mut sc, 1, 20.0);
     for k in 0..30 {
-        sc.step(&[]);
+        sc.step(&[]).expect("nothing in this scene is refused");
         let (gap, vr, vf) =
             longitudinal_state(&sc.world.bodies[rear], &sc.world.bodies[front], dir, extent);
         assert_eq!(time_to_collision(gap, vr, vf), None, "frame {k}");
@@ -328,7 +329,8 @@ fn stopping_distance_meter_matches_locked_closed_form() {
     let mut sc = scenario(&[(0.0, 0.0)], &cfg);
     let g = g_of(&sc.world);
     let v0 = 20.0;
-    sc.run_tracks(&[], 120);
+    sc.run_tracks(&[], 120)
+        .expect("nothing in this scene is refused");
     set_speed(&mut sc, 0, v0);
     let up = up_from_gravity(sc.world.config.gravity).expect("gravity");
     let body = sc.vehicles[0].body;
@@ -337,7 +339,7 @@ fn stopping_distance_meter_matches_locked_closed_form() {
     let brake = [input(0.0, 1.0, 0.0)];
     let mut latched = None;
     for k in 0..400 {
-        sc.step(&brake);
+        sc.step(&brake).expect("nothing in this scene is refused");
         if meter.sample(&sc.world.bodies[body]) && latched.is_none() {
             latched = Some((k + 1, f(sc.world.bodies[body].position.z)));
         }
@@ -360,7 +362,8 @@ fn stopping_distance_meter_matches_locked_closed_form() {
         (t_stop - t_want).abs() <= t_tol,
         "stop after {t_stop} s, closed form {t_want} ± {t_tol}"
     );
-    sc.run_tracks(&[&brake], 300);
+    sc.run_tracks(&[&brake], 300)
+        .expect("nothing in this scene is refused");
     meter.sample(&sc.world.bodies[body]);
     assert_eq!(f(meter.distance().unwrap()), s, "latched distance changed");
     let b = &sc.world.bodies[body];
@@ -442,10 +445,16 @@ fn separated_cars_together_equal_each_alone_bitwise() {
     set_speed(&mut ab, 1, 15.0);
     set_speed(&mut ba, 0, 15.0);
     for k in 0..300 {
-        alone_a.step(&[ta[k]]);
-        alone_b.step(&[tb[k]]);
-        ab.step(&[ta[k], tb[k]]);
-        ba.step(&[tb[k], ta[k]]);
+        alone_a
+            .step(&[ta[k]])
+            .expect("nothing in this scene is refused");
+        alone_b
+            .step(&[tb[k]])
+            .expect("nothing in this scene is refused");
+        ab.step(&[ta[k], tb[k]])
+            .expect("nothing in this scene is refused");
+        ba.step(&[tb[k], ta[k]])
+            .expect("nothing in this scene is refused");
         let (a, b) = (car_state(&alone_a, 0), car_state(&alone_b, 0));
         assert_eq!(car_state(&ab, 0), a, "frame {k}: A in (A, B)");
         assert_eq!(car_state(&ab, 1), b, "frame {k}: B in (A, B)");
@@ -472,17 +481,23 @@ fn run_tracks_and_step_with_equal_step() {
     let mut by_tracks = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     let mut by_fn = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     for k in 0..300 {
-        by_step.step(&[ta[k], tb[k]]);
+        by_step
+            .step(&[ta[k], tb[k]])
+            .expect("nothing in this scene is refused");
     }
-    by_tracks.run_tracks(&[&ta, &tb], 300);
-    by_fn.step_with(300, |frame, i, _veh, _body| {
-        let k = frame as usize;
-        if i == 0 {
-            ta[k]
-        } else {
-            tb[k]
-        }
-    });
+    by_tracks
+        .run_tracks(&[&ta, &tb], 300)
+        .expect("nothing in this scene is refused");
+    by_fn
+        .step_with(300, |frame, i, _veh, _body| {
+            let k = frame as usize;
+            if i == 0 {
+                ta[k]
+            } else {
+                tb[k]
+            }
+        })
+        .expect("nothing in this scene is refused");
     assert_eq!(by_tracks.frame, 300);
     assert_eq!(all_states(&by_tracks), all_states(&by_step));
     assert_eq!(all_states(&by_fn), all_states(&by_step));
@@ -511,7 +526,7 @@ fn wind_and_time_reach_every_vehicle() {
             body.position.y = fx(50.0);
             sc.add_vehicle(DynamicVehicle::new(cfg.clone()), body);
         }
-        sc.step(&[]);
+        sc.step(&[]).expect("nothing in this scene is refused");
         let want = 0.5 * 1.225 * 0.66 * w * w * DT / M;
         for i in 0..2 {
             let got = f(sc.chassis(i).unwrap().velocity.x);
@@ -548,12 +563,14 @@ fn replay_round_trip_is_bit_exact() {
         sc
     };
     let mut sc = build();
-    sc.run_tracks(&[], 120);
+    sc.run_tracks(&[], 120)
+        .expect("nothing in this scene is refused");
     set_speed(&mut sc, 0, 18.0);
     set_speed(&mut sc, 1, 8.0);
     sc.vehicles[1].vehicle.config.powertrain.shift_up();
     // One frame so that the recorded engine speed is off idle (car 0).
-    sc.run_tracks(&[], 1);
+    sc.run_tracks(&[], 1)
+        .expect("nothing in this scene is refused");
     assert!(sc.vehicles[0].vehicle.engine_rpm > fx(1000.0));
     let initial = all_states(&sc);
     sc.start_recording();
@@ -574,7 +591,8 @@ fn replay_round_trip_is_bit_exact() {
             } else {
                 input(0.9, 0.0, 0.1)
             }
-        });
+        })
+        .expect("nothing in this scene is refused");
         trajectory.push(all_states(&sc));
     }
     let rec = sc.stop_recording().expect("recording");
@@ -621,10 +639,12 @@ fn replay_round_trip_is_bit_exact() {
 fn replay_detects_one_bit_input_change_and_missing_restore() {
     let cfg = config();
     let mut sc = scenario(&[(0.0, 0.0), (0.0, 40.0)], &cfg);
-    sc.run_tracks(&[], 60);
+    sc.run_tracks(&[], 60)
+        .expect("nothing in this scene is refused");
     set_speed(&mut sc, 0, 12.0);
     sc.start_recording();
-    sc.run_tracks(&[&track_a(), &track_b()], 300);
+    sc.run_tracks(&[&track_a(), &track_b()], 300)
+        .expect("nothing in this scene is refused");
     let rec = sc.stop_recording().unwrap();
     let want = all_states(&sc);
 
@@ -678,8 +698,10 @@ fn replay_detects_one_bit_input_change_and_missing_restore() {
 fn zero_vehicles() {
     let mut sc = empty_scenario();
     sc.start_recording();
-    sc.step(&[input(1.0, 0.0, 0.0)]);
-    sc.run_tracks(&[], 4);
+    sc.step(&[input(1.0, 0.0, 0.0)])
+        .expect("nothing in this scene is refused");
+    sc.run_tracks(&[], 4)
+        .expect("nothing in this scene is refused");
     assert_eq!(sc.frame, 5);
     assert_eq!(sc.time, dt() * Fix128::from_int(5));
     let rec = sc.stop_recording().unwrap();
@@ -710,9 +732,11 @@ fn short_tracks_mean_released_inputs() {
 
     let mut a = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     a.start_recording();
-    a.run_tracks(&[&short], 30);
+    a.run_tracks(&[&short], 30)
+        .expect("nothing in this scene is refused");
     let mut b = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
-    b.run_tracks(&[&padded, &rest], 30);
+    b.run_tracks(&[&padded, &rest], 30)
+        .expect("nothing in this scene is refused");
     assert_eq!(all_states(&a), all_states(&b));
     let rec = a.stop_recording().unwrap();
     assert_eq!(rec.inputs(9).unwrap()[0], short[9]);
@@ -721,7 +745,8 @@ fn short_tracks_mean_released_inputs() {
     let mut c = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     let mut d = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     for _ in 0..30 {
-        c.step(&[input(0.3, 0.0, 0.1)]);
+        c.step(&[input(0.3, 0.0, 0.1)])
+            .expect("nothing in this scene is refused");
         d.step(&[
             input(0.3, 0.0, 0.1),
             DriverInput::default(),
@@ -730,7 +755,8 @@ fn short_tracks_mean_released_inputs() {
     }
     let mut e = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     for _ in 0..30 {
-        e.step(&[input(0.3, 0.0, 0.1), DriverInput::default()]);
+        e.step(&[input(0.3, 0.0, 0.1), DriverInput::default()])
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(all_states(&c), all_states(&e));
     assert_eq!(all_states(&d), all_states(&e), "extra entries ignored");
@@ -739,11 +765,17 @@ fn short_tracks_mean_released_inputs() {
     // released, not held at its previous input.
     let mut held = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     let mut released = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
-    held.step(&[input(0.3, 0.0, 0.1), input(1.0, 0.0, 0.5)]);
-    released.step(&[input(0.3, 0.0, 0.1), input(1.0, 0.0, 0.5)]);
+    held.step(&[input(0.3, 0.0, 0.1), input(1.0, 0.0, 0.5)])
+        .expect("nothing in this scene is refused");
+    released
+        .step(&[input(0.3, 0.0, 0.1), input(1.0, 0.0, 0.5)])
+        .expect("nothing in this scene is refused");
     for _ in 0..30 {
-        held.step(&[input(0.3, 0.0, 0.1)]);
-        released.step(&[input(0.3, 0.0, 0.1), DriverInput::default()]);
+        held.step(&[input(0.3, 0.0, 0.1)])
+            .expect("nothing in this scene is refused");
+        released
+            .step(&[input(0.3, 0.0, 0.1), DriverInput::default()])
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(held.vehicles[1].vehicle.input, DriverInput::default());
     assert_eq!(all_states(&held), all_states(&released));
@@ -757,7 +789,8 @@ fn non_positive_dt_is_a_no_op() {
     sc.dt = Fix128::ZERO;
     sc.start_recording();
     let before = all_states(&sc);
-    sc.step(&[input(1.0, 0.0, 0.0)]);
+    sc.step(&[input(1.0, 0.0, 0.0)])
+        .expect("nothing in this scene is refused");
     assert_eq!(sc.frame, 0);
     assert_eq!(sc.time, Fix128::ZERO);
     assert_eq!(all_states(&sc), before);
@@ -768,7 +801,8 @@ fn small_recording() -> Recording {
     let cfg = config();
     let mut sc = scenario(&[(0.0, 0.0)], &cfg);
     sc.start_recording();
-    sc.run_tracks(&[&track_a()], 3);
+    sc.run_tracks(&[&track_a()], 3)
+        .expect("nothing in this scene is refused");
     sc.stop_recording().unwrap()
 }
 

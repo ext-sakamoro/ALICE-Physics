@@ -137,15 +137,21 @@ impl WasmPhysicsWorld {
     // Simulation
     // ========================================================================
 
-    /// Step the simulation by dt seconds.
-    pub fn step(&mut self, dt: f64) {
-        self.inner.step(Fix128::from_f64(dt));
+    /// Step the simulation by dt seconds. A step that does not run normally
+    /// throws an `Error` named `"StepError"`, whose message says what was
+    /// refused and whether the world was written.
+    pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
+        self.inner.step(Fix128::from_f64(dt)).map_err(step_error)
     }
 
-    /// Step the simulation N times with fixed dt (batch stepping).
+    /// Step the simulation N times with fixed dt (batch stepping). Throws as
+    /// `step`, for the first step that did not run normally; the steps after
+    /// it do not run.
     #[wasm_bindgen(js_name = "stepN")]
-    pub fn step_n(&mut self, dt: f64, steps: u32) {
-        self.inner.step_n(steps as usize, Fix128::from_f64(dt));
+    pub fn step_n(&mut self, dt: f64, steps: u32) -> Result<(), JsValue> {
+        self.inner
+            .step_n(steps as usize, Fix128::from_f64(dt))
+            .map_err(step_error)
     }
 
     // ========================================================================
@@ -1413,8 +1419,6 @@ pub fn semantics_id() -> Vec<u8> {
 // Tests
 // ============================================================================
 
-/// A query hit as `[t, px, py, pz, nx, ny, nz, kind, index, body]` (body -1
-/// for none), or an empty array.
 /// A query refused for a walled SDF collider, as a JS `Error` named
 /// `WalledQueryRefusal` with the refusal's text (the collider's index and why its field cannot be read).
 fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
@@ -1423,6 +1427,20 @@ fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
     err.into()
 }
 
+/// A step that did not run normally, as a JS `Error` named `StepError` whose
+/// message says what was refused and whether the world was written
+/// ([`crate::world_participant::StepError::wrote_world`]).
+fn step_error(e: crate::world_participant::StepError) -> JsValue {
+    let err = js_sys::Error::new(&format!(
+        "step did not run normally: {e} (world written: {})",
+        e.wrote_world()
+    ));
+    err.set_name("StepError");
+    err.into()
+}
+
+/// A query hit as `[t, px, py, pz, nx, ny, nz, kind, index, body]` (body -1
+/// for none), or an empty array.
 fn hit_array(hit: Option<binding_api::QueryHit>) -> Vec<f64> {
     let Some(h) = hit else {
         return Vec::new();
@@ -1471,7 +1489,8 @@ mod tests {
         assert_eq!(w.add_static_plane(0.0, 1.0, 0.0, 0.0), Some(0));
         let mut hit = Vec::new();
         for _ in 0..600 {
-            w.step(1.0 / 240.0);
+            w.step(1.0 / 240.0)
+                .expect("nothing in this scene is refused");
             hit = w.get_contact_events();
             if !hit.is_empty() {
                 break;
@@ -1507,7 +1526,8 @@ mod tests {
         assert!(w.set_collision_radius(b, 1.0));
         w.set_velocity(a, 1.0, 0.0, 0.0);
         w.set_velocity(b, -1.0, 0.0, 0.0);
-        w.step(1.0 / 60.0);
+        w.step(1.0 / 60.0)
+            .expect("nothing in this scene is refused");
         let hit = w.get_contact_events();
         assert_eq!(&hit[..3], &[0.0, 1.0, 0.0]);
         assert!((hit[3] - 2.0).abs() < 0.1, "{}", hit[3]);
@@ -1548,8 +1568,10 @@ mod tests {
             ))
             .expect("register");
         for _ in 0..240 {
-            a.step(1.0 / 60.0);
-            b.step(1.0 / 60.0);
+            a.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
+            b.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(a.inner.bodies[ball].position, b.inner.bodies[ball].position);
         assert_eq!(a.inner.bodies[ball].velocity, b.inner.bodies[ball].velocity);
@@ -1632,8 +1654,10 @@ mod tests {
             .add_participant(Box::new(crate::wind_zone::WindZoneParticipant::new(zone)))
             .expect("register");
         for _ in 0..240 {
-            a.step(1.0 / 60.0);
-            b.step(1.0 / 60.0);
+            a.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
+            b.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(a.inner.bodies[ball].position, b.inner.bodies[ball].position);
         assert_eq!(a.inner.bodies[ball].velocity, b.inner.bodies[ball].velocity);
@@ -1675,8 +1699,10 @@ mod tests {
         let resident = crate::rope_participant::RopeParticipant::new(rope, anchors).unwrap();
         b.add_participant(Box::new(resident)).unwrap();
         for _ in 0..60 {
-            a.step(1.0 / 60.0);
-            b.step(fx(1.0 / 60.0));
+            a.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
+            b.step(fx(1.0 / 60.0))
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(a.inner.snapshot_world(), b.snapshot_world());
         assert_eq!(a.rope_positions(0).unwrap().len(), 15);
@@ -1806,8 +1832,10 @@ mod tests {
                 },
             ));
         for _ in 0..120 {
-            c.step(1.0 / 120.0);
-            r.step(1.0 / 120.0);
+            c.step(1.0 / 120.0)
+                .expect("nothing in this scene is refused");
+            r.step(1.0 / 120.0)
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(c.get_positions(), r.get_positions());
         assert_eq!(c.get_velocities(), r.get_velocities());
@@ -1821,16 +1849,19 @@ mod tests {
     fn magnet_pulls_and_survives_save_and_restore() {
         let (mut a, ball) = magnet_world();
         for _ in 0..30 {
-            a.step(1.0 / 120.0);
+            a.step(1.0 / 120.0)
+                .expect("nothing in this scene is refused");
         }
         let saved = a.serialize_state();
         for _ in 0..30 {
-            a.step(1.0 / 120.0);
+            a.step(1.0 / 120.0)
+                .expect("nothing in this scene is refused");
         }
         let straight = a.get_positions();
         assert!(a.deserialize_state(&saved));
         for _ in 0..30 {
-            a.step(1.0 / 120.0);
+            a.step(1.0 / 120.0)
+                .expect("nothing in this scene is refused");
         }
         assert_eq!(a.get_positions(), straight);
         assert!(a.get_positions()[ball * 3 + 1] < 0.06);
@@ -1904,7 +1935,9 @@ mod tests {
         world.add_dynamic_body(0.0, 10.0, 0.0, 1.0);
 
         for _ in 0..60 {
-            world.step(1.0 / 60.0);
+            world
+                .step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
 
         let positions = world.get_positions();
@@ -1954,20 +1987,26 @@ mod tests {
         world.add_dynamic_body(0.0, 10.0, 0.0, 1.0);
 
         for _ in 0..30 {
-            world.step(1.0 / 60.0);
+            world
+                .step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
 
         let state = world.serialize_state();
         assert!(!state.is_empty());
 
         for _ in 0..30 {
-            world.step(1.0 / 60.0);
+            world
+                .step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
         let pos_after = world.get_positions();
 
         world.deserialize_state(&state);
         for _ in 0..30 {
-            world.step(1.0 / 60.0);
+            world
+                .step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
         }
         let pos_restored = world.get_positions();
 
@@ -1984,7 +2023,9 @@ mod tests {
         world.add_dynamic_body(0.0, 0.0, 0.0, 1.0);
 
         world.apply_impulses_batch(&[0.0, 10.0, 0.0, 0.0]);
-        world.step(1.0 / 60.0);
+        world
+            .step(1.0 / 60.0)
+            .expect("nothing in this scene is refused");
 
         let pos = world.get_positions();
         assert!(pos[0] > 0.0, "Impulse should move body, x={}", pos[0]);
@@ -2057,8 +2098,10 @@ mod tests {
         assert_eq!((w.joint_count(), w.static_collider_count()), (2, 1));
 
         for _ in 0..30 {
-            w.step(1.0 / 60.0);
-            r.step(Fix128::from_ratio(1, 60));
+            w.step(1.0 / 60.0)
+                .expect("nothing in this scene is refused");
+            r.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         for (a, b) in w.inner.bodies.iter().zip(&r.bodies) {
             assert_eq!(
@@ -2318,8 +2361,10 @@ mod tests {
             w.observe_body(1),
             vec![0.0, 0.0, 20.0, 1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]
         );
-        w.step(1.0 / 60.0);
-        r.step(Fix128::from_f64(1.0 / 60.0));
+        w.step(1.0 / 60.0)
+            .expect("nothing in this scene is refused");
+        r.step(Fix128::from_f64(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         for i in 0..2 {
             let o = r.observe_body(i).unwrap();
             let b = |x: bool| if x { 1.0 } else { 0.0 };

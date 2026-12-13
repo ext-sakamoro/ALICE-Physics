@@ -576,9 +576,12 @@ pub enum WorldFault {
 pub enum StepError {
     /// A fault was already recorded; the world was not touched.
     Faulted(WorldFault),
-    /// A participant failed during this step. The step ran to the end (the
-    /// failed participant was frozen at its state before the failing call and
-    /// its forces of that substep were dropped); the fault is now recorded.
+    /// A fault arose during this step: a participant failed (it was frozen
+    /// at its state before the failing call and its forces of that substep
+    /// were dropped), the rigid step overflowed, or a participant's force left
+    /// the range. The step ran to the end and wrote the world; the fault is
+    /// now recorded, so every later step returns [`Self::Faulted`]. The only
+    /// kind for which [`Self::wrote_world`] is `true`.
     FaultRaised(WorldFault),
     /// The participant at `index` has a [`StepRule::Fixed`] step that does not
     /// divide this frame's substep width, the one the running path hands its
@@ -626,6 +629,28 @@ pub enum StepError {
     /// `PhysicsWorld::step_with_bridge`: the bridge does not compute under
     /// this build's [`crate::PHYSICS_SEMANTICS_ID`]; nothing ran.
     BridgeMismatch(crate::PeerMismatch),
+}
+
+impl StepError {
+    /// Whether the step wrote the world before returning this error.
+    ///
+    /// `false` for a refusal made before the step began ([`Self::Faulted`],
+    /// [`Self::Rule`], [`Self::BodyCount`], [`Self::WalledField`],
+    /// [`Self::BridgeMismatch`]): nothing was written, and an entry point
+    /// that steps the world (a replay, a frame advance) leaves what it owns
+    /// as it was. `true` for [`Self::FaultRaised`]: the step ran and the world
+    /// holds its result and the recorded fault; restore a snapshot to go back.
+    #[must_use]
+    pub const fn wrote_world(&self) -> bool {
+        match self {
+            Self::Faulted(_)
+            | Self::Rule { .. }
+            | Self::BodyCount { .. }
+            | Self::WalledField { .. }
+            | Self::BridgeMismatch(_) => false,
+            Self::FaultRaised(_) => true,
+        }
+    }
 }
 
 /// A kind as its four ASCII letters when they are printable (`PRBE`), else as

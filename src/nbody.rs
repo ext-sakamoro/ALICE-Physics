@@ -267,10 +267,23 @@ impl DirectSum {
     /// the step as usual. Two `O(N²)` evaluations per frame.
     ///
     /// Non-positive `dt` does nothing (as `step`).
-    pub fn step_world(&self, world: &mut PhysicsWorld, dt: Fix128) {
+    ///
+    /// # Errors
+    ///
+    /// The world's [`crate::world_participant::StepError`]. A refusal made before the step
+    /// ([`crate::world_participant::StepError::wrote_world`] `false`) is found before the first half kick, so
+    /// nothing is written: the half kick and the wake change only velocities and sleep, which the step's checks
+    /// do not read. A fault that arises during the step ([`crate::world_participant::StepError::FaultRaised`])
+    /// returns after the step, without the second half kick.
+    pub fn step_world(
+        &self,
+        world: &mut PhysicsWorld,
+        dt: Fix128,
+    ) -> Result<(), crate::world_participant::StepError> {
         if dt <= Fix128::ZERO {
-            return;
+            return Ok(());
         }
+        world.check_step_refusal(dt)?;
         let half = dt.half();
         if self.kick_dynamic(&mut world.bodies, half) >= 2 {
             for i in 0..world.bodies.len() {
@@ -279,8 +292,9 @@ impl DirectSum {
                 }
             }
         }
-        world.step(dt);
+        world.step(dt)?;
         let _ = self.kick_dynamic(&mut world.bodies, half);
+        Ok(())
     }
 }
 

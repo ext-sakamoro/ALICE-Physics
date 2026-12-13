@@ -373,28 +373,52 @@ impl<R: RoadSurface> Scenario<R> {
     /// `inputs` get `DriverInput::default()` (pedals released, wheel
     /// straight); extra entries are ignored. With `dt ≤ 0` nothing happens
     /// (no update, no step, `frame` / `time` unchanged, nothing recorded).
-    pub fn step(&mut self, inputs: &[DriverInput]) {
+    ///
+    /// # Errors
+    ///
+    /// The world's [`crate::world_participant::StepError`]. A refusal made before the step
+    /// ([`crate::world_participant::StepError::wrote_world`] `false`) is found before any input is set or
+    /// any vehicle updated, so nothing is written: the vehicle update changes
+    /// the chassis velocities only, which the step's checks do not read. A
+    /// fault that arises during the step returns after it, with `frame`,
+    /// `time` and the recording unchanged and the world faulted.
+    pub fn step(
+        &mut self,
+        inputs: &[DriverInput],
+    ) -> Result<(), crate::world_participant::StepError> {
         if self.dt <= Fix128::ZERO {
-            return;
+            return Ok(());
         }
+        self.world.check_step_refusal(self.dt)?;
         for (i, v) in self.vehicles.iter_mut().enumerate() {
             v.vehicle.input = inputs.get(i).copied().unwrap_or_default();
         }
-        self.advance();
+        self.advance()
     }
 
     /// `frames` frames whose inputs come from `control(frame, i, vehicle,
     /// chassis)`, called for every vehicle in index order with the state at
     /// the start of the frame (all inputs of a frame are decided before any
     /// vehicle moves). `frame` is the absolute [`Self::frame`] number.
-    pub fn step_with<F>(&mut self, frames: usize, mut control: F)
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::step`], for the first frame that does not run normally; the
+    /// frames before it ran, the frames after it do not run. `control` is not
+    /// called for a frame refused before its step.
+    pub fn step_with<F>(
+        &mut self,
+        frames: usize,
+        mut control: F,
+    ) -> Result<(), crate::world_participant::StepError>
     where
         F: FnMut(u64, usize, &DynamicVehicle, &RigidBody) -> DriverInput,
     {
         if self.dt <= Fix128::ZERO {
-            return;
+            return Ok(());
         }
         for _ in 0..frames {
+            self.world.check_step_refusal(self.dt)?;
             let frame = self.frame;
             let mut inputs = Vec::with_capacity(self.vehicles.len());
             for (i, v) in self.vehicles.iter().enumerate() {
@@ -403,19 +427,29 @@ impl<R: RoadSurface> Scenario<R> {
             for (v, inp) in self.vehicles.iter_mut().zip(inputs) {
                 v.vehicle.input = inp;
             }
-            self.advance();
+            self.advance()?;
         }
+        Ok(())
     }
 
     /// `frames` frames where vehicle `i` takes `tracks[i][k]` on the `k`-th
     /// frame of this call. A missing track, or a track shorter than
     /// `frames`, gives `DriverInput::default()` for the missing frames
     /// (pedals released, wheel straight — not the last input held).
-    pub fn run_tracks(&mut self, tracks: &[&[DriverInput]], frames: usize) {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::step_with`].
+    pub fn run_tracks(
+        &mut self,
+        tracks: &[&[DriverInput]],
+        frames: usize,
+    ) -> Result<(), crate::world_participant::StepError> {
         if self.dt <= Fix128::ZERO {
-            return;
+            return Ok(());
         }
         for k in 0..frames {
+            self.world.check_step_refusal(self.dt)?;
             for (i, v) in self.vehicles.iter_mut().enumerate() {
                 v.vehicle.input = tracks
                     .get(i)
@@ -423,12 +457,15 @@ impl<R: RoadSurface> Scenario<R> {
                     .copied()
                     .unwrap_or_default();
             }
-            self.advance();
+            self.advance()?;
         }
+        Ok(())
     }
 
     /// Update every vehicle with its current input, step the world, record.
-    fn advance(&mut self) {
+    /// `frame`, `time` and the recording move only when the step ran
+    /// normally.
+    fn advance(&mut self) -> Result<(), crate::world_participant::StepError> {
         let env = Environment {
             condition: &self.condition,
             wind: self.wind.as_ref(),
@@ -438,7 +475,7 @@ impl<R: RoadSurface> Scenario<R> {
             v.vehicle
                 .update(&mut self.world.bodies[v.body], &self.road, &env, self.dt);
         }
-        self.world.step(self.dt);
+        self.world.step(self.dt)?;
         self.time = self.time + self.dt;
         self.frame += 1;
         if let Some(rec) = self.recording.as_mut() {
@@ -446,6 +483,7 @@ impl<R: RoadSurface> Scenario<R> {
                 .extend(self.vehicles.iter().map(|v| v.vehicle.input));
             rec.frames += 1;
         }
+        Ok(())
     }
 
     /// Start a new recording from the current state (replacing one in
@@ -521,8 +559,8 @@ pub struct Recording {
     inputs: Vec<DriverInput>,
 }
 
-/// Why decoding or restoring a [`Recording`] failed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why decoding, restoring or replaying a [`Recording`] failed.
+#[derive(Clone, Debug, PartialEq)]
 pub enum ReplayError {
     /// The bytes do not start with [`RECORDING_MAGIC`].
     BadMagic,
@@ -564,6 +602,15 @@ pub enum ReplayError {
     /// `PhysicsWorld::deserialize_state` refused the recorded world state
     /// (other body count or world population).
     WorldStateRejected,
+    /// [`Recording::replay`]: recorded frame `frame` (counted from 0 in the
+    /// recording) did not run normally ([`Scenario::step`]); the frames after
+    /// it were not stepped.
+    Step {
+        /// The recorded frame.
+        frame: usize,
+        /// What the world's step returned.
+        error: crate::world_participant::StepError,
+    },
 }
 
 impl Recording {
@@ -665,11 +712,15 @@ impl Recording {
     /// # Errors
     ///
     /// Those of [`Self::restore`]; nothing is stepped then.
+    /// [`ReplayError::Step`] for the first recorded frame whose step did not
+    /// run normally (see [`Scenario::step`]).
     pub fn replay<R: RoadSurface>(&self, scenario: &mut Scenario<R>) -> Result<(), ReplayError> {
         self.restore(scenario)?;
         for k in 0..self.frame_count() {
             if let Some(inputs) = self.inputs(k) {
-                scenario.step(inputs);
+                scenario
+                    .step(inputs)
+                    .map_err(|error| ReplayError::Step { frame: k, error })?;
             }
         }
         Ok(())

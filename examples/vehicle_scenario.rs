@@ -55,7 +55,8 @@ fn state(sc: &Scenario<FlatGround>) -> Vec<(Vec3Fix, Vec3Fix)> {
 fn main() {
     let mut sc = build();
     // Settle on the suspension, then give the follower 20 m/s, the leader 8.
-    sc.run_tracks(&[], 60);
+    sc.run_tracks(&[], 60)
+        .expect("nothing in this scene is refused");
     let speeds = [20.0, 8.0];
     for (v, &speed) in sc.vehicles.iter_mut().zip(&speeds) {
         let ScenarioVehicle { vehicle, body } = v;
@@ -103,7 +104,8 @@ fn main() {
                     ..DriverInput::default()
                 }
             }
-        });
+        })
+        .expect("nothing in this scene is refused");
         if let (Some(m), Some(b)) = (meter.as_mut(), sc.chassis(0)) {
             if !m.is_stopped() && m.sample(b) {
                 println!(

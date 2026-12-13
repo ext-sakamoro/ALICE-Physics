@@ -179,8 +179,8 @@ pub struct ReplayBudget {
     pub max_steps: u64,
 }
 
-/// Why a checked replay did not run
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Why a replay did not run to the end
+#[derive(Clone, Debug, PartialEq)]
 pub enum ReplayError {
     /// The code asks for more steps than the budget allows; nothing was run
     OverBudget {
@@ -188,6 +188,16 @@ pub enum ReplayError {
         steps: u64,
         /// The budget
         max: u64,
+    },
+    /// Step `step` (counted from 0) did not run normally. When `error` is a refusal made before the step
+    /// ([`crate::world_participant::StepError::wrote_world`] is `false`) the world is as steps `0..step` left it, the
+    /// inputs of step `step` not yet given. When it is `true` (a fault arose during step `step`) the world holds that
+    /// step's result and is faulted
+    Step {
+        /// The step that did not run normally
+        step: u64,
+        /// What the world's step returned
+        error: crate::world_participant::StepError,
     },
 }
 
@@ -288,24 +298,41 @@ impl<I: LogInput> InputLog<I> {
 
     /// Run `steps` steps of `dt`, giving `apply` each input before the step it was recorded at. An input recorded at
     /// or after `steps` is given after the last step
+    ///
+    /// Before giving a step's inputs, the step is checked
+    /// ([`PhysicsWorld::check_step_refusal`]): a refusal stops the replay there with the world as the earlier steps
+    /// left it. `apply` is the caller's code, so a refusal its own writes cause is found by the step itself, after
+    /// those writes: undoing what `apply` did is then the caller's (restore a snapshot)
+    ///
+    /// # Errors
+    ///
+    /// [`ReplayError::Step`] with the step and the world's [`crate::world_participant::StepError`]; its
+    /// [`crate::world_participant::StepError::wrote_world`] says whether that step wrote the world. The inputs after
+    /// it are not given
     pub fn replay(
         &self,
         world: &mut PhysicsWorld,
         steps: u64,
         dt: Fix128,
         mut apply: impl FnMut(&mut PhysicsWorld, &I),
-    ) {
+    ) -> Result<(), ReplayError> {
         let mut next = 0;
         for step in 0..steps {
+            world
+                .check_step_refusal(dt)
+                .map_err(|error| ReplayError::Step { step, error })?;
             while next < self.entries.len() && self.entries[next].0 <= step {
                 apply(world, &self.entries[next].1);
                 next += 1;
             }
-            world.step(dt);
+            world
+                .step(dt)
+                .map_err(|error| ReplayError::Step { step, error })?;
         }
         for (_, input) in &self.entries[next..] {
             apply(world, input);
         }
+        Ok(())
     }
 
     /// The log as bytes: `[count varint][(step delta varint, input)…]`, the deltas from the step before (the first
@@ -452,7 +479,8 @@ impl<I: LogInput> InputLog<I> {
     ///
     /// # Errors
     ///
-    /// [`ReplayError::OverBudget`] when `header.steps > budget.max_steps`.
+    /// [`ReplayError::OverBudget`] when `header.steps > budget.max_steps`; [`ReplayError::Step`] when a step of the
+    /// replay did not run normally (see [`Self::replay`]).
     pub fn replay_checked(
         &self,
         world: &mut PhysicsWorld,
@@ -473,7 +501,7 @@ impl<I: LogInput> InputLog<I> {
         if head4(&world.state_digest()) != header.first {
             return Ok(Verdict::FirstStateDiffers);
         }
-        self.replay(world, header.steps, dt, apply);
+        self.replay(world, header.steps, dt, apply)?;
         Ok(if head4(&world.state_digest()) == header.reached {
             Verdict::Same
         } else {
@@ -486,7 +514,8 @@ impl<I: LogInput> InputLog<I> {
     ///
     /// # Errors
     ///
-    /// [`ReplayError::OverBudget`] when `steps > budget.max_steps`; nothing is run.
+    /// [`ReplayError::OverBudget`] when `steps > budget.max_steps`; nothing is run. [`ReplayError::Step`] when a
+    /// step of the replay did not run normally (see [`Self::replay`]).
     pub fn replay_v1_checked(
         &self,
         world: &mut PhysicsWorld,
@@ -502,7 +531,7 @@ impl<I: LogInput> InputLog<I> {
                 max: budget.max_steps,
             });
         }
-        self.replay(world, steps, dt, apply);
+        self.replay(world, steps, dt, apply)?;
         Ok(if head4(&world.state_digest()) == reached {
             Verdict::Same
         } else {
