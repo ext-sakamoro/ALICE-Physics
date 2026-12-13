@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc";
+const PINNED_ID_HEX: &str = "0cbaea9db7102493ca86cf936230540c40f58c9963b125cc6f61125cd800e5f7";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -1010,9 +1010,12 @@ const RETIRED: &[(&str, &str, Since)] = &[
     ),
 ];
 
-/// The step row each retired `try_step` pin held the bits of, at 6.0.0.
+/// The step row each retired `try_step` pin held the bits of, at 6.0.0. The pins table runs
+/// `Xpbd step` on its own one-frame scene (`a96d8e7e…`); `Xpbd try_step` was pinned on the
+/// path scene, the one `Xpbd step_n` runs, whose `step` digest is `GOLDEN_XPBD_STEP` in
+/// `tests/determinism_golden_paths.rs` (`591fe674…`), so its row is `Xpbd step_n`.
 const RETIRED_AS: &[(&str, &str)] = &[
-    ("Xpbd try_step", "Xpbd step"),
+    ("Xpbd try_step", "Xpbd step_n"),
     ("Xpbd try_step_parallel", "Xpbd step_parallel"),
     ("Tgs try_step", "Tgs step"),
 ];
