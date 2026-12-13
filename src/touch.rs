@@ -259,7 +259,12 @@ impl Grabbable for Cloth {
 
     fn drag(&mut self, grip: &Grip, to: Vec3Fix) {
         let i = grip.point;
-        self.positions[i] = to;
+        // the point held is pinned (the grab pins it): given as the pin's target, so the
+        // step sweeps it from where the last step left it to `to`
+        if self.move_pin(i, to).is_err() {
+            // its pin was taken off by the caller after the grab: placed there as a raw write
+            self.positions[i] = to;
+        }
         self.prev_positions[i] = to;
         self.velocities[i] = Vec3Fix::ZERO;
     }
