@@ -719,7 +719,7 @@ impl SdfField for Shelves {
 /// 0.437347412109375.
 #[test]
 fn law_output_sdf_ccd() {
-    const SDF_CCD_GOLDEN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+    const SDF_CCD_GOLDEN: &str = "fcdaa0291b7df82dd7e29a437852a37c1050cf674cbc4fec149ec5e8684229ff";
     let config = SdfCcdConfig {
         step_safety: 0.5,
         tolerance: 0.0009765625,
