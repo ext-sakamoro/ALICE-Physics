@@ -11,7 +11,8 @@
 //! `ClosureSdfQuery` whose closures borrow a local half-thickness (no `Box`,
 //! no `'static`), placed by an `SdfFrame` 2 m along x, gives t = (5 - 0.55) / 5
 //! = 0.89; `collide_point_sdf_field` / `collide_sphere_sdf_field` test a point
-//! inside it and a sphere overlapping it.
+//! inside it and a sphere overlapping it; `collide_capsule_sdf` and
+//! `collide_aabb_sdf` test a capsule and a box reaching into a floor.
 //!
 //! The same wall from its distance alone: `DistanceSdfQuery` takes only the
 //! distance closure and derives the normal by central differences, so the
@@ -27,8 +28,8 @@ use alice_physics_core::sdf_ccd::{
     ray_march_sdf, sphere_trace_sdf, sphere_trace_sdf_field, SdfCcdConfig,
 };
 use alice_physics_core::sdf_collider::{
-    collide_capsule_sdf, collide_point_sdf_field, collide_sphere_sdf_field, ClosureSdf,
-    ClosureSdfQuery, DistanceSdfQuery, SdfCollider, SdfFrame,
+    collide_aabb_sdf, collide_capsule_sdf, collide_point_sdf_field, collide_sphere_sdf_field,
+    ClosureSdf, ClosureSdfQuery, DistanceSdfQuery, SdfCollider, SdfFrame,
 };
 use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 
@@ -178,4 +179,21 @@ fn main() {
     );
     assert!((capsule.depth.to_f32() - 0.15).abs() < 1e-4);
     assert!((capsule.normal.y.to_f32() - 1.0).abs() < 1e-6);
+
+    // A box from (0, -0.2, 0) to (1, 0.3, 1) against the same floor: its
+    // deepest samples are the bottom face's corners at y = -0.2, depth 0.2,
+    // normal +y.
+    let aabb = collide_aabb_sdf(
+        Vec3Fix::from_f32(0.0, -0.2, 0.0),
+        Vec3Fix::from_f32(1.0, 0.3, 1.0),
+        &floor,
+    )
+    .expect("the field has no walls")
+    .expect("the box's bottom is below the floor");
+    println!(
+        "[sdf_ccd] box depth {:.4} (closed form 0.2)",
+        aabb.depth.to_f32()
+    );
+    assert!((aabb.depth.to_f32() - 0.2).abs() < 1e-4);
+    assert!((aabb.normal.y.to_f32() - 1.0).abs() < 1e-6);
 }

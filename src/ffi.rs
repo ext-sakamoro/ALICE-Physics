@@ -1979,7 +1979,7 @@ pub const ALICE_ERR_NO_SUCH_BODY: i32 = -3;
 /// The query was refused for a walled SDF collider; `out_refusal` (when not
 /// null) holds the structured reason and `alice_physics_last_error` the text.
 pub const ALICE_ERR_WALLED_REFUSED: i32 = -4;
-/// The world is faulted (reserved for the calls that change the world).
+/// The world holds a recorded fault: the world queries read nothing from it.
 pub const ALICE_ERR_FAULTED: i32 = -5;
 /// A panic was caught; `alice_physics_last_error` holds its text.
 pub const ALICE_ERR_PANIC: i32 = -6;
@@ -2099,6 +2099,16 @@ fn finite_status(x: f64, name: &str) -> Result<Fix128, i32> {
     })
 }
 
+/// `ALICE_ERR_FAULTED` when the world holds a recorded fault (its state is
+/// not one a step left normally, so nothing is read from it), with the fault
+/// in `alice_physics_last_error`.
+fn faulted_status(w: &PhysicsWorld) -> Option<i32> {
+    w.fault().map(|f| {
+        guard::set_last_error(format!("alice-physics: the world is faulted: {f}"));
+        ALICE_ERR_FAULTED
+    })
+}
+
 /// Record a walled refusal: its text for `alice_physics_last_error`, and the
 /// structured reason in `out_refusal` when it is not null. `radius` is the
 /// query's radius argument (0 for a ray).
@@ -2135,9 +2145,11 @@ unsafe fn walled_status(
 /// Rust API; `*out_hit` is then unchanged). Otherwise a negative code, with
 /// the text in `alice_physics_last_error`: `ALICE_ERR_NULL` (null world,
 /// `out_hit` or `out_found`), `ALICE_ERR_NON_FINITE`, `ALICE_ERR_NO_SUCH_BODY`,
-/// `ALICE_ERR_WALLED_REFUSED` (an SDF collider with walls and no positive
-/// clearance: kind `ALICE_REFUSAL_REACH_OVER_CLEARANCE` in `*out_refusal`
-/// when it is not null) or `ALICE_ERR_PANIC`.
+/// `ALICE_ERR_FAULTED` (the world holds a recorded fault; checked first,
+/// nothing is read or written), `ALICE_ERR_WALLED_REFUSED` (an SDF collider
+/// with walls and no positive clearance: kind
+/// `ALICE_REFUSAL_REACH_OVER_CLEARANCE` in `*out_refusal` when it is not null)
+/// or `ALICE_ERR_PANIC`.
 ///
 /// # Safety
 /// `world` must be a valid pointer from `alice_physics_world_create*`, or
@@ -2160,6 +2172,9 @@ pub unsafe extern "C" fn alice_physics_world_cast_ray(
             guard::set_last_error("alice-physics: a required pointer is null");
             return ALICE_ERR_NULL;
         };
+        if let Some(code) = faulted_status(w) {
+            return code;
+        }
         let args = (|| -> Result<_, i32> {
             Ok((
                 vec3_status(&origin, "origin")?,
@@ -2208,6 +2223,9 @@ pub unsafe extern "C" fn alice_physics_world_cast_sphere(
             guard::set_last_error("alice-physics: a required pointer is null");
             return ALICE_ERR_NULL;
         };
+        if let Some(code) = faulted_status(w) {
+            return code;
+        }
         let args = (|| -> Result<_, i32> {
             Ok((
                 vec3_status(&center, "center")?,
@@ -2255,6 +2273,9 @@ pub unsafe extern "C" fn alice_physics_world_cast_capsule(
             guard::set_last_error("alice-physics: a required pointer is null");
             return ALICE_ERR_NULL;
         };
+        if let Some(code) = faulted_status(w) {
+            return code;
+        }
         let args = (|| -> Result<_, i32> {
             Ok((
                 vec3_status(&a, "a")?,
@@ -2307,6 +2328,9 @@ pub unsafe extern "C" fn alice_physics_world_overlap_sphere(
             guard::set_last_error("alice-physics: a required pointer is null");
             return ALICE_ERR_NULL;
         };
+        if let Some(code) = faulted_status(w) {
+            return code;
+        }
         if out.is_null() && capacity > 0 {
             guard::set_last_error("alice-physics: out is null with capacity > 0");
             return ALICE_ERR_NULL;
@@ -4273,6 +4297,99 @@ mod tests {
             required: -1.0,
             available: -1.0,
             radius: -1.0,
+        }
+    }
+
+    /// oracle: a world faulted through the C API is refused by every world
+    /// query with `ALICE_ERR_FAULTED`, checked before anything is read: no
+    /// hit, found, total, target or refusal is written. The fault: a wind zone
+    /// of 1e6 m/s on air of density 1e6 kg/m³ over 1e6 m² around the dynamic
+    /// body stages a drag of ½·ρ·C_d·A·v² = 5e23 N, past the range of the
+    /// fixed point (2⁶³ ≈ 9.2e18), so the step records a participant fault.
+    #[test]
+    fn every_world_query_refuses_a_faulted_world_and_writes_nothing() {
+        unsafe {
+            let (world, _) = query_twins();
+            let big = v(50.0, 50.0, 50.0);
+            assert_eq!(
+                alice_physics_world_add_wind_zone(
+                    world,
+                    v(-50.0, -50.0, -50.0),
+                    big,
+                    v(1.0, 0.0, 0.0),
+                    1e6,
+                    0.0,
+                    0.0,
+                    1e6,
+                    1.0,
+                    1e6
+                ),
+                0
+            );
+            assert_eq!(alice_physics_world_step(world, 1.0 / 60.0), 0);
+            assert_ne!(alice_physics_world_fault(world), 0, "the step faulted");
+            let none = ALICE_PHYSICS_NO_BODY;
+            let o = v(0.0, 0.0, 0.0);
+            let pz = v(0.0, 0.0, 1.0);
+            let mut hit = no_hit();
+            let mut found = 7u8;
+            let mut why = no_refusal();
+            assert_eq!(
+                alice_physics_world_cast_ray(
+                    world, o, pz, 100.0, none, &mut hit, &mut found, &mut why
+                ),
+                ALICE_ERR_FAULTED
+            );
+            assert_eq!(
+                (hit, found, why),
+                (no_hit(), 7, no_refusal()),
+                "ray wrote nothing"
+            );
+            assert_eq!(
+                alice_physics_world_cast_sphere(
+                    world, o, 0.5, pz, 100.0, none, &mut hit, &mut found, &mut why
+                ),
+                ALICE_ERR_FAULTED
+            );
+            assert_eq!(
+                (hit, found, why),
+                (no_hit(), 7, no_refusal()),
+                "sphere wrote nothing"
+            );
+            let (a, b) = (v(-1.0, 0.0, 0.0), v(1.0, 0.0, 0.0));
+            assert_eq!(
+                alice_physics_world_cast_capsule(
+                    world, a, b, 0.5, pz, 100.0, none, &mut hit, &mut found, &mut why
+                ),
+                ALICE_ERR_FAULTED
+            );
+            assert_eq!(
+                (hit, found, why),
+                (no_hit(), 7, no_refusal()),
+                "capsule wrote nothing"
+            );
+            let mut out = [AliceQueryTarget { kind: 7, index: 7 }; 4];
+            let mut total = 77u64;
+            assert_eq!(
+                alice_physics_world_overlap_sphere(
+                    world,
+                    v(0.0, 0.0, 20.0),
+                    100.0,
+                    none,
+                    out.as_mut_ptr(),
+                    4,
+                    &mut total,
+                    &mut why
+                ),
+                ALICE_ERR_FAULTED
+            );
+            assert_eq!(total, 77, "overlap wrote no total");
+            assert!(
+                out.iter().all(|t| (t.kind, t.index) == (7, 7)),
+                "overlap wrote no target"
+            );
+            assert_eq!(why, no_refusal());
+            alice_physics_world_destroy(world);
         }
     }
 
