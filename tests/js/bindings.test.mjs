@@ -494,3 +494,19 @@ test("magnetForceAt is the closed-form pull of a dipole on its axis, and nothing
   assert.equal(w.magnetForceAt(mat, 0, r, 0, 0.1, 0), undefined, "zero mass");
   assert.equal(w.magnetForceAt(mat, 0, r, 0, -1, mass), undefined, "negative radius");
 });
+
+test("a step that faults throws StepError and the next step is refused", () => {
+  // drag 1/2 * rho * C_d * A * v^2 = 1/2 * 1e6 * 1 * 1e6 * 1e12 = 5e23 N, past the
+  // fixed-point range (2^63 ~ 9.2e18): the zone faults during the step, which still ran
+  const w = world();
+  w.addDynamicBody(0, 0, 0, 1);
+  assert.equal(w.addWindZone(-10, -10, -10, 10, 10, 10, 1, 0, 0, 1e6, 0, 0, 1e6, 1, 1e6), 0);
+  const before = Array.from(w.stateDigest());
+  assert.throws(() => w.step(DT), (e) => e.name === "StepError" && e.message.includes("(world written: true)"));
+  const after = Array.from(w.stateDigest());
+  assert.notDeepEqual(after, before);
+  for (let i = 0; i < 2; i++) {
+    assert.throws(() => w.stepN(DT, 3), (e) => e.name === "StepError" && e.message.includes("(world written: false)"));
+  }
+  assert.deepEqual(Array.from(w.stateDigest()), after);
+});
