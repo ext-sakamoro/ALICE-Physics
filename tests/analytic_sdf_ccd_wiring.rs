@@ -355,9 +355,11 @@ fn ray_march_with_a_non_unit_direction_does_not_tunnel() {
 fn world_sweep_reports_fast_bodies_earliest_first() {
     let mut w = PhysicsWorld::new(PhysicsConfig::default());
     w.set_sdf_collision_radius(Fix128::from_f32(0.5));
-    w.add_sdf_collider(stat(plane())); // 0
-    w.add_sdf_collider(stat(unit_sphere())); // 1
-                                             // body 0: fast, falls from y = 5 at 600 m/s * (1/60) = 10: ground t = 0.45, sphere t = 0.35
+    w.add_sdf_collider(stat(plane()))
+        .expect("no body reads a walled collider beyond its clearance"); // 0
+    w.add_sdf_collider(stat(unit_sphere()))
+        .expect("no body reads a walled collider beyond its clearance"); // 1
+                                                                         // body 0: fast, falls from y = 5 at 600 m/s * (1/60) = 10: ground t = 0.45, sphere t = 0.35
     let b0 = w.add_body(
         RigidBody::new_dynamic(v(0.0, 5.0, 0.0), Fix128::ONE).with_velocity(v(0.0, -600.0, 0.0)),
     );
@@ -396,7 +398,8 @@ fn world_sweep_reports_fast_bodies_earliest_first() {
     w2.add_sdf_collider(
         SdfCollider::new_dynamic(Box::new(plane()), id)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     assert!(w2
         .sdf_ccd_hits(dt, &cfg())
         .expect("no SDF collider in this world has walls")

@@ -3998,7 +3998,8 @@ mod tests {
         t.add_sdf_collider(
             SdfCollider::new_dynamic(ball_sdf(), 0)
                 .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         t
     }
 
@@ -4097,7 +4098,8 @@ mod tests {
             )
             .expect("a field without walls or with positive clearance")
             .with_scale(fx(3, 2)),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
 
         // 0: rests on the plane and falls asleep (no force field acts on it: a
         // ball under a steady sideways force rolls on and never rests)

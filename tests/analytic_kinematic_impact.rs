@@ -174,7 +174,8 @@ fn a_turning_kinematic_field_lifts_the_sphere_by_the_lever_times_the_turn() {
                     c,
                 )
                 .expect("a field without walls or with positive clearance"),
-            );
+            )
+            .expect("no body reads a walled collider beyond its clearance");
             w.step(Fix128::from_ratio(1, 60));
             let sb = &w.bodies[s];
             let (y, vy) = (sb.position.y.to_f64(), sb.velocity.y.to_f64());
@@ -250,7 +251,8 @@ fn a_turning_kinematic_field_meets_a_sphere_above_it_half_way_and_carries_it() {
                 c,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         w.step(Fix128::from_ratio(1, 60));
         let sb = &w.bodies[s];
         let (x, y) = (sb.position.x.to_f64(), sb.position.y.to_f64());

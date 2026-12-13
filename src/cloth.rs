@@ -1484,9 +1484,28 @@ impl Cloth {
     }
 
     /// Step with SDF collision
+    ///
+    /// # Errors
+    ///
+    /// A collider whose field has walls the cloth would read across: each
+    /// particle reads the field at its position and trusts the distance up to
+    /// `config.thickness`, so a walled collider needs a clearance (times its
+    /// scale) of at least the thickness
+    /// ([`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] with
+    /// the thickness as the reach). Checked before anything is written.
     #[cfg(feature = "std")]
     #[inline(always)]
-    pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
+    pub fn step_with_sdf(
+        &mut self,
+        dt: Fix128,
+        sdf_colliders: &[SdfCollider],
+    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(
+            sdf_colliders,
+            self.config.thickness.to_f32(),
+        ) {
+            return Err(refusal);
+        }
         self.place_grabs();
         self.sleeping = None;
         let frame_start = self.snapshot_for_self_contact();
@@ -1500,6 +1519,7 @@ impl Cloth {
         }
         self.apply_frame_damping(dt);
         self.record_grabs(dt);
+        Ok(())
     }
 
     /// Frame-start positions, kept only when self-contact is enabled.

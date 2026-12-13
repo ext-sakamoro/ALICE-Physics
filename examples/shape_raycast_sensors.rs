@@ -101,20 +101,22 @@ fn main() {
         Fix128::ONE,
         v3(-20.0, 0.0, -20.0),
     )));
-    world.add_sdf_collider(
-        SdfCollider::new_static(
-            Box::new(ClosureSdf::new(
-                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
-                |x, y, z| {
-                    let l = (x * x + y * y + z * z).sqrt();
-                    (x / l, y / l, z / l)
-                },
-            )),
-            v3(0.0, 2.0, 8.0),
-            QuatFix::IDENTITY,
+    world
+        .add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(
+                    |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                    |x, y, z| {
+                        let l = (x * x + y * y + z * z).sqrt();
+                        (x / l, y / l, z / l)
+                    },
+                )),
+                v3(0.0, 2.0, 8.0),
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
         )
-        .expect("a field without walls or with positive clearance"),
-    );
+        .expect("no body reads a walled collider beyond its clearance");
 
     let filter = RayFilter::new();
     let far = Fix128::from_int(100);

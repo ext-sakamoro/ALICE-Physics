@@ -941,8 +941,22 @@ impl Fluid {
     }
 
     /// Step with SDF boundary
+    ///
+    /// # Errors
+    ///
+    /// A collider whose field has walls and no positive clearance (times its
+    /// scale): each particle (a point) reads the field at its position and is moved back by the distance it reads (reach 0), so the read must be exact at the point
+    /// ([`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] with
+    /// reach 0). Checked before anything is written.
     #[cfg(feature = "std")]
-    pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
+    pub fn step_with_sdf(
+        &mut self,
+        dt: Fix128,
+        sdf_colliders: &[SdfCollider],
+    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {
+            return Err(refusal);
+        }
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         self.begin_step();
         for _ in 0..self.config.substeps {
@@ -953,6 +967,7 @@ impl Fluid {
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
         self.apply_frame_damping();
+        Ok(())
     }
 
     /// Zero the impulses and stage sums that one step accumulates

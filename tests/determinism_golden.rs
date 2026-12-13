@@ -1010,7 +1010,9 @@ fn determinism_sdf_ccd_glance() {
         QuatFix::IDENTITY,
     )
     .expect("a field without walls or with positive clearance");
-    world.add_sdf_collider(sdf_collider);
+    world
+        .add_sdf_collider(sdf_collider)
+        .expect("no body reads a walled collider beyond its clearance");
 
     // Moving body approaches with slight y-offset (glancing pass).
     let moving = RigidBody::new_dynamic(

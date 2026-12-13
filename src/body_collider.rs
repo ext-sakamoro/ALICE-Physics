@@ -342,6 +342,34 @@ fn child_sdf_contact(
 
 #[cfg(feature = "std")]
 impl BodyCollider {
+    /// How far from the points it reads ([`Self::sdf_contact_within`] and
+    /// [`Self::sdf_manifold`]) this collider trusts an SDF's distance, beyond the
+    /// margin: the radius of a sphere (an ellipsoid with equal radii, a sphere
+    /// child) or a capsule child, which are read at their centres or axis; 0 for
+    /// every other piece, which is read at points on it (box corners and centre,
+    /// hull vertices, the support point of a convex shape, the face corners of a
+    /// manifold). The largest over the pieces, in world units: a walled
+    /// collider's clearance times its scale must be at least this.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub(crate) fn sdf_shape_reach(&self) -> Fix128 {
+        match self {
+            Self::Shape(Shape::Ellipsoid { radii }) if radii.x == radii.y && radii.y == radii.z => {
+                radii.x
+            }
+            Self::Shape(_) => Fix128::ZERO,
+            Self::Compound(compound) => compound
+                .children
+                .iter()
+                .map(|child| match &child.shape {
+                    ShapeRef::Sphere(s) => s.radius,
+                    ShapeRef::Capsule(c) => c.radius,
+                    ShapeRef::Box(_) | ShapeRef::ConvexHull(_) => Fix128::ZERO,
+                })
+                .fold(Fix128::ZERO, |a, b| if b > a { b } else { a }),
+        }
+    }
+
     /// The deepest contact of this collider, for a body at `position` turned by
     /// `rotation`, with an SDF, or `None` when no piece reaches into it. The normal
     /// pushes the collider out of the field; `depth` is how far.

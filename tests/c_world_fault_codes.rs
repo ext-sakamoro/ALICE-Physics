@@ -82,7 +82,8 @@ fn the_c_fault_code_names_the_fault() {
                 QuatFix::IDENTITY,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         alice_physics_world_step(&mut w, 1.0 / 60.0);
         assert_eq!(
             alice_physics_world_fault(&w),

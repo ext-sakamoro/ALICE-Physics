@@ -2088,6 +2088,23 @@ fn body_sphere_radius(radii: &[Option<Fix128>], i: usize, default: Fix128) -> Fi
     radii.get(i).copied().flatten().unwrap_or(default)
 }
 
+/// How far beyond the margin a body trusts an SDF's distance from the points
+/// it reads: its collider's [`crate::body_collider::BodyCollider::sdf_shape_reach`],
+/// or without one the sphere radius the contact path reads it with
+/// ([`body_sphere_radius`]). World units.
+#[cfg(feature = "std")]
+fn body_sdf_shape_reach(
+    colliders: &[Option<crate::body_collider::BodyCollider>],
+    radii: &[Option<Fix128>],
+    i: usize,
+    default: Fix128,
+) -> Fix128 {
+    match colliders.get(i).and_then(Option::as_ref) {
+        Some(c) => c.sdf_shape_reach(),
+        None => body_sphere_radius(radii, i, default),
+    }
+}
+
 /// The contact of one body with one SDF collider: as its shape or compound when it
 /// has one, otherwise as a sphere of `radius` at its position.
 #[cfg(feature = "std")]
@@ -2485,6 +2502,12 @@ impl PhysicsWorld {
     ///
     /// The body's rotations are stored as unit quaternions (see
     /// [`RigidBody::set_rotation`]).
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_body(&mut self, mut body: RigidBody) -> usize {
         body.make_rotations_unit();
         let idx = self.bodies.len();
@@ -2521,6 +2544,12 @@ impl PhysicsWorld {
     ///
     /// The body's rotations are stored as unit quaternions, as in
     /// [`Self::add_body`].
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_body_with_radius(&mut self, mut body: RigidBody, radius: Fix128) -> usize {
         if let Some(inv_i) = solid_sphere_inv_inertia(body.inv_mass, radius) {
             body.inv_inertia = Vec3Fix::new(inv_i, inv_i, inv_i);
@@ -2531,6 +2560,12 @@ impl PhysicsWorld {
     /// [`Self::add_body_with_radius`] for a body whose inertia is already what it
     /// should be: the collision radius is set, the inertia is left as `body`
     /// carries it.
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_body_with_radius_keeping_inertia(
         &mut self,
         mut body: RigidBody,
@@ -2566,6 +2601,12 @@ impl PhysicsWorld {
     /// [`ShapeError`](crate::shape::ShapeError) when the density is not positive,
     /// a dimension is not, or the mass or inertia does not fit `Fix128`. Nothing is
     /// added in that case.
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_shaped_body(
         &mut self,
         shape: &crate::shape::Shape,
@@ -2681,6 +2722,12 @@ impl PhysicsWorld {
     /// `DegenerateShape` for an empty compound or one with no volume;
     /// `MassNotRepresentable` when the mass or a principal moment is not positive or
     /// the sizes are too large for `Fix128`. Nothing is added in those cases.
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_compound_body(
         &mut self,
         compound: &crate::compound::CompoundShape,
@@ -2797,6 +2844,12 @@ impl PhysicsWorld {
     /// [`Self::add_body`] with the per-body settings taken by
     /// [`Self::remove_body_with_attachments`]; the body gets a new stable id.
     /// Returns the body's index in this world.
+    ///
+    /// Not refused here: a body that would read a walled SDF collider beyond
+    /// its clearance (its shape's reach over the collider's clearance times
+    /// scale) makes the next step refuse the pair
+    /// ([`crate::world_participant::StepError::WalledField`], naming this body
+    /// and the collider) with the world unchanged.
     pub fn add_body_with_attachments(
         &mut self,
         body: RigidBody,
@@ -4430,38 +4483,57 @@ impl PhysicsWorld {
         self.constraint_batches.len()
     }
 
-    /// Step simulation by dt (in fixed-point seconds)
-    ///
-    /// Integrated pipeline:
-    /// 1. Begin event frame
-    /// 2. Apply force fields to body velocities
-    /// 3. Detect collisions (BVH broad-phase + sphere narrow-phase)
-    /// 4. Substep loop (joint motors, integrate, solve constraints + joints,
-    ///    update velocities)
-    /// 5. Update sleeping states
-    /// 6. End event frame (generates end-of-contact events)
-    ///
-    /// Deterministic: same inputs always produce same outputs.
-    ///
-    /// # Limitation: joints
-    ///
-    /// - `step` solves the joints once per substep, after and outside the
-    ///   `iterations` loop that solves distance and contact constraints.
-    /// - Joint compliance is therefore exact XPBD with respect to substeps:
-    ///   each substep's single solve starts from `λ = 0`, so a compliant joint
-    ///   under a constant load `F` settles at the stretch `F · compliance`
-    ///   whatever `iterations` is.
-    /// - Convergence of a rigid joint chain depends on `substeps` only, not on
-    ///   `iterations`.
-    ///
-    /// # Participants
-    ///
-    /// `step` is [`Self::try_step`] with the result dropped: while a fault is
-    /// recorded ([`Self::fault`]) it leaves the world unchanged. Without
-    /// registered participants no fault is ever recorded and `step` runs as
-    /// it always has.
-    pub fn step(&mut self, dt: Fix128) {
-        let _ = self.try_step(dt);
+    /// The first (body, SDF collider) pair, in collider then body order, whose
+    /// body reads the collider's walled field within a shape reach its clearance
+    /// does not cover ([`crate::world_participant::StepError::WalledField`]).
+    /// Every walled collider is checked against every body the SDF contact
+    /// path pushes out of it: not a static body, not a sensor, not the body
+    /// carrying the collider. The scale is read from `scale` itself, not the
+    /// cached `scale_f32`, which the step rebuilds after this check. `None`
+    /// when no collider is walled (no body is read).
+    #[cfg(feature = "std")]
+    pub(crate) fn walled_shape_refusal(&self) -> Option<crate::world_participant::StepError> {
+        self.sdf_colliders
+            .iter()
+            .enumerate()
+            .find_map(|(collider, sdf)| {
+                self.walled_body_refusal(sdf).map(
+                    |crate::sdf_collider::WalledBodyRefusal { body, refusal }| {
+                        crate::world_participant::StepError::WalledField {
+                            body,
+                            collider,
+                            refusal,
+                        }
+                    },
+                )
+            })
+    }
+
+    /// The first body (index order) that would read `sdf`, a walled collider,
+    /// beyond its clearance: the pair check of [`Self::walled_shape_refusal`]
+    /// for one collider. `None` for a collider without walls.
+    #[cfg(feature = "std")]
+    fn walled_body_refusal(
+        &self,
+        sdf: &SdfCollider,
+    ) -> Option<crate::sdf_collider::WalledBodyRefusal> {
+        if !sdf.field.walled() {
+            return None;
+        }
+        let scale = sdf.scale.to_f32();
+        self.bodies.iter().enumerate().find_map(|(body, b)| {
+            if b.is_static() || b.is_sensor || sdf.body_index == body {
+                return None;
+            }
+            let reach = body_sdf_shape_reach(
+                &self.body_colliders,
+                &self.body_collision_radii,
+                body,
+                self.sdf_collision_radius,
+            );
+            crate::sdf_collider::reach_refusal(&*sdf.field, scale, reach.to_f32())
+                .map(|refusal| crate::sdf_collider::WalledBodyRefusal { body, refusal })
+        })
     }
 
     /// Bring every body's rotations to unit length before a step reads them
@@ -4482,7 +4554,7 @@ impl PhysicsWorld {
         }
     }
 
-    /// The step body behind [`Self::try_step`] (checks already done, `dt > 0`).
+    /// The step body behind [`Self::step`] (checks already done, `dt > 0`).
     fn run_step(&mut self, dt: Fix128) {
         self.make_body_rotations_unit();
         // the TGS tick detects its contacts and the XPBD park check reads them
@@ -4668,16 +4740,27 @@ impl PhysicsWorld {
     /// let mut b = PhysicsWorld::from_world_snapshot(&a.snapshot_world()).unwrap();
     ///
     /// let dt = Fix128::from_ratio(1, 60);
-    /// a.step_n(3, dt);
+    /// a.step_n(3, dt).expect("nothing in this world is refused");
     /// for _ in 0..3 {
-    ///     b.step(dt);
+    ///     b.step(dt).expect("nothing in this world is refused");
     /// }
     /// assert_eq!(a.bodies[0].position, b.bodies[0].position);
     /// ```
-    pub fn step_n(&mut self, n: usize, dt: Fix128) {
+    ///
+    /// # Errors
+    ///
+    /// The first [`Self::step`] that fails: its error is returned and no later
+    /// step runs. A step refused at its checks leaves the world as the steps
+    /// before it left it.
+    pub fn step_n(
+        &mut self,
+        n: usize,
+        dt: Fix128,
+    ) -> Result<(), crate::world_participant::StepError> {
         for _ in 0..n {
-            self.step(dt);
+            self.step(dt)?;
         }
+        Ok(())
     }
 
     /// Phase 0.5 of every step path: rebuild the joint islands, wake every island that holds
@@ -5799,39 +5882,7 @@ impl PhysicsWorld {
         self.tgs_impulse_cache.reset_stats();
     }
 
-    /// Step with batched constraint solving
-    ///
-    /// When `parallel` feature is enabled, processes independent constraint
-    /// batches in parallel using Rayon. Includes the same integrated pipeline
-    /// as `step()`: force fields, collision detection, joints, events, sleeping.
-    ///
-    /// # Determinism contract
-    ///
-    /// `step_parallel` is deterministic — the same world stepped twice, on any
-    /// number of threads and on every platform, produces the same bits (graph
-    /// colouring is deterministic and constraints inside a batch touch
-    /// disjoint bodies). With [`SolverBackend::Xpbd`] it is also bit-identical
-    /// to [`Self::step`]: the colouring keeps every body's constraints in the
-    /// serial order (`rebuild_batches`) and constraints on disjoint bodies
-    /// commute, so the batches make the serial Gauss–Seidel's writes
-    /// (`fuzz/fuzz_targets/fuzz_step_parity.rs` checks both properties).
-    ///
-    /// # Solver backend
-    ///
-    /// `config.solver_backend` is not consulted: this path always runs the
-    /// XPBD substep loop, so with [`SolverBackend::Tgs`] it gives the same
-    /// bits as with [`SolverBackend::Xpbd`]. A batched TGS path does not exist
-    /// yet; use [`Self::step`] for TGS.
-    ///
-    /// # Participants
-    ///
-    /// `step_parallel` is [`Self::try_step_parallel`] with the result dropped.
-    #[cfg(feature = "parallel")]
-    pub fn step_parallel(&mut self, dt: Fix128) {
-        let _ = self.try_step_parallel(dt);
-    }
-
-    /// The step body behind [`Self::try_step_parallel`] (checks already done,
+    /// The step body behind [`Self::step_parallel`] (checks already done,
     /// `dt > 0`).
     #[cfg(feature = "parallel")]
     fn run_step_parallel(&mut self, dt: Fix128) {
@@ -7377,15 +7428,9 @@ impl PhysicsWorld {
         bridge: &mut B,
         dt: Fix128,
     ) {
-        // The checks of `try_step` (a recorded fault, a non-positive `dt`, a
-        // participant step rule or a per-body field that does not fit): when
-        // one fails nothing runs, as `step` does. This path runs the XPBD
-        // substep loop whatever the backend, so the step rules are checked
-        // against the width it hands out, `dt / substeps`.
-        let h = Self::divided_substep_width(dt, self.config.substeps);
-        if !matches!(self.check_step(dt, h), Ok(true)) {
-            return;
-        }
+        // `step_with_bridge` ran the checks of `step` before this (against
+        // `dt / substeps`, the width this XPBD loop hands out) and returned on
+        // a refusal or a non-positive `dt`, so nothing below runs then.
         self.make_body_rotations_unit();
         self.wake_on_sdf_shape_change();
         self.begin_sdf_contact_log();
@@ -7468,17 +7513,30 @@ impl PhysicsWorld {
     ///
     /// # Errors
     ///
-    /// [`crate::PeerMismatch`] naming both identifiers when the bridge does not
-    /// compute under this build's [`crate::PHYSICS_SEMANTICS_ID`]; nothing runs.
+    /// [`crate::world_participant::StepError::BridgeMismatch`] naming both
+    /// identifiers when the bridge does not compute under this build's
+    /// [`crate::PHYSICS_SEMANTICS_ID`]; nothing runs. Otherwise the checks and
+    /// refusals of [`Self::step`], each refused before anything is written
+    /// (this path runs the XPBD substep loop, so the step rules are checked
+    /// against `dt / substeps`), and
+    /// [`crate::world_participant::StepError::FaultRaised`] for a participant
+    /// that failed during the step.
     #[cfg(feature = "gpu-solver-bridge")]
     pub fn step_with_bridge<B: crate::gpu_bridge::GpuSolverBridge + ?Sized>(
         &mut self,
         bridge: &mut B,
         dt: Fix128,
-    ) -> Result<(), crate::PeerMismatch> {
-        crate::gpu_bridge::check_bridge("step_with_bridge", bridge)?;
+    ) -> Result<(), crate::world_participant::StepError> {
+        crate::gpu_bridge::check_bridge("step_with_bridge", bridge)
+            .map_err(crate::world_participant::StepError::BridgeMismatch)?;
+        let h = Self::divided_substep_width(dt, self.config.substeps);
+        if !self.check_step(dt, h)? {
+            return Ok(());
+        }
         self.recording_panics(|w| w.step_with_bridge_unchecked(bridge, dt));
-        Ok(())
+        self.fault.map_or(Ok(()), |f| {
+            Err(crate::world_participant::StepError::FaultRaised(f))
+        })
     }
 
     /// [`Self::substep_with_bridge`] after its check of the bridge.
@@ -7562,22 +7620,30 @@ impl PhysicsWorld {
     /// gives the same bits as with [`SolverBackend::Xpbd`]. A bridge path for
     /// TGS does not exist yet; use [`Self::step`] for TGS.
     ///
-    /// A world with a recorded fault ([`Self::fault`]) is not stepped: the call
-    /// returns `Ok(())` and changes nothing, as [`Self::step_with_bridge`] does.
-    ///
     /// # Errors
     ///
-    /// [`crate::PeerMismatch`] naming both identifiers when the bridge does not
-    /// compute under this build's [`crate::PHYSICS_SEMANTICS_ID`]; nothing runs.
+    /// Each refused with nothing changed:
+    /// [`crate::world_participant::StepError::BridgeMismatch`] naming both
+    /// identifiers when the bridge does not compute under this build's
+    /// [`crate::PHYSICS_SEMANTICS_ID`];
+    /// [`crate::world_participant::StepError::Faulted`] while a fault is
+    /// recorded ([`Self::fault`]), as [`Self::step_with_bridge`];
+    /// [`crate::world_participant::StepError::WalledField`] for a body that
+    /// reads a walled SDF collider beyond its clearance, the check of
+    /// [`Self::step`].
     #[cfg(feature = "gpu-solver-bridge")]
     pub fn substep_with_bridge<B: crate::gpu_bridge::GpuSolverBridge + ?Sized>(
         &mut self,
         bridge: &mut B,
         dt: Fix128,
-    ) -> Result<(), crate::PeerMismatch> {
-        crate::gpu_bridge::check_bridge("substep_with_bridge", bridge)?;
-        if self.fault().is_some() {
-            return Ok(());
+    ) -> Result<(), crate::world_participant::StepError> {
+        crate::gpu_bridge::check_bridge("substep_with_bridge", bridge)
+            .map_err(crate::world_participant::StepError::BridgeMismatch)?;
+        if let Some(f) = self.fault() {
+            return Err(crate::world_participant::StepError::Faulted(f));
+        }
+        if let Some(e) = self.walled_shape_refusal() {
+            return Err(e);
         }
         self.recording_panics(|w| w.substep_with_bridge_unchecked(bridge, dt));
         Ok(())
@@ -7812,13 +7878,31 @@ impl PhysicsWorld {
     /// ([`SdfCollider::update_cache`]): a `rotation` or `scale` written to the
     /// collider directly before the call takes effect, and the rotation is
     /// stored as a unit quaternion.
-    pub fn add_sdf_collider(&mut self, mut collider: SdfCollider) -> usize {
+    ///
+    /// # Errors
+    ///
+    /// A collider whose field has walls that a body already in the world
+    /// would read beyond the clearance (times the collider's scale): the
+    /// reach of the body's shape, a sphere's or capsule's radius or 0 for a
+    /// shape read at points ([`crate::sdf_collider::WalledBodyRefusal`], the
+    /// first such body). The world is left unchanged. A body added after the
+    /// collider is checked at the next step, which refuses the pair
+    /// ([`crate::world_participant::StepError::WalledField`]) with the world
+    /// unchanged. Without `std` no SDF contact is read, so nothing is refused.
+    pub fn add_sdf_collider(
+        &mut self,
+        mut collider: SdfCollider,
+    ) -> Result<usize, crate::sdf_collider::WalledBodyRefusal> {
         collider.update_cache();
         collider.sync_to_body(&self.bodies);
+        #[cfg(feature = "std")]
+        if let Some(refusal) = self.walled_body_refusal(&collider) {
+            return Err(refusal);
+        }
         let idx = self.sdf_colliders.len();
         self.sdf_colliders.push(collider);
         self.sync_sdf_generations();
-        idx
+        Ok(idx)
     }
 
     /// Bring `sdf_generations` to one entry per collider: a collider without
@@ -10691,7 +10775,8 @@ mod tests {
                 QuatFix::IDENTITY,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         let half = Fix128::from_ratio(1, 2);
         let c = dense_cube(&mut w, half, Vec3Fix::new(Fix128::ZERO, half, Fix128::ZERO));
         let dt = Fix128::from_ratio(1, 60);
@@ -11170,10 +11255,12 @@ mod tests {
 
         // Add ground plane SDF at y=0
         let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
-        world.add_sdf_collider(
-            SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
-                .expect("a field without walls or with positive clearance"),
-        );
+        world
+            .add_sdf_collider(
+                SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                    .expect("a field without walls or with positive clearance"),
+            )
+            .expect("no body reads a walled collider beyond its clearance");
 
         // Simulate 2 seconds (120 frames at 60fps)
         let dt = Fix128::from_ratio(1, 60);
@@ -14795,10 +14882,12 @@ mod tests {
         let mut world = quiet_world();
         let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
         assert_eq!(
-            world.add_sdf_collider(
-                SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY,)
-                    .expect("a field without walls or with positive clearance")
-            ),
+            world
+                .add_sdf_collider(
+                    SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY,)
+                        .expect("a field without walls or with positive clearance")
+                )
+                .expect("no body reads a walled collider beyond its clearance"),
             0
         );
         assert!(world.remove_sdf_collider(1).is_none());

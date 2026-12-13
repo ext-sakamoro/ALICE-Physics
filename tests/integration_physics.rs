@@ -2249,7 +2249,9 @@ fn test_remove_sdf_collider() {
     let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let collider = SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
         .expect("a field without walls or with positive clearance");
-    let idx = world.add_sdf_collider(collider);
+    let idx = world
+        .add_sdf_collider(collider)
+        .expect("no body reads a walled collider beyond its clearance");
 
     // Remove it
     let removed = world.remove_sdf_collider(idx);

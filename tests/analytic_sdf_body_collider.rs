@@ -77,7 +77,8 @@ fn world_with(sdf: SdfCollider) -> PhysicsWorld {
         substeps: 1,
         ..SolverConfig::default()
     });
-    w.add_sdf_collider(sdf);
+    w.add_sdf_collider(sdf)
+        .expect("no body reads a walled collider beyond its clearance");
     w
 }
 
@@ -642,6 +643,7 @@ fn an_sdf_attached_to_a_body_skips_that_body() {
             body,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     assert!(w.sdf_contacts().is_empty());
 }

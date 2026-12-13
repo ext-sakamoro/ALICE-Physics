@@ -437,7 +437,7 @@ const BUOYANCY_ZONE_STATE_LEN: usize = 4 + 8 + 8;
 /// substep.
 ///
 /// Register it with `PhysicsWorld::add_participant` and advance the world with
-/// `try_step` (or `try_step_parallel`). In every substep of width `h` it reads
+/// `step` (or `step_parallel`). In every substep of width `h` it reads
 /// the bodies at the head of the substep and stages, for each dynamic body with
 /// a finite mass that touches the fluid, the force [`BuoyancyZone::force_on`]
 /// with the world's collision radius of that body (the radius given with

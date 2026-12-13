@@ -4,12 +4,12 @@
 //! release (see the module documentation of [`crate::world_participant`]).
 //!
 //! Where the participants run: in every step loop ([`PhysicsWorld::try_step`]
-//! for XPBD and TGS, [`PhysicsWorld::try_step_parallel`],
+//! for XPBD and TGS, [`PhysicsWorld::step_parallel`],
 //! [`PhysicsWorld::step_with_bridge`]) at the start of each substep, before
 //! the substep body. The width `h` is the one of the substep loop that runs,
 //! so it depends on the path, not only on the backend: `h = dt / substeps`
 //! (a [`Fix128`] division) on [`PhysicsWorld::try_step`] with XPBD, and on
-//! [`PhysicsWorld::try_step_parallel`] and [`PhysicsWorld::step_with_bridge`]
+//! [`PhysicsWorld::step_parallel`] and [`PhysicsWorld::step_with_bridge`]
 //! whatever the backend (both always run the XPBD substep loop); only
 //! [`PhysicsWorld::try_step`] under [`super::SolverBackend::Tgs`] hands the
 //! width the TGS solve itself uses, `dt · from_f32(1 / substeps)` (equal to
@@ -443,28 +443,56 @@ impl PhysicsWorld {
 
     // ── Checked step ─────────────────────────────────────────────────────
 
-    /// One step of `dt`, refusing to run when it cannot run normally.
+    /// Step simulation by dt (in fixed-point seconds)
     ///
-    /// In order: while a fault is recorded the step is refused
-    /// ([`StepError::Faulted`]) and the world is unchanged; a non-positive
-    /// `dt` changes nothing and is `Ok`; every participant's step rule is
-    /// checked against the substep width `h` the participants are handed
-    /// (`dt / substeps`, or the TGS width under
-    /// [`super::SolverBackend::Tgs`], see the module documentation and
-    /// `try_step_parallel` (feature `parallel`); [`StepError::Rule`]) and every
-    /// [`FieldLayout::PerBody`] field against the body count
-    /// ([`StepError::BodyCount`]), refused unchanged. Then the step runs (see
-    /// the module documentation of [`crate::world_participant`] and
-    /// [`Self::step`]); when a fault was recorded during it the step still
-    /// ran to the end and [`StepError::FaultRaised`] reports it.
+    /// Integrated pipeline:
+    /// 1. Begin event frame
+    /// 2. Apply force fields to body velocities
+    /// 3. Detect collisions (BVH broad-phase + sphere narrow-phase)
+    /// 4. Substep loop (joint motors, integrate, solve constraints + joints,
+    ///    update velocities)
+    /// 5. Update sleeping states
+    /// 6. End event frame (generates end-of-contact events)
     ///
-    /// With no participant registered this is [`Self::step`] as it always
-    /// was, bit for bit.
+    /// Deterministic: same inputs always produce same outputs.
+    ///
+    /// # Limitation: joints
+    ///
+    /// - `step` solves the joints once per substep, after and outside the
+    ///   `iterations` loop that solves distance and contact constraints.
+    /// - Joint compliance is therefore exact XPBD with respect to substeps:
+    ///   each substep's single solve starts from `λ = 0`, so a compliant joint
+    ///   under a constant load `F` settles at the stretch `F · compliance`
+    ///   whatever `iterations` is.
+    /// - Convergence of a rigid joint chain depends on `substeps` only, not on
+    ///   `iterations`.
+    ///
+    /// # Checks
+    ///
+    /// The step refuses to run when it cannot run normally. In order: while a
+    /// fault is recorded the step is refused ([`StepError::Faulted`]) and the
+    /// world is unchanged; a non-positive `dt` changes nothing and is `Ok`;
+    /// every body that reads a walled SDF collider must do so within its
+    /// clearance (the reach of the body's shape, before the margin;
+    /// [`StepError::WalledField`]); every participant's step rule is checked
+    /// against the substep width `h` the participants are handed
+    /// (`dt / substeps`, or the TGS width under [`super::SolverBackend::Tgs`],
+    /// see the module documentation and `step_parallel` (feature
+    /// `parallel`); [`StepError::Rule`]) and every [`FieldLayout::PerBody`]
+    /// field against the body count ([`StepError::BodyCount`]); each refused
+    /// with the world unchanged. Then the step runs (see the module
+    /// documentation of [`crate::world_participant`]); when a fault was
+    /// recorded during it the step still ran to the end and
+    /// [`StepError::FaultRaised`] reports it.
+    ///
+    /// With no participant registered and no walled SDF collider, the step is
+    /// refused only for a recorded fault, and runs as it always did, bit for
+    /// bit.
     ///
     /// # Errors
     ///
     /// See above.
-    pub fn try_step(&mut self, dt: Fix128) -> Result<(), StepError> {
+    pub fn step(&mut self, dt: Fix128) -> Result<(), StepError> {
         if !self.check_step(dt, self.participant_substep_width(dt))? {
             return Ok(());
         }
@@ -473,9 +501,34 @@ impl PhysicsWorld {
             .map_or(Ok(()), |f| Err(StepError::FaultRaised(f)))
     }
 
-    /// [`Self::try_step`] on the batched (parallel) path of
-    /// [`Self::step_parallel`]. Participants are called one after the other,
-    /// as in [`Self::try_step`]. This path runs the XPBD substep loop whatever
+    /// Step with batched constraint solving
+    ///
+    /// When `parallel` feature is enabled, processes independent constraint
+    /// batches in parallel using Rayon. Includes the same integrated pipeline
+    /// as `step()`: force fields, collision detection, joints, events, sleeping.
+    ///
+    /// # Determinism contract
+    ///
+    /// `step_parallel` is deterministic — the same world stepped twice, on any
+    /// number of threads and on every platform, produces the same bits (graph
+    /// colouring is deterministic and constraints inside a batch touch
+    /// disjoint bodies). With [`SolverBackend::Xpbd`] it is also bit-identical
+    /// to [`Self::step`]: the colouring keeps every body's constraints in the
+    /// serial order (`rebuild_batches`) and constraints on disjoint bodies
+    /// commute, so the batches make the serial Gauss–Seidel's writes
+    /// (`fuzz/fuzz_targets/fuzz_step_parity.rs` checks both properties).
+    ///
+    /// # Solver backend
+    ///
+    /// `config.solver_backend` is not consulted: this path always runs the
+    /// XPBD substep loop, so with [`SolverBackend::Tgs`] it gives the same
+    /// bits as with [`SolverBackend::Xpbd`]. A batched TGS path does not exist
+    /// yet; use [`Self::step`] for TGS.
+    ///
+    /// # Checks
+    ///
+    /// [`Self::step`] on the batched (parallel) path. Participants are called
+    /// one after the other, as in [`Self::step`]. This path runs the XPBD substep loop whatever
     /// [`super::SolverBackend`] is configured (with [`super::SolverBackend::Tgs`]
     /// it gives the same bits as with `Xpbd`; a batched TGS path does not exist
     /// yet), so the participants are handed
@@ -484,9 +537,9 @@ impl PhysicsWorld {
     ///
     /// # Errors
     ///
-    /// As [`Self::try_step`].
+    /// As [`Self::step`].
     #[cfg(feature = "parallel")]
-    pub fn try_step_parallel(&mut self, dt: Fix128) -> Result<(), StepError> {
+    pub fn step_parallel(&mut self, dt: Fix128) -> Result<(), StepError> {
         if !self.check_step(dt, Self::divided_substep_width(dt, self.config.substeps))? {
             return Ok(());
         }
@@ -507,6 +560,10 @@ impl PhysicsWorld {
         }
         if dt <= Fix128::ZERO {
             return Ok(false);
+        }
+        #[cfg(feature = "std")]
+        if let Some(e) = self.walled_shape_refusal() {
+            return Err(e);
         }
         // the participants' step rules, the only readers of `h`, need `std`
         #[cfg(not(feature = "std"))]

@@ -139,7 +139,8 @@ fn falling_sphere() -> PhysicsWorld {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let mut b = RigidBody::new_dynamic(v3(FALL_X, 0.8, FALL_Z), Fix128::ONE);
     b.velocity = v3(0.0, -4.0, 0.0);
     w.add_body(b);
@@ -206,7 +207,8 @@ fn two_colliders() -> PhysicsWorld {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w.add_sdf_collider(
         SdfCollider::new_static(
             Box::new(plane([1.0, 0.0, 0.0])),
@@ -214,7 +216,8 @@ fn two_colliders() -> PhysicsWorld {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let mut a = RigidBody::new_dynamic(v3(0.45, 0.6, 0.0), Fix128::ONE);
     a.velocity = v3(-0.8, -1.6, 0.0);
     w.add_body(a);
@@ -282,7 +285,8 @@ fn tilted_plane() -> (PhysicsWorld, Vec<Want>) {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let c0: Vec<f64> = (0..3).map(|i| n[i] * 0.7 + t[i] * 1.0).collect();
     let vel: Vec<f64> = (0..3).map(|i| -2.0 * n[i] + 0.5 * t[i]).collect();
     let mut b = RigidBody::new_dynamic(v3(c0[0], c0[1], c0[2]), Fix128::ONE);
@@ -328,7 +332,8 @@ fn rotated_dynamic_collider() -> (PhysicsWorld, Vec<Want>) {
     w.add_sdf_collider(
         SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), carrier)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let h = 0.1;
     let wall = 5.0 + 1.0 * h;
     let x = 4.4 + 3.0 * h;
@@ -668,7 +673,8 @@ fn reading_the_record_does_not_change_the_simulation() {
                 QuatFix::IDENTITY,
             )
             .expect("a field without walls or with positive clearance"),
-        );
+        )
+        .expect("no body reads a walled collider beyond its clearance");
         w
     }
     let mut runs = 0;
@@ -770,7 +776,8 @@ fn moving_carrier(carrier_v: f64) -> PhysicsWorld {
         SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), carrier)
             .expect("a field without walls or with positive clearance")
             .with_scale(r(2, 1)),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     w
 }
 
@@ -912,7 +919,8 @@ fn sliding_spinning(f: f64) -> (PhysicsWorld, f64) {
             QuatFix::IDENTITY,
         )
         .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     let mut b = RigidBody::new_dynamic(v3(0.0, y0, 0.0), Fix128::ONE);
     b.velocity = v3(4.0, 0.0, 0.0);
     b.angular_velocity = v3(0.0, 2.0, 0.0);
@@ -948,7 +956,8 @@ fn carried(f: f64) -> (PhysicsWorld, f64) {
     w.add_sdf_collider(
         SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), c)
             .expect("a field without walls or with positive clearance"),
-    );
+    )
+    .expect("no body reads a walled collider beyond its clearance");
     (w, gap)
 }
 
