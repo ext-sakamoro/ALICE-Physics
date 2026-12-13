@@ -311,24 +311,26 @@ fn deformable_step_with_sdf_refuses_a_field_without_clearance() {
 /// Fluid particles are points: as for deformable bodies.
 #[test]
 fn fluid_step_with_sdf_refuses_a_field_without_clearance() {
+    // a block from `above()` to `above() + (1/10, 1/10, 1/10)` at spacing 1/10: the lattice
+    // points 0 and 1/10 on each axis, so 2 x 2 x 2 = 8 particles (the second argument of
+    // `new_block` is the far corner, not the extent)
     let block = || {
+        let tenth = Fix128::from_ratio(1, 10);
         Fluid::new_block(
             above(),
-            Vec3Fix::new(
-                Fix128::from_ratio(1, 10),
-                Fix128::from_ratio(1, 10),
-                Fix128::from_ratio(1, 10),
-            ),
-            Fix128::from_ratio(1, 10),
+            above() + Vec3Fix::new(tenth, tenth, tenth),
+            tenth,
             FluidConfig::default(),
         )
     };
     let mut f = block();
+    assert_eq!(f.particle_count(), 8, "the scene holds particles");
     let start = f.positions.clone();
     assert_eq!(f.step_with_sdf(dt(), &[floor()]), Ok(()));
     assert_ne!(f.positions, start, "the step ran");
 
     let mut f = block();
+    assert_eq!(f.particle_count(), 8, "the scene holds particles");
     let start = f.positions.clone();
     assert_eq!(
         f.step_with_sdf(dt(), &[floor_without_clearance()]),

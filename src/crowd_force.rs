@@ -1826,12 +1826,11 @@ mod tests {
                 ..Default::default()
             });
             world.add_participant(Box::new(c)).expect("register");
-            world
-                .step(Fix128::from_ratio(1, 4))
-                .expect("nothing in this scene is refused");
-            world
+            let stepped = world.step(Fix128::from_ratio(1, 4));
+            (world, stepped)
         };
-        let world = world_of(crowd());
+        let (world, stepped) = world_of(crowd());
+        assert_eq!(stepped, Ok(()), "nothing in this scene is refused");
         let Some(crate::world_participant::Observed::Exact(sink)) = world.observe_participant(0)
         else {
             panic!("observation");
@@ -1849,7 +1848,19 @@ mod tests {
             Vec2Fix::new(Fix128::from_int(i64::MAX - 1), Fix128::ZERO);
         runaway.pedestrians_mut()[0].velocity =
             Vec2Fix::new(Fix128::from_int(1 << 62), Fix128::ZERO);
-        let world = world_of(runaway);
+        let (world, stepped) = world_of(runaway);
+        assert!(
+            matches!(
+                stepped,
+                Err(crate::world_participant::StepError::FaultRaised(
+                    crate::world_participant::WorldFault::Participant {
+                        fault: ParticipantFault::OutOfRange,
+                        ..
+                    }
+                ))
+            ),
+            "{stepped:?}"
+        );
         assert!(
             matches!(
                 world.fault(),

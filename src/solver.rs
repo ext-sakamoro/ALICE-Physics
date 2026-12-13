@@ -15680,11 +15680,22 @@ mod tests {
                         fail,
                     }))
                     .expect("register");
-                world
-                    .step(Fix128::from_ratio(1, 64))
-                    .expect("nothing in this scene is refused");
+                let stepped = world.step(Fix128::from_ratio(1, 64));
                 let v = world.bodies[body].velocity;
                 if fail {
+                    assert!(
+                        matches!(
+                            stepped,
+                            Err(crate::world_participant::StepError::FaultRaised(
+                                crate::world_participant::WorldFault::Participant {
+                                    index: 0,
+                                    fault: crate::world_participant::ParticipantFault::InvalidState,
+                                    ..
+                                }
+                            ))
+                        ),
+                        "joint {with_joint}: {stepped:?}"
+                    );
                     assert_eq!(v, Vec3Fix::ZERO, "joint {with_joint}");
                     assert!(
                         matches!(
@@ -15707,6 +15718,7 @@ mod tests {
                         "joint {with_joint}: v {v:?}"
                     );
                     assert_eq!(world.fault(), None);
+                    assert_eq!(stepped, Ok(()), "joint {with_joint}");
                 }
             }
         }
