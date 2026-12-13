@@ -392,7 +392,8 @@ mod tests {
     #[test]
     fn test_manifold_ground_plane() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Sphere penetrating ground
         let center = Vec3Fix::from_f32(0.0, 0.3, 0.0);
@@ -410,7 +411,8 @@ mod tests {
     #[test]
     fn test_manifold_no_contact() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Sphere above ground
         let center = Vec3Fix::from_f32(0.0, 5.0, 0.0);
@@ -424,7 +426,8 @@ mod tests {
     #[test]
     fn test_manifold_sphere_sdf() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Small sphere inside SDF sphere
         let center = Vec3Fix::from_f32(0.5, 0.0, 0.0);

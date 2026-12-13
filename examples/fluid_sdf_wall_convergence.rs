@@ -63,6 +63,7 @@ fn tank() -> SdfCollider {
         },
     );
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn main() {

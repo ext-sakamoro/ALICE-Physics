@@ -530,17 +530,20 @@ fn cast_ray_beyond_the_direct_limit_meets_a_far_sdf_collider() {
             gravity: Vec3Fix::ZERO,
             ..SolverConfig::default()
         });
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(ClosureSdf::new(
-                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
-                |x, y, z| {
-                    let n = (x * x + y * y + z * z).sqrt();
-                    (x / n, y / n, z / n)
-                },
-            )),
-            Vec3Fix::from_int(l, 0, 0),
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(
+                    |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                    |x, y, z| {
+                        let n = (x * x + y * y + z * z).sqrt();
+                        (x / n, y / n, z / n)
+                    },
+                )),
+                Vec3Fix::from_int(l, 0, 0),
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         let hit = w
             .cast_ray(
                 Vec3Fix::ZERO,

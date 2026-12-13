@@ -357,11 +357,10 @@ mod sdf {
     }
 
     fn add_static(w: &mut PhysicsWorld, field: ClosureSdf, at: Vec3Fix) {
-        w.sdf_colliders.push(SdfCollider::new_static(
-            Box::new(field),
-            at,
-            QuatFix::IDENTITY,
-        ));
+        w.sdf_colliders.push(
+            SdfCollider::new_static(Box::new(field), at, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        );
     }
 
     #[test]
@@ -512,6 +511,7 @@ mod sdf {
                 Vec3Fix::ZERO,
                 QuatFix::IDENTITY,
             )
+            .expect("a field without walls or with positive clearance")
             .with_scale(fx(2.0)),
         );
         let f = w.sdf_field();

@@ -375,7 +375,8 @@ mod tests {
     #[test]
     fn test_attract_outside() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let body = RigidBody::new(Vec3Fix::from_f32(3.0, 0.0, 0.0), Fix128::ONE);
         let force_type = SdfForceType::Attract {
@@ -391,7 +392,8 @@ mod tests {
     #[test]
     fn test_contain_inside() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let body = RigidBody::new(Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::ONE);
         let force_type = SdfForceType::Contain {
@@ -412,7 +414,8 @@ mod tests {
     #[test]
     fn test_contain_outside() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let body = RigidBody::new(Vec3Fix::from_f32(3.0, 0.0, 0.0), Fix128::ONE);
         let force_type = SdfForceType::Contain {
@@ -428,7 +431,8 @@ mod tests {
     #[test]
     fn test_surface_flow() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Body near surface, flow in +Z direction
         let body = RigidBody::new(Vec3Fix::from_f32(1.1, 0.0, 0.0), Fix128::ONE);
@@ -449,7 +453,8 @@ mod tests {
     #[test]
     fn test_repel() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let body = RigidBody::new(Vec3Fix::from_f32(1.5, 0.0, 0.0), Fix128::ONE);
         let force_type = SdfForceType::Repel {
@@ -491,7 +496,8 @@ mod tests {
         );
 
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
         // (1.5, 0, 0): dist 0.5、normal +X → flow (1,0,1) の接線成分は +Z、
         // falloff 1 - 0.5/2 = 3/4 → force = (0, 0, 8 * 3/4) = (0, 0, 6)
         let body = RigidBody::new(Vec3Fix::from_f32(1.5, 0.0, 0.0), Fix128::ONE);
@@ -521,11 +527,11 @@ mod tests {
 
     #[test]
     fn apply_sdf_force_fields_sums_fields_and_integrates_with_inverse_mass() {
-        let colliders = [SdfCollider::new_static(
-            Box::new(ground_plane()),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        )];
+        let colliders =
+            [
+                SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                    .expect("a field without walls or with positive clearance"),
+            ];
         // Attract strength 3: body (0, 2, 0) は dist 2 → force -ŷ * 6
         let attract = SdfForceField::new(
             0,

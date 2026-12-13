@@ -896,7 +896,8 @@ fn determinism_fluid_pbf() {
         Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let (c0, c1) = (n(4) + half, n(6) + half);
     let (lo, hi) = (c0.to_f32(), c1.to_f32());
     let height = n(2).to_f32();
@@ -926,7 +927,8 @@ fn determinism_fluid_pbf() {
         })),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let h = config.kernel_radius;
     let pad = h + s;
     let mut on_floor = Fluid::new_block(
@@ -1006,7 +1008,8 @@ fn determinism_sdf_ccd_glance() {
         Box::new(unit_sphere_sdf()),
         Vec3Fix::new(Fix128::from_int(5), Fix128::ZERO, Fix128::ZERO),
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     world.add_sdf_collider(sdf_collider);
 
     // Moving body approaches with slight y-offset (glancing pass).

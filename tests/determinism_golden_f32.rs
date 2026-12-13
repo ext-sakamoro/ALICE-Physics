@@ -475,7 +475,8 @@ fn golden_sdf_collision_family() {
         Box::new(unit_sphere()),
         Vec3Fix::from_f32(0.1, -0.2, 0.05),
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let mut s = Sink::default();
     let push = |s: &mut Sink, c: Option<Contact>| {
         s.bool(c.is_some());

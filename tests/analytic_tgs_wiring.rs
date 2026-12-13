@@ -751,11 +751,10 @@ fn tgs_body_falling_onto_sdf_ground_is_stopped_near_the_surface() {
         Fix128::ONE,
     ));
     let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ground),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     for _ in 0..120 {
         w.step(dt);
     }

@@ -4238,15 +4238,19 @@ mod tests {
         }
     }
 
-    /// The query scene with one static walled plate added at scale 2.
+    /// The query scene with one static walled plate added at scale 2. The
+    /// collider is built with a positive clearance and its public field then
+    /// replaced, so a clearance the constructor refuses can still reach a query.
     unsafe fn walled_scene(clearance: f32) -> *mut PhysicsWorld {
         let (world, _) = query_twins();
-        let collider = crate::sdf_collider::SdfCollider::new_static(
-            Box::new(WalledPlate { clearance }),
+        let mut collider = crate::sdf_collider::SdfCollider::new_static(
+            Box::new(WalledPlate { clearance: 1.0 }),
             Vec3Fix::ZERO,
             crate::math::QuatFix::IDENTITY,
         )
+        .expect("a positive clearance is accepted")
         .with_scale(Fix128::from_int(2));
+        collider.field = Box::new(WalledPlate { clearance });
         assert_eq!((*world).add_sdf_collider(collider), 0);
         world
     }

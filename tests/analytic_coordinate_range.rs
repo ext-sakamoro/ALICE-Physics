@@ -1489,7 +1489,8 @@ fn sdf_wall_depth(field_origin: Vec3Fix, wall: f32) -> f64 {
         )),
         field_origin,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let center = field_origin
         + Vec3Fix::new(
             Fix128::from_f64(f64::from(wall)) + Fix128::from_ratio(1, 4),

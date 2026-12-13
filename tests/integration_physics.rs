@@ -2247,7 +2247,8 @@ fn test_remove_sdf_collider() {
 
     // Add a ground-plane SDF collider
     let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
-    let collider = SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let collider = SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let idx = world.add_sdf_collider(collider);
 
     // Remove it

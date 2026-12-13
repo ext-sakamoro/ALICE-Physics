@@ -35,6 +35,7 @@ fn floor(offset: f32, scale: f64) -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(Fix128::from_f64(scale))
 }
 

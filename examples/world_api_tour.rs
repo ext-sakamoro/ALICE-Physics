@@ -341,11 +341,10 @@ fn sdf_floor() {
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 4), Fix128::ZERO),
         Fix128::ONE,
     ));
-    let floor = world.add_sdf_collider(SdfCollider::new_static(
-        plane(),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    let floor = world.add_sdf_collider(
+        SdfCollider::new_static(plane(), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     world.step(dt);
     let y_default = world.bodies[ball].position.y.to_f64();
 
@@ -354,11 +353,10 @@ fn sdf_floor() {
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 4), Fix128::ZERO),
         Fix128::ONE,
     ));
-    let floor2 = world.add_sdf_collider(SdfCollider::new_static(
-        plane(),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    let floor2 = world.add_sdf_collider(
+        SdfCollider::new_static(plane(), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     world.set_sdf_collision_radius(Fix128::from_ratio(3, 4));
     world.step(dt);
     let y_wide = world.bodies[ball2].position.y.to_f64();

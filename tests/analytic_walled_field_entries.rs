@@ -138,8 +138,42 @@ fn v(x: f64, y: f64, z: f64) -> Vec3Fix {
     )
 }
 
+/// A collider built over the plain wrapper (accepted), whose public `field` is
+/// then replaced by `field`: the entries refuse at the read, not only at
+/// construction, which refuses a zero clearance before the swap could happen.
 fn collider(field: SingleModifiedSdf<Same>) -> SdfCollider {
-    SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+    let mut c = SdfCollider::new_static(Box::new(plain()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls is accepted");
+    c.field = Box::new(field);
+    c
+}
+
+// ---- construction ---------------------------------------------------------
+
+#[test]
+fn the_constructors_refuse_walls_without_clearance() {
+    // oracle: no entry could read a walled field with clearance 0, so both
+    // constructors refuse it with reach 0 (the rule of the reading entries at
+    // reach 0, scale 1)
+    let got = SdfCollider::new_static(Box::new(swapped()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    assert_eq!(got.err(), Some(over(0.0)));
+    let got = SdfCollider::new_dynamic(Box::new(swapped()), 0);
+    assert_eq!(got.err(), Some(over(0.0)));
+}
+
+#[test]
+fn the_constructors_accept_walls_with_clearance_and_fields_without_walls() {
+    // Pieces with walls declares clearance CLEAR = 0.3 > 0: accepted
+    let walled = SdfCollider::new_static(
+        Box::new(Pieces { walls: true }),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("a positive clearance is accepted");
+    assert_eq!(walled.field.wall_clearance(), CLEAR);
+    assert!(SdfCollider::new_dynamic(Box::new(Pieces { walls: true }), 0).is_ok());
+    assert!(SdfCollider::new_static(Box::new(plain()), Vec3Fix::ZERO, QuatFix::IDENTITY).is_ok());
+    assert!(SdfCollider::new_dynamic(Box::new(plain()), 0).is_ok());
 }
 
 #[test]
@@ -409,11 +443,10 @@ fn a_road_probe_of_the_plain_wrapper_hits() {
 /// A world holding one SDF collider, placed 100 away from every query here.
 fn world(field: SingleModifiedSdf<Same>) -> PhysicsWorld {
     let mut w = PhysicsWorld::new(PhysicsConfig::default());
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(field),
-        v(100.0, 100.0, 100.0),
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(Box::new(field), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     w
 }
 

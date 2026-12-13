@@ -43,16 +43,19 @@ fn main() {
     world.sdf_collision_radius = Fix128::from_f64(0.5);
     let carrier = world.add_body(RigidBody::new_dynamic(v3(0.0, 0.0, 0.0), Fix128::ONE));
     let probe = world.add_body(RigidBody::new_dynamic(v3(4.0, 1.25, -2.0), Fix128::ONE));
-    world.add_sdf_collider(SdfCollider::new_dynamic(
-        Box::new(ClosureSdf::new(
-            |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
-            |x, y, z| {
-                let l = (x * x + y * y + z * z).sqrt().max(1e-6);
-                (x / l, y / l, z / l)
-            },
-        )),
-        carrier,
-    ));
+    world.add_sdf_collider(
+        SdfCollider::new_dynamic(
+            Box::new(ClosureSdf::new(
+                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                |x, y, z| {
+                    let l = (x * x + y * y + z * z).sqrt().max(1e-6);
+                    (x / l, y / l, z / l)
+                },
+            )),
+            carrier,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
 
     // The carrier moves under the probe; the collider is still at the origin.
     world.bodies[carrier].position = v3(4.0, 0.0, -2.0);
@@ -86,7 +89,8 @@ fn main() {
     let mut wall = SdfCollider::new_dynamic(
         Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
         0,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     assert!(wall.sync_to_body(&bodies));
     let c = collide_point_sdf(v3(1.5, -7.0, 3.0), &wall)
         .expect("the field has no walls")

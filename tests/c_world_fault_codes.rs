@@ -72,14 +72,17 @@ fn the_c_fault_code_names_the_fault() {
         }
 
         let mut w = ball();
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(ClosureSdf::new(
-                |_x, _y, _z| panic!("the collider's distance panics inside the rigid step"),
-                |_x, _y, _z| (0.0, 1.0, 0.0),
-            )),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(
+                    |_x, _y, _z| panic!("the collider's distance panics inside the rigid step"),
+                    |_x, _y, _z| (0.0, 1.0, 0.0),
+                )),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         alice_physics_world_step(&mut w, 1.0 / 60.0);
         assert_eq!(
             alice_physics_world_fault(&w),

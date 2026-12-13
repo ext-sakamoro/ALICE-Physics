@@ -454,7 +454,8 @@ mod tests {
     #[test]
     fn test_sphere_trace_hit() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let start = Vec3Fix::from_f32(-5.0, 0.0, 0.0);
         let displacement = Vec3Fix::from_f32(10.0, 0.0, 0.0);
@@ -475,7 +476,8 @@ mod tests {
     #[test]
     fn test_sphere_trace_miss() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Moving parallel to sphere, missing it
         let start = Vec3Fix::from_f32(-5.0, 5.0, 0.0);
@@ -491,7 +493,8 @@ mod tests {
     #[test]
     fn test_sphere_trace_ground() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Falling sphere toward ground
         let start = Vec3Fix::from_f32(0.0, 5.0, 0.0);
@@ -513,7 +516,8 @@ mod tests {
     #[test]
     fn test_ray_march() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let origin = Vec3Fix::from_f32(-5.0, 0.0, 0.0);
         let direction = Vec3Fix::UNIT_X;
@@ -530,11 +534,14 @@ mod tests {
         use crate::solver::RigidBody;
         let colliders = [
             // 0: 地面 y = 0
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY),
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
             // 1: 単位球 (原点)
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY),
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
             // 2: 単位球を body 3 に attach (body 3 に対しては self-collision skip)
-            SdfCollider::new_dynamic(Box::new(unit_sphere()), 3),
+            SdfCollider::new_dynamic(Box::new(unit_sphere()), 3)
+                .expect("a field without walls or with positive clearance"),
         ];
         let radius = Fix128::from_f32(0.5);
         let config = SdfCcdConfig::default(); // velocity_threshold 5、tolerance 0.001

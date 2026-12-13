@@ -93,6 +93,7 @@ fn rot_180_z(v: Vec3Fix) -> Vec3Fix {
 fn ground_plane() -> SdfCollider {
     let field = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 /// Unit sphere at the world origin (same closed form as `src/rope.rs`'s own
@@ -111,6 +112,7 @@ fn unit_sphere() -> SdfCollider {
         },
     );
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn sphere_dist(p: Vec3Fix) -> f32 {

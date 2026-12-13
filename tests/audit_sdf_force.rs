@@ -114,7 +114,9 @@ impl Frame {
             move |_, _, _| nf,
         );
         let q = QuatFix::from_axis_angle(v3(self.axis), fx(self.ang));
-        SdfCollider::new_static(Box::new(field), v3(self.c), q).with_scale(fx(self.s))
+        SdfCollider::new_static(Box::new(field), v3(self.c), q)
+            .expect("a field without walls or with positive clearance")
+            .with_scale(fx(self.s))
     }
     /// A point at signed world distance `d` along the normal, offset sideways.
     fn point_at(&self, d: f64, side: f64) -> V {
@@ -470,6 +472,7 @@ fn plane_up() -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 /// apply: dv = F * inv_mass * dt exactly (dyadic numbers), sampled per body at
@@ -528,7 +531,8 @@ fn force_is_translation_covariant() {
         Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
         Vec3Fix::new(fx(10.0), fx(-5.0), fx(2.0)),
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let b = RigidBody::new(Vec3Fix::new(fx(13.0), fx(-3.0), fx(3.0)), Fix128::ONE);
     let got = arr(compute_sdf_force(&b, &shifted, &t));
     assert!(close(a, got), "{a:?} vs {got:?}");

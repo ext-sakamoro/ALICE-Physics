@@ -69,14 +69,17 @@ fn scene(broadphase: Broadphase) -> (PhysicsWorld, Handles) {
     w.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
     let height = Arc::new(AtomicU32::new(0.0f32.to_bits()));
     let generation = Arc::new(AtomicU64::new(0));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(MovableFloor {
-            height: Arc::clone(&height),
-            generation: Arc::clone(&generation),
-        }),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(MovableFloor {
+                height: Arc::clone(&height),
+                generation: Arc::clone(&generation),
+            }),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     w.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,
@@ -209,11 +212,10 @@ fn adding_a_collider_with_a_nonzero_generation_wakes_nothing() {
             height: Arc::new(AtomicU32::new((-100.0f32).to_bits())),
             generation: Arc::new(AtomicU64::new(5)),
         };
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(far),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(Box::new(far), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        );
         step(&mut w, dt());
         assert!(w.is_sleeping(0), "{name}: woken by an added collider");
         runs += 1;
@@ -270,11 +272,10 @@ fn a_constant_generation_changes_nothing() {
         } else {
             Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0)))
         };
-        w.add_sdf_collider(SdfCollider::new_static(
-            field,
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(field, Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        );
         for k in 0..6i64 {
             w.add_body(RigidBody::new_dynamic(
                 Vec3Fix::new(
@@ -320,11 +321,14 @@ fn a_union_reports_the_change_of_a_part() {
         generation: Arc::clone(&generation),
     };
     let far = ClosureSdf::new(|x, _, _| 100.0 - x, |_, _, _| (-1.0, 0.0, 0.0));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(SdfUnion::new(floor, far)),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(SdfUnion::new(floor, far)),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     w.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,
@@ -373,11 +377,14 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
         let floor = Arc::new(std::sync::Mutex::new(DestructibleSdf::new(Box::new(
             ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0)),
         ))));
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(SharedDestructible(Arc::clone(&floor))),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(SharedDestructible(Arc::clone(&floor))),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         w.add_body(RigidBody::new_dynamic(
             Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
             Fix128::ONE,
@@ -408,11 +415,14 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
         ..PhysicsConfig::default()
     });
     plain.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
-    plain.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    plain.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     plain.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 2), Fix128::ZERO),
         Fix128::ONE,

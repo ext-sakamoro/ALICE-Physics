@@ -29,6 +29,7 @@ use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 fn plane_at(h: f32) -> SdfCollider {
     let field = ClosureSdf::new(move |_x, y, _z| y - h, |_x, _y, _z| (0.0, 1.0, 0.0));
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 /// The region below the lid `y = h` (negative inside, outward normal `+y`).

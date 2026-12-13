@@ -93,11 +93,14 @@ fn main() {
     world.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
 
     // The floor `y = 0` as a field.
-    world.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    world.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     // A ball of radius 1/2 resting 1.25 above the floor.
     let ball = world.add_body(RigidBody::new_dynamic(
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(7, 4), Fix128::ZERO),

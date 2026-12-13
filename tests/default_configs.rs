@@ -65,6 +65,7 @@ fn v3(v: Vec3Fix) -> (f64, f64, f64) {
 fn floor_sdf() -> SdfCollider {
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     SdfCollider::new_static(Box::new(plane), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 /// Discrete closed form of a particle integrator that, per substep of length

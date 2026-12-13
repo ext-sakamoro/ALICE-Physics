@@ -228,16 +228,19 @@ fn sdf_scene(q: QuatFix, entry: Entry) -> Obs {
     // second read, which then reads the collider pose the step left.
     let at = turn().rotate_vec(v3(1.1, 0.2, 0.0));
     let probe = w.add_body(RigidBody::new_dynamic(at, Fix128::ONE));
-    w.add_sdf_collider(SdfCollider::new_dynamic(
-        Box::new(ClosureSdf::new(
-            |x, y, z| ((x - 0.5) * (x - 0.5) + y * y + z * z).sqrt() - 1.0,
-            |x, y, z| {
-                let l = ((x - 0.5) * (x - 0.5) + y * y + z * z).sqrt().max(1e-6);
-                ((x - 0.5) / l, y / l, z / l)
-            },
-        )),
-        carrier,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_dynamic(
+            Box::new(ClosureSdf::new(
+                |x, y, z| ((x - 0.5) * (x - 0.5) + y * y + z * z).sqrt() - 1.0,
+                |x, y, z| {
+                    let l = ((x - 0.5) * (x - 0.5) + y * y + z * z).sqrt().max(1e-6);
+                    ((x - 0.5) / l, y / l, z / l)
+                },
+            )),
+            carrier,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let mut o = Obs::new(NEAR_F32);
     let read = |w: &PhysicsWorld, o: &mut Obs| {
         let contacts = w.sdf_contacts();

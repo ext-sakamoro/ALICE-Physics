@@ -28,6 +28,7 @@ fn sphere_at(x: i64) -> SdfCollider {
         },
     );
     SdfCollider::new_static(Box::new(f), Vec3Fix::from_int(x, 0, 0), QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn main() {
