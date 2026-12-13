@@ -4440,6 +4440,7 @@ impl PhysicsWorld {
     /// recorded ([`Self::fault`]) it leaves the world unchanged. Without
     /// registered participants no fault is ever recorded and `step` runs as
     /// it always has.
+    #[deprecated(note = "count probe")]
     pub fn step(&mut self, dt: Fix128) {
         let _ = self.try_step(dt);
     }
