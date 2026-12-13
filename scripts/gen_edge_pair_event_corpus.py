@@ -28,6 +28,7 @@ int << (64 - shift). `nzero` = a meeting instant at which n = 0, `boundary` = a 
 instant at t = 1, `maxmult` = the largest multiplicity among the real roots in (0, 1].
 
 Usage: gen_edge_pair_event_corpus.py OUT [--seed N]
+       gen_edge_pair_event_corpus.py --chord-grid   (the edge events of one cloth test scene)
 """
 
 import random
@@ -359,8 +360,56 @@ FAMILIES = [
 ]
 
 
+def chord_grid_events():
+    """Edge-pair events of the two-sheet scene of the cloth test
+    `the_chord_grid_gives_the_repair_of_the_full_scan_and_every_pierce_is_a_zone_pair`,
+    built here from its description (not from the Rust code's output): every pair of
+    distinct triangle edges with no shared vertex, decided by `truth`. A pair whose swept
+    boxes do not overlap cannot meet and is skipped (each box is the hull of the two end
+    poses of its edge, exact for linear motion)."""
+    res = 7
+    start, tris = [], []
+    for sheet, y, dx, dz in [(0, 0, 0, 0), (1, 8, 5, 6)]:
+        o = sheet * res * res
+        for r in range(res):
+            for k in range(res):
+                row = r if sheet == 0 else res - 1 - r
+                start.append((Fraction(16 * k + dx, 16), Fraction(y, 16), Fraction(16 * row + dz, 16)))
+        for r in range(res - 1):
+            for k in range(res - 1):
+                v = o + r * res + k
+                tris.append((v, v + 1, v + res))
+                tris.append((v + 1, v + res + 1, v + res))
+    end = list(start)
+    for i in range(res * res, 2 * res * res):
+        d = Fraction(i % 5 - 2, 64)
+        x, y, z = start[i]
+        end[i] = (x + d, y - 1, z - d)
+    edges = sorted({tuple(sorted((t[a], t[b]))) for t in tris for a, b in ((0, 1), (1, 2), (2, 0))})
+
+    def box(e):
+        pts = [start[e[0]], end[e[0]], start[e[1]], end[e[1]]]
+        return [(min(p[k] for p in pts), max(p[k] for p in pts)) for k in range(3)]
+
+    boxes = {e: box(e) for e in edges}
+    events = pairs = 0
+    for i, e in enumerate(edges):
+        for f in edges[i + 1 :]:
+            if set(e) & set(f):
+                continue
+            if any(boxes[e][k][1] < boxes[f][k][0] or boxes[f][k][1] < boxes[e][k][0] for k in range(3)):
+                continue
+            pairs += 1
+            pts = [start[e[0]], end[e[0]], start[e[1]], end[e[1]], start[f[0]], end[f[0]], start[f[1]], end[f[1]]]
+            events += truth([[sp.Rational(x.numerator, x.denominator) for x in p] for p in pts])["event"]
+    print(f"chord grid: {len(edges)} edges, {pairs} pairs with overlapping swept boxes, {events} events")
+
+
 def main():
     args = sys.argv[1:]
+    if args == ["--chord-grid"]:
+        chord_grid_events()
+        return
     if not args:
         sys.exit(__doc__)
     out, seed = args[0], 20261213
