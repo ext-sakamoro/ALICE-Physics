@@ -4250,9 +4250,11 @@ mod tests {
     }
 
     /// A plane `y = -50` that declares walls with clearance `clearance`
-    /// (local units).
+    /// (local units, f32 bits). The test keeps the other end and may change it
+    /// after the collider was built: `SdfField` answers through `&self`, so the
+    /// queries read the clearance when they run.
     struct WalledPlate {
-        clearance: f32,
+        clearance: std::sync::Arc<std::sync::atomic::AtomicU32>,
     }
 
     impl crate::sdf_collider::SdfField for WalledPlate {
@@ -4263,29 +4265,33 @@ mod tests {
             (0.0, 1.0, 0.0)
         }
         fn wall_clearance(&self) -> f32 {
-            self.clearance
+            f32::from_bits(self.clearance.load(std::sync::atomic::Ordering::SeqCst))
         }
     }
 
     /// The query scene with one static walled plate added at scale 2. The
-    /// collider is built with a positive clearance and its public field then
-    /// replaced, so a clearance the constructor refuses can still reach a query.
+    /// collider is built and added with clearance 1, then the plate's clearance
+    /// is set to `clearance`, so a clearance the constructor refuses still
+    /// reaches a query (through the public API: the field changed its answer).
     unsafe fn walled_scene(clearance: f32) -> *mut PhysicsWorld {
         let (world, _) = query_twins();
-        let mut collider = crate::sdf_collider::SdfCollider::new_static(
-            Box::new(WalledPlate { clearance: 1.0 }),
+        let shared = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(1.0_f32.to_bits()));
+        let collider = crate::sdf_collider::SdfCollider::new_static(
+            Box::new(WalledPlate {
+                clearance: std::sync::Arc::clone(&shared),
+            }),
             Vec3Fix::ZERO,
             crate::math::QuatFix::IDENTITY,
         )
         .expect("a positive clearance is accepted")
         .with_scale(Fix128::from_int(2));
-        collider.field = Box::new(WalledPlate { clearance });
         assert_eq!(
             (*world)
                 .add_sdf_collider(collider)
                 .expect("no body reads a walled collider beyond its clearance"),
             0
         );
+        shared.store(clearance.to_bits(), std::sync::atomic::Ordering::SeqCst);
         world
     }
 

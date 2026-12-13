@@ -275,7 +275,8 @@ impl core::fmt::Display for LandingRefusal {
 
 /// `Err` for the first `LandingTarget::Collider` (in slice order) that
 /// `collide_point_sdf` would refuse (reach 0). Read once per step, before
-/// any particle moves, because the collider's field is a public field.
+/// any particle moves: a field answers through `&self` and may change its
+/// answers after the collider was built, so this read is the gate.
 /// Without `std` there is no collider target and nothing to refuse.
 fn refuse_walled_targets(targets: &[LandingTarget<'_>]) -> Result<(), LandingRefusal> {
     #[cfg(feature = "std")]

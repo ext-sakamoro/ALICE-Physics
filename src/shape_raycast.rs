@@ -1877,8 +1877,9 @@ impl WorldRayCaster<'_> {
     /// order is named): a ray is marched by the field's step limit
     /// ([`crate::sdf_ccd::ray_march_sdf`]), which needs a positive clearance.
     /// Every SDF collider is checked, as the shape queries do
-    /// ([`PhysicsWorld::cast_sphere`]). Read when the ray is cast, because
-    /// [`crate::sdf_collider::SdfCollider::field`] is a public field.
+    /// ([`PhysicsWorld::cast_sphere`]). Read when the ray is cast: a field
+    /// answers through `&self` and may change its answers after the collider
+    /// was built, so this read is the gate.
     ///
     /// # Errors
     ///

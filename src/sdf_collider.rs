@@ -806,8 +806,10 @@ impl SdfCollider {
     /// [`WalledFieldRefusal::ReachOverClearance`] with `reach` 0 when the field
     /// has walls and its wall clearance is not positive: no entry that reads
     /// the field at a point could use it, so it is refused here, before the
-    /// world holds it. The entries check again when they read the field,
-    /// since `field` is a public field and can be replaced afterwards.
+    /// world holds it. This is an early refusal, not the gate: a field answers
+    /// through `&self` and may change its answers after construction (and
+    /// `field` is a public field), so every entry checks again when it reads
+    /// the field, and those checks are the gate.
     pub fn new_static(
         field: Box<dyn SdfField>,
         position: Vec3Fix,

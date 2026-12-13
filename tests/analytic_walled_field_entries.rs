@@ -7,16 +7,21 @@
 //! across a wall the distance read at a point says nothing about the
 //! neighbour's piece, so a march, a bound or a reach that crosses the wall can
 //! miss it silently. Each entry is checked twice:
-//! - with a wrapper whose held field was swapped for a field with walls after
-//!   the wrapper was built (the refusal reads the field when it is used, not a
-//!   flag kept from construction);
-//! - with the same wrapper holding the same field without walls, which keeps
+//! - with a wrapper over a field whose walls are switched on after the wrapper
+//!   (and the collider holding it) was built: `SdfField` answers through
+//!   `&self`, so a field may change its answers after any constructor checked
+//!   them, and the refusal must read the field when it is used, not a flag
+//!   kept from construction;
+//! - with the same wrapper over the same field with its walls off, which keeps
 //!   working as before.
+//!
+//! Everything goes through the public API: the field is switched by an
+//! `AtomicBool` it shares with the test, no public field is written.
 //!
 //! Each refusal is the entry's `Err` value, read before the entry writes or
 //! returns anything: `WalledFieldRefusal::Walled { clearance }` for an entry
 //! that steps or bounds by the distance, `ReachOverClearance { reach,
-//! clearance }` for one that trusts the field within a reach. The swapped
+//! clearance }` for one that trusts the field within a reach. The switched
 //! wrapper declares a clearance of 0 (it changes the distance of a field with
 //! walls), so every refusal of it carries clearance 0.
 //!
@@ -26,21 +31,36 @@
 use alice_physics_core::character::CharacterController;
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
+use alice_physics_core::particle::{
+    LandingRefusal, LandingTarget, ParticleEmitter, ParticleSystem, RunOff,
+};
+use alice_physics_core::rng::DeterministicRng;
 use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
 use alice_physics_core::sdf_collider::{
-    collide_point_sdf_field, collide_sphere_sdf_field, SdfCollider, SdfField, SdfFrame,
-    WalledFieldRefusal,
+    collide_aabb_sdf, collide_capsule_sdf, collide_point_sdf_field, collide_sphere_sdf_field,
+    SdfCollider, SdfField, SdfFrame, WalledFieldRefusal,
 };
+use alice_physics_core::sensors::Lidar;
 use alice_physics_core::shape_raycast::RayFilter;
 use alice_physics_core::sim_modifier::{PhysicsModifier, SingleModifiedSdf};
+use alice_physics_core::solver::RigidBody;
 use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld};
 use alice_physics_core::thick_chain::{
     ThickChain, ThickChainConfig, ThickChainError, ThickChainFit, ThickChainStretch, P2,
 };
-use alice_physics_core::thin_wall::{analyze_thickness, measure_thickness_at, ThinWallConfig};
-use alice_physics_core::vehicle_dynamics::surface::{RoadSurface, SdfRoad};
+use alice_physics_core::thin_wall::{
+    analyze_thickness, analyze_thickness_grid, measure_thickness_at, ThinWallConfig,
+};
+use alice_physics_core::vehicle_dynamics::scenario::Scenario;
+use alice_physics_core::vehicle_dynamics::surface::{RoadCondition, RoadSurface, SdfRoad};
+use alice_physics_core::vehicle_dynamics::{
+    DriverInput, DynamicVehicle, DynamicVehicleConfig, Environment,
+};
+use alice_physics_core::world_participant::StepError;
 use alice_physics_core::world_shape_query::WalledQueryRefusal;
 use alice_physics_core::AABB;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Radius of the piece in each unit cell.
 const PIECE: f32 = 0.2;
@@ -48,9 +68,21 @@ const PIECE: f32 = 0.2;
 const CLEAR: f32 = 0.3;
 
 /// A ball of radius `PIECE` at the centre of every unit cell; the walls are the
-/// integer planes. With `walls` the field declares them.
+/// integer planes. While `walls` is on the field declares them; the test holds
+/// the other end of the switch.
 struct Pieces {
-    walls: bool,
+    walls: Arc<AtomicBool>,
+}
+
+impl Pieces {
+    fn fixed(walls: bool) -> Self {
+        Self {
+            walls: Arc::new(AtomicBool::new(walls)),
+        }
+    }
+    fn walls(&self) -> bool {
+        self.walls.load(Ordering::SeqCst)
+    }
 }
 
 fn centre(v: f32) -> f32 {
@@ -68,7 +100,7 @@ impl SdfField for Pieces {
         (dx / l, dy / l, dz / l)
     }
     fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
-        if !self.walls {
+        if !self.walls() {
             return f32::INFINITY;
         }
         let exit = |p: f32, d: f32| {
@@ -83,7 +115,7 @@ impl SdfField for Pieces {
         exit(x, dx).min(exit(y, dy)).min(exit(z, dz))
     }
     fn wall_clearance(&self) -> f32 {
-        if self.walls {
+        if self.walls() {
             CLEAR
         } else {
             f32::INFINITY
@@ -104,18 +136,28 @@ impl PhysicsModifier for Same {
     }
 }
 
-/// A wrapper built over a field without walls, whose held field is then
-/// replaced by one with walls.
+/// The wrapper over `Pieces` with its walls off (the wrapper's constructor
+/// accepts it), and the switch of those walls.
+fn switchable() -> (SingleModifiedSdf<Same>, Arc<AtomicBool>) {
+    let walls = Arc::new(AtomicBool::new(false));
+    let field = Pieces {
+        walls: Arc::clone(&walls),
+    };
+    let w =
+        SingleModifiedSdf::new(Box::new(field), Same).expect("a field without walls is accepted");
+    (w, walls)
+}
+
+/// A wrapper built over the field with its walls off, the walls then switched on.
 fn swapped() -> SingleModifiedSdf<Same> {
-    let mut w = plain();
-    w.original = Box::new(Pieces { walls: true });
+    let (w, walls) = switchable();
+    walls.store(true, Ordering::SeqCst);
     w
 }
 
-/// The same wrapper over the field without walls.
+/// The same wrapper, its walls left off.
 fn plain() -> SingleModifiedSdf<Same> {
-    SingleModifiedSdf::new(Box::new(Pieces { walls: false }), Same)
-        .expect("a field without walls is accepted")
+    switchable().0
 }
 
 /// The refusal of the swapped wrapper by an entry that trusts it within
@@ -138,13 +180,14 @@ fn v(x: f64, y: f64, z: f64) -> Vec3Fix {
     )
 }
 
-/// A collider built over the plain wrapper (accepted), whose public `field` is
-/// then replaced by `field`: the entries refuse at the read, not only at
-/// construction, which refuses a zero clearance before the swap could happen.
-fn collider(field: SingleModifiedSdf<Same>) -> SdfCollider {
-    let mut c = SdfCollider::new_static(Box::new(plain()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+/// A collider built over the wrapper with its walls off (accepted), the walls
+/// switched on afterwards when `walled`: the entries refuse at the read, not
+/// only at construction, which refuses a zero clearance before the switch.
+fn collider(walled: bool) -> SdfCollider {
+    let (field, walls) = switchable();
+    let c = SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
         .expect("a field without walls is accepted");
-    c.field = Box::new(field);
+    walls.store(walled, Ordering::SeqCst);
     c
 }
 
@@ -165,13 +208,13 @@ fn the_constructors_refuse_walls_without_clearance() {
 fn the_constructors_accept_walls_with_clearance_and_fields_without_walls() {
     // Pieces with walls declares clearance CLEAR = 0.3 > 0: accepted
     let walled = SdfCollider::new_static(
-        Box::new(Pieces { walls: true }),
+        Box::new(Pieces::fixed(true)),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
     .expect("a positive clearance is accepted");
     assert_eq!(walled.field.wall_clearance(), CLEAR);
-    assert!(SdfCollider::new_dynamic(Box::new(Pieces { walls: true }), 0).is_ok());
+    assert!(SdfCollider::new_dynamic(Box::new(Pieces::fixed(true)), 0).is_ok());
     assert!(SdfCollider::new_static(Box::new(plain()), Vec3Fix::ZERO, QuatFix::IDENTITY).is_ok());
     assert!(SdfCollider::new_dynamic(Box::new(plain()), 0).is_ok());
 }
@@ -193,7 +236,7 @@ fn ray_march_refuses_a_wrapper_over_walls() {
         v(0.5, 0.5, -3.0),
         v(0.0, 0.0, 1.0),
         Fix128::from_int(8),
-        &collider(swapped()),
+        &collider(true),
         &SdfCcdConfig::default(),
     );
     assert_eq!(got, Err(over(0.0)));
@@ -205,7 +248,7 @@ fn ray_march_over_the_plain_wrapper_hits() {
         v(0.5, 0.5, -3.0),
         v(0.0, 0.0, 1.0),
         Fix128::from_int(8),
-        &collider(plain()),
+        &collider(false),
         &SdfCcdConfig {
             max_iterations: 256,
             ..SdfCcdConfig::default()
@@ -272,7 +315,7 @@ fn a_sphere_contact_wider_than_the_clearance_is_refused() {
     let got = collide_sphere_sdf_field(
         v(0.9, 0.5, 0.5),
         r,
-        &Pieces { walls: true },
+        &Pieces::fixed(true),
         &SdfFrame::IDENTITY,
     );
     assert_eq!(
@@ -291,7 +334,7 @@ fn a_sphere_contact_within_the_clearance_is_exact() {
     let near = collide_sphere_sdf_field(
         v(0.5 + f64::from(PIECE) + r * 0.5, 0.5, 0.5),
         Fix128::from_f64(r),
-        &Pieces { walls: true },
+        &Pieces::fixed(true),
         &SdfFrame::IDENTITY,
     );
     assert!(
@@ -394,7 +437,7 @@ fn a_chain_steps_with_the_plain_wrapper() {
 #[test]
 fn a_boundary_map_refuses_a_wrapper_over_walls() {
     let got = BoundaryMap::from_sdf(
-        &collider(swapped()),
+        &collider(true),
         v(0.0, 0.0, 0.0),
         v(1.0, 1.0, 1.0),
         Fix128::from_f64(0.25),
@@ -407,7 +450,7 @@ fn a_boundary_map_refuses_a_wrapper_over_walls() {
 #[test]
 fn a_boundary_map_of_the_plain_wrapper_is_built() {
     let map = BoundaryMap::from_sdf(
-        &collider(plain()),
+        &collider(false),
         v(0.0, 0.0, 0.0),
         v(1.0, 1.0, 1.0),
         Fix128::from_f64(0.25),
@@ -422,7 +465,7 @@ fn a_boundary_map_of_the_plain_wrapper_is_built() {
 
 #[test]
 fn a_road_refuses_a_wrapper_over_walls() {
-    // the road borrows the field, so it cannot change after the road is built
+    // the early refusal at construction
     let field = swapped();
     let got = SdfRoad::new(&field, Fix128::from_f64(1e-3), 64);
     assert_eq!(got.map(|_| ()), Err(WALLED));
@@ -433,27 +476,117 @@ fn a_road_probe_of_the_plain_wrapper_hits() {
     let field = plain();
     let road =
         SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the plain wrapper has no walls");
+    assert_eq!(road.refusal(), None);
     assert!(road
         .probe(v(0.5, 2.5, 0.5), v(0.0, -1.0, 0.0), Fix128::from_int(4))
+        .expect("the plain wrapper is not refused")
         .is_some());
+}
+
+/// The probe reads the field every time: walls switched on after the road
+/// was built are refused, switched off again the probe traces as before.
+#[test]
+fn a_road_probe_refuses_walls_declared_after_the_road_was_built() {
+    let (field, walls) = switchable();
+    let road =
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the walls are off at build");
+    let (o, d, reach) = (v(0.5, 2.5, 0.5), v(0.0, -1.0, 0.0), Fix128::from_int(4));
+    let before = road.probe(o, d, reach).expect("walls off");
+    assert!(before.is_some(), "the probe hits the piece below");
+    walls.store(true, Ordering::SeqCst);
+    assert_eq!(road.refusal(), Some(WALLED));
+    assert_eq!(road.probe(o, d, reach), Err(WALLED));
+    walls.store(false, Ordering::SeqCst);
+    assert_eq!(road.probe(o, d, reach), Ok(before));
+}
+
+/// A passenger car resting above the plain wrapper's pieces, and its chassis.
+fn car() -> (DynamicVehicle, RigidBody) {
+    let vehicle = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
+    let chassis = RigidBody::new_dynamic(v(0.5, 1.2, 0.5), Fix128::from_int(1000));
+    (vehicle, chassis)
+}
+
+/// A vehicle update over a road whose field declares walls after the road was
+/// built refuses before it writes: the chassis and the wheel states are as
+/// they were.
+#[test]
+fn a_vehicle_update_refuses_walls_declared_after_the_road_was_built() {
+    let (field, walls) = switchable();
+    let road =
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the walls are off at build");
+    let condition = RoadCondition::dry_asphalt();
+    let env = Environment {
+        condition: &condition,
+        wind: None,
+        time: Fix128::ZERO,
+    };
+    let dt = Fix128::from_ratio(1, 60);
+    let (mut vehicle, mut chassis) = car();
+    vehicle.input.throttle = Fix128::ONE;
+    assert_eq!(vehicle.update(&mut chassis, &road, &env, dt), Ok(()));
+    let (wheels, velocity, rpm) = (vehicle.wheels.clone(), chassis.velocity, vehicle.engine_rpm);
+    assert!(!wheels.is_empty(), "the update ran over the wheels");
+    walls.store(true, Ordering::SeqCst);
+    assert_eq!(vehicle.update(&mut chassis, &road, &env, dt), Err(WALLED));
+    assert_eq!(vehicle.wheels, wheels, "no wheel state was written");
+    assert_eq!(chassis.velocity, velocity, "the chassis was not written");
+    assert_eq!(vehicle.engine_rpm, rpm, "the engine was not written");
+}
+
+/// A scenario frame over such a road refuses before any input, vehicle or
+/// the world is written, as `StepError::WalledRoad`, which wrote nothing.
+#[test]
+fn a_scenario_frame_refuses_walls_declared_after_the_road_was_built() {
+    let (field, walls) = switchable();
+    let road =
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the walls are off at build");
+    let mut sc = Scenario::new(
+        PhysicsWorld::new(PhysicsConfig::default()),
+        road,
+        RoadCondition::dry_asphalt(),
+        Fix128::from_ratio(1, 60),
+    );
+    let (vehicle, chassis) = car();
+    sc.add_vehicle(vehicle, chassis);
+    let throttle = DriverInput {
+        throttle: Fix128::ONE,
+        ..DriverInput::default()
+    };
+    assert_eq!(sc.step(&[throttle]), Ok(()));
+    assert_eq!(sc.frame, 1);
+    walls.store(true, Ordering::SeqCst);
+    let state = sc.world.state_digest();
+    let input = sc.vehicles[0].vehicle.input;
+    let got = sc.step(&[DriverInput::default()]);
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    assert!(!got.expect_err("refused").wrote_world());
+    assert_eq!(sc.frame, 1, "the frame did not advance");
+    assert_eq!(sc.world.state_digest(), state, "the world was not written");
+    assert_eq!(sc.vehicles[0].vehicle.input, input, "the input was not set");
+    let got = sc.step_with(3, |_, _, _, _| DriverInput::default());
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    let got = sc.run_tracks(&[&[DriverInput::default()]], 1);
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    assert_eq!(sc.frame, 1);
 }
 
 // ---- world queries: a walled SDF far from the query still refuses -------------
 
 /// A world holding one SDF collider, placed 100 away from every query here.
-/// Built over the plain wrapper, which the constructor accepts, then given
-/// `field`: the constructor refuses the swapped wrapper (walls, clearance 0),
-/// and these tests are of the queries, which must refuse a field that came
-/// in after construction. The world has no body, so adding it is refused for
-/// none.
-fn world(field: SingleModifiedSdf<Same>) -> PhysicsWorld {
+/// Built over the wrapper with its walls off, which the constructor accepts,
+/// and added; the walls are switched on afterwards when `walled`: the
+/// constructor refuses the walled wrapper (clearance 0), and these tests are
+/// of the queries, which must refuse a field whose answers changed after
+/// construction. The world has no body, so adding it is refused for none.
+fn world(walled: bool) -> PhysicsWorld {
     let mut w = PhysicsWorld::new(PhysicsConfig::default());
-    let mut c =
-        SdfCollider::new_static(Box::new(plain()), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
-            .expect("the plain wrapper has no walls");
-    c.field = Box::new(field);
+    let (field, walls) = switchable();
+    let c = SdfCollider::new_static(Box::new(field), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
+        .expect("the wrapper with its walls off is accepted");
     w.add_sdf_collider(c)
         .expect("a world without bodies refuses no collider");
+    walls.store(walled, Ordering::SeqCst);
     w
 }
 
@@ -472,7 +605,7 @@ const REFUSED: WalledQueryRefusal = WalledQueryRefusal {
 
 #[test]
 fn cast_sphere_refuses_a_world_with_a_walled_sdf() {
-    let got = world(swapped()).cast_sphere(
+    let got = world(true).cast_sphere(
         origin(),
         Fix128::from_f64(0.1),
         v(1.0, 0.0, 0.0),
@@ -484,7 +617,7 @@ fn cast_sphere_refuses_a_world_with_a_walled_sdf() {
 
 #[test]
 fn cast_capsule_refuses_a_world_with_a_walled_sdf() {
-    let got = world(swapped()).cast_capsule(
+    let got = world(true).cast_capsule(
         origin(),
         v(0.0, 1.0, 0.0),
         Fix128::from_f64(0.1),
@@ -497,14 +630,13 @@ fn cast_capsule_refuses_a_world_with_a_walled_sdf() {
 
 #[test]
 fn overlap_sphere_refuses_a_world_with_a_walled_sdf() {
-    let got =
-        world(swapped()).overlap_sphere(origin(), Fix128::from_f64(0.1), &RayFilter::default());
+    let got = world(true).overlap_sphere(origin(), Fix128::from_f64(0.1), &RayFilter::default());
     assert_eq!(got, Err(REFUSED));
 }
 
 #[test]
 fn overlap_aabb_refuses_a_world_with_a_walled_sdf() {
-    let got = world(swapped()).overlap_aabb(
+    let got = world(true).overlap_aabb(
         &AABB::new(v(-0.1, -0.1, -0.1), v(0.1, 0.1, 0.1)),
         &RayFilter::default(),
     );
@@ -513,7 +645,7 @@ fn overlap_aabb_refuses_a_world_with_a_walled_sdf() {
 
 #[test]
 fn move_character_refuses_a_world_with_a_walled_sdf() {
-    let w = world(swapped());
+    let w = world(true);
     let mut ctrl = CharacterController::new_default(origin());
     let state = |c: &CharacterController| (c.position, c.velocity, c.grounded);
     let before = state(&ctrl);
@@ -525,7 +657,7 @@ fn move_character_refuses_a_world_with_a_walled_sdf() {
 
 #[test]
 fn world_queries_ignore_a_walled_sdf_the_filter_leaves_out() {
-    let w = world(swapped());
+    let w = world(true);
     let filter = RayFilter::default().with_sdf(false);
     assert_eq!(
         w.overlap_sphere(origin(), Fix128::from_f64(0.1), &filter),
@@ -535,7 +667,7 @@ fn world_queries_ignore_a_walled_sdf_the_filter_leaves_out() {
 
 #[test]
 fn world_queries_with_the_plain_wrapper_answer() {
-    let w = world(plain());
+    let w = world(false);
     let f = RayFilter::default();
     assert_eq!(
         w.cast_sphere(
@@ -553,4 +685,138 @@ fn world_queries_with_the_plain_wrapper_answer() {
     );
     let mut ctrl = CharacterController::new_default(origin());
     assert!(w.move_character(&mut ctrl, Vec3Fix::ZERO).is_ok());
+}
+
+// ---- the remaining entries that read a collider or a field -----------------
+//
+// Each is built (or given its collider) with the walls off and called after
+// they were switched on; the refusal is its exact `Err`, and with the walls
+// off the same call answers.
+
+#[test]
+fn collide_capsule_sdf_refuses_walls_declared_after_the_collider_was_built() {
+    // reach = the capsule radius (no margin), clearance 0
+    let r = Fix128::from_f64(0.1);
+    let (a, b) = (v(0.5, 0.5, 0.2), v(0.5, 0.5, 0.8));
+    let got = collide_capsule_sdf(a, b, r, &collider(true));
+    assert_eq!(got, Err(over(r.to_f32())));
+    assert!(collide_capsule_sdf(a, b, r, &collider(false)).is_ok());
+}
+
+#[test]
+fn collide_aabb_sdf_refuses_walls_declared_after_the_collider_was_built() {
+    // the box is read at points: reach 0, clearance 0
+    let (lo, hi) = (v(0.4, 0.4, 0.4), v(0.6, 0.6, 0.6));
+    assert_eq!(collide_aabb_sdf(lo, hi, &collider(true)), Err(over(0.0)));
+    assert!(collide_aabb_sdf(lo, hi, &collider(false)).is_ok());
+}
+
+#[test]
+fn analyze_thickness_grid_refuses_a_wrapper_over_walls() {
+    let cfg = ThinWallConfig::default();
+    let (lo, hi, step) = (v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0), Fix128::from_int(250));
+    let got = analyze_thickness_grid(&swapped(), lo, hi, step, &cfg);
+    assert_eq!(got.map(|_| ()), Err(WALLED));
+    assert!(analyze_thickness_grid(&plain(), lo, hi, step, &cfg).is_ok());
+}
+
+/// The world ray caster reads every SDF collider at reach 0 when the ray is
+/// cast (its three answers), and so does a lidar scan.
+#[test]
+fn ray_casts_and_a_lidar_scan_refuse_walls_declared_after_the_collider_was_added() {
+    let refused = WalledQueryRefusal {
+        collider: 0,
+        refusal: over(0.0),
+    };
+    let (o, d, t) = (origin(), v(1.0, 0.0, 0.0), Fix128::ONE);
+    let w = world(true);
+    let caster = w.ray_caster(RayFilter::default());
+    assert_eq!(caster.closest(o, d, t), Err(refused));
+    assert_eq!(caster.all(o, d, t), Err(refused));
+    assert_eq!(caster.any(o, d, t), Err(refused));
+    let mut lidar = Lidar::new(
+        (Fix128::ZERO, Fix128::ONE, 2),
+        (Fix128::ZERO, Fix128::ZERO, 1),
+        Fix128::ONE,
+    );
+    assert_eq!(lidar.scan(&w).map(|_| ()), Err(refused));
+
+    let w = world(false);
+    let caster = w.ray_caster(RayFilter::default());
+    assert_eq!(caster.closest(o, d, t), Ok(None));
+    assert_eq!(caster.all(o, d, t), Ok(vec![]));
+    assert_eq!(caster.any(o, d, t), Ok(false));
+    assert!(lidar.scan(&w).is_ok());
+}
+
+fn emitting() -> ParticleSystem {
+    let mut ps = ParticleSystem::new(8, Vec3Fix::from_int(0, -10, 0));
+    ps.add_emitter(ParticleEmitter::new(
+        v(0.5, 0.5, 0.5),
+        Vec3Fix::from_int(0, -1, 0),
+        Fix128::from_ratio(1, 2),
+        Fix128::from_int(60),
+        Fix128::ONE,
+        Fix128::from_int(10),
+        Fix128::ONE,
+    ));
+    ps
+}
+
+fn particle_state(ps: &ParticleSystem) -> Vec<(Vec3Fix, Vec3Fix)> {
+    ps.particles
+        .iter()
+        .map(|p| (p.position, p.velocity))
+        .collect()
+}
+
+/// A landing step reads its collider targets at reach 0 before any particle
+/// moves; refused, nothing moved.
+#[test]
+fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_built() {
+    let dt = Fix128::from_ratio(1, 60);
+    let travel = Fix128::from_ratio(1, 10);
+    let refused = LandingRefusal {
+        target: 0,
+        refusal: over(0.0),
+    };
+    let walled = collider(true);
+    let mut ps = emitting();
+    let mut rng = DeterministicRng::new(1);
+    ps.step_with_landing(
+        dt,
+        &mut rng,
+        &[LandingTarget::Collider(&collider(false))],
+        travel,
+        0,
+    )
+    .expect("walls off");
+    assert!(ps.alive_count() > 0, "the scene holds particles");
+    let before = particle_state(&ps);
+    let got = ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&walled)], travel, 0);
+    assert_eq!(got.map(|_| ()), Err(refused));
+    assert_eq!(particle_state(&ps), before, "no particle moved");
+
+    let run_off = RunOff {
+        drag: Fix128::ONE,
+        drip_cos: Fix128::ZERO,
+    };
+    let got = ps.step_with_run_off(
+        dt,
+        &mut rng,
+        &[LandingTarget::Collider(&walled)],
+        travel,
+        run_off,
+    );
+    assert_eq!(got.map(|_| ()), Err(refused));
+    assert_eq!(particle_state(&ps), before, "no particle moved");
+    assert!(ps
+        .step_with_run_off(
+            dt,
+            &mut rng,
+            &[LandingTarget::Collider(&collider(false))],
+            travel,
+            run_off
+        )
+        .is_ok());
 }

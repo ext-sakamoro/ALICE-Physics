@@ -129,7 +129,8 @@ impl<R: RoadSurface> Sim<R> {
             time: self.t,
         };
         self.vehicle
-            .update(&mut self.world.bodies[self.car], &self.road, &env, dt());
+            .update(&mut self.world.bodies[self.car], &self.road, &env, dt())
+            .expect("the road does not refuse");
         self.world
             .step(dt())
             .expect("nothing in this scene is refused");

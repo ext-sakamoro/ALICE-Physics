@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6755 |
+| 🟢 Not ignored (run by CI) | 6765 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6883** |
+| **Total** | **6893** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6755)
+## 🟢 Not ignored (6765)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -210,6 +210,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_api.rs` | 37 |
 | `analytic_world_participant_wiring.rs` | 37 |
 | `analytic_shape_raycast.rs` | 36 |
+| `analytic_walled_field_entries.rs` | 36 |
 | `analytic_water_film.rs` | 36 |
 | `analytic_sdf_character_up_axis.rs` | 35 |
 | `audit_coupled_iteration.rs` | 35 |
@@ -225,7 +226,6 @@ Per-file counts (the test names are in `tests/`):
 | `audit_cfd_solver_rans.rs` | 29 |
 | `analytic_crowd_force.rs` | 28 |
 | `analytic_vehicle_dynamics.rs` | 28 |
-| `analytic_walled_field_entries.rs` | 28 |
 | `audit_cfd_solver.rs` | 28 |
 | `audit_heightfield.rs` | 28 |
 | `analytic_static_collider.rs` | 27 |
@@ -360,6 +360,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_fem_mesh_wiring.rs` | 15 |
 | `analytic_thermoplastic_coupling.rs` | 15 |
 | `analytic_thick_chain_bend_statics.rs` | 15 |
+| `analytic_walled_step_refusal.rs` | 15 |
 | `analytic_wind_zone_participant.rs` | 15 |
 | `audit_fsi_advanced.rs` | 15 |
 | `audit_modal.rs` | 15 |
@@ -408,7 +409,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_spring_joint.rs` | 13 |
 | `analytic_touch_layers.rs` | 13 |
 | `analytic_vehicle_participant.rs` | 13 |
-| `analytic_walled_step_refusal.rs` | 13 |
 | `audit_dynamic_fem.rs` | 13 |
 | `audit_spatial.rs` | 13 |
 | `audit_wind_zone.rs` | 13 |

@@ -630,6 +630,14 @@ pub enum StepError {
     /// `PhysicsWorld::step_with_bridge`: the bridge does not compute under
     /// this build's [`crate::PHYSICS_SEMANTICS_ID`]; nothing ran.
     BridgeMismatch(crate::PeerMismatch),
+    /// A vehicle frame advance (`vehicle_dynamics::scenario::Scenario`): the
+    /// road refuses to be probed ([`crate::vehicle_dynamics::surface::RoadSurface::refusal`],
+    /// an SDF road whose field declares walls now). Checked before any
+    /// vehicle or the world is written: nothing ran.
+    WalledRoad {
+        /// The road's refusal.
+        refusal: crate::sdf_collider::WalledFieldRefusal,
+    },
 }
 
 impl StepError {
@@ -637,7 +645,7 @@ impl StepError {
     ///
     /// `false` for a refusal made before the step began ([`Self::Faulted`],
     /// [`Self::Rule`], [`Self::BodyCount`], [`Self::WalledField`],
-    /// [`Self::BridgeMismatch`]): nothing was written, and an entry point
+    /// [`Self::BridgeMismatch`], [`Self::WalledRoad`]): nothing was written, and an entry point
     /// that steps the world (a replay, a frame advance) leaves what it owns
     /// as it was. `true` for [`Self::FaultRaised`]: the step ran and the world
     /// holds its result and the recorded fault; restore a snapshot to go back.
@@ -648,7 +656,8 @@ impl StepError {
             | Self::Rule { .. }
             | Self::BodyCount { .. }
             | Self::WalledField { .. }
-            | Self::BridgeMismatch(_) => false,
+            | Self::BridgeMismatch(_)
+            | Self::WalledRoad { .. } => false,
             Self::FaultRaised(_) => true,
         }
     }
@@ -775,6 +784,7 @@ impl core::fmt::Display for StepError {
                 refusal,
             } => write!(f, "body {body} against SDF collider {collider}: {refusal}"),
             Self::BridgeMismatch(m) => write!(f, "the bridge was refused: {m}"),
+            Self::WalledRoad { refusal } => write!(f, "the road: {refusal}"),
         }
     }
 }

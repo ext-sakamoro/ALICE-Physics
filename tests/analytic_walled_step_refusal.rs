@@ -26,10 +26,14 @@ use alice_physics_core::shape::Shape;
 use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 use alice_physics_core::world_participant::StepError;
 use alice_physics_core::world_shape_query::WalledQueryRefusal;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 
-/// The floor `y = 0`, its walls `clearance` from it.
+/// The floor `y = 0`, its walls `clearance` from it. The clearance (f32 bits)
+/// is shared with the test, which may change it after the collider was built:
+/// `SdfField` answers through `&self`, so the steps read it when they run.
 struct Floor {
-    clearance: f32,
+    clearance: Arc<AtomicU32>,
 }
 
 impl SdfField for Floor {
@@ -40,26 +44,35 @@ impl SdfField for Floor {
         (0.0, 1.0, 0.0)
     }
     fn wall_clearance(&self) -> f32 {
-        self.clearance
+        f32::from_bits(self.clearance.load(Ordering::SeqCst))
     }
 }
 
 const CLEAR: f32 = 0.25;
 
-fn floor() -> SdfCollider {
-    SdfCollider::new_static(
-        Box::new(Floor { clearance: CLEAR }),
+/// A collider over the floor with clearance `CLEAR`, and the floor's clearance.
+fn switchable_floor() -> (SdfCollider, Arc<AtomicU32>) {
+    let clearance = Arc::new(AtomicU32::new(CLEAR.to_bits()));
+    let c = SdfCollider::new_static(
+        Box::new(Floor {
+            clearance: Arc::clone(&clearance),
+        }),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
-    .expect("clearance 1/4 is positive")
+    .expect("clearance 1/4 is positive");
+    (c, clearance)
 }
 
-/// A collider over a walled field with no clearance: built over a positive
-/// one (the constructor refuses this field), then given it.
+fn floor() -> SdfCollider {
+    switchable_floor().0
+}
+
+/// A collider over a walled field with no clearance: built with a positive
+/// one (the constructor refuses clearance 0), the clearance then set to 0.
 fn floor_without_clearance() -> SdfCollider {
-    let mut c = floor();
-    c.field = Box::new(Floor { clearance: 0.0 });
+    let (c, clearance) = switchable_floor();
+    clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
     c
 }
 
@@ -167,11 +180,75 @@ mod bridged {
     }
 
     #[test]
+    fn the_bridged_steps_refuse_a_clearance_lowered_after_the_collider_was_added() {
+        let (c, clearance) = switchable_floor();
+        let mut w = PhysicsWorld::new(PhysicsConfig::default());
+        w.add_sdf_collider(c)
+            .expect("a world without bodies refuses no collider");
+        w.add_body_with_radius(
+            RigidBody::new_dynamic(above(), Fix128::ONE),
+            Fix128::from_ratio(1, 4),
+        );
+        clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        let lowered = StepError::WalledField {
+            body: 0,
+            collider: 0,
+            refusal: WalledFieldRefusal::ReachOverClearance {
+                reach: 0.25,
+                clearance: 0.0,
+            },
+        };
+        let before = w.state_digest();
+        assert_eq!(w.step_with_bridge(&mut NoOpBridge, dt()), Err(lowered));
+        assert_eq!(w.substep_with_bridge(&mut NoOpBridge, dt()), Err(lowered));
+        assert_eq!(w.state_digest(), before, "nothing was written");
+    }
+
+    #[test]
     fn the_bridged_steps_run_a_body_within_the_clearance() {
         let mut w = world_with_late_body(Fix128::from_ratio(1, 4));
         assert_eq!(w.step_with_bridge(&mut NoOpBridge, dt()), Ok(()));
         assert_eq!(w.substep_with_bridge(&mut NoOpBridge, dt()), Ok(()));
     }
+}
+
+/// A body within the clearance, the floor's clearance then lowered to 0
+/// after the collider and the body were added: every step entry reads the
+/// field at the start of each step, so it refuses, with nothing written.
+#[test]
+fn the_steps_refuse_a_clearance_lowered_after_the_collider_was_added() {
+    let quarter = Fix128::from_ratio(1, 4);
+    let lowered = StepError::WalledField {
+        body: 0,
+        collider: 0,
+        refusal: WalledFieldRefusal::ReachOverClearance {
+            reach: 0.25,
+            clearance: 0.0,
+        },
+    };
+    let world = || {
+        let (c, clearance) = switchable_floor();
+        let mut w = PhysicsWorld::new(PhysicsConfig::default());
+        w.add_sdf_collider(c)
+            .expect("a world without bodies refuses no collider");
+        w.add_body_with_radius(RigidBody::new_dynamic(above(), Fix128::ONE), quarter);
+        (w, clearance)
+    };
+    let (mut w, clearance) = world();
+    assert_eq!(w.step(dt()), Ok(()), "within the clearance the step runs");
+    clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+    let before = w.state_digest();
+    assert_eq!(w.step(dt()), Err(lowered));
+    assert_eq!(w.step_n(3, dt()), Err(lowered));
+    #[cfg(feature = "parallel")]
+    assert_eq!(w.step_parallel(dt()), Err(lowered));
+    assert_eq!(w.state_digest(), before, "nothing was written");
+    clearance.store(CLEAR.to_bits(), Ordering::SeqCst);
+    assert_eq!(
+        w.step(dt()),
+        Ok(()),
+        "the clearance restored, the step runs"
+    );
 }
 
 /// The boundary: a radius equal to the clearance is within it (`reach ≤

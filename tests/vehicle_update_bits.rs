@@ -161,7 +161,8 @@ fn run_locked_aero(brake: Fix128, handbrake: Fix128, aero: bool) -> String {
             handbrake,
             steering: Fix128::from_ratio(1, 10),
         };
-        v.update(&mut world.bodies[chassis], &road, &env, dt);
+        v.update(&mut world.bodies[chassis], &road, &env, dt)
+            .expect("the road does not refuse");
         world.step(dt).expect("nothing in this scene is refused");
         let b = &world.bodies[chassis];
         put3(&mut h, b.position);
