@@ -10,7 +10,17 @@
 //! | L4 | FrameInput wire form (102 bytes, `FrameInput::to_wire`) | Byte buffer |
 
 use numpy::{IntoPyArray, PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray2};
-use pyo3::exceptions::{PyIndexError, PyValueError};
+use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
+
+/// A step that did not run normally, as a Python `RuntimeError` whose message
+/// says what was refused and whether the world was written
+/// ([`crate::world_participant::StepError::wrote_world`]).
+fn step_error(e: crate::world_participant::StepError) -> PyErr {
+    PyRuntimeError::new_err(format!(
+        "step did not run normally: {e} (world written: {})",
+        e.wrote_world()
+    ))
+}
 use pyo3::prelude::*;
 
 use crate::binding_api;
@@ -71,21 +81,26 @@ impl PyPhysicsWorld {
     /// Step the simulation by dt seconds.
     ///
     /// GIL is released during the physics computation for full parallelism.
-    fn step(&mut self, py: Python<'_>, dt: f64) {
+    ///
+    /// Raises:
+    ///     RuntimeError: the step was refused or a fault arose during it (the
+    ///         message names which, and whether the world was written).
+    fn step(&mut self, py: Python<'_>, dt: f64) -> PyResult<()> {
         let dt_fix = Fix128::from_f64(dt);
-        py.detach(|| {
-            self.inner.step(dt_fix);
-        });
+        py.detach(|| self.inner.step(dt_fix)).map_err(step_error)
     }
 
     /// Step the simulation N times with fixed dt (batch stepping).
     ///
     /// GIL released for the entire batch — ideal for training loops.
-    fn step_n(&mut self, py: Python<'_>, dt: f64, steps: usize) {
+    ///
+    /// Raises:
+    ///     RuntimeError: as `step`, for the first step that did not run
+    ///         normally; the steps after it do not run.
+    fn step_n(&mut self, py: Python<'_>, dt: f64, steps: usize) -> PyResult<()> {
         let dt_fix = Fix128::from_f64(dt);
-        py.detach(|| {
-            self.inner.step_n(steps, dt_fix);
-        });
+        py.detach(|| self.inner.step_n(steps, dt_fix))
+            .map_err(step_error)
     }
 
     /// Get all body positions as a NumPy (N, 3) float64 array.
@@ -1188,7 +1203,14 @@ impl PyDeterministicSimulation {
     ///
     /// Returns:
     ///     Checksum (u64) for desync detection
-    fn advance_frame(&mut self, py: Python<'_>, inputs: Vec<(u8, f64, f64, f64, u32)>) -> u64 {
+    ///
+    /// Raises:
+    ///     RuntimeError: as `PhysicsWorld.step`; the frame does not advance.
+    fn advance_frame(
+        &mut self,
+        py: Python<'_>,
+        inputs: Vec<(u8, f64, f64, f64, u32)>,
+    ) -> PyResult<u64> {
         let frame_inputs: Vec<FrameInput> = inputs
             .iter()
             .map(|&(pid, mx, my, mz, act)| {
@@ -1198,11 +1220,15 @@ impl PyDeterministicSimulation {
             })
             .collect();
 
-        let checksum = py.detach(|| {
-            self.inner
-                .advance_frame_with_applicator(&frame_inputs, &DefaultInputApplicator::default())
-        });
-        checksum.0
+        let checksum = py
+            .detach(|| {
+                self.inner.advance_frame_with_applicator(
+                    &frame_inputs,
+                    &DefaultInputApplicator::default(),
+                )
+            })
+            .map_err(step_error)?;
+        Ok(checksum.0)
     }
 
     /// Save a snapshot for rollback. Returns the frame number.

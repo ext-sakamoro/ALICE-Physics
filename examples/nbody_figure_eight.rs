@@ -84,7 +84,9 @@ fn main() {
     let frames = 1000;
     let dt = Fix128::TWO_PI / Fix128::from_int(frames);
     for _ in 0..frames {
-        gravity.step_world(&mut world, dt);
+        gravity
+            .step_world(&mut world, dt)
+            .expect("nothing in this scene is refused");
     }
     let sep = world.bodies[0].position - world.bodies[1].position;
     let h = std::f64::consts::TAU / frames as f64;

@@ -99,7 +99,8 @@ fn live() -> ([u8; 32], InputLog<Input>) {
 fn a_replay_reaches_the_digest_of_the_run_it_came_from() {
     let (want, log) = live();
     let mut w = world();
-    log.replay(&mut w, 360, dt(), apply);
+    log.replay(&mut w, 360, dt(), apply)
+        .expect("nothing in this scene is refused");
     assert_eq!(w.state_digest(), want);
 }
 
@@ -107,13 +108,17 @@ fn a_replay_reaches_the_digest_of_the_run_it_came_from() {
 fn without_the_inputs_the_digest_is_another() {
     let (want, _) = live();
     let mut w = world();
-    InputLog::<Input>::new().replay(&mut w, 360, dt(), apply);
+    InputLog::<Input>::new()
+        .replay(&mut w, 360, dt(), apply)
+        .expect("nothing in this scene is refused");
     assert_ne!(w.state_digest(), want);
     // and one input changed
     let mut other = InputLog::new();
     other.record(5, Input::Blow(11, 3)).expect("in order");
     let mut w = world();
-    other.replay(&mut w, 360, dt(), apply);
+    other
+        .replay(&mut w, 360, dt(), apply)
+        .expect("nothing in this scene is refused");
     assert_ne!(w.state_digest(), want);
 }
 
@@ -123,7 +128,8 @@ fn an_input_after_the_last_step_is_given_after_it() {
     log.record(10, Input::Blow(1, 0)).expect("in order");
     let mut w = world();
     let mut given = 0;
-    log.replay(&mut w, 3, dt(), |_, _| given += 1);
+    log.replay(&mut w, 3, dt(), |_, _| given += 1)
+        .expect("nothing in this scene is refused");
     assert_eq!(given, 1);
     // the last step was the third: the input did not run a step more
     let mut plain = world();
@@ -155,7 +161,8 @@ fn a_code_carries_the_log_and_the_digest_and_replays_to_the_same_bits() {
     assert_eq!(head, [want[0], want[1], want[2], want[3]]);
     assert_eq!(back, log);
     let mut w = world();
-    back.replay(&mut w, 360, dt(), apply);
+    back.replay(&mut w, 360, dt(), apply)
+        .expect("nothing in this scene is refused");
     assert_eq!(w.state_digest(), want);
 }
 

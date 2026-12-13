@@ -31,7 +31,7 @@
 //!     FrameInput::new(1).with_movement(Vec3Fix::from_int(0, 0, -1)),
 //! ];
 //!
-//! let checksum = sim.advance_frame(&inputs);
+//! let checksum = sim.advance_frame(&inputs).expect("nothing in this world is refused");
 //! // checksum is identical on all clients if inputs match
 //! ```
 //!
@@ -45,6 +45,7 @@
 
 use crate::math::{Fix128, Vec3Fix};
 use crate::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
+use crate::world_participant::StepError;
 
 #[cfg(not(feature = "std"))]
 use alloc::{collections::VecDeque, vec, vec::Vec};
@@ -503,17 +504,42 @@ impl DeterministicSimulation {
     /// 3. Compute and record checksum
     ///
     /// Returns the checksum for this frame.
-    pub fn advance_frame(&mut self, inputs: &[FrameInput]) -> SimulationChecksum {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::advance_frame_with_applicator`]. The default applicator
+    /// writes velocities only, which the step's checks do not read, so a
+    /// refusal made before the step leaves the world as it was.
+    pub fn advance_frame(
+        &mut self,
+        inputs: &[FrameInput],
+    ) -> Result<SimulationChecksum, StepError> {
         self.advance_frame_with_applicator(inputs, &DefaultInputApplicator::default())
     }
 
     /// Advance one frame with a custom input applicator.
+    ///
+    /// The step is checked ([`PhysicsWorld::check_step_refusal`]) before any
+    /// input is applied, and the frame counter and the checksum history move
+    /// only when the step ran normally.
+    ///
+    /// # Errors
+    ///
+    /// The world's [`StepError`]; [`Self::frame`] and the checksum history are
+    /// unchanged. [`StepError::wrote_world`] says whether the world was
+    /// written: `false` for a refusal made before the step, found before any
+    /// input is applied when the refusal stands before the inputs; `true` for
+    /// a fault that arose during the step (the world is then faulted and
+    /// every later frame is refused, restore a snapshot to go on). The
+    /// applicator is the caller's code: a refusal its own writes cause is
+    /// found by the step after those writes, and undoing them is the
+    /// caller's (restore a snapshot).
     pub fn advance_frame_with_applicator(
         &mut self,
         inputs: &[FrameInput],
         applicator: &dyn InputApplicator,
-    ) -> SimulationChecksum {
-        self.frame += 1;
+    ) -> Result<SimulationChecksum, StepError> {
+        self.world.check_step_refusal(self.dt)?;
 
         // 1. Apply player inputs (deterministic order: by player_id)
         for input in inputs {
@@ -524,7 +550,8 @@ impl DeterministicSimulation {
         }
 
         // 2. Step physics (fully deterministic)
-        self.world.step(self.dt);
+        self.world.step(self.dt)?;
+        self.frame += 1;
 
         // 3. Compute checksum
         let checksum = SimulationChecksum::from_world(&self.world);
@@ -535,7 +562,7 @@ impl DeterministicSimulation {
             self.checksum_history.pop_front();
         }
 
-        checksum
+        Ok(checksum)
     }
 
     /// Save a snapshot of the current state for rollback.
@@ -675,8 +702,12 @@ mod tests {
         ];
 
         for _ in 0..60 {
-            let cs_a = sim_a.advance_frame(&inputs);
-            let cs_b = sim_b.advance_frame(&inputs);
+            let cs_a = sim_a
+                .advance_frame(&inputs)
+                .expect("nothing in this scene is refused");
+            let cs_b = sim_b
+                .advance_frame(&inputs)
+                .expect("nothing in this scene is refused");
             assert_eq!(cs_a, cs_b, "Desync at frame {}", sim_a.frame());
         }
 
@@ -700,14 +731,16 @@ mod tests {
 
         // Advance 30 frames
         for _ in 0..30 {
-            sim.advance_frame(&input);
+            sim.advance_frame(&input)
+                .expect("nothing in this scene is refused");
         }
         sim.save_snapshot();
         let checksum_at_30 = sim.checksum();
 
         // Advance 30 more frames
         for _ in 0..30 {
-            sim.advance_frame(&input);
+            sim.advance_frame(&input)
+                .expect("nothing in this scene is refused");
         }
         let pos_at_60 = sim.world.bodies[0].position;
 
@@ -718,7 +751,8 @@ mod tests {
 
         // Replay same inputs → same result
         for _ in 0..30 {
-            sim.advance_frame(&input);
+            sim.advance_frame(&input)
+                .expect("nothing in this scene is refused");
         }
         let pos_replayed = sim.world.bodies[0].position;
 
@@ -732,7 +766,8 @@ mod tests {
         let mut sim = make_sim(1);
         let input = [FrameInput::new(0)];
 
-        sim.advance_frame(&input);
+        sim.advance_frame(&input)
+            .expect("nothing in this scene is refused");
         let cs1 = sim.checksum();
 
         // Matching checksum
@@ -775,8 +810,12 @@ mod tests {
         let input_b = [FrameInput::new(0).with_movement(Vec3Fix::from_int(-1, 0, 0))];
 
         for _ in 0..10 {
-            sim_a.advance_frame(&input_a);
-            sim_b.advance_frame(&input_b);
+            sim_a
+                .advance_frame(&input_a)
+                .expect("nothing in this scene is refused");
+            sim_b
+                .advance_frame(&input_b)
+                .expect("nothing in this scene is refused");
         }
 
         assert_ne!(sim_a.checksum(), sim_b.checksum());
@@ -787,8 +826,12 @@ mod tests {
         let mut sim = make_sim(2);
 
         // No inputs → simulation still advances (gravity, etc.)
-        let cs1 = sim.advance_frame(&[]);
-        let cs2 = sim.advance_frame(&[]);
+        let cs1 = sim
+            .advance_frame(&[])
+            .expect("nothing in this scene is refused");
+        let cs2 = sim
+            .advance_frame(&[])
+            .expect("nothing in this scene is refused");
 
         // Checksums should differ (bodies falling under gravity)
         assert_ne!(cs1, cs2);
@@ -801,7 +844,8 @@ mod tests {
 
         // Save snapshots at frames 10, 20, 30
         for f in 0..30 {
-            sim.advance_frame(&input);
+            sim.advance_frame(&input)
+                .expect("nothing in this scene is refused");
             if (f + 1) % 10 == 0 {
                 sim.save_snapshot();
             }
