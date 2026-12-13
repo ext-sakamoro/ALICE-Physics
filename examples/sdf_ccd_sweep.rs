@@ -55,7 +55,9 @@ fn main() {
     println!("[sdf_ccd] frame end x = {end_x} (past the wall: a discrete test misses it)");
     assert!(end_x > 0.55);
 
-    let hits = world.sdf_ccd_hits(dt, &cfg);
+    let hits = world
+        .sdf_ccd_hits(dt, &cfg)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(hits.len(), 1, "one sweep hit expected");
     let (body, sdf, toi) = hits[0];
     let t = toi.t.to_f32();
@@ -81,6 +83,7 @@ fn main() {
         &wall2,
         &cfg,
     )
+    .expect("the field has no walls")
     .expect("ray hits the wall");
     let (px, _, _) = ray.point.to_f32();
     println!(
@@ -100,24 +103,27 @@ fn main() {
     let disp = Vec3Fix::from_f32(5.0, 0.0, 0.0);
     let r = Fix128::from_f32(0.5);
     let at_origin = sphere_trace_sdf_field(start, disp, r, &borrowed, &SdfFrame::IDENTITY, &cfg)
+        .expect("the field has no walls")
         .expect("borrowed wall hit");
     // same answer, bit for bit, as the boxed collider at the origin
     assert_eq!(
         Some(at_origin),
-        sphere_trace_sdf(start, disp, r, &wall2, &cfg)
+        sphere_trace_sdf(start, disp, r, &wall2, &cfg).expect("the field has no walls")
     );
     let moved = SdfFrame::new(
         Vec3Fix::from_f32(2.0, 0.0, 0.0),
         QuatFix::IDENTITY,
         Fix128::ONE,
     );
-    let toi =
-        sphere_trace_sdf_field(start, disp, r, &borrowed, &moved, &cfg).expect("moved wall hit");
+    let toi = sphere_trace_sdf_field(start, disp, r, &borrowed, &moved, &cfg)
+        .expect("the field has no walls")
+        .expect("moved wall hit");
     let t = toi.t.to_f32();
     println!("[sdf_ccd] borrowed wall at x = 2: t = {t:.5} (closed form 0.89)");
     assert!(t <= 0.89 + 1e-6 && 0.89 - t < 1e-3);
 
     let inside = collide_point_sdf_field(Vec3Fix::from_f32(2.02, 0.0, 0.0), &borrowed, &moved)
+        .expect("the field has no walls")
         .expect("point inside the wall");
     println!(
         "[sdf_ccd] point depth {:.4} (closed form 0.03)",
@@ -125,6 +131,7 @@ fn main() {
     );
     assert!((inside.depth.to_f32() - 0.03).abs() < 1e-4);
     let overlap = collide_sphere_sdf_field(Vec3Fix::from_f32(1.6, 0.0, 0.0), r, &borrowed, &moved)
+        .expect("the field has no walls")
         .expect("sphere overlaps the wall");
     println!(
         "[sdf_ccd] sphere depth {:.4} (closed form 0.15)",
@@ -136,6 +143,7 @@ fn main() {
     // differences of the closure.
     let distance_only = DistanceSdfQuery::new(|x: f32, _y: f32, _z: f32| x.abs() - half);
     let fd = sphere_trace_sdf_field(start, disp, r, &distance_only, &moved, &cfg)
+        .expect("the field has no walls")
         .expect("distance-only wall hit");
     assert_eq!(fd.t, toi.t);
     let (nx, ny, nz) = fd.normal.to_f32();
@@ -159,6 +167,7 @@ fn main() {
         Fix128::from_ratio(1, 4),
         &floor,
     )
+    .expect("the field has no walls")
     .expect("the capsule's low end reaches the floor");
     println!(
         "[sdf_ccd] capsule depth {:.4} (closed form 0.15)",

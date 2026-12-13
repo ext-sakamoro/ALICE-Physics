@@ -137,8 +137,15 @@ fn lidar_scan_to_a_sphere_is_distance_minus_radius() {
     let target = w.add_body_with_radius(RigidBody::new_static(v3(10.0, 0.0, 0.0)), fx(2.0));
     let mut via_world = single_ray(100.0);
     let mut direct = via_world.clone();
-    let scan = w.lidar_scan(&mut via_world);
-    assert_eq!(scan, direct.scan(&w));
+    let scan = w
+        .lidar_scan(&mut via_world)
+        .expect("no SDF collider in this world has walls");
+    assert_eq!(
+        scan,
+        direct
+            .scan(&w)
+            .expect("no SDF collider in this world has walls")
+    );
     let range = scan.range(0, 0).expect("the ray meets the sphere").to_f64();
     assert!((range - 8.0).abs() < 1e-9, "range {range}");
     let hit = scan.hits[0].expect("hit");
@@ -159,11 +166,21 @@ fn lidar_scan_from_body_matches_the_module_and_skips_the_carrier() {
     let mut direct = via_world.clone();
     let scan = w
         .lidar_scan_from_body(&mut via_world, carrier)
+        .expect("no SDF collider in this world has walls")
         .expect("body");
-    assert_eq!(Some(scan.clone()), direct.scan_from_body(&w, carrier));
+    assert_eq!(
+        Some(scan.clone()),
+        direct
+            .scan_from_body(&w, carrier)
+            .expect("no SDF collider in this world has walls")
+    );
     let range = scan.range(0, 0).expect("hit").to_f64();
     assert!((range - 8.0).abs() < 1e-9, "range {range}");
-    assert_eq!(w.lidar_scan_from_body(&mut single_ray(100.0), 99), None);
+    assert_eq!(
+        w.lidar_scan_from_body(&mut single_ray(100.0), 99)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
 }
 
 /// Noise draws advance the sensor's own generator through the world method just
@@ -174,10 +191,24 @@ fn lidar_scan_advances_the_noise_stream_like_the_module() {
     w.add_body_with_radius(RigidBody::new_static(v3(10.0, 0.0, 0.0)), fx(2.0));
     let mut via_world = single_ray(100.0).with_noise(GaussianNoise::new(fx(0.1), 7));
     let mut direct = via_world.clone();
-    let first = w.lidar_scan(&mut via_world);
-    let second = w.lidar_scan(&mut via_world);
-    assert_eq!(first, direct.scan(&w));
-    assert_eq!(second, direct.scan(&w));
+    let first = w
+        .lidar_scan(&mut via_world)
+        .expect("no SDF collider in this world has walls");
+    let second = w
+        .lidar_scan(&mut via_world)
+        .expect("no SDF collider in this world has walls");
+    assert_eq!(
+        first,
+        direct
+            .scan(&w)
+            .expect("no SDF collider in this world has walls")
+    );
+    assert_eq!(
+        second,
+        direct
+            .scan(&w)
+            .expect("no SDF collider in this world has walls")
+    );
     assert_ne!(first.ranges, second.ranges, "each scan draws new noise");
 }
 
@@ -190,7 +221,9 @@ fn lidar_scan_in_an_empty_world_sees_nothing() {
         (Fix128::ZERO, Fix128::ZERO, 1),
         fx(50.0),
     );
-    let scan = w.lidar_scan(&mut l);
+    let scan = w
+        .lidar_scan(&mut l)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(scan.ranges, vec![None; 5]);
     assert!(scan.hits.iter().all(Option::is_none));
 }

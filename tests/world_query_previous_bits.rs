@@ -254,8 +254,10 @@ fn run(
             let b = [c[0] + seg[0] * sl, c[1] + seg[1] * sl, c[2] + seg[2] * sl];
             let h = if sl == 0.0 {
                 w.cast_sphere(p3(c), fx(r), p3(d), fx(max_t), &f)
+                    .expect("no SDF collider in this world has walls")
             } else {
                 w.cast_capsule(p3(c), p3(b), fx(r), p3(d), fx(max_t), &f)
+                    .expect("no SDF collider in this world has walls")
             };
             record(&h, &mut casts, &mut hits);
         }
@@ -266,7 +268,9 @@ fn run(
             let c = [rng.r(-1.0, 1.0), 3.0, rng.r(-1.0, 1.0)];
             let aim = [rng.r(-1.0, 1.0), rng.r(-1.0, 1.0), rng.r(-1.0, 1.0)];
             let d = unit_of([aim[0] - c[0], aim[1] - c[1], aim[2] - c[2]]);
-            let h = w.cast_sphere(p3(c), fx(r), p3(d), fx(rng.r(1.0, 10.0)), &f);
+            let h = w
+                .cast_sphere(p3(c), fx(r), p3(d), fx(rng.r(1.0, 10.0)), &f)
+                .expect("no SDF collider in this world has walls");
             record(&h, &mut casts, &mut hits);
             let tangent = rng.unit();
             let inward = rng.r(1.0 / 32.0, 0.25) * if rng.u() < 0.5 { 1.0 } else { -1.0 };
@@ -290,7 +294,9 @@ fn run(
                     for k in 0..3 {
                         tg[k] = tg[k] / tl - inward * n[k];
                     }
-                    let h2 = w.cast_sphere(p3(c2), fx(r), p3(tg), fx(max_t), &f);
+                    let h2 = w
+                        .cast_sphere(p3(c2), fx(r), p3(tg), fx(max_t), &f)
+                        .expect("no SDF collider in this world has walls");
                     record(&h2, &mut casts, &mut hits);
                 }
             }

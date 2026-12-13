@@ -191,7 +191,9 @@ fn measure_thickness_at_stepped_slab_thin_side_matches_closed_form() {
     let sdf = stepped_slab_sdf();
     let cfg = ThinWallConfig::for_nozzle(Fix128::from_ratio(4, 10));
     let p = Vec3Fix::from_f32(-2.0, 0.0, 0.3);
-    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 1.0), &cfg).expect("must hit opposite face");
+    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
+        .expect("must hit opposite face");
     // oracle: thickness of a slab of half-thickness h is exactly 2h = 0.6mm.
     assert!(
         approx_eq_mm(t, 0.6, 1e-3),
@@ -205,7 +207,9 @@ fn measure_thickness_at_stepped_slab_thick_side_matches_closed_form() {
     let sdf = stepped_slab_sdf();
     let cfg = ThinWallConfig::for_nozzle(Fix128::from_ratio(4, 10));
     let p = Vec3Fix::from_f32(2.0, 0.0, 0.5);
-    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 1.0), &cfg).expect("must hit opposite face");
+    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
+        .expect("must hit opposite face");
     // oracle: 2h = 1.0mm.
     assert!(
         approx_eq_mm(t, 1.0, 1e-3),
@@ -219,7 +223,7 @@ fn measure_thickness_at_degenerate_zero_length_normal_returns_none() {
     let sdf = stepped_slab_sdf();
     let cfg = ThinWallConfig::default();
     let p = Vec3Fix::from_f32(-2.0, 0.0, 0.3);
-    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 0.0), &cfg);
+    let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 0.0), &cfg).expect("the field has no walls");
     assert!(t.is_none(), "zero-length normal must be rejected");
 }
 
@@ -229,7 +233,7 @@ fn measure_thickness_at_extreme_coordinates_does_not_panic() {
     let cfg = ThinWallConfig::default();
     let p = Vec3Fix::from_int(1_000_000_000, 0, 0);
     let result = catch_unwind(AssertUnwindSafe(|| {
-        measure_thickness_at(&sdf, p, (1.0, 0.0, 0.0), &cfg)
+        measure_thickness_at(&sdf, p, (1.0, 0.0, 0.0), &cfg).expect("the field has no walls")
     }));
     assert!(
         result.is_ok(),
@@ -264,7 +268,7 @@ fn analyze_thickness_stepped_slab_matches_hand_derived_partition() {
         .map(|&x| Vec3Fix::from_f32(x, 0.0, half_thickness_for_x(x)))
         .collect();
 
-    let report = analyze_thickness(&sdf, &points, &cfg);
+    let report = analyze_thickness(&sdf, &points, &cfg).expect("the field has no walls");
 
     assert_eq!(report.sampled_count, 6);
     // oracle: 3 thin-side points (x<0, thickness 0.6 < 0.8) out of 6 total.
@@ -304,7 +308,7 @@ fn analyze_thickness_uniform_thin_slab_all_flagged() {
         .map(|&x| Vec3Fix::from_f32(x, 0.0, 0.3))
         .collect();
 
-    let report = analyze_thickness(&sdf, &points, &cfg);
+    let report = analyze_thickness(&sdf, &points, &cfg).expect("the field has no walls");
 
     assert_eq!(report.sampled_count, 4);
     // oracle: thickness is 2*0.3 = 0.6mm everywhere, below the 0.8mm
@@ -318,7 +322,7 @@ fn analyze_thickness_uniform_thin_slab_all_flagged() {
 fn analyze_thickness_empty_points_is_vacuous_zero_fraction() {
     let sdf = sphere_sdf(5.0);
     let cfg = ThinWallConfig::default();
-    let report = analyze_thickness(&sdf, &[], &cfg);
+    let report = analyze_thickness(&sdf, &[], &cfg).expect("the field has no walls");
     assert_eq!(report.sampled_count, 0);
     assert_eq!(report.unbounded_count, 0);
     assert_eq!(report.regions.len(), 0);
@@ -451,7 +455,8 @@ fn analyze_thickness_grid_sphere_matches_hand_derived_diameter() {
         Vec3Fix::from_int(6, 6, 6),
         Fix128::from_int(6),
         &cfg,
-    );
+    )
+    .expect("the field has no walls");
     // oracle: 6 surface points (2 diametrically opposite on each axis),
     // opposite-face distance = diameter = 10mm, well above the 0.8mm threshold.
     assert_eq!(report.sampled_count, 6);
@@ -482,7 +487,8 @@ fn analyze_thickness_grid_large_nozzle_flags_sphere_as_thin() {
         Vec3Fix::from_int(6, 6, 6),
         Fix128::from_int(6),
         &cfg,
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(report.sampled_count, 6);
     // oracle: 10mm diameter < 12mm threshold -> every point flagged.
     assert_eq!(report.regions.len(), 6);
@@ -500,7 +506,8 @@ fn analyze_thickness_grid_zero_extent_aabb_is_empty() {
         Vec3Fix::from_int(0, 0, 0),
         Fix128::from_int(1),
         &cfg,
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(report.sampled_count, 0);
     assert_eq!(report.thin_fraction(), Fix128::ZERO);
     assert!(!report.has_thin_walls());

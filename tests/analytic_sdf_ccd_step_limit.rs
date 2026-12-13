@@ -18,11 +18,11 @@
 #![cfg(feature = "std")]
 
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
-use alice_physics_core::sdf_ccd::{
-    ray_march_sdf, sphere_trace_sdf_field, try_sphere_trace_sdf_field, SdfCcdConfig, SdfCcdRefusal,
+use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
+use alice_physics_core::sdf_collider::{
+    SdfCollider, SdfField, SdfFrame, SdfUnion, WalledFieldRefusal,
 };
-use alice_physics_core::sdf_collider::{SdfCollider, SdfField, SdfFrame, SdfUnion};
-use alice_physics_core::sim_modifier::{ModifiedSdf, ModifierRefusal};
+use alice_physics_core::sim_modifier::ModifiedSdf;
 
 /// Clearance of every sphere from the walls of its cell.
 const CLEAR: f32 = 0.05;
@@ -256,7 +256,8 @@ fn march_placed(
             Fix128::from_f32(TMAX as f32),
             col,
             &config,
-        );
+        )
+        .expect("the field's clearance is positive");
         match (root, got) {
             (Some(r), Some(hit)) => {
                 tally.crossings += 1;
@@ -406,6 +407,7 @@ fn the_budget_counts_a_step_per_wall_crossed() {
             &col,
             &config,
         )
+        .expect("the field's clearance is positive")
     };
     let needed = 3 * K as usize;
     assert!(
@@ -473,7 +475,8 @@ fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
         Fix128::from_f32(4.0),
         &col,
         &config,
-    );
+    )
+    .expect("the field's clearance is positive");
     assert!(
         got.is_none(),
         "expected the contract-breaking piece to be stepped over"
@@ -531,7 +534,8 @@ fn sphere_trace_all(walls: bool, r: f32) -> Tally {
             &field,
             &SdfFrame::IDENTITY,
             &config,
-        );
+        )
+        .expect("the sphere is within the clearance");
         match (first, got) {
             (Some(s), Some(hit)) => {
                 tally.crossings += 1;
@@ -583,7 +587,9 @@ fn a_sphere_trace_without_walls_misses_contacts() {
 fn a_sphere_larger_than_the_clearance_is_refused() {
     let field = Cells { walls: true };
     let r = 2.0 * CLEAR;
-    let got = try_sphere_trace_sdf_field(
+    // reach = r (no margin) against the declared clearance; the f32 values are
+    // the ones the trace compares
+    let got = sphere_trace_sdf_field(
         Vec3Fix::from_f32(0.5, 0.5, 1.0 - 0.5 * CLEAR),
         Vec3Fix::from_f32(3.0, 0.0, 0.0),
         Fix128::from_f32(r),
@@ -593,40 +599,21 @@ fn a_sphere_larger_than_the_clearance_is_refused() {
     );
     assert_eq!(
         got,
-        Err(SdfCcdRefusal::RadiusOverWallClearance {
-            radius: r,
+        Err(WalledFieldRefusal::ReachOverClearance {
+            reach: r,
             clearance: CLEAR
         })
     );
 }
 
-#[test]
-#[should_panic(expected = "wall clearance")]
-fn the_plain_sphere_trace_panics_where_the_checked_one_refuses() {
-    let field = Cells { walls: true };
-    let _ = sphere_trace_sdf_field(
-        Vec3Fix::from_f32(0.5, 0.5, 0.5),
-        Vec3Fix::from_f32(3.0, 0.0, 0.0),
-        Fix128::from_f32(2.0 * CLEAR),
-        &field,
-        &SdfFrame::IDENTITY,
-        &SdfCcdConfig::default(),
-    );
-}
-
 /// A modifier changes the distance in ways it does not declare, so it cannot keep a
-/// walled field's clearance: wrapping one is refused at construction.
+/// walled field's clearance: wrapping one is refused at construction, and a field
+/// without walls is accepted.
 #[test]
 fn a_modified_walled_field_is_refused() {
-    assert!(matches!(
-        ModifiedSdf::try_new(Box::new(Cells { walls: true })),
-        Err(ModifierRefusal::WalledField { .. })
-    ));
-    assert!(ModifiedSdf::try_new(Box::new(Cells { walls: false })).is_ok());
-}
-
-#[test]
-#[should_panic(expected = "walls")]
-fn the_plain_modified_constructor_panics_on_a_walled_field() {
-    let _ = ModifiedSdf::new(Box::new(Cells { walls: true }));
+    assert_eq!(
+        ModifiedSdf::new(Box::new(Cells { walls: true })).map(|_| ()),
+        Err(WalledFieldRefusal::Walled { clearance: CLEAR })
+    );
+    assert!(ModifiedSdf::new(Box::new(Cells { walls: false })).is_ok());
 }

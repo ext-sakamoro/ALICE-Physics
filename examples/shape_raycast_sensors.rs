@@ -124,39 +124,53 @@ fn main() {
     );
     describe(
         "shape raycast above the box",
-        world.cast_ray(v3(-10.0, 2.5, 0.0), Vec3Fix::UNIT_X, far, &filter),
+        world
+            .cast_ray(v3(-10.0, 2.5, 0.0), Vec3Fix::UNIT_X, far, &filter)
+            .expect("no SDF collider in this world has walls"),
     );
     describe(
         "down the torus hole",
-        world.cast_ray(v3(10.0, 10.0, 0.0), -Vec3Fix::UNIT_Y, far, &filter),
+        world
+            .cast_ray(v3(10.0, 10.0, 0.0), -Vec3Fix::UNIT_Y, far, &filter)
+            .expect("no SDF collider in this world has walls"),
     );
     describe(
         "onto the capsule",
-        world.cast_ray(v3(-6.0, 10.0, 0.0), -Vec3Fix::UNIT_Y, far, &filter),
+        world
+            .cast_ray(v3(-6.0, 10.0, 0.0), -Vec3Fix::UNIT_Y, far, &filter)
+            .expect("no SDF collider in this world has walls"),
     );
     describe(
         "onto the terrain",
-        world.cast_ray(v3(5.0, 10.0, 5.0), -Vec3Fix::UNIT_Y, far, &filter),
+        world
+            .cast_ray(v3(5.0, 10.0, 5.0), -Vec3Fix::UNIT_Y, far, &filter)
+            .expect("no SDF collider in this world has walls"),
     );
     describe(
         "into the SDF",
-        world.cast_ray(
-            v3(0.0, 2.0, 4.0),
-            Vec3Fix::UNIT_Z,
-            far,
-            &filter.with_sdf_config(SdfCcdConfig::default()),
-        ),
+        world
+            .cast_ray(
+                v3(0.0, 2.0, 4.0),
+                Vec3Fix::UNIT_Z,
+                far,
+                &filter.with_sdf_config(SdfCcdConfig::default()),
+            )
+            .expect("no SDF collider in this world has walls"),
     );
 
     let along = v3(-20.0, 2.0, 0.0);
-    let all = world.cast_ray_all(along, Vec3Fix::UNIT_X, far, &filter);
+    let all = world
+        .cast_ray_all(along, Vec3Fix::UNIT_X, far, &filter)
+        .expect("no SDF collider in this world has walls");
     println!("all hits along y = 2: {}", all.len());
     for h in &all {
         describe("  ", Some(*h));
     }
     println!(
         "any: {}",
-        world.cast_ray_any(along, Vec3Fix::UNIT_X, far, &filter)
+        world
+            .cast_ray_any(along, Vec3Fix::UNIT_X, far, &filter)
+            .expect("no SDF collider in this world has walls")
     );
     // One excluded body; static colliders and SDFs switched off.
     let only_torus = filter
@@ -172,12 +186,19 @@ fn main() {
     );
     describe(
         "caster closest",
-        caster.closest(along, Vec3Fix::UNIT_X, far),
+        caster
+            .closest(along, Vec3Fix::UNIT_X, far)
+            .expect("no SDF collider in this world has walls"),
     );
     println!(
         "caster all: {}, any: {}",
-        caster.all(along, Vec3Fix::UNIT_X, far).len(),
-        caster.any(along, Vec3Fix::UNIT_X, far)
+        caster
+            .all(along, Vec3Fix::UNIT_X, far)
+            .expect("no SDF collider in this world has walls")
+            .len(),
+        caster
+            .any(along, Vec3Fix::UNIT_X, far)
+            .expect("no SDF collider in this world has walls")
     );
     let _ = torus;
 
@@ -191,7 +212,9 @@ fn main() {
     .with_filter(RayFilter::default())
     .with_noise(GaussianNoise::new(Fix128::from_ratio(1, 100), 42));
     println!("lidar directions: {}", lidar.directions().len());
-    let scan = lidar.scan(&world);
+    let scan = lidar
+        .scan(&world)
+        .expect("no SDF collider in this world has walls");
     println!(
         "lidar centre range: {:?}",
         scan.range(4, 1).map(Fix128::to_f64)
@@ -243,7 +266,10 @@ fn main() {
         "imu specific force y: {:.3}",
         imu_reading.specific_force.y.to_f64()
     );
-    if let Some(scan) = down.scan_from_body(&sim, boxed) {
+    if let Some(scan) = down
+        .scan_from_body(&sim, boxed)
+        .expect("no SDF collider in this world has walls")
+    {
         println!(
             "height above floor (from the box centre): {:?}",
             scan.range(0, 0).map(Fix128::to_f64)

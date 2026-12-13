@@ -132,6 +132,7 @@ pub fn scene(bottom: f64, top: f64) -> Scene {
             v(-r, -r, -r),
             v(W + r, top + 2.0 * S, W + r),
         )
+        .expect("the field has no walls")
         .with_sdf_body(
             cube(bottom),
             v((W - CUBE) / 2.0 - 0.3, bottom - 0.3, (W - CUBE) / 2.0 - 0.3),
@@ -140,7 +141,8 @@ pub fn scene(bottom: f64, top: f64) -> Scene {
                 bottom + CUBE + 0.3,
                 (W + CUBE) / 2.0 + 0.3,
             ),
-        );
+        )
+        .expect("the field has no walls");
     Scene { fluid, n }
 }
 

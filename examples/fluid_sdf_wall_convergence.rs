@@ -98,11 +98,9 @@ fn main() {
             iterations: k,
             ..FluidConfig::default()
         };
-        let mut fluid = Fluid::new(pts.clone(), config).with_sdf_body(
-            tank(),
-            v(-r, -r, -r),
-            v(W + r, DEPTH + 2.0 * S, W + r),
-        );
+        let mut fluid = Fluid::new(pts.clone(), config)
+            .with_sdf_body(tank(), v(-r, -r, -r), v(W + r, DEPTH + 2.0 * S, W + r))
+            .expect("the field has no walls");
         fluid.step(Fix128::from_ratio(1, 120));
         let (mut wall, mut nw, mut inner, mut ni) = (0.0, 0usize, 0.0, 0usize);
         for (p, d) in fluid.positions.iter().zip(&fluid.densities) {

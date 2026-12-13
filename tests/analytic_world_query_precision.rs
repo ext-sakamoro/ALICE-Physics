@@ -60,6 +60,7 @@ fn sphere_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn capsule_cast(
@@ -71,6 +72,7 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 /// A segment cast: radius `0`, `a ≠ b`. A direction with a component below
@@ -90,6 +92,7 @@ fn segment_cast(
         fx(max),
         &RayFilter::default(),
     )
+    .expect("no SDF collider in this world has walls")
 }
 
 fn static_box(w: &mut PhysicsWorld, c: [f64; 3], h: [f64; 3]) {

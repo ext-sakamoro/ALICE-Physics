@@ -80,7 +80,9 @@ fn main() {
         v3(-5.0, 0.0, 0.0),
         alice_physics_core::math::QuatFix::IDENTITY,
     );
-    let scan = world.lidar_scan(&mut lidar);
+    let scan = world
+        .lidar_scan(&mut lidar)
+        .expect("no SDF collider in this world has walls");
     println!(
         "lidar from x = -5 along +X: range {:?}",
         scan.range(0, 0).map(Fix128::to_f64)
@@ -92,6 +94,7 @@ fn main() {
     );
     let down = world
         .lidar_scan_from_body(&mut mounted, ball)
+        .expect("no SDF collider in this world has walls")
         .expect("ball is a body");
     println!(
         "lidar on the ball, straight down: range {:?}",

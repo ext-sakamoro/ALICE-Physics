@@ -72,6 +72,7 @@ fn main() {
     let dt = 0.125_f32;
 
     let mut sdf = ModifiedSdf::new(Box::new(Ground))
+        .expect("the field has no walls")
         .with_modifier(Box::new(Erosion {
             rate: r_erode,
             elapsed: 0.0,

@@ -229,10 +229,12 @@ fn answers(w: &PhysicsWorld, center: Vec3Fix) -> Answers {
     for (o, d) in origins(center) {
         a.rays.push(
             w.cast_ray(o, d, max, &f)
+                .expect("no SDF collider in this world has walls")
                 .map(|h| (h.t, h.point, h.normal, h.target)),
         );
         a.spheres.push(
             w.cast_sphere(o, fx(0.25), d, max, &f)
+                .expect("no SDF collider in this world has walls")
                 .map(|h| (h.t, h.point, h.normal, h.target)),
         );
         let side = if d.cross(Vec3Fix::UNIT_Y).length() > fx(0.1) {
@@ -242,6 +244,7 @@ fn answers(w: &PhysicsWorld, center: Vec3Fix) -> Answers {
         };
         a.capsules.push(
             w.cast_capsule(o - side, o + side, fx(0.2), d, max, &f)
+                .expect("no SDF collider in this world has walls")
                 .map(|h| (h.t, h.point, h.normal, h.target)),
         );
     }
@@ -250,9 +253,15 @@ fn answers(w: &PhysicsWorld, center: Vec3Fix) -> Answers {
     for r in [0.5, 1.0, 1.6, 2.2, 3.0] {
         for d in directions() {
             let p = center + d.normalize() * fx(r);
-            a.overlaps.push(w.overlap_sphere(p, fx(0.3), &f));
+            a.overlaps.push(
+                w.overlap_sphere(p, fx(0.3), &f)
+                    .expect("no SDF collider in this world has walls"),
+            );
             let h = v3(0.2, 0.2, 0.2);
-            a.boxes.push(w.overlap_aabb(&AABB::new(p - h, p + h), &f));
+            a.boxes.push(
+                w.overlap_aabb(&AABB::new(p - h, p + h), &f)
+                    .expect("no SDF collider in this world has walls"),
+            );
         }
     }
     a

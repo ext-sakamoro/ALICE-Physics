@@ -1001,11 +1001,7 @@ mod tests {
     #[test]
     fn sdf_plane_matches_closed_form() {
         let f = plane_sdf();
-        let road = SdfRoad {
-            field: &f,
-            tolerance: r(1, 10_000),
-            max_steps: 64,
-        };
+        let road = SdfRoad::new(&f, r(1, 10_000), 64).expect("the field has no walls");
         let hit = road.probe(v(fx(0), fx(4), fx(0)), down(), fx(10)).unwrap();
         // 4 − 1 = 3 (f32-exact)
         assert!(close(hit.distance, 3.0, 1e-4), "{}", hit.distance);
@@ -1021,11 +1017,7 @@ mod tests {
     fn sdf_sphere_matches_closed_form() {
         let f = sphere_sdf();
         let tol = 1e-4;
-        let road = SdfRoad {
-            field: &f,
-            tolerance: r(1, 10_000),
-            max_steps: 256,
-        };
+        let road = SdfRoad::new(&f, r(1, 10_000), 256).expect("the field has no walls");
         let dir = v(Fix128::ZERO, Fix128::ZERO, Fix128::NEG_ONE);
         let hit = road.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(10)).unwrap();
         // chord: z_hit = √(1 − 0.25) → t = 5 − √0.75; the trace stops within
@@ -1040,11 +1032,7 @@ mod tests {
         // miss, too short, zero steps
         assert_eq!(road.probe(v(fx(3), fx(0), fx(5)), dir, fx(10)), None);
         assert_eq!(road.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(4)), None);
-        let none_steps = SdfRoad {
-            field: &f,
-            tolerance: r(1, 10_000),
-            max_steps: 0,
-        };
+        let none_steps = SdfRoad::new(&f, r(1, 10_000), 0).expect("the field has no walls");
         assert_eq!(
             none_steps.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(10)),
             None
@@ -1054,11 +1042,7 @@ mod tests {
     #[test]
     fn sdf_non_finite_distance_is_no_hit() {
         let f = ClosureSdf::new(|_, _, _| f32::NAN, |_, _, _| (0.0, 1.0, 0.0));
-        let road = SdfRoad {
-            field: &f,
-            tolerance: r(1, 10_000),
-            max_steps: 16,
-        };
+        let road = SdfRoad::new(&f, r(1, 10_000), 16).expect("the field has no walls");
         assert_eq!(road.probe(v(fx(0), fx(4), fx(0)), down(), fx(10)), None);
     }
 

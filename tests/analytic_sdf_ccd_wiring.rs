@@ -52,6 +52,7 @@ fn plane_toi_matches_closed_form_and_never_overshoots() {
         &stat(plane()),
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     let t = toi.t.to_f32();
     assert!(
@@ -76,6 +77,7 @@ fn oblique_sphere_toi_matches_quadratic() {
         &stat(unit_sphere()),
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     let want = (5.0 - 2.0_f32.sqrt()) / 10.0; // 0.358579
     let t = toi.t.to_f32();
@@ -107,6 +109,7 @@ fn scaled_and_translated_collider_toi() {
         &sdf,
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     let t = toi.t.to_f32();
     assert!(t <= 0.75 + 1e-6 && 0.75 - t < 2e-3, "t = {t}");
@@ -130,6 +133,7 @@ fn rotated_plane_reports_world_normal() {
         &sdf,
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     // contact at x = -0.5: t* = 0.45, normal (-1, 0, 0).
     let t = toi.t.to_f32();
@@ -146,13 +150,29 @@ fn misses_and_degenerate_inputs() {
     let s = stat(unit_sphere());
     let r = Fix128::from_f32(0.5);
     // Passes at y = 5: miss.
-    assert!(sphere_trace_sdf(v(-5.0, 5.0, 0.0), v(10.0, 0.0, 0.0), r, &s, &cfg()).is_none());
+    assert!(
+        sphere_trace_sdf(v(-5.0, 5.0, 0.0), v(10.0, 0.0, 0.0), r, &s, &cfg())
+            .expect("the field has no walls")
+            .is_none()
+    );
     // Zero displacement: None, even when overlapping.
-    assert!(sphere_trace_sdf(Vec3Fix::ZERO, Vec3Fix::ZERO, r, &s, &cfg()).is_none());
+    assert!(
+        sphere_trace_sdf(Vec3Fix::ZERO, Vec3Fix::ZERO, r, &s, &cfg())
+            .expect("the field has no walls")
+            .is_none()
+    );
     // Too short to reach (contact needs 3.5): None.
-    assert!(sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(3.0, 0.0, 0.0), r, &s, &cfg()).is_none());
+    assert!(
+        sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(3.0, 0.0, 0.0), r, &s, &cfg())
+            .expect("the field has no walls")
+            .is_none()
+    );
     // Moving away: None.
-    assert!(sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(-10.0, 0.0, 0.0), r, &s, &cfg()).is_none());
+    assert!(
+        sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(-10.0, 0.0, 0.0), r, &s, &cfg())
+            .expect("the field has no walls")
+            .is_none()
+    );
     // Already penetrating: t = 0.
     let toi = sphere_trace_sdf(
         v(0.0, 0.2, 0.0),
@@ -161,6 +181,7 @@ fn misses_and_degenerate_inputs() {
         &stat(plane()),
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     assert_eq!(toi.t, Fix128::ZERO);
     // One iteration cannot reach it (conservative miss).
@@ -168,7 +189,11 @@ fn misses_and_degenerate_inputs() {
         max_iterations: 1,
         ..cfg()
     };
-    assert!(sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(10.0, 0.0, 0.0), r, &s, &one).is_none());
+    assert!(
+        sphere_trace_sdf(v(-5.0, 0.0, 0.0), v(10.0, 0.0, 0.0), r, &s, &one)
+            .expect("the field has no walls")
+            .is_none()
+    );
     // A looser tolerance reports an earlier t (contact within tolerance).
     let loose = SdfCcdConfig {
         tolerance: 0.5,
@@ -181,6 +206,7 @@ fn misses_and_degenerate_inputs() {
         &stat(plane()),
         &loose,
     )
+    .expect("the field has no walls")
     .unwrap()
     .t
     .to_f32();
@@ -191,6 +217,7 @@ fn misses_and_degenerate_inputs() {
         &stat(plane()),
         &cfg(),
     )
+    .expect("the field has no walls")
     .unwrap()
     .t
     .to_f32();
@@ -215,6 +242,7 @@ fn step_safety_scales_iteration_count_not_the_answer() {
         &stat(plane()),
         &c,
     )
+    .expect("the field has no walls")
     .unwrap()
     .t
     .to_f32();
@@ -231,6 +259,7 @@ fn ray_march_hits_at_closed_form_distance() {
         &s,
         &cfg(),
     )
+    .expect("the field has no walls")
     .expect("hit");
     // surface at x = -1: distance 4 (t in distance units for a unit direction).
     let t = toi.t.to_f32();
@@ -247,6 +276,7 @@ fn ray_march_hits_at_closed_form_distance() {
         &s,
         &cfg()
     )
+    .expect("the field has no walls")
     .is_none());
     assert!(ray_march_sdf(
         v(-5.0, 0.0, 0.0),
@@ -255,6 +285,7 @@ fn ray_march_hits_at_closed_form_distance() {
         &s,
         &cfg()
     )
+    .expect("the field has no walls")
     .is_none());
     assert!(ray_march_sdf(
         v(-5.0, 3.0, 0.0),
@@ -263,6 +294,7 @@ fn ray_march_hits_at_closed_form_distance() {
         &s,
         &cfg()
     )
+    .expect("the field has no walls")
     .is_none());
     // Origin inside the surface: immediate hit at t = 0.
     let toi = ray_march_sdf(
@@ -272,6 +304,7 @@ fn ray_march_hits_at_closed_form_distance() {
         &s,
         &cfg(),
     )
+    .expect("the field has no walls")
     .unwrap();
     assert_eq!(toi.t, Fix128::ZERO);
 }
@@ -286,7 +319,8 @@ fn ray_march_with_a_non_unit_direction_does_not_tunnel() {
         Fix128::from_int(20),
         &s,
         &cfg(),
-    );
+    )
+    .expect("the field has no walls");
     let toi = toi.expect("a ray aimed at the sphere must hit it");
     let (px, _, _) = toi.point.to_f32();
     assert!((px + 1.0).abs() <= TOL + 1e-4, "stopped at x = {px}");
@@ -301,6 +335,7 @@ fn ray_march_with_a_non_unit_direction_does_not_tunnel() {
         &s,
         &cfg()
     )
+    .expect("the field has no walls")
     .is_none());
     assert!(ray_march_sdf(
         v(-5.0, 0.0, 0.0),
@@ -309,6 +344,7 @@ fn ray_march_with_a_non_unit_direction_does_not_tunnel() {
         &s,
         &cfg()
     )
+    .expect("the field has no walls")
     .is_some());
 }
 
@@ -330,16 +366,24 @@ fn world_sweep_reports_fast_bodies_earliest_first() {
     let _b2 =
         w.add_body(RigidBody::new_static(v(0.0, 5.0, 0.0)).with_velocity(v(0.0, -600.0, 0.0)));
     let dt = Fix128::from_ratio(1, 60);
-    let hits = w.sdf_ccd_hits(dt, &cfg());
+    let hits = w
+        .sdf_ccd_hits(dt, &cfg())
+        .expect("no SDF collider in this world has walls");
     let keys: Vec<(usize, usize)> = hits.iter().map(|h| (h.0, h.1)).collect();
     assert_eq!(keys, vec![(b0, 1), (b0, 0)]);
     assert!((hits[0].2.t.to_f32() - 0.35).abs() < 2e-3);
     assert!((hits[1].2.t.to_f32() - 0.45).abs() < 2e-3);
     // dt = 0: no displacement, no hit.
-    assert!(w.sdf_ccd_hits(Fix128::ZERO, &cfg()).is_empty());
+    assert!(w
+        .sdf_ccd_hits(Fix128::ZERO, &cfg())
+        .expect("no SDF collider in this world has walls")
+        .is_empty());
     // A sensor is never swept.
     w.bodies[b0].is_sensor = true;
-    assert!(w.sdf_ccd_hits(dt, &cfg()).is_empty());
+    assert!(w
+        .sdf_ccd_hits(dt, &cfg())
+        .expect("no SDF collider in this world has walls")
+        .is_empty());
     // An SDF attached to the body itself is skipped for that body.
     w.bodies[b0].is_sensor = false;
     let mut w2 = PhysicsWorld::new(PhysicsConfig::default());
@@ -347,7 +391,10 @@ fn world_sweep_reports_fast_bodies_earliest_first() {
         RigidBody::new_dynamic(v(0.0, 5.0, 0.0), Fix128::ONE).with_velocity(v(0.0, -600.0, 0.0)),
     );
     w2.add_sdf_collider(SdfCollider::new_dynamic(Box::new(plane()), id));
-    assert!(w2.sdf_ccd_hits(dt, &cfg()).is_empty());
+    assert!(w2
+        .sdf_ccd_hits(dt, &cfg())
+        .expect("no SDF collider in this world has walls")
+        .is_empty());
 }
 
 #[test]
@@ -358,7 +405,8 @@ fn batch_filters_and_sorts_like_the_world_sweep() {
         RigidBody::new_dynamic(v(0.0, 2.0, 0.0), Fix128::ONE).with_velocity(v(0.0, -10.0, 0.0)),
     ];
     let disp = [v(0.0, -10.0, 0.0), v(0.0, -10.0, 0.0)];
-    let hits = batch_sphere_trace_sdf(&bodies, &disp, Fix128::from_f32(0.5), &cols, &cfg());
+    let hits = batch_sphere_trace_sdf(&bodies, &disp, Fix128::from_f32(0.5), &cols, &cfg())
+        .expect("no SDF collider in this world has walls");
     // body 1: contact y = 0.5 after 1.5 -> t = 0.15; body 0: 0.45. Earliest first.
     assert_eq!(hits.iter().map(|h| h.0).collect::<Vec<_>>(), vec![1, 0]);
     assert!((hits[0].2.t.to_f32() - 0.15).abs() < 2e-3);
@@ -378,6 +426,7 @@ fn contact_exactly_at_tolerance_is_a_hit_at_t_zero() {
         &stat(plane()),
         &c,
     )
+    .expect("the field has no walls")
     .unwrap();
     assert_eq!(toi.t, Fix128::ZERO);
     // ray_march_sdf is strict (`dist < tolerance`, as the config doc says): a point
@@ -389,6 +438,7 @@ fn contact_exactly_at_tolerance_is_a_hit_at_t_zero() {
         &stat(plane()),
         &c,
     )
+    .expect("the field has no walls")
     .unwrap();
     assert!(toi.t > Fix128::ZERO);
 }
@@ -410,6 +460,7 @@ fn ray_march_step_is_scaled_by_step_safety() {
         &s,
         &two
     )
+    .expect("the field has no walls")
     .is_none());
     let five = SdfCcdConfig {
         max_iterations: 5,
@@ -422,6 +473,7 @@ fn ray_march_step_is_scaled_by_step_safety() {
         &s,
         &five
     )
+    .expect("the field has no walls")
     .is_some());
 }
 
@@ -434,7 +486,8 @@ fn velocity_threshold_gates_on_the_bodys_speed_not_the_displacement() {
     let slow =
         RigidBody::new_dynamic(v(0.0, 5.0, 0.0), Fix128::ONE).with_velocity(v(0.0, -4.0, 0.0));
     let bodies = [at_threshold, slow];
-    let hits = batch_sphere_trace_sdf(&bodies, &[down, down], Fix128::from_f32(0.5), &cols, &cfg());
+    let hits = batch_sphere_trace_sdf(&bodies, &[down, down], Fix128::from_f32(0.5), &cols, &cfg())
+        .expect("no SDF collider in this world has walls");
     // speed == threshold (5) is swept; speed 4 < 5 is skipped even with a long displacement.
     assert_eq!(hits.iter().map(|h| h.0).collect::<Vec<_>>(), vec![0]);
 }

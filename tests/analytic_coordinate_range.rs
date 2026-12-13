@@ -1497,6 +1497,7 @@ fn sdf_wall_depth(field_origin: Vec3Fix, wall: f32) -> f64 {
             Fix128::ZERO,
         );
     collide_sphere_sdf(center, Fix128::from_ratio(1, 2), &sdf)
+        .expect("the field has no walls")
         .expect("接触がない")
         .depth
         .to_f64()

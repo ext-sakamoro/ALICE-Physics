@@ -88,7 +88,8 @@ fn main() {
     println!("expected: body 0 0.2000 (sphere), body 1 0.2000 (corner), body 2 0.1000 (base)");
 
     // The same plain body, asked of the free function: it knows only spheres.
-    let plain = detect_sdf_contacts(&world.bodies, &world.sdf_colliders, Fix128::from_f64(0.5));
+    let plain = detect_sdf_contacts(&world.bodies, &world.sdf_colliders, Fix128::from_f64(0.5))
+        .expect("no SDF collider in this world has walls");
     println!(
         "detect_sdf_contacts, every body as a sphere of radius 0.5: {:?}",
         plain

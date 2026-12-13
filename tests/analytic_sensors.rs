@@ -96,7 +96,9 @@ fn lidar_7x3() -> Lidar {
 #[test]
 fn lidar_ranges_to_a_wall_match_closed_form() {
     let w = wall_world();
-    let scan = lidar_7x3().scan(&w);
+    let scan = lidar_7x3()
+        .scan(&w)
+        .expect("no SDF collider in this world has walls");
     assert_eq!((scan.azimuth_count, scan.elevation_count), (7, 3));
     assert_eq!(scan.ranges.len(), 21);
     let az = grid(-0.5, 0.5, 7);
@@ -144,7 +146,9 @@ fn lidar_sees_the_nearest_surface_and_respects_max_range() {
         (Fix128::ZERO, Fix128::ZERO, 1),
         fx(100.0),
     );
-    let scan = lidar.scan(&w);
+    let scan = lidar
+        .scan(&w)
+        .expect("no SDF collider in this world has walls");
     assert_eq!(scan.range(1, 0), Some(fx(9.0)));
     let side = scan.range(0, 0).expect("wall").to_f64();
     assert!((side - 20.0 / 0.5f64.cos()).abs() < 1e-9, "{side}");
@@ -153,7 +157,12 @@ fn lidar_sees_the_nearest_surface_and_respects_max_range() {
         (Fix128::ZERO, Fix128::ZERO, 1),
         fx(8.0),
     );
-    assert!(short.scan(&w).ranges.iter().all(Option::is_none));
+    assert!(short
+        .scan(&w)
+        .expect("no SDF collider in this world has walls")
+        .ranges
+        .iter()
+        .all(Option::is_none));
 }
 
 /// A lidar mounted on a body at `(3, 0, 0)` (offset (0, 1, 0), turned 90° about
@@ -176,7 +185,10 @@ fn lidar_on_a_body_uses_the_body_pose_and_ignores_the_body() {
         v3(0.0, 1.0, 0.0),
         QuatFix::from_axis_angle(Vec3Fix::UNIT_Y, Fix128::HALF_PI),
     );
-    let scan = lidar.scan_from_body(&w, b).expect("body exists");
+    let scan = lidar
+        .scan_from_body(&w, b)
+        .expect("no SDF collider in this world has walls")
+        .expect("body exists");
     let r = scan.range(0, 0).expect("wall").to_f64();
     assert!((r - 6.0).abs() < 1e-9, "range {r}");
     let p = scan.hits[0].expect("hit").point;
@@ -186,11 +198,19 @@ fn lidar_on_a_body_uses_the_body_pose_and_ignores_the_body() {
             && (p.z.to_f64() + 6.0).abs() < 1e-9,
         "{p:?}"
     );
-    assert!(lidar.scan_from_body(&w, 99).is_none());
+    assert!(lidar
+        .scan_from_body(&w, 99)
+        .expect("no SDF collider in this world has walls")
+        .is_none());
     // Unmounted, the same lidar starts inside the body's sphere: a hit at 0.
     let mut free = lidar.clone().with_filter(RayFilter::default());
     free.position = v3(3.0, 0.0, 0.0);
-    assert_eq!(free.scan(&w).range(0, 0), Some(Fix128::ZERO));
+    assert_eq!(
+        free.scan(&w)
+            .expect("no SDF collider in this world has walls")
+            .range(0, 0),
+        Some(Fix128::ZERO)
+    );
 }
 
 /// The same scan twice gives the same bits; noise with the same seed too, a
@@ -199,11 +219,19 @@ fn lidar_on_a_body_uses_the_body_pose_and_ignores_the_body() {
 #[test]
 fn lidar_is_bit_reproducible_and_noise_has_the_stated_statistics() {
     let w = wall_world();
-    assert_eq!(lidar_7x3().scan(&w), lidar_7x3().scan(&w));
+    assert_eq!(
+        lidar_7x3()
+            .scan(&w)
+            .expect("no SDF collider in this world has walls"),
+        lidar_7x3()
+            .scan(&w)
+            .expect("no SDF collider in this world has walls")
+    );
     let noisy = |seed| {
         lidar_7x3()
             .with_noise(GaussianNoise::new(fx(0.01), seed))
             .scan(&w)
+            .expect("no SDF collider in this world has walls")
     };
     assert_eq!(noisy(3), noisy(3));
     assert_ne!(noisy(3).ranges, noisy(4).ranges);
@@ -211,7 +239,9 @@ fn lidar_is_bit_reproducible_and_noise_has_the_stated_statistics() {
     let sigma = 0.01;
     let mut lidar = Lidar::new((fx(-0.6), fx(0.6), 40), (fx(-0.3), fx(0.3), 25), fx(100.0))
         .with_noise(GaussianNoise::new(fx(sigma), 11));
-    let scan = lidar.scan(&w);
+    let scan = lidar
+        .scan(&w)
+        .expect("no SDF collider in this world has walls");
     let res: Vec<f64> = scan
         .ranges
         .iter()
@@ -237,7 +267,7 @@ fn lidar_with_an_empty_grid_scans_nothing() {
         (Fix128::ZERO, Fix128::ZERO, 1),
         fx(10.0),
     );
-    let s = l.scan(&w);
+    let s = l.scan(&w).expect("no SDF collider in this world has walls");
     assert!(s.ranges.is_empty() && s.hits.is_empty());
     assert!(l.directions().is_empty());
     let mut l = Lidar::new(
@@ -245,7 +275,11 @@ fn lidar_with_an_empty_grid_scans_nothing() {
         (Fix128::ZERO, Fix128::ZERO, 0),
         fx(10.0),
     );
-    assert!(l.scan(&w).ranges.is_empty());
+    assert!(l
+        .scan(&w)
+        .expect("no SDF collider in this world has walls")
+        .ranges
+        .is_empty());
 }
 
 // ---------------------------------------------------------------- IMU

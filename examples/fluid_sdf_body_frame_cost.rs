@@ -148,11 +148,13 @@ fn main() {
     let t0 = Instant::now();
     let mut with_bodies = Fluid::new(pts.clone(), cfg)
         .with_sdf_body(tank(), v(-r, -r, -r), v(W + r, TOP + 2.0 * S, W + r))
+        .expect("the field has no walls")
         .with_sdf_body(
             cube(),
             v((W - CUBE) / 2.0 - 0.3, -0.3, (W - CUBE) / 2.0 - 0.3),
             v((W + CUBE) / 2.0 + 0.3, CUBE + 0.3, (W + CUBE) / 2.0 + 0.3),
-        );
+        )
+        .expect("the field has no walls");
     #[allow(
         clippy::disallowed_methods,
         reason = "timing harness: wall time printed, never asserted"
@@ -175,7 +177,8 @@ fn main() {
             step,
             fx(RHO0),
             h,
-        ),
+        )
+        .expect("the field has no walls"),
         BoundaryMap::from_sdf(
             &cube(),
             v((W - CUBE) / 2.0 - 0.3, -0.3, (W - CUBE) / 2.0 - 0.3),
@@ -183,7 +186,8 @@ fn main() {
             step,
             fx(RHO0),
             h,
-        ),
+        )
+        .expect("the field has no walls"),
     ];
     let lookups_per_particle = cfg.substeps * (cfg.iterations + 1);
     #[allow(

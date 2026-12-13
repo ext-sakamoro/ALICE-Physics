@@ -41,13 +41,15 @@ fn main() {
 
     let (mut landed, mut dripped) = (0, 0);
     for _ in 0..240 {
-        let events = rain.step_with_run_off(
-            Fix128::from_ratio(1, 60),
-            &mut rng,
-            &targets,
-            Fix128::from_ratio(1, 20),
-            run_off,
-        );
+        let events = rain
+            .step_with_run_off(
+                Fix128::from_ratio(1, 60),
+                &mut rng,
+                &targets,
+                Fix128::from_ratio(1, 20),
+                run_off,
+            )
+            .expect("no landing target has walls");
         landed += events.landed.len();
         dripped += events.dripped.len();
     }
