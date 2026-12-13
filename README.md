@@ -205,8 +205,8 @@ crate provides the step function, not a search algorithm.
 
 **Participants (unstable).** Other physics can run inside the world's step
 through the `world_participant::Participant` trait: register it with
-`PhysicsWorld::add_participant`, advance with `try_step` (or
-`try_step_parallel`), read it with `observe_participant`. Each participant is
+`PhysicsWorld::add_participant`, advance with `step` (or
+`step_parallel`), read it with `observe_participant`. Each participant is
 called once per substep in an order fixed by the ports it declares, may push
 forces onto bodies and exchange values through shared fields, and a failure is
 recorded as a sticky fault (`fault` / `clear_fault`) instead of wrapping. `snapshot_world`

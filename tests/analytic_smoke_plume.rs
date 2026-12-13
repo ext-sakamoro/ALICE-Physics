@@ -504,7 +504,7 @@ fn the_plume_steps_inside_a_world() {
     });
     let at = world.add_participant(Box::new(plume())).unwrap();
     for _ in 0..8 {
-        world.try_step(Fix128::from_ratio(1, 64)).unwrap();
+        world.step(Fix128::from_ratio(1, 64)).unwrap();
     }
     // 8 world steps of 1/64 s are 16 plume steps of 1/128 s
     let added = 4 * 16 * 25 * (1i64 << 26);

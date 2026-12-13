@@ -58,7 +58,7 @@ fn register(w: &mut PhysicsWorld, rule: StepRule, fail: bool) -> Result<usize, B
 }
 
 fn step(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<dyn Error>> {
-    w.try_step(dt)?;
+    w.step(dt)?;
     Ok(())
 }
 

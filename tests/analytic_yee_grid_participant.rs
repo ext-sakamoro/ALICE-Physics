@@ -136,7 +136,7 @@ fn the_cavity_returns_every_six_lattice_steps_through_the_world() {
     let initial = lattice_bytes(&cavity());
     let period = Fix128::from_int(6) * step();
     for frame in 1..=24_i64 {
-        w.try_step(period).expect("step");
+        w.step(period).expect("step");
         let (time, steps, lattice) = state_of(&w, i);
         assert_eq!(
             lattice, initial,
@@ -170,7 +170,7 @@ fn half_a_period_through_the_world_inverts_the_mode() {
     // One substep of 3 lattice steps: half a period.
     let mut w = world(1, SolverBackend::Xpbd);
     let i = register(&mut w, cavity());
-    w.try_step(Fix128::from_int(3) * step()).expect("step");
+    w.step(Fix128::from_int(3) * step()).expect("step");
     let mut inverted = cavity();
     for (a, sa) in MODE_4_2.iter().enumerate() {
         for (b, sb) in MODE_4_2.iter().enumerate() {
@@ -204,7 +204,7 @@ fn the_world_path_equals_direct_stepping_bit_for_bit() {
         let i = register(&mut w, full_grid());
         let dt = Fix128::from_int(8) * step();
         for _ in 0..5 {
-            w.try_step(dt).expect("step");
+            w.step(dt).expect("step");
         }
         let mut direct = full_grid();
         for _ in 0..40 {
@@ -242,7 +242,7 @@ fn a_substep_the_step_does_not_divide_is_refused_and_nothing_moves() {
     let state = w.participant_state(i);
     // 1.5 lattice steps per substep.
     let h = q(3, 128);
-    match w.try_step(h) {
+    match w.step(h) {
         Err(StepError::Rule {
             index,
             error: RegisterError::StepRuleMismatch { substep, step: s },
@@ -256,7 +256,7 @@ fn a_substep_the_step_does_not_divide_is_refused_and_nothing_moves() {
     assert_eq!(w.snapshot_world(), before, "the world must be unchanged");
     assert_eq!(w.participant_state(i), state);
     // The same world steps once the width divides.
-    w.try_step(Fix128::from_int(2) * step()).expect("step");
+    w.step(Fix128::from_int(2) * step()).expect("step");
     assert_eq!(state_of(&w, i).1, 2);
 }
 
@@ -276,7 +276,7 @@ fn snapshot_branch_and_resume_equals_an_unbroken_run() {
     let mut a = world(2, SolverBackend::Xpbd);
     let ia = register(&mut a, full_grid());
     for _ in 0..3 {
-        a.try_step(dt).expect("step");
+        a.step(dt).expect("step");
     }
     let snap = a.snapshot_world();
     let mut b = world(2, SolverBackend::Xpbd);
@@ -284,8 +284,8 @@ fn snapshot_branch_and_resume_equals_an_unbroken_run() {
     b.restore_world(&snap).expect("restore");
     assert_eq!(a.participant_state(ia), b.participant_state(ib));
     for _ in 0..4 {
-        a.try_step(dt).expect("step");
-        b.try_step(dt).expect("step");
+        a.step(dt).expect("step");
+        b.step(dt).expect("step");
     }
     assert_eq!(a.participant_state(ia), b.participant_state(ib));
     assert_eq!(a.snapshot_world(), b.snapshot_world());
@@ -333,7 +333,7 @@ fn check_state_refuses_foreign_or_damaged_payloads() {
     // read_state after an accepted check restores clock, count and lattice.
     let mut w = world(1, SolverBackend::Xpbd);
     let i = register(&mut w, full_grid());
-    w.try_step(Fix128::from_int(3) * step()).expect("step");
+    w.step(Fix128::from_int(3) * step()).expect("step");
     let moved = w.participant_state(i).expect("state");
     let mut fresh = YeeGridParticipant::new(full_grid(), step()).expect("participant");
     assert_eq!(fresh.check_state(&moved), Ok(()));

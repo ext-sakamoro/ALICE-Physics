@@ -7597,7 +7597,7 @@ impl PhysicsWorld {
     ///
     /// Called on its own, this runs no participant: the participants of
     /// [`crate::world_participant`] are called by the step loops
-    /// ([`Self::step_with_bridge`], [`Self::try_step`]) around each substep.
+    /// ([`Self::step_with_bridge`], [`Self::step`]) around each substep.
     ///
     /// # Solver backend
     ///
@@ -7950,7 +7950,7 @@ impl PhysicsWorld {
     /// collider's frame at that substep (a collider attached to a body moves
     /// with it during the step, so convert `point` with the recorded frame,
     /// not with the collider's pose after the step). The record is
-    /// emptied at the head of each step ([`Self::step`], [`Self::try_step`],
+    /// emptied at the head of each step ([`Self::step`], [`Self::step`],
     /// `step_parallel`, `step_with_bridge`); a step that does not run (a
     /// recorded fault, a non-positive `dt`) leaves it as it was.
     /// `substep_with_bridge` called on its own appends to it. Recording

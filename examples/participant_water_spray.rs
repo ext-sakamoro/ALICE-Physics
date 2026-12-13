@@ -145,7 +145,7 @@ fn main() {
     )]
     let start = std::time::Instant::now();
     for f in 1..=frames {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         if f % 30 == 0 {
             let s = w.participant_state(2).expect("spray");
             let parcels = u32::from_le_bytes(s[52..56].try_into().expect("4 bytes"));
@@ -169,7 +169,7 @@ fn main() {
     let ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(frames);
     let (mut back, _) = build(true);
     for _ in 0..frames {
-        back.try_step(dt).expect("step");
+        back.step(dt).expect("step");
     }
     let same = back.snapshot_world() == w.snapshot_world();
     println!("parcels visited backwards give the same world: {same}");

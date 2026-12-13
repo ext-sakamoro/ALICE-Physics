@@ -441,13 +441,19 @@ fn a_road_probe_of_the_plain_wrapper_hits() {
 // ---- world queries: a walled SDF far from the query still refuses -------------
 
 /// A world holding one SDF collider, placed 100 away from every query here.
+/// Built over the plain wrapper, which the constructor accepts, then given
+/// `field`: the constructor refuses the swapped wrapper (walls, clearance 0),
+/// and these tests are of the queries, which must refuse a field that came
+/// in after construction. The world has no body, so adding it is refused for
+/// none.
 fn world(field: SingleModifiedSdf<Same>) -> PhysicsWorld {
     let mut w = PhysicsWorld::new(PhysicsConfig::default());
-    w.add_sdf_collider(
-        SdfCollider::new_static(Box::new(field), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
-            .expect("a field without walls or with positive clearance"),
-    )
-    .expect("no body reads a walled collider beyond its clearance");
+    let mut c =
+        SdfCollider::new_static(Box::new(plain()), v(100.0, 100.0, 100.0), QuatFix::IDENTITY)
+            .expect("the plain wrapper has no walls");
+    c.field = Box::new(field);
+    w.add_sdf_collider(c)
+        .expect("a world without bodies refuses no collider");
     w
 }
 

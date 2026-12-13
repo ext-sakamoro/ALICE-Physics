@@ -1683,13 +1683,13 @@ mod world {
             .expect("participant index in range")
     }
 
-    pub fn try_step(world: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepError> {
-        world.try_step(dt)
+    pub fn step(world: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepError> {
+        world.step(dt)
     }
 
     #[cfg(feature = "parallel")]
-    pub fn try_step_parallel(world: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepError> {
-        world.try_step_parallel(dt)
+    pub fn step_parallel(world: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepError> {
+        world.step_parallel(dt)
     }
 
     pub fn fault(world: &PhysicsWorld) -> Option<WorldFault> {
@@ -1805,8 +1805,8 @@ fn substeps_call_participants_in_registration_order() {
     let mut w = scene();
     world::add_participant(&mut w, Box::new(Tether::new(7, 1).logging(&log))).expect("register");
     world::add_participant(&mut w, Box::new(Tether::new(3, 2).logging(&log))).expect("register");
-    world::try_step(&mut w, dt()).expect("step");
-    world::try_step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
     let expected: Vec<(u32, usize)> = (0..2)
         .flat_map(|_| (0..4).flat_map(|s| [(7, s), (3, s)]))
         .collect();
@@ -1831,7 +1831,7 @@ fn failing_participant_leaves_itself_and_the_world_unchanged() {
         fault: ParticipantFault::OutOfRange,
     };
     assert_eq!(
-        world::try_step(&mut w, dt()),
+        world::step(&mut w, dt()),
         Err(StepError::FaultRaised(expected))
     );
     reference.step(dt());
@@ -1860,7 +1860,7 @@ fn failing_participant_leaves_itself_and_the_world_unchanged() {
 fn snapshot_restore_is_bit_identical_with_participants() {
     let mut a = with_tethers(scene());
     for _ in 0..30 {
-        world::try_step(&mut a, dt()).expect("step");
+        world::step(&mut a, dt()).expect("step");
     }
     let blob = a.snapshot_world();
     let mut b = with_tethers(scene());
@@ -1871,8 +1871,8 @@ fn snapshot_restore_is_bit_identical_with_participants() {
         "restore did not reproduce the blob"
     );
     for _ in 0..60 {
-        world::try_step(&mut a, dt()).expect("step");
-        world::try_step(&mut b, dt()).expect("step");
+        world::step(&mut a, dt()).expect("step");
+        world::step(&mut b, dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     for i in 0..2 {
@@ -1891,7 +1891,7 @@ fn snapshot_restore_is_bit_identical_with_participants() {
 fn snapshot_restore_is_bit_identical_with_participants_in_parallel() {
     let mut a = with_tethers(scene());
     for _ in 0..30 {
-        world::try_step_parallel(&mut a, dt()).expect("step");
+        world::step_parallel(&mut a, dt()).expect("step");
     }
     let blob = a.snapshot_world();
     let mut b = with_tethers(scene());
@@ -1899,9 +1899,9 @@ fn snapshot_restore_is_bit_identical_with_participants_in_parallel() {
     let mut serial = with_tethers(scene());
     serial.restore_world(&blob).expect("restore");
     for _ in 0..60 {
-        world::try_step_parallel(&mut a, dt()).expect("step");
-        world::try_step_parallel(&mut b, dt()).expect("step");
-        world::try_step(&mut serial, dt()).expect("step");
+        world::step_parallel(&mut a, dt()).expect("step");
+        world::step_parallel(&mut b, dt()).expect("step");
+        world::step(&mut serial, dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     assert_eq!(
@@ -1931,7 +1931,7 @@ fn restore_rejects(
 #[test]
 fn restore_with_another_participant_count_is_refused() {
     let mut src = with_tethers(scene());
-    world::try_step(&mut src, dt()).expect("step");
+    world::step(&mut src, dt()).expect("step");
     let blob = src.snapshot_world();
     let mut target = scene();
     world::add_participant(&mut target, Box::new(Tether::new(0, 1))).expect("register");
@@ -1949,7 +1949,7 @@ fn restore_with_another_participant_count_is_refused() {
 #[test]
 fn restore_with_another_participant_kind_is_refused() {
     let mut src = with_tethers(scene());
-    world::try_step(&mut src, dt()).expect("step");
+    world::step(&mut src, dt()).expect("step");
     let blob = src.snapshot_world();
     let mut target = scene();
     let third = ParticipantKind::new(3);
@@ -1971,7 +1971,7 @@ fn restore_with_another_participant_kind_is_refused() {
 #[test]
 fn restore_with_another_participant_order_is_refused() {
     let mut src = with_tethers(scene());
-    world::try_step(&mut src, dt()).expect("step");
+    world::step(&mut src, dt()).expect("step");
     let blob = src.snapshot_world();
     let mut target = scene();
     world::add_participant(
@@ -2017,7 +2017,7 @@ fn restore_refused_by_the_second_participant_leaves_the_first_unchanged() {
         }
     }
     let mut src = with_tethers(scene());
-    world::try_step(&mut src, dt()).expect("step");
+    world::step(&mut src, dt()).expect("step");
     let blob = src.snapshot_world();
     let mut target = scene();
     world::add_participant(&mut target, Box::new(Tether::new(0, 1))).expect("register");
@@ -2039,16 +2039,13 @@ fn a_recorded_fault_refuses_the_next_step_and_observations_are_undecided() {
     let mut w = scene();
     world::add_participant(&mut w, Box::new(Tether::new(0, 1).failing_on(1))).expect("register");
     assert!(matches!(
-        world::try_step(&mut w, dt()),
+        world::step(&mut w, dt()),
         Err(StepError::FaultRaised(_))
     ));
     let fault = world::fault(&w).expect("fault recorded");
 
     let before = w.snapshot_world();
-    assert_eq!(
-        world::try_step(&mut w, dt()),
-        Err(StepError::Faulted(fault))
-    );
+    assert_eq!(world::step(&mut w, dt()), Err(StepError::Faulted(fault)));
     assert_eq!(
         w.snapshot_world(),
         before,
@@ -2073,7 +2070,7 @@ fn a_recorded_fault_refuses_the_next_step_and_observations_are_undecided() {
     // the step runs again (it is not refused); the participant is unchanged
     // by its failure, so it fails again and the observation is undecided
     assert!(!matches!(
-        world::try_step(&mut w, dt()),
+        world::step(&mut w, dt()),
         Err(StepError::Faulted(_))
     ));
     assert_eq!(
@@ -2166,7 +2163,7 @@ fn substeps_call_participants_in_port_order() {
         .with_ports(&[Port::writes(PORT_A)]);
     world::add_participant(&mut w, Box::new(reader)).expect("register");
     world::add_participant(&mut w, Box::new(writer)).expect("register");
-    world::try_step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
     let expected: Vec<(u32, usize)> = (0..4).flat_map(|s| [(3, s), (7, s)]).collect();
     assert_eq!(*log.lock().expect("log"), expected);
 }
@@ -2221,7 +2218,7 @@ fn a_force_wakes_a_parked_body() {
         force: Vec3Fix::from_int(1000, 0, 0),
     };
     world::add_participant(&mut w, Box::new(push)).expect("register");
-    world::try_step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
     assert!(!w.is_sleeping(0), "the body stayed parked");
     assert!(
         w.bodies[0].velocity.x > Fix128::ZERO,
@@ -2241,7 +2238,7 @@ fn a_force_below_the_sleep_threshold_wakes_a_parked_body() {
         force: Vec3Fix::new(tiny, Fix128::ZERO, Fix128::ZERO),
     };
     world::add_participant(&mut w, Box::new(push)).expect("register");
-    world::try_step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
     assert!(!w.is_sleeping(0), "a non-zero change left the body asleep");
 }
 
@@ -2257,7 +2254,7 @@ fn a_force_whose_change_rounds_to_zero_leaves_a_parked_body_parked() {
     };
     world::add_participant(&mut w, Box::new(push)).expect("register");
     for _ in 0..10 {
-        world::try_step(&mut w, dt()).expect("step");
+        world::step(&mut w, dt()).expect("step");
     }
     assert!(w.is_sleeping(0), "a zero change woke the body");
     assert_eq!(motion(&w), before, "the force moved a parked body");
@@ -2294,7 +2291,7 @@ fn a_force_exactly_at_the_sleep_threshold_wakes_a_parked_body() {
         force: Vec3Fix::from_int(2, 0, 0),
     };
     world::add_participant(&mut w, Box::new(push)).expect("register");
-    world::try_step(&mut w, Fix128::from_ratio(1, 64)).expect("step");
+    world::step(&mut w, Fix128::from_ratio(1, 64)).expect("step");
     assert!(!w.is_sleeping(0), "the body stayed parked");
     assert!(
         w.bodies[0].velocity.x > Fix128::ZERO,
@@ -2313,7 +2310,7 @@ fn a_force_just_above_the_wake_threshold_wakes_a_parked_body() {
         force: Vec3Fix::new(f, Fix128::ZERO, Fix128::ZERO),
     };
     world::add_participant(&mut w, Box::new(push)).expect("register");
-    world::try_step(&mut w, Fix128::from_ratio(1, 64)).expect("step");
+    world::step(&mut w, Fix128::from_ratio(1, 64)).expect("step");
     assert!(!w.is_sleeping(0), "the body stayed parked");
     assert!(
         w.bodies[0].velocity.x > Fix128::ZERO,
@@ -2346,7 +2343,7 @@ fn fields_are_committed_once_per_substep_in_the_world() {
     )
     .expect("register");
     world::add_participant(&mut w, Box::new(Writer::new(TEMP, one_value))).expect("register");
-    world::try_step(&mut w, dt()).expect("step");
+    world::step(&mut w, dt()).expect("step");
     let seen: Vec<Fix128> = log.lock().expect("log").iter().map(|v| v[0]).collect();
     assert_eq!(seen, (0..4).map(Fix128::from_int).collect::<Vec<_>>());
     assert_eq!(
@@ -2376,7 +2373,7 @@ fn snapshot_carries_field_values_once() {
     world::add_participant(&mut a, Box::new(Writer::new(HEAT, seven))).expect("register");
     let mut b = build(4);
     world::add_participant(&mut b, Box::new(Writer::new(HEAT, seven))).expect("register");
-    world::try_step(&mut a, dt()).expect("step");
+    world::step(&mut a, dt()).expect("step");
     let blob = a.snapshot_world();
     b.restore_world(&blob).expect("restore");
     assert_eq!(world::fields(&b), world::fields(&a));
@@ -2408,11 +2405,11 @@ fn zero_participants_match_the_existing_step_and_golden() {
     let mut b = scene();
     for _ in 0..120 {
         a.step(dt());
-        world::try_step(&mut b, dt()).expect("step");
+        world::step(&mut b, dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
 
-    // determinism_golden::determinism_cascade, with try_step
+    // determinism_golden::determinism_cascade, with step
     let config = PhysicsConfig {
         substeps: 4,
         iterations: 8,
@@ -2432,7 +2429,7 @@ fn zero_participants_match_the_existing_step_and_golden() {
         );
     }
     for _ in 0..200 {
-        world::try_step(&mut w, dt()).expect("step");
+        world::step(&mut w, dt()).expect("step");
     }
     assert_eq!(cascade_hash(&w), GOLDEN_CASCADE);
 }

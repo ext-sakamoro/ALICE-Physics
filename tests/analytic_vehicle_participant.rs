@@ -228,7 +228,7 @@ fn suspension_rests_with_zero_frame_end_velocity() {
         let mut max_dy = 0.0_f64;
         for frame in 0..900 {
             let before = f64_of(world.bodies[0].position.y);
-            world.try_step(dt60()).expect("step");
+            world.step(dt60()).expect("step");
             if frame >= 840 {
                 max_dy = max_dy.max((f64_of(world.bodies[0].position.y) - before).abs());
             }
@@ -291,7 +291,7 @@ fn coast(substeps: usize) -> f64 {
         .add_participant(Box::new(VehicleParticipant::new(vehicle, chassis)))
         .expect("register");
     for _ in 0..600 {
-        world.try_step(dt60()).expect("step");
+        world.step(dt60()).expect("step");
     }
     let want = 30.0 / (1.0 + 0.4 / 1000.0 * 30.0 * 10.0);
     (f64_of(world.bodies[chassis].velocity.z) - want).abs()
@@ -323,7 +323,7 @@ fn drag_follows_the_closed_form_to_first_order_in_the_substep() {
 fn throttle_drive_follows_the_tanh_closed_form() {
     let mut world = car(SolverBackend::Xpbd);
     for _ in 0..120 {
-        world.try_step(dt60()).expect("settle");
+        world.step(dt60()).expect("settle");
     }
     let config = VehicleConfig::default();
     let throttle = 0.5;
@@ -338,7 +338,7 @@ fn throttle_drive_follows_the_tanh_closed_form() {
     let mut stepped = 0;
     for (frames, t) in [(120, 2.0), (240, 4.0), (360, 6.0)] {
         while stepped < frames {
-            world.try_step(dt60()).expect("drive");
+            world.step(dt60()).expect("drive");
             stepped += 1;
         }
         let want = v_star * (t * (f * c).sqrt() / m).tanh();
@@ -382,7 +382,7 @@ fn actions_are_world_state_replay_and_fork() {
         if frame == 75 {
             fork = Some(a.snapshot_world());
         }
-        a.try_step(dt60()).expect("step");
+        a.step(dt60()).expect("step");
     }
     let mut r = car(SolverBackend::Xpbd);
     r.restore_world(&initial).expect("restore");
@@ -390,7 +390,7 @@ fn actions_are_world_state_replay_and_fork() {
         if let Some((t, b, s)) = script(frame) {
             act(&mut r, t, b, s);
         }
-        r.try_step(dt60()).expect("step");
+        r.step(dt60()).expect("step");
     }
     assert_eq!(r.snapshot_world(), a.snapshot_world(), "replay");
 
@@ -404,8 +404,8 @@ fn actions_are_world_state_replay_and_fork() {
         Some(&[fx(0.0), fx(0.3), fx(-0.2)][..])
     );
     for _ in 0..40 {
-        x.try_step(dt60()).expect("step");
-        y.try_step(dt60()).expect("step");
+        x.step(dt60()).expect("step");
+        y.step(dt60()).expect("step");
     }
     assert_eq!(x.snapshot_world(), y.snapshot_world(), "fork");
 }
@@ -420,13 +420,13 @@ fn an_action_is_held_for_the_whole_next_frame() {
     let mut a = car(SolverBackend::Xpbd);
     let mut b = car(SolverBackend::Xpbd);
     for _ in 0..120 {
-        a.try_step(dt60()).expect("settle");
-        b.try_step(dt60()).expect("settle");
+        a.step(dt60()).expect("settle");
+        b.step(dt60()).expect("settle");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     act(&mut a, 1.0, 0.0, 0.0);
-    a.try_step(dt60()).expect("step");
-    b.try_step(dt60()).expect("step");
+    a.step(dt60()).expect("step");
+    b.step(dt60()).expect("step");
     let config = VehicleConfig::default();
     let f = f64_of(config.engine.max_torque) * f64_of(config.gear_ratios[0])
         / f64_of(config.wheels[0].radius);
@@ -451,11 +451,11 @@ fn an_action_is_held_for_the_whole_next_frame() {
 fn bad_inputs_are_faults_that_change_nothing() {
     for (t, b, s) in [(1.5, 0.0, 0.0), (0.0, -0.1, 0.0), (0.0, 0.0, 1.25)] {
         let mut w = car(SolverBackend::Xpbd);
-        w.try_step(dt60()).expect("first frame");
+        w.step(dt60()).expect("first frame");
         let before = w.participant_state(0);
         act(&mut w, t, b, s);
         assert_eq!(
-            w.try_step(dt60()),
+            w.step(dt60()),
             Err(StepError::FaultRaised(WorldFault::Participant {
                 index: 0,
                 kind: VEHICLE_PARTICIPANT_KIND,
@@ -478,7 +478,7 @@ fn bad_inputs_are_faults_that_change_nothing() {
         .expect("register");
         assert!(
             matches!(
-                w.try_step(dt60()),
+                w.step(dt60()),
                 Err(StepError::FaultRaised(WorldFault::Participant {
                     fault: ParticipantFault::InvalidState,
                     ..
@@ -496,7 +496,7 @@ fn bad_inputs_are_faults_that_change_nothing() {
     )))
     .expect("register");
     assert!(matches!(
-        w.try_step(dt60()),
+        w.step(dt60()),
         Err(StepError::FaultRaised(WorldFault::Participant {
             fault: ParticipantFault::InvalidState,
             ..
@@ -550,7 +550,7 @@ fn a_static_chassis_is_left_alone() {
     .expect("register");
     let before = w.participant_state(0);
     for _ in 0..10 {
-        w.try_step(dt60()).expect("step");
+        w.step(dt60()).expect("step");
     }
     assert_eq!(w.participant_state(0), before);
 }
@@ -563,7 +563,7 @@ fn snapshot_fork_and_another_vehicle_is_refused() {
     let mut a = car(SolverBackend::Xpbd);
     act(&mut a, 0.7, 0.0, 0.3);
     for _ in 0..90 {
-        a.try_step(dt60()).expect("step");
+        a.step(dt60()).expect("step");
     }
     let snap = a.snapshot_world();
     let mut b = car(SolverBackend::Xpbd);
@@ -577,8 +577,8 @@ fn snapshot_fork_and_another_vehicle_is_refused() {
         );
     }
     for _ in 0..60 {
-        a.try_step(dt60()).expect("step");
-        b.try_step(dt60()).expect("step");
+        a.step(dt60()).expect("step");
+        b.step(dt60()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     assert_eq!(a.participant_state(0), b.participant_state(0));
@@ -636,7 +636,7 @@ fn drive_digest(backend: SolverBackend) -> String {
             180 => act(&mut w, 0.0, 0.6, 0.0),
             _ => {}
         }
-        w.try_step(dt60()).expect("step");
+        w.step(dt60()).expect("step");
     }
     let mut bytes = w.snapshot_world();
     bytes.extend(w.participant_state(0).expect("state"));
@@ -685,9 +685,9 @@ fn drive_digest_is_pinned() {
     assert_eq!(tgs, DRIVE_TGS);
 }
 
-/// oracle (parallel): `try_step_parallel` gives the same blob on 1, 2 and 8
+/// oracle (parallel): `step_parallel` gives the same blob on 1, 2 and 8
 /// threads, and, without contacts (the ground is the vehicle's plane), the
-/// same chassis and payload as `try_step`.
+/// same chassis and payload as `step`.
 #[cfg(feature = "parallel")]
 #[test]
 fn parallel_agrees_with_threads_and_serial() {
@@ -700,7 +700,7 @@ fn parallel_agrees_with_threads_and_serial() {
             let mut w = car(SolverBackend::Xpbd);
             act(&mut w, 0.6, 0.0, 0.3);
             for _ in 0..120 {
-                w.try_step_parallel(dt60()).expect("step");
+                w.step_parallel(dt60()).expect("step");
             }
             w
         })
@@ -712,7 +712,7 @@ fn parallel_agrees_with_threads_and_serial() {
     let mut s = car(SolverBackend::Xpbd);
     act(&mut s, 0.6, 0.0, 0.3);
     for _ in 0..120 {
-        s.try_step(dt60()).expect("step");
+        s.step(dt60()).expect("step");
     }
     assert_eq!(s.bodies[0].position, p1.bodies[0].position);
     assert_eq!(s.bodies[0].velocity, p1.bodies[0].velocity);

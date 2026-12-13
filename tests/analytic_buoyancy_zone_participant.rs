@@ -106,7 +106,7 @@ fn float_height(density: f64, backend: SolverBackend) -> f64 {
     w.add_participant(resident(fluid(pool(), 8.0, 0.0)))
         .expect("register");
     for _ in 0..1800 {
-        w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        w.step(Fix128::from_ratio(1, 60)).expect("step");
     }
     f64_of(w.bodies[0].position.y)
 }
@@ -154,7 +154,7 @@ fn sinking_speed(linear: f64, quadratic: f64) -> f64 {
     w.add_participant(resident(fluid(pool(), linear, quadratic)))
         .expect("register");
     for _ in 0..600 {
-        w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        w.step(Fix128::from_ratio(1, 60)).expect("step");
     }
     assert_eq!(f64_of(w.bodies[0].velocity.x), 0.0);
     -f64_of(w.bodies[0].velocity.y)
@@ -198,7 +198,7 @@ fn the_displaced_volume_is_the_worlds_radius_of_each_body() {
     w.add_participant(resident(fluid(pool(), 0.0, 0.0)))
         .expect("register");
     let dt = 1.0 / 64.0;
-    w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+    w.step(Fix128::from_ratio(1, 64)).expect("step");
     for (i, r) in [0.5, 1.0, 0.75].into_iter().enumerate() {
         let want = (FOUR_PI_THIRD * r * r * r * G - G) * dt;
         let got = f64_of(w.bodies[i].velocity.y);
@@ -283,7 +283,7 @@ fn outside_the_zone_nothing_changes() {
             .expect("register");
         for _ in 0..64 {
             plain.step(Fix128::from_ratio(1, 64));
-            with.try_step(Fix128::from_ratio(1, 64)).expect("step");
+            with.step(Fix128::from_ratio(1, 64)).expect("step");
         }
         assert_eq!(plain.bodies[0].position, with.bodies[0].position);
         assert_eq!(plain.bodies[0].velocity, with.bodies[0].velocity);
@@ -320,7 +320,7 @@ fn a_resting_body_is_woken() {
     w.add_participant(resident(fluid(pool(), 0.0, 0.0)))
         .expect("register");
     for _ in 0..60 {
-        w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        w.step(Fix128::from_ratio(1, 60)).expect("step");
     }
     assert!(
         f64_of(w.bodies[0].position.y) > -4.0,
@@ -352,15 +352,15 @@ fn rewind_and_fork_are_bit_identical() {
     for backend in [SolverBackend::Xpbd, SolverBackend::Tgs] {
         let mut a = splash_scene(backend);
         for _ in 0..50 {
-            a.try_step(dt).expect("step");
+            a.step(dt).expect("step");
         }
         let snap = a.snapshot_world();
         let mut b = splash_scene(backend);
         b.restore_world(&snap).expect("restore");
         assert_eq!(b.snapshot_world(), snap);
         for _ in 0..100 {
-            a.try_step(dt).expect("step");
-            b.try_step(dt).expect("step");
+            a.step(dt).expect("step");
+            b.step(dt).expect("step");
         }
         assert_eq!(a.state_digest(), b.state_digest());
         assert_eq!(a.participant_state(0), b.participant_state(0));
@@ -368,7 +368,7 @@ fn rewind_and_fork_are_bit_identical() {
         let end = a.state_digest();
         a.restore_world(&snap).expect("rewind");
         for _ in 0..100 {
-            a.try_step(dt).expect("step");
+            a.step(dt).expect("step");
         }
         assert_eq!(a.state_digest(), end, "the rewound run ends where it did");
     }
@@ -388,7 +388,7 @@ fn the_count_is_in_the_state_digest() {
     w.add_participant(resident(fluid(pool(), 0.0, 0.0)))
         .expect("register");
     let before = w.participant_state(0);
-    w.try_step(dt).expect("step");
+    w.step(dt).expect("step");
     assert_ne!(w.participant_state(0), before);
     let p = BuoyancyZoneParticipant::new(fluid(pool(), 0.0, 0.0));
     let mut bytes = Vec::new();
@@ -404,7 +404,7 @@ fn the_count_is_in_the_state_digest() {
 #[test]
 fn a_snapshot_of_another_zone_is_refused() {
     let mut a = splash_scene(SolverBackend::Xpbd);
-    a.try_step(Fix128::from_ratio(1, 64)).expect("step");
+    a.step(Fix128::from_ratio(1, 64)).expect("step");
     let snap = a.snapshot_world();
     let mut other = world(4, SolverBackend::Xpbd);
     other
@@ -462,7 +462,7 @@ fn an_out_of_range_force_is_a_fault_that_changes_nothing() {
     let mut plain = build(false);
     let before = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 64);
-    assert!(w.try_step(dt).is_err(), "the step must report the fault");
+    assert!(w.step(dt).is_err(), "the step must report the fault");
     plain.step(dt);
     assert_eq!(
         w.fault(),
@@ -552,7 +552,7 @@ fn an_out_of_range_fraction_is_a_fault() {
     );
     w.add_participant(resident(fluid(pool(), 0.0, 0.0)))
         .expect("register");
-    assert!(w.try_step(Fix128::from_ratio(1, 64)).is_err());
+    assert!(w.step(Fix128::from_ratio(1, 64)).is_err());
     assert_eq!(
         w.fault(),
         Some(WorldFault::Participant {
@@ -620,7 +620,7 @@ fn the_law_identifier_names_the_resident() {
 fn splash_digest(backend: SolverBackend) -> String {
     let mut w = splash_scene(backend);
     for _ in 0..256 {
-        w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        w.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let mut bytes = w.snapshot_world();
     bytes.extend(w.participant_state(0).expect("state"));
@@ -663,8 +663,8 @@ fn splash_scene_digest_is_pinned() {
     assert_eq!(tgs, SPLASH_TGS);
 }
 
-/// oracle (parallel): `try_step_parallel` gives the same blob on 1, 2 and 8
-/// threads and, without contacts, the same bodies and payload as `try_step`.
+/// oracle (parallel): `step_parallel` gives the same blob on 1, 2 and 8
+/// threads and, without contacts, the same bodies and payload as `step`.
 #[cfg(feature = "parallel")]
 #[test]
 fn parallel_steps_agree_with_each_other_and_with_the_serial_path() {
@@ -676,8 +676,7 @@ fn parallel_steps_agree_with_each_other_and_with_the_serial_path() {
         pool.install(|| {
             let mut w = splash_scene(SolverBackend::Xpbd);
             for _ in 0..120 {
-                w.try_step_parallel(Fix128::from_ratio(1, 64))
-                    .expect("step");
+                w.step_parallel(Fix128::from_ratio(1, 64)).expect("step");
             }
             w
         })
@@ -688,7 +687,7 @@ fn parallel_steps_agree_with_each_other_and_with_the_serial_path() {
     }
     let mut s = splash_scene(SolverBackend::Xpbd);
     for _ in 0..120 {
-        s.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        s.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     for k in 0..2 {
         assert_eq!(s.bodies[k].position, p1.bodies[k].position, "body {k}");

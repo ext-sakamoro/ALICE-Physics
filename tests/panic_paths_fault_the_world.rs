@@ -3,7 +3,7 @@
 //! (a C entry other than the single step), and the GPU bridge paths (a bridge whose upload panics).
 //! After the panic is caught, the world reports a fault, the next step is refused and changes nothing.
 //!
-//! oracle: the documented fault contract of `PhysicsWorld::try_step` (a faulted world is not touched),
+//! oracle: the documented fault contract of `PhysicsWorld::step` (a faulted world is not touched),
 //! applied to a panic that does not come from a participant.
 
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
@@ -48,7 +48,7 @@ fn refuses_further_steps(w: &mut PhysicsWorld, what: &str) {
     let before = positions(w);
     assert!(
         matches!(
-            catch_unwind(AssertUnwindSafe(|| w.try_step(dt()))),
+            catch_unwind(AssertUnwindSafe(|| w.step(dt()))),
             Ok(Err(StepError::Faulted(_)))
         ),
         "{what}: the next step is refused (not run into the same panic)"
@@ -63,7 +63,7 @@ fn refuses_further_steps(w: &mut PhysicsWorld, what: &str) {
 #[test]
 fn a_panic_in_the_rigid_step_faults_the_world() {
     let mut w = world_over_a_panicking_floor();
-    let caught = catch_unwind(AssertUnwindSafe(|| w.try_step(dt())));
+    let caught = catch_unwind(AssertUnwindSafe(|| w.step(dt())));
     assert!(
         !matches!(caught, Ok(Ok(()))),
         "the collider panicked inside the step; the step did not report success"

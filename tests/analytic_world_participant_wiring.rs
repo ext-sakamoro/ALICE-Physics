@@ -311,7 +311,7 @@ fn assert_closed_form(w: &PhysicsWorld, path: &str) {
 fn a_constant_force_follows_the_semi_implicit_euler_closed_form() {
     let mut w = free_body_world(SolverBackend::Xpbd);
     for _ in 0..FRAMES {
-        w.try_step(dyadic_dt()).expect("step");
+        w.step(dyadic_dt()).expect("step");
     }
     assert_closed_form(&w, "xpbd");
     // the closed form is the continuous one plus a·t·h/2
@@ -331,7 +331,7 @@ fn the_step_wrapper_gives_the_checked_step() {
     let mut b = free_body_world(SolverBackend::Xpbd);
     for _ in 0..FRAMES {
         a.step(dyadic_dt());
-        b.try_step(dyadic_dt()).expect("step");
+        b.step(dyadic_dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
 }
@@ -340,7 +340,7 @@ fn the_step_wrapper_gives_the_checked_step() {
 fn tgs_with_a_participant_follows_the_same_closed_form() {
     let mut w = free_body_world(SolverBackend::Tgs);
     for _ in 0..FRAMES {
-        w.try_step(dyadic_dt()).expect("step");
+        w.step(dyadic_dt()).expect("step");
     }
     assert_closed_form(&w, "tgs");
 }
@@ -350,7 +350,7 @@ fn tgs_with_a_participant_follows_the_same_closed_form() {
 fn the_parallel_path_follows_the_same_closed_form() {
     let mut w = free_body_world(SolverBackend::Xpbd);
     for _ in 0..FRAMES {
-        w.try_step_parallel(dyadic_dt()).expect("step");
+        w.step_parallel(dyadic_dt()).expect("step");
     }
     assert_closed_form(&w, "parallel");
 }
@@ -416,7 +416,7 @@ fn every_path_hands_participants_the_width_its_solve_uses() {
         let push = Push::new(0, Vec3Fix::ZERO);
         let seen = Arc::clone(&push.seen_h);
         w.add_participant(Box::new(push)).expect("register");
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         assert_eq!(
             *seen.lock().expect("lock"),
             vec![expected; 3],
@@ -447,11 +447,11 @@ fn a_fixed_step_rule_is_checked_against_the_tgs_width() {
         w
     };
     let mut accepted = build(tgs);
-    assert_eq!(accepted.try_step(dt), Ok(()));
+    assert_eq!(accepted.step(dt), Ok(()));
     let mut refused = build(divided);
     let before = refused.snapshot_world();
     assert!(matches!(
-        refused.try_step(dt),
+        refused.step(dt),
         Err(StepError::Rule { index: 0, .. })
     ));
     assert_eq!(refused.snapshot_world(), before);
@@ -506,12 +506,10 @@ fn a_tgs_configured_world_checks_the_width_the_path_hands_out(
 #[cfg(feature = "parallel")]
 #[test]
 fn a_tgs_configured_world_on_the_parallel_path_checks_the_width_it_hands_out() {
-    a_tgs_configured_world_checks_the_width_the_path_hands_out(|w, dt| {
-        match w.try_step_parallel(dt) {
-            Ok(()) => Some(true),
-            Err(StepError::Rule { index: 0, .. }) => Some(false),
-            other => panic!("unexpected {other:?}"),
-        }
+    a_tgs_configured_world_checks_the_width_the_path_hands_out(|w, dt| match w.step_parallel(dt) {
+        Ok(()) => Some(true),
+        Err(StepError::Rule { index: 0, .. }) => Some(false),
+        other => panic!("unexpected {other:?}"),
     });
 }
 
@@ -555,7 +553,7 @@ fn zero_participants_are_the_unchecked_step_byte_for_byte() {
         let mut b = stacked(backend);
         for _ in 0..90 {
             a.step(Fix128::from_ratio(1, 60));
-            b.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            b.step(Fix128::from_ratio(1, 60)).expect("step");
         }
         assert_eq!(a.snapshot_world(), b.snapshot_world(), "{backend:?}");
         assert_eq!(b.fault(), None);
@@ -719,7 +717,7 @@ fn a_sleeping_body_wakes_on_any_non_zero_applied_change() {
             Vec3Fix::new(Fix128::from_raw(0, 1), Fix128::ZERO, Fix128::ZERO),
         )))
         .expect("register");
-        zero.try_step(dyadic_dt()).expect("step");
+        zero.step(dyadic_dt()).expect("step");
         assert!(
             zero.is_sleeping(0),
             "skip {skip}: a zero change woke the body"
@@ -732,7 +730,7 @@ fn a_sleeping_body_wakes_on_any_non_zero_applied_change() {
             let mut w = build();
             w.add_participant(Box::new(Push::new(0, force)))
                 .expect("register");
-            w.try_step(dyadic_dt()).expect("step");
+            w.step(dyadic_dt()).expect("step");
             assert!(!w.is_sleeping(0), "skip {skip}: {force:?} did not wake");
         }
         // The woken body was integrated (XPBD derives the velocity again from
@@ -740,7 +738,7 @@ fn a_sleeping_body_wakes_on_any_non_zero_applied_change() {
         let mut w = build();
         w.add_participant(Box::new(Push::new(0, Vec3Fix::from_int(2, 0, 0))))
             .expect("register");
-        w.try_step(dyadic_dt()).expect("step");
+        w.step(dyadic_dt()).expect("step");
         assert!(w.bodies[0].velocity.x > Fix128::ZERO, "skip {skip}");
     }
 }
@@ -760,7 +758,7 @@ fn a_woken_parked_body_moves_as_without_the_sleep_skip() {
         assert!(w.is_sleeping(0), "fixture: the body must be asleep");
         w.add_participant(Box::new(Push::new(0, Vec3Fix::from_int(1000, 0, 0))))
             .expect("register");
-        w.try_step(dyadic_dt()).expect("step");
+        w.step(dyadic_dt()).expect("step");
         w
     };
     let parked = build(true);
@@ -790,7 +788,7 @@ fn the_first_fault_is_kept() {
         kind: KIND_PUSH,
         fault: ParticipantFault::InvalidState,
     };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(first)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(first)));
     assert_eq!(w.fault(), Some(first));
 }
 
@@ -815,12 +813,12 @@ fn an_overflowing_force_is_a_fault_and_leaves_the_body_alone() {
     .expect("register");
     let mut reference = build();
     let fault = WorldFault::ForceOutOfRange { body: 0 };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
     reference.step(dyadic_dt());
     assert_eq!(w.bodies[0].position, reference.bodies[0].position);
     assert_eq!(w.bodies[0].velocity, reference.bodies[0].velocity);
     assert_eq!(w.fault(), Some(fault));
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::Faulted(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::Faulted(fault)));
 }
 
 /// The scene of `tests/wm01_overflow_is_not_silent.rs` (`g = -2³⁰`,
@@ -845,7 +843,7 @@ fn the_overflow_flag_going_up_is_a_rigid_overflow_fault() {
         .expect("register");
     assert!(!w.overflow_detected());
     assert_eq!(
-        w.try_step(washing_dt()),
+        w.step(washing_dt()),
         Err(StepError::FaultRaised(WorldFault::RigidOverflow))
     );
     assert!(w.overflow_detected());
@@ -862,7 +860,7 @@ fn a_flag_already_up_and_a_world_without_participants_record_no_fault() {
     assert_eq!(w.fault(), None, "a world without participants");
     w.add_participant(Box::new(Push::new(0, Vec3Fix::ZERO)))
         .expect("register");
-    assert_eq!(w.try_step(washing_dt()), Ok(()));
+    assert_eq!(w.step(washing_dt()), Ok(()));
     assert_eq!(w.fault(), None);
     assert_eq!(
         w.observe_body_checked(0),
@@ -889,7 +887,7 @@ fn a_sum_field_out_of_range_is_a_field_fault() {
         field: heat,
         index: 1,
     };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
 }
 
 /// Every fault code survives a snapshot: the restored world is faulted the
@@ -953,7 +951,7 @@ fn every_fault_kind_round_trips_through_the_snapshot() {
         } else {
             dyadic_dt()
         };
-        assert!(matches!(w.try_step(dt), Err(StepError::FaultRaised(_))));
+        assert!(matches!(w.step(dt), Err(StepError::FaultRaised(_))));
         let fault = w.fault().expect("faulted");
         let blob = w.snapshot_world();
         let mut restored = build();
@@ -1006,8 +1004,8 @@ fn an_unknown_fault_code_is_refused() {
 fn a_non_positive_dt_changes_nothing() {
     let mut w = free_body_world(SolverBackend::Xpbd);
     let before = w.snapshot_world();
-    assert_eq!(w.try_step(Fix128::ZERO), Ok(()));
-    assert_eq!(w.try_step(-dyadic_dt()), Ok(()));
+    assert_eq!(w.step(Fix128::ZERO), Ok(()));
+    assert_eq!(w.step(-dyadic_dt()), Ok(()));
     assert_eq!(w.snapshot_world(), before);
 }
 
@@ -1019,7 +1017,7 @@ fn zero_substeps_are_refused_with_participants() {
     w.config.substeps = 0;
     let before = w.snapshot_world();
     assert_eq!(
-        w.try_step(dyadic_dt()),
+        w.step(dyadic_dt()),
         Err(StepError::Rule {
             index: 0,
             error: RegisterError::NonPositiveStep
@@ -1043,7 +1041,7 @@ fn fixed_step_rules_are_checked_at_registration_and_at_every_step() {
     assert_eq!(w.add_participant(Box::new(third)), Ok(1));
     let before = w.snapshot_world();
     assert!(matches!(
-        w.try_step(dyadic_dt()),
+        w.step(dyadic_dt()),
         Err(StepError::Rule {
             index: 1,
             error: RegisterError::StepRuleMismatch { .. }
@@ -1061,7 +1059,7 @@ fn bodies_added_after_registration() {
         Vec3Fix::from_int(5, 0, 0),
         Fix128::ONE,
     ));
-    w.try_step(dyadic_dt()).expect("step");
+    w.step(dyadic_dt()).expect("step");
     assert_eq!(w.bodies[1].velocity, Vec3Fix::ZERO);
 
     let mut w = free_body_world(SolverBackend::Xpbd);
@@ -1074,7 +1072,7 @@ fn bodies_added_after_registration() {
     ));
     let before = w.snapshot_world();
     assert_eq!(
-        w.try_step(dyadic_dt()),
+        w.step(dyadic_dt()),
         Err(StepError::BodyCount {
             field: heat,
             samples: 1,
@@ -1134,7 +1132,7 @@ fn reset_world_drops_participants_fault_and_fields() {
         FieldMode::Sum,
     )
     .expect("declare");
-    assert!(w.try_step(washing_dt()).is_err());
+    assert!(w.step(washing_dt()).is_err());
     w.reset_world();
     assert_eq!(w.participant_count(), 0);
     assert_eq!(w.fault(), None);
@@ -1212,7 +1210,7 @@ fn a_torque_changes_the_angular_velocity_by_inv_inertia_tau_h() {
     w.add_participant(Box::new(Twist::new(Vec3Fix::from_int(3, 0, 0))))
         .expect("register");
     let h = Fix128::from_ratio(1, 64);
-    w.try_step(h).expect("step");
+    w.step(h).expect("step");
     let expected = Fix128::from_int(3) * inv_i * h;
     let got = w.bodies[0].angular_velocity.x;
     let rel = ((got - expected).to_f64() / expected.to_f64()).abs();
@@ -1282,7 +1280,7 @@ fn a_torque_on_a_rotated_anisotropic_body_follows_r_diag_rt() {
     w.add_participant(Box::new(Twist::new(Vec3Fix::from_int(3, -1, 2))))
         .expect("register");
     let hd = 16384_i64;
-    w.try_step(Fix128::from_ratio(1, hd)).expect("step");
+    w.step(Fix128::from_ratio(1, hd)).expect("step");
 
     let tau = [3.0_f64, -1.0, 2.0];
     let inv = [1.0_f64, 2.0, 4.0];
@@ -1339,7 +1337,7 @@ fn an_out_of_range_inv_inertia_torque_is_a_fault_and_leaves_the_body_alone() {
     .expect("register");
     let mut reference = build();
     let fault = WorldFault::ForceOutOfRange { body: 0 };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
     reference.step(dyadic_dt());
     assert_eq!(
         w.bodies[0].angular_velocity,
@@ -1381,7 +1379,7 @@ fn an_out_of_range_inv_inertia_torque_wakes_a_parked_body_and_is_a_fault() {
     ))))
     .expect("register");
     let fault = WorldFault::ForceOutOfRange { body: 0 };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
     assert!(
         !w.is_sleeping(0),
         "an unrepresentable change wakes the body"
@@ -1399,7 +1397,7 @@ fn an_out_of_range_force_wakes_a_parked_body_and_is_a_fault() {
     )))
     .expect("register");
     let fault = WorldFault::ForceOutOfRange { body: 0 };
-    assert_eq!(w.try_step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
+    assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
     assert!(
         !w.is_sleeping(0),
         "an unrepresentable change wakes the body"
@@ -1437,7 +1435,7 @@ fn a_torque_with_a_negative_component_near_the_range_edge_is_applied() {
     w.add_participant(Box::new(Twist::new(edge_torque())))
         .expect("register");
     // h = 1/256 with substeps 1
-    let r = w.try_step(Fix128::from_ratio(1, 256));
+    let r = w.step(Fix128::from_ratio(1, 256));
     assert_ne!(
         r,
         Err(StepError::FaultRaised(WorldFault::ForceOutOfRange {
@@ -1477,7 +1475,7 @@ fn a_change_near_the_range_edge_wakes_a_parked_body_whatever_the_threshold() {
     let before = w.bodies[0].angular_velocity;
     w.add_participant(Box::new(Twist::new(edge_torque())))
         .expect("register");
-    let _ = w.try_step(Fix128::from_ratio(1, 256));
+    let _ = w.step(Fix128::from_ratio(1, 256));
     assert_ne!(w.fault(), Some(WorldFault::ForceOutOfRange { body: 0 }));
     assert!(!w.is_sleeping(0), "a non-zero change left the body asleep");
     assert_ne!(w.bodies[0].angular_velocity, before);
@@ -1546,7 +1544,7 @@ fn frame(w: &mut PhysicsWorld, path: Path, checked: bool, dt: Fix128) {
     match path {
         Path::Step => {
             if checked {
-                w.try_step(dt).expect("step");
+                w.step(dt).expect("step");
             } else {
                 w.step(dt);
             }
@@ -1554,7 +1552,7 @@ fn frame(w: &mut PhysicsWorld, path: Path, checked: bool, dt: Fix128) {
         #[cfg(feature = "parallel")]
         Path::Parallel => {
             if checked {
-                w.try_step_parallel(dt).expect("step");
+                w.step_parallel(dt).expect("step");
             } else {
                 w.step_parallel(dt);
             }
@@ -1643,7 +1641,7 @@ fn a_restore_refused_on_the_fields_leaves_the_participant_state_unchanged() {
     };
     let mut source = build(true);
     for _ in 0..3 {
-        source.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        source.step(Fix128::from_ratio(1, 60)).expect("step");
     }
     let blob = source.snapshot_world();
     let mut target = build(false);

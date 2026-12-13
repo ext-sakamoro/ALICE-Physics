@@ -612,19 +612,19 @@ fn the_film_steps_and_rewinds_inside_a_world() {
     let dt = Fix128::from_ratio(1, 60);
     let mut straight = make();
     for _ in 0..128 {
-        straight.try_step(dt).expect("step");
+        straight.step(dt).expect("step");
     }
     let mut rewound = make();
     for _ in 0..64 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     let snap = rewound.snapshot_world();
     for _ in 0..10 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     rewound.restore_world(&snap).expect("restore");
     for _ in 0..64 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     assert_eq!(rewound.snapshot_world(), straight.snapshot_world());
     let state = straight.participant_state(0).expect("state");

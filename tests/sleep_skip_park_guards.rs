@@ -318,7 +318,7 @@ fn a_distance_constraint_past_the_world_is_passed_over_by_the_parking_check() {
         cached_lambda: Fix128::ZERO,
     });
     let start = w.bodies[3].position;
-    let caught = catch_unwind(AssertUnwindSafe(|| w.try_step(dt())));
+    let caught = catch_unwind(AssertUnwindSafe(|| w.step(dt())));
     assert!(
         !matches!(caught, Ok(Ok(()))),
         "the dangling constraint is reached in the step"

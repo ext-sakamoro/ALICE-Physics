@@ -1,5 +1,5 @@
 //! Mutual gravity among a world's bodies as a participant: two bodies on a
-//! circular orbit, attracted inside every substep of `try_step`.
+//! circular orbit, attracted inside every substep of `step`.
 //!
 //! The pair starts at separation 1 with `G = 1`, masses 1/2 and speeds 1/2,
 //! a circular orbit of period `2π`. The world integrates the attraction
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dt = Fix128::TWO_PI / Fix128::from_int(frames);
     let (mut rmin, mut rmax) = (f64::MAX, 0.0_f64);
     for _ in 0..frames {
-        world.try_step(dt).map_err(|e| format!("step: {e:?}"))?;
+        world.step(dt).map_err(|e| format!("step: {e:?}"))?;
         let d = world.bodies[0].position - world.bodies[1].position;
         let r = d.length().to_f64();
         rmin = rmin.min(r);
