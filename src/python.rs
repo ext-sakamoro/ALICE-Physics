@@ -900,8 +900,9 @@ impl PyPhysicsWorld {
     // direction, `max_t <= 0` or a negative radius, as the Rust API) is
     // `None`. A non-finite value raises `ValueError`, an `exclude_body`
     // that is not a body raises `IndexError`, and a query the world refuses
-    // for a walled SDF collider (`WalledQueryRefusal`) raises `ValueError`
-    // with the refusal's text.
+    // for a walled SDF collider raises `WalledFieldRefused` (a subclass of
+    // `PhysicsQueryError`, itself a `ValueError`) with the refusal's text and
+    // its fields as attributes.
     // ------------------------------------------------------------------
 
     /// The nearest hit of a ray with the world's geometry.
@@ -916,7 +917,7 @@ impl PyPhysicsWorld {
         let f = self.query_filter(exclude_body)?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
         let hit = binding_api::cast_ray(&self.inner, v3(origin)?, v3(direction)?, m, &f)
-            .map_err(walled_error)?;
+            .map_err(|e| walled_error(&self.inner, &e, 0.0))?;
         Ok(hit.map(py_hit))
     }
 
@@ -935,7 +936,7 @@ impl PyPhysicsWorld {
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
         let hit = binding_api::cast_sphere(&self.inner, v3(center)?, r, v3(direction)?, m, &f)
-            .map_err(walled_error)?;
+            .map_err(|e| walled_error(&self.inner, &e, radius))?;
         Ok(hit.map(py_hit))
     }
 
@@ -955,7 +956,7 @@ impl PyPhysicsWorld {
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
         let hit = binding_api::cast_capsule(&self.inner, v3(a)?, v3(b)?, r, v3(direction)?, m, &f)
-            .map_err(walled_error)?;
+            .map_err(|e| walled_error(&self.inner, &e, radius))?;
         Ok(hit.map(py_hit))
     }
 
@@ -971,7 +972,7 @@ impl PyPhysicsWorld {
         let f = self.query_filter(exclude_body)?;
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         Ok(binding_api::overlap_sphere(&self.inner, v3(center)?, r, &f)
-            .map_err(walled_error)?
+            .map_err(|e| walled_error(&self.inner, &e, radius))?
             .into_iter()
             .map(|(kind, index)| (target_name(kind), index))
             .collect())
@@ -1033,10 +1034,50 @@ fn py_hit(h: binding_api::QueryHit) -> PyQueryHit {
     )
 }
 
-/// A query refused for a walled SDF collider, as `ValueError` with the
-/// refusal's text (the collider's index and why its field cannot be read).
-fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> PyErr {
-    PyValueError::new_err(e.to_string())
+pyo3::create_exception!(
+    alice_physics,
+    PhysicsQueryError,
+    PyValueError,
+    "A world query was refused (a `ValueError`)."
+);
+pyo3::create_exception!(
+    alice_physics,
+    WalledFieldRefused,
+    PhysicsQueryError,
+    "A world query was refused for an SDF collider with walls. Attributes: \
+     `kind` (\"walled\": a shape query, any radius; \"reach_over_clearance\": a ray \
+     and a field with no positive clearance), `collider`, `body` (`None` for a \
+     static collider), `required` (the query's reach), `available` (the \
+     clearance in world units) and `radius` (0 for a ray)."
+);
+
+/// A query refused for a walled SDF collider, as [`WalledFieldRefused`]
+/// with the refusal's text and its fields as attributes. `radius` is the
+/// query's radius (0 for a ray).
+fn walled_error(
+    w: &PhysicsWorld,
+    e: &crate::world_shape_query::WalledQueryRefusal,
+    radius: f64,
+) -> PyErr {
+    let d = binding_api::refusal_detail(w, e, radius);
+    let err = WalledFieldRefused::new_err(e.to_string());
+    let kind = match d.kind {
+        binding_api::RefusalKind::Walled => "walled",
+        binding_api::RefusalKind::ReachOverClearance => "reach_over_clearance",
+    };
+    let set = Python::attach(|py| -> PyResult<()> {
+        let v = err.value(py);
+        v.setattr("kind", kind)?;
+        v.setattr("collider", d.collider)?;
+        v.setattr("body", d.body)?;
+        v.setattr("required", d.required)?;
+        v.setattr("available", d.available)?;
+        v.setattr("radius", d.radius)
+    });
+    match set {
+        Ok(()) => err,
+        Err(attr) => attr,
+    }
 }
 
 fn some_or_value<T>(v: Option<T>, msg: &str) -> PyResult<T> {
@@ -1316,6 +1357,9 @@ fn alice_physics(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(encode_frame_input, m)?)?;
     m.add_function(wrap_pyfunction!(decode_frame_input, m)?)?;
     m.add_function(wrap_pyfunction!(version, m)?)?;
+    let py = m.py();
+    m.add("PhysicsQueryError", py.get_type::<PhysicsQueryError>())?;
+    m.add("WalledFieldRefused", py.get_type::<WalledFieldRefused>())?;
     Ok(())
 }
 
