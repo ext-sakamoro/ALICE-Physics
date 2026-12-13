@@ -32,6 +32,11 @@ use crate::sdf_collider::{SdfCollider, SdfFrame, SdfQuery};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SdfCcdConfig {
     /// Maximum sphere tracing iterations
+    ///
+    /// For a field with walls ([`crate::sdf_collider::SdfField::step_limit`]),
+    /// a step that ends just past a wall counts as one iteration, so the
+    /// budget has to cover the distance steps plus one step per wall the ray
+    /// can cross.
     pub max_iterations: usize,
     /// Contact tolerance: `sphere_trace_sdf` stops when `gap <= tolerance`,
     /// `ray_march_sdf` when `distance < tolerance`
@@ -107,6 +112,14 @@ pub fn sphere_trace_sdf(
 /// - zero `radius`: the trace of the centre point
 /// - `config.max_iterations == 0`: `None` (no evaluation is made)
 /// - `t` passing 1, or the iteration budget running out: `None`
+///
+/// # Panics
+///
+/// When the field declares walls ([`SdfQuery::query_wall_clearance`] finite)
+/// and `radius` exceeds their clearance: the field at the centre bounds the
+/// distance to the centre's own piece only, and a piece across a wall can be
+/// within reach without the trace seeing it. [`try_sphere_trace_sdf_field`]
+/// returns the refusal instead.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
@@ -117,7 +130,70 @@ pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     frame: &SdfFrame,
     config: &SdfCcdConfig,
 ) -> Option<TOI> {
+    match try_sphere_trace_sdf_field(start, displacement, radius, field, frame, config) {
+        Ok(toi) => toi,
+        Err(refusal) => panic!("sphere_trace_sdf_field: {refusal}"),
+    }
+}
+
+/// Why a sweep of a field with walls was refused.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SdfCcdRefusal {
+    /// The sphere is larger than the field's wall clearance
+    /// ([`SdfField::wall_clearance`](crate::sdf_collider::SdfField::wall_clearance)),
+    /// so the field at its centre does not bound its distance to the pieces
+    /// across a wall.
+    RadiusOverWallClearance {
+        /// The sphere's radius (world units)
+        radius: f32,
+        /// The field's wall clearance, scaled to world units
+        clearance: f32,
+    },
+}
+
+impl core::fmt::Display for SdfCcdRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::RadiusOverWallClearance { radius, clearance } => write!(
+                f,
+                "a sphere of radius {radius} is larger than the field's wall clearance {clearance}"
+            ),
+        }
+    }
+}
+
+/// [`sphere_trace_sdf_field`], refusing instead of panicking: `Err` when the
+/// field declares walls and `radius` exceeds their clearance, otherwise the
+/// trace's result.
+#[cfg(feature = "std")]
+pub fn try_sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
+    start: Vec3Fix,
+    displacement: Vec3Fix,
+    radius: Fix128,
+    field: &F,
+    frame: &SdfFrame,
+    config: &SdfCcdConfig,
+) -> Result<Option<TOI>, SdfCcdRefusal> {
     let radius_f32 = radius.to_f32();
+    let clearance = field.query_wall_clearance();
+    if clearance.is_finite() && !(radius_f32 <= clearance * frame.scale_f32()) {
+        return Err(SdfCcdRefusal::RadiusOverWallClearance {
+            radius: radius_f32,
+            clearance: clearance * frame.scale_f32(),
+        });
+    }
+    Ok(sphere_trace_core(start, displacement, radius_f32, field, frame, config))
+}
+
+#[cfg(feature = "std")]
+fn sphere_trace_core<F: SdfQuery + ?Sized>(
+    start: Vec3Fix,
+    displacement: Vec3Fix,
+    radius_f32: f32,
+    field: &F,
+    frame: &SdfFrame,
+    config: &SdfCcdConfig,
+) -> Option<TOI> {
     let scale = frame.scale_f32();
     let disp_len = displacement.length();
 
@@ -127,6 +203,13 @@ pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
 
     let inv_disp_len = Fix128::ONE / disp_len;
     let mut t = Fix128::ZERO;
+    // Fields without walls never read the limit, so their trace is unchanged bit for bit.
+    let walled = field.query_wall_clearance().is_finite();
+    let ldir = if walled {
+        frame.world_dir_to_local(displacement * inv_disp_len)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
 
     for _ in 0..config.max_iterations {
         // Current position along trajectory
@@ -149,7 +232,16 @@ pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
         }
 
         // Safe advance: the SDF guarantees no surface within `gap` distance
-        let safe_step = Fix128::from_f32(gap * config.step_safety);
+        let mut step = gap * config.step_safety;
+        if walled {
+            // The field is Lipschitz only up to the next wall: stop just past it.
+            let limit = field.query_step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
+            debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
+            if limit < step {
+                step = limit;
+            }
+        }
+        let safe_step = Fix128::from_f32(step);
         let dt = safe_step * inv_disp_len;
         t = t + dt;
 
@@ -190,6 +282,13 @@ pub fn ray_march_sdf(
     };
     let scale = sdf.scale_f32;
     let mut t = Fix128::ZERO;
+    // Fields without walls never read the limit, so their march is unchanged bit for bit.
+    let walled = sdf.field.wall_clearance().is_finite();
+    let ldir = if walled {
+        sdf.frame().world_dir_to_local(direction)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
 
     for _ in 0..config.max_iterations {
         let pos = origin + direction * t;
@@ -205,7 +304,16 @@ pub fn ray_march_sdf(
             return Some(TOI { t, point, normal });
         }
 
-        t = t + Fix128::from_f32(dist * config.step_safety);
+        let mut step = dist * config.step_safety;
+        if walled {
+            // The field is Lipschitz only up to the next wall: stop just past it.
+            let limit = sdf.field.step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
+            debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
+            if limit < step {
+                step = limit;
+            }
+        }
+        t = t + Fix128::from_f32(step);
 
         if t > max_distance {
             return None;

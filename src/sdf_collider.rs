@@ -126,6 +126,48 @@ pub trait SdfField: Send + Sync {
     fn generation(&self) -> u64 {
         0
     }
+
+    /// How far a march from the local point `(x, y, z)` along the local unit
+    /// direction `(dx, dy, dz)` may go in one step, in local units (default:
+    /// `f32::INFINITY`, a field without walls).
+    ///
+    /// A field that is Lipschitz only piece by piece (pieces that jump at
+    /// planes, its *walls*) returns the distance to just past the next wall.
+    /// The marches of [`crate::sdf_ccd`] never step farther than this. They
+    /// rely on a two-part contract:
+    ///
+    /// - (a) the field is `L`-Lipschitz on the segment
+    ///   `[p, p + step_limit · d)`, `L` being the constant the march divides
+    ///   by (`1 / step_safety`);
+    /// - (b) the field's zero set lies at least [`Self::wall_clearance`] from
+    ///   every wall, and the limit passes the wall it ends at by less than
+    ///   that clearance (measured across the wall).
+    ///
+    /// The march is safe on such a field because the part of a step past a
+    /// wall lies within the clearance of that wall, where (b) puts no surface.
+    ///
+    /// A field with walls returns a finite [`Self::wall_clearance`] too: the
+    /// marches read the limit only when the clearance is finite, so a field
+    /// that keeps both defaults is marched exactly as before. A field with
+    /// walls that keeps the defaults is marched as if it were Lipschitz
+    /// across them, and may be stepped through.
+    fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+        let _ = (x, y, z, dx, dy, dz);
+        f32::INFINITY
+    }
+
+    /// The least distance, in local units, from any wall of the field to its
+    /// zero set (default: `f32::INFINITY`, a field without walls); see
+    /// [`Self::step_limit`].
+    ///
+    /// A sphere trace of radius `r` reads the field at the sphere's centre,
+    /// which bounds the distance to the centre's own piece only; a piece
+    /// across a wall is at least `wall distance + clearance` away, so the
+    /// trace is exact for `r ≤ clearance` and refuses larger spheres
+    /// ([`crate::sdf_ccd::sphere_trace_sdf_field`]).
+    fn wall_clearance(&self) -> f32 {
+        f32::INFINITY
+    }
 }
 
 /// Type alias for a normal-returning closure used in [`ClosureSdf`]
@@ -197,6 +239,19 @@ pub trait SdfQuery {
 
     /// Outward surface normal at the point, as [`SdfField::normal`].
     fn query_normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32);
+
+    /// The farthest one march step may go, as [`SdfField::step_limit`]
+    /// (default: `f32::INFINITY`).
+    fn query_step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+        let _ = (x, y, z, dx, dy, dz);
+        f32::INFINITY
+    }
+
+    /// The clearance of the zero set from the walls, as
+    /// [`SdfField::wall_clearance`] (default: `f32::INFINITY`).
+    fn query_wall_clearance(&self) -> f32 {
+        f32::INFINITY
+    }
 }
 
 impl<T: SdfField + ?Sized> SdfQuery for T {
@@ -208,6 +263,16 @@ impl<T: SdfField + ?Sized> SdfQuery for T {
     #[inline]
     fn query_normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
         self.normal(x, y, z)
+    }
+
+    #[inline]
+    fn query_step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+        self.step_limit(x, y, z, dx, dy, dz)
+    }
+
+    #[inline]
+    fn query_wall_clearance(&self) -> f32 {
+        self.wall_clearance()
     }
 }
 
@@ -374,6 +439,20 @@ impl<A: SdfField, B: SdfField> SdfField for SdfUnion<A, B> {
     /// generations (`0` while neither changes).
     fn generation(&self) -> u64 {
         self.a.generation().wrapping_add(self.b.generation())
+    }
+
+    /// The nearer of the parts' limits: a step stops at the first wall of
+    /// either part.
+    fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+        crate::det_math::min(
+            self.a.step_limit(x, y, z, dx, dy, dz),
+            self.b.step_limit(x, y, z, dx, dy, dz),
+        )
+    }
+
+    /// The smaller of the parts' clearances.
+    fn wall_clearance(&self) -> f32 {
+        crate::det_math::min(self.a.wall_clearance(), self.b.wall_clearance())
     }
 }
 
@@ -542,6 +621,21 @@ impl SdfFrame {
         let (lx, ly, lz) = local.to_f32();
         let inv_s = self.inv_scale_f32;
         (lx * inv_s, ly * inv_s, lz * inv_s)
+    }
+
+    /// A world-space direction in the field's local space, as a unit `f32`
+    /// vector (rotation only; a uniform scale does not change a direction).
+    /// The zero vector for a zero direction.
+    #[cfg(feature = "std")]
+    #[inline]
+    pub(crate) fn world_dir_to_local(&self, world_dir: Vec3Fix) -> (f32, f32, f32) {
+        let (x, y, z) = self.inv_rotation.rotate_vec(world_dir).to_f32();
+        let len = (x * x + y * y + z * z).sqrt();
+        if len > 0.0 {
+            (x / len, y / len, z / len)
+        } else {
+            (0.0, 0.0, 0.0)
+        }
     }
 
     /// Transform a local-space normal to world space (Fix128).
