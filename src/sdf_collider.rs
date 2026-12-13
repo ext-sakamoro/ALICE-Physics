@@ -133,8 +133,11 @@ pub trait SdfField: Send + Sync {
     ///
     /// A field that is Lipschitz only piece by piece (pieces that jump at
     /// planes, its *walls*) returns the distance to just past the next wall.
-    /// The marches of [`crate::sdf_ccd`] never step farther than this. They
-    /// rely on a two-part contract:
+    /// The marches of [`crate::sdf_ccd`] never step farther than this, and
+    /// read it at every step: an answer that is not positive or not a number
+    /// is refused ([`WalledFieldRefusal::StepLimit`]); `f32::INFINITY` means
+    /// no wall ahead along the direction, and the step is the distance's.
+    /// They rely on a two-part contract:
     ///
     /// - (a) the field is `L`-Lipschitz on the segment
     ///   `[p, p + step_limit · d)`, `L` being the constant the march divides
@@ -182,6 +185,7 @@ pub trait SdfField: Send + Sync {
 
 /// Why an entry refused a field with walls ([`SdfField::walled`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum WalledFieldRefusal {
     /// The entry steps or bounds by the distance as if the field were
     /// Lipschitz across its walls, which it is not.
@@ -200,6 +204,14 @@ pub enum WalledFieldRefusal {
         /// The clearance of the field
         clearance: f32,
     },
+    /// A march read the field's [`SdfField::step_limit`] and the answer was
+    /// not positive (`0`, `−0`, negative, `−∞`) or not a number: the march
+    /// could not advance by it. `+∞` (no wall ahead) is an answer, not a
+    /// refusal.
+    StepLimit {
+        /// The answer, in the field's local units
+        limit: f32,
+    },
 }
 
 impl core::fmt::Display for WalledFieldRefusal {
@@ -213,8 +225,21 @@ impl core::fmt::Display for WalledFieldRefusal {
                 f,
                 "a reach of {reach} is larger than the field's wall clearance {clearance}"
             ),
+            Self::StepLimit { limit } => write!(
+                f,
+                "the field's step limit {limit} is not positive, so a march cannot advance by it"
+            ),
         }
     }
+}
+
+/// `Some` when a field's [`SdfField::step_limit`] answer `limit` (local
+/// units) cannot bound a march step: not positive or not a number. `+∞` is
+/// the answer of a field with no wall ahead and passes.
+#[inline]
+pub(crate) fn step_limit_refusal(limit: f32) -> Option<WalledFieldRefusal> {
+    // `−0.0 <= 0.0` holds, so −0 is refused with +0
+    (limit.is_nan() || limit <= 0.0).then_some(WalledFieldRefusal::StepLimit { limit })
 }
 
 /// `Some` when `field` has walls: for an entry that steps or bounds by the

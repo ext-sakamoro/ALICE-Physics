@@ -79,6 +79,13 @@ typedef struct AlicePhysicsWorld AlicePhysicsWorld;
 #define ALICE_REFUSAL_REACH_OVER_CLEARANCE 2
 
 /**
+ * `AliceQueryRefusal::kind`: a ray query's march read a step limit of an SDF
+ * collider's field that is not positive or not a number, so the march cannot
+ * advance by it; `available` is that limit in world units.
+ */
+#define ALICE_REFUSAL_STEP_LIMIT 3
+
+/**
  * C-compatible physics config
  */
 typedef struct {
@@ -293,7 +300,8 @@ typedef struct {
  */
 typedef struct {
   /**
-   * `ALICE_REFUSAL_WALLED` or `ALICE_REFUSAL_REACH_OVER_CLEARANCE`.
+   * `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE` or
+   * `ALICE_REFUSAL_STEP_LIMIT`.
    */
   uint32_t kind;
   /**

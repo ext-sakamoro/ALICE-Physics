@@ -266,17 +266,24 @@ impl Lidar {
     ) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
         let caster = world.ray_caster(filter);
         caster.refuse_unmarchable()?;
-        let mut ranges = Vec::new();
+        // every ray is cast before any noise is drawn, so a refused scan
+        // leaves the noise source as it was
         let mut hits = Vec::new();
         for dir in self.directions() {
-            let hit = caster.closest_checked(position, rotation.rotate_vec(dir), self.max_range);
+            hits.push(caster.closest_checked(
+                position,
+                rotation.rotate_vec(dir),
+                self.max_range,
+            )?);
+        }
+        let mut ranges = Vec::with_capacity(hits.len());
+        for hit in &hits {
             let mut range = hit.map(|h| h.t);
             if let Some(noise) = self.noise.as_mut() {
                 let draw = noise.sample();
                 range = range.map(|r| clamp(r + draw, Fix128::ZERO, self.max_range));
             }
             ranges.push(range);
-            hits.push(hit);
         }
         Ok(LidarScan {
             azimuth_count: self.azimuths.len(),
