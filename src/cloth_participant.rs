@@ -78,7 +78,7 @@
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
 
-use crate::cloth::{Cloth, ContactSphere, Cursor};
+use crate::cloth::{Cloth, ContactSphere, Cursor, RollbackLists};
 use crate::math::{Fix128, Vec3Fix};
 use crate::solver::free_linear_substep;
 use crate::world_participant::{
@@ -92,11 +92,32 @@ pub const CLOTH_PARTICIPANT_KIND: ParticipantKind =
 
 /// Version of the payload [`ClothParticipant`] writes when particles were written
 /// between steps: 2 appends them (see [`crate::cloth::Cloth`]'s rollback section).
-const CLOTH_STATE_VERSION: u32 = 2;
+const CLOTH_STATE_VERSION: u32 = 3;
+
+/// Version written when particles were written between steps but the cloth holds no
+/// [`crate::cloth::Cloth::move_pin`] target: the payload of version 2, byte for byte
+/// (versions 2 and 3 differ only in the list of targets). Read as such.
+const CLOTH_STATE_VERSION_WITHOUT_MOVES: u32 = 2;
 
 /// Version written when no particle was written between steps: the payload of
 /// version 1, byte for byte (versions 1 and 2 differ only in that list). Both are read.
 const CLOTH_STATE_VERSION_WITHOUT_WRITES: u32 = 1;
+
+/// The lists a payload of `version` carries after the body, `None` for a version not read.
+fn lists_of_version(version: u32) -> Option<RollbackLists> {
+    match version {
+        CLOTH_STATE_VERSION => Some(RollbackLists {
+            pending: true,
+            pin_moves: true,
+        }),
+        CLOTH_STATE_VERSION_WITHOUT_MOVES => Some(RollbackLists {
+            pending: true,
+            pin_moves: false,
+        }),
+        CLOTH_STATE_VERSION_WITHOUT_WRITES => Some(RollbackLists::default()),
+        _ => None,
+    }
+}
 
 /// A cloth stepped by the world's substeps.
 pub struct ClothParticipant {
@@ -220,9 +241,15 @@ impl Participant for ClothParticipant {
     fn observe(&self, _out: &mut ObservationSink) {}
 
     fn write_state(&self, out: &mut Vec<u8>) {
-        let with_writes = !self.cloth.pending_writes().is_empty();
-        let version = if with_writes {
+        let pin_moves = !self.cloth.pin_moves().is_empty();
+        let with_writes = RollbackLists {
+            pending: pin_moves || !self.cloth.pending_writes().is_empty(),
+            pin_moves,
+        };
+        let version = if with_writes.pin_moves {
             CLOTH_STATE_VERSION
+        } else if with_writes.pending {
+            CLOTH_STATE_VERSION_WITHOUT_MOVES
         } else {
             CLOTH_STATE_VERSION_WITHOUT_WRITES
         };
@@ -232,10 +259,8 @@ impl Participant for ClothParticipant {
 
     fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
         let mut cur = Cursor::new(bytes, 0);
-        let with_writes = match cur.u32() {
-            Some(CLOTH_STATE_VERSION) => true,
-            Some(CLOTH_STATE_VERSION_WITHOUT_WRITES) => false,
-            _ => return Err(StateError::InvalidValue),
+        let Some(with_writes) = cur.u32().and_then(lists_of_version) else {
+            return Err(StateError::InvalidValue);
         };
         let mut probe = self.cloth.clone();
         probe
@@ -253,7 +278,7 @@ impl Participant for ClothParticipant {
     fn read_state(&mut self, bytes: &[u8]) {
         let mut cur = Cursor::new(bytes, 0);
         // check_state accepted these bytes, so the read cannot fail
-        let with_writes = cur.u32() == Some(CLOTH_STATE_VERSION);
+        let with_writes = cur.u32().and_then(lists_of_version).unwrap_or_default();
         let _ = self.cloth.read_rollback(&mut cur, true, with_writes);
     }
 }

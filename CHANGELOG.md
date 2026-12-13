@@ -17,6 +17,8 @@ were introduced during that release window.
 
 ### Added
 - 布の自己接触: impact zone の反復が進まずに止まった時の名前付きの結果 `SelfContactError::ZoneStall { zones, rounds, pairs }` (止まった時の zone の粒子、回数、まだ当たる組) と、step が最後に残した結果を返す `Cloth::last_self_contact_error` (step の始めで消える)、止まった回数 `SelfContactStats::zone_stalls` (布を作ってからの数) 止まった後の処理は従来どおりで、位置と速度は変わらない
+- 布: `Cloth::move_pin(i, to) -> Result<(), PinMoveError>` と `PinMoveError` (`OutOfRange` / `NotPinned`、`Err` では何も書かない) 固定した粒子を次の step の中で直線の経路で `to` へ動かす 前の位置と速度は変えない 同じ粒子への 2 回目の呼び出しは目標を置き換える `Cloth::pin_moves` は step 以後に与えた目標の一覧 (粒子の昇順) で、step の始めで消え、`teleport_pins` と `settle_to_rest` は自分が書いた粒子の目標を消す この段では step は一覧を読まず、同じ点への `positions` の直接の書き込みと同じ step になる (bit 単位で同じ)
+- 状態の形式: 一覧は状態の一部で、digest と world snapshot と rollback に入る 版は中身で名前を付け、目標を持つ布が 1 つも無い時は従来と同じ版と bytes を書く (world snapshot 13 / 12 / 11、rollback state 9 / 8 / 7、布の participant 3 / 2 / 1、布の状態 bytes の flags の bit 3) 読む側は index の範囲・昇順・重複と、bit が立っているのに数が 0 の時を拒否し、何も書かない
 
 ### Changed
 - **破壊的変更** (6.0.0 に含める) `SelfContactStats` に field `zone_stalls` を足した 構造体 literal と網羅的な pattern で受ける呼び出し側は field を足す

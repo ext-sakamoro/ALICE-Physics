@@ -9880,7 +9880,13 @@ impl PhysicsWorld {
     /// (不一致を silent に読み替えない — 旧 version の blob は `false` で拒否、
     /// v1 / v2 の blob は v3 実装に対して version 不一致で拒否される、
     /// 既存の v1→v2 bump と同じ方針)
-    pub const STATE_VERSION: u16 = 8;
+    pub const STATE_VERSION: u16 = 9;
+
+    /// The version [`Self::serialize_state`] writes when particles were written between
+    /// steps but no cloth holds a [`crate::cloth::Cloth::move_pin`] target: the v9 list of
+    /// targets would be all empty, so the blob is the v8 format byte for byte. Read as
+    /// such. The writer says 9 only when some cloth holds a target.
+    pub const STATE_VERSION_WITHOUT_MOVES: u16 = 8;
 
     /// The version [`Self::serialize_state`] writes when no cloth holds a particle
     /// written between steps: the v8 list would be all empty, so the blob is the v7
@@ -9946,9 +9952,15 @@ impl PhysicsWorld {
 
         // Header: magic + version + reserved
         data.extend_from_slice(&Self::STATE_MAGIC);
-        let with_writes = self.cloths.iter().any(|c| !c.pending_writes().is_empty());
-        let version = if with_writes {
+        let pin_moves = self.cloths.iter().any(|c| !c.pin_moves().is_empty());
+        let with_writes = crate::cloth::RollbackLists {
+            pending: pin_moves || self.cloths.iter().any(|c| !c.pending_writes().is_empty()),
+            pin_moves,
+        };
+        let version = if with_writes.pin_moves {
             Self::STATE_VERSION
+        } else if with_writes.pending {
+            Self::STATE_VERSION_WITHOUT_MOVES
         } else {
             Self::STATE_VERSION_WITHOUT_WRITES
         };
@@ -10419,8 +10431,15 @@ impl PhysicsWorld {
         // 新 format として誤って解釈する** 不一致は明示的に拒否する
         // (短い blob・magic 違いは `state_version` が `None`)
         let with_writes = match Self::state_version(data) {
-            Some(Self::STATE_VERSION) => true,
-            Some(Self::STATE_VERSION_WITHOUT_WRITES) => false,
+            Some(Self::STATE_VERSION) => crate::cloth::RollbackLists {
+                pending: true,
+                pin_moves: true,
+            },
+            Some(Self::STATE_VERSION_WITHOUT_MOVES) => crate::cloth::RollbackLists {
+                pending: true,
+                pin_moves: false,
+            },
+            Some(Self::STATE_VERSION_WITHOUT_WRITES) => crate::cloth::RollbackLists::default(),
             _ => return false,
         };
         // ⚠️ reserved も検査する — 検査しないと **blob の中に silent に
@@ -10614,7 +10633,7 @@ impl PhysicsWorld {
         data: &[u8],
         offset: usize,
         apply: bool,
-        with_writes: bool,
+        with_writes: crate::cloth::RollbackLists,
     ) -> Option<usize> {
         let mut cur = crate::cloth::Cursor::new(data, offset);
         if usize::try_from(cur.u32()?).ok()? != self.cloths.len() {

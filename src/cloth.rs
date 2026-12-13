@@ -369,6 +369,77 @@ impl core::fmt::Display for SelfContactError {
     }
 }
 
+/// Which lists after the body a rollback section carries (each version of a container
+/// names its content: a list is written only when some cloth has an entry in it).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RollbackLists {
+    /// The particles written between steps.
+    pub(crate) pending: bool,
+    /// The targets given to [`Cloth::move_pin`] (only with `pending`).
+    pub(crate) pin_moves: bool,
+}
+
+/// Read a `u64` count then per entry a `u64` index and a point, the indices below `n` and
+/// ascending (as the writers list them). Absent (`present` false) reads as empty. `None`
+/// when short or out of order; with `keep` false nothing is collected.
+fn read_index_list(
+    cur: &mut Cursor<'_>,
+    n: usize,
+    present: bool,
+    keep: bool,
+) -> Option<Vec<(usize, Vec3Fix)>> {
+    let k = if present {
+        usize::try_from(cur.u64()?).ok()?
+    } else {
+        0
+    };
+    if k > n {
+        return None;
+    }
+    let mut out = Vec::with_capacity(if keep { k } else { 0 });
+    let mut last: Option<usize> = None;
+    for _ in 0..k {
+        let i = usize::try_from(cur.u64()?)
+            .ok()
+            .filter(|&i| i < n && last.is_none_or(|l| i > l))?;
+        last = Some(i);
+        let at = cur.vec3()?;
+        if keep {
+            out.push((i, at));
+        }
+    }
+    Some(out)
+}
+
+/// Why [`Cloth::move_pin`] wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum PinMoveError {
+    /// The index is not a particle of the cloth.
+    OutOfRange {
+        /// The index given.
+        index: usize,
+        /// The cloth's particle count.
+        count: usize,
+    },
+    /// The particle is not pinned (its inverse mass is not 0): the solver moves it.
+    NotPinned {
+        /// The index given.
+        index: usize,
+    },
+}
+
+impl core::fmt::Display for PinMoveError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::OutOfRange { index, count } => {
+                write!(f, "particle {index} is out of range (count {count})")
+            }
+            Self::NotPinned { index } => write!(f, "particle {index} is not pinned"),
+        }
+    }
+}
+
 /// Cloth simulation
 #[derive(Clone)]
 #[repr(C, align(64))]
@@ -437,6 +508,10 @@ pub struct Cloth {
     /// included), which is empty after a step. The state (digest, world snapshot,
     /// rollback) carries exactly that list, so a restored cloth is in the same state.
     pin_frame_end: Vec<Vec3Fix>,
+    /// The targets given to [`Cloth::move_pin`] since the last step: particle and target, one
+    /// entry per particle (the last call wins), ascending by particle. Cleared at the start of
+    /// every step. Part of the state (digest, world snapshot, rollback).
+    pin_moves: Vec<(usize, Vec3Fix)>,
     /// Test-only record of the poses at every substep boundary of the last step, the
     /// frame-end pose last (the simulated path, for path-sampled crossing counts).
     #[cfg(test)]
@@ -1159,6 +1234,7 @@ impl Cloth {
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
             last_self_contact_error: None,
+            pin_moves: Vec::new(),
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
@@ -1205,6 +1281,7 @@ impl Cloth {
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
             last_self_contact_error: None,
+            pin_moves: Vec::new(),
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
@@ -1590,6 +1667,8 @@ impl Cloth {
     /// A free particle found elsewhere is left where it was written (an unswept jump) and
     /// counted in [`SelfContactStats::raw_free_jumps`].
     fn take_pin_paths(&mut self) -> Vec<PinPath> {
+        // the step does not read the targets yet: every write of a pinned particle is swept
+        self.pin_moves.clear();
         let n = self.particle_count();
         if self.pin_frame_end.len() != n {
             self.pin_frame_end = self.positions.clone();
@@ -1629,6 +1708,50 @@ impl Cloth {
         self.pin_frame_end.clone_from(&self.positions);
     }
 
+    /// Move pinned particle `i` to `to` within the next step: the step sweeps it on the straight
+    /// path from where the last step left it to `to` (the frame's continuous self-contact test
+    /// sees the motion) and holds it at `to` for the solve. Its previous position and its
+    /// velocity are not touched (a pinned particle's velocity is the caller's). A later call
+    /// for the same particle before the step replaces the target. On `Err` nothing is
+    /// written.
+    ///
+    /// # Errors
+    /// [`PinMoveError::OutOfRange`] when `i` is not a particle, [`PinMoveError::NotPinned`]
+    /// when its inverse mass is not 0.
+    pub fn move_pin(&mut self, i: usize, to: Vec3Fix) -> Result<(), PinMoveError> {
+        let count = self.particle_count();
+        if i >= count {
+            return Err(PinMoveError::OutOfRange { index: i, count });
+        }
+        if !self.inv_masses[i].is_zero() {
+            return Err(PinMoveError::NotPinned { index: i });
+        }
+        if self.pin_frame_end.len() != count {
+            self.pin_frame_end = self.positions.clone();
+        }
+        self.positions[i] = to;
+        match self.pin_moves.binary_search_by_key(&i, |&(k, _)| k) {
+            Ok(at) => self.pin_moves[at].1 = to,
+            Err(at) => self.pin_moves.insert(at, (i, to)),
+        }
+        Ok(())
+    }
+
+    /// The targets given to [`Self::move_pin`] since the last step (particle, target),
+    /// ascending by particle.
+    #[must_use]
+    pub fn pin_moves(&self) -> &[(usize, Vec3Fix)] {
+        &self.pin_moves
+    }
+
+    /// Drop the recorded [`Self::move_pin`] target of particle `i` (a write that is not that
+    /// target replaced it).
+    fn forget_pin_move(&mut self, i: usize) {
+        if let Ok(at) = self.pin_moves.binary_search_by_key(&i, |&(k, _)| k) {
+            self.pin_moves.remove(at);
+        }
+    }
+
     /// Move pinned particles to new positions without a swept path: the next step starts
     /// them there (no continuous test sees the jump). Counted in
     /// [`SelfContactStats::pin_teleports`]. A direct write to `positions` is swept instead.
@@ -1640,6 +1763,7 @@ impl Cloth {
             self.positions[i] = at;
             self.prev_positions[i] = at;
             self.pin_frame_end[i] = at;
+            self.forget_pin_move(i);
         }
         self.self_contact_stats.pin_teleports += 1;
     }
@@ -1663,6 +1787,7 @@ impl Cloth {
         self.prev_positions.clone_from(&self.rest_positions);
         self.velocities.iter_mut().for_each(|v| *v = Vec3Fix::ZERO);
         self.pin_frame_end.clone_from(&self.rest_positions);
+        self.pin_moves.clear();
         self.self_contact_stats.settle_writes += n as u64;
         true
     }
@@ -1688,6 +1813,12 @@ impl Cloth {
         for &(i, end) in pending {
             self.pin_frame_end[i] = end;
         }
+    }
+
+    /// Set the [`Self::move_pin`] record from a saved state (indices in range and ascending,
+    /// as the readers check).
+    pub(crate) fn restore_pin_moves(&mut self, moves: Vec<(usize, Vec3Fix)>) {
+        self.pin_moves = moves;
     }
 
     /// Step with SDF collision
@@ -4473,10 +4604,12 @@ impl Cloth {
         // before the area constraint existed)
         // bit 2: particles written between steps (a cloth with none writes the byte and the
         // sections as before the bit existed)
+        // bit 3: targets given to `move_pin` since the last step (likewise)
         let pending = self.pending_writes();
         let flags = u8::from(self.rest_tether.is_some())
             | (u8::from(self.area.is_some()) << 1)
-            | (u8::from(!pending.is_empty()) << 2);
+            | (u8::from(!pending.is_empty()) << 2)
+            | (u8::from(!self.pin_moves.is_empty()) << 3);
         out.push(flags);
         if let Some(t) = self.rest_tether {
             push_fix(out, t.stiffness);
@@ -4494,6 +4627,13 @@ impl Cloth {
             for &(i, end) in &pending {
                 u(out, i);
                 push_vec3(out, end);
+            }
+        }
+        if !self.pin_moves.is_empty() {
+            u(out, self.pin_moves.len());
+            for &(i, to) in &self.pin_moves {
+                u(out, i);
+                push_vec3(out, to);
             }
         }
         u(out, self.rest_positions.len());
@@ -4582,7 +4722,7 @@ impl Cloth {
     /// particles written between steps follow (`u64` count, then ascending index `u64`
     /// and where the last step ended it); a format without them (an empty list) writes
     /// the bytes of the format before the list existed.
-    pub(crate) fn write_rollback(&self, out: &mut Vec<u8>, with_pending: bool) {
+    pub(crate) fn write_rollback(&self, out: &mut Vec<u8>, lists: RollbackLists) {
         let c = self;
         out.extend_from_slice(&(c.positions.len() as u32).to_le_bytes());
         out.extend_from_slice(&self.structure_hash().to_le_bytes());
@@ -4610,7 +4750,7 @@ impl Cloth {
             push_vec3(out, g.applied[1]);
         }
         push_fix(out, self.last_dt);
-        if !with_pending {
+        if !lists.pending {
             return;
         }
         // the writes made between steps, `u64` count and index as in the digest
@@ -4619,6 +4759,15 @@ impl Cloth {
         for &(i, end) in &pending {
             out.extend_from_slice(&(i as u64).to_le_bytes());
             push_vec3(out, end);
+        }
+        if !lists.pin_moves {
+            return;
+        }
+        // the targets given to `move_pin` since the last step, likewise
+        out.extend_from_slice(&(self.pin_moves.len() as u64).to_le_bytes());
+        for &(i, to) in &self.pin_moves {
+            out.extend_from_slice(&(i as u64).to_le_bytes());
+            push_vec3(out, to);
         }
     }
 
@@ -4632,7 +4781,7 @@ impl Cloth {
         &mut self,
         cur: &mut Cursor<'_>,
         apply: bool,
-        with_pending: bool,
+        lists: RollbackLists,
     ) -> Option<()> {
         let n = self.positions.len();
         if usize::try_from(cur.u32()?).ok()? != n || cur.u64()? != self.structure_hash() {
@@ -4679,29 +4828,13 @@ impl Cloth {
             }
         }
         let last_dt = cur.fix()?;
-        let k = if with_pending {
-            usize::try_from(cur.u64()?).ok()?
-        } else {
-            0
-        };
-        if k > n {
-            return None;
-        }
-        let mut pending = Vec::with_capacity(if apply { k } else { 0 });
-        let mut last = None;
-        for _ in 0..k {
-            // in range and ascending, as the writer lists them
-            let i = usize::try_from(cur.u64()?)
-                .ok()
-                .filter(|&i| i < n && last.is_none_or(|l| i > l))?;
-            last = Some(i);
-            let end = cur.vec3()?;
-            if apply {
-                pending.push((i, end));
-            }
-        }
+        let pending = read_index_list(cur, n, lists.pending, apply)?;
+        // in range and ascending; any other content is a state the API can reach (a
+        // pinned particle written again, or unpinned, after `move_pin`) and is kept as is
+        let moves = read_index_list(cur, n, lists.pin_moves, apply)?;
         if apply {
             self.restore_pending_writes(&pending);
+            self.pin_moves = moves;
             self.pinned = pinned;
             self.pin_released = released;
             self.grabs = grabs;
@@ -12650,6 +12783,152 @@ mod settle_tests {
         assert!(!c.settle_to_rest());
         assert_eq!(c.positions, before);
         assert_eq!(c.self_contact_stats().settle_writes, 0);
+    }
+}
+
+/// [`Cloth::move_pin`]: what it writes, what it refuses, and that the step does not read
+/// the record (item 35 step 2: an API move and a raw write of the same point are the same
+/// step, bit for bit; the record only differs in the state until the step clears it).
+#[cfg(all(test, feature = "std"))]
+mod move_pin_tests {
+    use super::*;
+
+    const RES: usize = 6;
+
+    fn grid(self_collision: bool) -> Cloth {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(5),
+            Fix128::from_int(5),
+            RES,
+            RES,
+            Fix128::from_ratio(1, 100),
+        );
+        c.config.self_collision = self_collision;
+        c.config.self_collision_distance = Fix128::from_ratio(5, 100);
+        c.positions[2 * RES + 3].y = Fix128::from_ratio(1, 8);
+        c.prev_positions[2 * RES + 3].y = Fix128::from_ratio(1, 8);
+        for i in 0..RES * RES {
+            if is_boundary(i) {
+                c.inv_masses[i] = Fix128::ZERO;
+            }
+        }
+        c
+    }
+
+    fn is_boundary(i: usize) -> bool {
+        let (r, k) = (i / RES, i % RES);
+        r == 0 || k == 0 || r == RES - 1 || k == RES - 1
+    }
+
+    /// Frame `s` of 30: every boundary particle pulled toward the centre, as the crumple.
+    fn boundary_target(rest: Vec3Fix, s: usize) -> Vec3Fix {
+        let c = Fix128::from_ratio(5, 2);
+        let k = Fix128::ONE
+            - Fix128::from_ratio(3, 4) * Fix128::from_int(s as i64) / Fix128::from_int(30);
+        Vec3Fix::new(c + (rest.x - c) * k, rest.y, c + (rest.z - c) * k)
+    }
+
+    /// The twin: one cloth driven by raw writes of `positions`, one by `move_pin` with the
+    /// same points, with self-contact off and on. Every frame both end with the same
+    /// positions, previous positions, velocities and state bytes (the step does not read
+    /// the record); between the writes and the step they differ only in the record.
+    #[test]
+    fn a_move_pin_steps_as_the_raw_write_of_the_same_point() {
+        let dt = Fix128::from_ratio(1, 60);
+        let mut frames = 0usize;
+        for self_collision in [false, true] {
+            let (mut raw, mut api) = (grid(self_collision), grid(self_collision));
+            let rest = raw.positions.clone();
+            for s in 1..=30 {
+                for (i, r) in rest.iter().enumerate() {
+                    if is_boundary(i) {
+                        let to = boundary_target(*r, s);
+                        raw.positions[i] = to;
+                        api.move_pin(i, to).expect("boundary particles are pinned");
+                    }
+                }
+                assert_eq!(raw.positions, api.positions, "frame {s}: the writes");
+                assert!(raw.pin_moves().is_empty());
+                assert_eq!(
+                    api.pin_moves().len(),
+                    4 * (RES - 1),
+                    "one entry per particle"
+                );
+                assert_ne!(raw.state_bytes(), api.state_bytes(), "the record is state");
+                raw.step(dt);
+                api.step(dt);
+                assert!(api.pin_moves().is_empty(), "frame {s}: the step clears it");
+                assert_eq!(raw.positions, api.positions, "frame {s} ({self_collision})");
+                assert_eq!(raw.prev_positions, api.prev_positions, "frame {s}");
+                assert_eq!(raw.velocities, api.velocities, "frame {s}");
+                assert_eq!(raw.state_bytes(), api.state_bytes(), "frame {s}: state");
+                frames += 1;
+            }
+            let moved = (0..RES * RES)
+                .filter(|&i| !is_boundary(i) && raw.positions[i] != rest[i])
+                .count();
+            assert!(
+                moved > 0,
+                "the free particles moved: the twin compares a motion"
+            );
+        }
+        assert_eq!(frames, 60);
+    }
+
+    /// On `Err` nothing is written: an index out of range and a free particle.
+    #[test]
+    fn a_refused_move_writes_nothing() {
+        let mut c = grid(false);
+        let before = c.state_bytes();
+        let n = c.particle_count();
+        let to = Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ONE);
+        assert_eq!(
+            c.move_pin(n, to),
+            Err(PinMoveError::OutOfRange { index: n, count: n })
+        );
+        let free = 2 * RES + 2;
+        assert!(!is_boundary(free));
+        assert_eq!(
+            c.move_pin(free, to),
+            Err(PinMoveError::NotPinned { index: free })
+        );
+        assert_eq!(c.state_bytes(), before, "a refused move wrote");
+        assert!(c.pin_moves().is_empty());
+    }
+
+    /// A second move of the same particle replaces its target (one entry, the last
+    /// target); entries stay ascending whatever the call order.
+    #[test]
+    fn a_second_move_replaces_the_target() {
+        let mut c = grid(false);
+        let (a, b) = (
+            Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO),
+            Vec3Fix::new(Fix128::from_int(2), Fix128::ZERO, Fix128::ZERO),
+        );
+        c.move_pin(5, a).unwrap();
+        c.move_pin(1, a).unwrap();
+        c.move_pin(5, b).unwrap();
+        assert_eq!(c.pin_moves(), &[(1, a), (5, b)]);
+        assert_eq!(c.positions[5], b);
+    }
+
+    /// `teleport_pins` and `settle_to_rest` write the particles themselves, so the
+    /// targets the API gave them are dropped (the others stay).
+    #[test]
+    fn a_teleport_or_a_settle_drops_the_targets_it_overwrites() {
+        let mut c = grid(false);
+        // the grid as built is its rest shape (settle refuses a cloth without one)
+        let rest = c.positions.clone();
+        c.set_rest_positions(&rest).unwrap();
+        let a = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO);
+        c.move_pin(0, a).unwrap();
+        c.move_pin(1, a).unwrap();
+        c.teleport_pins(&[(0, a)]);
+        assert_eq!(c.pin_moves(), &[(1, a)]);
+        assert!(c.settle_to_rest());
+        assert!(c.pin_moves().is_empty());
+        assert_eq!(c.positions, rest);
     }
 }
 
