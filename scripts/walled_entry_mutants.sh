@@ -3,13 +3,15 @@
 # SDF field checks it when it reads it (a field answers through `&self` and may
 # change its answers after any constructor checked them, so these checks are
 # the gate). Each probe drops one check (its refusal is filtered out) and runs
-# the public test that switches the field after construction, through
+# the public test that switches the field after construction (the bridged
+# step entry, under feature gpu-solver-bridge, is in
+# scripts/walled_entry_bridge_mutants.sh), through
 # scripts/mutant_probe.py (exact test name, base run first). Prints one line
 # per probe:
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 22 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 21 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -122,13 +124,9 @@ probe E21_step_entry src/solver/participants.rs the_steps_refuse_a_clearance_low
     $'    pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {\n        if let Some(f) = self.fault() {\n            return Err(StepError::Faulted(f));\n        }\n        if dt <= Fix128::ZERO {\n            return Ok(false);\n        }\n        #[cfg(feature = "std")]\n        if let Some(e) = self.walled_shape_refusal() {' \
     $'    pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {\n        if let Some(f) = self.fault() {\n            return Err(StepError::Faulted(f));\n        }\n        if dt <= Fix128::ZERO {\n            return Ok(false);\n        }\n        #[cfg(feature = "std")]\n        if let Some(e) = self.walled_shape_refusal().filter(|_| false) {' \
     --test analytic_walled_step_refusal
-probe E22_substep_with_bridge src/solver.rs bridged::the_bridged_steps_refuse_a_clearance_lowered_after_the_collider_was_added \
-    $'            .map_err(crate::world_participant::StepError::BridgeMismatch)?;\n        if let Some(f) = self.fault() {\n            return Err(crate::world_participant::StepError::Faulted(f));\n        }\n        if let Some(e) = self.walled_shape_refusal() {' \
-    $'            .map_err(crate::world_participant::StepError::BridgeMismatch)?;\n        if let Some(f) = self.fault() {\n            return Err(crate::world_participant::StepError::Faulted(f));\n        }\n        if let Some(e) = self.walled_shape_refusal().filter(|_| false) {' \
-    --features gpu-solver-bridge --test analytic_walled_step_refusal
 
-if [ "$count" != 22 ]; then
-    echo "MUT-COUNT|$count of 22"
+if [ "$count" != 21 ]; then
+    echo "MUT-COUNT|$count of 21"
     fail=1
 fi
 exit "$fail"
