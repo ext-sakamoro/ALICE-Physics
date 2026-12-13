@@ -73,6 +73,7 @@
 //! let pressure = PressureModifier::new(PressureConfig::default(), 4, bounds, bounds_max);
 //!
 //! let modified = ModifiedSdf::new(Box::new(sphere_sdf))
+//!     .expect("the sphere has no walls")
 //!     .with_modifier(Box::new(thermal))
 //!     .with_modifier(Box::new(pressure));
 //!

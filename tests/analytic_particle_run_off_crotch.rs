@@ -89,7 +89,8 @@ fn track(sys: &mut ParticleSystem, field: &ClosureSdf) -> Vec<Track> {
     let targets = [LandingTarget::Field(field)];
     let mut out = Vec::with_capacity(STEPS);
     for _ in 0..STEPS {
-        sys.step_with_run_off(dt(), &mut rng, &targets, reach(), run_off());
+        sys.step_with_run_off(dt(), &mut rng, &targets, reach(), run_off())
+            .expect("no landing target has walls");
         let p = &sys.particles[0];
         out.push(Track {
             on: sys.particle_on_surface(0).is_some(),
@@ -264,7 +265,8 @@ fn on_a_single_slope_the_bits_are_unchanged() {
     let mut rng = DeterministicRng::new(1);
     let targets = [LandingTarget::Field(&field)];
     for _ in 0..STEPS {
-        sys.step_with_run_off(dt(), &mut rng, &targets, reach(), run_off());
+        sys.step_with_run_off(dt(), &mut rng, &targets, reach(), run_off())
+            .expect("no landing target has walls");
     }
     let hex: String = sys
         .state_digest(&rng)

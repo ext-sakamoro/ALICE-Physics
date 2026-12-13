@@ -337,15 +337,12 @@ fn ray_queries_keep_their_previous_bits() {
         .collect();
     assert!(
         got.iter()
-            .all(|r| r.2 > 0 || r.0 == "plane" || r.0 == "field" || r.0 == "mesh")
-            .expect("no SDF collider in this world has walls"),
+            .all(|r| r.2 > 0 || r.0 == "plane" || r.0 == "field" || r.0 == "mesh"),
         "a scene has no sphere hit at all:\n{}",
         table.join("\n")
     );
     assert!(
-        got.iter()
-            .all(|r| r.3 > 0)
-            .expect("no SDF collider in this world has walls"),
+        got.iter().all(|r| r.3 > 0),
         "a scene has no geometry hit at all:\n{}",
         table.join("\n")
     );

@@ -749,6 +749,12 @@ jobs:
           cache-bin: "true"
       - name: Install cargo-public-api
         run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - name: Install cbindgen (writes include/alice_physics.h)
+        run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: C header generator and bindings check (tests, with cbindgen required)
+        env:
+          ALICE_REQUIRE_CBINDGEN: "1"
+        run: python3 scripts/test_c_header.py
       - name: Generated files are current (scripts/ledgers.py --check)
         run: python3 scripts/ledgers.py --check
 
