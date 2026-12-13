@@ -111,13 +111,9 @@ fn scene(n: i64) -> (Fluid, Fix128, Fix128) {
     let x0 = -len / Fix128::from_int(2);
     let z0 = -width / Fix128::from_int(2);
     let half = s / Fix128::from_int(2);
-    let count = |extent: Fix128| -> i64 {
-        let mut k = 0;
-        while s * Fix128::from_int(k + 1) <= extent {
-            k += 1;
-        }
-        k
-    };
+    // rows counted the way the boundary counts its cells (nearest whole number of spacings),
+    // so the water meets every wall at the boundary's own lattice
+    let count = |extent: Fix128| -> i64 { Fluid::lattice_cells(Fix128::ZERO, extent, s) };
 
     // the water: a lattice against the right wall and the floor
     let (nx, ny, nz) = (count(fx(1.228)), n, count(width));
@@ -362,6 +358,80 @@ fn diagnose_arm_c_substeps_x2() {
     diagnose("c", 0, 8, 4);
 }
 
+/// The water of the scene meets each wall it touches (+x, floor, -z, +z) one spacing from
+/// that wall's first boundary shell: the scene counts its rows the way the boundary counts
+/// its cells, so the water's lattice and the boundary's are one lattice at every wall.
+/// Before the shared count, the +x wall was 0.6 s (n = 11) and 0.2 s (n = 22) from the
+/// water. A row count of what fits would leave +z at 2 s (the 1 m width is a few units
+/// short of 20 and 40 spacings).
+#[test]
+fn the_water_meets_every_wall_one_spacing_from_its_first_shell() {
+    for n in [11, 22] {
+        let (fluid, _, _) = scene(n);
+        let s = fluid.config.rest_spacing.to_f64();
+        let fl: Vec<[f64; 3]> = fluid
+            .positions
+            .iter()
+            .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
+            .collect();
+        let bd: Vec<[f64; 3]> = fluid
+            .boundary
+            .iter()
+            .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
+            .collect();
+        assert!(!fl.is_empty() && !bd.is_empty(), "n = {n}: empty scene");
+        let ext = |a: usize, hi: bool| {
+            fl.iter()
+                .map(|p| p[a])
+                .fold(if hi { f64::MIN } else { f64::MAX }, |m, v| {
+                    if hi {
+                        m.max(v)
+                    } else {
+                        m.min(v)
+                    }
+                })
+        };
+        let (right, bottom, lo_z, hi_z) =
+            (ext(0, true), ext(1, false), ext(2, false), ext(2, true));
+        // the nearest shell beyond the water's outer row on each face; for a wall only the
+        // points above the floor (the floor's own lattice runs on from min and its last
+        // column can sit between the water and the wall); a point less than s/4 beyond is on
+        // the water's own row (the same lattice computed another way) and is not a shell
+        let nearest = |a: usize, beyond: f64, up: bool| {
+            bd.iter()
+                .filter(|q| a == 1 || q[1] >= 0.0)
+                .map(|q| q[a])
+                .filter(|&v| {
+                    if up {
+                        v > beyond + s / 4.0
+                    } else {
+                        v < beyond - s / 4.0
+                    }
+                })
+                .map(|v| (v - beyond).abs())
+                .fold(f64::MAX, f64::min)
+        };
+        let gaps = [
+            ("+x", nearest(0, right, true)),
+            ("floor", nearest(1, bottom, false)),
+            ("-z", nearest(2, lo_z, false)),
+            ("+z", nearest(2, hi_z, true)),
+        ];
+        println!(
+            "n = {n}: gap/s {:?}",
+            gaps.iter().map(|&(f, g)| (f, g / s)).collect::<Vec<_>>()
+        );
+        // the f64 read of coordinates within 3.3 m: 3 roundings of at most 4.4e-16 m each
+        for (face, g) in gaps {
+            assert!(
+                (g - s).abs() <= 3.6e-15,
+                "n = {n}: water to {face} shell {} s, want 1",
+                g / s
+            );
+        }
+    }
+}
+
 /// Start-up diagnosis at `n` layers. Three things are printed:
 ///
 /// 1. The density of each fluid particle before any step, by region. It is computed here in
@@ -422,28 +492,44 @@ fn startup(n: i64) {
             bd[i - fl.len()]
         }
     };
-    let (mut right, mut top, mut lo_z, mut hi_z) = (f64::MIN, f64::MIN, f64::MAX, f64::MIN);
+    let (mut left, mut right, mut top, mut lo_z, mut hi_z) =
+        (f64::MAX, f64::MIN, f64::MIN, f64::MAX, f64::MIN);
     for p in &fl {
+        left = left.min(p[0]);
         right = right.max(p[0]);
         top = top.max(p[1]);
         lo_z = lo_z.min(p[2]);
         hi_z = hi_z.max(p[2]);
     }
+    // one region per face the water touches (+x wall, floor, -z wall, +z wall), its free
+    // faces (the surface and the face towards -x, which no wall touches) and the interior
     let region = |p: &[f64; 3]| -> usize {
         if p[0] > right - h {
             0
         } else if p[1] < h {
             1
-        } else if p[2] < lo_z + h || p[2] > hi_z - h {
+        } else if p[2] < lo_z + h {
             2
-        } else if p[1] > top - h {
+        } else if p[2] > hi_z - h {
             3
-        } else {
+        } else if p[1] > top - h {
             4
+        } else if p[0] < left + h {
+            5
+        } else {
+            6
         }
     };
-    const NAMES: [&str; 5] = ["right wall", "floor", "side walls", "surface", "interior"];
-    let mut stats = [(0usize, 0.0f64, 0.0f64); 5];
+    const NAMES: [&str; 7] = [
+        "+x wall",
+        "floor",
+        "-z wall",
+        "+z wall",
+        "surface",
+        "free -x face",
+        "interior",
+    ];
+    let mut stats = [(0usize, 0.0f64, 0.0f64); 7];
     for p in &fl {
         let (cx, cy, cz) = cell(p);
         let mut rho = 0.0;
@@ -478,27 +564,48 @@ fn startup(n: i64) {
         let mean = if count > 0 { sum / count as f64 } else { 0.0 };
         println!("startup n = {n}: t = 0 {name}: {count} particles, rho/rho0 mean {mean:.4} max {max:.4}");
     }
-    // the nearest boundary layer beyond the water on three faces, along one line each
-    let mut wall_x = f64::MAX;
-    let mut floor_y = f64::MIN;
-    let mut side_z = f64::MIN;
+    // the remainder of each tank side in spacings (lattice_cells: in (-1/2, 1/2])
+    let sx = fluid.config.rest_spacing;
+    let rem = |len: Fix128| -> f64 {
+        let k = Fluid::lattice_cells(Fix128::ZERO, len, sx);
+        (len - Fix128::from_int(k) * sx).to_f64() / sx.to_f64()
+    };
+    println!(
+        "startup n = {n}: tank remainder r/s x {:.4}, y {:.4}, z {:.4}",
+        rem(fx(3.22)),
+        rem(Fix128::ONE),
+        rem(Fix128::ONE)
+    );
+    // the nearest boundary layer beyond the water's outer row on each face it touches
+    let (mut wall_px, mut floor_y, mut wall_mz, mut wall_pz) =
+        (f64::MAX, f64::MIN, f64::MIN, f64::MAX);
     for q in &bd {
-        if q[0] > right && q[0] < wall_x {
-            wall_x = q[0];
+        if q[0] > right && q[0] < wall_px {
+            wall_px = q[0];
         }
         if q[1] < 0.0 && q[1] > floor_y {
             floor_y = q[1];
         }
-        if q[2] < lo_z && q[2] > side_z {
-            side_z = q[2];
+        if q[2] < lo_z && q[2] > wall_mz {
+            wall_mz = q[2];
+        }
+        if q[2] > hi_z && q[2] < wall_pz {
+            wall_pz = q[2];
         }
     }
     let bottom = fl.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
+    // a wall point in front of the free face: beyond it in -x by less than h, above the floor
+    // and between the two side walls
+    let no_wall_within_h = !bd
+        .iter()
+        .any(|q| q[0] < left && q[0] > left - h && q[1] >= 0.0 && q[2] > lo_z && q[2] < hi_z);
     println!(
-        "startup n = {n}: gap/s right wall {:.4}, floor {:.4}, side wall {:.4} (lattice continued = 1)",
-        (wall_x - right) / s,
+        "startup n = {n}: gap/s +x wall {:.4}, floor {:.4}, -z wall {:.4}, +z wall {:.4} (lattice continued = 1); free -x face: {}",
+        (wall_px - right) / s,
         (bottom - floor_y) / s,
-        (lo_z - side_z) / s
+        (lo_z - wall_mz) / s,
+        (wall_pz - hi_z) / s,
+        if no_wall_within_h { "no wall within h" } else { "a wall within h" }
     );
     // the first 0.25 s, one substep per call
     let sub = fluid.config.substeps as i64;

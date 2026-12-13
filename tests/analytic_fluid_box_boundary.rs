@@ -1,0 +1,328 @@
+//! Layout of [`Fluid::box_boundary`] for boxes whose sides are not whole multiples of the
+//! spacing in `Fix128`.
+//!
+//! The box is open at the top, so the boundary has five faces: the floor and four walls.
+//! Each face is lined with `layers` shells. Shell `m` (counted outwards from 0) lies at a
+//! distance of `(m + 1/2) s` outside its face, on every face and for any box. Fluid placed
+//! flush against a face (first row `s/2` inside it) then continues the boundary lattice with
+//! a gap of exactly `s`.
+//!
+//! The truth is the face planes and hand-written cell counts, not the generator's index.
+//! - Every point is read back through `to_f64`, and the distinct coordinate values along each
+//!   axis are sorted, each with its number of points.
+//! - On each side that has a face, the outermost `layers` values are the shells. Each must lie
+//!   at `(m + 1/2) s` from its face plane and hold the closed-form number of points. That count
+//!   comes from the hand-written cells of the other two axes.
+//! - Every other value is the inner lattice. There must be exactly the hand-written number of
+//!   cells of them, strictly between the faces.
+//! - No point lies strictly inside the box, and none lies at or above `max.y` (no lid).
+//! - An axis with no compared values fails.
+//!
+//! A corner or edge point is checked on every axis where it is a shell, because each axis's
+//! values carry their own counts. A layout that moved only the corner columns would leave a
+//! face's shell short of its count.
+//!
+//! The cells per axis are the nearest whole number of spacings, with a tie taking the lower
+//! one. Each case prints the remainder `r/s` and the step from the last inner value to the
+//! first shell (`seam/s`, in `(1/2, 3/2]`; 1 when the side is whole).
+
+use alice_physics_core::fluid::Fluid;
+use alice_physics_core::math::{Fix128, Vec3Fix};
+
+const LAYERS: usize = 2;
+/// Distance tolerance (m). Coordinates stay within |c| <= 3.3 m. `to_f64` rounds a value
+/// there to within ulp/2 <= 4.4e-16 m. The point and the face plane give two such errors,
+/// and the f64 subtraction gives one more: 1.3e-15 m. TOL is 4 ulp(4) = 3.6e-15 m. That is far
+/// below the s/2 that separates the tie and overshoot cases from their neighbours. It is above
+/// a one-unit (2^-64 m) move, which this test does not claim to see.
+const TOL: f64 = 3.6e-15;
+/// One raw unit of `Fix128` (2^-64)
+const U: Fix128 = Fix128::from_raw(0, 1);
+
+fn fx(v: f64) -> Fix128 {
+    Fix128::from_f64(v)
+}
+
+/// The dam-break spacing at `n` layers over 0.55 m.
+fn spacing(n: i64) -> Fix128 {
+    fx(0.55) / Fix128::from_int(n)
+}
+
+struct Case {
+    name: &'static str,
+    min: Vec3Fix,
+    max: Vec3Fix,
+    s: Fix128,
+    /// cells per axis, written by hand from the side lengths
+    cells: [i64; 3],
+}
+
+fn distinct_sorted(mut v: Vec<f64>) -> Vec<(f64, usize)> {
+    v.sort_by(f64::total_cmp);
+    let mut out: Vec<(f64, usize)> = Vec::new();
+    for x in v {
+        match out.last_mut() {
+            Some((last, count)) if (x - *last).abs() <= TOL => *count += 1,
+            _ => out.push((x, 1)),
+        }
+    }
+    out
+}
+
+fn check(c: &Case) {
+    let sf = c.s.to_f64();
+    let pts = Fluid::box_boundary(c.min, c.max, c.s, LAYERS);
+    let lo = [c.min.x.to_f64(), c.min.y.to_f64(), c.min.z.to_f64()];
+    let hi = [c.max.x.to_f64(), c.max.y.to_f64(), c.max.z.to_f64()];
+    let l = LAYERS as i64;
+    // lattice extent across one shell of a face normal to `axis`: x and z span their cells
+    // and both shell sets, y spans its cells and the floor shells (no lid)
+    let span = |a: usize| {
+        if a == 1 {
+            c.cells[1] + l
+        } else {
+            c.cells[a] + 2 * l
+        }
+    };
+    let shell_count = |axis: usize| -> usize {
+        (0..3).filter(|&a| a != axis).map(span).product::<i64>() as usize
+    };
+    let mut failures: Vec<String> = Vec::new();
+    let mut compared = 0;
+    for axis in 0..3 {
+        let values = distinct_sorted(
+            pts.iter()
+                .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()][axis])
+                .collect(),
+        );
+        compared += values.len();
+        let r_over_s = ((hi[axis] - lo[axis]) - c.cells[axis] as f64 * sf) / sf;
+        let mut sides: Vec<(&str, Vec<(f64, usize)>, f64)> = Vec::new();
+        // shells below min: outermost first in `values`, so the innermost is the last of them
+        let below: Vec<(f64, usize)> = values.iter().take(LAYERS).rev().copied().collect();
+        sides.push((
+            ["-x", "floor", "-z"][axis],
+            below
+                .iter()
+                .map(|&(v, k)| ((lo[axis] - v) / sf, k))
+                .collect(),
+            0.0,
+        ));
+        let mut inner = &values[LAYERS.min(values.len())..];
+        if axis != 1 && values.len() >= 2 * LAYERS {
+            let k = values.len() - LAYERS;
+            let above: Vec<(f64, usize)> = values[k..]
+                .iter()
+                .map(|&(v, n)| ((v - hi[axis]) / sf, n))
+                .collect();
+            let seam = inner[..k - LAYERS]
+                .last()
+                .map_or(f64::NAN, |&(v, _)| (values[k].0 - v) / sf);
+            sides.push((["+x", "", "+z"][axis], above, seam));
+            inner = &values[LAYERS..k];
+        }
+        for (face, shells, seam) in &sides {
+            let d: Vec<f64> = shells.iter().map(|&(d, _)| d).collect();
+            let n: Vec<usize> = shells.iter().map(|&(_, n)| n).collect();
+            println!(
+                "{} face {face:>5}: r/s {r_over_s:+.6}, shells at {d:?} s (want 0.5, 1.5), gap {:.6} s, seam {seam:.6} s, points {n:?} (want {})",
+                c.name,
+                0.5 + d.first().copied().unwrap_or(f64::NAN),
+                shell_count(axis)
+            );
+            if shells.len() != LAYERS {
+                failures.push(format!(
+                    "face {face}: {} shells, want {LAYERS}",
+                    shells.len()
+                ));
+            }
+            for (m, &(dist, count)) in shells.iter().enumerate() {
+                if ((dist - (m as f64 + 0.5)) * sf).abs() > TOL {
+                    failures.push(format!("face {face} shell {m} at {dist} s"));
+                }
+                if count != shell_count(axis) {
+                    failures.push(format!(
+                        "face {face} shell {m} holds {count} points, want {}",
+                        shell_count(axis)
+                    ));
+                }
+            }
+        }
+        if inner.len() as i64 != c.cells[axis] {
+            failures.push(format!(
+                "axis {axis}: {} inner values, want {} cells",
+                inner.len(),
+                c.cells[axis]
+            ));
+        }
+        let stray = inner
+            .iter()
+            .filter(|&&(v, _)| !(v > lo[axis] && v < hi[axis]))
+            .count();
+        if stray != 0 {
+            failures.push(format!(
+                "axis {axis}: {stray} inner values outside the faces"
+            ));
+        }
+    }
+    let inside = pts
+        .iter()
+        .filter(|p| {
+            let q = [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()];
+            q[0] > lo[0] && q[0] < hi[0] && q[1] > lo[1] && q[2] > lo[2] && q[2] < hi[2]
+        })
+        .count();
+    let lid = pts.iter().filter(|p| p.y.to_f64() >= hi[1]).count();
+    println!("{}: {} points, {compared} values compared, inside the box {inside}, at or above max.y {lid}", c.name, pts.len());
+    assert!(compared > 0, "{}: no coordinate values compared", c.name);
+    if inside != 0 {
+        failures.push(format!("{inside} points inside the box"));
+    }
+    if lid != 0 {
+        failures.push(format!("{lid} points at or above max.y"));
+    }
+    assert!(failures.is_empty(), "{}: {failures:#?}", c.name);
+}
+
+fn tank(n: i64, width: f64, cells: [i64; 3]) -> Case {
+    let two = Fix128::from_int(2);
+    let (len, w) = (fx(3.22), fx(width));
+    Case {
+        name: "tank",
+        min: Vec3Fix::new(-len / two, Fix128::ZERO, -w / two),
+        max: Vec3Fix::new(len / two, Fix128::ONE, w / two),
+        s: spacing(n),
+        cells,
+    }
+}
+
+/// A box from the origin with sides `k_i s + extra_i`.
+fn unit_box(
+    name: &'static str,
+    s: Fix128,
+    k: [i64; 3],
+    extra: [Fix128; 3],
+    cells: [i64; 3],
+) -> Case {
+    let side = |i: usize| Fix128::from_int(k[i]) * s + extra[i];
+    Case {
+        name,
+        min: Vec3Fix::ZERO,
+        max: Vec3Fix::new(side(0), side(1), side(2)),
+        s,
+        cells,
+    }
+}
+
+/// The dam-break tank (3.22 × 1 × 1 m): x is 64.4 spacings at n = 11 (64 cells) and
+/// 128.8 at n = 22 (129 cells, the lattice overshoots by 0.2 s). The 1 m sides are 20 and 40
+/// spacings by intent, but the spacing from f64 0.55 is a few units high, so they are a few
+/// units short of them. They still count 20 and 40.
+#[test]
+fn every_face_of_the_dam_break_tank_has_its_shells_half_a_spacing_out() {
+    check(&tank(11, 1.0, [64, 20, 20]));
+    check(&tank(22, 1.0, [129, 40, 40]));
+}
+
+/// The same tank 1.03 m wide: z is 20.6 spacings at n = 11 (21 cells) and 41.2 at n = 22
+/// (41 cells).
+#[test]
+fn both_max_side_walls_of_a_wider_tank_have_their_shells_half_a_spacing_out() {
+    check(&tank(11, 1.03, [64, 20, 21]));
+    check(&tank(22, 1.03, [129, 40, 41]));
+}
+
+/// Sides one raw unit short of 8 and 6 spacings: the count that fits loses a cell, the nearest
+/// count keeps 8 and 6 (r = -1 unit).
+#[test]
+fn sides_one_unit_short_of_whole_keep_their_cells() {
+    let s = spacing(11);
+    check(&unit_box(
+        "one unit short",
+        s,
+        [8, 12, 6],
+        [-U, Fix128::ZERO, -U],
+        [8, 12, 6],
+    ));
+}
+
+/// Sides half a spacing plus one unit short of whole: the nearest count is the whole number,
+/// and the inner lattice overshoots the face by s/2 - 1 unit with no point inside the box.
+#[test]
+fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
+    let s = spacing(11);
+    let h = s / Fix128::from_int(2);
+    check(&unit_box(
+        "overshoot",
+        s,
+        [8, 12, 6],
+        [U - h, Fix128::ZERO, U - h],
+        [8, 12, 6],
+    ));
+}
+
+/// Sides exactly half a spacing over a whole number take the lower count (the tie rule).
+/// The spacing is made even in raw units so that half of it is exact.
+#[test]
+fn a_side_exactly_half_a_spacing_over_takes_the_lower_count() {
+    let h = spacing(11) / Fix128::from_int(2);
+    let s = h + h;
+    check(&unit_box(
+        "tie",
+        s,
+        [8, 12, 6],
+        [h, Fix128::ZERO, h],
+        [8, 12, 6],
+    ));
+}
+
+/// A box of whole spacings is the case the layout has always handled.
+#[test]
+fn a_box_of_whole_spacings_keeps_its_layout() {
+    let s = spacing(11);
+    check(&unit_box(
+        "whole",
+        s,
+        [8, 12, 6],
+        [Fix128::ZERO; 3],
+        [8, 12, 6],
+    ));
+}
+
+/// The nearest count is the one shared with a fluid lattice that fills the box.
+#[test]
+fn lattice_cells_is_the_nearest_count_with_ties_down() {
+    let s = spacing(11);
+    let h = (s / Fix128::from_int(2)) + (s / Fix128::from_int(2));
+    let half = s / Fix128::from_int(2);
+    let at = |len: Fix128, sp: Fix128| Fluid::lattice_cells(Fix128::ZERO, len, sp);
+    assert_eq!(
+        at(Fix128::from_int(20) * s - U, s),
+        20,
+        "one unit short of 20"
+    );
+    assert_eq!(at(Fix128::from_int(20) * s, s), 20, "exactly 20");
+    assert_eq!(
+        at(Fix128::from_int(20) * s + half - U, s),
+        20,
+        "just under half over"
+    );
+    assert_eq!(
+        at(Fix128::from_int(20) * h + h / Fix128::from_int(2), h),
+        20,
+        "exactly half over: lower"
+    );
+    assert_eq!(
+        at(Fix128::from_int(20) * s + half + U, s),
+        21,
+        "just over half over"
+    );
+    assert_eq!(at(fx(3.22), s), 64, "64.4 spacings");
+    assert_eq!(at(Fix128::ZERO, s), 0, "empty side");
+    assert_eq!(at(Fix128::ONE, Fix128::ZERO), 0, "no spacing");
+    assert_eq!(
+        Fluid::lattice_cells(Fix128::ONE, Fix128::ZERO, s),
+        0,
+        "inverted side"
+    );
+}

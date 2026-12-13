@@ -621,9 +621,48 @@ impl Fluid {
         self
     }
 
+    /// The number of lattice cells of size `spacing` that fits `[lo, hi]` best: the `k >= 0`
+    /// whose `k * spacing` is nearest to `hi - lo`, exact in `Fix128`.
+    ///
+    /// The remainder `r = (hi - lo) - k * spacing` lies in `(-spacing/2, spacing/2]`: a tie
+    /// (`r = spacing/2` exactly) takes the lower `k`. A side meant as a whole number of
+    /// spacings whose spacing is not exact in `Fix128` (`0.55 / 11` is not) counts that
+    /// whole number here, a few units of `2^-64` over or under, where counting the cells
+    /// that fit (`k * spacing <= hi - lo`) can lose one. [`Fluid::box_boundary`] counts its
+    /// cells with this; a fluid lattice meant to fill the same box should count its rows
+    /// with it too, so both see the same cells. Returns 0 when `spacing` is not positive
+    /// or `hi < lo`.
+    #[must_use]
+    pub fn lattice_cells(lo: Fix128, hi: Fix128, spacing: Fix128) -> i64 {
+        if spacing <= Fix128::ZERO || hi < lo {
+            return 0;
+        }
+        let mut k: i64 = 0;
+        while lo + Fix128::from_int(k + 1) * spacing <= hi {
+            k += 1;
+        }
+        let r = hi - (lo + Fix128::from_int(k) * spacing);
+        if r + r > spacing {
+            k + 1
+        } else {
+            k
+        }
+    }
+
     /// Boundary particles for an open-topped box `[min, max]` filled on the lattice
     /// `min + (i + 1/2) spacing`: `layers` shells of lattice points outside the box on
-    /// the floor and the four walls, up to `max.y` (no lid).
+    /// the floor and the four walls (no lid).
+    ///
+    /// Each axis has [`Fluid::lattice_cells`] cells. Shell `m` of every face lies
+    /// `(m + 1/2) spacing` outside that face for any box: the shells beyond `max.x` and
+    /// `max.z` are laid from `max` when the side is not a whole number of spacings (when it
+    /// is, `min + n * spacing == max` and the lattice from `min` is kept bit for bit). Fluid
+    /// placed flush against any face (first row half a spacing inside it) therefore meets the
+    /// boundary at a gap of exactly one spacing. On a side with remainder `r` (see
+    /// [`Fluid::lattice_cells`]) the floor's and the other walls' own lattice has one step
+    /// of `spacing + r`, in `(spacing/2, 3 spacing/2]`, between its last column and the first
+    /// shell beyond `max`. The walls end at their top row, `min.y + (ny - 1/2) spacing`,
+    /// which is `r_y + spacing/2` below `max.y`: no point lies at or above `max.y`.
     ///
     /// Returns no particles when `spacing` is not positive, `layers` is zero or the box
     /// is inverted on some axis.
@@ -639,27 +678,32 @@ impl Fluid {
         {
             return out;
         }
-        let cells = |lo: Fix128, hi: Fix128| -> i64 {
-            let mut k: i64 = 0;
-            while lo + Fix128::from_int(k + 1) * spacing <= hi {
-                k += 1;
-            }
-            k
-        };
         let (nx, ny, nz) = (
-            cells(min.x, max.x),
-            cells(min.y, max.y),
-            cells(min.z, max.z),
+            Self::lattice_cells(min.x, max.x, spacing),
+            Self::lattice_cells(min.y, max.y, spacing),
+            Self::lattice_cells(min.z, max.z, spacing),
         );
         let l = layers as i64;
         let half = Fix128::from_ratio(1, 2);
         let at = |o: Fix128, i: i64| o + (Fix128::from_int(i) + half) * spacing;
+        // shells beyond `hi` are laid from `hi` unless the side is a whole number of spacings
+        let along = |lo: Fix128, hi: Fix128, n: i64, i: i64| {
+            if i >= n && lo + Fix128::from_int(n) * spacing != hi {
+                at(hi, i - n)
+            } else {
+                at(lo, i)
+            }
+        };
         for i in -l..nx + l {
             for j in -l..ny {
                 for k in -l..nz + l {
                     let inside = (0..nx).contains(&i) && j >= 0 && (0..nz).contains(&k);
                     if !inside {
-                        out.push(Vec3Fix::new(at(min.x, i), at(min.y, j), at(min.z, k)));
+                        out.push(Vec3Fix::new(
+                            along(min.x, max.x, nx, i),
+                            at(min.y, j),
+                            along(min.z, max.z, nz, k),
+                        ));
                     }
                 }
             }
@@ -671,6 +715,9 @@ impl Fluid {
     ///
     /// Particles sit at `min + (i, j, k) * spacing` for every lattice point not beyond `max`
     /// (a point exactly on `max` is included), ordered x-major (x outer loop, z inner).
+    /// The rows are counted by what fits (`k * spacing <= max - min`), not by
+    /// [`Fluid::lattice_cells`]: a side meant as a whole number of spacings whose spacing is
+    /// not exact in `Fix128` can get one row less than [`Fluid::box_boundary`] lays cells for.
     /// An inverted box (`min > max` on some axis) yields no particles.
     ///
     /// # Panics
