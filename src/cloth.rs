@@ -4250,6 +4250,8 @@ impl Cloth {
             coplanar_edge_pairs: scan.coplanar,
             undecided_edge_pairs: scan.undecided,
             degenerate_edges: scan.zero_length,
+            degenerate_triangles: scan.degenerate_triangles,
+            coplanar_vertex_faces: scan.coplanar_faces,
         }
     }
 
@@ -4268,73 +4270,142 @@ impl Cloth {
         self.self_contact_crossing_counts(start).total()
     }
 
-    /// The event list of [`Self::self_contact_frame_scan`].
+    /// The event list of [`Self::self_contact_frame_scan`], each with its kind.
     #[cfg(test)]
-    fn self_contact_frame_events(&self, from: &[Vec3Fix]) -> Vec<[usize; 4]> {
+    fn self_contact_frame_events(&self, from: &[Vec3Fix]) -> Vec<(EventKind, [usize; 4])> {
         let mut events = Vec::new();
         let _ = self.self_contact_frame_scan(from, Some(&mut events));
         events
     }
 
-    /// The frame's self-crossing events over `from → positions`, each as the vertices it
-    /// involves: a chord `from[i] → positions[i]` that crosses a non-incident triangle at its
-    /// end position in the frame interval `(0, 1]` as `[i, a, b, c]`
-    /// ([`chord_crosses_triangle`]), and a non-adjacent edge pair that shares a point an odd
-    /// number of times (with multiplicity) in `(0, 1]` as `[p, q, r, s]`
-    /// (`edge_meet::edge_pair_meet`, exact). Chords are tested against every triangle whose
-    /// box meets the chord's, edge pairs over every pair whose swept boxes meet; no
-    /// continuous-test hit and no predicate of the repair selects or decides a pair. Edge
-    /// pairs coplanar for the whole frame, and pairs past the exact test's width bound, are
-    /// counted apart.
+    /// Every (triangle, vertex) pair whose boxes over the frame `from → positions` overlap:
+    /// the vertex's box is the per-axis min/max of its two poses, the triangle's the
+    /// per-axis min/max of its six (start and end poses of its three vertices). A superset
+    /// of the pairs that meet: at a meeting instant `t*` every point lies on its own
+    /// start-end segment, so inside its own box, and `p(t*)` is a convex combination of
+    /// `a(t*)`, `b(t*)`, `c(t*)`, so inside the triangle's box too. (The set union of the
+    /// start box and the end box is not enough: when the two are apart, `a(t*)` lies
+    /// between them.) Sweep and prune on x; pairs sorted by (triangle, vertex).
+    fn vertex_face_candidates(&self, from: &[Vec3Fix], n: usize) -> Vec<(usize, usize)> {
+        let vbox: Vec<(Vec3Fix, Vec3Fix)> = (0..n)
+            .map(|i| padded_bounds(&[from[i], self.positions[i]], Fix128::ZERO))
+            .collect();
+        let tbox: Vec<Option<(Vec3Fix, Vec3Fix)>> = self
+            .triangles
+            .iter()
+            .map(|t| {
+                (t[0] < n && t[1] < n && t[2] < n).then(|| {
+                    padded_bounds(
+                        &[
+                            from[t[0]],
+                            from[t[1]],
+                            from[t[2]],
+                            self.positions[t[0]],
+                            self.positions[t[1]],
+                            self.positions[t[2]],
+                        ],
+                        Fix128::ZERO,
+                    )
+                })
+            })
+            .collect();
+        // (lo.x, is_vertex, index); a triangle and a vertex that start at one x both see
+        // the other active
+        let mut order: Vec<(Fix128, bool, usize)> = (0..n)
+            .map(|i| (vbox[i].0.x, true, i))
+            .chain(
+                tbox.iter()
+                    .enumerate()
+                    .filter_map(|(k, b)| b.map(|b| (b.0.x, false, k))),
+            )
+            .collect();
+        order.sort_unstable();
+        let (mut live_v, mut live_t): (Vec<usize>, Vec<usize>) = (Vec::new(), Vec::new());
+        let mut out = Vec::new();
+        for (x, is_vertex, idx) in order {
+            live_v.retain(|&i| vbox[i].1.x >= x);
+            live_t.retain(|&k| tbox[k].is_some_and(|b| b.1.x >= x));
+            if is_vertex {
+                for &k in &live_t {
+                    if tbox[k].is_some_and(|b| !boxes_disjoint(vbox[idx], b)) {
+                        out.push((k, idx));
+                    }
+                }
+                live_v.push(idx);
+            } else if let Some(b) = tbox[idx] {
+                for &i in &live_v {
+                    if !boxes_disjoint(vbox[i], b) {
+                        out.push((idx, i));
+                    }
+                }
+                live_t.push(idx);
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+
+    /// The frame's self-crossing events over `from → positions`, each with its kind and the
+    /// vertices it involves:
+    /// - [`EventKind::VertexFace`] `[i, a, b, c]`: vertex `i` and a triangle not holding it
+    ///   share a point an odd number of times (with multiplicity) in the frame interval
+    ///   `(0, 1]`, every point moving linearly, the triangle too
+    ///   (`edge_meet::vertex_face_meet`, exact);
+    /// - [`EventKind::EdgeEdge`] `[p, q, r, s]`: a non-adjacent edge pair that shares a point
+    ///   an odd number of times in `(0, 1]` (`edge_meet::edge_pair_meet`, exact).
     ///
-    /// With `events`, the events are also written there as vertex lists (chords first, then
-    /// edge pairs in candidate order).
+    /// Vertex-triangle pairs come from [`Self::vertex_face_candidates`], edge pairs from every
+    /// pair whose swept boxes meet; no continuous-test hit and no predicate of the repair
+    /// selects or decides a pair. Pairs coplanar for the whole frame, and pairs past the
+    /// exact test's width bound, are counted apart.
+    ///
+    /// With `events`, the events are also written there (vertex-face first, then edge pairs
+    /// in candidate order).
     fn self_contact_frame_scan(
         &self,
         from: &[Vec3Fix],
-        mut events: Option<&mut Vec<[usize; 4]>>,
+        mut events: Option<&mut Vec<(EventKind, [usize; 4])>>,
     ) -> FrameEventScan {
         let n = self.particle_count().min(from.len());
-        let mut pierced: Vec<(usize, usize)> = Vec::new();
-        self.for_chord_triangle_candidates(from, n, Fix128::ZERO, |k, i| {
-            let tri = self.triangles[k];
-            if i == tri[0] || i == tri[1] || i == tri[2] {
-                return;
-            }
-            let (a, b, c) = (
-                self.positions[tri[0]],
-                self.positions[tri[1]],
-                self.positions[tri[2]],
-            );
-            if chord_crosses_triangle(from[i], self.positions[i], a, b, c) {
-                pierced.push((k, i));
-            }
-        });
-        pierced.sort_unstable();
-        let out: Vec<[usize; 4]> = pierced
-            .into_iter()
-            .map(|(k, i)| {
-                let tri = self.triangles[k];
-                [i, tri[0], tri[1], tri[2]]
-            })
-            .collect();
-        if let Some(e) = events.as_deref_mut() {
-            e.extend_from_slice(&out);
-        }
         let (mut coplanar, mut undecided, mut zero_length) = (0usize, 0usize, 0usize);
+        let (mut degenerate_triangles, mut coplanar_faces) = (0usize, 0usize);
         let mut meter = edge_meet::Meter::default();
         let id = |v: usize| v as u32;
         let sorted2 = |a: usize, b: usize| [id(a.min(b)), id(a.max(b))];
         // the event keys, in the state half's key space (a vertex through a triangle, an edge
         // pair), so that an event that leaves its intersection is one crossing
-        let mut keys: BTreeSet<SelfKey> = out
-            .iter()
-            .map(|&[i, a, b, c]| {
-                let mut t = [id(a), id(b), id(c)];
-                t.sort_unstable();
-                [KEY_VERTEX_TRIANGLE, id(i), t[0], t[1], t[2], 0]
-            })
-            .collect();
+        let mut keys: BTreeSet<SelfKey> = BTreeSet::new();
+        for (k, i) in self.vertex_face_candidates(from, n) {
+            let tri = self.triangles[k];
+            if i == tri[0] || i == tri[1] || i == tri[2] {
+                continue;
+            }
+            let pose = |v: usize| (from[v], self.positions[v]);
+            match edge_meet::vertex_face_meet(
+                pose(i),
+                pose(tri[0]),
+                pose(tri[1]),
+                pose(tri[2]),
+                &mut meter,
+            ) {
+                Ok(face) => {
+                    degenerate_triangles += usize::from(face.zero_area);
+                    match face.meet {
+                        edge_meet::EdgeMeet::Event => {
+                            let mut t = [id(tri[0]), id(tri[1]), id(tri[2])];
+                            t.sort_unstable();
+                            keys.insert([KEY_VERTEX_TRIANGLE, id(i), t[0], t[1], t[2], 0]);
+                            if let Some(e) = events.as_deref_mut() {
+                                e.push((EventKind::VertexFace, [i, tri[0], tri[1], tri[2]]));
+                            }
+                        }
+                        edge_meet::EdgeMeet::NoEvent => {}
+                        edge_meet::EdgeMeet::Coplanar => coplanar_faces += 1,
+                    }
+                }
+                Err(edge_meet::EdgeMeetError::WidthExceeded) => undecided += 1,
+            }
+        }
         let thickness = self.config.self_collision_distance;
         for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(from, thickness) {
             let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
@@ -4357,7 +4428,7 @@ impl Cloth {
                             };
                             keys.insert([KEY_EDGE_EDGE, lo[0], lo[1], hi[0], hi[1], 0]);
                             if let Some(e) = events.as_deref_mut() {
-                                e.push([i0, i1, j0, j1]);
+                                e.push((EventKind::EdgeEdge, [i0, i1, j0, j1]));
                             }
                         }
                         edge_meet::EdgeMeet::NoEvent => {}
@@ -4372,6 +4443,8 @@ impl Cloth {
             coplanar,
             undecided,
             zero_length,
+            degenerate_triangles,
+            coplanar_faces,
         }
     }
 
@@ -5074,6 +5147,19 @@ struct FrameEventScan {
     undecided: usize,
     /// Edge pairs with a coplanar instant at which an edge had zero length.
     zero_length: usize,
+    /// Vertex-triangle pairs with a coplanar instant at which the triangle had zero area.
+    degenerate_triangles: usize,
+    /// Vertex-triangle pairs coplanar for the whole frame.
+    coplanar_faces: usize,
+}
+
+/// What kind of frame event a vertex list names (`Cloth::self_contact_frame_scan`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum EventKind {
+    /// `[i, a, b, c]`: vertex `i` through triangle `abc`.
+    VertexFace,
+    /// `[p, q, r, s]`: edge `pq` through edge `rs`.
+    EdgeEdge,
 }
 
 /// The self-crossings of a frame `start → positions` in two halves that share no code with
@@ -5104,12 +5190,19 @@ pub struct SelfCrossingCounts {
     /// Edge pairs whose four points are coplanar for the whole frame: not events, reported
     /// apart (the state half counts what they leave at the end).
     pub coplanar_edge_pairs: usize,
-    /// Edge pairs the exact test could not decide inside its width bound (not counted).
+    /// Vertex-triangle pairs whose four points are coplanar for the whole frame: not
+    /// events, reported apart (as for edge pairs).
+    pub coplanar_vertex_faces: usize,
+    /// Edge pairs and vertex-triangle pairs the exact tests could not decide inside their
+    /// width bound (not counted).
     pub undecided_edge_pairs: usize,
     /// Edge pairs with a coplanar instant at which one edge had zero length: a point is not
     /// a segment, so the instant is no edge meeting (not counted; a whole cloth collapsing
     /// to one point gives these and no event).
     pub degenerate_edges: usize,
+    /// Vertex-triangle pairs with a coplanar instant at which the triangle had zero area:
+    /// it has no plane there, so the instant is no meeting (not counted).
+    pub degenerate_triangles: usize,
     /// `|(K_event \ K_before) ∪ (K_after \ K_before)|`: the distinct keys not crossed at the
     /// start that had a frame event or intersect at the end, so a pair that crosses and
     /// stays crossed is one crossing.
@@ -5447,6 +5540,7 @@ fn orient3d_sign(x: Vec3Fix, y: Vec3Fix, z: Vec3Fix, w: Vec3Fix) -> i8 {
 /// it); a chord that starts on the plane does not (`t = 0` was the previous frame's end).
 /// That start rule is the one place it decides otherwise than the repair's test, which is
 /// closed at both ends (`the_orientation_chord_test_agrees_with_the_repair_test_off_the_start_plane`).
+#[cfg(test)]
 fn chord_crosses_triangle(p0: Vec3Fix, p1: Vec3Fix, a: Vec3Fix, b: Vec3Fix, c: Vec3Fix) -> bool {
     let (o0, o1) = (orient3d_sign(a, b, c, p0), orient3d_sign(a, b, c, p1));
     if o0 == 0 || o1 == o0 {
@@ -12274,6 +12368,10 @@ mod crossing_grid_tests {
             kinds.iter().all(|&k| k >= 1),
             "a degenerate kind is missing: {kinds:?}"
         );
+        // On every degenerate kind the two tests still agree on "meets or not": both treat the
+        // triangle as closed and a segment ending on the plane as reaching it; they differ only
+        // in the label (`Degenerate` routes the key to KEY_DEGENERATE, `Yes` to a vertex key).
+        assert_eq!(differ, [0; 4], "meets differ on a degenerate kind");
     }
 
     #[test]
@@ -12381,23 +12479,25 @@ mod crossing_grid_tests {
     }
 
     /// The crossings counter decides with its own predicates: no function on its path calls
-    /// the repair's tests (`segment_pierces_triangle`, `edge_pair_frame_contact`) or the
-    /// continuous test (`ccd::`), in either half. The path is the counter's functions in
+    /// the repair's tests (`segment_pierces_triangle`, `edge_pair_frame_contact`), the
+    /// continuous test (`ccd::`) or the old end-pose chord test (`chord_crosses_triangle`), in
+    /// either half. The path is the counter's functions in
     /// this file (the state half's static scan included) plus the whole exact edge test
-    /// (`cloth_edge_meet.rs` above its tests), read from the source with comments removed; a
+    /// (`cloth_edge_meet.rs` above its tests: the edge-pair and the vertex-face tests), read from the source with comments removed; a
     /// function that is not found, or nothing scanned, fails.
     #[test]
     fn the_crossings_counter_path_calls_no_repair_or_continuous_test_predicate() {
-        const FORBIDDEN: [&str; 3] = [
+        const FORBIDDEN: [&str; 4] = [
             "segment_pierces_triangle",
             "edge_pair_frame_contact",
             "ccd::",
+            "chord_crosses_triangle",
         ];
         const PATH: [&str; 9] = [
             "fn self_contact_crossing_counts(",
             "fn remaining_self_contact_crossings(",
             "fn self_contact_frame_scan(",
-            "fn chord_crosses_triangle(",
+            "fn vertex_face_candidates(",
             "fn orient3d_sign(",
             "fn static_self_keys(",
             "fn tri_pair_key(",
@@ -12484,13 +12584,251 @@ mod crossing_grid_tests {
         // reports separately, so only this entry is counted here
         let pierce = [0usize, 18, 19, 23];
         assert!(c.triangles.contains(&[18, 19, 23]), "the cell's triangle");
-        let count = |ev: &[[usize; 4]]| ev.iter().filter(|e| **e == pierce).count();
+        let count = |ev: &[(EventKind, [usize; 4])]| {
+            ev.iter()
+                .filter(|e| **e == (EventKind::VertexFace, pierce))
+                .count()
+        };
         assert_eq!(
             count(&first),
             1,
             "frame 1 ends on the plane inside the triangle: {first:?}"
         );
         assert_eq!(count(&second), 0, "frame 2 starts on the plane: {second:?}");
+    }
+
+    /// Two edges pass beside each other within the contact thickness and never share a
+    /// point: edge 0-1 and edge 2-3 (each in a triangle with a still far vertex, 4 and 5).
+    /// Their coplanarity cubic has one simple root in (0, 1], at which the lines cross outside
+    /// the segments, so the exact test decides no meeting; the repair's swept predicate
+    /// (`edge_pair_frame_contact` at thickness 1/2) reports them met with a negative end gap.
+    /// The scene's events, decided independently with the exact rational generators over
+    /// every non-incident pair (scripts/gen_edge_pair_event_corpus.py and
+    /// scripts/gen_vertex_face_event_corpus.py `truth`), are 0. So the counter reports
+    /// 0 events and 0 crossings; an edge half that used the repair's predicate would count 1.
+    #[test]
+    fn two_edges_passing_beside_within_the_thickness_are_no_crossing() {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(2),
+            Fix128::from_int(2),
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        c.config.self_collision_distance = Fix128::from_ratio(1, 2);
+        c.triangles = vec![[0, 1, 4], [2, 3, 5]];
+        let q = |x: i64, y: i64, z: i64| {
+            Vec3Fix::new(
+                Fix128::from_ratio(x, 4),
+                Fix128::from_ratio(y, 4),
+                Fix128::from_ratio(z, 4),
+            )
+        };
+        let mut start = c.positions.clone();
+        let moves = [
+            (0usize, q(1, 3, 3), q(-8, -6, 7)),
+            (1, q(-6, -3, -4), q(7, 7, 7)),
+            (2, q(-1, -8, 7), q(2, -6, 4)),
+            (3, q(-3, 4, -2), q(-1, 2, 0)),
+            (4, q(40, 0, 0), q(40, 0, 0)),
+            (5, q(-40, 0, 0), q(-40, 0, 0)),
+        ];
+        for (i, s0, s1) in moves {
+            start[i] = s0;
+            c.positions[i] = s1;
+        }
+        for i in 6..9 {
+            start[i] = q(100 + 8 * i as i64, 100, 100);
+            c.positions[i] = start[i];
+        }
+        let repair = edge_pair_frame_contact(
+            (start[0], c.positions[0]),
+            (start[1], c.positions[1]),
+            (start[2], c.positions[2]),
+            (start[3], c.positions[3]),
+            c.config.self_collision_distance,
+        )
+        .expect("the repair's predicate reports a meeting");
+        assert!(repair.gap < Fix128::ZERO, "end gap {:?}", repair.gap);
+        let counts = c.self_contact_crossing_counts(&start);
+        assert_eq!((counts.events, counts.total()), (0, 0), "{counts:?}");
+    }
+
+    /// B1 at cloth level: every particle of a 3 x 3 sheet (with a non-flat start, so the
+    /// pairs are not coplanar for the whole frame) goes to one point at the end of the
+    /// frame. Every edge then has zero length and every triangle zero area at `t = 1`: no
+    /// meeting is counted, the zero-length and zero-area instants are reported apart, and
+    /// the end pose's static scan holds no degenerate-pair key.
+    #[test]
+    fn a_whole_sheet_collapsing_to_one_point_is_no_crossing() {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(2),
+            Fix128::from_int(2),
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        let mut start = c.positions.clone();
+        for (i, p) in start.iter_mut().enumerate() {
+            p.y = Fix128::from_ratio(((i * i) % 5) as i64, 4);
+        }
+        let m = Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ONE);
+        for p in &mut c.positions {
+            *p = m;
+        }
+        let counts = c.self_contact_crossing_counts(&start);
+        assert_eq!((counts.events, counts.total()), (0, 0), "{counts:?}");
+        assert!(counts.degenerate_edges > 0, "{counts:?}");
+        assert!(counts.degenerate_triangles > 0, "{counts:?}");
+        let keys = c.static_self_keys(&c.positions);
+        assert!(keys.iter().all(|k| k[0] != KEY_DEGENERATE), "{keys:?}");
+    }
+
+    /// Every row of the vertex-face reference corpus
+    /// (`tests/fixtures/cloth_vertex_face_events.txt`, written by
+    /// `scripts/gen_vertex_face_event_corpus.py` with exact algebraic roots and a 3D inside
+    /// test that share nothing with `edge_meet`) gets the reference decision from
+    /// `edge_meet::vertex_face_meet`, with no undecided row. Teeth named by family:
+    /// `frame53` (the crumple's vertex 48 vs triangle [49, 58, 57], raw values: no coplanar
+    /// instant in (0, 1], so no event; an end-pose chord counts it), `sweep` (the vertex is
+    /// still, the triangle passes over it), `together` (one rigid motion: never an event),
+    /// `disjoint_hull` (the triangle's start and end boxes are apart). On every `static` row
+    /// (the triangle does not move) the decision also equals the end-pose chord test
+    /// `chord_crosses_triangle`. Fewer rows than the stated minimums fails.
+    #[test]
+    fn every_row_of_the_vertex_face_corpus_gets_the_reference_decision() {
+        const CORPUS: &str = include_str!("../tests/fixtures/cloth_vertex_face_events.txt");
+        let fix = |int: i128, shift: u32| {
+            let raw = int << (64 - shift);
+            Fix128::from_raw((raw >> 64) as i64, raw as u64)
+        };
+        let mut meter = edge_meet::Meter::default();
+        let mut per_family: BTreeMap<String, usize> = BTreeMap::new();
+        let (mut rows, mut events, mut statics, mut together, mut wrong) =
+            (0usize, 0usize, 0usize, 0usize, Vec::new());
+        for line in CORPUS
+            .lines()
+            .filter(|l| !l.starts_with('#') && !l.is_empty())
+        {
+            let f: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(f.len(), 31, "{line}");
+            let shift: u32 = f[1].parse().unwrap();
+            let v: Vec<i128> = f[2..26].iter().map(|x| x.parse().unwrap()).collect();
+            let p = |k: usize| {
+                Vec3Fix::new(
+                    fix(v[3 * k], shift),
+                    fix(v[3 * k + 1], shift),
+                    fix(v[3 * k + 2], shift),
+                )
+            };
+            let (event, fzero, degen) = (f[26] == "1", f[27] == "1", f[30] == "1");
+            let want = edge_meet::FaceMeet {
+                meet: if fzero {
+                    edge_meet::EdgeMeet::Coplanar
+                } else if event {
+                    edge_meet::EdgeMeet::Event
+                } else {
+                    edge_meet::EdgeMeet::NoEvent
+                },
+                zero_area: degen,
+            };
+            let got = edge_meet::vertex_face_meet(
+                (p(0), p(1)),
+                (p(2), p(3)),
+                (p(4), p(5)),
+                (p(6), p(7)),
+                &mut meter,
+            );
+            if got != Ok(want) {
+                wrong.push(format!("{line}: {got:?} != {want:?}"));
+            }
+            if f[0] == "static" {
+                assert!(p(2) == p(3) && p(4) == p(5) && p(6) == p(7), "{line}");
+                if chord_crosses_triangle(p(0), p(1), p(3), p(5), p(7)) != event {
+                    wrong.push(format!("{line}: end-pose chord test != reference"));
+                }
+                statics += 1;
+            }
+            if f[0] == "together" {
+                assert!(!event, "{line}");
+                together += 1;
+            }
+            if f[0] == "frame53" {
+                assert!(!event && !fzero, "{line}");
+            }
+            rows += 1;
+            events += usize::from(event);
+            *per_family.entry(String::from(f[0])).or_default() += 1;
+        }
+        eprintln!(
+            "vertex-face corpus: {rows} rows, {events} events, {statics} static rows checked against the chord test, {together} rigid rows, families {per_family:?}, max bits {} (bound {}), max depth {} (bound {})",
+            meter.max_bits,
+            edge_meet::MAX_BITS,
+            meter.max_depth,
+            edge_meet::MAX_DEPTH
+        );
+        assert!(
+            wrong.is_empty(),
+            "{} rows differ:\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+        assert!(
+            rows >= 2000 && events >= 300,
+            "{rows} rows, {events} events"
+        );
+        assert!(statics >= 300 && together >= 100, "{statics} {together}");
+        assert_eq!(per_family.len(), 17, "{per_family:?}");
+        for name in ["frame53", "sweep", "disjoint_hull", "static", "together"] {
+            assert!(per_family.contains_key(name), "{name}");
+        }
+    }
+
+    /// A flat triangle passes over a still vertex: the triangle (particles 0, 1, 3 of a 3 x 3
+    /// sheet, left as the only triangle) lies in y = 1 at the start and in y = -1 at the end,
+    /// and particle 8, in no triangle, stays at y = 0 inside its footprint. The motion
+    /// crosses once, so the counter reports one event and one crossing. The vertex's box is
+    /// a point and the triangle's start and end boxes are apart in y: a broad phase that
+    /// takes the end-pose triangle box, or the set union of the start and end boxes,
+    /// misses it, and so does an end-pose chord (zero length).
+    #[test]
+    fn a_triangle_sweeping_over_a_still_vertex_is_one_crossing() {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::from_int(2),
+            Fix128::from_int(2),
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        c.triangles = vec![[0, 1, 3]];
+        let at = |x: i64, y: i64, z: i64| {
+            Vec3Fix::new(
+                Fix128::from_int(x),
+                Fix128::from_int(y),
+                Fix128::from_int(z),
+            )
+        };
+        let mut start = c.positions.clone();
+        for (i, (x, z)) in [(0usize, (0, 0)), (1, (4, 0)), (3, (0, 4))] {
+            start[i] = at(x, 1, z);
+            c.positions[i] = at(x, -1, z);
+        }
+        for i in [2usize, 4, 5, 6, 7] {
+            start[i] = at(20 + i as i64, 0, 20);
+            c.positions[i] = start[i];
+        }
+        start[8] = at(1, 0, 1);
+        c.positions[8] = start[8];
+        let counts = c.self_contact_crossing_counts(&start);
+        assert_eq!(counts.events, 1, "{counts:?}");
+        assert_eq!(counts.total(), 1, "{counts:?}");
+        assert_eq!(
+            c.self_contact_frame_events(&start),
+            vec![(EventKind::VertexFace, [8, 0, 1, 3])]
+        );
     }
 
     /// Known defect, pinned red first: on the crumple at thickness 1/100 with bump 3, frame
@@ -12513,7 +12851,7 @@ mod crossing_grid_tests {
             Fix128::from_int(4),
             Fix128::from_int(60),
         );
-        let mut frames = 0usize;
+        let (mut frames, mut per_frame, mut late) = (0usize, Vec::new(), Vec::new());
         for s in 0..60 {
             let shrink =
                 Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
@@ -12526,10 +12864,15 @@ mod crossing_grid_tests {
             let start = c.positions.clone();
             c.step(dt);
             let events = c.self_contact_frame_events(&start);
-            assert!(events.is_empty(), "frame {s}: {events:?}");
+            per_frame.push(events.len());
+            if !events.is_empty() {
+                late.push((s, events));
+            }
             frames += 1;
         }
+        eprintln!("crumple events per frame: {per_frame:?}");
         assert_eq!(frames, 60);
+        assert!(late.is_empty(), "{late:?}");
     }
 
     /// The 9x9 crumple of the self-contact oracles: an 8 x 8 sheet, pinned border, a bump
@@ -12689,20 +13032,30 @@ mod crossing_grid_tests {
         // (rev 17 Z1); the end pose of a whole pass-through holds no key
         let pairs = moved.zone_pairs(&start);
         assert!(pairs.len() >= pierces, "{} < {pierces}", pairs.len());
-        // Closed form of the chord half: sheet 1's vertex (k, r) sits at
-        // x = k + 5/16, z = (6 - r) + 6/16, over sheet 0's [0, 6]^2 for k <= 5 and r >= 1:
-        // 6 x 6 = 36 vertices. The drift moves x by +d and z by -d, so the fractional sum stays
+        // The repair's chord half: sheet 1's vertex (k, r) sits at x = k + 5/16,
+        // z = (6 - r) + 6/16, over sheet 0's [0, 6]^2 for k <= 5 and r >= 1: 6 x 6 = 36
+        // vertices. The drift moves x by +d and z by -d, so the fractional sum stays
         // 11/16 < 1 at every instant: each chord crosses y = 0 strictly inside the lower
-        // triangle of its cell, one pierce each. The edge-pair half is not derived here: it
-        // still uses the repair's thickness predicate (a pair that comes within 1/20 and ends
-        // on the far side counts), so its count depends on near misses; once the event half
-        // has its own exact edge test, the edge count is the number of sheet 0 / sheet 1 edge
-        // pairs whose segments meet as sheet 1 passes y = 0.
-        assert_eq!(pierces, 36, "the chord half's closed form");
-        // the end pose of a whole pass-through holds no new key; every pierce is an event
+        // triangle of its cell, one pierce each.
+        assert_eq!(pierces, 36, "the repair's chord count, closed form");
+        // The counter's event half decides every point moving, the triangles too, so it
+        // also sees sheet 1's triangles sweep over sheet 0's still vertices. Its counts for
+        // this scene are computed independently from the scene's description by
+        // `scripts/gen_vertex_face_event_corpus.py --chord-grid` (exact rationals, over ALL
+        // non-incident pairs, no broad phase): vertex-face V = 36 (sheet-1 vertices through
+        // sheet-0 triangles) + 36 (sheet-1 triangles over sheet-0 vertices) = 72, and edge
+        // pairs E = 276 (sheet 0 x sheet 1; 0 within a sheet), over 13680 vertex-triangle
+        // pairs and 27674 edge pairs.
+        const VERTEX_FACE_EVENTS: usize = 36 + 36;
+        const EDGE_EVENTS: usize = 276;
+        // the end pose of a whole pass-through holds no new key; every event is counted once
         let counts = moved.self_contact_crossing_counts(&start);
         assert_eq!(counts.new_intersections, 0, "{counts:?}");
-        assert!(counts.events >= pierces, "{counts:?} < {pierces}");
+        assert_eq!(
+            counts.events,
+            VERTEX_FACE_EVENTS + EDGE_EVENTS,
+            "{counts:?}"
+        );
 
         let dt = Fix128::from_ratio(1, 60);
         let (mut g, mut b) = (moved.clone(), moved.clone());

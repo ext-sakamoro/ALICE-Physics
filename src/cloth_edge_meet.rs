@@ -809,6 +809,96 @@ pub(crate) fn edge_pair_meet(
     })
 }
 
+/// [`vertex_face_meet`]'s decision, and whether the triangle had zero area at a coplanar
+/// instant in `(0, 1]` (that instant is not a meeting: the triangle has no plane there).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FaceMeet {
+    /// The decision.
+    pub(crate) meet: EdgeMeet,
+    /// The triangle was degenerate (zero area) at some coplanar instant of the frame.
+    pub(crate) zero_area: bool,
+}
+
+/// Whether `p` lies in the closed triangle `abc` at the root (where the four are coplanar):
+/// with `n = (b − a) × (c − a)`, on an axis `k` with `n_k(t*) ≠ 0`, the three 2D orientations
+/// `o(a, b, p)`, `o(b, c, p)`, `o(c, a, p)` in the other two axes are all ≥ 0 or all ≤ 0.
+/// `n(t*) = 0` is a zero-area triangle.
+fn inside_at(
+    f: &[Int],
+    root: &mut Root,
+    [p, a, b, c]: &[PVec; 4],
+    meter: &mut Meter,
+) -> Result<Met, EdgeMeetError> {
+    let n = vcross(&vsub(b, a), &vsub(c, a));
+    let mut s = |g: &Poly, root: &mut Root| sign_at(f, g, root, meter);
+    for (k, nk) in n.iter().enumerate() {
+        if s(nk, root)? != 0 {
+            let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+            let o = |u0: &PVec, u1: &PVec| {
+                let (u, v) = (vsub(u1, u0), vsub(p, u0));
+                psub(&pmul(&u[i], &v[j]), &pmul(&u[j], &v[i]))
+            };
+            let (mut pos, mut neg) = (false, false);
+            for (u0, u1) in [(a, b), (b, c), (c, a)] {
+                match s(&o(u0, u1), root)? {
+                    1 => pos = true,
+                    -1 => neg = true,
+                    _ => {}
+                }
+                if pos && neg {
+                    return Ok(Met::No);
+                }
+            }
+            return Ok(Met::Yes);
+        }
+    }
+    Ok(Met::ZeroLength)
+}
+
+/// The decision for vertex `p` against triangle `abc`, every point given as `(start, end)`
+/// and moving linearly over the frame (the triangle moves too). The cubic is
+/// `f(t) = det[b − a, c − a, p − a]`; roots, multiplicities, the frame `(0, 1]` and the
+/// parity rule are those of [`edge_pair_meet`].
+pub(crate) fn vertex_face_meet(
+    p: (Vec3Fix, Vec3Fix),
+    a: (Vec3Fix, Vec3Fix),
+    b: (Vec3Fix, Vec3Fix),
+    c: (Vec3Fix, Vec3Fix),
+    meter: &mut Meter,
+) -> Result<FaceMeet, EdgeMeetError> {
+    let pts = [lin(p.0, p.1), lin(a.0, a.1), lin(b.0, b.1), lin(c.0, c.1)];
+    let (ba, ca, pa) = (
+        vsub(&pts[2], &pts[1]),
+        vsub(&pts[3], &pts[1]),
+        vsub(&pts[0], &pts[1]),
+    );
+    let f = vdot(&pa, &vcross(&ba, &ca));
+    meter.note(&f)?;
+    if f.is_empty() {
+        return Ok(FaceMeet {
+            meet: EdgeMeet::Coplanar,
+            zero_area: false,
+        });
+    }
+    let (roots, _) = frame_roots(&f, meter)?;
+    let (mut total, mut zero_area) = (0u32, false);
+    for (mut root, m) in roots {
+        match inside_at(&f, &mut root, &pts, meter)? {
+            Met::Yes => total += m,
+            Met::No => {}
+            Met::ZeroLength => zero_area = true,
+        }
+    }
+    Ok(FaceMeet {
+        meet: if total % 2 == 1 {
+            EdgeMeet::Event
+        } else {
+            EdgeMeet::NoEvent
+        },
+        zero_area,
+    })
+}
+
 #[cfg(all(test, feature = "std"))]
 mod tests {
     extern crate std;
