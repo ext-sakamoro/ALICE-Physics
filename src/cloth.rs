@@ -4064,6 +4064,7 @@ impl Cloth {
     ///   the end pose still holds.
     ///
     /// Each new key carries the vertices of the first hit, in hit order, that found it.
+    #[cfg(test)]
     fn self_contact_keys(&self, start: &[Vec3Fix]) -> SelfContactKeys {
         let n = self.particle_count();
         // a particle without a recorded start did not move in this frame
@@ -4222,22 +4223,88 @@ impl Cloth {
         out
     }
 
-    /// Number of self-intersection keys of the frame `start → positions`: new keys (made in
-    /// this frame) plus carried keys (present at `start` and still present at the end). See
-    /// `self_contact_keys` for the definition.
+    /// The frame's self-crossings in two halves, each a full geometric scan that uses no
+    /// continuous-test hit: see [`SelfCrossingCounts`].
+    #[must_use]
+    pub fn self_contact_crossing_counts(&self, start: &[Vec3Fix]) -> SelfCrossingCounts {
+        let n = self.particle_count();
+        // a particle without a recorded start did not move in this frame
+        let from: Vec<Vec3Fix> = (0..n)
+            .map(|i| start.get(i).copied().unwrap_or(self.positions[i]))
+            .collect();
+        let before = self.static_self_keys(&from);
+        let after = self.static_self_keys(&self.positions);
+        SelfCrossingCounts {
+            events: self.self_contact_frame_events(&from).len(),
+            new_intersections: after.difference(&before).count(),
+        }
+    }
+
+    /// Number of self-crossings of the frame `start → positions`: the sum of the two halves
+    /// of [`Self::self_contact_crossing_counts`] (frame events, and end-pose intersections
+    /// absent from the start pose). `0` means no chord pierced a non-incident triangle and
+    /// ended past it, no edge pair met and ended on the far side, and the end pose holds no
+    /// intersection the start pose did not. A positive value counts events and
+    /// intersection segments together; the halves say which.
     ///
-    /// `0` means the end pose has no edge–triangle intersection that a hit of this frame
-    /// made and none left over from the start. Any positive value counts intersection
-    /// segments by kind (a vertex through a sheet, an edge pair, a fold), not tangles: the
-    /// unit depends on the mesh.
-    ///
-    /// The definition is stated at the end of the frame: a pair that passes through and
-    /// comes back inside one frame leaves no intersection and is not counted
+    /// Both halves are stated at the end of the frame: a pair that passes through and comes
+    /// back inside one frame is counted by neither
     /// (`a_pair_that_crosses_and_returns_inside_one_interval_is_not_counted`).
     #[must_use]
     pub fn remaining_self_contact_crossings(&self, start: &[Vec3Fix]) -> usize {
-        let keys = self.self_contact_keys(start);
-        keys.new.len() + keys.carried.len()
+        self.self_contact_crossing_counts(start).total()
+    }
+
+    /// The frame's self-crossing events over `from → positions`, each as the vertices it
+    /// involves: a chord `from[i] → positions[i]` that pierces a non-incident triangle at
+    /// its end position as `[i, a, b, c]`, and a non-adjacent edge pair that met inside the
+    /// frame and ended on the far side of where it started as `[p, q, r, s]`. Chords are
+    /// tested with the exact static predicate `segment_pierces_triangle` against every
+    /// triangle whose box meets the chord's; edge pairs with `edge_pair_frame_contact` over
+    /// every pair whose swept boxes meet. No continuous-test hit selects what is tested.
+    fn self_contact_frame_events(&self, from: &[Vec3Fix]) -> Vec<[usize; 4]> {
+        let n = self.particle_count().min(from.len());
+        let mut pierced: Vec<(usize, usize)> = Vec::new();
+        self.for_chord_triangle_candidates(from, n, Fix128::ZERO, |k, i| {
+            let tri = self.triangles[k];
+            if i == tri[0] || i == tri[1] || i == tri[2] {
+                return;
+            }
+            let (a, b, c) = (
+                self.positions[tri[0]],
+                self.positions[tri[1]],
+                self.positions[tri[2]],
+            );
+            if segment_pierces_triangle(from[i], self.positions[i], a, b, c).is_some() {
+                pierced.push((k, i));
+            }
+        });
+        pierced.sort_unstable();
+        let mut out: Vec<[usize; 4]> = pierced
+            .into_iter()
+            .map(|(k, i)| {
+                let tri = self.triangles[k];
+                [i, tri[0], tri[1], tri[2]]
+            })
+            .collect();
+        let thickness = self.config.self_collision_distance;
+        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(from, thickness) {
+            let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
+            let Some(contact) = edge_pair_frame_contact(
+                (from[i0], self.positions[i0]),
+                (from[i1], self.positions[i1]),
+                (from[j0], self.positions[j0]),
+                (from[j1], self.positions[j1]),
+                thickness,
+            ) else {
+                continue;
+            };
+            // met and ended on the far side; a pair that met and went back is not crossed
+            if contact.gap < Fix128::ZERO {
+                out.push([i0, i1, j0, j1]);
+            }
+        }
+        out
     }
 
     /// Resolve SDF collisions for all particles
@@ -4931,6 +4998,35 @@ const KEY_FOLD: u32 = 2;
 /// or along an edge), keyed by the triangle pair, `[3, ia, ib, 0, 0, 0]`.
 const KEY_DEGENERATE: u32 = 3;
 
+/// The self-crossings of a frame `start → positions` in two halves that share no code with
+/// the continuous test (`Cloth::self_contact_crossing_counts`).
+///
+/// - `events`: chords that pierce a non-incident triangle and end past it, and edge pairs
+///   that meet and end on the far side (a vertex pushed through a sheet and left below it
+///   is an event and leaves no intersection in the end pose);
+/// - `new_intersections`: intersecting triangle-pair keys of a full static scan of the end
+///   pose that a full static scan of the start pose does not hold (a fold or an edge left
+///   through a face).
+///
+/// The halves are not units of one quantity: an event that leaves an intersection is
+/// counted by both.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SelfCrossingCounts {
+    /// Frame events: pierced triangles and crossed edge pairs.
+    pub events: usize,
+    /// End-pose intersection keys absent from the start pose.
+    pub new_intersections: usize,
+}
+
+impl SelfCrossingCounts {
+    /// `events + new_intersections`.
+    #[must_use]
+    pub fn total(&self) -> usize {
+        self.events + self.new_intersections
+    }
+}
+
+#[cfg(test)]
 /// The self-intersection keys of one frame (`Cloth::self_contact_keys`).
 struct SelfContactKeys {
     /// Keys made in the frame, each with the vertices of the continuous-test hit that found it.
