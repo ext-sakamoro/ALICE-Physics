@@ -144,6 +144,80 @@ fn the_payload_round_trips_and_bad_payloads_are_refused() {
     assert_eq!(after, start);
 }
 
+/// A sheet stepped once with particles 0 and 1 pinned, then both given a target by
+/// `move_pin`: the payload is version 3 and ends with the two targets.
+fn moved_participant() -> (ClothParticipant, [Vec3Fix; 2]) {
+    let mut p = ClothParticipant::new(sheet(1));
+    p.cloth.pin(0);
+    p.cloth.pin(1);
+    p.cloth.step_by_its_own(r(1, 60));
+    let d = Vec3Fix::new(r(1, 20), Fix128::ZERO, Fix128::ZERO);
+    let to = [p.cloth.positions[0] + d, p.cloth.positions[1] + d];
+    p.cloth.move_pin(0, to[0]).unwrap();
+    p.cloth.move_pin(1, to[1]).unwrap();
+    (p, to)
+}
+
+/// The targets are saved (version 3), read back to the same bytes with the record kept,
+/// and the restored cloth steps as the one saved.
+#[test]
+fn a_pin_target_round_trips_as_version_3() {
+    let (mut p, to) = moved_participant();
+    let mut saved = Vec::new();
+    p.write_state(&mut saved);
+    assert_eq!(&saved[..4], &CLOTH_STATE_VERSION.to_le_bytes());
+    assert_eq!(p.check_state(&saved), Ok(()));
+    let mut twin = p.cloth.clone();
+    p.cloth.step_by_its_own(r(1, 60));
+    assert!(p.cloth.pin_moves().is_empty(), "the step took the targets");
+    p.read_state(&saved);
+    assert_eq!(p.cloth.pin_moves(), &[(0, to[0]), (1, to[1])]);
+    let mut back = Vec::new();
+    p.write_state(&mut back);
+    assert_eq!(back, saved);
+    p.cloth.step_by_its_own(r(1, 60));
+    twin.step_by_its_own(r(1, 60));
+    assert_eq!(p.cloth.state_bytes(), twin.state_bytes());
+}
+
+/// The list of targets is the payload's tail: a count, then per target an index (u64) and
+/// a point (48 bytes). A count of 0, an index out of range, and indices not ascending
+/// (a duplicate, a reversed pair) are refused, and the cloth is left as it was.
+#[test]
+fn a_malformed_target_list_is_refused_by_the_participant() {
+    let (p, _) = moved_participant();
+    let mut saved = Vec::new();
+    p.write_state(&mut saved);
+    let tail = saved.len() - (8 + 2 * 56);
+    assert_eq!(
+        &saved[tail..tail + 8],
+        &2u64.to_le_bytes(),
+        "the list is the tail"
+    );
+    let idx = |k: usize| tail + 8 + k * 56;
+    let n = p.cloth.particle_count() as u64;
+    let mut zero = saved[..tail].to_vec();
+    zero.extend_from_slice(&0u64.to_le_bytes());
+    let mut out_of_range = saved.clone();
+    out_of_range[idx(1)..idx(1) + 8].copy_from_slice(&n.to_le_bytes());
+    let mut duplicate = saved.clone();
+    duplicate[idx(1)..idx(1) + 8].copy_from_slice(&0u64.to_le_bytes());
+    let mut reversed = saved.clone();
+    reversed[idx(0)..idx(0) + 8].copy_from_slice(&1u64.to_le_bytes());
+    reversed[idx(1)..idx(1) + 8].copy_from_slice(&0u64.to_le_bytes());
+    for (name, bad) in [
+        ("zero count", &zero),
+        ("out of range", &out_of_range),
+        ("duplicate", &duplicate),
+        ("reversed", &reversed),
+    ] {
+        assert_eq!(p.check_state(bad), Err(StateError::InvalidValue), "{name}");
+    }
+    let mut after = Vec::new();
+    p.write_state(&mut after);
+    assert_eq!(after, saved, "a refused payload changes nothing");
+}
+
 #[test]
 fn a_step_of_no_width_is_a_fault() {
     let mut p = ClothParticipant::new(sheet(1));

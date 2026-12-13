@@ -264,8 +264,12 @@ impl Participant for ClothParticipant {
         };
         let mut probe = self.cloth.clone();
         probe
-            .read_rollback(&mut cur, false, with_writes)
+            .read_rollback(&mut cur, true, with_writes)
             .ok_or(StateError::InvalidValue)?;
+        // version 3 is written only when this cloth holds a target, so its list is never empty
+        if with_writes.pin_moves && probe.pin_moves().is_empty() {
+            return Err(StateError::InvalidValue);
+        }
         if cur.pos != bytes.len() {
             return Err(StateError::Length {
                 expected: cur.pos,
