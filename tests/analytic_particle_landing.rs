@@ -236,7 +236,8 @@ fn rain_scene(seed: u64) -> RainRun {
         )),
         Vec3Fix::from_int(0, 2, 0),
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     // a non-SDF occupant: the slab 1 < x < 2, 0 < y < 1 (stand-in for cloth particles)
     let slab = |p: Vec3Fix| {
         let inside = p.x > Fix128::ONE

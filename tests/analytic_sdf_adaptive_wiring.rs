@@ -31,6 +31,7 @@ fn sdf_at(origin_x: i64) -> SdfCollider {
         Vec3Fix::from_int(origin_x, 0, 0),
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 fn ev(n: usize) -> AdaptiveSdfEvaluator {
@@ -202,7 +203,8 @@ fn normal_of_a_rotated_collider_is_in_world_space() {
         Vec3Fix::UNIT_Z,
         Fix128::from_f32(core::f32::consts::FRAC_PI_2),
     );
-    let sdf = SdfCollider::new_static(Box::new(plane), Vec3Fix::ZERO, q);
+    let sdf = SdfCollider::new_static(Box::new(plane), Vec3Fix::ZERO, q)
+        .expect("a field without walls or with positive clearance");
     let p = Vec3Fix::from_f32(-3.0, 0.0, 0.0); // 3 m on the free side (world -X)
     let mut e = ev(1);
     e.begin_frame();
@@ -229,6 +231,7 @@ fn normal_of_a_rotated_collider_is_in_world_space() {
 #[test]
 fn scaled_collider_distance_is_in_world_metres() {
     let sdf = SdfCollider::new_static(Box::new(sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
         .with_scale(Fix128::from_int(2)); // world radius 2
     let mut e = ev(1);
     e.begin_frame();
@@ -246,6 +249,7 @@ fn bogus_normal_sphere(radius: f32) -> SdfCollider {
         |_x, _y, _z| (0.0, 0.0, 1.0),
     );
     SdfCollider::new_static(Box::new(f), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn is_reported_normal(n: (f32, f32, f32)) -> bool {

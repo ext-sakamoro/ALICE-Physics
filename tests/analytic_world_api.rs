@@ -123,6 +123,7 @@ fn plane_floor() -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 struct CountingModifier {

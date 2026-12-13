@@ -508,6 +508,7 @@ mod tests {
             Vec3Fix::ZERO,
             crate::math::QuatFix::IDENTITY,
         )
+        .expect("a field without walls or with positive clearance")
     }
 
     /// 単位球からの符号付き距離 (f32 oracle)

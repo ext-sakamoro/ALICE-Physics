@@ -30,6 +30,7 @@ fn unit_sphere() -> ClosureSdf {
 
 fn stat(f: ClosureSdf) -> SdfCollider {
     SdfCollider::new_static(Box::new(f), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn v(x: f32, y: f32, z: f32) -> Vec3Fix {
@@ -100,6 +101,7 @@ fn scaled_and_translated_collider_toi() {
         v(10.0, 0.0, 0.0),
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(Fix128::from_int(2));
     // Mover r = 0.5 from x = 0 toward +x by 10: contact at x = 10 - 2.5 = 7.5 -> t* = 0.75.
     let toi = sphere_trace_sdf(
@@ -125,7 +127,8 @@ fn rotated_plane_reports_world_normal() {
         Vec3Fix::UNIT_Z,
         Fix128::from_f32(core::f32::consts::FRAC_PI_2),
     );
-    let sdf = SdfCollider::new_static(Box::new(plane()), Vec3Fix::ZERO, q);
+    let sdf = SdfCollider::new_static(Box::new(plane()), Vec3Fix::ZERO, q)
+        .expect("a field without walls or with positive clearance");
     let toi = sphere_trace_sdf(
         v(-5.0, 0.0, 0.0),
         v(10.0, 0.0, 0.0),
@@ -390,7 +393,10 @@ fn world_sweep_reports_fast_bodies_earliest_first() {
     let id = w2.add_body(
         RigidBody::new_dynamic(v(0.0, 5.0, 0.0), Fix128::ONE).with_velocity(v(0.0, -600.0, 0.0)),
     );
-    w2.add_sdf_collider(SdfCollider::new_dynamic(Box::new(plane()), id));
+    w2.add_sdf_collider(
+        SdfCollider::new_dynamic(Box::new(plane()), id)
+            .expect("a field without walls or with positive clearance"),
+    );
     assert!(w2
         .sdf_ccd_hits(dt, &cfg())
         .expect("no SDF collider in this world has walls")

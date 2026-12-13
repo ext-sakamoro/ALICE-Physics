@@ -132,11 +132,14 @@ const FALL_Z: f64 = -0.75;
 fn falling_sphere() -> PhysicsWorld {
     let mut w = PhysicsWorld::new(config(4, -8));
     w.set_sdf_collision_radius(r(1, 2));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(plane([0.0, 1.0, 0.0])),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(plane([0.0, 1.0, 0.0])),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let mut b = RigidBody::new_dynamic(v3(FALL_X, 0.8, FALL_Z), Fix128::ONE);
     b.velocity = v3(0.0, -4.0, 0.0);
     w.add_body(b);
@@ -196,16 +199,22 @@ fn falling_sphere_want() -> Vec<Want> {
 fn two_colliders() -> PhysicsWorld {
     let mut w = PhysicsWorld::new(config(1, 0));
     w.set_sdf_collision_radius(r(1, 2));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(plane([0.0, 1.0, 0.0])),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(plane([1.0, 0.0, 0.0])),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(plane([0.0, 1.0, 0.0])),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(plane([1.0, 0.0, 0.0])),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let mut a = RigidBody::new_dynamic(v3(0.45, 0.6, 0.0), Fix128::ONE);
     a.velocity = v3(-0.8, -1.6, 0.0);
     w.add_body(a);
@@ -266,11 +275,14 @@ fn tilted_plane() -> (PhysicsWorld, Vec<Want>) {
     let t = [0.8f64, -0.6, 0.0];
     let mut w = PhysicsWorld::new(config(1, 0));
     w.set_sdf_collision_radius(r(1, 2));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(plane([0.6, 0.8, 0.0])),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(plane([0.6, 0.8, 0.0])),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let c0: Vec<f64> = (0..3).map(|i| n[i] * 0.7 + t[i] * 1.0).collect();
     let vel: Vec<f64> = (0..3).map(|i| -2.0 * n[i] + 0.5 * t[i]).collect();
     let mut b = RigidBody::new_dynamic(v3(c0[0], c0[1], c0[2]), Fix128::ONE);
@@ -313,10 +325,10 @@ fn rotated_dynamic_collider() -> (PhysicsWorld, Vec<Want>) {
     let mut b = RigidBody::new_dynamic(v3(4.4, 0.0, 10.0), Fix128::ONE);
     b.velocity = v3(3.0, 0.0, 0.0);
     w.add_body(b);
-    w.add_sdf_collider(SdfCollider::new_dynamic(
-        Box::new(plane([0.0, 1.0, 0.0])),
-        carrier,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), carrier)
+            .expect("a field without walls or with positive clearance"),
+    );
     let h = 0.1;
     let wall = 5.0 + 1.0 * h;
     let x = 4.4 + 3.0 * h;
@@ -649,11 +661,14 @@ fn reading_the_record_does_not_change_the_simulation() {
         let mut b = RigidBody::new_dynamic(v3(-3.0, 1.5, 2.0), Fix128::ONE);
         b.velocity = v3(1.0, -2.0, 0.5);
         w.add_body(b);
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(plane([1.0, 0.0, 0.0])),
-            v3(-4.0, 0.0, 0.0),
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(
+                Box::new(plane([1.0, 0.0, 0.0])),
+                v3(-4.0, 0.0, 0.0),
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         w
     }
     let mut runs = 0;
@@ -752,7 +767,9 @@ fn moving_carrier(carrier_v: f64) -> PhysicsWorld {
     // Scale 2 leaves the plane where it is (a half-space scaled about a point
     // on its boundary is itself) and makes the ÷ scale of the frame count.
     w.add_sdf_collider(
-        SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), carrier).with_scale(r(2, 1)),
+        SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), carrier)
+            .expect("a field without walls or with positive clearance")
+            .with_scale(r(2, 1)),
     );
     w
 }
@@ -888,11 +905,14 @@ fn sliding_spinning(f: f64) -> (PhysicsWorld, f64) {
     let y0 = rad + gap + g * h * h;
     let mut w = PhysicsWorld::new(config(1, -8));
     w.set_sdf_collision_radius(r(1, 2));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(plane([0.0, 1.0, 0.0])),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(plane([0.0, 1.0, 0.0])),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let mut b = RigidBody::new_dynamic(v3(0.0, y0, 0.0), Fix128::ONE);
     b.velocity = v3(4.0, 0.0, 0.0);
     b.angular_velocity = v3(0.0, 2.0, 0.0);
@@ -925,10 +945,10 @@ fn carried(f: f64) -> (PhysicsWorld, f64) {
     let mut b = RigidBody::new_dynamic(v3(4.0, y0, 3.0), Fix128::ONE);
     b.velocity = v3(1.0, 0.0, 0.0);
     w.add_body(b);
-    w.add_sdf_collider(SdfCollider::new_dynamic(
-        Box::new(plane([0.0, 1.0, 0.0])),
-        c,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_dynamic(Box::new(plane([0.0, 1.0, 0.0])), c)
+            .expect("a field without walls or with positive clearance"),
+    );
     (w, gap)
 }
 

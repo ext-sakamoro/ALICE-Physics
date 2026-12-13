@@ -21,14 +21,17 @@ fn dt() -> Fix128 {
 fn world_over_a_panicking_floor() -> PhysicsWorld {
     let mut w = PhysicsWorld::new(SolverConfig::default());
     w.add_body(RigidBody::new(Vec3Fix::from_int(0, 1, 0), Fix128::ONE));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(
-            |_x, _y, _z| panic!("the collider's distance panics inside the rigid step"),
-            |_x, _y, _z| (0.0, 1.0, 0.0),
-        )),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(
+                |_x, _y, _z| panic!("the collider's distance panics inside the rigid step"),
+                |_x, _y, _z| (0.0, 1.0, 0.0),
+            )),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     w
 }
 

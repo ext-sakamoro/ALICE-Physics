@@ -89,14 +89,17 @@ fn colliders(make: fn() -> ClosureSdf) -> Vec<SdfCollider> {
         Vec3Fix::from_f32(0.3, 1.0, -0.2).normalize(),
         Fix128::from_f32(0.7),
     );
-    let mut stale = SdfCollider::new_static(Box::new(make()), Vec3Fix::ZERO, rot);
+    let mut stale = SdfCollider::new_static(Box::new(make()), Vec3Fix::ZERO, rot)
+        .expect("a field without walls or with positive clearance");
     // Change the pose without `update_cache`: the cached inverse rotation now
     // disagrees with `rotation`; both entry points must use the cache.
     stale.rotation = QuatFix::IDENTITY;
     stale.position = Vec3Fix::from_f32(0.2, -0.1, 0.05);
     vec![
-        SdfCollider::new_static(Box::new(make()), Vec3Fix::ZERO, QuatFix::IDENTITY),
+        SdfCollider::new_static(Box::new(make()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
         SdfCollider::new_static(Box::new(make()), Vec3Fix::from_f32(0.5, -0.25, 0.75), rot)
+            .expect("a field without walls or with positive clearance")
             .with_scale(Fix128::from_f32(1.5)),
         stale,
     ]
@@ -142,11 +145,15 @@ fn frame_new_matches_collider_frame() {
     let rot = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, Fix128::from_f32(0.4));
     let pos = Vec3Fix::from_f32(1.0, 2.0, -3.0);
     let scale = Fix128::from_f32(2.5);
-    let col = SdfCollider::new_static(Box::new(unit_sphere()), pos, rot).with_scale(scale);
+    let col = SdfCollider::new_static(Box::new(unit_sphere()), pos, rot)
+        .expect("a field without walls or with positive clearance")
+        .with_scale(scale);
     assert_eq!(SdfFrame::new(pos, rot, scale), col.frame());
     assert_eq!(
         SdfFrame::IDENTITY,
-        SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY).frame()
+        SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance")
+            .frame()
     );
 }
 
@@ -532,7 +539,8 @@ fn collider_frame_uses_the_cache_until_update_cache() {
         Vec3Fix::UNIT_Z,
         Fix128::from_f32(std::f32::consts::FRAC_PI_2),
     );
-    let mut col = SdfCollider::new_static(Box::new(plane()), Vec3Fix::ZERO, rot);
+    let mut col = SdfCollider::new_static(Box::new(plane()), Vec3Fix::ZERO, rot)
+        .expect("a field without walls or with positive clearance");
     col.rotation = QuatFix::IDENTITY; // stale: inv_rotation still undoes `rot`
     let p = Vec3Fix::from_f32(0.25, 0.0, 0.0);
     let c = collide_point_sdf_field(p, &plane(), &col.frame())

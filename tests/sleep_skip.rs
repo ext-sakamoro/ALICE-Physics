@@ -457,11 +457,10 @@ fn static_and_sdf_colliders_under_parked_bodies() {
             Vec3Fix::UNIT_Y,
             Fix128::from_int(-3),
         )));
-        w.add_sdf_collider(SdfCollider::new_static(
-            Box::new(sdf()),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_static(Box::new(sdf()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        );
         w
     });
     t.step(8, "settle");

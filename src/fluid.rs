@@ -1710,6 +1710,7 @@ mod tests {
             Vec3Fix::ZERO,
             crate::math::QuatFix::IDENTITY,
         )
+        .expect("a field without walls or with positive clearance")
     }
 
     /// Static solid from an exact SDF and its unit normal, both in world space
@@ -1724,6 +1725,7 @@ mod tests {
             Vec3Fix::ZERO,
             crate::math::QuatFix::IDENTITY,
         )
+        .expect("a field without walls or with positive clearance")
     }
 
     #[cfg(feature = "std")]

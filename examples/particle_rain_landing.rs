@@ -26,7 +26,8 @@ fn main() {
         )),
         Vec3Fix::from_int(0, 2, 0),
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     // stand-in for cloth particles: the slab 1 < x < 2, 0 < y < 1
     let slab = |p: Vec3Fix| {
         let inside = p.x > Fix128::ONE

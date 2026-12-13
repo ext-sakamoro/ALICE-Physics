@@ -92,19 +92,25 @@ fn sdf_character() {
 
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     // Solid below y = 0 and beyond x = 5.
-    world.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0))),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
-    world.add_sdf_collider(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(
-            |x, _y, _z| 5.0 - x,
-            |_x, _y, _z| (-1.0, 0.0, 0.0),
-        )),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    world.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
+    world.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(
+                |x, _y, _z| 5.0 - x,
+                |_x, _y, _z| (-1.0, 0.0, 0.0),
+            )),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
 
     let mut ch = SdfCharacter::new([0.0, 3.0, 0.0], 0.35, 1.8);
     let dt = 1.0 / 60.0;

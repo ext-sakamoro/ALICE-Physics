@@ -673,6 +673,7 @@ fn sdf_force_attract_matches_negative_gradient_of_harmonic_potential() {
         v3(centre.0, centre.1, centre.2),
         QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, Fix128::HALF_PI),
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(Fix128::from_f64(scale));
     let attract = SdfForceType::Attract {
         strength: Fix128::from_f64(k),
@@ -711,7 +712,8 @@ fn sdf_force_attract_matches_negative_gradient_of_harmonic_potential() {
 /// the normal.
 #[test]
 fn sdf_force_contain_repel_and_vortex_match_their_closed_forms() {
-    let sdf = SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let sdf = SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let (k, c) = (4.0, 0.5);
     let contain = SdfForceType::Contain {
         strength: Fix128::from_f64(k),

@@ -130,12 +130,14 @@ const ENTRIES: [Entry; 6] = [
 fn collider(q: QuatFix, entry: Entry) -> SdfCollider {
     match entry {
         Entry::SetPose => {
-            let mut c = SdfCollider::new_static(field(), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            let mut c = SdfCollider::new_static(field(), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
             c.set_pose(origin(), q);
             c
         }
         Entry::UpdateCache => {
-            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY);
+            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
             c.rotation = q;
             c.update_cache();
             c
@@ -143,12 +145,14 @@ fn collider(q: QuatFix, entry: Entry) -> SdfCollider {
         Entry::FieldBeforeAdd => {
             // `rotation` only: the cached inverse is still the identity's
             // until `add_sdf_collider` recomputes it.
-            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY);
+            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
             c.rotation = q;
             c
         }
         Entry::NewStatic | Entry::WorldField | Entry::Restore => {
             SdfCollider::new_static(field(), origin(), q)
+                .expect("a field without walls or with positive clearance")
         }
     }
 }
@@ -345,7 +349,10 @@ fn a_restored_rotation_applies_as_restored_until_the_next_step() {
     let q = scaled(turn(), fx(2.0));
     let mut w = world();
     let probe = w.add_body(RigidBody::new_dynamic(probe_at(), Fix128::ONE));
-    w.add_sdf_collider(SdfCollider::new_static(field(), origin(), turn()));
+    w.add_sdf_collider(
+        SdfCollider::new_static(field(), origin(), turn())
+            .expect("a field without walls or with positive clearance"),
+    );
     let mut blob = w.snapshot_world();
     patch_once(&mut blob, &quat_bytes(turn()), &quat_bytes(q));
     patch_once(
@@ -408,13 +415,22 @@ fn added(c: SdfCollider, probe: Probe) -> Vec<Fix128> {
 fn a_rotation_written_before_add_takes_effect() {
     let sphere_depth = 1.5 - 0.54_f64.sqrt();
     for probe in [Probe::Sphere, Probe::Box] {
-        let reference = added(SdfCollider::new_static(field(), origin(), turn()), probe);
+        let reference = added(
+            SdfCollider::new_static(field(), origin(), turn())
+                .expect("a field without walls or with positive clearance"),
+            probe,
+        );
         for s in [1.0, 2.0, 0.5, 1.3] {
             let q = scaled(turn(), fx(s));
-            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY);
+            let mut c = SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
             c.rotation = q;
             let got = added(c, probe);
-            let same_q = added(SdfCollider::new_static(field(), origin(), q), probe);
+            let same_q = added(
+                SdfCollider::new_static(field(), origin(), q)
+                    .expect("a field without walls or with positive clearance"),
+                probe,
+            );
             assert_eq!(got, same_q, "{probe:?}, |q| = {s}: as if built with q");
             for (i, (a, b)) in got.iter().zip(&reference).enumerate() {
                 let d = (*a - *b).abs().to_f64();
@@ -527,7 +543,8 @@ fn scaled_probe() -> Vec3Fix {
 fn a_scale_written_before_add_takes_effect() {
     let mut w = world();
     w.add_body(RigidBody::new_dynamic(scaled_probe(), Fix128::ONE));
-    let mut c = SdfCollider::new_static(field(), origin(), turn());
+    let mut c = SdfCollider::new_static(field(), origin(), turn())
+        .expect("a field without walls or with positive clearance");
     c.scale = fx(2.0);
     w.add_sdf_collider(c);
     check_scaled_contact(&w);
@@ -539,7 +556,10 @@ fn a_scale_written_before_add_takes_effect() {
 fn a_scale_written_after_add_takes_effect_from_the_next_step() {
     let mut w = world();
     let b = w.add_body(RigidBody::new_dynamic(scaled_probe(), Fix128::ONE));
-    let i = w.add_sdf_collider(SdfCollider::new_static(field(), origin(), turn()));
+    let i = w.add_sdf_collider(
+        SdfCollider::new_static(field(), origin(), turn())
+            .expect("a field without walls or with positive clearance"),
+    );
     w.sdf_colliders[i].scale = fx(2.0);
     w.step(dt());
     w.bodies[b].set_position(scaled_probe());
@@ -581,7 +601,8 @@ fn a_rotation_written_after_add_takes_effect_from_the_next_step() {
         (before, frame, o.values)
     };
     let (old_before, _, _) = run(
-        SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY),
+        SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
         None,
     );
     assert_eq!(
@@ -592,10 +613,15 @@ fn a_rotation_written_after_add_takes_effect_from_the_next_step() {
     for s in [1.0, 2.0, 0.5, 1.3] {
         let q = scaled(turn(), fx(s));
         let (before, frame, after) = run(
-            SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY),
+            SdfCollider::new_static(field(), origin(), QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
             Some(q),
         );
-        let (_, ref_frame, ref_after) = run(SdfCollider::new_static(field(), origin(), q), None);
+        let (_, ref_frame, ref_after) = run(
+            SdfCollider::new_static(field(), origin(), q)
+                .expect("a field without walls or with positive clearance"),
+            None,
+        );
         assert_eq!(
             before, old_before,
             "|q| = {s}: old orientation until the step"
@@ -618,7 +644,10 @@ fn a_restored_pair_is_rebuilt_by_the_next_step() {
         let q = scaled(turn(), fx(s));
         let mut w = world();
         w.add_body(RigidBody::new_dynamic(probe_at(), Fix128::ONE));
-        w.add_sdf_collider(SdfCollider::new_static(field(), origin(), turn()));
+        w.add_sdf_collider(
+            SdfCollider::new_static(field(), origin(), turn())
+                .expect("a field without walls or with positive clearance"),
+        );
         let mut blob = w.snapshot_world();
         patch_once(&mut blob, &quat_bytes(turn()), &quat_bytes(q));
         patch_once(

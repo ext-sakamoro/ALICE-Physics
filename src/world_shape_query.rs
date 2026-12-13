@@ -4990,17 +4990,20 @@ mod tests {
         use crate::sdf_collider::{ClosureSdf, SdfCollider};
         let mut w = world();
         // The unit-sphere field about the origin.
-        w.sdf_colliders.push(SdfCollider::new_static(
-            Box::new(ClosureSdf::new(
-                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
-                |x, y, z| {
-                    let l = (x * x + y * y + z * z).sqrt();
-                    (x / l, y / l, z / l)
-                },
-            )),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.sdf_colliders.push(
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(
+                    |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                    |x, y, z| {
+                        let l = (x * x + y * y + z * z).sqrt();
+                        (x / l, y / l, z / l)
+                    },
+                )),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         let tol = f64::from(all().sdf.tolerance);
         // oracle: the centre reaches |c| = 1.5: t ∈ [3.5 − tol, 3.5].
         let h = sphere_cast(&w, [-5.0, 0.0, 0.0], 0.5, [1.0, 0.0, 0.0], 100.0).expect("hit");

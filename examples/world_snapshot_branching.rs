@@ -113,11 +113,10 @@ fn main() {
         ))
     };
     let mut with_sdf = build();
-    with_sdf.add_sdf_collider(SdfCollider::new_static(
-        ball(),
-        Vec3Fix::from_int(1, 3, 0),
-        QuatFix::IDENTITY,
-    ));
+    with_sdf.add_sdf_collider(
+        SdfCollider::new_static(ball(), Vec3Fix::from_int(1, 3, 0), QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     with_sdf.step_n(10, dt);
     let sdf_blob = with_sdf.snapshot_world();
     assert_eq!(
@@ -128,11 +127,10 @@ fn main() {
         })
     );
     let mut target = PhysicsWorld::new(PhysicsConfig::default());
-    target.add_sdf_collider(SdfCollider::new_static(
-        ball(),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    target.add_sdf_collider(
+        SdfCollider::new_static(ball(), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     target
         .restore_world(&sdf_blob)
         .expect("restore with SDF field");

@@ -92,7 +92,8 @@ fn gpu_batch_clear() {
 }
 
 fn adaptive_resize() {
-    let sphere = SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let sphere = SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     // Both bodies are 15 m out: distance 14, above the cache threshold 10.
     let pos = [Vec3Fix::from_int(15, 0, 0), Vec3Fix::from_int(0, 0, 15)];
     let mut ev = AdaptiveSdfEvaluator::new(1, AdaptiveConfig::default());
@@ -118,7 +119,8 @@ fn adaptive_resize() {
 }
 
 fn manifold_emptiness() {
-    let plane = SdfCollider::new_static(Box::new(ground()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let plane = SdfCollider::new_static(Box::new(ground()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let config = ManifoldConfig::default();
     let r = Fix128::ONE;
 

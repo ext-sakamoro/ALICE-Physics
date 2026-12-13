@@ -321,7 +321,8 @@ mod tests {
     #[test]
     fn test_adaptive_evaluator() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let mut evaluator = AdaptiveSdfEvaluator::new(2, AdaptiveConfig::default());
 
@@ -346,7 +347,8 @@ mod tests {
     #[test]
     fn test_invalidation() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         let mut evaluator = AdaptiveSdfEvaluator::new(1, AdaptiveConfig::default());
         evaluator.begin_frame();
@@ -365,13 +367,15 @@ mod tests {
     #[test]
     fn invalidate_all_forces_fresh_evaluation_for_every_body() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
         // 同じ球を +X に 1 ずらした SDF: 位置 (5,0,0) の距離は 4 → 3 に変わる
         let shifted = SdfCollider::new_static(
             Box::new(unit_sphere()),
             Vec3Fix::from_int(1, 0, 0),
             QuatFix::IDENTITY,
-        );
+        )
+        .expect("a field without walls or with positive clearance");
         let positions = [
             Vec3Fix::from_f32(5.0, 0.0, 0.0),
             Vec3Fix::from_f32(0.0, 5.0, 0.0),

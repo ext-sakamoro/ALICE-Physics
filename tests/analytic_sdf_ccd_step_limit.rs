@@ -226,7 +226,8 @@ struct Tally {
 const TMAX: f64 = 16.0;
 
 fn march_all(walls: bool, max_iterations: usize) -> Tally {
-    let col = SdfCollider::new_static(Box::new(Cells { walls }), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let col = SdfCollider::new_static(Box::new(Cells { walls }), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     march_placed(&col, QuatFix::IDENTITY, Vec3Fix::ZERO, max_iterations)
 }
 
@@ -306,7 +307,8 @@ fn a_placed_and_rotated_field_is_marched_in_its_own_frame() {
         Fix128::from_f64(0.7),
     );
     let position = Vec3Fix::from_f32(3.0, -2.0, 5.0);
-    let col = SdfCollider::new_static(Box::new(Cells { walls: true }), position, rotation);
+    let col = SdfCollider::new_static(Box::new(Cells { walls: true }), position, rotation)
+        .expect("a field without walls or with positive clearance");
     let t = march_placed(&col, rotation, position, 1 << 16);
     println!("{t:?}");
     assert!(t.crossings >= 300, "too few crossings to judge: {t:?}");
@@ -330,7 +332,8 @@ fn a_union_keeps_the_walls_of_its_walled_part() {
     }
     let union = SdfUnion::new(Cells { walls: true }, Far);
     assert!(union.walled());
-    let col = SdfCollider::new_static(Box::new(union), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let col = SdfCollider::new_static(Box::new(union), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let t = march_placed(&col, QuatFix::IDENTITY, Vec3Fix::ZERO, 1 << 16);
     println!("{t:?}");
     assert!(t.crossings >= 300, "too few crossings to judge: {t:?}");
@@ -392,7 +395,8 @@ fn the_budget_counts_a_step_per_wall_crossed() {
             0.25
         }
     }
-    let col = SdfCollider::new_static(Box::new(Flat), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let col = SdfCollider::new_static(Box::new(Flat), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let run = |budget: usize| {
         let config = SdfCcdConfig {
             max_iterations: budget,
@@ -463,7 +467,8 @@ fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
             R
         }
     }
-    let col = SdfCollider::new_static(Box::new(Close), Vec3Fix::ZERO, QuatFix::IDENTITY);
+    let col = SdfCollider::new_static(Box::new(Close), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance");
     let config = SdfCcdConfig {
         tolerance: 1e-5,
         step_safety: 1.0,

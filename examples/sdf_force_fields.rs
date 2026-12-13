@@ -47,10 +47,12 @@ fn ground_plane() -> ClosureSdf {
 /// instead of sharing one value across multiple owning sites.
 fn sphere_collider() -> SdfCollider {
     SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn ground_collider() -> SdfCollider {
     SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn main() {

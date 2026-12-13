@@ -168,10 +168,13 @@ fn a_turning_kinematic_field_lifts_the_sphere_by_the_lever_times_the_turn() {
             sphere.friction = Fix128::ZERO;
             let s = w.add_body(sphere);
             w.set_body_material(s, slick);
-            w.add_sdf_collider(SdfCollider::new_dynamic(
-                Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-                c,
-            ));
+            w.add_sdf_collider(
+                SdfCollider::new_dynamic(
+                    Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+                    c,
+                )
+                .expect("a field without walls or with positive clearance"),
+            );
             w.step(Fix128::from_ratio(1, 60));
             let sb = &w.bodies[s];
             let (y, vy) = (sb.position.y.to_f64(), sb.velocity.y.to_f64());
@@ -241,10 +244,13 @@ fn a_turning_kinematic_field_meets_a_sphere_above_it_half_way_and_carries_it() {
         sphere.friction = Fix128::ZERO;
         let s = w.add_body(sphere);
         w.set_body_material(s, slick);
-        w.add_sdf_collider(SdfCollider::new_dynamic(
-            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-            c,
-        ));
+        w.add_sdf_collider(
+            SdfCollider::new_dynamic(
+                Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+                c,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         w.step(Fix128::from_ratio(1, 60));
         let sb = &w.bodies[s];
         let (x, y) = (sb.position.x.to_f64(), sb.position.y.to_f64());

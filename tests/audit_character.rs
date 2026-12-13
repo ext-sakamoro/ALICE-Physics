@@ -38,6 +38,7 @@ fn plane_sdf(nx: f32, ny: f32, offset: f32) -> SdfCollider {
         move |_x, _y, _z| (nx, ny, 0.0),
     );
     SdfCollider::new_static(Box::new(f), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn cfg() -> CharacterConfig {
@@ -300,6 +301,7 @@ fn block(min: [f32; 3], max: [f32; 3]) -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 fn walk_into_block(height: f32) -> f64 {
