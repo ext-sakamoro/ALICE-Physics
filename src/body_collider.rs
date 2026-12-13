@@ -18,8 +18,8 @@ use crate::math::{Fix128, Mat3Fix, QuatFix, Vec3Fix};
 use crate::plane_collider::PlaneCollider;
 #[cfg(feature = "std")]
 use crate::sdf_collider::{
-    box_sample_points, collide_aabb_sdf, collide_capsule_sdf_within, collide_point_sdf_within,
-    collide_points_sdf, collide_sphere_sdf_within, SdfCollider,
+    box_sample_points, collide_capsule_checked, collide_point_checked, collide_points_sdf,
+    collide_sphere_checked, SdfCollider,
 };
 use crate::shape::{PosedShape, Shape};
 use crate::static_collider::StaticCollider;
@@ -234,7 +234,7 @@ fn convex_sdf_contact(
         let point = solid.support(-outward(at));
         deeper(
             &mut best,
-            collide_point_sdf_within(point, &*sdf.field, &frame, margin),
+            collide_point_checked(point, &*sdf.field, &frame, margin),
         );
         if point == at {
             break;
@@ -249,11 +249,22 @@ fn convex_sdf_contact(
 /// the box. Exact for a flat field, whose deepest point of a box is a corner.
 #[cfg(feature = "std")]
 fn box_sdf_contact(b: &OrientedBox, sdf: &SdfCollider, margin: f32) -> Option<Contact> {
-    if b.rotation == QuatFix::IDENTITY {
+    // The axis-aligned box reads the same 27 points `collide_aabb_sdf` reads
+    // (its centre and half extents from the box's own corners), without its
+    // check: the world checked the reach before the step.
+    if b.rotation == QuatFix::IDENTITY && margin == 0.0 {
         let aabb = b.aabb();
-        if margin == 0.0 {
-            return collide_aabb_sdf(aabb.min, aabb.max, sdf);
-        }
+        let center = Vec3Fix::new(
+            (aabb.min.x + aabb.max.x).half(),
+            (aabb.min.y + aabb.max.y).half(),
+            (aabb.min.z + aabb.max.z).half(),
+        );
+        let half = Vec3Fix::new(
+            (aabb.max.x - aabb.min.x).half(),
+            (aabb.max.y - aabb.min.y).half(),
+            (aabb.max.z - aabb.min.z).half(),
+        );
+        return collide_points_sdf(&box_sample_points(center, half, QuatFix::IDENTITY), sdf, 0.0);
     }
     collide_points_sdf(
         &box_sample_points(b.center, b.half_extents, b.rotation),
@@ -272,7 +283,7 @@ fn posed_sdf_contact(posed: &PosedShape, sdf: &SdfCollider, margin: f32) -> Opti
             margin,
         ),
         Shape::Ellipsoid { radii } if radii.x == radii.y && radii.y == radii.z => {
-            collide_sphere_sdf_within(posed.position, radii.x, &*sdf.field, &sdf.frame(), margin)
+            collide_sphere_checked(posed.position, radii.x, &*sdf.field, &sdf.frame(), margin)
         }
         _ => convex_sdf_contact(posed, posed.position, sdf, margin),
     }
@@ -291,14 +302,14 @@ fn child_sdf_contact(
     let position = body_position + body_rotation.rotate_vec(child.local_position);
     let rotation = body_rotation.mul(child.local_rotation);
     match &child.shape {
-        ShapeRef::Sphere(s) => collide_sphere_sdf_within(
+        ShapeRef::Sphere(s) => collide_sphere_checked(
             position + rotation.rotate_vec(s.center),
             s.radius,
             &*sdf.field,
             &sdf.frame(),
             margin,
         ),
-        ShapeRef::Capsule(c) => collide_capsule_sdf_within(
+        ShapeRef::Capsule(c) => collide_capsule_checked(
             position + rotation.rotate_vec(c.a),
             position + rotation.rotate_vec(c.b),
             c.radius,
@@ -429,7 +440,7 @@ impl BodyCollider {
                 if near_any(points.iter().map(|(c, _)| c.point_a), p) {
                     continue;
                 }
-                if let Some(c) = collide_point_sdf_within(p, &*sdf.field, &sdf.frame(), margin) {
+                if let Some(c) = collide_point_checked(p, &*sdf.field, &sdf.frame(), margin) {
                     points.push((c, base + k as u32));
                 }
             }

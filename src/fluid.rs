@@ -494,9 +494,21 @@ impl Fluid {
     /// the density and constraint gradient of nearby fluid particles, and the force the fluid
     /// exerts on it is read with [`Fluid::body_forces`] (see the MODEL of
     /// [`crate::fluid_boundary_map`]).
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::fluid_boundary_map::BoundaryMap::from_sdf`]: the solid's
+    /// field has walls and no positive clearance. `self` is consumed, so the
+    /// fluid is dropped with the error. A field without walls
+    /// ([`crate::sdf_collider::SdfField::walled`] false), or with walls and
+    /// a positive clearance, is never refused.
     #[cfg(feature = "std")]
-    #[must_use]
-    pub fn with_sdf_body(mut self, sdf: SdfCollider, lo: Vec3Fix, hi: Vec3Fix) -> Self {
+    pub fn with_sdf_body(
+        mut self,
+        sdf: SdfCollider,
+        lo: Vec3Fix,
+        hi: Vec3Fix,
+    ) -> Result<Self, crate::sdf_collider::WalledFieldRefusal> {
         let step = self.config.rest_spacing / Fix128::from_int(4);
         let map = crate::fluid_boundary_map::BoundaryMap::from_sdf(
             &sdf,
@@ -505,10 +517,10 @@ impl Fluid {
             step,
             self.config.rest_density,
             self.config.kernel_radius,
-        );
+        )?;
         self.bodies
             .push(crate::fluid_boundary_map::FluidBody::new(sdf, map));
-        self
+        Ok(self)
     }
 
     /// Force (N) the fluid exerted on each solid added with [`Fluid::with_sdf_body`] during

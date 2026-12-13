@@ -222,18 +222,39 @@ impl Lidar {
     }
 
     /// Scan from the sensor's pose in the world.
-    pub fn scan(&mut self, world: &PhysicsWorld) -> LidarScan {
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::shape_raycast::WorldRayCaster::refuse_unmarchable`]:
+    /// checked before any ray is cast or any noise is drawn, so the sensor's
+    /// noise state is unchanged by an `Err`.
+    pub fn scan(
+        &mut self,
+        world: &PhysicsWorld,
+    ) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
         self.scan_at(world, self.position, self.rotation, self.filter)
     }
 
     /// Scan from the sensor mounted on `body` (its pose relative to the body), not
-    /// seeing that body. `None` for an index that is not a body.
-    pub fn scan_from_body(&mut self, world: &PhysicsWorld, body: usize) -> Option<LidarScan> {
-        let b = world.bodies.get(body)?;
+    /// seeing that body. `Ok(None)` for an index that is not a body.
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::shape_raycast::WorldRayCaster::refuse_unmarchable`]:
+    /// checked before any ray is cast or any noise is drawn, so the sensor's
+    /// noise state is unchanged by an `Err`.
+    pub fn scan_from_body(
+        &mut self,
+        world: &PhysicsWorld,
+        body: usize,
+    ) -> Result<Option<LidarScan>, crate::world_shape_query::WalledQueryRefusal> {
+        let Some(b) = world.bodies.get(body) else {
+            return Ok(None);
+        };
         let position = b.position + b.rotation.rotate_vec(self.position);
         let rotation = b.rotation.mul(self.rotation);
         let filter = self.filter.excluding_body(body);
-        Some(self.scan_at(world, position, rotation, filter))
+        self.scan_at(world, position, rotation, filter).map(Some)
     }
 
     fn scan_at(
@@ -242,12 +263,13 @@ impl Lidar {
         position: Vec3Fix,
         rotation: QuatFix,
         filter: RayFilter,
-    ) -> LidarScan {
+    ) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
         let caster = world.ray_caster(filter);
+        caster.refuse_unmarchable()?;
         let mut ranges = Vec::new();
         let mut hits = Vec::new();
         for dir in self.directions() {
-            let hit = caster.closest(position, rotation.rotate_vec(dir), self.max_range);
+            let hit = caster.closest_checked(position, rotation.rotate_vec(dir), self.max_range);
             let mut range = hit.map(|h| h.t);
             if let Some(noise) = self.noise.as_mut() {
                 let draw = noise.sample();
@@ -256,12 +278,12 @@ impl Lidar {
             ranges.push(range);
             hits.push(hit);
         }
-        LidarScan {
+        Ok(LidarScan {
             azimuth_count: self.azimuths.len(),
             elevation_count: self.elevations.len(),
             ranges,
             hits,
-        }
+        })
     }
 }
 
@@ -431,13 +453,25 @@ impl Imu {
 /// (noise stream, IMU reference velocity) the same way.
 impl PhysicsWorld {
     /// One scan of `lidar` from its pose in the world ([`Lidar::scan`]).
-    pub fn lidar_scan(&self, lidar: &mut Lidar) -> LidarScan {
+    ///
+    /// # Errors
+    ///
+    /// As [`Lidar::scan`].
+    pub fn lidar_scan(&self, lidar: &mut Lidar) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
         lidar.scan(self)
     }
 
     /// One scan of `lidar` mounted on `body`, not seeing that body
-    /// ([`Lidar::scan_from_body`]). `None` for an index that is not a body.
-    pub fn lidar_scan_from_body(&self, lidar: &mut Lidar, body: usize) -> Option<LidarScan> {
+    /// ([`Lidar::scan_from_body`]). `Ok(None)` for an index that is not a body.
+    ///
+    /// # Errors
+    ///
+    /// As [`Lidar::scan_from_body`].
+    pub fn lidar_scan_from_body(
+        &self,
+        lidar: &mut Lidar,
+        body: usize,
+    ) -> Result<Option<LidarScan>, crate::world_shape_query::WalledQueryRefusal> {
         lidar.scan_from_body(self, body)
     }
 

@@ -78,7 +78,7 @@ use crate::anisotropic_friction::AnisotropicFriction;
 use crate::heightfield::HeightField;
 use crate::math::{Fix128, Vec3Fix};
 use crate::raycast::Ray;
-use crate::sdf_collider::SdfField;
+use crate::sdf_collider::{SdfField, WalledFieldRefusal};
 use crate::trimesh::TriMesh;
 
 /// Result of a wheel probe against the road.
@@ -166,11 +166,56 @@ pub struct TriMeshRoad<'a> {
 /// back to `−dir`.
 pub struct SdfRoad<'a> {
     /// The field; the road is its zero level set.
-    pub field: &'a dyn SdfField,
+    field: &'a dyn SdfField,
     /// Hit tolerance (m).
-    pub tolerance: Fix128,
+    tolerance: Fix128,
     /// Maximum tracing steps.
-    pub max_steps: u32,
+    max_steps: u32,
+}
+
+impl<'a> SdfRoad<'a> {
+    /// A road on the zero level set of `field`, traced to within `tolerance`
+    /// (m) in at most `max_steps` steps.
+    ///
+    /// # Errors
+    ///
+    /// [`WalledFieldRefusal::Walled`] when the field has walls
+    /// ([`SdfField::walled`]): the trace steps by the distance as if the
+    /// field were Lipschitz across them. The fields are private, so a road
+    /// that was built is a road on a field without walls; [`RoadSurface::probe`]
+    /// returns an `Option` (the trait has no error) and does not check again.
+    pub fn new(
+        field: &'a dyn SdfField,
+        tolerance: Fix128,
+        max_steps: u32,
+    ) -> Result<Self, WalledFieldRefusal> {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(field) {
+            return Err(refusal);
+        }
+        Ok(Self {
+            field,
+            tolerance,
+            max_steps,
+        })
+    }
+
+    /// The field the road was built on
+    #[must_use]
+    pub fn field(&self) -> &'a dyn SdfField {
+        self.field
+    }
+
+    /// Hit tolerance (m)
+    #[must_use]
+    pub fn tolerance(&self) -> Fix128 {
+        self.tolerance
+    }
+
+    /// Maximum tracing steps
+    #[must_use]
+    pub fn max_steps(&self) -> u32 {
+        self.max_steps
+    }
 }
 
 /// Weather state of the road surface.
@@ -566,14 +611,12 @@ impl SdfRoad<'_> {
 }
 
 impl RoadSurface for SdfRoad<'_> {
-    /// # Panics
-    ///
-    /// When the field has walls ([`SdfField::walled`]): the trace steps by the
-    /// distance as if the field were Lipschitz across them.
+    /// The field was checked when the road was built ([`SdfRoad::new`]).
     fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
-        if let Some(refusal) = crate::sdf_collider::walled_refusal(self.field) {
-            panic!("SdfRoad::probe: {refusal}");
-        }
+        debug_assert!(
+            crate::sdf_collider::walled_refusal(self.field).is_none(),
+            "SdfRoad::new refuses a field with walls"
+        );
         if max_dist < Fix128::ZERO {
             return None;
         }

@@ -334,7 +334,9 @@ impl PhysicsWorld {
             .excluding_body(i);
         let start = self.bodies[i].position;
         let mut hidden = Hidden::default();
-        for target in self.overlap_sphere(start, radius, &filter) {
+        // `filter` admits no SDF collider (`with_sdf(false)`), so no walled
+        // field can refuse the queries below.
+        for target in self.overlap_sphere_checked(start, radius, &filter) {
             let other = match target {
                 crate::shape_raycast::RayTarget::Body(j) => Some(j),
                 _ => None,
@@ -349,7 +351,7 @@ impl PhysicsWorld {
             }
         }
         let mut found = None;
-        while let Some(hit) = self.cast_sphere(start, radius, d, travel, &filter) {
+        while let Some(hit) = self.cast_sphere_checked(start, radius, d, travel, &filter) {
             match self.ccd_judge(i, radius, d, travel, kinematic, &hit) {
                 Judged::Hit(h) => {
                     found = Some(h);
