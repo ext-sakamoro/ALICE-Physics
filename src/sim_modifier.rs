@@ -158,9 +158,10 @@ impl core::fmt::Display for ModifierRefusal {
 
 /// `Err` when `original` declares walls (see [`ModifierRefusal`]).
 fn refuse_walled(original: &dyn SdfField) -> Result<(), ModifierRefusal> {
-    let clearance = original.wall_clearance();
-    if clearance.is_finite() {
-        Err(ModifierRefusal::WalledField { clearance })
+    if original.walled() {
+        Err(ModifierRefusal::WalledField {
+            clearance: original.wall_clearance(),
+        })
     } else {
         Ok(())
     }
@@ -264,6 +265,24 @@ impl SdfField for ModifiedSdf {
         let n = self.normal(x, y, z);
         (d, n)
     }
+
+    /// Asks the field held now (`original` can be replaced after
+    /// construction), so every entry that refuses a field with walls refuses
+    /// this wrapper too.
+    fn walled(&self) -> bool {
+        self.original.walled()
+    }
+
+    /// 0 when the held field has walls: a modifier changes the distance by an
+    /// amount it does not declare, so no clearance is kept (entries that need
+    /// one refuse); infinite otherwise.
+    fn wall_clearance(&self) -> f32 {
+        if self.original.walled() {
+            0.0
+        } else {
+            f32::INFINITY
+        }
+    }
 }
 
 // ============================================================================
@@ -348,6 +367,24 @@ impl<M: PhysicsModifier> SdfField for SingleModifiedSdf<M> {
         let d = self.eval_distance(x, y, z);
         let n = self.normal(x, y, z);
         (d, n)
+    }
+
+    /// Asks the field held now (`original` can be replaced after
+    /// construction), so every entry that refuses a field with walls refuses
+    /// this wrapper too.
+    fn walled(&self) -> bool {
+        self.original.walled()
+    }
+
+    /// 0 when the held field has walls: a modifier changes the distance by an
+    /// amount it does not declare, so no clearance is kept (entries that need
+    /// one refuse); infinite otherwise.
+    fn wall_clearance(&self) -> f32 {
+        if self.original.walled() {
+            0.0
+        } else {
+            f32::INFINITY
+        }
     }
 }
 

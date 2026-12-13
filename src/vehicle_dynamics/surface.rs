@@ -566,7 +566,14 @@ impl SdfRoad<'_> {
 }
 
 impl RoadSurface for SdfRoad<'_> {
+    /// # Panics
+    ///
+    /// When the field has walls ([`SdfField::walled`]): the trace steps by the
+    /// distance as if the field were Lipschitz across them.
     fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(self.field) {
+            panic!("SdfRoad::probe: {refusal}");
+        }
         if max_dist < Fix128::ZERO {
             return None;
         }
