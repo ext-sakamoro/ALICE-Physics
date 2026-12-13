@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- **Breaking (6.0.0):** `vehicle_dynamics::tire::MagicFormulaTire` の係数を private にし、`MagicFormulaTire::try_new(b_x, c_x, e_x, b_y, c_y, e_y) -> Result<_, MagicFormulaTireError>` と読み出し (`b_x()` など) を足した `try_new` は軸ごとに `B > 0`、`0 < C ≤ 2`、`E ≤ 1` (力が滑りと同じ向きに回らない十分条件、tire.rs の MODEL) を外れた最初の係数を、軸 (`TireAxis`) と値つきで拒否する 作った後に係数を変える経路は無いので、作れたタイヤは常に条件の内側にある 移行: 構造体リテラルは `try_new(..)?` に、`.b_x` などの読み出しは `.b_x()` に置き換える (`passenger_car()` はそのまま使える)
 - **Breaking (6.0.0):** world の step は `Result<(), world_participant::StepError>` を返す `PhysicsWorld::try_step` は `step` に、`try_step_parallel` は `step_parallel` に統合して削除した (旧 `step` / `step_parallel` は結果を捨てていた) `step_n` は最初に失敗した step の `Err` を返して以降を走らせない `step_with_bridge` / `substep_with_bridge` は `Result<(), PeerMismatch>` → `Result<(), StepError>` (橋の不一致は新しい `StepError::BridgeMismatch`)、`substep_with_bridge` は fault 記録中に `Ok(())` でなく `StepError::Faulted` を返す
   - 各 step の入口は、何かを書く前に、壁を持つ SDF collider を読むすべての物体 (静的な物体・sensor・collider を持つ物体自身を除く) について、物体の形の到達距離 (球・capsule は半径、点で読む形は 0) が壁の余裕 (`wall_clearance` × collider の scale) に収まるかを確かめ、収まらない対を新しい `StepError::WalledField { body, collider, refusal }` で拒否する world は変わらない `StepError` は `WalledFieldRefusal` (f32) を持つので `Eq` を外した (`PartialEq` は残る)
   - `PhysicsWorld::add_sdf_collider` は `usize` → `Result<usize, sdf_collider::WalledBodyRefusal>` 既に world にある物体が壁を越えて読む collider を拒否する (world は変わらない) 後から足した物体 (`add_body` 系は従来どおり拒否しない) は次の step が拒否する

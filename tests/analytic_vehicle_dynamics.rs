@@ -383,7 +383,7 @@ fn stopping_distance_dry_locked_wheels() {
 #[test]
 fn stopping_distance_locked_wheels_magic_formula() {
     let mf = MagicFormulaTire::passenger_car();
-    let (b, c, e) = (f(mf.b_x), f(mf.c_x), f(mf.e_x));
+    let (b, c, e) = (f(mf.b_x()), f(mf.c_x()), f(mf.e_x()));
     let curve = |s: f64| (c * (b * s - e * (b * s - (b * s).atan())).atan()).sin();
     let mut cfg = config(1.2, 1.2);
     cfg.tire = TireModel::MagicFormula(mf);

@@ -3,74 +3,75 @@
 //! # MODEL — tyre contact-patch force from slip
 //!
 //! - **方程式 (equations)**: steady-state slip-to-force laws selected by
-//!   `TireModel` (`TireModel::force`, l. 418-423). Brush (Fiala): theoretical
+//!   `TireModel` (`TireModel::force`, l. 578-583). Brush (Fiala): theoretical
 //!   slip `σ = (κ, tan α) / (1 + κ)`, `λ = |(C_κ σ_x / μ_x,s, C_α σ_y / μ_y,s)|
 //!   / (3 F_z)`, evaluated as `|b| / d` with `b = (C_κ κ μ_y,s, C_α tan α μ_x,s)`,
-//!   `d = 3 F_z (1 + κ) μ_x,s μ_y,s` (`BrushTire::force`, l. 216-229); adhesion
+//!   `d = 3 F_z (1 + κ) μ_x,s μ_y,s` (`BrushTire::force`, l. 287-300); adhesion
 //!   (`λ < 1`): `F = (C_κ σ_x, −C_α σ_y) (1 − λ + λ²/3)` (`BrushTire::force`,
-//!   l. 231-244); sliding (`λ ≥ 1`, `w = 1/λ`): `μ_i = μ_i,k + (μ_i,s − μ_i,k) w`,
+//!   l. 302-315); sliding (`λ ≥ 1`, `w = 1/λ`): `μ_i = μ_i,k + (μ_i,s − μ_i,k) w`,
 //!   `F = F_z (μ_x u_x, −μ_y u_y)`, `u` the unit vector along `w b/|b| +
 //!   (1 − w) (κ, tan α)/|…|`; `1 + κ ≤ 0` clamps `d` to 0 so `w = 0`, pure
-//!   kinetic Coulomb against the slip (`BrushTire::force`, l. 228, l. 251-264).
+//!   kinetic Coulomb against the slip (`BrushTire::force`, l. 299, l. 322-335).
 //!   Magic Formula: `f(s) = sin(C atan(B s − E (B s − atan(B s))))` (`mf_curve`,
-//!   l. 343-350), `(f_x, f_y) = (f(κ), −f(atan(tan α)))`, divided by
+//!   l. 503-510), `(f_x, f_y) = (f(κ), −f(atan(tan α)))`, divided by
 //!   `n = |(f_x, f_y)|` when `n > 1`, `F = (μ_x,s F_z f_x, μ_y,s F_z f_y)`
-//!   (`MagicFormulaTire::force`, l. 294-316). Small-slip slope `C_κ` (brush) or
+//!   (`MagicFormulaTire::force`, l. 434-456). Small-slip slope `C_κ` (brush) or
 //!   `B_x C_x μ F_z` (Magic Formula), 0 for `F_z ≤ 0` or `μ ≤ 0`, feeds the
-//!   vehicle's implicit spin update (`TireModel::longitudinal_slope`, l. 431-439).
+//!   vehicle's implicit spin update (`TireModel::longitudinal_slope`, l. 591-599).
 //! - **単位 (units)**: every quantity is `Fix128`; `F_z` and the output in N
-//!   (`TireInput`, l. 121-122; `TireForce`, l. 129-136); `C_κ` N per unit slip
-//!   ratio, `C_α` N per unit `tan α` (`BrushTire`, l. 148-151); `κ`, `tan α`,
+//!   (`TireInput`, l. 122-123; `TireForce`, l. 130-137); `C_κ` N per unit slip
+//!   ratio, `C_α` N per unit `tan α` (`BrushTire`, l. 149-152); `κ`, `tan α`,
 //!   `μ`, `C`, `E` dimensionless, `B_x` per unit slip ratio, `B_y` per radian
-//!   as the lateral curve is fed `atan(tan α)` (`MagicFormulaTire`, l. 160-171;
-//!   `MagicFormulaTire::force`, l. 303). No `f32` or `f64` on the force path
-//!   (l. 111-440); the `f64` below is the unit oracles (l. 442-446).
+//!   as the lateral curve is fed `atan(tan α)` (`MagicFormulaTire`, l. 168-175;
+//!   `MagicFormulaTire::force`, l. 443). No `f32` or `f64` on the force path
+//!   (l. 112-600); the `f64` below is the unit oracles (l. 602-606).
 //! - **保存則 (conservation)**: no state, hence no stored energy: the force is
-//!   a function of the instantaneous input alone (`TireModel::force`, l. 418).
-//!   Brush, given `C_κ, C_α > 0` (public, unchecked, l. 148-151): `F_x` never has
+//!   a function of the instantaneous input alone (`TireModel::force`, l. 578).
+//!   Brush, given `C_κ, C_α > 0` (public, unchecked, l. 149-152): `F_x` never has
 //!   the opposite sign of `κ` and `F_y` of `−tan α` on both branches — `1 − λ + λ²/3 > 0`,
-//!   `1 + κ > 0` in adhesion, `μ_i ≥ 0` (`axis_grip`, l. 322-325) and a blend
+//!   `1 + κ > 0` in adhesion, `μ_i ≥ 0` (`axis_grip`, l. 462-465) and a blend
 //!   of two same-quadrant directions in sliding (`BrushTire::force`,
-//!   l. 231-264) — so the power against the slip velocity `(−κ, tan α)` is
+//!   l. 302-335) — so the power against the slip velocity `(−κ, tan α)` is
 //!   non-positive. Magic Formula: a sufficient condition for that sign is `B > 0`,
 //!   `0 < C ≤ 2`, `E ≤ 1` per axis (inner argument keeps the sign of `s`, `|C atan(…)| < π`);
-//!   the code does not enforce it — `B`, `C`, `E` are public fields read as
-//!   given (`MagicFormulaTire`, l. 160-171; `mf_curve`, l. 347-349) — so `E > 1`
-//!   or `C > 2` can turn the force with the slip (positive power);
-//!   `passenger_car` is inside the condition (l. 273-282). Both models stay in
+//!   `MagicFormulaTire::try_new` refuses coefficients outside it and the
+//!   fields are private, so every built tyre is inside (`check_mf_axis`,
+//!   l. 486-502; `MagicFormulaTire`, l. 168-175); `passenger_car` is inside
+//!   the condition (l. 416-425). Both models stay in
 //!   the static ellipse: brush `|F| = 1 − (1 − λ)³ ≤ 1` in ellipse units in
 //!   adhesion, `μ_i ≤ μ_i,s`, `|u| = 1` in sliding (`BrushTire::force`,
-//!   l. 234-241, l. 258-263; `axis_grip`, l. 324); Magic Formula by the radial
-//!   projection (`MagicFormulaTire::force`, l. 307-312).
+//!   l. 305-312, l. 329-334; `axis_grip`, l. 464); Magic Formula by the radial
+//!   projection (`MagicFormulaTire::force`, l. 447-452).
 //! - **適用範囲 (range)**: `F_z ≤ 0` gives exactly zero force whatever the grip
-//!   (no contact, no force; `BrushTire::force`, l. 196-208; `MagicFormulaTire::force`,
-//!   l. 287-291); zero static grip on both axes, or `κ = tan α = 0`, give exactly zero
-//!   force (`BrushTire::force`, l. 229-244; `MagicFormulaTire::force`, l. 294-306; `mf_curve`, l. 344-346);
+//!   (no contact, no force; `BrushTire::force`, l. 267-279; `MagicFormulaTire::force`,
+//!   l. 427-431); zero static grip on both axes, or `κ = tan α = 0`, give exactly zero
+//!   force (`BrushTire::force`, l. 300-315; `MagicFormulaTire::force`, l. 434-446; `mf_curve`, l. 504-506);
 //!   zero static grip on one axis removes it and the other follows its
-//!   one-dimensional law (`BrushTire::force`, l. 216-227, l. 253-254;
-//!   `MagicFormulaTire::force`, l. 296-306). Brush only: negative static
+//!   one-dimensional law (`BrushTire::force`, l. 287-298, l. 324-325;
+//!   `MagicFormulaTire::force`, l. 436-446). Brush only: negative static
 //!   coefficients read 0, kinetic ones clamp into `[0, μ_i,s]` (`axis_grip`,
-//!   l. 322-325); the Magic Formula never reads the kinetic ones (l. 294-295).
+//!   l. 462-465); the Magic Formula never reads the kinetic ones (l. 434-435).
 //!   Magnitudes scale by the larger component, never squaring raw slip
-//!   (`magnitude_and_direction`, l. 330-339); the unit oracles sweep
-//!   `|κ|, |tan α| ≤ 1e6`, `F_z` 100 to 20000 N (l. 518-524). `C_κ`, `C_α`, `B`,
-//!   `C`, `E` are not range-checked (l. 148-151, l. 160-171). The static coefficients
+//!   (`magnitude_and_direction`, l. 470-479); the unit oracles sweep
+//!   `|κ|, |tan α| ≤ 1e6`, `F_z` 100 to 20000 N (l. 678-684). `C_κ`, `C_α` are
+//!   not range-checked (l. 149-152); `B`, `C`, `E` are, at construction
+//!   (`check_mf_axis`, l. 486-502). The static coefficients
 //!   come from the road (`TireInput::grip`): `μ_s > 0` is required, `μ_s ≤ 0` is accepted
 //!   and yields zero force on that axis (the Magic Formula gates on `D = μ_s F_z > 0`,
-//!   l. 294-296; the brush reads it as 0, `axis_grip`, l. 322-325); the parameters are
+//!   l. 434-436; the brush reads it as 0, `axis_grip`, l. 462-465); the parameters are
 //!   refused at construction from 6.0. Written for forward
 //!   travel (`κ = +1` drives); the vehicle mirrors slip and force for `v_x < 0`
 //!   (`tyre_force`, mod.rs l. 464-492).
 //! - **近似 (approximations)**: steady state, no relaxation length, no camber,
 //!   turn slip, conicity, ply-steer, temperature, pressure or wear — only `κ`,
-//!   `tan α`, one `F_z` and the grip enter (`TireInput`, l. 116-127); brush
-//!   stiffnesses independent of load (`BrushTire::force`, l. 219, l. 224;
-//!   `TireModel::longitudinal_slope`, l. 436); the Magic Formula ignores the
+//!   `tan α`, one `F_z` and the grip enter (`TireInput`, l. 117-128); brush
+//!   stiffnesses independent of load (`BrushTire::force`, l. 290, l. 295;
+//!   `TireModel::longitudinal_slope`, l. 596); the Magic Formula ignores the
 //!   kinetic coefficients, its post-peak fall-off being the sliding law
-//!   (`MagicFormulaTire::force`, l. 294-295), has no shifts `S_h`, `S_v` and no
-//!   load dependence of `B`, `C`, `E` (`mf_curve`, l. 347-349), and combines the
+//!   (`MagicFormulaTire::force`, l. 434-435), has no shifts `S_h`, `S_v` and no
+//!   load dependence of `B`, `C`, `E` (`mf_curve`, l. 507-509), and combines the
 //!   pure-slip curves by radial projection onto the ellipse, not Pacejka's
-//!   combined-slip weighting (`MagicFormulaTire::force`, l. 307-312).
+//!   combined-slip weighting (`MagicFormulaTire::force`, l. 447-452).
 //! - **検証 (validation)**: through the vehicle (brush model only),
 //!   `tests/analytic_vehicle_dynamics.rs::stopping_distance_dry_locked_wheels`
 //!   (locked wheel −μ_k F_z), `::slope_above_static_friction_slides_with_kinetic_deceleration`,
@@ -158,21 +159,91 @@ pub struct BrushTire {
 /// Pacejka Magic Formula (pure-slip curves, combined by the friction ellipse).
 ///
 /// `F = D sin(C atan(B s − E (B s − atan(B s))))` with `D = μ_static F_z`.
+///
+/// Built by [`Self::try_new`] (or [`Self::passenger_car`]), which refuses
+/// coefficients outside the sign condition `B > 0`, `0 < C ≤ 2`, `E ≤ 1` on
+/// each axis: inside it the force never turns with the slip (the module's
+/// MODEL, 保存則). The fields are private, so a built tyre stays inside.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MagicFormulaTire {
-    /// Longitudinal stiffness factor `B_x`.
-    pub b_x: Fix128,
-    /// Longitudinal shape factor `C_x`.
-    pub c_x: Fix128,
-    /// Longitudinal curvature factor `E_x`.
-    pub e_x: Fix128,
-    /// Lateral stiffness factor `B_y` (input is `α` in radians).
-    pub b_y: Fix128,
-    /// Lateral shape factor `C_y`.
-    pub c_y: Fix128,
-    /// Lateral curvature factor `E_y`.
-    pub e_y: Fix128,
+    b_x: Fix128,
+    c_x: Fix128,
+    e_x: Fix128,
+    b_y: Fix128,
+    c_y: Fix128,
+    e_y: Fix128,
 }
+
+/// Which curve of a [`MagicFormulaTire`] a coefficient belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TireAxis {
+    /// The longitudinal curve (`B_x`, `C_x`, `E_x`, fed the slip ratio).
+    Longitudinal,
+    /// The lateral curve (`B_y`, `C_y`, `E_y`, fed `α` in radians).
+    Lateral,
+}
+
+impl core::fmt::Display for TireAxis {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::Longitudinal => "longitudinal",
+            Self::Lateral => "lateral",
+        })
+    }
+}
+
+/// A Magic Formula coefficient outside the sign condition `B > 0`,
+/// `0 < C ≤ 2`, `E ≤ 1` ([`MagicFormulaTire::try_new`]). The first one found
+/// is reported, in the order `B`, `C`, `E`, longitudinal before lateral.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MagicFormulaTireError {
+    /// `B ≤ 0`: the curve's argument would not keep the sign of the slip.
+    StiffnessNotPositive {
+        /// The curve
+        axis: TireAxis,
+        /// The value given
+        b: Fix128,
+    },
+    /// `C ≤ 0` or `C > 2`: `C atan(…)` would leave `(−π, π)` or flip the sign.
+    ShapeOutOfRange {
+        /// The curve
+        axis: TireAxis,
+        /// The value given
+        c: Fix128,
+    },
+    /// `E > 1`: the argument `B s − E (B s − atan(B s))` would turn against
+    /// the slip at large slip.
+    CurvatureOverOne {
+        /// The curve
+        axis: TireAxis,
+        /// The value given
+        e: Fix128,
+    },
+}
+
+impl core::fmt::Display for MagicFormulaTireError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::StiffnessNotPositive { axis, b } => {
+                write!(
+                    f,
+                    "{axis} stiffness factor B = {} is not positive",
+                    b.to_f64()
+                )
+            }
+            Self::ShapeOutOfRange { axis, c } => {
+                write!(f, "{axis} shape factor C = {} is not in (0, 2]", c.to_f64())
+            }
+            Self::CurvatureOverOne { axis, e } => {
+                write!(f, "{axis} curvature factor E = {} is over 1", e.to_f64())
+            }
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for MagicFormulaTireError {}
 
 /// Selectable tyre model.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -270,8 +341,77 @@ impl BrushTire {
 }
 
 impl MagicFormulaTire {
+    /// A tyre from its longitudinal (`b_x`, `c_x`, `e_x`) and lateral (`b_y`,
+    /// `c_y`, `e_y`) coefficients.
+    ///
+    /// # Errors
+    ///
+    /// [`MagicFormulaTireError`] for the first coefficient (order `B`, `C`,
+    /// `E`, longitudinal before lateral) outside `B > 0`, `0 < C ≤ 2`,
+    /// `E ≤ 1`.
+    pub fn try_new(
+        b_x: Fix128,
+        c_x: Fix128,
+        e_x: Fix128,
+        b_y: Fix128,
+        c_y: Fix128,
+        e_y: Fix128,
+    ) -> Result<Self, MagicFormulaTireError> {
+        for (axis, b, c, e) in [
+            (TireAxis::Longitudinal, b_x, c_x, e_x),
+            (TireAxis::Lateral, b_y, c_y, e_y),
+        ] {
+            check_mf_axis(axis, b, c, e)?;
+        }
+        Ok(Self {
+            b_x,
+            c_x,
+            e_x,
+            b_y,
+            c_y,
+            e_y,
+        })
+    }
+
+    /// `B_x`.
+    #[must_use]
+    pub fn b_x(&self) -> Fix128 {
+        self.b_x
+    }
+
+    /// `C_x`.
+    #[must_use]
+    pub fn c_x(&self) -> Fix128 {
+        self.c_x
+    }
+
+    /// `E_x`.
+    #[must_use]
+    pub fn e_x(&self) -> Fix128 {
+        self.e_x
+    }
+
+    /// `B_y` (per radian).
+    #[must_use]
+    pub fn b_y(&self) -> Fix128 {
+        self.b_y
+    }
+
+    /// `C_y`.
+    #[must_use]
+    pub fn c_y(&self) -> Fix128 {
+        self.c_y
+    }
+
+    /// `E_y`.
+    #[must_use]
+    pub fn e_y(&self) -> Fix128 {
+        self.e_y
+    }
+
     /// Commonly quoted passenger-car coefficients
-    /// (`B_x 10, C_x 1.9, E_x 0.97, B_y 8, C_y 1.3, E_y −1`).
+    /// (`B_x 10, C_x 1.9, E_x 0.97, B_y 8, C_y 1.3, E_y −1`), inside the
+    /// sign condition.
     #[must_use]
     pub fn passenger_car() -> Self {
         Self {
@@ -339,6 +479,26 @@ fn magnitude_and_direction(a: Fix128, b: Fix128) -> (Fix128, Fix128, Fix128) {
     let rb = b / large;
     let n = (ra * ra + rb * rb).sqrt();
     (large * n, ra / n, rb / n)
+}
+
+/// `Err` when one curve's coefficients leave the sign condition `B > 0`,
+/// `0 < C ≤ 2`, `E ≤ 1` (checked in that order).
+fn check_mf_axis(
+    axis: TireAxis,
+    b: Fix128,
+    c: Fix128,
+    e: Fix128,
+) -> Result<(), MagicFormulaTireError> {
+    if b <= Fix128::ZERO {
+        return Err(MagicFormulaTireError::StiffnessNotPositive { axis, b });
+    }
+    if c <= Fix128::ZERO || c > Fix128::from_int(2) {
+        return Err(MagicFormulaTireError::ShapeOutOfRange { axis, c });
+    }
+    if e > Fix128::ONE {
+        return Err(MagicFormulaTireError::CurvatureOverOne { axis, e });
+    }
+    Ok(())
 }
 
 /// Normalised Pacejka curve `sin(C atan(B s − E (B s − atan(B s))))`;
