@@ -14388,6 +14388,33 @@ mod vertex_half_probe {
             let from = cloth.positions.clone();
             cloth.step(dt);
             let n = cloth.particle_count();
+            // the test file's own loop (crumple_lifted_cloth): chord from[p] -> positions[p]
+            // against the END-pose triangle, segment_pierces_triangle
+            for (pi, &bp) in from.iter().enumerate() {
+                for tri in &cloth.triangles {
+                    if pi == tri[0] || pi == tri[1] || pi == tri[2] {
+                        continue;
+                    }
+                    let q = &cloth.positions;
+                    if segment_pierces_triangle(bp, q[pi], q[tri[0]], q[tri[1]], q[tri[2]])
+                        .is_some()
+                    {
+                        let mut meter = edge_meet::Meter::default();
+                        let pose = |v: usize| (from[v], cloth.positions[v]);
+                        let exact = edge_meet::vertex_face_meet(
+                            pose(pi),
+                            pose(tri[0]),
+                            pose(tri[1]),
+                            pose(tri[2]),
+                            &mut meter,
+                        )
+                        .map(|f| format!("{:?}", f.meet));
+                        println!(
+                            "TESTLOOP extra={extra} on={self_collision} frame={s} vertex={pi} tri={tri:?} exact={exact:?}"
+                        );
+                    }
+                }
+            }
             let before = cloth.static_self_keys(&from);
             let after = cloth.static_self_keys(&cloth.positions);
             let state: BTreeSet<SelfKey> = after.difference(&before).copied().collect();
