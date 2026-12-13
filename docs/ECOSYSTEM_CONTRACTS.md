@@ -96,6 +96,9 @@ pub trait SdfField: Send + Sync {
     fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32);
     fn distance_and_normal(&self, x: f32, y: f32, z: f32) -> (f32, (f32, f32, f32)) { ... }
     fn generation(&self) -> u64 { ... }
+    fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 { ... }
+    fn wall_clearance(&self) -> f32 { ... }
+    fn walled(&self) -> bool { ... }
 }
 ```
 
@@ -109,6 +112,16 @@ pub trait SdfField: Send + Sync {
   holds it returns a different value after each change (2.1.0); the world
   compares it at the head of every step and wakes the sleeping bodies when it
   changed. A field that never changes keeps the default.
+- `step_limit`, `wall_clearance` and `walled` describe a field made of separate
+  pieces whose distance is exact only up to a wall between them (for example a
+  grid of cells, each reading its own piece). `step_limit` is the distance along
+  the unit direction `(dx, dy, dz)` from `(x, y, z)` to just past the next wall;
+  `wall_clearance` is the least distance from any wall to the zero set; `walled`
+  is `wall_clearance().is_finite()`. The defaults (`f32::INFINITY`,
+  `f32::INFINITY`, `false`) describe a field without walls, so an existing
+  implementation keeps its behaviour. A walled field limits each march step to
+  `step_limit`, and the entries that trust one reading within a radius refuse a
+  radius above `wall_clearance`.
 
 ### Frozen types
 - `f32` coordinates and distances. SDF evaluation is floating point; the
