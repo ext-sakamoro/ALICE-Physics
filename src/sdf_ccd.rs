@@ -254,9 +254,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
             // The field is Lipschitz only up to the next wall: stop just past it.
             let limit = field.query_step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
             debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
-            if limit < step {
-                step = limit;
-            }
+            step = crate::det_math::min(step, limit);
         }
         let safe_step = Fix128::from_f32(step);
         let dt = safe_step * inv_disp_len;
@@ -340,9 +338,7 @@ pub fn ray_march_sdf(
             // The field is Lipschitz only up to the next wall: stop just past it.
             let limit = sdf.field.step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
             debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
-            if limit < step {
-                step = limit;
-            }
+            step = crate::det_math::min(step, limit);
         }
         t = t + Fix128::from_f32(step);
 

@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6666 |
+| 🟢 Not ignored (run by CI) | 6704 |
 | 🔴 Red by design | 73 |
 | ⏱ Gated (runtime / diagnostic / manual) | 41 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6780** |
+| **Total** | **6818** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -178,7 +178,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6666)
+## 🟢 Not ignored (6704)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -220,6 +220,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_euler_fv.rs` | 26 |
 | `analytic_maxwell_wiring.rs` | 26 |
 | `analytic_particle_wiring.rs` | 26 |
+| `analytic_walled_field_entries.rs` | 26 |
 | `audit_collider.rs` | 26 |
 | `analytic_character_wiring.rs` | 25 |
 | `analytic_p2g.rs` | 25 |
@@ -404,6 +405,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_deformable_wiring.rs` | 12 |
 | `analytic_layer_adhesion_wiring.rs` | 12 |
 | `analytic_particle_landing.rs` | 12 |
+| `analytic_sdf_ccd_step_limit.rs` | 12 |
 | `analytic_structural_fatigue_buckling_wiring.rs` | 12 |
 | `analytic_sweep_sphere_inside.rs` | 12 |
 | `analytic_touch.rs` | 12 |
