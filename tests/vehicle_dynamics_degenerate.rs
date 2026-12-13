@@ -155,7 +155,8 @@ impl Sim {
             time: Fix128::ZERO,
         };
         self.veh
-            .update(&mut self.world.bodies[self.car], &self.road, &env, step);
+            .update(&mut self.world.bodies[self.car], &self.road, &env, step)
+            .expect("the road does not refuse");
     }
 
     fn frame(&mut self) {

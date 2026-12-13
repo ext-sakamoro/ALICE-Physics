@@ -22,47 +22,47 @@
 //! # MODEL — per-wheel contact, tyre friction, wheel spin and brakes
 //!
 //! - **方程式 (equations)**: one frame of `DynamicVehicle::update`, every wheel force an impulse
-//!   `F dt` on the chassis at its wheel's contact point (the air force at the centre of mass) (update, l. 1122; friction_pgs,
-//!   l. 1364, 1430). Contact: the attachment probes the road along `−up` up to `rest +
+//!   `F dt` on the chassis at its wheel's contact point (the air force at the centre of mass) (update, l. 1141; friction_pgs,
+//!   l. 1384, 1430). Contact: the attachment probes the road along `−up` up to `rest +
 //!   radius`, compression `c = 1 − (distance − radius) / rest` clamped to `[0, 1]`
-//!   (update, l. 945–950). Strut `S = k (1 + p c) c + k_bs max(0, c − c_bs) − d (v + ω ×
+//!   (update, l. 928–933, 965–970). Strut `S = k (1 + p c) c + k_bs max(0, c − c_bs) − d (v + ω ×
 //!   r)·up` plus anti-roll `±k_ar (c_l − c_r)` on the pairs (2i, 2i+1), along `up`; the
-//!   contact carries `F_z = max(0, S up·n)` (update, l. 953–1003). Wheel frame: `x` =
+//!   contact carries `F_z = max(0, S up·n)` (update, l. 972–1022). Wheel frame: `x` =
 //!   heading projected onto the contact plane, `y = n × x`, `v̄ = max(|v_x|, v_floor)`,
 //!   slip `κ = (ω r − v_x) / v̄`, `tan α = v_y / v̄`, force from the tyre model at the
-//!   road's grip, mirrored when `v_x < 0` (update, l. 1028–1057; friction_pgs,
-//!   l. 1376–1387; tyre_force, l. 467). Spin prediction per group: `ω_f = ω̄ + dt (T_drive
+//!   road's grip, mirrored when `v_x < 0` (update, l. 1047–1076; friction_pgs,
+//!   l. 1396–1407; tyre_force, l. 467). Spin prediction per group: `ω_f = ω̄ + dt (T_drive
 //!   − Σ F_x r) / I_eff`, `I_eff = Σ I + dt Σ C r² / v̄`, `C` the small-slip slope or the
 //!   secant `F_x / κ` when saturated (massless wheels always the small-slip slope, update,
-//!   l. 1060), then the Coulomb brake, `|ω|` reduced by `dt T_b /
-//!   I_eff` without crossing 0 (solve_spin_group, l. 1477–1494; update, l. 1060–1067;
+//!   l. 1079), then the Coulomb brake, `|ω|` reduced by `dt T_b /
+//!   I_eff` without crossing 0 (solve_spin_group, l. 1497–1514; update, l. 1079–1086;
 //!   coulomb, l. 409). Friction: projected Gauss-Seidel over the loaded wheels, held
 //!   then kinetic in index order, at most 64 sweeps, stopped once no impulse changes by
 //!   more than 1e-12 N s, each visit re-solving its group's spin (re-solved groups only: every
-//!   loaded member kinetic, `wheel_inertia > 0`; friction_pgs, l. 1286–1291) from the accumulated
+//!   loaded member kinetic, `wheel_inertia > 0`; friction_pgs, l. 1306–1311) from the accumulated
 //!   `λ_x`, `ω = ω₀ + (dt T − Σ r λ_x) / Σ I`, then the Coulomb brake (friction_pgs,
-//!   l. 1332–1436; FRICTION_SWEEPS, l. 542; friction_tolerance, l. 546; SpinGroup::spin,
+//!   l. 1352–1456; FRICTION_SWEEPS, l. 542; friction_tolerance, l. 546; SpinGroup::spin,
 //!   l. 587–588). Kinetic wheel, one Newton step per axis: `Δλ_x = (F_x dt − λ_x) / (1 +
 //!   c_x dt (1/m_x + r²/I_g) / v̄)`, the `r²/I_g` term only while the wheel's group is
 //!   re-solved and its spin is free (not held at 0 by the brake, not bound by ABS); a
 //!   wheel outside a re-solved group (massless wheels, or a group with a held member such
-//!   as a locked differential) keeps its own `ω`, no `r²/I_g` (friction_pgs, l. 1377–1380), `Δλ_y = (F_y dt − λ_y) / (1 +
+//!   as a locked differential) keeps its own `ω`, no `r²/I_g` (friction_pgs, l. 1397–1400), `Δλ_y = (F_y dt − λ_y) / (1 +
 //!   c_y dt / (v̄ m_y))`, `c_x` the small-slip or secant slope, `c_y` brush `C_α` or `B_y
 //!   C_y μ_y,s F_z`, `m_d` the effective mass along `d`, the accumulated `λ` projected
 //!   radially onto the ellipse `(μ_x,s F_z dt, μ_y,s F_z dt)` (friction_pgs,
-//!   l. 1395–1424; SpinGroup::spin, l. 617; newton_step, l. 505; tyre_lateral_slope,
+//!   l. 1415–1444; SpinGroup::spin, l. 617; newton_step, l. 505; tyre_lateral_slope,
 //!   l. 510; effective_mass, l. 431; project_ellipse, l. 633). Held wheel, locked and
 //!   anchored last frame or with `(m_x v_x / (μ_x,s F_z dt))² + (m_y v_y / (μ_y,s F_z
 //!   dt))² ≤ 1`: `λ_d += m_d (e·d / dt − v_c·d)`, `e` the mean anchor offset of the held
 //!   wheels, same ellipse, `|λ_x| ≤ T_brake dt / r`; a clipped candidate breaks away and
-//!   the solve repeats on the restored chassis (update, l. 1140–1178; friction_pgs,
-//!   l. 1327–1358). ABS, while `forward_speed > min_speed`: the brake stops at `ω_t = max
-//!   v_x (1 − target) / r` over the group (friction_pgs, l. 1278–1283; SpinGroup::spin,
+//!   the solve repeats on the restored chassis (update, l. 1159–1197; friction_pgs,
+//!   l. 1347–1378). ABS, while `forward_speed > min_speed`: the brake stops at `ω_t = max
+//!   v_x (1 − target) / r` over the group (friction_pgs, l. 1298–1303; SpinGroup::spin,
 //!   l. 590–612). Rolling resistance `C_rr F_z dt` against `v_x` on rolling kinetic
 //!   wheels, clamped by `m_x` so `v_x` never reverses; air at the centre of mass, `v_rel
 //!   = v₀ − w` with `v₀` the chassis velocity the frame starts with (not the one after
 //!   the frame's contact and friction impulses), drag `−½ ρ C_dA |v_rel| v_rel`, lift `½ ρ C_lA |v_rel|²` along `up`
-//!   (update, l. 1195–1230; clamp_friction, l. 444). Steering `δ₀ = s · max_steer_angle`,
+//!   (update, l. 1214–1249; clamp_friction, l. 444). Steering `δ₀ = s · max_steer_angle`,
 //!   with `config.ackermann`, wheelbase `L > 0`, `cos δ₀ > 0` and a positive denominator,
 //!   Ackermann `tan δ = L tan δ₀ / (L − d tan δ₀)` per front wheel, `d` the signed lateral
 //!   offset of the wheel, otherwise `δ₀` (steer_angles, l. 733–744).
@@ -70,15 +70,15 @@
 //!   (DynamicVehicleConfig, l. 228–243; BrakeSystem, l. 196–200; AeroConfig, `ρ` kg/m³,
 //!   `C_dA` / `C_lA` m², l. 209–213; AbsConfig, slip dimensionless, speed m/s,
 //!   l. 187–189). `k`, `k_bs`, `k_ar` N per unit compression ratio, `d` N s/m, `C_rr`
-//!   and the slips dimensionless (update, l. 953–986, 1203; friction_pgs, l. 1385). The
+//!   and the slips dimensionless (update, l. 972–1005, 1203; friction_pgs, l. 1405). The
 //!   SDF road alone converts its sample point to `f32` (SdfRoad::sample, surface.rs
 //!   l. 555–565).
 //! - **保存則 (conservation)**: the road is only probed, never pushed, so chassis momentum
 //!   is not conserved: it changes by the contact, friction, rolling-resistance and air
 //!   impulses, its angular momentum by their arms at the contact points, the air impulse
-//!   having none (update, l. 945, 1122, 1214, 1230; friction_pgs, l. 1364, 1430). In a
+//!   having none (update, l. 964, 1122, 1214, 1230; friction_pgs, l. 1384, 1430). In a
 //!   re-solved group the same `λ_x` enters the spin as `−Σ r λ_x / Σ I` and the chassis as
-//!   `+λ_x x` (SpinGroup::spin, l. 587; friction_pgs, l. 1430); the drive and brake torques
+//!   `+λ_x x` (SpinGroup::spin, l. 587; friction_pgs, l. 1450); the drive and brake torques
 //!   act on the spin only, their reaction is not applied to the chassis, and no test
 //!   measures an angular-momentum balance. Energy: the damper, the Coulomb brake and
 //!   rolling resistance remove it for non-negative coefficients (unchecked, public
@@ -90,45 +90,45 @@
 //!   positive work; past its stability condition (range below) the explicit suspension
 //!   adds energy. The kinetic tyre impulse is bounded by the static ellipse, its sign the
 //!   tyre model's, dissipative only inside the tyre parameter ranges stated in
-//!   `tire` (update, l. 973, 1203–1212, 1223–1229; coulomb, l. 409; solve_spin_group,
-//!   l. 1479; friction_pgs, l. 1344–1345, 1419). A held car is pulled back to its
+//!   `tire` (update, l. 992, 1203–1212, 1223–1229; coulomb, l. 409; solve_spin_group,
+//!   l. 1499; friction_pgs, l. 1364–1365, 1419). A held car is pulled back to its
 //!   anchors every frame: under 1 µm over 600 frames on the flat, within 1 mm over 600
-//!   frames on a 0.3 grade (friction_pgs, l. 1344; braked_car_stops_and_stays_on_flat,
-//!   l. 2477; braked_car_holds_on_slope, l. 2537).
+//!   frames on a 0.3 grade (friction_pgs, l. 1364; braked_car_stops_and_stays_on_flat,
+//!   l. 2513; braked_car_holds_on_slope, l. 2573).
 //! - **適用範囲 (range)**: `dt > 0` and a dynamic chassis, otherwise nothing changes
-//!   (update, l. 911). The suspension impulse is explicit, once per frame; its doc gives
+//!   (update, l. 920–922). The suspension impulse is explicit, once per frame; its doc gives
 //!   the stability condition `(ω_n dt)² + 2 c dt / m_share < 4`, `ω_n = √(k_eff /
 //!   m_share)`, past which a light chassis on stiff springs oscillates with growing
 //!   amplitude, not clamped, not reported (update doc, l. 775–779). Below `|v_x| =
 //!   v_floor` the slip is divided by `v_floor`, so a locked wheel keeps the sliding
-//!   force until the static test admits it (update, l. 1039, 1140–1151; friction_pgs,
-//!   l. 1376). The Gauss-Seidel order is fixed; the asymmetry it leaves in symmetric
+//!   force until the static test admits it (update, l. 1058, 1140–1151; friction_pgs,
+//!   l. 1396). The Gauss-Seidel order is fixed; the asymmetry it leaves in symmetric
 //!   scenes is bounded by tests, not measured here: yaw ≤ 1e-6 rad/s for locked
 //!   symmetric braking, left / right force within 1e-6 N for the open-differential
-//!   launch (friction_pgs, l. 1332–1372; `braking_with_steering_yaws_only_with_abs`,
+//!   launch (friction_pgs, l. 1352–1392; `braking_with_steering_yaws_only_with_abs`,
 //!   `launch_within_grip_follows_drive_torque`). Tyre, brake, damping, drag and engine-braking parameters are public fields and not
 //!   range-checked (`tire` states the tyre ranges; `k_b ≥ 0` in `powertrain`); the code only
 //!   clamps the lateral tyre slope at 0 (tyre_lateral_slope, l. 519–523). Inputs clamp to `[0, 1]` / `[−1, 1]`,
 //!   compression to `[0, 1]`, a negative load to 0; no wheels leaves only aerodynamics
 //!   and the idle rpm; `wheel_inertia ≤ 0` makes the prediction the final spin; ABS
-//!   binds only on contacts moving forward (update, l. 926–929, 948, 999, 1234;
-//!   friction_pgs, l. 1286; SpinGroup::spin, l. 599).
+//!   binds only on contacts moving forward (update, l. 945–948, 948, 999, 1234;
+//!   friction_pgs, l. 1306; SpinGroup::spin, l. 599).
 //! - **近似 (approximations)**: the contact is one ray hit along `−up`, a point with no
 //!   patch and no tyre radius against bumps; one impulse per frame, no substep (update,
-//!   l. 904–909, 945); the spin prediction uses the start-of-frame contact velocity and
+//!   l. 904–917, 945); the spin prediction uses the start-of-frame contact velocity and
 //!   tyre force and brakes with the full pedal, ABS acting only in the solve (update,
-//!   l. 1048–1057; solve_spin_group, l. 1494); aerodynamics at the centre of mass, no
+//!   l. 1067–1076; solve_spin_group, l. 1514); aerodynamics at the centre of mass, no
 //!   moment, COV-MBD-044, and rolling resistance on the chassis only, not on the spin,
-//!   COV-MBD-014 (update, l. 1214, 1230); the wind is the zone's vector at the frame's
+//!   COV-MBD-014 (update, l. 1233, 1230); the wind is the zone's vector at the frame's
 //!   time, the chassis position deciding only inside or outside the zone (update,
-//!   l. 1220); the tyre force depends on the current slip
+//!   l. 1239); the tyre force depends on the current slip
 //!   alone, no relaxation length, and the wheel frame has no camber (update,
-//!   l. 1028–1036; friction_pgs, l. 1385–1387); anti-roll on the pairs (0,1), (2,3),
+//!   l. 1047–1055; friction_pgs, l. 1405–1407); anti-roll on the pairs (0,1), (2,3),
 //!   handbrake on the rear wheels only, locked differential = one spin group with summed
-//!   inertia, torque and brake, open = equal torque split (update, l. 984, 1014–1023,
-//!   1068–1083; friction_pgs, l. 1293–1308); the held contacts move as one rigid
+//!   inertia, torque and brake, open = equal torque split (update, l. 1003, 1014–1023,
+//!   1068–1083; friction_pgs, l. 1313–1328); the held contacts move as one rigid
 //!   translation, the mean anchor offset, and a tie on the static / kinetic split goes
-//!   to kinetic (friction_pgs, l. 1327; update, l. 1164–1178).
+//!   to kinetic (friction_pgs, l. 1347; update, l. 1183–1197).
 //! - **検証 (validation)**: `tests/analytic_vehicle_dynamics.rs::locked_car_comes_to_exact_rest`,
 //!   `::stopping_distance_dry_locked_wheels`, `::stopping_distance_wet_and_ratio_to_dry`,
 //!   `::stopping_distance_ice_and_ratio_to_dry`, `::braking_with_steering_yaws_only_with_abs`,
@@ -902,15 +902,34 @@ impl DynamicVehicle {
     /// - wheels off the ground: `grounded = false`, zero load and tyre force;
     ///   the spin still follows drive and brake torque
     /// - `self.wheels` of the wrong length is resized to the wheel count
+    ///
+    /// # Errors
+    ///
+    /// The road's [`RoadSurface::refusal`] (an [`surface::SdfRoad`] whose
+    /// field declares walls now), read after the degenerate returns above and
+    /// before anything is written: the chassis, the wheel states and
+    /// `engine_rpm` are unchanged. Every wheel is probed before the first
+    /// write, so a probe that refuses also leaves them unchanged.
     pub fn update(
         &mut self,
         chassis: &mut RigidBody,
         road: &dyn RoadSurface,
         env: &Environment<'_>,
         dt: Fix128,
-    ) {
+    ) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
         if dt <= Fix128::ZERO || chassis.is_static() {
-            return;
+            return Ok(());
+        }
+        if let Some(refusal) = road.refusal() {
+            return Err(refusal);
+        }
+        // every wheel's ground, read before anything is written: the probe
+        // reads the chassis pose and the wheel geometry only
+        let probe_up = chassis.rotation.rotate_vec(Vec3Fix::UNIT_Y);
+        let mut hits = Vec::with_capacity(self.config.base.wheels.len());
+        for wc in &self.config.base.wheels {
+            let attach = chassis.position + chassis.rotation.rotate_vec(wc.local_position);
+            hits.push(road.probe(attach, -probe_up, wc.suspension_rest + wc.radius)?);
         }
         let n = self.config.base.wheels.len();
         if self.wheels.len() != n {
@@ -943,7 +962,7 @@ impl DynamicVehicle {
             st.lateral_force = Fix128::ZERO;
             st.slip_ratio = Fix128::ZERO;
             st.slip_tan_alpha = Fix128::ZERO;
-            match road.probe(attach, -up, wc.suspension_rest + wc.radius) {
+            match hits[i] {
                 Some(hit) => {
                     let c = clamp(
                         Fix128::ONE - (hit.distance - wc.radius) / wc.suspension_rest,
@@ -1243,6 +1262,7 @@ impl DynamicVehicle {
                 .powertrain
                 .engine_rpm(sum / Fix128::from_int(driven.len() as i64))
         };
+        Ok(())
     }
 
     /// Friction of the loaded wheels, `split = (kinetic, held)`: projected
@@ -1542,8 +1562,13 @@ mod tests {
     /// Road that is never hit.
     struct NoRoad;
     impl RoadSurface for NoRoad {
-        fn probe(&self, _: Vec3Fix, _: Vec3Fix, _: Fix128) -> Option<GroundHit> {
-            None
+        fn probe(
+            &self,
+            _: Vec3Fix,
+            _: Vec3Fix,
+            _: Fix128,
+        ) -> Result<Option<GroundHit>, crate::sdf_collider::WalledFieldRefusal> {
+            Ok(None)
         }
     }
 
@@ -1553,7 +1578,23 @@ mod tests {
         normal: Vec3Fix,
     }
     impl RoadSurface for TestPlane {
-        fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+        fn probe(
+            &self,
+            origin: Vec3Fix,
+            dir: Vec3Fix,
+            max_dist: Fix128,
+        ) -> Result<Option<GroundHit>, crate::sdf_collider::WalledFieldRefusal> {
+            Ok(self.plane_probe(origin, dir, max_dist))
+        }
+    }
+
+    impl TestPlane {
+        fn plane_probe(
+            &self,
+            origin: Vec3Fix,
+            dir: Vec3Fix,
+            max_dist: Fix128,
+        ) -> Option<GroundHit> {
             let h = (origin - self.point).dot(self.normal);
             if h <= Fix128::ZERO {
                 return Some(GroundHit {
@@ -1669,7 +1710,8 @@ mod tests {
         let cond = dry(Fix128::ZERO);
         let before = body;
         let dt = dt60();
-        v.update(&mut body, &flat(), &env(&cond), dt);
+        v.update(&mut body, &flat(), &env(&cond), dt)
+            .expect("the road does not refuse");
         let w = v.wheels[0];
         assert!(w.grounded);
         assert!(
@@ -1719,7 +1761,8 @@ mod tests {
         let mut body = chassis();
         let cond = dry(Fix128::ZERO);
         let dt = dt60();
-        v.update(&mut body, &NoRoad, &env(&cond), dt);
+        v.update(&mut body, &NoRoad, &env(&cond), dt)
+            .expect("the road does not refuse");
         let i = fx(12, 10);
         let step = dt * Fix128::from_int(36) / i;
         assert_eq!(v.wheels[0].omega, Fix128::from_int(10) - step);
@@ -1738,7 +1781,8 @@ mod tests {
         let mut body = chassis();
         let cond = dry(Fix128::ZERO);
         for _ in 0..3 {
-            v.update(&mut body, &NoRoad, &env(&cond), dt60());
+            v.update(&mut body, &NoRoad, &env(&cond), dt60())
+                .expect("the road does not refuse");
             assert_eq!(v.wheels[0].omega, Fix128::ZERO);
             assert_eq!(v.wheels[1].omega, Fix128::ZERO);
         }
@@ -1760,7 +1804,8 @@ mod tests {
         }
         v.input.brake = Fix128::ONE;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert_eq!(v.wheels[0].omega, Fix128::ZERO);
         assert!(tol(
             v.wheels[0].slip_ratio,
@@ -1783,7 +1828,8 @@ mod tests {
         body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, Fix128::from_int(-20));
         v.input.brake = Fix128::ONE;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         let mu_k = AnisotropicFriction::tyre_asphalt().longitudinal_kinetic;
         for (i, w) in v.wheels.iter().enumerate() {
             assert_eq!(w.omega, Fix128::ZERO);
@@ -1814,7 +1860,8 @@ mod tests {
         body.position = Vec3Fix::new(Fix128::ZERO, fx(70, 100), Fix128::ZERO);
         body.rotation = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(2, 100));
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         let (l, r) = (v.wheels[0], v.wheels[1]);
         assert!(l.compression > r.compression, "left side is lowered");
         assert!(r.compression > Fix128::ZERO && l.compression < Fix128::ONE);
@@ -1850,7 +1897,8 @@ mod tests {
         }
         v.input.brake = Fix128::ONE;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         for (i, w) in v.wheels.iter().enumerate() {
             assert!(w.abs_active, "wheel {i}");
             assert!(w.omega > Fix128::ZERO, "wheel {i} locked under ABS");
@@ -1880,7 +1928,8 @@ mod tests {
         }
         v.input.brake = Fix128::ONE;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert!(!v.wheels[0].abs_active);
         assert_eq!(v.wheels[0].omega, Fix128::ZERO);
     }
@@ -1937,7 +1986,8 @@ mod tests {
             let mut body = chassis();
             body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, v0);
             v.input.brake = Fix128::ONE;
-            v.update(&mut body, &flat(), &env(&cond), dt60());
+            v.update(&mut body, &flat(), &env(&cond), dt60())
+                .expect("the road does not refuse");
             let after = DynamicVehicle::forward_speed(&body);
             assert!(
                 after >= -fx(1, 1_000_000_000),
@@ -1961,7 +2011,8 @@ mod tests {
         for w in &mut v.wheels {
             w.omega = Fix128::from_int(2) / fx(3, 10);
         }
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert!(v.wheels.iter().all(|w| w.anchor.is_none()));
         assert!(
             body.velocity.x >= Fix128::ZERO,
@@ -1990,7 +2041,8 @@ mod tests {
             w.omega = vz / fx(3, 10);
         }
         let dt = dt60();
-        v.update(&mut body, &flat(), &env(&cond), dt);
+        v.update(&mut body, &flat(), &env(&cond), dt)
+            .expect("the road does not refuse");
         let vy1 = body.velocity.x;
         let m = Fix128::from_int(1000);
         let applied: Fix128 = v
@@ -2040,7 +2092,8 @@ mod tests {
             w.omega = (vz0 + fx(1, 10)) / r;
         }
         let dt = dt60();
-        v.update(&mut body, &flat(), &env(&cond), dt);
+        v.update(&mut body, &flat(), &env(&cond), dt)
+            .expect("the road does not refuse");
         let vz1 = body.velocity.z;
         let m = Fix128::from_int(1000);
         let applied: Fix128 = v
@@ -2093,7 +2146,8 @@ mod tests {
         body.inv_inertia = Vec3Fix::ZERO;
         body.rotation = QuatFix::from_axis_angle(Vec3Fix::UNIT_X, fx(5, 100));
         let dt = dt60();
-        v.update(&mut body, &flat(), &env(&cond), dt);
+        v.update(&mut body, &flat(), &env(&cond), dt)
+            .expect("the road does not refuse");
         let total: Fix128 = v.wheels.iter().fold(Fix128::ZERO, |a, w| a + w.normal_load);
         assert!(total > Fix128::from_int(1000));
         assert_eq!(body.velocity.x, Fix128::ZERO);
@@ -2121,7 +2175,8 @@ mod tests {
         for w in &mut v.wheels {
             w.omega = rw / fx(3, 10);
         }
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         let surface = v.wheels[0].omega * fx(3, 10);
         assert!(body.velocity.z > Fix128::ZERO);
         assert!(
@@ -2156,7 +2211,8 @@ mod tests {
         let mut body = chassis();
         body.velocity = Vec3Fix::new(Fix128::from_int(10), Fix128::ZERO, Fix128::from_int(10));
         v.input.brake = Fix128::ONE;
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         for (i, w) in v.wheels.iter().enumerate() {
             assert!(w.anchor.is_none(), "wheel {i} is sliding");
             let f = (w.longitudinal_force * w.longitudinal_force
@@ -2189,7 +2245,8 @@ mod tests {
         for w in &mut v.wheels {
             w.omega = v0 / fx(3, 10);
         }
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         let w = v.wheels[0];
         assert!(!w.omega.is_zero());
         // the clamp guards the contact point (an off-centre single wheel
@@ -2207,7 +2264,8 @@ mod tests {
         let cond = dry(Fix128::ZERO);
         let mut body = chassis();
         v.input.brake = Fix128::ONE;
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         for w in &v.wheels {
             assert_eq!(w.omega, Fix128::ZERO);
             assert_eq!(w.anchor, Some(w.contact_point));
@@ -2228,8 +2286,10 @@ mod tests {
         body.velocity = Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ONE);
         let before = body;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), -dt60());
+        v.update(&mut body, &flat(), &env(&cond), Fix128::ZERO)
+            .expect("the road does not refuse");
+        v.update(&mut body, &flat(), &env(&cond), -dt60())
+            .expect("the road does not refuse");
         assert_eq!(body, before);
         assert_eq!(v.wheels, snapshot);
     }
@@ -2243,7 +2303,8 @@ mod tests {
             RigidBody::new_static(Vec3Fix::new(Fix128::ZERO, fx(785, 1000), Fix128::ZERO));
         let before = body;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert_eq!(body, before);
         assert_eq!(v.wheels, snapshot);
     }
@@ -2261,7 +2322,8 @@ mod tests {
         body.velocity = vel;
         let cond = dry(Fix128::ZERO);
         let dt = dt60();
-        v.update(&mut body, &flat(), &env(&cond), dt);
+        v.update(&mut body, &flat(), &env(&cond), dt)
+            .expect("the road does not refuse");
         let k = fx(1225, 1000).half() * fx(66, 100) * Fix128::from_int(30);
         let expect = vel + vel * (-k) * dt * body.inv_mass;
         assert!(vtol(body.velocity, expect, fx(1, 1_000_000_000)));
@@ -2287,7 +2349,8 @@ mod tests {
         let mut v = DynamicVehicle::new(cfg);
         let mut body = chassis();
         let dt = dt60();
-        v.update(&mut body, &NoRoad, &e, dt);
+        v.update(&mut body, &NoRoad, &e, dt)
+            .expect("the road does not refuse");
         // car at rest, wind 3 m/s along +x (t = 0): v_rel = (−3, 0, 0)
         let w = zone.instantaneous_wind_vector(Fix128::ZERO);
         let v_rel = -w;
@@ -2307,7 +2370,8 @@ mod tests {
 
         let mut far = chassis();
         far.position = Vec3Fix::new(Fix128::from_int(100), Fix128::ZERO, Fix128::ZERO);
-        v.update(&mut far, &NoRoad, &e, dt);
+        v.update(&mut far, &NoRoad, &e, dt)
+            .expect("the road does not refuse");
         assert_eq!(far.velocity, Vec3Fix::ZERO);
     }
 
@@ -2324,7 +2388,8 @@ mod tests {
         v.input.brake = Fix128::ONE;
         let mut body = chassis();
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &NoRoad, &env(&cond), dt60());
+        v.update(&mut body, &NoRoad, &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert_eq!(v.wheels[0].omega, Fix128::from_int(7));
 
         v.input.brake = Fix128::ZERO;
@@ -2332,7 +2397,8 @@ mod tests {
         body.velocity = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, Fix128::from_int(10));
         // start at κ = −0.01 (linear range), front wheel is undriven
         v.wheels[0].omega = Fix128::from_int(10) * fx(99, 100) / fx(3, 10);
-        v.update(&mut body, &flat(), &env(&cond), dt60());
+        v.update(&mut body, &flat(), &env(&cond), dt60())
+            .expect("the road does not refuse");
         let target = Fix128::from_int(10) / fx(3, 10);
         let err0 = (Fix128::from_int(10) * fx(99, 100) / fx(3, 10) - target).abs();
         assert!(
@@ -2352,7 +2418,8 @@ mod tests {
         body.velocity = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::from_int(3));
         let before = body;
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &NoRoad, &env(&cond), dt60());
+        v.update(&mut body, &NoRoad, &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert_eq!(body, before);
         assert_eq!(v.grounded_wheels(), 0);
         assert!(v
@@ -2375,7 +2442,8 @@ mod tests {
         v.input.throttle = Fix128::ONE;
         let mut body = chassis();
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &NoRoad, &env(&cond), dt60());
+        v.update(&mut body, &NoRoad, &env(&cond), dt60())
+            .expect("the road does not refuse");
         assert_eq!(v.wheels[2].omega, v.wheels[3].omega);
         let axle = v
             .config
@@ -2391,7 +2459,8 @@ mod tests {
         v.input.throttle = Fix128::ONE;
         let mut body = chassis();
         let cond = dry(Fix128::ZERO);
-        v.update(&mut body, &NoRoad, &env(&cond), dt60());
+        v.update(&mut body, &NoRoad, &env(&cond), dt60())
+            .expect("the road does not refuse");
         let axle = v.config.powertrain.axle_torque(Fix128::ONE, Fix128::ZERO);
         let expect = dt60() * (axle / Fix128::from_int(2)) / fx(12, 10);
         assert_eq!(v.wheels[2].omega, expect);
@@ -2456,12 +2525,14 @@ mod tests {
         let up_slope = rot.rotate_vec(Vec3Fix::UNIT_Z); // car forward
         let dt = dt60();
         for _ in 0..120 {
-            v.update(&mut world.bodies[idx], &road, &e, dt);
+            v.update(&mut world.bodies[idx], &road, &e, dt)
+                .expect("the road does not refuse");
             world.step(dt).expect("nothing in this scene is refused");
         }
         let start = world.bodies[idx].position;
         for _ in 0..frames {
-            v.update(&mut world.bodies[idx], &road, &e, dt);
+            v.update(&mut world.bodies[idx], &road, &e, dt)
+                .expect("the road does not refuse");
             world.step(dt).expect("nothing in this scene is refused");
         }
         assert_eq!(v.grounded_wheels(), 4);
@@ -2498,13 +2569,15 @@ mod tests {
         let road = flat();
         let dt = dt60();
         for _ in 0..240 {
-            v.update(&mut world.bodies[idx], &road, &env(&cond), dt);
+            v.update(&mut world.bodies[idx], &road, &env(&cond), dt)
+                .expect("the road does not refuse");
             world.step(dt).expect("nothing in this scene is refused");
         }
         assert!(v.wheels.iter().all(|w| w.anchor.is_some()));
         let start = world.bodies[idx].position;
         for _ in 0..600 {
-            v.update(&mut world.bodies[idx], &road, &env(&cond), dt);
+            v.update(&mut world.bodies[idx], &road, &env(&cond), dt)
+                .expect("the road does not refuse");
             world.step(dt).expect("nothing in this scene is refused");
         }
         let d = world.bodies[idx].position - start;
@@ -2573,7 +2646,8 @@ mod tests {
         };
         // 1500 N m on 1.2 kg m² stops 66.7 rad/s within 4 frames; run 10
         for _ in 0..10 {
-            v.update(&mut body, &flat(), &env(&cond), dt60());
+            v.update(&mut body, &flat(), &env(&cond), dt60())
+                .expect("the road does not refuse");
         }
         let mu_k = AnisotropicFriction::tyre_asphalt().longitudinal_kinetic;
         let mut rear = 0;

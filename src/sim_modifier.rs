@@ -234,9 +234,9 @@ impl SdfField for ModifiedSdf {
         (d, n)
     }
 
-    /// Asks the field held now (`original` can be replaced after
-    /// construction), so every entry that refuses a field with walls refuses
-    /// this wrapper too.
+    /// Asks the field held now (a field answers through `&self` and may
+    /// declare walls after construction, and `original` can be replaced), so
+    /// every entry that refuses a field with walls refuses this wrapper too.
     fn walled(&self) -> bool {
         self.original.walled()
     }
@@ -328,9 +328,9 @@ impl<M: PhysicsModifier> SdfField for SingleModifiedSdf<M> {
         (d, n)
     }
 
-    /// Asks the field held now (`original` can be replaced after
-    /// construction), so every entry that refuses a field with walls refuses
-    /// this wrapper too.
+    /// Asks the field held now (a field answers through `&self` and may
+    /// declare walls after construction, and `original` can be replaced), so
+    /// every entry that refuses a field with walls refuses this wrapper too.
     fn walled(&self) -> bool {
         self.original.walled()
     }

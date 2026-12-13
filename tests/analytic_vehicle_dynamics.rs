@@ -230,7 +230,8 @@ impl<R: RoadSurface> Sim<R> {
             time: self.t,
         };
         self.veh
-            .update(&mut self.world.bodies[self.car], &self.road, &env, self.dt);
+            .update(&mut self.world.bodies[self.car], &self.road, &env, self.dt)
+            .expect("the road does not refuse");
         self.world
             .step(self.dt)
             .expect("nothing in this scene is refused");
@@ -1738,7 +1739,8 @@ fn cross_wind_force_follows_relative_velocity_squared() {
             time: Fix128::ZERO,
         };
         sim.veh
-            .update(&mut sim.world.bodies[sim.car], &sim.road, &env, dt());
+            .update(&mut sim.world.bodies[sim.car], &sim.road, &env, dt())
+            .expect("the road does not refuse");
         let dv = sim.body().velocity - before;
         sim.world
             .step(dt())

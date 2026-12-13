@@ -228,10 +228,10 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 ///
 /// [`WalledFieldRefusal::ReachOverClearance`] (reach 0) when the field has
 /// walls but no positive clearance, such as a modifier wrapping a field with
-/// walls. The field is checked here, where it is read, because
-/// [`SdfCollider::field`] is a public field: a check when the collider was
-/// built does not cover a field written to it later. Nothing is evaluated
-/// then.
+/// walls. The field is checked here, where it is read: a field answers
+/// through `&self` and may change its answers after the collider was built
+/// (and [`SdfCollider::field`] is a public field), so a check at construction
+/// does not cover it; this read is the gate. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn ray_march_sdf(
     origin: Vec3Fix,

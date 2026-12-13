@@ -4,61 +4,61 @@
 //!
 //! - **方程式 (equations)**: `probe(origin, dir, max_dist)` returns the first road point on
 //!   the segment `origin + t dir`, `0 ≤ t ≤ max_dist`, and the outward unit normal there
-//!   (RoadSurface::probe, l. 104). Plane through `p` with unit normal `n`: `s = (origin − p)·n`,
-//!   `t = s / (−dir·n)` (probe_plane, l. 317–340). Height field: the gap `y(t) − h(x(t), z(t))`,
+//!   (RoadSurface::probe, l. 121). Plane through `p` with unit normal `n`: `s = (origin − p)·n`,
+//!   `t = s / (−dir·n)` (probe_plane, l. 340–363). Height field: the gap `y(t) − h(x(t), z(t))`,
 //!   `h = sample_height`, marched in steps of `spacing / 4` over the segment clipped to the
 //!   grid until it turns `≤ 0`, the bracket then bisected 64 times (HeightFieldRoad::probe,
-//!   l. 461–492; HF_STEPS_PER_CELL, l. 360; HF_BISECT_ITERS, l. 362); the normal is
+//!   l. 497–540; HF_STEPS_PER_CELL, l. 383; HF_BISECT_ITERS, l. 385); the normal is
 //!   `(−∂h/∂x, 1, −∂h/∂z)` normalised, slopes from `sample_height` differences over one
-//!   spacing (normal_at, l. 383–390). Triangle mesh: the first face of `mesh.raycast` along
+//!   spacing (normal_at, l. 414–426). Triangle mesh: the first face of `mesh.raycast` along
 //!   `dir` within `max_dist`, its own `unit_normal()` never flipped towards the probe
-//!   (TriMeshRoad::probe, l. 535–549; outward, l. 499–501). SDF: sphere tracing
+//!   (TriMeshRoad::probe, l. 583–609; outward, l. 547–549). SDF: sphere tracing
 //!   `t ← t + d(origin + t dir)` until `d ≤ tolerance`, the point `p − n d`, the normal the
-//!   field's (SdfRoad::probe, l. 583–597). An origin on or below the surface returns `t = 0`,
-//!   the point projected onto it (l. 318–324; l. 467–468; l. 520–529; l. 574–579). Grip:
+//!   field's (SdfRoad::probe, l. 643–657). An origin on or below the surface returns `t = 0`,
+//!   the point projected onto it (l. 341–347; l. 503–504; l. 568–577; l. 634–639). Grip:
 //!   `grip(speed, p)` scales the four material coefficients by `k` and keeps the slip threshold,
-//!   `k` = weather factor × hydroplaning loss (RoadCondition::grip, l. 271–290). The weather
+//!   `k` = weather factor × hydroplaning loss (RoadCondition::grip, l. 294–313). The weather
 //!   factors are constants of the code, dry 1, wet 7/10, snow 6/25, ice 3/25 (weather_factor,
-//!   l. 248–251); the doc comment on that fn attributes them to Wong, *Theory of Ground
-//!   Vehicles*, Table 1.3, and no test compares them to that source (l. 237–244).
+//!   l. 271–274); the doc comment on that fn attributes them to Wong, *Theory of Ground
+//!   Vehicles*, Table 1.3, and no test compares them to that source (l. 260–267).
 //!   Hydroplaning loss on a wet road with a film `≥ 2.5 mm` and `|speed| > V_p`:
-//!   `max(1/10, (V_p / |speed|)²)`, else 1 (grip, l. 272–280; HYDROPLANING_MIN_DEPTH_MM,
-//!   l. 207–210; hydroplaning_floor, l. 213–215); `V_p = (635 / 360) √p` m/s for `p > 0` kPa,
-//!   Horne's `V[km/h] = 6.35 √p[kPa]` as its doc names it (hydroplaning_onset_speed, l. 294–304).
+//!   `max(1/10, (V_p / |speed|)²)`, else 1 (grip, l. 295–303; HYDROPLANING_MIN_DEPTH_MM,
+//!   l. 230–233; hydroplaning_floor, l. 236–238); `V_p = (635 / 360) √p` m/s for `p > 0` kPa,
+//!   Horne's `V[km/h] = 6.35 √p[kPa]` as its doc names it (hydroplaning_onset_speed, l. 317–327).
 //! - **単位 (units)**: `Fix128` throughout: distance and point in m (GroundHit, l. 87–90),
-//!   speed in m/s and tyre pressure in kPa (grip doc, l. 255–256), water film in mm
-//!   (Weather::Wet, l. 183–184), `μ` and the factors dimensionless (weather_factor, l. 246–252).
+//!   speed in m/s and tyre pressure in kPa (grip doc, l. 278–279), water film in mm
+//!   (Weather::Wet, l. 205–206), `μ` and the factors dimensionless (weather_factor, l. 269–275).
 //!   The SDF road converts the sample point to `f32` for `distance_and_normal` and the result
-//!   back to `Fix128`, the march `t ← t + d` staying `Fix128` (SdfRoad::sample, l. 556–564;
-//!   SdfRoad::probe, l. 593); the field's arithmetic is behind `dyn SdfField` (l. 169).
+//!   back to `Fix128`, the march `t ← t + d` staying `Fix128` (SdfRoad::sample, l. 616–624;
+//!   SdfRoad::probe, l. 653); the field's arithmetic is behind `dyn SdfField` (l. 191).
 //! - **保存則 (conservation)**: none applies: nothing here integrates or mutates state,
-//!   `probe` is a query returning a `GroundHit` (RoadSurface::probe, l. 104; GroundHit, l. 86–93)
-//!   and `grip` returns a scaled copy of `material` (RoadCondition::grip, l. 283–290).
-//! - **適用範囲 (range)**: `max_dist < 0` is no hit on every road (probe_plane, l. 314;
-//!   HeightFieldRoad::probe, l. 456; TriMeshRoad::probe, l. 506; SdfRoad::probe, l. 570).
-//!   Plane: `−dir·n ≤ 0` or `t > max_dist` is no hit (probe_plane, l. 326–334). Height field:
-//!   fewer than 2×2 points or `spacing ≤ 0` is no surface (extent, l. 367–371); nothing outside
-//!   the grid's XZ extent (probe via clip_slab, l. 470–471); entering the extent below the surface is no
-//!   hit (l. 474–476); only step ends are tested, so two crossings within one step are missed
-//!   (l. 477–492); the normal is one-sided at the border (normal_at, l. 384–387). Mesh: the
+//!   `probe` is a query returning a `GroundHit` (RoadSurface::probe, l. 121; GroundHit, l. 86–93)
+//!   and `grip` returns a scaled copy of `material` (RoadCondition::grip, l. 306–313).
+//! - **適用範囲 (range)**: `max_dist < 0` is no hit on every road (probe_plane, l. 337;
+//!   HeightFieldRoad::probe, l. 492; TriMeshRoad::probe, l. 554; SdfRoad::probe, l. 630).
+//!   Plane: `−dir·n ≤ 0` or `t > max_dist` is no hit (probe_plane, l. 349–357). Height field:
+//!   fewer than 2×2 points or `spacing ≤ 0` is no surface (extent, l. 390–394); nothing outside
+//!   the grid's XZ extent (probe via clip_slab, l. 506–507); entering the extent below the surface is no
+//!   hit (l. 510–512); only step ends are tested, so two crossings within one step are missed
+//!   (l. 513–540); the normal is one-sided at the border (normal_at, l. 415–418). Mesh: the
 //!   line is also traced backwards as far as the mesh bounds, and a face reached from its back
 //!   side, behind or ahead, returns `t = 0` with its outward normal: a reversed winding is a
 //!   road facing down, a single-sided surface above the wheel is the road it is under
-//!   (l. 511–530; l. 537–543). SDF: `tolerance` is clamped to `≥ 0` (SdfRoad::probe, l. 581);
-//!   a non-finite distance or normal is no hit (SdfRoad::sample, l. 558–560); a zero field
-//!   normal falls back to `−dir` (l. 561–563); the trace stops after `max_steps` steps or once
-//!   `t > max_dist` (SdfRoad::probe, l. 583; l. 594–598); the hit is the first sample with
+//!   (l. 559–578; l. 585–603). SDF: `tolerance` is clamped to `≥ 0` (SdfRoad::probe, l. 641);
+//!   a non-finite distance or normal is no hit (SdfRoad::sample, l. 618–620); a zero field
+//!   normal falls back to `−dir` (l. 621–623); the trace stops after `max_steps` steps or once
+//!   `t > max_dist` (SdfRoad::probe, l. 643; l. 654–658); the hit is the first sample with
 //!   `d ≤ tolerance`, its distance that sample's ray parameter, not the exact crossing
-//!   (l. 586–591). Grip: speed enters as `|speed|` (grip, l. 274); the loss needs `Weather::Wet`
-//!   with `water_depth_mm ≥ 2.5`, so a negative depth is no standing water (l. 272–273); the
-//!   factor is continuous at `V_p` and floored at 1/10 (l. 276–278); a non-positive tyre
-//!   pressure gives `V_p = 0` (hydroplaning_onset_speed, l. 300–302), so any non-zero speed on
-//!   a flooded road gets the floor and speed 0 no loss (grip, l. 276–278).
+//!   (l. 646–651). Grip: speed enters as `|speed|` (grip, l. 297); the loss needs `Weather::Wet`
+//!   with `water_depth_mm ≥ 2.5`, so a negative depth is no standing water (l. 295–296); the
+//!   factor is continuous at `V_p` and floored at 1/10 (l. 299–301); a non-positive tyre
+//!   pressure gives `V_p = 0` (hydroplaning_onset_speed, l. 323–325), so any non-zero speed on
+//!   a flooded road gets the floor and speed 0 no loss (grip, l. 299–301).
 //! - **近似 (approximations)**: one factor scales static and kinetic coefficients alike
-//!   (grip, l. 285–288; LIMITATION COV-MBD-046, l. 241); the hydroplaning loss `(V_p / V)²`
+//!   (grip, l. 308–311; LIMITATION COV-MBD-046, l. 264); the hydroplaning loss `(V_p / V)²`
 //!   with a 1/10 floor is a model of the dry-contact load share, not a measured law (grip doc,
-//!   l. 258–265); grip takes only speed and pressure and weather is four states, so no
-//!   temperature, tread depth or contamination enters (grip, l. 270; Weather, l. 178–190).
+//!   l. 281–288); grip takes only speed and pressure and weather is four states, so no
+//!   temperature, tread depth or contamination enters (grip, l. 293; Weather, l. 200–213).
 //! - **検証 (validation)**: through the vehicle,
 //!   `tests/analytic_vehicle_dynamics.rs::stopping_distance_wet_and_ratio_to_dry` and
 //!   `::stopping_distance_ice_and_ratio_to_dry` (stopping distance ratio 1 / f_w, ice below
@@ -99,9 +99,31 @@ pub struct GroundHit {
 /// or `None`. An origin already below the surface returns `distance = 0`
 /// with the point projected onto the surface (a bottomed-out wheel keeps its
 /// contact instead of falling through).
+///
+/// A road over a field it cannot trace refuses: [`Self::refusal`] says so
+/// before anything is probed (a vehicle update checks it before it writes),
+/// and [`Self::probe`] returns the same refusal. The check reads the road's
+/// field when it is called, not a flag kept from construction: a field
+/// answers through `&self` and may change its answers after the road was
+/// built.
 pub trait RoadSurface {
+    /// Why this road cannot be probed now, if it cannot. `None` for every road
+    /// of this module but an [`SdfRoad`] over a field with walls.
+    fn refusal(&self) -> Option<WalledFieldRefusal> {
+        None
+    }
+
     /// Probe the road along `dir` from `origin`.
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit>;
+    ///
+    /// # Errors
+    ///
+    /// [`Self::refusal`], when it is `Some`; nothing was probed.
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal>;
 }
 
 /// Infinite horizontal plane `y = height`.
@@ -181,9 +203,10 @@ impl<'a> SdfRoad<'a> {
     ///
     /// [`WalledFieldRefusal::Walled`] when the field has walls
     /// ([`SdfField::walled`]): the trace steps by the distance as if the
-    /// field were Lipschitz across them. The fields are private, so a road
-    /// that was built is a road on a field without walls; [`RoadSurface::probe`]
-    /// returns an `Option` (the trait has no error) and does not check again.
+    /// field were Lipschitz across them. This is an early refusal: a field
+    /// answers through `&self` and may declare walls after the road was
+    /// built, so [`RoadSurface::probe`] reads the field again every time
+    /// ([`RoadSurface::refusal`]), and that check is the gate.
     pub fn new(
         field: &'a dyn SdfField,
         tolerance: Fix128,
@@ -374,18 +397,31 @@ fn probe_plane(
 }
 
 impl RoadSurface for FlatGround {
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
         let p = Vec3Fix::new(Fix128::ZERO, self.height, Fix128::ZERO);
-        let mut hit = probe_plane(p, Vec3Fix::UNIT_Y, origin, dir, max_dist)?;
-        // The contact lies on y = height exactly.
-        hit.point.y = self.height;
-        Some(hit)
+        Ok(
+            probe_plane(p, Vec3Fix::UNIT_Y, origin, dir, max_dist).map(|mut hit| {
+                // The contact lies on y = height exactly.
+                hit.point.y = self.height;
+                hit
+            }),
+        )
     }
 }
 
 impl RoadSurface for InclinedPlane {
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
-        probe_plane(self.point, self.normal, origin, dir, max_dist)
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        Ok(probe_plane(self.point, self.normal, origin, dir, max_dist))
     }
 }
 
@@ -485,7 +521,19 @@ fn clip_slab(
 /// `4·(width + depth)` steps per probe. The normal comes from
 /// half-spacing differences of `sample_height`, one-sided at the border.
 impl RoadSurface for HeightFieldRoad<'_> {
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        Ok(self.probe_road(origin, dir, max_dist))
+    }
+}
+
+impl HeightFieldRoad<'_> {
+    /// The probe of [`RoadSurface::probe`] (this road never refuses).
+    fn probe_road(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
         if max_dist < Fix128::ZERO {
             return None;
         }
@@ -535,7 +583,19 @@ impl TriMeshRoad<'_> {
 }
 
 impl RoadSurface for TriMeshRoad<'_> {
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        Ok(self.probe_road(origin, dir, max_dist))
+    }
+}
+
+impl TriMeshRoad<'_> {
+    /// The probe of [`RoadSurface::probe`] (this road never refuses).
+    fn probe_road(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
         if max_dist < Fix128::ZERO || self.mesh.triangles.is_empty() {
             return None;
         }
@@ -599,12 +659,28 @@ impl SdfRoad<'_> {
 }
 
 impl RoadSurface for SdfRoad<'_> {
-    /// The field was checked when the road was built ([`SdfRoad::new`]).
-    fn probe(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
-        debug_assert!(
-            crate::sdf_collider::walled_refusal(self.field).is_none(),
-            "SdfRoad::new refuses a field with walls"
-        );
+    /// [`WalledFieldRefusal::Walled`] when the field declares walls now.
+    fn refusal(&self) -> Option<WalledFieldRefusal> {
+        crate::sdf_collider::walled_refusal(self.field)
+    }
+
+    /// The trace, after [`Self::refusal`] read the field.
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        if let Some(refusal) = self.refusal() {
+            return Err(refusal);
+        }
+        Ok(self.trace(origin, dir, max_dist))
+    }
+}
+
+impl SdfRoad<'_> {
+    /// The sphere trace of [`RoadSurface::probe`], for a field without walls.
+    fn trace(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
         if max_dist < Fix128::ZERO {
             return None;
         }
@@ -648,6 +724,20 @@ mod tests {
     #[cfg(not(feature = "std"))]
     use alloc::{vec, vec::Vec};
 
+    /// [`RoadSurface::probe`] of a road that never refuses (every road here
+    /// but the walled-field tests, which call `probe` itself).
+    trait ProbeOk {
+        fn probe_ok(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit>;
+    }
+
+    impl<R: RoadSurface + ?Sized> ProbeOk for R {
+        fn probe_ok(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+            assert_eq!(self.refusal(), None, "this road refuses");
+            self.probe(origin, dir, max_dist)
+                .expect("a road that does not refuse")
+        }
+    }
+
     fn fx(n: i64) -> Fix128 {
         Fix128::from_int(n)
     }
@@ -673,7 +763,7 @@ mod tests {
     fn flat_vertical_probe_is_height_difference() {
         // y0 − h = 5 − 1 = 4
         let g = FlatGround { height: fx(1) };
-        let hit = g.probe(v(fx(3), fx(5), fx(-2)), down(), fx(10)).unwrap();
+        let hit = g.probe_ok(v(fx(3), fx(5), fx(-2)), down(), fx(10)).unwrap();
         assert_eq!(hit.distance, fx(4));
         assert_eq!(hit.point, v(fx(3), fx(1), fx(-2)));
         assert_eq!(hit.normal, Vec3Fix::UNIT_Y);
@@ -684,7 +774,7 @@ mod tests {
         // dir = (3/5, −4/5, 0): t = (5 − 1) / (4/5) = 5, point = (3, 1, 0)
         let g = FlatGround { height: fx(1) };
         let dir = v(r(3, 5), r(-4, 5), Fix128::ZERO);
-        let hit = g.probe(v(fx(0), fx(5), fx(0)), dir, fx(10)).unwrap();
+        let hit = g.probe_ok(v(fx(0), fx(5), fx(0)), dir, fx(10)).unwrap();
         assert!(close(hit.distance, 5.0, 1e-15), "{}", hit.distance);
         assert!(close_v(hit.point, [3.0, 1.0, 0.0], 1e-15));
     }
@@ -693,7 +783,7 @@ mod tests {
     fn flat_origin_below_returns_zero_and_projects() {
         // origin y = −1 below y = 1: distance 0, point (2, 1, 7)
         let g = FlatGround { height: fx(1) };
-        let hit = g.probe(v(fx(2), fx(-1), fx(7)), down(), fx(10)).unwrap();
+        let hit = g.probe_ok(v(fx(2), fx(-1), fx(7)), down(), fx(10)).unwrap();
         assert_eq!(hit.distance, Fix128::ZERO);
         assert_eq!(hit.point, v(fx(2), fx(1), fx(7)));
         assert_eq!(hit.normal, Vec3Fix::UNIT_Y);
@@ -703,10 +793,10 @@ mod tests {
     fn flat_out_of_range_and_upward_miss() {
         let g = FlatGround { height: fx(1) };
         // needs 4, only 3 allowed
-        assert_eq!(g.probe(v(fx(0), fx(5), fx(0)), down(), fx(3)), None);
+        assert_eq!(g.probe_ok(v(fx(0), fx(5), fx(0)), down(), fx(3)), None);
         // pointing away from the plane
         assert_eq!(
-            g.probe(v(fx(0), fx(5), fx(0)), Vec3Fix::UNIT_Y, fx(100)),
+            g.probe_ok(v(fx(0), fx(5), fx(0)), Vec3Fix::UNIT_Y, fx(100)),
             None
         );
     }
@@ -715,22 +805,25 @@ mod tests {
     fn degenerate_inputs_on_plane() {
         let g = FlatGround { height: fx(1) };
         // max_dist = 0, origin above: segment is the origin only, not on the road → None
-        assert_eq!(g.probe(v(fx(0), fx(5), fx(0)), down(), Fix128::ZERO), None);
+        assert_eq!(
+            g.probe_ok(v(fx(0), fx(5), fx(0)), down(), Fix128::ZERO),
+            None
+        );
         // max_dist = 0, origin below: bottomed-out contact, distance 0
         let hit = g
-            .probe(v(fx(0), fx(0), fx(0)), down(), Fix128::ZERO)
+            .probe_ok(v(fx(0), fx(0), fx(0)), down(), Fix128::ZERO)
             .unwrap();
         assert_eq!(hit.distance, Fix128::ZERO);
         // horizontal dir (parallel to the plane) from above → None
         assert_eq!(
-            g.probe(v(fx(0), fx(5), fx(0)), Vec3Fix::UNIT_X, fx(100)),
+            g.probe_ok(v(fx(0), fx(5), fx(0)), Vec3Fix::UNIT_X, fx(100)),
             None
         );
         // negative max_dist → None even below
-        assert_eq!(g.probe(v(fx(0), fx(0), fx(0)), down(), fx(-1)), None);
+        assert_eq!(g.probe_ok(v(fx(0), fx(0), fx(0)), down(), fx(-1)), None);
         // origin exactly on the plane → distance 0 at the origin
         let on = g
-            .probe(v(fx(4), fx(1), fx(4)), Vec3Fix::UNIT_X, fx(1))
+            .probe_ok(v(fx(4), fx(1), fx(4)), Vec3Fix::UNIT_X, fx(1))
             .unwrap();
         assert_eq!(on.distance, Fix128::ZERO);
         assert_eq!(on.point, v(fx(4), fx(1), fx(4)));
@@ -748,7 +841,7 @@ mod tests {
     fn incline_vertical_probe_matches_closed_form() {
         // vertical drop to y = 0.75 x: t = y0 − 0.75 x0 = 10 − 3.75 = 6.25
         let hit = slope()
-            .probe(v(fx(5), fx(10), fx(1)), down(), fx(20))
+            .probe_ok(v(fx(5), fx(10), fx(1)), down(), fx(20))
             .unwrap();
         assert!(close(hit.distance, 6.25, 1e-15), "{}", hit.distance);
         assert!(close_v(hit.point, [5.0, 3.75, 1.0], 1e-15));
@@ -759,13 +852,16 @@ mod tests {
     fn incline_origin_below_projects_along_normal() {
         // origin (4,0,0) below y = 3: s = o·n = −2.4, projection o − s n = (2.56, 1.92, 0)
         let hit = slope()
-            .probe(v(fx(4), fx(0), fx(0)), down(), fx(5))
+            .probe_ok(v(fx(4), fx(0), fx(0)), down(), fx(5))
             .unwrap();
         assert_eq!(hit.distance, Fix128::ZERO);
         assert!(close_v(hit.point, [2.56, 1.92, 0.0], 1e-15));
         // dir parallel to the slope from above → None
         let along = v(r(4, 5), r(3, 5), Fix128::ZERO);
-        assert_eq!(slope().probe(v(fx(0), fx(1), fx(0)), along, fx(100)), None);
+        assert_eq!(
+            slope().probe_ok(v(fx(0), fx(1), fx(0)), along, fx(100)),
+            None
+        );
     }
 
     // ---------- HeightFieldRoad ----------
@@ -800,7 +896,7 @@ mod tests {
         let field = HeightField::flat(5, 5, fx(1), Vec3Fix::ZERO, fx(1));
         let road = HeightFieldRoad { field: &field };
         let o = v(r(23, 10), fx(5), r(17, 10));
-        let hit = road.probe(o, down(), fx(10)).unwrap();
+        let hit = road.probe_ok(o, down(), fx(10)).unwrap();
         // y0 − h = 4
         assert!(close(hit.distance, 4.0, 1e-15), "{}", hit.distance);
         assert!(close_v(hit.point, [2.3, 1.0, 1.7], 1e-15));
@@ -814,7 +910,9 @@ mod tests {
         let road = HeightFieldRoad { field: &field };
         let dir = v(r(3, 5), r(-4, 5), Fix128::ZERO);
         let o = [0.5, 6.0, 2.0];
-        let hit = road.probe(v(r(1, 2), fx(6), fx(2)), dir, fx(20)).unwrap();
+        let hit = road
+            .probe_ok(v(r(1, 2), fx(6), fx(2)), dir, fx(20))
+            .unwrap();
         let t = linear_t(o, [0.6, -0.8, 0.0], 0.5, 0.25, 1.0);
         assert!(close(hit.distance, t, 1e-12), "{} vs {t}", hit.distance);
         let p = [o[0] + 0.6 * t, o[1] - 0.8 * t, o[2]];
@@ -831,7 +929,7 @@ mod tests {
         let field = linear_field(r(1, 2), r(1, 4), fx(1), 9, r(1, 2), Vec3Fix::ZERO);
         let road = HeightFieldRoad { field: &field };
         let hit = road
-            .probe(v(r(39, 10), fx(10), fx(2)), down(), fx(20))
+            .probe_ok(v(r(39, 10), fx(10), fx(2)), down(), fx(20))
             .unwrap();
         let n = (0.25f64 + 1.0 + 0.0625).sqrt();
         assert!(
@@ -848,12 +946,15 @@ mod tests {
         let field = linear_field(r(1, 2), r(1, 4), fx(1), 9, r(1, 2), origin);
         let road = HeightFieldRoad { field: &field };
         let hit = road
-            .probe(v(fx(12), fx(20), fx(-3)), down(), fx(30))
+            .probe_ok(v(fx(12), fx(20), fx(-3)), down(), fx(30))
             .unwrap();
         // h(12, −3) = 6 − 0.75 + 1 = 6.25 → t = 13.75
         assert!(close(hit.distance, 13.75, 1e-12), "{}", hit.distance);
         // outside the offset grid's XZ extent [10, 14] × [−4, 0] → None
-        assert_eq!(road.probe(v(fx(2), fx(20), fx(-3)), down(), fx(30)), None);
+        assert_eq!(
+            road.probe_ok(v(fx(2), fx(20), fx(-3)), down(), fx(30)),
+            None
+        );
     }
 
     #[test]
@@ -864,7 +965,9 @@ mod tests {
         let field = HeightField::flat(5, 5, fx(1), v(fx(0), fx(7), fx(0)), fx(1));
         let road = HeightFieldRoad { field: &field };
         let surface_y = field.sample_height(fx(2), fx(2));
-        let hit = road.probe(v(fx(2), fx(20), fx(2)), down(), fx(30)).unwrap();
+        let hit = road
+            .probe_ok(v(fx(2), fx(20), fx(2)), down(), fx(30))
+            .unwrap();
         assert!(close(hit.distance, (fx(20) - surface_y).to_f64(), 1e-15));
         assert!(close(hit.point.y, surface_y.to_f64(), 1e-15));
     }
@@ -874,28 +977,30 @@ mod tests {
         let field = HeightField::flat(5, 5, fx(1), Vec3Fix::ZERO, fx(1));
         let road = HeightFieldRoad { field: &field };
         // below: distance 0, projected vertically to y = 1
-        let hit = road.probe(v(fx(2), fx(0), fx(2)), down(), fx(5)).unwrap();
+        let hit = road
+            .probe_ok(v(fx(2), fx(0), fx(2)), down(), fx(5))
+            .unwrap();
         assert_eq!(hit.distance, Fix128::ZERO);
         assert!(close_v(hit.point, [2.0, 1.0, 2.0], 1e-15));
         // max_dist = 0 from above → None
         assert_eq!(
-            road.probe(v(fx(2), fx(3), fx(2)), down(), Fix128::ZERO),
+            road.probe_ok(v(fx(2), fx(3), fx(2)), down(), Fix128::ZERO),
             None
         );
         // horizontal ray above the field → None
         assert_eq!(
-            road.probe(v(fx(0), fx(3), fx(2)), Vec3Fix::UNIT_X, fx(10)),
+            road.probe_ok(v(fx(0), fx(3), fx(2)), Vec3Fix::UNIT_X, fx(10)),
             None
         );
         // empty field and zero spacing have no surface → None
         let empty = HeightField::new(Vec::new(), 0, 0, fx(1), Vec3Fix::ZERO);
         assert_eq!(
-            HeightFieldRoad { field: &empty }.probe(v(fx(0), fx(3), fx(0)), down(), fx(10)),
+            HeightFieldRoad { field: &empty }.probe_ok(v(fx(0), fx(3), fx(0)), down(), fx(10)),
             None
         );
         let flat0 = HeightField::flat(5, 5, Fix128::ZERO, Vec3Fix::ZERO, fx(1));
         assert_eq!(
-            HeightFieldRoad { field: &flat0 }.probe(v(fx(0), fx(3), fx(0)), down(), fx(10)),
+            HeightFieldRoad { field: &flat0 }.probe_ok(v(fx(0), fx(3), fx(0)), down(), fx(10)),
             None
         );
     }
@@ -918,13 +1023,13 @@ mod tests {
         let road = TriMeshRoad { mesh: &mesh };
         // dir (0, −4/5, 3/5) from (1, 6, −2): t = (6 − 2)/(4/5) = 5, point (1, 2, 1)
         let dir = v(Fix128::ZERO, r(-4, 5), r(3, 5));
-        let hit = road.probe(v(fx(1), fx(6), fx(-2)), dir, fx(10)).unwrap();
+        let hit = road.probe_ok(v(fx(1), fx(6), fx(-2)), dir, fx(10)).unwrap();
         assert!(close(hit.distance, 5.0, 1e-15), "{}", hit.distance);
         assert!(close_v(hit.point, [1.0, 2.0, 1.0], 1e-15));
         assert!(close_v(hit.normal, [0.0, 1.0, 0.0], 1e-15));
         // too short / off the mesh → None
-        assert_eq!(road.probe(v(fx(1), fx(6), fx(-2)), dir, fx(4)), None);
-        assert_eq!(road.probe(v(fx(9), fx(6), fx(0)), down(), fx(10)), None);
+        assert_eq!(road.probe_ok(v(fx(1), fx(6), fx(-2)), dir, fx(4)), None);
+        assert_eq!(road.probe_ok(v(fx(9), fx(6), fx(0)), down(), fx(10)), None);
     }
 
     #[test]
@@ -933,19 +1038,21 @@ mod tests {
         let road = TriMeshRoad { mesh: &mesh };
         // origin under the road: distance 0, point on the road above it, normal
         // the outward (winding) normal +y, not the one facing the reverse ray
-        let hit = road.probe(v(fx(1), fx(0), fx(1)), down(), fx(10)).unwrap();
+        let hit = road
+            .probe_ok(v(fx(1), fx(0), fx(1)), down(), fx(10))
+            .unwrap();
         assert_eq!(hit.distance, Fix128::ZERO);
         assert!(close_v(hit.point, [1.0, 2.0, 1.0], 1e-15));
         assert!(close_v(hit.normal, [0.0, 1.0, 0.0], 1e-15));
         // empty mesh → None
         let empty = TriMesh::from_triangles(Vec::new());
         assert_eq!(
-            TriMeshRoad { mesh: &empty }.probe(v(fx(0), fx(3), fx(0)), down(), fx(10)),
+            TriMeshRoad { mesh: &empty }.probe_ok(v(fx(0), fx(3), fx(0)), down(), fx(10)),
             None
         );
         // horizontal ray above the quad → None
         assert_eq!(
-            road.probe(v(fx(0), fx(3), fx(0)), Vec3Fix::UNIT_X, fx(10)),
+            road.probe_ok(v(fx(0), fx(3), fx(0)), Vec3Fix::UNIT_X, fx(10)),
             None
         );
     }
@@ -963,11 +1070,13 @@ mod tests {
         let d = v(fx(5), y, fx(-5));
         let mesh = TriMesh::from_triangles(vec![Triangle::new(a, c, b), Triangle::new(a, d, c)]);
         let road = TriMeshRoad { mesh: &mesh };
-        let above = road.probe(v(fx(1), fx(6), fx(1)), down(), fx(10)).unwrap();
+        let above = road
+            .probe_ok(v(fx(1), fx(6), fx(1)), down(), fx(10))
+            .unwrap();
         assert_eq!(above.distance, Fix128::ZERO);
         assert!(close_v(above.point, [1.0, 2.0, 1.0], 1e-15));
         assert!(close_v(above.normal, [0.0, -1.0, 0.0], 1e-15));
-        assert_eq!(road.probe(v(fx(1), fx(0), fx(1)), down(), fx(10)), None);
+        assert_eq!(road.probe_ok(v(fx(1), fx(0), fx(1)), down(), fx(10)), None);
     }
 
     // ---------- SdfRoad ----------
@@ -990,13 +1099,17 @@ mod tests {
     fn sdf_plane_matches_closed_form() {
         let f = plane_sdf();
         let road = SdfRoad::new(&f, r(1, 10_000), 64).expect("the field has no walls");
-        let hit = road.probe(v(fx(0), fx(4), fx(0)), down(), fx(10)).unwrap();
+        let hit = road
+            .probe_ok(v(fx(0), fx(4), fx(0)), down(), fx(10))
+            .unwrap();
         // 4 − 1 = 3 (f32-exact)
         assert!(close(hit.distance, 3.0, 1e-4), "{}", hit.distance);
         assert!(close_v(hit.point, [0.0, 1.0, 0.0], 1e-6));
         assert!(close_v(hit.normal, [0.0, 1.0, 0.0], 1e-12));
         // below the plane → distance 0, projected to y = 1
-        let below = road.probe(v(fx(2), fx(-1), fx(0)), down(), fx(10)).unwrap();
+        let below = road
+            .probe_ok(v(fx(2), fx(-1), fx(0)), down(), fx(10))
+            .unwrap();
         assert_eq!(below.distance, Fix128::ZERO);
         assert!(close_v(below.point, [2.0, 1.0, 0.0], 1e-6));
     }
@@ -1007,22 +1120,26 @@ mod tests {
         let tol = 1e-4;
         let road = SdfRoad::new(&f, r(1, 10_000), 256).expect("the field has no walls");
         let dir = v(Fix128::ZERO, Fix128::ZERO, Fix128::NEG_ONE);
-        let hit = road.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(10)).unwrap();
+        let hit = road
+            .probe_ok(v(r(1, 2), fx(0), fx(5)), dir, fx(10))
+            .unwrap();
         // chord: z_hit = √(1 − 0.25) → t = 5 − √0.75; the trace stops within
         // tol of the surface, i.e. ≤ tol / cos(incidence) = tol / 0.866 along the ray
         let t = 5.0 - 0.75f64.sqrt();
         assert!(close(hit.distance, t, 2.0 * tol), "{} vs {t}", hit.distance);
         assert!(close_v(hit.normal, [0.5, 0.0, 0.75f64.sqrt()], 1e-3));
         // inside the sphere: distance 0, projected onto it along the normal
-        let inside = road.probe(v(fx(0), fx(0), r(1, 2)), dir, fx(10)).unwrap();
+        let inside = road
+            .probe_ok(v(fx(0), fx(0), r(1, 2)), dir, fx(10))
+            .unwrap();
         assert_eq!(inside.distance, Fix128::ZERO);
         assert!(close_v(inside.point, [0.0, 0.0, 1.0], 1e-6));
         // miss, too short, zero steps
-        assert_eq!(road.probe(v(fx(3), fx(0), fx(5)), dir, fx(10)), None);
-        assert_eq!(road.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(4)), None);
+        assert_eq!(road.probe_ok(v(fx(3), fx(0), fx(5)), dir, fx(10)), None);
+        assert_eq!(road.probe_ok(v(r(1, 2), fx(0), fx(5)), dir, fx(4)), None);
         let none_steps = SdfRoad::new(&f, r(1, 10_000), 0).expect("the field has no walls");
         assert_eq!(
-            none_steps.probe(v(r(1, 2), fx(0), fx(5)), dir, fx(10)),
+            none_steps.probe_ok(v(r(1, 2), fx(0), fx(5)), dir, fx(10)),
             None
         );
     }
@@ -1031,7 +1148,7 @@ mod tests {
     fn sdf_non_finite_distance_is_no_hit() {
         let f = ClosureSdf::new(|_, _, _| f32::NAN, |_, _, _| (0.0, 1.0, 0.0));
         let road = SdfRoad::new(&f, r(1, 10_000), 16).expect("the field has no walls");
-        assert_eq!(road.probe(v(fx(0), fx(4), fx(0)), down(), fx(10)), None);
+        assert_eq!(road.probe_ok(v(fx(0), fx(4), fx(0)), down(), fx(10)), None);
     }
 
     // ---------- Weather / grip ----------
