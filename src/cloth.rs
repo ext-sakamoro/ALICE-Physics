@@ -512,10 +512,6 @@ pub struct Cloth {
     /// entry per particle (the last call wins), ascending by particle. Cleared at the start of
     /// every step. Part of the state (digest, world snapshot, rollback).
     pin_moves: Vec<(usize, Vec3Fix)>,
-    /// Test-only record of the poses at every substep boundary of the last step, the
-    /// frame-end pose last (the simulated path, for path-sampled crossing counts).
-    #[cfg(test)]
-    subframe_poses: Vec<Vec<Vec3Fix>>,
 }
 
 /// A pinned particle written between steps: it starts the frame where the last step left it
@@ -1239,8 +1235,6 @@ impl Cloth {
             near_cache: NearCache::default(),
             crossing_grid: None,
             pin_frame_end: Vec::new(),
-            #[cfg(test)]
-            subframe_poses: Vec::new(),
         };
 
         cloth.build_constraints();
@@ -1286,8 +1280,6 @@ impl Cloth {
             near_cache: NearCache::default(),
             crossing_grid: None,
             pin_frame_end: Vec::new(),
-            #[cfg(test)]
-            subframe_poses: Vec::new(),
         };
         cloth.build_constraints();
         cloth.pin_frame_end = cloth.positions.clone();
@@ -1639,15 +1631,15 @@ impl Cloth {
         self.last_self_contact_error = None;
         let paths = self.take_pin_paths();
         let frame_start = self.snapshot_for_self_contact();
-        #[cfg(test)]
-        self.subframe_poses.clear();
+        #[cfg(all(test, feature = "std"))]
+        subframe_probe::clear();
         let substeps = self.config.substeps;
         let substep_dt = dt / Fix128::from_int(substeps as i64);
         self.place_pins_on_paths(&paths);
         for _ in 0..substeps {
             self.substep(substep_dt, spheres);
-            #[cfg(test)]
-            self.subframe_poses.push(self.positions.clone());
+            #[cfg(all(test, feature = "std"))]
+            subframe_probe::push(&self.positions);
         }
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
@@ -6612,6 +6604,35 @@ fn find_shared_edge(
 // ============================================================================
 // Tests
 // ============================================================================
+
+/// Test-only record of the poses at every substep boundary of the last step on this
+/// thread, the frame-end pose of the substeps last (the simulated path, for path-sampled
+/// crossing counts). Kept out of the cloth so the state has no test-only field.
+#[cfg(all(test, feature = "std"))]
+pub(crate) mod subframe_probe {
+    use super::Vec3Fix;
+    use std::cell::RefCell;
+    use std::vec::Vec;
+
+    std::thread_local! {
+        static POSES: RefCell<Vec<Vec<Vec3Fix>>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// Start of a step: forget the last step's poses.
+    pub(crate) fn clear() {
+        POSES.with(|p| p.borrow_mut().clear());
+    }
+
+    /// One substep boundary.
+    pub(crate) fn push(positions: &[Vec3Fix]) {
+        POSES.with(|p| p.borrow_mut().push(positions.to_vec()));
+    }
+
+    /// The last step's poses, in order (empties the record).
+    pub(crate) fn take() -> Vec<Vec<Vec3Fix>> {
+        POSES.with(|p| core::mem::take(&mut *p.borrow_mut()))
+    }
+}
 
 /// Test-only view of the impact-zone stage: a switch to turn it off (to compare against the
 /// repair passes alone) and a log of the frames it fired in, with the kinetic energy and the
@@ -13472,7 +13493,7 @@ mod pin_path_tests {
 
     /// The 9x9 crumple with raw pin writes (as `tests/analytic_self_contact.rs`), measured
     /// along the simulated path: the previous frame's end, every substep boundary
-    /// ([`Cloth::subframe_poses`]), and this frame's end.
+    /// ([`subframe_probe`]), and this frame's end.
     fn crumple_on_path(steps: usize) -> Vec<PathFrame> {
         const RES: usize = 9;
         let mut cloth = Cloth::new_grid(
@@ -13521,7 +13542,7 @@ mod pin_path_tests {
                 zone_probe::take_moving_pins()
             );
             let mut poses = vec![prev_end.clone()];
-            poses.extend(cloth.subframe_poses.iter().cloned());
+            poses.extend(subframe_probe::take());
             poses.push(cloth.positions.clone());
             let mut row = PathFrame {
                 frame: s,
