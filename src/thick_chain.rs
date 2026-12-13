@@ -1094,6 +1094,10 @@ pub enum ThickChainError {
         /// The joint: the index of the particle the two links share
         joint: usize,
     },
+    /// The distance field has walls ([`crate::sdf_collider::SdfField::walled`]): the
+    /// chain reads it as a field that never overstates the distance, which a field made of
+    /// separate pieces does across its walls
+    WalledField,
 }
 
 /// The shares of one link under the conforming rule (see `ThickChain::shares_of`).
@@ -1818,13 +1822,16 @@ impl ThickChain {
     ///
     /// [`ThickChainError::Invalid`] for a `dt` not above 0 or an `accel` of another length,
     /// and the errors of the range (see the module's MODEL section). The chain is unchanged
-    /// then.
+    /// then. [`ThickChainError::WalledField`] for a field with walls.
     pub fn step_in<F: SdfQuery>(
         &mut self,
         dt: Fix128,
         walls: &F,
         accel: &[P2],
     ) -> Result<(), ThickChainError> {
+        if crate::sdf_collider::walled_refusal(walls).is_some() {
+            return Err(ThickChainError::WalledField);
+        }
         self.advance(dt, Some(walls), accel)
     }
 
@@ -3368,7 +3375,7 @@ impl ThickChain {
     ///
     /// [`ThickChainError::Degenerate`] for a link of no length, [`ThickChainError::Stretched`]
     /// for one beyond the samples a link may have, [`ThickChainError::Field`] for a distance
-    /// that is not a number.
+    /// that is not a number, [`ThickChainError::WalledField`] for a field with walls.
     ///
     /// # Panics
     ///
@@ -3378,6 +3385,9 @@ impl ThickChain {
         k: usize,
         walls: &F,
     ) -> Result<Fix128, ThickChainError> {
+        if crate::sdf_collider::walled_refusal(walls).is_some() {
+            return Err(ThickChainError::WalledField);
+        }
         let l = self.length(k);
         if l.is_zero() {
             return Err(ThickChainError::Degenerate { link: k });

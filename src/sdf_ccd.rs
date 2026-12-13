@@ -175,14 +175,31 @@ pub fn try_sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     config: &SdfCcdConfig,
 ) -> Result<Option<TOI>, SdfCcdRefusal> {
     let radius_f32 = radius.to_f32();
-    let clearance = field.query_wall_clearance();
-    if clearance.is_finite() && !(radius_f32 <= clearance * frame.scale_f32()) {
-        return Err(SdfCcdRefusal::RadiusOverWallClearance {
-            radius: radius_f32,
-            clearance: clearance * frame.scale_f32(),
+    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32)
+    {
+        return Err(match refusal {
+            crate::sdf_collider::WalledFieldRefusal::ReachOverClearance { reach, clearance } => {
+                SdfCcdRefusal::RadiusOverWallClearance {
+                    radius: reach,
+                    clearance,
+                }
+            }
+            crate::sdf_collider::WalledFieldRefusal::Walled => {
+                SdfCcdRefusal::RadiusOverWallClearance {
+                    radius: radius_f32,
+                    clearance: 0.0,
+                }
+            }
         });
     }
-    Ok(sphere_trace_core(start, displacement, radius_f32, field, frame, config))
+    Ok(sphere_trace_core(
+        start,
+        displacement,
+        radius_f32,
+        field,
+        frame,
+        config,
+    ))
 }
 
 #[cfg(feature = "std")]
@@ -204,7 +221,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
     let inv_disp_len = Fix128::ONE / disp_len;
     let mut t = Fix128::ZERO;
     // Fields without walls never read the limit, so their trace is unchanged bit for bit.
-    let walled = field.query_wall_clearance().is_finite();
+    let walled = field.query_walled();
     let ldir = if walled {
         frame.world_dir_to_local(displacement * inv_disp_len)
     } else {
@@ -257,6 +274,17 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 ///
 /// Simpler variant for raycasting against SDF geometry. `direction` need not
 /// be normalized; the returned `t` and `max_distance` are distances along it.
+///
+/// A field with walls ([`crate::sdf_collider::SdfField::walled`]) is stepped
+/// by the distance but never past its [`crate::sdf_collider::SdfField::step_limit`],
+/// so a piece behind a wall is not stepped over; a field without walls is
+/// marched exactly as before.
+///
+/// # Panics
+///
+/// When the field has walls but no positive clearance
+/// ([`crate::sdf_collider::WalledFieldRefusal`]), such as a modifier wrapping
+/// a field with walls.
 #[cfg(feature = "std")]
 #[must_use]
 pub fn ray_march_sdf(
@@ -283,7 +311,10 @@ pub fn ray_march_sdf(
     let scale = sdf.scale_f32;
     let mut t = Fix128::ZERO;
     // Fields without walls never read the limit, so their march is unchanged bit for bit.
-    let walled = sdf.field.wall_clearance().is_finite();
+    let walled = sdf.field.walled();
+    if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, scale, 0.0) {
+        panic!("ray_march_sdf: {refusal}");
+    }
     let ldir = if walled {
         sdf.frame().world_dir_to_local(direction)
     } else {

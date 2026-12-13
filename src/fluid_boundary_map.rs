@@ -167,6 +167,11 @@ impl BoundaryMap {
     ///
     /// Returns an empty map (reads zero everywhere) when `step` or `kernel_radius` is not
     /// positive or the box is inverted.
+    ///
+    /// # Panics
+    ///
+    /// When the field has walls ([`crate::sdf_collider::SdfField::walled`]): it is not
+    /// 1-Lipschitz across them, so skipping nodes by the distance would be wrong.
     #[must_use]
     pub fn from_sdf(
         sdf: &SdfCollider,
@@ -176,6 +181,9 @@ impl BoundaryMap {
         rest_density: Fix128,
         kernel_radius: Fix128,
     ) -> Self {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {
+            panic!("BoundaryMap::from_sdf: {refusal}");
+        }
         let empty = Self {
             lo,
             step,

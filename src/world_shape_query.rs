@@ -3706,6 +3706,11 @@ impl PhysicsWorld {
     /// [`crate::world_shape_query`] for the conventions). Radius `0` is
     /// [`PhysicsWorld::cast_ray`]; a negative radius, a zero direction or
     /// `max_t ≤ 0` gives `None`.
+    ///
+    /// # Panics
+    ///
+    /// When `filter` includes SDF colliders and any of the world's SDF
+    /// colliders has walls ([`crate::sdf_collider::SdfField::walled`]).
     #[must_use]
     pub fn cast_sphere(
         &self,
@@ -3730,13 +3735,36 @@ impl PhysicsWorld {
                     body: h.body,
                 });
         }
+        self.refuse_walled_sdfs(filter, "cast_sphere");
         self.cast_core(center, center, radius, direction, max_t, filter)
+    }
+
+    /// Refuses a world holding an SDF collider with walls when the query reads
+    /// SDF pieces: their distances are bounded as if the field were 1-Lipschitz.
+    /// Every SDF collider is checked, not only those the query reaches, so the
+    /// same world refuses every such query whatever its geometry.
+    pub(crate) fn refuse_walled_sdfs(&self, filter: &RayFilter, query: &str) {
+        #[cfg(feature = "std")]
+        if filter.include_sdf {
+            for sdf in &self.sdf_colliders {
+                if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {
+                    panic!("{query}: {refusal}");
+                }
+            }
+        }
+        #[cfg(not(feature = "std"))]
+        let _ = (filter, query);
     }
 
     /// The nearest collider a capsule (segment `a`–`b` grown by `radius`) touches
     /// when it moves along `direction` for at most `max_t`. Coinciding ends are
     /// [`PhysicsWorld::cast_sphere`]; a negative radius, a zero direction or
     /// `max_t ≤ 0` gives `None`.
+    ///
+    /// # Panics
+    ///
+    /// When `filter` includes SDF colliders and any of the world's SDF
+    /// colliders has walls ([`crate::sdf_collider::SdfField::walled`]).
     #[must_use]
     pub fn cast_capsule(
         &self,
@@ -3753,12 +3781,18 @@ impl PhysicsWorld {
         if radius.is_negative() {
             return None;
         }
+        self.refuse_walled_sdfs(filter, "cast_capsule");
         self.cast_core(a, b, radius, tame_direction(direction), max_t, filter)
     }
 
     /// Every collider a sphere of `radius` about `center` overlaps, sorted by
     /// target. A negative radius gives an empty list; radius `0` finds the solids
     /// `center` is strictly inside.
+    ///
+    /// # Panics
+    ///
+    /// When `filter` includes SDF colliders and any of the world's SDF
+    /// colliders has walls ([`crate::sdf_collider::SdfField::walled`]).
     #[must_use]
     pub fn overlap_sphere(
         &self,
@@ -3770,6 +3804,7 @@ impl PhysicsWorld {
         if radius.is_negative() {
             return out;
         }
+        self.refuse_walled_sdfs(filter, "overlap_sphere");
         let query = core_box(center, center, radius);
         let cap = radius + radius + Fix128::ONE;
         for_each_target(self, filter, &query, |target, _, pieces| {
@@ -3787,12 +3822,18 @@ impl PhysicsWorld {
     /// Every collider `aabb` overlaps, sorted by target (see
     /// [`crate::world_shape_query`]). A box with `min > max` on any axis gives an
     /// empty list.
+    ///
+    /// # Panics
+    ///
+    /// When `filter` includes SDF colliders and any of the world's SDF
+    /// colliders has walls ([`crate::sdf_collider::SdfField::walled`]).
     #[must_use]
     pub fn overlap_aabb(&self, aabb: &AABB, filter: &RayFilter) -> Vec<RayTarget> {
         let mut out = Vec::new();
         if !box_is_valid(aabb) {
             return out;
         }
+        self.refuse_walled_sdfs(filter, "overlap_aabb");
         for_each_target(self, filter, aabb, |target, _, pieces| {
             if pieces.iter().any(|p| p.meets_aabb(aabb)) {
                 out.push(target);
