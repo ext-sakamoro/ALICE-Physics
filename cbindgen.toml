@@ -1,0 +1,40 @@
+# The C header include/alice_physics.h is generated from src/ffi.rs by
+# `python3 scripts/c_header.py --write` (cbindgen at the version pinned in
+# scripts/ledgers.py); `python3 scripts/ledgers.py --check` fails when the
+# checked-in header differs from a fresh run.
+language = "C"
+include_guard = "ALICE_PHYSICS_H"
+pragma_once = true
+cpp_compat = true
+documentation = true
+documentation_style = "doxy"
+style = "type"
+sys_includes = ["stdint.h", "stddef.h"]
+no_includes = true
+usize_is_size_t = true
+header = """/**
+ * ALICE-Physics: Deterministic 128-bit Fixed-Point Physics Engine
+ *
+ * C API header, generated from src/ffi.rs: do not edit by hand.
+ *
+ * Author: Moroya Sakamoto
+ * License: LicenseRef-Proprietary
+ *
+ * Panic isolation: every function catches Rust panics inside the call and
+ * returns its documented error value instead of aborting the host. The world
+ * queries return an int32_t status (ALICE_OK = 0 or a negative ALICE_ERR_*);
+ * the other calls return the sentinel their documentation names (0,
+ * UINT32_MAX or NULL). The text of the last error is kept per thread:
+ * alice_physics_last_error.
+ */"""
+after_includes = "typedef struct AlicePhysicsWorld AlicePhysicsWorld;"
+
+[parse]
+parse_deps = false
+
+[export.rename]
+"PhysicsWorld" = "AlicePhysicsWorld"
+
+[defines]
+"feature = ffi" = "ALICE_PHYSICS_FFI"
+"feature = std" = "ALICE_PHYSICS_STD"

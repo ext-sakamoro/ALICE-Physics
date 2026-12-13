@@ -53,6 +53,7 @@ fn time_of_impact() {
     // Gap 3 − 0.5 − 0.25 = 2.25 over a travel of 3 · 1.5 = 4.5: t = 0.5.
     let hit = world
         .time_of_impact(ball, v3(3.0, 0.0, 0.0), Fix128::from_f64(1.5), &filter)
+        .expect("no SDF collider in this world has walls")
         .expect("the ball reaches the sphere");
     check("ball vs sphere: t", hit.t.to_f64(), 0.5, 1e-12);
     check(
@@ -65,6 +66,7 @@ fn time_of_impact() {
     // Height 2 − radius 0.5 = 1.5 over a fall of 3 · 1: t = 0.5.
     let hit = world
         .time_of_impact(ball, v3(0.0, -3.0, 0.0), Fix128::ONE, &filter)
+        .expect("no SDF collider in this world has walls")
         .expect("the ball reaches the ground");
     check("ball vs ground: t", hit.t.to_f64(), 0.5, 1e-12);
     check(
@@ -75,7 +77,9 @@ fn time_of_impact() {
     );
 
     // Moving away: no contact in the step.
-    let miss = world.time_of_impact(ball, v3(-3.0, 0.0, 0.0), Fix128::ONE, &filter);
+    let miss = world
+        .time_of_impact(ball, v3(-3.0, 0.0, 0.0), Fix128::ONE, &filter)
+        .expect("no SDF collider in this world has walls");
     println!("{:<40} {miss:?} closed form None", "ball moving away");
     assert!(miss.is_none());
 }
@@ -133,6 +137,6 @@ fn sdf_character() {
 }
 
 fn main() {
-    time_of_impact().expect("no SDF collider in this world has walls");
+    time_of_impact();
     sdf_character();
 }

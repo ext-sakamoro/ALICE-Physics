@@ -38,9 +38,13 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import c_header  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 NIGHTLY = "nightly-2026-09-26"  # rustdoc renders the snapshot: the one place this pin is written
 PUBLIC_API_VERSION = "0.52.0"  # cargo-public-api, the other half of the rendering
+CBINDGEN_VERSION = "0.29.4"  # cbindgen, which writes include/alice_physics.h from src/ffi.rs
 NATIVE = "std,simd,parallel,ffi,gpu-solver-bridge"
 
 GENERATED = (
@@ -50,6 +54,7 @@ GENERATED = (
     "docs/wiring-status.md",
     "docs/PUBLIC_API_SNAPSHOT.txt",
     "docs/coverage/status.md",
+    "include/alice_physics.h",
 )
 # hand-written, with a generated column (Integration) that the regeneration
 # rewrites: a conflict is merged with that column blanked, never dropped
@@ -88,6 +93,7 @@ OUTPUTS: dict[str, tuple[str, ...]] = {
     "wiring status": ("docs/wiring-status.md",),
     "coverage status": ("docs/coverage/status.md",),
     "public API": ("docs/PUBLIC_API_SNAPSHOT.txt",),
+    "C header": ("include/alice_physics.h",),
 }
 INDEX = ["bash", "scripts/scip_index.sh"]
 PUBLIC_API = ["cargo", f"+{NIGHTLY}", "public-api", "--features", NATIVE, "--simplified"]
@@ -98,6 +104,7 @@ CHECK_ONLY: tuple[tuple[str, list[str]], ...] = (
     ("version sync", [PY, "scripts/version_sync.py", "--check"]),
     ("fuzz targets", [PY, "scripts/fuzz_targets.py", "--check"]),
     ("binding build commands", [PY, "scripts/binding_build_commands.py", "--check"]),
+    ("C header bindings", [PY, "scripts/c_header.py", "--check-bindings"]),
 )
 
 
@@ -169,6 +176,21 @@ def regenerate(root: Path, allow_missing: bool) -> tuple[list[str], list[str], l
         skipped.append(f"public API (cargo +{NIGHTLY} public-api not installed)")
     else:
         errors.append(f"public API: cargo +{NIGHTLY} public-api not installed")
+    have = c_header.cbindgen_version()
+    if have and have != CBINDGEN_VERSION:
+        # another version writes another text: not a missing tool, so never skipped
+        errors.append(f"C header: cbindgen {have} is installed, the pin is {CBINDGEN_VERSION} "
+                      f"(cargo install cbindgen --locked --version {CBINDGEN_VERSION})")
+    elif have:
+        try:
+            c_header.write(root)
+            ran.append("C header")
+        except RuntimeError as e:
+            errors.append(f"C header: {e}")
+    elif allow_missing:
+        skipped.append("C header (cbindgen not installed)")
+    else:
+        errors.append("C header: cbindgen not installed")
     return errors, skipped, ran
 
 
@@ -211,7 +233,7 @@ def main() -> int:
     ap.add_argument("--allow-missing-tools", action="store_true")
     a = ap.parse_args()
     if a.pins:
-        print(f"nightly={NIGHTLY}\npublic_api={PUBLIC_API_VERSION}")
+        print(f"nightly={NIGHTLY}\npublic_api={PUBLIC_API_VERSION}\ncbindgen={CBINDGEN_VERSION}")
         return 0
     if a.write:
         errors, skipped, _ = regenerate(ROOT, a.allow_missing_tools)

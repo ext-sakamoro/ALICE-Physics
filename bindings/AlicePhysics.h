@@ -175,6 +175,29 @@ struct AliceQueryTarget {
     uint32_t index;
 };
 
+// Status of a world query: ALICE_OK or a negative error code
+#define ALICE_OK 0
+#define ALICE_ERR_NULL -1
+#define ALICE_ERR_NON_FINITE -2
+#define ALICE_ERR_NO_SUCH_BODY -3
+#define ALICE_ERR_WALLED_REFUSED -4
+#define ALICE_ERR_FAULTED -5
+#define ALICE_ERR_PANIC -6
+// AliceQueryRefusal.kind: a shape query and an admitted walled SDF collider
+// (any radius), or a ray and a walled field with no positive clearance
+#define ALICE_REFUSAL_WALLED 1
+#define ALICE_REFUSAL_REACH_OVER_CLEARANCE 2
+
+// Why a query was refused (ALICE_ERR_WALLED_REFUSED), written by the call
+struct AliceQueryRefusal {
+    uint32_t kind;
+    uint32_t collider;
+    uint32_t body;
+    double required;
+    double available;
+    double radius;
+};
+
 struct AliceBodyObservation {
     uint32_t body_index;
     AliceVec3 position;
@@ -185,11 +208,13 @@ struct AliceBodyObservation {
     uint8_t in_contact;
 };
 
-uint8_t  alice_physics_world_cast_ray(const AlicePhysicsWorldHandle world, AliceVec3 origin, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out);
-uint8_t  alice_physics_world_cast_sphere(const AlicePhysicsWorldHandle world, AliceVec3 center, double radius, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out);
-uint8_t  alice_physics_world_cast_capsule(const AlicePhysicsWorldHandle world, AliceVec3 a, AliceVec3 b, double radius, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out);
-// returns the number found, writes min(found, capacity); UINT32_MAX on a refused argument
-uint32_t alice_physics_world_overlap_sphere(const AlicePhysicsWorldHandle world, AliceVec3 center, double radius, uint32_t exclude_body, AliceQueryTarget* out, uint32_t capacity);
+// queries: ALICE_OK with *out_found 1 (hit written) or 0 (no hit), or a negative error code;
+// out_refusal may be null and is written on ALICE_ERR_WALLED_REFUSED
+int32_t  alice_physics_world_cast_ray(const AlicePhysicsWorldHandle world, AliceVec3 origin, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out_hit, uint8_t* out_found, AliceQueryRefusal* out_refusal);
+int32_t  alice_physics_world_cast_sphere(const AlicePhysicsWorldHandle world, AliceVec3 center, double radius, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out_hit, uint8_t* out_found, AliceQueryRefusal* out_refusal);
+int32_t  alice_physics_world_cast_capsule(const AlicePhysicsWorldHandle world, AliceVec3 a, AliceVec3 b, double radius, AliceVec3 direction, double max_t, uint32_t exclude_body, AliceQueryHit* out_hit, uint8_t* out_found, AliceQueryRefusal* out_refusal);
+// writes min(total, capacity) entries and the exact total
+int32_t  alice_physics_world_overlap_sphere(const AlicePhysicsWorldHandle world, AliceVec3 center, double radius, uint32_t exclude_body, AliceQueryTarget* out, uint32_t capacity, uint64_t* out_total, AliceQueryRefusal* out_refusal);
 uint8_t  alice_physics_body_observe(const AlicePhysicsWorldHandle world, uint32_t body_id, AliceBodyObservation* out);
 
 // --- Version ---
@@ -268,10 +293,13 @@ public:
     bool ApplyImpulsesBatch(const double* Data, uint32_t Count) { return alice_physics_body_apply_impulses_batch(Handle, Data, Count) != 0; }
 
     // World queries (ExcludeBody UINT32_MAX: none) and body observation
-    bool CastRay(AliceVec3 Origin, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, uint32_t ExcludeBody = UINT32_MAX) const { return alice_physics_world_cast_ray(Handle, Origin, Dir, MaxT, ExcludeBody, &Out) != 0; }
-    bool CastSphere(AliceVec3 Center, double Radius, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, uint32_t ExcludeBody = UINT32_MAX) const { return alice_physics_world_cast_sphere(Handle, Center, Radius, Dir, MaxT, ExcludeBody, &Out) != 0; }
-    bool CastCapsule(AliceVec3 A, AliceVec3 B, double Radius, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, uint32_t ExcludeBody = UINT32_MAX) const { return alice_physics_world_cast_capsule(Handle, A, B, Radius, Dir, MaxT, ExcludeBody, &Out) != 0; }
-    uint32_t OverlapSphere(AliceVec3 Center, double Radius, AliceQueryTarget* Out, uint32_t Capacity, uint32_t ExcludeBody = UINT32_MAX) const { return alice_physics_world_overlap_sphere(Handle, Center, Radius, ExcludeBody, Out, Capacity); }
+    // Each query returns ALICE_OK or a negative ALICE_ERR_* code; Found is set only on ALICE_OK,
+    // Refusal (optional) is written on ALICE_ERR_WALLED_REFUSED.
+    int32_t CastRay(AliceVec3 Origin, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, bool& Found, uint32_t ExcludeBody = UINT32_MAX, AliceQueryRefusal* Refusal = nullptr) const { uint8_t F = 0; int32_t S = alice_physics_world_cast_ray(Handle, Origin, Dir, MaxT, ExcludeBody, &Out, &F, Refusal); Found = S == ALICE_OK && F != 0; return S; }
+    int32_t CastSphere(AliceVec3 Center, double Radius, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, bool& Found, uint32_t ExcludeBody = UINT32_MAX, AliceQueryRefusal* Refusal = nullptr) const { uint8_t F = 0; int32_t S = alice_physics_world_cast_sphere(Handle, Center, Radius, Dir, MaxT, ExcludeBody, &Out, &F, Refusal); Found = S == ALICE_OK && F != 0; return S; }
+    int32_t CastCapsule(AliceVec3 A, AliceVec3 B, double Radius, AliceVec3 Dir, double MaxT, AliceQueryHit& Out, bool& Found, uint32_t ExcludeBody = UINT32_MAX, AliceQueryRefusal* Refusal = nullptr) const { uint8_t F = 0; int32_t S = alice_physics_world_cast_capsule(Handle, A, B, Radius, Dir, MaxT, ExcludeBody, &Out, &F, Refusal); Found = S == ALICE_OK && F != 0; return S; }
+    // Writes min(Total, Capacity) entries; Total is the exact number found.
+    int32_t OverlapSphere(AliceVec3 Center, double Radius, AliceQueryTarget* Out, uint32_t Capacity, uint64_t& Total, uint32_t ExcludeBody = UINT32_MAX, AliceQueryRefusal* Refusal = nullptr) const { return alice_physics_world_overlap_sphere(Handle, Center, Radius, ExcludeBody, Out, Capacity, &Total, Refusal); }
     bool ObserveBody(uint32_t Id, AliceBodyObservation& Out) const { return alice_physics_body_observe(Handle, Id, &Out) != 0; }
 
     // Config

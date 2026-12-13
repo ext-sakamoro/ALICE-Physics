@@ -84,6 +84,7 @@ python3 scripts/facade_check.py
 # the first stale one; this lists all of them before the slow steps)
 step "generated files are current (scripts/ledgers.py --check, all at once)"
 python3 scripts/test_ledgers.py
+python3 scripts/test_c_header.py  # the cbindgen tests skip here when the pin is not installed; the CI ledgers job requires it
 if [[ $quick -eq 1 || $fast -eq 1 ]]; then
   python3 scripts/ledgers.py --check --allow-missing-tools
 else

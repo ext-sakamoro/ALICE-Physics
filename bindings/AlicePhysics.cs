@@ -153,6 +153,53 @@ namespace AlicePhysics
         public uint index;
     }
 
+    /// <summary>
+    /// Why a world query was refused (status AliceStatus.WalledRefused), written by the
+    /// refused call: kind (AliceQueryRefusal.Walled: a shape query and an admitted walled
+    /// SDF collider, any radius; ReachOverClearance: a ray and a walled field with no
+    /// positive clearance), the collider, its body (NoBody for a static one), the reach
+    /// the query reads the field with, the clearance in world units, and the radius.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct AliceQueryRefusal
+    {
+        public uint kind;
+        public uint collider;
+        public uint body;
+        public double required;
+        public double available;
+        public double radius;
+
+        public const uint Walled = 1;
+        public const uint ReachOverClearance = 2;
+    }
+
+    /// <summary>Status codes of the world queries (ALICE_OK / ALICE_ERR_* in the C header).</summary>
+    public static class AliceStatus
+    {
+        public const int Ok = 0;
+        public const int Null = -1;
+        public const int NonFinite = -2;
+        public const int NoSuchBody = -3;
+        public const int WalledRefused = -4;
+        public const int Faulted = -5;
+        public const int Panic = -6;
+    }
+
+    /// <summary>A world query returned an error code; Refusal is set for WalledRefused.</summary>
+    public class AlicePhysicsQueryException : Exception
+    {
+        public int Status { get; }
+        public AliceQueryRefusal? Refusal { get; }
+
+        public AlicePhysicsQueryException(int status, AliceQueryRefusal? refusal, string message)
+            : base(message)
+        {
+            Status = status;
+            Refusal = refusal;
+        }
+    }
+
     /// <summary>Observation of one body.</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct AliceBodyObservation
@@ -251,10 +298,10 @@ namespace AlicePhysics
         [DllImport(DLL)] public static extern uint alice_physics_joint_count(IntPtr world);
 
         // World queries and body observation
-        [DllImport(DLL)] public static extern byte alice_physics_world_cast_ray(IntPtr world, AliceVec3 origin, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit);
-        [DllImport(DLL)] public static extern byte alice_physics_world_cast_sphere(IntPtr world, AliceVec3 center, double radius, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit);
-        [DllImport(DLL)] public static extern byte alice_physics_world_cast_capsule(IntPtr world, AliceVec3 a, AliceVec3 b, double radius, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit);
-        [DllImport(DLL)] public static extern uint alice_physics_world_overlap_sphere(IntPtr world, AliceVec3 center, double radius, uint excludeBody, [Out] AliceQueryTarget[] output, uint capacity);
+        [DllImport(DLL)] public static extern int alice_physics_world_cast_ray(IntPtr world, AliceVec3 origin, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit, out byte found, out AliceQueryRefusal refusal);
+        [DllImport(DLL)] public static extern int alice_physics_world_cast_sphere(IntPtr world, AliceVec3 center, double radius, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit, out byte found, out AliceQueryRefusal refusal);
+        [DllImport(DLL)] public static extern int alice_physics_world_cast_capsule(IntPtr world, AliceVec3 a, AliceVec3 b, double radius, AliceVec3 direction, double maxT, uint excludeBody, out AliceQueryHit hit, out byte found, out AliceQueryRefusal refusal);
+        [DllImport(DLL)] public static extern int alice_physics_world_overlap_sphere(IntPtr world, AliceVec3 center, double radius, uint excludeBody, [Out] AliceQueryTarget[] output, uint capacity, out ulong total, out AliceQueryRefusal refusal);
         [DllImport(DLL)] public static extern byte alice_physics_body_observe(IntPtr world, uint bodyId, out AliceBodyObservation observation);
 
         // Version
@@ -502,37 +549,59 @@ namespace AlicePhysics
         /// <summary>excludeBody value meaning "exclude no body".</summary>
         public const uint NoBody = uint.MaxValue;
 
-        /// <summary>Nearest ray hit against the collided geometry; false for no hit or a refused argument.</summary>
+        /// <summary>The error of a query that did not return AliceStatus.Ok, with the native text.</summary>
+        private static AlicePhysicsQueryException QueryError(int status, AliceQueryRefusal refusal)
+        {
+            string text = "alice-physics: query failed with status " + status;
+            IntPtr p = Native.alice_physics_last_error();
+            if (p != IntPtr.Zero)
+            {
+                text = Marshal.PtrToStringAnsi(p) ?? text;
+                Native.alice_physics_string_free(p);
+            }
+            return new AlicePhysicsQueryException(status, status == AliceStatus.WalledRefused ? refusal : (AliceQueryRefusal?)null, text);
+        }
+
+        /// <summary>Nearest ray hit against the collided geometry; false for no hit.
+        /// Throws AlicePhysicsQueryException for a refused argument or a refused world.</summary>
         public bool CastRay(Vector3 origin, Vector3 direction, double maxT, out AliceQueryHit hit, uint excludeBody = NoBody)
         {
             ThrowIfDisposed();
-            return Native.alice_physics_world_cast_ray(_ptr, AliceVec3.FromVector3(origin), AliceVec3.FromVector3(direction), maxT, excludeBody, out hit) != 0;
+            int s = Native.alice_physics_world_cast_ray(_ptr, AliceVec3.FromVector3(origin), AliceVec3.FromVector3(direction), maxT, excludeBody, out hit, out byte found, out AliceQueryRefusal refusal);
+            if (s != AliceStatus.Ok) throw QueryError(s, refusal);
+            return found != 0;
         }
 
-        /// <summary>Nearest hit of a sphere moving along direction.</summary>
+        /// <summary>Nearest hit of a sphere moving along direction; false for no hit. Throws as CastRay.</summary>
         public bool CastSphere(Vector3 center, double radius, Vector3 direction, double maxT, out AliceQueryHit hit, uint excludeBody = NoBody)
         {
             ThrowIfDisposed();
-            return Native.alice_physics_world_cast_sphere(_ptr, AliceVec3.FromVector3(center), radius, AliceVec3.FromVector3(direction), maxT, excludeBody, out hit) != 0;
+            int s = Native.alice_physics_world_cast_sphere(_ptr, AliceVec3.FromVector3(center), radius, AliceVec3.FromVector3(direction), maxT, excludeBody, out hit, out byte found, out AliceQueryRefusal refusal);
+            if (s != AliceStatus.Ok) throw QueryError(s, refusal);
+            return found != 0;
         }
 
-        /// <summary>Nearest hit of a capsule (segment a-b grown by radius) moving along direction.</summary>
+        /// <summary>Nearest hit of a capsule (segment a-b grown by radius) moving along direction; false for no hit. Throws as CastRay.</summary>
         public bool CastCapsule(Vector3 a, Vector3 b, double radius, Vector3 direction, double maxT, out AliceQueryHit hit, uint excludeBody = NoBody)
         {
             ThrowIfDisposed();
-            return Native.alice_physics_world_cast_capsule(_ptr, AliceVec3.FromVector3(a), AliceVec3.FromVector3(b), radius, AliceVec3.FromVector3(direction), maxT, excludeBody, out hit) != 0;
+            int s = Native.alice_physics_world_cast_capsule(_ptr, AliceVec3.FromVector3(a), AliceVec3.FromVector3(b), radius, AliceVec3.FromVector3(direction), maxT, excludeBody, out hit, out byte found, out AliceQueryRefusal refusal);
+            if (s != AliceStatus.Ok) throw QueryError(s, refusal);
+            return found != 0;
         }
 
-        /// <summary>Colliders a sphere overlaps, sorted by kind then index (empty on a refused argument).</summary>
+        /// <summary>Colliders a sphere overlaps, sorted by kind then index. Throws as CastRay.</summary>
         public AliceQueryTarget[] OverlapSphere(Vector3 center, double radius, uint excludeBody = NoBody)
         {
             ThrowIfDisposed();
             AliceVec3 c = AliceVec3.FromVector3(center);
-            uint n = Native.alice_physics_world_overlap_sphere(_ptr, c, radius, excludeBody, null, 0);
-            if (n == uint.MaxValue || n == 0) return Array.Empty<AliceQueryTarget>();
-            var result = new AliceQueryTarget[n];
-            uint m = Native.alice_physics_world_overlap_sphere(_ptr, c, radius, excludeBody, result, n);
-            if (m != n) return Array.Empty<AliceQueryTarget>();
+            int s = Native.alice_physics_world_overlap_sphere(_ptr, c, radius, excludeBody, null, 0, out ulong total, out AliceQueryRefusal refusal);
+            if (s != AliceStatus.Ok) throw QueryError(s, refusal);
+            if (total == 0) return Array.Empty<AliceQueryTarget>();
+            var result = new AliceQueryTarget[checked((int)total)];
+            s = Native.alice_physics_world_overlap_sphere(_ptr, c, radius, excludeBody, result, checked((uint)total), out ulong again, out refusal);
+            if (s != AliceStatus.Ok) throw QueryError(s, refusal);
+            if (again != total) throw new InvalidOperationException("the overlap changed between two calls on one world");
             return result;
         }
 
