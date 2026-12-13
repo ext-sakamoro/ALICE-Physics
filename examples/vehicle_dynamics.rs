@@ -427,11 +427,7 @@ fn stops_on_road_geometries() {
     let plane = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
     locked_stop_on(
         "sdf",
-        SdfRoad {
-            field: &plane,
-            tolerance: Fix128::from_ratio(1, 10_000),
-            max_steps: 64,
-        },
+        SdfRoad::new(&plane, Fix128::from_ratio(1, 10_000), 64).expect("the plane has no walls"),
         0.0,
         Weather::Dry,
     );

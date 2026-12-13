@@ -571,7 +571,7 @@ impl ParticleSystem {
     ///         Fix128::from_ratio(1, 20),
     ///         0,
     ///     )
-    ///     ;
+    ///     .expect("no landing target has walls");
     ///     for e in &events {
     ///         assert!(e.normal.y > Fix128::ZERO);
     ///     }

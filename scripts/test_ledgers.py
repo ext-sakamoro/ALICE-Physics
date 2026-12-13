@@ -36,24 +36,27 @@ def tree() -> Path:
     return root
 
 
-def patched(root, writers, check_only=(), index=True, api=True, version=None):
+def patched(root, writers, check_only=(), index=True, api=True, version=None, cbindgen=None):
     return [
         mock.patch.object(g, "GENERATED", ("docs/a.md", "docs/b.md", "docs/c.md")),
         mock.patch.object(g, "SEMI_GENERATED", ()),
         mock.patch.object(g, "WRITERS", writers),
         mock.patch.object(g, "OUTPUTS", {"a": ("docs/a.md",), "b": ("docs/b.md",), "c": ("docs/c.md",),
-                                         "broken": (), "public API": ()}),
+                                         "broken": (), "public API": (), "C header": ()}),
         mock.patch.object(g, "CHECK_ONLY", check_only),
         mock.patch.object(g, "INDEX", [PY, str(root / "ok.py")]),
         mock.patch.object(g, "have_index_tool", lambda: index),
         mock.patch.object(g, "have_public_api_tool", lambda r: api),
         mock.patch.object(g, "public_api_version", lambda r: g.PUBLIC_API_VERSION if version is None else version),
         mock.patch.object(g, "write_public_api", lambda r: None),
+        mock.patch.object(g.c_header, "cbindgen_version",
+                          lambda: g.CBINDGEN_VERSION if cbindgen is None else cbindgen),
+        mock.patch.object(g.c_header, "write", lambda r: None),
     ]
 
 
-def run_check(root, writers, check_only=(), index=True, api=True, allow=False, version=None):
-    ps = patched(root, writers, check_only, index, api, version)
+def run_check(root, writers, check_only=(), index=True, api=True, allow=False, version=None, cbindgen=None):
+    ps = patched(root, writers, check_only, index, api, version, cbindgen)
     for p in ps:
         p.start()
     try:
@@ -135,7 +138,7 @@ class Check(unittest.TestCase):
     def test_the_outputs_table_matches_the_lists(self):
         files = {f for v in g.OUTPUTS.values() for f in v}
         self.assertEqual(files, set(g.GENERATED) | set(g.SEMI_GENERATED))
-        self.assertEqual(set(g.OUTPUTS) - {"public API"}, {n for n, _, _ in g.WRITERS})
+        self.assertEqual(set(g.OUTPUTS) - {"public API", "C header"}, {n for n, _, _ in g.WRITERS})
 
     def test_nothing_compared_fails(self):
         root = tree()  # the index and public API steps succeed; only the count is zero
@@ -196,6 +199,21 @@ class Check(unittest.TestCase):
         problems, _, _ = run_check(root, writers)
         self.assertEqual(problems, [])
 
+    def test_another_version_of_cbindgen_is_an_error_even_when_tools_may_be_missing(self):
+        # the header's text depends on cbindgen's version: another version is not a missing tool
+        root = tree()
+        writers = (("a", [PY, str(root / "w.py"), str(root / "docs/a.md"), "old"], False),)
+        for allow in (False, True):
+            problems, _, _ = run_check(root, writers, allow=allow, cbindgen="0.0.1")
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("0.0.1", problems[0])
+            self.assertIn(g.CBINDGEN_VERSION, problems[0])
+        # missing: an error for the full check, a skip for the quick one
+        problems, skipped, _ = run_check(root, writers, cbindgen="")
+        self.assertEqual(problems, ["C header: cbindgen not installed"])
+        problems, skipped, _ = run_check(root, writers, allow=True, cbindgen="")
+        self.assertEqual((problems, skipped), ([], ["C header (cbindgen not installed)"]))
+
     def test_the_version_is_read_from_the_tool_line(self):
         self.assertEqual(g.version_of("cargo-public-api 0.52.0\n"), "0.52.0")
         self.assertEqual(g.version_of("cargo-public-api 0.52.0 (abc 2026-01-01)"), "0.52.0")
@@ -204,7 +222,8 @@ class Check(unittest.TestCase):
     def test_pins_prints_the_two_pins_as_step_outputs(self):
         rc, out, err = self.run_main(tree(), (), ["--pins"])
         self.assertEqual((rc, err), (0, ""))
-        self.assertEqual(out, f"nightly={g.NIGHTLY}\npublic_api={g.PUBLIC_API_VERSION}\n")
+        self.assertEqual(out, f"nightly={g.NIGHTLY}\npublic_api={g.PUBLIC_API_VERSION}\n"
+                              f"cbindgen={g.CBINDGEN_VERSION}\n")
 
 
 class WorkflowPins(unittest.TestCase):
@@ -251,6 +270,8 @@ class WorkflowPins(unittest.TestCase):
         self.assertIn('python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"', runs)
         self.assertIn("toolchain: ${{ steps.pins.outputs.nightly }}", job)
         self.assertIn("--version ${{ steps.pins.outputs.public_api }}", job)
+        self.assertIn("cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}", job)
+        self.assertIn("ALICE_REQUIRE_CBINDGEN: \"1\"", job)
         self.assertEqual(self.literals(job), ([], ["${{"]))  # no literal pin of its own
         # the snapshot is made on aarch64 Linux: the same runner class as the snapshot job
         self.assertIn("runs-on: ubuntu-24.04-arm", job)

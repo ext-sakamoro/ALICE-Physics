@@ -79,6 +79,7 @@ fn ground_plane(w: &mut PhysicsWorld) -> usize {
 
 fn toi(w: &PhysicsWorld, body: usize, v: [f64; 3], dt: f64) -> Option<TOI> {
     w.time_of_impact(body, v3(v[0], v[1], v[2]), fx(dt), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn close(a: [f64; 3], b: [f64; 3], tol: f64) -> bool {
@@ -204,7 +205,7 @@ fn the_moving_body_does_not_hit_itself() {
     let f = RayFilter::default().excluding_body(other);
     assert_eq!(
         w.time_of_impact(a, v3(5.0, 0.0, 0.0), Fix128::ONE, &f),
-        None
+        Ok(None)
     );
 }
 
@@ -217,7 +218,7 @@ fn the_filter_decides_what_is_seen() {
     // oracle: the plane is the only obstacle; without static colliders nothing.
     assert_eq!(
         w.time_of_impact(a, v3(0.0, -3.0, 0.0), Fix128::ONE, &no_static),
-        None
+        Ok(None)
     );
 }
 

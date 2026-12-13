@@ -120,8 +120,13 @@ pub trait SdfField: Send + Sync {
   is `wall_clearance().is_finite()`. The defaults (`f32::INFINITY`,
   `f32::INFINITY`, `false`) describe a field without walls, so an existing
   implementation keeps its behaviour. A walled field limits each march step to
-  `step_limit`, and the entries that trust one reading within a radius refuse a
-  radius above `wall_clearance`.
+  `step_limit`. The entries that trust one reading within a radius (contacts,
+  sphere traces, rays, particle landing) return
+  `Err(WalledFieldRefusal::ReachOverClearance { .. })` when the clearance is not
+  positive or the radius exceeds it (6.0.0; earlier versions panicked). The
+  entries that read the field as a whole (world shape queries, thin-wall
+  thickness, fluid boundary maps, `SdfRoad`, `ModifiedSdf`) return
+  `Err(WalledFieldRefusal::Walled { .. })` for any walled field.
 
 ### Frozen types
 - `f32` coordinates and distances. SDF evaluation is floating point; the
