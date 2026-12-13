@@ -4259,7 +4259,7 @@ impl Cloth {
     /// involves: a chord `from[i] → positions[i]` that pierces a non-incident triangle at
     /// its end position as `[i, a, b, c]`, and a non-adjacent edge pair that met inside the
     /// frame and ended on the far side of where it started as `[p, q, r, s]`. Chords are
-    /// tested with the exact static predicate `segment_pierces_triangle` against every
+    /// tested with the orientation test `chord_crosses_triangle` against every
     /// triangle whose box meets the chord's; edge pairs with `edge_pair_frame_contact` over
     /// every pair whose swept boxes meet. No continuous-test hit selects what is tested.
     fn self_contact_frame_events(&self, from: &[Vec3Fix]) -> Vec<[usize; 4]> {
@@ -4275,7 +4275,7 @@ impl Cloth {
                 self.positions[tri[1]],
                 self.positions[tri[2]],
             );
-            if segment_pierces_triangle(from[i], self.positions[i], a, b, c).is_some() {
+            if chord_crosses_triangle(from[i], self.positions[i], a, b, c) {
                 pierced.push((k, i));
             }
         });
@@ -5241,6 +5241,61 @@ fn segment_pierces_triangle(
         return Some(max2(Fix128::ZERO, min2(rt / rdet, Fix128::ONE)));
     }
     Some(t.ratio_in_unit(&det))
+}
+
+/// The sign of `det[y − x, z − x, w − x]` (`orient3d`), exactly: `1`, `0` or `-1`. The raw
+/// differences need 129 bits and the determinant, a sum of six triple products, at most 390,
+/// inside the 512 of [`exact_wide::Wide`].
+fn orient3d_sign(x: Vec3Fix, y: Vec3Fix, z: Vec3Fix, w: Vec3Fix) -> i8 {
+    use exact_wide::Wide;
+    let d = |p: Vec3Fix| {
+        [
+            Wide::diff(p.x, x.x),
+            Wide::diff(p.y, x.y),
+            Wide::diff(p.z, x.z),
+        ]
+    };
+    let (e1, e2, e3) = (d(y), d(z), d(w));
+    let c = [
+        e2[1].mul(&e3[2]).sub(&e2[2].mul(&e3[1])),
+        e2[2].mul(&e3[0]).sub(&e2[0].mul(&e3[2])),
+        e2[0].mul(&e3[1]).sub(&e2[1].mul(&e3[0])),
+    ];
+    let det = e1[0]
+        .mul(&c[0])
+        .add(&e1[1].mul(&c[1]))
+        .add(&e1[2].mul(&c[2]));
+    if det.is_zero() {
+        0
+    } else if det.is_negative() {
+        -1
+    } else {
+        1
+    }
+}
+
+/// Whether the chord `p0 → p1` crosses triangle `abc` in the frame interval `(0, 1]`, decided
+/// by orientation signs only and independent of [`segment_pierces_triangle`] (the repair's
+/// test), which the crossings counter must not share.
+///
+/// With `oP = o(a,b,c,p0)` and `oQ = o(a,b,c,p1)`: the chord counts when `oP ≠ 0` and `oQ`
+/// is `0` or of the other sign, and the chord's line passes the three edges on one side
+/// (`o(p0,p1,a,b)`, `o(p0,p1,b,c)`, `o(p0,p1,c,a)` all `≥ 0` or all `≤ 0`, closed at an edge
+/// or a corner). A chord that ends on the plane crosses in this frame (`t = 1` belongs to
+/// it); a chord that starts on the plane does not (`t = 0` was the previous frame's end).
+/// That start rule is the one place it decides otherwise than the repair's test, which is
+/// closed at both ends (`the_orientation_chord_test_agrees_with_the_repair_test_off_the_start_plane`).
+fn chord_crosses_triangle(p0: Vec3Fix, p1: Vec3Fix, a: Vec3Fix, b: Vec3Fix, c: Vec3Fix) -> bool {
+    let (o0, o1) = (orient3d_sign(a, b, c, p0), orient3d_sign(a, b, c, p1));
+    if o0 == 0 || o1 == o0 {
+        return false;
+    }
+    let s = [
+        orient3d_sign(p0, p1, a, b),
+        orient3d_sign(p0, p1, b, c),
+        orient3d_sign(p0, p1, c, a),
+    ];
+    s.iter().all(|&v| v >= 0) || s.iter().all(|&v| v <= 0)
 }
 
 /// Exact signed integers wide enough for triple products of `Fix128` raw differences
@@ -11780,6 +11835,162 @@ mod exact_pierce_tests {
 #[cfg(test)]
 mod crossing_grid_tests {
     use super::*;
+
+    /// A deterministic xorshift stream for the corpora below.
+    fn xorshift(state: &mut u64) -> u64 {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        *state
+    }
+
+    /// `the chord half's own test` vs the repair's test (Möller–Trumbore, closed at both
+    /// ends): equal on every chord whose start is off the triangle's plane, different exactly
+    /// on chords that start on the plane and reach the triangle (the `(0, 1]` frame rule).
+    /// A hand table of boundary rows, then a seeded corpus on a 1/4 lattice, with raw-unit
+    /// offsets so the near-boundary rows are not all on the lattice.
+    #[test]
+    fn the_orientation_chord_test_agrees_with_the_repair_test_off_the_start_plane() {
+        let v = |x: i64, y: i64, z: i64| {
+            Vec3Fix::new(
+                Fix128::from_int(x),
+                Fix128::from_int(y),
+                Fix128::from_int(z),
+            )
+        };
+        let raw = Fix128::from_raw(0, 1);
+        let (a, b, c) = (v(0, 0, 0), v(4, 0, 0), v(0, 0, 4));
+        // (p0, p1, the orientation test's answer)
+        let table: [(Vec3Fix, Vec3Fix, bool); 12] = [
+            (v(1, 1, 1), v(1, -1, 1), true),  // through the inside
+            (v(1, -1, 1), v(1, 1, 1), true),  // the other direction
+            (v(2, 1, 0), v(2, -1, 0), true),  // through an edge
+            (v(0, 1, 0), v(0, -1, 0), true),  // through a corner
+            (v(1, 1, 1), v(1, 0, 1), true),   // ends on the plane (t = 1, this frame)
+            (v(1, 0, 1), v(1, -1, 1), false), // starts on the plane (t = 0, previous frame)
+            (v(1, 1, 1), v(1, 2, 1), false),  // stays above
+            (v(3, 1, 3), v(3, -1, 3), false), // outside the hypotenuse
+            (v(1, 0, 1), v(2, 0, 1), false),  // in the plane (parallel)
+            (
+                Vec3Fix::new(Fix128::from_int(2), Fix128::from_int(1), Fix128::ZERO - raw),
+                Vec3Fix::new(
+                    Fix128::from_int(2),
+                    Fix128::from_int(-1),
+                    Fix128::ZERO - raw,
+                ),
+                false,
+            ), // 1 raw unit outside an edge
+            (
+                v(1, 1, 1),
+                Vec3Fix::new(Fix128::ONE, raw, Fix128::ONE),
+                false,
+            ), // stops 1 raw unit short of the plane
+            (
+                v(1, 1, 1),
+                Vec3Fix::new(Fix128::ONE, Fix128::ZERO - raw, Fix128::ONE),
+                true,
+            ), // 1 raw unit past it
+        ];
+        let (mut same, mut start_on_plane) = (0usize, 0usize);
+        for (k, &(p0, p1, want)) in table.iter().enumerate() {
+            assert_eq!(chord_crosses_triangle(p0, p1, a, b, c), want, "row {k}");
+            let repair = segment_pierces_triangle(p0, p1, a, b, c).is_some();
+            if orient3d_sign(a, b, c, p0) == 0 {
+                start_on_plane += 1;
+                if k == 5 {
+                    assert!(repair && !want, "row 5: the repair test is closed at t = 0");
+                }
+            } else {
+                assert_eq!(
+                    repair, want,
+                    "row {k}: the two tests differ off the start plane"
+                );
+                same += 1;
+            }
+        }
+        assert_eq!((same, start_on_plane), (10, 2));
+
+        let mut st = 0x9e37_79b9_7f4a_7c15u64;
+        let q = |st: &mut u64| {
+            let r = xorshift(st);
+            let lattice = (r % 17) as i64 - 8; // quarters in [-2, 2]
+            let nudge = ((r >> 8) % 3) as i64 - 1; // -1, 0, 1 raw units
+            Fix128::from_ratio(lattice, 4)
+                + if nudge < 0 {
+                    Fix128::ZERO - raw
+                } else if nudge > 0 {
+                    raw
+                } else {
+                    Fix128::ZERO
+                }
+        };
+        let (mut rows, mut hits, mut misses, mut differ) = (0usize, 0usize, 0usize, 0usize);
+        for _ in 0..20_000 {
+            let mut p = || Vec3Fix::new(q(&mut st), q(&mut st), q(&mut st));
+            let (p0, p1, ta, tb, tc) = (p(), p(), p(), p(), p());
+            let mine = chord_crosses_triangle(p0, p1, ta, tb, tc);
+            let repair = segment_pierces_triangle(p0, p1, ta, tb, tc).is_some();
+            if orient3d_sign(ta, tb, tc, p0) == 0 {
+                assert!(
+                    !mine,
+                    "a chord starting on the plane counts in the previous frame"
+                );
+                differ += usize::from(repair);
+                continue;
+            }
+            assert_eq!(mine, repair, "{p0:?} {p1:?} {ta:?} {tb:?} {tc:?}");
+            rows += 1;
+            if mine {
+                hits += 1;
+            } else {
+                misses += 1;
+            }
+        }
+        eprintln!("chord corpus: {rows} compared, {hits} crossing, {misses} not, {differ} start-on-plane rows the repair test counts");
+        assert!(
+            rows >= 15_000 && hits >= 500 && misses >= 5_000,
+            "{rows} {hits} {misses}"
+        );
+    }
+
+    /// Known defect, pinned red first: on the crumple at thickness 1/100 with bump 3, frame
+    /// 53 (0-based) of 60 carries one edge-pair event for edges [48, 49] x [58, 57] under the
+    /// event half (`self_contact_frame_events`). Every frame of a self-contact step should
+    /// end with 0 events. Whether this one is a real continuous-test miss or a pair passing
+    /// beside within the thickness is decided once the event half has its own exact edge test.
+    #[test]
+    #[ignore = "known defect: crumple 1/100 bump 3 frame 53 keeps an edge-pair event [48,49]x[58,57]"]
+    fn every_frame_of_the_crumple_ends_with_no_crossing_event() {
+        const RES: usize = 9;
+        let mut c = crumple(Fix128::from_ratio(1, 100), 3, 0);
+        let border = |i: usize| {
+            let (r, k) = (i / RES, i % RES);
+            r == 0 || k == 0 || r == RES - 1 || k == RES - 1
+        };
+        let rest = c.positions.clone();
+        let (dt, centre, total) = (
+            Fix128::from_ratio(1, 60),
+            Fix128::from_int(4),
+            Fix128::from_int(60),
+        );
+        let mut frames = 0usize;
+        for s in 0..60 {
+            let shrink =
+                Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+            for (i, r) in rest.iter().enumerate() {
+                if border(i) {
+                    c.positions[i].x = centre + (r.x - centre) * shrink;
+                    c.positions[i].z = centre + (r.z - centre) * shrink;
+                }
+            }
+            let start = c.positions.clone();
+            c.step(dt);
+            let events = c.self_contact_frame_events(&start);
+            assert!(events.is_empty(), "frame {s}: {events:?}");
+            frames += 1;
+        }
+        assert_eq!(frames, 60);
+    }
 
     /// The 9x9 crumple of the self-contact oracles: an 8 x 8 sheet, pinned border, a bump
     /// of `bump` eighths at its centre, the border drawn toward the centre by 7/8 over 60
