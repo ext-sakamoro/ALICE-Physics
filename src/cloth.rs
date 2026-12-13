@@ -327,6 +327,46 @@ pub struct SelfContactStats {
     /// Particles put at rest by [`Cloth::settle_to_rest`] (every particle of the cloth,
     /// once per call that settled it). A reset is not swept: the next step starts there.
     pub settle_writes: u64,
+    /// Impact-zone calls that stopped with pairs still crossing ([`SelfContactError::ZoneStall`],
+    /// the last one kept in [`Cloth::last_self_contact_error`]).
+    pub zone_stalls: u64,
+}
+
+/// A frame-end self-contact stage that stopped with crossings left. The step does not
+/// return it (a step always completes); [`Cloth::last_self_contact_error`] keeps the last
+/// one of the last step and [`SelfContactStats::zone_stalls`] counts them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SelfContactError {
+    /// A round of the impact zones neither merged two zones nor froze one, with pairs of
+    /// the frame still hitting: the zones cannot clear them (a zone held by a pinned member
+    /// that moves inside the frame is frozen around it, see the zone rule).
+    ZoneStall {
+        /// Every zone of the stalled call: its members (pinned included), ascending; the
+        /// zones ordered by their smallest member.
+        zones: Vec<Vec<usize>>,
+        /// Rounds the call ran, the stalled one included.
+        rounds: u32,
+        /// The vertex sets still hitting (as the zones are built from them).
+        pairs: Vec<[usize; 4]>,
+    },
+}
+
+impl core::fmt::Display for SelfContactError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::ZoneStall {
+                zones,
+                rounds,
+                pairs,
+            } => write!(
+                f,
+                "impact zones stalled after {rounds} rounds: {} zones, {} pairs still crossing",
+                zones.len(),
+                pairs.len()
+            ),
+        }
+    }
 }
 
 /// Cloth simulation
@@ -374,6 +414,9 @@ pub struct Cloth {
     last_dt: Fix128,
     /// Counters of the frame-end contact separation (not part of the state).
     self_contact_stats: SelfContactStats,
+    /// The last self-contact stop of the last step ([`Cloth::last_self_contact_error`]);
+    /// cleared when a step starts (an output of the step, not part of the state).
+    last_self_contact_error: Option<SelfContactError>,
     /// The positions the edge rest lengths were measured on (the rest shape, taken when
     /// the constraints are built). The self-contact drops the pairs that are within the
     /// contact distance in this shape ([`Cloth::drop_rest_near_pairs`]).
@@ -1115,6 +1158,7 @@ impl Cloth {
             grabs: Vec::new(),
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
+            last_self_contact_error: None,
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
@@ -1160,6 +1204,7 @@ impl Cloth {
             grabs: Vec::new(),
             last_dt: Fix128::ZERO,
             self_contact_stats: SelfContactStats::default(),
+            last_self_contact_error: None,
             contact_rest: Vec::new(),
             near_cache: NearCache::default(),
             crossing_grid: None,
@@ -1514,6 +1559,7 @@ impl Cloth {
     }
 
     fn step_awake(&mut self, dt: Fix128, spheres: &mut [ContactSphere]) {
+        self.last_self_contact_error = None;
         let paths = self.take_pin_paths();
         let frame_start = self.snapshot_for_self_contact();
         #[cfg(test)]
@@ -1650,6 +1696,7 @@ impl Cloth {
     pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
         self.place_grabs();
         self.sleeping = None;
+        self.last_self_contact_error = None;
         let paths = self.take_pin_paths();
         let frame_start = self.snapshot_for_self_contact();
         let substeps = self.config.substeps;
@@ -2702,9 +2749,20 @@ impl Cloth {
         // frame; the zones then restore the crossing invariant if separation broke it,
         // and the zones' frame-start spacing is separated once more.
         self.separate_contacts(thickness, inv_dt);
-        if self.resolve_impact_zones(start) {
+        // A stalled call reports and counts its stop and is still followed by the second
+        // separation and zone call, as a call that acted
+        let acted = match self.resolve_impact_zones(start) {
+            Ok(acted) => acted,
+            Err(e) => {
+                self.record_self_contact_error(e);
+                true
+            }
+        };
+        if acted {
             self.separate_contacts(thickness, inv_dt);
-            self.resolve_impact_zones(start);
+            if let Err(e) = self.resolve_impact_zones(start) {
+                self.record_self_contact_error(e);
+            }
         }
     }
 
@@ -2859,6 +2917,20 @@ impl Cloth {
     #[must_use]
     pub fn self_contact_stats(&self) -> SelfContactStats {
         self.self_contact_stats
+    }
+
+    /// The last self-contact stage of the last step that stopped with crossings left
+    /// (`None` when every stage of that step ended clear, or before any step).
+    #[must_use]
+    pub fn last_self_contact_error(&self) -> Option<&SelfContactError> {
+        self.last_self_contact_error.as_ref()
+    }
+
+    fn record_self_contact_error(&mut self, e: SelfContactError) {
+        match e {
+            SelfContactError::ZoneStall { .. } => self.self_contact_stats.zone_stalls += 1,
+        }
+        self.last_self_contact_error = Some(e);
     }
 
     /// Restore the thickness at the end of the frame: Gauss-Seidel over the proximity
@@ -3461,16 +3533,17 @@ impl Cloth {
     /// A pair whose four points do not move is never a hit (its test is `Clear` or
     /// `StartsInside`), so once every pair left sits in frozen zones the loop ends; the
     /// worst case, every free particle in one frozen zone, is the frame start itself.
-    fn resolve_impact_zones(&mut self, start: &[Vec3Fix]) -> bool {
+    fn resolve_impact_zones(&mut self, start: &[Vec3Fix]) -> Result<bool, SelfContactError> {
         #[cfg(all(test, feature = "std"))]
         if zone_probe::off() {
-            return false;
+            return Ok(false);
         }
         let n = self.particle_count().min(start.len());
         let mut offenders = self.zone_pairs(start);
         if offenders.is_empty() {
-            return false;
+            return Ok(false);
         }
+        let mut rounds = 0u32;
         #[cfg(all(test, feature = "std"))]
         let before = zone_probe::energy_and_momentum(self);
         // union-find over particle indices; `frozen` is kept on the root
@@ -3506,8 +3579,9 @@ impl Cloth {
         // the next round finds no pair and the loop ends.
         loop {
             if offenders.is_empty() {
-                return true;
+                return Ok(true);
             }
+            rounds += 1;
             let mut progress = false;
             // An offender wholly inside one zone as it stood at the start of this round: that
             // zone's translation is what the chord test flags, so it stops. Judged on the
@@ -3567,7 +3641,19 @@ impl Cloth {
             if !progress {
                 #[cfg(all(test, feature = "std"))]
                 zone_probe::record_stall();
-                return true;
+                let mut by_root: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+                for (i, &z) in in_zone.iter().enumerate() {
+                    if z {
+                        by_root.entry(root(&mut parent, i)).or_default().push(i);
+                    }
+                }
+                let mut zones: Vec<Vec<usize>> = by_root.into_values().collect();
+                zones.sort_unstable_by_key(|z| z[0]);
+                return Err(SelfContactError::ZoneStall {
+                    zones,
+                    rounds,
+                    pairs: offenders,
+                });
             }
             for i in 0..n {
                 if !in_zone[i] || self.inv_masses[i].is_zero() {
@@ -9129,12 +9215,15 @@ mod impact_zone_tests {
                 FIRST_FIRE.with(|f| f.set(Some(s)));
             }
         }
+        ZONE_STALLS.with(|z| z.set(cloth.self_contact_stats().zone_stalls));
         (frames, left)
     }
 
     std::thread_local! {
         /// the first frame of the last `crumple_with` run in which the zones fired
         static FIRST_FIRE: core::cell::Cell<Option<usize>> = const { core::cell::Cell::new(None) };
+        /// the named stalls ([`SelfContactStats::zone_stalls`]) of the last `crumple_with` run
+        static ZONE_STALLS: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
     }
 
     /// A 9x9 cloth pinned along its top row, swinging in a side wind, self-contact on.
@@ -9213,8 +9302,13 @@ mod impact_zone_tests {
         let mut fired_somewhere = 0usize;
         let mut left_without = 0usize;
         for steps in [20usize, 40, 60, 80, 100, 120] {
+            zone_probe::take_stalls();
             let ((on, left), fired) = with_zones(true, || crumple(steps));
             let first = FIRST_FIRE.with(core::cell::Cell::get).unwrap_or(steps);
+            // the stalls as the step reports them (named result) and as the test probe
+            // counts them inside the zone call: two counts of one event
+            let named_stalls = ZONE_STALLS.with(core::cell::Cell::get);
+            let probe_stalls = zone_probe::take_stalls() as u64;
             let ((off, left_off), _) = with_zones(false, || crumple(steps));
             if steps == 60 || steps == 120 {
                 // the identity up to the first frame the stage fires (asserted to be after
@@ -9258,15 +9352,19 @@ mod impact_zone_tests {
             eprintln!(
                 "crumple {steps:>3}: zone calls that fired {:>3} in {steps} frames ({:.0}%), max zone {max_zone} \
                  particles ({:.0}% of {FREE} free), KE lost {ke_lost:.3e} of {ke_in:.3e} J, \
-                 |ΔL| {am_lost:.3e} of {am_in:.3e} kg·m²/s, crossings with {left} / without {left_off}",
+                 |ΔL| {am_lost:.3e} of {am_in:.3e} kg·m²/s, crossings with {left} / without {left_off}, \
+                 zone stalls {named_stalls}",
                 fired.len(),
                 100.0 * fired.len() as f64 / steps as f64,
                 100.0 * max_zone as f64 / FREE as f64,
             );
+            assert_eq!(
+                named_stalls, probe_stalls,
+                "crumple {steps}: the step's named stall count differs from the zone call's"
+            );
             assert_eq!(left, 0, "crumple {steps}: crossings left with the stage");
             assert_eq!(
-                zone_probe::take_stalls(),
-                0,
+                named_stalls, 0,
                 "crumple {steps}: a zone call stopped on a round that did nothing"
             );
             assert!(
@@ -9380,7 +9478,7 @@ mod impact_zone_tests {
         assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
+            let _ = cloth.resolve_impact_zones(&start);
         });
 
         assert_eq!(fired.len(), 1);
@@ -9527,7 +9625,7 @@ mod impact_zone_tests {
         assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
+            let _ = cloth.resolve_impact_zones(&start);
         });
 
         assert_eq!(fired.len(), 1);
@@ -9778,7 +9876,7 @@ mod impact_zone_tests {
         assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
+            let _ = cloth.resolve_impact_zones(&start);
         });
 
         assert_eq!(fired.len(), 1);
@@ -9821,7 +9919,7 @@ mod impact_zone_tests {
         assert_clear_of_edges(&cloth, &start, 0.088);
 
         let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
+            let _ = cloth.resolve_impact_zones(&start);
         });
 
         assert_eq!(fired.len(), 1);
@@ -10202,7 +10300,7 @@ mod impact_zone_tests {
         );
 
         let (_, fired) = with_zones(true, || {
-            cloth.resolve_impact_zones(&start);
+            let _ = cloth.resolve_impact_zones(&start);
         });
 
         assert_eq!(fired.len(), 1);
@@ -10405,10 +10503,48 @@ mod impact_zone_tests {
         // in a hit pair with them, so the zones see the frame (rev 17 Z1)
         assert!(!cloth.zone_pairs(&start).is_empty());
 
-        let (stalls, fired) = with_zones(true, || {
-            assert!(cloth.resolve_impact_zones(&start));
-            zone_probe::take_stalls()
+        let ((stalls, stall), fired) = with_zones(true, || {
+            let r = cloth.resolve_impact_zones(&start);
+            (zone_probe::take_stalls(), r)
         });
+        // the named result: the round count, the zones (members ascending, every member of
+        // every pair left in exactly one zone) and the pairs, recounted after the call
+        let Err(SelfContactError::ZoneStall {
+            zones,
+            rounds,
+            pairs,
+        }) = stall
+        else {
+            panic!("the stalled call returns no named stall: {stall:?}");
+        };
+        assert_eq!(
+            rounds, 2,
+            "one round merges and freezes, the next does nothing"
+        );
+        assert_eq!(pairs, cloth.zone_pairs(&start), "the pairs still hitting");
+        assert!(!pairs.is_empty());
+        let mut seen = Vec::new();
+        for z in &zones {
+            assert!(
+                z.windows(2).all(|w| w[0] < w[1]),
+                "members ascending: {z:?}"
+            );
+            seen.extend_from_slice(z);
+        }
+        assert!(
+            zones.windows(2).all(|w| w[0][0] < w[1][0]),
+            "zones by smallest member"
+        );
+        let total = seen.len();
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), total, "a particle in two zones: {zones:?}");
+        for q in &pairs {
+            assert!(
+                q.iter().all(|v| seen.contains(v)),
+                "pair {q:?} outside the zones"
+            );
+        }
 
         assert_eq!(
             stalls, 1,
@@ -10434,6 +10570,51 @@ mod impact_zone_tests {
                 "pinned particle {i} keeps its position"
             );
         }
+    }
+
+    /// The step keeps the stall: the frame pass of the scene above records it as the last
+    /// self-contact error and counts it in the stats; the next step clears the error (the
+    /// count stays, it is since the cloth was made).
+    #[test]
+    fn a_stalled_frame_is_named_on_the_cloth_and_cleared_by_the_next_step() {
+        let tri = [
+            v3((0, 1), (0, 1), (0, 1)),
+            v3((1, 1), (0, 1), (0, 1)),
+            v3((0, 1), (0, 1), (1, 1)),
+        ];
+        let mut positions = tri.to_vec();
+        positions.push(v3((1, 4), (-1, 8), (1, 4)));
+        positions.push(v3((3, 1), (1, 8), (3, 1)));
+        positions.push(v3((3, 1), (1, 8), (4, 1)));
+        let mut cloth = Cloth::from_mesh(positions, vec![[0, 1, 2], [3, 4, 5]], Fix128::ZERO);
+        cloth.inv_masses[4] = Fix128::from_ratio(1, 2);
+        let mut start = cloth.positions.clone();
+        start[3].y = Fix128::from_ratio(1, 8);
+        start[4].y = Fix128::from_ratio(1, 4);
+        assert_eq!(cloth.last_self_contact_error(), None);
+        assert_eq!(cloth.self_contact_stats().zone_stalls, 0);
+        cloth.resolve_self_contact_over_frame(&start, Fix128::from_ratio(1, 60));
+        let stalls = cloth.self_contact_stats().zone_stalls;
+        assert!(stalls >= 1, "the stall is counted");
+        assert!(
+            matches!(
+                cloth.last_self_contact_error(),
+                Some(SelfContactError::ZoneStall { .. })
+            ),
+            "the stall is kept on the cloth"
+        );
+        cloth.config.self_collision = false;
+        cloth.step(Fix128::from_ratio(1, 60));
+        assert_eq!(
+            cloth.last_self_contact_error(),
+            None,
+            "the next step clears it"
+        );
+        assert_eq!(
+            cloth.self_contact_stats().zone_stalls,
+            stalls,
+            "the count stays"
+        );
     }
 
     fn stacked_pinned_triangles() -> Cloth {
@@ -11120,6 +11301,7 @@ mod separation_stage_tests {
             raw_free_jumps: 0,
             pin_teleports: 0,
             settle_writes: 0,
+            zone_stalls: 0,
         };
         assert_eq!(first, capped, "after the capped call");
         // the separated stack converges within the budget: only the call is counted
