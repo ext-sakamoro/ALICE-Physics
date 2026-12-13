@@ -10667,14 +10667,17 @@ mod tests {
     #[test]
     fn a_cube_turned_into_an_sdf_floor_is_pushed_out_without_velocity() {
         let mut w = PhysicsWorld::new(SolverConfig::default());
-        w.add_sdf_collider(crate::sdf_collider::SdfCollider::new_static(
-            Box::new(crate::sdf_collider::ClosureSdf::new(
-                |_x, y, _z| y,
-                |_x, _y, _z| (0.0, 1.0, 0.0),
-            )),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        w.add_sdf_collider(
+            crate::sdf_collider::SdfCollider::new_static(
+                Box::new(crate::sdf_collider::ClosureSdf::new(
+                    |_x, y, _z| y,
+                    |_x, _y, _z| (0.0, 1.0, 0.0),
+                )),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls or with positive clearance"),
+        );
         let half = Fix128::from_ratio(1, 2);
         let c = dense_cube(&mut w, half, Vec3Fix::new(Fix128::ZERO, half, Fix128::ZERO));
         let dt = Fix128::from_ratio(1, 60);
@@ -11153,11 +11156,10 @@ mod tests {
 
         // Add ground plane SDF at y=0
         let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
-        world.add_sdf_collider(SdfCollider::new_static(
-            Box::new(ground),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        ));
+        world.add_sdf_collider(
+            SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance"),
+        );
 
         // Simulate 2 seconds (120 frames at 60fps)
         let dt = Fix128::from_ratio(1, 60);
@@ -14779,11 +14781,10 @@ mod tests {
         let mut world = quiet_world();
         let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
         assert_eq!(
-            world.add_sdf_collider(SdfCollider::new_static(
-                Box::new(ground),
-                Vec3Fix::ZERO,
-                QuatFix::IDENTITY,
-            )),
+            world.add_sdf_collider(
+                SdfCollider::new_static(Box::new(ground), Vec3Fix::ZERO, QuatFix::IDENTITY,)
+                    .expect("a field without walls or with positive clearance")
+            ),
             0
         );
         assert!(world.remove_sdf_collider(1).is_none());

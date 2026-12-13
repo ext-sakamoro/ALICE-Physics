@@ -68,6 +68,7 @@ pub fn collider(f: impl Fn([f32; 3]) -> f32 + Send + Sync + Clone + 'static) -> 
         move |x, y, z| fd_normal(&g, [x, y, z]),
     );
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 /// Open-topped tank: floor at y = 0 and four walls of thickness 2 s around `[0, W]^2`

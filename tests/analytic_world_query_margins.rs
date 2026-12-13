@@ -105,16 +105,19 @@ fn an_sdf_on_an_excluded_body_is_not_seen() {
     use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
     let mut w = world();
     let body = w.add_body(RigidBody::new_static(Vec3Fix::ZERO));
-    w.sdf_colliders.push(SdfCollider::new_dynamic(
-        Box::new(ClosureSdf::new(
-            |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
-            |x, y, z| {
-                let l = (x * x + y * y + z * z).sqrt();
-                (x / l, y / l, z / l)
-            },
-        )),
-        body,
-    ));
+    w.sdf_colliders.push(
+        SdfCollider::new_dynamic(
+            Box::new(ClosureSdf::new(
+                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                |x, y, z| {
+                    let l = (x * x + y * y + z * z).sqrt();
+                    (x / l, y / l, z / l)
+                },
+            )),
+            body,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let filter = RayFilter::default().excluding_body(body);
     // oracle: the SDF belongs to the excluded body: nothing is hit.
     assert!(w
@@ -356,23 +359,26 @@ fn a_capsule_cast_finds_the_nearest_of_two_sdf_bumps() {
     let dist_a = |x: f32, y: f32, z: f32| ((x + 8.75).powi(2) + y * y + z * z).sqrt() - 1.0;
     let dist_b = |x: f32, y: f32, z: f32| (x * x + (y - 1.0).powi(2) + z * z).sqrt() - 0.1;
     let mut w = world();
-    w.sdf_colliders.push(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(
-            move |x, y, z| dist_a(x, y, z).min(dist_b(x, y, z)),
-            move |x, y, z| {
-                let (cx, cy) = if dist_a(x, y, z) < dist_b(x, y, z) {
-                    (-8.75, 0.0)
-                } else {
-                    (0.0, 1.0)
-                };
-                let (dx, dy) = (x - cx, y - cy);
-                let l = (dx * dx + dy * dy + z * z).sqrt();
-                (dx / l, dy / l, z / l)
-            },
-        )),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.sdf_colliders.push(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(
+                move |x, y, z| dist_a(x, y, z).min(dist_b(x, y, z)),
+                move |x, y, z| {
+                    let (cx, cy) = if dist_a(x, y, z) < dist_b(x, y, z) {
+                        (-8.75, 0.0)
+                    } else {
+                        (0.0, 1.0)
+                    };
+                    let (dx, dy) = (x - cx, y - cy);
+                    let l = (dx * dx + dy * dy + z * z).sqrt();
+                    (dx / l, dy / l, z / l)
+                },
+            )),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     // oracle: the segment x ∈ [−20, 20] at height y is nearest B's top when
     // y − 1.1 < y − 1 (A's top); falling, it is 0.5 from B at y = 1.6: t = 3.4
     // (field tolerance 1e-3 short of it at most), contact (0, 1.1, 0), +Y.
@@ -461,11 +467,14 @@ fn sdf_world_of(
     use alice_physics_core::math::QuatFix;
     use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
     let mut w = world();
-    w.sdf_colliders.push(SdfCollider::new_static(
-        Box::new(ClosureSdf::new(f, n)),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.sdf_colliders.push(
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(f, n)),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     w
 }
 

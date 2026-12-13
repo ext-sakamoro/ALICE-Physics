@@ -829,11 +829,14 @@ fn unit_sphere_sdf() -> ClosureSdf {
 fn sdf_sphere_matches_closed_form_within_tolerance() {
     const F32: f64 = 1e-5;
     let mut w = world();
-    let k = w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(unit_sphere_sdf()),
-        v3(5.0, 0.0, 0.0),
-        QuatFix::IDENTITY,
-    ));
+    let k = w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(unit_sphere_sdf()),
+            v3(5.0, 0.0, 0.0),
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let h = cast(&w, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], 100.0).expect("hit");
     let t = h.t.to_f64();
     assert!((4.0 - 1e-3 - F32..=4.0 + F32).contains(&t), "t = {t}");
@@ -921,11 +924,14 @@ fn origin_inside_every_solid_hits_at_zero_against_the_direction() {
     compound_body(&mut w, &c);
     check(&w, [1.5, 0.1, 0.0]);
     let mut w = world();
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(unit_sphere_sdf()),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(unit_sphere_sdf()),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     check(&w, [0.2, 0.0, 0.0]);
 }
 
@@ -1185,11 +1191,14 @@ fn filter_removes_what_it_names() {
         Vec3Fix::UNIT_X,
         Fix128::ZERO,
     )));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(unit_sphere_sdf()),
-        v3(5.0, 0.0, 0.0),
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(
+            Box::new(unit_sphere_sdf()),
+            v3(5.0, 0.0, 0.0),
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     let target = |f: RayFilter| {
         w.cast_ray(o, d, m, &f)
             .expect("no SDF collider in this world has walls")
@@ -1214,7 +1223,8 @@ fn filter_removes_what_it_names() {
 fn sdf_attached_to_a_body_follows_the_body_filter() {
     let mut w = world();
     let b = w.add_body(RigidBody::new_static(v3(5.0, 0.0, 0.0)));
-    let mut sdf = SdfCollider::new_dynamic(Box::new(unit_sphere_sdf()), b);
+    let mut sdf = SdfCollider::new_dynamic(Box::new(unit_sphere_sdf()), b)
+        .expect("a field without walls or with positive clearance");
     sdf.position = v3(5.0, 0.0, 0.0);
     w.add_sdf_collider(sdf);
     let o = v3(0.0, 0.0, 0.0);

@@ -23,7 +23,8 @@ fn main() {
         Box::new(ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0))),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let m = generate_sdf_manifold(
         Vec3Fix::from_f32(0.0, 0.3, 0.0),
         Fix128::ONE,

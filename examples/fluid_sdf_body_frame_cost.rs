@@ -62,6 +62,7 @@ fn collider(f: impl Fn([f32; 3]) -> f32 + Send + Sync + Clone + 'static) -> SdfC
         },
     );
     SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls or with positive clearance")
 }
 
 fn tank() -> SdfCollider {

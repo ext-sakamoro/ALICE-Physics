@@ -39,11 +39,10 @@ fn main() {
     );
     let mut world = PhysicsWorld::new(PhysicsConfig::default());
     world.set_sdf_collision_radius(Fix128::from_f32(0.5));
-    world.add_sdf_collider(SdfCollider::new_static(
-        Box::new(wall),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    world.add_sdf_collider(
+        SdfCollider::new_static(Box::new(wall), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
     let bullet = world.add_body(
         RigidBody::new_dynamic(Vec3Fix::from_f32(-3.0, 0.0, 0.0), Fix128::ONE)
             .with_velocity(Vec3Fix::from_f32(300.0, 0.0, 0.0)),
@@ -75,7 +74,8 @@ fn main() {
         )),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let ray = ray_march_sdf(
         Vec3Fix::from_f32(-3.0, 0.0, 0.0),
         Vec3Fix::from_f32(2.0, 0.0, 0.0),
@@ -160,7 +160,8 @@ fn main() {
         Box::new(ClosureSdf::new(|_x, y, _z| y, |_, _, _| (0.0, 1.0, 0.0))),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let capsule = collide_capsule_sdf(
         Vec3Fix::from_f32(0.0, 0.3, 0.0),
         Vec3Fix::from_f32(1.0, 0.1, 0.0),

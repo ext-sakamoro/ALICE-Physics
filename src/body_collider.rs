@@ -1728,7 +1728,8 @@ mod tests {
             )),
             Vec3Fix::ZERO,
             QuatFix::IDENTITY,
-        );
+        )
+        .expect("a field without walls or with positive clearance");
         let half = Fix128::from_ratio(1, 2);
         let (p, q) = at_y(half - sink());
         let pts = cube(half).sdf_manifold(p, q, &plane, 0.0);
@@ -1753,6 +1754,7 @@ mod tests {
                 Vec3Fix::ZERO,
                 QuatFix::IDENTITY,
             )
+            .expect("a field without walls or with positive clearance")
         };
         let half = Vec3Fix::new(Fix128::ONE, Fix128::from_ratio(1, 2), Fix128::ONE);
         let center = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 4), Fix128::ZERO);
@@ -2036,6 +2038,7 @@ mod tests {
             Vec3Fix::ZERO,
             QuatFix::IDENTITY,
         )
+        .expect("a field without walls or with positive clearance")
     }
 
     /// Each convex shape against a flat floor reports its lowest point's depth

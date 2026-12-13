@@ -49,21 +49,19 @@ fn world() -> PhysicsWorld {
 
 fn flat_ground(w: &mut PhysicsWorld) {
     let field = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(field),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
 }
 
 /// The plane through the origin with unit normal `(0.6, 0.8, 0)`
 fn inclined_ground(w: &mut PhysicsWorld) {
     let field = ClosureSdf::new(|x, y, _| 0.6 * x + 0.8 * y, |_, _, _| (0.6, 0.8, 0.0));
-    w.add_sdf_collider(SdfCollider::new_static(
-        Box::new(field),
-        Vec3Fix::ZERO,
-        QuatFix::IDENTITY,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+    );
 }
 
 fn stone(w: &mut PhysicsWorld, pos: Vec3Fix) -> usize {

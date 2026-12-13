@@ -24,6 +24,7 @@ fn ground() -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 fn unit_sphere() -> SdfCollider {
@@ -38,6 +39,7 @@ fn unit_sphere() -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 fn p(x: f32, y: f32, z: f32) -> Vec3Fix {
@@ -328,6 +330,7 @@ fn scaled_collider_uses_world_distances() {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(Fix128::from_int(2));
     let cfg = ManifoldConfig {
         samples_per_axis: 1,
@@ -389,6 +392,7 @@ fn shrunk_collider_decides_contact_in_world_distance() {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(Fix128::from_f32(0.5));
     let cfg = ManifoldConfig {
         samples_per_axis: 1,
@@ -407,7 +411,8 @@ fn contact_normal_along_x_still_gets_a_full_tangent_frame() {
         Box::new(ClosureSdf::new(|x, _y, _z| x, |_x, _y, _z| (1.0, 0.0, 0.0))),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
-    );
+    )
+    .expect("a field without walls or with positive clearance");
     let m = generate_sdf_manifold(p(0.3, 0.0, 0.0), r(1.0), &wall, &ManifoldConfig::default());
     assert_eq!(m.len(), 4);
     let pts: Vec<(f32, f32)> = m

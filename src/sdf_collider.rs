@@ -741,6 +741,21 @@ impl SdfFrame {
     }
 }
 
+/// `Err` when `field` has walls and its clearance is not positive (NaN
+/// included): the early catch of the constructors, the same rule as
+/// `reach_refusal` with reach 0 at scale 1 (a positive scale keeps the sign).
+fn refuse_no_clearance(field: &dyn SdfField) -> Result<(), WalledFieldRefusal> {
+    let clearance = field.wall_clearance();
+    if field.walled() && (clearance.is_nan() || clearance <= 0.0) {
+        Err(WalledFieldRefusal::ReachOverClearance {
+            reach: 0.0,
+            clearance,
+        })
+    } else {
+        Ok(())
+    }
+}
+
 /// Sentinel value for static (world-fixed) SDF colliders
 pub const SDF_STATIC: usize = usize::MAX;
 
@@ -750,10 +765,22 @@ impl SdfCollider {
     /// `rotation` is stored as a unit quaternion (normalized unless its
     /// squared length is within `2^-32` of one): applying a quaternion `q`
     /// scales what it rotates by `|q|^2`.
-    #[must_use]
-    pub fn new_static(field: Box<dyn SdfField>, position: Vec3Fix, rotation: QuatFix) -> Self {
+    ///
+    /// # Errors
+    ///
+    /// [`WalledFieldRefusal::ReachOverClearance`] with `reach` 0 when the field
+    /// has walls and its wall clearance is not positive: no entry that reads
+    /// the field at a point could use it, so it is refused here, before the
+    /// world holds it. The entries check again when they read the field,
+    /// since `field` is a public field and can be replaced afterwards.
+    pub fn new_static(
+        field: Box<dyn SdfField>,
+        position: Vec3Fix,
+        rotation: QuatFix,
+    ) -> Result<Self, WalledFieldRefusal> {
+        refuse_no_clearance(&*field)?;
         let rotation = rotation.unit_rotation();
-        Self {
+        Ok(Self {
             field,
             position,
             inv_rotation: rotation.conjugate(),
@@ -762,7 +789,7 @@ impl SdfCollider {
             body_index: SDF_STATIC,
             scale_f32: 1.0,
             inv_scale_f32: 1.0,
-        }
+        })
     }
 
     /// Create a new SDF collider attached to a rigid body.
@@ -773,9 +800,16 @@ impl SdfCollider {
     /// copied in by [`Self::sync_to_body`] (or [`sync_dynamic_sdf_colliders`]
     /// for a whole set), which has to run after the body moves and before the
     /// collider is queried.
-    #[must_use]
-    pub fn new_dynamic(field: Box<dyn SdfField>, body_index: usize) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::new_static`]: a field with walls and no positive clearance.
+    pub fn new_dynamic(
+        field: Box<dyn SdfField>,
+        body_index: usize,
+    ) -> Result<Self, WalledFieldRefusal> {
+        refuse_no_clearance(&*field)?;
+        Ok(Self {
             field,
             position: Vec3Fix::ZERO,
             rotation: QuatFix::IDENTITY,
@@ -784,7 +818,7 @@ impl SdfCollider {
             body_index,
             scale_f32: 1.0,
             inv_scale_f32: 1.0,
-        }
+        })
     }
 
     /// Set uniform scale
@@ -1365,7 +1399,8 @@ mod tests {
     #[test]
     fn test_point_outside_sphere() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Point at (2, 0, 0) — outside sphere of radius 1
         let point = Vec3Fix::from_f32(2.0, 0.0, 0.0);
@@ -1376,7 +1411,8 @@ mod tests {
     #[test]
     fn test_point_inside_sphere() {
         let sdf =
-            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Point at (0.5, 0, 0) — inside sphere of radius 1
         let point = Vec3Fix::from_f32(0.5, 0.0, 0.0);
@@ -1399,7 +1435,8 @@ mod tests {
     #[test]
     fn test_sphere_vs_ground() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Sphere at y=0.5 with radius 1.0 — penetrates ground by 0.5
         let center = Vec3Fix::from_f32(0.0, 0.5, 0.0);
@@ -1418,7 +1455,8 @@ mod tests {
     #[test]
     fn test_sphere_above_ground() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Sphere at y=2.0 with radius 1.0 — floating above ground
         let center = Vec3Fix::from_f32(0.0, 2.0, 0.0);
@@ -1430,7 +1468,8 @@ mod tests {
     #[test]
     fn test_capsule_vs_ground() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // Horizontal capsule at y=0.3, radius=0.5 — penetrates
         let a = Vec3Fix::from_f32(-1.0, 0.3, 0.0);
@@ -1454,7 +1493,8 @@ mod tests {
             Box::new(unit_sphere()),
             Vec3Fix::from_f32(5.0, 0.0, 0.0),
             QuatFix::IDENTITY,
-        );
+        )
+        .expect("a field without walls or with positive clearance");
 
         // Point at (5.5, 0, 0) — inside the translated sphere
         let point = Vec3Fix::from_f32(5.5, 0.0, 0.0);
@@ -1478,6 +1518,7 @@ mod tests {
         // Sphere scaled by 3x — effective radius 3
         let sdf =
             SdfCollider::new_static(Box::new(unit_sphere()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance")
                 .with_scale(Fix128::from_int(3));
 
         // Point at (2, 0, 0) — inside scaled sphere (radius 3)
@@ -1500,7 +1541,8 @@ mod tests {
     #[test]
     fn test_aabb_vs_ground() {
         let sdf =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
 
         // AABB with bottom at y=-0.5 — penetrates ground
         let min = Vec3Fix::from_f32(-1.0, -0.5, -1.0);
@@ -1520,9 +1562,11 @@ mod tests {
     fn detect_sdf_contacts_reports_penetrating_dynamic_bodies_with_closed_form_depth() {
         use crate::solver::RigidBody;
         let ground =
-            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY);
+            SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("a field without walls or with positive clearance");
         // 単位球 SDF (原点) を body 5 に attach (self-collision skip の確認用)
-        let attached = SdfCollider::new_dynamic(Box::new(unit_sphere()), 5);
+        let attached = SdfCollider::new_dynamic(Box::new(unit_sphere()), 5)
+            .expect("a field without walls or with positive clearance");
         let colliders = [ground, attached];
         let radius = Fix128::from_ratio(1, 2);
 

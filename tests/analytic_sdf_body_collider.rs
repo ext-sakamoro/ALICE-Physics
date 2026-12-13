@@ -48,6 +48,7 @@ fn plane(offset: f32) -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 /// A ball obstacle of radius `r` about the origin (negative inside).
@@ -67,6 +68,7 @@ fn ball(r: f32) -> SdfCollider {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 fn world_with(sdf: SdfCollider) -> PhysicsWorld {
@@ -490,6 +492,7 @@ fn a_scaled_sdf_moves_the_surface_by_the_scale() {
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
+    .expect("a field without walls or with positive clearance")
     .with_scale(fx(2.5));
     let mut w = world_with(sdf);
     // A sphere body of radius 0.5 centred at y = 2.3: the plane is at y = 2.5, so
@@ -633,9 +636,12 @@ fn an_sdf_attached_to_a_body_skips_that_body() {
         )
         .expect("a valid solid");
     // A floor attached to that very body: the body is deep inside it, and is skipped.
-    w.add_sdf_collider(SdfCollider::new_dynamic(
-        Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
-        body,
-    ));
+    w.add_sdf_collider(
+        SdfCollider::new_dynamic(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            body,
+        )
+        .expect("a field without walls or with positive clearance"),
+    );
     assert!(w.sdf_contacts().is_empty());
 }

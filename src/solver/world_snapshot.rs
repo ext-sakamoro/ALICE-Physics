@@ -3995,7 +3995,10 @@ mod tests {
         let mut t = PhysicsWorld::new(SolverConfig::default());
         // attached to body 0 at the default pose: every pose field differs from
         // the scene's static, rotated, scaled collider
-        t.add_sdf_collider(SdfCollider::new_dynamic(ball_sdf(), 0));
+        t.add_sdf_collider(
+            SdfCollider::new_dynamic(ball_sdf(), 0)
+                .expect("a field without walls or with positive clearance"),
+        );
         t
     }
 
@@ -4092,6 +4095,7 @@ mod tests {
                 v(-4, 0, 0),
                 QuatFix::from_axis_angle(v(0, 1, 0), fx(1, 3)),
             )
+            .expect("a field without walls or with positive clearance")
             .with_scale(fx(3, 2)),
         );
 

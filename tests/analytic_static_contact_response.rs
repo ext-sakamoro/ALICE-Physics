@@ -80,11 +80,10 @@ fn install(w: &mut PhysicsWorld, floor: Floor) {
         }
         Floor::Sdf => {
             let field = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
-            w.add_sdf_collider(SdfCollider::new_static(
-                Box::new(field),
-                Vec3Fix::ZERO,
-                QuatFix::IDENTITY,
-            ));
+            w.add_sdf_collider(
+                SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                    .expect("a field without walls or with positive clearance"),
+            );
         }
     }
 }

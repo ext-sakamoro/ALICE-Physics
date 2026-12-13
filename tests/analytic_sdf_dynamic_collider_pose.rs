@@ -63,7 +63,8 @@ fn close(a: Vec3Fix, b: [f64; 3], tol: f64) -> bool {
 #[test]
 fn a_ball_follows_the_translated_body() {
     let mut bodies = vec![RigidBody::new_dynamic(v3(10.0, -4.0, 2.0), Fix128::ONE)];
-    let mut ball = SdfCollider::new_dynamic(unit_ball(), 0);
+    let mut ball = SdfCollider::new_dynamic(unit_ball(), 0)
+        .expect("a field without walls or with positive clearance");
 
     // Unsynced: still the unit ball at the origin.
     assert!(collide_point_sdf(v3(0.5, 0.0, 0.0), &ball)
@@ -131,7 +132,8 @@ fn a_half_space_turns_with_the_rotated_body() {
     let mut body = RigidBody::new_dynamic(v3(p[0], p[1], p[2]), Fix128::ONE);
     body.rotation = QuatFix::from_axis_angle(v3(0.0, 0.0, 1.0), Fix128::HALF_PI);
     let bodies = [body];
-    let mut wall = SdfCollider::new_dynamic(half_space(), 0);
+    let mut wall = SdfCollider::new_dynamic(half_space(), 0)
+        .expect("a field without walls or with positive clearance");
 
     // Unsynced: the solid is the world half-space y < 0.
     assert!(collide_point_sdf(v3(p[0] + 0.25, p[1], p[2]), &wall)
@@ -171,7 +173,8 @@ fn a_half_space_turns_with_the_rotated_body() {
 
 #[test]
 fn set_pose_places_and_update_cache_refreshes_a_direct_write() {
-    let mut wall = SdfCollider::new_dynamic(half_space(), 0);
+    let mut wall = SdfCollider::new_dynamic(half_space(), 0)
+        .expect("a field without walls or with positive clearance");
     let turn = QuatFix::from_axis_angle(v3(0.0, 0.0, 1.0), Fix128::HALF_PI);
 
     // A direct write of `rotation` without a refresh keeps the old inverse.
@@ -194,7 +197,8 @@ fn set_pose_places_and_update_cache_refreshes_a_direct_write() {
 
     // A scale written directly: a unit ball scaled by 3 has radius 3 after
     // the refresh, so a point 2 from its centre is 1 deep.
-    let mut ball = SdfCollider::new_dynamic(unit_ball(), 0);
+    let mut ball = SdfCollider::new_dynamic(unit_ball(), 0)
+        .expect("a field without walls or with positive clearance");
     ball.scale = Fix128::from_int(3);
     assert!(collide_point_sdf(v3(2.0, 0.0, 0.0), &ball)
         .expect("the field has no walls")
@@ -218,9 +222,12 @@ fn the_set_sync_moves_only_dynamic_colliders_with_a_body() {
         RigidBody::new_dynamic(v3(6.0, 0.75, 0.0), Fix128::ONE),
     ];
     let mut colliders = vec![
-        SdfCollider::new_static(half_space(), v3(0.0, -10.0, 0.0), QuatFix::IDENTITY),
-        SdfCollider::new_dynamic(unit_ball(), 1),
-        SdfCollider::new_dynamic(unit_ball(), 99),
+        SdfCollider::new_static(half_space(), v3(0.0, -10.0, 0.0), QuatFix::IDENTITY)
+            .expect("a field without walls or with positive clearance"),
+        SdfCollider::new_dynamic(unit_ball(), 1)
+            .expect("a field without walls or with positive clearance"),
+        SdfCollider::new_dynamic(unit_ball(), 99)
+            .expect("a field without walls or with positive clearance"),
     ];
     assert_eq!(colliders[0].body_index, SDF_STATIC);
     assert_eq!(sync_dynamic_sdf_colliders(&mut colliders, &bodies), 1);

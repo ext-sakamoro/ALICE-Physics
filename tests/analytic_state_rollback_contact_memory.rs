@@ -144,11 +144,10 @@ fn scene(ledge: Ledge, backend: SolverBackend, body: Body) -> (PhysicsWorld, usi
         }
         Ledge::Sdf => {
             let field = ClosureSdf::new(box_distance, box_normal);
-            w.add_sdf_collider(SdfCollider::new_static(
-                Box::new(field),
-                Vec3Fix::ZERO,
-                QuatFix::IDENTITY,
-            ));
+            w.add_sdf_collider(
+                SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+                    .expect("a field without walls or with positive clearance"),
+            );
         }
     }
     let mut b = RigidBody::new_dynamic(v3(0.25, RADIUS, 0.0), Fix128::ONE);

@@ -130,6 +130,7 @@ fn far_floor(body_index: usize) -> SdfCollider {
         )),
         body_index,
     )
+    .expect("a field without walls or with positive clearance")
 }
 
 /// An SDF collider carried by body 0 (or by the last body): no body is parked
