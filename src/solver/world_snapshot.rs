@@ -2062,7 +2062,15 @@ impl PhysicsWorld {
     /// A cloth with no such particle writes its bytes as before. An older blob has no
     /// list: its cloths restore with every particle's last-step end at its position, so
     /// a write saved between steps is taken as already done (not swept).
-    pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
+    pub const WORLD_SNAPSHOT_VERSION: u16 = 13;
+
+    /// The version [`Self::snapshot_world`] writes when particles were written between
+    /// steps but no cloth holds a [`crate::cloth::Cloth::move_pin`] target: no cloth sets
+    /// bit 3, so the blob is the version 12 format byte for byte. Read as such; the
+    /// writer says 13 only when some cloth holds a target (bit 3: after the list of
+    /// written particles follows `u64` count, at least 1, then per particle ascending its
+    /// index `u64` and the target `Vec3Fix`).
+    pub const WORLD_SNAPSHOT_VERSION_WITHOUT_MOVES: u16 = 12;
 
     /// The version [`Self::snapshot_world`] writes when no cloth holds a particle
     /// written between steps: no cloth sets bit 2, so the blob is the version 11 format
@@ -2206,9 +2214,12 @@ impl PhysicsWorld {
         let locks = self.axis_locks_in_use();
         let mut w = W(Vec::new());
         w.0.extend_from_slice(&Self::WORLD_SNAPSHOT_MAGIC);
+        let with_moves = self.cloths.iter().any(|c| !c.pin_moves().is_empty());
         let with_writes = self.cloths.iter().any(|c| !c.pending_writes().is_empty());
-        w.u16(if with_writes {
+        w.u16(if with_moves {
             Self::WORLD_SNAPSHOT_VERSION
+        } else if with_writes {
+            Self::WORLD_SNAPSHOT_VERSION_WITHOUT_MOVES
         } else {
             Self::WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES
         });
@@ -2955,8 +2966,11 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     // bit 0: rest tether; bit 1: triangle area constraint (version 11; a version 9 or
     // 10 blob has no area constraint, and its byte is the tether's bool)
     let flags = r.u8()?;
-    // bit 2: particles written between steps (version 12)
-    let known = if version >= 12 {
+    // bit 2: particles written between steps (version 12); bit 3: `move_pin` targets
+    // (version 13)
+    let known = if version >= 13 {
+        0b1111
+    } else if version >= 12 {
         0b111
     } else if version >= 11 {
         0b11
@@ -2994,6 +3008,22 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
                 return Err(bad());
             }
             pending.push((i, r.vec3()?));
+        }
+    }
+    // in range and ascending; any other content is a state the API can reach (a pinned
+    // particle written again, or unpinned, after `move_pin`) and is kept as is
+    let mut moves: Vec<(usize, Vec3Fix)> = Vec::new();
+    if flags & 0b1000 != 0 {
+        let m = r.len(S, 8 + 48)?;
+        if m == 0 {
+            return Err(bad());
+        }
+        for _ in 0..m {
+            let i = r.usize(S)?;
+            if i >= n || moves.last().is_some_and(|&(l, _)| i <= l) {
+                return Err(bad());
+            }
+            moves.push((i, r.vec3()?));
         }
     }
     let rn = r.len(S, 48)?;
@@ -3043,6 +3073,7 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     cloth.set_sleep(true);
     cloth.set_grab_state(grabs, last_dt);
     cloth.restore_pending_writes(&pending);
+    cloth.restore_pin_moves(moves);
     Ok(cloth)
 }
 
@@ -4830,8 +4861,9 @@ mod tests {
     fn a_magnet_takes_the_first_free_force_field_tag_and_the_version_stays() {
         // 7 came with the axis locks, 8 with the sleep rule as time, 9 with soft bodies,
         // 10 with the contact section, 11 with the cloth area constraint, 12 with the cloth
-        // particles written between steps; none for a magnet
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
+        // particles written between steps, 13 with the pinned targets set by `move_pin`;
+        // none for a magnet
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 13);
         let v = Vec3Fix::from_int;
         let one = Fix128::ONE;
         let older = [
@@ -5169,6 +5201,168 @@ mod tests {
         );
     }
 
+    /// The sectioned cloth with particle 0 pinned after 3 frames, then moved by
+    /// [`crate::cloth::Cloth::move_pin`] to the same point `pin_written_worlds` writes it
+    /// to: `(moved, target)`.
+    fn pin_moved_world() -> (PhysicsWorld, Vec3Fix) {
+        let mut w = sectioned_world();
+        w.cloths[0].pin(0);
+        for _ in 0..3 {
+            w.step(fx(1, 60));
+        }
+        let to = w.cloths[0].positions[0] + v(0, 0, 1) * fx(1, 10);
+        w.cloths[0].move_pin(0, to).expect("particle 0 is pinned");
+        (w, to)
+    }
+
+    /// The `move_pin` targets are state: the world snapshot and the rollback state
+    /// restore them (record and digest), and the restored worlds step to the source's
+    /// bits. Content naming: only a world holding a target writes 13 / 9; the raw-written
+    /// twin (holds a move: no) still writes 12 / 8, and its bytes are those of the moved
+    /// world less the list (count `u64` + index `u64` + target 3 × `Fix128` in the
+    /// snapshot; likewise in the rollback state).
+    #[test]
+    fn a_move_pin_target_is_saved_restored_and_names_the_later_versions() {
+        let (mut w, to) = pin_moved_world();
+        let (raw, _) = pin_written_worlds();
+        assert_eq!(w.cloths[0].pin_moves(), &[(0, to)]);
+        assert!(raw.cloths[0].pin_moves().is_empty());
+        let (ws, rs) = (w.snapshot_world(), raw.snapshot_world());
+        assert_eq!(&ws[4..6], &13u16.to_le_bytes(), "holds a move: yes");
+        assert_eq!(&rs[4..6], &12u16.to_le_bytes(), "holds a move: no");
+        assert_eq!(ws.len(), rs.len() + 8 + 8 + 48);
+        assert_eq!(PhysicsWorld::state_version(&w.serialize_state()), Some(9));
+        assert_eq!(PhysicsWorld::state_version(&raw.serialize_state()), Some(8));
+        assert_eq!(
+            w.serialize_state().len(),
+            raw.serialize_state().len() + 8 + 8 + 48
+        );
+        // the moved and the raw-written cloth differ only in the record
+        assert_eq!(w.cloths[0].positions, raw.cloths[0].positions);
+        assert_ne!(w.cloths[0].state_digest(), raw.cloths[0].state_digest());
+        let d = w.cloths[0].state_digest();
+        let mut t = PhysicsWorld::new(SolverConfig::default());
+        t.restore_world(&ws).expect("restore");
+        assert_eq!(t.cloths[0].pin_moves(), &[(0, to)]);
+        assert_eq!(t.cloths[0].state_digest(), d);
+        let saved = w.serialize_state();
+        w.step(fx(1, 60));
+        let after = w.cloths[0].state_digest();
+        assert!(
+            w.cloths[0].pin_moves().is_empty(),
+            "the step clears the record"
+        );
+        assert!(w.deserialize_state(&saved), "the rollback applies");
+        assert_eq!(w.cloths[0].pin_moves(), &[(0, to)]);
+        assert_eq!(w.cloths[0].state_digest(), d);
+        w.step(fx(1, 60));
+        t.step(fx(1, 60));
+        assert_eq!(w.cloths[0].state_digest(), after, "rollback then step");
+        assert_eq!(t.cloths[0].state_digest(), after, "snapshot then step");
+    }
+
+    /// Records the API can reach and no reader may refuse: particle 0 unpinned after
+    /// `move_pin`, and written again to its last-step end (so not pending, target ≠
+    /// position). Each restores with the record as it was and the same digest.
+    #[test]
+    fn a_record_left_by_later_writes_restores_as_it_was() {
+        let unpinned = {
+            let (mut w, _) = pin_moved_world();
+            w.cloths[0].inv_masses[0] = fx(1, 1);
+            w
+        };
+        let written_back = {
+            let (mut w, _) = pin_moved_world();
+            // where the last step left it: the same world, not moved
+            let end = {
+                let mut u = sectioned_world();
+                u.cloths[0].pin(0);
+                for _ in 0..3 {
+                    u.step(fx(1, 60));
+                }
+                u.cloths[0].positions[0]
+            };
+            w.cloths[0].positions[0] = end;
+            assert!(w.cloths[0].pending_writes().is_empty(), "nothing pending");
+            w
+        };
+        for (name, mut w) in [("unpinned", unpinned), ("written back", written_back)] {
+            let (rec, d) = (w.cloths[0].pin_moves().to_vec(), w.cloths[0].state_digest());
+            assert_eq!(rec.len(), 1, "{name}");
+            let mut t = PhysicsWorld::new(SolverConfig::default());
+            t.restore_world(&w.snapshot_world())
+                .unwrap_or_else(|e| panic!("{name}: snapshot refused: {e:?}"));
+            assert_eq!(t.cloths[0].pin_moves(), &rec[..], "{name}");
+            assert_eq!(t.cloths[0].state_digest(), d, "{name}");
+            let saved = w.serialize_state();
+            w.step(fx(1, 60));
+            assert!(w.deserialize_state(&saved), "{name}: rollback refused");
+            assert_eq!(w.cloths[0].pin_moves(), &rec[..], "{name}");
+            assert_eq!(w.cloths[0].state_digest(), d, "{name}");
+        }
+    }
+
+    /// A record no state can hold is refused by both readers, and nothing is written:
+    /// an index out of range, two entries out of order, the same index twice, and (in the
+    /// snapshot) a zero count under bit 3. The record is set directly (the writers copy
+    /// it as is), so the readers are what refuses it.
+    #[test]
+    fn a_malformed_move_record_is_refused_and_writes_nothing() {
+        let (w, to) = pin_moved_world();
+        let n = w.cloths[0].positions.len();
+        let bad_records: [(&str, Vec<(usize, Vec3Fix)>); 3] = [
+            ("out of range", vec![(n, to)]),
+            ("not ascending", vec![(1, to), (0, to)]),
+            ("duplicate", vec![(0, to), (0, to)]),
+        ];
+        for (name, rec) in bad_records {
+            let mut bad = pin_moved_world().0;
+            bad.cloths[0].restore_pin_moves(rec);
+            let mut t = pin_moved_world().0;
+            let before = t.snapshot_world();
+            assert_eq!(
+                t.restore_world(&bad.snapshot_world()),
+                Err(WorldSnapshotError::InvalidValue { section: "cloths" }),
+                "{name}: snapshot"
+            );
+            assert_eq!(t.snapshot_world(), before, "{name}: snapshot wrote");
+            assert!(
+                !t.deserialize_state(&bad.serialize_state()),
+                "{name}: rollback"
+            );
+            assert_eq!(t.snapshot_world(), before, "{name}: rollback wrote");
+        }
+        // a zero count under bit 3: the list's count (1) patched to 0 in a sealed blob
+        let blob = w.snapshot_world();
+        // count `u64` 1, index `u64` 0, then the target as the writer encodes a point
+        // (per axis the high then the low word, little-endian)
+        let mut pat = Vec::new();
+        pat.extend_from_slice(&1u64.to_le_bytes());
+        pat.extend_from_slice(&0u64.to_le_bytes());
+        for c in [to.x, to.y, to.z] {
+            pat.extend_from_slice(&c.hi.to_le_bytes());
+            pat.extend_from_slice(&c.lo.to_le_bytes());
+        }
+        let at = blob
+            .windows(pat.len())
+            .position(|x| x == &pat[..])
+            .expect("the list is in the blob");
+        assert_eq!(
+            blob.windows(pat.len()).filter(|x| *x == &pat[..]).count(),
+            1,
+            "the list is found once"
+        );
+        let mut zero = blob.clone();
+        zero[at..at + 8].copy_from_slice(&0u64.to_le_bytes());
+        let mut t = pin_moved_world().0;
+        let before = t.snapshot_world();
+        assert_eq!(
+            t.restore_world(&reseal(zero)),
+            Err(WorldSnapshotError::InvalidValue { section: "cloths" })
+        );
+        assert_eq!(t.snapshot_world(), before, "zero count: wrote");
+    }
+
     /// A blob without the list (rollback version 7) read into a world whose cloth holds
     /// written particles, one pinned and one free, leaves none pending: every particle's
     /// last-step end is put at its restored position, free particles included.
@@ -5472,7 +5666,8 @@ mod tests {
         assert_eq!(super::header_len(10), 80);
         assert_eq!(super::header_len(11), 80);
         assert_eq!(super::header_len(12), 80);
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
+        assert_eq!(super::header_len(13), 80);
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 13);
         assert_eq!(header_id(&b, 16), PHYSICS_SEMANTICS_ID);
         assert_eq!(header_id(&b, 48), w.law_id(&PHYSICS_SEMANTICS_ID));
         let len = u64::from_le_bytes(b[8..16].try_into().expect("8 bytes")) as usize;

@@ -209,10 +209,12 @@ fn checked(
 /// and always the axis-lock section, version 9 appends the soft-body section,
 /// version 10 the contact section and its length, version 11 a cloth's area
 /// constraint in the flag byte after its config, version 12 a cloth's particles
-/// written between steps behind bit 2 of that byte).
+/// written between steps behind bit 2 of that byte, version 13 the pinned targets
+/// set by `move_pin` behind bit 3).
 #[test]
 fn the_writer_emits_version_11_without_written_cloth_particles() {
-    assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
+    assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 13);
+    assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION_WITHOUT_MOVES, 12);
     assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION_WITHOUT_WRITES, 11);
     let b = scene().snapshot_world();
     assert_eq!(&b[..MAGIC_END], b"APWS");

@@ -80,7 +80,7 @@ fn one_step_per_frame_is_the_world_cloth_bit_for_bit() {
         let mut want = Vec::new();
         // nothing is written between steps, so the payload is the earlier version
         want.extend_from_slice(&CLOTH_STATE_VERSION_WITHOUT_WRITES.to_le_bytes());
-        b.cloths[0].write_rollback(&mut want, false);
+        b.cloths[0].write_rollback(&mut want, crate::cloth::RollbackLists::default());
         assert_eq!(
             a.participant_state(0).expect("payload"),
             want,

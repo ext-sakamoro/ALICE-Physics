@@ -1039,7 +1039,8 @@ pub use ccd::{
 };
 pub use character::{CharacterConfig, CharacterController, MoveResult, PushImpulse};
 pub use cloth::{
-    Cloth, ClothConfig, Grab, GrabId, OutlineDesc, OutlineError, SelfContactError, SelfContactStats,
+    Cloth, ClothConfig, Grab, GrabId, OutlineDesc, OutlineError, PinMoveError, SelfContactError,
+    SelfContactStats,
 };
 pub use cloth_fluid::{
     apply_cloth_boundary_to_fluid, apply_fluid_forces_to_cloth, ClothFluidCoupling,
