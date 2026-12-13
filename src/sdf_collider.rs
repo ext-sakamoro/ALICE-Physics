@@ -1021,7 +1021,6 @@ pub fn collide_point_sdf_field<F: SdfQuery + ?Sized>(
 /// "Continuous Collision", GDC 2013. With `margin = 0` it is
 /// [`collide_point_sdf_field`] bit for bit.
 #[cfg(feature = "std")]
-#[must_use]
 pub(crate) fn collide_point_sdf_within<F: SdfQuery + ?Sized>(
     point: Vec3Fix,
     field: &F,
@@ -1125,7 +1124,6 @@ pub fn collide_sphere_sdf_field<F: SdfQuery + ?Sized>(
 /// gap (negative `depth`, a speculative contact). With `margin = 0` it is
 /// [`collide_sphere_sdf_field`] bit for bit.
 #[cfg(feature = "std")]
-#[must_use]
 pub(crate) fn collide_sphere_sdf_within<F: SdfQuery + ?Sized>(
     center: Vec3Fix,
     radius: Fix128,
