@@ -887,14 +887,11 @@ const SINCE: &[(&str, Since)] = &[
     ("Xpbd step", Since::DetMath(DET_MATH_0_5_0)),
     ("joint break", Since::DetMath(DET_MATH_0_5_0)),
     ("Xpbd step_n", Since::DetMath(DET_MATH_0_5_0)),
-    ("Xpbd try_step", Since::DetMath(DET_MATH_0_5_0)),
     ("Xpbd step_parallel", Since::DetMath(DET_MATH_0_5_0)),
-    ("Xpbd try_step_parallel", Since::DetMath(DET_MATH_0_5_0)),
     ("Xpbd step_with_bridge", Since::DetMath(DET_MATH_0_5_0)),
     ("Xpbd substep_with_bridge", Since::DetMath(DET_MATH_0_5_0)),
     ("Tgs step", Since::DetMath(DET_MATH_0_5_0)),
     ("Tgs step_n", Since::DetMath(DET_MATH_0_5_0)),
-    ("Tgs try_step", Since::DetMath(DET_MATH_0_5_0)),
     ("contacts", Since::DetMath(DET_MATH_0_5_0)),
     ("distance constraint", Since::DetMath(DET_MATH_0_5_0)),
     ("joint", Since::DetMath(DET_MATH_0_5_0)),
@@ -936,6 +933,7 @@ const SINCE: &[(&str, Since)] = &[
     ("law output: pressure", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: privacy", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: sdf_character", Since::DetMath(DET_MATH_0_5_0)),
+    ("law output: sdf_ccd", Since::FunctionPins),
     ("law output: sdf_collider", Since::DetMath(DET_MATH_0_5_0)),
     (
         "law output: sdf_destruction",
@@ -980,7 +978,74 @@ fn since_of(name: &str) -> Since {
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, s)| *s)
-        .unwrap_or_else(|| panic!("{name} has no row in SINCE"))
+        .or_else(|| {
+            RETIRED
+                .iter()
+                .find(|(n, _, _)| *n == name)
+                .map(|(_, _, s)| *s)
+        })
+        .unwrap_or_else(|| panic!("{name} has no row in SINCE or RETIRED"))
+}
+
+/// Entries a later version removed from `PHYSICS_SEMANTICS_PINS`: (name, the digest it held, the
+/// first generation it belongs to). Each is held until 6.0.0, the version that removed it: the
+/// identifiers recorded for the generations before fold it, so `pins_under` keeps it for them.
+/// 6.0.0 merged `try_step` into `step` and `try_step_parallel` into `step_parallel`; the merged
+/// entries give the same bits, which `the_retired_try_step_pins_hold_their_step_rows` checks.
+const RETIRED: &[(&str, &str, Since)] = &[
+    (
+        "Xpbd try_step",
+        "591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f",
+        Since::DetMath(DET_MATH_0_5_0),
+    ),
+    (
+        "Xpbd try_step_parallel",
+        "591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f",
+        Since::DetMath(DET_MATH_0_5_0),
+    ),
+    (
+        "Tgs try_step",
+        "852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369",
+        Since::DetMath(DET_MATH_0_5_0),
+    ),
+];
+
+/// The step row each retired `try_step` pin held the bits of, at 6.0.0.
+const RETIRED_AS: &[(&str, &str)] = &[
+    ("Xpbd try_step", "Xpbd step"),
+    ("Xpbd try_step_parallel", "Xpbd step_parallel"),
+    ("Tgs try_step", "Tgs step"),
+];
+
+/// Each retired `try_step` digest equals the digest its merged step row holds now: the merged
+/// `step` / `step_parallel` produce what `try_step` / `try_step_parallel` produced (the golden
+/// paths of `tests/determinism_golden_paths.rs` pin the step rows). A retired name is no current
+/// entry, and every retired pin has its step row.
+#[test]
+fn the_retired_try_step_pins_hold_their_step_rows() {
+    assert!(!RETIRED.is_empty(), "no retired pin (compared nothing)");
+    let mut compared = 0;
+    for (name, digest, _) in RETIRED {
+        assert!(
+            PHYSICS_SEMANTICS_PINS.iter().all(|(n, _)| n != name),
+            "{name} is retired and still a current entry"
+        );
+        let (_, row) = RETIRED_AS
+            .iter()
+            .find(|(n, _)| n == name)
+            .unwrap_or_else(|| panic!("{name} names no step row"));
+        let (_, current) = PHYSICS_SEMANTICS_PINS
+            .iter()
+            .find(|(n, _)| n == row)
+            .unwrap_or_else(|| panic!("{row} is not a current entry"));
+        assert_eq!(hex(current), *digest, "{name} against {row}");
+        compared += 1;
+    }
+    assert_eq!(
+        compared,
+        RETIRED_AS.len(),
+        "a step row names no retired pin"
+    );
 }
 
 /// Every entry names the generation it was added in, the names are exactly the entries, each
@@ -995,10 +1060,11 @@ fn every_entry_names_the_generation_it_was_added_in() {
         "SINCE names the entries of PHYSICS_SEMANTICS_PINS"
     );
     let mut compared = 0;
-    for (name, since) in SINCE {
-        let at = order(*since);
+    let retired = RETIRED.iter().map(|(n, _, s)| (*n, *s));
+    for (name, since) in SINCE.iter().copied().chain(retired) {
+        let at = order(since);
         for (i, (det, _)) in PHYSICS_SEMANTICS_BY_DET_MATH.iter().enumerate() {
-            let held = pins_under(*det).iter().any(|(n, _)| n == name);
+            let held = pins_under(*det).iter().any(|(n, _)| *n == name);
             assert_eq!(held, i >= at, "{name} under row {i}");
             compared += 1;
         }
@@ -1021,6 +1087,7 @@ fn pins_under(det_math: [u8; 32]) -> Vec<(&'static str, [u8; 32])> {
     PHYSICS_SEMANTICS_PINS
         .iter()
         .copied()
+        .chain(RETIRED.iter().map(|(n, d, _)| (*n, unhex32(d))))
         .filter(|(n, _)| order(since_of(n)) <= at)
         .chain([(DET_MATH, det_math)])
         .map(|(n, d)| {
@@ -1064,8 +1131,10 @@ fn the_pins_recorded_under_earlier_generations_are_well_formed() {
         );
         let current = PHYSICS_SEMANTICS_PINS
             .iter()
+            .copied()
+            .chain(RETIRED.iter().map(|(n, d, _)| (*n, unhex32(d))))
             .find(|(n, _)| n == name)
-            .unwrap_or_else(|| panic!("{name} is not a pin"));
+            .unwrap_or_else(|| panic!("{name} is not a pin, current or retired"));
         assert_ne!(
             current.1,
             *digest,

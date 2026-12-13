@@ -32,9 +32,12 @@
 //! **A peer's identifier moving moves this identifier, by design**: a world
 //! stepped by this build and handed to a peer of another arithmetic is a
 //! different exchange.
-//! Several combinations share one digest (for example `step`, `step_n` and
-//! `try_step` give the same bits); each is still its own entry, so the set
-//! of pinned paths is part of the value.
+//! Several combinations share one digest (for example `step` and `step_n`
+//! give the same bits); each is still its own entry, so the set of pinned
+//! paths is part of the value. 6.0.0 merged `try_step` into `step` and
+//! `try_step_parallel` into `step_parallel` and removed their entries
+//! (`tests/physics_semantics_id.rs` keeps their digests as retired pins, so
+//! the identifiers of earlier generations still refold).
 //!
 //! `physics2d` is pinned by a `u64` digest; its entry is the SHA-256 of the
 //! same final state (`EXPECTED_SHA256` in
@@ -59,8 +62,8 @@
 //! # Independent of cargo features
 //!
 //! The table and the identifier are constants that no `cfg` gates. The
-//! entries of the paths that need a feature to run (`step_parallel` and
-//! `try_step_parallel` with `parallel`, `step_with_bridge` and
+//! entries of the paths that need a feature to run (`step_parallel` with
+//! `parallel`, `step_with_bridge` and
 //! `substep_with_bridge` with `gpu-solver-bridge`) are always present, so a
 //! build with any feature set reports the same identifier.
 //!
@@ -111,15 +114,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
         hex32("591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f"),
     ),
     (
-        "Xpbd try_step",
-        hex32("591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f"),
-    ),
-    (
         "Xpbd step_parallel",
-        hex32("591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f"),
-    ),
-    (
-        "Xpbd try_step_parallel",
         hex32("591fe674799234fb89e49762b49ecdda25da20cc66066b67ba74bb8bb833aa2f"),
     ),
     (
@@ -136,10 +131,6 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     (
         "Tgs step_n",
-        hex32("852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369"),
-    ),
-    (
-        "Tgs try_step",
         hex32("852bbcfa66f1919f88cef05666273d6111999d9e78bb59e6b84615ba2a1f9369"),
     ),
     (
@@ -309,6 +300,10 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "law output: sdf_character",
         hex32("b17e24f1544ea96ab55ed1b6949cb4fc2f3beabd8966f9a4981c8993c2174fa0"),
+    ),
+    (
+        "law output: sdf_ccd",
+        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
     ),
     (
         "law output: sdf_collider",

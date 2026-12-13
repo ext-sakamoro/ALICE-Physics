@@ -88,9 +88,7 @@ use std::path::Path;
 const STEP_ENTRIES: &[&str] = &[
     "step",
     "step_n",
-    "try_step",
     "step_parallel",
-    "try_step_parallel",
     "step_with_bridge",
     "substep_with_bridge",
 ];
@@ -197,21 +195,9 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
-        "Xpbd try_step",
-        "determinism_golden_paths.rs",
-        "golden_path_xpbd_try_step",
-        "",
-    ),
-    (
         "Xpbd step_parallel",
         "determinism_golden_paths.rs",
         "golden_path_xpbd_step_parallel",
-        "parallel",
-    ),
-    (
-        "Xpbd try_step_parallel",
-        "determinism_golden_paths.rs",
-        "golden_path_xpbd_try_step_parallel",
         "parallel",
     ),
     (
@@ -236,12 +222,6 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "Tgs step_n",
         "determinism_golden_paths.rs",
         "golden_path_tgs_step_n",
-        "",
-    ),
-    (
-        "Tgs try_step",
-        "determinism_golden_paths.rs",
-        "golden_path_tgs_try_step",
         "",
     ),
     (
@@ -425,13 +405,6 @@ const RELATION_PINS: &[(&str, &str, &str, &str, &str)] = &[
         "Xpbd step_parallel",
         "determinism_golden_paths.rs",
         "golden_path_tgs_step_parallel_gives_the_xpbd_bits",
-        "parallel",
-    ),
-    (
-        "Tgs try_step_parallel",
-        "Xpbd try_step_parallel",
-        "determinism_golden_paths.rs",
-        "golden_path_tgs_try_step_parallel_gives_the_xpbd_bits",
         "parallel",
     ),
     (
