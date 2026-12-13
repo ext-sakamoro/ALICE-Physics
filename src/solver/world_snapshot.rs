@@ -5352,8 +5352,14 @@ mod tests {
             1,
             "the list is found once"
         );
-        let mut zero = blob.clone();
-        zero[at..at + 8].copy_from_slice(&0u64.to_le_bytes());
+        // the entry is cut out as well, so the blob is well formed but for the count: only
+        // the refusal of an empty list under bit 3 can refuse it
+        let mut zero = blob[..at].to_vec();
+        zero.extend_from_slice(&0u64.to_le_bytes());
+        zero.extend_from_slice(&blob[at + pat.len()..]);
+        // the header's payload length (bytes 8..16) loses the entry's 56 bytes
+        let len = u64::from_le_bytes(zero[8..16].try_into().unwrap()) - (pat.len() as u64 - 8);
+        zero[8..16].copy_from_slice(&len.to_le_bytes());
         let mut t = pin_moved_world().0;
         let before = t.snapshot_world();
         assert_eq!(
