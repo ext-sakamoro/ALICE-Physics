@@ -1,5 +1,5 @@
 //! A bounded wind as a participant: a ball released at rest in a steady wind
-//! is pushed inside every substep of `try_step`.
+//! is pushed inside every substep of `step`.
 //!
 //! With no gravity the speed follows `dv/dt = c·(U − v)²`, `c = ½·ρ·C_d·A/m`,
 //! whose solution is `v(t) = U − U/(1 + c·U·t)`. The example prints the speed
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let c = 0.5 * density * drag * area / mass;
     for second in 1..=3 {
         for _ in 0..60 {
-            world.try_step(dt).map_err(|e| format!("step: {e:?}"))?;
+            world.step(dt).map_err(|e| format!("step: {e:?}"))?;
         }
         let t = f64::from(second);
         let want = speed - speed / (1.0 + c * speed * t);
@@ -73,7 +73,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot = world.snapshot_world();
     let run = |w: &mut PhysicsWorld| -> Result<Vec3Fix, String> {
         for _ in 0..120 {
-            w.try_step(dt).map_err(|e| format!("step: {e:?}"))?;
+            w.step(dt).map_err(|e| format!("step: {e:?}"))?;
         }
         Ok(w.bodies[ball].position)
     };

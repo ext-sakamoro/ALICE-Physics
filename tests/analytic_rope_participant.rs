@@ -144,7 +144,7 @@ fn a_body_on_a_rope_swings_as_a_pendulum() {
     let mut crossings = Vec::new();
     let mut last = f64_of(w.bodies[b].position.x);
     for frame in 0..1024 {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         let x = f64_of(w.bodies[b].position.x);
         if last > 0.0 && x <= 0.0 || last < 0.0 && x >= 0.0 {
             crossings.push(f64::from(frame) / 64.0);
@@ -185,7 +185,7 @@ fn a_hanging_rope_pulls_with_the_weight_it_carries() {
     let (mut w, _) = pendulum(2.0, 0.0, 4.0, 1.0, 4, SolverBackend::Xpbd);
     w.config.damping_rate = fx(2.0);
     for _ in 0..512 {
-        w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        w.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let t = tensions(&w, 0, 2);
     let interior = 1.0 * 3.0 / 4.0;
@@ -252,7 +252,7 @@ fn the_centre_of_mass_falls_freely() {
     let y0 = com(&w);
     let frames = 128;
     for _ in 0..frames {
-        w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        w.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let t = f64::from(frames) / 64.0;
     let closed = y0 + vy0 * t - G * t * t / 2.0;
@@ -312,7 +312,7 @@ fn total_momentum_stays_with_no_external_force() {
         let (mut w, masses) = free_pair(0.0, body_mass, 1.0, v(0.5, 0.25, 0.0), backend);
         let start = totals(&w, &masses, body_mass, 0.0);
         for frame in 0..512 {
-            w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+            w.step(Fix128::from_ratio(1, 64)).expect("step");
             let now = totals(&w, &masses, body_mass, 0.0);
             for k in 0..3 {
                 assert!(
@@ -340,7 +340,7 @@ fn energy_does_not_grow_over_a_long_undamped_run() {
     let (mut free, masses) = free_pair(0.0, body_mass, 1.0, v(0.5, 0.25, 0.0), SolverBackend::Xpbd);
     let start = totals(&free, &masses, body_mass, 0.0).energy;
     for frame in 0..3840 {
-        free.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        free.step(Fix128::from_ratio(1, 64)).expect("step");
         let now = totals(&free, &masses, body_mass, 0.0).energy;
         assert!(now <= start * 1.01, "frame {frame}: {now} against {start}");
     }
@@ -350,7 +350,7 @@ fn energy_does_not_grow_over_a_long_undamped_run() {
     let drop = |w: &PhysicsWorld| 4.0 * G * (f64_of(w.bodies[b].position.y) + 2.0);
     let start = drop(&swing);
     for frame in 0..3840 {
-        swing.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        swing.step(Fix128::from_ratio(1, 64)).expect("step");
         let body_kinetic: f64 = 0.5
             * 4.0
             * v3(swing.bodies[b].velocity)
@@ -389,7 +389,7 @@ fn stays_bounded(rope_mass: f64, body_mass: f64) -> Result<(), String> {
     };
     let start = energy(&w);
     for frame in 0..640 {
-        w.try_step(Fix128::from_ratio(1, 64))
+        w.step(Fix128::from_ratio(1, 64))
             .map_err(|e| format!("frame {frame}: {e:?}"))?;
         // A rope pulls and does not push, so it may fold: only its own length is held.
         let along: f64 = particles(&w, 0)
@@ -502,7 +502,7 @@ fn an_offset_anchor_turns_the_body_under_the_rope() {
     w.add_participant(Box::new(RopeParticipant::new(r, anchors).expect("rope")))
         .expect("register");
     for _ in 0..1536 {
-        w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        w.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let x = f64_of(w.bodies[b].position.x);
     assert!(x.abs() < 0.02, "centre of mass at x = {x}");
@@ -546,7 +546,7 @@ fn an_anchor_on_a_missing_body_is_a_fault() {
     }];
     w.add_participant(Box::new(RopeParticipant::new(r, anchors).expect("rope")))
         .expect("register");
-    assert!(w.try_step(Fix128::from_ratio(1, 64)).is_err());
+    assert!(w.step(Fix128::from_ratio(1, 64)).is_err());
     assert_eq!(
         w.fault(),
         Some(WorldFault::Participant {
@@ -581,7 +581,7 @@ fn an_out_of_range_value_is_a_fault_that_changes_nothing() {
     let mut plain = build(false);
     let before = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 64);
-    assert!(w.try_step(dt).is_err(), "the step must report the fault");
+    assert!(w.step(dt).is_err(), "the step must report the fault");
     plain.step(dt);
     assert_eq!(
         w.fault(),
@@ -607,23 +607,23 @@ fn rewind_and_fork_are_bit_identical() {
         let dt = Fix128::from_ratio(1, 64);
         let mut w = swing_scene(backend);
         for _ in 0..64 {
-            w.try_step(dt).expect("step");
+            w.step(dt).expect("step");
         }
         let blob = w.snapshot_world();
         for _ in 0..64 {
-            w.try_step(dt).expect("step");
+            w.step(dt).expect("step");
         }
         let end = w.snapshot_world();
         let mut fork = swing_scene(backend);
         fork.restore_world(&blob).expect("restore");
         assert_eq!(fork.snapshot_world(), blob);
         for _ in 0..64 {
-            fork.try_step(dt).expect("step");
+            fork.step(dt).expect("step");
         }
         assert_eq!(fork.snapshot_world(), end);
         w.restore_world(&blob).expect("rewind");
         for _ in 0..64 {
-            w.try_step(dt).expect("step");
+            w.step(dt).expect("step");
         }
         assert_eq!(w.snapshot_world(), end);
     }
@@ -635,7 +635,7 @@ fn the_particles_are_in_the_state_digest() {
     let dt = Fix128::from_ratio(1, 64);
     let mut a = swing_scene(SolverBackend::Xpbd);
     let before = a.participant_state(0).expect("state");
-    a.try_step(dt).expect("step");
+    a.step(dt).expect("step");
     assert_ne!(a.participant_state(0).expect("state"), before);
     let plain = {
         let mut w = world(G, 8, SolverBackend::Xpbd);
@@ -661,10 +661,10 @@ fn the_rope_reads_the_worlds_gravity() {
     w.add_participant(Box::new(RopeParticipant::new(r, vec![]).expect("rope")))
         .expect("register");
     w.config.gravity = Vec3Fix::ZERO;
-    w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+    w.step(Fix128::from_ratio(1, 64)).expect("step");
     assert!(particles(&w, 0).iter().all(|(p, _)| p.y.is_zero()));
     w.config.gravity = v(0.0, 4.0, 0.0);
-    w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+    w.step(Fix128::from_ratio(1, 64)).expect("step");
     assert!(particles(&w, 0).iter().all(|(p, _)| p.y > Fix128::ZERO));
 }
 
@@ -697,7 +697,7 @@ fn a_tampered_payload_is_refused() {
 fn swing_digest(backend: SolverBackend) -> String {
     let mut w = swing_scene(backend);
     for _ in 0..256 {
-        w.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        w.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let mut bytes = w.snapshot_world();
     bytes.extend(w.participant_state(0).expect("state"));

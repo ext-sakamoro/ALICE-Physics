@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut peak = 0.0_f64;
     for _ in 0..40 {
         world
-            .try_step(Fix128::from_int(4) * dt)
+            .step(Fix128::from_int(4) * dt)
             .map_err(|e| format!("step: {e:?}"))?;
         if let Some(state) = world.participant_state(index) {
             let at = 4 + 8 + 16 + 8 + 8 + 9 * 16;

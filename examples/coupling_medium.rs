@@ -81,7 +81,7 @@ fn run(backend: SolverBackend) {
     println!("  frame   v0 - u        u (medium)    |Σ m v + P - start|");
     let dt = Fix128::from_ratio(1, 64);
     for frame in 1..=240 {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         if frame % 40 == 0 {
             let u = channel(&w, MEDIUM_OBS_VELOCITY);
             let d = total(&w) - start;

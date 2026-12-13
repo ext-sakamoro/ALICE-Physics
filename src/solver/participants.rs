@@ -3,15 +3,15 @@
 //! Like the contract itself, this API is unstable and may change in a minor
 //! release (see the module documentation of [`crate::world_participant`]).
 //!
-//! Where the participants run: in every step loop ([`PhysicsWorld::try_step`]
+//! Where the participants run: in every step loop ([`PhysicsWorld::step`]
 //! for XPBD and TGS, [`PhysicsWorld::step_parallel`],
 //! [`PhysicsWorld::step_with_bridge`]) at the start of each substep, before
 //! the substep body. The width `h` is the one of the substep loop that runs,
 //! so it depends on the path, not only on the backend: `h = dt / substeps`
-//! (a [`Fix128`] division) on [`PhysicsWorld::try_step`] with XPBD, and on
+//! (a [`Fix128`] division) on [`PhysicsWorld::step`] with XPBD, and on
 //! [`PhysicsWorld::step_parallel`] and [`PhysicsWorld::step_with_bridge`]
 //! whatever the backend (both always run the XPBD substep loop); only
-//! [`PhysicsWorld::try_step`] under [`super::SolverBackend::Tgs`] hands the
+//! [`PhysicsWorld::step`] under [`super::SolverBackend::Tgs`] hands the
 //! width the TGS solve itself uses, `dt · from_f32(1 / substeps)` (equal to
 //! `dt / substeps` when `substeps` is a power of two, otherwise it can differ
 //! in the last bits). Step rules are checked against that same width. Per
@@ -304,7 +304,7 @@ impl PhysicsWorld {
     // ── Faults ───────────────────────────────────────────────────────────
 
     /// The first fault recorded, if any. While one is recorded,
-    /// [`Self::try_step`] refuses to run ([`StepError::Faulted`]) and the
+    /// [`Self::step`] refuses to run ([`StepError::Faulted`]) and the
     /// checked observations are undecided. It is part of the snapshot.
     ///
     /// A panic that left a participant call part way through is a fault too:
@@ -551,7 +551,7 @@ impl PhysicsWorld {
     /// The checks at the start of a step: `Ok(true)` to run, `Ok(false)` for
     /// a non-positive `dt` (nothing to do), `Err` to refuse. Changes nothing.
     /// `h` is the substep width the calling path hands its participants
-    /// ([`Self::participant_substep_width`] on [`Self::try_step`],
+    /// ([`Self::participant_substep_width`] on [`Self::step`],
     /// [`Self::divided_substep_width`] on the paths that always run the XPBD
     /// substep loop); the step rules are checked against it.
     pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {
@@ -605,12 +605,12 @@ impl PhysicsWorld {
         Ok(true)
     }
 
-    /// The substep width `h` [`Self::try_step`] hands its participants for a
+    /// The substep width `h` [`Self::step`] hands its participants for a
     /// step of `dt`: `dt / substeps` (a [`Fix128`] division) with XPBD, and
     /// under [`super::SolverBackend::Tgs`] the width the TGS solve itself
     /// uses, `dt · from_f32(1 / substeps)`, which can differ from
     /// `dt / substeps` in the last bits when `substeps` is not a power of
-    /// two. Only [`Self::try_step`] dispatches on the backend; the parallel
+    /// two. Only [`Self::step`] dispatches on the backend; the parallel
     /// path and the bridge use [`Self::divided_substep_width`]. Zero substeps
     /// give `dt / 0`, which every step rule refuses.
     pub(super) fn participant_substep_width(&self, dt: Fix128) -> Fix128 {
@@ -623,7 +623,7 @@ impl PhysicsWorld {
     }
 
     /// `dt / substeps` (a [`Fix128`] division): the width the XPBD substep
-    /// loop hands its participants, on [`Self::try_step`] with XPBD and on
+    /// loop hands its participants, on [`Self::step`] with XPBD and on
     /// the parallel path and the bridge whatever the backend.
     pub(super) fn divided_substep_width(dt: Fix128, substeps: usize) -> Fix128 {
         dt / Fix128::from_int(substeps as i64)

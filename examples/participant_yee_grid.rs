@@ -39,7 +39,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("register: {e:?}"))?;
     let period = Fix128::from_int(6) * step;
     for _ in 0..10 {
-        world.try_step(period).map_err(|e| format!("step: {e:?}"))?;
+        world.step(period).map_err(|e| format!("step: {e:?}"))?;
     }
     if let Some(Observed::Exact(sink)) = world.observe_participant(index) {
         for &(channel, value) in sink.values() {

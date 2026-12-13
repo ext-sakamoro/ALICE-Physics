@@ -3,7 +3,7 @@
 //! C entry point), the world reports a fault, the next step is refused and changes nothing, and a
 //! snapshot taken then carries the fault, so a world restored from it refuses to step too.
 //!
-//! oracle: the documented fault contract of `PhysicsWorld::try_step` (a faulted world returns
+//! oracle: the documented fault contract of `PhysicsWorld::step` (a faulted world returns
 //! `StepError::Faulted` and is not touched), applied to a fault the step could not report by `Err`.
 
 use alice_physics_core::math::{Fix128, Vec3Fix};
@@ -85,8 +85,8 @@ fn after_the_panic(w: &mut PhysicsWorld, step_again: &dyn Fn(&mut PhysicsWorld) 
     assert!(!step_again(w), "a step after the panic is refused");
     assert_eq!(bodies(w), before, "a refused step changes no body");
     assert!(
-        matches!(w.try_step(dt()), Err(StepError::Faulted(_))),
-        "try_step reports the recorded fault"
+        matches!(w.step(dt()), Err(StepError::Faulted(_))),
+        "step reports the recorded fault"
     );
     assert_eq!(bodies(w), before);
 
@@ -99,10 +99,7 @@ fn after_the_panic(w: &mut PhysicsWorld, step_again: &dyn Fn(&mut PhysicsWorld) 
         "the fault is part of the snapshot"
     );
     let before = bodies(&restored);
-    assert!(matches!(
-        restored.try_step(dt()),
-        Err(StepError::Faulted(_))
-    ));
+    assert!(matches!(restored.step(dt()), Err(StepError::Faulted(_))));
     assert_eq!(bodies(&restored), before);
 }
 
@@ -117,7 +114,7 @@ fn a_participant_panic_inside_a_step_leaves_the_world_faulted() {
             caught.is_err(),
             "panic_at {panic_at}: the participant panicked"
         );
-        after_the_panic(&mut w, &|w| w.try_step(dt()).is_ok());
+        after_the_panic(&mut w, &|w| w.step(dt()).is_ok());
         compared += 1;
     }
     assert_eq!(compared, 2);

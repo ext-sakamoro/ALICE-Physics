@@ -130,7 +130,7 @@ fn main() {
     );
 
     for _ in 0..16 {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
     }
     let saved = w.snapshot_world();
     let state = w.participant_state(0).expect("thruster state");
@@ -144,7 +144,7 @@ fn main() {
     );
 
     for _ in 0..32 {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
     }
     // the tank empties at t = 0.5 s: v = F·t/m = 2 · 0.5 = 1
     assert_eq!(fuel_of(&w), Fix128::ZERO);
@@ -160,9 +160,9 @@ fn main() {
     branch.restore_world(&saved).expect("restore");
     for _ in 0..32 {
         #[cfg(feature = "parallel")]
-        branch.try_step_parallel(dt).expect("step");
+        branch.step_parallel(dt).expect("step");
         #[cfg(not(feature = "parallel"))]
-        branch.try_step(dt).expect("step");
+        branch.step(dt).expect("step");
     }
     assert_eq!(branch.bodies[0].position, w.bodies[0].position);
     assert_eq!(branch.fault(), None);

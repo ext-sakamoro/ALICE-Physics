@@ -242,7 +242,7 @@ fn a_single_free_dof_follows_the_closed_form_step_response_through_the_world() {
     let i = register(&mut w, single_dof_solver());
     let (mut worst, mut peak) = (0.0_f64, 0.0_f64);
     for f in 1..=frames {
-        w.try_step(Fix128::from_int(4) * dt()).expect("step");
+        w.step(Fix128::from_int(4) * dt()).expect("step");
         let state = w.participant_state(i).expect("state");
         let got = fields_of(&state).0[9].to_f64();
         let want = u_s * (1.0 - reference[4 * f - 1]);
@@ -276,7 +276,7 @@ fn the_world_path_equals_direct_stepping_bit_for_bit() {
         w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
         let i = register(&mut w, box_solver());
         for _ in 0..3 {
-            w.try_step(Fix128::from_int(8) * dt()).expect("step");
+            w.step(Fix128::from_int(8) * dt()).expect("step");
         }
         let mut direct = box_solver();
         for _ in 0..24 {
@@ -309,7 +309,7 @@ fn a_substep_dt_does_not_divide_is_refused_and_nothing_moves() {
     let i = register(&mut w, box_solver());
     let before = w.snapshot_world();
     let h = dt() + dt().half();
-    match w.try_step(h) {
+    match w.step(h) {
         Err(StepError::Rule {
             index,
             error: RegisterError::StepRuleMismatch { substep, step },
@@ -319,7 +319,7 @@ fn a_substep_dt_does_not_divide_is_refused_and_nothing_moves() {
         other => panic!("expected StepError::Rule, got {other:?}"),
     }
     assert_eq!(w.snapshot_world(), before);
-    w.try_step(Fix128::from_int(2) * dt()).expect("step");
+    w.step(Fix128::from_int(2) * dt()).expect("step");
     assert_eq!(u64_at(&w.participant_state(i).expect("state"), 28), 2);
 }
 
@@ -329,7 +329,7 @@ fn snapshot_branch_and_resume_equals_an_unbroken_run() {
     let mut a = world(2, SolverBackend::Xpbd);
     let ia = register(&mut a, box_solver());
     for _ in 0..3 {
-        a.try_step(h).expect("step");
+        a.step(h).expect("step");
     }
     let snap = a.snapshot_world();
     let mut b = world(2, SolverBackend::Xpbd);
@@ -337,8 +337,8 @@ fn snapshot_branch_and_resume_equals_an_unbroken_run() {
     b.restore_world(&snap).expect("restore");
     assert_eq!(a.participant_state(ia), b.participant_state(ib));
     for _ in 0..3 {
-        a.try_step(h).expect("step");
-        b.try_step(h).expect("step");
+        a.step(h).expect("step");
+        b.step(h).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
 
@@ -352,7 +352,7 @@ fn snapshot_branch_and_resume_equals_an_unbroken_run() {
 fn check_state_refuses_foreign_or_damaged_payloads() {
     let mut w = world(1, SolverBackend::Xpbd);
     let i = register(&mut w, box_solver());
-    w.try_step(Fix128::from_int(3) * dt()).expect("step");
+    w.step(Fix128::from_int(3) * dt()).expect("step");
     let good = w.participant_state(i).expect("state");
     let p = TransientFemParticipant::new(box_solver());
     assert_eq!(p.check_state(&good), Ok(()));

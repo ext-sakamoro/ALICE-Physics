@@ -198,9 +198,9 @@ fn run(parallel: bool) {
             for (v, w) in &mut worlds {
                 if parallel {
                     #[cfg(feature = "parallel")]
-                    w.try_step_parallel(dt).expect("step");
+                    w.step_parallel(dt).expect("step");
                 } else {
-                    w.try_step(dt).expect("step");
+                    w.step(dt).expect("step");
                 }
                 assert_eq!(
                     w.serialize_state(),

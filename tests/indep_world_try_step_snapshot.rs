@@ -191,9 +191,9 @@ enum Path {
 
 fn advance(w: &mut PhysicsWorld, path: Path) {
     match path {
-        Path::Step => w.try_step(dt()).expect("step"),
+        Path::Step => w.step(dt()).expect("step"),
         #[cfg(feature = "parallel")]
-        Path::Parallel => w.try_step_parallel(dt()).expect("step"),
+        Path::Parallel => w.step_parallel(dt()).expect("step"),
     }
 }
 
