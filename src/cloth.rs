@@ -4278,6 +4278,58 @@ impl Cloth {
         events
     }
 
+    /// Every pair of edges with no shared vertex whose boxes over the frame `from → positions`
+    /// overlap: an edge's box is the per-axis min/max of its four points (start and end poses
+    /// of both endpoints). A superset of the pairs that meet, by the argument of
+    /// [`Self::vertex_face_candidates`]: at a meeting instant each point lies on its own
+    /// start-end segment, so in its edge's box. The only exclusion is a shared vertex (an
+    /// adjacent pair meets at that vertex by construction); pinning is not looked at, so a pair
+    /// of pinned edges moved through each other by pin writes is a candidate. The repair's
+    /// broad phase is not used: it leaves out pairs that cannot be corrected, which is a
+    /// choice of the repair, not of the count. Sweep and prune on x; pairs as `[i0, i1, j0,
+    /// j1]` with `[i0, i1] < [j0, j1]`, sorted.
+    fn counter_edge_pair_candidates(&self, from: &[Vec3Fix], n: usize) -> Vec<[usize; 4]> {
+        let edges: Vec<([usize; 2], (Vec3Fix, Vec3Fix))> = self
+            .mesh_edges()
+            .iter()
+            .map(|&[a, b]| [a as usize, b as usize])
+            .filter(|&[a, b]| a < n && b < n)
+            .map(|[a, b]| {
+                let ab = [a.min(b), a.max(b)];
+                let pts = [from[a], from[b], self.positions[a], self.positions[b]];
+                (ab, padded_bounds(&pts, Fix128::ZERO))
+            })
+            .collect();
+        let mut order: Vec<(Fix128, usize)> = edges
+            .iter()
+            .enumerate()
+            .map(|(k, e)| (e.1 .0.x, k))
+            .collect();
+        order.sort_unstable();
+        let mut live: Vec<usize> = Vec::new();
+        let mut out = Vec::new();
+        for (x, k) in order {
+            live.retain(|&q| edges[q].1 .1.x >= x);
+            let ([a0, a1], bk) = edges[k];
+            for &q in &live {
+                let ([b0, b1], bq) = edges[q];
+                if a0 == b0 || a0 == b1 || a1 == b0 || a1 == b1 || boxes_disjoint(bk, bq) {
+                    continue;
+                }
+                let (lo, hi) = if [a0, a1] <= [b0, b1] {
+                    ([a0, a1], [b0, b1])
+                } else {
+                    ([b0, b1], [a0, a1])
+                };
+                out.push([lo[0], lo[1], hi[0], hi[1]]);
+            }
+            live.push(k);
+        }
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Every (triangle, vertex) pair whose boxes over the frame `from → positions` overlap:
     /// the vertex's box is the per-axis min/max of its two poses, the triangle's the
     /// per-axis min/max of its six (start and end poses of its three vertices). A superset
@@ -4354,9 +4406,10 @@ impl Cloth {
     /// - [`EventKind::EdgeEdge`] `[p, q, r, s]`: a non-adjacent edge pair that shares a point
     ///   an odd number of times in `(0, 1]` (`edge_meet::edge_pair_meet`, exact).
     ///
-    /// Vertex-triangle pairs come from [`Self::vertex_face_candidates`], edge pairs from every
-    /// pair whose swept boxes meet; no continuous-test hit and no predicate of the repair
-    /// selects or decides a pair. Pairs coplanar for the whole frame, and pairs past the
+    /// Vertex-triangle pairs come from [`Self::vertex_face_candidates`], edge pairs from
+    /// [`Self::counter_edge_pair_candidates`] (every non-adjacent pair whose swept boxes meet,
+    /// pinned or not); no continuous-test hit, no predicate of the repair and no part of its
+    /// broad phase selects or decides a pair. Pairs coplanar for the whole frame, and pairs past the
     /// exact test's width bound, are counted apart.
     ///
     /// With `events`, the events are also written there (vertex-face first, then edge pairs
@@ -4406,9 +4459,7 @@ impl Cloth {
                 Err(edge_meet::EdgeMeetError::WidthExceeded) => undecided += 1,
             }
         }
-        let thickness = self.config.self_collision_distance;
-        for [i0, i1, j0, j1] in self.collect_swept_edge_edge_candidates(from, thickness) {
-            let (i0, i1, j0, j1) = (i0 as usize, i1 as usize, j0 as usize, j1 as usize);
+        for [i0, i1, j0, j1] in self.counter_edge_pair_candidates(from, n) {
             match edge_meet::edge_pair_meet(
                 (from[i0], self.positions[i0]),
                 (from[i1], self.positions[i1]),
@@ -12481,23 +12532,29 @@ mod crossing_grid_tests {
     /// The crossings counter decides with its own predicates: no function on its path calls
     /// the repair's tests (`segment_pierces_triangle`, `edge_pair_frame_contact`), the
     /// continuous test (`ccd::`) or the old end-pose chord test (`chord_crosses_triangle`), in
-    /// either half. The path is the counter's functions in
+    /// either half, nor selects its pairs with the repair's broad phase
+    /// (`collect_swept_edge_edge_candidates`, `for_each_movable_edge_pair`) or a pinned test
+    /// (`all_pinned`). The path is the counter's functions in
     /// this file (the state half's static scan included) plus the whole exact edge test
     /// (`cloth_edge_meet.rs` above its tests: the edge-pair and the vertex-face tests), read from the source with comments removed; a
     /// function that is not found, or nothing scanned, fails.
     #[test]
     fn the_crossings_counter_path_calls_no_repair_or_continuous_test_predicate() {
-        const FORBIDDEN: [&str; 4] = [
+        const FORBIDDEN: [&str; 7] = [
             "segment_pierces_triangle",
             "edge_pair_frame_contact",
             "ccd::",
             "chord_crosses_triangle",
+            "collect_swept_edge_edge_candidates",
+            "for_each_movable_edge_pair",
+            "all_pinned",
         ];
-        const PATH: [&str; 9] = [
+        const PATH: [&str; 10] = [
             "fn self_contact_crossing_counts(",
             "fn remaining_self_contact_crossings(",
             "fn self_contact_frame_scan(",
             "fn vertex_face_candidates(",
+            "fn counter_edge_pair_candidates(",
             "fn orient3d_sign(",
             "fn static_self_keys(",
             "fn tri_pair_key(",
