@@ -183,13 +183,20 @@ fn rays(n: usize) -> Vec<([f64; 3], [f64; 3])> {
     let mut s = 0x5eed_u64;
     (0..n)
         .map(|_| {
-            let (u, v) = (lcg(&mut s), lcg(&mut s));
-            let (th, ph) = (2.0 * std::f64::consts::PI * u, (2.0 * v - 1.0).acos());
-            let o = [
-                7.0 * ph.sin() * th.cos(),
-                7.0 * ph.sin() * th.sin(),
-                7.0 * ph.cos(),
-            ];
+            // a direction uniform on the sphere without trig: a point of the unit ball
+            // (rejection from the cube), scaled out to radius 7
+            let o = loop {
+                let w = [
+                    2.0 * lcg(&mut s) - 1.0,
+                    2.0 * lcg(&mut s) - 1.0,
+                    2.0 * lcg(&mut s) - 1.0,
+                ];
+                let r2 = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+                if (0.01..=1.0).contains(&r2) {
+                    let r = r2.sqrt();
+                    break [7.0 * w[0] / r, 7.0 * w[1] / r, 7.0 * w[2] / r];
+                }
+            };
             let p = [
                 4.0 * (2.0 * lcg(&mut s) - 1.0),
                 4.0 * (2.0 * lcg(&mut s) - 1.0),
@@ -339,25 +346,42 @@ fn the_same_field_without_walls_is_stepped_over() {
     assert!(t.stepped_over >= 1, "{t:?}");
 }
 
-/// The wall-limited steps count against `max_iterations`: a field that stands at the
-/// tolerance in every empty cell makes each distance step exactly `tolerance` long, so
-/// a budget of distance steps alone runs out on a long ray, and one that adds a step per
-/// wall the ray can cross (`3 · length + 3` for unit cells) reaches the piece.
+/// The wall-limited steps count against `max_iterations`.
+///
+/// Derivation (from the march loop, before any run): the field is `TOL` in every empty
+/// cell, so a distance step is exactly `TOL` long (`TOL < tolerance` is false, no hit),
+/// and the limit is `(floor(x) + 1 − x) + PAST` for the +x ray. `TOL = 0.4` does not
+/// divide the unit cell, so the limit cuts one step short in every cell:
+/// - cell 0, from x = 0.5: limit 0.501 > 0.4 → step 0.4 to 0.9; limit 0.101 < 0.4 →
+///   step to 1.001. 2 steps.
+/// - cell k (1 ≤ k < K), from k + 0.001: limit 1.0 → step 0.4 to k + 0.401; limit
+///   0.6 → step 0.4 to k + 0.801; limit 0.2 < 0.4 → step to k + 1.001. 3 steps.
+/// - cell K holds a sphere of radius 0.25 at K + 0.5: at K + 0.001 the field is
+///   0.499 − 0.25 = 0.249 < `TOL`, so that iteration returns the hit at
+///   t = K + 0.001 − 0.5.
+///   Iterations: 2 + 3 (K − 1) steps + 1 hit = 3K. With K = 10: 30, hit at t = 9.501.
+/// - without the wall limit (the per-wall step dropped) the ray steps 0.4 from 0.5 and
+///   first reaches cell K at 0.5 + 0.4 · ceil((K − 0.5)/0.4) = 10.1 (24 steps, field
+///   0.15 < `TOL`): 25 iterations, so a budget of 29 would reach the piece.
+/// The f32 rounding of the positions (spacing < 1e-6 below 16) is far below the margins
+/// (PAST = 1e-3; every limit met, 0.101 / 0.2 / 0.501 / 0.6 / 1.0, is ≥ 0.1 from 0.4).
 #[test]
 fn the_budget_counts_a_step_per_wall_crossed() {
     struct Flat;
-    const TOL: f32 = 1.0 / 64.0;
+    const TOL: f32 = 0.4;
+    const K: i32 = 10;
     impl SdfField for Flat {
         fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
-            // a sphere of radius 0.25 in the cell at x = 60, `TOL` everywhere else
-            if x.floor() as i32 == 60 && y.floor() as i32 == 0 && z.floor() as i32 == 0 {
-                ((x - 60.5).powi(2) + (y - 0.5).powi(2) + (z - 0.5).powi(2)).sqrt() - 0.25
+            // a sphere of radius 0.25 in the cell at x = K, `TOL` everywhere else
+            if x.floor() as i32 == K && y.floor() as i32 == 0 && z.floor() as i32 == 0 {
+                let (a, b, c) = (x - (K as f32 + 0.5), y - 0.5, z - 0.5);
+                (a * a + b * b + c * c).sqrt() - 0.25
             } else {
                 TOL
             }
         }
         fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
-            (1.0, 0.0, 0.0)
+            (-1.0, 0.0, 0.0)
         }
         fn step_limit(&self, x: f32, _y: f32, _z: f32, dx: f32, _dy: f32, _dz: f32) -> f32 {
             (x.floor() + 1.0 - x) / dx + PAST / dx
@@ -367,7 +391,6 @@ fn the_budget_counts_a_step_per_wall_crossed() {
         }
     }
     let col = SdfCollider::new_static(Box::new(Flat), Vec3Fix::ZERO, QuatFix::IDENTITY);
-    let len = 64.0_f32;
     let run = |budget: usize| {
         let config = SdfCcdConfig {
             max_iterations: budget,
@@ -378,20 +401,20 @@ fn the_budget_counts_a_step_per_wall_crossed() {
         ray_march_sdf(
             Vec3Fix::from_f32(0.5, 0.5, 0.5),
             Vec3Fix::from_f32(1.0, 0.0, 0.0),
-            Fix128::from_f32(len),
+            Fix128::from_f32(20.0),
             &col,
             &config,
         )
     };
-    let distance_steps = (len / TOL).ceil() as usize + 1;
-    let crossings = (3.0 * len).ceil() as usize + 3;
+    let needed = 3 * K as usize;
     assert!(
-        run(distance_steps).is_none(),
-        "the budget of distance steps alone reached the piece"
+        run(needed - 1).is_none(),
+        "{} iterations reached the piece: the wall-limited steps were not counted",
+        needed - 1
     );
-    let hit = run(distance_steps + crossings).expect("the derived budget reaches the piece");
+    let hit = run(needed).expect("3K iterations reach the piece");
     assert!(
-        (hit.t.to_f64() - 60.25).abs() < 0.05,
+        (hit.t.to_f64() - (f64::from(K) - 0.499)).abs() < 1e-4,
         "hit at {}",
         hit.t.to_f64()
     );
@@ -399,15 +422,30 @@ fn the_budget_counts_a_step_per_wall_crossed() {
 
 /// A field that breaks the contract (a sphere closer to the wall than the step passes
 /// it) may be missed: pinned as an expected miss, so the contract stays visible.
+///
+/// Derivation (before any run): cell 0 reads 0.75, so from x = 0.5 the limit
+/// (1 − 0.5) + PAST = 0.501 < 0.75 is taken: the crossing step is the limited one and
+/// ends at 1.001, past the sphere's far side 1 + 3R = 1.0006. There the field is
+/// (1.001 − 1.0004) − R = 4e-4 > tolerance and grows as the ray moves away (each step
+/// doubles the gap; cell 2 and on read 0.5), so the ray leaves through t = 4 without a
+/// hit (about 20 iterations of the default 64). A march that sees the piece (a limit
+/// that stops on the wall instead of `PAST` beyond it: 1.0 → field 2e-4 → step to
+/// 1.0002 → field 0 < tolerance) returns a hit and turns this red.
 #[test]
 fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
     struct Close;
     const R: f32 = 2e-4;
+    /// How far this field's limit goes past the wall (the march's `PAST`).
+    const CLOSE_PAST: f32 = PAST;
     impl SdfField for Close {
         fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
-            if x.floor() as i32 == 1 {
+            let cell = x.floor() as i32;
+            if cell == 1 {
                 // a sphere just past the wall x = 1, nearer to it than `PAST`
-                ((x - (1.0 + 2.0 * R)).powi(2) + (y - 0.5).powi(2) + (z - 0.5).powi(2)).sqrt() - R
+                let (a, b, c) = (x - (1.0 + 2.0 * R), y - 0.5, z - 0.5);
+                (a * a + b * b + c * c).sqrt() - R
+            } else if cell == 0 {
+                0.75
             } else {
                 0.5
             }
@@ -416,7 +454,7 @@ fn a_piece_closer_to_the_wall_than_past_may_be_missed() {
             (-1.0, 0.0, 0.0)
         }
         fn step_limit(&self, x: f32, _y: f32, _z: f32, dx: f32, _dy: f32, _dz: f32) -> f32 {
-            (x.floor() + 1.0 - x) / dx + PAST / dx
+            (x.floor() + 1.0 - x) / dx + CLOSE_PAST / dx
         }
         fn wall_clearance(&self) -> f32 {
             R
