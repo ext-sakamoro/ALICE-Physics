@@ -12475,3 +12475,124 @@ mod settle_tests {
         assert_eq!(c.self_contact_stats().settle_writes, 0);
     }
 }
+
+#[cfg(all(test, feature = "std"))]
+mod pin_velocity_tests {
+    use super::*;
+    use crate::touch::{Hand, Touch};
+
+    fn sheet() -> Cloth {
+        let mut c = Cloth::new_grid(
+            Vec3Fix::ZERO,
+            Fix128::ONE,
+            Fix128::ONE,
+            3,
+            3,
+            Fix128::from_ratio(1, 100),
+        );
+        c.config.gravity = Vec3Fix::ZERO;
+        c.set_rest_tether(Fix128::ONE, Fix128::ZERO);
+        c
+    }
+
+    fn dt() -> Fix128 {
+        Fix128::from_ratio(1, 60)
+    }
+
+    fn d() -> Vec3Fix {
+        Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 50), Fix128::ZERO)
+    }
+
+    fn v() -> Vec3Fix {
+        Vec3Fix::new(Fix128::from_ratio(3, 10), Fix128::ZERO, Fix128::ZERO)
+    }
+
+    /// The sweep moves positions only; the velocity of a pinned particle is the writer's
+    /// (the step never updates a pinned particle's velocity, as on main). Written 0 by the
+    /// sheet, moved in one frame and held still for 4: 0 after every step and at release.
+    #[test]
+    fn a_pin_moved_then_held_still_keeps_the_writers_zero_velocity() {
+        let mut c = sheet();
+        c.pin(0);
+        c.positions[0] = c.positions[0] + d();
+        c.step(dt());
+        assert_eq!(c.velocities[0], Vec3Fix::ZERO, "the moving frame");
+        for k in 1..=4 {
+            c.step(dt());
+            assert_eq!(c.velocities[0], Vec3Fix::ZERO, "still frame {k}");
+        }
+        c.unpin(0);
+        assert_eq!(c.velocities[0], Vec3Fix::ZERO, "at release");
+    }
+
+    /// A velocity the writer set on a pinned particle is kept through a step whether or not
+    /// the particle is moved in that frame (the path's own velocity is never left behind).
+    #[test]
+    fn a_velocity_written_on_a_pin_is_kept_through_a_swept_step() {
+        let mut c = sheet();
+        c.pin(0);
+        c.velocities[0] = v();
+        c.positions[0] = c.positions[0] + d();
+        c.step(dt());
+        assert_eq!(c.velocities[0], v(), "moved frame");
+        c.step(dt());
+        assert_eq!(c.velocities[0], v(), "still frame");
+    }
+
+    /// A free particle written twice and then pinned before the step is swept from where the
+    /// last step ended to where it was written (it ends there), and keeps the velocity it had.
+    #[test]
+    fn a_particle_moved_then_pinned_in_one_frame_ends_at_the_write_with_its_velocity() {
+        let mut c = sheet();
+        c.step(dt());
+        let (at, vel) = (c.positions[4] + d() + d(), c.velocities[4]);
+        c.positions[4] = c.positions[4] + d();
+        c.positions[4] = c.positions[4] + d();
+        c.pin(4);
+        c.step(dt());
+        assert_eq!(c.positions[4], at);
+        assert_eq!(c.velocities[4], vel);
+    }
+
+    /// Release twins through the hand (the drag writes the point and sets its velocity to 0,
+    /// src/touch.rs). (i) drag, one still frame, release: 0. (ii) drag in the last frame
+    /// before the release (the point is still pinned when that frame is stepped): 0, the
+    /// drag's value; main gives 0 for both (the pinned velocity is never updated there).
+    #[test]
+    fn a_dragged_point_is_released_with_the_drags_zero_velocity() {
+        let at = |x: i64, y: i64| {
+            Vec3Fix::new(
+                Fix128::from_ratio(x, 10),
+                Fix128::from_ratio(y, 10),
+                Fix128::ZERO,
+            )
+        };
+        // (i)
+        let mut bodies = vec![sheet()];
+        let mut hand = Hand::new(Fix128::from_ratio(1, 2));
+        assert!(hand.apply(&mut bodies, &Touch::grab(0, at(1, 0))));
+        hand.apply(&mut bodies, &Touch::drag(at(0, 2)));
+        bodies[0].step(dt());
+        bodies[0].step(dt());
+        hand.apply(&mut bodies, &Touch::Release);
+        assert_eq!(
+            bodies[0].velocities[0],
+            Vec3Fix::ZERO,
+            "(i) held one still frame"
+        );
+        // (ii)
+        let mut bodies = vec![sheet()];
+        let mut hand = Hand::new(Fix128::from_ratio(1, 2));
+        assert!(hand.apply(&mut bodies, &Touch::grab(0, at(1, 0))));
+        hand.apply(&mut bodies, &Touch::drag(at(0, 1)));
+        bodies[0].step(dt());
+        hand.apply(&mut bodies, &Touch::drag(at(0, 2)));
+        bodies[0].step(dt());
+        hand.apply(&mut bodies, &Touch::Release);
+        assert_eq!(
+            bodies[0].velocities[0],
+            Vec3Fix::ZERO,
+            "(ii) moved in the last frame"
+        );
+    }
+}
