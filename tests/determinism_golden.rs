@@ -940,11 +940,13 @@ fn determinism_fluid_pbf() {
         Vec3Fix::new(-n(6) - pad, -pad, -n(6) - pad),
         Vec3Fix::new(n(13) + pad, n(4) + pad, n(13) + pad),
     )
+    .expect("the field has no walls")
     .with_sdf_body(
         cube,
         Vec3Fix::new(c0 - pad, -pad, c0 - pad),
         Vec3Fix::new(c1 + pad, n(2) + pad, c1 + pad),
-    );
+    )
+    .expect("the field has no walls");
     for _ in 0..30 {
         on_floor.step(dt);
     }

@@ -61,6 +61,7 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 #[track_caller]
@@ -124,6 +125,7 @@ fn an_sdf_on_an_excluded_body_is_not_seen() {
             fx(100.0),
             &filter
         )
+        .expect("no SDF collider in this world has walls")
         .is_none());
     // oracle: without the filter the unit sphere field is hit near t = 8.5
     // (field tolerance 1e-3).
@@ -135,6 +137,7 @@ fn an_sdf_on_an_excluded_body_is_not_seen() {
             fx(100.0),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert!((h.t.to_f64() - 8.5).abs() < 2e-3, "t = {}", h.t.to_f64());
 }
@@ -174,7 +177,8 @@ fn ctrl(p: [f64; 3], config: CharacterConfig) -> CharacterController {
 
 fn settled(w: &PhysicsWorld, p: [f64; 3], config: CharacterConfig) -> CharacterController {
     let mut c = ctrl(p, config);
-    w.move_character(&mut c, Vec3Fix::ZERO);
+    w.move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert!(c.grounded, "the scene's floor holds the controller");
     c
 }
@@ -190,7 +194,9 @@ fn a_capsule_shorter_than_its_diameter_is_a_sphere() {
     // oracle: height 0.2 < 2r is a sphere of radius r: falling onto y = 0 it
     // stops with its centre at r + s = 0.31.
     let mut c = ctrl([0.0, 2.0, 0.0], config);
-    let res = w.move_character(&mut c, v3(0.0, -5.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, -5.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, R + SKIN, 0.0], EXACT);
 }
 
@@ -204,7 +210,9 @@ fn the_sweep_looks_a_skin_width_past_the_move() {
     // oracle: a move of 1 sweeps 1 + s = 1.01 and sees the wall at 1.005: it stops
     // a skin width short, x = 1.005 − 0.01 = 0.995 (not 1, which would leave a gap
     // 0.005 below the skin width).
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.995, STAND, 0.0], MOVE_TOL);
 }
 
@@ -220,7 +228,9 @@ fn the_ground_probe_reaches_a_skin_width_below() {
     // exactly (t = s): grounded.
     let y = config.height.half() + config.skin_width;
     let mut c = CharacterController::new(Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO), config);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert!(res.grounded);
 }
 
@@ -239,7 +249,9 @@ fn a_slope_at_exactly_the_limit_is_walkable() {
     // with normal n, n·Y = cos a: at most the limit, walkable, grounded.
     let y = fx(0.6) + fx(R + SKIN) / cos;
     let mut c = CharacterController::new(Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO), config);
-    let res = w.move_character(&mut c, Vec3Fix::ZERO);
+    let res = w
+        .move_character(&mut c, Vec3Fix::ZERO)
+        .expect("no SDF collider in this world has walls");
     assert!(res.grounded);
 }
 
@@ -252,7 +264,9 @@ fn an_airborne_controller_does_not_step_up() {
     // oracle: a fresh controller is not grounded, so no step is tried: the capsule
     // stops at the block's top edge and stays at the standing height.
     let mut c = ctrl([0.0, STAND, 0.0], CharacterConfig::default());
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert!(
         (res.position.y.to_f64() - STAND).abs() < MOVE_TOL,
         "{:?}",
@@ -262,7 +276,9 @@ fn an_airborne_controller_does_not_step_up() {
     // oracle: grounded first, the same move steps onto the block: centre at
     // x = 2 on the top y = 0.2, y = 0.2 + h/2 + s.
     let mut c = settled(&w, [0.0, STAND, 0.0], CharacterConfig::default());
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0, 0.2 + STAND, 0.0], MOVE_TOL);
 }
 
@@ -281,7 +297,9 @@ fn a_step_that_gains_no_more_than_a_skin_width_is_not_taken() {
     // oracle: the plain move stops at the sliver face, x = 1 − r − s = 0.69; the
     // raised move only reaches the wall, x = 1.005 − r − s = 0.695, 0.005 < s
     // further: not taken.
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0 - R - SKIN, STAND, 0.0], MOVE_TOL);
 }
 
@@ -297,7 +315,9 @@ fn a_step_down_lands_up_to_two_skin_widths_below_the_rise() {
     // oracle: raised by 0.3 the capsule clears the bump and moves to x = 2; the
     // drop to the right floor is 0.3 + s + 0.005 ≤ 0.3 + 2s, so it lands a skin
     // width above y = −0.005: centre y = −0.005 + h/2 + s = 0.905.
-    let res = w.move_character(&mut c, v3(2.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(2.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0, STAND - 0.005, 0.0], MOVE_TOL);
 }
 
@@ -314,11 +334,14 @@ fn the_controller_velocity_is_the_requested_displacement() {
         }
     ));
     let mut c = ctrl([0.0, STAND, 0.0], CharacterConfig::default());
-    w.move_character_with_filter(&mut c, Vec3Fix::ZERO, &RayFilter::default());
+    w.move_character_with_filter(&mut c, Vec3Fix::ZERO, &RayFilter::default())
+        .expect("no SDF collider in this world has walls");
     assert_eq!(c.platform_velocity, v3(2.0, 0.0, 0.0));
     // oracle: the move carries the platform velocity, but the controller's
     // velocity is the requested displacement alone (as `move_and_slide`).
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_eq!(res.velocity, v3(1.0, 0.0, 0.0));
     assert_eq!(c.velocity, v3(1.0, 0.0, 0.0));
 }
@@ -423,6 +446,7 @@ fn a_sphere_touching_the_inside_of_a_torus_crosses_the_hole() {
             fx(10.0),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert_eq!(h.target, RayTarget::Body(b));
     assert!((h.t.to_f64() - 2.5).abs() < 1e-8, "t = {}", h.t.to_f64());
@@ -491,4 +515,5 @@ fn sdf_casts_keep_the_touching_and_stepping_rules() {
 #[cfg(feature = "std")]
 fn sphere_cast_at(w: &PhysicsWorld, c: [f64; 3], d: [f64; 3], max: f64) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(0.5), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }

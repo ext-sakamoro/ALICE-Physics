@@ -72,6 +72,7 @@ fn far_ray_queries_with_irrational_depths_keep_their_bits_across_each_scale_step
                 assert_eq!(body, 0, "{tag}");
                 let hit = w
                     .cast_ray(Vec3Fix::ZERO, dir, Fix128::from_int(2 * l), &filter)
+                    .expect("no SDF collider in this world has walls")
                     .unwrap_or_else(|| panic!("cast_ray missed: {tag}"));
                 assert_eq!(hit.body, Some(0), "{tag}");
                 for (what, t) in [("raycast", t), ("cast_ray", hit.t)] {

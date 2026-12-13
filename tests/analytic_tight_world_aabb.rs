@@ -879,6 +879,7 @@ fn the_ray_caster_misses_no_body_a_ray_meets() {
         let candidates = caster.candidates(v3(o), v3(dir), fx(reach));
         let hits: Vec<usize> = caster
             .all(v3(o), v3(dir), fx(reach))
+            .expect("no SDF collider in this world has walls")
             .iter()
             .filter_map(|h| match h.target {
                 RayTarget::Body(i) => Some(i),

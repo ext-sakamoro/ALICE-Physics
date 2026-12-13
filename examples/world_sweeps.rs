@@ -133,6 +133,6 @@ fn sdf_character() {
 }
 
 fn main() {
-    time_of_impact();
+    time_of_impact().expect("no SDF collider in this world has walls");
     sdf_character();
 }

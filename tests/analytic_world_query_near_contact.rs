@@ -48,14 +48,17 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_s(w: &PhysicsWorld, c: [f64; 3], r: f64) -> Vec<RayTarget> {
     w.overlap_sphere(p3(c), fx(r), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_b(w: &PhysicsWorld, lo: [f64; 3], hi: [f64; 3]) -> Vec<RayTarget> {
     w.overlap_aabb(&AABB::new(p3(lo), p3(hi)), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 #[track_caller]

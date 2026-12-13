@@ -55,6 +55,7 @@ fn sphere_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn capsule_cast(
@@ -66,6 +67,7 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 #[track_caller]
@@ -305,11 +307,15 @@ fn exactly_touching_a_box_top_walks_and_jumps() {
     let y = Fix128::ONE + config.height.half();
     let start = Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO);
     let mut c = CharacterController::new(start, config);
-    let res = w.move_character(&mut c, v3(1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, 1.9, 0.0], MOVE_TOL);
     assert!(res.grounded, "standing on the top");
     let mut c = CharacterController::new(start, config);
-    let res = w.move_character(&mut c, v3(0.0, 1.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, 1.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [0.0, 2.9, 0.0], MOVE_TOL);
 }
 
@@ -325,10 +331,14 @@ fn a_zero_skin_width_slides_along_a_wall() {
     // oracle: D = (3, 0, 1) meets the face x = 2 when the centre is at x = 1.7
     // (z = 1.7/3); the rest (1.3, 0, 1 − 1.7/3) projected on the face keeps its z:
     // the capsule, touching the wall, slides on to z = 1.
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R, 1.0, 1.0], MOVE_TOL);
     // oracle: a move along the wall from touching it: the whole move.
-    let res = w.move_character(&mut c, v3(0.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(0.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [2.0 - R, 1.0, 2.0], MOVE_TOL);
 }
 
@@ -381,7 +391,9 @@ fn resting_on_a_floor_of_many_pieces_crosses_their_shared_edges() {
     };
     let y = config.height.half();
     let mut c = CharacterController::new(Vec3Fix::new(fx(-2.0), y, fx(1.0)), config);
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [1.0, 0.9, 1.0], MOVE_TOL);
     assert!(res.grounded);
 }

@@ -279,10 +279,13 @@ impl Scene {
         let f = RayFilter::default();
         let (r, max_t) = (fx(c.r), fx(c.max_t));
         let h = if c.fixed[0] == c.fixed[1] {
-            self.world.cast_sphere(c.fixed[0], r, c.fixed[2], max_t, &f)
+            self.world
+                .cast_sphere(c.fixed[0], r, c.fixed[2], max_t, &f)
+                .expect("no SDF collider in this world has walls")
         } else {
             self.world
                 .cast_capsule(c.fixed[0], c.fixed[1], r, c.fixed[2], max_t, &f)
+                .expect("no SDF collider in this world has walls")
         };
         h.map(|h| h.t.to_f64())
     }

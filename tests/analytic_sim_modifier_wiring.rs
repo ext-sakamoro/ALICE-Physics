@@ -53,13 +53,13 @@ fn ground() -> ClosureSdf {
 
 #[test]
 fn modifier_count_starts_at_zero_on_a_fresh_chain() {
-    let modified = ModifiedSdf::new(Box::new(ground()));
+    let modified = ModifiedSdf::new(Box::new(ground())).expect("the field has no walls");
     assert_eq!(modified.modifier_count(), 0);
 }
 
 #[test]
 fn modifier_count_increments_by_one_per_add_modifier_call() {
-    let mut modified = ModifiedSdf::new(Box::new(ground()));
+    let mut modified = ModifiedSdf::new(Box::new(ground())).expect("the field has no walls");
     assert_eq!(modified.modifier_count(), 0);
 
     modified.add_modifier(Box::new(OffsetModifier { amount: 0.1 }));
@@ -75,6 +75,7 @@ fn modifier_count_increments_by_one_per_add_modifier_call() {
 #[test]
 fn modifier_count_increments_by_one_per_with_modifier_call() {
     let modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 0.1 }))
         .with_modifier(Box::new(OffsetModifier { amount: 0.2 }))
         .with_modifier(Box::new(OffsetModifier { amount: 0.3 }));
@@ -86,6 +87,7 @@ fn with_modifier_and_add_modifier_compose_on_the_same_chain() {
     // with_modifier (consuming builder) followed by add_modifier (&mut)
     // on the result must keep accumulating the same Vec, not reset it.
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 0.1 }))
         .with_modifier(Box::new(OffsetModifier { amount: 0.2 }));
     assert_eq!(modified.modifier_count(), 2);
@@ -107,13 +109,14 @@ fn with_modifier_and_add_modifier_compose_on_the_same_chain() {
 
 #[test]
 fn modifier_mut_is_none_on_an_empty_chain() {
-    let mut modified = ModifiedSdf::new(Box::new(ground()));
+    let mut modified = ModifiedSdf::new(Box::new(ground())).expect("the field has no walls");
     assert!(modified.modifier_mut(0).is_none());
 }
 
 #[test]
 fn modifier_mut_is_none_for_every_index_at_or_past_the_count() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 1.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 2.0 }));
     assert_eq!(modified.modifier_count(), 2);
@@ -129,6 +132,7 @@ fn modifier_mut_is_none_for_every_index_at_or_past_the_count() {
 #[test]
 fn modifier_mut_returns_the_modifier_at_that_index_in_push_order() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 1.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 2.0 }));
 
@@ -157,6 +161,7 @@ fn modifier_mut_returned_reference_mutates_the_chain_in_place() {
     // call (not just the next one), verified here by reading back through
     // ModifiedSdf::distance three times in a row.
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 0.0 }));
 
     for step in 1..=3 {
@@ -181,6 +186,7 @@ fn modifier_mut_returned_reference_mutates_the_chain_in_place() {
 #[test]
 fn clear_modifiers_resets_count_to_zero() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 1.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 2.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 3.0 }));
@@ -192,7 +198,7 @@ fn clear_modifiers_resets_count_to_zero() {
 
 #[test]
 fn clear_modifiers_on_an_already_empty_chain_is_a_no_op() {
-    let mut modified = ModifiedSdf::new(Box::new(ground()));
+    let mut modified = ModifiedSdf::new(Box::new(ground())).expect("the field has no walls");
     assert_eq!(modified.modifier_count(), 0);
     modified.clear_modifiers();
     assert_eq!(modified.modifier_count(), 0);
@@ -203,6 +209,7 @@ fn clear_modifiers_on_an_already_empty_chain_is_a_no_op() {
 #[test]
 fn clear_modifiers_restores_the_untouched_original_field() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 0.4 }))
         .with_modifier(Box::new(OffsetModifier { amount: 0.6 }));
     let with_mods = modified.distance(0.0, 3.0, 0.0);
@@ -225,6 +232,7 @@ fn clear_modifiers_restores_the_untouched_original_field() {
 #[test]
 fn clear_modifiers_makes_every_index_return_none_from_modifier_mut() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 1.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 2.0 }));
     assert!(modified.modifier_mut(0).is_some());
@@ -239,6 +247,7 @@ fn clear_modifiers_makes_every_index_return_none_from_modifier_mut() {
 #[test]
 fn chain_is_reusable_after_clear_modifiers() {
     let mut modified = ModifiedSdf::new(Box::new(ground()))
+        .expect("the field has no walls")
         .with_modifier(Box::new(OffsetModifier { amount: 1.0 }))
         .with_modifier(Box::new(OffsetModifier { amount: 2.0 }));
     assert_eq!(modified.modifier_count(), 2);

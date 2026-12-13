@@ -49,10 +49,12 @@ fn world() -> PhysicsWorld {
 
 fn overlap_s(w: &PhysicsWorld, c: [f64; 3], r: f64) -> Vec<RayTarget> {
     w.overlap_sphere(p3(c), fx(r), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_b(w: &PhysicsWorld, lo: [f64; 3], hi: [f64; 3]) -> Vec<RayTarget> {
     w.overlap_aabb(&AABB::new(p3(lo), p3(hi)), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn shaped(w: &mut PhysicsWorld, shape: Shape, pos: Vec3Fix) -> usize {
@@ -219,6 +221,7 @@ fn huge_direction_components_are_normalised() {
             fx(100.0),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert!((h.t.to_f64() - 8.5).abs() < EXACT, "t = {}", h.t.to_f64());
     let h = w
@@ -230,6 +233,7 @@ fn huge_direction_components_are_normalised() {
             fx(100.0),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert!((h.t.to_f64() - 8.5).abs() < EXACT, "t = {}", h.t.to_f64());
     // oracle: radius 0 is cast_ray: the unit sphere at t = 9.
@@ -241,6 +245,7 @@ fn huge_direction_components_are_normalised() {
             fx(100.0),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     assert!((h.t.to_f64() - 9.0).abs() < EXACT, "t = {}", h.t.to_f64());
 }
@@ -292,7 +297,9 @@ fn an_invalid_configuration_does_not_move() {
         // oracle: a negative radius, skin width or height describes no capsule:
         // the move is refused and the controller keeps its position.
         let mut c = ctrl([0.0, 1.0, 0.0], config);
-        let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+        let res = w
+            .move_character(&mut c, v3(3.0, 0.0, 1.0))
+            .expect("no SDF collider in this world has walls");
         assert_pos(res.position, [0.0, 1.0, 0.0], EXACT);
         assert_pos(c.position, [0.0, 1.0, 0.0], EXACT);
         assert!(!res.grounded);
@@ -311,7 +318,9 @@ fn zero_slides_is_one_slide() {
     // the face x = 2 along its normal: travel = (1.7 − s)·√10/3, so the centre is
     // at (1.69, 1, 1.69/3).
     let mut c = ctrl([0.0, 1.0, 0.0], config);
-    let res = w.move_character(&mut c, v3(3.0, 0.0, 1.0));
+    let res = w
+        .move_character(&mut c, v3(3.0, 0.0, 1.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(
         res.position,
         [2.0 - R - SKIN, 1.0, (2.0 - R - SKIN) / 3.0],
@@ -319,6 +328,8 @@ fn zero_slides_is_one_slide() {
     );
     // oracle: a free move with zero slides goes the whole way.
     let mut c = ctrl([-5.0, 1.0, 0.0], config);
-    let res = w.move_character(&mut c, v3(-1.0, 0.0, 0.0));
+    let res = w
+        .move_character(&mut c, v3(-1.0, 0.0, 0.0))
+        .expect("no SDF collider in this world has walls");
     assert_pos(res.position, [-6.0, 1.0, 0.0], EXACT);
 }

@@ -268,6 +268,7 @@ fn two_builds_of_the_same_map_are_bit_equal() {
             fx(RHO0),
             h,
         )
+        .expect("the field has no walls")
     };
     #[allow(
         clippy::disallowed_methods,
@@ -302,7 +303,8 @@ fn a_flat_wall_map_reads_half_the_rest_density_at_the_surface() {
         step,
         fx(RHO0),
         h,
-    );
+    )
+    .expect("the field has no walls");
     let (at_surface, g_surface) = map.sample(v(0.0, 0.0, 0.0));
     let (outside, _) = map.sample(v(0.0, 2.0 * S + 0.05, 0.0));
     let ratio = at_surface.to_f64() / RHO0;
@@ -332,7 +334,8 @@ fn degenerate_map_inputs_read_zero() {
         (fx(0.05), fx(0.0), v(-1.0, -1.0, -1.0), v(1.0, 1.0, 1.0)),
         (fx(0.05), h, v(1.0, 1.0, 1.0), v(-1.0, -1.0, -1.0)),
     ] {
-        let map = BoundaryMap::from_sdf(&floor, lo, hi, step, fx(RHO0), kernel);
+        let map = BoundaryMap::from_sdf(&floor, lo, hi, step, fx(RHO0), kernel)
+            .expect("the field has no walls");
         assert_eq!(map.node_count(), 0);
         let (r, g) = map.sample(v(0.0, 0.0, 0.0));
         assert!(r.is_zero() && g == Vec3Fix::ZERO);

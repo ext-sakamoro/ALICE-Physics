@@ -70,7 +70,9 @@ fn boxed(hx: f32, hy: f32, hz: f32) -> ClosureSdf {
 }
 
 fn thick(sdf: &ClosureSdf, p: Vec3Fix, n: (f32, f32, f32), cfg: &ThinWallConfig) -> Option<f64> {
-    measure_thickness_at(sdf, p, n, cfg).map(Fix128::to_f64)
+    measure_thickness_at(sdf, p, n, cfg)
+        .expect("the field has no walls")
+        .map(Fix128::to_f64)
 }
 
 // ---------------------------------------------------------------- config
@@ -316,7 +318,7 @@ fn analyze_thickness_counts_extrema_unbounded_and_fraction() {
         v(1.0, 0.0, 0.5),
         v(6.0, 0.0, 0.5),
     ];
-    let r: ThinWallReport = analyze_thickness(&s, &pts, &cfg);
+    let r: ThinWallReport = analyze_thickness(&s, &pts, &cfg).expect("the field has no walls");
     assert_eq!(r.sampled_count, 4);
     assert_eq!(r.unbounded_count, 1);
     assert_eq!(r.regions.len(), 2);
@@ -338,13 +340,14 @@ fn analyze_thickness_counts_extrema_unbounded_and_fraction() {
 fn analyze_thickness_without_successful_samples_reports_zero_extrema() {
     let s = mixed_field();
     let cfg = ThinWallConfig::default();
-    let r = analyze_thickness(&s, &[v(6.0, 0.0, 0.5), v(7.0, 0.0, 0.5)], &cfg);
+    let r = analyze_thickness(&s, &[v(6.0, 0.0, 0.5), v(7.0, 0.0, 0.5)], &cfg)
+        .expect("the field has no walls");
     assert_eq!(r.sampled_count, 2);
     assert_eq!(r.unbounded_count, 2);
     assert_eq!(r.min_thickness_seen, Fix128::ZERO);
     assert_eq!(r.max_thickness_seen, Fix128::ZERO);
     assert!(!r.has_thin_walls());
-    let e = analyze_thickness(&s, &[], &cfg);
+    let e = analyze_thickness(&s, &[], &cfg).expect("the field has no walls");
     assert_eq!(e.sampled_count, 0);
     assert_eq!(e.min_thickness_seen, Fix128::ZERO);
 }
@@ -356,11 +359,17 @@ fn threshold_is_strict_less_than() {
     let s = slab(0.3);
     let p = v(0.0, 0.0, 0.3);
     let mut cfg = ThinWallConfig::default();
-    let t = measure_thickness_at(&s, p, (0.0, 0.0, 1.0), &cfg).unwrap();
+    let t = measure_thickness_at(&s, p, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
+        .unwrap();
     cfg.min_thickness_mm = t;
-    assert!(!analyze_thickness(&s, &[p], &cfg).has_thin_walls());
+    assert!(!analyze_thickness(&s, &[p], &cfg)
+        .expect("the field has no walls")
+        .has_thin_walls());
     cfg.min_thickness_mm = t + Fix128::from_ratio(1, 1000);
-    assert!(analyze_thickness(&s, &[p], &cfg).has_thin_walls());
+    assert!(analyze_thickness(&s, &[p], &cfg)
+        .expect("the field has no walls")
+        .has_thin_walls());
 }
 
 // ------------------------------------------------------------ the grid
@@ -421,7 +430,8 @@ fn grid_pipeline_on_solid_sphere_measures_diameter() {
         v(7.0, 7.0, 7.0),
         Fix128::ONE,
         &ThinWallConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(r.sampled_count, 414);
     assert_eq!(r.unbounded_count, 0);
     assert!(!r.has_thin_walls());
@@ -445,7 +455,8 @@ fn grid_pipeline_detects_thin_plate_parallel_to_scan_axis() {
         v(12.0, 12.0, 1.0),
         Fix128::from_ratio(1, 4),
         &ThinWallConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     assert!(r.sampled_count > 0);
     assert!(
         r.has_thin_walls(),

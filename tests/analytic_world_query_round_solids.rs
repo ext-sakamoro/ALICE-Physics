@@ -190,8 +190,10 @@ fn cast_gaps(solid: Solid, seed: u64, n: usize) -> Vec<f64> {
             let f = RayFilter::default();
             let h = if half == 0.0 {
                 w.cast_sphere(p3(c), fx(r), p3(d), fx(10.0), &f)
+                    .expect("no SDF collider in this world has walls")
             } else {
                 w.cast_capsule(p3(c), p3(b), fx(r), p3(d), fx(10.0), &f)
+                    .expect("no SDF collider in this world has walls")
             };
             let Some(h) = h else { continue };
             let t = h.t.to_f64();
@@ -224,6 +226,7 @@ fn one_gap(solid: Solid, tilted: bool, a: [f64; 3], b: [f64; 3], d: [f64; 3], r:
     let (w, q) = solid_world(solid, tilted);
     let h = w
         .cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(10.0), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
         .expect("hit");
     let t = h.t.to_f64();
     let mv = |p: [f64; 3]| [p[0] + t * d[0], p[1] + t * d[1], p[2] + t * d[2]];
@@ -346,7 +349,9 @@ fn small_box_beside_a_curved_surface_overlaps_only_when_it_reaches_in() {
                 // the box's near face δ off the surface along the axis
                 lo[axis] = top[axis] + sign * delta;
                 hi[axis] = lo[axis] + 2.0 * w_half;
-                let got = w.overlap_aabb(&AABB::new(p3(lo), p3(hi)), &RayFilter::default());
+                let got = w
+                    .overlap_aabb(&AABB::new(p3(lo), p3(hi)), &RayFilter::default())
+                    .expect("no SDF collider in this world has walls");
                 assert_eq!(
                     got == vec![RayTarget::Body(i)],
                     want,

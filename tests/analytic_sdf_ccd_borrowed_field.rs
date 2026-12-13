@@ -114,10 +114,13 @@ fn borrowed_field_is_bit_identical_to_collider_entry_point() {
             // the same field object, borrowed instead of boxed
             let field = make();
             for (start, disp, radius) in cases() {
-                let a = sphere_trace_sdf(start, disp, radius, &col, &config);
-                let b = sphere_trace_sdf_field(start, disp, radius, &field, &frame, &config);
+                let a = sphere_trace_sdf(start, disp, radius, &col, &config)
+                    .expect("the field has no walls");
+                let b = sphere_trace_sdf_field(start, disp, radius, &field, &frame, &config)
+                    .expect("the field has no walls");
                 // and through the collider's own `dyn SdfField`
-                let c = sphere_trace_sdf_field(start, disp, radius, &*col.field, &frame, &config);
+                let c = sphere_trace_sdf_field(start, disp, radius, &*col.field, &frame, &config)
+                    .expect("the field has no walls");
                 assert_eq!(a, b, "boxed vs borrowed field");
                 assert_eq!(a, c, "boxed vs dyn field");
                 if a.is_some() {
@@ -163,6 +166,7 @@ fn closed_form_toi_against_unit_sphere() {
             &SdfFrame::IDENTITY,
             &config,
         )
+        .expect("the field has no walls")
         .expect("hit");
         let t = toi.t.to_f32();
         let want = (5.0 - 1.0 - r) / speed;
@@ -197,6 +201,7 @@ fn closed_form_toi_through_translated_scaled_frame() {
         &frame,
         &config,
     )
+    .expect("the field has no walls")
     .expect("hit");
     let t = toi.t.to_f32();
     let want = (10.0 - 2.0 - 0.5) / 10.0;
@@ -213,6 +218,7 @@ fn closed_form_toi_through_translated_scaled_frame() {
         &SdfFrame::IDENTITY,
         &config,
     )
+    .expect("the field has no walls")
     .expect("start inside");
     assert_eq!(at_origin.t, Fix128::ZERO);
 }
@@ -258,6 +264,7 @@ fn borrowed_non_send_closure_compiles_and_is_called() {
         &SdfFrame::IDENTITY,
         &config,
     )
+    .expect("the field has no walls")
     .expect("hit the lower sphere");
     // centre 5, lower sphere top at 1, contact at y = 1.5: t* = 0.35
     let t = toi.t.to_f32();
@@ -280,16 +287,19 @@ fn degenerate_inputs() {
 
     // zero displacement: None, even when starting inside
     assert_eq!(
-        sphere_trace_sdf_field(start, Vec3Fix::ZERO, r, &field, &frame, &config),
+        sphere_trace_sdf_field(start, Vec3Fix::ZERO, r, &field, &frame, &config)
+            .expect("the field has no walls"),
         None
     );
     assert_eq!(
-        sphere_trace_sdf_field(Vec3Fix::ZERO, Vec3Fix::ZERO, r, &field, &frame, &config),
+        sphere_trace_sdf_field(Vec3Fix::ZERO, Vec3Fix::ZERO, r, &field, &frame, &config)
+            .expect("the field has no walls"),
         None
     );
     // zero radius: the centre itself reaches the surface, t* = 0.4
-    let p =
-        sphere_trace_sdf_field(start, disp, Fix128::ZERO, &field, &frame, &config).expect("hit");
+    let p = sphere_trace_sdf_field(start, disp, Fix128::ZERO, &field, &frame, &config)
+        .expect("the field has no walls")
+        .expect("hit");
     let t = p.t.to_f32();
     assert!(t <= 0.4 + 1e-6 && 0.4 - t <= 1e-4 + 1e-6, "t {t}");
     // zero iterations: None, even when starting inside
@@ -298,11 +308,13 @@ fn degenerate_inputs() {
         ..config
     };
     assert_eq!(
-        sphere_trace_sdf_field(start, disp, r, &field, &frame, &none),
+        sphere_trace_sdf_field(start, disp, r, &field, &frame, &none)
+            .expect("the field has no walls"),
         None
     );
     assert_eq!(
-        sphere_trace_sdf_field(Vec3Fix::ZERO, disp, r, &field, &frame, &none),
+        sphere_trace_sdf_field(Vec3Fix::ZERO, disp, r, &field, &frame, &none)
+            .expect("the field has no walls"),
         None
     );
 }
@@ -329,27 +341,30 @@ fn discrete_borrowed_tests_are_bit_identical_to_collider_entry_points() {
             let frame = col.frame();
             let field = make();
             for p in points() {
-                let a = collide_point_sdf(p, &col);
+                let a = collide_point_sdf(p, &col).expect("the field has no walls");
                 assert_eq!(
                     a,
-                    collide_point_sdf_field(p, &field, &frame),
+                    collide_point_sdf_field(p, &field, &frame).expect("the field has no walls"),
                     "point, borrowed"
                 );
                 assert_eq!(
                     a,
-                    collide_point_sdf_field(p, &*col.field, &frame),
+                    collide_point_sdf_field(p, &*col.field, &frame)
+                        .expect("the field has no walls"),
                     "point, dyn"
                 );
                 for r in [Fix128::ZERO, Fix128::from_f32(0.3), Fix128::from_f32(0.8)] {
-                    let b = collide_sphere_sdf(p, r, &col);
+                    let b = collide_sphere_sdf(p, r, &col).expect("the field has no walls");
                     assert_eq!(
                         b,
-                        collide_sphere_sdf_field(p, r, &field, &frame),
+                        collide_sphere_sdf_field(p, r, &field, &frame)
+                            .expect("the field has no walls"),
                         "sphere, borrowed"
                     );
                     assert_eq!(
                         b,
-                        collide_sphere_sdf_field(p, r, &*col.field, &frame),
+                        collide_sphere_sdf_field(p, r, &*col.field, &frame)
+                            .expect("the field has no walls"),
                         "sphere, dyn"
                     );
                     if b.is_some() {
@@ -386,6 +401,7 @@ fn discrete_closed_form_against_unit_sphere() {
         &field,
         &SdfFrame::IDENTITY,
     )
+    .expect("the field has no walls")
     .expect("inside");
     assert!((c.depth.to_f32() - 0.5).abs() < 1e-5);
     assert!(near(c.normal, (1.0, 0.0, 0.0), 1e-5));
@@ -396,7 +412,8 @@ fn discrete_closed_form_against_unit_sphere() {
             Vec3Fix::from_f32(1.5, 0.0, 0.0),
             &field,
             &SdfFrame::IDENTITY
-        ),
+        )
+        .expect("the field has no walls"),
         None
     );
 
@@ -407,6 +424,7 @@ fn discrete_closed_form_against_unit_sphere() {
         &field,
         &SdfFrame::IDENTITY,
     )
+    .expect("the field has no walls")
     .expect("overlap");
     assert!(
         (s.depth.to_f32() - 0.3).abs() < 1e-5,
@@ -430,6 +448,7 @@ fn discrete_closed_form_against_unit_sphere() {
         &field,
         &frame,
     )
+    .expect("the field has no walls")
     .expect("overlap");
     assert!(
         (s.depth.to_f32() - 0.2).abs() < 1e-5,
@@ -450,7 +469,9 @@ fn discrete_closed_form_against_unit_sphere() {
     );
     let rf = SdfFrame::new(Vec3Fix::ZERO, rot, Fix128::ONE);
     // world point (0.25, 0, 0): local y = -0.25, inside by 0.25
-    let c = collide_point_sdf_field(Vec3Fix::from_f32(0.25, 0.0, 0.0), &flat, &rf).expect("inside");
+    let c = collide_point_sdf_field(Vec3Fix::from_f32(0.25, 0.0, 0.0), &flat, &rf)
+        .expect("the field has no walls")
+        .expect("inside");
     assert!((c.depth.to_f32() - 0.25).abs() < 1e-4);
     assert!(near(c.normal, (-1.0, 0.0, 0.0), 1e-4));
 }
@@ -464,8 +485,9 @@ fn discrete_degenerate_inputs() {
     // so it agrees to rounding only. Exactly on the surface both give None.
     let mut inside = 0;
     for p in points() {
-        let s = collide_sphere_sdf_field(p, Fix128::ZERO, &field, &id);
-        let q = collide_point_sdf_field(p, &field, &id);
+        let s =
+            collide_sphere_sdf_field(p, Fix128::ZERO, &field, &id).expect("the field has no walls");
+        let q = collide_point_sdf_field(p, &field, &id).expect("the field has no walls");
         assert_eq!(
             s.map(|c| (c.depth, c.normal)),
             q.map(|c| (c.depth, c.normal))
@@ -479,9 +501,12 @@ fn discrete_degenerate_inputs() {
     }
     assert_eq!(inside, 2);
     let on = Vec3Fix::from_f32(1.0, 0.0, 0.0);
-    assert_eq!(collide_point_sdf_field(on, &field, &id), None);
     assert_eq!(
-        collide_sphere_sdf_field(on, Fix128::ZERO, &field, &id),
+        collide_point_sdf_field(on, &field, &id).expect("the field has no walls"),
+        None
+    );
+    assert_eq!(
+        collide_sphere_sdf_field(on, Fix128::ZERO, &field, &id).expect("the field has no walls"),
         None
     );
     // a sphere just touching (gap == radius) is not a contact
@@ -491,7 +516,8 @@ fn discrete_degenerate_inputs() {
             Fix128::from_f32(0.5),
             &field,
             &id
-        ),
+        )
+        .expect("the field has no walls"),
         None
     );
 }
@@ -509,12 +535,20 @@ fn collider_frame_uses_the_cache_until_update_cache() {
     let mut col = SdfCollider::new_static(Box::new(plane()), Vec3Fix::ZERO, rot);
     col.rotation = QuatFix::IDENTITY; // stale: inv_rotation still undoes `rot`
     let p = Vec3Fix::from_f32(0.25, 0.0, 0.0);
-    let c = collide_point_sdf_field(p, &plane(), &col.frame()).expect("cached pose: inside");
+    let c = collide_point_sdf_field(p, &plane(), &col.frame())
+        .expect("the field has no walls")
+        .expect("cached pose: inside");
     assert!((c.depth.to_f32() - 0.25).abs() < 1e-4);
-    assert_eq!(collide_point_sdf(p, &col), Some(c));
+    assert_eq!(
+        collide_point_sdf(p, &col).expect("the field has no walls"),
+        Some(c)
+    );
     // after update_cache the plane is y = 0 again and the point is on it
     col.update_cache();
-    assert_eq!(collide_point_sdf_field(p, &plane(), &col.frame()), None);
+    assert_eq!(
+        collide_point_sdf_field(p, &plane(), &col.frame()).expect("the field has no walls"),
+        None
+    );
 }
 
 #[test]
@@ -523,8 +557,9 @@ fn discrete_closed_form_through_rotated_scaled_frame() {
     // unit sphere scaled by 3 at the origin: the point (2, 0, 0) is inside by 1
     let big = SdfFrame::new(Vec3Fix::ZERO, QuatFix::IDENTITY, Fix128::from_int(3));
     // (local distance -1/3, times scale 3)
-    let c =
-        collide_point_sdf_field(Vec3Fix::from_f32(2.0, 0.0, 0.0), &field, &big).expect("inside");
+    let c = collide_point_sdf_field(Vec3Fix::from_f32(2.0, 0.0, 0.0), &field, &big)
+        .expect("the field has no walls")
+        .expect("inside");
     assert!(
         (c.depth.to_f32() - 1.0).abs() < 1e-5,
         "depth {}",
@@ -532,7 +567,8 @@ fn discrete_closed_form_through_rotated_scaled_frame() {
     );
     // a point at 3.5 is outside the scaled sphere
     assert_eq!(
-        collide_point_sdf_field(Vec3Fix::from_f32(3.5, 0.0, 0.0), &field, &big),
+        collide_point_sdf_field(Vec3Fix::from_f32(3.5, 0.0, 0.0), &field, &big)
+            .expect("the field has no walls"),
         None
     );
 
@@ -554,6 +590,7 @@ fn discrete_closed_form_through_rotated_scaled_frame() {
         &flat,
         &rf,
     )
+    .expect("the field has no walls")
     .expect("overlap");
     assert!((s.depth.to_f32() - 0.25).abs() < 1e-4);
     let (nx, ny, nz) = s.normal.to_f32();

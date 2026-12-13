@@ -66,8 +66,12 @@ fn a_ball_follows_the_translated_body() {
     let mut ball = SdfCollider::new_dynamic(unit_ball(), 0);
 
     // Unsynced: still the unit ball at the origin.
-    assert!(collide_point_sdf(v3(0.5, 0.0, 0.0), &ball).is_some());
-    assert!(collide_point_sdf(v3(10.5, -4.0, 2.0), &ball).is_none());
+    assert!(collide_point_sdf(v3(0.5, 0.0, 0.0), &ball)
+        .expect("the field has no walls")
+        .is_some());
+    assert!(collide_point_sdf(v3(10.5, -4.0, 2.0), &ball)
+        .expect("the field has no walls")
+        .is_none());
 
     assert!(ball.sync_to_body(&bodies));
     assert_eq!(ball.position, bodies[0].position);
@@ -77,7 +81,9 @@ fn a_ball_follows_the_translated_body() {
     );
 
     // Point 0.5 inside along +x: depth 0.5, normal +x, surface point P + x̂.
-    let c = collide_point_sdf(v3(10.5, -4.0, 2.0), &ball).expect("inside the moved ball");
+    let c = collide_point_sdf(v3(10.5, -4.0, 2.0), &ball)
+        .expect("the field has no walls")
+        .expect("inside the moved ball");
     assert!(
         (c.depth.to_f64() - 0.5).abs() < 1e-6,
         "depth {}",
@@ -86,10 +92,14 @@ fn a_ball_follows_the_translated_body() {
     assert!(close(c.normal, [1.0, 0.0, 0.0], 1e-5));
     assert!(close(c.point_b, [11.0, -4.0, 2.0], 1e-5));
     // The old placement is empty now.
-    assert!(collide_point_sdf(v3(0.5, 0.0, 0.0), &ball).is_none());
+    assert!(collide_point_sdf(v3(0.5, 0.0, 0.0), &ball)
+        .expect("the field has no walls")
+        .is_none());
     // Distance |q − P| − 1 = 2 three units along −z: a sphere of radius 2.5
     // there penetrates by 0.5, normal −z.
-    let c = collide_sphere_sdf(v3(10.0, -4.0, -1.0), fx(2.5), &ball).expect("reaches the ball");
+    let c = collide_sphere_sdf(v3(10.0, -4.0, -1.0), fx(2.5), &ball)
+        .expect("the field has no walls")
+        .expect("reaches the ball");
     assert!(
         (c.depth.to_f64() - 0.5).abs() < 1e-6,
         "depth {}",
@@ -99,10 +109,14 @@ fn a_ball_follows_the_translated_body() {
 
     // The body moves on; the collider follows on the next sync only.
     bodies[0].position = v3(-3.0, 7.0, 0.0);
-    assert!(collide_sphere_sdf(v3(-3.0, 8.25, 0.0), fx(0.5), &ball).is_none());
+    assert!(collide_sphere_sdf(v3(-3.0, 8.25, 0.0), fx(0.5), &ball)
+        .expect("the field has no walls")
+        .is_none());
     assert!(ball.sync_to_body(&bodies));
     // Sphere of radius 0.5 centred 1.25 above P: penetration 0.5 − 0.25.
-    let c = collide_sphere_sdf(v3(-3.0, 8.25, 0.0), fx(0.5), &ball).expect("touching");
+    let c = collide_sphere_sdf(v3(-3.0, 8.25, 0.0), fx(0.5), &ball)
+        .expect("the field has no walls")
+        .expect("touching");
     assert!(
         (c.depth.to_f64() - 0.25).abs() < 1e-6,
         "depth {}",
@@ -120,12 +134,18 @@ fn a_half_space_turns_with_the_rotated_body() {
     let mut wall = SdfCollider::new_dynamic(half_space(), 0);
 
     // Unsynced: the solid is the world half-space y < 0.
-    assert!(collide_point_sdf(v3(p[0] + 0.25, p[1], p[2]), &wall).is_none());
-    assert!(collide_point_sdf(v3(0.0, -0.5, 0.0), &wall).is_some());
+    assert!(collide_point_sdf(v3(p[0] + 0.25, p[1], p[2]), &wall)
+        .expect("the field has no walls")
+        .is_none());
+    assert!(collide_point_sdf(v3(0.0, -0.5, 0.0), &wall)
+        .expect("the field has no walls")
+        .is_some());
 
     assert!(wall.sync_to_body(&bodies));
     // R ŷ = −x̂: solid on the +x side of x = P_x.
-    let c = collide_point_sdf(v3(p[0] + 0.25, p[1] + 5.0, p[2]), &wall).expect("inside the wall");
+    let c = collide_point_sdf(v3(p[0] + 0.25, p[1] + 5.0, p[2]), &wall)
+        .expect("the field has no walls")
+        .expect("inside the wall");
     assert!(
         (c.depth.to_f64() - 0.25).abs() < 1e-5,
         "depth {}",
@@ -134,9 +154,13 @@ fn a_half_space_turns_with_the_rotated_body() {
     assert!(close(c.normal, [-1.0, 0.0, 0.0], 1e-5));
     assert!(close(c.point_b, [p[0], p[1] + 5.0, p[2]], 1e-5));
     // Below the old world plane but on the −x side: outside now.
-    assert!(collide_point_sdf(v3(p[0] - 0.25, -0.5, p[2]), &wall).is_none());
+    assert!(collide_point_sdf(v3(p[0] - 0.25, -0.5, p[2]), &wall)
+        .expect("the field has no walls")
+        .is_none());
     // A sphere of radius 0.5 whose centre is 0.125 on the outer side.
-    let c = collide_sphere_sdf(v3(p[0] - 0.125, p[1], p[2]), fx(0.5), &wall).expect("touching");
+    let c = collide_sphere_sdf(v3(p[0] - 0.125, p[1], p[2]), fx(0.5), &wall)
+        .expect("the field has no walls")
+        .expect("touching");
     assert!(
         (c.depth.to_f64() - 0.375).abs() < 1e-5,
         "depth {}",
@@ -152,13 +176,19 @@ fn set_pose_places_and_update_cache_refreshes_a_direct_write() {
 
     // A direct write of `rotation` without a refresh keeps the old inverse.
     wall.rotation = turn;
-    assert!(collide_point_sdf(v3(0.25, 3.0, 0.0), &wall).is_none());
+    assert!(collide_point_sdf(v3(0.25, 3.0, 0.0), &wall)
+        .expect("the field has no walls")
+        .is_none());
     wall.update_cache();
-    let c = collide_point_sdf(v3(0.25, 3.0, 0.0), &wall).expect("refreshed");
+    let c = collide_point_sdf(v3(0.25, 3.0, 0.0), &wall)
+        .expect("the field has no walls")
+        .expect("refreshed");
     assert!(close(c.normal, [-1.0, 0.0, 0.0], 1e-5));
 
     wall.set_pose(v3(0.0, 0.0, 4.0), QuatFix::IDENTITY);
-    let c = collide_point_sdf(v3(9.0, -0.5, 4.0), &wall).expect("back to the y plane");
+    let c = collide_point_sdf(v3(9.0, -0.5, 4.0), &wall)
+        .expect("the field has no walls")
+        .expect("back to the y plane");
     assert!((c.depth.to_f64() - 0.5).abs() < 1e-6);
     assert!(close(c.normal, [0.0, 1.0, 0.0], 1e-6));
 
@@ -166,9 +196,13 @@ fn set_pose_places_and_update_cache_refreshes_a_direct_write() {
     // the refresh, so a point 2 from its centre is 1 deep.
     let mut ball = SdfCollider::new_dynamic(unit_ball(), 0);
     ball.scale = Fix128::from_int(3);
-    assert!(collide_point_sdf(v3(2.0, 0.0, 0.0), &ball).is_none());
+    assert!(collide_point_sdf(v3(2.0, 0.0, 0.0), &ball)
+        .expect("the field has no walls")
+        .is_none());
     ball.update_cache();
-    let c = collide_point_sdf(v3(2.0, 0.0, 0.0), &ball).expect("inside the scaled ball");
+    let c = collide_point_sdf(v3(2.0, 0.0, 0.0), &ball)
+        .expect("the field has no walls")
+        .expect("inside the scaled ball");
     assert!(
         (c.depth.to_f64() - 1.0).abs() < 1e-5,
         "depth {}",
@@ -202,7 +236,8 @@ fn the_set_sync_moves_only_dynamic_colliders_with_a_body() {
     // Body 2 (sphere 0.5, centre 0.75 above body 1) meets the ball of body 1:
     // penetration 0.5 − (0.75 − 1) = 0.75, normal +y. Body 1 skips its own
     // ball; body 0 sits inside the unsynced ball 99 at the origin.
-    let contacts = detect_sdf_contacts(&bodies, &colliders, fx(0.5));
+    let contacts = detect_sdf_contacts(&bodies, &colliders, fx(0.5))
+        .expect("no SDF collider in this world has walls");
     let who: Vec<usize> = contacts.iter().map(|(i, _)| *i).collect();
     assert_eq!(who, vec![0, 2]);
     let c = &contacts[1].1;

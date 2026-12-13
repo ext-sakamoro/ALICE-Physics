@@ -77,6 +77,7 @@ fn sphere_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn capsule_cast(
@@ -88,14 +89,17 @@ fn capsule_cast(
     max: f64,
 ) -> Option<WorldShapeHit> {
     w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_s(w: &PhysicsWorld, c: [f64; 3], r: f64) -> Vec<RayTarget> {
     w.overlap_sphere(p3(c), fx(r), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn overlap_b(w: &PhysicsWorld, lo: [f64; 3], hi: [f64; 3]) -> Vec<RayTarget> {
     w.overlap_aabb(&AABB::new(p3(lo), p3(hi)), &RayFilter::default())
+        .expect("no SDF collider in this world has walls")
 }
 
 fn unit(v: [f64; 3]) -> [f64; 3] {
@@ -925,8 +929,12 @@ fn radius_zero_sphere_cast_equals_cast_ray() {
         ([20.0, 3.0, 0.0], [-1.0, -0.2, 0.0]),
         ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0]),
     ] {
-        let ray = w.cast_ray(p3(o), p3(d), fx(100.0), &RayFilter::default());
-        let sweep = w.cast_sphere(p3(o), Fix128::ZERO, p3(d), fx(100.0), &RayFilter::default());
+        let ray = w
+            .cast_ray(p3(o), p3(d), fx(100.0), &RayFilter::default())
+            .expect("no SDF collider in this world has walls");
+        let sweep = w
+            .cast_sphere(p3(o), Fix128::ZERO, p3(d), fx(100.0), &RayFilter::default())
+            .expect("no SDF collider in this world has walls");
         assert_eq!(
             ray.map(|h| (h.target, h.t)),
             sweep.map(|h| (h.target, h.t)),
@@ -973,6 +981,7 @@ fn filter_excludes_bodies_and_static_colliders() {
     // plane x = 20 at 29.5.
     let hit = |f: &RayFilter| {
         w.cast_sphere(c, fx(0.5), d, fx(100.0), f)
+            .expect("no SDF collider in this world has walls")
             .map(|h| (h.target, h.t))
     };
     assert_eq!(
@@ -992,7 +1001,8 @@ fn filter_excludes_bodies_and_static_colliders() {
         None
     );
     assert_eq!(
-        w.overlap_sphere(v3(2.5, 0.0, 0.0), fx(2.0), &RayFilter::default()),
+        w.overlap_sphere(v3(2.5, 0.0, 0.0), fx(2.0), &RayFilter::default())
+            .expect("no SDF collider in this world has walls"),
         vec![RayTarget::Body(near), RayTarget::Body(far)]
     );
     assert_eq!(
@@ -1000,7 +1010,8 @@ fn filter_excludes_bodies_and_static_colliders() {
             v3(2.5, 0.0, 0.0),
             fx(2.0),
             &RayFilter::default().excluding_body(far)
-        ),
+        )
+        .expect("no SDF collider in this world has walls"),
         vec![RayTarget::Body(near)]
     );
 }
@@ -1035,42 +1046,80 @@ fn degenerate_inputs() {
     let d = v3(1.0, 0.0, 0.0);
     // Zero direction: None (as `cast_ray`).
     assert_eq!(
-        w.cast_sphere(c, fx(0.5), Vec3Fix::ZERO, fx(100.0), &f),
+        w.cast_sphere(c, fx(0.5), Vec3Fix::ZERO, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
         None
     );
     assert_eq!(
-        w.cast_capsule(c, c + d, fx(0.5), Vec3Fix::ZERO, fx(100.0), &f),
+        w.cast_capsule(c, c + d, fx(0.5), Vec3Fix::ZERO, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
         None
     );
     // max_t ≤ 0: None, even when overlapping at the start.
-    assert_eq!(w.cast_sphere(c, fx(0.5), d, Fix128::ZERO, &f), None);
     assert_eq!(
-        w.cast_sphere(v3(0.0, 0.0, 0.0), fx(0.5), d, fx(-1.0), &f),
+        w.cast_sphere(c, fx(0.5), d, Fix128::ZERO, &f)
+            .expect("no SDF collider in this world has walls"),
         None
     );
-    assert_eq!(w.cast_capsule(c, c + d, fx(0.5), d, fx(-1.0), &f), None);
+    assert_eq!(
+        w.cast_sphere(v3(0.0, 0.0, 0.0), fx(0.5), d, fx(-1.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
+    assert_eq!(
+        w.cast_capsule(c, c + d, fx(0.5), d, fx(-1.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
     // Negative radius: not a sphere, None / empty.
-    assert_eq!(w.cast_sphere(c, fx(-0.5), d, fx(100.0), &f), None);
-    assert_eq!(w.cast_capsule(c, c + d, fx(-0.5), d, fx(100.0), &f), None);
-    assert_eq!(w.overlap_sphere(Vec3Fix::ZERO, fx(-0.5), &f), vec![]);
+    assert_eq!(
+        w.cast_sphere(c, fx(-0.5), d, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
+    assert_eq!(
+        w.cast_capsule(c, c + d, fx(-0.5), d, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
+    assert_eq!(
+        w.overlap_sphere(Vec3Fix::ZERO, fx(-0.5), &f)
+            .expect("no SDF collider in this world has walls"),
+        vec![]
+    );
     // An inverted AABB (min > max) contains nothing: empty.
     assert_eq!(
-        w.overlap_aabb(&AABB::new(v3(1.0, 1.0, 1.0), v3(-1.0, -1.0, -1.0)), &f),
+        w.overlap_aabb(&AABB::new(v3(1.0, 1.0, 1.0), v3(-1.0, -1.0, -1.0)), &f)
+            .expect("no SDF collider in this world has walls"),
         vec![]
     );
     // Radius 0 overlap: a point strictly inside the box.
     assert_eq!(
-        w.overlap_sphere(v3(0.5, 0.5, 0.5), Fix128::ZERO, &f),
+        w.overlap_sphere(v3(0.5, 0.5, 0.5), Fix128::ZERO, &f)
+            .expect("no SDF collider in this world has walls"),
         vec![RayTarget::Body(0)]
     );
 
     // Empty world: None / empty.
     let e = world();
-    assert_eq!(e.cast_sphere(c, fx(0.5), d, fx(100.0), &f), None);
-    assert_eq!(e.cast_capsule(c, c + d, fx(0.5), d, fx(100.0), &f), None);
-    assert_eq!(e.overlap_sphere(c, fx(0.5), &f), vec![]);
     assert_eq!(
-        e.overlap_aabb(&AABB::new(v3(-1.0, -1.0, -1.0), v3(1.0, 1.0, 1.0)), &f),
+        e.cast_sphere(c, fx(0.5), d, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
+    assert_eq!(
+        e.cast_capsule(c, c + d, fx(0.5), d, fx(100.0), &f)
+            .expect("no SDF collider in this world has walls"),
+        None
+    );
+    assert_eq!(
+        e.overlap_sphere(c, fx(0.5), &f)
+            .expect("no SDF collider in this world has walls"),
+        vec![]
+    );
+    assert_eq!(
+        e.overlap_aabb(&AABB::new(v3(-1.0, -1.0, -1.0), v3(1.0, 1.0, 1.0)), &f)
+            .expect("no SDF collider in this world has walls"),
         vec![]
     );
 }

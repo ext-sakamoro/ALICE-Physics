@@ -13,17 +13,23 @@
 //! - with the same wrapper holding the same field without walls, which keeps
 //!   working as before.
 //!
+//! Each refusal is the entry's `Err` value, read before the entry writes or
+//! returns anything: `WalledFieldRefusal::Walled { clearance }` for an entry
+//! that steps or bounds by the distance, `ReachOverClearance { reach,
+//! clearance }` for one that trusts the field within a reach. The swapped
+//! wrapper declares a clearance of 0 (it changes the distance of a field with
+//! walls), so every refusal of it carries clearance 0.
+//!
 //! Wiring: each refusal is one guard call; removing any one of them turns its
 //! test here red (the run is reported as "N entries, N wiring mutants red").
 
 use alice_physics_core::character::CharacterController;
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
-use alice_physics_core::sdf_ccd::{
-    ray_march_sdf, try_sphere_trace_sdf_field, SdfCcdConfig, SdfCcdRefusal,
-};
+use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
 use alice_physics_core::sdf_collider::{
     collide_point_sdf_field, collide_sphere_sdf_field, SdfCollider, SdfField, SdfFrame,
+    WalledFieldRefusal,
 };
 use alice_physics_core::shape_raycast::RayFilter;
 use alice_physics_core::sim_modifier::{PhysicsModifier, SingleModifiedSdf};
@@ -33,6 +39,7 @@ use alice_physics_core::thick_chain::{
 };
 use alice_physics_core::thin_wall::{analyze_thickness, measure_thickness_at, ThinWallConfig};
 use alice_physics_core::vehicle_dynamics::surface::{RoadSurface, SdfRoad};
+use alice_physics_core::world_shape_query::WalledQueryRefusal;
 use alice_physics_core::AABB;
 
 /// Radius of the piece in each unit cell.
@@ -100,7 +107,7 @@ impl PhysicsModifier for Same {
 /// A wrapper built over a field without walls, whose held field is then
 /// replaced by one with walls.
 fn swapped() -> SingleModifiedSdf<Same> {
-    let mut w = SingleModifiedSdf::new(Box::new(Pieces { walls: false }), Same);
+    let mut w = plain();
     w.original = Box::new(Pieces { walls: true });
     w
 }
@@ -108,7 +115,20 @@ fn swapped() -> SingleModifiedSdf<Same> {
 /// The same wrapper over the field without walls.
 fn plain() -> SingleModifiedSdf<Same> {
     SingleModifiedSdf::new(Box::new(Pieces { walls: false }), Same)
+        .expect("a field without walls is accepted")
 }
+
+/// The refusal of the swapped wrapper by an entry that trusts it within
+/// `reach`: its declared clearance is 0.
+fn over(reach: f32) -> WalledFieldRefusal {
+    WalledFieldRefusal::ReachOverClearance {
+        reach,
+        clearance: 0.0,
+    }
+}
+
+/// The refusal of the swapped wrapper by an entry that steps by the distance.
+const WALLED: WalledFieldRefusal = WalledFieldRefusal::Walled { clearance: 0.0 };
 
 fn v(x: f64, y: f64, z: f64) -> Vec3Fix {
     Vec3Fix::new(
@@ -133,15 +153,16 @@ fn the_swapped_wrapper_answers_for_the_field_it_holds_now() {
 // ---- marches ------------------------------------------------------------
 
 #[test]
-#[should_panic(expected = "ray_march_sdf")]
 fn ray_march_refuses_a_wrapper_over_walls() {
-    let _ = ray_march_sdf(
+    // a ray reads the field with reach 0, refused at clearance 0
+    let got = ray_march_sdf(
         v(0.5, 0.5, -3.0),
         v(0.0, 0.0, 1.0),
         Fix128::from_int(8),
         &collider(swapped()),
         &SdfCcdConfig::default(),
     );
+    assert_eq!(got, Err(over(0.0)));
 }
 
 #[test]
@@ -156,6 +177,7 @@ fn ray_march_over_the_plain_wrapper_hits() {
             ..SdfCcdConfig::default()
         },
     )
+    .expect("the plain wrapper has no walls")
     .expect("the ray along the cell centres meets a piece");
     // the first piece on the line x = y = 0.5 from z = −3 is the ball about z = −2.5
     assert!(
@@ -167,7 +189,8 @@ fn ray_march_over_the_plain_wrapper_hits() {
 
 #[test]
 fn sphere_trace_refuses_a_wrapper_over_walls() {
-    let got = try_sphere_trace_sdf_field(
+    // radius 0.05 in f64, read as the f32 nearest it
+    let got = sphere_trace_sdf_field(
         v(0.5, 0.5, -3.0),
         v(0.0, 0.0, 8.0),
         Fix128::from_f64(0.05),
@@ -175,15 +198,12 @@ fn sphere_trace_refuses_a_wrapper_over_walls() {
         &SdfFrame::IDENTITY,
         &SdfCcdConfig::default(),
     );
-    assert!(
-        matches!(got, Err(SdfCcdRefusal::RadiusOverWallClearance { .. })),
-        "{got:?}"
-    );
+    assert_eq!(got.map(|_| ()), Err(over(0.05)));
 }
 
 #[test]
 fn sphere_trace_over_the_plain_wrapper_hits() {
-    let got = try_sphere_trace_sdf_field(
+    let got = sphere_trace_sdf_field(
         v(0.5, 0.5, -3.0),
         v(0.0, 0.0, 8.0),
         Fix128::from_f64(0.05),
@@ -200,25 +220,33 @@ fn sphere_trace_over_the_plain_wrapper_hits() {
 // ---- contacts (a reach: radius plus margin) --------------------------------
 
 #[test]
-#[should_panic(expected = "collide_point_sdf")]
 fn a_point_contact_refuses_a_wrapper_over_walls() {
-    let _ = collide_point_sdf_field(v(0.5, 0.5, 0.5), &swapped(), &SdfFrame::IDENTITY);
+    let got = collide_point_sdf_field(v(0.5, 0.5, 0.5), &swapped(), &SdfFrame::IDENTITY);
+    assert_eq!(got, Err(over(0.0)));
 }
 
 #[test]
 fn a_point_contact_with_the_plain_wrapper_is_found() {
     let c = collide_point_sdf_field(v(0.5, 0.5, 0.5), &plain(), &SdfFrame::IDENTITY);
-    assert!(c.is_some());
+    assert!(matches!(c, Ok(Some(_))), "{c:?}");
 }
 
 #[test]
-#[should_panic(expected = "collide_sphere_sdf")]
 fn a_sphere_contact_wider_than_the_clearance_is_refused() {
-    let _ = collide_sphere_sdf_field(
+    // reach = the radius in f32 (no margin), against the declared CLEAR
+    let r = Fix128::from_f64(f64::from(CLEAR) * 1.1);
+    let got = collide_sphere_sdf_field(
         v(0.9, 0.5, 0.5),
-        Fix128::from_f64(f64::from(CLEAR) * 1.1),
+        r,
         &Pieces { walls: true },
         &SdfFrame::IDENTITY,
+    );
+    assert_eq!(
+        got,
+        Err(WalledFieldRefusal::ReachOverClearance {
+            reach: r.to_f32(),
+            clearance: CLEAR,
+        })
     );
 }
 
@@ -233,29 +261,29 @@ fn a_sphere_contact_within_the_clearance_is_exact() {
         &SdfFrame::IDENTITY,
     );
     assert!(
-        near.is_some(),
-        "the sphere overlaps the piece of its own cell"
+        matches!(near, Ok(Some(_))),
+        "the sphere overlaps the piece of its own cell: {near:?}"
     );
 }
 
 // ---- thin walls ------------------------------------------------------------
 
 #[test]
-#[should_panic(expected = "measure_thickness_at")]
 fn thickness_at_a_point_refuses_a_wrapper_over_walls() {
-    let _ = measure_thickness_at(
+    let got = measure_thickness_at(
         &swapped(),
         v(0.7, 0.5, 0.5),
         (1.0, 0.0, 0.0),
         &ThinWallConfig::default(),
     );
+    assert_eq!(got, Err(WALLED));
 }
 
 #[test]
-#[should_panic(expected = "analyze_thickness")]
 fn thickness_of_no_points_still_refuses_a_wrapper_over_walls() {
     // no point is measured, so only the entry's own guard can refuse
-    let _ = analyze_thickness(&swapped(), &[], &ThinWallConfig::default());
+    let got = analyze_thickness(&swapped(), &[], &ThinWallConfig::default());
+    assert_eq!(got.map(|_| ()), Err(WALLED));
 }
 
 #[test]
@@ -267,6 +295,7 @@ fn thickness_with_the_plain_wrapper_is_measured() {
         (1.0, 0.0, 0.0),
         &ThinWallConfig::default(),
     )
+    .expect("the plain wrapper has no walls")
     .expect("the ray inward crosses the piece");
     assert!(
         (t.to_f64() - 2.0 * f64::from(PIECE)).abs() < 0.01,
@@ -329,9 +358,8 @@ fn a_chain_steps_with_the_plain_wrapper() {
 // ---- fluid boundary map ----------------------------------------------------
 
 #[test]
-#[should_panic(expected = "BoundaryMap::from_sdf")]
 fn a_boundary_map_refuses_a_wrapper_over_walls() {
-    let _ = BoundaryMap::from_sdf(
+    let got = BoundaryMap::from_sdf(
         &collider(swapped()),
         v(0.0, 0.0, 0.0),
         v(1.0, 1.0, 1.0),
@@ -339,6 +367,7 @@ fn a_boundary_map_refuses_a_wrapper_over_walls() {
         Fix128::from_int(1000),
         Fix128::from_f64(0.1),
     );
+    assert_eq!(got.map(|m| m.node_count()), Err(WALLED));
 }
 
 #[test]
@@ -350,32 +379,26 @@ fn a_boundary_map_of_the_plain_wrapper_is_built() {
         Fix128::from_f64(0.25),
         Fix128::from_int(1000),
         Fix128::from_f64(0.1),
-    );
+    )
+    .expect("the plain wrapper has no walls");
     assert!(map.node_count() > 0);
 }
 
 // ---- vehicle road ----------------------------------------------------------
 
 #[test]
-#[should_panic(expected = "SdfRoad::probe")]
-fn a_road_probe_refuses_a_wrapper_over_walls() {
+fn a_road_refuses_a_wrapper_over_walls() {
+    // the road borrows the field, so it cannot change after the road is built
     let field = swapped();
-    let road = SdfRoad {
-        field: &field,
-        tolerance: Fix128::from_f64(1e-3),
-        max_steps: 64,
-    };
-    let _ = road.probe(v(0.5, 2.5, 0.5), v(0.0, -1.0, 0.0), Fix128::from_int(4));
+    let got = SdfRoad::new(&field, Fix128::from_f64(1e-3), 64);
+    assert_eq!(got.map(|_| ()), Err(WALLED));
 }
 
 #[test]
 fn a_road_probe_of_the_plain_wrapper_hits() {
     let field = plain();
-    let road = SdfRoad {
-        field: &field,
-        tolerance: Fix128::from_f64(1e-3),
-        max_steps: 64,
-    };
+    let road =
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the plain wrapper has no walls");
     assert!(road
         .probe(v(0.5, 2.5, 0.5), v(0.0, -1.0, 0.0), Fix128::from_int(4))
         .is_some());
@@ -400,22 +423,28 @@ fn origin() -> Vec3Fix {
     v(FAR_QUERY.0, FAR_QUERY.1, FAR_QUERY.2)
 }
 
+/// The world queries' refusal of the swapped wrapper: SDF collider 0, a
+/// shape query refuses it whatever its radius.
+const REFUSED: WalledQueryRefusal = WalledQueryRefusal {
+    collider: 0,
+    refusal: WALLED,
+};
+
 #[test]
-#[should_panic(expected = "cast_sphere")]
 fn cast_sphere_refuses_a_world_with_a_walled_sdf() {
-    let _ = world(swapped()).cast_sphere(
+    let got = world(swapped()).cast_sphere(
         origin(),
         Fix128::from_f64(0.1),
         v(1.0, 0.0, 0.0),
         Fix128::ONE,
         &RayFilter::default(),
     );
+    assert_eq!(got.map(|_| ()), Err(REFUSED));
 }
 
 #[test]
-#[should_panic(expected = "cast_capsule")]
 fn cast_capsule_refuses_a_world_with_a_walled_sdf() {
-    let _ = world(swapped()).cast_capsule(
+    let got = world(swapped()).cast_capsule(
         origin(),
         v(0.0, 1.0, 0.0),
         Fix128::from_f64(0.1),
@@ -423,57 +452,65 @@ fn cast_capsule_refuses_a_world_with_a_walled_sdf() {
         Fix128::ONE,
         &RayFilter::default(),
     );
+    assert_eq!(got.map(|_| ()), Err(REFUSED));
 }
 
 #[test]
-#[should_panic(expected = "overlap_sphere")]
 fn overlap_sphere_refuses_a_world_with_a_walled_sdf() {
-    let _ = world(swapped()).overlap_sphere(origin(), Fix128::from_f64(0.1), &RayFilter::default());
+    let got =
+        world(swapped()).overlap_sphere(origin(), Fix128::from_f64(0.1), &RayFilter::default());
+    assert_eq!(got, Err(REFUSED));
 }
 
 #[test]
-#[should_panic(expected = "overlap_aabb")]
 fn overlap_aabb_refuses_a_world_with_a_walled_sdf() {
-    let _ = world(swapped()).overlap_aabb(
+    let got = world(swapped()).overlap_aabb(
         &AABB::new(v(-0.1, -0.1, -0.1), v(0.1, 0.1, 0.1)),
         &RayFilter::default(),
     );
+    assert_eq!(got, Err(REFUSED));
 }
 
 #[test]
-#[should_panic(expected = "move_character")]
 fn move_character_refuses_a_world_with_a_walled_sdf() {
     let w = world(swapped());
     let mut ctrl = CharacterController::new_default(origin());
+    let state = |c: &CharacterController| (c.position, c.velocity, c.grounded);
+    let before = state(&ctrl);
     // no displacement: only the start-overlap pass reads the world
-    let _ = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+    let got = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+    assert_eq!(got.map(|_| ()), Err(REFUSED));
+    assert_eq!(state(&ctrl), before, "the controller is not moved");
 }
 
 #[test]
 fn world_queries_ignore_a_walled_sdf_the_filter_leaves_out() {
     let w = world(swapped());
     let filter = RayFilter::default().with_sdf(false);
-    assert!(w
-        .overlap_sphere(origin(), Fix128::from_f64(0.1), &filter)
-        .is_empty());
+    assert_eq!(
+        w.overlap_sphere(origin(), Fix128::from_f64(0.1), &filter),
+        Ok(vec![])
+    );
 }
 
 #[test]
 fn world_queries_with_the_plain_wrapper_answer() {
     let w = world(plain());
     let f = RayFilter::default();
-    assert!(w
-        .cast_sphere(
+    assert_eq!(
+        w.cast_sphere(
             origin(),
             Fix128::from_f64(0.1),
             v(1.0, 0.0, 0.0),
             Fix128::ONE,
             &f
-        )
-        .is_none());
-    assert!(w
-        .overlap_sphere(origin(), Fix128::from_f64(0.1), &f)
-        .is_empty());
+        ),
+        Ok(None)
+    );
+    assert_eq!(
+        w.overlap_sphere(origin(), Fix128::from_f64(0.1), &f),
+        Ok(vec![])
+    );
     let mut ctrl = CharacterController::new_default(origin());
-    let _ = w.move_character(&mut ctrl, Vec3Fix::ZERO);
+    assert!(w.move_character(&mut ctrl, Vec3Fix::ZERO).is_ok());
 }

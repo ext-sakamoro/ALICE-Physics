@@ -88,7 +88,9 @@ fn main() {
         0,
     );
     assert!(wall.sync_to_body(&bodies));
-    let c = collide_point_sdf(v3(1.5, -7.0, 3.0), &wall).expect("inside the turned wall");
+    let c = collide_point_sdf(v3(1.5, -7.0, 3.0), &wall)
+        .expect("the field has no walls")
+        .expect("inside the turned wall");
     assert!(
         near(c.depth.to_f64(), 0.5, 1e-5),
         "depth {}",
@@ -96,12 +98,16 @@ fn main() {
     );
     let (nx, ny, _) = c.normal.to_f32();
     assert!(near(f64::from(nx), -1.0, 1e-5) && near(f64::from(ny), 0.0, 1e-5));
-    assert!(collide_point_sdf(v3(0.5, -7.0, 3.0), &wall).is_none());
+    assert!(collide_point_sdf(v3(0.5, -7.0, 3.0), &wall)
+        .expect("the field has no walls")
+        .is_none());
     println!("turned wall: depth {:.6} normal -x", c.depth.to_f64());
 
     // Placing by hand: back to the world plane y = 0 (unturned).
     wall.set_pose(v3(0.0, 0.0, 0.0), QuatFix::IDENTITY);
-    let c = collide_point_sdf(v3(0.0, -0.25, 0.0), &wall).expect("below the plane");
+    let c = collide_point_sdf(v3(0.0, -0.25, 0.0), &wall)
+        .expect("the field has no walls")
+        .expect("below the plane");
     assert!(
         near(c.depth.to_f64(), 0.25, 1e-6),
         "depth {}",

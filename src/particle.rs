@@ -570,7 +570,8 @@ impl ParticleSystem {
     ///         &targets,
     ///         Fix128::from_ratio(1, 20),
     ///         0,
-    ///     );
+    ///     )
+    ///     ;
     ///     for e in &events {
     ///         assert!(e.normal.y > Fix128::ZERO);
     ///     }

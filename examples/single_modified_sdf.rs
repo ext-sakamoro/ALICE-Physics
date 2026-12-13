@@ -58,7 +58,8 @@ fn main() {
             elapsed: 0.0,
             enabled: true,
         },
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(worn.distance(2.0, 0.0, 0.0), 1.0, "no time has passed");
 
     for n in 1..=8_u8 {

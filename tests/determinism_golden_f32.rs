@@ -436,7 +436,8 @@ fn golden_thin_wall() {
         Vec3Fix::from_f32(1.2, 1.2, 1.2),
         Fix128::from_ratio(3, 10),
     );
-    let report = analyze_thickness(&shell, &pts, &ThinWallConfig::default());
+    let report = analyze_thickness(&shell, &pts, &ThinWallConfig::default())
+        .expect("the field has no walls");
     let mut s = Sink::default();
     s.usize(pts.len());
     for p in pts.iter().take(32) {
@@ -491,10 +492,14 @@ fn golden_sdf_collision_family() {
             prand(i + 9) * 2.0 - 1.0,
             prand(i + 17) * 2.0 - 1.0,
         );
-        push(&mut s, collide_point_sdf(p, &collider));
         push(
             &mut s,
-            collide_sphere_sdf(p, Fix128::from_ratio(1, 4), &collider),
+            collide_point_sdf(p, &collider).expect("the field has no walls"),
+        );
+        push(
+            &mut s,
+            collide_sphere_sdf(p, Fix128::from_ratio(1, 4), &collider)
+                .expect("the field has no walls"),
         );
         push(
             &mut s,
@@ -503,7 +508,8 @@ fn golden_sdf_collision_family() {
                 p + Vec3Fix::from_f32(0.0, 0.3, 0.0),
                 Fix128::from_ratio(1, 10),
                 &collider,
-            ),
+            )
+            .expect("the field has no walls"),
         );
         push(
             &mut s,
@@ -511,7 +517,8 @@ fn golden_sdf_collision_family() {
                 p - Vec3Fix::from_f32(0.2, 0.2, 0.2),
                 p + Vec3Fix::from_f32(0.2, 0.2, 0.2),
                 &collider,
-            ),
+            )
+            .expect("the field has no walls"),
         );
     }
     let manifold = generate_sdf_manifold(
@@ -534,7 +541,8 @@ fn golden_sdf_collision_family() {
             Fix128::from_ratio(1, 10),
             &collider,
             &SdfCcdConfig::default(),
-        );
+        )
+        .expect("the field has no walls");
         s.bool(toi.is_some());
         if let Some(t) = toi {
             s.fix(t.t);
@@ -737,7 +745,7 @@ fn golden_modifier_family() {
     }
 
     // Composition through ModifiedSdf
-    let mut composed = ModifiedSdf::new(Box::new(unit_sphere()));
+    let mut composed = ModifiedSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     let mut th2 = ThermalModifier::new(ThermalConfig::default(), 6, bounds.0, bounds.1);
     th2.apply_heat_at(0.9, 0.0, 0.0, 2000.0, 0.5);
     composed.add_modifier(Box::new(th2));

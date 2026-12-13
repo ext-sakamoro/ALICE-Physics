@@ -42,13 +42,15 @@ fn a_sphere_resting_on_a_mesh_floor_and_cast_into_it_hits_at_zero() {
             v3(l, Fix128::ZERO, -l),
         ]])));
         let d = v3((Fix128::ONE - s * s).sqrt(), -s, Fix128::ZERO);
-        let hit = w.cast_sphere(
-            v3(Fix128::ZERO, r, Fix128::ZERO),
-            r,
-            d,
-            Fix128::from_int(max_t),
-            &RayFilter::default(),
-        );
+        let hit = w
+            .cast_sphere(
+                v3(Fix128::ZERO, r, Fix128::ZERO),
+                r,
+                d,
+                Fix128::from_int(max_t),
+                &RayFilter::default(),
+            )
+            .expect("no SDF collider in this world has walls");
         assert_eq!(
             hit.map(|h| h.t),
             Some(Fix128::ZERO),
@@ -81,6 +83,7 @@ fn a_sphere_cast_along_a_mesh_floor_finds_a_shallow_ramp_ahead() {
             Fix128::from_int(30),
             &RayFilter::default(),
         )
+        .expect("no SDF collider in this world has walls")
         .expect("the ramp is ahead of the sphere");
     // r tan(θ/2) = 0.3 · 0.5e-8 to within 1e-25
     let want = 11.0 - 0.3 * 0.5e-8;

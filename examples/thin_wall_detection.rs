@@ -66,7 +66,7 @@ fn main() {
         })
         .collect();
 
-    let report = analyze_thickness(&stepped_slab, &points, &cfg);
+    let report = analyze_thickness(&stepped_slab, &points, &cfg).expect("the field has no walls");
     println!(
         "[thin_wall] analyze_thickness(stepped slab): sampled={} thin_regions={} thin_fraction={:.4} has_thin_walls={} (expect 6 / 3 / 0.5 / true)",
         report.sampled_count,
@@ -82,6 +82,7 @@ fn main() {
 
     let p_thin = Vec3Fix::from_f32(-2.0, 0.0, 0.3);
     let t_thin = measure_thickness_at(&stepped_slab, p_thin, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
         .expect("thin side must hit the opposite face");
     println!(
         "[thin_wall] measure_thickness_at(thin side, x=-2) = {:.4}mm (expect ~0.6 = 2x0.3)",
@@ -90,6 +91,7 @@ fn main() {
 
     let p_thick = Vec3Fix::from_f32(2.0, 0.0, 0.5);
     let t_thick = measure_thickness_at(&stepped_slab, p_thick, (0.0, 0.0, 1.0), &cfg)
+        .expect("the field has no walls")
         .expect("thick side must hit the opposite face");
     println!(
         "[thin_wall] measure_thickness_at(thick side, x=2) = {:.4}mm (expect ~1.0 = 2x0.5)",
@@ -135,7 +137,8 @@ fn main() {
         Vec3Fix::from_int(6, 6, 6),
         Fix128::from_int(6),
         &cfg,
-    );
+    )
+    .expect("the field has no walls");
     println!(
         "[thin_wall] analyze_thickness_grid(sphere r=5): sampled={} thin_regions={} has_thin_walls={} min_thickness={:.4}mm (expect 2 / 0 / false / ~10)",
         grid_report.sampled_count,
