@@ -172,23 +172,32 @@ fn probe_march_iteration_time() {
             (s, d)
         })
         .collect();
-    for round in 0..3 {
+    let mut per_eval: Vec<f64> = Vec::new();
+    for round in 0..21 {
         let q = Counting {
             inner: &field,
             n: core::cell::Cell::new(0),
         };
         let t0 = std::time::Instant::now();
-        let mut hits = 0u64;
         for &(s, d) in &rays {
-            if try_sphere_trace_sdf_field(s, d, r, &q, &frame, &config)
-                .expect("within clearance")
-                .is_some()
-            {
-                hits += 1;
+            let before = q.n.get();
+            let a = std::time::Instant::now();
+            let _ =
+                try_sphere_trace_sdf_field(s, d, r, &q, &frame, &config).expect("within clearance");
+            let ns = a.elapsed().as_nanos() as f64;
+            let k = q.n.get() - before;
+            if round > 0 && k > 0 {
+                per_eval.push(ns / k as f64);
             }
         }
         let el = t0.elapsed().as_nanos() as f64;
-        let n = q.n.get() as f64;
-        println!("TEV|round={round} rays={} evals={n} hits={hits} ns_per_eval={:.2} ns_per_ray={:.1} K={}", rays.len(), el / n, el / rays.len() as f64, config.max_iterations);
+        println!(
+            "TEV|round={round} mean_ns_per_eval={:.2} evals={}",
+            el / q.n.get() as f64,
+            q.n.get()
+        );
     }
+    per_eval.sort_by(|a, b| a.partial_cmp(b).expect("finite"));
+    let at = |p: f64| per_eval[((per_eval.len() - 1) as f64 * p).round() as usize];
+    println!("TEV|samples={} (rays of rounds 1..20, ns per evaluation per ray, timer included) median={:.2} p90={:.2} p99={:.2} K={}", per_eval.len(), at(0.5), at(0.9), at(0.99), config.max_iterations);
 }
