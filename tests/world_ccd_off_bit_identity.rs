@@ -308,9 +308,11 @@ fn run(build: Build, ccd: Option<WorldCcdConfig>, stepper: Stepper) -> (Vec<u8>,
     let mut max_speed_sq = Fix128::ZERO;
     for _ in 0..FRAMES {
         match stepper {
-            Stepper::Step => w.step(dt()),
+            Stepper::Step => w.step(dt()).expect("nothing in this scene is refused"),
             #[cfg(feature = "parallel")]
-            Stepper::StepParallel => w.step_parallel(dt()),
+            Stepper::StepParallel => w
+                .step_parallel(dt())
+                .expect("nothing in this scene is refused"),
         }
         for b in &w.bodies {
             let s = b.velocity.length_squared();

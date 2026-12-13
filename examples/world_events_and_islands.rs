@@ -41,7 +41,7 @@ fn main() {
         r,
     );
     println!("before step: has_events = {}", world.events.has_events());
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     println!("after step : has_events = {}", world.events.has_events());
     for e in world.events.contact_events() {
         println!("  contact ({}, {}) {:?}", e.body_a, e.body_b, e.event_type);
@@ -71,7 +71,7 @@ fn main() {
             Vec3Fix::ZERO,
         )));
     }
-    world.step(dt);
+    world.step(dt).expect("nothing in this scene is refused");
     for (k, island) in world.islands.build_islands().iter().enumerate() {
         println!(
             "island {k}: bodies {:?} all_sleeping {}",

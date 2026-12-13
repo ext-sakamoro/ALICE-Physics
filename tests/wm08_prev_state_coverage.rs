@@ -62,14 +62,14 @@ fn sleepy_world() -> PhysicsWorld {
 
 fn step_n(world: &mut PhysicsWorld, n: usize) {
     for _ in 0..n {
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
     }
 }
 
 /// 眠るまで進める (上限付き、眠らなければ panic して scene の誤りを露呈させる)
 fn step_until_asleep(world: &mut PhysicsWorld) -> usize {
     for i in 1..=60 {
-        world.step(dt());
+        world.step(dt()).expect("nothing in this scene is refused");
         if world.is_sleeping(0) {
             return i;
         }

@@ -131,7 +131,7 @@ fn settle(backend: SolverBackend, floor: Floor, hz: f64, seconds: f64) -> (f64, 
     w.set_body_material(b, m);
     let dt = 1.0 / hz;
     for _ in 0..(seconds * hz).round() as usize {
-        w.step(fx(dt));
+        w.step(fx(dt)).expect("nothing in this scene is refused");
     }
     let h = dt / w.config.substeps as f64;
     let body = w.get_body(b).expect("box");

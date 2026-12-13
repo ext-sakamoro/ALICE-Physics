@@ -427,9 +427,14 @@ fn xpbd_paths() -> Vec<StepPath> {
             reason = "paths is only extended under parallel or gpu-solver-bridge; without both the mut binding is unused"
         )
     )]
-    let mut paths: Vec<StepPath> = vec![("step", |w, dt| w.step(dt))];
+    let mut paths: Vec<StepPath> = vec![("step", |w, dt| {
+        w.step(dt).expect("nothing in this scene is refused")
+    })];
     #[cfg(feature = "parallel")]
-    paths.push(("step_parallel", |w, dt| w.step_parallel(dt)));
+    paths.push(("step_parallel", |w, dt| {
+        w.step_parallel(dt)
+            .expect("nothing in this scene is refused")
+    }));
     #[cfg(feature = "gpu-solver-bridge")]
     paths.push(("step_with_bridge", |w, dt| {
         let mut b = bridge::IdentityBridge::default();

@@ -87,7 +87,8 @@ fn main() {
             .add_shaped_body(&shape, Fix128::ONE, v3(0.0, 4.0, 0.0))
             .expect("a valid solid");
         for _ in 0..400 {
-            w.step(Fix128::from_ratio(1, 60));
+            w.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
         }
         let y = w.get_body(body).expect("body").position.y.to_f64();
         println!(

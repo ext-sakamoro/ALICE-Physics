@@ -44,7 +44,7 @@ fn the_first_hit_carries_the_speed_of_the_fall() {
             let want = (2.0 * G * height).sqrt();
             let mut first = None;
             for _ in 0..(10 * steps_per_second) {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
                 if let Some(hit) = w.static_hits().first() {
                     first = Some(*hit);
                     break;
@@ -69,7 +69,7 @@ fn no_hit_is_reported_in_the_air_and_each_step_starts_empty() {
     let mut w = world(8.0);
     let dt = Fix128::from_ratio(1, 240);
     for _ in 0..10 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
         assert!(w.static_hits().is_empty());
     }
 }
@@ -79,7 +79,7 @@ fn a_body_at_rest_reports_a_small_speed_not_its_fall() {
     let mut w = world(2.0);
     let dt = Fix128::from_ratio(1, 240);
     for _ in 0..2400 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let last = w
         .static_hits()

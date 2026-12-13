@@ -373,7 +373,8 @@ mod tests {
                 .with_break_force(Fix128::from_int(15)),
         );
         w.add_joint(joint);
-        w.step(Fix128::from_ratio(1, 64));
+        w.step(Fix128::from_ratio(1, 64))
+            .expect("nothing in this scene is refused");
         assert!(w.joints.is_empty());
         assert!(w.events.has_events());
         assert_eq!(
@@ -385,7 +386,8 @@ mod tests {
             }]
         );
         // the next frame starts empty: nothing is left to break
-        w.step(Fix128::from_ratio(1, 64));
+        w.step(Fix128::from_ratio(1, 64))
+            .expect("nothing in this scene is refused");
         assert!(w.events.joint_break_events().is_empty());
     }
 

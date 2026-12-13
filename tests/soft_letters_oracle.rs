@@ -113,7 +113,7 @@ fn at(x: f32, z: f32) -> Vec3Fix {
 
 fn step(w: &mut PhysicsWorld, n: usize) {
     for _ in 0..n {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
 }
 

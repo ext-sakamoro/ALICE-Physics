@@ -1443,7 +1443,7 @@ mod tests {
         // Step simulation
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..60 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
 
         // Body should have fallen
@@ -1466,7 +1466,7 @@ mod tests {
 
             let dt = Fix128::from_ratio(1, 60);
             for _ in 0..120 {
-                world.step(dt);
+                world.step(dt).expect("nothing in this scene is refused");
             }
 
             world.bodies[0].position
@@ -1495,7 +1495,7 @@ mod tests {
 
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..30 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
 
         // Serialize state
@@ -1503,7 +1503,7 @@ mod tests {
 
         // Continue simulation
         for _ in 0..30 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         let pos_after = world.bodies[0].position;
 
@@ -1512,7 +1512,7 @@ mod tests {
 
         // Continue simulation from restored state
         for _ in 0..30 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
         let pos_restored = world.bodies[0].position;
 
@@ -1548,7 +1548,7 @@ mod tests {
         // Simulate at 120 Hz for stricter convergence
         let dt = Fix128::from_ratio(1, 120);
         for _ in 0..120 {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
         }
 
         // Distance should remain approximately 5

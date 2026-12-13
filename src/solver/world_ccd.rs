@@ -826,7 +826,7 @@ mod tests {
         let mut w = bare(WorldCcdConfig::default());
         plate(&mut w);
         let s = sphere(&mut w, Vec3Fix::ZERO, 1, 0.25, v3(512.0, 0.0, 0.0));
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         assert_eq!(w.bodies[s].position, v3(8.0, 0.0, 0.0));
         assert_eq!(w.bodies[s].velocity, v3(512.0, 0.0, 0.0));
         assert!(w.contact_events().is_empty());
@@ -842,7 +842,7 @@ mod tests {
             let mut w = bare(config);
             plate(&mut w);
             let s = sphere(&mut w, Vec3Fix::ZERO, 1, 0.25, v3(512.0, 0.0, 0.0));
-            w.step(h());
+            w.step(h()).expect("nothing in this scene is refused");
             w.bodies[s].position.x
         };
         assert_eq!(run(WorldCcdConfig::on()), stop_x());
@@ -871,8 +871,12 @@ mod tests {
             });
             restored.restore_world(&blob).expect("restores");
             assert_eq!(restored.continuous_collision(), config);
-            original.step(h());
-            restored.step(h());
+            original
+                .step(h())
+                .expect("nothing in this scene is refused");
+            restored
+                .step(h())
+                .expect("nothing in this scene is refused");
             assert_eq!(original.bodies[s].position.x, want);
             assert_eq!(restored.bodies[s].position.x, want);
             assert_eq!(restored.state_digest(), original.state_digest());
@@ -1009,13 +1013,13 @@ mod tests {
         close(hits[0].point, v3(-1.0, 0.0, 0.0), 1e-19, "point");
 
         let (mut w, _, s) = scene(512.0);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         close(w.bodies[s].position, v3(-1.5, 0.0, 0.0), POS_TOL, "into");
         close(w.bodies[s].velocity, v3(-256.0, 0.0, 0.0), VEL_TOL, "into");
         assert_eq!(w.contact_events().len(), 1);
 
         let (mut w, _, s) = scene(-512.0);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         assert_eq!(w.bodies[s].position, v3(-9.5, 0.0, 0.0), "away");
         assert_eq!(w.bodies[s].velocity, v3(-512.0, 0.0, 0.0), "away");
     }
@@ -1057,7 +1061,7 @@ mod tests {
         close(w.bodies[s].position, v3(0.0, y0, 0.0), 1e-6, "held");
 
         let (mut w, _, s) = scene();
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         let y = w.bodies[s].position.y.to_f64();
         assert!(y >= y0 - POS_TOL, "passed the floor: y = {y}");
         assert!(w.bodies[s].velocity.y.to_f64() > 0.0, "did not bounce");
@@ -1128,7 +1132,7 @@ mod tests {
         assert_eq!(w.bodies[b].position, v3(0.5, 0.0, 0.0));
 
         let (mut w, a, b) = scene(1);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         close(w.bodies[a].position, v3(-0.5, 0.0, 0.0), POS_TOL, "a");
         close(w.bodies[b].position, v3(0.5, 0.0, 0.0), POS_TOL, "b");
         close(w.bodies[a].velocity, v3(-256.0, 0.0, 0.0), VEL_TOL, "a");
@@ -1137,7 +1141,7 @@ mod tests {
         assert_eq!(w.contact_events().len(), 1);
 
         let (mut w, a, b) = scene(3);
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         close(
             w.bodies[a].position,
             v3(-0.5 - 1.25, 0.0, 0.0),
@@ -1312,7 +1316,7 @@ mod tests {
         assert_eq!(w.bodies[d].position, v3(5.0, 0.0, 0.0));
 
         let (mut w, k, d) = scene();
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         assert_eq!(w.bodies[k].position, v3(4.0, 0.0, 0.0), "kinematic target");
         close(w.bodies[d].position, v3(5.0, 0.0, 0.0), POS_TOL, "dynamic");
         close(
@@ -1356,7 +1360,7 @@ mod tests {
         close(w.bodies[s].position, v3(4.75, 4.0, 0.0), POS_TOL, "placed");
 
         let (mut w, s) = scene();
-        w.step(h());
+        w.step(h()).expect("nothing in this scene is refused");
         close(w.bodies[s].position, v3(4.75, 4.0, 0.0), POS_TOL, "stepped");
         assert!(w.contact_events().is_empty());
     }

@@ -47,8 +47,8 @@ fn world(n: usize, sleep_percent: usize, skip: bool) -> PhysicsWorld {
         w.islands.sleep_data[i].idle_time = Fix128::from_int(100);
     }
     // The first step parks the sleeping bodies and fills the tree.
-    w.step(dt());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
+    w.step(dt()).expect("nothing in this scene is refused");
     w
 }
 
@@ -58,7 +58,7 @@ fn bench_case(c: &mut Criterion, n: usize, sleep_percent: usize, skip: bool) {
         if skip { "skip_on" } else { "skip_off" }
     );
     let mut w = world(n, sleep_percent, skip);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let work = w.stage_work();
     eprintln!(
         "{label}: integrated {} broadphase_primitives {} broadphase_pairs {} \

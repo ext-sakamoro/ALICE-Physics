@@ -7550,7 +7550,9 @@ mod tests {
         let dt = Fix128::from_ratio(1, 60);
         let mut min_dist = f32::MAX;
         for frame in 0..60 {
-            cloth.step_with_sdf(dt, &sphere);
+            cloth
+                .step_with_sdf(dt, &sphere)
+                .expect("nothing in this scene is refused");
             // 各 frame 終了時: 全 free particle は thickness 以上 球の外 (push-out は substep 末尾)
             for (i, p) in cloth.positions.iter().enumerate() {
                 let d = sphere_dist(*p);
@@ -7592,7 +7594,8 @@ mod tests {
         let mut a = make();
         let mut b = make();
         for _ in 0..10 {
-            a.step_with_sdf(dt, &[]);
+            a.step_with_sdf(dt, &[])
+                .expect("nothing in this scene is refused");
             b.step(dt);
         }
         assert_eq!(a.positions, b.positions);
@@ -8264,7 +8267,7 @@ mod soft_letters_lib_tests {
             .expect("the corner is in reach");
         for f in 0..8 {
             assert!(w.cloth_move_grab(id, at(-f, -1)));
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         let d = w.cloths[i].state_digest();
         let blob = w.snapshot_world();
@@ -8273,12 +8276,12 @@ mod soft_letters_lib_tests {
         assert_eq!(t.cloths[i].state_digest(), d);
         let saved = w.serialize_state();
         assert!(w.cloth_release(id));
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert_ne!(w.cloths[i].state_digest(), d);
         assert!(w.deserialize_state(&saved), "the rollback applies");
         assert_eq!(w.cloths[i].state_digest(), d);
-        w.step(dt());
-        t.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
+        t.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(t.cloths[i].state_digest(), w.cloths[i].state_digest());
     }
 }

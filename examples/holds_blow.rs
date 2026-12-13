@@ -72,7 +72,7 @@ fn main() {
             println!("blow: {got:.6} m/s (stated 1.5)");
             assert!((got - 1.5).abs() < 1e-9, "{got}");
         }
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     let held = w.bodies[1].position;
     let off = (held - v(0.0, 1.0, 5.0)).length().to_f64();

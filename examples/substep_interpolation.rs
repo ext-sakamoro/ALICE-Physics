@@ -52,7 +52,9 @@ fn linear_motion_interpolation() {
 
     // Step with dt = 1/4: constant velocity (8,0,0), no gravity, damping 1
     // -> position advances by exactly velocity * dt = (2, 0, 0).
-    world.step(Fix128::from_ratio(1, 4));
+    world
+        .step(Fix128::from_ratio(1, 4))
+        .expect("nothing in this scene is refused");
     interp.capture_and_push(&world);
     println!(
         "[interpolation] 2nd capture_and_push: current[0].position = {} (closed form: 0 + 8*1/4 = 2)",

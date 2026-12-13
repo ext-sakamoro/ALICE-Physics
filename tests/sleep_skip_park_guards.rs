@@ -61,7 +61,7 @@ fn put_to_sleep(w: &mut PhysicsWorld, i: usize) {
 }
 
 fn step(w: &mut PhysicsWorld) -> StageWork {
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     w.stage_work()
 }
 

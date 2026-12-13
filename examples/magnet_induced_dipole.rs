@@ -78,7 +78,7 @@ fn main() {
                 energy.to_f64() * 1e6,
             );
         }
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     // Outside a world the force fields act on a slice of bodies, with each body's material and

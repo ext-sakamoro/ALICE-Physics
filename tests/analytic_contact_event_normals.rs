@@ -66,7 +66,8 @@ fn world_event(lower_index_on_left: bool) -> (alice_physics_core::event::Contact
         w.add_body_with_radius(body, Fix128::ONE);
         xs[i] = p.x.to_f64();
     }
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     let begins: Vec<_> = w
         .contact_events()
         .iter()

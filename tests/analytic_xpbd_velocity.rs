@@ -125,7 +125,7 @@ fn xpbd_free_body_velocity_is_bit_identical_after_every_frame() {
             let (mut w, ids) = world(SolverBackend::Xpbd, substeps, Vec3Fix::ZERO);
             let v0 = initial_velocities();
             for frame in 1..=FRAMES {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
                 for (k, &i) in ids.iter().enumerate() {
                     assert_eq!(
                         w.bodies[i].velocity, v0[k],
@@ -145,7 +145,7 @@ fn xpbd_free_body_momentum_is_bit_conserved() {
         for substeps in SUBSTEPS {
             let (mut w, ids) = world(SolverBackend::Xpbd, substeps, Vec3Fix::ZERO);
             for frame in 1..=FRAMES {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
                 assert_eq!(
                     momentum(&w, &ids),
                     p0,
@@ -169,7 +169,7 @@ fn xpbd_free_body_under_gravity_accumulates_the_substep_increment_exactly() {
             let a = g * Fix128::ONE * h;
             let mut want = initial_velocities();
             for frame in 1..=FRAMES {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
                 for v in &mut want {
                     for _ in 0..substeps {
                         *v = *v + a;
@@ -196,8 +196,8 @@ fn xpbd_and_tgs_free_body_velocities_agree_bit_for_bit() {
             let (mut x, ids) = world(SolverBackend::Xpbd, substeps, Vec3Fix::ZERO);
             let (mut t, _) = world(SolverBackend::Tgs, substeps, Vec3Fix::ZERO);
             for frame in 1..=FRAMES {
-                x.step(dt);
-                t.step(dt);
+                x.step(dt).expect("nothing in this scene is refused");
+                t.step(dt).expect("nothing in this scene is refused");
                 for (k, &i) in ids.iter().enumerate() {
                     assert_eq!(
                         x.bodies[i].velocity, t.bodies[i].velocity,
@@ -227,8 +227,8 @@ fn xpbd_and_tgs_agree_bit_for_bit_on_free_bodies_with_a_power_of_two_substep_cou
                 let (mut x, ids) = world(SolverBackend::Xpbd, substeps, g);
                 let (mut t, _) = world(SolverBackend::Tgs, substeps, g);
                 for frame in 1..=FRAMES {
-                    x.step(dt);
-                    t.step(dt);
+                    x.step(dt).expect("nothing in this scene is refused");
+                    t.step(dt).expect("nothing in this scene is refused");
                     for (k, &i) in ids.iter().enumerate() {
                         assert_eq!(
                             x.bodies[i].velocity, t.bodies[i].velocity,

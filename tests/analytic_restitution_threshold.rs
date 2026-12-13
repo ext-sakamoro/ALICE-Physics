@@ -66,7 +66,7 @@ fn rise(backend: SolverBackend, v0: f64) -> f64 {
     w.set_body_material(b, m);
     let mut top = f64::NEG_INFINITY;
     for _ in 0..(30 * SUBSTEPS) {
-        w.step(fx(H));
+        w.step(fx(H)).expect("nothing in this scene is refused");
         top = top.max(w.bodies[b].velocity.y.to_f64());
     }
     top

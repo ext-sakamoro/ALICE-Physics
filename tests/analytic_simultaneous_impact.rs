@@ -67,7 +67,8 @@ fn rod_on_two_balls(iterations: usize) -> (f64, f64) {
         .expect("rod");
     w.set_body_material(rod, m);
     w.get_body_mut(rod).expect("rod").velocity = v3(0.0, -3.0, 0.0);
-    w.step(Fix128::from_ratio(1, 240));
+    w.step(Fix128::from_ratio(1, 240))
+        .expect("nothing in this scene is refused");
     let b = w.get_body(rod).expect("rod");
     (b.velocity.y.to_f64(), b.angular_velocity.length().to_f64())
 }

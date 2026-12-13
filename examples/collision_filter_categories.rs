@@ -115,7 +115,9 @@ fn contacts_and_triggers() {
     let (mut world, ids) = category_scene();
     let [player, enemy, wall, trigger, debris, turret, bullet, radar, car] = ids;
 
-    world.step(frame_dt());
+    world
+        .step(frame_dt())
+        .expect("nothing in this scene is refused");
 
     let contact_pairs: Vec<(usize, usize)> = world
         .contact_events()
@@ -200,7 +202,9 @@ fn group_builder() {
         CollisionFilter::new(layers::VEHICLE, layers::VEHICLE).with_group(7),
     );
 
-    world.step(frame_dt());
+    world
+        .step(frame_dt())
+        .expect("nothing in this scene is refused");
     let constraint_pairs: Vec<(usize, usize)> = world
         .contact_constraints
         .iter()

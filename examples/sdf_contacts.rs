@@ -124,7 +124,7 @@ fn main() {
     let mut first_impact = None;
     let mut speculative = 0usize;
     for frame in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let contacts = world.last_step_sdf_contacts();
         for c in contacts {
             assert_eq!(c.body_index, ball);

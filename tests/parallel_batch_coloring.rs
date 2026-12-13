@@ -55,7 +55,7 @@ fn stepping_static_hub_scene_converges_and_stays_finite() {
     let mut world = hub_world(RigidBody::new_static(Vec3Fix::ZERO), 70);
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..90 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let hub = world.bodies[0].position;
     for body in &world.bodies[1..] {

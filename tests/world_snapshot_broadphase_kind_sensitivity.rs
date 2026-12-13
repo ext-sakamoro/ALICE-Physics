@@ -54,7 +54,8 @@ fn build_world(kind: Broadphase) -> PhysicsWorld {
         Vec3Fix::ZERO,
         Vec3Fix::ZERO,
     )));
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
 
     w
 }

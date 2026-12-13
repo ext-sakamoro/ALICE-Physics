@@ -63,7 +63,7 @@ const REST_TOL: f64 = 5e-3;
 /// Steps `frames` frames and returns the position and speed of `body`.
 fn settle(w: &mut PhysicsWorld, body: usize, frames: usize) -> (V, f64) {
     for _ in 0..frames {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     let b = w.get_body(body).expect("body");
     (to_f(b.position), b.velocity.length().to_f64())
@@ -278,7 +278,7 @@ fn a_ball_passes_the_rod_inside_its_bounding_sphere_and_stops_on_the_rod_itself(
         let k = ball(&mut w, [2.0, 1.0, z], 0.3);
         let frames = 60;
         for _ in 0..frames {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
         }
         let b = w.get_body(k).expect("ball");
         (to_f(b.position), to_f(b.velocity), frames as f64 * DT)

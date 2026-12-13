@@ -152,7 +152,7 @@ fn swing(w: &mut PhysicsWorld, bob: usize, local: Vec3Fix, seconds: f64) -> (f64
     let mut prev_x = w.get_body(bob).expect("bob").position.x.to_f64();
     let mut max_sep: f64 = 0.0;
     for n in 1..=steps {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let x = w.get_body(bob).expect("bob").position.x.to_f64();
         if prev_x < 0.0 && x >= 0.0 {
             let frac = -prev_x / (x - prev_x);
@@ -221,7 +221,7 @@ fn a_hinge_keeps_the_bob_in_its_plane() {
         w.bodies[bob].velocity = v3(0.0, 0.0, 1.0);
         let mut max_z: f64 = 0.0;
         for _ in 0..60 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             max_z = max_z.max(w.get_body(bob).expect("bob").position.z.to_f64().abs());
         }
         assert!(
@@ -250,7 +250,7 @@ fn a_fixed_joint_holds_the_relative_pose() {
             QuatFix::IDENTITY,
         )));
         for _ in 0..120 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
         }
         let body = w.get_body(b).expect("body");
         let p = arr(body.position);
@@ -305,7 +305,7 @@ fn a_slider_keeps_the_motion_on_its_axis() {
         )));
         let mut off_axis: f64 = 0.0;
         for _ in 0..60 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             let p = arr(w.get_body(body).expect("body").position);
             off_axis = off_axis.max((p[1] * p[1] + p[2] * p[2]).sqrt());
         }
@@ -356,7 +356,7 @@ fn a_spring_joint_oscillates_with_the_harmonic_period() {
         let mut crossings = Vec::new();
         let mut prev = 0.1;
         for n in 1..=(4.0 * expected / DT) as usize {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
             let d = w.get_body(body).expect("body").position.y.to_f64() - y_eq;
             if prev > 0.0 && d <= 0.0 {
                 crossings.push((n as f64 - 1.0 + prev / (prev - d)) * DT);
@@ -438,7 +438,7 @@ fn a_body_rests_on_a_plane_a_height_field_and_a_triangle_mesh() {
             let mut max_vy_late: f64 = 0.0;
             let mut lowest: f64 = f64::MAX;
             for n in 0..180 {
-                w.step(fx(DT));
+                w.step(fx(DT)).expect("nothing in this scene is refused");
                 let body = w.get_body(b).expect("body");
                 if n >= 60 {
                     lowest = lowest.min(body.position.y.to_f64());
@@ -500,7 +500,7 @@ fn removing_a_body_mid_run_keeps_joints_and_resting_contacts_consistent() {
         local,
     )));
     for _ in 0..30 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     assert!(w.remove_body(filler).is_some());
     let bob = filler; // swap_remove moved the last body (the bob) here
@@ -545,14 +545,14 @@ fn removing_a_resting_body_does_not_disturb_the_body_moved_into_its_index() {
         fx(0.5),
     );
     for _ in 0..120 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     assert_eq!(heavy, 1);
     assert!(w.remove_body(light).is_some());
     let mut max_vy: f64 = 0.0;
     let mut lowest: f64 = f64::MAX;
     for _ in 0..30 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let b = w.get_body(light).expect("moved body");
         max_vy = max_vy.max(b.velocity.y.to_f64().abs());
         lowest = lowest.min(b.position.y.to_f64());

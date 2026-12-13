@@ -46,7 +46,8 @@ fn a_dropped_sphere_stops_at_the_plane_within_the_compliant_give() {
                 w.set_body_collision_radius(b, Fix128::from_ratio(1, 2));
                 let mut lowest = f64::MAX;
                 for _ in 0..120 {
-                    w.step(Fix128::from_ratio(1, 60));
+                    w.step(Fix128::from_ratio(1, 60))
+                        .expect("nothing in this scene is refused");
                     lowest = lowest.min(w.bodies[b].position.y.to_f64());
                 }
                 // two materials in series; e ≤ 1 for the pair whatever the combine rule

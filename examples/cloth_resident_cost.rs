@@ -90,7 +90,7 @@ fn world(substeps: usize) -> PhysicsWorld {
 fn ms_per_frame(mut w: PhysicsWorld) -> f64 {
     let dt = r(1, 60);
     for _ in 0..60 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     #[allow(
         clippy::disallowed_methods,
@@ -98,7 +98,7 @@ fn ms_per_frame(mut w: PhysicsWorld) -> f64 {
     )]
     let t = std::time::Instant::now();
     for _ in 0..240 {
-        w.step(dt);
+        w.step(dt).expect("nothing in this scene is refused");
     }
     #[allow(
         clippy::disallowed_methods,

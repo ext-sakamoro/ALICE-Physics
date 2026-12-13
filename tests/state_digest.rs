@@ -54,7 +54,8 @@ fn the_digest_is_sha256_of_the_domain_and_the_snapshot() {
 #[test]
 fn a_snapshot_restores_to_the_same_bytes_and_the_same_digest() {
     let mut w = scene();
-    w.step_n(37, dt());
+    w.step_n(37, dt())
+        .expect("nothing in this scene is refused");
     let blob = w.snapshot_world();
     let back = PhysicsWorld::from_world_snapshot(&blob).expect("restore");
     assert_eq!(back.snapshot_world(), blob);
@@ -64,13 +65,15 @@ fn a_snapshot_restores_to_the_same_bytes_and_the_same_digest() {
 #[test]
 fn the_same_inputs_give_the_same_digest_and_one_impulse_changes_it() {
     let (mut a, mut b) = (scene(), scene());
-    a.step_n(60, dt());
-    b.step_n(60, dt());
+    a.step_n(60, dt())
+        .expect("nothing in this scene is refused");
+    b.step_n(60, dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(a.state_digest(), b.state_digest());
     b.bodies[0].apply_impulse(v(0, 1, 0));
     assert_ne!(a.state_digest(), b.state_digest());
-    a.step_n(1, dt());
-    b.step_n(1, dt());
+    a.step_n(1, dt()).expect("nothing in this scene is refused");
+    b.step_n(1, dt()).expect("nothing in this scene is refused");
     assert_ne!(a.state_digest(), b.state_digest());
 }
 
@@ -220,7 +223,8 @@ fn binding_scene() -> PhysicsWorld {
         v(-1.0, 0.0, 0.0),
     )));
     for _ in 0..120 {
-        w.step(f(1.0 / 60.0));
+        w.step(f(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     w
 }

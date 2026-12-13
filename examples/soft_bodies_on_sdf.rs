@@ -54,7 +54,9 @@ fn main() {
     cloth.config.thickness = Fix128::from_ratio(1, 64);
     let start: Vec<Vec3Fix> = cloth.positions.clone();
     assert!(start.iter().all(|p| p.y == Fix128::from_f32(-0.5)));
-    cloth.step_with_sdf(dt, &[plane_at(0.0)]);
+    cloth
+        .step_with_sdf(dt, &[plane_at(0.0)])
+        .expect("nothing in this scene is refused");
     for (i, (p, s)) in cloth.positions.iter().zip(&start).enumerate() {
         assert_eq!(
             p.y,
@@ -86,7 +88,8 @@ fn main() {
         start.iter().all(|p| p.y < Fix128::ZERO),
         "every vertex starts below the plane"
     );
-    cube.step_with_sdf(dt, &[plane_at(0.0)]);
+    cube.step_with_sdf(dt, &[plane_at(0.0)])
+        .expect("nothing in this scene is refused");
     for (i, (p, s)) in cube.positions.iter().zip(&start).enumerate() {
         assert_eq!(
             p.y,
@@ -111,7 +114,9 @@ fn main() {
         ..FluidConfig::default()
     };
     let mut fluid = Fluid::new(vec![Vec3Fix::from_f32(0.25, 1.5, -0.25)], config);
-    fluid.step_with_sdf(dt, &[below_lid(1.0)]);
+    fluid
+        .step_with_sdf(dt, &[below_lid(1.0)])
+        .expect("nothing in this scene is refused");
     let p = fluid.positions[0];
     assert_eq!(
         p.y,

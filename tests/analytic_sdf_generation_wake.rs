@@ -113,9 +113,14 @@ fn xpbd_paths() -> Vec<StepPath> {
             reason = "paths is only extended under the parallel feature; without it the mut binding is unused"
         )
     )]
-    let mut paths: Vec<StepPath> = vec![("step", |w, dt| w.step(dt))];
+    let mut paths: Vec<StepPath> = vec![("step", |w, dt| {
+        w.step(dt).expect("nothing in this scene is refused")
+    })];
     #[cfg(feature = "parallel")]
-    paths.push(("step_parallel", |w, dt| w.step_parallel(dt)));
+    paths.push(("step_parallel", |w, dt| {
+        w.step_parallel(dt)
+            .expect("nothing in this scene is refused")
+    }));
     paths
 }
 
@@ -231,7 +236,9 @@ fn adding_a_collider_with_a_nonzero_generation_wakes_nothing() {
 #[test]
 fn tgs_wakes_the_ball_on_an_announced_change() {
     let (mut w, floor) = scene(Broadphase::DynamicTree);
-    settle(&mut w, |w, dt| w.step(dt));
+    settle(&mut w, |w, dt| {
+        w.step(dt).expect("nothing in this scene is refused")
+    });
     w.config.solver_backend = SolverBackend::Tgs;
     let y0 = y(&w);
     floor.lower_to(-1.0);
@@ -338,7 +345,9 @@ fn a_union_reports_the_change_of_a_part() {
         Fix128::ONE,
     ));
     let handles = Handles { height, generation };
-    settle(&mut w, |w, dt| w.step(dt));
+    settle(&mut w, |w, dt| {
+        w.step(dt).expect("nothing in this scene is refused")
+    });
     handles.lower_to(-1.0);
     handles.announce();
     w.step(dt());
@@ -399,7 +408,9 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
 
     // Carved: woken, falls.
     let (mut w, floor) = build();
-    settle(&mut w, |w, dt| w.step(dt));
+    settle(&mut w, |w, dt| {
+        w.step(dt).expect("nothing in this scene is refused")
+    });
     let (y0, v0) = (y(&w), w.bodies[0].velocity.y.to_f64());
     floor
         .lock()

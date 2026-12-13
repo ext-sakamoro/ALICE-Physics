@@ -102,7 +102,9 @@ fn main() {
     );
 
     // One step pushes each body out along the normal.
-    world.step(Fix128::from_ratio(1, 60));
+    world
+        .step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     println!(
         "after a step: {} contacts left",
         world

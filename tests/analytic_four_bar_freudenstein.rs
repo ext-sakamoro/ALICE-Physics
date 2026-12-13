@@ -139,7 +139,7 @@ fn rocker_angle_matches_freudenstein_relation_across_a_crank_revolution() {
         for _ in 0..steps_per_angle {
             world.bodies[linkage.crank].position = crank_pos;
             world.bodies[linkage.crank].velocity = Vec3Fix::ZERO;
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
             linkage.closure.apply(&mut world);
         }
 

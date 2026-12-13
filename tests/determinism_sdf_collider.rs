@@ -82,7 +82,7 @@ fn body_states(w: &PhysicsWorld) -> Vec<u8> {
 
 fn run(w: &mut PhysicsWorld, frames: usize) {
     for _ in 0..frames {
-        w.step(fr(1, 60));
+        w.step(fr(1, 60)).expect("nothing in this scene is refused");
     }
 }
 

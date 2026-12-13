@@ -303,7 +303,7 @@ fn imu_in_free_fall_reads_g_and_zero_specific_force() {
         let b = w.add_body(body);
         let mut imu = Imu::new(&w, b).expect("body");
         for _ in 0..5 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let r = imu.sample(&w, dt()).expect("reading");
             let a = r.acceleration;
             assert!(
@@ -337,7 +337,7 @@ fn imu_at_rest_reads_minus_gravity_in_the_body_frame() {
     let turned = w.add_body(turned);
     let mut imu_flat = Imu::new(&w, flat).expect("body");
     let mut imu_turned = Imu::new(&w, turned).expect("body");
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let f = imu_flat.sample(&w, dt()).expect("reading").specific_force;
     assert!(
         (f.y.to_f64() - G).abs() < 1e-9 && f.x.to_f64().abs() < 1e-9 && f.z.to_f64().abs() < 1e-9,
@@ -363,7 +363,7 @@ fn imu_gyro_reads_angular_velocity_in_the_body_frame() {
     let mut imu = Imu::new(&w, b).expect("body");
     let start = w.bodies[b].rotation;
     for step in 0..10 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let g = imu.sample(&w, dt()).expect("reading").angular_velocity;
         if step == 0 {
             assert!(
@@ -391,7 +391,7 @@ fn imu_degenerate_input() {
     let b = w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
     assert!(Imu::new(&w, 7).is_none());
     let mut imu = Imu::new(&w, b).expect("body");
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(imu.sample(&w, Fix128::ZERO).is_none());
     assert!(imu.sample(&w, fx(-1.0)).is_none());
     // The skipped samples did not move the reference: the next reading is still g.
@@ -412,7 +412,7 @@ fn imu_noise_is_seeded() {
             .expect("body")
             .with_accel_noise(GaussianNoise::new(fx(0.1), seed))
             .with_gyro_noise(GaussianNoise::new(fx(0.1), seed + 1));
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         imu.sample(&w, dt()).expect("reading")
     };
     assert_eq!(run(1), run(1));
@@ -459,7 +459,7 @@ fn contact_sensor_reads_the_weight_of_a_resting_box() {
     let mass = 1.0 / w.bodies[boxed].inv_mass.to_f64();
     assert!((mass - density).abs() < 1e-9, "unit-volume box");
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let mut sensor = ContactSensor::new(boxed);
     let r = sensor.read(&w, dt());

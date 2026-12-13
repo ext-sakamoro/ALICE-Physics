@@ -98,7 +98,7 @@ fn sign_gravity_pulls_down_not_up() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..30 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let y_after = world.bodies[0].position.y;
@@ -127,7 +127,7 @@ fn sign_positive_x_velocity_moves_right() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..30 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let x_after = world.bodies[0].position.x;
@@ -156,7 +156,7 @@ fn sign_thrown_upward_returns_downward() {
     let mut saw_positive_vy = false;
     let mut saw_negative_vy = false;
     for _ in 0..240 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let vy = world.bodies[0].velocity.y;
         if vy > Fix128::ZERO {
             saw_positive_vy = true;
@@ -188,7 +188,7 @@ fn sign_static_body_stays_put_under_gravity() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let pos = world.bodies[0].position;
@@ -217,7 +217,7 @@ fn sign_zero_velocity_no_gravity_no_drift() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let pos = world.bodies[0].position;
@@ -375,7 +375,7 @@ fn conservation_horizontal_position_under_vertical_gravity() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let pos = world.bodies[0].position;
@@ -406,7 +406,7 @@ fn conservation_x_velocity_under_vertical_gravity() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let vx_after = world.bodies[0].velocity.x;
@@ -436,7 +436,7 @@ fn conservation_gravity_impulse_after_one_second() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let vy_after = world.bodies[0].velocity.y;
@@ -463,7 +463,7 @@ fn conservation_kinematic_x_after_one_second() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let x_after = world.bodies[0].position.x;
@@ -509,7 +509,7 @@ fn symmetry_mirror_pair_under_gravity_no_interaction() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let pr = world.bodies[0].position;
@@ -540,7 +540,7 @@ fn symmetry_center_body_stays_on_axis_of_triple() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     assert_eq!(
@@ -568,7 +568,7 @@ fn symmetry_time_reversibility_of_kinematic_drift() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..30 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     // Reverse the velocity and step back
     world.bodies[0].velocity = Vec3Fix::new(
@@ -577,7 +577,7 @@ fn symmetry_time_reversibility_of_kinematic_drift() {
         Fix128::ZERO,
     );
     for _ in 0..30 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let final_pos = world.bodies[0].position;
@@ -611,7 +611,7 @@ fn concrete_freefall_position_after_one_second() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let y_after = world.bodies[0].position.y;
@@ -632,7 +632,7 @@ fn concrete_kinematic_position_after_two_seconds() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     // Expected: 4 m/s × 2s = 8 units
@@ -658,7 +658,7 @@ fn concrete_gravity_velocity_after_two_seconds() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     let expected = Fix128::from_int(-20);
@@ -700,7 +700,7 @@ fn concrete_two_body_relative_position_after_one_second() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
 
     // Both should meet at x=0

@@ -49,7 +49,8 @@ fn landing(hz: f64, drop: f64) -> (f64, f64) {
         .expect("box");
     let (mut tilt, mut spin) = (0.0f64, 0.0f64);
     for _ in 0..(0.5 * hz) as usize {
-        w.step(fx(1.0 / hz));
+        w.step(fx(1.0 / hz))
+            .expect("nothing in this scene is refused");
         let body = w.get_body(b).expect("box");
         let up = body
             .rotation

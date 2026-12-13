@@ -77,7 +77,8 @@ fn a_ball_rolls_down_a_slope_at_five_sevenths_of_g_sin_theta_t() {
                 fx(r),
             );
             for _ in 0..120 {
-                w.step(fx(1.0 / 60.0));
+                w.step(fx(1.0 / 60.0))
+                    .expect("nothing in this scene is refused");
             }
             let body = w.get_body(b).expect("ball");
             let along =

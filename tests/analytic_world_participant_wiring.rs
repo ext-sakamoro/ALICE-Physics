@@ -330,7 +330,8 @@ fn the_step_wrapper_gives_the_checked_step() {
     let mut a = free_body_world(SolverBackend::Xpbd);
     let mut b = free_body_world(SolverBackend::Xpbd);
     for _ in 0..FRAMES {
-        a.step(dyadic_dt());
+        a.step(dyadic_dt())
+            .expect("nothing in this scene is refused");
         b.step(dyadic_dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
@@ -552,7 +553,8 @@ fn zero_participants_are_the_unchecked_step_byte_for_byte() {
         let mut a = stacked(backend);
         let mut b = stacked(backend);
         for _ in 0..90 {
-            a.step(Fix128::from_ratio(1, 60));
+            a.step(Fix128::from_ratio(1, 60))
+                .expect("nothing in this scene is refused");
             b.step(Fix128::from_ratio(1, 60)).expect("step");
         }
         assert_eq!(a.snapshot_world(), b.snapshot_world(), "{backend:?}");
@@ -682,8 +684,12 @@ fn a_version_1_blob_restores_the_world_it_was_taken_from() {
     // It steps on like the same state restored from the blob written today
     let mut again = PhysicsWorld::from_world_snapshot(&v2).expect("v2 blob");
     for _ in 0..60 {
-        restored.step(Fix128::from_ratio(1, 60));
-        again.step(Fix128::from_ratio(1, 60));
+        restored
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
+        again
+            .step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(restored.snapshot_world(), again.snapshot_world());
 }
@@ -704,7 +710,8 @@ fn a_sleeping_body_wakes_on_any_non_zero_applied_change() {
             w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
             w.set_sleep_skip(skip);
             for _ in 0..120 {
-                w.step(dyadic_dt());
+                w.step(dyadic_dt())
+                    .expect("nothing in this scene is refused");
             }
             assert!(w.is_sleeping(0), "fixture: the body must be asleep");
             w
@@ -753,7 +760,8 @@ fn a_woken_parked_body_moves_as_without_the_sleep_skip() {
         w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
         w.set_sleep_skip(skip);
         for _ in 0..120 {
-            w.step(dyadic_dt());
+            w.step(dyadic_dt())
+                .expect("nothing in this scene is refused");
         }
         assert!(w.is_sleeping(0), "fixture: the body must be asleep");
         w.add_participant(Box::new(Push::new(0, Vec3Fix::from_int(1000, 0, 0))))
@@ -814,7 +822,9 @@ fn an_overflowing_force_is_a_fault_and_leaves_the_body_alone() {
     let mut reference = build();
     let fault = WorldFault::ForceOutOfRange { body: 0 };
     assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
-    reference.step(dyadic_dt());
+    reference
+        .step(dyadic_dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(w.bodies[0].position, reference.bodies[0].position);
     assert_eq!(w.bodies[0].velocity, reference.bodies[0].velocity);
     assert_eq!(w.fault(), Some(fault));
@@ -855,7 +865,8 @@ fn the_overflow_flag_going_up_is_a_rigid_overflow_fault() {
 #[test]
 fn a_flag_already_up_and_a_world_without_participants_record_no_fault() {
     let mut w = washing_world();
-    w.step(washing_dt());
+    w.step(washing_dt())
+        .expect("nothing in this scene is refused");
     assert!(w.overflow_detected());
     assert_eq!(w.fault(), None, "a world without participants");
     w.add_participant(Box::new(Push::new(0, Vec3Fix::ZERO)))
@@ -1338,7 +1349,9 @@ fn an_out_of_range_inv_inertia_torque_is_a_fault_and_leaves_the_body_alone() {
     let mut reference = build();
     let fault = WorldFault::ForceOutOfRange { body: 0 };
     assert_eq!(w.step(dyadic_dt()), Err(StepError::FaultRaised(fault)));
-    reference.step(dyadic_dt());
+    reference
+        .step(dyadic_dt())
+        .expect("nothing in this scene is refused");
     assert_eq!(
         w.bodies[0].angular_velocity,
         reference.bodies[0].angular_velocity
@@ -1361,7 +1374,8 @@ fn parked_light_body() -> PhysicsWorld {
         Fix128::from_ratio(1, 4),
     ));
     for _ in 0..120 {
-        w.step(dyadic_dt());
+        w.step(dyadic_dt())
+            .expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(0), "fixture: the body must be asleep");
     w.bodies[0].inv_inertia = Vec3Fix::from_int(4, 4, 4);
@@ -1465,7 +1479,8 @@ fn a_change_near_the_range_edge_wakes_a_parked_body_whatever_the_threshold() {
     // the default `time_to_sleep` is 1 s: 256 idle steps of 1/256 s reach it (the rule
     // `idle + dt/2 >= time_to_sleep` is met at the 256th step exactly)
     for _ in 0..256 {
-        w.step(Fix128::from_ratio(1, 256));
+        w.step(Fix128::from_ratio(1, 256))
+            .expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(0), "fixture: the body must be asleep");
     w.set_sleep_config(alice_physics_core::sleeping::SleepConfig {
@@ -1546,7 +1561,7 @@ fn frame(w: &mut PhysicsWorld, path: Path, checked: bool, dt: Fix128) {
             if checked {
                 w.step(dt).expect("step");
             } else {
-                w.step(dt);
+                w.step(dt).expect("nothing in this scene is refused");
             }
         }
         #[cfg(feature = "parallel")]
@@ -1554,7 +1569,8 @@ fn frame(w: &mut PhysicsWorld, path: Path, checked: bool, dt: Fix128) {
             if checked {
                 w.step_parallel(dt).expect("step");
             } else {
-                w.step_parallel(dt);
+                w.step_parallel(dt)
+                    .expect("nothing in this scene is refused");
             }
         }
         #[cfg(feature = "gpu-solver-bridge")]

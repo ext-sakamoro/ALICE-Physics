@@ -95,7 +95,7 @@ fn tether_from_rest_tracks_the_closed_form_within_the_derived_bound() {
         let start = f64v(world.bodies[b].position);
         let mut worst = 0.0_f64;
         for n in 1..=(6 * den / omega.min(6)) {
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
             let t = n as f64 * h;
             let p = f64v(world.bodies[b].position);
             for c in 0..3 {
@@ -189,7 +189,7 @@ fn tether_follows_the_discrete_closed_form_including_tangential_velocity() {
         })
         .collect();
     for n in 1..=240 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let p = f64v(world.bodies[b].position);
         for c in 0..3 {
             let discrete = closed(c, n);
@@ -234,7 +234,7 @@ fn two_tethers_with_different_omega_in_one_world_follow_their_own_closed_forms()
     );
     let mut worst = [0.0_f64; 2];
     for n in 1..=360 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         let t = n as f64 * h;
         let xs = world.bodies[slow].position.x.to_f64();
         let xf = world.bodies[fast].position.y.to_f64() - 5.0;
@@ -261,7 +261,7 @@ fn tether_replay_is_bit_identical() {
         );
         (0..200)
             .map(|_| {
-                world.step(dt);
+                world.step(dt).expect("nothing in this scene is refused");
                 (world.bodies[b].position, world.bodies[b].velocity)
             })
             .collect::<Vec<_>>()

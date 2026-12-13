@@ -194,7 +194,7 @@ fn run(joints: &[Joint]) -> (Vec<BodyState>, Vec<Vec<Joint>>) {
     w.set_gpu_solver_bridge(Some(Box::new(JointReference::new(Arc::clone(&log)))))
         .expect("the bridge computes under this build's semantics");
     for _ in 0..STEPS {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let state = w
         .bodies

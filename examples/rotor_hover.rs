@@ -80,7 +80,7 @@ fn main() {
     for _ in 0..600 {
         let b = world.get_body_mut(idx).expect("body");
         rotor.apply(b, rho, n, dt).expect("valid inputs");
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let b = world.get_body(idx).expect("body");
     let load = rotor.load(b, rho, n).expect("valid inputs");

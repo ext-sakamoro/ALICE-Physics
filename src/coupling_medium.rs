@@ -644,7 +644,9 @@ mod tests {
         world
             .add_participant(Box::new(m.clone()))
             .expect("register");
-        world.step(Fix128::from_ratio(1, 4));
+        world
+            .step(Fix128::from_ratio(1, 4))
+            .expect("nothing in this scene is refused");
         assert_eq!(world.bodies[body].velocity, x(Fix128::from_ratio(1, 2)));
         let Some(crate::world_participant::Observed::Exact(sink)) = world.observe_participant(0)
         else {

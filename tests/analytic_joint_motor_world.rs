@@ -186,7 +186,7 @@ fn hinge_velocity_motor_follows_first_order_response() {
     let d = frame_damping(&cfg);
     let reference = velocity_reference(2.0, 1000.0, d, cfg.substeps, 1.0, 0.0, 240);
     for k in 1..=240 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let want = velocity_closed_form(2.0, 1.0, d, cfg.substeps, 1.0, 0.0, k);
         let got = omega_z(&w);
         let r = reference[k as usize - 1];
@@ -211,7 +211,7 @@ fn hinge_velocity_motor_follows_first_order_response() {
     let (mut w1, j1) = world_with(cfg1, true);
     w1.add_joint_motor(j1, velocity_pd(2.0, 1000.0, 1.0));
     for k in 1..=120 {
-        w1.step(dt());
+        w1.step(dt()).expect("nothing in this scene is refused");
         let discrete = velocity_closed_form(2.0, 1.0, 1.0, cfg1.substeps, 1.0, 0.0, k);
         let continuous = 1.0 - (-2.0 * k as f64 * dt_f()).exp();
         let got = omega_z(&w1);
@@ -245,7 +245,7 @@ fn hinge_motor_torque_cap_limits_acceleration_to_max_over_inertia() {
         let n = w.config.substeps;
         let reference = velocity_reference(1000.0, tau_max, d, n, 10.0, 0.0, 60);
         for k in 1..=60 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let want = d * tau_max * dt_f() * geometric_sum(d, k);
             let got = omega_z(&w);
             let r = reference[k - 1];
@@ -261,7 +261,7 @@ fn hinge_motor_torque_cap_limits_acceleration_to_max_over_inertia() {
         // the first frame's change is (τ_max / I) dt, times d
         let (mut w2, j2) = world_with(cfg, true);
         w2.add_joint_motor(j2, velocity_pd(1000.0, tau_max, 10.0));
-        w2.step(dt());
+        w2.step(dt()).expect("nothing in this scene is refused");
         assert!((omega_z(&w2) - d * tau_max * dt_f()).abs() < 1e-9);
     }
 }
@@ -298,7 +298,7 @@ fn hinge_position_pd_follows_critically_damped_closed_form() {
     let reference = pd_reference(kp, kd, 1.0, cfg.substeps, target, 300);
     let wn = (kp / 1.0_f64).sqrt();
     for (k, want) in reference.iter().enumerate() {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let got = angle_z(&w);
         assert!(
             (got - want).abs() < 1e-9,
@@ -358,7 +358,7 @@ fn ball_rotation_motor_converges_with_analytic_error_decay() {
         .expect("a non-zero rotation target"));
     let reference = pd3d_reference(kp, kd, d, cfg.substeps, target, 300);
     for (k, want) in reference.iter().enumerate() {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let q = w.bodies[1].rotation;
         let v = Vec3Fix::new(q.x, q.y, q.z);
         // angle about the axis, and no rotation off it
@@ -398,7 +398,7 @@ fn ball_rotation_motor_converges_with_analytic_error_decay() {
     w1.set_joint_motor_3d_rotation_target(m1, QuatFix::from_axis_angle(axis, f(target)))
         .expect("a non-zero rotation target");
     for k in 1..=180 {
-        w1.step(dt());
+        w1.step(dt()).expect("nothing in this scene is refused");
         let q = w1.bodies[1].rotation;
         let v = Vec3Fix::new(q.x, q.y, q.z);
         let got = 2.0 * v.dot(axis).to_f64().atan2(q.w.to_f64());
@@ -419,7 +419,7 @@ fn disable_stops_the_motor_torque() {
     let d = frame_damping(&w.config);
     let m = w.add_joint_motor(j, velocity_pd(2.0, 1000.0, 1.0));
     for _ in 0..120 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let w0 = omega_z(&w);
     assert!(w0 > 0.5, "motor did not spin the hinge up: {w0}");
@@ -432,7 +432,7 @@ fn disable_stops_the_motor_torque() {
     // no torque: the reference with kp = 0 is the derivation and d only
     let reference = velocity_reference(0.0, 0.0, d, n, 0.0, w0, 60);
     for k in 1..=60 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let want = w0 * d.powi(k);
         let got = omega_z(&w);
         let r = reference[k as usize - 1];
@@ -462,13 +462,13 @@ fn set_velocity_target_changes_the_steady_state() {
     let d = frame_damping(&cfg);
     let m = w.add_joint_motor(j, velocity_pd(2.0, 1000.0, 1.0));
     for _ in 0..100 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let w0 = omega_z(&w);
     assert!(w.set_joint_motor_velocity_target(m, f(-2.0)));
     let reference = velocity_reference(2.0, 1000.0, d, cfg.substeps, -2.0, w0, 400);
     for k in 1..=400 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let want = velocity_closed_form(2.0, 1.0, d, cfg.substeps, -2.0, w0, k);
         let got = omega_z(&w);
         let r = reference[k as usize - 1];
@@ -515,7 +515,7 @@ fn motor_drives_only_its_own_joint_and_follows_index_changes() {
     let j1 = w.add_joint(hinge(2, 3));
     w.add_joint_motor(j1, velocity_pd(2.0, 1000.0, 1.0));
     for _ in 0..30 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(
         w.bodies[1].angular_velocity,
@@ -530,7 +530,7 @@ fn motor_drives_only_its_own_joint_and_follows_index_changes() {
     assert_eq!(w.joint_motor_mut(0).unwrap().joint_index, 0);
     w.set_joint_motor_velocity_target(0, f(-1.0));
     for _ in 0..200 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(w.bodies[3].angular_velocity.z.to_f64() < -0.5);
     assert_eq!(w.bodies[1].angular_velocity, Vec3Fix::ZERO);
@@ -539,7 +539,7 @@ fn motor_drives_only_its_own_joint_and_follows_index_changes() {
     w.remove_body(3);
     assert_eq!(w.joint_count(), 0);
     assert!(w.joint_motor_mut(0).is_none());
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
 }
 
 /// Wiring: remove_body shifts the joints after a removed one down; the motor
@@ -583,7 +583,7 @@ fn remove_body_remaps_motor_of_a_shifted_joint() {
     )
     .expect("a non-zero rotation target");
     for _ in 0..240 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     let q = w.bodies[1].rotation;
     assert!((2.0 * q.z.to_f64().atan2(q.w.to_f64()) - 0.3).abs() < 1e-2);
@@ -598,7 +598,7 @@ fn motor_wakes_a_sleeping_joint_and_lets_an_idle_one_sleep() {
     pd.set_position_target(Fix128::ZERO);
     let m = w.add_joint_motor(j, pd);
     for _ in 0..600 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(
         w.is_sleeping(1),
@@ -609,7 +609,7 @@ fn motor_wakes_a_sleeping_joint_and_lets_an_idle_one_sleep() {
         .controller
         .set_position_target(f(0.5));
     for _ in 0..240 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!((angle_z(&w) - 0.5).abs() < 2e-2, "θ = {}", angle_z(&w));
 }
@@ -637,9 +637,9 @@ fn motor_with_no_joint_or_off_does_nothing() {
         .expect("a non-negative torque limit");
     let (mut w_ref, _) = hinge_world();
     for _ in 0..30 {
-        w.step(dt());
-        w_off.step(dt());
-        w_ref.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
+        w_off.step(dt()).expect("nothing in this scene is refused");
+        w_ref.step(dt()).expect("nothing in this scene is refused");
     }
     for x in [&w, &w_off] {
         assert_eq!(
@@ -660,7 +660,8 @@ fn step_parallel_applies_the_velocity_motor() {
     let d = frame_damping(&cfg);
     w.add_joint_motor(j, velocity_pd(2.0, 1000.0, 1.0));
     for k in 1..=120 {
-        w.step_parallel(dt());
+        w.step_parallel(dt())
+            .expect("nothing in this scene is refused");
         let want = velocity_closed_form(2.0, 1.0, d, cfg.substeps, 1.0, 0.0, k);
         assert!((omega_z(&w) - want).abs() < 2e-4, "frame {k}");
     }
@@ -680,7 +681,7 @@ fn tgs_backend_applies_the_velocity_motor_once_per_tick() {
     let (mut w, j) = world_with(cfg, true);
     w.add_joint_motor(j, velocity_pd(2.0, 1000.0, 1.0));
     for k in 1..=120 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let want = velocity_closed_form(2.0, 1.0, d, 1, 1.0, 0.0, k);
         let got = omega_z(&w);
         assert!(
@@ -720,7 +721,7 @@ fn ball_rotation_motor_torque_cap_limits_acceleration() {
             .expect("a non-zero rotation target");
         let reference = velocity_reference(1e9, tau_max, d, n, 1e9, 0.0, 30);
         for k in 1..=30 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             let wv = w.bodies[1].angular_velocity;
             let along = wv.dot(axis).to_f64();
             let off = (wv - axis * wv.dot(axis)).length().to_f64();
@@ -769,7 +770,7 @@ fn hinge_motor_between_two_dynamic_bodies_conserves_angular_momentum() {
     w.add_joint_motor(j, velocity_pd(2.0, 1000.0, 1.0));
     let d = frame_damping(&cfg);
     for k in 1..=120 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let wa = w.bodies[0].angular_velocity.z.to_f64();
         let wb = w.bodies[1].angular_velocity.z.to_f64();
         assert!(

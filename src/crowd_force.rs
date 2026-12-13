@@ -1826,7 +1826,9 @@ mod tests {
                 ..Default::default()
             });
             world.add_participant(Box::new(c)).expect("register");
-            world.step(Fix128::from_ratio(1, 4));
+            world
+                .step(Fix128::from_ratio(1, 4))
+                .expect("nothing in this scene is refused");
             world
         };
         let world = world_of(crowd());

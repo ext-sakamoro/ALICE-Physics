@@ -474,13 +474,16 @@ fn every_step_path_makes_a_field_rotation_unit() {
             go(&mut w);
             assert_eq!(w.bodies[i].rotation, qs.normalize(), "|q| = {s}");
         };
-        run(&|w| w.step(dt()));
+        run(&|w| w.step(dt()).expect("nothing in this scene is refused"));
         run(&|w| {
             w.config.solver_backend = SolverBackend::Tgs;
             w.step(dt());
         });
         #[cfg(feature = "parallel")]
-        run(&|w| w.step_parallel(dt()));
+        run(&|w| {
+            w.step_parallel(dt())
+                .expect("nothing in this scene is refused")
+        });
     }
 }
 
@@ -593,13 +596,18 @@ fn participants_see_the_unit_rotation_on_every_step_path() {
             assert!(!seen.is_empty(), "{name}: the participant ran");
             assert_eq!(seen[0], qs.normalize(), "{name} |q| = {s}");
         };
-        run("step", &|w| w.step(dt()));
+        run("step", &|w| {
+            w.step(dt()).expect("nothing in this scene is refused")
+        });
         run("tgs", &|w| {
             w.config.solver_backend = SolverBackend::Tgs;
             w.step(dt());
         });
         #[cfg(feature = "parallel")]
-        run("parallel", &|w| w.step_parallel(dt()));
+        run("parallel", &|w| {
+            w.step_parallel(dt())
+                .expect("nothing in this scene is refused")
+        });
         #[cfg(feature = "gpu-solver-bridge")]
         run("bridge", &|w| {
             w.step_with_bridge(&mut bridge::PassThrough, dt())

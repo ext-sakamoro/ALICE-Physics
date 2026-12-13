@@ -181,7 +181,7 @@ fn probe_rigid_bodies() {
             reason = "timing harness: wall time per cell and per body that this scale probe prints"
         )]
         let t0 = Instant::now();
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         #[allow(
             clippy::disallowed_methods,
             reason = "timing harness: wall time per cell and per body that this scale probe prints"

@@ -582,7 +582,7 @@ fn an_out_of_range_value_is_a_fault_that_changes_nothing() {
     let before = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 64);
     assert!(w.step(dt).is_err(), "the step must report the fault");
-    plain.step(dt);
+    plain.step(dt).expect("nothing in this scene is refused");
     assert_eq!(
         w.fault(),
         Some(WorldFault::Participant {

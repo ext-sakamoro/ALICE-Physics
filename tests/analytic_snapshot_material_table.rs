@@ -65,7 +65,8 @@ fn target() -> PhysicsWorld {
     w.material_table.register_rubber();
     w.material_table.register_ice();
     w.set_body_material(0, 2);
-    w.step(Fix128::from_ratio(1, 60));
+    w.step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     w
 }
 

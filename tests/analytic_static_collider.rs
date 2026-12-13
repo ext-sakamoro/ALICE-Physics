@@ -69,7 +69,8 @@ fn corrected(collider: StaticCollider, at: [f64; 3], radius: f64) -> [f64; 3] {
         RigidBody::new_dynamic(v3(at[0], at[1], at[2]), Fix128::ONE),
         fx(radius),
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     arr(w.get_body(b).expect("body").position)
 }
 
@@ -278,7 +279,8 @@ fn two_planes_resolve_in_turn_into_the_corner() {
         RigidBody::new_dynamic(v3(0.2, 0.2, 7.0), Fix128::ONE),
         fx(0.5),
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_vec(
         arr(w.get_body(b).expect("body").position),
         [0.5, 0.5, 7.0],
@@ -300,7 +302,8 @@ fn a_body_dropped_on_a_floor_rests_one_radius_above_it() {
         fx(0.5),
     );
     for _ in 0..300 {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     let y = w.get_body(b).expect("body").position.y.to_f64();
     assert!((y - 0.5).abs() < 1e-6, "rests at {y}, one radius is 0.5");
@@ -317,7 +320,8 @@ fn a_body_without_a_radius_uses_the_default_collision_radius() {
         fx(0.0),
     )));
     let b = w.add_body(RigidBody::new_dynamic(v3(0.0, 0.5, 0.0), Fix128::ONE));
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_vec(
         arr(w.get_body(b).expect("body").position),
         [0.0, 1.25, 0.0],
@@ -336,7 +340,8 @@ fn static_bodies_and_sensors_are_not_moved() {
     )));
     let s = w.add_body_with_radius(RigidBody::new_static(v3(0.0, 0.1, 0.0)), fx(0.5));
     let q = w.add_body_with_radius(RigidBody::new_sensor(v3(5.0, 0.1, 0.0)), fx(0.5));
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_eq!(
         arr(w.get_body(s).expect("static").position),
         [0.0, 0.1, 0.0]
@@ -372,7 +377,8 @@ fn a_removed_collider_no_longer_acts() {
         RigidBody::new_dynamic(v3(0.0, 0.1, 0.0), Fix128::ONE),
         fx(0.5),
     );
-    w.step(fx(1.0 / 60.0));
+    w.step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_vec(
         arr(w.get_body(b).expect("body").position),
         [0.0, 0.1, 0.0],
@@ -629,7 +635,8 @@ fn step_parallel_resolves_static_colliders_like_step() {
         RigidBody::new_dynamic(v3(0.0, 0.2, 0.0), Fix128::ONE),
         fx(0.5),
     );
-    w.step_parallel(fx(1.0 / 60.0));
+    w.step_parallel(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     assert_vec(
         arr(w.get_body(b).expect("body").position),
         [0.0, 0.5, 0.0],

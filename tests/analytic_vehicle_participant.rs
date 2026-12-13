@@ -258,7 +258,9 @@ fn suspension_rests_with_zero_frame_end_velocity() {
     });
     for _ in 0..300 {
         vehicle.update(&mut world.bodies[chassis], dt60());
-        world.step(dt60());
+        world
+            .step(dt60())
+            .expect("nothing in this scene is refused");
     }
     let vy = f64_of(world.bodies[chassis].velocity.y);
     assert!(vy < -0.05, "frame-head saw-tooth sampled at {vy}");

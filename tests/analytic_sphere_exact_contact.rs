@@ -58,7 +58,8 @@ fn after(shape: &Shape, x_top: f64, rest: f64, offset: f64, frames: usize) -> (f
         fx(0.5),
     );
     for _ in 0..frames {
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
     }
     let p = w.get_body(b).expect("ball").position;
     (p.x.to_f64() - x_top, p.y.to_f64())

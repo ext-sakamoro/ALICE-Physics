@@ -43,7 +43,7 @@ fn main() {
     );
     world.set_joint_motor_velocity_target(motor, Fix128::from_int(3));
     for _ in 0..240 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let spun = world.bodies[wheel].angular_velocity.z;
     println!(
@@ -67,7 +67,7 @@ fn main() {
     }
     world.disable_joint_motor(motor);
     for _ in 0..60 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let coasting = world.bodies[wheel].angular_velocity.z;
     println!("wheel rate 1 s after disable: {:.4}", coasting.to_f64());
@@ -109,7 +109,7 @@ fn main() {
         assert_eq!(c.target_rotation(), target);
     }
     for _ in 0..300 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
     }
     let q = world.bodies[head].rotation;
     let angle = Fix128::atan2(q.y, q.w).double().to_f64();

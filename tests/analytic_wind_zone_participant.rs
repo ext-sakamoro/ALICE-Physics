@@ -253,7 +253,9 @@ fn outside_the_zone_nothing_changes() {
         with.add_participant(resident(zone(far, v(1.0, 0.0, 0.0), 4.0, 0.5, 1.0)))
             .expect("register");
         for _ in 0..64 {
-            plain.step(Fix128::from_ratio(1, 64));
+            plain
+                .step(Fix128::from_ratio(1, 64))
+                .expect("nothing in this scene is refused");
             with.step(Fix128::from_ratio(1, 64)).expect("step");
         }
         assert_eq!(plain.bodies[0].position, with.bodies[0].position);
@@ -332,7 +334,8 @@ fn a_resting_body_is_woken() {
     });
     w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
     for _ in 0..240 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     w.add_participant(resident(zone(big_box(), v(1.0, 0.0, 0.0), 1.0, 0.0, 0.0)))
         .expect("register");
@@ -483,7 +486,7 @@ fn an_out_of_range_force_is_a_fault_that_changes_nothing() {
     let before = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 64);
     assert!(w.step(dt).is_err(), "the step must report the fault");
-    plain.step(dt);
+    plain.step(dt).expect("nothing in this scene is refused");
     assert_eq!(
         w.fault(),
         Some(WorldFault::Participant {

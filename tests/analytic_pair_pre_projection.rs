@@ -89,7 +89,8 @@ fn an_overlapping_pair_is_pushed_apart_without_momentum() {
     for substeps in [1usize, 8] {
         let (mut w, a, b) = scene(substeps);
         let (_, _, c0) = momentum(&w, &[a, b]);
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         let (lin, ang, c1) = momentum(&w, &[a, b]);
         let shift = (0..3).map(|k| (c1[k] - c0[k]).abs()).fold(0.0, f64::max);
         let depth = w
@@ -128,7 +129,8 @@ fn a_vetoed_overlapping_pair_keeps_its_poses() {
                 (x.position, x.rotation)
             })
             .collect();
-        w.step(fx(1.0 / 60.0));
+        w.step(fx(1.0 / 60.0))
+            .expect("nothing in this scene is refused");
         for (k, &i) in [a, b].iter().enumerate() {
             let x = w.get_body(i).expect("body");
             assert_eq!(

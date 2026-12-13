@@ -65,7 +65,9 @@ fn build() -> PhysicsWorld {
 fn main() {
     let dt = Fix128::from_ratio(1, 60);
     let mut world = build();
-    world.step_n(30, dt);
+    world
+        .step_n(30, dt)
+        .expect("nothing in this scene is refused");
     let blob = world.snapshot_world();
     println!(
         "[world_snapshot branching] branch point after 30 steps: {} bytes, idle body sleeping = {}",
@@ -79,7 +81,9 @@ fn main() {
     for push in [-2i64, 0, 2] {
         let mut branch = PhysicsWorld::from_world_snapshot(&blob).expect("restore");
         branch.bodies[2].velocity = branch.bodies[2].velocity + Vec3Fix::from_int(push, 0, 0);
-        branch.step_n(60, dt);
+        branch
+            .step_n(60, dt)
+            .expect("nothing in this scene is refused");
         let p = branch.bodies[2].position;
         println!(
             "[world_snapshot branching] push {push:+}: tip at ({:.4}, {:.4}, {:.4})",
@@ -97,7 +101,9 @@ fn main() {
     // The original was not touched by the branches, and continuing it is
     // bit-identical to the "no push" branch.
     assert_eq!(world.snapshot_world(), blob);
-    world.step_n(60, dt);
+    world
+        .step_n(60, dt)
+        .expect("nothing in this scene is refused");
     assert_eq!(world.bodies[2].position, tips[1]);
     println!("[world_snapshot branching] original continued == no-push branch: bit-identical");
 
@@ -119,7 +125,9 @@ fn main() {
                 .expect("a field without walls or with positive clearance"),
         )
         .expect("no body reads a walled collider beyond its clearance");
-    with_sdf.step_n(10, dt);
+    with_sdf
+        .step_n(10, dt)
+        .expect("nothing in this scene is refused");
     let sdf_blob = with_sdf.snapshot_world();
     assert_eq!(
         PhysicsWorld::from_world_snapshot(&sdf_blob).err(),
@@ -138,8 +146,12 @@ fn main() {
     target
         .restore_world(&sdf_blob)
         .expect("restore with SDF field");
-    with_sdf.step_n(20, dt);
-    target.step_n(20, dt);
+    with_sdf
+        .step_n(20, dt)
+        .expect("nothing in this scene is refused");
+    target
+        .step_n(20, dt)
+        .expect("nothing in this scene is refused");
     assert_eq!(with_sdf.snapshot_world(), target.snapshot_world());
     println!("[world_snapshot branching] SDF world restored into a target holding the field: bit-identical after 20 steps");
 

@@ -42,7 +42,9 @@ fn approaching_pair() -> PhysicsWorld {
 
 /// 1 step 進めて、その step で出た contact event を (body_a, body_b, type) で返す
 fn step_events(world: &mut PhysicsWorld) -> Vec<(usize, usize, String)> {
-    world.step(Fix128::from_ratio(1, 64));
+    world
+        .step(Fix128::from_ratio(1, 64))
+        .expect("nothing in this scene is refused");
     world
         .drain_contact_events()
         .into_iter()

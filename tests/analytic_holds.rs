@@ -109,11 +109,11 @@ fn a_blow_wakes_a_body_at_rest_and_it_then_moves() {
     let mut w = world(0.0, 1);
     let i = body(&mut w, v(1.0, 0.0, 0.0), 1.0);
     for _ in 0..600 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     assert_eq!(w.apply_radial_impulse(Vec3Fix::ZERO, fx(5.0), fx(5.0)), 1);
     for _ in 0..60 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     // 4 m/s for a second
     assert!((pos(&w, i)[0] - 5.0).abs() < 0.2, "{:?}", pos(&w, i));
@@ -140,7 +140,7 @@ fn against_closed_form(mass: f64, substeps: usize, gravity: f64) {
     let bound = 2.0 * omega * h * 3.0 + 1e-6;
     let mut compared = 0;
     for k in 1..=180 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         let t = k as f64 * DT;
         let want = target[0] + closed(start[0] - target[0], omega, t);
         let got = pos(&w, i)[0];
@@ -190,7 +190,7 @@ fn a_hold_does_not_overshoot() {
     let hands = Holds::new(&mut w);
     hands.hold(&mut w, i, Vec3Fix::ZERO, fx(8.0)).expect("hold");
     for _ in 0..300 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
         assert!(pos(&w, i)[0] > -0.03, "{:?}", pos(&w, i));
     }
 }
@@ -202,11 +202,11 @@ fn moved_it_follows_to_the_new_place() {
     let hands = Holds::new(&mut w);
     hands.hold(&mut w, i, Vec3Fix::ZERO, fx(8.0)).expect("hold");
     for _ in 0..30 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     hands.move_to(&mut w, i, v(0.0, 3.0, 1.0)).expect("move");
     for _ in 0..240 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     let p = pos(&w, i);
     assert!(
@@ -225,7 +225,7 @@ fn let_go_it_keeps_its_velocity_and_falls_as_free_fall() {
         .hold(&mut w, i, v(5.0, 5.0, 0.0), fx(4.0))
         .expect("hold");
     for _ in 0..20 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     assert!(hands.holds(&w, i));
     let joints = w.joints.len();
@@ -238,7 +238,7 @@ fn let_go_it_keeps_its_velocity_and_falls_as_free_fall() {
     assert_eq!(vel(&w, i), speed, "release changed the velocity");
     let n = 30;
     for _ in 0..n {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     let t = n as f64 * DT;
     let p = pos(&w, i);
@@ -319,7 +319,7 @@ fn pieces_form_at_their_places_and_when_let_go_they_fall() {
     let hands = Holds::new(&mut w);
     hands.form(&mut w, &bodies, &spots, fx(5.0)).expect("form");
     for _ in 0..240 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     for (k, &i) in bodies.iter().enumerate() {
         let p = pos(&w, i);
@@ -328,7 +328,7 @@ fn pieces_form_at_their_places_and_when_let_go_they_fall() {
     }
     assert_eq!(hands.release_all(&mut w), 12);
     for _ in 0..30 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     for &i in &bodies {
         assert!(pos(&w, i)[1] < 3.0, "did not fall: {:?}", pos(&w, i));
@@ -380,14 +380,16 @@ fn a_hold_is_in_the_digest_and_survives_a_snapshot_bit_for_bit() {
         "a hold is not in the digest"
     );
     for _ in 0..30 {
-        a.step(fx(DT));
-        other.step(fx(DT));
+        a.step(fx(DT)).expect("nothing in this scene is refused");
+        other
+            .step(fx(DT))
+            .expect("nothing in this scene is refused");
     }
     assert_ne!(a.state_digest(), other.state_digest());
     let saved = a.snapshot_world();
     let at_save = a.state_digest();
     for _ in 0..30 {
-        a.step(fx(DT));
+        a.step(fx(DT)).expect("nothing in this scene is refused");
     }
     let want = a.state_digest();
     let (mut b, ..) = build();
@@ -395,7 +397,7 @@ fn a_hold_is_in_the_digest_and_survives_a_snapshot_bit_for_bit() {
     assert_eq!(b.state_digest(), at_save);
     assert!(hands.holds(&b, i), "the hold did not come back");
     for _ in 0..30 {
-        b.step(fx(DT));
+        b.step(fx(DT)).expect("nothing in this scene is refused");
     }
     assert_eq!(b.state_digest(), want);
 }
@@ -413,11 +415,11 @@ fn the_same_hands_give_the_same_bits() {
             .expect("hold");
         w.apply_radial_impulse(v(2.0, 0.0, 0.0), fx(6.0), fx(9.0));
         for _ in 0..40 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
         }
         hands.release(&mut w, ids[0]).expect("release");
         for _ in 0..40 {
-            w.step(fx(DT));
+            w.step(fx(DT)).expect("nothing in this scene is refused");
         }
         w.state_digest()
     };
@@ -467,7 +469,7 @@ fn held_for_long(sleep: bool) -> (f64, f64, u64) {
         .expect("held");
     let (mut worst, mut allowed, mut compared) = (0.0f64, 0.0f64, 0u64);
     for step in 1..=1200u64 {
-        w.step(fx(dt));
+        w.step(fx(dt)).expect("nothing in this scene is refused");
         if step >= 180 {
             let p = pos(&w, b);
             let off = (p[0].powi(2) + (p[1] - 1.0).powi(2) + (p[2] - 5.0).powi(2)).sqrt();
@@ -540,7 +542,7 @@ fn form_matched_holds_each_body_at_its_least_sum_place_and_refuses_whole() {
     assert_eq!(pairing, vec![1, 2, 0], "each body to the place above it");
     assert_eq!(w.joints.len(), before + 3);
     for _ in 0..600 {
-        w.step(fx(DT));
+        w.step(fx(DT)).expect("nothing in this scene is refused");
     }
     for (body, place) in [(a, [0.0, 1.0]), (b, [4.0, 1.0]), (c, [8.0, 1.0])] {
         let p = pos(&w, body);

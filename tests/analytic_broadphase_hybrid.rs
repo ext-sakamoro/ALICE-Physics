@@ -159,7 +159,7 @@ fn run_three(kind: Kind, n: usize, steps: usize) -> ([u64; 3], usize) {
     let mut contacts = 0;
     for step in 0..steps {
         for (k, w) in worlds.iter_mut().enumerate() {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             pairs[k] += w.stage_work().broadphase_pairs;
         }
         contacts += worlds[0].contact_constraints.len();
@@ -279,7 +279,7 @@ fn hybrid_candidates_are_the_brute_force_box_overlaps() {
             nearest_tie > 1e-9,
             "{kind:?}: a pair touches within {nearest_tie}"
         );
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let got = w.stage_work();
         assert_eq!(got.broadphase_pairs, want, "{kind:?}");
         assert!(
@@ -296,7 +296,7 @@ fn hybrid_candidates_are_the_brute_force_box_overlaps() {
 fn only_the_hybrid_counts_box_tests() {
     for bp in [Broadphase::Bvh, Broadphase::DynamicTree] {
         let mut w = scene(Kind::Uniform, 100, bp);
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         assert!(w.stage_work().broadphase_pairs > 0);
         assert_eq!(w.stage_work().broadphase_box_tests, 0, "{bp:?}");
     }
@@ -308,7 +308,9 @@ fn only_the_hybrid_counts_box_tests() {
 fn a_snapshot_keeps_the_hybrid_and_its_run() {
     let mut reference = scene(Kind::Uniform, 100, Broadphase::Hybrid);
     for _ in 0..20 {
-        reference.step(dt());
+        reference
+            .step(dt())
+            .expect("nothing in this scene is refused");
     }
     let blob = reference.snapshot_world();
     let mut restored = scene(Kind::Uniform, 100, Broadphase::Bvh);
@@ -316,8 +318,12 @@ fn a_snapshot_keeps_the_hybrid_and_its_run() {
     assert_eq!(restored.broadphase(), Broadphase::Hybrid);
     assert_same(&reference, &restored, "restored");
     for step in 0..40 {
-        reference.step(dt());
-        restored.step(dt());
+        reference
+            .step(dt())
+            .expect("nothing in this scene is refused");
+        restored
+            .step(dt())
+            .expect("nothing in this scene is refused");
         assert_same(
             &reference,
             &restored,
@@ -327,7 +333,7 @@ fn a_snapshot_keeps_the_hybrid_and_its_run() {
     // and the other two tags still decode to their own kinds
     for bp in [Broadphase::Bvh, Broadphase::DynamicTree] {
         let mut w = scene(Kind::Uniform, 10, bp);
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         let mut back = scene(Kind::Uniform, 10, Broadphase::Hybrid);
         back.restore_world(&w.snapshot_world()).expect("loads");
         assert_eq!(back.broadphase(), bp);
@@ -351,8 +357,10 @@ fn switching_among_the_three_mid_run_changes_nothing() {
             if step % 20 == 5 {
                 switching.set_broadphase(order[step / 20]);
             }
-            steady.step(dt());
-            switching.step(dt());
+            steady.step(dt()).expect("nothing in this scene is refused");
+            switching
+                .step(dt())
+                .expect("nothing in this scene is refused");
             assert_same(&steady, &switching, &format!("{kind:?} step {step}"));
         }
         assert_eq!(switching.broadphase(), Broadphase::Hybrid);

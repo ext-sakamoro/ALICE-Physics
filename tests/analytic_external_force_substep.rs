@@ -133,7 +133,7 @@ fn hover_with_add_force_keeps_altitude_for_every_substep_count() {
         let mut worst_v = 0.0_f64;
         for _ in 0..FRAMES {
             w.bodies[id].add_force(thrust, dt());
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             worst = worst.max((f(w.bodies[id].position.y) - 5.0).abs());
             worst_v = worst_v.max(f(w.bodies[id].velocity.y).abs());
         }
@@ -170,7 +170,7 @@ fn hover_with_force_field_keeps_altitude_for_every_substep_count() {
         }));
         let mut worst = 0.0_f64;
         for _ in 0..FRAMES {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             worst = worst.max((f(w.bodies[id].position.y) - 5.0).abs());
         }
         let drift = f(w.bodies[id].position.y) - 5.0;
@@ -221,7 +221,7 @@ fn constant_force_follows_the_closed_form_trajectory() {
             let mut last = (0.0, 0.0);
             for n in 1..=FRAMES {
                 w.bodies[id].add_force(force, dt());
-                w.step(dt());
+                w.step(dt()).expect("nothing in this scene is refused");
                 let t = n as f64 * dtf;
                 let y = f(w.bodies[id].position.y);
                 let v = f(w.bodies[id].velocity.y);
@@ -274,7 +274,7 @@ fn constant_force_position_does_not_depend_on_the_frame_length() {
         let force = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(30), Fix128::ZERO);
         for _ in 0..den {
             w.bodies[id].add_force(force, dt);
-            w.step(dt);
+            w.step(dt).expect("nothing in this scene is refused");
         }
         let y = f(w.bodies[id].position.y);
         let err = y - 0.5 * a;
@@ -317,7 +317,7 @@ fn buoyancy_field_holds_a_body_at_its_equilibrium_depth() {
         }));
         let mut worst = 0.0_f64;
         for _ in 0..FRAMES {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             worst = worst.max((f(w.bodies[id].position.y) + 0.25).abs());
         }
         let amp = G * dtf * (s as f64 - 1.0) / (2.0 * s as f64 * omega);
@@ -360,7 +360,7 @@ fn spring_by_add_force_holds_its_static_extension() {
             let y = w.bodies[id].position.y;
             let force = Vec3Fix::new(Fix128::ZERO, -(k * (y - y_rest)), Fix128::ZERO);
             w.bodies[id].add_force(force, dt());
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             worst = worst.max((f(w.bodies[id].position.y) - f(y_star)).abs());
         }
         let amp = G * dtf * (s as f64 - 1.0) / (2.0 * s as f64 * omega);

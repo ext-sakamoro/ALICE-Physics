@@ -58,7 +58,7 @@ fn falling_body_in_a_wind_zone_approaches_the_closed_form_terminal_velocity() {
     for _ in 0..frames {
         let force = zone.force_on(&world.bodies[body_idx], t);
         world.bodies[body_idx].add_force(force, dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         t = t + dt;
     }
 

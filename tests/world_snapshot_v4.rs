@@ -50,7 +50,7 @@ fn scene() -> PhysicsWorld {
         Vec3Fix::ZERO,
         Vec3Fix::from_int(-1, 0, 0),
     )));
-    w.step_n(3, dt());
+    w.step_n(3, dt()).expect("nothing in this scene is refused");
     w
 }
 
@@ -277,9 +277,9 @@ fn version_4_round_trips_bytes_and_steps() {
         Ok(LawCheck::SemanticsVerified)
     );
     for _ in 0..30 {
-        a.step(dt());
-        b.step(dt());
-        c.step(dt());
+        a.step(dt()).expect("nothing in this scene is refused");
+        b.step(dt()).expect("nothing in this scene is refused");
+        c.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     assert_eq!(a.snapshot_world(), c.snapshot_world());
@@ -358,7 +358,7 @@ fn a_foreign_semantics_id_is_refused() {
             expected: PHYSICS_SEMANTICS_ID,
         };
         let mut t = scene();
-        t.step(dt());
+        t.step(dt()).expect("nothing in this scene is refused");
         assert_eq!(checked(&mut t, &x, Some(&law)), Err(want), "byte {i}");
         assert_eq!(checked(&mut t, &x, None), Err(want), "byte {i}");
         let before = t.snapshot_world();
@@ -548,7 +548,7 @@ fn rich_world(rule: StepRule) -> PhysicsWorld {
         WorldCcdConfig::on().with_motion_threshold(Fix128::from_ratio(1, 8)),
     );
     w.add_participant(Box::new(Tag(rule))).expect("register");
-    w.step_n(2, dt());
+    w.step_n(2, dt()).expect("nothing in this scene is refused");
     w
 }
 
@@ -634,7 +634,7 @@ fn the_target_own_law_id_refuses_another_step_rule() {
 
     // control: the same participant, and the rest of the rule as the blob's
     let mut same = rich_world(StepRule::FollowSubstep);
-    same.step(dt());
+    same.step(dt()).expect("nothing in this scene is refused");
     let expected = same.law_id(&PHYSICS_SEMANTICS_ID);
     assert_eq!(expected, header);
     assert_eq!(
@@ -666,7 +666,8 @@ fn a_target_differing_only_in_configuration_is_refused() {
         Fix128::ONE,
     ));
     src.set_body_material(a, metal);
-    src.step_n(2, dt());
+    src.step_n(2, dt())
+        .expect("nothing in this scene is refused");
     let blob = src.snapshot_world();
     let header = id(&blob, LAW_AT);
 

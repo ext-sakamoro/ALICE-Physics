@@ -62,7 +62,8 @@ fn swing(substeps: usize, theta0: f64, frames: usize) -> (f64, usize, f64, f64) 
     let mut px = w.bodies[b].position.x.to_f64();
     let dt = 1.0 / 60.0;
     for f in 0..frames {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
         let x = w.bodies[b].position.x.to_f64();
         if px > 0.0 && x <= 0.0 {
             crossings.push((f as f64 + px / (px - x)) * dt);

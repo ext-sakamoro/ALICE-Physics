@@ -209,7 +209,7 @@ fn kinematic_body_reaches_its_target_in_one_step() {
     w.get_body_mut(k)
         .unwrap()
         .set_kinematic_target(v3(1.0, 2.0, 3.0), QuatFix::IDENTITY);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.get_body(k).unwrap().position, v3(1.0, 2.0, 3.0));
 }
 
@@ -225,7 +225,7 @@ fn kinematic_velocity_after_a_step_is_the_displacement_over_dt() {
     w.get_body_mut(k)
         .unwrap()
         .set_kinematic_target(v3(1.0, 0.0, 0.0), QuatFix::IDENTITY);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     close(
         w.get_body(k).unwrap().velocity.x,
         64.0,
@@ -245,7 +245,7 @@ fn kinematic_pose_after_a_step_is_the_target_and_angular_velocity_matches() {
     w.get_body_mut(k)
         .unwrap()
         .set_kinematic_target(v3(1.0, 0.0, 0.0), rot);
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let b = w.get_body(k).unwrap();
     assert_eq!(b.position, v3(1.0, 0.0, 0.0));
     assert_eq!(b.rotation, rot);
@@ -297,7 +297,7 @@ fn observe_body_reports_sleeping() {
     let a = w.add_body(RigidBody::new(Vec3Fix::ZERO, Fix128::ONE));
     assert!(!w.observe_body(a).unwrap().sleeping);
     for _ in 0..5 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(a));
     assert!(w.observe_body(a).unwrap().sleeping);
@@ -317,7 +317,7 @@ fn touching_pair() -> (PhysicsWorld, usize, usize) {
 #[test]
 fn in_contact_is_true_while_a_contact_begins() {
     let (mut w, a, b) = touching_pair();
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(
         w.contact_events()
             .iter()
@@ -335,10 +335,10 @@ fn in_contact_is_true_while_a_contact_begins() {
 #[ignore = "known defect: AUD-A-S1W2-003: observe_body.in_contact is true on the frame of an End event (any contact event counts), doc says Begin or Persist only"]
 fn in_contact_is_false_on_the_frame_the_contact_ends() {
     let (mut w, a, _b) = touching_pair();
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     // Teleport apart: no overlap next frame.
     w.get_body_mut(a).unwrap().set_position(v3(-10.0, 0.0, 0.0));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let evs = w.contact_events();
     assert!(
         evs.iter().any(|e| e.event_type == ContactEventType::End),
@@ -496,7 +496,7 @@ fn remove_body_keeps_the_contact_history_of_the_survivors() {
     let far = w.add_body_with_radius(RigidBody::new_static(v3(100.0, 0.0, 0.0)), Fix128::ONE);
     let c = w.add_body_with_radius(RigidBody::new(v3(1.5, 0.0, 0.0), Fix128::ONE), Fix128::ONE);
     assert_eq!((a, far, c), (0, 1, 2));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(w
         .contact_events()
         .iter()
@@ -504,7 +504,7 @@ fn remove_body_keeps_the_contact_history_of_the_survivors() {
     w.remove_body(far); // c moves to index 1
                         // Keep c where it is so the contact continues
     w.get_body_mut(1).unwrap().set_position(v3(1.5, 0.0, 0.0));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let evs: Vec<_> = w.contact_events().to_vec();
     let n = w.body_count();
     assert!(
@@ -531,7 +531,7 @@ fn zero_substeps_does_not_panic_or_move_a_body() {
         ..PhysicsConfig::default()
     });
     let a = w.add_body(RigidBody::new(v3(0.0, 5.0, 0.0), Fix128::ONE));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert_eq!(w.get_body(a).unwrap().position, v3(0.0, 5.0, 0.0));
 }
 
@@ -600,7 +600,7 @@ fn collided(
     if let Some(m) = modifier {
         w.add_contact_modifier(Box::new(m));
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     (w, a, b)
 }
 
@@ -1014,7 +1014,7 @@ fn body_restitution_changes_the_bounce() {
                 .with_restitution(fx(e)),
             Fix128::ONE,
         );
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         w.get_body(a).unwrap().velocity.x.to_f64()
     };
     let (stick, bounce) = (run(0.0), run(1.0));

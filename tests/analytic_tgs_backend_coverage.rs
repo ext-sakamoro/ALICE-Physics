@@ -108,7 +108,7 @@ fn a_rejecting_hook_lets_the_body_fall_through() {
                 !((a == ground && b == ball) || (a == ball && b == ground))
             }));
             for _ in 0..30 {
-                w.step(fx(DT));
+                w.step(fx(DT)).expect("nothing in this scene is refused");
             }
             let y = w.get_body(ball).expect("ball").position.y.to_f64();
             let want = y0 + damped_displacement(-g, engine_beta(rate, DT), 0.5);
@@ -119,7 +119,9 @@ fn a_rejecting_hook_lets_the_body_fall_through() {
 
             let (mut control, _, ball) = ball_on_ground(substeps, y0, rate);
             for _ in 0..30 {
-                control.step(fx(DT));
+                control
+                    .step(fx(DT))
+                    .expect("nothing in this scene is refused");
             }
             let y = control.get_body(ball).expect("ball").position.y.to_f64();
             assert!(
@@ -177,7 +179,7 @@ fn an_absolute_friction_modifier_sets_the_sliding_deceleration() {
                 w.add_contact_modifier(Box::new(AbsoluteFriction(fx(mu))));
             }
             for _ in 0..60 {
-                w.step(fx(DT));
+                w.step(fx(DT)).expect("nothing in this scene is refused");
             }
             w.get_body(ball).expect("ball").velocity.x.to_f64()
         };

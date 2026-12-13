@@ -55,7 +55,7 @@ fn main() {
     // Simulate 2 seconds at 60 FPS
     let dt = Fix128::from_ratio(1, 60);
     for frame in 0..120 {
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
 
         if frame % 20 == 0 {
             let pos1 = world.bodies[1].position;

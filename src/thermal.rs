@@ -819,7 +819,9 @@ mod tests {
             ..Default::default()
         });
         world.add_participant(Box::new(m)).expect("register");
-        world.step(Fix128::from_ratio(1, 4));
+        world
+            .step(Fix128::from_ratio(1, 4))
+            .expect("nothing in this scene is refused");
         let Some(crate::world_participant::Observed::Exact(sink)) = world.observe_participant(0)
         else {
             panic!("observation");

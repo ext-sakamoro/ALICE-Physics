@@ -68,7 +68,7 @@ fn run_charged_body(
     for _ in 0..steps {
         let force = lorentz_force(charged, &world.bodies[body_idx], source);
         world.bodies[body_idx].add_force(force, dt);
-        world.step(dt);
+        world.step(dt).expect("nothing in this scene is refused");
         history.push((
             world.bodies[body_idx].position,
             world.bodies[body_idx].velocity,
@@ -222,7 +222,7 @@ fn e_cross_b_drift_matches_closed_form_average_velocity_through_world_step() {
         for _ in 0..steps {
             let force = lorentz_force(charged, &world.bodies[body_idx], &source);
             world.bodies[body_idx].add_force(force, dt);
-            world.step(dt);
+            world.step(dt).expect("nothing in this scene is refused");
             vx_sum += world.bodies[body_idx].velocity.x.to_f64();
             vy_sum += world.bodies[body_idx].velocity.y.to_f64();
             history_len += 1;

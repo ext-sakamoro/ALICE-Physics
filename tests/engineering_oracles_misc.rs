@@ -591,7 +591,7 @@ fn kinematic_loop_four_bar_preserves_link_lengths_under_solver() {
         Fix128::ONE,
     );
     for _ in 0..30 {
-        w.step(r(1, 60));
+        w.step(r(1, 60)).expect("nothing in this scene is refused");
         linkage.closure.apply(&mut w);
     }
     let dist = |i: usize, j: usize| {

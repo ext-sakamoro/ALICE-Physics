@@ -1834,7 +1834,9 @@ fn failing_participant_leaves_itself_and_the_world_unchanged() {
         world::step(&mut w, dt()),
         Err(StepError::FaultRaised(expected))
     );
-    reference.step(dt());
+    reference
+        .step(dt())
+        .expect("nothing in this scene is refused");
 
     assert_eq!(
         world::participant_state(&w, 0),
@@ -2201,7 +2203,7 @@ fn parked_scene() -> PhysicsWorld {
     w.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE));
     w.set_sleep_skip(true);
     for _ in 0..120 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(0), "fixture: the body must be parked");
     w
@@ -2274,7 +2276,8 @@ fn parked_scene_at_binary_threshold() -> PhysicsWorld {
     w.set_sleep_config(sleep_cfg(Fix128::from_ratio(1, 128)));
     w.set_sleep_skip(true);
     for _ in 0..120 {
-        w.step(Fix128::from_ratio(1, 64));
+        w.step(Fix128::from_ratio(1, 64))
+            .expect("nothing in this scene is refused");
     }
     assert!(w.is_sleeping(0), "fixture: the body must be parked");
     w
@@ -2404,7 +2407,7 @@ fn zero_participants_match_the_existing_step_and_golden() {
     let mut a = scene();
     let mut b = scene();
     for _ in 0..120 {
-        a.step(dt());
+        a.step(dt()).expect("nothing in this scene is refused");
         world::step(&mut b, dt()).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
@@ -2484,7 +2487,7 @@ fn copied_cascade_golden_is_current() {
         );
     }
     for _ in 0..200 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     assert_eq!(cascade_hash(&w), GOLDEN_CASCADE);
 }

@@ -44,7 +44,9 @@ fn corrected(collider: StaticCollider, at: Vec3Fix, radius: Fix128) -> Vec3Fix {
     world.add_static_collider(collider);
     let body = world.add_body_with_radius(RigidBody::new_dynamic(at, Fix128::ONE), radius);
     assert_eq!(world.static_collider_count(), 1);
-    world.step(Fix128::from_ratio(1, 60));
+    world
+        .step(Fix128::from_ratio(1, 60))
+        .expect("nothing in this scene is refused");
     let at_rest = world.get_body(body).expect("body").position;
     // The surface can be taken away again; the world then holds none.
     let removed = world.remove_static_collider(0);
