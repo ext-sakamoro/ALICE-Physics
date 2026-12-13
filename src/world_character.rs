@@ -139,10 +139,17 @@ struct Slid {
 
 impl Sweep<'_> {
     /// The capsule centred at `center` swept along `direction` for `max_t`.
-    fn cast(self, center: Vec3Fix, direction: Vec3Fix, max_t: Fix128) -> Option<WorldShapeHit> {
+    ///
+    /// `move_character_with_filter` refused a walled SDF collider before the
+    /// first cast; a field that declares walls after that check is marched by
+    /// its step limit, which the march checks where it reads it (`Err`).
+    fn cast(
+        self,
+        center: Vec3Fix,
+        direction: Vec3Fix,
+        max_t: Fix128,
+    ) -> Result<Option<WorldShapeHit>, WalledQueryRefusal> {
         let off = Vec3Fix::new(Fix128::ZERO, self.half, Fix128::ZERO);
-        // `move_character_with_filter` refused a walled SDF collider before
-        // the first cast.
         self.world.cast_capsule_checked(
             center - off,
             center + off,
@@ -175,14 +182,14 @@ impl Sweep<'_> {
     }
 
     /// Move-and-slide of `rest` from `position` (module doc, steps 1-3).
-    fn slide(self, mut position: Vec3Fix, mut rest: Vec3Fix) -> Slid {
+    fn slide(self, mut position: Vec3Fix, mut rest: Vec3Fix) -> Result<Slid, WalledQueryRefusal> {
         let mut steep = false;
         for _ in 0..self.max_slides {
             let Some(dir) = rest.try_normalize() else {
                 break;
             };
             let len = rest.length();
-            let Some(hit) = self.cast(position, rest, len + self.skin) else {
+            let Some(hit) = self.cast(position, rest, len + self.skin)? else {
                 position = position + rest;
                 break;
             };
@@ -200,7 +207,7 @@ impl Sweep<'_> {
             }
             rest = next;
         }
-        Slid { position, steep }
+        Ok(Slid { position, steep })
     }
 
     /// The raised move of the module doc § Steps, if it is taken.
@@ -210,24 +217,28 @@ impl Sweep<'_> {
         total: Vec3Fix,
         step_height: Fix128,
         plain: Vec3Fix,
-    ) -> Option<Vec3Fix> {
+    ) -> Result<Option<Vec3Fix>, WalledQueryRefusal> {
         let horizontal = Vec3Fix::new(total.x, Fix128::ZERO, total.z);
-        let along = horizontal.try_normalize()?;
-        let rise = match self.cast(start, Vec3Fix::UNIT_Y, step_height + self.skin) {
+        let Some(along) = horizontal.try_normalize() else {
+            return Ok(None);
+        };
+        let rise = match self.cast(start, Vec3Fix::UNIT_Y, step_height + self.skin)? {
             Some(hit) if hit.t > self.skin => hit.t - self.skin,
-            Some(_) => return None,
+            Some(_) => return Ok(None),
             None => step_height,
         };
         let raised = start + Vec3Fix::new(Fix128::ZERO, rise, Fix128::ZERO);
-        let across = self.slide(raised, horizontal).position;
+        let across = self.slide(raised, horizontal)?.position;
         let down = -Vec3Fix::UNIT_Y;
-        let hit = self.cast(across, down, rise + self.skin + self.skin)?;
+        let Some(hit) = self.cast(across, down, rise + self.skin + self.skin)? else {
+            return Ok(None);
+        };
         if !self.is_walkable(hit.normal) {
-            return None;
+            return Ok(None);
         }
         let landed = across + down * self.short_of(hit.t, down, hit.normal);
         let progress = |p: Vec3Fix| (p - start).dot(along);
-        (progress(landed) > progress(plain) + self.skin).then_some(landed)
+        Ok((progress(landed) > progress(plain) + self.skin).then_some(landed))
     }
 
     /// The capsule at `position` pushed out of the colliders it starts overlapping
@@ -263,10 +274,16 @@ impl Sweep<'_> {
     }
 
     /// The walkable ground under a capsule at `position` (module doc § Ground).
-    fn ground(self, position: Vec3Fix, probe: Fix128) -> Option<WorldShapeHit> {
+    fn ground(
+        self,
+        position: Vec3Fix,
+        probe: Fix128,
+    ) -> Result<Option<WorldShapeHit>, WalledQueryRefusal> {
         let down = -Vec3Fix::UNIT_Y;
-        let hit = self.cast(position, down, probe + self.skin)?;
-        (!starts_inside(&hit, down) && self.is_walkable(hit.normal)).then_some(hit)
+        let Some(hit) = self.cast(position, down, probe + self.skin)? else {
+            return Ok(None);
+        };
+        Ok((!starts_inside(&hit, down) && self.is_walkable(hit.normal)).then_some(hit))
     }
 }
 
@@ -348,15 +365,17 @@ impl PhysicsWorld {
             .depenetrate(ctrl.position, config.radius + config.height)
             .unwrap_or(ctrl.position);
         let total = displacement + ctrl.platform_velocity;
-        let plain = sweep.slide(start, total);
+        // every cast is read before the controller is written: a refused
+        // march (`?`) leaves it as it was
+        let plain = sweep.slide(start, total)?;
         let mut position = plain.position;
         if ctrl.grounded && plain.steep && config.step_height > Fix128::ZERO {
-            if let Some(stepped) = sweep.step(start, total, config.step_height, position) {
+            if let Some(stepped) = sweep.step(start, total, config.step_height, position)? {
                 position = stepped;
             }
         }
 
-        let ground = sweep.ground(position, config.ground_probe_distance);
+        let ground = sweep.ground(position, config.ground_probe_distance)?;
         let ground_body = ground.and_then(|h| h.body);
         let platform_velocity = ground_body
             .and_then(|i| self.bodies.get(i))

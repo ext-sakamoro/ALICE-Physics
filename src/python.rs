@@ -1079,6 +1079,7 @@ fn walled_error(
     let kind = match d.kind {
         binding_api::RefusalKind::Walled => "walled",
         binding_api::RefusalKind::ReachOverClearance => "reach_over_clearance",
+        binding_api::RefusalKind::StepLimit => "step_limit",
     };
     let set = Python::attach(|py| -> PyResult<()> {
         let v = err.value(py);

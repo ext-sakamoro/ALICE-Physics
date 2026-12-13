@@ -187,6 +187,9 @@ struct AliceQueryTarget {
 // (any radius), or a ray and a walled field with no positive clearance
 #define ALICE_REFUSAL_WALLED 1
 #define ALICE_REFUSAL_REACH_OVER_CLEARANCE 2
+// AliceQueryRefusal.kind: a ray's march read a step limit that is not
+// positive or not a number (available = that limit in world units)
+#define ALICE_REFUSAL_STEP_LIMIT 3
 
 // Why a query was refused (ALICE_ERR_WALLED_REFUSED), written by the call
 struct AliceQueryRefusal {

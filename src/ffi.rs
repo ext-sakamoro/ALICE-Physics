@@ -1991,13 +1991,18 @@ pub const ALICE_REFUSAL_WALLED: u32 = 1;
 /// `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
 /// with walls and no positive clearance, so the ray cannot be marched.
 pub const ALICE_REFUSAL_REACH_OVER_CLEARANCE: u32 = 2;
+/// `AliceQueryRefusal::kind`: a ray query's march read a step limit of an SDF
+/// collider's field that is not positive or not a number, so the march cannot
+/// advance by it; `available` is that limit in world units.
+pub const ALICE_REFUSAL_STEP_LIMIT: u32 = 3;
 
 /// Why a query was refused (`ALICE_ERR_WALLED_REFUSED`), written by the
 /// refused call itself.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AliceQueryRefusal {
-    /// `ALICE_REFUSAL_WALLED` or `ALICE_REFUSAL_REACH_OVER_CLEARANCE`.
+    /// `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE` or
+    /// `ALICE_REFUSAL_STEP_LIMIT`.
     pub kind: u32,
     /// Index of the refused SDF collider.
     pub collider: u32,
@@ -2125,6 +2130,7 @@ unsafe fn walled_status(
             kind: match d.kind {
                 binding_api::RefusalKind::Walled => ALICE_REFUSAL_WALLED,
                 binding_api::RefusalKind::ReachOverClearance => ALICE_REFUSAL_REACH_OVER_CLEARANCE,
+                binding_api::RefusalKind::StepLimit => ALICE_REFUSAL_STEP_LIMIT,
             },
             collider: u32_index(d.collider),
             body: d.body.map_or(ALICE_PHYSICS_NO_BODY, u32_index),

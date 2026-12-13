@@ -42,6 +42,10 @@ pub(crate) enum RefusalKind {
     Walled,
     /// A ray found an SDF collider with walls and no positive clearance.
     ReachOverClearance,
+    /// A ray's march read a step limit that is not positive or not a number
+    /// (`available` is that limit in world units: the field's answer times
+    /// the collider's scale).
+    StepLimit,
 }
 
 /// A walled query refusal in the bindings' units: `required` is the reach
@@ -70,6 +74,7 @@ pub(crate) fn refusal_detail(
         WalledFieldRefusal::ReachOverClearance { reach, clearance } => {
             (RefusalKind::ReachOverClearance, clearance, f64::from(reach))
         }
+        WalledFieldRefusal::StepLimit { limit } => (RefusalKind::StepLimit, limit, radius),
     };
     let collider = w.sdf_colliders.get(e.collider);
     RefusalDetail {

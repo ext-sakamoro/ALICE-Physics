@@ -3727,7 +3727,10 @@ impl PhysicsWorld {
     ///
     /// [`WalledQueryRefusal`] when `filter` includes SDF colliders and any of
     /// the world's SDF colliders has walls
-    /// ([`crate::sdf_collider::SdfField::walled`]).
+    /// ([`crate::sdf_collider::SdfField::walled`]); for radius 0 (a ray, which
+    /// marches a walled field with a positive clearance) also when a march
+    /// reads a step limit that is not positive or not a number
+    /// ([`crate::sdf_collider::WalledFieldRefusal::StepLimit`]).
     pub fn cast_sphere(
         &self,
         center: Vec3Fix,
@@ -3744,7 +3747,7 @@ impl PhysicsWorld {
         } else {
             self.refuse_walled_sdfs(filter)?;
         }
-        Ok(self.cast_sphere_checked(center, radius, direction, max_t, filter))
+        self.cast_sphere_checked(center, radius, direction, max_t, filter)
     }
 
     /// [`PhysicsWorld::cast_sphere`] after its check (or for a filter without
@@ -3756,24 +3759,25 @@ impl PhysicsWorld {
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> Option<WorldShapeHit> {
+    ) -> Result<Option<WorldShapeHit>, WalledQueryRefusal> {
         if radius.is_negative() {
-            return None;
+            return Ok(None);
         }
         let direction = tame_direction(direction);
         if radius.is_zero() {
-            return self
+            // a ray marches the SDF colliders and reads their step limits
+            return Ok(self
                 .ray_caster(*filter)
-                .closest_checked(center, direction, max_t)
+                .closest_checked(center, direction, max_t)?
                 .map(|h| WorldShapeHit {
                     t: h.t,
                     point: h.point,
                     normal: h.normal,
                     target: h.target,
                     body: h.body,
-                });
+                }));
         }
-        self.cast_core(center, center, radius, direction, max_t, filter)
+        Ok(self.cast_core(center, center, radius, direction, max_t, filter))
     }
 
     /// Refuses a world holding an SDF collider with walls when the query reads
@@ -3821,7 +3825,7 @@ impl PhysicsWorld {
             return Ok(None);
         }
         self.refuse_walled_sdfs(filter)?;
-        Ok(self.cast_capsule_checked(a, b, radius, direction, max_t, filter))
+        self.cast_capsule_checked(a, b, radius, direction, max_t, filter)
     }
 
     /// [`PhysicsWorld::cast_capsule`] after its check (the caller has run
@@ -3835,14 +3839,14 @@ impl PhysicsWorld {
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> Option<WorldShapeHit> {
+    ) -> Result<Option<WorldShapeHit>, WalledQueryRefusal> {
         if a == b {
             return self.cast_sphere_checked(a, radius, direction, max_t, filter);
         }
         if radius.is_negative() {
-            return None;
+            return Ok(None);
         }
-        self.cast_core(a, b, radius, tame_direction(direction), max_t, filter)
+        Ok(self.cast_core(a, b, radius, tame_direction(direction), max_t, filter))
     }
 
     /// Every collider a sphere of `radius` about `center` overlaps, sorted by

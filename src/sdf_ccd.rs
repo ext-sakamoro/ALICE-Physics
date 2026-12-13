@@ -124,6 +124,11 @@ pub fn sphere_trace_sdf(
 /// field at the centre bounds the distance to the centre's own piece only,
 /// and a piece across a wall can be within reach without the trace seeing it.
 /// Nothing is evaluated then.
+///
+/// [`WalledFieldRefusal::StepLimit`] when, at a step of the march, a field
+/// with walls answers a [`crate::sdf_collider::SdfField::step_limit`] that is
+/// not positive or not a number (`+∞`, no wall ahead, is marched by the
+/// distance): the march stops there and returns no time of impact.
 #[cfg(feature = "std")]
 pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     start: Vec3Fix,
@@ -138,14 +143,7 @@ pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(
     {
         return Err(refusal);
     }
-    Ok(sphere_trace_core(
-        start,
-        displacement,
-        radius_f32,
-        field,
-        frame,
-        config,
-    ))
+    sphere_trace_core(start, displacement, radius_f32, field, frame, config)
 }
 
 #[cfg(feature = "std")]
@@ -156,12 +154,12 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
     field: &F,
     frame: &SdfFrame,
     config: &SdfCcdConfig,
-) -> Option<TOI> {
+) -> Result<Option<TOI>, WalledFieldRefusal> {
     let scale = frame.scale_f32();
     let disp_len = displacement.length();
 
     if disp_len.is_zero() {
-        return None;
+        return Ok(None);
     }
 
     let inv_disp_len = Fix128::ONE / disp_len;
@@ -191,27 +189,31 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
             let normal = frame.local_normal_to_world(nx, ny, nz);
             let point = pos - normal * Fix128::from_f32(dist);
 
-            return Some(TOI { t, point, normal });
+            return Ok(Some(TOI { t, point, normal }));
         }
 
         // Safe advance: the SDF guarantees no surface within `gap` distance
         let mut step = gap * config.step_safety;
         if walled {
-            // The field is Lipschitz only up to the next wall: stop just past it.
-            let limit = field.query_step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
-            debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
-            step = crate::det_math::min(step, limit);
+            // The field is Lipschitz only up to the next wall: stop just past
+            // it. The answer is read here, at every step, so it is checked
+            // here (a field answers through `&self`).
+            let local = field.query_step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2);
+            if let Some(refusal) = crate::sdf_collider::step_limit_refusal(local) {
+                return Err(refusal);
+            }
+            step = crate::det_math::min(step, local * scale);
         }
         let safe_step = Fix128::from_f32(step);
         let dt = safe_step * inv_disp_len;
         t = t + dt;
 
         if t > Fix128::ONE {
-            return None; // No collision this timestep
+            return Ok(None); // No collision this timestep
         }
     }
 
-    None // Max iterations reached without convergence
+    Ok(None) // Max iterations reached without convergence
 }
 
 /// Sphere trace a moving point (zero radius) against an SDF.
@@ -232,6 +234,11 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 /// through `&self` and may change its answers after the collider was built
 /// (and [`SdfCollider::field`] is a public field), so a check at construction
 /// does not cover it; this read is the gate. Nothing is evaluated then.
+///
+/// [`WalledFieldRefusal::StepLimit`] when, at a step of the march, a field
+/// with walls answers a [`crate::sdf_collider::SdfField::step_limit`] that is
+/// not positive or not a number (`+∞`, no wall ahead, is marched by the
+/// distance): the march stops there and returns no time of impact.
 #[cfg(feature = "std")]
 pub fn ray_march_sdf(
     origin: Vec3Fix,
@@ -243,13 +250,7 @@ pub fn ray_march_sdf(
     if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
         return Err(refusal);
     }
-    Ok(ray_march_checked(
-        origin,
-        direction,
-        max_distance,
-        sdf,
-        config,
-    ))
+    ray_march_checked(origin, direction, max_distance, sdf, config)
 }
 
 /// [`ray_march_sdf`] after its check (the world's ray caster checks every
@@ -261,10 +262,10 @@ pub(crate) fn ray_march_checked(
     max_distance: Fix128,
     sdf: &SdfCollider,
     config: &SdfCcdConfig,
-) -> Option<TOI> {
+) -> Result<Option<TOI>, WalledFieldRefusal> {
     let len_sq = direction.length_squared();
     if len_sq.is_zero() {
-        return None;
+        return Ok(None);
     }
     // `t` is a distance (it is advanced by the SDF value and compared with
     // `max_distance`), so the direction has to be a unit vector: stepping
@@ -301,24 +302,28 @@ pub(crate) fn ray_march_checked(
             let normal = sdf.local_normal_to_world(nx, ny, nz);
             let point = pos;
 
-            return Some(TOI { t, point, normal });
+            return Ok(Some(TOI { t, point, normal }));
         }
 
         let mut step = dist * config.step_safety;
         if walled {
-            // The field is Lipschitz only up to the next wall: stop just past it.
-            let limit = sdf.field.step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2) * scale;
-            debug_assert!(limit > 0.0, "step_limit must be positive, got {limit}");
-            step = crate::det_math::min(step, limit);
+            // The field is Lipschitz only up to the next wall: stop just past
+            // it. The answer is read here, at every step, so it is checked
+            // here (a field answers through `&self`).
+            let local = sdf.field.step_limit(lx, ly, lz, ldir.0, ldir.1, ldir.2);
+            if let Some(refusal) = crate::sdf_collider::step_limit_refusal(local) {
+                return Err(refusal);
+            }
+            step = crate::det_math::min(step, local * scale);
         }
         t = t + Fix128::from_f32(step);
 
         if t > max_distance {
-            return None;
+            return Ok(None);
         }
     }
 
-    None
+    Ok(None)
 }
 
 /// Batch sphere trace: test multiple bodies against multiple SDF colliders.
