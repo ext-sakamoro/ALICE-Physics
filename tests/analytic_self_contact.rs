@@ -1345,6 +1345,8 @@ fn a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_cr
             raw_free_jumps: 0,
             pin_teleports: 0,
             settle_writes: 0,
+            // the zones end every frame clear: no call stalls
+            zone_stalls: 0,
         },
         "総当たりの経路と計数が違う"
     );
