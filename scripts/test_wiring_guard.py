@@ -180,6 +180,92 @@ class UnwiredItems(unittest.TestCase):
         self.assertNotIn("private_lonely", unwired(wg.check(r)))
 
 
+class CfgTestOnFieldsAndStatements(unittest.TestCase):
+    """`#[cfg(test)]` on a struct field, a struct-literal field or a statement blanks that
+    field or statement only. Blanking to the next `{` / `;` (as for an item) runs past the
+    struct's closing brace, the file reads as unbalanced, and every item after it parses as
+    nested in the one before (all of them unwired)."""
+
+    FIELDS = """
+        pub struct Holder {
+            pub kept: u32,
+            #[cfg(test)]
+            probe: Vec<u32>,
+        }
+
+        pub fn make() -> Holder {
+            Holder {
+                kept: 1,
+                #[cfg(test)]
+                probe: Vec::new(),
+            }
+        }
+
+        pub fn after_the_struct() -> u32 {
+            #[cfg(test)]
+            let unused = 0;
+            make().kept
+        }
+    """
+
+    def fixture(self):
+        return crate({
+            "src/lib.rs": "pub mod a;\n",
+            "src/a.rs": self.FIELDS,
+            "examples/e.rs": "fn main() { let _ = mycrate::a::after_the_struct(); }\n",
+        })
+
+    def test_a_field_and_a_literal_field_cfg_test_blank_only_themselves(self):
+        code = wg.remove_cfg_test(wg.strip_rust(textwrap.dedent(self.FIELDS)))
+        self.assertEqual(code.count("{"), code.count("}"))
+        self.assertNotIn("probe", code)
+        self.assertIn("after_the_struct", code)
+        self.assertIn("make().kept", code)
+
+    def test_items_after_a_field_cfg_test_are_wired_through_their_callers(self):
+        vs = wg.check(self.fixture())
+        self.assertNotIn("cfg_test_misparse", kinds(vs))
+        self.assertNotIn("unbalanced_braces", kinds(vs))
+        self.assertEqual(unwired(vs), set())
+
+    def test_an_item_cfg_test_is_still_blanked_whole(self):
+        code = wg.remove_cfg_test(wg.strip_rust(
+            "#[cfg(test)]\nfn t<A, B>(a: A, b: B) { a; b; }\npub fn kept() {}\n"))
+        self.assertNotIn("fn t", code)
+        self.assertIn("pub fn kept", code)
+
+    def test_the_old_blanking_is_named_not_miscounted(self):
+        # mutant: blank every target as an item (to the next `{` / `;`), as before
+        def item_only(code):
+            while True:
+                m = wg.CFG_TEST_RE.search(code)
+                if not m:
+                    return code
+                j = m.end()
+                while j < len(code) and code[j] not in "{;":
+                    j += 1
+                if j >= len(code):
+                    return wg.blank_span(code, m.start(), len(code))
+                if code[j] == ";":
+                    code = wg.blank_span(code, m.start(), j + 1)
+                    continue
+                depth, k = 0, j
+                while k < len(code):
+                    depth += {"{": 1, "}": -1}.get(code[k], 0)
+                    if depth == 0:
+                        break
+                    k += 1
+                code = wg.blank_span(code, m.start(), min(k + 1, len(code)))
+
+        real = wg.remove_cfg_test
+        wg.remove_cfg_test = item_only
+        try:
+            vs = wg.check(self.fixture())
+        finally:
+            wg.remove_cfg_test = real
+        self.assertIn("cfg_test_misparse", kinds(vs))
+
+
 class Markers(unittest.TestCase):
     def test_allow_unwired_with_a_reason_silences_the_item(self):
         r = crate({

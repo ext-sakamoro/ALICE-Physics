@@ -157,14 +157,52 @@ def blank_span(code: str, a: int, b: int) -> str:
     return code[:a] + "".join("\n" if ch == "\n" else " " for ch in code[a:b]) + code[b:]
 
 
+CFG_ITEM_RE = re.compile(
+    r"\s*(?:#\s*\[[^\]]*\]\s*)*(?:pub\s*(?:\([^)]*\))?\s*)?"
+    r"(?:fn|mod|use|struct|enum|union|impl|trait|type|const|static|extern|unsafe|async|macro_rules)\b"
+)
+
+
+def _blank_cfg_target_inline(code: str, start: int, j: int) -> str | None:
+    """field / 構造体 literal の field / 文に付いた `#[cfg(test)]` の対象を空白にする.
+
+    item でない対象は `,` か `;` までか、対応の無い `}` の手前までで終わる (`{` は対応まで飛ばす)
+    対象の終わりが見つからなければ None (呼び出し側が file の終わりまで空白にする)
+    """
+    n = len(code)
+    depth = 0
+    while j < n:
+        ch = code[j]
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            if depth == 0:
+                return blank_span(code, start, j)
+            depth -= 1
+        elif ch in ",;" and depth == 0:
+            return blank_span(code, start, j + 1)
+        j += 1
+    return None
+
+
 def remove_cfg_test(code: str) -> str:
-    """`#[cfg(test)]` が付いた item (mod / fn / use) を丸ごと空白にする."""
+    """`#[cfg(test)]` が付いた item (mod / fn / use 等) を丸ごと空白にする.
+
+    item でない対象 (struct の field、構造体 literal の field、文) は、その field か文だけを空白にする
+    (item と同じに次の `{` / `;` まで消すと、struct の閉じ括弧を越えて後ろの item まで消える)
+    """
     while True:
         m = CFG_TEST_RE.search(code)
         if not m:
             return code
         j = m.end()
         n = len(code)
+        if not CFG_ITEM_RE.match(code, j):
+            out = _blank_cfg_target_inline(code, m.start(), j)
+            if out is None:
+                return blank_span(code, m.start(), n)
+            code = out
+            continue
         while j < n and code[j] not in "{;":
             j += 1
         if j >= n:
@@ -598,10 +636,18 @@ def check(root: Path, baseline_text: str = "") -> list[Violation]:
     for p in rs_files(root):
         try:
             text = p.read_text(encoding="utf-8", errors="replace")
-            code = remove_cfg_test(strip_rust(text))
+            plain_code = strip_rust(text)
+            code = remove_cfg_test(plain_code)
         except Exception as exc:  # 読めない / 解析できない file は明示的な違反にする
             vs.append(Violation("unreadable", p.relative_to(root).as_posix(), f"{type(exc).__name__}: {exc}"))
             continue
+        # 空白化の前は閉じていた波括弧が後で閉じていなければ、検査器が対象の範囲を読み違えている
+        # (数え違いの違反を大量に出すより、名前のある 1 件で止める)
+        if plain_code.count("{") == plain_code.count("}") and code.count("{") != code.count("}"):
+            vs.append(Violation(
+                "cfg_test_misparse", p.relative_to(root).as_posix(),
+                "#[cfg(test)] の対象を空白にした後に波括弧が閉じていない (検査器が対象の範囲を読み違えた)",
+            ))
         files.append(p)
         raw[p] = text.split("\n")
         stripped[p] = code
