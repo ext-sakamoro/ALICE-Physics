@@ -136,8 +136,8 @@ use crate::force::{field_force_at, ForceField};
 use crate::math::{Fix128, Vec3Fix};
 use crate::rng::DeterministicRng;
 #[cfg(feature = "std")]
-use crate::sdf_collider::{collide_point_checked, reach_refusal, SdfCollider};
-use crate::sdf_collider::{SdfField, WalledFieldRefusal};
+use crate::sdf_collider::{collide_point_checked, SdfCollider};
+use crate::sdf_collider::{reach_refusal, SdfField, WalledFieldRefusal};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -257,8 +257,8 @@ impl core::fmt::Debug for LandingTarget<'_> {
 }
 
 /// A landing step refused before it moved anything: the target at `target`
-/// (its index in the slice) is an SDF collider whose field has walls and no
-/// positive clearance, so `collide_point_sdf` cannot read it.
+/// (its index in the slice) is a field or an SDF collider whose field has
+/// walls and no positive clearance, so a point read (reach 0) cannot trust it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LandingRefusal {
     /// Index of the refused target in the slice passed to the step.
@@ -273,22 +273,27 @@ impl core::fmt::Display for LandingRefusal {
     }
 }
 
-/// `Err` for the first `LandingTarget::Collider` (in slice order) that
-/// `collide_point_sdf` would refuse (reach 0). Read once per step, before
-/// any particle moves: a field answers through `&self` and may change its
-/// answers after the collider was built, so this read is the gate.
-/// Without `std` there is no collider target and nothing to refuse.
+/// `Err` for the first `LandingTarget::Field` or `LandingTarget::Collider`
+/// (in slice order) whose field a point read (reach 0, the margin
+/// `collide_point_sdf` reads with; unit scale for a field target) would
+/// refuse. Read once per step, before any particle moves: a field answers
+/// through `&self` and may change its answers after any constructor checked
+/// it, so this read is the gate. The same field gives the same answer through
+/// either target.
 fn refuse_walled_targets(targets: &[LandingTarget<'_>]) -> Result<(), LandingRefusal> {
-    #[cfg(feature = "std")]
     for (target, t) in targets.iter().enumerate() {
-        if let LandingTarget::Collider(collider) = t {
-            if let Some(refusal) = reach_refusal(&*collider.field, collider.scale_f32, 0.0) {
-                return Err(LandingRefusal { target, refusal });
+        let refusal = match t {
+            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),
+            #[cfg(feature = "std")]
+            LandingTarget::Collider(collider) => {
+                reach_refusal(&*collider.field, collider.scale_f32, 0.0)
             }
+            LandingTarget::Query(_) => None,
+        };
+        if let Some(refusal) = refusal {
+            return Err(LandingRefusal { target, refusal });
         }
     }
-    #[cfg(not(feature = "std"))]
-    let _ = targets;
     Ok(())
 }
 
@@ -296,6 +301,8 @@ impl LandingTarget<'_> {
     /// `(surface position, outward normal)` when `point` is occupied by this target.
     fn probe(&self, point: Vec3Fix) -> Option<(Vec3Fix, Vec3Fix)> {
         match self {
+            // `refuse_walled_targets` checked this field (reach 0, unit scale)
+            // before the step moved anything.
             Self::Field(field) => {
                 let (x, y, z) = point.to_f32();
                 let d = field.distance(x, y, z);
@@ -531,8 +538,8 @@ impl ParticleSystem {
     ///
     /// # Errors
     ///
-    /// [`LandingRefusal`] when a [`LandingTarget::Collider`]'s field has walls
-    /// and no positive clearance; it is checked before any particle is
+    /// [`LandingRefusal`] when a [`LandingTarget::Field`] or a
+    /// [`LandingTarget::Collider`]'s field has walls and no positive clearance; it is checked before any particle is
     /// emitted or moved, so the system is then as it was.
     ///
     /// # Panics
@@ -671,8 +678,8 @@ impl ParticleSystem {
     ///
     /// # Errors
     ///
-    /// [`LandingRefusal`] when a [`LandingTarget::Collider`]'s field has walls
-    /// and no positive clearance; it is checked before any particle is
+    /// [`LandingRefusal`] when a [`LandingTarget::Field`] or a
+    /// [`LandingTarget::Collider`]'s field has walls and no positive clearance; it is checked before any particle is
     /// emitted or moved, so the system is then as it was.
     ///
     /// # Panics
