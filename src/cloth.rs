@@ -407,8 +407,8 @@ struct PinPath {
     particle: usize,
     start: Vec3Fix,
     target: Vec3Fix,
-    /// The velocity the writer left on the particle; the sweep moves positions only, so the
-    /// step ends with this value back (see [`Cloth::finish_pin_paths`]).
+    /// The velocity the writer left on the particle; the sweep moves positions only, so it is
+    /// put back before the frame damping (see [`Cloth::finish_pin_paths`]).
     velocity: Vec3Fix,
 }
 
@@ -1532,8 +1532,8 @@ impl Cloth {
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
-        self.apply_frame_damping(dt);
         self.finish_pin_paths(&paths);
+        self.apply_frame_damping(dt);
     }
 
     /// Start of a step: every pinned particle found away from where the last step left it
@@ -1587,10 +1587,11 @@ impl Cloth {
         }
     }
 
-    /// End of a step: the swept pins get back the velocity their writer left (the sweep moves
-    /// positions only; a pinned particle's velocity is never updated by the step, so a path
-    /// velocity left here would outlive the motion and launch the particle when it is let
-    /// go), and every particle's end position is recorded.
+    /// End of a step, before the frame damping: the swept pins get back the velocity their
+    /// writer left (the sweep moves positions only; the substeps never update a pinned
+    /// particle's velocity, so a path velocity left here would outlive the motion and launch
+    /// the particle when it is let go). The frame damping then acts on that value as it does
+    /// on an unswept frame. Every particle's end position is recorded (damping moves none).
     fn finish_pin_paths(&mut self, paths: &[PinPath]) {
         for p in paths {
             self.velocities[p.particle] = p.velocity;
@@ -1677,8 +1678,8 @@ impl Cloth {
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
-        self.apply_frame_damping(dt);
         self.finish_pin_paths(&paths);
+        self.apply_frame_damping(dt);
         self.record_grabs(dt);
     }
 
@@ -12511,12 +12512,8 @@ mod pin_velocity_tests {
         Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(1, 50), Fix128::ZERO)
     }
 
-    fn v() -> Vec3Fix {
-        Vec3Fix::new(Fix128::from_ratio(3, 10), Fix128::ZERO, Fix128::ZERO)
-    }
-
-    /// The sweep moves positions only; the velocity of a pinned particle is the writer's
-    /// (the step never updates a pinned particle's velocity, as on main). Written 0 by the
+    /// The sweep moves positions only; the velocity of a pinned particle is the writer's,
+    /// then damped by the frame as on main (0 stays 0). Written 0 by the
     /// sheet, moved in one frame and held still for 4: 0 after every step and at release.
     #[test]
     fn a_pin_moved_then_held_still_keeps_the_writers_zero_velocity() {
@@ -12533,22 +12530,6 @@ mod pin_velocity_tests {
         assert_eq!(c.velocities[0], Vec3Fix::ZERO, "at release");
     }
 
-    /// A velocity the writer set on a pinned particle is kept through a step whether or not
-    /// the particle is moved in that frame (the path's own velocity is never left behind).
-    #[test]
-    fn a_velocity_written_on_a_pin_is_kept_through_a_swept_step() {
-        let mut c = sheet();
-        c.pin(0);
-        c.velocities[0] = v();
-        c.positions[0] = c.positions[0] + d();
-        c.step(dt());
-        assert_eq!(c.velocities[0], v(), "moved frame");
-        c.step(dt());
-        assert_eq!(c.velocities[0], v(), "still frame");
-    }
-
-    /// A free particle written twice and then pinned before the step is swept from where the
-    /// last step ended to where it was written (it ends there), and keeps the velocity it had.
     #[test]
     fn a_particle_moved_then_pinned_in_one_frame_ends_at_the_write_with_its_velocity() {
         let mut c = sheet();
