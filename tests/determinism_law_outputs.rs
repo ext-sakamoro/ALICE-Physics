@@ -35,8 +35,9 @@ use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::phase_change::{PhaseChangeConfig, PhaseChangeModifier};
 use alice_physics_core::pressure::{PressureConfig, PressureModifier};
 use alice_physics_core::privacy::PrivacyBudget;
+use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
 use alice_physics_core::sdf_character::SdfCharacter;
-use alice_physics_core::sdf_collider::{ClosureSdf, SdfField, SdfUnion};
+use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider, SdfField, SdfFrame, SdfUnion};
 use alice_physics_core::sdf_destruction::{
     destruction_from_impact, DestructibleSdf, DestructionShape, DestructionType,
 };
@@ -103,6 +104,11 @@ const LAW_OUTPUT_PINS: &[(&str, &str, &str)] = &[
         "law output: sdf_character",
         "law_output_sdf_character",
         "src/sdf_character.rs",
+    ),
+    (
+        "law output: sdf_ccd",
+        "law_output_sdf_ccd",
+        "src/sdf_ccd.rs",
     ),
     (
         "law output: sdf_collider",
@@ -634,6 +640,138 @@ fn law_output_sdf_character() {
         r.f32_or_nan(ctx.slope_radians);
     }
     assert_eq!(r.hex(), SDF_CHARACTER_GOLDEN);
+}
+
+/// The floor `y = 0` cut by walls at `y = k / 2` (`k ≥ 1`): distance `y`,
+/// clearance 1/2 (the lowest wall is 1/2 above the floor). Moving down, the
+/// step limit is the distance to the highest wall strictly below the point
+/// plus 1/8 (past it by less than the clearance); with no wall below, or
+/// moving up, there is no limit. Every distance read is counted.
+struct Shelves {
+    reads: std::sync::Arc<std::sync::atomic::AtomicU32>,
+}
+
+impl Shelves {
+    fn new() -> (Self, std::sync::Arc<std::sync::atomic::AtomicU32>) {
+        let reads = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+        (
+            Self {
+                reads: std::sync::Arc::clone(&reads),
+            },
+            reads,
+        )
+    }
+}
+
+impl SdfField for Shelves {
+    fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+        self.reads
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        y
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        (0.0, 1.0, 0.0)
+    }
+    fn step_limit(&self, _x: f32, y: f32, _z: f32, _dx: f32, dy: f32, _dz: f32) -> f32 {
+        if dy >= 0.0 || y <= 0.5 {
+            return f32::INFINITY;
+        }
+        let mut wall = 0.5f32;
+        while wall + 0.5 < y {
+            wall += 0.5;
+        }
+        (y - wall) / -dy + 0.125
+    }
+    fn wall_clearance(&self) -> f32 {
+        0.5
+    }
+}
+
+/// The step limit of a walled field against the march step (`min(step,
+/// limit)` in `ray_march_sdf` and in `sphere_trace_sdf_field`), on
+/// [`Shelves`] with `step_safety` 1/2 and tolerance 2⁻¹⁰. Every value below
+/// is dyadic with at most 13 fraction bits, so f32 and `Fix128` hold it
+/// exactly and the hand derivation is the run's own arithmetic.
+///
+/// Ray from `y = 2` straight down (distance read = `y`, step = min(y/2,
+/// limit)):
+/// - y 2: min(1, (2 − 1.5) + 1/8 = 0.625) = 0.625 (the limit wins) → 1.375
+/// - y 1.375: min(0.6875, (1.375 − 1) + 1/8 = 0.5) = 0.5 (the limit wins) → 0.875
+/// - y 0.875: min(0.4375, (0.875 − 0.5) + 1/8 = 0.5) = 0.4375 → 0.4375
+/// - then no wall below: y halves, 0.21875, 0.109375, …, until y < 2⁻¹⁰:
+///   0.4375 · 2⁻⁹ = 0.0008544921875 is the first below 0.0009765625.
+///
+/// 13 reads (2, 1.375, 0.875, then 0.4375 · 2⁻ⁿ for n = 0..9), hit at
+/// t = 2 − 0.0008544921875 = 1.9991455078125. Without the min the steps are
+/// y/2 from 2: y = 2⁻ⁿ⁺¹, hit at y = 2⁻¹¹, t = 1.99951171875.
+///
+/// Sphere of radius 1/4 swept from `y = 2` by (0, −4, 0) (t is the fraction
+/// of the displacement, step = min((y − 1/4)/2, limit), dt = step / 4):
+/// - y 2: min(0.875, 0.625) = 0.625 (limit) → 1.375
+/// - y 1.375: min(0.5625, 0.5) = 0.5 (limit) → 0.875
+/// - y 0.875: min(0.3125, 0.5) = 0.3125 → 0.5625
+/// - y 0.5625: min(0.15625, (0.5625 − 0.5) + 1/8 = 0.1875) = 0.15625 → 0.40625
+/// - then the gap y − 1/4 halves from 0.15625 until it is ≤ 2⁻¹⁰:
+///   0.15625 · 2⁻⁸ = 0.0006103515625.
+///
+/// 13 reads (2, 1.375, 0.875, 0.5625, then 1/4 + 0.15625 · 2⁻ⁿ for
+/// n = 0..8), hit at y = 0.2506103515625, t = (2 − 0.2506103515625) / 4 =
+/// 0.437347412109375.
+#[test]
+fn law_output_sdf_ccd() {
+    const SDF_CCD_GOLDEN: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+    let config = SdfCcdConfig {
+        step_safety: 0.5,
+        tolerance: 0.0009765625,
+        ..SdfCcdConfig::default()
+    };
+    let mut r = Record::default();
+
+    let (shelves, ray_reads) = Shelves::new();
+    let collider = SdfCollider::new_static(Box::new(shelves), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("the shelves have a positive clearance");
+    let start = Vec3Fix::new(Fix128::ZERO, Fix128::from_int(2), Fix128::ZERO);
+    let hit = ray_march_sdf(
+        start,
+        Vec3Fix::new(Fix128::ZERO, Fix128::NEG_ONE, Fix128::ZERO),
+        Fix128::from_int(10),
+        &collider,
+        &config,
+    )
+    .expect("a ray reads one point: reach 0 is within the clearance")
+    .expect("the ray reaches the floor");
+    let ray_reads = ray_reads.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(ray_reads, 13, "ray reads");
+    assert_eq!(hit.t, Fix128::from_f64(1.9991455078125), "ray hit distance");
+    r.fix(hit.t);
+    r.vec3(hit.point);
+    r.vec3(hit.normal);
+    r.u32(ray_reads);
+
+    let (shelves, sphere_reads) = Shelves::new();
+    let frame = SdfFrame::new(Vec3Fix::ZERO, QuatFix::IDENTITY, Fix128::ONE);
+    let hit = sphere_trace_sdf_field(
+        start,
+        Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-4), Fix128::ZERO),
+        Fix128::from_ratio(1, 4),
+        &shelves,
+        &frame,
+        &config,
+    )
+    .expect("radius 1/4 is within the clearance 1/2")
+    .expect("the sphere reaches the floor");
+    let sphere_reads = sphere_reads.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(sphere_reads, 13, "sphere trace reads");
+    assert_eq!(
+        hit.t,
+        Fix128::from_f64(0.437347412109375),
+        "sphere hit fraction"
+    );
+    r.fix(hit.t);
+    r.vec3(hit.point);
+    r.vec3(hit.normal);
+    r.u32(sphere_reads);
+    assert_eq!(r.hex(), SDF_CCD_GOLDEN);
 }
 
 /// The union of two distances and the finite-difference normal step
