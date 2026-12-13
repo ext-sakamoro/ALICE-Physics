@@ -395,7 +395,7 @@ axis = "solver"
 item = "XPBD position-based solver (substeps, compliance)"
 source = "Müller, Macklin, Chentanez, Jeschke, Kim, SCA 2020; Macklin et al. 2016"
 status = "implemented+oracle"
-evidence = "src/solver.rs::step tests/analytic_physics.rs::compliant_constraint_static_extension_is_iteration_independent tests/analytic_tgs_wiring.rs::resting_contact_settles_and_stays_settled_under_xpbd"
+evidence = "src/solver/participants.rs::step tests/analytic_physics.rs::compliant_constraint_static_extension_is_iteration_independent tests/analytic_tgs_wiring.rs::resting_contact_settles_and_stays_settled_under_xpbd"
 oracle_candidate = ""
 limitation = ""
 

@@ -17,6 +17,7 @@ src/bimaterial.rs	interfacial_bond_strength_mpa	expr	a . yield_strength_mpa <= b
 src/binding_api.rs	unit_quat	assign	c > largest	equivalent	f64 largest of four absolute values: no operand is -0, so equal sizes keep the same bits whichever is kept; a NaN component is refused by its own division whatever the comparison keeps
 src/body_collider.rs	ball_triangle_boundary_contact	assign	d2 < best	fixed-point	Fix128 squared distances: a later edge replaces the closest only when strictly closer, so a tie keeps the first
 src/body_collider.rs	checked_bounding_radius	assign	d > radius	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
+src/body_collider.rs	sdf_shape_reach	expr	b > a	fixed-point	Fix128 radii folded to their largest: the comparison is exact and has no signed zero or NaN, and equal radii give the same value either way
 src/bridging.rs	analyze_bridges	assign	c . length_mm > max_length	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/bvh.rs	point_to_morton	assign	size . y > scale	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/bvh.rs	point_to_morton	assign	size . z > scale	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
