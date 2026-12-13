@@ -770,6 +770,64 @@ fn particle_state(ps: &ParticleSystem) -> Vec<(Vec3Fix, Vec3Fix)> {
         .collect()
 }
 
+/// A `LandingTarget::Field` reads its field at the sample point (unit scale)
+/// and projects by the distance there, the read a collider target makes at
+/// reach 0 (`collide_point_sdf`). So the same field gives the same answer
+/// through both: walls switched on after construction with clearance 0 are
+/// refused before any particle moves, as `ReachOverClearance { reach: 0,
+/// clearance: 0 }` at the target's index.
+// oracle: reach_refusal's rule at reach 0, scale 1, applied to the one field
+// both targets hold (the collider's own `field`)
+#[test]
+fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused() {
+    let dt = Fix128::from_ratio(1, 60);
+    let travel = Fix128::from_ratio(1, 10);
+    let run_off = RunOff {
+        drag: Fix128::ONE,
+        drip_cos: Fix128::ZERO,
+    };
+    let (field, walls) = switchable();
+    let held = SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls is accepted");
+    let mut ps = emitting();
+    let mut rng = DeterministicRng::new(1);
+    // a target that is never occupied, first, so the refusal names index 1
+    let free = |_: Vec3Fix| -> Option<Vec3Fix> { None };
+    let as_field = [
+        LandingTarget::Query(&free),
+        LandingTarget::Field(&*held.field),
+    ];
+    let as_collider = [LandingTarget::Query(&free), LandingTarget::Collider(&held)];
+    ps.step_with_landing(dt, &mut rng, &as_field, travel, 0)
+        .expect("walls off: the field target reads");
+    ps.step_with_landing(dt, &mut rng, &as_collider, travel, 0)
+        .expect("walls off: the collider target reads");
+    assert!(ps.alive_count() > 0, "the scene holds particles");
+
+    walls.store(true, Ordering::SeqCst);
+    let refused = LandingRefusal {
+        target: 1,
+        refusal: over(0.0),
+    };
+    let before = particle_state(&ps);
+    for targets in [&as_field, &as_collider] {
+        let got = ps.step_with_landing(dt, &mut rng, targets, travel, 0);
+        assert_eq!(got.map(|_| ()), Err(refused), "{targets:?}");
+        assert_eq!(
+            particle_state(&ps),
+            before,
+            "no particle moved: {targets:?}"
+        );
+        let got = ps.step_with_run_off(dt, &mut rng, targets, travel, run_off);
+        assert_eq!(got.map(|_| ()), Err(refused), "{targets:?}");
+        assert_eq!(
+            particle_state(&ps),
+            before,
+            "no particle moved: {targets:?}"
+        );
+    }
+}
+
 /// A landing step reads its collider targets at reach 0 before any particle
 /// moves; refused, nothing moved.
 #[test]
