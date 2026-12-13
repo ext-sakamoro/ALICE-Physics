@@ -4083,6 +4083,7 @@ mod tests {
         max: f64,
     ) -> Option<WorldShapeHit> {
         w.cast_sphere(p3(c), fx(r), p3(d), fx(max), &all())
+            .expect("no SDF collider in this world has walls")
     }
 
     fn capsule_cast(
@@ -4094,14 +4095,17 @@ mod tests {
         max: f64,
     ) -> Option<WorldShapeHit> {
         w.cast_capsule(p3(a), p3(b), fx(r), p3(d), fx(max), &all())
+            .expect("no SDF collider in this world has walls")
     }
 
     fn overlap_s(w: &PhysicsWorld, c: [f64; 3], r: f64) -> Vec<RayTarget> {
         w.overlap_sphere(p3(c), fx(r), &all())
+            .expect("no SDF collider in this world has walls")
     }
 
     fn overlap_b(w: &PhysicsWorld, lo: [f64; 3], hi: [f64; 3]) -> Vec<RayTarget> {
         w.overlap_aabb(&AABB::new(p3(lo), p3(hi)), &all())
+            .expect("no SDF collider in this world has walls")
     }
 
     fn unit(v: [f64; 3]) -> [f64; 3] {
@@ -5030,6 +5034,7 @@ mod tests {
         // The filter can hide it.
         assert!(w
             .overlap_sphere(v3(1.2, 0.0, 0.0), fx(0.3), &all().with_sdf(false))
+            .expect("no SDF collider in this world has walls")
             .is_empty());
     }
 
@@ -5158,10 +5163,12 @@ mod tests {
         let down = -Vec3Fix::UNIT_Y;
         let h = w
             .cast_sphere(c, fx(0.5), down, fx(100.0), &all())
+            .expect("no SDF collider in this world has walls")
             .expect("hit");
         assert_eq!(h.target, RayTarget::Body(b));
         let h = w
             .cast_sphere(c, fx(0.5), down, fx(100.0), &all().excluding_body(b))
+            .expect("no SDF collider in this world has walls")
             .expect("hit");
         assert_eq!(h.target, RayTarget::StaticCollider(p));
         assert!((h.t.to_f64() - 14.5).abs() < EXACT);
@@ -5172,7 +5179,8 @@ mod tests {
                 down,
                 fx(100.0),
                 &all().excluding_body(b).with_static(false)
-            ),
+            )
+            .expect("no SDF collider in this world has walls"),
             None
         );
         // Two identical bodies: the tie goes to the lower index; overlaps are
@@ -5808,9 +5816,11 @@ mod tests {
                 let h = if self.fixed[0] == self.fixed[1] {
                     s.world
                         .cast_sphere(self.fixed[0], r, self.fixed[2], max_t, &f)
+                        .expect("no SDF collider in this world has walls")
                 } else {
                     s.world
                         .cast_capsule(self.fixed[0], self.fixed[1], r, self.fixed[2], max_t, &f)
+                        .expect("no SDF collider in this world has walls")
                 };
                 h.map(|h| h.t.to_f64())
             }

@@ -290,10 +290,14 @@ fn run(
             let s = w.raycast(p3(c), p3(d), fx(max_t));
             dg.sphere_hit(&s);
             sphere_hits += usize::from(s.is_some());
-            let g = w.cast_ray(p3(c), p3(d), fx(max_t), &f);
+            let g = w
+                .cast_ray(p3(c), p3(d), fx(max_t), &f)
+                .expect("no SDF collider in this world has walls");
             dg.ray_hit(&g);
             geometry_hits += usize::from(g.is_some());
-            let all = w.cast_ray_all(p3(c), p3(d), fx(max_t), &f);
+            let all = w
+                .cast_ray_all(p3(c), p3(d), fx(max_t), &f)
+                .expect("no SDF collider in this world has walls");
             dg.bytes(&(all.len() as u64).to_le_bytes());
             for h in &all {
                 dg.ray_hit(&Some(*h));
@@ -333,12 +337,15 @@ fn ray_queries_keep_their_previous_bits() {
         .collect();
     assert!(
         got.iter()
-            .all(|r| r.2 > 0 || r.0 == "plane" || r.0 == "field" || r.0 == "mesh"),
+            .all(|r| r.2 > 0 || r.0 == "plane" || r.0 == "field" || r.0 == "mesh")
+            .expect("no SDF collider in this world has walls"),
         "a scene has no sphere hit at all:\n{}",
         table.join("\n")
     );
     assert!(
-        got.iter().all(|r| r.3 > 0),
+        got.iter()
+            .all(|r| r.3 > 0)
+            .expect("no SDF collider in this world has walls"),
         "a scene has no geometry hit at all:\n{}",
         table.join("\n")
     );

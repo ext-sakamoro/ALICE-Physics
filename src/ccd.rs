@@ -1925,7 +1925,10 @@ mod tests {
         let (mut w, a) = sweep_world();
         w.add_body_with_radius(RigidBody::new_static(v3i(3, 0, 0)), r(1, 4));
         let f = crate::shape_raycast::RayFilter::default();
-        let hit = w.time_of_impact(a, v3i(3, 0, 0), r(3, 2), &f).expect("hit");
+        let hit = w
+            .time_of_impact(a, v3i(3, 0, 0), r(3, 2), &f)
+            .expect("no SDF collider in this world has walls")
+            .expect("hit");
         let tol = r(1, 1_000_000);
         assert!((hit.t - r(1, 2)).abs() < tol, "t = {:?}", hit.t);
         assert!(
@@ -1936,13 +1939,33 @@ mod tests {
         assert!(hit.point.y.abs() < tol && hit.point.z.abs() < tol);
 
         // moving away: nothing ahead within the travel
-        assert_eq!(w.time_of_impact(a, v3i(-3, 0, 0), r(3, 2), &f), None);
+        assert_eq!(
+            w.time_of_impact(a, v3i(-3, 0, 0), r(3, 2), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
         // documented `None` inputs: dt = 0, dt < 0, zero displacement,
         // body index out of range
-        assert_eq!(w.time_of_impact(a, v3i(3, 0, 0), fi(0), &f), None);
-        assert_eq!(w.time_of_impact(a, v3i(3, 0, 0), fi(-1), &f), None);
-        assert_eq!(w.time_of_impact(a, Vec3Fix::ZERO, fi(1), &f), None);
-        assert_eq!(w.time_of_impact(99, v3i(3, 0, 0), fi(1), &f), None);
+        assert_eq!(
+            w.time_of_impact(a, v3i(3, 0, 0), fi(0), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
+        assert_eq!(
+            w.time_of_impact(a, v3i(3, 0, 0), fi(-1), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
+        assert_eq!(
+            w.time_of_impact(a, Vec3Fix::ZERO, fi(1), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
+        assert_eq!(
+            w.time_of_impact(99, v3i(3, 0, 0), fi(1), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
     }
 
     /// A body without a collision radius collides with nothing.
@@ -1953,7 +1976,11 @@ mod tests {
         let bare = w.add_body(RigidBody::new(Vec3Fix::ZERO, fi(1)));
         w.add_body_with_radius(RigidBody::new_static(v3i(2, 0, 0)), fi(1));
         let f = crate::shape_raycast::RayFilter::default();
-        assert_eq!(w.time_of_impact(bare, v3i(4, 0, 0), fi(1), &f), None);
+        assert_eq!(
+            w.time_of_impact(bare, v3i(4, 0, 0), fi(1), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
     }
 
     /// Contact exactly at the end of the step: gap 3 - 1/2 - 1/2 = 2 and
@@ -1964,11 +1991,18 @@ mod tests {
         let (mut w, a) = sweep_world();
         w.add_body_with_radius(RigidBody::new_static(v3i(3, 0, 0)), r(1, 2));
         let f = crate::shape_raycast::RayFilter::default();
-        let hit = w.time_of_impact(a, v3i(2, 0, 0), fi(1), &f).expect("hit");
+        let hit = w
+            .time_of_impact(a, v3i(2, 0, 0), fi(1), &f)
+            .expect("no SDF collider in this world has walls")
+            .expect("hit");
         assert!(hit.t <= fi(1));
         assert!((fi(1) - hit.t) < r(1, 1_000_000), "t = {:?}", hit.t);
         // half the step is not enough: gap 2 > travel 1
-        assert_eq!(w.time_of_impact(a, v3i(2, 0, 0), r(1, 2), &f), None);
+        assert_eq!(
+            w.time_of_impact(a, v3i(2, 0, 0), r(1, 2), &f)
+                .expect("no SDF collider in this world has walls"),
+            None
+        );
     }
 
     /// Already overlapping (centres 1 apart < 1/2 + 3/4): t = 0 and the
@@ -1981,7 +2015,10 @@ mod tests {
         w.add_body_with_radius(RigidBody::new_static(v3i(1, 0, 0)), r(3, 4));
         let f = crate::shape_raycast::RayFilter::default();
         for vel in [v3i(1, 0, 0), v3i(-1, 0, 0)] {
-            let hit = w.time_of_impact(a, vel, fi(1), &f).expect("overlap");
+            let hit = w
+                .time_of_impact(a, vel, fi(1), &f)
+                .expect("no SDF collider in this world has walls")
+                .expect("overlap");
             assert_eq!(hit.t, Fix128::ZERO);
             assert_eq!(hit.point, Vec3Fix::ZERO);
         }

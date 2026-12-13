@@ -917,7 +917,10 @@ pub fn sync_dynamic_sdf_colliders(
 /// its clearance, or it has no positive clearance: the field read at one
 /// point is trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
-pub fn collide_point_sdf(point: Vec3Fix, sdf: &SdfCollider) -> Result<Option<Contact>, WalledFieldRefusal> {
+pub fn collide_point_sdf(
+    point: Vec3Fix,
+    sdf: &SdfCollider,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     collide_point_sdf_field(point, &*sdf.field, &sdf.frame())
 }
 
@@ -1292,13 +1295,14 @@ pub fn detect_sdf_contacts(
             }
 
             // Treat each body as a sphere with the given collision radius
-            let contact = collide_sphere_sdf(body.position, collision_radius, sdf).map_err(
-                |refusal| SdfPairRefusal {
-                    body: body_idx,
-                    collider: collider_idx,
-                    refusal,
-                },
-            )?;
+            let contact =
+                collide_sphere_sdf(body.position, collision_radius, sdf).map_err(|refusal| {
+                    SdfPairRefusal {
+                        body: body_idx,
+                        collider: collider_idx,
+                        refusal,
+                    }
+                })?;
             if let Some(contact) = contact {
                 contacts.push((body_idx, contact));
             }
@@ -1365,7 +1369,7 @@ mod tests {
 
         // Point at (2, 0, 0) — outside sphere of radius 1
         let point = Vec3Fix::from_f32(2.0, 0.0, 0.0);
-        let result = collide_point_sdf(point, &sdf);
+        let result = collide_point_sdf(point, &sdf).expect("the field has no walls");
         assert!(result.is_none(), "Point outside sphere should not collide");
     }
 
@@ -1376,7 +1380,7 @@ mod tests {
 
         // Point at (0.5, 0, 0) — inside sphere of radius 1
         let point = Vec3Fix::from_f32(0.5, 0.0, 0.0);
-        let result = collide_point_sdf(point, &sdf);
+        let result = collide_point_sdf(point, &sdf).expect("the field has no walls");
         assert!(result.is_some(), "Point inside sphere should collide");
 
         let contact = result.unwrap();
@@ -1400,7 +1404,7 @@ mod tests {
         // Sphere at y=0.5 with radius 1.0 — penetrates ground by 0.5
         let center = Vec3Fix::from_f32(0.0, 0.5, 0.0);
         let radius = Fix128::ONE;
-        let result = collide_sphere_sdf(center, radius, &sdf);
+        let result = collide_sphere_sdf(center, radius, &sdf).expect("the field has no walls");
         assert!(result.is_some(), "Sphere should penetrate ground");
 
         let contact = result.unwrap();
@@ -1419,7 +1423,7 @@ mod tests {
         // Sphere at y=2.0 with radius 1.0 — floating above ground
         let center = Vec3Fix::from_f32(0.0, 2.0, 0.0);
         let radius = Fix128::ONE;
-        let result = collide_sphere_sdf(center, radius, &sdf);
+        let result = collide_sphere_sdf(center, radius, &sdf).expect("the field has no walls");
         assert!(result.is_none(), "Sphere above ground should not collide");
     }
 
@@ -1432,7 +1436,7 @@ mod tests {
         let a = Vec3Fix::from_f32(-1.0, 0.3, 0.0);
         let b = Vec3Fix::from_f32(1.0, 0.3, 0.0);
         let radius = Fix128::from_f32(0.5);
-        let result = collide_capsule_sdf(a, b, radius, &sdf);
+        let result = collide_capsule_sdf(a, b, radius, &sdf).expect("the field has no walls");
         assert!(result.is_some(), "Capsule should penetrate ground");
 
         let contact = result.unwrap();
@@ -1454,7 +1458,7 @@ mod tests {
 
         // Point at (5.5, 0, 0) — inside the translated sphere
         let point = Vec3Fix::from_f32(5.5, 0.0, 0.0);
-        let result = collide_point_sdf(point, &sdf);
+        let result = collide_point_sdf(point, &sdf).expect("the field has no walls");
         assert!(
             result.is_some(),
             "Point inside translated sphere should collide"
@@ -1462,7 +1466,7 @@ mod tests {
 
         // Point at (0, 0, 0) — far outside
         let origin = Vec3Fix::ZERO;
-        let result2 = collide_point_sdf(origin, &sdf);
+        let result2 = collide_point_sdf(origin, &sdf).expect("the field has no walls");
         assert!(
             result2.is_none(),
             "Origin should be outside translated sphere"
@@ -1478,7 +1482,7 @@ mod tests {
 
         // Point at (2, 0, 0) — inside scaled sphere (radius 3)
         let point = Vec3Fix::from_f32(2.0, 0.0, 0.0);
-        let result = collide_point_sdf(point, &sdf);
+        let result = collide_point_sdf(point, &sdf).expect("the field has no walls");
         assert!(
             result.is_some(),
             "Point inside scaled sphere should collide"
@@ -1486,7 +1490,7 @@ mod tests {
 
         // Point at (4, 0, 0) — outside scaled sphere
         let point_outside = Vec3Fix::from_f32(4.0, 0.0, 0.0);
-        let result2 = collide_point_sdf(point_outside, &sdf);
+        let result2 = collide_point_sdf(point_outside, &sdf).expect("the field has no walls");
         assert!(
             result2.is_none(),
             "Point outside scaled sphere should not collide"
@@ -1501,7 +1505,7 @@ mod tests {
         // AABB with bottom at y=-0.5 — penetrates ground
         let min = Vec3Fix::from_f32(-1.0, -0.5, -1.0);
         let max = Vec3Fix::from_f32(1.0, 1.0, 1.0);
-        let result = collide_aabb_sdf(min, max, &sdf);
+        let result = collide_aabb_sdf(min, max, &sdf).expect("the field has no walls");
         assert!(result.is_some(), "AABB below ground should collide");
 
         let contact = result.unwrap();
@@ -1537,7 +1541,8 @@ mod tests {
             RigidBody::new_dynamic(Vec3Fix::from_f32(1.2, 0.0, 0.0), Fix128::ONE),
         ];
 
-        let contacts = detect_sdf_contacts(&bodies, &colliders, radius);
+        let contacts =
+            detect_sdf_contacts(&bodies, &colliders, radius).expect("the field has no walls");
         let idxs: Vec<usize> = contacts.iter().map(|(i, _)| *i).collect();
         // body 順 → collider 順で列挙される
         assert_eq!(idxs, vec![0, 3, 5]);
@@ -1567,7 +1572,7 @@ mod tests {
             Vec3Fix::from_f32(1.2, 0.0, 0.0),
             Fix128::ONE,
         ));
-        let c2 = detect_sdf_contacts(&bodies, &colliders, radius);
+        let c2 = detect_sdf_contacts(&bodies, &colliders, radius).expect("the field has no walls");
         let idxs2: Vec<usize> = c2.iter().map(|(i, _)| *i).collect();
         assert_eq!(idxs2, vec![0, 3, 5, 6, 6]);
         let sphere_contact = &c2[4].1;
@@ -1577,9 +1582,12 @@ mod tests {
         assert!((nx - 1.0).abs() < 1e-5 && ny.abs() < 1e-5 && nz.abs() < 1e-5);
 
         // 半径 0 なら地面上 (y=0) の body は接触しない (penetration <= 0 → None)
-        let none = detect_sdf_contacts(&bodies[3..4], &colliders[..1], Fix128::ZERO);
+        let none = detect_sdf_contacts(&bodies[3..4], &colliders[..1], Fix128::ZERO)
+            .expect("the field has no walls");
         assert!(none.is_empty());
         // collider なし → 空
-        assert!(detect_sdf_contacts(&bodies, &[], radius).is_empty());
+        assert!(detect_sdf_contacts(&bodies, &[], radius)
+            .expect("the field has no walls")
+            .is_empty());
     }
 }

@@ -457,7 +457,10 @@ impl PhysicsWorld {
     /// # Errors
     ///
     /// As [`Lidar::scan`].
-    pub fn lidar_scan(&self, lidar: &mut Lidar) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
+    pub fn lidar_scan(
+        &self,
+        lidar: &mut Lidar,
+    ) -> Result<LidarScan, crate::world_shape_query::WalledQueryRefusal> {
         lidar.scan(self)
     }
 

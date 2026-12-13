@@ -560,7 +560,9 @@ mod tests {
             Fix128::ZERO,
         );
         let normal = (1.0, 0.0, 0.0);
-        let t = measure_thickness_at(&sdf, p, normal, &cfg).expect("must hit opposite");
+        let t = measure_thickness_at(&sdf, p, normal, &cfg)
+            .expect("the field has no walls")
+            .expect("must hit opposite");
         // Expect ~20mm, allow generous tolerance from sphere-tracing convergence
         let diff = (t.to_f32() - 20.0).abs();
         assert!(diff < 0.5, "diameter ≈ 20mm, got {}", t.to_f32());
@@ -573,7 +575,9 @@ mod tests {
         let cfg = ThinWallConfig::default();
         let p = Vec3Fix::new(Fix128::from_int(10), Fix128::ZERO, Fix128::ZERO);
         let normal = (1.0, 0.0, 0.0);
-        let t = measure_thickness_at(&sdf, p, normal, &cfg).expect("must hit inner wall");
+        let t = measure_thickness_at(&sdf, p, normal, &cfg)
+            .expect("the field has no walls")
+            .expect("must hit inner wall");
         let diff = (t.to_f32() - 2.0).abs();
         assert!(diff < 0.2, "wall ≈ 2mm, got {}", t.to_f32());
     }
@@ -585,7 +589,9 @@ mod tests {
         let cfg = ThinWallConfig::default();
         let p = Vec3Fix::new(Fix128::from_int(5), Fix128::ZERO, Fix128::ZERO);
         let normal = (1.0, 0.0, 0.0);
-        let t = measure_thickness_at(&sdf, p, normal, &cfg).unwrap();
+        let t = measure_thickness_at(&sdf, p, normal, &cfg)
+            .expect("the field has no walls")
+            .unwrap();
         assert!(t < cfg.min_thickness_mm, "0.5mm < 0.8mm threshold");
     }
 
@@ -595,7 +601,8 @@ mod tests {
         let cfg = ThinWallConfig::default();
         let p = Vec3Fix::new(Fix128::from_int(10), Fix128::ZERO, Fix128::ZERO);
         // Zero-length normal
-        let t = measure_thickness_at(&sdf, p, (0.0, 0.0, 0.0), &cfg);
+        let t =
+            measure_thickness_at(&sdf, p, (0.0, 0.0, 0.0), &cfg).expect("the field has no walls");
         assert!(t.is_none());
     }
 
@@ -610,7 +617,7 @@ mod tests {
         };
         let p = Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, Fix128::ZERO);
         let normal = (1.0, 0.0, 0.0);
-        let t = measure_thickness_at(&sdf, p, normal, &cfg);
+        let t = measure_thickness_at(&sdf, p, normal, &cfg).expect("the field has no walls");
         assert!(t.is_none(), "open half-space should be unbounded");
     }
 
@@ -637,7 +644,7 @@ mod tests {
             )
         })
         .collect();
-        let report = analyze_thickness(&sdf, &pts, &cfg);
+        let report = analyze_thickness(&sdf, &pts, &cfg).expect("the field has no walls");
         assert_eq!(report.sampled_count, 6);
         assert_eq!(report.regions.len(), 0);
         assert!(!report.has_thin_walls());
@@ -665,7 +672,7 @@ mod tests {
             )
         })
         .collect();
-        let report = analyze_thickness(&sdf, &pts, &cfg);
+        let report = analyze_thickness(&sdf, &pts, &cfg).expect("the field has no walls");
         assert_eq!(report.sampled_count, 6);
         assert_eq!(report.regions.len(), 6, "all 6 shell samples should flag");
         assert!(report.has_thin_walls());
@@ -748,7 +755,8 @@ mod tests {
             ),
             Fix128::from_int(4),
             &cfg,
-        );
+        )
+        .expect("the field has no walls");
         assert!(report.sampled_count > 0);
         // Solid sphere → walls always thick → no flagged regions
         assert_eq!(report.regions.len(), 0);
@@ -773,6 +781,7 @@ mod tests {
         let cfg = ThinWallConfig::default();
         let s = sphere_sdf(5.0);
         let t = measure_thickness_at(&s, at(6.0, 0.0, 0.0), (1.0, 0.0, 0.0), &cfg)
+            .expect("the field has no walls")
             .expect("1 mm off a 10 mm solid is measurable");
         assert!((t.to_f64() - 10.0).abs() < 2e-2, "{}", t.to_f64());
         // the approach shares the march budget: 5 + 10 > 12 is not measured
@@ -781,7 +790,8 @@ mod tests {
             ..ThinWallConfig::default()
         };
         assert_eq!(
-            measure_thickness_at(&s, at(10.0, 0.0, 0.0), (1.0, 0.0, 0.0), &tight),
+            measure_thickness_at(&s, at(10.0, 0.0, 0.0), (1.0, 0.0, 0.0), &tight)
+                .expect("the field has no walls"),
             None
         );
         // ... and the iteration budget: 3 approach steps cannot reach a surface 20 mm away
@@ -792,7 +802,8 @@ mod tests {
         };
         let slow = ClosureSdf::new(|x, _y, _z| (x - 5.0).min(1.0), |_, _, _| (1.0, 0.0, 0.0));
         assert_eq!(
-            measure_thickness_at(&slow, at(25.0, 0.0, 0.0), (1.0, 0.0, 0.0), &few),
+            measure_thickness_at(&slow, at(25.0, 0.0, 0.0), (1.0, 0.0, 0.0), &few)
+                .expect("the field has no walls"),
             None
         );
     }
@@ -808,9 +819,15 @@ mod tests {
             max_iterations: 3,
             ..ThinWallConfig::default()
         };
-        assert!(measure_thickness_at(&slab, at(0.0, 0.0, 2.0), (0.0, 0.0, 1.0), &cfg).is_none());
+        assert!(
+            measure_thickness_at(&slab, at(0.0, 0.0, 2.0), (0.0, 0.0, 1.0), &cfg)
+                .expect("the field has no walls")
+                .is_none()
+        );
         cfg.max_iterations = 64;
-        let t = measure_thickness_at(&slab, at(0.0, 0.0, 2.0), (0.0, 0.0, 1.0), &cfg).unwrap();
+        let t = measure_thickness_at(&slab, at(0.0, 0.0, 2.0), (0.0, 0.0, 1.0), &cfg)
+            .expect("the field has no walls")
+            .unwrap();
         assert!((t.to_f64() - 4.0).abs() < 5e-3, "{}", t.to_f64());
 
         // |d| = 1e-4 until z = -0.5: the 1e-3 floor lands within one step of 0.5
@@ -823,12 +840,17 @@ mod tests {
             ..ThinWallConfig::default()
         };
         let t = measure_thickness_at(&shallow, at(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), &cfg)
+            .expect("the field has no walls")
             .unwrap()
             .to_f64();
         assert!((0.5..=0.5 + 1.1e-3).contains(&t), "{t}");
         // without the floor 1000 iterations of 1e-4 are not enough
         cfg.min_step_mm = 1e-4;
-        assert!(measure_thickness_at(&shallow, at(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), &cfg).is_none());
+        assert!(
+            measure_thickness_at(&shallow, at(0.0, 0.0, 0.0), (0.0, 0.0, 1.0), &cfg)
+                .expect("the field has no walls")
+                .is_none()
+        );
     }
 
     #[test]
@@ -837,7 +859,8 @@ mod tests {
         let plane = ClosureSdf::new(|x, _y, _z| x - 1.0e9, |_, _, _| (1.0, 0.0, 0.0));
         let cfg = ThinWallConfig::default();
         assert_eq!(
-            measure_thickness_at(&plane, at(1.0e9, 0.0, 0.0), (1.0, 0.0, 0.0), &cfg),
+            measure_thickness_at(&plane, at(1.0e9, 0.0, 0.0), (1.0, 0.0, 0.0), &cfg)
+                .expect("the field has no walls"),
             None
         );
         // at 1e5 the spacing is 2^-7: the 0.01 offset moves one spacing, the
@@ -847,7 +870,8 @@ mod tests {
             |_, _, _| (1.0, 0.0, 0.0),
         );
         assert_eq!(
-            measure_thickness_at(&flat, at(1.0e5, 0.0, 0.0), (1.0, 0.0, 0.0), &cfg),
+            measure_thickness_at(&flat, at(1.0e5, 0.0, 0.0), (1.0, 0.0, 0.0), &cfg)
+                .expect("the field has no walls"),
             None
         );
     }
@@ -866,12 +890,14 @@ mod tests {
             },
         );
         let cfg = ThinWallConfig::default();
-        let r = analyze_thickness(&s, &[at(-1.0, 0.0, 0.3), at(6.0, 0.0, 0.3)], &cfg);
+        let r = analyze_thickness(&s, &[at(-1.0, 0.0, 0.3), at(6.0, 0.0, 0.3)], &cfg)
+            .expect("the field has no walls");
         assert_eq!(r.sampled_count, 2);
         assert_eq!(r.unbounded_count, 1);
         assert_eq!(r.regions.len(), 1);
         assert_eq!(r.thin_fraction(), Fix128::from_ratio(1, 2));
-        let none = analyze_thickness(&s, &[at(6.0, 0.0, 0.3), at(7.0, 0.0, 0.3)], &cfg);
+        let none = analyze_thickness(&s, &[at(6.0, 0.0, 0.3), at(7.0, 0.0, 0.3)], &cfg)
+            .expect("the field has no walls");
         assert_eq!(none.unbounded_count, 2);
         assert_eq!(none.min_thickness_seen, Fix128::ZERO);
         assert_eq!(none.max_thickness_seen, Fix128::ZERO);

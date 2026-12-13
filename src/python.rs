@@ -899,7 +899,9 @@ impl PyPhysicsWorld {
     // value the Rust result through `Fix128::to_f64`; no hit (also a zero
     // direction, `max_t <= 0` or a negative radius, as the Rust API) is
     // `None`. A non-finite value raises `ValueError`, an `exclude_body`
-    // that is not a body raises `IndexError`.
+    // that is not a body raises `IndexError`, and a query the world refuses
+    // for a walled SDF collider (`WalledQueryRefusal`) raises `ValueError`
+    // with the refusal's text.
     // ------------------------------------------------------------------
 
     /// The nearest hit of a ray with the world's geometry.
@@ -913,7 +915,8 @@ impl PyPhysicsWorld {
     ) -> PyResult<Option<PyQueryHit>> {
         let f = self.query_filter(exclude_body)?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
-        let hit = binding_api::cast_ray(&self.inner, v3(origin)?, v3(direction)?, m, &f);
+        let hit = binding_api::cast_ray(&self.inner, v3(origin)?, v3(direction)?, m, &f)
+            .map_err(walled_error)?;
         Ok(hit.map(py_hit))
     }
 
@@ -931,7 +934,8 @@ impl PyPhysicsWorld {
         let f = self.query_filter(exclude_body)?;
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
-        let hit = binding_api::cast_sphere(&self.inner, v3(center)?, r, v3(direction)?, m, &f);
+        let hit = binding_api::cast_sphere(&self.inner, v3(center)?, r, v3(direction)?, m, &f)
+            .map_err(walled_error)?;
         Ok(hit.map(py_hit))
     }
 
@@ -950,7 +954,8 @@ impl PyPhysicsWorld {
         let f = self.query_filter(exclude_body)?;
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         let m = some_or_value(binding_api::finite(max_t), "max_t must be finite")?;
-        let hit = binding_api::cast_capsule(&self.inner, v3(a)?, v3(b)?, r, v3(direction)?, m, &f);
+        let hit = binding_api::cast_capsule(&self.inner, v3(a)?, v3(b)?, r, v3(direction)?, m, &f)
+            .map_err(walled_error)?;
         Ok(hit.map(py_hit))
     }
 
@@ -966,6 +971,7 @@ impl PyPhysicsWorld {
         let f = self.query_filter(exclude_body)?;
         let r = some_or_value(binding_api::finite(radius), "radius must be finite")?;
         Ok(binding_api::overlap_sphere(&self.inner, v3(center)?, r, &f)
+            .map_err(walled_error)?
             .into_iter()
             .map(|(kind, index)| (target_name(kind), index))
             .collect())
@@ -1025,6 +1031,12 @@ fn py_hit(h: binding_api::QueryHit) -> PyQueryHit {
         h.target.1,
         h.body,
     )
+}
+
+/// A query refused for a walled SDF collider, as `ValueError` with the
+/// refusal's text (the collider's index and why its field cannot be read).
+fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> PyErr {
+    PyValueError::new_err(e.to_string())
 }
 
 fn some_or_value<T>(v: Option<T>, msg: &str) -> PyResult<T> {
