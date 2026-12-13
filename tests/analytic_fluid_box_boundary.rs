@@ -267,8 +267,11 @@ fn sides_one_unit_short_of_whole_keep_their_cells() {
 
 /// Sides half a spacing plus one unit short of whole: the nearest count is the whole number,
 /// and the inner lattice overshoots the face by s/2 - 1 unit with no point inside the box.
-/// Run at an odd and an even spacing (in raw units of 2^-64): the last inner value is pinned
-/// to the unit on both, so a change in either rounding of the layout turns one of them red.
+/// Run at two odd spacings and an even one (in raw units of 2^-64): the last inner value is
+/// pinned to the unit on all three, so a change in either rounding of the layout turns one of
+/// them red. With s odd the last inner value is an exact tie: at the first odd spacing it
+/// rounds down to even, at the second it rounds up, so a product that drops the bits below a
+/// unit (truncates) instead of rounding them to even moves the second one and nothing else.
 ///
 /// Expected values, worked in plain integers on the raw units (min = 0, so a coordinate is its
 /// raw value; every value is under 2^64). For an axis of k cells:
@@ -279,6 +282,13 @@ fn sides_one_unit_short_of_whole_keep_their_cells() {
 ///   so s = 922337203685477655, h = 461168601842738827.
 ///   x: side 6917529027641082414, last 6917529027641082412 (2 units inside).
 ///   z: side 5072854620270127104, last 5072854620270127102 (2 units inside).
+///   Both ties round down: 15 s = 2 * 6917529027641082412 + 1 and 11 s =
+///   2 * 5072854620270127102 + 1, each floor already even.
+/// - odd, tie up: s = 922337203685477653 (two units less), h = 461168601842738826.
+///   x: side 6917529027641082399, last 6917529027641082398 (1 unit inside; 15 s =
+///   2 * 6917529027641082397 + 1, the floor is odd, so the tie rounds up).
+///   z: side 5072854620270127093, last 5072854620270127092 (1 unit inside; 11 s =
+///   2 * 5072854620270127091 + 1, rounds up).
 /// - even: s = h + h = 922337203685477654.
 ///   x: side 6917529027641082406, last 6917529027641082405 (1 unit inside).
 ///   z: side 5072854620270127098, last 5072854620270127097 (1 unit inside).
@@ -309,6 +319,24 @@ fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
             ],
         ),
         (
+            "overshoot, odd s, tie rounds up",
+            raw(922_337_203_685_477_653),
+            [
+                (
+                    0,
+                    8,
+                    raw(6_917_529_027_641_082_399),
+                    raw(6_917_529_027_641_082_398),
+                ),
+                (
+                    2,
+                    6,
+                    raw(5_072_854_620_270_127_093),
+                    raw(5_072_854_620_270_127_092),
+                ),
+            ],
+        ),
+        (
             "overshoot, even s",
             raw(922_337_203_685_477_654),
             [
@@ -329,7 +357,8 @@ fn an_overshoot_just_under_half_a_spacing_keeps_the_box_empty() {
     ];
     // the inputs the test builds are the ones the derivation starts from
     assert_eq!(odd, cases[0].1, "odd spacing");
-    assert_eq!(h + h, cases[1].1, "even spacing");
+    assert_eq!(odd - U - U, cases[1].1, "odd spacing, tie up");
+    assert_eq!(h + h, cases[2].1, "even spacing");
     for (name, s, rows) in cases {
         let half = s / Fix128::from_int(2);
         let case = unit_box(name, s, K, [U - half, Fix128::ZERO, U - half], [8, 12, 6]);

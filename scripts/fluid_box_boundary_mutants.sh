@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# One mutation of the box boundary layout (Fluid::box_boundary, Fluid::lattice_cells) and of
-# the dam-break scene's row count per oracle, each run through scripts/mutant_probe.py against
+# One mutation of the box boundary layout (Fluid::box_boundary, Fluid::lattice_cells), of the
+# Fix128 product's rounding the layout depends on, and of the dam-break scene's row count per
+# oracle, each run through scripts/mutant_probe.py against
 # the test it must turn red (filter = the exact test name, with a base run first). Prints one
 # line per mutation:
 #
@@ -14,8 +15,8 @@
 # Author: Moroya Sakamoto
 set -u
 cd "$(dirname "$0")/.." || exit 9
-if [ -n "$(git status --porcelain -- src/fluid.rs tests/analytic_fluid_dam_break.rs)" ]; then
-    echo "refusing: src/fluid.rs or tests/analytic_fluid_dam_break.rs has uncommitted changes" >&2
+if [ -n "$(git status --porcelain -- src/fluid.rs src/math.rs tests/analytic_fluid_dam_break.rs)" ]; then
+    echo "refusing: src/fluid.rs, src/math.rs or tests/analytic_fluid_dam_break.rs has uncommitted changes" >&2
     exit 9
 fi
 
@@ -64,6 +65,11 @@ probe M11_corners_from_min "$F" "$B" "$TANK" \
 probe M12_floor_count "$F" "$B" "$SHORT" '        if r + r > spacing {' '        if false {'
 # a tie takes the upper count
 probe M13_tie_up "$F" "$B" "$TIE" '        if r + r > spacing {' '        if r + r >= spacing {'
+# the product drops the bits below a unit instead of rounding them half to even: the layout's
+# odd-spacing ties then all round down, which only the tie that rounds up can see
+OVER=an_overshoot_just_under_half_a_spacing_keeps_the_box_empty
+probe M15_mul_truncates src/math.rs "$B" "$OVER" '        round_nearest_even(hi, lo, dropped)' \
+    '        { let _ = dropped; Fix128 { hi, lo } }'
 # the scene counts its water rows by what fits while the boundary counts the nearest
 probe M14_scene_floor_count tests/analytic_fluid_dam_break.rs analytic_fluid_dam_break \
     the_water_meets_every_wall_one_spacing_from_its_first_shell \
