@@ -605,7 +605,8 @@ impl WasmPhysicsWorld {
     // every value the Rust result through `Fix128::to_f64`. No hit (also a
     // zero direction, `maxT <= 0` or a negative radius, as the Rust API) and
     // a refused argument (non-finite, not 3 values, `excludeBody` not a body)
-    // give an empty array.
+    // give an empty array. A query the world refuses for a walled SDF
+    // collider (`WalledQueryRefusal`) throws an `Error` with its text.
     // ------------------------------------------------------------------
 
     /// The nearest hit of a ray with the world's geometry
@@ -617,7 +618,7 @@ impl WasmPhysicsWorld {
         direction: &[f64],
         max_t: f64,
         exclude_body: Option<u32>,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, JsValue> {
         let w = &self.inner;
         let (Some(o), Some(d), Some(m), Some(f)) = (
             binding_api::vec3_slice(origin),
@@ -625,9 +626,11 @@ impl WasmPhysicsWorld {
             binding_api::finite(max_t),
             binding_api::query_filter(w, exclude_body.map(|b| b as usize)),
         ) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        hit_array(binding_api::cast_ray(w, o, d, m, &f))
+        Ok(hit_array(
+            binding_api::cast_ray(w, o, d, m, &f).map_err(walled_error)?,
+        ))
     }
 
     /// The nearest collider a sphere of `radius` touches when its centre
@@ -641,7 +644,7 @@ impl WasmPhysicsWorld {
         direction: &[f64],
         max_t: f64,
         exclude_body: Option<u32>,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, JsValue> {
         let w = &self.inner;
         let (Some(c), Some(r), Some(d), Some(m), Some(f)) = (
             binding_api::vec3_slice(center),
@@ -650,9 +653,11 @@ impl WasmPhysicsWorld {
             binding_api::finite(max_t),
             binding_api::query_filter(w, exclude_body.map(|b| b as usize)),
         ) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        hit_array(binding_api::cast_sphere(w, c, r, d, m, &f))
+        Ok(hit_array(
+            binding_api::cast_sphere(w, c, r, d, m, &f).map_err(walled_error)?,
+        ))
     }
 
     /// The nearest collider a capsule (segment `a`-`b` grown by `radius`)
@@ -667,7 +672,7 @@ impl WasmPhysicsWorld {
         direction: &[f64],
         max_t: f64,
         exclude_body: Option<u32>,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, JsValue> {
         let w = &self.inner;
         let (Some(a), Some(b), Some(r), Some(d), Some(m), Some(f)) = (
             binding_api::vec3_slice(a),
@@ -677,9 +682,11 @@ impl WasmPhysicsWorld {
             binding_api::finite(max_t),
             binding_api::query_filter(w, exclude_body.map(|b| b as usize)),
         ) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        hit_array(binding_api::cast_capsule(w, a, b, r, d, m, &f))
+        Ok(hit_array(
+            binding_api::cast_capsule(w, a, b, r, d, m, &f).map_err(walled_error)?,
+        ))
     }
 
     /// Every collider a sphere of `radius` about `center` overlaps
@@ -691,19 +698,20 @@ impl WasmPhysicsWorld {
         center: &[f64],
         radius: f64,
         exclude_body: Option<u32>,
-    ) -> Vec<f64> {
+    ) -> Result<Vec<f64>, JsValue> {
         let w = &self.inner;
         let (Some(c), Some(r), Some(f)) = (
             binding_api::vec3_slice(center),
             binding_api::finite(radius),
             binding_api::query_filter(w, exclude_body.map(|b| b as usize)),
         ) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        binding_api::overlap_sphere(w, c, r, &f)
+        Ok(binding_api::overlap_sphere(w, c, r, &f)
+            .map_err(walled_error)?
             .into_iter()
             .flat_map(|(kind, index)| [f64::from(kind), index as f64])
-            .collect()
+            .collect())
     }
 
     /// Observe one body (`PhysicsWorld::observe_body`):
@@ -1407,6 +1415,14 @@ pub fn semantics_id() -> Vec<u8> {
 
 /// A query hit as `[t, px, py, pz, nx, ny, nz, kind, index, body]` (body -1
 /// for none), or an empty array.
+/// A query refused for a walled SDF collider, as a JS `Error` named
+/// `WalledQueryRefusal` with the refusal's text (the collider's index and why its field cannot be read).
+fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
+    let err = js_sys::Error::new(&e.to_string());
+    err.set_name("WalledQueryRefusal");
+    err.into()
+}
+
 fn hit_array(hit: Option<binding_api::QueryHit>) -> Vec<f64> {
     let Some(h) = hit else {
         return Vec::new();
@@ -2185,18 +2201,24 @@ mod tests {
         let o = [0.0, 0.0, 0.0];
         let pz = [0.0, 0.0, 1.0];
 
-        let got = w.cast_ray(&o, &pz, 100.0, None);
+        let got = w
+            .cast_ray(&o, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_ray(Vec3Fix::ZERO, Vec3Fix::UNIT_Z, f(100.0), &flt)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 0.0, 0.0, 0.0));
         near(&got, &[9.0, 0.0, 0.0, 9.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
 
         // off-axis ray from (0.25, 0.5, 0): lateral d^2 = 0.3125, so
         // t = 10 - sqrt(1 - d^2) and the normal is hit - centre
-        let got = w.cast_ray(&[0.25, 0.5, 0.0], &pz, 100.0, None);
+        let got = w
+            .cast_ray(&[0.25, 0.5, 0.0], &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_ray(vf(0.25, 0.5, 0.0), Vec3Fix::UNIT_Z, f(100.0), &flt)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 0.0, 0.0, 0.0));
         let tc = 10.0 - 0.6875f64.sqrt();
@@ -2205,7 +2227,9 @@ mod tests {
             &[tc, 0.25, 0.5, tc, 0.25, 0.5, tc - 10.0, 0.0, 0.0, 0.0],
         );
 
-        let got = w.cast_ray(&o, &pz, 100.0, Some(0));
+        let got = w
+            .cast_ray(&o, &pz, 100.0, Some(0))
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_ray(
                 Vec3Fix::ZERO,
@@ -2213,27 +2237,39 @@ mod tests {
                 f(100.0),
                 &flt.excluding_body(0),
             )
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 0.0, 1.0, 1.0));
         near(&got[..1], &[19.0]);
 
-        let got = w.cast_ray(&o, &[0.0, -3.0, 0.0], 10.0, None);
+        let got = w
+            .cast_ray(&o, &[0.0, -3.0, 0.0], 10.0, None)
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_ray(Vec3Fix::ZERO, vf(0.0, -3.0, 0.0), f(10.0), &flt)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 1.0, 0.0, -1.0));
         near(&got, &[2.0, 0.0, -2.0, 0.0, 0.0, 1.0, 0.0, 1.0, 0.0, -1.0]);
 
-        assert!(w.cast_ray(&o, &[1.0, 0.0, 0.0], 100.0, None).is_empty());
+        assert!(w
+            .cast_ray(&o, &[1.0, 0.0, 0.0], 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
 
-        let got = w.cast_sphere(&o, 0.5, &pz, 100.0, None);
+        let got = w
+            .cast_sphere(&o, 0.5, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_sphere(Vec3Fix::ZERO, f(0.5), Vec3Fix::UNIT_Z, f(100.0), &flt)
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 0.0, 0.0, 0.0));
         near(&got, &[8.5, 0.0, 0.0, 9.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
 
-        let got = w.cast_capsule(&[-1.0, 0.0, 0.0], &[1.0, 0.0, 0.0], 0.5, &pz, 100.0, None);
+        let got = w
+            .cast_capsule(&[-1.0, 0.0, 0.0], &[1.0, 0.0, 0.0], 0.5, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls");
         let h = r
             .cast_capsule(
                 vf(-1.0, 0.0, 0.0),
@@ -2243,6 +2279,7 @@ mod tests {
                 f(100.0),
                 &flt,
             )
+            .expect("no SDF collider in this world has walls")
             .unwrap();
         assert_eq!(got, expected(h.t, h.point, h.normal, 0.0, 0.0, 0.0));
         near(&got, &[8.5, 0.0, 0.0, 9.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0]);
@@ -2250,15 +2287,18 @@ mod tests {
         // centre (0, -1.2, 10), radius 1: body 0 (distance 1.2 < 2) and the
         // plane (distance 0.8 < 1)
         assert_eq!(
-            r.overlap_sphere(vf(0.0, -1.2, 10.0), Fix128::ONE, &flt),
+            r.overlap_sphere(vf(0.0, -1.2, 10.0), Fix128::ONE, &flt)
+                .expect("no SDF collider in this world has walls"),
             vec![RayTarget::Body(0), RayTarget::StaticCollider(0)]
         );
         assert_eq!(
-            w.overlap_sphere(&[0.0, -1.2, 10.0], 1.0, None),
+            w.overlap_sphere(&[0.0, -1.2, 10.0], 1.0, None)
+                .expect("no SDF collider in this world has walls"),
             vec![0.0, 0.0, 1.0, 0.0]
         );
         assert_eq!(
-            w.overlap_sphere(&[0.0, -1.2, 10.0], 1.0, Some(0)),
+            w.overlap_sphere(&[0.0, -1.2, 10.0], 1.0, Some(0))
+                .expect("no SDF collider in this world has walls"),
             vec![1.0, 0.0]
         );
     }
@@ -2316,37 +2356,95 @@ mod tests {
         let o = [0.0, 0.0, 0.0];
         let pz = [0.0, 0.0, 1.0];
         let nan = f64::NAN;
-        assert!(w.cast_ray(&o, &o, 100.0, None).is_empty(), "zero dir");
-        assert!(w.cast_ray(&o, &pz, 0.0, None).is_empty(), "max_t 0");
-        assert!(w.cast_ray(&o, &pz, nan, None).is_empty(), "max_t nan");
-        assert!(w.cast_ray(&[nan, 0.0, 0.0], &pz, 100.0, None).is_empty());
         assert!(
-            w.cast_ray(&[0.0, 0.0], &pz, 100.0, None).is_empty(),
+            w.cast_ray(&o, &o, 100.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
+            "zero dir"
+        );
+        assert!(
+            w.cast_ray(&o, &pz, 0.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
+            "max_t 0"
+        );
+        assert!(
+            w.cast_ray(&o, &pz, nan, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
+            "max_t nan"
+        );
+        assert!(w
+            .cast_ray(&[nan, 0.0, 0.0], &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(
+            w.cast_ray(&[0.0, 0.0], &pz, 100.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
             "2 values"
         );
-        assert!(w.cast_ray(&o, &pz, 100.0, Some(2)).is_empty(), "exclude 2");
         assert!(
-            w.cast_sphere(&o, -0.5, &pz, 100.0, None).is_empty(),
+            w.cast_ray(&o, &pz, 100.0, Some(2))
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
+            "exclude 2"
+        );
+        assert!(
+            w.cast_sphere(&o, -0.5, &pz, 100.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
             "r < 0"
         );
-        assert!(w.cast_sphere(&o, nan, &pz, 100.0, None).is_empty());
+        assert!(w
+            .cast_sphere(&o, nan, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
         assert!(
-            w.cast_sphere(&o, 0.5, &o, 100.0, None).is_empty(),
+            w.cast_sphere(&o, 0.5, &o, 100.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
             "zero dir"
         );
         let (a, b) = ([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
-        assert!(w.cast_capsule(&a, &b, -0.5, &pz, 100.0, None).is_empty());
-        assert!(w.cast_capsule(&a, &b, 0.5, &o, 100.0, None).is_empty());
-        assert!(w.cast_capsule(&a, &b, 0.5, &pz, 100.0, Some(9)).is_empty());
+        assert!(w
+            .cast_capsule(&a, &b, -0.5, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(w
+            .cast_capsule(&a, &b, 0.5, &o, 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(w
+            .cast_capsule(&a, &b, 0.5, &pz, 100.0, Some(9))
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
         let c = [0.0, -1.2, 10.0];
-        assert!(w.overlap_sphere(&c, -1.0, None).is_empty(), "r < 0");
-        assert!(w.overlap_sphere(&c, nan, None).is_empty());
-        assert!(w.overlap_sphere(&c, 1.0, Some(5)).is_empty());
+        assert!(
+            w.overlap_sphere(&c, -1.0, None)
+                .expect("no SDF collider in this world has walls")
+                .is_empty(),
+            "r < 0"
+        );
+        assert!(w
+            .overlap_sphere(&c, nan, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(w
+            .overlap_sphere(&c, 1.0, Some(5))
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
         assert!(w.observe_body(2).is_empty());
 
         let empty = WasmPhysicsWorld::new();
-        assert!(empty.cast_ray(&o, &pz, 100.0, None).is_empty());
-        assert!(empty.overlap_sphere(&o, 1.0, None).is_empty());
+        assert!(empty
+            .cast_ray(&o, &pz, 100.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
+        assert!(empty
+            .overlap_sphere(&o, 1.0, None)
+            .expect("no SDF collider in this world has walls")
+            .is_empty());
         assert!(empty.observe_body(0).is_empty());
     }
 }
