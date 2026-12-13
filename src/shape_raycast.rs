@@ -1799,7 +1799,6 @@ impl WorldRayCaster<'_> {
     }
 
     /// The nearest hit (ties: see the module conventions).
-    #[must_use]
     ///
     /// # Errors
     ///
