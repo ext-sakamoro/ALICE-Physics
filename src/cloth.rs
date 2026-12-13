@@ -12584,4 +12584,53 @@ mod pin_velocity_tests {
             "(ii) moved in the last frame"
         );
     }
+
+    /// The velocity written on a pinned particle (0.3, 0, 0) is kept by the sweep and damped
+    /// by each frame exactly as on a tree without the sweep: the expected values are that
+    /// tree's output, bit for bit (`1ec84752`, the same scene and both substep counts give the
+    /// same `x`). Frames 2..=5 and 10..=11 move the pin between steps, frame 9 writes the
+    /// velocity again. Restoring the velocity after the frame damping instead of before it
+    /// leaves frames 2..=8 and 10..=15 undamped by one frame and fails here.
+    #[test]
+    fn a_written_pin_velocity_is_damped_each_frame_as_without_the_sweep() {
+        const MAIN_X_LO: [u64; 16] = [
+            0x4c08_3126_e978_d4fd,
+            0x4b45_8cd2_0afa_2f04,
+            0x4a84_dac5_b3d3_d781,
+            0x49c6_1606_4911_b930,
+            0x4909_39a4_f14c_6d18,
+            0x484e_40bf_7401_6c00,
+            0x4795_2680_193e_d900,
+            0x46dd_e61d_89a2_0f26,
+            0x4628_7ada_aea8_1e5b,
+            0x4c08_3126_e978_d4fd,
+            0x4b45_8cd2_0afa_2f04,
+            0x4a84_dac5_b3d3_d781,
+            0x49c6_1606_4911_b930,
+            0x4909_39a4_f14c_6d18,
+            0x484e_40bf_7401_6c00,
+            0x4795_2680_193e_d900,
+        ];
+        for substeps in [1, 4] {
+            let mut c = sheet();
+            c.config.substeps = substeps;
+            let v = Vec3Fix::new(Fix128::from_ratio(3, 10), Fix128::ZERO, Fix128::ZERO);
+            c.pin(0);
+            c.velocities[0] = v;
+            for (f, lo) in MAIN_X_LO.iter().enumerate() {
+                if f == 9 {
+                    c.velocities[0] = v;
+                }
+                if (2..=5).contains(&f) || (10..=11).contains(&f) {
+                    c.positions[0] = c.positions[0] + d();
+                }
+                c.step(dt());
+                assert_eq!(
+                    c.velocities[0],
+                    Vec3Fix::new(Fix128::from_raw(0, *lo), Fix128::ZERO, Fix128::ZERO),
+                    "substeps {substeps}, frame {f}"
+                );
+            }
+        }
+    }
 }
