@@ -363,6 +363,7 @@ fn the_same_field_without_walls_is_stepped_over() {
 /// - without the wall limit (the per-wall step dropped) the ray steps 0.4 from 0.5 and
 ///   first reaches cell K at 0.5 + 0.4 · ceil((K − 0.5)/0.4) = 10.1 (24 steps, field
 ///   0.15 < `TOL`): 25 iterations, so a budget of 29 would reach the piece.
+///
 /// The f32 rounding of the positions (spacing < 1e-6 below 16) is far below the margins
 /// (PAST = 1e-3; every limit met, 0.101 / 0.2 / 0.501 / 0.6 / 1.0, is ≥ 0.1 from 0.4).
 #[test]
