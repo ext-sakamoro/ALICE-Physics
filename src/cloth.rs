@@ -3931,10 +3931,14 @@ impl Cloth {
     /// tether, bit 1 the area constraint), then `stiffness`, `damping` when the tether is
     /// on and `compliance`, `areas: u64`, `Fix128` each when the area constraint is on, `rest: u64` then `Vec3Fix` each, `grabs: u64` then
     /// per grab `id: u32`, `particle: u64`, `target`, the two applied targets, then
-    /// `last_dt`. This is the cloth's section of
+    /// `last_dt`, then the rest values of the constraints as they are held (not a
+    /// function of any shape the cloth still holds: they were measured when the
+    /// constraints were built): `edges: u64` then per edge `i0: u64`, `i1: u64`,
+    /// `rest_length`; `bends: u64` then per bend `i0..i3: u64`, `rest_angle`,
+    /// `rest_signed`; `contact_rest: u64` then `Vec3Fix` each (the self-contact rest
+    /// shape). This is the cloth's section of
     /// [`PhysicsWorld::snapshot_world`](crate::solver::PhysicsWorld::snapshot_world).
-    /// Not included: the exact sleep's flag and snapshot (they change no bit) and the
-    /// edge / bend constraints (a function of the triangles and the rest shape).
+    /// Not included: the exact sleep's flag and snapshot (they change no bit).
     pub fn write_state(&self, out: &mut Vec<u8>) {
         let u = |out: &mut Vec<u8>, n: usize| out.extend_from_slice(&(n as u64).to_le_bytes());
         u(out, self.positions.len());
@@ -4004,6 +4008,59 @@ impl Cloth {
             push_vec3(out, g.applied[1]);
         }
         push_fix(out, self.last_dt);
+        u(out, self.edge_constraints.len());
+        for c in &self.edge_constraints {
+            u(out, c.i0);
+            u(out, c.i1);
+            push_fix(out, c.rest_length);
+        }
+        u(out, self.bend_constraints.len());
+        for c in &self.bend_constraints {
+            for k in [c.i0, c.i1, c.i2, c.i3] {
+                u(out, k);
+            }
+            push_fix(out, c.rest_angle);
+            push_fix(out, c.rest_signed);
+        }
+        u(out, self.contact_rest.len());
+        for p in &self.contact_rest {
+            push_vec3(out, *p);
+        }
+    }
+
+    /// Put back the rest values of the constraints [`Self::write_state`] wrote (the
+    /// world snapshot's restore path). The cloth's constraints were built from its
+    /// triangles; `edges` and `bends` must name the same pairs and quads in the same
+    /// order, and `contact_rest` must hold one position per particle. On `Err` nothing
+    /// changed.
+    pub(crate) fn restore_constraint_rest(
+        &mut self,
+        edges: &[(usize, usize, Fix128)],
+        bends: &[([usize; 4], Fix128, Fix128)],
+        contact_rest: Vec<Vec3Fix>,
+    ) -> Result<(), ()> {
+        let same_edges = edges.len() == self.edge_constraints.len()
+            && edges
+                .iter()
+                .zip(&self.edge_constraints)
+                .all(|(&(i0, i1, _), c)| i0 == c.i0 && i1 == c.i1);
+        let same_bends = bends.len() == self.bend_constraints.len()
+            && bends
+                .iter()
+                .zip(&self.bend_constraints)
+                .all(|(&(k, _, _), c)| k == [c.i0, c.i1, c.i2, c.i3]);
+        if !same_edges || !same_bends || contact_rest.len() != self.positions.len() {
+            return Err(());
+        }
+        for (c, &(_, _, rest_length)) in self.edge_constraints.iter_mut().zip(edges) {
+            c.rest_length = rest_length;
+        }
+        for (c, &(_, rest_angle, rest_signed)) in self.bend_constraints.iter_mut().zip(bends) {
+            c.rest_angle = rest_angle;
+            c.rest_signed = rest_signed;
+        }
+        self.contact_rest = contact_rest;
+        Ok(())
     }
 
     /// [`Self::write_state`] as a new vector.

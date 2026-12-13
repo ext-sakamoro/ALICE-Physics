@@ -75,6 +75,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// | version 4 header `semantics_id` differs from this binary's [`crate::PHYSICS_SEMANTICS_ID`] | [`Self::SemanticsMismatch`] |
 /// | version 4 header `law_id` differs from the one passed to [`PhysicsWorld::restore_world_checked`] | [`Self::LawIdMismatch`] |
 /// | unknown enum tag / non-boolean byte / unrepresentable value inside the payload | [`Self::InvalidValue`] |
+/// | a version 9 to 11 blob holding a cloth (constraint rest values not in that version) | [`Self::ClothConstraintRestNotStored`] |
 /// | material table with 0 or more than 65,536 materials, or a material whose id is not its index | [`Self::InvalidValue`] (`section: "material_table"`) |
 /// | a joint / constraint / contact / SDF collider / batch / proxy index past its target | [`Self::DanglingIndex`] |
 /// | target world holds a different number of SDF fields | [`Self::SdfFieldCountMismatch`] |
@@ -211,6 +212,16 @@ pub enum WorldSnapshotError {
         /// The step count before sleep stored in the blob.
         frames_to_sleep: u32,
     },
+    /// A version 9 to 11 blob holds a cloth: those versions store no rest
+    /// value of the cloth's constraints (edge rest lengths, bend rest angles,
+    /// the self-contact rest shape) and a reader could only measure them again
+    /// on a shape that need not be the one they were measured on, so the cloth
+    /// is not restored exactly and the blob is refused. A version 9 to 11 blob
+    /// without a cloth reads.
+    ClothConstraintRestNotStored {
+        /// Version stored in the blob.
+        version: u16,
+    },
 }
 
 /// Whether [`PhysicsWorld::restore_world_checked`] reads a version 1 to 3
@@ -297,6 +308,7 @@ impl WorldSnapshotError {
             Self::LawIdMismatch { .. } => "LawIdMismatch",
             Self::LegacyDampingNeedsStep { .. } => "LegacyDampingNeedsStep",
             Self::LegacySleepFramesNeedsStep { .. } => "LegacySleepFramesNeedsStep",
+            Self::ClothConstraintRestNotStored { .. } => "ClothConstraintRestNotStored",
         }
     }
 
@@ -323,6 +335,7 @@ impl WorldSnapshotError {
             Self::LawIdMismatch { .. } => 16,
             Self::LegacyDampingNeedsStep { .. } => 17,
             Self::LegacySleepFramesNeedsStep { .. } => 18,
+            Self::ClothConstraintRestNotStored { .. } => 19,
         }
     }
 }
@@ -408,6 +421,10 @@ impl core::fmt::Display for WorldSnapshotError {
                 "world snapshot law id {} differs from the expected {}",
                 Hex(stored),
                 Hex(expected)
+            ),
+            Self::ClothConstraintRestNotStored { version } => write!(
+                f,
+                "world snapshot version {version} holds a cloth: constraint rest values not in this snapshot version"
             ),
         }
     }
@@ -2056,7 +2073,16 @@ impl PhysicsWorld {
     /// the last substep (`u64` count, at least 1, then per body ascending its index
     /// `u64` and the pose the dynamics left it at, `Vec3Fix` and `QuatFix`); another
     /// bit is refused. A world with no such body writes the byte as before.
-    pub const WORLD_SNAPSHOT_VERSION: u16 = 11;
+    /// Version 11 adds the cloth's triangle area constraint.
+    /// Version 12 follows each cloth's `last_dt` with the rest values of its
+    /// constraints, read back as stored (no shape is measured again): the edge
+    /// constraints (`u64` count, per edge `i0: u64`, `i1: u64`, `rest_length`),
+    /// the bend constraints (`u64` count, per bend `i0..i3: u64`, `rest_angle`,
+    /// `rest_signed`) and the self-contact rest shape (`u64` count, `Vec3Fix`
+    /// each); a cloth's rest positions may then be absent (count 0). A version 9
+    /// to 11 blob holding a cloth is refused
+    /// ([`WorldSnapshotError::ClothConstraintRestNotStored`]).
+    pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
     /// with a checksum.
@@ -2126,7 +2152,7 @@ impl PhysicsWorld {
     /// | `ccd` | saved | [`PhysicsWorld::continuous_collision`] (version 3) |
     /// | `body_axis_locks` | saved | from version 8 always (a count of 0 without locks); a version 7 blob has them only when a body had a lock, a version 1 to 6 blob none |
     /// | `axis_lock_starts` | not covered | scratch of one substep, empty between steps |
-    /// | `cloths` / next grab id | saved | every [`crate::cloth::Cloth`]: particles (position, previous, velocity, inverse mass), triangles, pins and the inverse masses they replaced, wind, [`crate::cloth::ClothConfig`], rest tether, triangle area constraint (compliance and rest areas, version 11; an older blob restores it off), rest positions, grabs, `last_dt` (version 9; an older blob restores no cloth). The sleep flag and the sleep snapshot are rebuilt (sleep on, awake): they change no bit, and if the body was at its fixed point the next step is the identity and puts it back to sleep with the same bits |
+    /// | `cloths` / next grab id | saved | every [`crate::cloth::Cloth`]: particles (position, previous, velocity, inverse mass), triangles, pins and the inverse masses they replaced, wind, [`crate::cloth::ClothConfig`], rest tether, triangle area constraint (compliance and rest areas, version 11; an older blob restores it off), rest positions (version 12: possibly none), grabs, `last_dt` (version 9; an older blob restores no cloth), and the rest values of the edge and bend constraints and the self-contact rest shape, read back as stored (version 12; a version 9 to 11 blob holding a cloth is refused). The sleep flag and the sleep snapshot are rebuilt (sleep on, awake): they change no bit, and if the body was at its fixed point the next step is the identity and puts it back to sleep with the same bits |
     ///
     /// Not in the table because they are not [`PhysicsWorld`] fields:
     /// motors the caller applies itself with [`crate::motor::apply_motors`]
@@ -2182,7 +2208,7 @@ impl PhysicsWorld {
     /// | section | content |
     /// |---|---|
     /// | `continuous_collision` | `enabled: u8` (`0` / `1`), `motion_threshold` ([`PhysicsWorld::continuous_collision`]) |
-    /// | `cloths` (version 9) | `count: u64`, per body: `particles: u64`, positions / previous positions / velocities (`Vec3Fix` each) and inverse masses (`Fix128`), `triangles: u64` then `u64 × 3` each, `pinned: u64` then `u64` each, `pin_released: u64` then (`u64`, `Fix128`) each, `wind`, config (`iterations: u64`, `substeps: u64`, `gravity`, `damping`, `stretch_compliance`, `bend_compliance`, `sdf_friction`, `thickness`, `self_collision: u8`, `self_collision_distance`), flags (`u8`: bit 0 tether, bit 1 area constraint from version 11), `stiffness`, `damping` when bit 0, area `compliance`, `rest_areas: u64` then `Fix128` each when bit 1, `rest: u64` then `Vec3Fix` each, `grabs: u64` then per grab `id: u32`, `particle: u64`, `target`, `applied` × 2, then `last_dt`; after every cloth `next_grab_id: u32` |
+    /// | `cloths` (version 9) | `count: u64`, per body: `particles: u64`, positions / previous positions / velocities (`Vec3Fix` each) and inverse masses (`Fix128`), `triangles: u64` then `u64 × 3` each, `pinned: u64` then `u64` each, `pin_released: u64` then (`u64`, `Fix128`) each, `wind`, config (`iterations: u64`, `substeps: u64`, `gravity`, `damping`, `stretch_compliance`, `bend_compliance`, `sdf_friction`, `thickness`, `self_collision: u8`, `self_collision_distance`), flags (`u8`: bit 0 tether, bit 1 area constraint from version 11), `stiffness`, `damping` when bit 0, area `compliance`, `rest_areas: u64` then `Fix128` each when bit 1, `rest: u64` then `Vec3Fix` each, `grabs: u64` then per grab `id: u32`, `particle: u64`, `target`, `applied` × 2, then `last_dt`, then (version 12) `edges: u64` then per edge `i0: u64`, `i1: u64`, `rest_length`, `bends: u64` then per bend `i0..i3: u64`, `rest_angle`, `rest_signed`, `contact_rest: u64` then `Vec3Fix` each; after every cloth `next_grab_id: u32` |
     ///
     /// The version is raised for it because the reader rejects trailing
     /// bytes: a section appended to a version 2 blob could not be told apart
@@ -2956,12 +2982,14 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     } else {
         None
     };
+    // a cloth never given rest positions holds none (count 0); any other count but
+    // one per particle is refused
     let rn = r.len(S, 48)?;
-    if rn != n {
+    if rn != 0 && rn != n {
         return Err(bad());
     }
-    let mut rest = Vec::with_capacity(n);
-    for _ in 0..n {
+    let mut rest = Vec::with_capacity(rn);
+    for _ in 0..rn {
         rest.push(r.vec3()?);
     }
     let g = r.len(S, 4 + 8 + 48 * 3)?;
@@ -2980,8 +3008,33 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
         });
     }
     let last_dt = r.fix()?;
-    // the constraints are measured on the rest shape, as at creation
-    let mut cloth = Cloth::from_mesh(rest.clone(), triangles, Fix128::ZERO);
+    // the constraints' rest values, read back as stored (version 12): no shape is
+    // measured again
+    let e = r.len(S, 8 + 8 + 16)?;
+    let mut edges = Vec::with_capacity(e);
+    for _ in 0..e {
+        edges.push((r.usize(S)?, r.usize(S)?, r.fix()?));
+    }
+    let b = r.len(S, 8 * 4 + 16 * 2)?;
+    let mut bends = Vec::with_capacity(b);
+    for _ in 0..b {
+        let k = [r.usize(S)?, r.usize(S)?, r.usize(S)?, r.usize(S)?];
+        bends.push((k, r.fix()?, r.fix()?));
+    }
+    let cn = r.len(S, 48)?;
+    let mut contact_rest = Vec::with_capacity(cn);
+    for _ in 0..cn {
+        contact_rest.push(r.vec3()?);
+    }
+    // the topology (which edges and bends) is built from the triangles; the stored
+    // lists must name the same pairs and quads, and their rest values replace the
+    // measured ones
+    let mut cloth = Cloth::from_mesh(positions.clone(), triangles, Fix128::ZERO);
+    cloth
+        .restore_constraint_rest(&edges, &bends, contact_rest)
+        .map_err(|()| WorldSnapshotError::InvalidValue {
+            section: "cloth constraints",
+        })?;
     cloth.positions = positions;
     cloth.prev_positions = prev;
     cloth.velocities = velocities;
@@ -2990,7 +3043,9 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     cloth.set_pin_released(released);
     cloth.wind = wind;
     cloth.config = config;
-    cloth.set_rest_positions(&rest).map_err(|_| bad())?;
+    if rn == n {
+        cloth.set_rest_positions(&rest).map_err(|_| bad())?;
+    }
     if let Some((k, d)) = tether {
         cloth.set_rest_tether(k, d);
     }
@@ -3398,6 +3453,11 @@ fn decode_payload(r: &mut R<'_>, version: u16, legacy_step: Option<Fix128>) -> R
     };
     let (cloths, next_grab_id) = if version >= 9 {
         let n = r.len("cloths", 8)?;
+        // versions 9 to 11 store no constraint rest value: a cloth of theirs could only
+        // be measured again on a shape that need not be the one it was measured on
+        if n > 0 && version < 12 {
+            return Err(WorldSnapshotError::ClothConstraintRestNotStored { version });
+        }
         let mut v = Vec::with_capacity(n);
         for _ in 0..n {
             v.push(r_cloth(r, version)?);
