@@ -303,7 +303,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     (
         "law output: sdf_ccd",
-        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+        hex32("fcdaa0291b7df82dd7e29a437852a37c1050cf674cbc4fec149ec5e8684229ff"),
     ),
     (
         "law output: sdf_collider",
