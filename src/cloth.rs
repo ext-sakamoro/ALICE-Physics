@@ -1726,6 +1726,9 @@ impl Cloth {
         if !self.inv_masses[i].is_zero() {
             return Err(PinMoveError::NotPinned { index: i });
         }
+        // the constructors record the last step's end; it is missing only when `positions`
+        // was replaced by one of another length, and is then taken as the pose before this
+        // move, as `teleport_pins` does (`take_pin_paths` takes the pose after a raw write)
         if self.pin_frame_end.len() != count {
             self.pin_frame_end = self.positions.clone();
         }
@@ -4830,7 +4833,11 @@ impl Cloth {
         let last_dt = cur.fix()?;
         let pending = read_index_list(cur, n, lists.pending, apply)?;
         // in range and ascending; any other content is a state the API can reach (a
-        // pinned particle written again, or unpinned, after `move_pin`) and is kept as is
+        // pinned particle written again, or unpinned, after `move_pin`) and is kept as is.
+        // A count of 0 is read: the solver's state writes the list for every cloth once any
+        // cloth holds a target (`PhysicsWorld::serialize_state`), so a cloth without one
+        // writes 0 there. A reader whose writer never emits 0 refuses it itself
+        // (`ClothParticipant::check_state`).
         let moves = read_index_list(cur, n, lists.pin_moves, apply)?;
         if apply {
             self.restore_pending_writes(&pending);
@@ -12911,6 +12918,40 @@ mod move_pin_tests {
         c.move_pin(5, b).unwrap();
         assert_eq!(c.pin_moves(), &[(1, a), (5, b)]);
         assert_eq!(c.positions[5], b);
+    }
+
+    /// A cloth never stepped has its built pose as the last step's end (the constructors
+    /// record it), so a move before the first step is swept from there as a raw write is,
+    /// and the two step alike.
+    #[test]
+    fn before_the_first_step_a_move_is_the_raw_write_of_the_same_point() {
+        let built = || {
+            let mut c = Cloth::new_grid(
+                Vec3Fix::ZERO,
+                Fix128::from_int(5),
+                Fix128::from_int(5),
+                RES,
+                RES,
+                Fix128::from_ratio(1, 100),
+            );
+            c.config.self_collision = true;
+            c.config.self_collision_distance = Fix128::from_ratio(5, 100);
+            c.pin(0);
+            c
+        };
+        let to = Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ZERO);
+        let (mut moved, mut written) = (built(), built());
+        let start = moved.positions[0];
+        moved.move_pin(0, to).unwrap();
+        written.positions[0] = to;
+        assert_eq!(moved.pending_writes(), vec![(0, start)]);
+        assert_eq!(written.pending_writes(), moved.pending_writes());
+        for _ in 0..3 {
+            moved.step(Fix128::from_ratio(1, 60));
+            written.step(Fix128::from_ratio(1, 60));
+            assert_eq!(moved.state_bytes(), written.state_bytes());
+        }
+        assert_eq!(moved.positions[0], to);
     }
 
     /// `teleport_pins` and `settle_to_rest` write the particles themselves, so the
