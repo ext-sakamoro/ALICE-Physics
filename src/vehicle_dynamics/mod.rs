@@ -515,7 +515,7 @@ fn tyre_lateral_slope(
 ) -> Fix128 {
     let c = match model {
         TireModel::Brush(b) => b.cornering_stiffness,
-        TireModel::MagicFormula(m) => m.b_y * m.c_y * grip.transverse_static * load,
+        TireModel::MagicFormula(m) => m.b_y() * m.c_y() * grip.transverse_static * load,
     };
     if c > Fix128::ZERO {
         c
