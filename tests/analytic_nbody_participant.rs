@@ -233,7 +233,7 @@ fn swing(substeps: usize, frames: i64, backend: SolverBackend) -> (f64, f64) {
     let mut world = circular_pair(substeps, backend);
     let (mut rmax, mut rmin) = (1.0_f64, 1.0_f64);
     for _ in 0..frames {
-        world.try_step(dt).expect("step");
+        world.step(dt).expect("step");
         let r = norm(v3(world.bodies[0].position - world.bodies[1].position));
         rmax = rmax.max(r);
         rmin = rmin.min(r);
@@ -316,7 +316,7 @@ fn momenta_are_conserved_and_energy_is_bounded() {
     let (mut first, mut last) = (0.0_f64, 0.0_f64);
     let frames = 6400;
     for n in 0..frames {
-        world.try_step(dt).expect("step");
+        world.step(dt).expect("step");
         let de = (energy(&world) - e0).abs();
         if n < frames / 10 {
             first = first.max(de);
@@ -369,7 +369,7 @@ fn static_and_kinematic_bodies_neither_feel_nor_exert() {
     world.add_body(RigidBody::new_dynamic(Vec3Fix::ZERO, fx(1.0)));
     world.add_participant(resident(1.0, 0.0)).expect("register");
     for _ in 0..30 {
-        world.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        world.step(Fix128::from_ratio(1, 60)).expect("step");
     }
     assert_eq!(world.bodies[2].position, Vec3Fix::ZERO);
     assert_eq!(world.bodies[2].velocity, Vec3Fix::ZERO);
@@ -409,7 +409,7 @@ fn a_slow_attraction_keeps_bodies_awake() {
     let dt = Fix128::from_ratio(1, 60);
     let frames = 240;
     for _ in 0..frames {
-        world.try_step(dt).expect("step");
+        world.step(dt).expect("step");
     }
     let t = f64::from(frames) / 60.0;
     let want = 2.5e-5 * t * t / 2.0;
@@ -440,7 +440,7 @@ fn snapshot_fork_is_bit_identical_and_another_law_is_refused() {
     let dt = Fix128::from_ratio(1, 64);
     let mut a = three_bodies(4, SolverBackend::Xpbd);
     for _ in 0..50 {
-        a.try_step(dt).expect("step");
+        a.step(dt).expect("step");
     }
     let snap = a.snapshot_world();
     let mut b = three_bodies(4, SolverBackend::Xpbd);
@@ -449,8 +449,8 @@ fn snapshot_fork_is_bit_identical_and_another_law_is_refused() {
     // the payload carries what the participant last observed
     assert_eq!(observed(&b, 0), observed(&a, 0));
     for _ in 0..100 {
-        a.try_step(dt).expect("step");
-        b.try_step(dt).expect("step");
+        a.step(dt).expect("step");
+        b.step(dt).expect("step");
     }
     assert_eq!(a.snapshot_world(), b.snapshot_world());
     assert_eq!(a.participant_state(0), b.participant_state(0));
@@ -502,7 +502,7 @@ fn an_out_of_range_force_is_a_fault_that_changes_nothing() {
     let mut plain = build(false);
     let before = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 64);
-    assert!(w.try_step(dt).is_err(), "the step must report the fault");
+    assert!(w.step(dt).is_err(), "the step must report the fault");
     plain.step(dt);
     assert_eq!(
         w.fault(),
@@ -541,7 +541,7 @@ fn the_law_identifier_names_the_resident() {
 fn three_body_digest(backend: SolverBackend) -> String {
     let mut world = three_bodies(4, backend);
     for _ in 0..256 {
-        world.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        world.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     let mut bytes = world.snapshot_world();
     bytes.extend(world.participant_state(0).expect("state"));
@@ -590,9 +590,9 @@ fn three_body_scene_digest_is_pinned() {
     assert_eq!(tgs, THREE_BODY_TGS);
 }
 
-/// oracle (parallel): `try_step_parallel` gives the same blob on 1, 2 and 8
+/// oracle (parallel): `step_parallel` gives the same blob on 1, 2 and 8
 /// threads, and, in this scene without contacts, the same bodies and
-/// participant payload as `try_step` (the whole blob differs because the
+/// participant payload as `step` (the whole blob differs because the
 /// parallel path stores its batch bookkeeping, a known world-side gap).
 #[cfg(feature = "parallel")]
 #[test]
@@ -605,8 +605,7 @@ fn parallel_steps_agree_with_each_other_and_with_the_serial_path() {
         pool.install(|| {
             let mut w = three_bodies(4, SolverBackend::Xpbd);
             for _ in 0..120 {
-                w.try_step_parallel(Fix128::from_ratio(1, 64))
-                    .expect("step");
+                w.step_parallel(Fix128::from_ratio(1, 64)).expect("step");
             }
             w
         })
@@ -617,7 +616,7 @@ fn parallel_steps_agree_with_each_other_and_with_the_serial_path() {
     }
     let mut s = three_bodies(4, SolverBackend::Xpbd);
     for _ in 0..120 {
-        s.try_step(Fix128::from_ratio(1, 64)).expect("step");
+        s.step(Fix128::from_ratio(1, 64)).expect("step");
     }
     for k in 0..3 {
         assert_eq!(s.bodies[k].position, p1.bodies[k].position, "body {k}");

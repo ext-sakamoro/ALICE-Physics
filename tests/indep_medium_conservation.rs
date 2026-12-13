@@ -210,9 +210,9 @@ enum Path {
 
 fn advance(w: &mut PhysicsWorld, path: Path, dt: Fix128) {
     match path {
-        Path::Step => w.try_step(dt).expect("step"),
+        Path::Step => w.step(dt).expect("step"),
         #[cfg(feature = "parallel")]
-        Path::Parallel => w.try_step_parallel(dt).expect("step"),
+        Path::Parallel => w.step_parallel(dt).expect("step"),
     }
 }
 
@@ -347,7 +347,7 @@ fn the_batched_path_stays_within_the_xpbd_bound() {
 
 /// The medium really exchanges on the batched path (a path that skipped the
 /// participant would keep `T` trivially): after one frame the medium momentum
-/// equals the one of `try_step` on an XPBD world with the same width.
+/// equals the one of `step` on an XPBD world with the same width.
 #[cfg(feature = "parallel")]
 #[test]
 fn the_batched_path_runs_the_medium_like_the_xpbd_step() {
@@ -357,8 +357,8 @@ fn the_batched_path_runs_the_medium_like_the_xpbd_step() {
         let mut b = build(&RATIO, SolverBackend::Xpbd, substeps);
         let p0 = channel(&a, MEDIUM_OBS_MOMENTUM);
         for frame in 0..FRAMES {
-            a.try_step(dt).expect("step");
-            b.try_step_parallel(dt).expect("step");
+            a.step(dt).expect("step");
+            b.step_parallel(dt).expect("step");
             assert_eq!(
                 a.participant_state(0),
                 b.participant_state(0),

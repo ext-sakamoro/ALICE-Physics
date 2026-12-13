@@ -125,7 +125,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|e| format!("register: {e:?}"))?;
     for _ in 0..8 {
         world
-            .try_step(Fix128::from_ratio(1, 64))
+            .step(Fix128::from_ratio(1, 64))
             .map_err(|e| format!("step: {e:?}"))?;
     }
     if let Some(Observed::Exact(sink)) = world.observe_participant(index) {

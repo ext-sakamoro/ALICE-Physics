@@ -68,7 +68,7 @@ fn world(panic_on_observe: bool) -> PhysicsWorld {
 /// A world whose only fault is the poisoned lock: one step, then a panic in `observe`.
 fn poisoned() -> PhysicsWorld {
     let mut w = world(true);
-    w.try_step(dt()).expect("a healthy step");
+    w.step(dt()).expect("a healthy step");
     assert!(w.fault().is_none(), "no fault before the panic");
     let caught = catch_unwind(AssertUnwindSafe(|| drop(w.observe_participant(0))));
     assert!(caught.is_err(), "the participant panicked");
@@ -86,7 +86,7 @@ fn the_snapshot_carries_a_fault_held_only_by_the_lock() {
     restored.restore_world(&blob).expect("restores");
     assert_eq!(restored.fault(), Some(WorldFault::Panicked));
     assert!(
-        restored.try_step(dt()).is_err(),
+        restored.step(dt()).is_err(),
         "the restored world refuses to step"
     );
 }
@@ -98,5 +98,5 @@ fn clear_fault_forgets_a_fault_held_only_by_the_lock() {
     let mut w = poisoned();
     w.clear_fault();
     assert_eq!(w.fault(), None, "the fault is forgotten");
-    w.try_step(dt()).expect("the world steps again");
+    w.step(dt()).expect("the world steps again");
 }

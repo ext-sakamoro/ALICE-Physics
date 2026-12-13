@@ -375,11 +375,11 @@ fn a_nappe_lands_at_the_closed_form_throw() {
     let bed = (UPPER_BED_MM as f64 / 1000.0 / QUANTUM_M).floor() * QUANTUM_M;
     // substep 1: the film spills (its emit is committed); substep 2: the spray takes it and
     // flies it one substep
-    w.try_step(dt).expect("step");
+    w.step(dt).expect("step");
     assert!(spray_view(&w.participant_state(2).expect("spray"))
         .parcels
         .is_empty());
-    w.try_step(dt).expect("step");
+    w.step(dt).expect("step");
     let first = spray_view(&w.participant_state(2).expect("spray"));
     let east = first
         .parcels
@@ -410,7 +410,7 @@ fn a_nappe_lands_at_the_closed_form_throw() {
     let mut n = 2u32;
     loop {
         let before = w.participant_state(1).expect("target");
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         n += 1;
         let v = spray_view(&w.participant_state(2).expect("spray"));
         let still = v.parcels.iter().any(|(p, vel, q)| {
@@ -430,7 +430,7 @@ fn a_nappe_lands_at_the_closed_form_throw() {
         // the deposit reaches the film one substep later; the still water spreads part of it
         // to the neighbours in that substep, so the landing cell rises the most (the three
         // mirrored parcels land alike in their mirrored cells)
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         let after = w.participant_state(1).expect("target");
         let depth = |s: &[u8], c: usize| i64_at(s, 112 + c * 20);
         let rise: Vec<i64> = (0..N * N)
@@ -458,7 +458,7 @@ fn water_is_conserved_to_the_last_quantum_across_film_and_spray() {
     let mut prev_landed = 0i64;
     let mut floor_seen = false;
     for _ in 0..600 {
-        w.try_step(dt).expect("step");
+        w.step(dt).expect("step");
         let (i0, d0, o0, held0) = film_ledger(&w.participant_state(0).expect("upper"));
         let (i1, d1, o1, held1) = film_ledger(&w.participant_state(1).expect("target"));
         let v = spray_view(&w.participant_state(2).expect("spray"));
@@ -530,7 +530,7 @@ fn a_parcel_past_every_film_goes_to_the_floor() {
     let mut floor_at = None;
     let mut escaped_at = None;
     for n in 1..=200u32 {
-        w.try_step(h()).expect("step");
+        w.step(h()).expect("step");
         let v = spray_view(&w.participant_state(2).expect("spray"));
         if v.floor > 0 && floor_at.is_none() {
             floor_at = Some(n);
@@ -632,7 +632,7 @@ fn a_parcel_under_a_raised_film_passes_it() {
     let mut escaped_at = None;
     let mut landed_at = None;
     for n in 1..=80u32 {
-        w.try_step(h()).expect("step");
+        w.step(h()).expect("step");
         let v = spray_view(&w.participant_state(2).expect("spray"));
         if v.escaped > 0 && escaped_at.is_none() {
             escaped_at = Some(n);
@@ -676,22 +676,22 @@ fn rewind_and_rerun_are_bit_identical() {
     let dt = h();
     let mut straight = scene(FilmEdge::Open, false);
     for _ in 0..120 {
-        straight.try_step(dt).expect("step");
+        straight.step(dt).expect("step");
     }
     let mut rewound = scene(FilmEdge::Open, false);
     for _ in 0..40 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     assert!(!spray_view(&rewound.participant_state(2).expect("spray"))
         .parcels
         .is_empty());
     let snap = rewound.snapshot_world();
     for _ in 0..17 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     rewound.restore_world(&snap).expect("restore");
     for _ in 0..80 {
-        rewound.try_step(dt).expect("step");
+        rewound.step(dt).expect("step");
     }
     assert_eq!(rewound.snapshot_world(), straight.snapshot_world());
 }
@@ -704,8 +704,8 @@ fn parcel_order_does_not_change_the_state() {
     let mut fwd = scene(FilmEdge::Open, false);
     let mut back = scene(FilmEdge::Open, true);
     for _ in 0..150 {
-        fwd.try_step(dt).expect("step");
-        back.try_step(dt).expect("step");
+        fwd.step(dt).expect("step");
+        back.step(dt).expect("step");
     }
     assert!(spray_view(&fwd.participant_state(2).expect("spray")).landed > 0);
     assert_eq!(fwd.snapshot_world(), back.snapshot_world());

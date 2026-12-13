@@ -278,7 +278,7 @@ fn more_steps_per_frame_than_substeps_is_refused() {
     let mut w = world_a_at(4, 4);
     w.config.substeps = 2;
     let before = positions_a(&w);
-    assert!(w.try_step(dt()).is_err(), "the step is refused");
+    assert!(w.step(dt()).is_err(), "the step is refused");
     w.step(dt());
     assert_eq!(positions_a(&w), before, "a refused step runs nothing");
 }

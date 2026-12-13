@@ -155,7 +155,7 @@ fn sod_through_the_world_converges_to_the_exact_riemann_solution() {
         let mut w = world(2, SolverBackend::Xpbd);
         let i = register(&mut w, sod(n));
         for _ in 0..4 {
-            w.try_step(q(1, 16)).expect("step");
+            w.step(q(1, 16)).expect("step");
         }
         let obs = observed(&w, i);
         assert_eq!(channel(&obs, EULER_FV_OBS_TIME), t, "N={n}: clock");
@@ -189,7 +189,7 @@ fn the_world_path_equals_direct_advance_to_calls_bit_for_bit() {
         let mut counts = Vec::new();
         let h = q(1, 64);
         for frame in 0..3 {
-            w.try_step(Fix128::from_int(4) * h).expect("step");
+            w.step(Fix128::from_int(4) * h).expect("step");
             for k in 0..4 {
                 let target = Fix128::from_int(4 * frame + k + 1) * h;
                 counts.push(direct.advance_to(target).expect("stable") as u64);
@@ -224,7 +224,7 @@ fn periodic_totals_are_kept_bit_for_bit_through_the_world() {
     let start = periodic(48).totals();
     let i = register(&mut w, periodic(48));
     for _ in 0..10 {
-        w.try_step(q(1, 20)).expect("step");
+        w.step(q(1, 20)).expect("step");
         let obs = observed(&w, i);
         assert_eq!(channel(&obs, EULER_FV_OBS_MASS), start.rho);
         assert_eq!(channel(&obs, EULER_FV_OBS_MOMENTUM), start.mom);
@@ -244,7 +244,7 @@ fn snapshot_branch_and_resume_repeats_the_subcycle_counts() {
     let mut a = world(2, SolverBackend::Xpbd);
     let ia = register(&mut a, sod(80));
     for _ in 0..2 {
-        a.try_step(dt).expect("step");
+        a.step(dt).expect("step");
     }
     let snap = a.snapshot_world();
     let mut b = world(2, SolverBackend::Xpbd);
@@ -252,8 +252,8 @@ fn snapshot_branch_and_resume_repeats_the_subcycle_counts() {
     b.restore_world(&snap).expect("restore");
     assert_eq!(a.participant_state(ia), b.participant_state(ib));
     for _ in 0..3 {
-        a.try_step(dt).expect("step");
-        b.try_step(dt).expect("step");
+        a.step(dt).expect("step");
+        b.step(dt).expect("step");
         assert_eq!(
             channel(&observed(&a, ia), EULER_FV_OBS_LAST_STEPS),
             channel(&observed(&b, ib), EULER_FV_OBS_LAST_STEPS)
@@ -272,7 +272,7 @@ fn snapshot_branch_and_resume_repeats_the_subcycle_counts() {
 fn check_state_refuses_foreign_or_damaged_payloads() {
     let mut w = world(1, SolverBackend::Xpbd);
     let i = register(&mut w, sod(16));
-    w.try_step(q(1, 64)).expect("step");
+    w.step(q(1, 64)).expect("step");
     let good = w.participant_state(i).expect("state");
     let p = EulerFv1dParticipant::new(sod(16));
     assert_eq!(p.check_state(&good), Ok(()));

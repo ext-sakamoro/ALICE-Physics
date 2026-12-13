@@ -63,7 +63,7 @@ fn main() -> Result<(), String> {
         world
             .set_field(ACTIONS, &action)
             .map_err(|e| format!("{e:?}"))?;
-        world.try_step(dt).map_err(|e| format!("{e:?}"))?;
+        world.step(dt).map_err(|e| format!("{e:?}"))?;
 
         if frame % 60 == 59 {
             if let Some(Observed::Exact(sink)) = world.observe_participant(index) {

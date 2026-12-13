@@ -2,7 +2,7 @@
 //! entry points, and a panic anywhere a participant runs under the world's lock (its substep, its
 //! observation, its state writer) faults the world like a participant error does.
 //!
-//! oracle: the documented fault contract of `PhysicsWorld::try_step` (a faulted world is not touched)
+//! oracle: the documented fault contract of `PhysicsWorld::step` (a faulted world is not touched)
 //! extended to every entry that changes the world; "not touched" is checked as the world snapshot's
 //! bytes before and after the call.
 
@@ -112,10 +112,7 @@ fn a_panic_in_a_participant_read_faults_the_world() {
             "{what}: the world records no fault after the panic"
         );
         let before = positions(&w);
-        assert!(
-            matches!(w.try_step(dt()), Err(StepError::Faulted(_))),
-            "{what}"
-        );
+        assert!(matches!(w.step(dt()), Err(StepError::Faulted(_))), "{what}");
         assert_eq!(
             positions(&w),
             before,
@@ -139,7 +136,7 @@ fn clearing_the_fault_after_a_participant_panic_steps_again() {
     assert!(w.fault().is_none());
     let before = positions(&w);
     assert_eq!(
-        w.try_step(dt()),
+        w.step(dt()),
         Ok(()),
         "the world steps again after clear_fault"
     );
@@ -171,7 +168,7 @@ mod c_api {
                 u32::MAX
             );
         }
-        assert!(matches!(w.try_step(dt()), Err(StepError::FaultRaised(_))));
+        assert!(matches!(w.step(dt()), Err(StepError::FaultRaised(_))));
         assert!(w.fault().is_some());
         w
     }

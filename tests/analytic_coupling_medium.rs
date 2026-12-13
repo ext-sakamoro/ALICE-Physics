@@ -182,7 +182,7 @@ fn relative_velocity_follows_the_discrete_closed_form() {
         let h: f64 = 1.0 / 256.0;
         let x = c * h * (1.0 / m + 1.0 / mm);
         for frame in 1..=120 {
-            w.try_step(dt).expect("step");
+            w.step(dt).expect("step");
             let n = 4 * frame;
             let (u, _) = observed(&w, 0);
             let rel = to_f(w.bodies[0].velocity - u);
@@ -258,7 +258,7 @@ fn total_momentum_is_conserved_exactly_on_tgs_and_within_the_bound_on_xpbd() {
             let (_, p0) = observed(&w, 0);
             let mut worst = 0.0f64;
             for frame in 1..=240 {
-                w.try_step(dt).expect("step");
+                w.step(dt).expect("step");
                 let now = total_momentum(&w, &MASSES);
                 match backend {
                     SolverBackend::Tgs => {
@@ -304,15 +304,15 @@ fn snapshot_restore_continues_bit_for_bit() {
     for backend in BACKENDS {
         let mut a = momentum_scene(backend, 4);
         for _ in 0..37 {
-            a.try_step(dt).expect("step");
+            a.step(dt).expect("step");
         }
         let blob = a.snapshot_world();
         let mut b = momentum_scene(backend, 4);
         b.restore_world(&blob).expect("restore");
         assert_eq!(b.participant_state(0), a.participant_state(0));
         for frame in 0..50 {
-            a.try_step(dt).expect("step");
-            b.try_step(dt).expect("step");
+            a.step(dt).expect("step");
+            b.step(dt).expect("step");
             assert_eq!(
                 bodies_bits(&a),
                 bodies_bits(&b),
@@ -368,8 +368,8 @@ fn xpbd_and_tgs_agree_bit_for_bit() {
         let mut x = momentum_scene(SolverBackend::Xpbd, substeps);
         let mut t = momentum_scene(SolverBackend::Tgs, substeps);
         for frame in 1..=240 {
-            x.try_step(dt).expect("step");
-            t.try_step(dt).expect("step");
+            x.step(dt).expect("step");
+            t.step(dt).expect("step");
             for (i, (bx, bt)) in x.bodies.iter().zip(&t.bodies).enumerate() {
                 assert_eq!(
                     bx.velocity, bt.velocity,
@@ -403,7 +403,7 @@ fn halving_the_substep_moves_toward_the_continuous_solution() {
         w.add_participant(Box::new(medium(6.0, [-1.0, 0.0, 0.0], &[(0, 1.5)])))
             .expect("register");
         for _ in 0..16 {
-            w.try_step(Fix128::from_ratio(1, 16)).expect("step");
+            w.step(Fix128::from_ratio(1, 16)).expect("step");
         }
         let rel = (w.bodies[0].velocity.x - observed(&w, 0).0.x).to_f64();
         errors.push((rel - 4.0 * exp64(-1.0)).abs());
@@ -467,7 +467,7 @@ fn a_ball_on_a_frictionless_floor_reaches_the_common_velocity() {
         let frames: i32 = 240; // T = 4 s at 60 Hz
         let mut x_max = 0.0f64;
         for _ in 0..frames {
-            w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
             x_max = x_max.max(w.bodies[ball].position.x.to_f64().abs());
             let y = w.bodies[ball].position.y.to_f64();
             assert!(
@@ -555,11 +555,11 @@ fn a_missing_body_is_a_participant_fault_and_changes_nothing() {
             kind: DRAG_MEDIUM_KIND,
             fault: ParticipantFault::InvalidState,
         };
-        assert_eq!(w.try_step(dt), Err(StepError::FaultRaised(fault)));
+        assert_eq!(w.step(dt), Err(StepError::FaultRaised(fault)));
         bare.step(dt);
         assert_eq!(bodies_bits(&w), bodies_bits(&bare));
         assert_eq!(w.participant_state(0), state);
-        assert_eq!(w.try_step(dt), Err(StepError::Faulted(fault)));
+        assert_eq!(w.step(dt), Err(StepError::Faulted(fault)));
         assert_eq!(w.observe_participant(0), Some(Observed::Undecided));
     }
 }
@@ -586,7 +586,7 @@ fn an_out_of_range_force_is_a_participant_fault() {
     let state = w.participant_state(0);
     let dt = Fix128::from_ratio(1, 1024);
     assert_eq!(
-        w.try_step(dt),
+        w.step(dt),
         Err(StepError::FaultRaised(WorldFault::Participant {
             index: 0,
             kind: DRAG_MEDIUM_KIND,
@@ -624,7 +624,7 @@ fn a_new_velocity_out_of_range_is_refused_by_the_medium() {
     w.add_participant(Box::new(m)).expect("register");
     let state = w.participant_state(0);
     assert_eq!(
-        w.try_step(Fix128::ONE),
+        w.step(Fix128::ONE),
         Err(StepError::FaultRaised(WorldFault::Participant {
             index: 0,
             kind: DRAG_MEDIUM_KIND,
@@ -668,8 +668,8 @@ fn static_and_kinematic_bodies_are_skipped() {
         let mut all = build(true);
         let mut one = build(false);
         for _ in 0..60 {
-            all.try_step(Fix128::from_ratio(1, 60)).expect("step");
-            one.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            all.step(Fix128::from_ratio(1, 60)).expect("step");
+            one.step(Fix128::from_ratio(1, 60)).expect("step");
         }
         assert_eq!(bodies_bits(&all), bodies_bits(&one), "{backend:?}");
         assert_eq!(observed(&all, 0), observed(&one, 0), "{backend:?}");
@@ -689,7 +689,7 @@ fn a_medium_with_no_bodies_changes_nothing() {
             .expect("register");
         let (_, p0) = observed(&w, 0);
         for _ in 0..30 {
-            w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
             bare.step(Fix128::from_ratio(1, 60));
         }
         assert_eq!(bodies_bits(&w), bodies_bits(&bare));
@@ -749,7 +749,7 @@ fn total_momentum_matches_the_independent_sum() {
         let mut w = momentum_scene(backend, 4);
         for frame in 0..=30 {
             if frame > 0 {
-                w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+                w.step(Fix128::from_ratio(1, 60)).expect("step");
             }
             let m = medium_from_world(&w);
             assert_eq!(
@@ -810,8 +810,8 @@ fn a_dynamic_body_without_inverse_mass_is_skipped() {
         let mut both = build(true);
         let mut one = build(false);
         for _ in 0..60 {
-            both.try_step(Fix128::from_ratio(1, 60)).expect("step");
-            one.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            both.step(Fix128::from_ratio(1, 60)).expect("step");
+            one.step(Fix128::from_ratio(1, 60)).expect("step");
         }
         assert_eq!(bodies_bits(&both), bodies_bits(&one), "{backend:?}");
         assert_eq!(observed(&both, 0), observed(&one, 0), "{backend:?}");
@@ -876,7 +876,7 @@ fn integer_masses_are_exact_below_the_documented_threshold() {
             .expect("register");
         let v0 = w.bodies[0].velocity.x;
         let start = total_momentum(&w, &[3]);
-        w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+        w.step(Fix128::from_ratio(1, 60)).expect("step");
         if backend == SolverBackend::Tgs {
             let dv = v0 - w.bodies[0].velocity.x;
             assert_eq!(dv.hi, 1, "|dv| ≈ 5/3");
@@ -966,7 +966,7 @@ fn momentum_is_conserved_while_coupled_bodies_sleep() {
             .expect("register");
         let start = total_momentum(&w, &MASSES);
         for frame in 1..=600 {
-            w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
             let now = total_momentum(&w, &MASSES);
             if backend == SolverBackend::Tgs {
                 assert_eq!(now, start, "TGS frame {frame}");
@@ -1001,7 +1001,7 @@ fn a_medium_at_rest_relative_to_the_bodies_lets_them_sleep() {
             .expect("register");
         // Asleep after 60 frames, and they stay asleep.
         for frame in 1..=200 {
-            w.try_step(Fix128::from_ratio(1, 60)).expect("step");
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
             for i in 0..MASSES.len() {
                 assert_eq!(
                     w.is_sleeping(i),

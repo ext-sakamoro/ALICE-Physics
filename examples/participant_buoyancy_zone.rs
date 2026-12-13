@@ -1,5 +1,5 @@
 //! A bounded fluid as a participant: balls lighter than the fluid float where
-//! Archimedes says, inside every substep of `try_step`.
+//! Archimedes says, inside every substep of `step`.
 //!
 //! A sphere of relative density `s` floats with `h²(3r − h)/(4r³) = s`, `h` the
 //! submerged height of the cap. The example finds the root by bisection and
@@ -74,7 +74,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..1800 {
-        world.try_step(dt).map_err(|e| format!("step: {e:?}"))?;
+        world.step(dt).map_err(|e| format!("step: {e:?}"))?;
     }
     for (&ball, density) in balls.iter().zip(densities) {
         let y = world.bodies[ball].position.y;
@@ -106,7 +106,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let snapshot = world.snapshot_world();
     let run = |w: &mut PhysicsWorld| -> Result<Vec3Fix, String> {
         for _ in 0..120 {
-            w.try_step(dt).map_err(|e| format!("step: {e:?}"))?;
+            w.step(dt).map_err(|e| format!("step: {e:?}"))?;
         }
         Ok(w.bodies[balls[0]].position)
     };

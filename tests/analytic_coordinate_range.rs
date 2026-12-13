@@ -774,7 +774,7 @@ fn tgs_overflow_with_a_participant_is_recorded_as_a_fault() {
         let dt = Fix128::from_int(1 << 20);
         let mut faulted = false;
         for _ in 0..4 {
-            let _ = w.try_step(dt);
+            let _ = w.step(dt);
             if w.fault().is_some() {
                 faulted = true;
                 break;

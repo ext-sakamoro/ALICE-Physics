@@ -10,7 +10,7 @@
 //! * A medium whose own momentum would leave the range when it takes the
 //!   reaction (`P − q(dv)` out of range while the force and `dv` are in
 //!   range): the same, through the last check of the exchange.
-//! * Once a fault is recorded, the next `try_step` is refused and the whole
+//! * Once a fault is recorded, the next `step` is refused and the whole
 //!   world blob is unchanged; observations are undecided.
 //! * A force or torque whose application is out of range on one body
 //!   ([`WorldFault::ForceOutOfRange`]): that body is left as it was, the
@@ -66,9 +66,9 @@ fn paths() -> Vec<Path> {
 
 fn try_advance(w: &mut PhysicsWorld, path: Path, dt: Fix128) -> Result<(), StepError> {
     match path {
-        Path::Step => w.try_step(dt),
+        Path::Step => w.step(dt),
         #[cfg(feature = "parallel")]
-        Path::Parallel => w.try_step_parallel(dt),
+        Path::Parallel => w.step_parallel(dt),
     }
 }
 
@@ -428,7 +428,7 @@ fn a_recorded_fault_is_restored_and_refuses_the_step() {
     };
     let mut w = five(SolverBackend::Tgs);
     w.add_participant(Box::new(medium())).expect("register");
-    assert!(w.try_step(dt).is_err());
+    assert!(w.step(dt).is_err());
     let fault = w.fault().expect("fault");
     let blob = w.snapshot_world();
 
