@@ -29,6 +29,10 @@
 use alice_physics_core::fluid::Fluid;
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
+/// One face's shells: (face name, (distance from the face, points) per shell, seam to the
+/// inner lattice).
+type FaceShells<'a> = (&'a str, Vec<(f64, usize)>, f64);
+
 const LAYERS: usize = 2;
 /// Distance tolerance (m). Coordinates stay within |c| <= 3.3 m. `to_f64` rounds a value
 /// there to within ulp/2 <= 4.4e-16 m. The point and the face plane give two such errors,
@@ -97,7 +101,7 @@ fn check(c: &Case) {
         );
         compared += values.len();
         let r_over_s = ((hi[axis] - lo[axis]) - c.cells[axis] as f64 * sf) / sf;
-        let mut sides: Vec<(&str, Vec<(f64, usize)>, f64)> = Vec::new();
+        let mut sides: Vec<FaceShells> = Vec::new();
         // shells below min: outermost first in `values`, so the innermost is the last of them
         let below: Vec<(f64, usize)> = values.iter().take(LAYERS).rev().copied().collect();
         sides.push((
