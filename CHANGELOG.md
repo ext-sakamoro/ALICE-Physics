@@ -15,7 +15,11 @@ were introduced during that release window.
 
 ## [Unreleased]
 
+### Added
+- 布の自己接触: impact zone の反復が進まずに止まった時の名前付きの結果 `SelfContactError::ZoneStall { zones, rounds, pairs }` (止まった時の zone の粒子、回数、まだ当たる組) と、step が最後に残した結果を返す `Cloth::last_self_contact_error` (step の始めで消える)、止まった回数 `SelfContactStats::zone_stalls` (布を作ってからの数) 止まった後の処理は従来どおりで、位置と速度は変わらない
+
 ### Changed
+- **破壊的変更** (6.0.0 に含める) `SelfContactStats` に field `zone_stalls` を足した 構造体 literal と網羅的な pattern で受ける呼び出し側は field を足す
 - CI の `cargo test` を `--no-fail-fast` で走らせる: 既定では最初に落ちた test binary で止まり、後ろの binary が走らないので、識別子の変更で動く golden が 1 回の CI で 1〜2 個ずつしか見えなかった 落ちた時も全 binary を走らせて、動いた値を 1 回で読む (結果の判定は変わらない)
 - **Breaking:** semantics id moved: new pin 'sdf collider contacts' `PHYSICS_SEMANTICS_ID` が `9257a7b8…` → `12b69825…` に動く (`12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc`) 半径付きの球が静的な SdfCollider に当たる経路を step する pin が無く、この経路の変更が識別子に現れなかった 新しい pin `tests/determinism_sdf_collider.rs` は、平らな場で 2 列の球が地面と互いに落ちる場面と傾いた場の場面 (dt = 1/60 × 2、4 s) の物体の状態の SHA-256 (`75f67544…`、x86_64 / arm64 Linux と Windows で同じ bit) `PREVIOUS_PHYSICS_SEMANTICS_IDS` は空のまま
 - 布の自己接触の残った交差の数 (`remaining_self_contact_crossings`) と impact zone が使う組を、交差の線分の key で数える: 三角形の組の交差の線分を、頂点が面を貫く (頂点, 三角形)・辺の組・隣り合う三角形の折れ・一般位置でない組 の 4 種の key にし、(1) frame の始めに無く、連続衝突判定 (delta 0、eps_b = 自己接触の距離 / 1024) の当たりの近傍 (頂点と面なら面と 1-ring、辺の組なら相手の辺の端点に接する三角形) で終端に見つかる key (新規) と (2) 始めの全体走査にあって終端にも残る key (持ち越し) を合わせて数える 従来は頂点の弦と終端の三角形、辺の組の符号の反転だけを見ており、止まった頂点を三角形が掃いて通り過ぎる組を見逃し、始めから絡んでいた交差は数えなかった 数が変わるのは見逃していた組・持ち越し・往復で終端に交差が残らない組の入力

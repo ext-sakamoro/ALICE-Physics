@@ -9306,7 +9306,9 @@ mod impact_zone_tests {
             let ((on, left), fired) = with_zones(true, || crumple(steps));
             let first = FIRST_FIRE.with(core::cell::Cell::get).unwrap_or(steps);
             // the stalls as the step reports them (named result) and as the test probe
-            // counts them inside the zone call: two counts of one event
+            // counts them: both are set at the same `!progress` branch, so their equality
+            // checks the wiring (the named result reaches the stats), not whether a stall
+            // happened (not an independent count)
             let named_stalls = ZONE_STALLS.with(core::cell::Cell::get);
             let probe_stalls = zone_probe::take_stalls() as u64;
             let ((off, left_off), _) = with_zones(false, || crumple(steps));
@@ -9360,7 +9362,7 @@ mod impact_zone_tests {
             );
             assert_eq!(
                 named_stalls, probe_stalls,
-                "crumple {steps}: the step's named stall count differs from the zone call's"
+                "crumple {steps}: the named stall did not reach the stats (wiring)"
             );
             assert_eq!(left, 0, "crumple {steps}: crossings left with the stage");
             assert_eq!(
