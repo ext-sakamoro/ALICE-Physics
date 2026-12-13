@@ -101,3 +101,49 @@ fn a_start_snapshot_shorter_than_the_cloth_is_tolerated() {
     }));
     assert_eq!(r.expect("an empty snapshot must not panic"), 0);
 }
+
+#[test]
+fn a_pinned_triangle_moved_through_a_pinned_triangle_counts_each_vertex_once() {
+    // Two separate triangles, every particle pinned. In one step, `move_pin` carries the
+    // small triangle B = [3, 4, 5] straight down from y = 1 to y = -1 through the large
+    // triangle A = [0, 1, 2] in y = 0. Closed form: each of B's three vertices moves on a
+    // vertical chord that crosses y = 0 at (x, z) with x + z < 4, inside A, once, and
+    // nothing else meets (B stays inside A's footprint, A does not move). Start and end
+    // poses do not intersect, so all 3 come from the frame events. The continuous test
+    // behind the repair skips pairs whose four particles are all pinned, so this count
+    // must not depend on it.
+    let p = |x: i64, y: i64, z: i64, d: i64| {
+        Vec3Fix::new(
+            Fix128::from_ratio(x, d),
+            Fix128::from_ratio(y, d),
+            Fix128::from_ratio(z, d),
+        )
+    };
+    let above = [p(2, 2, 2, 2), p(3, 2, 2, 2), p(2, 2, 3, 2)];
+    let below = [p(2, -2, 2, 2), p(3, -2, 2, 2), p(2, -2, 3, 2)];
+    let positions = vec![
+        p(0, 0, 0, 1),
+        p(4, 0, 0, 1),
+        p(0, 0, 4, 1),
+        above[0],
+        above[1],
+        above[2],
+    ];
+    let mut cloth = Cloth::from_mesh(positions, vec![[0, 1, 2], [3, 4, 5]], Fix128::ONE);
+    for i in 0..6 {
+        cloth.pin(i);
+    }
+    let start = cloth.positions.clone();
+    for (k, &to) in below.iter().enumerate() {
+        cloth
+            .move_pin(3 + k, to)
+            .expect("a pinned particle in range");
+    }
+    cloth.step(Fix128::from_ratio(1, 60));
+    assert_eq!(
+        &cloth.positions[3..6],
+        &below[..],
+        "the pins reach their targets"
+    );
+    assert_eq!(cloth.remaining_self_contact_crossings(&start), 3);
+}
