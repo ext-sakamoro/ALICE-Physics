@@ -3,7 +3,7 @@
 # the test it must turn red (exact name, base run first):
 # - the C world queries refuse a faulted world (src/ffi.rs faulted_status);
 # - the 27-point box law has one source (src/sdf_collider.rs
-#   collide_aabb_sdf_unchecked), read by both the public collide_aabb_sdf and
+#   collide_aabb_checked), read by both the public collide_aabb_sdf and
 #   the world's body collider: one mutation of it turns the direct test and the
 #   world test red;
 # - the particle fluid's SDF step refuses a field without clearance
@@ -47,8 +47,8 @@ probe F1_fault_not_checked src/ffi.rs \
     --lib --features ffi
 
 # the box core takes the full height as the half height
-CORE_FROM=$'        (max.y - min.y).half(),\n        (max.z - min.z).half(),\n    );\n    collide_points_sdf('
-CORE_TO=$'        max.y - min.y,\n        (max.z - min.z).half(),\n    );\n    collide_points_sdf('
+CORE_FROM=$'        (max.y - min.y).half(),\n        (max.z - min.z).half(),\n    );\n    collide_points_checked('
+CORE_TO=$'        max.y - min.y,\n        (max.z - min.z).half(),\n    );\n    collide_points_checked('
 probe A1_core_direct src/sdf_collider.rs sdf_collider::tests::test_aabb_vs_ground \
     "$CORE_FROM" "$CORE_TO" --lib
 probe A1_core_world src/sdf_collider.rs a_box_lands_flat_on_a_ball_by_its_face_centre \

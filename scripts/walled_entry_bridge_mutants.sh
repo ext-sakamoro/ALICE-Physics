@@ -38,8 +38,8 @@ probe() { # name file test from to cargo-args...
 }
 
 probe E22_substep_with_bridge src/solver.rs bridged::the_bridged_steps_refuse_a_clearance_lowered_after_the_collider_was_added \
-    $'            .map_err(crate::world_participant::StepError::BridgeMismatch)?;\n        if let Some(f) = self.fault() {\n            return Err(crate::world_participant::StepError::Faulted(f));\n        }\n        if let Some(e) = self.walled_shape_refusal() {' \
-    $'            .map_err(crate::world_participant::StepError::BridgeMismatch)?;\n        if let Some(f) = self.fault() {\n            return Err(crate::world_participant::StepError::Faulted(f));\n        }\n        if let Some(e) = self.walled_shape_refusal().filter(|_| false) {' \
+    $'        if let Some(e) = self.walled_shape_refusal(dt, dt) {' \
+    $'        if let Some(e) = self.walled_shape_refusal(dt, dt).filter(|_| false) {' \
     --features gpu-solver-bridge --test analytic_walled_step_refusal
 
 if [ "$count" != 1 ]; then
