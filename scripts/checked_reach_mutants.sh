@@ -61,7 +61,7 @@ probe C03_step_bound_dropped src/solver.rs \
     --test analytic_walled_step_refusal
 probe C04_tgs_width_dropped src/solver/participants.rs \
     the_tgs_step_bounds_the_margin_with_the_tick_width \
-    $'        if matches!(self.config.solver_backend, super::SolverBackend::Tgs) {\n            return dt;\n        }\n        dt / Fix128::from_int(self.config.substeps as i64)' \
+    $'        #[cfg(feature = "std")]\n        if matches!(self.config.solver_backend, super::SolverBackend::Tgs) {\n            return dt;\n        }\n        dt / Fix128::from_int(self.config.substeps as i64)' \
     $'        dt / Fix128::from_int(self.config.substeps as i64)' \
     --test analytic_walled_step_refusal
 probe C05_step_fault_dropped src/solver.rs \
