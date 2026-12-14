@@ -39,6 +39,7 @@ fn material() -> Mpm2dMaterial {
         density: fx(1000.0),
         model: Mpm2dModel::NeoHookean,
         maxwell: None,
+        plastic: None,
     }
 }
 

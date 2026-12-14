@@ -36,6 +36,12 @@
 //!   `ĥ ← e^(−Δt/T) ĥ + (1 − e^(−Δt/T)) (T / Δt) (τ̂ − τ̂_last)` (exact for `τ̂` linear over
 //!   the step); under a held load the material creeps like the standard linear solid,
 //!   relaxed modulus `E (1 − g)`, creep time `T / (1 − g)`.
+//!   Fluid ([`Mpm2dModel::Fluid`]): after each step `F ← √J I` (only the area change is
+//!   kept) and `τ = K (J − 1) J I`, `K = λ + μ`. Yield ([`VonMises`], on the fixed co-rotated
+//!   or neo-Hookean law): with `F = R S` and `S`'s eigenvalues `σ1 ≥ σ2`, after each step a
+//!   particle with `σ1 > σ2 e^k`, `k = τ_Y / μ`, has its eigenvalues pulled to
+//!   `√J e^(±k/2)` on the same eigenvectors (the Hencky shear `μ (ln σ1 − ln σ2)` capped at
+//!   `τ_Y`, the uniaxial stress at `2 τ_Y`; `J` kept; no plastic part stored).
 //!   Implicit ([`Mpm2d::step_implicit`], backward Euler): the grid velocities `v` minimise the
 //!   incremental potential `Σ_i ½ m_i |v_i − v*_i|² + Σ_p (A⁰_p k ψ(F_p(v)) + Δt K_p : C_p(v))`,
 //!   `v*` the grid velocity without the stress (momentum, gravity, loads), `F_p(v) = (I + Δt
@@ -78,7 +84,12 @@
 //!   (no adhesion). Walls ([`Mpm2d::set_walls`]) are a signed distance field sampled on the
 //!   nodes: the wall's surface is resolved to a cell, a body rests up to a cell off it, and
 //!   friction acts through the nodes in the wall (Coulomb with one coefficient, static and
-//!   kinetic alike; [`wall_rule`]); the backward Euler step refuses a world with walls. No plasticity. The viscosity is one Maxwell
+//!   kinetic alike; [`wall_rule`]); the backward Euler step refuses a world with walls. The yield
+//!   is perfectly plastic (no hardening) on the Hencky strain, `τ_Y / μ ≥ 2⁻²⁴`, not with a
+//!   Maxwell branch, not in the backward Euler step; the fluid has no viscosity and no
+//!   Maxwell branch, not in the backward Euler step, and its particle pressures are layered
+//!   (half-cell bins alternate by up to about 500 Pa in the hydrostatic oracle) though the
+//!   nodes' balance holds. The viscosity is one Maxwell
 //!   branch that relaxes shear and volume alike (Poisson's ratio stays fixed); several
 //!   branches (a Prony series) are not offered. The energy reported for a viscoelastic
 //!   material leaves out the branch's stored part. Contact between two bodies of particles is
@@ -106,6 +117,19 @@
 //!   1 m/s has no particle deeper than `1.5 Δx` in it and leaves it no faster than it came;
 //!   a negative friction, a zero normal and the implicit step on walls are refused; the walls
 //!   are in the digest and a restored snapshot replays bit for bit.
+//!   Fluid and yield (`tests/analytic_mpm2d_plastic.rs::below_the_yield_the_plastic_material_is_the_elastic_one::above_the_yield_a_column_slumps_below_the_static_bound::a_sheared_fluid_block_keeps_shearing_and_never_returns::a_fluid_column_in_a_box_has_the_hydrostatic_pressure::invalid_yields_are_refused::the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing::the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot`,
+//!   in order): below the yield the particles are the elastic ones bit for bit and the column
+//!   settles by the bar value within 5 %; above it a column slumps below the static bound
+//!   `4 τ_Y / (ρ g)` plus a cell (and, a heuristic floor, stays above `0.1 H`), every step's
+//!   stretch ratio at most `e^k (1 + 2⁻³⁸)`; a fluid block in a simple shear flow stays on the
+//!   free path to 1e-12 m and keeps `F = √J I` bit for bit, an elastic one turns back; a fluid
+//!   column's ground force acts within the cell below the ground (the nodes' balance
+//!   `Σ p J A⁰ = M g ȳ + Σ m y a − y_g F`) and its two-cell pressure bins are within 500 Pa of
+//!   `ρ g (h − y)`; refusals change nothing; the yield and the fluid are in the digest and
+//!   replay. The clamp alone (`yield_clamp_tests`): the ratio `e^k`, `J` and the axes against
+//!   an f64 closed-form singular value decomposition (uniaxial, shear, rotated, `a = d`, a tiny
+//!   off-diagonal, `J → 0`), a non-yielding or isotropic `F` untouched, the uniaxial yield at
+//!   `σ1/σ2 = e^k` and the stress difference capped at `2 τ_Y` past it.
 //! - **Tiers.** L0 only.
 //!
 
@@ -151,6 +175,22 @@ pub enum Mpm2dModel {
     /// Compressible neo-Hookean (plane strain): `P = μ (F − F⁻ᵀ) + λ ln J F⁻ᵀ`, energy density
     /// `μ (tr FᵀF − 2) / 2 − μ ln J + λ (ln J)² / 2`
     NeoHookean,
+    /// A fluid: the deformation keeps only its area change (`F ← √J I` after each step, so
+    /// the material forgets its shape) and the stress is the pressure `τ = K (J − 1) J I`,
+    /// `K = λ + μ` the plane strain bulk modulus
+    Fluid,
+}
+
+/// A yield on the shape (von Mises on the Hencky strain, 2D). With `F = R S` (`R` the
+/// rotation of the polar decomposition, `S` symmetric) and `σ1 ≥ σ2` the eigenvalues of `S`,
+/// the largest shear of the Hencky Kirchhoff stress is `q = μ (ln σ1 − ln σ2)`; where a step
+/// leaves `q > τ_Y` the eigenvalues are pulled to `√J e^(±k/2)`, `k = τ_Y / μ`, keeping `J`
+/// and the eigenvectors. The largest in-plane principal stress difference (the uniaxial
+/// stress) is so capped at `2 τ_Y`. Only the clamped `F` is kept (no plastic part is stored).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VonMises {
+    /// The shear yield stress `τ_Y`, Pa, with `τ_Y / μ ≥ 2⁻²⁴`
+    pub yield_stress: Fix128,
 }
 
 /// One Maxwell branch of a viscoelastic material: the stress is
@@ -179,6 +219,8 @@ pub struct Mpm2dMaterial {
     pub model: Mpm2dModel,
     /// A Maxwell branch (viscoelastic), or none (elastic)
     pub maxwell: Option<Maxwell>,
+    /// A yield on the shape (plastic), or none
+    pub plastic: Option<VonMises>,
 }
 
 /// One material point.
@@ -231,6 +273,8 @@ pub struct Mpm2d {
     material: Mpm2dMaterial,
     particles: Vec<MpmParticle2>,
     walls: Option<Walls>,
+    /// `(e^k, e^(k/2), e^(−k/2))` of the yield, `k = τ_Y / μ`
+    yield_bounds: Option<(Fix128, Fix128, Fix128)>,
 }
 
 /// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the wall's unit
@@ -329,10 +373,47 @@ fn rotation(f: M2) -> M2 {
     [[c, -s], [s, c]]
 }
 
+/// The von Mises yield on `F` ([`VonMises`]): `F = R S`, `S = Rᵀ F` read as the symmetric
+/// `[[a, b], [b, d]]` (`b` the mean of its two off-diagonals), its eigenvalues `σ1,2 = m ± r/2`
+/// with `m = (a + d)/2` and `r = √((a − d)² + 4 b²)` (no ratio of entries, so nothing grows
+/// when `b` is small). It yields where `σ1 > σ2 e^k`; then `σ1' = √J e^(k/2)`,
+/// `σ2' = √J e^(−k/2)` with `√J = √(det S)`, and `S' = c0 I + c1 (S − m I)`,
+/// `c0 = (σ1' + σ2')/2`, `c1 = (σ1' − σ2')/r` (`S − m I` has the eigenvalues `±r/2`, so `S'`
+/// has `σ1', σ2'` on the same eigenvectors and `det S' = J`); `F' = R S'`. A non-yielding `F`
+/// (`r = 0` included) is returned untouched.
+fn yield_clamp(f: M2, (ek, eh, emh): (Fix128, Fix128, Fix128)) -> M2 {
+    let r = rotation(f);
+    let rt = [[r[0][0], r[1][0]], [r[0][1], r[1][1]]];
+    let s = mul(rt, f);
+    let two = Fix128::from_int(2);
+    let (a, d) = (s[0][0], s[1][1]);
+    let b = (s[0][1] + s[1][0]) / two;
+    let ad = a - d;
+    let rr = (ad * ad + Fix128::from_int(4) * b * b).sqrt();
+    if rr == Fix128::ZERO {
+        return f;
+    }
+    let m = (a + d) / two;
+    let (s1, s2) = (m + rr / two, m - rr / two);
+    if s1 <= s2 * ek {
+        return f;
+    }
+    let sj = (a * d - b * b).sqrt();
+    let (n1, n2) = (sj * eh, sj * emh);
+    let c0 = (n1 + n2) / two;
+    let c1 = (n1 - n2) / rr;
+    let sp = [[c0 + c1 * (a - m), c1 * b], [c1 * b, c0 + c1 * (d - m)]];
+    mul(r, sp)
+}
+
 /// The Kirchhoff stress `τ = P Fᵀ` of `model` (`J F⁻ᵀ` is the cofactor matrix of `F`).
 /// Neo-Hookean: `τ = μ (F Fᵀ − I) + λ ln J I`.
 fn kirchhoff(model: Mpm2dModel, f: M2, mu: Fix128, lambda: Fix128) -> M2 {
     let j = det(f);
+    if model == Mpm2dModel::Fluid {
+        let p = (lambda + mu) * (j - Fix128::ONE) * j;
+        return [[p, Fix128::ZERO], [Fix128::ZERO, p]];
+    }
     if model == Mpm2dModel::NeoHookean {
         let ft = [[f[0][0], f[1][0]], [f[0][1], f[1][1]]];
         let b = mul(f, ft);
@@ -390,11 +471,35 @@ impl Mpm2d {
                 return Err(Mpm2dError::Invalid("maxwell.relaxation_time"));
             }
         }
+        if material.model == Mpm2dModel::Fluid && material.maxwell.is_some() {
+            return Err(Mpm2dError::Invalid("fluid: maxwell"));
+        }
+        let yield_bounds = match material.plastic {
+            None => None,
+            Some(vm) => {
+                if material.maxwell.is_some() {
+                    return Err(Mpm2dError::Invalid("plastic: maxwell"));
+                }
+                if material.model == Mpm2dModel::Fluid {
+                    return Err(Mpm2dError::Invalid("plastic: fluid"));
+                }
+                let mu = material.youngs / (Fix128::from_int(2) * (Fix128::ONE + material.poisson));
+                let k = vm.yield_stress / mu;
+                // the floor 2⁻²⁴: the clamp divides by r ≥ (e^k − 1) σ2, so a smaller k would
+                // lift the rounding past the documented bound
+                if k < Fix128::from_ratio(1, 1 << 24) {
+                    return Err(Mpm2dError::Invalid("plastic.yield_stress"));
+                }
+                let half = k / Fix128::from_int(2);
+                Some((k.exp(), half.exp(), (-half).exp()))
+            }
+        };
         Ok(Self {
             config,
             material,
             particles: Vec::new(),
             walls: None,
+            yield_bounds,
         })
     }
 
@@ -810,9 +915,15 @@ impl Mpm2d {
                 [Fix128::ONE + dt * c[0][0], dt * c[0][1]],
                 [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
             ];
-            let f = mul(g, p.f);
+            let mut f = mul(g, p.f);
             if det(f) <= Fix128::ZERO {
                 return Err(Mpm2dError::Inverted { particle: k });
+            }
+            if self.material.model == Mpm2dModel::Fluid {
+                let s = det(f).sqrt();
+                f = [[s, Fix128::ZERO], [Fix128::ZERO, s]];
+            } else if let Some(bounds) = self.yield_bounds {
+                f = yield_clamp(f, bounds);
             }
             next.push(MpmParticle2 {
                 x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
@@ -885,6 +996,10 @@ impl Mpm2d {
         let (mu, lambda) = self.lame();
         let model = self.material.model;
         self.particles.iter().fold(Fix128::ZERO, |acc, p| {
+            if model == Mpm2dModel::Fluid {
+                let j1 = det(p.f) - Fix128::ONE;
+                return acc + p.area0 * (lambda + mu) * j1 * j1 / Fix128::from_int(2);
+            }
             if model == Mpm2dModel::NeoHookean {
                 let tr = p.f[0][0] * p.f[0][0]
                     + p.f[0][1] * p.f[0][1]
@@ -915,12 +1030,17 @@ impl Mpm2d {
     /// fraction and relaxation time (0 when none); per particle twenty-two `Fix128`: x, v,
     /// mass, area0, C, F, the branch stress and its reference (each row major); then the
     /// nodes along x and y (`u64` each), the ground flag (`u8`), the model tag (`u8`, 0 fixed
-    /// co-rotated, 1 neo-Hookean), the Maxwell flag (`u8`) and the particle count (`u64`).
+    /// co-rotated, 1 neo-Hookean, 2 fluid), the Maxwell flag (`u8`) and the particle count (`u64`).
     pub const SNAPSHOT_MAGIC: [u8; 4] = *b"AMP2";
     /// The snapshot format version
     pub const SNAPSHOT_VERSION: u16 = 1;
     /// The snapshot format version of a world with walls
     pub const SNAPSHOT_VERSION_WALLS: u16 = 2;
+    /// The snapshot format version of a world with a yield ([`VonMises`]): version 1 or 2's
+    /// layout with the yield stress (one `Fix128`) before the tail; 3 without walls, 4 with
+    pub const SNAPSHOT_VERSION_PLASTIC: u16 = 3;
+    /// The snapshot format version of a world with a yield and walls
+    pub const SNAPSHOT_VERSION_PLASTIC_WALLS: u16 = 4;
 
     /// The whole world as bytes: [`Self::restore`] makes a world that steps on bit for bit
     /// as this one.
@@ -928,10 +1048,11 @@ impl Mpm2d {
     pub fn snapshot(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&Self::SNAPSHOT_MAGIC);
-        let version = if self.walls.is_some() {
-            Self::SNAPSHOT_VERSION_WALLS
-        } else {
-            Self::SNAPSHOT_VERSION
+        let version = match (self.walls.is_some(), self.material.plastic.is_some()) {
+            (false, false) => Self::SNAPSHOT_VERSION,
+            (true, false) => Self::SNAPSHOT_VERSION_WALLS,
+            (false, true) => Self::SNAPSHOT_VERSION_PLASTIC,
+            (true, true) => Self::SNAPSHOT_VERSION_PLASTIC_WALLS,
         };
         out.extend_from_slice(&version.to_le_bytes());
         let mut put = |x: Fix128| {
@@ -971,6 +1092,9 @@ impl Mpm2d {
                 put(n[1]);
             }
         }
+        if let Some(vm) = self.material.plastic {
+            put(vm.yield_stress);
+        }
         // the fixed-size tail holds the integers and the count that sizes the particle block
         let mut tail = Vec::new();
         tail.extend_from_slice(&(c.nodes[0] as u64).to_le_bytes());
@@ -979,6 +1103,7 @@ impl Mpm2d {
         tail.push(match self.material.model {
             Mpm2dModel::FixedCorotated => 0,
             Mpm2dModel::NeoHookean => 1,
+            Mpm2dModel::Fluid => 2,
         });
         tail.push(u8::from(mx.is_some()));
         tail.extend_from_slice(&(self.particles.len() as u64).to_le_bytes());
@@ -998,9 +1123,11 @@ impl Mpm2d {
         if data.len() < HEAD + NUMS * 16 + TAIL || data[0..4] != Self::SNAPSHOT_MAGIC {
             return None;
         }
-        let has_walls = match u16::from_le_bytes([data[4], data[5]]) {
-            Self::SNAPSHOT_VERSION => false,
-            Self::SNAPSHOT_VERSION_WALLS => true,
+        let (has_walls, has_plastic) = match u16::from_le_bytes([data[4], data[5]]) {
+            Self::SNAPSHOT_VERSION => (false, false),
+            Self::SNAPSHOT_VERSION_WALLS => (true, false),
+            Self::SNAPSHOT_VERSION_PLASTIC => (false, true),
+            Self::SNAPSHOT_VERSION_PLASTIC_WALLS => (true, true),
             _ => return None,
         };
         let tail = &data[data.len() - TAIL..];
@@ -1019,6 +1146,7 @@ impl Mpm2d {
         let model = match tail[17] {
             0 => Mpm2dModel::FixedCorotated,
             1 => Mpm2dModel::NeoHookean,
+            2 => Mpm2dModel::Fluid,
             _ => return None,
         };
         let has_maxwell = match tail[18] {
@@ -1039,6 +1167,7 @@ impl Mpm2d {
         let want = count
             .checked_mul(PER * 16)?
             .checked_add(wall_numbers.checked_mul(16)?)?
+            .checked_add(usize::from(has_plastic) * 16)?
             .checked_add(HEAD + NUMS * 16 + TAIL)?;
         if data.len() != want {
             return None;
@@ -1073,6 +1202,13 @@ impl Mpm2d {
             poisson: fix(8),
             density: fix(9),
             model,
+            plastic: if has_plastic {
+                Some(VonMises {
+                    yield_stress: numbers[numbers.len() - 1],
+                })
+            } else {
+                None
+            },
             maxwell: if has_maxwell {
                 Some(Maxwell {
                     fraction: fix(10),
@@ -1107,7 +1243,7 @@ impl Mpm2d {
             }
             world.walls = Some(Walls {
                 friction,
-                normals: numbers[k + 1..]
+                normals: numbers[k + 1..numbers.len() - usize::from(has_plastic)]
                     .chunks_exact(2)
                     .map(|n| [n[0], n[1]])
                     .collect(),
@@ -1135,3 +1271,152 @@ mod analytic_mpm2d_mass_oracle;
 #[cfg(test)]
 #[path = "../tests/analytic_mpm2d.rs"]
 mod analytic_mpm2d_oracle;
+
+#[cfg(test)]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "analytic reference: the singular values are evaluated in f64, never by the code under test"
+)]
+mod yield_clamp_tests {
+    //! The yield clamp ([`yield_clamp`]) against an independent f64 closed form of the 2×2
+    //! singular values, `σ1,2 = (√((a+d)² + (c−b)²) ± √((a−d)² + (b+c)²)) / 2` for
+    //! `[[a, b], [c, d]]`. The bound `2⁻³⁸` counts the rounding as the integration oracle
+    //! does (`tests/analytic_mpm2d_plastic.rs`): `1/r` with `k ≥ 2⁻²⁴` lifts `2⁻⁶⁴` to at
+    //! most `2⁻⁴⁰` per operation, four deep.
+    use super::*;
+
+    fn fx(v: f64) -> Fix128 {
+        Fix128::from_f64(v)
+    }
+
+    fn m(a: f64, b: f64, c: f64, d: f64) -> M2 {
+        [[fx(a), fx(b)], [fx(c), fx(d)]]
+    }
+
+    fn sv(f: M2) -> (f64, f64) {
+        let (a, b, c, d) = (
+            f[0][0].to_f64(),
+            f[0][1].to_f64(),
+            f[1][0].to_f64(),
+            f[1][1].to_f64(),
+        );
+        let p = ((a + d).powi(2) + (c - b).powi(2)).sqrt();
+        let q = ((a - d).powi(2) + (b + c).powi(2)).sqrt();
+        ((p + q) / 2.0, (p - q) / 2.0)
+    }
+
+    fn bounds(k: f64) -> (Fix128, Fix128, Fix128) {
+        let k = fx(k);
+        let h = k / Fix128::from_int(2);
+        (k.exp(), h.exp(), (-h).exp())
+    }
+
+    const TOL: f64 = 1.0 / (1u64 << 38) as f64;
+
+    /// rotation by `t` radians times `x`
+    fn rot(t: f64, x: M2) -> M2 {
+        mul(m(t.cos(), -t.sin(), t.sin(), t.cos()), x)
+    }
+
+    #[test]
+    fn a_yielding_stretch_is_pulled_to_the_yield_ratio_keeping_j_and_the_axes() {
+        let k: f64 = 0.01;
+        let cases = [
+            ("uniaxial", m(1.2, 0.0, 0.0, 1.0)),
+            ("shear", m(1.0, 0.3, 0.0, 1.0)),
+            ("rotated shear", rot(0.7, m(1.0, 0.3, 0.0, 1.0))),
+            ("a = d", m(1.0, 0.1, 0.1, 1.0)),
+            ("b tiny", m(1.3, 1e-12, 1e-12, 0.9)),
+            ("J to 0", m(2e-3, 1e-4, 0.0, 1e-3)),
+        ];
+        for (name, f) in cases {
+            let (s1, s2) = sv(f);
+            assert!(s1 / s2 > k.exp(), "{name}: the case must yield");
+            let g = yield_clamp(f, bounds(k));
+            let (t1, t2) = sv(g);
+            assert!(
+                ((t1 / t2) / k.exp() - 1.0).abs() <= TOL,
+                "{name}: ratio {} vs e^k {}",
+                t1 / t2,
+                k.exp()
+            );
+            assert!(
+                ((t1 * t2) / (s1 * s2) - 1.0).abs() <= TOL,
+                "{name}: J {} vs {}",
+                t1 * t2,
+                s1 * s2
+            );
+            // the same rotation and axes: Rᵀ G is symmetric and commutes with Rᵀ F
+            let r = rotation(f);
+            let rt = [[r[0][0], r[1][0]], [r[0][1], r[1][1]]];
+            let (s, sp) = (mul(rt, f), mul(rt, g));
+            let to = |x: M2| {
+                [
+                    [x[0][0].to_f64(), x[0][1].to_f64()],
+                    [x[1][0].to_f64(), x[1][1].to_f64()],
+                ]
+            };
+            let (s, sp) = (to(s), to(sp));
+            let scale = s1 * s1;
+            let comm = (0..2)
+                .flat_map(|i| (0..2).map(move |j| (i, j)))
+                .map(|(i, j)| {
+                    let a: f64 = (0..2)
+                        .map(|q| s[i][q] * sp[q][j] - sp[i][q] * s[q][j])
+                        .sum();
+                    a.abs()
+                })
+                .fold(0.0, f64::max);
+            assert!(comm <= TOL * scale, "{name}: the axes turned ({comm:.3e})");
+            assert!(
+                (sp[0][1] - sp[1][0]).abs() <= TOL * s1,
+                "{name}: Rᵀ G is not symmetric"
+            );
+        }
+    }
+
+    #[test]
+    fn a_non_yielding_or_isotropic_f_is_returned_untouched() {
+        let k = 0.05;
+        for (name, f) in [
+            ("small stretch", m(1.01, 0.0, 0.0, 1.0)),
+            ("rotated small shear", rot(1.1, m(1.0, 0.01, 0.0, 1.0))),
+            ("r = 0", m(1.3, 0.0, 0.0, 1.3)),
+            ("r = 0 rotated", rot(0.4, m(0.8, 0.0, 0.0, 0.8))),
+            ("identity", m(1.0, 0.0, 0.0, 1.0)),
+        ] {
+            assert_eq!(yield_clamp(f, bounds(k)), f, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_uniaxial_yield_falls_at_the_cap() {
+        // Hencky principal stress difference 2μ (ln σ1 − ln σ2): below the yield it is the
+        // elastic one, past it the cap 2 τ_Y = 2 μ k; the yield point is σ1/σ2 = e^k
+        let (mu, tau_y) = (3.0e4, 300.0);
+        let k = tau_y / mu;
+        let mut capped = 0;
+        for n in 0..400 {
+            let e = n as f64 * 0.0001;
+            let f = m(1.0 + e, 0.0, 0.0, 1.0);
+            let g = yield_clamp(f, bounds(k));
+            let (t1, t2) = sv(g);
+            let diff = 2.0 * mu * (t1 / t2).ln();
+            if (1.0 + e).ln() <= k * (1.0 - 1e-9) {
+                assert_eq!(g, f, "ε {e}: below the yield the stretch is untouched");
+                assert!((diff - 2.0 * mu * (1.0 + e).ln()).abs() <= 2.0 * mu * TOL);
+            } else if (1.0 + e).ln() > k * (1.0 + 1e-9) {
+                assert!(
+                    (diff - 2.0 * tau_y).abs() <= 2.0 * mu * TOL,
+                    "ε {e}: stress difference {diff} vs the cap {}",
+                    2.0 * tau_y
+                );
+                capped += 1;
+            }
+        }
+        assert!(
+            capped > 100,
+            "the sweep must cross the yield ({capped} capped)"
+        );
+    }
+}

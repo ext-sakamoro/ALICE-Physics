@@ -84,6 +84,7 @@ fn world(gravity: [f64; 2], ground: Option<f64>) -> Mpm2d {
             density: fx(RHO),
             model: Mpm2dModel::FixedCorotated,
             maxwell: None,
+            plastic: None,
         },
     )
     .expect("valid world")

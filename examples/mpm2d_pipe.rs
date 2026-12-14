@@ -104,6 +104,7 @@ fn main() {
             density: fx(rho),
             model: Mpm2dModel::NeoHookean,
             maxwell: None,
+            plastic: None,
         },
     )
     .expect("a valid world");

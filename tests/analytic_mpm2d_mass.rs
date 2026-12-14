@@ -41,6 +41,7 @@ fn world(model: Mpm2dModel, maxwell: bool) -> Mpm2d {
                 fraction: fx(0.5),
                 relaxation_time: fx(0.05),
             }),
+            plastic: None,
         },
     )
     .expect("a valid world");
