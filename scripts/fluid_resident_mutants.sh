@@ -117,5 +117,10 @@ probe A5_contact_torque_dropped "$F" "$ANGULAR" \
     '                            *l = *l - (self.positions[i] - origin).cross(dv * m);' \
     '                            *l = *l - Vec3Fix::ZERO;' \
     "angular momentum residual over its bound"
+# the torque dropped while the ledger's impulse to the bodies is inflated a trillionfold: the
+# bound is scaled from the body's state, so the inflated term must not widen it
+probe A6_torque_dropped_to_bodies_inflated "$R" "$ANGULAR" '            ctx.add_torque(i, l * inv_h)' \
+    '            { to_bodies = to_bodies * Fix128::from_int(1_000_000_000_000); } ctx.add_torque(i, Vec3Fix::ZERO)' \
+    "angular momentum residual over its bound"
 
 exit "$fail"

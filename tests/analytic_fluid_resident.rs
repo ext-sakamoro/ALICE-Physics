@@ -380,15 +380,23 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
     // gravity per fluid substep is `g d` rounded once and added to every particle
     let fluid_gravity = (g * d) * Fix128::from_int((n * cfg.substeps) as i64) * m;
     let mut worst = 0.0_f64;
-    let mut moved = 0.0_f64;
+    // the water's push on the body, measured from the body's state alone (never from the
+    // ledger's to_bodies, which a mutation may inflate): m |dv - g dt| per frame, summed
+    let mut pushed = 0.0_f64;
+    // the floor for "the water pushed the body": 1 % of the body's weight impulse over the
+    // run, m |g| frames dt (4 kg x 9.81 m/s^2 x 1 s = 39 N s at 60 frames); a body that
+    // floats is carried by the water for most of the run, about two orders above it
+    let push_floor = 0.01 * mass.to_f64() * largest(g) * frames as f64 * dt.to_f64();
     for frame in 0..frames {
+        let vb0 = world.bodies[body].velocity;
         let (pf0, pb0) = momenta(&world, n, m, body, mass);
         world.step(dt);
         assert_eq!(world.fault(), None, "frame {frame}");
         let (pf1, pb1) = momenta(&world, n, m, body, mass);
         let r = read(&world, n);
-        let [_, _, wall_impulse, to_bodies, damping, vorticity, _, _] = r.ledger;
+        let [_, _, wall_impulse, _, damping, vorticity, _, _] = r.ledger;
         let body_gravity = g * dt * mass;
+        let to_body = (world.bodies[body].velocity - vb0) * mass - body_gravity;
         let change = (pf1 - pf0) + (pb1 - pb0);
         let expected = fluid_gravity + body_gravity + wall_impulse + damping + vorticity;
         let residual = largest(change - expected);
@@ -401,29 +409,29 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
             walls as f64,
             1.0,
             4.0,
-            largest(to_bodies),
+            largest(to_body),
         );
         assert!(
             residual <= bound,
             "frame {frame}: |momentum change - terms| = {residual:e} N s over the bound {bound:e}"
         );
         worst = worst.max(residual / bound);
-        moved = moved.max(largest(to_bodies));
+        pushed += largest(to_body);
         if frame % 5 == 0 {
             let b = &world.bodies[body];
             eprintln!(
                 "frame {frame}: body y {:.4} vy {:.4}, impulse from the water {:.4} N s, residual / bound {:.2e}",
                 b.position.y.to_f64(),
                 b.velocity.y.to_f64(),
-                to_bodies.y.to_f64(),
+                to_body.y.to_f64(),
                 residual / bound
             );
         }
     }
-    eprintln!("drop ledger: worst residual / bound = {worst:e}, largest impulse to the body {moved:e} N s");
+    eprintln!("drop ledger: worst residual / bound = {worst:e}, push on the body from its state {pushed:e} N s over the floor {push_floor:e} N s");
     assert!(
-        moved > 1e-3,
-        "the water must push the body for the identity to say anything ({moved:e} N s)"
+        pushed > push_floor,
+        "the water must push the body for the identity to say anything ({pushed:e} N s, floor {push_floor:e})"
     );
     worst
 }
@@ -680,10 +688,26 @@ fn diagnostic_static_buoyancy_ratio() {
         );
     let dt = Fix128::from_ratio(1, 60);
     let (mut fy, mut mean_err, mut max_err) = (0.0, 0.0, 0.0_f64);
+    // the vertical force split by where the particle sits: below the bottom face, beside the
+    // box under the water line band, and in the water line band (within a kernel radius of
+    // the fill height) beside the box
+    let (mut below, mut side, mut rim) = (0.0, 0.0, 0.0);
+    let band = 2.0 * s;
     for frame in 0..180 {
         fluid.step(dt);
         if frame >= 120 {
             fy += fluid.body_forces()[0].y.to_f64() / 60.0;
+            for (i, f) in fluid.body_particle_forces().iter().enumerate().take(n) {
+                let y = fluid.positions[i].y.to_f64();
+                let fy_i = f.y.to_f64() / 60.0;
+                if y < bottom {
+                    below += fy_i;
+                } else if y > top - band {
+                    rim += fy_i;
+                } else {
+                    side += fy_i;
+                }
+            }
             let errs: Vec<f64> = fluid.densities[..n]
                 .iter()
                 .map(|r| r.to_f64() / RHO0 - 1.0)
@@ -700,6 +724,12 @@ fn diagnostic_static_buoyancy_ratio() {
     eprintln!(
         "STATIC spacing={s} draft={d} surface={surface:.5} force_y={fy:.4} rho0_g_vsub={expect:.4} ratio={:.5} density_err_mean={mean_err:.5} density_err_max={max_err:.5}",
         fy / expect
+    );
+    eprintln!(
+        "FACES spacing={s} draft={d} below={below:.4} side={side:.4} rim={rim:.4} sum={:.4} rho0_g_a2_draft={:.4} particles={}",
+        below + side + rim,
+        RHO0 * 9.81 * a * a * (surface - bottom),
+        fluid.body_particle_forces().len()
     );
 }
 
@@ -1163,19 +1193,34 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
     let m = cfg.particle_mass;
     let mut worst = 0.0_f64;
     let mut spin = 0.0_f64;
-    // frames where the water moves non-uniformly (its pairs change its angular momentum)
+    // frames where the water moves non-uniformly, counted from the particle states alone (never
+    // from the ledger, whose pair term a mutation may drop): the largest |v_i - v_mean| over the
+    // particles exceeds a thousandth of a spacing per frame, 1e-3 S / dt = 3e-3 m/s at S = 0.05 m
+    // and dt = 1/60 s; that is 0.3 % of the body's surface speed scale |v| + |w| h sqrt(3) (about
+    // 1 m/s here), and the water starts at rest with no gravity, so only the body's push moves it
+    let spread_floor = 1e-3 * S / dt.to_f64();
     let mut moving = 0usize;
     for frame in 0..30 {
         let (w0, b0) = angular(&world, n, m, body, mass, inertia);
         let omega0 = world.bodies[body].angular_velocity;
+        let vb0 = world.bodies[body].velocity;
         world.step(dt);
         assert_eq!(world.fault(), None, "frame {frame}");
         let (w1, b1) = angular(&world, n, m, body, mass, inertia);
         let ledger = read(&world, n).ledger;
         let (jump, pairs) = (ledger[6], ledger[7]);
         let residual = largest((w1 - w0) + (b1 - b0) - jump - pairs);
-        moving += usize::from(largest(pairs) > 1e-9);
-        let to_bodies = largest(read(&world, n).ledger[3]);
+        let velocities = read(&world, n).velocities;
+        let mean =
+            velocities.iter().fold(Vec3Fix::ZERO, |acc, u| acc + *u) / Fix128::from_int(n as i64);
+        let spread = velocities
+            .iter()
+            .map(|u| largest(*u - mean))
+            .fold(0.0_f64, f64::max);
+        moving += usize::from(spread > spread_floor);
+        // the impulse on the body from its state (no gravity here), never the ledger's to_bodies,
+        // so a mutation that inflates that term cannot widen this bound
+        let to_bodies = largest((world.bodies[body].velocity - vb0) * mass);
         let r_max = read(&world, n)
             .positions
             .iter()
@@ -1211,6 +1256,11 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
         worst = worst.max(residual / bound);
     }
     eprintln!("angular: worst residual / bound {worst:e}, largest spin change {spin:e} N m s, frames with the water moving {moving} of 30");
+    // the residual first: a mutation that also breaks a precondition must still die on the identity
+    assert!(
+        worst <= 1.0,
+        "angular momentum residual over its bound: {worst:e} of the bound"
+    );
     assert!(
         moving >= 10,
         "the scene must move the water non-uniformly ({moving} frames)"
@@ -1218,10 +1268,6 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
     assert!(
         spin > 1e-4,
         "the water must turn the body for the identity to say anything ({spin:e})"
-    );
-    assert!(
-        worst <= 1.0,
-        "angular momentum residual over its bound: {worst:e} of the bound"
     );
 }
 
