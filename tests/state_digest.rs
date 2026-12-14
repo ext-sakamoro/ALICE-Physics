@@ -250,7 +250,8 @@ fn hex(b: &[u8]) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const GOLDEN_STATE_DIGEST: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (2c9f8bdf… → 922830e5…)
-    "922830e570fed46b6d96ef6c036165cf0e34503a24ed912f516d90b5e38e7355";
+    // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (922830e5… → f0c25464…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+    "f0c25464b3cc772f8841326dc1b643b4e32c2a8e1cb6d8f99914e88d4ef0f15e";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
@@ -271,7 +272,8 @@ const GOLDEN_LAW_ID: &str = "fd30df55123272614883f6a020bac55beabf7003d883b44c6cd
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (90b86703… → 707a4493…)
-    "707a449335ba6fadd91507131d4603dfc92150ee8db3d4cbd10ec05a2ea62d76";
+    // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (707a4493… → a20549ee…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+    "a20549ee9de69ab2f3f71c6137bd8f3776b17048ea12d0d0211f0b46be8d1b34";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

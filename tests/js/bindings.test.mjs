@@ -352,7 +352,8 @@ test("the jointed scene's digest and law id are the golden the native platforms 
   for (let i = 0; i < 120; i++) w.step(DT);
   const hex = (b) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
-  assert.equal(hex(w.stateDigest()), "922830e570fed46b6d96ef6c036165cf0e34503a24ed912f516d90b5e38e7355");
+  // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved; the same value as GOLDEN_STATE_DIGEST in tests/state_digest.rs; the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+  assert.equal(hex(w.stateDigest()), "f0c25464b3cc772f8841326dc1b643b4e32c2a8e1cb6d8f99914e88d4ef0f15e");
   // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…)
   assert.equal(hex(w.lawId()), "fd30df55123272614883f6a020bac55beabf7003d883b44c6cd3f6a657d6fcd8");
 });
