@@ -378,35 +378,25 @@ impl BodyCollider {
         }
     }
 
-    /// The deepest contact of this collider, for a body at `position` turned by
-    /// `rotation`, with an SDF, or `None` when no piece reaches into it. The normal
-    /// pushes the collider out of the field; `depth` is how far.
+    /// The deepest contact of this collider, for a body at `position` turned
+    /// by `rotation`, with an SDF, or `None` when no piece reaches into it;
+    /// a piece short of the field by less than `margin` (world units) is
+    /// reported as a contact with a gap (negative `depth`, a speculative
+    /// contact). The normal pushes the collider out of the field; `depth` is
+    /// how far.
     ///
-    /// A sphere, an ellipsoid with equal radii and a capsule child use their own
-    /// sphere / capsule tests, a box its corners and centre, a hull its vertices,
-    /// and any other convex shape its support point against the field's normal
-    /// ([`convex_sdf_contact`]). Against a flat field every one of these is exact;
-    /// against a curved one a face or an edge can reach deeper than the points
-    /// sampled.
-    // LIMITATION(COV-RIGID-068): against a curved one a face or an edge can reach deeper than the points sampled.
-    pub(crate) fn sdf_contact(
-        &self,
-        position: Vec3Fix,
-        rotation: QuatFix,
-        sdf: &SdfCollider,
-        token: &CheckedReach,
-    ) -> Result<Option<Contact>, WalledFieldRefusal> {
-        self.sdf_contact_within(position, rotation, sdf, 0.0, token)
-    }
-
-    /// [`Self::sdf_contact`] that also reports a piece short of the field by
-    /// less than `margin` (world units) as a contact with a gap (negative
-    /// `depth`, a speculative contact). `margin = 0` is `sdf_contact` itself.
+    /// A sphere, an ellipsoid with equal radii and a capsule child use their
+    /// own sphere / capsule tests, a box its corners and centre, a hull its
+    /// vertices, and any other convex shape its support point against the
+    /// field's normal ([`convex_sdf_contact`]). Against a flat field every
+    /// one of these is exact; against a curved one a face or an edge can
+    /// reach deeper than the points sampled.
     ///
     /// `token` is made for `sdf` ([`crate::sdf_collider::checked_reach_of`])
     /// with a reach of [`Self::sdf_shape_reach`] plus `margin`; each piece
     /// reads the walls and clearance again with its own radius plus `margin`
     /// and the first refusal is returned.
+    // LIMITATION(COV-RIGID-068): against a curved one a face or an edge can reach deeper than the points sampled.
     pub(crate) fn sdf_contact_within(
         &self,
         position: Vec3Fix,
@@ -1507,7 +1497,8 @@ mod tests {
         fn test_contact(&self, p: Vec3Fix, q: QuatFix, sdf: &SdfCollider) -> Option<Contact> {
             let token = crate::sdf_collider::checked_reach_of(sdf, self.sdf_shape_reach().to_f32())
                 .expect("the test field is read within its clearance");
-            self.sdf_contact(p, q, sdf, &token).expect("checked")
+            self.sdf_contact_within(p, q, sdf, 0.0, &token)
+                .expect("checked")
         }
         fn test_manifold(
             &self,

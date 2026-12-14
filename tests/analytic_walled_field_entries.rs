@@ -1271,3 +1271,96 @@ fn a_scenario_frame_with_no_vehicle_still_refuses_a_walled_road() {
     );
     assert_eq!(sc.frame, 1);
 }
+
+/// The floor `y = 0` with walls `1/2` from it, whose clearance drops to 0
+/// once its distance has been read `after` times: a field that changes
+/// while a landing step reads it.
+struct Lowering {
+    reads: AtomicU32,
+    after: u32,
+    clearance: AtomicU32,
+}
+
+impl Lowering {
+    fn new(after: u32) -> Self {
+        Self {
+            reads: AtomicU32::new(0),
+            after,
+            clearance: AtomicU32::new(0.5_f32.to_bits()),
+        }
+    }
+}
+
+impl SdfField for Lowering {
+    fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+        if self.reads.fetch_add(1, Ordering::SeqCst) + 1 >= self.after {
+            self.clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        }
+        y
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        (0.0, 1.0, 0.0)
+    }
+    fn wall_clearance(&self) -> f32 {
+        f32::from_bits(self.clearance.load(Ordering::SeqCst))
+    }
+}
+
+/// A landing step whose field lowers its clearance to 0 between two of its
+/// reads (the check at the start of the step passed): the read after the
+/// change is refused (`NoClearance` at the target's index), and the system
+/// and the rng are as they were before the call, bit for bit (every read
+/// happened on the step's working copy; the copy is dropped). Both the
+/// landing step and the run-off step. oracle: the contract "refused before
+/// it moved anything" of `LandingRefusal`, read on `state_digest`, which
+/// covers every particle, emitter, surface record and the rng.
+#[test]
+fn a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was() {
+    let dt = Fix128::from_ratio(1, 60);
+    let travel = Fix128::from_ratio(1, 10);
+    let refused = LandingRefusal {
+        target: 0,
+        refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
+    };
+    let run_off = RunOff {
+        drag: Fix128::ONE,
+        drip_cos: Fix128::ZERO,
+    };
+    for landing in [true, false] {
+        let mut ps = emitting();
+        let mut rng = DeterministicRng::new(3);
+        let still = Lowering::new(u32::MAX);
+        for _ in 0..4 {
+            let targets = [LandingTarget::Field(&still)];
+            if landing {
+                ps.step_with_landing(dt, &mut rng, &targets, travel, 0)
+                    .expect("the clearance is 1/2");
+            } else {
+                ps.step_with_run_off(dt, &mut rng, &targets, travel, run_off)
+                    .expect("the clearance is 1/2");
+            }
+        }
+        assert!(ps.alive_count() >= 2, "particles in flight");
+        // lowered at its first distance read; the next read is refused
+        let lowering = Lowering::new(1);
+        let targets = [LandingTarget::Field(&lowering)];
+        let before = ps.state_digest(&rng);
+        let got = if landing {
+            ps.step_with_landing(dt, &mut rng, &targets, travel, 0)
+                .map(|_| ())
+        } else {
+            ps.step_with_run_off(dt, &mut rng, &targets, travel, run_off)
+                .map(|_| ())
+        };
+        assert_eq!(got, Err(refused), "landing {landing}");
+        assert!(
+            lowering.reads.load(Ordering::SeqCst) >= 1,
+            "the field was read before the change"
+        );
+        assert_eq!(
+            ps.state_digest(&rng),
+            before,
+            "landing {landing}: nothing moved, the rng did not advance"
+        );
+    }
+}

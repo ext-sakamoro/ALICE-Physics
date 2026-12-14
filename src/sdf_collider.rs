@@ -1623,6 +1623,88 @@ mod tests {
         ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0))
     }
 
+    /// The floor `y = 0` with walls `clearance` (f32 bits, shared) from it.
+    struct Walled(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+    impl SdfField for Walled {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            f32::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+
+    /// A token checked with clearance 1/2, the clearance then lowered to
+    /// 1/8: each read checks the walls and clearance again, so the old token
+    /// is refused at the read with the clearance as it is now, for the point
+    /// (reach 0 is still within 1/8), the sphere, the capsule and the points
+    /// alike. oracle: `reach_refusal`'s rule on the field as it answers at
+    /// the read.
+    #[test]
+    fn a_token_is_refused_when_the_clearance_was_lowered_after_its_check() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let clearance = std::sync::Arc::new(AtomicU32::new(0.5_f32.to_bits()));
+        let sdf = SdfCollider::new_static(
+            Box::new(Walled(std::sync::Arc::clone(&clearance))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a positive clearance");
+        let radius = Fix128::from_ratio(1, 4);
+        let at = Vec3Fix::from_f32(0.0, 0.1, 0.0);
+        let token = checked_reach_of(&sdf, 0.25).expect("1/4 within 1/2");
+        let frame = sdf.frame();
+        let sphere = || collide_sphere_checked(at, radius, &*sdf.field, &frame, 0.0, &token);
+        assert!(matches!(sphere(), Ok(Some(_))), "{:?}", sphere());
+        clearance.store(0.125_f32.to_bits(), Ordering::SeqCst);
+        let over = Err(WalledFieldRefusal::ReachOverClearance {
+            reach: 0.25,
+            clearance: 0.125,
+        });
+        assert_eq!(sphere(), over, "the sphere read with the old token");
+        assert_eq!(
+            collide_capsule_checked(at, at, radius, &sdf, 0.0, &token),
+            over,
+            "the capsule"
+        );
+        assert_eq!(
+            collide_points_checked(&[at], &sdf, 0.25, &token),
+            over,
+            "points with a margin of 1/4"
+        );
+        assert!(
+            matches!(
+                collide_point_checked(at, &*sdf.field, &frame, 0.0, &token),
+                Ok(_)
+            ),
+            "a point (reach 0) is still within 1/8"
+        );
+        clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        assert_eq!(
+            collide_point_checked(at, &*sdf.field, &frame, 0.0, &token),
+            Err(WalledFieldRefusal::NoClearance { clearance: 0.0 }),
+            "the point once the clearance is 0"
+        );
+    }
+
+    /// A token made for one collider and read on another is a bug of the
+    /// crate: the read panics (the ids differ).
+    #[test]
+    #[should_panic(expected = "read on collider")]
+    fn a_token_read_on_another_collider_panics() {
+        let a = SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("no walls");
+        let b = SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("no walls");
+        assert_ne!(a.id, b.id, "two colliders have two ids");
+        let token = checked_reach_of(&a, 0.0).expect("no walls");
+        let _ = collide_points_checked(&[Vec3Fix::ZERO], &b, 0.0, &token);
+    }
+
     #[test]
     fn test_point_outside_sphere() {
         let sdf =
