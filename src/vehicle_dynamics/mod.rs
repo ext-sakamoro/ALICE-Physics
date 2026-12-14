@@ -514,7 +514,7 @@ fn tyre_lateral_slope(
     grip: crate::anisotropic_friction::AnisotropicFriction,
 ) -> Fix128 {
     let c = match model {
-        TireModel::Brush(b) => b.cornering_stiffness,
+        TireModel::Brush(b) => b.cornering_stiffness(),
         TireModel::MagicFormula(m) => m.b_y() * m.c_y() * grip.transverse_static * load,
     };
     if c > Fix128::ZERO {
@@ -1691,10 +1691,10 @@ mod tests {
         DynamicVehicleConfig {
             base,
             wheel_inertia: fx(12, 10),
-            tire: TireModel::Brush(BrushTire {
-                longitudinal_stiffness: Fix128::from_int(80_000),
-                cornering_stiffness: Fix128::from_int(60_000),
-            }),
+            tire: TireModel::Brush(
+                BrushTire::try_new(Fix128::from_int(80_000), Fix128::from_int(60_000))
+                    .expect("positive stiffnesses"),
+            ),
             tyre_pressure_kpa: Fix128::from_int(220),
             brakes: BrakeSystem {
                 max_torque_front: Fix128::from_int(2500),

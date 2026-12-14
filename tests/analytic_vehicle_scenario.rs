@@ -90,10 +90,9 @@ fn config() -> DynamicVehicleConfig {
         w.has_brake = true;
     }
     c.wheel_inertia = Fix128::ONE;
-    c.tire = TireModel::Brush(BrushTire {
-        longitudinal_stiffness: fx(80000.0),
-        cornering_stiffness: fx(60000.0),
-    });
+    c.tire = TireModel::Brush(
+        BrushTire::try_new(fx(80000.0), fx(60000.0)).expect("positive stiffnesses"),
+    );
     c.tyre_pressure_kpa = fx(220.0);
     c.brakes = BrakeSystem {
         max_torque_front: fx(2500.0),
