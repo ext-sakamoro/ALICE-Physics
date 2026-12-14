@@ -100,7 +100,12 @@ impl Fix128 {
         Self { hi, lo }
     }
 
-    /// Create from f64 (for initialization only, not deterministic!)
+    /// Create from f64 (for initialization and bridges): toward zero onto the 2^-64 grid, saturating
+    /// outside ±2^63, NaN to 0 (below).
+    /// It uses only Rust's defined casts and the basic IEEE 754 operations, which are correctly
+    /// rounded, so it gives the same bits on every target (native and wasm; Rust never fuses them
+    /// into an FMA). It is lossy, not platform-dependent: what differs between targets is a value
+    /// computed from it with a platform math library call (`sin`, `exp`, `powf`, ...).
     ///
     /// This conversion cannot fail. A value outside the range saturates: from 2^63 up (and `+inf`)
     /// gives the highest value, 2^63 - 2^-64, and below -2^63 (and `-inf`) gives the lowest, -2^63.
@@ -135,19 +140,32 @@ impl Fix128 {
         }
     }
 
-    /// Convert to f64 (for debugging only, not deterministic!)
+    /// Convert to f64 (for reading out and bridges): the integer part (the floor, also for negatives)
+    /// plus the fraction part in [0, 1), each rounded to f64, then their sum rounded (two roundings).
+    /// It uses only Rust's defined casts and the basic IEEE 754 operations, which are correctly
+    /// rounded, so it gives the same bits on every target (native and wasm; Rust never fuses them
+    /// into an FMA). It is lossy, not platform-dependent: what differs between targets is a value
+    /// computed from it with a platform math library call (`sin`, `exp`, `powf`, ...).
     #[must_use]
     pub fn to_f64(self) -> f64 {
         self.hi as f64 + (self.lo as f64 / (1u128 << 64) as f64)
     }
 
-    /// Create from f32 (for SDF bridge, not deterministic!)
+    /// Create from f32 (for the SDF bridge), as [`Self::from_f64`] of the exactly widened value.
+    /// It uses only Rust's defined casts and the basic IEEE 754 operations, which are correctly
+    /// rounded, so it gives the same bits on every target (native and wasm; Rust never fuses them
+    /// into an FMA). It is lossy, not platform-dependent: what differs between targets is a value
+    /// computed from it with a platform math library call (`sin`, `exp`, `powf`, ...).
     #[must_use]
     pub fn from_f32(f: f32) -> Self {
         Self::from_f64(f as f64)
     }
 
-    /// Convert to f32 (for SDF bridge, not deterministic!)
+    /// Convert to f32 (for the SDF bridge): [`Self::to_f64`], then rounded to f32.
+    /// It uses only Rust's defined casts and the basic IEEE 754 operations, which are correctly
+    /// rounded, so it gives the same bits on every target (native and wasm; Rust never fuses them
+    /// into an FMA). It is lossy, not platform-dependent: what differs between targets is a value
+    /// computed from it with a platform math library call (`sin`, `exp`, `powf`, ...).
     #[must_use]
     pub fn to_f32(self) -> f32 {
         self.to_f64() as f32
@@ -1216,8 +1234,8 @@ impl Vec3Fix {
         }
     }
 
-    /// Create from f32 components (for SDF bridge)
-    /// Create from f32 components (for SDF bridge, not deterministic!)
+    /// Create from f32 components (for the SDF bridge), as [`Fix128::from_f32`]: the same bits on
+    /// every target.
     #[inline]
     #[must_use]
     pub fn from_f32(x: f32, y: f32, z: f32) -> Self {
