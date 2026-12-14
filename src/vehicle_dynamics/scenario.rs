@@ -5,64 +5,68 @@
 //! # MODEL — following metrics, stopping-distance meter and the runner
 //!
 //! - **方程式 (equations)**: `TTC = max(gap, 0) / (v_rear − v_front)` for
-//!   `v_rear > v_front` (time_to_collision, l. 140-144); headway
-//!   `max(gap, 0) / v_rear` for `v_rear > 0` (time_headway, l. 153-156); with
+//!   `v_rear > v_front` (time_to_collision, l. 144-148); headway
+//!   `max(gap, 0) / v_rear` for `v_rear > 0` (time_headway, l. 157-160); with
 //!   `gap = (p_front − p_rear)·dir − extent` and speeds `v·dir` along the unit
-//!   `dir` (longitudinal_state, l. 173-174). The meter adds per frame
-//!   `|Δp − up (Δp·up)|` of the chassis origin (sample, l. 260-261; horizontal,
-//!   l. 188-189) and latches when the horizontal velocity `v_h` has
+//!   `dir` (longitudinal_state, l. 177-178). The meter adds per frame
+//!   `|Δp − up (Δp·up)|` of the chassis origin (sample, l. 264-265; horizontal,
+//!   l. 192-193) and latches when the horizontal velocity `v_h` has
 //!   `v_h·dir(v_h,prev) ≤ rest_speed`, or `|v_h| ≤ rest_speed` if the previous
-//!   `v_h` is zero (sample, l. 263-271). A frame sets every input (step,
-//!   l. 380-381), runs `DynamicVehicle::update` per vehicle in index order at
-//!   environment time `time`, then `PhysicsWorld::step(dt)` once, `time += dt`,
-//!   `frame += 1` (advance, l. 491-498); a road that refuses ([`RoadSurface::refusal`]) stops the frame before any input or vehicle is written (check_refusals, l. 469-476). A recording holds `dt`, `time`, `frame`,
+//!   `v_h` is zero (sample, l. 267-275). A frame probes every vehicle's ground
+//!   in index order before anything is written (advance, l. 495-503), then
+//!   sets every input and runs the writing half of `DynamicVehicle::update`
+//!   per vehicle in index order at environment time `time` (l. 504-516), then
+//!   `PhysicsWorld::step(dt)` once, `time += dt`, `frame += 1` (l. 517-519); a
+//!   road that refuses ([`RoadSurface::refusal`], check_refusals, l. 476-482)
+//!   or a probe that refuses stops the frame before any input or vehicle is
+//!   written. A recording holds `dt`, `time`, `frame`,
 //!   the world blob and each vehicle's body index, engine speed, gear, input and
-//!   wheels at the start (start_recording, l. 509-529), then each frame's inputs
-//!   (advance, l. 499-503).
+//!   wheels at the start (start_recording, l. 530-550), then each frame's inputs
+//!   (advance, l. 520-524).
 //! - **単位 (units)**: `gap` m, speeds m/s, `TTC` / headway s, all `Fix128`
-//!   (time_to_collision, l. 139; time_headway, l. 152); distance m, `rest_speed`
-//!   m/s (StoppingDistanceMeter, l. 228-231); `dt`, `time` s (Scenario,
-//!   l. 331-333); engine speed rpm (VehicleSnapshot, l. 520); bytes hold each
-//!   `Fix128` as little-endian `hi: i64`, `lo: u64` (put_fix, l. 824-827).
+//!   (time_to_collision, l. 143; time_headway, l. 156); distance m, `rest_speed`
+//!   m/s (StoppingDistanceMeter, l. 232-235); `dt`, `time` s (Scenario,
+//!   l. 335-337); engine speed rpm (VehicleSnapshot, l. 579); bytes hold each
+//!   `Fix128` as little-endian `hi: i64`, `lo: u64` (put_fix, l. 896-899).
 //! - **保存則 (conservation)**: none of its own: the metrics are functions of
-//!   their arguments (time_to_collision, l. 139-145), the meter only reads the
-//!   chassis (sample, l. 255-275), the runner orders calls (advance, l. 480-505).
+//!   their arguments (time_to_collision, l. 143-149), the meter only reads the
+//!   chassis (sample, l. 259-279), the runner orders calls (advance, l. 490-526).
 //!   Each `update` gets its own chassis body alone, so vehicles meet only in
-//!   `PhysicsWorld::step`, whose balance is the world's (advance, l. 491-496).
+//!   `PhysicsWorld::step`, whose balance is the world's (advance, l. 517).
 //! - **適用範囲 (range)**: `TTC` is `None` for `v_rear ≤ v_front`
-//!   (time_to_collision, l. 140-143), headway for `v_rear ≤ 0` (time_headway,
-//!   l. 153-155); the divisor is then non-zero, and `checked_div` returns
+//!   (time_to_collision, l. 144-147), headway for `v_rear ≤ 0` (time_headway,
+//!   l. 157-159); the divisor is then non-zero, and `checked_div` returns
 //!   `None` for a quotient outside the `Fix128` range (no collision within
-//!   ~9.2e18 s; time_to_collision, l. 144; time_headway, l. 156;
+//!   ~9.2e18 s; time_to_collision, l. 148; time_headway, l. 160;
 //!   `tests/analytic_coordinate_range.rs::checked_div_refuses_a_quotient_outside_the_range`). An overlapping,
-//!   closing pair gives `TTC = 0` (time_to_collision, l. 144). A negative
-//!   `rest_speed` reads 0 (new, l. 244); a positive one latches on the first
-//!   frame the forward speed is at or below it (sample, l. 270-271). `dt ≤ 0`
-//!   is a no-op, nothing recorded (step, l. 377-379; step_with, l. 394-396;
-//!   run_tracks, l. 415-417). Vehicles past the end of `inputs`, missing and
-//!   short tracks get `DriverInput::default()` (step, l. 381; run_tracks,
-//!   l. 420-424). `restore` rejects, before writing anything, a differing
-//!   vehicle count (restore, l. 642-647), chassis body index (l. 649-655) or
-//!   wheel count (l. 656-663), and a world blob `PhysicsWorld::deserialize_state`
-//!   refuses (restore, l. 666-668): that function checks the blob's magic,
+//!   closing pair gives `TTC = 0` (time_to_collision, l. 148). A negative
+//!   `rest_speed` reads 0 (new, l. 248); a positive one latches on the first
+//!   frame the forward speed is at or below it (sample, l. 274-275). `dt ≤ 0`
+//!   is a no-op, nothing recorded (step, l. 393-395; step_with, l. 422-424;
+//!   run_tracks, l. 452-454). Vehicles past the end of `inputs`, missing and
+//!   short tracks get `DriverInput::default()` (step, l. 399; run_tracks,
+//!   l. 460-464). `restore` rejects, before writing anything, a differing
+//!   vehicle count (restore, l. 710-715), chassis body index (l. 717-723) or
+//!   wheel count (l. 724-731), and a world blob `PhysicsWorld::deserialize_state`
+//!   refuses (restore, l. 734-736): that function checks the blob's magic,
 //!   version and reserved bytes, its body count against the world's, its length
 //!   from that count, its population fingerprint, the orbit, soft-body, cloth,
 //!   step-memory and sleep sections, and refuses a byte after them, all before
-//!   writing a body (deserialize_state, src/solver.rs l. 10215-10300). `from_bytes` errors on
+//!   writing a body (deserialize_state, src/solver.rs l. 10219-10304). `from_bytes` errors on
 //!   another magic or version, a short input, a count that does not fit
-//!   `usize`, a flag byte not 0 / 1 and trailing bytes (from_bytes, l. 757-807;
-//!   Reader::take, l. 884-887; Reader::flag, l. 911-917).
+//!   `usize`, a flag byte not 0 / 1 and trailing bytes (from_bytes, l. 827-890;
+//!   Reader::take, l. 956-959; Reader::flag, l. 983-989).
 //! - **近似 (approximations)**: `TTC` and headway divide a gap by a speed:
-//!   constant speeds, no acceleration term (time_to_collision, l. 140-144;
-//!   time_headway, l. 153-156). The gap is between body origins less a given
+//!   constant speeds, no acceleration term (time_to_collision, l. 144-148;
+//!   time_headway, l. 157-160). The gap is between body origins less a given
 //!   `extent`, not between hulls, and only components along `dir` count
-//!   (longitudinal_state, l. 173-174). The meter follows the chassis origin, so
-//!   horizontal motion of the body from pitch is travel (sample, l. 260-262);
+//!   (longitudinal_state, l. 177-178). The meter follows the chassis origin, so
+//!   horizontal motion of the body from pitch is travel (sample, l. 264-266);
 //!   the stop is judged against the previous frame's velocity direction, not a
-//!   fixed heading (sample, l. 263-268). The recording stores no configuration,
+//!   fixed heading (sample, l. 267-272). The recording stores no configuration,
 //!   road, condition or wind; `restore` writes only the world blob, wheel
 //!   states, engine speed, gear, input, `dt`, `time`, `frame`, so the caller
-//!   must rebuild the scenario identically (start_recording, l. 509-529; restore, l. 669-677).
+//!   must rebuild the scenario identically (start_recording, l. 530-550; restore, l. 737-745).
 //! - **検証 (validation)**: `tests/analytic_vehicle_scenario.rs`
 //!   `::ttc_and_headway_closed_form_on_values`, `::ttc_on_the_runner_matches_closed_form`,
 //!   `::stopping_distance_meter_matches_locked_closed_form` (s = v0² / (2 μ_k g)),
@@ -390,10 +394,11 @@ impl<R: RoadSurface> Scenario<R> {
             return Ok(());
         }
         self.check_refusals()?;
-        for (i, v) in self.vehicles.iter_mut().enumerate() {
-            v.vehicle.input = inputs.get(i).copied().unwrap_or_default();
-        }
-        self.advance()
+        self.advance(|sc| {
+            (0..sc.vehicles.len())
+                .map(|i| inputs.get(i).copied().unwrap_or_default())
+                .collect()
+        })
     }
 
     /// `frames` frames whose inputs come from `control(frame, i, vehicle,
@@ -419,15 +424,14 @@ impl<R: RoadSurface> Scenario<R> {
         }
         for _ in 0..frames {
             self.check_refusals()?;
-            let frame = self.frame;
-            let mut inputs = Vec::with_capacity(self.vehicles.len());
-            for (i, v) in self.vehicles.iter().enumerate() {
-                inputs.push(control(frame, i, &v.vehicle, &self.world.bodies[v.body]));
-            }
-            for (v, inp) in self.vehicles.iter_mut().zip(inputs) {
-                v.vehicle.input = inp;
-            }
-            self.advance()?;
+            self.advance(|sc| {
+                let frame = sc.frame;
+                sc.vehicles
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| control(frame, i, &v.vehicle, &sc.world.bodies[v.body]))
+                    .collect()
+            })?;
         }
         Ok(())
     }
@@ -450,14 +454,17 @@ impl<R: RoadSurface> Scenario<R> {
         }
         for k in 0..frames {
             self.check_refusals()?;
-            for (i, v) in self.vehicles.iter_mut().enumerate() {
-                v.vehicle.input = tracks
-                    .get(i)
-                    .and_then(|t| t.get(k))
-                    .copied()
-                    .unwrap_or_default();
-            }
-            self.advance()?;
+            self.advance(|sc| {
+                (0..sc.vehicles.len())
+                    .map(|i| {
+                        tracks
+                            .get(i)
+                            .and_then(|t| t.get(k))
+                            .copied()
+                            .unwrap_or_default()
+                    })
+                    .collect()
+            })?;
         }
         Ok(())
     }
@@ -474,24 +481,38 @@ impl<R: RoadSurface> Scenario<R> {
         }
     }
 
-    /// Update every vehicle with its current input, step the world, record.
-    /// `frame`, `time` and the recording move only when the step ran
-    /// normally.
-    fn advance(&mut self) -> Result<(), crate::world_participant::StepError> {
+    /// Probe every vehicle's ground, then take the frame's inputs from
+    /// `inputs` (one per vehicle, decided from the state at the start of the
+    /// frame), update every vehicle, step the world, record. A refused probe
+    /// returns before any input is set or any vehicle written, and before
+    /// `inputs` is called. `frame`, `time` and the recording move only when
+    /// the step ran normally.
+    fn advance<F>(&mut self, inputs: F) -> Result<(), crate::world_participant::StepError>
+    where
+        F: FnOnce(&Self) -> Vec<DriverInput>,
+    {
+        let walled = |refusal| crate::world_participant::StepError::WalledRoad { refusal };
+        let mut grounds = Vec::with_capacity(self.vehicles.len());
+        for v in &self.vehicles {
+            let chassis = &self.world.bodies[v.body];
+            grounds.push(
+                v.vehicle
+                    .probe_ground(chassis, &self.road, self.dt)
+                    .map_err(walled)?,
+            );
+        }
+        let inputs = inputs(self);
         let env = Environment {
             condition: &self.condition,
             wind: self.wind.as_ref(),
             time: self.time,
         };
-        // the road is read before any vehicle is written (every vehicle's
-        // update would refuse the same way; the first one must not run alone)
-        if let Some(refusal) = self.road.refusal() {
-            return Err(crate::world_participant::StepError::WalledRoad { refusal });
-        }
-        for v in &mut self.vehicles {
-            v.vehicle
-                .update(&mut self.world.bodies[v.body], &self.road, &env, self.dt)
-                .map_err(|refusal| crate::world_participant::StepError::WalledRoad { refusal })?;
+        for ((v, ground), input) in self.vehicles.iter_mut().zip(grounds).zip(inputs) {
+            v.vehicle.input = input;
+            if let Some(ground) = ground {
+                v.vehicle
+                    .apply_ground(&mut self.world.bodies[v.body], ground, &env, self.dt);
+            }
         }
         self.world.step(self.dt)?;
         self.time = self.time + self.dt;
