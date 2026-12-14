@@ -7,7 +7,7 @@
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every mutation is KILLED and 13 lines were printed. Run
+# and exits 0 only when every mutation is KILLED and 14 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/step_entries_mutants.sh
@@ -44,13 +44,18 @@ probe S2_nbody_skips_check src/nbody.rs an_n_body_step_refused_before_its_half_k
     'world.check_step_refusal(dt)?;' ''
 probe S3_frame_skips_check src/netcode.rs a_frame_refused_before_its_inputs_writes_nothing_and_keeps_the_frame \
     "$CHECK" ''
+# the scenario entries read the world's check (and the road's) through
+# check_refusals(): one mutant per call site, one inside it
 probe S4_scenario_step_skips_check "$S" scenario_frames_refused_before_the_update_write_nothing \
-    $'            return Ok(());\n        }\n        '"$CHECK"$'\n        for (i, v)' \
-    $'            return Ok(());\n        }\n        for (i, v)'
+    $'            return Ok(());\n        }\n        self.check_refusals()?;\n        self.advance(' \
+    $'            return Ok(());\n        }\n        self.advance('
 probe S5_step_with_skips_check "$S" scenario_frames_refused_before_the_update_write_nothing \
-    $'for _ in 0..frames {\n            '"$CHECK" 'for _ in 0..frames {'
+    $'for _ in 0..frames {\n            self.check_refusals()?;' 'for _ in 0..frames {'
 probe S6_run_tracks_skips_check "$S" scenario_frames_refused_before_the_update_write_nothing \
-    $'for k in 0..frames {\n            '"$CHECK" 'for k in 0..frames {'
+    $'for k in 0..frames {\n            self.check_refusals()?;' 'for k in 0..frames {'
+probe S7_refusals_skip_world_check "$S" scenario_frames_refused_before_the_update_write_nothing \
+    $'    fn check_refusals(&self) -> Result<(), crate::world_participant::StepError> {\n        '"$CHECK" \
+    $'    fn check_refusals(&self) -> Result<(), crate::world_participant::StepError> {'
 
 # each entry drops the step's result
 probe D1_replay_drops_result src/input_log.rs a_replay_whose_step_faults_reports_the_write_and_stops \
@@ -75,8 +80,8 @@ probe O2_frame_before_step_applicator src/netcode.rs \
     $'        self.world.step(self.dt)?;\n        self.frame += 1;' \
     $'        self.frame += 1;\n        self.world.step(self.dt)?;'
 
-if [ "$count" != 13 ]; then
-    echo "MUT-COUNT|$count of 13"
+if [ "$count" != 14 ]; then
+    echo "MUT-COUNT|$count of 14"
     fail=1
 fi
 exit "$fail"
