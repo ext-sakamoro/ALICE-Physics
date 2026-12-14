@@ -56,7 +56,7 @@ this file or listed twice, or when a linked example or test does not exist.
 
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
-| `solver` | `PhysicsWorld`, `RigidBody`, XPBD solver (default) or temporal Gauss-Seidel backend, constraint batching, rollback state |  | [`basic_physics`](../examples/basic_physics.rs) | world API (step 77 of 246 items) |
+| `solver` | `PhysicsWorld`, `RigidBody`, XPBD solver (default) or temporal Gauss-Seidel backend, constraint batching, rollback state |  | [`basic_physics`](../examples/basic_physics.rs) | world API (step 77 of 247 items) |
 | `shape` | solid shapes with mass properties, and bodies built from them |  | [`shaped_bodies`](../examples/shaped_bodies.rs) | world API (step 4 of 11 items) |
 | `static_collider` | immovable planes, height fields and triangle meshes for a `PhysicsWorld` |  | [`static_colliders`](../examples/static_colliders.rs) | step |
 | `mass_properties` | mass, centre of mass and inertia tensors for primitive shapes and convex hulls |  |  | world API |
@@ -130,6 +130,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `fluid` | position-based fluids (PBF) |  | [`fluid_block_column`](../examples/fluid_block_column.rs) | standalone |
 | `fluid_boundary_map` | density maps of static SDF solids for PBF, and the split of the solids' push between two solids | std | [`fluid_sdf_body_frame_cost`](../examples/fluid_sdf_body_frame_cost.rs) | standalone |
 | `fluid_netcode` | fluid state for netcode with delta compression | std | [`fluid_netcode_roundtrip`](../examples/fluid_netcode_roundtrip.rs) | standalone |
+| `fluid_participant` | PBF water as a world participant, coupled two ways to rigid bodies | std | [`fluid_resident_floating_box`](../examples/fluid_resident_floating_box.rs) | standalone |
 | `deformable` | FEM-XPBD tetrahedral deformable bodies |  | [`deformable_cube_impact`](../examples/deformable_cube_impact.rs) | standalone |
 | `soft_body_cut` | cutting deformables and cloth along a plane |  | [`soft_body_cutting`](../examples/soft_body_cutting.rs) | standalone |
 | `particle` | particle emitters with lifetime and force fields |  | [`particle_emitter_forces`](../examples/particle_emitter_forces.rs) | standalone |
