@@ -401,6 +401,7 @@ pub unsafe extern "C" fn alice_physics_world_fault(world: *const PhysicsWorld) -
             Some(WorldFault::ForceOutOfRange { .. }) => 3,
             Some(WorldFault::FieldOutOfRange { .. }) => 4,
             Some(WorldFault::Panicked) => 5,
+            Some(WorldFault::WalledReach { .. }) => 6,
         },
         None => u8::MAX,
     })

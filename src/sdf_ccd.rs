@@ -248,14 +248,13 @@ pub fn ray_march_sdf(
     sdf: &SdfCollider,
     config: &SdfCcdConfig,
 ) -> Result<Option<TOI>, WalledFieldRefusal> {
-    if let Some(refusal) = crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0) {
-        return Err(refusal);
-    }
-    ray_march_checked(origin, direction, max_distance, sdf, config)
+    let token = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
+    ray_march_checked(origin, direction, max_distance, sdf, config, &token)
 }
 
-/// [`ray_march_sdf`] after its check (the world's ray caster checks every
-/// SDF collider before it casts, [`crate::shape_raycast::WorldRayCaster::refuse_unmarchable`]).
+/// [`ray_march_sdf`] with a [`crate::sdf_collider::CheckedReach`] made for
+/// `sdf`: the walls and clearance are read again (reach 0) and refused as
+/// [`crate::sdf_collider::reach_refusal`] refuses them before the march.
 #[cfg(feature = "std")]
 pub(crate) fn ray_march_checked(
     origin: Vec3Fix,
@@ -263,7 +262,9 @@ pub(crate) fn ray_march_checked(
     max_distance: Fix128,
     sdf: &SdfCollider,
     config: &SdfCcdConfig,
+    token: &crate::sdf_collider::CheckedReach,
 ) -> Result<Option<TOI>, WalledFieldRefusal> {
+    token.read_collider(sdf, 0.0)?;
     let len_sq = direction.length_squared();
     if len_sq.is_zero() {
         return Ok(None);
@@ -282,10 +283,6 @@ pub(crate) fn ray_march_checked(
     let mut t = Fix128::ZERO;
     // Fields without walls never read the limit, so their march is unchanged bit for bit.
     let walled = sdf.field.walled();
-    debug_assert!(
-        crate::sdf_collider::reach_refusal(&*sdf.field, scale, 0.0).is_none(),
-        "ray_march_sdf checks the field before it marches"
-    );
     let ldir = if walled {
         sdf.frame().world_dir_to_local(direction)
     } else {

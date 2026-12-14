@@ -316,7 +316,7 @@ fn the_carrier_is_not_pushed_by_its_own_field() {
                 .rotation
                 .rotate_vec(Vec3Fix::new(Fix128::ZERO, -fx(0.25), Fix128::ZERO));
         w.bodies[s].velocity = Vec3Fix::ZERO;
-        let contacts = w.sdf_contacts();
+        let contacts = w.sdf_contacts().expect("no SDF collider has walls");
         assert_eq!(contacts.len(), 1, "{runner:?}: {contacts:?}");
         assert_eq!(contacts[0].0, s, "{runner:?}");
         near(contacts[0].1.depth, 0.5, 1e-5, &format!("{runner:?} depth"));
@@ -373,7 +373,7 @@ fn a_collider_added_for_an_existing_body_starts_at_its_pose() {
     assert_collider_on_body(&w, k, b, Runner::Step);
     // The ball at (4, −2, 1) reaches a sphere 1.25 above its centre.
     let s = w.add_body(RigidBody::new_dynamic(v3(4.0, -0.75, 1.0), Fix128::ONE));
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1, "{contacts:?}");
     assert_eq!(contacts[0].0, s);
     near(contacts[0].1.depth, 0.25, 1e-5, "depth");

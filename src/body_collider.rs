@@ -18,8 +18,8 @@ use crate::math::{Fix128, Mat3Fix, QuatFix, Vec3Fix};
 use crate::plane_collider::PlaneCollider;
 #[cfg(feature = "std")]
 use crate::sdf_collider::{
-    box_sample_points, collide_aabb_sdf_unchecked, collide_capsule_checked, collide_point_checked,
-    collide_points_sdf, collide_sphere_checked, SdfCollider,
+    box_sample_points, collide_aabb_checked, collide_capsule_checked, collide_point_checked,
+    collide_points_checked, collide_sphere_checked, CheckedReach, SdfCollider, WalledFieldRefusal,
 };
 use crate::shape::{PosedShape, Shape};
 use crate::static_collider::StaticCollider;
@@ -221,7 +221,8 @@ fn convex_sdf_contact(
     centre: Vec3Fix,
     sdf: &SdfCollider,
     margin: f32,
-) -> Option<Contact> {
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     let outward = |at: Vec3Fix| {
         let (lx, ly, lz) = sdf.world_to_local(at);
         let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
@@ -234,47 +235,65 @@ fn convex_sdf_contact(
         let point = solid.support(-outward(at));
         deeper(
             &mut best,
-            collide_point_checked(point, &*sdf.field, &frame, margin),
+            collide_point_checked(point, &*sdf.field, &frame, margin, token)?,
         );
         if point == at {
             break;
         }
         at = point;
     }
-    best
+    Ok(best)
 }
 
 /// A box against an SDF: the deepest of the 27 points that
 /// `collide_aabb_sdf` samples (an axis-aligned box goes through it), turned with
 /// the box. Exact for a flat field, whose deepest point of a box is a corner.
 #[cfg(feature = "std")]
-fn box_sdf_contact(b: &OrientedBox, sdf: &SdfCollider, margin: f32) -> Option<Contact> {
-    // The axis-aligned box reads `collide_aabb_sdf`'s 27 points, without its
-    // check: the world checked the reach before the step.
+fn box_sdf_contact(
+    b: &OrientedBox,
+    sdf: &SdfCollider,
+    margin: f32,
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
+    // The axis-aligned box reads `collide_aabb_sdf`'s 27 points.
     if b.rotation == QuatFix::IDENTITY && margin == 0.0 {
         let aabb = b.aabb();
-        return collide_aabb_sdf_unchecked(aabb.min, aabb.max, sdf);
+        return collide_aabb_checked(aabb.min, aabb.max, sdf, token);
     }
-    collide_points_sdf(
+    collide_points_checked(
         &box_sample_points(b.center, b.half_extents, b.rotation),
         sdf,
         margin,
+        token,
     )
 }
 
 /// One shape, placed in the world, against an SDF.
 #[cfg(feature = "std")]
-fn posed_sdf_contact(posed: &PosedShape, sdf: &SdfCollider, margin: f32) -> Option<Contact> {
+fn posed_sdf_contact(
+    posed: &PosedShape,
+    sdf: &SdfCollider,
+    margin: f32,
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     match posed.shape {
         Shape::Box { half_extents } => box_sdf_contact(
             &OrientedBox::new(posed.position, half_extents, posed.rotation),
             sdf,
             margin,
+            token,
         ),
         Shape::Ellipsoid { radii } if radii.x == radii.y && radii.y == radii.z => {
-            collide_sphere_checked(posed.position, radii.x, &*sdf.field, &sdf.frame(), margin)
+            collide_sphere_checked(
+                posed.position,
+                radii.x,
+                &*sdf.field,
+                &sdf.frame(),
+                margin,
+                token,
+            )
         }
-        _ => convex_sdf_contact(posed, posed.position, sdf, margin),
+        _ => convex_sdf_contact(posed, posed.position, sdf, margin, token),
     }
 }
 
@@ -286,7 +305,8 @@ fn child_sdf_contact(
     body_rotation: QuatFix,
     sdf: &SdfCollider,
     margin: f32,
-) -> Option<Contact> {
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     let body_rotation = body_rotation.unit_rotation();
     let position = body_position + body_rotation.rotate_vec(child.local_position);
     let rotation = body_rotation.mul(child.local_rotation);
@@ -297,6 +317,7 @@ fn child_sdf_contact(
             &*sdf.field,
             &sdf.frame(),
             margin,
+            token,
         ),
         ShapeRef::Capsule(c) => collide_capsule_checked(
             position + rotation.rotate_vec(c.a),
@@ -304,6 +325,7 @@ fn child_sdf_contact(
             c.radius,
             sdf,
             margin,
+            token,
         ),
         ShapeRef::Box(b) => box_sdf_contact(
             &OrientedBox::new(
@@ -313,6 +335,7 @@ fn child_sdf_contact(
             ),
             sdf,
             margin,
+            token,
         ),
         ShapeRef::ConvexHull(hull) => {
             let world: Vec<Vec3Fix> = hull
@@ -320,7 +343,7 @@ fn child_sdf_contact(
                 .iter()
                 .map(|&v| position + rotation.rotate_vec(v))
                 .collect();
-            collide_points_sdf(&world, sdf, margin)
+            collide_points_checked(&world, sdf, margin, token)
         }
     }
 }
@@ -371,20 +394,27 @@ impl BodyCollider {
         position: Vec3Fix,
         rotation: QuatFix,
         sdf: &SdfCollider,
-    ) -> Option<Contact> {
-        self.sdf_contact_within(position, rotation, sdf, 0.0)
+        token: &CheckedReach,
+    ) -> Result<Option<Contact>, WalledFieldRefusal> {
+        self.sdf_contact_within(position, rotation, sdf, 0.0, token)
     }
 
     /// [`Self::sdf_contact`] that also reports a piece short of the field by
     /// less than `margin` (world units) as a contact with a gap (negative
     /// `depth`, a speculative contact). `margin = 0` is `sdf_contact` itself.
+    ///
+    /// `token` is made for `sdf` ([`crate::sdf_collider::checked_reach_of`])
+    /// with a reach of [`Self::sdf_shape_reach`] plus `margin`; each piece
+    /// reads the walls and clearance again with its own radius plus `margin`
+    /// and the first refusal is returned.
     pub(crate) fn sdf_contact_within(
         &self,
         position: Vec3Fix,
         rotation: QuatFix,
         sdf: &SdfCollider,
         margin: f32,
-    ) -> Option<Contact> {
+        token: &CheckedReach,
+    ) -> Result<Option<Contact>, WalledFieldRefusal> {
         match self {
             Self::Shape(shape) => posed_sdf_contact(
                 &PosedShape {
@@ -394,16 +424,17 @@ impl BodyCollider {
                 },
                 sdf,
                 margin,
+                token,
             ),
             Self::Compound(compound) => {
                 let mut best = None;
                 for child in &compound.children {
                     deeper(
                         &mut best,
-                        child_sdf_contact(child, position, rotation, sdf, margin),
+                        child_sdf_contact(child, position, rotation, sdf, margin, token)?,
                     );
                 }
-                best
+                Ok(best)
             }
         }
     }
@@ -423,7 +454,8 @@ impl BodyCollider {
         rotation: QuatFix,
         sdf: &SdfCollider,
         margin: f32,
-    ) -> Vec<(Contact, u32)> {
+        token: &CheckedReach,
+    ) -> Result<Vec<(Contact, u32)>, WalledFieldRefusal> {
         let own = self.world_aabb(position, rotation);
         let mut out = Vec::new();
         for (index, (piece, _)) in self
@@ -432,9 +464,9 @@ impl BodyCollider {
             .enumerate()
         {
             let deepest = match &piece {
-                Piece::Shape(posed) => posed_sdf_contact(posed, sdf, margin),
+                Piece::Shape(posed) => posed_sdf_contact(posed, sdf, margin, token)?,
                 Piece::Child { child, .. } => {
-                    child_sdf_contact(child, position, rotation, sdf, margin)
+                    child_sdf_contact(child, position, rotation, sdf, margin, token)?
                 }
             };
             let Some(deepest) = deepest else {
@@ -457,7 +489,8 @@ impl BodyCollider {
                 if near_any(points.iter().map(|(c, _)| c.point_a), p) {
                     continue;
                 }
-                if let Some(c) = collide_point_checked(p, &*sdf.field, &sdf.frame(), margin) {
+                if let Some(c) = collide_point_checked(p, &*sdf.field, &sdf.frame(), margin, token)?
+                {
                     points.push((c, base + k as u32));
                 }
             }
@@ -467,7 +500,7 @@ impl BodyCollider {
                 out.extend(points);
             }
         }
-        out
+        Ok(out)
     }
 }
 
@@ -1455,6 +1488,51 @@ fn field_piece_contact(
 
 #[cfg(test)]
 mod tests {
+    /// The contact queries with a token made as the world makes it: for the
+    /// collider's shape reach plus the margin.
+    #[cfg(feature = "std")]
+    trait TestContacts {
+        fn test_contact(&self, p: Vec3Fix, q: QuatFix, sdf: &SdfCollider) -> Option<Contact>;
+        fn test_manifold(
+            &self,
+            p: Vec3Fix,
+            q: QuatFix,
+            sdf: &SdfCollider,
+            margin: f32,
+        ) -> Vec<(Contact, u32)>;
+    }
+
+    #[cfg(feature = "std")]
+    impl TestContacts for BodyCollider {
+        fn test_contact(&self, p: Vec3Fix, q: QuatFix, sdf: &SdfCollider) -> Option<Contact> {
+            let token = crate::sdf_collider::checked_reach_of(sdf, self.sdf_shape_reach().to_f32())
+                .expect("the test field is read within its clearance");
+            self.sdf_contact(p, q, sdf, &token).expect("checked")
+        }
+        fn test_manifold(
+            &self,
+            p: Vec3Fix,
+            q: QuatFix,
+            sdf: &SdfCollider,
+            margin: f32,
+        ) -> Vec<(Contact, u32)> {
+            let token = crate::sdf_collider::checked_reach_of(
+                sdf,
+                self.sdf_shape_reach().to_f32() + margin,
+            )
+            .expect("the test field is read within its clearance");
+            self.sdf_manifold(p, q, sdf, margin, &token)
+                .expect("checked")
+        }
+    }
+
+    /// [`box_sdf_contact`] with a token for reach `margin`.
+    #[cfg(feature = "std")]
+    fn test_box(b: &OrientedBox, sdf: &SdfCollider, margin: f32) -> Option<Contact> {
+        let token = crate::sdf_collider::checked_reach_of(sdf, margin)
+            .expect("the test field is read within its clearance");
+        box_sdf_contact(b, sdf, margin, &token).expect("checked")
+    }
     use super::*;
 
     // Manifolds against closed forms. Sizes are dyadic (halves, quarters,
@@ -1745,7 +1823,7 @@ mod tests {
         .expect("a field without walls or with positive clearance");
         let half = Fix128::from_ratio(1, 2);
         let (p, q) = at_y(half - sink());
-        let pts = cube(half).sdf_manifold(p, q, &plane, 0.0);
+        let pts = cube(half).test_manifold(p, q, &plane, 0.0);
         assert_eq!(pts.len(), 4, "{pts:?}");
         let tolerance = Fix128::from_ratio(1, 1 << 30);
         for (c, _) in &pts {
@@ -1778,8 +1856,8 @@ mod tests {
             turn.z.double(),
             turn.w.double(),
         );
-        let unit = box_sdf_contact(&OrientedBox::new(center, half, turn), &plane(), 0.0);
-        let scaled = box_sdf_contact(&OrientedBox::new(center, half, doubled), &plane(), 0.0);
+        let unit = test_box(&OrientedBox::new(center, half, turn), &plane(), 0.0);
+        let scaled = test_box(&OrientedBox::new(center, half, doubled), &plane(), 0.0);
         let (u, s) = (unit.expect("touches"), scaled.expect("touches"));
         assert!(
             (u.depth - s.depth).abs() < Fix128::from_ratio(1, 1_000_000),
@@ -2107,13 +2185,13 @@ mod tests {
         ];
         for (i, (collider, y, rotation, depth)) in cases.iter().enumerate() {
             let hit = collider
-                .sdf_contact(up(*y), *rotation, &floor)
+                .test_contact(up(*y), *rotation, &floor)
                 .unwrap_or_else(|| panic!("case {i}: no contact"));
             assert_near(hit.depth, *depth, 1e-5, "floor depth");
             assert_vec_near(hit.normal, [0.0, 1.0, 0.0], 1e-6, "floor normal");
         }
         assert!(cube(fx(1, 2))
-            .sdf_contact(up(Fix128::from_int(2)), QuatFix::IDENTITY, &floor)
+            .test_contact(up(Fix128::from_int(2)), QuatFix::IDENTITY, &floor)
             .is_none());
     }
 
@@ -2147,18 +2225,18 @@ mod tests {
         let sphere = BodyCollider::Compound(sphere);
         let quarter_turn = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, Fix128::HALF_PI);
         let hit = sphere
-            .sdf_contact(up(Fix128::ONE), quarter_turn, &floor)
+            .test_contact(up(Fix128::ONE), quarter_turn, &floor)
             .expect("turned sphere child reaches the floor");
         assert_near(hit.depth, 0.75, 1e-5, "sphere child depth");
         assert!(sphere
-            .sdf_contact(up(Fix128::ONE), QuatFix::IDENTITY, &floor)
+            .test_contact(up(Fix128::ONE), QuatFix::IDENTITY, &floor)
             .is_none());
 
         let capsule = Capsule::new(v(Fix128::ZERO, -half, Fix128::ZERO), up(half), quarter);
         let mut c = CompoundShape::new();
         c.add_capsule(capsule, Vec3Fix::ZERO, QuatFix::IDENTITY);
         let hit = BodyCollider::Compound(c)
-            .sdf_contact(up(fx(6, 10)), QuatFix::IDENTITY, &floor)
+            .test_contact(up(fx(6, 10)), QuatFix::IDENTITY, &floor)
             .expect("capsule child reaches the floor");
         assert_near(hit.depth, 0.15, 1e-5, "capsule child depth");
 
@@ -2169,7 +2247,7 @@ mod tests {
             QuatFix::IDENTITY,
         );
         let hit = BodyCollider::Compound(c)
-            .sdf_contact(up(fx(6, 10)), QuatFix::IDENTITY, &floor)
+            .test_contact(up(fx(6, 10)), QuatFix::IDENTITY, &floor)
             .expect("box child reaches the floor");
         assert_near(
             hit.depth,
@@ -2192,7 +2270,7 @@ mod tests {
         // Body at y = 0.75: capsule bottom at 0.75 - 3/4 = 0 (touching, no
         // contact), hull bottom at -0.25.
         let hit = BodyCollider::Compound(both)
-            .sdf_contact(up(fx(3, 4)), QuatFix::IDENTITY, &floor)
+            .test_contact(up(fx(3, 4)), QuatFix::IDENTITY, &floor)
             .expect("hull child reaches the floor");
         assert_near(hit.depth, 0.25, 1e-5, "deepest child depth");
         assert_vec_near(hit.normal, [0.0, 1.0, 0.0], 1e-6, "floor normal");
@@ -2258,14 +2336,14 @@ mod tests {
         for (name, c) in kinds {
             let collider = BodyCollider::Compound(c);
             let unit = collider
-                .sdf_contact(position, turn, &floor)
+                .test_contact(position, turn, &floor)
                 .unwrap_or_else(|| panic!("{name}: the unit orientation reaches the floor"));
             for s in [Fix128::from_int(2), fx(1, 2)] {
                 let scaled = QuatFix::new(turn.x * s, turn.y * s, turn.z * s, turn.w * s);
-                let got = collider.sdf_contact(position, scaled, &floor);
+                let got = collider.test_contact(position, scaled, &floor);
                 assert_eq!(
                     got,
-                    collider.sdf_contact(position, scaled.normalize(), &floor),
+                    collider.test_contact(position, scaled.normalize(), &floor),
                     "{name}, s = {}",
                     s.to_f64()
                 );

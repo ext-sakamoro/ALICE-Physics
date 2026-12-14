@@ -365,7 +365,7 @@ impl PhysicsWorld {
         self.fault = fault;
     }
 
-    fn record_fault(&mut self, fault: WorldFault) {
+    pub(super) fn record_fault(&mut self, fault: WorldFault) {
         if self.fault.is_none() {
             self.fault = Some(fault);
         }
@@ -493,7 +493,11 @@ impl PhysicsWorld {
     ///
     /// See above.
     pub fn step(&mut self, dt: Fix128) -> Result<(), StepError> {
-        if !self.check_step(dt, self.participant_substep_width(dt))? {
+        if !self.check_step(
+            dt,
+            self.participant_substep_width(dt),
+            self.contact_width(dt),
+        )? {
             return Ok(());
         }
         self.recording_panics(|w| w.run_step(dt));
@@ -517,8 +521,12 @@ impl PhysicsWorld {
     /// Each pre-step refusal of [`Self::step`]; never
     /// [`StepError::FaultRaised`] (nothing runs).
     pub fn check_step_refusal(&self, dt: Fix128) -> Result<(), StepError> {
-        self.check_step(dt, self.participant_substep_width(dt))
-            .map(|_| ())
+        self.check_step(
+            dt,
+            self.participant_substep_width(dt),
+            self.contact_width(dt),
+        )
+        .map(|_| ())
     }
 
     /// Step with batched constraint solving
@@ -560,7 +568,8 @@ impl PhysicsWorld {
     /// As [`Self::step`].
     #[cfg(feature = "parallel")]
     pub fn step_parallel(&mut self, dt: Fix128) -> Result<(), StepError> {
-        if !self.check_step(dt, Self::divided_substep_width(dt, self.config.substeps))? {
+        let h = Self::divided_substep_width(dt, self.config.substeps);
+        if !self.check_step(dt, h, h)? {
             return Ok(());
         }
         self.recording_panics(|w| w.run_step_parallel(dt));
@@ -573,8 +582,16 @@ impl PhysicsWorld {
     /// `h` is the substep width the calling path hands its participants
     /// ([`Self::participant_substep_width`] on [`Self::step`],
     /// [`Self::divided_substep_width`] on the paths that always run the XPBD
-    /// substep loop); the step rules are checked against it.
-    pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {
+    /// substep loop); the step rules are checked against it. `contact_h` is
+    /// the width the path's contact detection reads the SDF colliders with
+    /// ([`Self::contact_width`] on [`Self::step`], `h` on the substep loop),
+    /// for the bound of the speculative margin the walled check reads with.
+    pub(super) fn check_step(
+        &self,
+        dt: Fix128,
+        h: Fix128,
+        contact_h: Fix128,
+    ) -> Result<bool, StepError> {
         if let Some(f) = self.fault() {
             return Err(StepError::Faulted(f));
         }
@@ -582,12 +599,13 @@ impl PhysicsWorld {
             return Ok(false);
         }
         #[cfg(feature = "std")]
-        if let Some(e) = self.walled_shape_refusal() {
+        if let Some(e) = self.walled_shape_refusal(dt, contact_h) {
             return Err(e);
         }
-        // the participants' step rules, the only readers of `h`, need `std`
+        // the participants' step rules and the walled check, the only readers
+        // of `h` and `contact_h`, need `std`
         #[cfg(not(feature = "std"))]
-        let _ = h;
+        let _ = (h, contact_h);
         #[cfg(feature = "std")]
         {
             let list = self.lock_participants();
@@ -640,6 +658,18 @@ impl PhysicsWorld {
             return dt * Fix128::from_f32(1.0 / substeps as f32);
         }
         Self::divided_substep_width(dt, substeps)
+    }
+
+    /// The width [`Self::step`]'s contact detection reads the SDF colliders
+    /// with: `dt` under [`super::SolverBackend::Tgs`] (the tick detects once,
+    /// over the whole step), else the substep width `dt / substeps` of the
+    /// substep loop.
+    pub(super) fn contact_width(&self, dt: Fix128) -> Fix128 {
+        #[cfg(feature = "std")]
+        if matches!(self.config.solver_backend, super::SolverBackend::Tgs) {
+            return dt;
+        }
+        dt / Fix128::from_int(self.config.substeps as i64)
     }
 
     /// `dt / substeps` (a [`Fix128`] division): the width the XPBD substep

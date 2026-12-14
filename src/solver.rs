@@ -2107,27 +2107,35 @@ fn body_sdf_shape_reach(
 
 /// The contact of one body with one SDF collider: as its shape or compound when it
 /// has one, otherwise as a sphere of `radius` at its position.
+///
+/// # Errors
+///
+/// As [`sdf_contact_within`] with margin 0.
 #[cfg(feature = "std")]
 fn sdf_contact_of(
     collider: Option<&crate::body_collider::BodyCollider>,
     body: &RigidBody,
     radius: Fix128,
     sdf: &crate::sdf_collider::SdfCollider,
-) -> Option<crate::collider::Contact> {
-    match collider {
-        Some(c) => c.sdf_contact(body.position, body.rotation, sdf),
-        None => crate::sdf_collider::collide_sphere_checked(
-            body.position,
-            radius,
-            &*sdf.field,
-            &sdf.frame(),
-            0.0,
-        ),
-    }
+) -> Result<Option<crate::collider::Contact>, crate::sdf_collider::WalledFieldRefusal> {
+    sdf_contact_within(collider, body, radius, sdf, Fix128::ZERO)
 }
 
 /// [`sdf_contact_of`] that also keeps a body short of the field by less than
 /// `margin` as a contact with a gap (a speculative contact).
+///
+/// The read is checked here, where it is made: the token is made for the
+/// body's shape reach (the radius of a sphere, [`body_sdf_shape_reach`]'s
+/// rule) plus `margin`, and each piece reads the walls and clearance again
+/// with its own reach. The step checked an upper bound of this reach before
+/// it wrote anything (`walled_body_refusal`); a margin that grew past that
+/// bound within the step is refused here, and the step records it as a
+/// fault.
+///
+/// # Errors
+///
+/// The refusal of [`crate::sdf_collider::reach_refusal`] for the field as it
+/// answers now; nothing is read then.
 #[cfg(feature = "std")]
 fn sdf_contact_within(
     collider: Option<&crate::body_collider::BodyCollider>,
@@ -2135,21 +2143,34 @@ fn sdf_contact_within(
     radius: Fix128,
     sdf: &crate::sdf_collider::SdfCollider,
     margin: Fix128,
-) -> Option<crate::collider::Contact> {
-    if margin.is_zero() {
-        return sdf_contact_of(collider, body, radius, sdf);
-    }
+) -> Result<Option<crate::collider::Contact>, crate::sdf_collider::WalledFieldRefusal> {
     let m = margin.to_f32();
+    let token = sdf_read_token(collider, radius, sdf, m)?;
     match collider {
-        Some(c) => c.sdf_contact_within(body.position, body.rotation, sdf, m),
+        Some(c) => c.sdf_contact_within(body.position, body.rotation, sdf, m, &token),
         None => crate::sdf_collider::collide_sphere_checked(
             body.position,
             radius,
             &*sdf.field,
             &sdf.frame(),
             m,
+            &token,
         ),
     }
+}
+
+/// The token of a body's read of `sdf` with `margin` (world units): its shape
+/// reach (the collider's [`crate::body_collider::BodyCollider::sdf_shape_reach`],
+/// else the sphere `radius`) plus the margin.
+#[cfg(feature = "std")]
+fn sdf_read_token(
+    collider: Option<&crate::body_collider::BodyCollider>,
+    radius: Fix128,
+    sdf: &crate::sdf_collider::SdfCollider,
+    margin: f32,
+) -> Result<crate::sdf_collider::CheckedReach, crate::sdf_collider::WalledFieldRefusal> {
+    let reach = collider.map_or(radius, crate::body_collider::BodyCollider::sdf_shape_reach);
+    crate::sdf_collider::checked_reach_of(sdf, reach.to_f32() + margin)
 }
 
 /// The speculative margin of a body against an SDF field (Catto, "Continuous
@@ -4491,13 +4512,25 @@ impl PhysicsWorld {
     /// carrying the collider. The scale is read from `scale` itself, not the
     /// cached `scale_f32`, which the step rebuilds after this check. `None`
     /// when no collider is walled (no body is read).
+    ///
+    /// The reach checked is the body's shape reach plus
+    /// [`Self::step_margin_bound`] for a step of `dt` whose contact detection
+    /// uses the width `h`: the speculative margin the detection reads with
+    /// within the step, bounded from the state at its start, so the ordinary
+    /// step is refused here, before anything is written. A margin that grows
+    /// past the bound within the step is refused where the contact is read
+    /// and recorded as [`crate::world_participant::WorldFault::WalledReach`].
     #[cfg(feature = "std")]
-    pub(crate) fn walled_shape_refusal(&self) -> Option<crate::world_participant::StepError> {
+    pub(crate) fn walled_shape_refusal(
+        &self,
+        dt: Fix128,
+        h: Fix128,
+    ) -> Option<crate::world_participant::StepError> {
         self.sdf_colliders
             .iter()
             .enumerate()
             .find_map(|(collider, sdf)| {
-                self.walled_body_refusal(sdf).map(
+                self.walled_body_refusal(sdf, Some((dt, h))).map(
                     |crate::sdf_collider::WalledBodyRefusal { body, refusal }| {
                         crate::world_participant::StepError::WalledField {
                             body,
@@ -4511,11 +4544,15 @@ impl PhysicsWorld {
 
     /// The first body (index order) that would read `sdf`, a walled collider,
     /// beyond its clearance: the pair check of [`Self::walled_shape_refusal`]
-    /// for one collider. `None` for a collider without walls.
+    /// for one collider. `None` for a collider without walls. `step` is the
+    /// step's `(dt, h)` for the margin bound ([`Self::step_margin_bound`]);
+    /// `None` checks the shape reach alone (the early check of
+    /// [`Self::add_sdf_collider`], which knows no step).
     #[cfg(feature = "std")]
     fn walled_body_refusal(
         &self,
         sdf: &SdfCollider,
+        step: Option<(Fix128, Fix128)>,
     ) -> Option<crate::sdf_collider::WalledBodyRefusal> {
         if !sdf.field.walled() {
             return None;
@@ -4525,15 +4562,62 @@ impl PhysicsWorld {
             if b.is_static() || b.is_sensor || sdf.body_index == body {
                 return None;
             }
-            let reach = body_sdf_shape_reach(
+            let shape = body_sdf_shape_reach(
                 &self.body_colliders,
                 &self.body_collision_radii,
                 body,
                 self.sdf_collision_radius,
             );
+            let reach = match step {
+                Some((dt, h)) => shape + self.step_margin_bound(body, sdf, dt, h),
+                None => shape,
+            };
             crate::sdf_collider::reach_refusal(&*sdf.field, scale, reach.to_f32())
                 .map(|refusal| crate::sdf_collider::WalledBodyRefusal { body, refusal })
         })
+    }
+
+    /// An upper bound, from the state at the start of a step of `dt`, of the
+    /// speculative margin ([`contact_margin`]) body `i` reads `sdf` with in
+    /// any contact detection of that step, the detection using the width `h`
+    /// (`dt / substeps` on the substep loop, `dt` on the TGS tick, which
+    /// detects once). Zero while `config.speculative_contacts` is off.
+    ///
+    /// The margin is `(|v − v_c| + |ω| R + |ω_c| (|x − x_c| + R)) h + |g| h²`
+    /// ([`speculative_margin`]; `R` the body's bounding radius, `v_c`, `ω_c`,
+    /// `x_c` the motion and position of the body carrying the field, none
+    /// for a static field). Within the step gravity changes the body's
+    /// velocity by at most `|g| |s| dt` (`s` its gravity scale) and a dynamic
+    /// carrier's by `|g| |s_c| dt`, so `|v − v_c|` stays within
+    /// `V = |v − v_c| + |g| (|s| + |s_c|) dt` at the start, and the distance
+    /// `|x − x_c|` within `|x − x_c| + V dt`. The bound is the margin with
+    /// those values:
+    ///
+    /// `(V + |ω| R + |ω_c| (|x − x_c| + V dt + R)) h + |g| h²`.
+    ///
+    /// The angular velocities are taken as they start: gravity does not turn
+    /// a body. What the bound does not cover (a contact, a joint, a
+    /// participant's force or a kinematic carrier's target changing a speed
+    /// within the step) is refused where the contact is read.
+    #[cfg(feature = "std")]
+    fn step_margin_bound(&self, i: usize, sdf: &SdfCollider, dt: Fix128, h: Fix128) -> Fix128 {
+        if !self.config.speculative_contacts {
+            return Fix128::ZERO;
+        }
+        let body = &self.bodies[i];
+        let radius = body_sphere_radius(&self.body_collision_radii, i, self.sdf_collision_radius);
+        let g = self.config.gravity.length();
+        let fall = |b: &RigidBody| g * b.gravity_scale.abs() * dt;
+        let (speed, carried) = match self.bodies.get(sdf.body_index) {
+            Some(c) => {
+                let carrier_fall = if c.is_static() { Fix128::ZERO } else { fall(c) };
+                let speed = (body.velocity - c.velocity).length() + fall(body) + carrier_fall;
+                let distance = (body.position - c.position).length() + speed * dt;
+                (speed, c.angular_velocity.length() * (distance + radius))
+            }
+            None => (body.velocity.length() + fall(body), Fix128::ZERO),
+        };
+        (speed + body.angular_velocity.length() * radius + carried) * h + g * h * h
     }
 
     /// Bring every body's rotations to unit length before a step reads them
@@ -5209,7 +5293,17 @@ impl PhysicsWorld {
                     radius,
                     static_kind: false,
                 });
-                self.park.replay[i] = Some(self.park_replay_of(i, substep_dt));
+                match self.park_replay_of(i, substep_dt) {
+                    Ok(replay) => self.park.replay[i] = Some(replay),
+                    Err(fault) => {
+                        // the replay would read a field beyond its walls: the
+                        // body is not parked, and the step records it
+                        self.record_fault(fault);
+                        self.park.cache[i] = None;
+                        self.park.replay[i] = None;
+                        return (false, false);
+                    }
+                }
                 (true, true)
             }
         }
@@ -5220,11 +5314,20 @@ impl PhysicsWorld {
     /// `add_static_contacts` compute it for an awake body: the same speculative
     /// margins at the same pose. A parked body has no velocity and is clear of
     /// every collider (`resolution_clear`), so every point it holds is a gap.
-    fn park_replay_of(&self, i: usize, h: Fix128) -> ParkReplay {
+    ///
+    /// # Errors
+    ///
+    /// [`crate::world_participant::WorldFault::WalledReach`] for the first
+    /// collider whose read is refused (`sdf_contact_within`).
+    fn park_replay_of(
+        &self,
+        i: usize,
+        h: Fix128,
+    ) -> Result<ParkReplay, crate::world_participant::WorldFault> {
         let mut out = ParkReplay::default();
         let body = &self.bodies[i];
         if body.is_static() || body.is_sensor {
-            return out;
+            return Ok(out);
         }
         let radius = body_sphere_radius(&self.body_collision_radii, i, self.sdf_collision_radius);
         #[cfg(feature = "std")]
@@ -5239,7 +5342,15 @@ impl PhysicsWorld {
                     .get(sdf.body_index)
                     .map(|c| (c.position, c.velocity, c.angular_velocity));
                 let margin = contact_margin(&self.config, body, radius, carrier, h);
-                if let Some(contact) = sdf_contact_within(collider, body, radius, sdf, margin) {
+                let found =
+                    sdf_contact_within(collider, body, radius, sdf, margin).map_err(|refusal| {
+                        crate::world_participant::WorldFault::WalledReach {
+                            body: i,
+                            collider: collider_index,
+                            refusal,
+                        }
+                    })?;
+                if let Some(contact) = found {
                     out.sdf.push(sdf_contact_record(
                         i,
                         collider_index,
@@ -5259,12 +5370,14 @@ impl PhysicsWorld {
                 }
             }
         }
-        out
+        Ok(out)
     }
 
     /// No static or SDF collider would move body `i` where it is now (the
     /// resolution passes test every collider at the same position when none
-    /// returns a contact).
+    /// returns a contact). A read of an SDF collider that is refused
+    /// (`sdf_contact_of`) is not clear: the body is not parked, and the
+    /// detection that follows refuses the same read and records it.
     fn resolution_clear(&self, i: usize) -> bool {
         let body = &self.bodies[i];
         if body.is_static() || body.is_sensor {
@@ -5284,7 +5397,7 @@ impl PhysicsWorld {
                 if sdf.body_index == i {
                     continue;
                 }
-                if sdf_contact_of(collider, body, radius, sdf).is_some() {
+                if !matches!(sdf_contact_of(collider, body, radius, sdf), Ok(None)) {
                     return false;
                 }
             }
@@ -7530,7 +7643,7 @@ impl PhysicsWorld {
         crate::gpu_bridge::check_bridge("step_with_bridge", bridge)
             .map_err(crate::world_participant::StepError::BridgeMismatch)?;
         let h = Self::divided_substep_width(dt, self.config.substeps);
-        if !self.check_step(dt, h)? {
+        if !self.check_step(dt, h, h)? {
             return Ok(());
         }
         self.recording_panics(|w| w.step_with_bridge_unchecked(bridge, dt));
@@ -7642,7 +7755,8 @@ impl PhysicsWorld {
         if let Some(f) = self.fault() {
             return Err(crate::world_participant::StepError::Faulted(f));
         }
-        if let Some(e) = self.walled_shape_refusal() {
+        // one substep of width `dt`: the detection reads with `h = dt`
+        if let Some(e) = self.walled_shape_refusal(dt, dt) {
             return Err(e);
         }
         self.recording_panics(|w| w.substep_with_bridge_unchecked(bridge, dt));
@@ -7896,7 +8010,7 @@ impl PhysicsWorld {
         collider.update_cache();
         collider.sync_to_body(&self.bodies);
         #[cfg(feature = "std")]
-        if let Some(refusal) = self.walled_body_refusal(&collider) {
+        if let Some(refusal) = self.walled_body_refusal(&collider, None) {
             return Err(refusal);
         }
         let idx = self.sdf_colliders.len();
@@ -8041,27 +8155,39 @@ impl PhysicsWorld {
                 .body_colliders
                 .get(c.body_index)
                 .and_then(Option::as_ref);
-            let manifold = shaped
-                .map(|col| {
-                    let body = &self.bodies[c.body_index];
-                    let carrier = self
-                        .bodies
-                        .get(owner)
-                        .map(|b| (b.position, b.velocity, b.angular_velocity));
-                    let radius = body_sphere_radius(
-                        &self.body_collision_radii,
-                        c.body_index,
-                        self.sdf_collision_radius,
-                    );
-                    let margin = contact_margin(&self.config, body, radius, carrier, h);
-                    col.sdf_manifold(
-                        body.position,
-                        body.rotation,
-                        &self.sdf_colliders[c.collider_index],
-                        margin.to_f32(),
-                    )
+            let manifold = shaped.map(|col| {
+                let body = &self.bodies[c.body_index];
+                let carrier = self
+                    .bodies
+                    .get(owner)
+                    .map(|b| (b.position, b.velocity, b.angular_velocity));
+                let radius = body_sphere_radius(
+                    &self.body_collision_radii,
+                    c.body_index,
+                    self.sdf_collision_radius,
+                );
+                let margin = contact_margin(&self.config, body, radius, carrier, h);
+                let sdf = &self.sdf_colliders[c.collider_index];
+                let m = margin.to_f32();
+                sdf_read_token(Some(col), radius, sdf, m).and_then(|token| {
+                    col.sdf_manifold(body.position, body.rotation, sdf, m, &token)
                 })
-                .filter(|m| m.len() > 1);
+            });
+            // A refused manifold read (the detection's own read of the pair
+            // passed, so the field changed between the two) is recorded and
+            // the pair keeps its one detected point.
+            let manifold = match manifold {
+                Some(Ok(m)) => Some(m).filter(|m| m.len() > 1),
+                Some(Err(refusal)) => {
+                    self.record_fault(crate::world_participant::WorldFault::WalledReach {
+                        body: c.body_index,
+                        collider: c.collider_index,
+                        refusal,
+                    });
+                    None
+                }
+                None => None,
+            };
             let points: Vec<(Contact, u32)> = manifold.unwrap_or_else(|| {
                 vec![(
                     Contact {
@@ -8122,31 +8248,46 @@ impl PhysicsWorld {
 
         // Each push-out is recorded into `log` (observation only: the record
         // is built from values the push-out computes and never read back).
-        let push_out =
-            |idx: usize, body: &mut RigidBody, log: &mut Vec<crate::sdf_collider::SdfContact>| {
-                if body.is_static() || body.is_sensor {
-                    return;
+        // A refused read (`sdf_contact_within`: the margin grew past the bound
+        // the step checked, or the field lowered its clearance) ends that
+        // body's pass and is returned; the first in body order is recorded
+        // as the step's fault after every body was visited.
+        let push_out = |idx: usize,
+                        body: &mut RigidBody,
+                        log: &mut Vec<crate::sdf_collider::SdfContact>|
+         -> Option<crate::world_participant::WorldFault> {
+            if body.is_static() || body.is_sensor {
+                return None;
+            }
+            let collider = colliders.get(idx).and_then(Option::as_ref);
+            for (collider_index, sdf) in sdf_colliders.iter().enumerate() {
+                // A body is never pushed out of its own field.
+                if sdf.body_index == idx {
+                    continue;
                 }
-                let collider = colliders.get(idx).and_then(Option::as_ref);
-                for (collider_index, sdf) in sdf_colliders.iter().enumerate() {
-                    // A body is never pushed out of its own field.
-                    if sdf.body_index == idx {
-                        continue;
-                    }
-                    let radius = body_sphere_radius(radii, idx, default_radius);
-                    let margin = contact_margin(config, body, radius, carriers[collider_index], h);
-                    if let Some(contact) = sdf_contact_within(collider, body, radius, sdf, margin) {
-                        log.push(sdf_contact_record(
-                            idx,
-                            collider_index,
-                            body,
-                            &contact,
-                            substep,
-                            sdf,
-                        ));
+                let radius = body_sphere_radius(radii, idx, default_radius);
+                let margin = contact_margin(config, body, radius, carriers[collider_index], h);
+                match sdf_contact_within(collider, body, radius, sdf, margin) {
+                    Ok(Some(contact)) => log.push(sdf_contact_record(
+                        idx,
+                        collider_index,
+                        body,
+                        &contact,
+                        substep,
+                        sdf,
+                    )),
+                    Ok(None) => {}
+                    Err(refusal) => {
+                        return Some(crate::world_participant::WorldFault::WalledReach {
+                            body: idx,
+                            collider: collider_index,
+                            refusal,
+                        })
                     }
                 }
-            };
+            }
+            None
+        };
 
         #[cfg(feature = "parallel")]
         {
@@ -8161,14 +8302,15 @@ impl PhysicsWorld {
             if scratch.len() < self.bodies.len() {
                 scratch.resize_with(self.bodies.len(), Vec::new);
             }
-            self.bodies
+            let refused: Vec<Option<crate::world_participant::WorldFault>> = self
+                .bodies
                 .par_iter_mut()
                 .zip(scratch.par_iter_mut())
                 .enumerate()
-                .for_each(|(idx, (body, out))| {
+                .map(|(idx, (body, out))| {
                     out.clear();
                     if !parked.get(idx).copied().unwrap_or(false) {
-                        push_out(idx, body, out);
+                        return push_out(idx, body, out);
                     } else if let Some(Some(r)) = replay.get(idx) {
                         // what the detection would find for it (`ParkReplay`)
                         out.extend(
@@ -8177,10 +8319,15 @@ impl PhysicsWorld {
                                 .map(|c| crate::sdf_collider::SdfContact { substep, ..*c }),
                         );
                     }
-                });
+                    None
+                })
+                .collect();
             let log = &mut self.sdf_contact_log;
             for out in &scratch[..self.bodies.len()] {
                 log.extend_from_slice(out);
+            }
+            if let Some(fault) = refused.into_iter().flatten().next() {
+                self.record_fault(fault);
             }
         }
 
@@ -8188,6 +8335,7 @@ impl PhysicsWorld {
         {
             // every body in index order, as without the skip: a parked body's
             // contacts are replayed (`ParkReplay`)
+            let mut refused = None;
             for idx in 0..self.bodies.len() {
                 if self.park.active && self.park.parked.get(idx).copied().unwrap_or(false) {
                     if let Some(Some(r)) = self.park.replay.get(idx) {
@@ -8200,7 +8348,13 @@ impl PhysicsWorld {
                     continue;
                 }
                 self.stage_work.resolution_bodies += 1;
-                push_out(idx, &mut self.bodies[idx], &mut self.sdf_contact_log);
+                if let Some(fault) = push_out(idx, &mut self.bodies[idx], &mut self.sdf_contact_log)
+                {
+                    refused.get_or_insert(fault);
+                }
+            }
+            if let Some(fault) = refused {
+                self.record_fault(fault);
             }
         }
     }
@@ -8215,27 +8369,44 @@ impl PhysicsWorld {
     /// added or at the end of the last step; after moving a body by hand, call
     /// [`crate::sdf_collider::sync_dynamic_sdf_colliders`] on
     /// [`sdf_colliders`](Self::sdf_colliders) first.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::SdfPairRefusal`] for the first (body, collider)
+    /// pair, in body then collider order, whose read is refused: the field
+    /// has walls and its clearance (times the collider's scale) does not
+    /// cover the body's shape reach (the radius of a sphere or capsule, 0 for
+    /// a shape read at points), or is not positive. No contact list is
+    /// returned then.
     #[cfg(feature = "std")]
-    #[must_use]
-    pub fn sdf_contacts(&self) -> Vec<(usize, crate::collider::Contact)> {
+    pub fn sdf_contacts(
+        &self,
+    ) -> Result<Vec<(usize, crate::collider::Contact)>, crate::sdf_collider::SdfPairRefusal> {
         let mut contacts = Vec::new();
         for (idx, body) in self.bodies.iter().enumerate() {
             if body.is_static() || body.is_sensor {
                 continue;
             }
             let collider = self.body_colliders.get(idx).and_then(Option::as_ref);
-            for sdf in &self.sdf_colliders {
+            for (collider_index, sdf) in self.sdf_colliders.iter().enumerate() {
                 if sdf.body_index == idx {
                     continue;
                 }
                 let radius =
                     body_sphere_radius(&self.body_collision_radii, idx, self.sdf_collision_radius);
-                if let Some(c) = sdf_contact_of(collider, body, radius, sdf) {
+                let found = sdf_contact_of(collider, body, radius, sdf).map_err(|refusal| {
+                    crate::sdf_collider::SdfPairRefusal {
+                        body: idx,
+                        collider: collider_index,
+                        refusal,
+                    }
+                })?;
+                if let Some(c) = found {
                     contacts.push((idx, c));
                 }
             }
         }
-        contacts
+        Ok(contacts)
     }
 
     /// The normal force each contact of the last step carries, as
@@ -9541,7 +9712,25 @@ impl PhysicsWorld {
                 Some(ContactSource::Sdf(ci) | ContactSource::Field(ci)) => match shaped {
                     Some(col) => {
                         let body = &self.bodies[a];
-                        col.sdf_manifold(body.position, body.rotation, &self.sdf_colliders[ci], 0.0)
+                        let sdf = &self.sdf_colliders[ci];
+                        let read = sdf_read_token(Some(col), radius, sdf, 0.0).and_then(|token| {
+                            col.sdf_manifold(body.position, body.rotation, sdf, 0.0, &token)
+                        });
+                        match read {
+                            Ok(points) => points,
+                            Err(refusal) => {
+                                // the field changed since the detection read
+                                // it: recorded, the point is kept as it was
+                                self.record_fault(
+                                    crate::world_participant::WorldFault::WalledReach {
+                                        body: a,
+                                        collider: ci,
+                                        refusal,
+                                    },
+                                );
+                                Vec::new()
+                            }
+                        }
                     }
                     None => Vec::new(),
                 },
