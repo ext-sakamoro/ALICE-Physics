@@ -28,7 +28,7 @@ OK_RUN = (
 def run_main(entries, binaries, runs, argv=()):
     """`main()` with the table, the build and the binaries replaced (a binary's run
     is given as (rc, output) of the whole binary, turned into run_binary's problems)."""
-    def fake_run(label, exe, skip):
+    def fake_run(label, exe, skip, budgets=None):
         rc, out = runs[exe]
         problems = []
         if rc == ri.TIMED_OUT:
@@ -141,8 +141,8 @@ class PerTest(unittest.TestCase):
             got, log, problems = ri.run_binary("b", "exe", ["manual_one"], timeout=2)
         # the two slow tests are killed each at its own limit; the fast one after them still ran
         self.assertEqual(got, {"fast_one": "ok"})
-        self.assertEqual(problems, ["`b::m::slow_one` ran past 2 s and was killed",
-                                    "`b::m::slow_two` ran past 2 s and was killed",
+        self.assertEqual(problems, ["`b::m::slow_one` ran past 2 s (the limit) and was killed",
+                                    "`b::m::slow_two` ran past 2 s (the limit) and was killed",
                                     "`b::m::crash_one` stopped before reporting (exit 134)"])
         self.assertNotIn("manual_one", log)
 
@@ -152,10 +152,81 @@ class PerTest(unittest.TestCase):
         self.assertEqual(got, {"fast_one": "ok", "slow_one": "ok", "slow_two": "ok"})
         self.assertEqual(problems, [])
 
+    def test_a_budget_lifts_one_test_over_the_limit_and_leaves_the_others_at_it(self):
+        with self.fake():
+            got, _, problems = ri.run_binary("b", "exe", ["manual_one", "crash_one"], timeout=2,
+                                             budgets={"slow_one": 6})
+        self.assertEqual(got, {"fast_one": "ok", "slow_one": "ok"})
+        self.assertEqual(problems, ["`b::m::slow_two` ran past 2 s (the limit) and was killed"])
+
+    def test_a_test_over_its_budget_is_a_timeout_with_no_outcome(self):
+        with self.fake():
+            got, _, problems = ri.run_binary("b", "exe", ["manual_one", "crash_one"], timeout=6,
+                                             budgets={"slow_one": 1})
+        # killed at its own 1 s, not at the 6 s limit; no verdict is recorded for it
+        self.assertEqual(got, {"fast_one": "ok", "slow_two": "ok"})
+        self.assertEqual(problems, ["`b::m::slow_one` ran past 1 s (its budget) and was killed"])
+
+    def test_a_result_printed_before_the_kill_is_not_an_outcome(self):
+        # a test that printed its red line and then hung past its budget: the line was
+        # printed, but the kill decides; a src gap test must not read as "failed as documented"
+        printed = "running 1 test\ntest m::slow_one ... FAILED\n"
+        with mock.patch.object(ri, "list_ignored", return_value=["m::slow_one"]), \
+             mock.patch.object(ri, "run_one", return_value=(printed, ri.TIMED_OUT)):
+            got, _, problems = ri.run_binary("b", "exe", [], timeout=60, budgets={"slow_one": 5})
+        self.assertEqual(got, {})
+        self.assertEqual(problems, ["`b::m::slow_one` ran past 5 s (its budget) and was killed"])
+
     def test_the_names_come_from_the_binary_list(self):
         with self.fake():
             self.assertEqual(ri.list_ignored("exe"), ["m::fast_one", "m::slow_one", "m::slow_two", "m::crash_one",
                                                       "m::manual_one"])
+
+class Budget(unittest.TestCase):
+    def test_a_budget_is_read_from_the_reason(self):
+        self.assertEqual(ri.budget_of("src gap: slow; budget 4800 s"), 4800)
+        self.assertEqual(ri.budget_of("runtime: budget 60 s, one run"), 60)
+        self.assertEqual(ri.budget_of(f"src gap: x; budget {ri.MAX_BUDGET} s"), ri.MAX_BUDGET)
+
+    def test_a_reason_without_a_budget_has_none(self):
+        self.assertIsNone(ri.budget_of("src gap: not yet"))
+        self.assertIsNone(ri.budget_of("runtime: 40 s"))
+
+    def test_a_malformed_budget_is_an_error_not_the_default(self):
+        for bad in ("src gap: budget 80 min", "src gap: budget 0 s", "src gap: budget s",
+                    "src gap: budget 1.5 s", "src gap: budget 60 s; budget 90 s",
+                    "src gap: budget 060 s", f"src gap: budget {ri.MAX_BUDGET + 1} s"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                ri.budget_of(bad)
+
+    def test_a_malformed_budget_fails_the_run(self):
+        bad = dict(GAP, reason="src gap: x; budget 80 min", budget=None,
+                   budget_error="budget must be written once as `budget <N> s`")
+        self.assertEqual(run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (101, OK_RUN)}), 0)
+        self.assertEqual(run_main([RUNTIME, bad], [("a", "exe-a")], {"exe-a": (101, OK_RUN)}), 1)
+
+    def test_the_budget_reaches_run_binary(self):
+        seen = {}
+
+        def fake_run(label, exe, skip, budgets=None):
+            seen[label] = budgets
+            return ri.parse_outcomes(OK_RUN), OK_RUN, []
+        with_budget = dict(GAP, budget=4800, budget_error=None)
+        with mock.patch.object(ri, "collect_table", return_value=([RUNTIME, with_budget], [])), \
+             mock.patch.object(ri, "build_binaries", return_value=[("a", "exe-a")]), \
+             mock.patch.object(ri, "run_binary", side_effect=fake_run), \
+             mock.patch.object(ri, "native_features", return_value="std"), \
+             mock.patch.object(ri, "emit"), \
+             mock.patch.object(sys, "argv", ["run_ignored.py"]):
+            ri.main()
+        self.assertEqual(seen["a"], {"gap_one": 4800})
+
+    def test_an_expected_red_test_killed_at_its_budget_fails_the_run_instead_of_reading_as_red(self):
+        # a src gap test that timed out has no outcome; the run fails, it is not "as documented"
+        killed = ("running 1 test\ntest slow_one ... ok\n"
+                  "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+        self.assertEqual(run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (ri.TIMED_OUT, killed)}), 1)
+
 
 class ConsoleEncoding(unittest.TestCase):
     def test_list_prints_non_ascii_on_a_cp1252_console(self) -> None:

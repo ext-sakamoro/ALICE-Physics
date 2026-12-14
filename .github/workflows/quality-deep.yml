@@ -854,9 +854,10 @@ jobs:
       # preflight と 1 feature 違えた再生成で公開 API が 126 行消えた事案があるため
       # workflow 側に feature 文字列を書かない
       # each ignored test runs in a process of its own under its own limit (scripts/run_ignored.py
-      # TEST_TIMEOUT); the fluid SDF body tests (2 of about 20 min, 900 frames) run in the job below
+      # TEST_TIMEOUT); the fluid SDF body tests (2 of about 20 min, 900 frames) and the water
+      # resident's floating-height table (about 80 min) run in the jobs below
       - name: Run the ignored tests and check each one against its reason
-        run: python3 scripts/run_ignored.py --skip-binary analytic_fluid_sdf_body
+        run: python3 scripts/run_ignored.py --skip-binary analytic_fluid_sdf_body --skip-binary analytic_fluid_resident
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -882,6 +883,33 @@ jobs:
         if: always()
         with:
           name: ignored-report-fluid-sdf-body
+          path: target/ignored-report.md
+          if-no-files-found: ignore
+
+  ignored-fluid-resident:
+    # tests/analytic_fluid_resident.rs: the floating-height table over spacing and density
+    # (`runtime:`, about 9 min) and its two rows at spacing 0.025 m (`src gap:`, each about
+    # 31 min on an x86_64 machine whose speed matched this runner's within 15 % on the SDF body
+    # test above; each runs under the `budget` its reason states, over TEST_TIMEOUT)
+    name: Ignored tests (fluid resident, about 80 min)
+    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml 2>/dev/null)
+          [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel: not installing a default toolchain" >&2; exit 1; }
+          rustup toolchain install "$ch" --profile minimal --no-self-update
+          rustup default "$ch"
+      - uses: Swatinem/rust-cache@v2
+      - name: Run the fluid resident ignored tests and check each one against its reason
+        run: python3 scripts/run_ignored.py --binary analytic_fluid_resident
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: ignored-report-fluid-resident
           path: target/ignored-report.md
           if-no-files-found: ignore
 

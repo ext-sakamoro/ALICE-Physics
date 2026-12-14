@@ -57,6 +57,15 @@ RUNTIME_PREFIXES = ("runtime:", "runtime only:")
 EXPECTED_RED_PREFIXES = ("src gap:", "src bug:", "the red is correct")
 MANUAL_PREFIXES = ("manual:",)
 
+# A reason may give one test its own time limit with the words `budget <N> s`
+# (`src gap: ...; budget 4800 s`), for a test longer than TEST_TIMEOUT that still
+# has to run weekly. The budget replaces TEST_TIMEOUT for that test only. It is
+# parsed strictly: any other spelling after `budget`, zero, or more than
+# MAX_BUDGET is an error of the run, never a quiet fall-back to the default.
+BUDGET_RE = re.compile(r"\bbudget\b")
+BUDGET_EXACT_RE = re.compile(r"\bbudget ([1-9][0-9]*) s\b")
+MAX_BUDGET = 3 * 3600  # s: half of GitHub's 6 h job limit, so a job keeps room for its build
+
 from ansi import strip as strip_escapes  # noqa: E402  (libtest colours its words with --color always)
 
 CAT_RUNTIME = "runtime"
@@ -164,6 +173,22 @@ def classify(reason: str) -> str:
     return CAT_UNTRIAGED
 
 
+def budget_of(reason: str) -> int | None:
+    """The `budget <N> s` of a reason in seconds, or None when the reason names no
+    budget. Raises ValueError when it names one in any other form, twice, as 0, or
+    above MAX_BUDGET."""
+    named = BUDGET_RE.findall(reason)
+    if not named:
+        return None
+    exact = BUDGET_EXACT_RE.findall(reason)
+    if len(named) != 1 or len(exact) != 1:
+        raise ValueError(f"budget must be written once as `budget <N> s` (N a whole number of seconds): {reason!r}")
+    n = int(exact[0])
+    if n > MAX_BUDGET:
+        raise ValueError(f"budget {n} s is over the {MAX_BUDGET} s maximum: {reason!r}")
+    return n
+
+
 def _binary_of(path: Path) -> str:
     """The cargo test target a file's tests end up in."""
     rel = path.relative_to(REPO)
@@ -201,6 +226,10 @@ def collect_table() -> tuple[list[dict], list[str]]:
                 )
                 continue
             reason = _reason_of(attr)
+            try:
+                budget, budget_error = budget_of(reason), None
+            except ValueError as err:
+                budget, budget_error = None, str(err)
             entries.append(
                 {
                     "file": str(path.relative_to(REPO)),
@@ -209,6 +238,8 @@ def collect_table() -> tuple[list[dict], list[str]]:
                     "name": name,
                     "reason": reason,
                     "category": classify(reason),
+                    "budget": budget,
+                    "budget_error": budget_error,
                 }
             )
     seen: dict[tuple[str, str], dict] = {}
@@ -323,11 +354,15 @@ def run_one(exe: str, name: str, timeout: int) -> tuple[str, int]:
 
 
 def run_binary(
-    label: str, exe: str, skip: list[str], timeout: int | None = None
+    label: str, exe: str, skip: list[str], timeout: int | None = None,
+    budgets: dict[str, int] | None = None,
 ) -> tuple[dict[str, str], str, list[str]]:
     """Run the ignored tests of one binary, each in its own process; return the
-    outcomes, the joined output and the problems (a test killed at `timeout`
-    seconds, TEST_TIMEOUT by default, or one that stopped before its report).
+    outcomes, the joined output and the problems (a test killed at its limit, or
+    one that stopped before its report). The limit is the test's own budget from
+    `budgets` (short name to seconds) if it has one, else `timeout`, else
+    TEST_TIMEOUT. A killed test has no outcome: it is a problem of the run, never
+    read as the red a `src gap:` reason expects.
 
     `skip` names the `manual:` tests of this binary: they are neither run nor
     counted as missing. The names come from the binary itself (`--list --ignored`),
@@ -341,13 +376,18 @@ def run_binary(
         name = full.split("::")[-1]
         if name in skip:
             continue
-        out, rc = run_one(exe, full, limit)
+        own = (budgets or {}).get(name)
+        this = limit if own is None else own
+        out, rc = run_one(exe, full, this)
         logs.append(out)
         got = parse_outcomes(out)
-        outcomes.update(got)
         if rc == TIMED_OUT:
-            problems.append(f"`{label}::{full}` ran past {limit} s and was killed")
-        elif crashed(rc, out) or name not in got:
+            # whatever it printed before the kill is not its outcome
+            got.pop(name, None)
+            kind = "its budget" if own is not None else "the limit"
+            problems.append(f"`{label}::{full}` ran past {this} s ({kind}) and was killed")
+        outcomes.update(got)
+        if rc != TIMED_OUT and (crashed(rc, out) or name not in got):
             problems.append(f"`{label}::{full}` stopped before reporting (exit {rc})")
     print(f"  [{label}] {len(outcomes)} ignored test(s) ran", flush=True)
     return outcomes, "".join(logs), problems
@@ -441,6 +481,9 @@ def main() -> int:
     broken: list[str] = []
     if not entries:
         broken.append("no `#[ignore]` test was found in the source (the table is empty)")
+    for e in entries:
+        if e.get("budget_error"):
+            broken.append(f"`{e['name']}` ({e['file']}:{e['line']}): {e['budget_error']}")
 
     outcomes: dict[tuple[str, str], str] = {}
     logs: dict[str, str] = {}
@@ -453,7 +496,9 @@ def main() -> int:
             broken.append(f"axis `{axis_label}`: the build produced no test binary")
         for label, exe in binaries:
             skip = [e["name"] for e in entries if e["category"] == CAT_MANUAL and e["binary"] == label]
-            got, log, problems = run_binary(label, exe, skip)
+            budgets = {e["name"]: e["budget"] for e in entries
+                       if e["binary"] == label and e.get("budget") is not None}
+            got, log, problems = run_binary(label, exe, skip, budgets=budgets)
             listed += len(got) + sum(1 for p in problems if "ran past" in p or "stopped before" in p)
             for p in problems:
                 broken.append(f"axis `{axis_label}`: {p}")
