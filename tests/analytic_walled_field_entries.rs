@@ -373,7 +373,9 @@ fn a_sphere_contact_within_the_clearance_is_exact() {
 // with walls and no positive clearance is trusted at no reach (a point read,
 // reach 0, included). The two refusals name which side failed.
 
-/// [`Pieces`] with its walls on and the clearance `clearance` declared.
+/// [`Pieces`] with its walls on and the clearance `clearance` declared. It
+/// says it has walls whatever the clearance (the default `walled` reads a
+/// clearance that is not finite, NaN included, as no walls).
 struct Cleared(f32);
 
 impl SdfField for Cleared {
@@ -385,6 +387,9 @@ impl SdfField for Cleared {
     }
     fn wall_clearance(&self) -> f32 {
         self.0
+    }
+    fn walled(&self) -> bool {
+        true
     }
 }
 
