@@ -160,6 +160,16 @@ fn a_cloth_whose_tether_was_enabled_after_it_moved_round_trips() {
     assert_eq!(first_difference(&a, &b), None);
 }
 
+/// A blob cut shorter or longer: rewrite the declared payload length (header
+/// bytes 8..16, the bytes between the 80-byte header and the 8-byte checksum)
+/// and reseal, so the header's length check does not fire before the targeted
+/// one.
+fn recut(mut b: Vec<u8>) -> Vec<u8> {
+    let payload = (b.len() - 80 - 8) as u64;
+    b[8..16].copy_from_slice(&payload.to_le_bytes());
+    reseal(b)
+}
+
 /// Recompute the trailing FNV-1a 64 so only the targeted check can fire.
 fn reseal(mut b: Vec<u8>) -> Vec<u8> {
     let n = b.len() - 8;
@@ -351,8 +361,14 @@ fn a_stored_contact_rest_shape_of_another_length_is_refused_by_name() {
     bad.extend_from_slice(&blob[points..points + 48 * (n - 1)]);
     bad.extend_from_slice(&blob[points + 48 * n..]);
     assert_eq!(bad.len(), blob.len() - 48);
+    // the helper's own check: cut without rewriting the declared length, the
+    // header refuses the blob before the cloth reader runs
     assert_eq!(
-        PhysicsWorld::from_world_snapshot(&reseal(bad)).map(|_| ()),
+        PhysicsWorld::from_world_snapshot(&reseal(bad.clone())).map(|_| ()),
+        Err(WorldSnapshotError::Truncated)
+    );
+    assert_eq!(
+        PhysicsWorld::from_world_snapshot(&recut(bad)).map(|_| ()),
         Err(WorldSnapshotError::InvalidValue {
             section: "cloth constraints"
         })
@@ -385,7 +401,12 @@ fn a_tethered_cloth_without_rest_positions_is_refused() {
     bad.extend_from_slice(&0u64.to_le_bytes());
     bad.extend_from_slice(&blob[rest + 8 + 48 * n..]);
     assert_eq!(
-        PhysicsWorld::from_world_snapshot(&reseal(bad)).map(|_| ()),
+        PhysicsWorld::from_world_snapshot(&reseal(bad.clone())).map(|_| ()),
+        Err(WorldSnapshotError::Truncated),
+        "cut without rewriting the declared length"
+    );
+    assert_eq!(
+        PhysicsWorld::from_world_snapshot(&recut(bad)).map(|_| ()),
         Err(WorldSnapshotError::InvalidValue { section: "cloths" })
     );
     // the blob as written reads
