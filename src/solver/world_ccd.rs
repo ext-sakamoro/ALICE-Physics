@@ -351,9 +351,8 @@ impl PhysicsWorld {
             }
         }
         let mut found = None;
-        // `Err` needs an SDF collider's march, and the filter admits none, so
-        // the casts below cannot refuse: an `Err` ends the search like a miss.
-        while let Ok(Some(hit)) = self.cast_sphere_checked(start, radius, d, travel, &filter) {
+        // the rigid cast reads no SDF collider, so it has no refusal to drop
+        while let Some(hit) = self.cast_sphere_rigid(start, radius, d, travel, &filter) {
             match self.ccd_judge(i, radius, d, travel, kinematic, &hit) {
                 Judged::Hit(h) => {
                     found = Some(h);

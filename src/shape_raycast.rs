@@ -1751,6 +1751,62 @@ impl WorldRayCaster<'_> {
         }
     }
 
+    /// The hits on bodies and static colliders along the unit direction `dir`
+    /// (no SDF collider is marched, so nothing here can be refused). `false`
+    /// when `visit` stopped the walk.
+    fn for_each_rigid_hit(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_t: Fix128,
+        visit: &mut impl FnMut(WorldRayHit) -> bool,
+    ) -> bool {
+        let make = |h: LocalHit, target: RayTarget, body: Option<usize>| WorldRayHit {
+            t: h.t,
+            point: origin + dir * h.t,
+            normal: h.normal,
+            target,
+            body,
+        };
+        for i in self.candidates(origin, dir, max_t) {
+            if let Some(h) = self.body_hit(i, origin, dir, max_t) {
+                if !visit(make(h, RayTarget::Body(i), Some(i))) {
+                    return false;
+                }
+            }
+        }
+        if self.filter.include_static {
+            for (j, collider) in self.world.static_colliders_slice().iter().enumerate() {
+                if let Some(h) = ray_static(origin, dir, collider, max_t) {
+                    if !visit(make(h, RayTarget::StaticCollider(j), None)) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    /// The nearest hit on a body or a static collider (ties as
+    /// [`Self::closest`]), whatever the filter says of SDF colliders: none is
+    /// marched, so there is no refusal to return.
+    pub(crate) fn closest_rigid(
+        &self,
+        origin: Vec3Fix,
+        direction: Vec3Fix,
+        max_t: Fix128,
+    ) -> Option<WorldRayHit> {
+        let dir = query_direction(direction, max_t)?;
+        let mut best: Option<WorldRayHit> = None;
+        self.for_each_rigid_hit(origin, dir, max_t, &mut |h| {
+            if best.is_none_or(|b| (h.t, h.target) < (b.t, b.target)) {
+                best = Some(h);
+            }
+            true
+        });
+        best
+    }
+
     /// Visit every hit (any order); `visit` returns `false` to stop.
     ///
     /// `Err` when an SDF collider's march refuses its field's step limit
@@ -1766,6 +1822,10 @@ impl WorldRayCaster<'_> {
         let Some(dir) = query_direction(direction, max_t) else {
             return Ok(());
         };
+        if !self.for_each_rigid_hit(origin, dir, max_t, &mut visit) {
+            return Ok(());
+        }
+        #[cfg(feature = "std")]
         let make = |h: LocalHit, target: RayTarget, body: Option<usize>| WorldRayHit {
             t: h.t,
             point: origin + dir * h.t,
@@ -1773,22 +1833,6 @@ impl WorldRayCaster<'_> {
             target,
             body,
         };
-        for i in self.candidates(origin, dir, max_t) {
-            if let Some(h) = self.body_hit(i, origin, dir, max_t) {
-                if !visit(make(h, RayTarget::Body(i), Some(i))) {
-                    return Ok(());
-                }
-            }
-        }
-        if self.filter.include_static {
-            for (j, collider) in self.world.static_colliders_slice().iter().enumerate() {
-                if let Some(h) = ray_static(origin, dir, collider, max_t) {
-                    if !visit(make(h, RayTarget::StaticCollider(j), None)) {
-                        return Ok(());
-                    }
-                }
-            }
-        }
         #[cfg(feature = "std")]
         if self.filter.include_sdf {
             for (k, sdf) in self.world.sdf_colliders.iter().enumerate() {

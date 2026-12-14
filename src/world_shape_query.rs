@@ -3780,6 +3780,37 @@ impl PhysicsWorld {
         Ok(self.cast_core(center, center, radius, direction, max_t, filter))
     }
 
+    /// [`Self::cast_sphere_checked`] over bodies and static colliders only: no
+    /// SDF collider is read whatever `filter` says, so it cannot be refused
+    /// (the CCD sweep's cast, whose filter excludes SDF colliders).
+    pub(crate) fn cast_sphere_rigid(
+        &self,
+        center: Vec3Fix,
+        radius: Fix128,
+        direction: Vec3Fix,
+        max_t: Fix128,
+        filter: &RayFilter,
+    ) -> Option<WorldShapeHit> {
+        if radius.is_negative() {
+            return None;
+        }
+        let filter = filter.with_sdf(false);
+        let direction = tame_direction(direction);
+        if radius.is_zero() {
+            return self
+                .ray_caster(filter)
+                .closest_rigid(center, direction, max_t)
+                .map(|h| WorldShapeHit {
+                    t: h.t,
+                    point: h.point,
+                    normal: h.normal,
+                    target: h.target,
+                    body: h.body,
+                });
+        }
+        self.cast_core(center, center, radius, direction, max_t, &filter)
+    }
+
     /// Refuses a world holding an SDF collider with walls when the query reads
     /// SDF pieces: their distances are bounded as if the field were 1-Lipschitz.
     /// Every SDF collider is checked, not only those the query reaches, so the
