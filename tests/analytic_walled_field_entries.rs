@@ -328,6 +328,28 @@ fn a_sphere_contact_wider_than_the_clearance_is_refused() {
     );
 }
 
+/// A capsule reads its three spheres within its radius: a radius over the
+/// positive clearance is refused with that radius as the reach (oracle: the
+/// reach rule, radius 1.1 × CLEAR against CLEAR).
+#[test]
+fn a_capsule_contact_wider_than_the_clearance_is_refused() {
+    let r = Fix128::from_f64(f64::from(CLEAR) * 1.1);
+    let c = SdfCollider::new_static(
+        Box::new(Pieces::fixed(true)),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("a positive clearance");
+    let got = collide_capsule_sdf(v(0.9, 0.5, 0.5), v(0.9, 0.5, 0.6), r, &c);
+    assert_eq!(
+        got,
+        Err(WalledFieldRefusal::ReachOverClearance {
+            reach: r.to_f32(),
+            clearance: CLEAR,
+        })
+    );
+}
+
 #[test]
 fn a_sphere_contact_within_the_clearance_is_exact() {
     // centre 0.6 from the piece of its own cell, radius just inside the clearance

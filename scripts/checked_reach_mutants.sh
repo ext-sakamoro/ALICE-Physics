@@ -5,12 +5,15 @@
 # start check (C03: the shape reach alone), the TGS width of that bound (C04:
 # the substep width under TGS too), the fault a refused read within the step
 # records (C05: dropped) and the working copy's rng (C06: the caller's rng
-# advanced on a refusal). Each runs through scripts/mutant_probe.py (exact
+# advanced on a refusal), and the reach rule disabled so that no check
+# refuses (C07a-d, against the entry tests whose single-site mutants are
+# equivalent, see scripts/walled_entry_mutants.sh). Each runs through
+# scripts/mutant_probe.py (exact
 # test name, base run first) and prints
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and the script exits 0 only when every probe is KILLED and 6 lines were
+# and the script exits 0 only when every probe is KILLED and 10 lines were
 # printed. Run from the repository root:
 #
 #   bash scripts/checked_reach_mutants.sh
@@ -70,8 +73,20 @@ probe C06_rng_kept_on_refusal src/particle.rs \
     $'        *rng = work_rng;\n        if result.is_ok() {\n        } else {' \
     --test analytic_walled_field_entries
 
-if [ "$count" != 6 ]; then
-    echo "MUT-COUNT|$count of 6"
+# the reach rule disabled: no check refuses at the entry nor at the read
+OFF_FROM=$'    if !field.query_walled() {\n        return None;\n    }\n    let clearance = field.query_wall_clearance() * scale;'
+OFF_TO=$'    if field.query_walled() || !field.query_walled() {\n        return None;\n    }\n    let clearance = field.query_wall_clearance() * scale;'
+probe C07a_rule_off_point src/sdf_collider.rs a_point_contact_refuses_a_wrapper_over_walls \
+    "$OFF_FROM" "$OFF_TO" --test analytic_walled_field_entries
+probe C07b_rule_off_aabb src/sdf_collider.rs collide_aabb_sdf_refuses_walls_declared_after_the_collider_was_built \
+    "$OFF_FROM" "$OFF_TO" --test analytic_walled_field_entries
+probe C07c_rule_off_ray src/sdf_collider.rs ray_march_refuses_a_wrapper_over_walls \
+    "$OFF_FROM" "$OFF_TO" --test analytic_walled_field_entries
+probe C07d_rule_off_caster src/sdf_collider.rs ray_casts_and_a_lidar_scan_refuse_walls_declared_after_the_collider_was_added \
+    "$OFF_FROM" "$OFF_TO" --test analytic_walled_field_entries
+
+if [ "$count" != 10 ]; then
+    echo "MUT-COUNT|$count of 10"
     fail=1
 fi
 exit "$fail"
