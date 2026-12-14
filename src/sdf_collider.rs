@@ -172,14 +172,18 @@ pub trait SdfField: Send + Sync {
         f32::INFINITY
     }
 
-    /// Whether the field is made of pieces separated by walls (default: the
-    /// clearance is finite). Read when the field is used, not when it is
+    /// Whether the field is made of pieces separated by walls (default:
+    /// every clearance but `+∞`, the declaration of a field without walls).
+    /// A clearance that is not a number, `−∞` or finite is a field with
+    /// walls, refused where its clearance does not cover a read
+    /// ([`WalledFieldRefusal::NoClearance`] for one that is not positive): a
+    /// broken clearance is never read as no walls. Read when the field is used, not when it is
     /// built: a wrapper answers for the field it holds at the time it is
     /// asked. Every entry that steps or bounds by the distance as if the field
     /// were Lipschitz everywhere refuses a field that answers `true` (see
     /// [`WalledFieldRefusal`]).
     fn walled(&self) -> bool {
-        self.wall_clearance().is_finite()
+        self.wall_clearance() != f32::INFINITY
     }
 }
 
@@ -285,6 +289,17 @@ pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
         None
     } else {
         Some(WalledFieldRefusal::ReachOverClearance { reach, clearance })
+    }
+}
+
+/// The smaller of `a` and `b`, NaN when either is NaN (`det_math::min`
+/// returns the other operand for one NaN, which would hide a broken part of a
+/// union behind the other part's value).
+fn nan_min(a: f32, b: f32) -> f32 {
+    if a.is_nan() || b.is_nan() {
+        f32::NAN
+    } else {
+        crate::det_math::min(a, b)
     }
 }
 
@@ -513,10 +528,10 @@ pub trait SdfQuery {
         f32::INFINITY
     }
 
-    /// Whether the field has walls, as [`SdfField::walled`] (default: the
-    /// clearance is finite).
+    /// Whether the field has walls, as [`SdfField::walled`] (default: every
+    /// clearance but `+∞`, NaN included).
     fn query_walled(&self) -> bool {
-        self.query_wall_clearance().is_finite()
+        self.query_wall_clearance() != f32::INFINITY
     }
 }
 
@@ -713,17 +728,21 @@ impl<A: SdfField, B: SdfField> SdfField for SdfUnion<A, B> {
     }
 
     /// The nearer of the parts' limits: a step stops at the first wall of
-    /// either part.
+    /// either part. A part's limit that is not a number is the union's
+    /// (`nan_min`): the march refuses it rather than take the other
+    /// part's.
     fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
-        crate::det_math::min(
+        nan_min(
             self.a.step_limit(x, y, z, dx, dy, dz),
             self.b.step_limit(x, y, z, dx, dy, dz),
         )
     }
 
-    /// The smaller of the parts' clearances.
+    /// The smaller of the parts' clearances; a part's clearance that is not
+    /// a number is the union's (`nan_min`), so a broken part is refused
+    /// rather than hidden behind the other part's clearance.
     fn wall_clearance(&self) -> f32 {
-        crate::det_math::min(self.a.wall_clearance(), self.b.wall_clearance())
+        nan_min(self.a.wall_clearance(), self.b.wall_clearance())
     }
 
     /// Walled when either part is.
@@ -1694,6 +1713,28 @@ mod tests {
             collide_point_checked(at, &*sdf.field, &frame, 0.0, &token),
             Err(WalledFieldRefusal::NoClearance { clearance: 0.0 }),
             "the point once the clearance is 0"
+        );
+    }
+
+    /// A clearance turned NaN after the token's check is refused at the read
+    /// (NaN is a field with walls and no clearance, not a field without
+    /// walls).
+    #[test]
+    fn a_token_is_refused_when_the_clearance_turned_nan_after_its_check() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        let clearance = std::sync::Arc::new(AtomicU32::new(0.5_f32.to_bits()));
+        let sdf = SdfCollider::new_static(
+            Box::new(Walled(std::sync::Arc::clone(&clearance))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a positive clearance");
+        let token = checked_reach_of(&sdf, 0.0).expect("within 1/2");
+        clearance.store(f32::NAN.to_bits(), Ordering::SeqCst);
+        let got = collide_points_checked(&[Vec3Fix::ZERO], &sdf, 0.0, &token);
+        assert!(
+            matches!(got, Err(WalledFieldRefusal::NoClearance { clearance }) if clearance.is_nan()),
+            "{got:?}"
         );
     }
 

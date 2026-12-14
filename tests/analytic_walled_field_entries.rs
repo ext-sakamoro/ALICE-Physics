@@ -40,7 +40,7 @@ use alice_physics_core::rng::DeterministicRng;
 use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
 use alice_physics_core::sdf_collider::{
     collide_aabb_sdf, collide_capsule_sdf, collide_point_sdf_field, collide_sphere_sdf_field,
-    SdfCollider, SdfField, SdfFrame, WalledFieldRefusal,
+    SdfCollider, SdfField, SdfFrame, SdfUnion, WalledFieldRefusal,
 };
 use alice_physics_core::sensors::Lidar;
 use alice_physics_core::shape_raycast::RayFilter;
@@ -373,9 +373,8 @@ fn a_sphere_contact_within_the_clearance_is_exact() {
 // with walls and no positive clearance is trusted at no reach (a point read,
 // reach 0, included). The two refusals name which side failed.
 
-/// [`Pieces`] with its walls on and the clearance `clearance` declared. It
-/// says it has walls whatever the clearance (the default `walled` reads a
-/// clearance that is not finite, NaN included, as no walls).
+/// [`Pieces`] declaring the clearance `clearance`, with the default
+/// `walled`: walls for every clearance but `+∞`.
 struct Cleared(f32);
 
 impl SdfField for Cleared {
@@ -387,9 +386,6 @@ impl SdfField for Cleared {
     }
     fn wall_clearance(&self) -> f32 {
         self.0
-    }
-    fn walled(&self) -> bool {
-        true
     }
 }
 
@@ -412,10 +408,42 @@ fn a_clearance_of_zero_is_no_clearance_even_for_a_point() {
         matches!(nan, Err(WalledFieldRefusal::NoClearance { clearance }) if clearance.is_nan()),
         "{nan:?}"
     );
+    // −∞ and NaN are walls without a clearance, not a field without walls
+    let neg = collide_point_sdf_field(at, &Cleared(f32::NEG_INFINITY), &SdfFrame::IDENTITY);
+    assert_eq!(
+        neg.map(|_| ()),
+        Err(WalledFieldRefusal::NoClearance {
+            clearance: f32::NEG_INFINITY
+        })
+    );
+    // a NaN part of a union is the union's clearance, not hidden behind the
+    // other part's
+    let union = SdfUnion::new(Cleared(f32::NAN), Cleared(0.5));
+    let got = collide_point_sdf_field(at, &union, &SdfFrame::IDENTITY);
+    assert!(
+        matches!(got, Err(WalledFieldRefusal::NoClearance { clearance }) if clearance.is_nan()),
+        "{got:?}"
+    );
     // the least positive clearance takes a point read
     let least = f32::from_bits(1);
     let got = collide_point_sdf_field(at, &Cleared(least), &SdfFrame::IDENTITY);
     assert!(got.is_ok(), "clearance {least:e}: {got:?}");
+}
+
+/// `+∞` is the declaration of a field without walls: every read is taken,
+/// at any reach, distinct from a NaN clearance (refused above).
+#[test]
+fn an_infinite_clearance_is_a_field_without_walls() {
+    let field = Cleared(f32::INFINITY);
+    assert!(!field.walled());
+    let got = collide_sphere_sdf_field(
+        v(0.9, 0.5, 0.5),
+        Fix128::from_int(1000),
+        &field,
+        &SdfFrame::IDENTITY,
+    );
+    assert!(got.is_ok(), "{got:?}");
+    assert!(Cleared(f32::NAN).walled(), "NaN is not +∞");
 }
 
 #[test]

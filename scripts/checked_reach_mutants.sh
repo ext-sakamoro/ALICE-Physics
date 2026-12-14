@@ -7,13 +7,15 @@
 # records (C05: dropped) and the working copy's rng (C06: the caller's rng
 # advanced on a refusal), and the reach rule disabled so that no check
 # refuses (C07a-d, against the entry tests whose single-site mutants are
-# equivalent, see scripts/walled_entry_mutants.sh). Each runs through
+# equivalent, see scripts/walled_entry_mutants.sh), the old walled rule that
+# read a NaN clearance as no walls (C08) and a union that hides a NaN part
+# (C09). Each runs through
 # scripts/mutant_probe.py (exact
 # test name, base run first) and prints
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and the script exits 0 only when every probe is KILLED and 10 lines were
+# and the script exits 0 only when every probe is KILLED and 12 lines were
 # printed. Run from the repository root:
 #
 #   bash scripts/checked_reach_mutants.sh
@@ -85,8 +87,19 @@ probe C07c_rule_off_ray src/sdf_collider.rs ray_march_refuses_a_wrapper_over_wal
 probe C07d_rule_off_caster src/sdf_collider.rs ray_casts_and_a_lidar_scan_refuse_walls_declared_after_the_collider_was_added \
     "$OFF_FROM" "$OFF_TO" --test analytic_walled_field_entries
 
-if [ "$count" != 10 ]; then
-    echo "MUT-COUNT|$count of 10"
+# the old rule: a clearance that is not finite (NaN) reads as no walls
+probe C08_nan_reads_as_no_walls src/sdf_collider.rs a_clearance_of_zero_is_no_clearance_even_for_a_point \
+    $'    fn walled(&self) -> bool {\n        self.wall_clearance() != f32::INFINITY\n    }' \
+    $'    fn walled(&self) -> bool {\n        self.wall_clearance().is_finite()\n    }' \
+    --test analytic_walled_field_entries
+# a union's NaN part hidden behind the other part's clearance
+probe C09_union_hides_nan src/sdf_collider.rs a_clearance_of_zero_is_no_clearance_even_for_a_point \
+    $'        nan_min(self.a.wall_clearance(), self.b.wall_clearance())' \
+    $'        crate::det_math::min(self.a.wall_clearance(), self.b.wall_clearance())' \
+    --test analytic_walled_field_entries
+
+if [ "$count" != 12 ]; then
+    echo "MUT-COUNT|$count of 12"
     fail=1
 fi
 exit "$fail"
