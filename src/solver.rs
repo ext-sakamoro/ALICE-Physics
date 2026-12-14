@@ -2448,6 +2448,20 @@ impl PhysicsWorld {
         self.gpu_solver_bridge.is_some()
     }
 
+    /// The stable id of body `idx`: it stays with the body when another body is
+    /// removed and the bodies are renumbered ([`Self::remove_body`] is a
+    /// swap-remove), and is never given to another body of this world. `None`
+    /// for an index out of range or a body pushed onto `bodies` directly that has
+    /// not been stepped or added since.
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn body_stable_id(&self, idx: usize) -> Option<u64> {
+        if self.body_stable_ids.len() != self.bodies.len() {
+            return None;
+        }
+        self.body_stable_ids.get(idx).copied()
+    }
+
     /// Bring `body_stable_ids` to `bodies.len()`: drop ids past the end and
     /// give every body without one a fresh id. Bodies keep their id for as
     /// long as they live; ids are never reused.

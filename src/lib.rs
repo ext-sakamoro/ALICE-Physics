@@ -823,6 +823,8 @@ pub mod fluid;
 pub mod fluid_boundary_map;
 #[cfg(feature = "std")]
 pub mod fluid_netcode;
+#[cfg(feature = "std")]
+pub mod fluid_participant;
 pub mod force;
 #[cfg(feature = "std")]
 pub mod fracture;

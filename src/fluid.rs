@@ -419,6 +419,15 @@ pub struct Fluid {
     /// Per particle and solid (`i * body_count + k`): the force the particle exerted on the
     /// solid in the last substep
     body_particle_forces: Vec<Vec3Fix>,
+    /// Per solid: the impulse the fluid gave it over the last step
+    body_impulses: Vec<Vec3Fix>,
+    /// Per solid: the angular impulse the fluid gave it over the last step (about its
+    /// body origin)
+    body_angular_impulses: Vec<Vec3Fix>,
+    /// The impulse the fixed boundary particles gave the fluid over the last step
+    wall_impulse: Vec3Fix,
+    /// What each stage of the last step changed in `sum_i v_i`
+    step_momentum: StepMomentum,
     /// Particle centres still inside a density-map solid after the last substep's contact
     contact_left_inside: usize,
     /// Periodic images in the grid after the fluid and boundary entries: the entry they
@@ -481,6 +490,10 @@ impl Fluid {
             bodies: Vec::new(),
             body_forces: Vec::new(),
             body_particle_forces: Vec::new(),
+            body_impulses: Vec::new(),
+            body_angular_impulses: Vec::new(),
+            wall_impulse: Vec3Fix::ZERO,
+            step_momentum: StepMomentum::ZERO,
             contact_left_inside: 0,
             images: Vec::new(),
             grid_dim,
@@ -528,6 +541,122 @@ impl Fluid {
         &self.body_particle_forces
     }
 
+    /// Add a solid that moves with a rigid body: its SDF is given in the body frame and its
+    /// boundary density map is built once over the body-frame box `[lo, hi]` (the SDF's
+    /// bounds plus the kernel radius). Each step reads it at the pose set with
+    /// [`Fluid::set_body_frame`] (see [`crate::fluid_boundary_map::BodyFrame`]); it starts
+    /// at the world origin, at rest.
+    ///
+    /// # Errors
+    ///
+    /// [`MovingBodyRefusal::ColliderPose`] when the collider carries a pose of its own
+    /// (position not zero, rotation not the identity or scale not one): the body pose is
+    /// the only transform of a moving solid.
+    #[cfg(feature = "std")]
+    pub fn with_body_in_frame(
+        mut self,
+        sdf: SdfCollider,
+        lo: Vec3Fix,
+        hi: Vec3Fix,
+    ) -> Result<Self, MovingBodyRefusal> {
+        self.add_body_in_frame(sdf, lo, hi)?;
+        Ok(self)
+    }
+
+    /// [`Fluid::with_body_in_frame`] on a fluid in place; nothing changes on a refusal.
+    ///
+    /// # Errors
+    ///
+    /// [`MovingBodyRefusal::ColliderPose`] as for [`Fluid::with_body_in_frame`].
+    #[cfg(feature = "std")]
+    pub fn add_body_in_frame(
+        &mut self,
+        sdf: SdfCollider,
+        lo: Vec3Fix,
+        hi: Vec3Fix,
+    ) -> Result<(), MovingBodyRefusal> {
+        if sdf.position != Vec3Fix::ZERO
+            || sdf.rotation != crate::math::QuatFix::IDENTITY
+            || sdf.scale != Fix128::ONE
+        {
+            return Err(MovingBodyRefusal::ColliderPose);
+        }
+        let step = self.config.rest_spacing / Fix128::from_int(4);
+        let map = crate::fluid_boundary_map::BoundaryMap::from_sdf(
+            &sdf,
+            lo,
+            hi,
+            step,
+            self.config.rest_density,
+            self.config.kernel_radius,
+        );
+        self.bodies
+            .push(crate::fluid_boundary_map::FluidBody::in_frame(
+                sdf,
+                map,
+                crate::fluid_boundary_map::BodyFrame::AT_ORIGIN,
+            ));
+        Ok(())
+    }
+
+    /// Remove solid `k` (the later solids move down by one); `false` (nothing changed) for
+    /// `k` out of range. The forces and impulses of the last step are cleared.
+    #[cfg(feature = "std")]
+    pub fn remove_body(&mut self, k: usize) -> bool {
+        if k >= self.bodies.len() {
+            return false;
+        }
+        self.bodies.remove(k);
+        self.body_forces.clear();
+        self.body_particle_forces.clear();
+        self.body_impulses.clear();
+        self.body_angular_impulses.clear();
+        true
+    }
+
+    /// Set the pose and velocity of solid `k` added with [`Fluid::with_body_in_frame`];
+    /// `false` (nothing changed) for a solid out of range or a static one
+    #[cfg(feature = "std")]
+    pub fn set_body_frame(
+        &mut self,
+        k: usize,
+        frame: crate::fluid_boundary_map::BodyFrame,
+    ) -> bool {
+        self.bodies.get_mut(k).is_some_and(|b| b.set_frame(frame))
+    }
+
+    /// Impulse (N s) the fluid gave each solid over the last call of [`Fluid::step`] or
+    /// [`Fluid::step_with_sdf`]: the sum over its substeps of [`Fluid::body_forces`] times
+    /// the substep width. Empty before the first step.
+    #[must_use]
+    pub fn body_impulses(&self) -> &[Vec3Fix] {
+        &self.body_impulses
+    }
+
+    /// Angular impulse (N m s) the fluid gave each solid over the last step, about the
+    /// solid's body origin (the world origin for a static solid): the sum over substeps and
+    /// particles of `(x_i - x_body) x f_ik` times the substep width, with `x_i` the
+    /// particle's position after the substep's constraints and contacts. Empty before the
+    /// first step.
+    #[must_use]
+    pub fn body_angular_impulses(&self) -> &[Vec3Fix] {
+        &self.body_angular_impulses
+    }
+
+    /// Impulse (N s) the fixed boundary particles gave the fluid over the last step: the
+    /// sum over its substeps of the entries of [`Fluid::boundary_forces`] times the substep
+    /// width
+    #[must_use]
+    pub fn wall_impulse(&self) -> Vec3Fix {
+        self.wall_impulse
+    }
+
+    /// What each stage of the last step changed in `sum_i v_i` (see [`StepMomentum`])
+    #[must_use]
+    pub fn step_momentum(&self) -> StepMomentum {
+        self.step_momentum
+    }
+
     /// Particle centres still inside a solid added with [`Fluid::with_sdf_body`] after the
     /// contact of the last substep: the contact repeats its passes until no centre is inside,
     /// at most a fixed number of times, and this is 0 unless that cap ran out
@@ -557,7 +686,7 @@ impl Fluid {
     fn sample_bodies(&self, p: Vec3Fix, out: &mut Vec<(Fix128, Vec3Fix)>) {
         #[cfg(feature = "std")]
         for body in &self.bodies {
-            out.push(body.map().sample(p));
+            out.push(body.sample_world(p));
         }
     }
 
@@ -569,7 +698,7 @@ impl Fluid {
     fn body_normal(&self, k: usize, p: Vec3Fix) -> Vec3Fix {
         #[cfg(feature = "std")]
         {
-            crate::fluid_boundary_map::sdf_normal(self.bodies[k].sdf(), p)
+            self.bodies[k].normal_world(p)
         }
         #[cfg(not(feature = "std"))]
         {
@@ -759,6 +888,7 @@ impl Fluid {
     /// Step fluid simulation
     pub fn step(&mut self, dt: Fix128) {
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
+        self.begin_step();
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
         }
@@ -769,11 +899,68 @@ impl Fluid {
     #[cfg(feature = "std")]
     pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
+        self.begin_step();
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
+            let before = sum_of(&self.velocities);
             self.resolve_sdf_boundary(sdf_colliders);
+            self.step_momentum.colliders =
+                self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
         self.apply_frame_damping();
+    }
+
+    /// Zero the impulses and stage sums that one step accumulates
+    fn begin_step(&mut self) {
+        let n_bodies = self.body_count();
+        self.body_impulses.clear();
+        self.body_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        self.body_angular_impulses.clear();
+        self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        self.wall_impulse = Vec3Fix::ZERO;
+        self.step_momentum = StepMomentum::ZERO;
+    }
+
+    /// Add this substep's forces on the solids and from the walls, times `dt`, to the
+    /// step's impulses
+    fn accumulate_impulses(&mut self, dt: Fix128) {
+        for f in &self.boundary_forces {
+            self.wall_impulse = self.wall_impulse + *f * dt;
+        }
+        let n_bodies = self.body_forces.len();
+        self.body_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        for k in 0..n_bodies {
+            self.body_impulses[k] = self.body_impulses[k] + self.body_forces[k] * dt;
+            let origin = self.body_origin(k);
+            let mut torque = Vec3Fix::ZERO;
+            for (i, x) in self.positions.iter().enumerate() {
+                let f = self.body_particle_forces[i * n_bodies + k];
+                if f != Vec3Fix::ZERO {
+                    torque = torque + (*x - origin).cross(f);
+                }
+            }
+            self.body_angular_impulses[k] = self.body_angular_impulses[k] + torque * dt;
+        }
+    }
+
+    /// The point the angular impulse on solid `k` is taken about
+    #[allow(
+        unused_variables,
+        reason = "the arguments are read only with feature `std`, which holds the solids"
+    )]
+    fn body_origin(&self, k: usize) -> Vec3Fix {
+        #[cfg(feature = "std")]
+        {
+            self.bodies
+                .get(k)
+                .and_then(|b| b.frame())
+                .map_or(Vec3Fix::ZERO, |f| f.position)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            Vec3Fix::ZERO
+        }
     }
 
     /// The spatial grid on the predicted fluid positions and the fixed boundary particles
@@ -880,10 +1067,13 @@ impl Fluid {
         // 1. Predict positions (damping is applied once per frame in `step`,
         //    1.2.0 — per substep it made the terminal velocity depend on
         //    `substeps`, the same defect as the rigid-body solver's R2-1)
+        let before = sum_of(&self.velocities);
         for i in 0..n {
             self.velocities[i] = self.velocities[i] + self.config.gravity * dt;
             self.predicted[i] = self.positions[i] + self.velocities[i] * dt;
         }
+        let after_gravity = sum_of(&self.velocities);
+        self.step_momentum.gravity = self.step_momentum.gravity + (after_gravity - before);
 
         // 3. Density constraint iterations (Jacobi: every lambda, then every correction)
         let s_ref = self.reference_gradient_sq;
@@ -1070,25 +1260,33 @@ impl Fluid {
             self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;
             self.positions[i] = self.predicted[i];
         }
+        let mut mark = sum_of(&self.velocities);
+        self.step_momentum.constraints = self.step_momentum.constraints + (mark - after_gravity);
 
         // 4b. Contact with the density-map solids: a centre inside a solid is put back on its
-        //     surface and loses its normal velocity; the fluid's momentum change is the
-        //     solid's reaction (Newton 3, credited per solid and per particle)
+        //     surface and loses its normal velocity relative to the solid; the fluid's
+        //     momentum change is the solid's reaction (Newton 3, credited per solid and per
+        //     particle)
         #[cfg(feature = "std")]
         self.resolve_body_contacts(inv_dt);
+        mark = self.add_stage(mark, |m| &mut m.contacts);
+        self.accumulate_impulses(dt);
 
         // 5. Apply viscosity (XSPH)
         self.apply_viscosity();
+        mark = self.add_stage(mark, |m| &mut m.viscosity);
 
         // 6. Surface tension (cohesion acceleration toward neighbors)
         if !self.config.surface_tension.is_zero() {
             self.apply_surface_tension(dt);
         }
+        mark = self.add_stage(mark, |m| &mut m.cohesion);
 
         // 7. Vorticity confinement (re-inject rotational energy lost to damping)
         if !self.config.vorticity_strength.is_zero() {
             self.apply_vorticity_confinement(dt);
         }
+        self.add_stage(mark, |m| &mut m.vorticity);
 
         // 8. Periodic axes: back into `[lo, hi)` (last, so the grid and its images above
         //    stay consistent with the positions they were built on)
@@ -1160,10 +1358,24 @@ impl Fluid {
 
     /// `damping` once per frame (velocity retention per `step()` call).
     fn apply_frame_damping(&mut self) {
+        let before = sum_of(&self.velocities);
         let d = self.config.damping;
         for v in &mut self.velocities {
             *v = *v * d;
         }
+        self.add_stage(before, |m| &mut m.damping);
+    }
+
+    /// Add `sum_i v_i - mark` to the stage `field` picks; returns the new sum
+    fn add_stage(
+        &mut self,
+        mark: Vec3Fix,
+        field: fn(&mut StepMomentum) -> &mut Vec3Fix,
+    ) -> Vec3Fix {
+        let now = sum_of(&self.velocities);
+        let slot = field(&mut self.step_momentum);
+        *slot = *slot + (now - mark);
+        now
     }
 
     /// Particle volume `m / ρ₀` — the SPH normalisation that turns a kernel
@@ -1351,13 +1563,9 @@ impl Fluid {
             for k in 0..n_bodies {
                 let mut on_fluid = Vec3Fix::ZERO;
                 for i in 0..self.particle_count() {
-                    let sdf = self.bodies[k].sdf();
-                    if let Some((p, v)) = sdf_contact(
-                        sdf,
-                        self.positions[i],
-                        self.velocities[i],
-                        ContactSide::Solid,
-                    ) {
+                    if let Some((p, v)) =
+                        body_contact(&self.bodies[k], self.positions[i], self.velocities[i])
+                    {
                         let push = (v - self.velocities[i]) * (m * inv_dt);
                         on_fluid = on_fluid + push;
                         if let Some(f) = self.body_particle_forces.get_mut(i * n_bodies + k) {
@@ -1383,15 +1591,10 @@ impl Fluid {
         // what the passes left: 0 unless the cap ran out (read by `contact_left_inside`)
         let mut left = 0;
         for i in 0..self.particle_count() {
-            let inside = self.bodies.iter().any(|b| {
-                sdf_contact(
-                    b.sdf(),
-                    self.positions[i],
-                    self.velocities[i],
-                    ContactSide::Solid,
-                )
-                .is_some()
-            });
+            let inside = self
+                .bodies
+                .iter()
+                .any(|b| body_contact(b, self.positions[i], self.velocities[i]).is_some());
             if inside {
                 left += 1;
             }
@@ -1424,7 +1627,104 @@ fn set_axis(p: &mut Vec3Fix, axis: usize, c: Fix128) {
 #[cfg(feature = "std")]
 const CONTACT_PASSES: usize = 4;
 
+/// Contact of a fluid centre with a solid (see `sdf_contact`): a static solid uses its SDF
+/// in world space; a solid in a body frame reads its SDF at the body-frame point, moves the
+/// centre along the world normal and removes the normal velocity relative to the solid's
+/// material point (`v - ((v - v_b) . n) n`, with `v_b = v_body + w x (p - x_body)`)
+#[cfg(feature = "std")]
+fn body_contact(
+    body: &crate::fluid_boundary_map::FluidBody,
+    p: Vec3Fix,
+    v: Vec3Fix,
+) -> Option<(Vec3Fix, Vec3Fix)> {
+    let Some(frame) = body.frame() else {
+        return sdf_contact(body.sdf(), p, v, ContactSide::Solid);
+    };
+    let sdf = body.sdf();
+    let (lx, ly, lz) = sdf.world_to_local(frame.to_body(p));
+    let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
+    if dist >= 0.0 {
+        return None;
+    }
+    let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
+    let normal = frame.to_world(sdf.local_normal_to_world(nx, ny, nz));
+    let p_new = p + normal * Fix128::from_f32(-dist);
+    let relative = v - frame.point_velocity(p);
+    Some((p_new, v - normal * relative.dot(normal)))
+}
+
+/// `sum_i v_i`, exact in fixed point (sums of `Fix128` do not round)
+fn sum_of(v: &[Vec3Fix]) -> Vec3Fix {
+    v.iter().fold(Vec3Fix::ZERO, |a, b| a + *b)
+}
+
+/// Why [`Fluid::with_body_in_frame`] refused a solid
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MovingBodyRefusal {
+    /// The collider has a pose of its own (position, rotation or scale); the body pose
+    /// must be the only transform of a moving solid
+    ColliderPose,
+}
+
+/// What each stage of one [`Fluid::step`] changed in `sum_i v_i` (m/s summed over the
+/// particles; times the particle mass it is momentum, N s). The stages add up to the
+/// change of `sum_i v_i` over the step exactly: each is the difference of two exact sums
+/// taken around that stage.
+///
+/// `gravity` is `n g dt` per substep. `constraints` carries the fluid pairs (pairwise,
+/// conserving up to rounding), the fixed boundary particles and the density-map solids;
+/// `contacts` the solids' contact reaction. `viscosity` (XSPH) and `cohesion` are pairwise
+/// and conserve up to rounding. `vorticity` (confinement is not pairwise) and `damping`
+/// (frame damping) are not conservative: a momentum ledger carries them as terms.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepMomentum {
+    /// Gravity
+    pub gravity: Vec3Fix,
+    /// Density constraints: fluid pairs, fixed boundary particles and density-map solids
+    pub constraints: Vec3Fix,
+    /// Contact with the density-map solids
+    pub contacts: Vec3Fix,
+    /// XSPH viscosity
+    pub viscosity: Vec3Fix,
+    /// Surface tension (cohesion)
+    pub cohesion: Vec3Fix,
+    /// Vorticity confinement
+    pub vorticity: Vec3Fix,
+    /// Frame damping
+    pub damping: Vec3Fix,
+    /// Container colliders of [`Fluid::step_with_sdf`]
+    pub colliders: Vec3Fix,
+}
+
+impl StepMomentum {
+    /// Every stage zero
+    pub const ZERO: Self = Self {
+        gravity: Vec3Fix::ZERO,
+        constraints: Vec3Fix::ZERO,
+        contacts: Vec3Fix::ZERO,
+        viscosity: Vec3Fix::ZERO,
+        cohesion: Vec3Fix::ZERO,
+        vorticity: Vec3Fix::ZERO,
+        damping: Vec3Fix::ZERO,
+        colliders: Vec3Fix::ZERO,
+    };
+
+    /// The sum of every stage
+    #[must_use]
+    pub fn total(&self) -> Vec3Fix {
+        self.gravity
+            + self.constraints
+            + self.contacts
+            + self.viscosity
+            + self.cohesion
+            + self.vorticity
+            + self.damping
+            + self.colliders
+    }
+}
+
 /// Which side of an SDF the fluid keeps to
+
 #[cfg(feature = "std")]
 #[derive(Clone, Copy)]
 enum ContactSide {

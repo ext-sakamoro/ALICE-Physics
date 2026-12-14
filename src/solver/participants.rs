@@ -605,6 +605,11 @@ impl PhysicsWorld {
         }
         #[cfg(feature = "std")]
         {
+            if self.participant_plan.is_none() {
+                return at_start;
+            }
+            // bodies pushed onto `bodies` directly get their ids before a participant reads them
+            self.sync_body_stable_ids();
             let Some(plan) = self.participant_plan.as_ref() else {
                 return at_start;
             };
@@ -625,6 +630,7 @@ impl PhysicsWorld {
                         radii: &self.body_collision_radii,
                         default: self.sdf_collision_radius,
                         gravity: self.config.gravity,
+                        stable_ids: &self.body_stable_ids,
                     }),
                     &mut running,
                 )

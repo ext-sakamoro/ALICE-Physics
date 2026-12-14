@@ -68,6 +68,7 @@
 //! | `FILM` | `0x4649_4c4d` | `water_film::WaterFilm` |
 //! | `SMOK` | `0x534d_4f4b` | `smoke_plume::SmokePlume` |
 //! | `SPRY` | `0x5350_5259` | `water_spray::WaterSpray` |
+//! | `FLUD` | `0x464c_5544` | `fluid_participant::FluidParticipant` |
 //!
 //! # Coupling through ports
 //!
@@ -966,6 +967,7 @@ pub(crate) struct WorldReads<'a> {
     pub(crate) radii: &'a [Option<Fix128>],
     pub(crate) default: Fix128,
     pub(crate) gravity: Vec3Fix,
+    pub(crate) stable_ids: &'a [u64],
 }
 
 /// The world's collision radii as a substep sees them.
@@ -991,6 +993,7 @@ pub struct SubstepCtx<'a> {
     body_radii: Option<BodyRadii<'a>>,
     gravity: Option<Vec3Fix>,
     world_substep: Option<Fix128>,
+    stable_ids: &'a [u64],
 }
 
 impl<'a> SubstepCtx<'a> {
@@ -1027,7 +1030,27 @@ impl<'a> SubstepCtx<'a> {
             body_radii: None,
             gravity: None,
             world_substep: None,
+            stable_ids: &[],
         })
+    }
+
+    /// The same context with the world's stable body ids, one per body in the
+    /// order of the bodies (an id stays with its body when another body is
+    /// removed and the bodies are renumbered).
+    #[must_use]
+    pub fn with_body_stable_ids(mut self, ids: &'a [u64]) -> Self {
+        self.stable_ids = ids;
+        self
+    }
+
+    /// The index of the body with stable id `id` this substep, or `None` when
+    /// no body has it (removed) or the context has no ids.
+    #[must_use]
+    pub fn body_index_of(&self, id: u64) -> Option<usize> {
+        if self.stable_ids.len() != self.bodies.len() {
+            return None;
+        }
+        self.stable_ids.iter().position(|&s| s == id)
     }
 
     /// The same context with the world's shared fields: reads come from
@@ -2046,7 +2069,8 @@ pub(crate) fn run_substep_tracked(
                 ctx = ctx
                     .with_body_radii(world.radii, world.default)
                     .with_gravity(world.gravity)
-                    .with_world_substep(time.h);
+                    .with_world_substep(time.h)
+                    .with_body_stable_ids(world.stable_ids);
             }
             *running = Some(i);
             let result = participants[i].substep(&mut ctx, h);

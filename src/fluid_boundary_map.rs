@@ -113,7 +113,7 @@
 //!
 //! Author: Moroya Sakamoto
 
-use crate::math::{Fix128, Vec3Fix};
+use crate::math::{Fix128, QuatFix, Vec3Fix};
 use crate::sdf_collider::SdfCollider;
 
 #[cfg(not(feature = "std"))]
@@ -352,17 +352,118 @@ impl BoundaryMap {
     }
 }
 
-/// A static solid coupled to the fluid: its SDF (for the normals) and its density map
+/// Pose and velocity of a solid that moves with a rigid body: its SDF and density map are
+/// held in the body frame, and a world point `p` is read at
+/// `conj(q) (p - x) q` (the inverse rotation by the conjugate, which needs no reciprocal
+/// of the rounded quaternion). The gradient and the surface normal read there go back to
+/// the world once, `q g conj(q)`, and the fluid-side correction and the solid's reaction
+/// both use that one world vector (Newton 3 holds as for a static solid).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyFrame {
+    /// Body origin in the world (m)
+    pub position: Vec3Fix,
+    /// Body rotation (unit quaternion, body to world)
+    pub rotation: QuatFix,
+    /// Linear velocity of the body origin (m/s)
+    pub velocity: Vec3Fix,
+    /// Angular velocity (rad/s, world axes)
+    pub angular_velocity: Vec3Fix,
+}
+
+impl BodyFrame {
+    /// The body at the world origin, not rotated and at rest
+    pub const AT_ORIGIN: Self = Self {
+        position: Vec3Fix::ZERO,
+        rotation: QuatFix::IDENTITY,
+        velocity: Vec3Fix::ZERO,
+        angular_velocity: Vec3Fix::ZERO,
+    };
+
+    /// A world point in the body frame
+    #[must_use]
+    pub fn to_body(&self, p: Vec3Fix) -> Vec3Fix {
+        self.rotation.conjugate().rotate_vec(p - self.position)
+    }
+
+    /// A body-frame direction in the world
+    #[must_use]
+    pub fn to_world(&self, v: Vec3Fix) -> Vec3Fix {
+        self.rotation.rotate_vec(v)
+    }
+
+    /// Velocity of the body's material point at world point `p`: `v + w x (p - x)`
+    #[must_use]
+    pub fn point_velocity(&self, p: Vec3Fix) -> Vec3Fix {
+        self.velocity + self.angular_velocity.cross(p - self.position)
+    }
+}
+
+/// A solid coupled to the fluid: its SDF (for the normals), its density map and, for a
+/// solid that moves with a body, its [`BodyFrame`] (`None`: static, SDF and map in world
+/// space)
 pub struct FluidBody {
     sdf: SdfCollider,
     map: BoundaryMap,
+    frame: Option<BodyFrame>,
 }
 
 impl FluidBody {
     /// Pair a solid's SDF with the density map built from it
     #[must_use]
     pub fn new(sdf: SdfCollider, map: BoundaryMap) -> Self {
-        Self { sdf, map }
+        Self {
+            sdf,
+            map,
+            frame: None,
+        }
+    }
+
+    /// A solid whose SDF and map are in the frame of a moving body, at `frame`
+    #[must_use]
+    pub fn in_frame(sdf: SdfCollider, map: BoundaryMap, frame: BodyFrame) -> Self {
+        Self {
+            sdf,
+            map,
+            frame: Some(frame),
+        }
+    }
+
+    /// The body frame of a moving solid, `None` for a static one
+    #[must_use]
+    pub fn frame(&self) -> Option<&BodyFrame> {
+        self.frame.as_ref()
+    }
+
+    /// Move a solid held in a body frame; `false` (nothing changed) for a static solid
+    pub fn set_frame(&mut self, frame: BodyFrame) -> bool {
+        match &mut self.frame {
+            Some(f) => {
+                *f = frame;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// `rho_B` and `grad rho_B` (world axes) at world point `p`
+    #[must_use]
+    pub fn sample_world(&self, p: Vec3Fix) -> (Fix128, Vec3Fix) {
+        match &self.frame {
+            None => self.map.sample(p),
+            Some(f) => {
+                let (r, g) = self.map.sample(f.to_body(p));
+                (r, f.to_world(g))
+            }
+        }
+    }
+
+    /// Unit outward normal (world axes) at world point `p`
+    #[must_use]
+    pub fn normal_world(&self, p: Vec3Fix) -> Vec3Fix {
+        match &self.frame {
+            None => sdf_normal(&self.sdf, p),
+            Some(f) => f.to_world(sdf_normal(&self.sdf, f.to_body(p))),
+        }
     }
 
     /// The solid's SDF
