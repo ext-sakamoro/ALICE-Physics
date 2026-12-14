@@ -6340,4 +6340,66 @@ mod tests {
             "half a tolerance in"
         );
     }
+
+    /// The rigid cast the CCD sweep uses: it marches no SDF collider whatever
+    /// the filter says, so it has no refusal to return.
+    #[cfg(feature = "std")]
+    mod rigid_cast {
+        use super::*;
+        use crate::sdf_collider::{SdfCollider, SdfField};
+
+        /// A ball of radius 1/2 at its local origin, declaring walls (clearance
+        /// 1/2): a query that reads SDF colliders refuses a world holding it.
+        struct Ball;
+
+        impl SdfField for Ball {
+            fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
+                (x * x + y * y + z * z).sqrt() - 0.5
+            }
+            fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+                let l = (x * x + y * y + z * z).sqrt().max(1e-12);
+                (x / l, y / l, z / l)
+            }
+            fn wall_clearance(&self) -> f32 {
+                0.5
+            }
+        }
+
+        /// The ball at x = 2 and a sphere body of radius 1 at x = 6, both on
+        /// the +x axis from the origin.
+        fn scene() -> (PhysicsWorld, usize) {
+            let mut w = world();
+            let c = SdfCollider::new_static(Box::new(Ball), v3(2.0, 0.0, 0.0), QuatFix::IDENTITY)
+                .expect("clearance 1/2 is positive");
+            w.add_sdf_collider(c).expect("no body yet");
+            let b = sphere_body(&mut w, v3(6.0, 0.0, 0.0), 1.0);
+            (w, b)
+        }
+
+        #[test]
+        fn the_rigid_cast_passes_the_sdf_collider_and_hits_the_body() {
+            let (w, b) = scene();
+            let (o, d, max) = (Vec3Fix::ZERO, Vec3Fix::UNIT_X, fx(100.0));
+            // a query that reads SDF colliders refuses this world
+            assert!(w.cast_sphere(o, fx(0.25), d, max, &all()).is_err());
+            assert!(w.cast_sphere(o, Fix128::ZERO, d, max, &all()).is_err());
+            // oracle: the body's surface at x = 6 − 1; a sphere of radius r
+            // touches it when its centre reaches x = 5 − r (the ball at x = 2
+            // is not read)
+            let mut compared = 0;
+            for (r, t) in [(0.0, 5.0), (0.25, 4.75)] {
+                let h = w
+                    .cast_sphere_rigid(o, fx(r), d, max, &all())
+                    .expect("the body is ahead");
+                assert_eq!(h.target, RayTarget::Body(b), "radius {r}");
+                assert!(
+                    (h.t.to_f64() - t).abs() < EXACT,
+                    "radius {r}: t {}",
+                    h.t.to_f64()
+                );
+                compared += 1;
+            }
+            assert_eq!(compared, 2);
+        }
+    }
 }
