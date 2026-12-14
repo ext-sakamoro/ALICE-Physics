@@ -12,10 +12,14 @@
 //!    never applied), and its self-weight column settles by the plane strain bar value
 //!    `ρ g H² (1 − ν²) / (2 E)` within 5 % (the time average over whole periods, the same
 //!    bound as the elastic column's oracle).
-//! 2. Above the yield a column slumps until the base carries at most the cap: a column of
-//!    height `h` on a frictionless ground under its own weight has `σ_yy − σ_xx = ρ g h` at
-//!    the base, so the settled height is at most `h* = 2 τ_Y / (ρ g)` plus one cell (the
-//!    stress is resolved per cell); and it does slump (below 0.8 of the start).
+//! 2. Above the yield a column slumps. Static bound: on a frictionless ground the part left
+//!    of any section balances horizontally only if `σ_xx` averages to 0 over the depth
+//!    (no shear on the ground, a free top), and the yield holds `|σ_xx − σ_yy| ≤ 2 τ_Y` at
+//!    each point; `σ_yy = −ρ g (h − y)` averages to `−ρ g h / 2`, so a column at rest has
+//!    `ρ g h / 2 ≤ 2 τ_Y`: `h ≤ 4 τ_Y / (ρ g)`, plus one cell (the stress is resolved per
+//!    cell). With `τ_Y = ρ g H / 8` that is `H / 2 + Δx`, and it does slump (below 0.8 H).
+//!    Error side, heuristic, not derived: the slumped column keeps `h ≥ 0.1 H` (a model that
+//!    spreads to a flat puddle fails it).
 //! 3. During the slump no particle's stretch ratio exceeds `e^k`: `σ1 / σ2` computed in f64
 //!    from each particle's `F` (an independent closed-form 2×2 singular value
 //!    decomposition) stays at most `e^k (1 + 2⁻³⁸)` after every step. The bound counts the
@@ -29,16 +33,26 @@
 //! 4. A block given a simple shear flow `v = (s (y − y_c), 0)` with no gravity keeps
 //!    shearing at the same rate and never returns: APIC carries an affine field exactly and
 //!    the shear does not change the area, so every particle moves at its start velocity,
-//!    `x_n = x_0 + n Δt v_0`, to 1e-12 m. The elastic block in the same flow turns back (its
+//!    `x_n = x_0 + n Δt v_0`, to 1e-12 m (each particle starts with `C = ∇v`, set through
+//!    the snapshot: a particle added at `C = 0` carries no affine field in the first
+//!    transfer, and its block's edges then change area). The elastic block in the same flow turns back (its
 //!    deviation from the free path exceeds 1e-4 m), so the scene sees the shape memory.
-//! 5. Hydrostatic: a fluid column in a box under gravity, at rest on average: the pressure
-//!    `p = −K (J − 1)` read from the particles falls with height at the rate `ρ g`. The
-//!    slope of the least-squares line of `p` against `y`, averaged over the last half of the
-//!    run, is within `3 ρ g H / K + 5 %` of `−ρ g`: the column's density rises by up to
-//!    `ρ g H / K` at its base, and the time average over the sloshing is held to the 5 % of
-//!    the elastic column's oracle.
-//!
-//! 6. Refused: a yield stress `≤ 0` or with `τ_Y / μ < 2⁻²⁴` (the floor of the bound above), a yield with a Maxwell branch, a yield with the fluid;
+//!    Every fluid particle's `F` is `√J I` bit for bit at the end.
+//! 5. Hydrostatic: a fluid column in a box under gravity. The particle pressures of a fluid
+//!    of `J` only are layered (half-cell bins alternate by up to about 500 Pa), so the
+//!    readout is the identity the method balances exactly: `y_i` times the internal force
+//!    `f_i = −Σ_p A⁰_p τ_p (4/Δx²) w_ip (x_i − x_p)` summed over the nodes is
+//!    `−Σ_p A⁰_p τ_yy,p = Σ_p p_p J_p A⁰_p` (the quadratic B-spline moments
+//!    `Σ_i w_ip (y_i − y_p) = 0` and `Σ_i w_ip (y_i − y_p)² = Δx²/4`), and `Σ_i y_i m_i =
+//!    Σ_p m_p y_p`; so the nodes' balance gives `Σ p J A⁰ = M g ȳ + Σ m y a_y − y_g F_ground`,
+//!    `y_g` the height of the ground's force, weighted over the nodes it acts on: the nodes
+//!    at or below the ground (`src/mpm2d.rs`, the grid step's `y <= g` test), which a
+//!    particle's stencil reaches down to one cell below it, so `y_g ∈ [ground − Δx,
+//!    ground]`. Averaged over the last second of two, `⟨Σ m y a_y⟩ = [Σ m y v_y] / T −
+//!    ⟨Σ m v_y²⟩` and `⟨F_ground⟩ = M g + [P_y] / T` are taken from the run. And the depth
+//!    profile: the pressure averaged in two-cell bins is within 500 Pa (the measured
+//!    layering) of `ρ g (h − y)`, `h` the time-averaged top plus a quarter cell.
+//! 6. Refused: the implicit step on a yield or the fluid (nothing changed); a yield stress `≤ 0` or with `τ_Y / μ < 2⁻²⁴` (the floor of the bound above), a yield with a Maxwell branch, a yield with the fluid;
 //!    the yield and the fluid are part of the snapshot and the digest, and a restored
 //!    snapshot replays bit for bit.
 #![allow(
@@ -48,7 +62,7 @@
 
 use alice_physics_core::math::Fix128;
 use alice_physics_core::mpm2d::{
-    Maxwell, Mpm2d, Mpm2dConfig, Mpm2dError, Mpm2dMaterial, Mpm2dModel, VonMises,
+    ImplicitSolve, Maxwell, Mpm2d, Mpm2dConfig, Mpm2dError, Mpm2dMaterial, Mpm2dModel, VonMises,
 };
 
 fn fx(v: f64) -> Fix128 {
@@ -137,8 +151,9 @@ fn singular_values(f: [[Fix128; 2]; 2]) -> (f64, f64) {
 }
 
 fn column(m: Mpm2dMaterial, h: f64) -> Mpm2d {
-    let mut w = world(m, G, Some(GROUND), [40, 40]);
-    block(&mut w, 0.15, GROUND, W, h, |_, _| [0.0, 0.0]);
+    // wide enough for a slumped column to spread
+    let mut w = world(m, G, Some(GROUND), [100, 24]);
+    block(&mut w, 0.48, GROUND, W, h, |_, _| [0.0, 0.0]);
     w
 }
 
@@ -181,19 +196,19 @@ fn below_the_yield_the_plastic_material_is_the_elastic_one() {
     }
 }
 
-/// the slumping column: a yield that holds a column of half the start height
+/// the slumping column: `4 τ_Y / (ρ g) = H / 2`
 fn slump_yield() -> f64 {
-    RHO * G * (H / 2.0) / 2.0
+    RHO * G * H / 8.0
 }
 
 #[test]
-fn above_the_yield_a_column_slumps_to_the_cap_height() {
+fn above_the_yield_a_column_slumps_below_the_static_bound() {
     let tau_y = slump_yield();
-    let h_star = 2.0 * tau_y / (RHO * G);
+    let bound = 4.0 * tau_y / (RHO * G);
     for model in [Mpm2dModel::FixedCorotated, Mpm2dModel::NeoHookean] {
         let mut w = column(material(model, Some(tau_y)), H);
         let k = tau_y / mu();
-        let steps = (0.4 / dt()).round() as usize;
+        let steps = (0.6 / dt()).round() as usize;
         let mut compared = 0usize;
         for _ in 0..steps {
             w.step().expect("the step succeeds");
@@ -211,14 +226,38 @@ fn above_the_yield_a_column_slumps_to_the_cap_height() {
         assert!(compared > 0, "no particle compared");
         let height = top(&w) - GROUND + CELL / 4.0;
         assert!(
-            height <= h_star + CELL,
-            "{model:?}: settled height {height:.4} m over the cap height {h_star:.4} m + a cell"
+            height <= bound + CELL,
+            "{model:?}: settled height {height:.4} m over the static bound {bound:.4} m + a cell"
         );
         assert!(
             height < 0.8 * H,
-            "{model:?}: the column did not slump ({height:.4} m of {H} m)"
+            "{model:?}: the column did not slump ({height:.4} m)"
+        );
+        // heuristic, not derived: a flat puddle fails it
+        assert!(
+            height >= 0.1 * H,
+            "{model:?}: the column spread flat ({height:.4} m, heuristic floor {:.4} m)",
+            0.1 * H
         );
     }
+}
+
+/// `world` with every particle's affine velocity set to `c`, through the documented
+/// snapshot layout ([`Mpm2d::SNAPSHOT_MAGIC`]: per particle twenty-two `Fix128` after the
+/// twelve of the head, C at 6..10): [`Mpm2d::add_particle`] starts a particle at `C = 0`
+fn with_affine(world: &Mpm2d, c: [[f64; 2]; 2]) -> Mpm2d {
+    let mut snap = world.snapshot();
+    for i in 0..world.particles().len() {
+        for (q, x) in [c[0][0], c[0][1], c[1][0], c[1][1]].into_iter().enumerate() {
+            let at = 6 + 16 * (12 + 22 * i + 6 + q);
+            let v = fx(x);
+            snap[at..at + 8].copy_from_slice(&v.hi.to_le_bytes());
+            snap[at + 8..at + 16].copy_from_slice(&v.lo.to_le_bytes());
+        }
+    }
+    let back = Mpm2d::restore(&snap).expect("the edited snapshot restores");
+    assert!(back.particles().iter().all(|p| p.c[0][1] == fx(c[0][1])));
+    back
 }
 
 #[test]
@@ -226,11 +265,12 @@ fn a_sheared_fluid_block_keeps_shearing_and_never_returns() {
     let s = 1.0;
     let (x0, y0) = (0.18, 0.18);
     let yc = y0 + 0.02;
-    let flow = |_: f64, y: f64| [s * (y - yc), 0.0];
     let steps = 300;
     let run = |model: Mpm2dModel| {
         let mut w = world(material(model, None), 0.0, None, [40, 40]);
-        block(&mut w, x0, y0, 0.04, 0.04, flow);
+        block(&mut w, x0, y0, 0.04, 0.04, |_, y| [s * (y - yc), 0.0]);
+        // the flow's gradient on every particle, so the first transfer carries it too
+        let mut w = with_affine(&w, [[0.0, s], [0.0, 0.0]]);
         let start: Vec<([f64; 2], [f64; 2])> = w
             .particles()
             .iter()
@@ -243,6 +283,18 @@ fn a_sheared_fluid_block_keeps_shearing_and_never_returns() {
             .collect();
         for _ in 0..steps {
             w.step().expect("the step succeeds");
+        }
+        if model == Mpm2dModel::Fluid {
+            // the fluid keeps only the area change: F = √J I, bit for bit
+            for p in w.particles() {
+                assert!(
+                    p.f[0][1] == Fix128::ZERO
+                        && p.f[1][0] == Fix128::ZERO
+                        && p.f[0][0] == p.f[1][1],
+                    "a fluid particle kept a shape: F = {:?}",
+                    p.f
+                );
+            }
         }
         let t = steps as f64 * dt();
         w.particles()
@@ -294,36 +346,73 @@ fn a_fluid_column_in_a_box_has_the_hydrostatic_pressure() {
         |_, _| [0.0, 0.0],
     );
     let k = bulk();
-    let steps = (0.6 / dt()).round() as usize;
-    let mut slopes = Vec::new();
+    let steps = (2.0 / dt()).round() as usize;
+    let from = steps / 2;
+    let mass: f64 = w.particles().iter().map(|p| p.mass.to_f64()).sum();
+    let sums = |w: &Mpm2d| {
+        w.particles().iter().fold((0.0, 0.0), |(myv, pv), p| {
+            let (m, y, v) = (p.mass.to_f64(), p.x[1].to_f64(), p.v[1].to_f64());
+            (myv + m * y * v, pv + m * v)
+        })
+    };
+    let (mut lhs, mut mgy, mut mvv, mut tops, mut count) = (0.0, 0.0, 0.0, 0.0, 0usize);
+    let mut start = (0.0, 0.0);
+    let mut bins = [(0.0f64, 0usize); 8];
     for n in 0..steps {
         w.step().expect("the step succeeds");
-        if n >= steps / 2 {
-            let pts: Vec<(f64, f64)> = w
+        if n + 1 == from {
+            start = sums(&w);
+        }
+        if n + 1 > from {
+            let top = w
                 .particles()
                 .iter()
-                .map(|p| {
-                    let j = p.f[0][0].to_f64() * p.f[1][1].to_f64()
-                        - p.f[0][1].to_f64() * p.f[1][0].to_f64();
-                    (p.x[1].to_f64(), -k * (j - 1.0))
-                })
-                .collect();
-            let nn = pts.len() as f64;
-            let my = pts.iter().map(|q| q.0).sum::<f64>() / nn;
-            let mp = pts.iter().map(|q| q.1).sum::<f64>() / nn;
-            let sxy: f64 = pts.iter().map(|q| (q.0 - my) * (q.1 - mp)).sum();
-            let sxx: f64 = pts.iter().map(|q| (q.0 - my).powi(2)).sum();
-            slopes.push(sxy / sxx);
+                .map(|p| p.x[1].to_f64())
+                .fold(f64::MIN, f64::max);
+            tops += top;
+            for p in w.particles() {
+                let f = p.f;
+                let j = f[0][0].to_f64() * f[1][1].to_f64() - f[0][1].to_f64() * f[1][0].to_f64();
+                let pr = -k * (j - 1.0);
+                let (m, y, v) = (p.mass.to_f64(), p.x[1].to_f64(), p.v[1].to_f64());
+                lhs += pr * j * p.area0.to_f64();
+                mgy += m * G * y;
+                mvv += m * v * v;
+                let b = (((y - GROUND) / (2.0 * CELL)) as usize).min(bins.len() - 1);
+                bins[b].0 += pr;
+                bins[b].1 += 1;
+            }
+            count += 1;
         }
     }
-    assert!(!slopes.is_empty(), "no slope measured");
-    let slope = slopes.iter().sum::<f64>() / slopes.len() as f64;
-    let want = -RHO * G;
-    let tol = 3.0 * RHO * G * H / k + 0.05;
+    assert!(count > 0, "nothing averaged");
+    let c = count as f64;
+    let t = c * dt();
+    let end = sums(&w);
+    let (lhs, mgy, mvv) = (lhs / c, mgy / c, mvv / c);
+    let mya = (end.0 - start.0) / t - mvv;
+    let ground_force = mass * G + (end.1 - start.1) / t;
+    let y_g = (mgy + mya - lhs) / ground_force;
     assert!(
-        (slope / want - 1.0).abs() <= tol,
-        "pressure slope {slope:.2} Pa/m vs −ρ g {want:.2} Pa/m (bound {tol:.3} of it)"
+        (GROUND - CELL - 1e-9..=GROUND + 1e-9).contains(&y_g),
+        "the ground's force acts at {y_g:.5} m, outside [{:.3}, {GROUND}] (Σ p J A⁰ {lhs:.4})",
+        GROUND - CELL
     );
+    let h = tops / c + CELL / 4.0;
+    let mut profiled = 0;
+    for (b, (s, n)) in bins.iter().enumerate() {
+        let y = GROUND + (b as f64 + 0.5) * 2.0 * CELL;
+        if *n == 0 || y > h - CELL {
+            continue;
+        }
+        let (got, want) = (s / *n as f64, RHO * G * (h - y));
+        assert!(
+            (got - want).abs() <= 500.0,
+            "bin at {y:.3} m: pressure {got:.1} Pa vs ρ g (h − y) {want:.1} Pa"
+        );
+        profiled += 1;
+    }
+    assert!(profiled >= 3, "only {profiled} bins profiled");
 }
 
 #[test]
@@ -376,6 +465,29 @@ fn invalid_yields_are_refused() {
         Mpm2d::new(cfg, fluid_branch).err(),
         Some(Mpm2dError::Invalid("fluid: maxwell"))
     );
+}
+
+#[test]
+fn the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing() {
+    for (m, why) in [
+        (
+            material(Mpm2dModel::NeoHookean, Some(slump_yield())),
+            "implicit: plastic",
+        ),
+        (material(Mpm2dModel::Fluid, None), "implicit: fluid"),
+    ] {
+        let mut w = column(m, H);
+        let before = w.state_digest();
+        assert_eq!(
+            w.step_implicit(&ImplicitSolve::default()).err(),
+            Some(Mpm2dError::Invalid(why))
+        );
+        assert_eq!(
+            w.state_digest(),
+            before,
+            "{why}: a refused step changed the world"
+        );
+    }
 }
 
 #[test]

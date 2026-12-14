@@ -58,6 +58,7 @@ fn measure_the_cost_per_frame_of_a_letter_sized_block(full: bool) {
                     density: fx(rho),
                     model: Mpm2dModel::NeoHookean,
                     maxwell: None,
+                    plastic: None,
                 },
             )
             .expect("valid");
@@ -149,6 +150,7 @@ fn measure_the_cost_per_frame_of_one_letter() {
                 density: fx(rho),
                 model: Mpm2dModel::NeoHookean,
                 maxwell: None,
+                plastic: None,
             },
         )
         .expect("valid");
@@ -257,6 +259,7 @@ fn measure_the_implicit_step_on_the_live_letter() {
                 density: fx(rho),
                 model: Mpm2dModel::NeoHookean,
                 maxwell: None,
+                plastic: None,
             },
         )
         .expect("valid");

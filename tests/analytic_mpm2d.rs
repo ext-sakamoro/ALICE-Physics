@@ -51,6 +51,7 @@ fn material_of(model: Mpm2dModel) -> Mpm2dMaterial {
         density: fx(RHO),
         model,
         maxwell: None,
+        plastic: None,
     }
 }
 

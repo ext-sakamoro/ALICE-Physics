@@ -503,6 +503,12 @@ impl Mpm2d {
         if self.walls.is_some() {
             return Err(Mpm2dError::Invalid("implicit: walls"));
         }
+        if self.material.model == Mpm2dModel::Fluid {
+            return Err(Mpm2dError::Invalid("implicit: fluid"));
+        }
+        if self.material.plastic.is_some() {
+            return Err(Mpm2dError::Invalid("implicit: plastic"));
+        }
         let mut force = vec![[Fix128::ZERO; 2]; self.particles.len()];
         for &(k, f) in loads {
             let at = force
