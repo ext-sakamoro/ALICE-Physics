@@ -176,11 +176,18 @@ fn a_world_with_a_cloth_rolls_back_exactly() {
 /// The size and the time of the two snapshot forms on the participant world
 /// and the cloth world, printed for the design note. Asserts only that the
 /// full form restores the world it saved.
+/// A named way to build one of the measured worlds.
+type WorldBuilder = (&'static str, Box<dyn Fn() -> PhysicsWorld>);
+
 #[test]
 #[ignore = "measurement: full world snapshot size and time for rollback"]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "timing harness: the save and restore times are printed for the record, never asserted"
+)]
 fn full_snapshot_size_and_time() {
     use std::time::Instant;
-    let worlds: [(&str, Box<dyn Fn() -> PhysicsWorld>); 3] = [
+    let worlds: [WorldBuilder; 3] = [
         ("rigid", Box::new(|| sim().world)),
         (
             "participant",

@@ -132,7 +132,7 @@ fn a_bridge_solving_the_linear_contact_law_does_not_reproduce_step() {
     let dt = Fix128::from_ratio(1, 60);
 
     let mut cpu = sphere_chain();
-    cpu.step(dt);
+    cpu.step(dt).expect("nothing in this scene is refused");
     let mut bridged = sphere_chain();
     let mut bridge = LinearContactBridge::default();
     bridged

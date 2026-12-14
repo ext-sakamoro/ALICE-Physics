@@ -531,7 +531,7 @@ fn tgs_records_the_overlap_at_the_head_of_the_step() {
     w.config.solver_backend = SolverBackend::Tgs;
     w.bodies[0].position = v3(FALL_X, 0.4, FALL_Z);
     w.bodies[0].velocity = v3(0.0, -3.0, 0.0);
-    w.step(r(1, 8));
+    w.step(r(1, 8)).expect("nothing in this scene is refused");
     let want = [Want {
         body: 0,
         collider: 0,
@@ -623,7 +623,7 @@ fn tgs_participants_see_the_step_contacts_in_every_substep() {
     w.bodies[0].position = v3(FALL_X, 0.4, FALL_Z);
     w.bodies[0].velocity = v3(0.0, -3.0, 0.0);
     let (mut w, seen) = watched(w);
-    w.step(r(1, 8));
+    w.step(r(1, 8)).expect("nothing in this scene is refused");
     let seen = seen.lock().expect("lock").clone();
     assert!(!seen.is_empty());
     for (_, contacts) in &seen {
@@ -898,7 +898,7 @@ fn a_static_collider_records_its_own_frame() {
 /// plane at the predicted pose: `Some(depth)` of the single record, `None`
 /// when nothing is recorded.
 fn margin_record(mut w: PhysicsWorld, body: usize) -> Option<f64> {
-    w.step(r(1, 8));
+    w.step(r(1, 8)).expect("nothing in this scene is refused");
     let got = w.last_step_sdf_contacts();
     assert!(got.len() <= 1, "one body, one collider: {got:?}");
     got.first().map(|c| {

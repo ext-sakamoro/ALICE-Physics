@@ -502,6 +502,19 @@ fn a_road_probe_refuses_walls_declared_after_the_road_was_built() {
     assert_eq!(road.probe(o, d, reach), Ok(before));
 }
 
+/// A passenger car whose rear-left wheel stands over a piece, and its chassis.
+/// The wheels sit at (±0.8, −0.2, ±1.2) from the chassis; with the chassis at
+/// (1.3, 1.2, 1.7) the rear-left attach point is (0.5, 1.0, 0.5), right above
+/// the piece centred at (0.5, 0.5, 0.5), whose top (0.7) lies within the
+/// probe's length (suspension rest 0.3 + radius 0.3) below it. Over the cell
+/// centre `car()` puts every attach point 0.2 off a centre in x and in z,
+/// 0.28 from the axis of a piece of radius 0.2, so no probe hits.
+fn car_over_a_piece() -> (DynamicVehicle, RigidBody) {
+    let vehicle = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
+    let chassis = RigidBody::new_dynamic(v(1.3, 1.2, 1.7), Fix128::from_int(1000));
+    (vehicle, chassis)
+}
+
 /// A passenger car resting above the plain wrapper's pieces, and its chassis.
 fn car() -> (DynamicVehicle, RigidBody) {
     let vehicle = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
@@ -722,6 +735,55 @@ fn analyze_thickness_grid_refuses_a_wrapper_over_walls() {
     assert!(analyze_thickness_grid(&plain(), lo, hi, step, &cfg).is_ok());
 }
 
+/// A modifier that leaves the distance as it is and counts the reads
+/// (test-only).
+struct CountsReads(Arc<AtomicU32>);
+
+impl PhysicsModifier for CountsReads {
+    fn modify_distance(&self, _x: f32, _y: f32, _z: f32, original_dist: f32) -> f32 {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        original_dist
+    }
+    fn update(&mut self, _dt: f32) {}
+    fn name(&self) -> &str {
+        "counts reads"
+    }
+}
+
+/// The grid entry refuses before the grid is sampled: the box and step of the
+/// test above sample the field at 5 × 5 × 5 points when its walls are off
+/// (`extent / step = 4` steps per axis), and none when they are on.
+/// (`analyze_thickness` refuses the swapped wrapper again on the sampled
+/// points, so only the read count tells the early refusal from the late one.)
+#[test]
+fn analyze_thickness_grid_refuses_a_wrapper_over_walls_before_it_samples() {
+    let cfg = ThinWallConfig::default();
+    let (lo, hi, step) = (v(0.0, 0.0, 0.0), v(1.0, 1.0, 1.0), Fix128::from_ratio(1, 4));
+    let mut compared = 0;
+    for walls_on in [false, true] {
+        let reads = Arc::new(AtomicU32::new(0));
+        let walls = Arc::new(AtomicBool::new(false));
+        let field = Pieces {
+            walls: Arc::clone(&walls),
+        };
+        let w = SingleModifiedSdf::new(Box::new(field), CountsReads(Arc::clone(&reads)))
+            .expect("a field without walls is accepted");
+        walls.store(walls_on, Ordering::SeqCst);
+        let got = analyze_thickness_grid(&w, lo, hi, step, &cfg);
+        let n = reads.load(Ordering::SeqCst);
+        if walls_on {
+            assert_eq!(got.map(|_| ()), Err(WALLED));
+            assert_eq!(n, 0, "refused before any read");
+        } else {
+            assert!(got.is_ok());
+            // the sampler reads every grid point at least once
+            assert!(n >= 125, "{n} reads with the walls off");
+        }
+        compared += 1;
+    }
+    assert_eq!(compared, 2);
+}
+
 /// The world ray caster reads every SDF collider at reach 0 when the ray is
 /// cast (its three answers), and so does a lidar scan.
 #[test]
@@ -843,15 +905,15 @@ fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_bui
     let walled = collider(true);
     let mut ps = emitting();
     let mut rng = DeterministicRng::new(1);
-    ps.step_with_landing(
-        dt,
-        &mut rng,
-        &[LandingTarget::Collider(&collider(false))],
-        travel,
-        0,
-    )
-    .expect("walls off");
-    assert!(ps.alive_count() > 0, "the scene holds particles");
+    // 60 per second over a step of 1/60 (rounded down in Fix128) adds 1 − a
+    // few ulps to the emission accumulator, which keeps its fraction: the first
+    // step emits none, the second (2 − a few ulps) emits 1
+    let off = collider(false);
+    for _ in 0..2 {
+        ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&off)], travel, 0)
+            .expect("walls off");
+    }
+    assert_eq!(ps.alive_count(), 1, "the second step emitted one particle");
     let before = particle_state(&ps);
     let got = ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&walled)], travel, 0);
     assert_eq!(got.map(|_| ()), Err(refused));
@@ -945,13 +1007,12 @@ fn a_vehicle_update_refused_by_the_probe_alone_writes_nothing() {
     let condition = RoadCondition::dry_asphalt();
     let env = dry_env(&condition);
     let dt = Fix128::from_ratio(1, 60);
-    let (mut vehicle, mut chassis) = car();
+    let (mut vehicle, mut chassis) = car_over_a_piece();
     vehicle.input.throttle = Fix128::ONE;
     assert_eq!(vehicle.update(&mut chassis, &road, &env, dt), Ok(()));
-    assert!(
-        vehicle.wheels.iter().any(|w| w.grounded),
-        "the probes hit the pieces"
-    );
+    let grounded = vehicle.wheels.iter().filter(|w| w.grounded).count();
+    println!("wheels grounded over the pieces: {grounded}");
+    assert!(grounded > 0, "the probes hit the pieces");
     let before = written(&vehicle, &chassis);
     walls.store(true, Ordering::SeqCst);
     assert_eq!(road.refusal(), None, "only the probe refuses");

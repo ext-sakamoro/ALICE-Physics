@@ -614,7 +614,9 @@ fn replay_round_trip_is_bit_exact() {
         "restore = state at record start"
     );
     for (k, want) in trajectory.iter().enumerate() {
-        fresh.step(back.inputs(k).expect("frame in range"));
+        fresh
+            .step(back.inputs(k).expect("frame in range"))
+            .expect("nothing in this scene is refused");
         assert_eq!(&all_states(&fresh), want, "frame {k}");
     }
     assert_eq!(fresh.world.serialize_state(), sc.world.serialize_state());
@@ -682,7 +684,8 @@ fn replay_detects_one_bit_input_change_and_missing_restore() {
     // Inputs alone, without the recorded initial state, do not reproduce.
     let mut d = scenario(&[(0.0, 0.0), (0.0, 40.0)], &cfg);
     for k in 0..rec.frame_count() {
-        d.step(rec.inputs(k).unwrap());
+        d.step(rec.inputs(k).unwrap())
+            .expect("nothing in this scene is refused");
     }
     assert_ne!(all_states(&d), want);
 }
@@ -750,7 +753,8 @@ fn short_tracks_mean_released_inputs() {
             input(0.3, 0.0, 0.1),
             DriverInput::default(),
             input(1.0, 1.0, 1.0),
-        ]);
+        ])
+        .expect("nothing in this scene is refused");
     }
     let mut e = scenario(&[(0.0, 0.0), (50.0, 0.0)], &cfg);
     for _ in 0..30 {

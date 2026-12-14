@@ -118,7 +118,7 @@ probe E17_thickness src/thin_wall.rs thickness_of_no_points_still_refuses_a_wrap
     $'pub fn analyze_thickness(\n    sdf: &dyn SdfField,\n    surface_points: &[Vec3Fix],\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {' \
     $'pub fn analyze_thickness(\n    sdf: &dyn SdfField,\n    surface_points: &[Vec3Fix],\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false) {' \
     --test analytic_walled_field_entries
-probe E18_thickness_grid src/thin_wall.rs analyze_thickness_grid_refuses_a_wrapper_over_walls \
+probe E18_thickness_grid src/thin_wall.rs analyze_thickness_grid_refuses_a_wrapper_over_walls_before_it_samples \
     $'pub fn analyze_thickness_grid(\n    sdf: &dyn SdfField,\n    aabb_min: Vec3Fix,\n    aabb_max: Vec3Fix,\n    grid_step_mm: Fix128,\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {' \
     $'pub fn analyze_thickness_grid(\n    sdf: &dyn SdfField,\n    aabb_min: Vec3Fix,\n    aabb_max: Vec3Fix,\n    grid_step_mm: Fix128,\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false) {' \
     --test analytic_walled_field_entries
@@ -145,7 +145,7 @@ probe E23_update_refusal_unread src/vehicle_dynamics/mod.rs a_vehicle_update_ove
     --test analytic_walled_field_entries
 probe E24_apply_inside_probe_loop src/vehicle_dynamics/scenario.rs a_scenario_frame_whose_second_vehicle_is_refused_writes_no_vehicle \
     $'        let mut grounds = Vec::with_capacity(self.vehicles.len());\n        for v in &self.vehicles {' \
-    $'        let mut grounds = Vec::with_capacity(self.vehicles.len());\n        for k in 0..self.vehicles.len() {\n            let v = &self.vehicles[k];\n            let chassis = &self.world.bodies[v.body];\n            let g = v.vehicle.probe_ground(chassis, &self.road, self.dt).map_err(walled)?;\n            let env = Environment { condition: &self.condition, wind: self.wind.as_ref(), time: self.time };\n            let (vs, bodies) = (&mut self.vehicles, &mut self.world.bodies);\n            if let Some(g) = g {\n                vs[k].vehicle.apply_ground(&mut bodies[vs[k].body], g, &env, self.dt);\n            }\n        }\n        for v in &self.vehicles {' \
+    $'        let mut grounds = Vec::with_capacity(self.vehicles.len());\n        for k in 0..self.vehicles.len() {\n            let v = &self.vehicles[k];\n            let chassis = &self.world.bodies[v.body];\n            let g = v.vehicle.probe_ground(chassis, &self.road, self.dt).map_err(walled)?;\n            let env = Environment { condition: &self.condition, wind: self.wind.as_ref(), time: self.time };\n            let body = self.vehicles[k].body;\n            if let Some(g) = g {\n                self.vehicles[k].vehicle.apply_ground(&mut self.world.bodies[body], g, &env, self.dt);\n            }\n        }\n        for v in &self.vehicles {' \
     --test analytic_walled_field_entries
 probe E25_frame_road_check_dropped src/vehicle_dynamics/scenario.rs a_scenario_frame_with_no_vehicle_still_refuses_a_walled_road \
     $'        match self.road.refusal() {\n            Some(refusal) => Err(crate::world_participant::StepError::WalledRoad { refusal }),\n            None => Ok(()),\n        }' \

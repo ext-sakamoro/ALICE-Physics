@@ -167,7 +167,9 @@ fn main() {
     let mut edited = build();
     rec.restore(&mut edited).expect("restore");
     for k in 0..rec.frame_count() {
-        edited.step(rec.inputs(k).unwrap_or(&[]));
+        edited
+            .step(rec.inputs(k).unwrap_or(&[]))
+            .expect("nothing in this scene is refused");
     }
     println!("edited replay differs: {}", state(&edited) != state(&sc));
 

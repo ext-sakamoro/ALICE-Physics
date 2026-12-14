@@ -188,7 +188,7 @@ fn impulse_scene(q: QuatFix, entry: Entry) -> Obs {
     if entry != Entry::Field {
         kick(&w, &mut o);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     kick(&w, &mut o);
     o.v(w.bodies[i].position);
     o
@@ -210,7 +210,7 @@ fn ball_joint_scene(q: QuatFix, entry: Entry) -> Obs {
         Vec3Fix::ZERO,
         v3(0.25, 1.0, 0.5),
     )));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let mut o = Obs::new(NEAR);
     o.v(w.bodies[b].position);
     o.v(w.bodies[b].velocity);
@@ -255,7 +255,7 @@ fn sdf_scene(q: QuatFix, entry: Entry) -> Obs {
     if entry != Entry::Field {
         read(&w, &mut o);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     o.v(w.bodies[probe].position);
     w.bodies[probe].set_position(at);
     read(&w, &mut o);
@@ -297,7 +297,7 @@ fn lidar_scene(q: QuatFix, entry: Entry) -> Obs {
     if entry != Entry::Field {
         scan(&w, &mut o);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     scan(&w, &mut o);
     o
 }
@@ -318,7 +318,7 @@ fn imu_scene(q: QuatFix, entry: Entry) -> Obs {
         o.v(r.specific_force);
         o.v(r.angular_velocity);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     let r = imu.sample(&w, dt()).expect("reading");
     o.v(r.specific_force);
     o.v(r.acceleration);
@@ -350,7 +350,7 @@ fn axes_scene(q: QuatFix, entry: Entry) -> Obs {
     if entry != Entry::Field {
         draw(&w, &mut o);
     }
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     draw(&w, &mut o);
     o.v(w.bodies[b].position);
     o
@@ -406,7 +406,7 @@ fn stored_rotation_is_unit_after_every_entry() {
                     assert_eq!(r, qs.normalize(), "{entry:?} |q| = {s}, before a step");
                 }
             }
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             for r in [w.bodies[i].rotation, w.bodies[i].prev_rotation] {
                 assert_eq!(r, qs.normalize(), "{entry:?} |q| = {s}");
             }
@@ -445,7 +445,7 @@ fn kinematic_target_rotation_is_unit() {
                     "|q| = {s}: stored target"
                 );
             }
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             assert_eq!(
                 w.bodies[i].rotation,
                 qs.normalize(),
@@ -477,7 +477,7 @@ fn every_step_path_makes_a_field_rotation_unit() {
         run(&|w| w.step(dt()).expect("nothing in this scene is refused"));
         run(&|w| {
             w.config.solver_backend = SolverBackend::Tgs;
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         });
         #[cfg(feature = "parallel")]
         run(&|w| {
@@ -601,7 +601,7 @@ fn participants_see_the_unit_rotation_on_every_step_path() {
         });
         run("tgs", &|w| {
             w.config.solver_backend = SolverBackend::Tgs;
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         });
         #[cfg(feature = "parallel")]
         run("parallel", &|w| {
