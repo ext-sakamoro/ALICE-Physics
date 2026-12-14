@@ -29,7 +29,7 @@ cd "$(dirname "$0")/.." || exit 9
 verdict() {
     case "$1" in
         0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
-        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; *) echo "EXIT_$1" ;;
+        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; 8) echo KILLED_BY_OTHER_PANIC ;; *) echo "EXIT_$1" ;;
     esac
 }
 fail=0
@@ -38,8 +38,10 @@ probe() { # name file test from to cargo-args...
     local name=$1 file=$2 test=$3 from=$4 to=$5
     shift 5
     # shellcheck disable=SC2068
+    # EXPECT (when set for one probe) is the oracle's own panic text: a failure
+    # without it reads exit 8, not a kill
     python3 scripts/mutant_probe.py --file "$file" --from "$from" --to "$to" --base \
-        -- --locked --profile ci-test $@ "$test" -- --exact > "/tmp/mut-$name.log" 2>&1
+        ${EXPECT:+--expect "$EXPECT"} -- --locked --profile ci-test $@ "$test" -- --exact > "/tmp/mut-$name.log" 2>&1
     local rc=$?
     echo "MUT|$name|$test|exit=$rc|$(verdict "$rc")"
     count=$((count + 1))
@@ -62,7 +64,7 @@ probe E04_boundary_map src/fluid_boundary_map.rs a_boundary_map_refuses_a_wrappe
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {' \
     --test analytic_walled_field_entries
-probe E05_particle_targets src/particle.rs particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_built \
+EXPECT="the walled collider target is refused" probe E05_particle_targets src/particle.rs particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_built \
     $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),\n            #[cfg(feature = "std")]\n            LandingTarget::Collider(collider) => {\n                reach_refusal(&*collider.field, collider.scale_f32, 0.0)' \
     $'fn refuse_walled_targets(targets: &[LandingTarget<\'_>]) -> Result<(), LandingRefusal> {\n    for (target, t) in targets.iter().enumerate() {\n        let refusal = match t {\n            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),\n            #[cfg(feature = "std")]\n            LandingTarget::Collider(collider) => {\n                reach_refusal(&*collider.field, collider.scale_f32, 0.0).filter(|_| false)' \
     --test analytic_walled_field_entries
