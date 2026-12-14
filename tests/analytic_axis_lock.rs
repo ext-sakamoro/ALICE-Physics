@@ -262,7 +262,7 @@ fn the_snapshot_and_law_id_carry_locks_only_when_there_are_some() {
     let blob = plain.snapshot_world();
     assert_eq!(
         u16::from_le_bytes([blob[4], blob[5]]),
-        11,
+        12,
         "a lock-free world writes the current version"
     );
 

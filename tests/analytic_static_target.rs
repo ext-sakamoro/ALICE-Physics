@@ -125,8 +125,8 @@ fn a_snapshot_with_static_contacts_restores_and_steps_on() {
         let snap = a.snapshot_world();
         // the format version: 10 since the contact section (per-contact and
         // per-material compliance, the touch sets, the speculative switch), 11 since a
-        // cloth's area constraint
-        assert_eq!(u16::from_le_bytes([snap[4], snap[5]]), 11, "{backend:?}");
+        // cloth's area constraint, 12 since a cloth's constraint rest values
+        assert_eq!(u16::from_le_bytes([snap[4], snap[5]]), 12, "{backend:?}");
         let mut b = world(backend, 0.0);
         b.add_body_with_radius(RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE), fx(0.5));
         b.restore_world(&snap).expect("restore");

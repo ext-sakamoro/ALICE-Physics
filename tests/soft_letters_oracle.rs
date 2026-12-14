@@ -608,7 +608,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c36520df… → 0de62760…)
-const THROW_DIGEST_600: &str = "0de6276087bfe27b1a5e23c35dc3318f0a33a823fc3672f93fcaa6efaadbfa7a";
+// re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header and the cloth's rest lists appended to its section moved (0de62760… → 55fd7227…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+const THROW_DIGEST_600: &str = "55fd72276d4fb964239e817e33562e70877f9567fdf5801653242f3af7e02c90";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -645,7 +646,9 @@ fn reframe(blob: &[u8], version: u16, payload: &[u8]) -> Vec<u8> {
 }
 
 /// oracle: a blob of the version before soft bodies (no section) restores with no
-/// letters; a blob cut inside the soft-body section is refused as truncated.
+/// letters; a blob cut inside the soft-body section is refused as truncated; a
+/// version 9 blob holding letters is refused by name (versions 9 to 11 store no
+/// constraint rest value).
 /// `payload` without version 10's contact section and its length.
 fn without_contact_section(payload: &[u8]) -> Vec<u8> {
     let n = payload.len();
@@ -674,14 +677,30 @@ fn previous_version_has_no_letters_and_a_cut_section_is_refused() {
     );
     assert_eq!(t.state_digest(), world().state_digest());
 
-    let w = two_letters();
-    let blob = w.snapshot_world();
-    let payload = &blob[80..blob.len() - 8];
-    let cut = reframe(&blob, 9, &without_contact_section(payload)[..]);
-    let cut_payload = &cut[80..cut.len() - 8];
-    let cut = reframe(&blob, 9, &cut_payload[..cut_payload.len() - 16]);
+    // a version 9 blob cut inside the soft-body section: the world without
+    // letters, its section cut after the count (the next grab id, u32, gone)
+    let v9 = without_contact_section(&blob[80..blob.len() - 8]);
+    let cut = reframe(&blob, 9, &v9[..v9.len() - 4]);
     let mut t = world();
     assert_eq!(t.restore_world(&cut), Err(WorldSnapshotError::Truncated));
+
+    // a version 9 blob holding letters is refused before its section is read,
+    // whole or cut
+    let w = two_letters();
+    let blob = w.snapshot_world();
+    let payload = without_contact_section(&blob[80..blob.len() - 8]);
+    let mut compared = 0;
+    for v9 in [
+        reframe(&blob, 9, &payload),
+        reframe(&blob, 9, &payload[..payload.len() - 16]),
+    ] {
+        assert_eq!(
+            world().restore_world(&v9),
+            Err(WorldSnapshotError::ClothConstraintRestNotStored { version: 9 })
+        );
+        compared += 1;
+    }
+    assert_eq!(compared, 2);
 }
 
 /// oracle: the rollback blob (`serialize_state`) carries the letters' motion state: it
@@ -750,7 +769,8 @@ fn rollback_blob_carries_the_letters() {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 const SOFT_LETTERS_WORLD_DIGEST_150: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c7ae3746… → 16af9bea…)
-    "16af9bea4558541dbb0f06b9bc963702fb69f4ef0ade4a34480830016c1f4d95";
+    // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header and the cloth's rest lists appended to its section moved (16af9bea… → 1819b36f…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+    "1819b36fdeb2c5a6aa38a31a9b5bb8808a8adb95585c90b6d380ffdb04631d90";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {

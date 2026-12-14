@@ -217,7 +217,8 @@ fn sleep_is_invisible_to_the_digest() {
 /// Frozen digest of the script at frame 300; every CI target must agree. It moves only
 /// with an announced change to the cloth's law or to `state_bytes`.
 // re-pinned with the bend term's fold branch (a sheet folded by the drag / throw is unfolded)
-const SCRIPT_DIGEST_300: &str = "cd7cf386032a9b7df1c5feb8312027f588aa6858360e9613116463e0be98f10a";
+// re-pinned under world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the version in the header and the cloth's rest lists appended to its section moved (cd7cf386… → 640de659…); this digest does not read the semantics identifier, and the same tree with WORLD_SNAPSHOT_VERSION set back to 11 and no appended rest lists gives the previous pin bit for bit
+const SCRIPT_DIGEST_300: &str = "640de659112ab85f6587a22ef491a8c6e7b8cc97bc9f127b09efb0adf1109908";
 
 /// oracle: the script's digest at frame 300 is the frozen value on every target.
 #[test]
