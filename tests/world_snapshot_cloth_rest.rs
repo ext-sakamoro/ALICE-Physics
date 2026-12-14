@@ -104,10 +104,22 @@ fn straight_and_restored(rest: Rest) -> (Vec<[u8; 32]>, Vec<[u8; 32]>) {
         a.state_digest(),
         "{rest:?}: the restored state"
     );
+    // the cloth's own bytes, rest values included (write_state carries them)
+    assert_eq!(
+        b.cloths[0].state_bytes(),
+        a.cloths[0].state_bytes(),
+        "{rest:?}: the restored cloth's bytes"
+    );
     let (mut da, mut db) = (Vec::new(), Vec::new());
     for f in K..K + M {
         step(&mut a, f, rest);
         step(&mut b, f, rest);
+        assert_eq!(
+            b.cloths[0].state_bytes(),
+            a.cloths[0].state_bytes(),
+            "{rest:?}: the cloth's bytes at frame {}",
+            f + 1
+        );
         da.push(a.state_digest());
         db.push(b.state_digest());
     }
@@ -231,6 +243,19 @@ fn read_u64(b: &[u8], at: usize) -> usize {
 /// tether, no area constraint, no rest positions and no grab, read forward by the
 /// layout `Cloth::write_state` documents (`Vec3Fix` 48 bytes, `Fix128` 16).
 fn edges_at(state: &[u8]) -> usize {
+    let mut at = flags_at(state);
+    assert_eq!(state[at], 0, "no tether, no area constraint");
+    at += 1;
+    assert_eq!(read_u64(state, at), 0, "no rest positions");
+    at += 8;
+    assert_eq!(read_u64(state, at), 0, "no grab");
+    at += 8 + 16; // grabs, last_dt
+    at
+}
+
+/// Start of the flags byte (bit 0 tether, bit 1 area constraint) inside the state
+/// bytes of a cloth, read forward by the layout `Cloth::write_state` documents.
+fn flags_at(state: &[u8]) -> usize {
     let n = read_u64(state, 0);
     let mut at = 8 + n * (48 * 3 + 16);
     at += 8 + 24 * read_u64(state, at); // triangles
@@ -240,12 +265,6 @@ fn edges_at(state: &[u8]) -> usize {
               // config: iterations, substeps, gravity, 5 Fix128 (damping, stretch, bend,
               // sdf friction, thickness), self_collision u8, self_collision_distance
     at += 8 + 8 + 48 + 16 * 5 + 1 + 16;
-    assert_eq!(state[at], 0, "no tether, no area constraint");
-    at += 1;
-    assert_eq!(read_u64(state, at), 0, "no rest positions");
-    at += 8;
-    assert_eq!(read_u64(state, at), 0, "no grab");
-    at += 8 + 16; // grabs, last_dt
     at
 }
 
@@ -272,4 +291,178 @@ fn a_stored_edge_naming_another_pair_is_refused_by_name() {
     );
     // the unmodified blob reads: the refusal is the edited pair, not the walk
     assert!(PhysicsWorld::from_world_snapshot(&blob).is_ok());
+}
+
+/// The edge, bend and contact lists of the `Rest::None` sheet in its blob: (start
+/// of the edge count, start of the bend count, start of the contact count).
+fn constraint_lists(blob: &[u8], cloth: &Cloth) -> (usize, usize, usize) {
+    let edges = cloth_section(blob, cloth) + edges_at(&cloth.state_bytes());
+    // per edge i0, i1 (u64 each) and rest_length (Fix128)
+    let bends = edges + 8 + 32 * read_u64(blob, edges);
+    // per bend i0..i3 (u64 each), rest_angle, rest_signed (Fix128 each)
+    let contacts = bends + 8 + 64 * read_u64(blob, bends);
+    (edges, bends, contacts)
+}
+
+/// A stored bend list that names another quad than the triangles build is
+/// refused, as an edge naming another pair is (the rest values would land on
+/// other hinges).
+#[test]
+fn a_stored_bend_naming_another_quad_is_refused_by_name() {
+    let w = world(Rest::None);
+    let c = &w.cloths[0];
+    let n = c.positions.len();
+    let blob = w.snapshot_world();
+    let (_, bends, _) = constraint_lists(&blob, c);
+    assert!(read_u64(&blob, bends) > 0, "the sheet has hinges");
+    let mut bad = blob.clone();
+    // the first bend's i3 (its fourth index) becomes another particle
+    let i3 = bends + 8 + 24;
+    let other = (read_u64(&bad, i3) + 1) % n;
+    bad[i3..i3 + 8].copy_from_slice(&(other as u64).to_le_bytes());
+    assert_eq!(
+        PhysicsWorld::from_world_snapshot(&reseal(bad)).map(|_| ()),
+        Err(WorldSnapshotError::InvalidValue {
+            section: "cloth constraints"
+        })
+    );
+    assert!(PhysicsWorld::from_world_snapshot(&blob).is_ok());
+}
+
+/// A stored self-contact rest shape with one point fewer than the cloth has
+/// particles is refused (the self-contact pass reads one per particle). The
+/// blob is cut consistently: the count says n - 1 and the last point is gone,
+/// so only the length check can refuse it.
+#[test]
+fn a_stored_contact_rest_shape_of_another_length_is_refused_by_name() {
+    let w = world(Rest::None);
+    let c = &w.cloths[0];
+    let n = c.positions.len();
+    let blob = w.snapshot_world();
+    let (_, _, contacts) = constraint_lists(&blob, c);
+    assert_eq!(
+        read_u64(&blob, contacts),
+        n,
+        "one contact rest point per particle"
+    );
+    let mut bad = blob[..contacts].to_vec();
+    bad.extend_from_slice(&((n - 1) as u64).to_le_bytes());
+    let points = contacts + 8;
+    bad.extend_from_slice(&blob[points..points + 48 * (n - 1)]);
+    bad.extend_from_slice(&blob[points + 48 * n..]);
+    assert_eq!(bad.len(), blob.len() - 48);
+    assert_eq!(
+        PhysicsWorld::from_world_snapshot(&reseal(bad)).map(|_| ()),
+        Err(WorldSnapshotError::InvalidValue {
+            section: "cloth constraints"
+        })
+    );
+}
+
+/// A tethered cloth always holds one rest position per particle
+/// (`set_rest_tether` takes the current shape when there are none, and
+/// `set_rest_positions` takes exactly one per particle), so a writer never
+/// stores the tether flag with a rest count of 0. A reader that accepted it
+/// would tether the cloth to the positions at the snapshot instead of its rest
+/// positions: it is refused. The blob is the tethered scene at frame K with its
+/// rest positions cut out (count 0, the n points removed).
+#[test]
+fn a_tethered_cloth_without_rest_positions_is_refused() {
+    let mut w = world(Rest::TetherAfterMoving);
+    for f in 0..K {
+        step(&mut w, f, Rest::TetherAfterMoving);
+    }
+    let c = &w.cloths[0];
+    let n = c.positions.len();
+    assert!(c.rest_tether().is_some());
+    let blob = w.snapshot_world();
+    let flags = cloth_section(&blob, c) + flags_at(&c.state_bytes());
+    assert_eq!(blob[flags], 1, "the tether, no area constraint");
+    // flags, the tether's stiffness and damping, then the rest count
+    let rest = flags + 1 + 32;
+    assert_eq!(read_u64(&blob, rest), n, "one rest position per particle");
+    let mut bad = blob[..rest].to_vec();
+    bad.extend_from_slice(&0u64.to_le_bytes());
+    bad.extend_from_slice(&blob[rest + 8 + 48 * n..]);
+    assert_eq!(
+        PhysicsWorld::from_world_snapshot(&reseal(bad)).map(|_| ()),
+        Err(WorldSnapshotError::InvalidValue { section: "cloths" })
+    );
+    // the blob as written reads
+    let r = PhysicsWorld::from_world_snapshot(&blob).expect("a version 12 blob reads");
+    assert_eq!(r.state_digest(), w.state_digest());
+}
+
+/// One hinge (two triangles on the edge 0-1, flat at creation in y = 0, so its
+/// stored rest angles are those of the flat hinge), folded onto itself before
+/// the first step: vertex 3 is moved to the side of vertex 2, still in y = 0.
+fn folded_hinge_world() -> PhysicsWorld {
+    let h = q(1, 2);
+    let flat = vec![
+        Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, Fix128::ZERO),
+        Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO),
+        Vec3Fix::new(h, Fix128::ZERO, Fix128::ONE),
+        Vec3Fix::new(h, Fix128::ZERO, -Fix128::ONE),
+    ];
+    let mut c = Cloth::from_mesh(flat, vec![[0, 1, 2], [1, 0, 3]], Fix128::ONE);
+    c.positions[3] = Vec3Fix::new(h, Fix128::ZERO, h);
+    let mut w = PhysicsWorld::new(PhysicsConfig::default());
+    w.add_cloth(c);
+    w
+}
+
+/// The fold branch reached, and the bend rest values it reads survive the
+/// snapshot.
+///
+/// Reached: the hinge lies in y = 0 and is folded exactly onto itself. Gravity,
+/// damping and the stretch pass move every particle in the plane or by the same
+/// y (gravity and damping are uniform; a stretch correction lies along an edge,
+/// whose y difference is exactly 0 in fixed point), and the unsigned-angle
+/// bend formula has a zero gradient at the exact fold, so without the fold
+/// branch every particle keeps the same y. Only the fold branch
+/// (`solve_hinge_face_normal`, which reads `rest_signed`) moves a vertex out of
+/// the plane: after the first step the four y values differ.
+///
+/// Survives: the world restored from the snapshot taken before that step holds
+/// the flat hinge's rest values (a reader measuring them on the folded positions
+/// would hold the fold's), so its cloth bytes and positions equal the straight
+/// run's at every frame.
+#[test]
+fn a_folded_hinge_reaches_the_fold_branch_and_round_trips() {
+    let mut a = folded_hinge_world();
+    let blob = a.snapshot_world();
+    let mut b = PhysicsWorld::from_world_snapshot(&blob).expect("a version 12 blob reads");
+    assert_eq!(
+        b.cloths[0].state_bytes(),
+        a.cloths[0].state_bytes(),
+        "restored"
+    );
+    for f in 0..M {
+        a.step(dt()).expect("nothing in this scene is refused");
+        b.step(dt()).expect("nothing in this scene is refused");
+        if f == 0 {
+            let y = a.cloths[0]
+                .positions
+                .iter()
+                .map(|p| p.y)
+                .collect::<Vec<_>>();
+            assert!(
+                y.iter().any(|v| *v != y[0]),
+                "the fold branch moved a vertex out of the plane: {:?}",
+                y.iter().map(|v| v.to_f64()).collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            a.cloths[0].positions,
+            b.cloths[0].positions,
+            "frame {}",
+            f + 1
+        );
+        assert_eq!(
+            b.cloths[0].state_bytes(),
+            a.cloths[0].state_bytes(),
+            "frame {}",
+            f + 1
+        );
+    }
 }
