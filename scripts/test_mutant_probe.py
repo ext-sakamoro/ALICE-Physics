@@ -91,6 +91,29 @@ class ProbeTest(unittest.TestCase):
         self.assertEqual(code, mp.BAD_MUTATION)
         self.assertEqual(fake.seen, [])
 
+    def test_expect_kills_only_on_the_oracle_message(self):
+        oracle = "thread 'x' panicked at tests/a.rs:9:5:\nangular momentum residual over its bound: 3e0\n" + FAIL1
+        other = "thread 'x' panicked at tests/a.rs:4:5:\nassertion `left == right` failed: frame 3\n" + FAIL1
+        fake = Scripted(self.path, (101, oracle))
+        code, why = mp.probe(self.path, "r >= d", "r > d", [], False, fake, expect="residual over its bound")
+        self.assertEqual(code, mp.KILLED, why)
+        self.assertIn("angular momentum residual over its bound", why)
+        fake = Scripted(self.path, (101, other))
+        code, why = mp.probe(self.path, "r >= d", "r > d", [], False, fake, expect="residual over its bound")
+        self.assertEqual(code, mp.OTHER_FAILURE, why)
+        self.assertEqual(self.path.read_text(encoding="utf-8"), SRC)
+
+    def test_expect_does_not_turn_a_survivor_or_nothing_into_anything_else(self):
+        fake = Scripted(self.path, (0, OK3))
+        self.assertEqual(mp.probe(self.path, "r >= d", "r > d", [], False, fake, expect="x")[0], mp.SURVIVED)
+        fake = Scripted(self.path, (0, ZERO))
+        self.assertEqual(mp.probe(self.path, "r >= d", "r > d", [], False, fake, expect="x")[0], mp.NOTHING)
+
+    def test_an_empty_expect_is_refused(self):
+        with self.assertRaises(SystemExit):
+            mp.main(["--file", str(self.path), "--from", "r >= d", "--to", "r > d", "--expect", " ", "--", "x"])
+        self.assertEqual(self.path.read_text(encoding="utf-8"), SRC)
+
     def test_the_file_is_restored_when_the_runner_raises(self):
         def boom(args: list[str]) -> tuple[int, str]:
             raise OSError("cargo missing")
