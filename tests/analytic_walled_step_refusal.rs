@@ -342,8 +342,10 @@ fn a_moving_body_is_refused_at_the_start_of_the_step_with_nothing_written() {
 /// width is refused for the tick's).
 #[test]
 fn the_tgs_step_bounds_the_margin_with_the_tick_width() {
-    let mut config = PhysicsConfig::default();
-    config.solver_backend = alice_physics_core::SolverBackend::Tgs;
+    let config = PhysicsConfig {
+        solver_backend: alice_physics_core::SolverBackend::Tgs,
+        ..PhysicsConfig::default()
+    };
     let radius = Fix128::from_f32(CLEAR) - margin_bound(substep_h()) - Fix128::from_ratio(1, 1000);
     assert!(radius + margin_bound(dt()) > Fix128::from_f32(CLEAR));
     let mut w = PhysicsWorld::new(config);

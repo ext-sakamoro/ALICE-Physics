@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Mutations of the checked reach of a walled SDF read: the re-read at every
+# read (C01), the landing step's working copy (C02: the step computed in
+# place, the shape before the copy), the margin bound of the world step's
+# start check (C03: the shape reach alone), the TGS width of that bound (C04:
+# the substep width under TGS too), the fault a refused read within the step
+# records (C05: dropped) and the working copy's rng (C06: the caller's rng
+# advanced on a refusal). Each runs through scripts/mutant_probe.py (exact
+# test name, base run first) and prints
+#
+#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
+#
+# and the script exits 0 only when every probe is KILLED and 6 lines were
+# printed. Run from the repository root:
+#
+#   bash scripts/checked_reach_mutants.sh
+#
+# Author: Moroya Sakamoto
+set -u
+cd "$(dirname "$0")/.." || exit 9
+
+verdict() {
+    case "$1" in
+        0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
+        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; 8) echo KILLED_BY_OTHER_PANIC ;; *) echo "EXIT_$1" ;;
+    esac
+}
+fail=0
+count=0
+probe() { # name file test from to cargo-args...
+    local name=$1 file=$2 test=$3 from=$4 to=$5
+    shift 5
+    # shellcheck disable=SC2068
+    python3 scripts/mutant_probe.py --file "$file" --from "$from" --to "$to" --base \
+        -- --locked --profile ci-test $@ "$test" -- --exact > "/tmp/mut-$name.log" 2>&1
+    local rc=$?
+    echo "MUT|$name|$test|exit=$rc|$(verdict "$rc")"
+    count=$((count + 1))
+    [ "$rc" = 0 ] || fail=1
+}
+
+probe C01_reread_skipped src/sdf_collider.rs \
+    sdf_collider::tests::a_token_is_refused_when_the_clearance_was_lowered_after_its_check \
+    $'        reach_refusal(field, scale, reach).map_or(Ok(()), Err)\n    }' \
+    $'        let _ = (field, reach);\n        Ok(())\n    }' \
+    --lib
+probe C02_landing_in_place src/particle.rs \
+    a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was \
+    $'        self.scratch_particles.clone_from(&self.particles);\n        self.scratch_emitters.clone_from(&self.emitters);\n        self.scratch_on_surface.clone_from(&self.on_surface);\n        self.swap_scratch();\n        let mut work_rng = rng.clone();\n        let result = pass(self, &mut work_rng);\n        if result.is_ok() {\n            *rng = work_rng;\n        } else {\n            // the originals back; the copy goes back to scratch\n            self.swap_scratch();\n        }\n        result' \
+    $'        pass(self, rng)' \
+    --test analytic_walled_field_entries
+probe C03_step_bound_dropped src/solver.rs \
+    a_moving_body_is_refused_at_the_start_of_the_step_with_nothing_written \
+    $'                Some((dt, h)) => shape + self.step_margin_bound(body, sdf, dt, h),' \
+    $'                Some((_dt, _h)) => shape,' \
+    --test analytic_walled_step_refusal
+probe C04_tgs_width_dropped src/solver/participants.rs \
+    the_tgs_step_bounds_the_margin_with_the_tick_width \
+    $'        if matches!(self.config.solver_backend, super::SolverBackend::Tgs) {\n            return dt;\n        }\n        dt / Fix128::from_int(self.config.substeps as i64)' \
+    $'        dt / Fix128::from_int(self.config.substeps as i64)' \
+    --test analytic_walled_step_refusal
+probe C05_step_fault_dropped src/solver.rs \
+    a_speed_the_bound_does_not_cover_is_refused_where_the_contact_is_read \
+    $'            if let Some(fault) = refused {\n                self.record_fault(fault);\n            }' \
+    $'            let _ = refused;' \
+    --test analytic_walled_step_refusal
+probe C06_rng_kept_on_refusal src/particle.rs \
+    a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was \
+    $'        if result.is_ok() {\n            *rng = work_rng;\n        } else {' \
+    $'        *rng = work_rng;\n        if result.is_ok() {\n        } else {' \
+    --test analytic_walled_field_entries
+
+if [ "$count" != 6 ]; then
+    echo "MUT-COUNT|$count of 6"
+    fail=1
+fi
+exit "$fail"

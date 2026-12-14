@@ -311,6 +311,7 @@ pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
 pub(crate) struct CheckedReach {
     /// [`SdfCollider::id`] of the collider checked, `None` for a field
     /// checked on its own (an entry that checks and reads in one call)
+    #[cfg(feature = "std")]
     collider: Option<u64>,
     /// The scale the field was checked at, as `f32` bits
     scale_bits: u32,
@@ -346,6 +347,7 @@ impl CheckedReach {
     ///
     /// When the token was made for another collider (or for a field on its
     /// own), or at another scale: a bug of this crate.
+    #[cfg(feature = "std")]
     pub(crate) fn read_collider(
         &self,
         sdf: &SdfCollider,
@@ -371,6 +373,7 @@ pub(crate) fn checked_reach<F: SdfQuery + ?Sized>(
 ) -> Result<CheckedReach, WalledFieldRefusal> {
     reach_refusal(field, scale, reach).map_or(Ok(()), Err)?;
     Ok(CheckedReach {
+        #[cfg(feature = "std")]
         collider: None,
         scale_bits: scale.to_bits(),
     })
@@ -379,6 +382,7 @@ pub(crate) fn checked_reach<F: SdfQuery + ?Sized>(
 /// [`checked_reach`] for the field of `sdf` at its scale, bound to that
 /// collider: the token of an entry that checks before it writes and reads
 /// the collider later (a world step, a particle step).
+#[cfg(feature = "std")]
 pub(crate) fn checked_reach_of(
     sdf: &SdfCollider,
     reach: f32,
@@ -830,14 +834,17 @@ pub struct SdfCollider {
     /// is used with that collider. It depends on the order colliders were
     /// built in (across the process), so it never enters a snapshot, a
     /// digest, a fault or any other output.
+    #[cfg(feature = "std")]
     pub(crate) id: u64,
 }
 
 /// The source of [`SdfCollider::id`].
+#[cfg(feature = "std")]
 static NEXT_COLLIDER_ID: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// A new [`SdfCollider::id`]. The counter wraps after `2^64` colliders,
 /// which no process builds, so ids are not checked for reuse.
+#[cfg(feature = "std")]
 fn next_collider_id() -> u64 {
     NEXT_COLLIDER_ID.fetch_add(1, core::sync::atomic::Ordering::Relaxed)
 }
@@ -981,6 +988,7 @@ impl SdfCollider {
             body_index: SDF_STATIC,
             scale_f32: 1.0,
             inv_scale_f32: 1.0,
+            #[cfg(feature = "std")]
             id: next_collider_id(),
         })
     }
@@ -1011,6 +1019,7 @@ impl SdfCollider {
             body_index,
             scale_f32: 1.0,
             inv_scale_f32: 1.0,
+            #[cfg(feature = "std")]
             id: next_collider_id(),
         })
     }
@@ -1677,10 +1686,7 @@ mod tests {
             "points with a margin of 1/4"
         );
         assert!(
-            matches!(
-                collide_point_checked(at, &*sdf.field, &frame, 0.0, &token),
-                Ok(_)
-            ),
+            collide_point_checked(at, &*sdf.field, &frame, 0.0, &token).is_ok(),
             "a point (reach 0) is still within 1/8"
         );
         clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
