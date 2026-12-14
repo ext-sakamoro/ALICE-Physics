@@ -673,7 +673,8 @@ const DRIVE_XPBD: &str = "2b7bc7158208f9ce41be5ac67aacd9e9146ad38762538d0810419d
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (e1693468… → 8f041ef0…)
-const DRIVE_TGS: &str = "8f041ef09fb190c153fe7231fe8cb176bbb280a7a2e7e527197ed38077002e45";
+// re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (8f041ef0… → c5392540…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+const DRIVE_TGS: &str = "c539254081625f5c2c755e5f467b4ea6f56d50cc77886e741631fb9f5819e269";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every
