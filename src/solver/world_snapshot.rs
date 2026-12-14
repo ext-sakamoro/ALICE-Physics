@@ -2988,6 +2988,12 @@ fn r_cloth(r: &mut R<'_>, version: u16) -> Res<crate::cloth::Cloth> {
     if rn != 0 && rn != n {
         return Err(bad());
     }
+    // a tethered cloth always holds one rest position per particle (the tether takes
+    // the current shape when there are none): a tether with none is not a written
+    // state, and restoring it would tether the cloth to the positions at the snapshot
+    if tether.is_some() && rn == 0 {
+        return Err(bad());
+    }
     let mut rest = Vec::with_capacity(rn);
     for _ in 0..rn {
         rest.push(r.vec3()?);

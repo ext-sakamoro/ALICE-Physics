@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6763 |
+| 🟢 Not ignored (run by CI) | 6767 |
 | 🔴 Red by design | 75 |
 | ⏱ Gated (runtime / diagnostic / manual) | 44 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6882** |
+| **Total** | **6886** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -183,7 +183,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6763)
+## 🟢 Not ignored (6767)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -426,6 +426,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_wedge.rs` | 12 |
 | `indep_molecular_pair_potential.rs` | 12 |
 | `indep_orbit_kepler.rs` | 12 |
+| `world_snapshot_cloth_rest.rs` | 12 |
 | `world_snapshot_v4.rs` | 12 |
 | `analytic_animation_blend_wiring.rs` | 11 |
 | `analytic_contact_viz_wiring.rs` | 11 |
@@ -546,7 +547,6 @@ Per-file counts (the test names are in `tests/`):
 | `indep_molecular_dynamics.rs` | 8 |
 | `indep_orbit_nbody.rs` | 8 |
 | `mesh_conformity.rs` | 8 |
-| `world_snapshot_cloth_rest.rs` | 8 |
 | `world_snapshot_previous_semantics.rs` | 8 |
 | `analytic_axis_lock.rs` | 7 |
 | `analytic_ccd_adaptive_substeps_wiring.rs` | 7 |
