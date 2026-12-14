@@ -916,7 +916,11 @@ fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_bui
     assert_eq!(ps.alive_count(), 1, "the second step emitted one particle");
     let before = particle_state(&ps);
     let got = ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&walled)], travel, 0);
-    assert_eq!(got.map(|_| ()), Err(refused));
+    assert_eq!(
+        got.map(|_| ()),
+        Err(refused),
+        "the walled collider target is refused"
+    );
     assert_eq!(particle_state(&ps), before, "no particle moved");
 
     let run_off = RunOff {
