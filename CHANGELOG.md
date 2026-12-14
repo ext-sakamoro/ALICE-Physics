@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- `Fix128::ln` を速くする (結果は bit 単位で不変): 内部の級数 (`ln_q120`) を、次の項が丸めに影響しない所で打ち切り、Q124 の割り算 (`div_q124_fast`) を f64 の商の見積もりと 256 bit の厳密な引き算で行う 見積もりは剰余の商を超えないよう 1 − 2⁻⁴⁶ を掛け、最後は 1 ずつ合わせるので、商は従来の 1 bit ずつの割り算と同じ 試験: 32 bit 桁の積を既知の値で固定し、ln と割り算を従来の実装と境界・帯域・乱数で比べる (13 件) 見積もりが商を超えた時は debug_assert で止まる
 - CI の `cargo test` を `--no-fail-fast` で走らせる: 既定では最初に落ちた test binary で止まり、後ろの binary が走らないので、識別子の変更で動く golden が 1 回の CI で 1〜2 個ずつしか見えなかった 落ちた時も全 binary を走らせて、動いた値を 1 回で読む (結果の判定は変わらない)
 - **Breaking:** semantics id moved: new pin 'sdf collider contacts' `PHYSICS_SEMANTICS_ID` が `9257a7b8…` → `12b69825…` に動く (`12b6982517ed2d91d03484b82ebff9d531a6f9a906f1cb219788aeda045a60fc`) 半径付きの球が静的な SdfCollider に当たる経路を step する pin が無く、この経路の変更が識別子に現れなかった 新しい pin `tests/determinism_sdf_collider.rs` は、平らな場で 2 列の球が地面と互いに落ちる場面と傾いた場の場面 (dt = 1/60 × 2、4 s) の物体の状態の SHA-256 (`75f67544…`、x86_64 / arm64 Linux と Windows で同じ bit) `PREVIOUS_PHYSICS_SEMANTICS_IDS` は空のまま
 - 布の自己接触の交差検査の格子 (CrossingGrid) の cell を要素の box の平均まで細かくする (結果は bit 単位で不変): 1 軸 32 cell の上限で、体 (高さ 1.16 m) では cell が 36 mm になり、要素の平均 6.5 mm の 5.6 倍だった (込み合う脇・前腕で 1 cell に辺が最大 1,025 本、動く腕の 1 修正あたり辺の組の検査が平均 944 回) 上限を 1 軸 4096 にし、要素のある cell だけを cell 番号の BTreeMap に持つ (同じ cell 番号の辺は p99 29 本) box が 4096 cell を超える要素は毎回返す一覧に置き、要素の数より多い cell にかかる query は全要素を返す (どちらも候補を広げるだけ、cell の数は 32 bit の環境でもあふれないよう u64 で数える) 候補は従来どおり box で絞り、答えは順序に依らないか並べ替えるので、出力は変わらない 試験: 大きい要素と広い query でも重なる要素を全部返すこと
