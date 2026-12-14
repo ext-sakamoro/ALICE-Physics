@@ -254,6 +254,43 @@ fn le_limbs(x: &[u64; 8], y: &[u64; 8]) -> bool {
     true
 }
 
+#[test]
+fn the_limb_product_matches_known_values() {
+    // values computed separately with arbitrary-precision integers, written here as literals
+    let m = u128::MAX;
+    // (2^128 − 1)^2 = 2^256 − 2^129 + 1: the carry runs through all eight limbs
+    assert_eq!(
+        mul_limbs32(m, m),
+        [
+            1,
+            0,
+            0,
+            0,
+            0xFFFF_FFFE,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF,
+            0xFFFF_FFFF
+        ]
+    );
+    let a = (1u128 << 127) + (1u128 << 64) - 1;
+    let b = (1u128 << 127) + (1u128 << 96) + 3;
+    assert_eq!(
+        mul_limbs32(a, b),
+        [
+            0xFFFF_FFFD,
+            0xFFFF_FFFF,
+            2,
+            0xFFFF_FFFF,
+            0,
+            0x8000_0001,
+            0x8000_0000,
+            0x4000_0000
+        ]
+    );
+    assert_eq!(mul_limbs32(m, 0), [0; 8]);
+    assert_eq!(mul_limbs32(1, 1), [1, 0, 0, 0, 0, 0, 0, 0]);
+}
+
 /// `q` is `⌊a · 2^124 / b⌋` exactly when `q·b ≤ a·2^124 < (q+1)·b`: the definition, checked with
 /// the 32-bit-limb product (no division and no 64-bit-half product involved).
 fn is_floor_q124(q: i128, a: i128, b: i128) -> bool {
