@@ -167,6 +167,12 @@ fn div_q124_fast(a: i128, b: i128) -> i128 {
         }
         let (ph, pl) = widening_mul_u128(est, b);
         let (nl, borrow) = rl.overflowing_sub(pl);
+        // est never exceeds the quotient of the remainder (the doc above), so est * b fits under
+        // it: an estimate above would make this wrap and the loop run on for ~2^128 rounds
+        debug_assert!(
+            rh >= ph + u128::from(borrow),
+            "div_q124_fast: estimate {est} above the quotient of the remainder"
+        );
         rh = rh - ph - u128::from(borrow);
         rl = nl;
         q += est;
