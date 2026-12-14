@@ -541,6 +541,10 @@ mod tests {
     use crate::sdf_collider::{ClosureSdf, SdfCollider};
 
     fn ball(position: Vec3Fix) -> SdfCollider {
+        ball_posed(position, QuatFix::IDENTITY)
+    }
+
+    fn ball_posed(position: Vec3Fix, rotation: QuatFix) -> SdfCollider {
         let sphere = ClosureSdf::new(
             |x, y, z| z.mul_add(z, x.mul_add(x, y * y)).sqrt() - 0.1,
             |x, y, z| {
@@ -552,7 +556,7 @@ mod tests {
                 }
             },
         );
-        SdfCollider::new_static(Box::new(sphere), position, QuatFix::IDENTITY)
+        SdfCollider::new_static(Box::new(sphere), position, rotation)
     }
 
     fn water(damping: Fix128) -> Fluid {
@@ -625,6 +629,7 @@ mod tests {
             p.digest, digest,
             "the coupling is part of the configuration digest"
         );
+        let coupled = p.digest;
         assert_eq!(
             p.couple(7, ball(Vec3Fix::ZERO), lo, hi),
             Err(FluidParticipantError::AlreadyCoupled)
@@ -633,8 +638,22 @@ mod tests {
             p.couple(8, ball(Vec3Fix::from_f32(0.1, 0.0, 0.0)), lo, hi),
             Err(FluidParticipantError::ColliderPose)
         );
+        // a pose by rotation alone is a pose too
+        assert_eq!(
+            p.couple(
+                9,
+                ball_posed(
+                    Vec3Fix::ZERO,
+                    QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, Fix128::from_ratio(1, 2))
+                ),
+                lo,
+                hi
+            ),
+            Err(FluidParticipantError::ColliderPose)
+        );
         assert_eq!(p.coupled(), &[7], "a refusal couples nothing");
         assert_eq!(p.fluid().body_count(), 1);
+        assert_eq!(p.digest, coupled, "a refusal leaves the digest as it was");
         assert!(p.decouple(7));
         assert!(p.coupled().is_empty());
         assert_eq!(p.fluid().body_count(), 0);
