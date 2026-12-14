@@ -231,6 +231,40 @@ pub struct Mpm2d {
     material: Mpm2dMaterial,
     particles: Vec<MpmParticle2>,
     walls: Option<Walls>,
+    /// buffers reused across steps (no state: not compared, cloned empty)
+    scratch: Scratch,
+}
+
+/// The step's buffers, kept between steps so a step does not allocate: each group's window of
+/// the grid, the grid, the stencils and the loads. They hold no state; every step overwrites
+/// what it reads.
+#[derive(Default)]
+struct Scratch {
+    groups: Vec<(Vec<Fix128>, Vec<V2>)>,
+    gm: Vec<Fix128>,
+    gv: Vec<V2>,
+    stencils: Vec<Stencil>,
+    force: Vec<V2>,
+}
+
+impl Clone for Scratch {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for Scratch {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Scratch {}
+
+impl std::fmt::Debug for Scratch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Scratch")
+    }
 }
 
 /// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the wall's unit
@@ -291,6 +325,17 @@ impl Stencil {
             w[k] = [half * a * a, Fix128::from_ratio(3, 4) - m * m, half * c * c];
         }
         Some(Self { base, frac, w })
+    }
+
+    /// the node offsets along each axis, m: `dpos(a, b) == [d0[a], d1[b]]`
+    fn offsets(&self, cfg: &Mpm2dConfig) -> ([Fix128; 3], [Fix128; 3]) {
+        let mut d = [[Fix128::ZERO; 3]; 2];
+        for k in 0..2 {
+            for (a, slot) in d[k].iter_mut().enumerate() {
+                *slot = (Fix128::from_int(a as i64) - self.frac[k]) * cfg.cell;
+            }
+        }
+        (d[0], d[1])
     }
 
     /// node `(base + (a, b))` minus the particle, m
@@ -395,6 +440,7 @@ impl Mpm2d {
             material,
             particles: Vec::new(),
             walls: None,
+            scratch: Scratch::default(),
         })
     }
 
@@ -671,7 +717,10 @@ impl Mpm2d {
     ///
     /// As [`Self::step`], and [`Mpm2dError::Invalid`] for a load on no particle.
     pub fn step_with_loads(&mut self, loads: &[(usize, V2)]) -> Result<(), Mpm2dError> {
-        let mut force = vec![[Fix128::ZERO; 2]; self.particles.len()];
+        let mut scratch = std::mem::take(&mut self.scratch);
+        let mut force = std::mem::take(&mut scratch.force);
+        force.clear();
+        force.resize(self.particles.len(), [Fix128::ZERO; 2]);
         for &(k, f) in loads {
             let at = force
                 .get_mut(k)
@@ -686,15 +735,20 @@ impl Mpm2d {
         let (mu, lambda) = self.lame();
         let dt = cfg.dt;
         // every particle's stencil first: a step either runs whole or not at all
-        let mut stencils = Vec::with_capacity(self.particles.len());
+        let mut stencils = std::mem::take(&mut scratch.stencils);
+        stencils.clear();
         for (k, p) in self.particles.iter().enumerate() {
             let st =
                 Stencil::new(&cfg, inv_dx, p.x).ok_or(Mpm2dError::OutOfGrid { particle: k })?;
             stencils.push(st);
         }
         // particle to grid: mass, APIC momentum and the MLS stress force
-        let mut gm = vec![Fix128::ZERO; nx * ny];
-        let mut gv = vec![[Fix128::ZERO; 2]; nx * ny];
+        let mut gm = std::mem::take(&mut scratch.gm);
+        gm.clear();
+        gm.resize(nx * ny, Fix128::ZERO);
+        let mut gv = std::mem::take(&mut scratch.gv);
+        gv.clear();
+        gv.resize(nx * ny, [Fix128::ZERO; 2]);
         // the Maxwell branch: h ← e^(−Δt/T) h + γ (τ̂ − τ̂_last), γ = (1 − e^(−Δt/T)) T / Δt
         // (exact for τ̂ linear in time over the step), in the unrotated frame
         let decay = self
@@ -704,7 +758,9 @@ impl Mpm2d {
             .map(|m| ((-(dt / m.relaxation_time)).exp(), m));
         let chunks = par_chunks();
         let n_p = self.particles.len();
-        let scatter = |range: std::ops::Range<usize>| {
+        let mut groups = std::mem::take(&mut scratch.groups);
+        groups.resize_with(chunks, Default::default);
+        let scatter = |range: std::ops::Range<usize>, buf: &mut (Vec<Fix128>, Vec<V2>)| {
             let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0usize, usize::MAX, 0usize);
             for st in &stencils[range.clone()] {
                 i0 = i0.min(st.base[0]);
@@ -716,8 +772,11 @@ impl Mpm2d {
                 (i0, i1, j0, j1) = (0, 0, 0, 0);
             }
             let wj = j1 - j0;
-            let mut gm = vec![Fix128::ZERO; (i1 - i0) * wj];
-            let mut gv = vec![[Fix128::ZERO; 2]; (i1 - i0) * wj];
+            let (gm, gv) = (&mut buf.0, &mut buf.1);
+            gm.clear();
+            gm.resize((i1 - i0) * wj, Fix128::ZERO);
+            gv.clear();
+            gv.resize((i1 - i0) * wj, [Fix128::ZERO; 2]);
             let mut branches = Vec::with_capacity(range.len());
             for i in range {
                 let (p, st, load) = (&self.particles[i], &stencils[i], &force[i]);
@@ -758,31 +817,42 @@ impl Mpm2d {
                     p.mass * p.v[0] + dt * load[0],
                     p.mass * p.v[1] + dt * load[1],
                 ];
+                // the products that depend on one axis only, made once (same operands and
+                // the same sum order `mv + aff·d0 + aff·d1` as per node, so the bits match)
+                let (d0, d1) = st.offsets(&cfg);
+                let mut ma = [[Fix128::ZERO; 3]; 2];
+                let mut ab = [[Fix128::ZERO; 3]; 2];
+                for r in 0..2 {
+                    for a in 0..3 {
+                        ma[r][a] = mv[r] + aff[r][0] * d0[a];
+                        ab[r][a] = aff[r][1] * d1[a];
+                    }
+                }
                 for a in 0..3 {
                     for b in 0..3 {
                         let w = st.w[0][a] * st.w[1][b];
-                        let d = st.dpos(&cfg, a, b);
                         let idx = (st.base[0] + a - i0) * wj + st.base[1] + b - j0;
                         gm[idx] = gm[idx] + w * p.mass;
-                        gv[idx][0] = gv[idx][0] + w * (mv[0] + aff[0][0] * d[0] + aff[0][1] * d[1]);
-                        gv[idx][1] = gv[idx][1] + w * (mv[1] + aff[1][0] * d[0] + aff[1][1] * d[1]);
+                        gv[idx][0] = gv[idx][0] + w * (ma[0][a] + ab[0][b]);
+                        gv[idx][1] = gv[idx][1] + w * (ma[1][a] + ab[1][b]);
                     }
                 }
             }
-            (branches, gm, gv, (i0, i1, j0, j1))
+            (branches, (i0, i1, j0, j1))
         };
         let parts: Vec<_> = {
             use rayon::prelude::*;
-            (0..chunks)
-                .into_par_iter()
-                .map(|c| scatter(c * n_p / chunks..(c + 1) * n_p / chunks))
+            groups
+                .par_iter_mut()
+                .enumerate()
+                .map(|(c, buf)| scatter(c * n_p / chunks..(c + 1) * n_p / chunks, buf))
                 .collect()
         };
         let last_writer = std::env::var("MPM_MERGE")
             .map(|v| v == "last")
             .unwrap_or(false);
         let mut branches = Vec::with_capacity(n_p);
-        for (br, pm, pv, (i0, i1, j0, j1)) in parts {
+        for ((br, (i0, i1, j0, j1)), (pm, pv)) in parts.into_iter().zip(&groups) {
             branches.extend(br);
             let wj = j1 - j0;
             for i in i0..i1 {
@@ -834,16 +904,19 @@ impl Mpm2d {
                     (&self.particles[k], &stencils[k], &branches[k]);
                 let mut v = [Fix128::ZERO; 2];
                 let mut b = [[Fix128::ZERO; 2]; 2];
+                let (d0, d1) = st.offsets(&cfg);
                 for a in 0..3 {
                     for c in 0..3 {
                         let w = st.w[0][a] * st.w[1][c];
-                        let d = st.dpos(&cfg, a, c);
+                        let d = [d0[a], d1[c]];
                         let gvi = gv[(st.base[0] + a) * ny + st.base[1] + c];
-                        v[0] = v[0] + w * gvi[0];
-                        v[1] = v[1] + w * gvi[1];
+                        // `w * gvi[r] * d[q]` is `(w * gvi[r]) * d[q]`: the product is shared
+                        let wg = [w * gvi[0], w * gvi[1]];
+                        v[0] = v[0] + wg[0];
+                        v[1] = v[1] + wg[1];
                         for r in 0..2 {
                             for q in 0..2 {
-                                b[r][q] = b[r][q] + w * gvi[r] * d[q];
+                                b[r][q] = b[r][q] + wg[r] * d[q];
                             }
                         }
                     }
@@ -885,6 +958,12 @@ impl Mpm2d {
             next.extend(part?);
         }
         self.particles = next;
+        scratch.groups = groups;
+        scratch.gm = gm;
+        scratch.gv = gv;
+        scratch.stencils = stencils;
+        scratch.force = force;
+        self.scratch = scratch;
         Ok(())
     }
 
