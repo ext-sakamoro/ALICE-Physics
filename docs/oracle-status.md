@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6790 |
+| 🟢 Not ignored (run by CI) | 6800 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6918** |
+| **Total** | **6928** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6790)
+## 🟢 Not ignored (6800)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -200,8 +200,8 @@ Per-file counts (the test names are in `tests/`):
 |------|-------|
 | `integration_physics.rs` | 75 |
 | `world_participant_conformance.rs` | 52 |
+| `analytic_walled_field_entries.rs` | 48 |
 | `audit_joint.rs` | 48 |
-| `analytic_walled_field_entries.rs` | 42 |
 | `audit_solver.rs` | 42 |
 | `audit_trimesh.rs` | 41 |
 | `engineering_oracles_fluid.rs` | 40 |
@@ -292,6 +292,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |
+| `analytic_walled_step_refusal.rs` | 19 |
 | `audit_anisotropic.rs` | 19 |
 | `audit_anomaly.rs` | 19 |
 | `audit_bvh.rs` | 19 |
@@ -360,7 +361,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_sdf_fem_mesh_wiring.rs` | 15 |
 | `analytic_thermoplastic_coupling.rs` | 15 |
 | `analytic_thick_chain_bend_statics.rs` | 15 |
-| `analytic_walled_step_refusal.rs` | 15 |
 | `analytic_wind_zone_participant.rs` | 15 |
 | `audit_fsi_advanced.rs` | 15 |
 | `audit_modal.rs` | 15 |
