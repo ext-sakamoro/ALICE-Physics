@@ -10,6 +10,9 @@ result only when the run compared something, so the exit code keeps the cases ap
   4  compared nothing: no test ran (the filter matched no test, or every result line
      reads 0 passed and 0 failed); never read as killed or survived
   5  bad mutation: the text to replace is absent or occurs more than once
+  8  killed by another failure: with `--expect TEXT`, a test failed but the run's output
+     does not carry TEXT (the test's own assertion message), so the kill is not the
+     oracle's; never read as killed
 
 With `--base`, the unmutated tree is run first with the same filter and must pass with at
 least one test (otherwise exit 4 or 6: a failing base proves nothing about the mutation).
@@ -33,6 +36,7 @@ from pathlib import Path
 from typing import Callable
 
 KILLED, SURVIVED, UNVIABLE, NOTHING, BAD_MUTATION, BASE_FAILED, NOT_RESTORED = 0, 2, 3, 4, 5, 6, 7
+OTHER_FAILURE = 8
 
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
 
@@ -51,8 +55,9 @@ def counts(output: str) -> tuple[int, int, int]:
     return len(lines), sum(int(p) for p, _ in lines), sum(int(f) for _, f in lines)
 
 
-def classify(rc: int, output: str) -> tuple[int, str]:
-    """The exit code and a one-line reading of one run of the mutated tree."""
+def classify(rc: int, output: str, expect: str | None = None) -> tuple[int, str]:
+    """The exit code and a one-line reading of one run of the mutated tree. With `expect`, a
+    failure counts as a kill only when the output carries that text."""
     n, passed, failed = counts(output)
     if n == 0:
         if rc == 0:
@@ -61,6 +66,11 @@ def classify(rc: int, output: str) -> tuple[int, str]:
     if passed + failed == 0:
         return NOTHING, f"{n} result line(s), 0 tests ran"
     if failed > 0:
+        if expect is not None:
+            hit = next((ln.strip() for ln in output.splitlines() if expect in ln), None)
+            if hit is None:
+                return OTHER_FAILURE, f"{failed} failed, {passed} passed, without {expect!r}"
+            return KILLED, f"{failed} failed, {passed} passed, on: {hit}"
         return KILLED, f"{failed} failed, {passed} passed"
     return SURVIVED, f"{passed} passed"
 
@@ -69,7 +79,8 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runner = cargo_test) -> tuple[int, str]:
+def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runner = cargo_test,
+          expect: str | None = None) -> tuple[int, str]:
     """Run the probe; the file at `path` is the same bytes afterwards in every case."""
     original = path.read_bytes()
     text = original.decode("utf-8")
@@ -92,11 +103,12 @@ def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runn
         path.write_bytes(original)
     if sha(path.read_bytes()) != sha(original):
         return NOT_RESTORED, f"{path} differs from the original after the restore"
-    return classify(rc, out)
+    return classify(rc, out, expect)
 
 
 NAMES = {KILLED: "killed", SURVIVED: "survived", UNVIABLE: "unviable", NOTHING: "compared nothing",
-         BAD_MUTATION: "bad mutation", BASE_FAILED: "base failed", NOT_RESTORED: "not restored"}
+         BAD_MUTATION: "bad mutation", BASE_FAILED: "base failed", NOT_RESTORED: "not restored",
+         OTHER_FAILURE: "killed by another failure"}
 
 
 def main(argv: list[str]) -> int:
@@ -105,10 +117,14 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--from", dest="old", required=True)
     ap.add_argument("--to", dest="new", required=True)
     ap.add_argument("--base", action="store_true", help="run the unmutated tree first; it must pass")
+    ap.add_argument("--expect", metavar="TEXT",
+                    help="count a kill only if the output carries TEXT (the oracle's own message)")
     ap.add_argument("cargo_args", nargs=argparse.REMAINDER, help="after --: the cargo test arguments")
     a = ap.parse_args(argv)
     args = a.cargo_args[1:] if a.cargo_args[:1] == ["--"] else a.cargo_args
-    code, why = probe(a.file, a.old, a.new, args, a.base)
+    if a.expect is not None and not a.expect.strip():
+        ap.error("--expect needs a non-empty text")
+    code, why = probe(a.file, a.old, a.new, args, a.base, expect=a.expect)
     print(f"PROBE|{NAMES[code]}|{why}")
     return code
 
