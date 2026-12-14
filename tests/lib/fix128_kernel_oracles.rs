@@ -195,3 +195,192 @@ fn exp_below_saturation_is_an_even_multiple_of_its_shift() {
         }
     }
 }
+
+/// xorshift64, for seeded inputs.
+fn next(seed: &mut u64) -> u64 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 7;
+    *seed ^= *seed << 17;
+    *seed
+}
+
+/// `a · b` for `a`, `b < 2^128` as eight 32-bit limbs, little-endian, by the schoolbook
+/// method on 32-bit digits: written apart from `widening_mul_u128` (64-bit halves) so the
+/// division oracle below shares no arithmetic with the code it checks.
+fn mul_limbs32(a: u128, b: u128) -> [u64; 8] {
+    let (mut out, da, db) = ([0u64; 8], digits32(a), digits32(b));
+    for i in 0..4 {
+        let mut carry = 0u64;
+        for j in 0..4 {
+            let t = out[i + j] + da[i] * db[j] + carry;
+            out[i + j] = t & 0xFFFF_FFFF;
+            carry = t >> 32;
+        }
+        let mut k = i + 4;
+        while carry != 0 {
+            let t = out[k] + carry;
+            out[k] = t & 0xFFFF_FFFF;
+            carry = t >> 32;
+            k += 1;
+        }
+    }
+    out
+}
+
+fn digits32(v: u128) -> [u64; 4] {
+    [0, 1, 2, 3].map(|i| ((v >> (32 * i)) & 0xFFFF_FFFF) as u64)
+}
+
+/// `a · 2^124` as eight 32-bit limbs (`a < 2^126`).
+fn shifted124(a: u128) -> [u64; 8] {
+    let mut out = [0u64; 8];
+    // 2^124 = limb 3 bit 28: a's bits go from bit 124 up
+    let lo = a << 28; // the part of a·2^28 below 2^128 (a < 2^126, so a·2^28 < 2^154)
+    let hi = a >> 100;
+    for (i, d) in digits32(lo).iter().enumerate() {
+        out[3 + i] = *d;
+    }
+    out[7] += hi as u64;
+    out
+}
+
+/// `x ≤ y` for little-endian limb numbers.
+fn le_limbs(x: &[u64; 8], y: &[u64; 8]) -> bool {
+    for i in (0..8).rev() {
+        if x[i] != y[i] {
+            return x[i] < y[i];
+        }
+    }
+    true
+}
+
+/// `q` is `⌊a · 2^124 / b⌋` exactly when `q·b ≤ a·2^124 < (q+1)·b`: the definition, checked with
+/// the 32-bit-limb product (no division and no 64-bit-half product involved).
+fn is_floor_q124(q: i128, a: i128, b: i128) -> bool {
+    let n = shifted124(a as u128);
+    let lo = mul_limbs32(q as u128, b as u128);
+    let hi = mul_limbs32(q as u128 + 1, b as u128);
+    le_limbs(&lo, &n) && !le_limbs(&hi, &n)
+}
+
+#[test]
+fn the_q124_division_is_the_floor_by_its_definition() {
+    let top = (1i128 << 126) - 1;
+    let mut pairs: Vec<(i128, i128)> = vec![
+        (0, 1),
+        (0, top),
+        (top - 1, top),
+        (1, 2),
+        (1, top),
+        (Q124 - 1, Q124),
+        (SQRT2_Q124 - Q124, SQRT2_Q124 + Q124),
+        (Q124 - (SQRT2_Q124 >> 1), Q124 + (SQRT2_Q124 >> 1)),
+    ];
+    let mut seed = 0x2545_F491_4F6C_DD1D_u64;
+    for _ in 0..200_000 {
+        let wide = (u128::from(next(&mut seed)) << 64) | u128::from(next(&mut seed));
+        let b = (wide >> (2 + next(&mut seed) % 124)) as i128 + 1;
+        let wide = (u128::from(next(&mut seed)) << 64) | u128::from(next(&mut seed));
+        pairs.push(((wide % b as u128) as i128, b));
+    }
+    // the pairs ln_q120 makes: |m − 1| and m + 1 for m across [√2/2, √2]
+    for i in 0..100_000u64 {
+        let m = (SQRT2_Q124 >> 1) + ((SQRT2_Q124 >> 1) / 100_000) * i as i128;
+        pairs.push(((m - Q124).abs(), m + Q124));
+    }
+    let mut checked = 0usize;
+    for &(a, b) in &pairs {
+        let q = div_q124_fast(a, b);
+        assert!(
+            is_floor_q124(q, a, b),
+            "div_q124_fast({a}, {b}) = {q} is not the floor"
+        );
+        // the definition rejects the neighbours, so it is not passing everything
+        assert!(
+            !is_floor_q124(q + 1, a, b),
+            "the oracle accepts q + 1 at ({a}, {b})"
+        );
+        assert!(
+            q == 0 || !is_floor_q124(q - 1, a, b),
+            "the oracle accepts q − 1 at ({a}, {b})"
+        );
+        assert_eq!(
+            q,
+            div_q124_unit(a, b),
+            "the restoring division differs at ({a}, {b})"
+        );
+        checked += 1;
+    }
+    assert!(checked > 300_000, "{checked} pairs");
+}
+
+/// The series and division of `ln_q120` before the early exit and the estimate division:
+/// all 26 terms, restoring division.
+fn ln_q120_full(x: Fix128) -> i128 {
+    let v = raw(x) as u128;
+    let p = 127 - v.leading_zeros() as i32;
+    let mut k = i128::from(p - 64);
+    let mut m = if p <= 124 {
+        (v << (124 - p) as u32) as i128
+    } else {
+        (v >> (p - 124) as u32) as i128
+    };
+    if m > SQRT2_Q124 {
+        m >>= 1;
+        k += 1;
+    }
+    let (num, den) = (m - ONE_Q124, m + ONE_Q124);
+    let t = if num < 0 {
+        -div_q124_unit(-num, den)
+    } else {
+        div_q124_unit(num, den)
+    };
+    let t2 = mul_shift(t, t, 124);
+    let (mut term, mut sum) = (t, t);
+    for n in 1..=26i128 {
+        term = mul_shift(term, t2, 124);
+        sum += term / (2 * n + 1);
+    }
+    k * LN2_Q120 + ((sum << 1) >> 4)
+}
+
+#[test]
+fn ln_q120_is_the_full_series_bit_for_bit() {
+    let mut xs: Vec<u128> = vec![
+        1,
+        2,
+        3,
+        u128::from(u64::MAX),
+        1 << 64,
+        (1 << 64) + 1,
+        (1 << 64) - 1,
+        i128::MAX as u128,
+    ];
+    let mut seed = 0x9E37_79B9_7F4A_7C15_u64;
+    // near 1 at every scale the series stops at (|t| from 2^-40 to 0.17), then any positive value
+    for e in 0..60u32 {
+        for _ in 0..4_000 {
+            let d = (next(&mut seed) >> (4 + e)) as u128;
+            xs.push((1 << 64) + d);
+            xs.push((1 << 64) - d.min((1 << 63) - 1));
+        }
+    }
+    for _ in 0..200_000 {
+        xs.push(
+            ((u128::from(next(&mut seed)) << 64 | u128::from(next(&mut seed)))
+                >> (1 + next(&mut seed) % 127))
+                .max(1),
+        );
+    }
+    let mut checked = 0usize;
+    for &v in &xs {
+        let x = from_i128(v as i128);
+        assert_eq!(
+            ln_q120(x),
+            ln_q120_full(x),
+            "ln_q120 differs from the full series at raw {v}"
+        );
+        checked += 1;
+    }
+    assert!(checked > 600_000, "{checked} inputs");
+}

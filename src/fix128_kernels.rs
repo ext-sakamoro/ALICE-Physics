@@ -133,7 +133,9 @@ fn mul_shift(a: i128, b: i128, f: u32) -> i128 {
 }
 
 /// `(a << 124) / b` for `0 ≤ a < b`, `0 < b < 2^126`: the 124 fraction bits of
-/// `a / b`, by restoring division (truncated).
+/// `a / b`, by restoring division (truncated). Kept for the lib tests as the reference
+/// `div_q124_fast` and the earlier form of `ln_q120` are checked against.
+#[cfg(test)]
 fn div_q124_unit(a: i128, b: i128) -> i128 {
     let (mut rem, b) = (a as u128, b as u128);
     let mut q: u128 = 0;
@@ -144,6 +146,36 @@ fn div_q124_unit(a: i128, b: i128) -> i128 {
             rem -= b;
             q |= 1;
         }
+    }
+    q as i128
+}
+
+/// `(a << 124) / b` for `0 <= a < b < 2^126`, floored: the same value as `div_q124_unit`.
+/// Each round takes a quotient estimate from f64 that is kept below the true quotient of the
+/// remainder (relative error of the f64 steps < 2^-50, scaled by 1 - 2^-46), then subtracts
+/// est * b exactly in 256 bits; the remainder never goes negative, and the last steps are by 1.
+fn div_q124_fast(a: i128, b: i128) -> i128 {
+    let b = b as u128;
+    let (mut rh, mut rl) = ((a as u128) >> 4, (a as u128) << 124);
+    let bf = b as f64;
+    let mut q: u128 = 0;
+    loop {
+        let rf = (rh as f64) * 340282366920938463463374607431768211456.0 + rl as f64;
+        let est = ((rf / bf) * (1.0 - 1.0 / 70368744177664.0)) as u128;
+        if est == 0 {
+            break;
+        }
+        let (ph, pl) = widening_mul_u128(est, b);
+        let (nl, borrow) = rl.overflowing_sub(pl);
+        rh = rh - ph - u128::from(borrow);
+        rl = nl;
+        q += est;
+    }
+    while rh > 0 || rl >= b {
+        let (nl, borrow) = rl.overflowing_sub(b);
+        rh -= u128::from(borrow);
+        rl = nl;
+        q += 1;
     }
     q as i128
 }
@@ -238,15 +270,20 @@ pub(crate) fn ln_q120(x: Fix128) -> i128 {
     let num = m - ONE_Q124;
     let den = m + ONE_Q124;
     let t = if num < 0 {
-        -div_q124_unit(-num, den)
+        -div_q124_fast(-num, den)
     } else {
-        div_q124_unit(num, den)
+        div_q124_fast(num, den)
     };
     let t2 = mul_shift(t, t, 124);
     let mut term = t;
     let mut sum = t;
     for n in 1..=26i128 {
         term = mul_shift(term, t2, 124);
+        // |t2| < 1 and mul_shift truncates toward zero, so |term| never grows: once it is below this
+        // divisor, this quotient and every later one (larger divisors) are 0, and the sum is final
+        if term.unsigned_abs() < (2 * n + 1) as u128 {
+            break;
+        }
         sum += term / (2 * n + 1);
     }
     k * LN2_Q120 + ((sum << 1) >> 4)
