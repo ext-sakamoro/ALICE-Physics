@@ -552,7 +552,14 @@ fn body_box(h: f64) -> alice_physics_core::sdf_collider::SdfCollider {
 
 /// Settled centre height (mean over the last second of 4 s) of a box of side `side` and
 /// density `rho_b` dropped onto water of spacing `s` filling `[0, w]^2 x [0, top]`
+/// Mean centre height over the fourth second of [`settle_max`]
 fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
+    settle_max(s, rho_b, side).0
+}
+
+/// A box of side `side` and density `rho_b` dropped onto the tank's water at spacing `s`:
+/// (mean centre height over the fourth second, highest centre height over the run)
+fn settle_max(s: f64, rho_b: f64, side: f64) -> (f64, f64) {
     let (w, top) = (0.8, 0.4);
     let sf = fx(s);
     let h = sf * Fix128::from_int(2);
@@ -593,14 +600,17 @@ fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
         .add_participant(Box::new(resident))
         .expect("registered");
     let mut sum = 0.0;
+    let mut highest = f64::MIN;
     for frame in 0..240 {
         world.step(dt);
         assert_eq!(world.fault(), None, "frame {frame}");
+        let y = world.bodies[body].position.y.to_f64();
+        highest = highest.max(y);
         if frame >= 180 {
-            sum += world.bodies[body].position.y.to_f64();
+            sum += y;
         }
     }
-    sum / 60.0
+    (sum / 60.0, highest)
 }
 
 /// Closed-form settled centre height of a box of side `a` and density `rho_b` floating on
@@ -614,10 +624,13 @@ fn archimedes_centre(rho_b: f64, a: f64) -> f64 {
 
 /// oracle 11 (Archimedes): a box of side 0.2 m and density 500 kg/m^3 dropped onto water of
 /// spacing 0.05 m settles (mean over the fourth second) at the closed-form centre height
-/// [`archimedes_centre`] = 0.40625 m within half a spacing: the water's surface is resolved
-/// to the particle layer, whose outermost centres sit half a spacing below the fill height.
-/// Measured: 0.39361 m (0.0126 m below, a quarter spacing). A body the water does not push
-/// (no buoyancy) sinks to the floor, 0.3 m below.
+/// [`archimedes_centre`] = 0.40625 m within half a spacing. The half spacing is not derived:
+/// a bias of about 1.3 cm low that does not shrink with the spacing is open (measured
+/// 2026-12-14 at spacings 0.1, 0.05 and 0.025 m, see
+/// [`the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500`]), so a pass
+/// here does not show the floating height is right, only that it is within that band.
+/// Measured: 0.39327 m (0.0130 m below). A body the water does not push (no buoyancy)
+/// sinks to the floor, 0.3 m below.
 #[test]
 fn a_box_floats_at_the_archimedes_height() {
     let (s, rho_b, a) = (0.05, 500.0, 0.2);
@@ -632,8 +645,9 @@ fn a_box_floats_at_the_archimedes_height() {
 }
 
 /// The Archimedes table's check: a settled centre `y` at spacing `s` is within half a
-/// spacing of the closed form [`archimedes_centre`] (the water's surface is resolved to the
-/// particle layer, whose outermost centres sit half a spacing below the fill height)
+/// spacing of the closed form [`archimedes_centre`]. The half spacing is a band, not a
+/// derived tolerance: the measured centre sits about 1.3 cm low at every spacing (an open
+/// bias), so the check passes at 0.1 and 0.05 m and fails at 0.025 m
 fn on_the_table(s: f64, rho_b: f64, a: f64, y: f64) -> bool {
     (y - archimedes_centre(rho_b, a)).abs() <= s / 2.0
 }
@@ -641,10 +655,12 @@ fn on_the_table(s: f64, rho_b: f64, a: f64, y: f64) -> bool {
 /// oracle 11 (Archimedes, table): at spacings 0.1 m and 0.05 m, boxes of side 0.2 m and
 /// density 500 and 750 kg/m^3 settle within half a spacing of the closed form (1000 is
 /// neutral, not floating, so it is not on the table). Only bodies on the stable side of the
-/// explicit coupling's added-mass limit are on the table (a lighter body is refused, see
-/// [`a_blown_up_light_box_is_off_the_table`]). Measured 2026-12-14: 0.39750 / 0.35220 at
+/// explicit coupling's added-mass limit are on the table: a lighter body blows up (see
+/// [`a_blown_up_light_box_is_off_the_table`]) and is not refused yet. Measured 2026-12-14: 0.39750 / 0.35220 at
 /// 0.1 m, 0.39361 / 0.34829 at 0.05 m (closed form 0.40625 / 0.35938); the slope between
-/// the two densities is about 3 % off the closed form at both spacings. Prints the table.
+/// the two densities is about 3 % off the closed form at both spacings. The pass is within
+/// a band, not a derived tolerance (an open bias of about 1.3 cm low, see
+/// [`on_the_table`]); the 0.025 m row is the expected-fail pair below. Prints the table.
 #[test]
 #[ignore = "runtime: four 4 s floating-box runs, about 12 minutes at the ci-test profile"]
 fn the_floating_height_follows_archimedes_over_density_and_spacing() {
@@ -668,17 +684,60 @@ fn the_floating_height_follows_archimedes_over_density_and_spacing() {
     );
 }
 
+/// oracle 11 (Archimedes table, spacing 0.025 m, density 500 kg/m^3): expected to fail
+/// until the open bias is fixed. Measured 2026-12-14: 0.393706 m against the closed form
+/// 0.40625 m, 0.01254 m low, past half a spacing (0.0125 m). The same offset of about
+/// 1.3 cm is there at 0.1 and 0.05 m, so it is not a resolution effect. When the bias is
+/// fixed this passes, and the ignore must be removed.
+#[test]
+#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes on an x86_64 notebook"]
+fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500() {
+    let (s, rho_b, a) = (0.025, 500.0, 0.2);
+    let y = settle(s, rho_b, a);
+    eprintln!(
+        "TABLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        archimedes_centre(rho_b, a)
+    );
+    assert!(
+        on_the_table(s, rho_b, a, y),
+        "centre {y} m off the closed form by more than s/2"
+    );
+}
+
+/// oracle 11 (Archimedes table, spacing 0.025 m, density 750 kg/m^3): expected to fail until
+/// the open bias is fixed. Measured 2026-12-14: 0.346121 m against 0.359375 m, 0.01325 m
+/// low. See [`the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500`].
+#[test]
+#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes on an x86_64 notebook"]
+fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_750() {
+    let (s, rho_b, a) = (0.025, 750.0, 0.2);
+    let y = settle(s, rho_b, a);
+    eprintln!(
+        "TABLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        archimedes_centre(rho_b, a)
+    );
+    assert!(
+        on_the_table(s, rho_b, a, y),
+        "centre {y} m off the closed form by more than s/2"
+    );
+}
+
 /// The table's check goes red on a body in the added-mass instability: a box of density
 /// 250 kg/m^3 at spacing 0.1 m (kernel radius 0.2 m) bounces with growing energy and leaves
-/// the tank (measured 2026-12-14: out at frame 160, mean centre over the fourth second
-/// 3.85 m), so it must be off the table
+/// the tank, whose walls end at 1.2 m (measured 2026-12-14: out at frame 160, highest
+/// centre 4.26 m, mean centre over the fourth second 3.85 m). Asserted: the box went above
+/// the walls, and its centre is off the table.
 #[test]
 fn a_blown_up_light_box_is_off_the_table() {
     let (s, rho_b, a) = (0.1, 250.0, 0.2);
-    let y = settle(s, rho_b, a);
+    let (y, highest) = settle_max(s, rho_b, a);
     eprintln!(
-        "blown up: centre {y:.5} m, closed form {:.5} m",
+        "blown up: centre {y:.5} m, highest {highest:.5} m, closed form {:.5} m",
         archimedes_centre(rho_b, a)
+    );
+    assert!(
+        highest > 1.2,
+        "the light box must leave the tank: highest {highest} m"
     );
     assert!(
         !on_the_table(s, rho_b, a, y),

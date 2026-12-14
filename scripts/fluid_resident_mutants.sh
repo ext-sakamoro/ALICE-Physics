@@ -5,7 +5,7 @@
 # must turn red (filter = the exact test name, with a base run first). Prints one line per
 # mutation:
 #
-#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
+#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED|KILLED_BY_OTHER_PANIC>
 #
 # and exits 0 only when every mutation is KILLED. Run from the repository root on a clean
 # tree (the probe restores each file from its own copy):
@@ -27,11 +27,23 @@ verdict() {
     esac
 }
 fail=0
-probe() { # name file test from to
+probe() { # name file test from to [panic text the kill must carry]
     python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base \
         -- --locked --profile ci-test --test analytic_fluid_resident "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
     local rc=$?
-    echo "MUT|$1|analytic_fluid_resident::$3|exit=$rc|$(verdict "$rc")"
+    local v
+    v=$(verdict "$rc")
+    # a kill counts only if the test failed on its own oracle (the expected panic text), not
+    # on any panic (an unrelated assert, a fault check)
+    if [ "$rc" = 0 ] && [ -n "${6:-}" ]; then
+        if grep -qF -- "$6" "/tmp/mut-$1.log"; then
+            echo "KILL|$1|$(grep -F -- "$6" "/tmp/mut-$1.log" | head -1)"
+        else
+            v=KILLED_BY_OTHER_PANIC
+            rc=8
+        fi
+    fi
+    echo "MUT|$1|analytic_fluid_resident::$3|exit=$rc|$v"
     [ "$rc" = 0 ] || fail=1
 }
 R=src/fluid_participant.rs
@@ -80,22 +92,26 @@ probe I3_contact_normal_world_frame "$F" a_turned_static_solid_keeps_the_water_o
 
 # the torque on a coupled body left out
 ANGULAR=angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body
-probe T1_torque_zeroed "$R" "$ANGULAR" '            ctx.add_torque(i, l * inv_h)' '            ctx.add_torque(i, Vec3Fix::ZERO)'
+probe T1_torque_zeroed "$R" "$ANGULAR" '            ctx.add_torque(i, l * inv_h)' '            ctx.add_torque(i, Vec3Fix::ZERO)' \
+    "angular momentum residual over its bound"
 # the torque taken about the world origin instead of the body's centre
 probe T2_arm_about_origin "$F" "$ANGULAR" '                    torque = torque + (*x - origin).cross(f);' \
-    '                    torque = torque + (*x).cross(f);'
+    '                    torque = torque + (*x).cross(f);' \
+    "angular momentum residual over its bound"
 
 # the density corrections' torque with the particles after the substep (x_{k+1}, here the
 # predicted positions) instead of where the substep started
 probe A1_density_arm_after_substep "$F" "$ANGULAR" \
     '            for (i, x) in self.positions.iter().enumerate() {' \
-    '            for (i, x) in self.predicted.iter().enumerate() {'
+    '            for (i, x) in self.predicted.iter().enumerate() {' \
+    "angular momentum residual over its bound"
 
 # the contact push's arm before vs after its projection is not a mutant: the projection's
 # move and the velocity change are both along the contact normal, so their cross product is 0
 # the projection's jump left out of the ledger
 probe A3_jump_not_a_term "$R" "$ANGULAR" '            contact_jump: self.fluid.contact_jump(),' \
-    '            contact_jump: Vec3Fix::ZERO,'
+    '            contact_jump: Vec3Fix::ZERO,' \
+    "angular momentum residual over its bound"
 
 # no buoyancy: the body is not pushed by the water (oracle 11)
 probe F5_no_buoyancy "$R" a_box_floats_at_the_archimedes_height '            ctx.add_force(i, j * inv_h)' \
@@ -103,11 +119,13 @@ probe F5_no_buoyancy "$R" a_box_floats_at_the_archimedes_height '            ctx
 
 # the water's own pair term left out of the ledger
 probe A4_pair_term_not_a_term "$R" "$ANGULAR" '            pair_angular: self.fluid.pair_angular(),' \
-    '            pair_angular: Vec3Fix::ZERO,'
+    '            pair_angular: Vec3Fix::ZERO,' \
+    "angular momentum residual over its bound"
 
 # the contact push not credited to the body's angular impulse
 probe A5_contact_torque_dropped "$F" "$ANGULAR" \
     '                            *l = *l - (self.positions[i] - origin).cross(dv * m);' \
-    '                            *l = *l - Vec3Fix::ZERO;'
+    '                            *l = *l - Vec3Fix::ZERO;' \
+    "angular momentum residual over its bound"
 
 exit "$fail"
