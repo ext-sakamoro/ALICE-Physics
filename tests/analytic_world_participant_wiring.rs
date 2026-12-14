@@ -465,10 +465,10 @@ fn a_fixed_step_rule_is_checked_against_the_tgs_width() {
 /// and is handed `dt / 3` in each substep, one equal to TGS's own width
 /// (which differs from `dt / 3` in the low bits) is refused, the world
 /// unchanged and the participant not called. `step_path` steps once and
-/// returns whether the step ran, or `None` on a path that does not report it.
+/// returns whether the step ran.
 #[cfg(any(feature = "parallel", feature = "gpu-solver-bridge"))]
 fn a_tgs_configured_world_checks_the_width_the_path_hands_out(
-    step_path: fn(&mut PhysicsWorld, Fix128) -> Option<bool>,
+    step_path: fn(&mut PhysicsWorld, Fix128) -> bool,
 ) {
     let dt = Fix128::from_ratio(1, 60);
     let tgs = dt * Fix128::from_f32(1.0 / 3.0);
@@ -489,7 +489,7 @@ fn a_tgs_configured_world_checks_the_width_the_path_hands_out(
     };
     let (mut accepted, seen) = build(divided);
     let before = accepted.snapshot_world();
-    assert_ne!(step_path(&mut accepted, dt), Some(false));
+    assert!(step_path(&mut accepted, dt));
     assert_eq!(*seen.lock().expect("lock"), vec![divided; 3]);
     assert_ne!(
         accepted.snapshot_world(),
@@ -498,7 +498,7 @@ fn a_tgs_configured_world_checks_the_width_the_path_hands_out(
     );
     let (mut refused, seen) = build(tgs);
     let before = refused.snapshot_world();
-    assert_ne!(step_path(&mut refused, dt), Some(true));
+    assert!(!step_path(&mut refused, dt));
     assert!(seen.lock().expect("lock").is_empty());
     assert_eq!(refused.snapshot_world(), before);
 }
@@ -508,21 +508,22 @@ fn a_tgs_configured_world_checks_the_width_the_path_hands_out(
 #[test]
 fn a_tgs_configured_world_on_the_parallel_path_checks_the_width_it_hands_out() {
     a_tgs_configured_world_checks_the_width_the_path_hands_out(|w, dt| match w.step_parallel(dt) {
-        Ok(()) => Some(true),
-        Err(StepError::Rule { index: 0, .. }) => Some(false),
+        Ok(()) => true,
+        Err(StepError::Rule { index: 0, .. }) => false,
         other => panic!("unexpected {other:?}"),
     });
 }
 
-/// See [`a_tgs_configured_world_checks_the_width_the_path_hands_out`]. The
-/// bridge reports nothing: a refused step is one that does nothing.
+/// See [`a_tgs_configured_world_checks_the_width_the_path_hands_out`].
 #[cfg(feature = "gpu-solver-bridge")]
 #[test]
 fn a_tgs_configured_world_on_the_bridge_checks_the_width_it_hands_out() {
     a_tgs_configured_world_checks_the_width_the_path_hands_out(|w, dt| {
-        w.step_with_bridge(&mut bridge::Idle, dt)
-            .expect("the bridge computes under this build's semantics");
-        None
+        match w.step_with_bridge(&mut bridge::Idle, dt) {
+            Ok(()) => true,
+            Err(StepError::Rule { index: 0, .. }) => false,
+            other => panic!("unexpected {other:?}"),
+        }
     });
 }
 
