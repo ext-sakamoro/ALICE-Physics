@@ -532,3 +532,113 @@ fn fix_at(b: &[u8], at: usize) -> Fix128 {
 fn vec_at(b: &[u8], at: usize) -> Vec3Fix {
     Vec3Fix::new(fix_at(b, at), fix_at(b, at + 16), fix_at(b, at + 32))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{FluidParticipant, FluidParticipantError};
+    use crate::fluid::{Fluid, FluidConfig};
+    use crate::math::{Fix128, QuatFix, Vec3Fix};
+    use crate::sdf_collider::{ClosureSdf, SdfCollider};
+
+    fn ball(position: Vec3Fix) -> SdfCollider {
+        let sphere = ClosureSdf::new(
+            |x, y, z| z.mul_add(z, x.mul_add(x, y * y)).sqrt() - 0.1,
+            |x, y, z| {
+                let len = z.mul_add(z, x.mul_add(x, y * y)).sqrt();
+                if len < 1e-10 {
+                    (0.0, 1.0, 0.0)
+                } else {
+                    (x / len, y / len, z / len)
+                }
+            },
+        );
+        SdfCollider::new_static(Box::new(sphere), position, QuatFix::IDENTITY)
+    }
+
+    fn water(damping: Fix128) -> Fluid {
+        let cfg = FluidConfig {
+            damping,
+            ..FluidConfig::default()
+        };
+        Fluid::new(vec![Vec3Fix::from_f32(0.5, 0.5, 0.5)], cfg)
+    }
+
+    fn frame() -> Fix128 {
+        Fix128::from_ratio(1, 60)
+    }
+
+    fn reach() -> (Vec3Fix, Vec3Fix) {
+        (
+            Vec3Fix::from_f32(-0.3, -0.3, -0.3),
+            Vec3Fix::from_f32(0.3, 0.3, 0.3),
+        )
+    }
+
+    /// A retention outside (0, 1] and a frame width that is not positive are refused; the
+    /// edge values 1 and a positive frame are taken
+    #[test]
+    fn the_retention_and_the_frame_width_are_checked() {
+        for bad in [Fix128::ZERO, -Fix128::ONE, Fix128::from_int(2)] {
+            assert_eq!(
+                FluidParticipant::new(water(bad), frame()).err(),
+                Some(FluidParticipantError::Damping),
+                "retention {bad:?}"
+            );
+        }
+        for width in [Fix128::ZERO, -frame()] {
+            assert_eq!(
+                FluidParticipant::new(water(Fix128::ONE), width).err(),
+                Some(FluidParticipantError::Damping)
+            );
+        }
+        let kept = FluidParticipant::new(water(Fix128::ONE), frame()).expect("retention 1");
+        assert_eq!(kept.rate, Fix128::ZERO, "retention 1 is no damping");
+        let half = FluidParticipant::new(water(Fix128::from_ratio(1, 2)), frame()).expect("1/2");
+        // ln(1/2) / (1/60) = -41.5888 per second
+        assert!((half.rate.to_f64() + 60.0 * core::f64::consts::LN_2).abs() < 1e-9);
+        // the resident applies the retention itself, so the water's own damping is set to one
+        assert_eq!(half.fluid().config.damping, Fix128::ONE);
+    }
+
+    /// Water that already has a static solid is refused: a resident's solids are its bodies
+    #[test]
+    fn water_with_a_static_solid_is_refused() {
+        let (lo, hi) = reach();
+        let fluid = water(Fix128::ONE).with_sdf_body(ball(Vec3Fix::ZERO), lo, hi);
+        assert_eq!(
+            FluidParticipant::new(fluid, frame()).err(),
+            Some(FluidParticipantError::StaticSolid)
+        );
+    }
+
+    /// A body is coupled once; a collider with a pose of its own is refused and changes
+    /// nothing; decoupling removes the body's solid and a second decouple reports false
+    #[test]
+    fn coupling_is_once_per_body_and_decoupling_undoes_it() {
+        let (lo, hi) = reach();
+        let mut p = FluidParticipant::new(water(Fix128::ONE), frame()).expect("resident");
+        let digest = p.digest;
+        p.couple(7, ball(Vec3Fix::ZERO), lo, hi).expect("coupled");
+        assert_eq!(p.coupled(), &[7]);
+        assert_eq!(p.fluid().body_count(), 1);
+        assert_ne!(
+            p.digest, digest,
+            "the coupling is part of the configuration digest"
+        );
+        assert_eq!(
+            p.couple(7, ball(Vec3Fix::ZERO), lo, hi),
+            Err(FluidParticipantError::AlreadyCoupled)
+        );
+        assert_eq!(
+            p.couple(8, ball(Vec3Fix::from_f32(0.1, 0.0, 0.0)), lo, hi),
+            Err(FluidParticipantError::ColliderPose)
+        );
+        assert_eq!(p.coupled(), &[7], "a refusal couples nothing");
+        assert_eq!(p.fluid().body_count(), 1);
+        assert!(p.decouple(7));
+        assert!(p.coupled().is_empty());
+        assert_eq!(p.fluid().body_count(), 0);
+        assert_eq!(p.digest, digest, "decoupling restores the digest");
+        assert!(!p.decouple(7), "a second decouple finds nothing");
+    }
+}
