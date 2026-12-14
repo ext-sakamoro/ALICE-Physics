@@ -702,52 +702,102 @@ impl Mpm2d {
             .maxwell
             .filter(|m| m.fraction > Fix128::ZERO)
             .map(|m| ((-(dt / m.relaxation_time)).exp(), m));
-        let mut branches = Vec::with_capacity(self.particles.len());
-        for ((p, st), load) in self.particles.iter().zip(&stencils).zip(&force) {
-            let mut tau = kirchhoff(self.material.model, p.f, mu, lambda);
-            if let Some((e, m)) = decay {
-                let r = rotation(p.f);
-                let rt = [[r[0][0], r[1][0]], [r[0][1], r[1][1]]];
-                let hat = mul(mul(rt, tau), r);
-                let gamma = (Fix128::ONE - e) * m.relaxation_time / dt;
-                let mut h = [[Fix128::ZERO; 2]; 2];
-                let mut mix = [[Fix128::ZERO; 2]; 2];
-                for i in 0..2 {
-                    for k in 0..2 {
-                        h[i][k] = e * p.branch[i][k] + gamma * (hat[i][k] - p.branch_ref[i][k]);
-                        mix[i][k] = (Fix128::ONE - m.fraction) * hat[i][k] + m.fraction * h[i][k];
+        let chunks = par_chunks();
+        let n_p = self.particles.len();
+        let scatter = |range: std::ops::Range<usize>| {
+            let (mut i0, mut i1, mut j0, mut j1) = (usize::MAX, 0usize, usize::MAX, 0usize);
+            for st in &stencils[range.clone()] {
+                i0 = i0.min(st.base[0]);
+                i1 = i1.max(st.base[0] + 3);
+                j0 = j0.min(st.base[1]);
+                j1 = j1.max(st.base[1] + 3);
+            }
+            if range.is_empty() {
+                (i0, i1, j0, j1) = (0, 0, 0, 0);
+            }
+            let wj = j1 - j0;
+            let mut gm = vec![Fix128::ZERO; (i1 - i0) * wj];
+            let mut gv = vec![[Fix128::ZERO; 2]; (i1 - i0) * wj];
+            let mut branches = Vec::with_capacity(range.len());
+            for i in range {
+                let (p, st, load) = (&self.particles[i], &stencils[i], &force[i]);
+                let mut tau = kirchhoff(self.material.model, p.f, mu, lambda);
+                if let Some((e, m)) = decay {
+                    let r = rotation(p.f);
+                    let rt = [[r[0][0], r[1][0]], [r[0][1], r[1][1]]];
+                    let hat = mul(mul(rt, tau), r);
+                    let gamma = (Fix128::ONE - e) * m.relaxation_time / dt;
+                    let mut h = [[Fix128::ZERO; 2]; 2];
+                    let mut mix = [[Fix128::ZERO; 2]; 2];
+                    for i in 0..2 {
+                        for k in 0..2 {
+                            h[i][k] = e * p.branch[i][k] + gamma * (hat[i][k] - p.branch_ref[i][k]);
+                            mix[i][k] =
+                                (Fix128::ONE - m.fraction) * hat[i][k] + m.fraction * h[i][k];
+                        }
+                    }
+                    tau = mul(mul(r, mix), rt);
+                    branches.push((h, hat));
+                } else {
+                    branches.push((p.branch, p.branch_ref));
+                }
+                // affine = −dt · area0 · 4/Δx² · τ + m C
+                let s = -(dt * p.area0 * four_inv_dx2);
+                let aff = [
+                    [
+                        s * tau[0][0] + p.mass * p.c[0][0],
+                        s * tau[0][1] + p.mass * p.c[0][1],
+                    ],
+                    [
+                        s * tau[1][0] + p.mass * p.c[1][0],
+                        s * tau[1][1] + p.mass * p.c[1][1],
+                    ],
+                ];
+                // the particle's momentum and the impulse of its load over the step
+                let mv = [
+                    p.mass * p.v[0] + dt * load[0],
+                    p.mass * p.v[1] + dt * load[1],
+                ];
+                for a in 0..3 {
+                    for b in 0..3 {
+                        let w = st.w[0][a] * st.w[1][b];
+                        let d = st.dpos(&cfg, a, b);
+                        let idx = (st.base[0] + a - i0) * wj + st.base[1] + b - j0;
+                        gm[idx] = gm[idx] + w * p.mass;
+                        gv[idx][0] = gv[idx][0] + w * (mv[0] + aff[0][0] * d[0] + aff[0][1] * d[1]);
+                        gv[idx][1] = gv[idx][1] + w * (mv[1] + aff[1][0] * d[0] + aff[1][1] * d[1]);
                     }
                 }
-                tau = mul(mul(r, mix), rt);
-                branches.push((h, hat));
-            } else {
-                branches.push((p.branch, p.branch_ref));
             }
-            // affine = −dt · area0 · 4/Δx² · τ + m C
-            let s = -(dt * p.area0 * four_inv_dx2);
-            let aff = [
-                [
-                    s * tau[0][0] + p.mass * p.c[0][0],
-                    s * tau[0][1] + p.mass * p.c[0][1],
-                ],
-                [
-                    s * tau[1][0] + p.mass * p.c[1][0],
-                    s * tau[1][1] + p.mass * p.c[1][1],
-                ],
-            ];
-            // the particle's momentum and the impulse of its load over the step
-            let mv = [
-                p.mass * p.v[0] + dt * load[0],
-                p.mass * p.v[1] + dt * load[1],
-            ];
-            for a in 0..3 {
-                for b in 0..3 {
-                    let w = st.w[0][a] * st.w[1][b];
-                    let d = st.dpos(&cfg, a, b);
-                    let idx = (st.base[0] + a) * ny + st.base[1] + b;
-                    gm[idx] = gm[idx] + w * p.mass;
-                    gv[idx][0] = gv[idx][0] + w * (mv[0] + aff[0][0] * d[0] + aff[0][1] * d[1]);
-                    gv[idx][1] = gv[idx][1] + w * (mv[1] + aff[1][0] * d[0] + aff[1][1] * d[1]);
+            (branches, gm, gv, (i0, i1, j0, j1))
+        };
+        let parts: Vec<_> = {
+            use rayon::prelude::*;
+            (0..chunks)
+                .into_par_iter()
+                .map(|c| scatter(c * n_p / chunks..(c + 1) * n_p / chunks))
+                .collect()
+        };
+        let last_writer = std::env::var("MPM_MERGE")
+            .map(|v| v == "last")
+            .unwrap_or(false);
+        let mut branches = Vec::with_capacity(n_p);
+        for (br, pm, pv, (i0, i1, j0, j1)) in parts {
+            branches.extend(br);
+            let wj = j1 - j0;
+            for i in i0..i1 {
+                for j in j0..j1 {
+                    let (g, l) = (i * ny + j, (i - i0) * wj + j - j0);
+                    if last_writer {
+                        if pm[l] != Fix128::ZERO {
+                            gm[g] = pm[l];
+                            gv[g] = pv[l];
+                        }
+                    } else {
+                        gm[g] = gm[g] + pm[l];
+                        gv[g][0] = gv[g][0] + pv[l][0];
+                        gv[g][1] = gv[g][1] + pv[l][1];
+                    }
                 }
             }
         }
@@ -777,52 +827,62 @@ impl Mpm2d {
             }
         }
         // grid to particle: velocity, affine velocity, position, deformation gradient
-        let mut next = Vec::with_capacity(self.particles.len());
-        for (k, ((p, st), &(branch, branch_ref))) in self
-            .particles
-            .iter()
-            .zip(&stencils)
-            .zip(&branches)
-            .enumerate()
-        {
-            let mut v = [Fix128::ZERO; 2];
-            let mut b = [[Fix128::ZERO; 2]; 2];
-            for a in 0..3 {
-                for c in 0..3 {
-                    let w = st.w[0][a] * st.w[1][c];
-                    let d = st.dpos(&cfg, a, c);
-                    let gvi = gv[(st.base[0] + a) * ny + st.base[1] + c];
-                    v[0] = v[0] + w * gvi[0];
-                    v[1] = v[1] + w * gvi[1];
-                    for r in 0..2 {
-                        for q in 0..2 {
-                            b[r][q] = b[r][q] + w * gvi[r] * d[q];
+        let gather = |range: std::ops::Range<usize>| -> Result<Vec<MpmParticle2>, Mpm2dError> {
+            let mut next = Vec::with_capacity(range.len());
+            for k in range {
+                let (p, st, &(branch, branch_ref)) =
+                    (&self.particles[k], &stencils[k], &branches[k]);
+                let mut v = [Fix128::ZERO; 2];
+                let mut b = [[Fix128::ZERO; 2]; 2];
+                for a in 0..3 {
+                    for c in 0..3 {
+                        let w = st.w[0][a] * st.w[1][c];
+                        let d = st.dpos(&cfg, a, c);
+                        let gvi = gv[(st.base[0] + a) * ny + st.base[1] + c];
+                        v[0] = v[0] + w * gvi[0];
+                        v[1] = v[1] + w * gvi[1];
+                        for r in 0..2 {
+                            for q in 0..2 {
+                                b[r][q] = b[r][q] + w * gvi[r] * d[q];
+                            }
                         }
                     }
                 }
+                let c = [
+                    [four_inv_dx2 * b[0][0], four_inv_dx2 * b[0][1]],
+                    [four_inv_dx2 * b[1][0], four_inv_dx2 * b[1][1]],
+                ];
+                // F ← (I + dt C) F
+                let g = [
+                    [Fix128::ONE + dt * c[0][0], dt * c[0][1]],
+                    [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
+                ];
+                let f = mul(g, p.f);
+                if det(f) <= Fix128::ZERO {
+                    return Err(Mpm2dError::Inverted { particle: k });
+                }
+                next.push(MpmParticle2 {
+                    x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
+                    v,
+                    c,
+                    f,
+                    branch,
+                    branch_ref,
+                    ..*p
+                });
             }
-            let c = [
-                [four_inv_dx2 * b[0][0], four_inv_dx2 * b[0][1]],
-                [four_inv_dx2 * b[1][0], four_inv_dx2 * b[1][1]],
-            ];
-            // F ← (I + dt C) F
-            let g = [
-                [Fix128::ONE + dt * c[0][0], dt * c[0][1]],
-                [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
-            ];
-            let f = mul(g, p.f);
-            if det(f) <= Fix128::ZERO {
-                return Err(Mpm2dError::Inverted { particle: k });
-            }
-            next.push(MpmParticle2 {
-                x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
-                v,
-                c,
-                f,
-                branch,
-                branch_ref,
-                ..*p
-            });
+            Ok(next)
+        };
+        let parts: Vec<_> = {
+            use rayon::prelude::*;
+            (0..chunks)
+                .into_par_iter()
+                .map(|c| gather(c * n_p / chunks..(c + 1) * n_p / chunks))
+                .collect()
+        };
+        let mut next = Vec::with_capacity(n_p);
+        for part in parts {
+            next.extend(part?);
         }
         self.particles = next;
         Ok(())
@@ -1135,3 +1195,14 @@ mod analytic_mpm2d_mass_oracle;
 #[cfg(test)]
 #[path = "../tests/analytic_mpm2d.rs"]
 mod analytic_mpm2d_oracle;
+
+fn par_chunks() -> usize {
+    static C: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *C.get_or_init(|| {
+        std::env::var("MPM_CHUNKS")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(1)
+            .max(1)
+    })
+}
