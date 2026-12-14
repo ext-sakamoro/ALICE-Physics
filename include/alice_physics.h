@@ -73,8 +73,8 @@ typedef struct AlicePhysicsWorld AlicePhysicsWorld;
 #define ALICE_REFUSAL_WALLED 1
 
 /**
- * `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
- * with walls and no positive clearance, so the ray cannot be marched.
+ * `AliceQueryRefusal::kind`: a query read an SDF collider within a reach
+ * (`required`) larger than its positive wall clearance (`available`).
  */
 #define ALICE_REFUSAL_REACH_OVER_CLEARANCE 2
 
@@ -84,6 +84,13 @@ typedef struct AlicePhysicsWorld AlicePhysicsWorld;
  * advance by it; `available` is that limit in world units.
  */
 #define ALICE_REFUSAL_STEP_LIMIT 3
+
+/**
+ * `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
+ * with walls and no positive clearance (`available`), so the ray cannot be
+ * marched.
+ */
+#define ALICE_REFUSAL_NO_CLEARANCE 4
 
 /**
  * C-compatible physics config
@@ -300,8 +307,8 @@ typedef struct {
  */
 typedef struct {
   /**
-   * `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE` or
-   * `ALICE_REFUSAL_STEP_LIMIT`.
+   * `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE`,
+   * `ALICE_REFUSAL_STEP_LIMIT` or `ALICE_REFUSAL_NO_CLEARANCE`.
    */
   uint32_t kind;
   /**

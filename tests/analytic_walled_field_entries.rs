@@ -21,9 +21,11 @@
 //! Each refusal is the entry's `Err` value, read before the entry writes or
 //! returns anything: `WalledFieldRefusal::Walled { clearance }` for an entry
 //! that steps or bounds by the distance, `ReachOverClearance { reach,
-//! clearance }` for one that trusts the field within a reach. The switched
-//! wrapper declares a clearance of 0 (it changes the distance of a field with
-//! walls), so every refusal of it carries clearance 0.
+//! clearance }` for one that trusts the field within a reach larger than a
+//! positive clearance, and `NoClearance { clearance }` for one that reads a
+//! field whose clearance is not positive. The switched wrapper declares a
+//! clearance of 0 (it changes the distance of a field with walls), so every
+//! refusal of it that reads at a reach is `NoClearance { clearance: 0 }`.
 //!
 //! Wiring: each refusal is one guard call; removing any one of them turns its
 //! test here red (the run is reported as "N entries, N wiring mutants red").
@@ -164,12 +166,9 @@ fn plain() -> SingleModifiedSdf<Same> {
 
 /// The refusal of the swapped wrapper by an entry that trusts it within
 /// `reach`: its declared clearance is 0.
-fn over(reach: f32) -> WalledFieldRefusal {
-    WalledFieldRefusal::ReachOverClearance {
-        reach,
-        clearance: 0.0,
-    }
-}
+/// The refusal of the switched wrapper: walls with a clearance of 0, which no
+/// reach (a point read at reach 0 included) can use.
+const NO_CLEARANCE: WalledFieldRefusal = WalledFieldRefusal::NoClearance { clearance: 0.0 };
 
 /// The refusal of the swapped wrapper by an entry that steps by the distance.
 const WALLED: WalledFieldRefusal = WalledFieldRefusal::Walled { clearance: 0.0 };
@@ -201,9 +200,9 @@ fn the_constructors_refuse_walls_without_clearance() {
     // constructors refuse it with reach 0 (the rule of the reading entries at
     // reach 0, scale 1)
     let got = SdfCollider::new_static(Box::new(swapped()), Vec3Fix::ZERO, QuatFix::IDENTITY);
-    assert_eq!(got.err(), Some(over(0.0)));
+    assert_eq!(got.err(), Some(NO_CLEARANCE));
     let got = SdfCollider::new_dynamic(Box::new(swapped()), 0);
-    assert_eq!(got.err(), Some(over(0.0)));
+    assert_eq!(got.err(), Some(NO_CLEARANCE));
 }
 
 #[test]
@@ -241,7 +240,7 @@ fn ray_march_refuses_a_wrapper_over_walls() {
         &collider(true),
         &SdfCcdConfig::default(),
     );
-    assert_eq!(got, Err(over(0.0)));
+    assert_eq!(got, Err(NO_CLEARANCE));
 }
 
 #[test]
@@ -277,7 +276,7 @@ fn sphere_trace_refuses_a_wrapper_over_walls() {
         &SdfFrame::IDENTITY,
         &SdfCcdConfig::default(),
     );
-    assert_eq!(got.map(|_| ()), Err(over(0.05)));
+    assert_eq!(got.map(|_| ()), Err(NO_CLEARANCE));
 }
 
 #[test]
@@ -301,7 +300,7 @@ fn sphere_trace_over_the_plain_wrapper_hits() {
 #[test]
 fn a_point_contact_refuses_a_wrapper_over_walls() {
     let got = collide_point_sdf_field(v(0.5, 0.5, 0.5), &swapped(), &SdfFrame::IDENTITY);
-    assert_eq!(got, Err(over(0.0)));
+    assert_eq!(got, Err(NO_CLEARANCE));
 }
 
 #[test]
@@ -343,6 +342,86 @@ fn a_sphere_contact_within_the_clearance_is_exact() {
         matches!(near, Ok(Some(_))),
         "the sphere overlaps the piece of its own cell: {near:?}"
     );
+}
+
+// ---- the boundaries of the reach rule ---------------------------------------
+//
+// oracle: the contract of `SdfField::wall_clearance`: a read at one point is
+// trusted within the clearance, the clearance itself included, and a field
+// with walls and no positive clearance is trusted at no reach (a point read,
+// reach 0, included). The two refusals name which side failed.
+
+/// [`Pieces`] with its walls on and the clearance `clearance` declared.
+struct Cleared(f32);
+
+impl SdfField for Cleared {
+    fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
+        Pieces::fixed(false).distance(x, y, z)
+    }
+    fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+        Pieces::fixed(false).normal(x, y, z)
+    }
+    fn wall_clearance(&self) -> f32 {
+        self.0
+    }
+}
+
+#[test]
+fn a_clearance_of_zero_is_no_clearance_even_for_a_point() {
+    let at = v(0.5, 0.5, 0.5);
+    for clearance in [0.0_f32, -0.0, -1.0] {
+        let got = collide_point_sdf_field(at, &Cleared(clearance), &SdfFrame::IDENTITY);
+        assert_eq!(
+            got.map(|_| ()).map_err(|e| format!("{e:?}")),
+            Err(format!(
+                "{:?}",
+                WalledFieldRefusal::NoClearance { clearance }
+            )),
+            "clearance {clearance:?}"
+        );
+    }
+    let nan = collide_point_sdf_field(at, &Cleared(f32::NAN), &SdfFrame::IDENTITY);
+    assert!(
+        matches!(nan, Err(WalledFieldRefusal::NoClearance { clearance }) if clearance.is_nan()),
+        "{nan:?}"
+    );
+    // the least positive clearance takes a point read
+    let least = f32::from_bits(1);
+    let got = collide_point_sdf_field(at, &Cleared(least), &SdfFrame::IDENTITY);
+    assert!(got.is_ok(), "clearance {least:e}: {got:?}");
+}
+
+#[test]
+fn a_reach_one_ulp_over_the_clearance_is_reach_over_clearance() {
+    let over = f32::from_bits(CLEAR.to_bits() + 1);
+    let r = Fix128::from_f32(over);
+    assert_eq!(r.to_f32(), over, "the radius round-trips exactly");
+    let got = collide_sphere_sdf_field(
+        v(0.9, 0.5, 0.5),
+        r,
+        &Pieces::fixed(true),
+        &SdfFrame::IDENTITY,
+    );
+    assert_eq!(
+        got,
+        Err(WalledFieldRefusal::ReachOverClearance {
+            reach: over,
+            clearance: CLEAR,
+        })
+    );
+}
+
+#[test]
+fn a_reach_equal_to_the_clearance_is_accepted() {
+    let r = Fix128::from_f32(CLEAR);
+    assert_eq!(r.to_f32(), CLEAR, "the radius round-trips exactly");
+    let got = collide_sphere_sdf_field(
+        v(0.9, 0.5, 0.5),
+        r,
+        &Pieces::fixed(true),
+        &SdfFrame::IDENTITY,
+    );
+    assert!(got.is_ok(), "{got:?}");
 }
 
 // ---- thin walls ------------------------------------------------------------
@@ -714,7 +793,7 @@ fn collide_capsule_sdf_refuses_walls_declared_after_the_collider_was_built() {
     let r = Fix128::from_f64(0.1);
     let (a, b) = (v(0.5, 0.5, 0.2), v(0.5, 0.5, 0.8));
     let got = collide_capsule_sdf(a, b, r, &collider(true));
-    assert_eq!(got, Err(over(r.to_f32())));
+    assert_eq!(got, Err(NO_CLEARANCE));
     assert!(collide_capsule_sdf(a, b, r, &collider(false)).is_ok());
 }
 
@@ -722,7 +801,7 @@ fn collide_capsule_sdf_refuses_walls_declared_after_the_collider_was_built() {
 fn collide_aabb_sdf_refuses_walls_declared_after_the_collider_was_built() {
     // the box is read at points: reach 0, clearance 0
     let (lo, hi) = (v(0.4, 0.4, 0.4), v(0.6, 0.6, 0.6));
-    assert_eq!(collide_aabb_sdf(lo, hi, &collider(true)), Err(over(0.0)));
+    assert_eq!(collide_aabb_sdf(lo, hi, &collider(true)), Err(NO_CLEARANCE));
     assert!(collide_aabb_sdf(lo, hi, &collider(false)).is_ok());
 }
 
@@ -790,7 +869,7 @@ fn analyze_thickness_grid_refuses_a_wrapper_over_walls_before_it_samples() {
 fn ray_casts_and_a_lidar_scan_refuse_walls_declared_after_the_collider_was_added() {
     let refused = WalledQueryRefusal {
         collider: 0,
-        refusal: over(0.0),
+        refusal: NO_CLEARANCE,
     };
     let (o, d, t) = (origin(), v(1.0, 0.0, 0.0), Fix128::ONE);
     let w = world(true);
@@ -838,8 +917,8 @@ fn particle_state(ps: &ParticleSystem) -> Vec<(Vec3Fix, Vec3Fix)> {
 /// and projects by the distance there, the read a collider target makes at
 /// reach 0 (`collide_point_sdf`). So the same field gives the same answer
 /// through both: walls switched on after construction with clearance 0 are
-/// refused before any particle moves, as `ReachOverClearance { reach: 0,
-/// clearance: 0 }` at the target's index.
+/// refused before any particle moves, as `NoClearance { clearance: 0 }` at
+/// the target's index.
 // oracle: reach_refusal's rule at reach 0, scale 1, applied to the one field
 // both targets hold (the collider's own `field`)
 #[test]
@@ -871,7 +950,7 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
     walls.store(true, Ordering::SeqCst);
     let refused = LandingRefusal {
         target: 1,
-        refusal: over(0.0),
+        refusal: NO_CLEARANCE,
     };
     let before = particle_state(&ps);
     for targets in [&as_field, &as_collider] {
@@ -900,7 +979,7 @@ fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_bui
     let travel = Fix128::from_ratio(1, 10);
     let refused = LandingRefusal {
         target: 0,
-        refusal: over(0.0),
+        refusal: NO_CLEARANCE,
     };
     let walled = collider(true);
     let mut ps = emitting();

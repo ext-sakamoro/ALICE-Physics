@@ -194,14 +194,13 @@ pub enum WalledFieldRefusal {
         clearance: f32,
     },
     /// A reach (a radius, a margin, or both; world units) is larger than the
-    /// field's wall clearance (world units): within the reach a piece across
-    /// a wall can be nearer than the field read at the centre says. A
-    /// clearance of 0 is a field that declares walls but no clearance (a
-    /// wrapper that changes the distance of a field with walls).
+    /// field's positive wall clearance (world units): within the reach a
+    /// piece across a wall can be nearer than the field read at the centre
+    /// says.
     ReachOverClearance {
         /// The reach asked for
         reach: f32,
-        /// The clearance of the field
+        /// The clearance of the field (positive)
         clearance: f32,
     },
     /// A march read the field's [`SdfField::step_limit`] and the answer was
@@ -211,6 +210,15 @@ pub enum WalledFieldRefusal {
     StepLimit {
         /// The answer, in the field's local units
         limit: f32,
+    },
+    /// The field declares walls but no positive clearance (`0`, `−0`,
+    /// negative, or not a number; world units, times the collider's scale):
+    /// no read of it is trusted at any reach, a point read (reach 0)
+    /// included. A wrapper that changes the distance of a field with walls
+    /// declares a clearance of 0.
+    NoClearance {
+        /// The clearance of the field
+        clearance: f32,
     },
 }
 
@@ -224,6 +232,10 @@ impl core::fmt::Display for WalledFieldRefusal {
             Self::ReachOverClearance { reach, clearance } => write!(
                 f,
                 "a reach of {reach} is larger than the field's wall clearance {clearance}"
+            ),
+            Self::NoClearance { clearance } => write!(
+                f,
+                "the field has walls and no positive clearance ({clearance}), so no read of it is trusted"
             ),
             Self::StepLimit { limit } => write!(
                 f,
@@ -251,10 +263,12 @@ pub(crate) fn walled_refusal<F: SdfQuery + ?Sized>(field: &F) -> Option<WalledFi
     })
 }
 
-/// `Some` when `field` has walls and `reach` (world units) is not within its
-/// clearance (local units times `scale`), or the clearance is not positive:
-/// for an entry that reads the field at one point and trusts it within
-/// `reach` of that point. `None` for a field without walls.
+/// `Some` when `field` has walls and its clearance (local units times
+/// `scale`) is not positive ([`WalledFieldRefusal::NoClearance`]), or `reach`
+/// (world units) is larger than it
+/// ([`WalledFieldRefusal::ReachOverClearance`]): for an entry that reads the
+/// field at one point and trusts it within `reach` of that point. `None` for
+/// a field without walls.
 #[inline]
 pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
     field: &F,
@@ -265,7 +279,9 @@ pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
         return None;
     }
     let clearance = field.query_wall_clearance() * scale;
-    if clearance > 0.0 && reach <= clearance {
+    if clearance.is_nan() || clearance <= 0.0 {
+        Some(WalledFieldRefusal::NoClearance { clearance })
+    } else if reach <= clearance {
         None
     } else {
         Some(WalledFieldRefusal::ReachOverClearance { reach, clearance })
@@ -294,7 +310,8 @@ pub(crate) fn colliders_reach_refusal(
 pub struct WalledBodyRefusal {
     /// Index of the body
     pub body: usize,
-    /// The refusal: `ReachOverClearance` with the body shape's reach
+    /// The refusal: `ReachOverClearance` with the body shape's reach, or
+    /// `NoClearance`
     pub refusal: WalledFieldRefusal,
 }
 
@@ -806,10 +823,7 @@ impl SdfFrame {
 fn refuse_no_clearance(field: &dyn SdfField) -> Result<(), WalledFieldRefusal> {
     let clearance = field.wall_clearance();
     if field.walled() && (clearance.is_nan() || clearance <= 0.0) {
-        Err(WalledFieldRefusal::ReachOverClearance {
-            reach: 0.0,
-            clearance,
-        })
+        Err(WalledFieldRefusal::NoClearance { clearance })
     } else {
         Ok(())
     }
@@ -827,8 +841,8 @@ impl SdfCollider {
     ///
     /// # Errors
     ///
-    /// [`WalledFieldRefusal::ReachOverClearance`] with `reach` 0 when the field
-    /// has walls and its wall clearance is not positive: no entry that reads
+    /// [`WalledFieldRefusal::NoClearance`] when the field has walls and its
+    /// wall clearance is not positive: no entry that reads
     /// the field at a point could use it, so it is refused here, before the
     /// world holds it. This is an early refusal, not the gate: a field answers
     /// through `&self` and may change its answers after construction (and
@@ -1007,10 +1021,11 @@ pub fn sync_dynamic_sdf_colliders(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_point_sdf(
     point: Vec3Fix,
@@ -1028,10 +1043,11 @@ pub fn collide_point_sdf(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_point_sdf_field<F: SdfQuery + ?Sized>(
     point: Vec3Fix,
@@ -1108,10 +1124,11 @@ pub(crate) fn collide_point_checked<F: SdfQuery + ?Sized>(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_sphere_sdf(
     center: Vec3Fix,
@@ -1131,10 +1148,11 @@ pub fn collide_sphere_sdf(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_sphere_sdf_field<F: SdfQuery + ?Sized>(
     center: Vec3Fix,
@@ -1219,10 +1237,11 @@ pub(crate) fn collide_sphere_checked<F: SdfQuery + ?Sized>(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_capsule_sdf(
     a: Vec3Fix,
@@ -1325,10 +1344,11 @@ pub(crate) fn collide_points_sdf(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] when the field has walls
-/// ([`SdfField::walled`]) and the reach (radius plus margin) is larger than
-/// its clearance, or it has no positive clearance: the field read at one
-/// point is trusted only within the clearance. Nothing is evaluated then.
+/// [`WalledFieldRefusal::NoClearance`] when the field has walls
+/// ([`SdfField::walled`]) and no positive clearance, and
+/// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
+/// margin) is larger than its clearance: the field read at one point is
+/// trusted only within the clearance. Nothing is evaluated then.
 #[cfg(feature = "std")]
 pub fn collide_aabb_sdf(
     min: Vec3Fix,

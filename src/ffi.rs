@@ -1988,21 +1988,25 @@ pub const ALICE_ERR_PANIC: i32 = -6;
 /// `overlap_sphere`) found an SDF collider with walls that its filter admits.
 /// Shape queries refuse every such collider, whatever the radius.
 pub const ALICE_REFUSAL_WALLED: u32 = 1;
-/// `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
-/// with walls and no positive clearance, so the ray cannot be marched.
+/// `AliceQueryRefusal::kind`: a query read an SDF collider within a reach
+/// (`required`) larger than its positive wall clearance (`available`).
 pub const ALICE_REFUSAL_REACH_OVER_CLEARANCE: u32 = 2;
 /// `AliceQueryRefusal::kind`: a ray query's march read a step limit of an SDF
 /// collider's field that is not positive or not a number, so the march cannot
 /// advance by it; `available` is that limit in world units.
 pub const ALICE_REFUSAL_STEP_LIMIT: u32 = 3;
+/// `AliceQueryRefusal::kind`: a ray query (`cast_ray`) found an SDF collider
+/// with walls and no positive clearance (`available`), so the ray cannot be
+/// marched.
+pub const ALICE_REFUSAL_NO_CLEARANCE: u32 = 4;
 
 /// Why a query was refused (`ALICE_ERR_WALLED_REFUSED`), written by the
 /// refused call itself.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AliceQueryRefusal {
-    /// `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE` or
-    /// `ALICE_REFUSAL_STEP_LIMIT`.
+    /// `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE`,
+    /// `ALICE_REFUSAL_STEP_LIMIT` or `ALICE_REFUSAL_NO_CLEARANCE`.
     pub kind: u32,
     /// Index of the refused SDF collider.
     pub collider: u32,
@@ -2131,6 +2135,7 @@ unsafe fn walled_status(
                 binding_api::RefusalKind::Walled => ALICE_REFUSAL_WALLED,
                 binding_api::RefusalKind::ReachOverClearance => ALICE_REFUSAL_REACH_OVER_CLEARANCE,
                 binding_api::RefusalKind::StepLimit => ALICE_REFUSAL_STEP_LIMIT,
+                binding_api::RefusalKind::NoClearance => ALICE_REFUSAL_NO_CLEARANCE,
             },
             collider: u32_index(d.collider),
             body: d.body.map_or(ALICE_PHYSICS_NO_BODY, u32_index),
@@ -4491,7 +4496,7 @@ mod tests {
 
     /// oracle: a ray is refused by a walled field with no positive clearance
     /// (it cannot be marched): `ALICE_ERR_WALLED_REFUSED`, kind
-    /// `ALICE_REFUSAL_REACH_OVER_CLEARANCE`, collider 0, required = reach 0,
+    /// `ALICE_REFUSAL_NO_CLEARANCE`, collider 0, required = the ray's radius 0,
     /// available = 0 × 2 = 0, radius 0. A miss on the same world without that
     /// collider is `ALICE_OK` with found 0, so the refusal is not a miss.
     #[test]
@@ -4519,7 +4524,7 @@ mod tests {
             assert_eq!(
                 why,
                 AliceQueryRefusal {
-                    kind: ALICE_REFUSAL_REACH_OVER_CLEARANCE,
+                    kind: ALICE_REFUSAL_NO_CLEARANCE,
                     collider: 0,
                     body: none,
                     required: 0.0,

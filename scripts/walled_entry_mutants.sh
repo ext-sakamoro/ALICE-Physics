@@ -13,11 +13,14 @@
 # refuses while its probe still traces is written over); every vehicle updated
 # inside the probe loop (the first vehicle written before the second is
 # refused); and the frame's own road check dropped (a frame with no vehicle,
-# which probes nothing, steps over a walled road).
+# which probes nothing, steps over a walled road). Two more probe the reach
+# rule itself (E26-E27): the two refusals collapsed (a field with no positive
+# clearance reported as a reach over it), and the boundary made strict (a
+# reach equal to the clearance refused).
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 26 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 28 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -153,9 +156,17 @@ probe E25_frame_road_check_dropped src/vehicle_dynamics/scenario.rs a_scenario_f
     $'        match self.road.refusal() {\n            Some(refusal) => Err(crate::world_participant::StepError::WalledRoad { refusal }),\n            None => Ok(()),\n        }' \
     $'        Ok(())' \
     --test analytic_walled_field_entries
+probe E26_no_clearance_collapsed src/sdf_collider.rs a_clearance_of_zero_is_no_clearance_even_for_a_point \
+    '        Some(WalledFieldRefusal::NoClearance { clearance })' \
+    '        Some(WalledFieldRefusal::ReachOverClearance { reach, clearance })' \
+    --test analytic_walled_field_entries
+probe E27_reach_boundary_strict src/sdf_collider.rs a_reach_equal_to_the_clearance_is_accepted \
+    $'    } else if reach <= clearance {\n        None' \
+    $'    } else if reach < clearance {\n        None' \
+    --test analytic_walled_field_entries
 
-if [ "$count" != 26 ]; then
-    echo "MUT-COUNT|$count of 26"
+if [ "$count" != 28 ]; then
+    echo "MUT-COUNT|$count of 28"
     fail=1
 fi
 exit "$fail"

@@ -1492,7 +1492,9 @@ impl Cloth {
     /// `config.thickness`, so a walled collider needs a clearance (times its
     /// scale) of at least the thickness
     /// ([`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] with
-    /// the thickness as the reach). Checked before anything is written.
+    /// the thickness as the reach, or
+    /// [`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
+    /// before anything is written.
     #[cfg(feature = "std")]
     #[inline(always)]
     pub fn step_with_sdf(

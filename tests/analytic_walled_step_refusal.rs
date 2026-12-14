@@ -193,10 +193,7 @@ mod bridged {
         let lowered = StepError::WalledField {
             body: 0,
             collider: 0,
-            refusal: WalledFieldRefusal::ReachOverClearance {
-                reach: 0.25,
-                clearance: 0.0,
-            },
+            refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
         };
         let before = w.state_digest();
         assert_eq!(
@@ -227,10 +224,7 @@ fn the_steps_refuse_a_clearance_lowered_after_the_collider_was_added() {
     let lowered = StepError::WalledField {
         body: 0,
         collider: 0,
-        refusal: WalledFieldRefusal::ReachOverClearance {
-            reach: 0.25,
-            clearance: 0.0,
-        },
+        refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
     };
     let world = || {
         let (c, clearance) = switchable_floor();
@@ -382,10 +376,7 @@ fn deformable_step_with_sdf_refuses_a_field_without_clearance() {
         d.step_with_sdf(dt(), &[floor(), floor_without_clearance()]),
         Err(WalledQueryRefusal {
             collider: 1,
-            refusal: WalledFieldRefusal::ReachOverClearance {
-                reach: 0.0,
-                clearance: 0.0,
-            },
+            refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
         })
     );
     assert_eq!(d.positions, start, "nothing was written");
@@ -419,10 +410,7 @@ fn fluid_step_with_sdf_refuses_a_field_without_clearance() {
         f.step_with_sdf(dt(), &[floor_without_clearance()]),
         Err(WalledQueryRefusal {
             collider: 0,
-            refusal: WalledFieldRefusal::ReachOverClearance {
-                reach: 0.0,
-                clearance: 0.0,
-            },
+            refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
         })
     );
     assert_eq!(f.positions, start, "nothing was written");

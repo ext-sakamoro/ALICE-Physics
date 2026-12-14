@@ -1060,8 +1060,10 @@ pyo3::create_exception!(
     WalledFieldRefused,
     PhysicsQueryError,
     "A world query was refused for an SDF collider with walls. Attributes: \
-     `kind` (\"walled\": a shape query, any radius; \"reach_over_clearance\": a ray \
-     and a field with no positive clearance), `collider`, `body` (`None` for a \
+     `kind` (\"walled\": a shape query, any radius; \"no_clearance\": a ray \
+     and a field with no positive clearance; \"reach_over_clearance\": a reach \
+     over a positive clearance; \"step_limit\": a march read a step limit that \
+     is not positive), `collider`, `body` (`None` for a \
      static collider), `required` (the query's reach), `available` (the \
      clearance in world units) and `radius` (0 for a ray)."
 );
@@ -1080,6 +1082,7 @@ fn walled_error(
         binding_api::RefusalKind::Walled => "walled",
         binding_api::RefusalKind::ReachOverClearance => "reach_over_clearance",
         binding_api::RefusalKind::StepLimit => "step_limit",
+        binding_api::RefusalKind::NoClearance => "no_clearance",
     };
     let set = Python::attach(|py| -> PyResult<()> {
         let v = err.value(py);

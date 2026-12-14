@@ -623,7 +623,9 @@ pub enum StepError {
         /// Index of the SDF collider.
         collider: usize,
         /// The refusal: [`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`]
-        /// with the shape's reach and the scaled clearance.
+        /// with the shape's reach and the scaled clearance, or
+        /// [`crate::sdf_collider::WalledFieldRefusal::NoClearance`] with the
+        /// scaled clearance when it is not positive.
         refusal: crate::sdf_collider::WalledFieldRefusal,
     },
     /// `PhysicsWorld::step_with_bridge`: the bridge does not compute under

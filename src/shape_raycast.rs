@@ -1949,7 +1949,7 @@ impl WorldRayCaster<'_> {
     /// # Errors
     ///
     /// [`crate::world_shape_query::WalledQueryRefusal`] with
-    /// [`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] (reach 0).
+    /// [`crate::sdf_collider::WalledFieldRefusal::NoClearance`].
     pub fn refuse_unmarchable(&self) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
         #[cfg(feature = "std")]
         if self.filter.include_sdf {
