@@ -3839,6 +3839,7 @@ mod tests {
             WorldSnapshotError::LegacySleepFramesNeedsStep {
                 frames_to_sleep: 60,
             },
+            WorldSnapshotError::ClothConstraintRestNotStored { version: 11 },
         ];
         assert_eq!(
             declared.len(),
@@ -4861,8 +4862,9 @@ mod tests {
     #[test]
     fn a_magnet_takes_the_first_free_force_field_tag_and_the_version_stays() {
         // 7 came with the axis locks, 8 with the sleep rule as time, 9 with soft bodies,
-        // 10 with the contact section, 11 with the cloth area constraint; none for a magnet
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        // 10 with the contact section, 11 with the cloth area constraint, 12 with a
+        // cloth's constraint rest values; none for a magnet
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         let v = Vec3Fix::from_int;
         let one = Fix128::ONE;
         let older = [
@@ -5022,13 +5024,20 @@ mod tests {
         reseal(b)
     }
 
-    /// A version 9 blob (a world with a cloth, before any contact: no point
-    /// numbers, compliances at their defaults, no touch sets, speculative on)
-    /// restores to the world it came from: written again it is the version 10
-    /// blob of that world, bit for bit, and both step on identically.
+    /// A version 9 blob of a world without a cloth (before any contact: no
+    /// point numbers, compliances at their defaults, no touch sets, speculative
+    /// on) restores to the world it came from: written again it is the current
+    /// blob of that world, bit for bit, and both step on identically. A version
+    /// 9 blob holding a cloth is refused by name: it stores no constraint rest
+    /// value, so the cloth could only be measured again.
     #[test]
     fn a_version_9_blob_restores_and_round_trips() {
-        let w = sectioned_world();
+        let with_cloth = as_version_9(&sectioned_world().snapshot_world());
+        assert_eq!(
+            PhysicsWorld::new(SolverConfig::default()).restore_world(&with_cloth),
+            Err(WorldSnapshotError::ClothConstraintRestNotStored { version: 9 })
+        );
+        let w = variant_world();
         let current = w.snapshot_world();
         let v9 = as_version_9(&current);
         assert_eq!(&v9[4..6], &9u16.to_le_bytes());
@@ -5039,7 +5048,7 @@ mod tests {
             current,
             "written again: the current blob"
         );
-        let mut a = sectioned_world();
+        let mut a = variant_world();
         for _ in 0..30 {
             a.step(fx(1, 60)).expect("nothing in this scene is refused");
             t.step(fx(1, 60)).expect("nothing in this scene is refused");
@@ -5105,22 +5114,26 @@ mod tests {
         reseal(b)
     }
 
-    /// A version 10 blob has no area constraint: a cloth without one (its flag byte is
-    /// the tether's bool) restores with the constraint off, and a blob labelled 10 whose
-    /// flag byte carries the area bit is refused rather than misread.
+    /// A version 10 blob holding a cloth, with or without the area bit in its
+    /// flag byte, is refused by name before any cloth is read: versions 9 to 11
+    /// store no constraint rest value. So no version 10 blob reaches the flag
+    /// byte of a cloth, and the refusal of a version 10 area bit (the reader's
+    /// `known` flag bits for a version below 11 in `r_cloth`) has no input
+    /// left; it stays in the reader as a second guard.
     #[test]
-    fn a_version_10_blob_restores_the_area_constraint_off_and_refuses_the_area_bit() {
-        let plain = sectioned_world();
-        let v10 = relabelled(&plain.snapshot_world(), 10);
-        let mut t = PhysicsWorld::new(SolverConfig::default());
-        t.restore_world(&v10).expect("a version 10 blob restores");
-        assert_eq!(t.cloths[0].area_constraint(), None);
-        let with_area = relabelled(&area_world().snapshot_world(), 10);
-        let mut u = PhysicsWorld::new(SolverConfig::default());
-        assert_eq!(
-            u.restore_world(&with_area),
-            Err(WorldSnapshotError::InvalidValue { section: "cloths" })
-        );
+    fn a_version_10_blob_holding_a_cloth_is_refused_by_name() {
+        let mut compared = 0;
+        for blob in [
+            relabelled(&sectioned_world().snapshot_world(), 10),
+            relabelled(&area_world().snapshot_world(), 10),
+        ] {
+            assert_eq!(
+                PhysicsWorld::new(SolverConfig::default()).restore_world(&blob),
+                Err(WorldSnapshotError::ClothConstraintRestNotStored { version: 10 })
+            );
+            compared += 1;
+        }
+        assert_eq!(compared, 2);
     }
 
     /// A version 10 blob whose contact section is cut short, or whose recorded
@@ -5255,7 +5268,9 @@ mod tests {
     /// when the source world held a moved body.
     #[test]
     fn a_version_9_blob_restores_with_no_body_moved() {
-        let mut w = sectioned_world();
+        // a world without a cloth: a version 9 blob holding one is refused
+        // (`a_version_9_blob_restores_and_round_trips`)
+        let mut w = variant_world();
         for _ in 0..20 {
             w.step(fx(1, 60)).expect("nothing in this scene is refused");
         }
@@ -5373,13 +5388,14 @@ mod tests {
         assert_eq!(super::header_len(6), 80);
         let w = variant_world();
         let b = w.snapshot_world();
-        assert_eq!(&b[4..6], &11u16.to_le_bytes());
+        assert_eq!(&b[4..6], &12u16.to_le_bytes());
         assert_eq!(super::header_len(7), 80);
         assert_eq!(super::header_len(8), 80);
         assert_eq!(super::header_len(9), 80);
         assert_eq!(super::header_len(10), 80);
         assert_eq!(super::header_len(11), 80);
-        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 11);
+        assert_eq!(super::header_len(12), 80);
+        assert_eq!(PhysicsWorld::WORLD_SNAPSHOT_VERSION, 12);
         assert_eq!(header_id(&b, 16), PHYSICS_SEMANTICS_ID);
         assert_eq!(header_id(&b, 48), w.law_id(&PHYSICS_SEMANTICS_ID));
         let len = u64::from_le_bytes(b[8..16].try_into().expect("8 bytes")) as usize;

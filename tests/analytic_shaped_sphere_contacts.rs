@@ -284,7 +284,7 @@ fn the_broadphase_hands_over_the_tight_box_overlaps() {
     let mut counts = Vec::new();
     for bp in [Broadphase::Hybrid, Broadphase::Bvh, Broadphase::DynamicTree] {
         let (mut w, _) = crowd(150, bp);
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         counts.push(w.stage_work().broadphase_pairs);
     }
     eprintln!("tight {tight} cubes {cubes} hybrid/bvh/tree {counts:?}");
@@ -325,7 +325,7 @@ fn a_sphere_rests_on_the_face_of_a_box_not_on_its_bounding_sphere() {
             add_ball(&mut w)
         };
         for _ in 0..240 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         let y = w.bodies[ball].position.y.to_f64();
         let speed = w.bodies[ball].velocity.length().to_f64();
@@ -377,7 +377,7 @@ fn turning_a_parked_static_shape_re_boxes_it() {
                     QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(std::f64::consts::FRAC_PI_2))
                         .normalize();
             }
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
             if frame < 300 {
                 parked |= w.stage_work().parked > 0;
             }

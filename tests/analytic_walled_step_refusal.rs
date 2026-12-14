@@ -199,8 +199,14 @@ mod bridged {
             },
         };
         let before = w.state_digest();
-        assert_eq!(w.step_with_bridge(&mut NoOpBridge, dt()), Err(lowered));
-        assert_eq!(w.substep_with_bridge(&mut NoOpBridge, dt()), Err(lowered));
+        assert_eq!(
+            w.step_with_bridge(&mut NoOpBridge, dt()),
+            Err(lowered.clone())
+        );
+        assert_eq!(
+            w.substep_with_bridge(&mut NoOpBridge, dt()),
+            Err(lowered.clone())
+        );
         assert_eq!(w.state_digest(), before, "nothing was written");
     }
 
@@ -238,10 +244,10 @@ fn the_steps_refuse_a_clearance_lowered_after_the_collider_was_added() {
     assert_eq!(w.step(dt()), Ok(()), "within the clearance the step runs");
     clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
     let before = w.state_digest();
-    assert_eq!(w.step(dt()), Err(lowered));
-    assert_eq!(w.step_n(3, dt()), Err(lowered));
+    assert_eq!(w.step(dt()), Err(lowered.clone()));
+    assert_eq!(w.step_n(3, dt()), Err(lowered.clone()));
     #[cfg(feature = "parallel")]
-    assert_eq!(w.step_parallel(dt()), Err(lowered));
+    assert_eq!(w.step_parallel(dt()), Err(lowered.clone()));
     assert_eq!(w.state_digest(), before, "nothing was written");
     clearance.store(CLEAR.to_bits(), Ordering::SeqCst);
     assert_eq!(

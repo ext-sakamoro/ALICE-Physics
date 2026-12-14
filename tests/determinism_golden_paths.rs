@@ -175,20 +175,22 @@ fn check_path_scene(w: &PhysicsWorld, what: &str) {
 
 fn run_step(mut w: PhysicsWorld) -> PhysicsWorld {
     for _ in 0..FRAMES {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     w
 }
 
 fn run_step_n(mut w: PhysicsWorld) -> PhysicsWorld {
-    w.step_n(FRAMES, dt());
+    w.step_n(FRAMES, dt())
+        .expect("nothing in this scene is refused");
     w
 }
 
 #[cfg(feature = "parallel")]
 fn run_step_parallel(mut w: PhysicsWorld) -> PhysicsWorld {
     for _ in 0..FRAMES {
-        w.step_parallel(dt());
+        w.step_parallel(dt())
+            .expect("nothing in this scene is refused");
     }
     w
 }
@@ -449,7 +451,7 @@ fn golden_sleeping() {
         );
     }
     for _ in 0..600 {
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
     }
     for i in 1..w.bodies.len() {
         assert!(w.is_sleeping(i), "body {i} is still awake after 600 frames");
@@ -498,7 +500,7 @@ fn golden_continuous_collision() {
         w.set_body_material(i, id);
     }
     let h = Fix128::from_ratio(1, 64);
-    w.step(h);
+    w.step(h).expect("nothing in this scene is refused");
     let x = w.bodies[s].position.x.to_f64();
     let vx = w.bodies[s].velocity.x.to_f64();
     assert!(
@@ -507,7 +509,7 @@ fn golden_continuous_collision() {
     );
     assert!((vx + 320.0).abs() < 1e-6, "left at vx = {vx}");
     for _ in 0..4 {
-        w.step(h);
+        w.step(h).expect("nothing in this scene is refused");
     }
     assert!(
         w.bodies[s].position.x.to_f64() < 5.0,
@@ -699,7 +701,8 @@ fn axis_lock_world(backend: SolverBackend) -> PhysicsWorld {
         AxisLock::LINEAR_Z | AxisLock::ANGULAR_X | AxisLock::ANGULAR_Y,
     );
     for _ in 0..60 {
-        w.step(Fix128::from_ratio(1, 60));
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("nothing in this scene is refused");
     }
     assert_eq!(
         w.bodies[shelf].position,

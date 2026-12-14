@@ -6411,9 +6411,16 @@ mod tests {
         fn the_rigid_cast_passes_the_sdf_collider_and_hits_the_body() {
             let (w, b) = scene();
             let (o, d, max) = (Vec3Fix::ZERO, Vec3Fix::UNIT_X, fx(100.0));
-            // a query that reads SDF colliders refuses this world
+            // a sphere cast that reads SDF colliders refuses this world (the
+            // ball has walls); a ray marches it (its clearance is positive) and
+            // stops at the ball, x = 2 − 1/2, in front of the body
             assert!(w.cast_sphere(o, fx(0.25), d, max, &all()).is_err());
-            assert!(w.cast_sphere(o, Fix128::ZERO, d, max, &all()).is_err());
+            let ray = w
+                .cast_sphere(o, Fix128::ZERO, d, max, &all())
+                .expect("a ray marches a field with a positive clearance")
+                .expect("the ball is ahead");
+            assert_eq!(ray.target, RayTarget::Sdf(0));
+            assert!(ray.t < fx(5.0), "the ball is hit before the body");
             // oracle: the body's surface at x = 6 − 1; a sphere of radius r
             // touches it when its centre reaches x = 5 − r (the ball at x = 2
             // is not read)

@@ -482,7 +482,8 @@ fn d_isotropic_and_exempt_bodies_are_bit_identical_to_before() {
     ] {
         let mut w = isotropic_scene(backend);
         for _ in 0..60 {
-            w.step(fx(FRAME_DT));
+            w.step(fx(FRAME_DT))
+                .expect("nothing in this scene is refused");
         }
         let got = hash_bodies(&w);
         eprintln!("(d) {backend:?}: hash {got:#018x}");
@@ -500,7 +501,8 @@ const GOLDEN_ISOTROPIC_PARALLEL: u64 = 0xb7a3_e060_1820_8cdc;
 fn d_isotropic_scene_is_bit_identical_under_step_parallel() {
     let mut w = isotropic_scene(SolverBackend::Xpbd);
     for _ in 0..60 {
-        w.step_parallel(fx(FRAME_DT));
+        w.step_parallel(fx(FRAME_DT))
+            .expect("nothing in this scene is refused");
     }
     let got = hash_bodies(&w);
     eprintln!("(d) step_parallel: hash {got:#018x}");

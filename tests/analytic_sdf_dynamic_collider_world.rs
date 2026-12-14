@@ -399,14 +399,14 @@ fn a_sleeping_sphere_is_lifted_in_the_first_step_of_the_lift() {
         )
         .expect("no body reads a walled collider beyond its clearance");
         for _ in 0..4 {
-            w.step(dt());
+            w.step(dt()).expect("nothing in this scene is refused");
         }
         assert!(
             w.is_sleeping(s),
             "sleep_skip {sleep_skip}: the sphere sleeps"
         );
         w.bodies[p].set_kinematic_target(v3(0.0, 0.75, 0.0), QuatFix::IDENTITY);
-        w.step(dt());
+        w.step(dt()).expect("nothing in this scene is refused");
         near(
             w.bodies[s].position.y,
             1.25,

@@ -243,7 +243,7 @@ fn tgs_wakes_the_ball_on_an_announced_change() {
     let y0 = y(&w);
     floor.lower_to(-1.0);
     floor.announce();
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(!w.is_sleeping(0));
     assert!(y(&w) < y0, "TGS: {} not below {y0}", y(&w));
 }
@@ -301,8 +301,8 @@ fn a_constant_generation_changes_nothing() {
     let (mut a, mut b) = (build(false), build(true));
     let mut slept = 0;
     for _ in 0..400 {
-        a.step(dt());
-        b.step(dt());
+        a.step(dt()).expect("nothing in this scene is refused");
+        b.step(dt()).expect("nothing in this scene is refused");
         slept += (0..a.bodies.len()).filter(|&i| a.is_sleeping(i)).count();
     }
     assert!(
@@ -350,7 +350,7 @@ fn a_union_reports_the_change_of_a_part() {
     });
     handles.lower_to(-1.0);
     handles.announce();
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(!w.is_sleeping(0), "the union hid the part's change");
 }
 
@@ -416,7 +416,7 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
         .lock()
         .expect("lock")
         .apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 3.0));
-    w.step(dt());
+    w.step(dt()).expect("nothing in this scene is refused");
     assert!(!w.is_sleeping(0), "carving did not wake the ball");
     let h = 1.0 / (60.0 * SUBSTEPS as f64);
     let n = SUBSTEPS as f64;
@@ -447,8 +447,8 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
     ));
     let mut slept = 0;
     for _ in 0..200 {
-        d.step(dt());
-        plain.step(dt());
+        d.step(dt()).expect("nothing in this scene is refused");
+        plain.step(dt()).expect("nothing in this scene is refused");
         slept += usize::from(d.is_sleeping(0));
     }
     assert!(

@@ -844,7 +844,10 @@ fn the_world_finds_every_overlapping_pair_of_a_mixed_scene() {
         spheres > solids,
         "{spheres} sphere pairs vs {solids} contacts"
     );
-    scene.world.step(fx(1.0 / 60.0));
+    scene
+        .world
+        .step(fx(1.0 / 60.0))
+        .expect("nothing in this scene is refused");
     let mut got: Vec<(usize, usize)> = scene
         .world
         .contact_events()
