@@ -7,11 +7,17 @@
 # step entry, under feature gpu-solver-bridge, is in
 # scripts/walled_entry_bridge_mutants.sh), through
 # scripts/mutant_probe.py (exact test name, base run first). Prints one line
-# per probe:
+# per probe. The road probes of a vehicle frame have 4 more (E22-E25): a
+# probe's refusal swallowed (the update writes over the road that refused);
+# the update's read of the road's refusal() dropped (a road that says it
+# refuses while its probe still traces is written over); every vehicle updated
+# inside the probe loop (the first vehicle written before the second is
+# refused); and the frame's own road check dropped (a frame with no vehicle,
+# which probes nothing, steps over a walled road).
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 22 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 26 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -129,8 +135,25 @@ probe E21_step_entry src/solver/participants.rs the_steps_refuse_a_clearance_low
     $'    pub(super) fn check_step(&self, dt: Fix128, h: Fix128) -> Result<bool, StepError> {\n        if let Some(f) = self.fault() {\n            return Err(StepError::Faulted(f));\n        }\n        if dt <= Fix128::ZERO {\n            return Ok(false);\n        }\n        #[cfg(feature = "std")]\n        if let Some(e) = self.walled_shape_refusal().filter(|_| false) {' \
     --test analytic_walled_step_refusal
 
-if [ "$count" != 22 ]; then
-    echo "MUT-COUNT|$count of 22"
+probe E22_probe_refusal_swallowed src/vehicle_dynamics/mod.rs a_vehicle_update_refused_by_the_probe_alone_writes_nothing \
+    '            hits.push(road.probe(attach, -probe_up, wc.suspension_rest + wc.radius)?);' \
+    '            hits.push(road.probe(attach, -probe_up, wc.suspension_rest + wc.radius).unwrap_or(None));' \
+    --test analytic_walled_field_entries
+probe E23_update_refusal_unread src/vehicle_dynamics/mod.rs a_vehicle_update_over_a_road_that_says_it_refuses_writes_nothing \
+    $'        if let Some(refusal) = road.refusal() {\n            return Err(refusal);\n        }\n        let probe_up' \
+    $'        let probe_up' \
+    --test analytic_walled_field_entries
+probe E24_apply_inside_probe_loop src/vehicle_dynamics/scenario.rs a_scenario_frame_whose_second_vehicle_is_refused_writes_no_vehicle \
+    $'        let mut grounds = Vec::with_capacity(self.vehicles.len());\n        for v in &self.vehicles {' \
+    $'        let mut grounds = Vec::with_capacity(self.vehicles.len());\n        for k in 0..self.vehicles.len() {\n            let v = &self.vehicles[k];\n            let chassis = &self.world.bodies[v.body];\n            let g = v.vehicle.probe_ground(chassis, &self.road, self.dt).map_err(walled)?;\n            let env = Environment { condition: &self.condition, wind: self.wind.as_ref(), time: self.time };\n            let (vs, bodies) = (&mut self.vehicles, &mut self.world.bodies);\n            if let Some(g) = g {\n                vs[k].vehicle.apply_ground(&mut bodies[vs[k].body], g, &env, self.dt);\n            }\n        }\n        for v in &self.vehicles {' \
+    --test analytic_walled_field_entries
+probe E25_frame_road_check_dropped src/vehicle_dynamics/scenario.rs a_scenario_frame_with_no_vehicle_still_refuses_a_walled_road \
+    $'        match self.road.refusal() {\n            Some(refusal) => Err(crate::world_participant::StepError::WalledRoad { refusal }),\n            None => Ok(()),\n        }' \
+    $'        Ok(())' \
+    --test analytic_walled_field_entries
+
+if [ "$count" != 26 ]; then
+    echo "MUT-COUNT|$count of 26"
     fail=1
 fi
 exit "$fail"
