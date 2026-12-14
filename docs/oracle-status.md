@@ -6,21 +6,22 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6675 |
-| 🔴 Red by design | 73 |
+| 🟢 Not ignored (run by CI) | 6676 |
+| 🔴 Red by design | 74 |
 | ⏱ Gated (runtime / diagnostic / manual) | 43 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6791** |
+| **Total** | **6793** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (73)
+## 🔴 Red by design (74)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
 
 - `a_ball_jointed_pendulum_keeps_its_length_and_does_not_gain_energy_under_tgs` (tgs_joints_static_colliders.rs) — known defect: AUD-A-P1A-001: the TGS ball joint lets the pendulum anchor drift more than the scheme explains: …
+- `a_body_pressed_onto_an_edge_keeps_out_of_the_solid_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — known defect: the walls are read at the grid nodes, so a turn of the wall within one cell (a 90° edge) is not …
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_3` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear locking: the tip deflection of a cantilever under its own weight is 0.49 of the Timoshe…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_49` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear and volumetric locking at ν 0.49: the tip deflection is 0.09 of the Timoshenko closed f…
 - `a_chain_put_deeper_in_a_wall_than_a_substep_reaches_settles_at_the_minimum` (analytic_thick_chain_bend_step.rs) — known defect: thick-chain-walls-past-reach: a chain put deeper in a wall than a substep reaches is refused. Wi…
@@ -112,7 +113,7 @@ remains.
 
 - (none)
 
-## ⚠️ Known defects without an id (13)
+## ⚠️ Known defects without an id (14)
 
 A known-defect reason should start with `AUD-…` so pins, external causes and
 `scripts/audit_refs.py` can refer to it.
@@ -122,6 +123,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `submerged_cube_feels_the_archimedes_force` (analytic_fluid_pbf_density.rs) — known defect: a cube of boundary particles in place of fluid is pushed up by 1.535 rho_0 g V (measured, s = 0.…
 - `hilbert_ten_is_past_the_breakdown_threshold_and_should_report_breakdown` (analytic_hilbert_breakdown_boundary.rs) — known defect: COV-NUM-080: gmres returns Ok(..) for a Hilbert system past the ~2^40 condition-number threshold…
 - `held_for_long_with_sleep_on_it_stays_at_its_place` (analytic_holds.rs) — known defect: physics-hold-sleep-creep: the island sleeps while the spring is not at rest, and the sleeping bo…
+- `a_body_pressed_onto_an_edge_keeps_out_of_the_solid_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — known defect: the walls are read at the grid nodes, so a turn of the wall within one cell (a 90° edge) is not …
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
 - `a_face_one_cell_wide_is_still_a_face` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets reduces the bottom of a one-cell-wide column to a single vertex (0.0125 ×…
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
@@ -180,7 +182,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6675)
+## 🟢 Not ignored (6676)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -762,6 +764,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_hilbert_breakdown_boundary.rs` | 1 |
 | `analytic_hypot3_max_tie.rs` | 1 |
 | `analytic_mpm2d_mass.rs` | 1 |
+| `analytic_mpm2d_wall_corner.rs` | 1 |
 | `analytic_no_ghost_contact.rs` | 1 |
 | `analytic_pd_step_response.rs` | 1 |
 | `analytic_ray_scale_threshold.rs` | 1 |
