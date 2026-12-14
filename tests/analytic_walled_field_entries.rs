@@ -52,14 +52,16 @@ use alice_physics_core::thin_wall::{
     analyze_thickness, analyze_thickness_grid, measure_thickness_at, ThinWallConfig,
 };
 use alice_physics_core::vehicle_dynamics::scenario::Scenario;
-use alice_physics_core::vehicle_dynamics::surface::{RoadCondition, RoadSurface, SdfRoad};
+use alice_physics_core::vehicle_dynamics::surface::{
+    FlatGround, GroundHit, RoadCondition, RoadSurface, SdfRoad,
+};
 use alice_physics_core::vehicle_dynamics::{
     DriverInput, DynamicVehicle, DynamicVehicleConfig, Environment,
 };
 use alice_physics_core::world_participant::StepError;
 use alice_physics_core::world_shape_query::WalledQueryRefusal;
 use alice_physics_core::AABB;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
 /// Radius of the piece in each unit cell.
@@ -877,4 +879,251 @@ fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_bui
             run_off
         )
         .is_ok());
+}
+
+// ---- vehicle road: a refusal the probe makes, not the road's refusal() -----
+
+/// A road whose `refusal()` is the trait's default (`None`) and whose probe is
+/// an [`SdfRoad`]'s: with the walls on, only the probe refuses. The update's
+/// early `refusal()` read sees nothing, so what keeps the vehicle unwritten is
+/// that every wheel is probed before the first write.
+struct ProbeRefuses<'a>(SdfRoad<'a>);
+
+impl RoadSurface for ProbeRefuses<'_> {
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        self.0.probe(origin, dir, max_dist)
+    }
+}
+
+/// A road that says it refuses (`refusal()` is `Some`) while its probe still
+/// traces the field: the update reads `refusal()` and refuses before it probes.
+struct SaysWalled<'a>(SdfRoad<'a>);
+
+impl RoadSurface for SaysWalled<'_> {
+    fn refusal(&self) -> Option<WalledFieldRefusal> {
+        Some(WALLED)
+    }
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        self.0.probe(origin, dir, max_dist)
+    }
+}
+
+fn dry_env(condition: &RoadCondition) -> Environment<'_> {
+    Environment {
+        condition,
+        wind: None,
+        time: Fix128::ZERO,
+    }
+}
+
+/// The chassis velocity, wheel states and engine speed of a vehicle.
+fn written(vehicle: &DynamicVehicle, chassis: &RigidBody) -> impl PartialEq + core::fmt::Debug {
+    (
+        vehicle.wheels.clone(),
+        vehicle.engine_rpm,
+        chassis.velocity,
+        chassis.angular_velocity,
+    )
+}
+
+#[test]
+fn a_vehicle_update_refused_by_the_probe_alone_writes_nothing() {
+    let (field, walls) = switchable();
+    let road = ProbeRefuses(
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the walls are off at build"),
+    );
+    let condition = RoadCondition::dry_asphalt();
+    let env = dry_env(&condition);
+    let dt = Fix128::from_ratio(1, 60);
+    let (mut vehicle, mut chassis) = car();
+    vehicle.input.throttle = Fix128::ONE;
+    assert_eq!(vehicle.update(&mut chassis, &road, &env, dt), Ok(()));
+    assert!(
+        vehicle.wheels.iter().any(|w| w.grounded),
+        "the probes hit the pieces"
+    );
+    let before = written(&vehicle, &chassis);
+    walls.store(true, Ordering::SeqCst);
+    assert_eq!(road.refusal(), None, "only the probe refuses");
+    assert_eq!(vehicle.update(&mut chassis, &road, &env, dt), Err(WALLED));
+    assert_eq!(written(&vehicle, &chassis), before, "nothing was written");
+}
+
+#[test]
+fn a_vehicle_update_over_a_road_that_says_it_refuses_writes_nothing() {
+    let field = plain();
+    let road = SaysWalled(
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the plain wrapper has no walls"),
+    );
+    // the probe would trace: the refusal comes from refusal() alone
+    assert!(road
+        .probe(v(0.5, 2.5, 0.5), v(0.0, -1.0, 0.0), Fix128::from_int(4))
+        .expect("the probe traces")
+        .is_some());
+    let condition = RoadCondition::dry_asphalt();
+    let env = dry_env(&condition);
+    let (mut vehicle, mut chassis) = car();
+    vehicle.input.throttle = Fix128::ONE;
+    let before = written(&vehicle, &chassis);
+    let got = vehicle.update(&mut chassis, &road, &env, Fix128::from_ratio(1, 60));
+    assert_eq!(got, Err(WALLED));
+    assert_eq!(written(&vehicle, &chassis), before, "nothing was written");
+}
+
+/// A flat road whose probe refuses once `allowed` probes have been made: the
+/// test sets how many probes of a frame succeed.
+struct RefusesAfter {
+    allowed: Arc<AtomicU32>,
+}
+
+impl RoadSurface for RefusesAfter {
+    fn probe(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
+        let left = self.allowed.load(Ordering::SeqCst);
+        if left == 0 {
+            return Err(WALLED);
+        }
+        self.allowed.store(left - 1, Ordering::SeqCst);
+        FlatGround {
+            height: Fix128::ZERO,
+        }
+        .probe(origin, dir, max_dist)
+    }
+}
+
+/// Two passenger cars (4 wheels each) at rest above y = 0, 10 m apart.
+fn two_car_scenario() -> (Scenario<RefusesAfter>, Arc<AtomicU32>) {
+    let allowed = Arc::new(AtomicU32::new(u32::MAX));
+    let mut sc = Scenario::new(
+        PhysicsWorld::new(PhysicsConfig::default()),
+        RefusesAfter {
+            allowed: Arc::clone(&allowed),
+        },
+        RoadCondition::dry_asphalt(),
+        Fix128::from_ratio(1, 60),
+    );
+    for x in [0.0, 10.0] {
+        let vehicle = DynamicVehicle::new(DynamicVehicleConfig::passenger_car());
+        let chassis = RigidBody::new_dynamic(v(x, 0.6, 0.0), Fix128::from_int(1000));
+        sc.add_vehicle(vehicle, chassis);
+    }
+    (sc, allowed)
+}
+
+/// A frame whose second vehicle's probe refuses writes nothing: the first
+/// vehicle's 4 probes succeed and the second's first probe is refused, so a
+/// scenario that updates the first vehicle before probing the second would
+/// have written it. Every vehicle is probed before any is written (and
+/// before the frame's inputs are set), so both vehicles, their inputs, the
+/// world and the frame are as they were, and the refusal wrote nothing.
+#[test]
+fn a_scenario_frame_whose_second_vehicle_is_refused_writes_no_vehicle() {
+    let (mut sc, allowed) = two_car_scenario();
+    let throttle = DriverInput {
+        throttle: Fix128::ONE,
+        ..DriverInput::default()
+    };
+    assert_eq!(sc.step(&[throttle, throttle]), Ok(()));
+    assert!(sc
+        .vehicles
+        .iter()
+        .all(|v| v.vehicle.wheels.iter().any(|w| w.grounded)));
+    let state = sc.world.state_digest();
+    let vehicles = sc
+        .vehicles
+        .iter()
+        .map(|v| {
+            (
+                v.vehicle.wheels.clone(),
+                v.vehicle.engine_rpm,
+                v.vehicle.input,
+            )
+        })
+        .collect::<Vec<_>>();
+    let brake = DriverInput {
+        brake: Fix128::ONE,
+        ..DriverInput::default()
+    };
+    allowed.store(4, Ordering::SeqCst);
+    let got = sc.step(&[brake, brake]);
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    assert!(!got.expect_err("refused").wrote_world());
+    assert_eq!(
+        allowed.load(Ordering::SeqCst),
+        0,
+        "the first vehicle's 4 probes ran"
+    );
+    assert_eq!(sc.frame, 1, "the frame did not advance");
+    assert_eq!(sc.world.state_digest(), state, "no chassis was written");
+    let after = sc
+        .vehicles
+        .iter()
+        .map(|v| {
+            (
+                v.vehicle.wheels.clone(),
+                v.vehicle.engine_rpm,
+                v.vehicle.input,
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(after, vehicles, "no vehicle and no input was written");
+    // step_with: the control is not called for the refused frame
+    allowed.store(4, Ordering::SeqCst);
+    let mut called = 0;
+    let got = sc.step_with(1, |_, _, _, _| {
+        called += 1;
+        brake
+    });
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    assert_eq!(called, 0, "no control was asked for a refused frame");
+    assert_eq!(sc.world.state_digest(), state);
+    // the same frame with every probe allowed runs
+    allowed.store(u32::MAX, Ordering::SeqCst);
+    assert_eq!(sc.step(&[brake, brake]), Ok(()));
+    assert_eq!(sc.frame, 2);
+}
+
+/// The frame's own road check: a scenario with no vehicle probes nothing, so
+/// only the check made before the frame (the road's `refusal()`) can refuse
+/// it. It does, and neither the world nor the frame moves.
+#[test]
+fn a_scenario_frame_with_no_vehicle_still_refuses_a_walled_road() {
+    let (field, walls) = switchable();
+    let road =
+        SdfRoad::new(&field, Fix128::from_f64(1e-3), 64).expect("the walls are off at build");
+    let mut sc = Scenario::new(
+        PhysicsWorld::new(PhysicsConfig::default()),
+        road,
+        RoadCondition::dry_asphalt(),
+        Fix128::from_ratio(1, 60),
+    );
+    sc.world
+        .add_body(RigidBody::new_dynamic(v(0.5, 3.0, 0.5), Fix128::ONE));
+    assert_eq!(sc.step(&[]), Ok(()));
+    walls.store(true, Ordering::SeqCst);
+    let state = sc.world.state_digest();
+    let got = sc.step(&[]);
+    assert_eq!(got, Err(StepError::WalledRoad { refusal: WALLED }));
+    assert!(!got.expect_err("refused").wrote_world());
+    assert_eq!(sc.frame, 1, "the frame did not advance");
+    assert_eq!(sc.world.state_digest(), state, "the world was not stepped");
+    assert_eq!(
+        sc.run_tracks(&[], 2),
+        Err(StepError::WalledRoad { refusal: WALLED })
+    );
+    assert_eq!(sc.frame, 1);
 }
