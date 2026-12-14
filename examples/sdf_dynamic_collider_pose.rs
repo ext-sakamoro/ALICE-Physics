@@ -61,7 +61,10 @@ fn main() {
 
     // The carrier moves under the probe; the collider is still at the origin.
     world.bodies[carrier].position = v3(4.0, 0.0, -2.0);
-    assert!(world.sdf_contacts().is_empty());
+    assert!(world
+        .sdf_contacts()
+        .expect("no SDF collider has walls")
+        .is_empty());
 
     let moved = sync_dynamic_sdf_colliders(&mut world.sdf_colliders, &world.bodies);
     assert_eq!(moved, 1);
@@ -71,7 +74,7 @@ fn main() {
     );
     // Probe 1.25 above the ball centre, radius 0.5: penetration 0.25, normal +y.
     // The carrier sits inside its own ball and is skipped.
-    let contacts = world.sdf_contacts();
+    let contacts = world.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1);
     let (who, c) = &contacts[0];
     assert_eq!(*who, probe);
@@ -126,7 +129,7 @@ fn main() {
     // penetrates by 0.5 + (2 - 1.25) = 1.25.
     world.sdf_colliders[0].scale = Fix128::from_int(2);
     world.sdf_colliders[0].update_cache();
-    let contacts = world.sdf_contacts();
+    let contacts = world.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1);
     let depth = contacts[0].1.depth.to_f64();
     assert!(near(depth, 1.25, 1e-6), "depth {depth}");

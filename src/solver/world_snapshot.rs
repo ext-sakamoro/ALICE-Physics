@@ -2081,7 +2081,11 @@ impl PhysicsWorld {
     /// `rest_signed`) and the self-contact rest shape (`u64` count, `Vec3Fix`
     /// each); a cloth's rest positions may then be absent (count 0). A version 9
     /// to 11 blob holding a cloth is refused
-    /// ([`WorldSnapshotError::ClothConstraintRestNotStored`]).
+    /// ([`WorldSnapshotError::ClothConstraintRestNotStored`]). Version 12 also
+    /// adds the fault [`WorldFault::WalledReach`] (code 6: `body: u64`,
+    /// `collider: u64`, then the refusal as a tag `u8` and its `f32` values:
+    /// `1` walled `clearance`, `2` reach over clearance `reach`, `clearance`,
+    /// `3` step limit `limit`, `4` no clearance `clearance`).
     pub const WORLD_SNAPSHOT_VERSION: u16 = 12;
 
     /// Write every piece of state [`Self::step`] reads into one versioned blob
@@ -2200,7 +2204,7 @@ impl PhysicsWorld {
     /// | section | content |
     /// |---|---|
     /// | `participants` | `count: u64`, then per participant `kind: u32`, `payload_len: u64`, payload |
-    /// | `fault` | `u8` code: `0` none, `1` participant (`index: u64`, `kind: u32`, fault tag `u8`), `2` rigid overflow, `3` force out of range (`body: u64`), `4` field out of range (`field: u32`, `index: u64`) |
+    /// | `fault` | `u8` code: `0` none, `1` participant (`index: u64`, `kind: u32`, fault tag `u8`), `2` rigid overflow, `3` force out of range (`body: u64`), `4` field out of range (`field: u32`, `index: u64`), `5` panicked (version 5), `6` walled reach (version 12: `body: u64`, `collider: u64`, refusal tag `u8` and its `f32` values) |
     /// | `fields` | [`crate::world_participant::FieldBoard::write_values`] |
     ///
     /// Version 3 appends one section after `fields`:
@@ -3629,11 +3633,41 @@ fn w_fault(w: &mut W, fault: Option<WorldFault>) {
             w.usize(index);
         }
         Some(WorldFault::Panicked) => w.u8(5),
+        Some(WorldFault::WalledReach {
+            body,
+            collider,
+            refusal,
+        }) => {
+            use crate::sdf_collider::WalledFieldRefusal as Wr;
+            w.u8(6);
+            w.usize(body);
+            w.usize(collider);
+            match refusal {
+                Wr::Walled { clearance } => {
+                    w.u8(1);
+                    w.f32(clearance);
+                }
+                Wr::ReachOverClearance { reach, clearance } => {
+                    w.u8(2);
+                    w.f32(reach);
+                    w.f32(clearance);
+                }
+                Wr::StepLimit { limit } => {
+                    w.u8(3);
+                    w.f32(limit);
+                }
+                Wr::NoClearance { clearance } => {
+                    w.u8(4);
+                    w.f32(clearance);
+                }
+            }
+        }
     }
 }
 
 /// The fault of a blob of format `version`; the panic faults (code 5 and the
-/// participant fault tag 3) exist from version 5 on.
+/// participant fault tag 3) exist from version 5 on, the walled reach (code
+/// 6) from version 12.
 fn r_fault(r: &mut R<'_>, version: u16) -> Res<Option<WorldFault>> {
     const SECTION: &str = "fault";
     let invalid = WorldSnapshotError::InvalidValue { section: SECTION };
@@ -3658,6 +3692,30 @@ fn r_fault(r: &mut R<'_>, version: u16) -> Res<Option<WorldFault>> {
             index: r.usize(SECTION)?,
         }),
         5 if version >= 5 => Some(WorldFault::Panicked),
+        6 if version >= 12 => {
+            use crate::sdf_collider::WalledFieldRefusal as Wr;
+            let body = r.usize(SECTION)?;
+            let collider = r.usize(SECTION)?;
+            let refusal = match r.u8()? {
+                1 => Wr::Walled {
+                    clearance: r.f32()?,
+                },
+                2 => Wr::ReachOverClearance {
+                    reach: r.f32()?,
+                    clearance: r.f32()?,
+                },
+                3 => Wr::StepLimit { limit: r.f32()? },
+                4 => Wr::NoClearance {
+                    clearance: r.f32()?,
+                },
+                _ => return Err(invalid),
+            };
+            Some(WorldFault::WalledReach {
+                body,
+                collider,
+                refusal,
+            })
+        }
         _ => return Err(invalid),
     })
 }
@@ -4947,6 +5005,61 @@ mod tests {
             }),
             Some(WorldFault::Panicked),
         ];
+        use crate::sdf_collider::WalledFieldRefusal as Wr;
+        // the walled reach with each refusal (a negative zero and a NaN keep
+        // their bits: compared as bits below)
+        let walled = [
+            Wr::Walled { clearance: 0.25 },
+            Wr::ReachOverClearance {
+                reach: 0.5,
+                clearance: 0.25,
+            },
+            Wr::StepLimit { limit: -0.0 },
+            Wr::NoClearance {
+                clearance: f32::NAN,
+            },
+        ];
+        for refusal in walled {
+            let f = Some(WorldFault::WalledReach {
+                body: 4,
+                collider: 2,
+                refusal,
+            });
+            let mut w = super::W(Vec::new());
+            super::w_fault(&mut w, f);
+            let mut r = reader(&w.0);
+            let got = super::r_fault(&mut r, PhysicsWorld::WORLD_SNAPSHOT_VERSION);
+            assert_eq!(format!("{got:?}"), format!("{:?}", Ok::<_, ()>(f)));
+            let bits = |f: Option<WorldFault>| match f {
+                Some(WorldFault::WalledReach { refusal, .. }) => match refusal {
+                    Wr::Walled { clearance } | Wr::NoClearance { clearance } => {
+                        vec![clearance.to_bits()]
+                    }
+                    Wr::ReachOverClearance { reach, clearance } => {
+                        vec![reach.to_bits(), clearance.to_bits()]
+                    }
+                    Wr::StepLimit { limit } => vec![limit.to_bits()],
+                },
+                _ => Vec::new(),
+            };
+            assert_eq!(bits(got.expect("read")), bits(f), "{f:?} keeps its bits");
+            assert_eq!(r.pos, w.0.len(), "{f:?} reads exactly what it wrote");
+            // code 6 does not exist before version 12
+            assert_eq!(
+                super::r_fault(&mut reader(&w.0), 11),
+                Err(WorldSnapshotError::InvalidValue { section: "fault" })
+            );
+        }
+        // a walled reach with an unknown refusal tag
+        let mut w = super::W(Vec::new());
+        w.u8(6);
+        w.usize(0);
+        w.usize(0);
+        w.u8(0xEE);
+        assert_eq!(
+            super::r_fault(&mut reader(&w.0), PhysicsWorld::WORLD_SNAPSHOT_VERSION),
+            Err(WorldSnapshotError::InvalidValue { section: "fault" })
+        );
         for f in faults {
             let mut w = super::W(Vec::new());
             super::w_fault(&mut w, f);

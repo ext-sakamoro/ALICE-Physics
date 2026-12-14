@@ -525,7 +525,9 @@ impl ParticipantFault {
 }
 
 /// The first fault the world recorded (sticky until cleared).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `PartialEq` only: [`Self::WalledReach`] carries `f32` values.
+#[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum WorldFault {
     /// A participant's substep returned `Err`.
@@ -568,6 +570,23 @@ pub enum WorldFault {
     /// interface). The world's state may be half-updated; reads still work
     /// but report the state as it was left.
     Panicked,
+    /// Body `body` would have read SDF collider `collider` within a reach its
+    /// walls and clearance do not cover, found where the contact is detected
+    /// inside the step: the body's speculative margin grew past the bound the
+    /// step checked before it began (a force, a joint or a contact changed
+    /// the body's speed within the step), or the field lowered its clearance
+    /// while the step ran. That pair was not read; the step ran to its end.
+    /// The refusal is the one [`StepError::WalledField`] reports at the start
+    /// of a step, with the reach the detection read with.
+    WalledReach {
+        /// Index of the body.
+        body: usize,
+        /// Index of the SDF collider.
+        collider: usize,
+        /// [`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`]
+        /// or [`crate::sdf_collider::WalledFieldRefusal::NoClearance`].
+        refusal: crate::sdf_collider::WalledFieldRefusal,
+    },
 }
 
 /// Why a checked world step did not run normally.
@@ -715,6 +734,14 @@ impl core::fmt::Display for WorldFault {
                 field.get()
             ),
             Self::Panicked => f.write_str("a panic left a call on the world part way through"),
+            Self::WalledReach {
+                body,
+                collider,
+                refusal,
+            } => write!(
+                f,
+                "body {body} would have read SDF collider {collider} within the step beyond its walls: {refusal}"
+            ),
         }
     }
 }

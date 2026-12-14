@@ -244,7 +244,7 @@ fn sdf_scene(q: QuatFix, entry: Entry) -> Obs {
     .expect("no body reads a walled collider beyond its clearance");
     let mut o = Obs::new(NEAR_F32);
     let read = |w: &PhysicsWorld, o: &mut Obs| {
-        let contacts = w.sdf_contacts();
+        let contacts = w.sdf_contacts().expect("no SDF collider has walls");
         assert!(!contacts.is_empty(), "the probe touches the field");
         o.s(Fix128::from_int(contacts.len() as i64));
         for (_, c) in contacts {

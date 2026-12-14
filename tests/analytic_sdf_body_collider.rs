@@ -85,7 +85,7 @@ fn world_with(sdf: SdfCollider) -> PhysicsWorld {
 /// The one contact of the world's single body, as `(depth, normal)`; `None` when the
 /// body is clear of the field.
 fn contact_of(w: &PhysicsWorld) -> Option<(f64, [f64; 3])> {
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     assert!(
         contacts.len() <= 1,
         "one body, one field: {}",
@@ -523,18 +523,24 @@ fn plain_bodies_static_bodies_and_sensors_keep_their_old_behaviour() {
     w.set_sdf_collision_radius(fx(0.5));
     // A plain body 0.3 above the floor: its sphere of radius 0.5 reaches 0.2 in.
     let plain = w.add_body(RigidBody::new(v3(0.0, 0.3, 0.0), Fix128::ONE));
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1);
     assert_eq!(contacts[0].0, plain);
     assert!((contacts[0].1.depth.to_f64() - 0.2).abs() < 2e-5);
     // A static body below the floor is never reported.
     w.add_body(RigidBody::new_static(v3(0.0, -5.0, 0.0)));
-    assert_eq!(w.sdf_contacts().len(), 1);
+    assert_eq!(
+        w.sdf_contacts().expect("no SDF collider has walls").len(),
+        1
+    );
     // A sensor is skipped.
     let mut sensor = RigidBody::new(v3(0.0, 0.1, 0.0), Fix128::ONE);
     sensor.is_sensor = true;
     w.add_body(sensor);
-    assert_eq!(w.sdf_contacts().len(), 1);
+    assert_eq!(
+        w.sdf_contacts().expect("no SDF collider has walls").len(),
+        1
+    );
 }
 
 /// An ellipsoid with unequal radii is not a sphere: it reaches into a floor by its
@@ -646,5 +652,8 @@ fn an_sdf_attached_to_a_body_skips_that_body() {
         .expect("a field without walls or with positive clearance"),
     )
     .expect("no body reads a walled collider beyond its clearance");
-    assert!(w.sdf_contacts().is_empty());
+    assert!(w
+        .sdf_contacts()
+        .expect("no SDF collider has walls")
+        .is_empty());
 }

@@ -135,9 +135,10 @@
 use crate::force::{field_force_at, ForceField};
 use crate::math::{Fix128, Vec3Fix};
 use crate::rng::DeterministicRng;
+use crate::sdf_collider::{checked_reach, CheckedReach, SdfField, WalledFieldRefusal};
 #[cfg(feature = "std")]
-use crate::sdf_collider::{collide_point_checked, SdfCollider};
-use crate::sdf_collider::{reach_refusal, SdfField, WalledFieldRefusal};
+use crate::sdf_collider::{checked_reach_of, collide_point_checked, SdfCollider};
+use core::cell::Cell;
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -279,31 +280,94 @@ impl core::fmt::Display for LandingRefusal {
 /// refuse. Read once per step, before any particle moves: a field answers
 /// through `&self` and may change its answers after any constructor checked
 /// it, so this read is the gate. The same field gives the same answer through
-/// either target.
-fn refuse_walled_targets(targets: &[LandingTarget<'_>]) -> Result<(), LandingRefusal> {
+/// either target. The tokens of the checks, one per target (`None` for a
+/// query, which has no field), are left in `tokens` (cleared first, its
+/// capacity kept): every later read of a target goes through
+/// [`Checked`], which reads the walls and clearance again with its token.
+fn refuse_walled_targets(
+    targets: &[LandingTarget<'_>],
+    tokens: &mut Vec<Option<CheckedReach>>,
+) -> Result<(), LandingRefusal> {
+    tokens.clear();
     for (target, t) in targets.iter().enumerate() {
-        let refusal = match t {
-            LandingTarget::Field(field) => reach_refusal(*field, 1.0, 0.0),
+        let token = match t {
+            LandingTarget::Field(field) => checked_reach(*field, 1.0, 0.0).map(Some),
             #[cfg(feature = "std")]
-            LandingTarget::Collider(collider) => {
-                reach_refusal(&*collider.field, collider.scale_f32, 0.0)
-            }
-            LandingTarget::Query(_) => None,
+            LandingTarget::Collider(collider) => checked_reach_of(collider, 0.0).map(Some),
+            LandingTarget::Query(_) => Ok(None),
         };
-        if let Some(refusal) = refusal {
-            return Err(LandingRefusal { target, refusal });
-        }
+        tokens.push(token.map_err(|refusal| LandingRefusal { target, refusal })?);
     }
     Ok(())
 }
 
-impl LandingTarget<'_> {
+/// A landing target read through the token of its step's check: every read
+/// (the probes of a landing, the surface and distance of a run-off) reads
+/// the field's walls and clearance again first (reach 0, unit scale for a
+/// field target, the collider's scale for a collider). A refused read is
+/// kept in `refused` (the first one) and answers as nothing found; the step
+/// returns it once the particle being computed is done, from its working
+/// copy, so nothing was moved.
+#[derive(Clone, Copy)]
+struct Checked<'t, 'f> {
+    target: &'t LandingTarget<'f>,
+    token: Option<&'t CheckedReach>,
+    index: usize,
+    refused: &'t Cell<Option<LandingRefusal>>,
+}
+
+impl<'t, 'f> Checked<'t, 'f> {
+    /// Target `index` of `targets` with its token.
+    fn new(
+        targets: &'t [LandingTarget<'f>],
+        tokens: &'t [Option<CheckedReach>],
+        index: usize,
+        refused: &'t Cell<Option<LandingRefusal>>,
+    ) -> Self {
+        Self {
+            target: &targets[index],
+            token: tokens[index].as_ref(),
+            index,
+            refused,
+        }
+    }
+
+    /// Keep the first refusal.
+    fn refuse(&self, refusal: WalledFieldRefusal) {
+        if self.refused.get().is_none() {
+            self.refused.set(Some(LandingRefusal {
+                target: self.index,
+                refusal,
+            }));
+        }
+    }
+
+    /// The token of a field or collider target: made by
+    /// [`refuse_walled_targets`] for every one of them.
+    fn token(&self) -> &'t CheckedReach {
+        self.token
+            .unwrap_or_else(|| unreachable!("a field or collider target has a token"))
+    }
+
+    /// The field's walls and clearance read again (reach 0); `false` (the
+    /// refusal kept) when they no longer let a point be read.
+    fn readable(&self) -> bool {
+        let read = match self.target {
+            LandingTarget::Field(field) => self.token().read(*field, 1.0, 0.0),
+            #[cfg(feature = "std")]
+            LandingTarget::Collider(collider) => self.token().read_collider(collider, 0.0),
+            LandingTarget::Query(_) => Ok(()),
+        };
+        read.map_err(|r| self.refuse(r)).is_ok()
+    }
+
     /// `(surface position, outward normal)` when `point` is occupied by this target.
     fn probe(&self, point: Vec3Fix) -> Option<(Vec3Fix, Vec3Fix)> {
-        match self {
-            // `refuse_walled_targets` checked this field (reach 0, unit scale)
-            // before the step moved anything.
-            Self::Field(field) => {
+        match self.target {
+            LandingTarget::Field(field) => {
+                if !self.readable() {
+                    return None;
+                }
                 let (x, y, z) = point.to_f32();
                 let d = field.distance(x, y, z);
                 if d >= 0.0 {
@@ -314,13 +378,22 @@ impl LandingTarget<'_> {
                 Some((point + normal * Fix128::from_f32(-d), normal))
             }
             #[cfg(feature = "std")]
-            // `refuse_walled_targets` checked this collider (reach 0, the margin
-            // `collide_point_sdf` reads with) before the step moved anything.
-            Self::Collider(collider) => {
-                collide_point_checked(point, &*collider.field, &collider.frame(), 0.0)
-                    .map(|c| (c.point_b, c.normal))
+            LandingTarget::Collider(collider) => {
+                match collide_point_checked(
+                    point,
+                    &*collider.field,
+                    &collider.frame(),
+                    0.0,
+                    self.token(),
+                ) {
+                    Ok(c) => c.map(|c| (c.point_b, c.normal)),
+                    Err(r) => {
+                        self.refuse(r);
+                        None
+                    }
+                }
             }
-            Self::Query(query) => query(point).map(|normal| (point, normal)),
+            LandingTarget::Query(query) => query(point).map(|normal| (point, normal)),
         }
     }
 
@@ -329,36 +402,42 @@ impl LandingTarget<'_> {
     /// The signed distance of `point` from the target (negative inside), at any range; `None` for a query, which
     /// says only whether a point is occupied
     fn distance(&self, point: Vec3Fix) -> Option<Fix128> {
-        match self {
-            Self::Field(field) => {
+        if !self.readable() {
+            return None;
+        }
+        match self.target {
+            LandingTarget::Field(field) => {
                 let (x, y, z) = point.to_f32();
                 Some(Fix128::from_f32(field.distance(x, y, z)))
             }
             #[cfg(feature = "std")]
-            Self::Collider(collider) => {
+            LandingTarget::Collider(collider) => {
                 let (x, y, z) = collider.world_to_local(point);
                 Some(Fix128::from_f32(
                     collider.field.distance(x, y, z) * collider.scale_f32,
                 ))
             }
-            Self::Query(_) => None,
+            LandingTarget::Query(_) => None,
         }
     }
 
     fn surface(&self, point: Vec3Fix, reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {
+        if !self.readable() {
+            return None;
+        }
         let on_field = |field: &dyn SdfField, x: f32, y: f32, z: f32| {
             let d = Fix128::from_f32(field.distance(x, y, z));
             (d.abs() <= reach).then(|| (d, field.normal(x, y, z)))
         };
-        match self {
-            Self::Field(field) => {
+        match self.target {
+            LandingTarget::Field(field) => {
                 let (x, y, z) = point.to_f32();
                 let (d, (nx, ny, nz)) = on_field(*field, x, y, z)?;
                 let normal = Vec3Fix::from_f32(nx, ny, nz).normalize();
                 Some((point - normal * d, normal))
             }
             #[cfg(feature = "std")]
-            Self::Collider(collider) => {
+            LandingTarget::Collider(collider) => {
                 let (x, y, z) = collider.world_to_local(point);
                 let d = Fix128::from_f32(collider.field.distance(x, y, z) * collider.scale_f32);
                 if d.abs() > reach {
@@ -368,7 +447,7 @@ impl LandingTarget<'_> {
                 let normal = collider.local_normal_to_world(nx, ny, nz);
                 Some((point - normal * d, normal))
             }
-            Self::Query(query) => query(point).map(|normal| (point, normal)),
+            LandingTarget::Query(query) => query(point).map(|normal| (point, normal)),
         }
     }
 }
@@ -439,6 +518,18 @@ pub struct ParticleSystem {
     /// any other step, a death, a new life in the slot or a change through `particles` moves
     /// one of them, so a drop that left the surface any other way is free.
     on_surface: Vec<Option<SurfaceRecord>>,
+    /// The working copies of a landing step ([`Self::on_working_copy`]):
+    /// after a step they hold the state before it (or the refused step's
+    /// copy), kept only for their capacity. Never read as state: not in
+    /// [`Self::state_digest`], not compared.
+    scratch_particles: Vec<Particle>,
+    /// See `scratch_particles`.
+    scratch_emitters: Vec<ParticleEmitter>,
+    /// See `scratch_particles`.
+    scratch_on_surface: Vec<Option<SurfaceRecord>>,
+    /// The tokens of the targets' checks of the step being run
+    /// ([`refuse_walled_targets`]), kept for their capacity.
+    scratch_tokens: Vec<Option<CheckedReach>>,
 }
 
 impl ParticleSystem {
@@ -457,6 +548,10 @@ impl ParticleSystem {
             damping: Fix128::from_ratio(99, 100),
             max_particles,
             on_surface: Vec::new(),
+            scratch_particles: Vec::new(),
+            scratch_emitters: Vec::new(),
+            scratch_on_surface: Vec::new(),
+            scratch_tokens: Vec::new(),
         }
     }
 
@@ -604,62 +699,17 @@ impl ParticleSystem {
             "step_with_landing: respawn_emitter {respawn_emitter} out of range ({} emitters)",
             self.emitters.len()
         );
-        let mut events = Vec::new();
-        refuse_walled_targets(targets)?;
-        if dt.is_zero() {
-            return Ok(events);
-        }
-
-        let num_emitters = self.emitters.len();
-        for ei in 0..num_emitters {
-            self.emit_particles(ei, dt, rng);
-        }
-
-        let gravity = self.gravity;
-        let damping = self.damping;
-        let respawn = &self.emitters[respawn_emitter];
-        for (index, particle) in self.particles.iter_mut().enumerate() {
-            if !particle.alive {
-                continue;
+        let mut tokens = core::mem::take(&mut self.scratch_tokens);
+        let result = refuse_walled_targets(targets, &mut tokens).and_then(|()| {
+            if dt.is_zero() {
+                return Ok(Vec::new());
             }
-            particle.velocity = particle.velocity + gravity * dt;
-            particle.velocity = particle.velocity * damping;
-            let start = particle.position;
-            let displacement = particle.velocity * dt;
-
-            let hit = if targets.is_empty() {
-                None
-            } else {
-                first_landing(start, displacement, dt, targets, max_travel)
-            };
-            if let Some((target, position, normal, time_in_step)) = hit {
-                events.push(LandingEvent {
-                    particle: index,
-                    target,
-                    position,
-                    normal,
-                    time_in_step,
-                });
-                particle.position = respawn.position;
-                particle.velocity = compute_emission_velocity(
-                    respawn.direction,
-                    respawn.initial_speed,
-                    respawn.spread_angle,
-                    rng,
-                );
-                particle.age = Fix128::ZERO;
-                particle.lifetime = respawn.lifetime;
-                particle.mass = respawn.particle_mass;
-                continue;
-            }
-
-            particle.position = start + particle.velocity * dt;
-            particle.age = particle.age + dt;
-            if particle.age >= particle.lifetime {
-                particle.alive = false;
-            }
-        }
-        Ok(events)
+            self.on_working_copy(rng, |sys, rng| {
+                sys.landing_pass(dt, rng, targets, &tokens, max_travel, respawn_emitter)
+            })
+        });
+        self.scratch_tokens = tokens;
+        result
     }
 
     /// Step like [`Self::step_with_landing`], except that a particle that lands stays on what
@@ -698,11 +748,115 @@ impl ParticleSystem {
             max_travel > Fix128::ZERO,
             "step_with_run_off: max_travel must be positive"
         );
-        let mut events = RunOffEvents::default();
-        refuse_walled_targets(targets)?;
-        if dt.is_zero() {
-            return Ok(events);
+        let mut tokens = core::mem::take(&mut self.scratch_tokens);
+        let result = refuse_walled_targets(targets, &mut tokens).and_then(|()| {
+            if dt.is_zero() {
+                return Ok(RunOffEvents::default());
+            }
+            self.on_working_copy(rng, |sys, rng| {
+                sys.run_off_pass(dt, rng, targets, &tokens, max_travel, run_off)
+            })
+        });
+        self.scratch_tokens = tokens;
+        result
+    }
+
+    /// The computation of [`Self::step_with_landing`] after its check, on the
+    /// working copy ([`Self::on_working_copy`]): emission, motion, the
+    /// landings and the re-emissions. Returns the first refused read of a
+    /// target ([`Checked`]).
+    fn landing_pass(
+        &mut self,
+        dt: Fix128,
+        rng: &mut DeterministicRng,
+        targets: &[LandingTarget<'_>],
+        tokens: &[Option<CheckedReach>],
+        max_travel: Fix128,
+        respawn_emitter: usize,
+    ) -> Result<Vec<LandingEvent>, LandingRefusal> {
+        let mut events = Vec::new();
+        let refused = Cell::new(None);
+
+        let num_emitters = self.emitters.len();
+        for ei in 0..num_emitters {
+            self.emit_particles(ei, dt, rng);
         }
+
+        let gravity = self.gravity;
+        let damping = self.damping;
+        let respawn = &self.emitters[respawn_emitter];
+        for (index, particle) in self.particles.iter_mut().enumerate() {
+            if !particle.alive {
+                continue;
+            }
+            particle.velocity = particle.velocity + gravity * dt;
+            particle.velocity = particle.velocity * damping;
+            let start = particle.position;
+            let displacement = particle.velocity * dt;
+
+            let hit = if targets.is_empty() {
+                None
+            } else {
+                first_landing(
+                    start,
+                    displacement,
+                    dt,
+                    targets,
+                    tokens,
+                    &refused,
+                    max_travel,
+                )
+            };
+            if let Some(r) = refused.get() {
+                return Err(r);
+            }
+            if let Some((target, position, normal, time_in_step)) = hit {
+                events.push(LandingEvent {
+                    particle: index,
+                    target,
+                    position,
+                    normal,
+                    time_in_step,
+                });
+                particle.position = respawn.position;
+                particle.velocity = compute_emission_velocity(
+                    respawn.direction,
+                    respawn.initial_speed,
+                    respawn.spread_angle,
+                    rng,
+                );
+                particle.age = Fix128::ZERO;
+                particle.lifetime = respawn.lifetime;
+                particle.mass = respawn.particle_mass;
+                continue;
+            }
+
+            particle.position = start + particle.velocity * dt;
+            particle.age = particle.age + dt;
+            if particle.age >= particle.lifetime {
+                particle.alive = false;
+            }
+        }
+        if let Some(r) = refused.get() {
+            return Err(r);
+        }
+        Ok(events)
+    }
+
+    /// The computation of [`Self::step_with_run_off`] after its check, on the
+    /// working copy ([`Self::on_working_copy`]). Returns the first refused
+    /// read of a target ([`Checked`]).
+    fn run_off_pass(
+        &mut self,
+        dt: Fix128,
+        rng: &mut DeterministicRng,
+        targets: &[LandingTarget<'_>],
+        tokens: &[Option<CheckedReach>],
+        max_travel: Fix128,
+        run_off: RunOff,
+    ) -> Result<RunOffEvents, LandingRefusal> {
+        let mut events = RunOffEvents::default();
+        let refused = Cell::new(None);
         for ei in 0..self.emitters.len() {
             self.emit_particles(ei, dt, rng);
         }
@@ -723,7 +877,8 @@ impl ParticleSystem {
                 .filter(|t| *t < targets.len());
             let mut still_on = None;
             if let Some(t) = on {
-                let surface = targets[t].surface(particle.position, max_travel);
+                let target = Checked::new(targets, tokens, t, &refused);
+                let surface = target.surface(particle.position, max_travel);
                 let normal = surface.map_or(down, |(_, n)| n);
                 let pull = gravity - normal * gravity.dot(normal);
                 let along = particle.velocity - normal * particle.velocity.dot(normal);
@@ -734,15 +889,15 @@ impl ParticleSystem {
                 // past an edge); otherwise it slides along the surface and drips where the normal tips past `drip_cos`.
                 // A straight move that ends deep inside (into a second face of a crotch) is no edge: it slides, and the
                 // crease holds it
-                let past_edge = match targets[t].distance(moved) {
+                let past_edge = match target.distance(moved) {
                     Some(d) => d > max_travel,
-                    None => targets[t].surface(moved, max_travel).is_none(),
+                    None => target.surface(moved, max_travel).is_none(),
                 };
                 let slid = if past_edge {
                     None
                 } else {
                     slide(
-                        &targets[t],
+                        &target,
                         particle.position,
                         travel,
                         max_travel,
@@ -775,8 +930,19 @@ impl ParticleSystem {
                 let hit = if targets.is_empty() {
                     None
                 } else {
-                    first_landing(start, displacement, dt, targets, max_travel)
+                    first_landing(
+                        start,
+                        displacement,
+                        dt,
+                        targets,
+                        tokens,
+                        &refused,
+                        max_travel,
+                    )
                 };
+                if let Some(r) = refused.get() {
+                    return Err(r);
+                }
                 if let Some((target, position, normal, time_in_step)) = hit {
                     events.landed.push(LandingEvent {
                         particle: index,
@@ -803,7 +969,46 @@ impl ParticleSystem {
                 position: particle.position,
             });
         }
+        if let Some(r) = refused.get() {
+            return Err(r);
+        }
         Ok(events)
+    }
+
+    /// Run `pass` on a working copy of the particles, the emitters and the
+    /// surface records, with a copy of `rng`, and keep its result only when it
+    /// succeeds: the copy then becomes the system and the copied `rng` the
+    /// caller's (phase 2, which reads no field). On a refusal the system and
+    /// `rng` are as they were, bit for bit: every field read of the step
+    /// happened on the copy (phase 1). The copies reuse the system's scratch
+    /// buffers (`clone_from`, then a swap), so a step allocates only when the
+    /// particle count grows past every earlier step's.
+    fn on_working_copy<T>(
+        &mut self,
+        rng: &mut DeterministicRng,
+        pass: impl FnOnce(&mut Self, &mut DeterministicRng) -> Result<T, LandingRefusal>,
+    ) -> Result<T, LandingRefusal> {
+        self.scratch_particles.clone_from(&self.particles);
+        self.scratch_emitters.clone_from(&self.emitters);
+        self.scratch_on_surface.clone_from(&self.on_surface);
+        self.swap_scratch();
+        let mut work_rng = rng.clone();
+        let result = pass(self, &mut work_rng);
+        if result.is_ok() {
+            *rng = work_rng;
+        } else {
+            // the originals back; the copy goes back to scratch
+            self.swap_scratch();
+        }
+        result
+    }
+
+    /// Swap the particles, emitters and surface records with their scratch
+    /// buffers.
+    fn swap_scratch(&mut self) {
+        core::mem::swap(&mut self.particles, &mut self.scratch_particles);
+        core::mem::swap(&mut self.emitters, &mut self.scratch_emitters);
+        core::mem::swap(&mut self.on_surface, &mut self.scratch_on_surface);
     }
 
     /// The target particle `index` is running down, `None` when it is free.
@@ -969,7 +1174,7 @@ pub const RUN_OFF_PROJECTIONS: u32 = 8;
 /// moves it no more than `max_travel / 2^LANDING_BISECTIONS` (one projection from a point well inside, where the
 /// field's normal belongs to another face, does not reach the surface), `None` when it is no longer within reach
 fn settle(
-    target: &LandingTarget<'_>,
+    target: &Checked<'_, '_>,
     point: Vec3Fix,
     max_travel: Fix128,
 ) -> Option<(Vec3Fix, Vec3Fix)> {
@@ -1021,7 +1226,7 @@ fn settle(
 /// after it ([`settle`]). One straight move then a projection cuts across a curved surface (an arc of `r atan(c / r)`
 /// for a move of `c` on a radius `r`) and, from deep inside, misses it. `None` when a piece leaves its reach
 fn slide(
-    target: &LandingTarget<'_>,
+    target: &Checked<'_, '_>,
     start: Vec3Fix,
     travel: Vec3Fix,
     max_travel: Fix128,
@@ -1105,7 +1310,7 @@ struct Hold {
     reason = "the crease test needs the target, both normals, the point, the step, the piece, the reach and the hold state; a struct for one private call adds nothing"
 )]
 fn crease(
-    target: &LandingTarget<'_>,
+    target: &Checked<'_, '_>,
     normal: Vec3Fix,
     next_normal: Vec3Fix,
     point: Vec3Fix,
@@ -1114,7 +1319,7 @@ fn crease(
     max_travel: Fix128,
     hold: Hold,
 ) -> Option<Vec3Fix> {
-    if matches!(target, LandingTarget::Query(_)) {
+    if matches!(target.target, LandingTarget::Query(_)) {
         return None;
     }
     let turn = piece / max_travel;
@@ -1146,11 +1351,7 @@ fn crease(
 }
 
 /// The signed distance of `point` from the target's surface (negative inside), `None` beyond its reach or for a query
-fn signed_distance(
-    target: &LandingTarget<'_>,
-    point: Vec3Fix,
-    max_travel: Fix128,
-) -> Option<Fix128> {
+fn signed_distance(target: &Checked<'_, '_>, point: Vec3Fix, max_travel: Fix128) -> Option<Fix128> {
     let (on, n) = target.surface(point, max_travel)?;
     Some((point - on).dot(n))
 }
@@ -1158,7 +1359,7 @@ fn signed_distance(
 /// The largest fraction `s` of the straight `step` from `point` whose end is not inside the target (to `max_travel /
 /// 2^`[`LANDING_BISECTIONS`] of distance): `0` when the step enters it at once
 fn outside_until(
-    target: &LandingTarget<'_>,
+    target: &Checked<'_, '_>,
     point: Vec3Fix,
     step: Vec3Fix,
     max_travel: Fix128,
@@ -1192,6 +1393,8 @@ fn first_landing(
     displacement: Vec3Fix,
     dt: Fix128,
     targets: &[LandingTarget<'_>],
+    tokens: &[Option<CheckedReach>],
+    refused: &Cell<Option<LandingRefusal>>,
     max_travel: Fix128,
 ) -> Option<(usize, Vec3Fix, Vec3Fix, Fix128)> {
     let length = displacement.length();
@@ -1217,7 +1420,8 @@ fn first_landing(
             Fix128::from_int(k as i64) / n
         };
         let point = start + displacement * frac;
-        for (ti, target) in targets.iter().enumerate() {
+        for ti in 0..targets.len() {
+            let target = Checked::new(targets, tokens, ti, refused);
             if target.probe(point).is_some() {
                 // the crossing lies between the last free sample and this one: halve that piece of the path
                 // until it is `max_travel / 2^LANDING_BISECTIONS` long, then put the occupied end on the surface.
@@ -1234,9 +1438,16 @@ fn first_landing(
                         }
                     }
                 }
-                let (position, normal) = target
-                    .probe(start + displacement * held)
-                    .unwrap_or_else(|| unreachable!("`held` is only ever an occupied point"));
+                let Some((position, normal)) = target.probe(start + displacement * held) else {
+                    // `held` is only ever an occupied point: the probe answers
+                    // nothing there only when its read was refused (kept in
+                    // `refused`, which the step returns)
+                    assert!(
+                        refused.get().is_some(),
+                        "`held` is only ever an occupied point"
+                    );
+                    return None;
+                };
                 let time = if held == Fix128::ONE { dt } else { dt * held };
                 return Some((ti, position, normal, time));
             }

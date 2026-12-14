@@ -1279,7 +1279,9 @@ fn advance_to_box(
 }
 
 /// An SDF collider: inside (negative distance at the origin) is a hit at `t = 0`;
-/// otherwise [`crate::sdf_ccd::ray_march_sdf`].
+/// otherwise [`crate::sdf_ccd::ray_march_sdf`]. The field is checked here,
+/// where it is read (reach 0: the origin's distance and the march's steps);
+/// [`WorldRayCaster::refuse_unmarchable`] made the same check before the cast.
 #[cfg(feature = "std")]
 fn ray_sdf(
     origin: Vec3Fix,
@@ -1288,11 +1290,13 @@ fn ray_sdf(
     config: &SdfCcdConfig,
     max_t: Fix128,
 ) -> Result<Option<LocalHit>, crate::sdf_collider::WalledFieldRefusal> {
+    let token = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
     let (lx, ly, lz) = sdf.world_to_local(origin);
     if sdf.field.distance(lx, ly, lz) * sdf.scale_f32 < 0.0 {
         return Ok(Some(inside_hit(direction)));
     }
-    let Some(toi) = crate::sdf_ccd::ray_march_checked(origin, direction, max_t, sdf, config)?
+    let Some(toi) =
+        crate::sdf_ccd::ray_march_checked(origin, direction, max_t, sdf, config, &token)?
     else {
         return Ok(None);
     };

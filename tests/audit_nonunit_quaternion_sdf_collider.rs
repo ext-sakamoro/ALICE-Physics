@@ -190,7 +190,7 @@ impl Obs {
 }
 
 fn read_world(w: &PhysicsWorld, o: &mut Obs) {
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1, "the probe touches the field once");
     o.s(Fix128::from_int(contacts.len() as i64));
     for (_, c) in contacts {
@@ -368,10 +368,18 @@ fn a_restored_rotation_applies_as_restored_until_the_next_step() {
     );
     reseal(&mut blob);
     w.restore_world(&blob).expect("the patched blob restores");
-    assert!(w.sdf_contacts().is_empty(), "|q|^2 = 4 moves the ball away");
+    assert!(
+        w.sdf_contacts()
+            .expect("no SDF collider has walls")
+            .is_empty(),
+        "|q|^2 = 4 moves the ball away"
+    );
     w.step(dt()).expect("nothing in this scene is refused");
     w.bodies[probe].set_position(probe_at());
-    assert_eq!(w.sdf_contacts().len(), 1);
+    assert_eq!(
+        w.sdf_contacts().expect("no SDF collider has walls").len(),
+        1
+    );
 }
 
 #[test]
@@ -524,7 +532,7 @@ fn check_scaled_contact(w: &PhysicsWorld) {
     let r = turn();
     let at = origin() + r.rotate_vec(v3(4.4, 0.4, 0.2));
     let centre = origin() + r.rotate_vec(v3(3.0, 0.0, 0.0));
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     assert_eq!(contacts.len(), 1, "the probe touches the scaled ball");
     let c = contacts[0].1;
     let depth = 2.5 - 2.16_f64.sqrt();
@@ -579,7 +587,7 @@ fn a_scale_written_after_add_takes_effect_from_the_next_step() {
 /// Contact count and depths only (the normal is rotated by the written value
 /// before the step, so it is not compared there).
 fn depths(w: &PhysicsWorld) -> Vec<Fix128> {
-    let contacts = w.sdf_contacts();
+    let contacts = w.sdf_contacts().expect("no SDF collider has walls");
     let mut out = vec![Fix128::from_int(contacts.len() as i64)];
     out.extend(contacts.iter().map(|(_, c)| c.depth));
     out

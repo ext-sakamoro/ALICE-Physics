@@ -79,7 +79,7 @@ fn main() {
         )
         .expect("a valid solid");
 
-    for (body, contact) in world.sdf_contacts() {
+    for (body, contact) in world.sdf_contacts().expect("no SDF collider has walls") {
         println!(
             "body {body}: depth {:.4} along ({:.1}, {:.1}, {:.1})",
             contact.depth.to_f64(),
@@ -109,6 +109,7 @@ fn main() {
         "after a step: {} contacts left",
         world
             .sdf_contacts()
+            .expect("no SDF collider has walls")
             .iter()
             .filter(|(_, c)| c.depth.to_f64() > 1e-3)
             .count()
@@ -130,6 +131,9 @@ fn main() {
         .expect("a valid solid");
     println!(
         "scaled floor (surface y = 2.5), sphere of radius 0.5 at y = 2.3: depth {:.4} (0.7000)",
-        scaled.sdf_contacts()[0].1.depth.to_f64()
+        scaled.sdf_contacts().expect("no SDF collider has walls")[0]
+            .1
+            .depth
+            .to_f64()
     );
 }
