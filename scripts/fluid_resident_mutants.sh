@@ -73,4 +73,41 @@ probe I2_ids_not_passed src/world_participant.rs "$RENUMBER" \
     '                    .with_body_stable_ids(world.stable_ids);' \
     '                    .with_body_stable_ids(&[]);'
 
+# (i) the contact normal of a turned body read in the world frame (not turned by its rotation)
+probe I3_contact_normal_world_frame "$F" a_turned_static_solid_keeps_the_water_out \
+    '    let normal = frame.to_world(sdf.local_normal_to_world(nx, ny, nz));' \
+    '    let normal = sdf.local_normal_to_world(nx, ny, nz);'
+
+# the torque on a coupled body left out
+ANGULAR=angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body
+probe T1_torque_zeroed "$R" "$ANGULAR" '            ctx.add_torque(i, l * inv_h)' '            ctx.add_torque(i, Vec3Fix::ZERO)'
+# the torque taken about the world origin instead of the body's centre
+probe T2_arm_about_origin "$F" "$ANGULAR" '                    torque = torque + (*x - origin).cross(f);' \
+    '                    torque = torque + (*x).cross(f);'
+
+# the density corrections' torque with the particles after the substep (x_{k+1}, here the
+# predicted positions) instead of where the substep started
+probe A1_density_arm_after_substep "$F" "$ANGULAR" \
+    '            for (i, x) in self.positions.iter().enumerate() {' \
+    '            for (i, x) in self.predicted.iter().enumerate() {'
+
+# the contact push's arm before vs after its projection is not a mutant: the projection's
+# move and the velocity change are both along the contact normal, so their cross product is 0
+# the projection's jump left out of the ledger
+probe A3_jump_not_a_term "$R" "$ANGULAR" '            contact_jump: self.fluid.contact_jump(),' \
+    '            contact_jump: Vec3Fix::ZERO,'
+
+# no buoyancy: the body is not pushed by the water (oracle 11)
+probe F5_no_buoyancy "$R" a_box_floats_at_the_archimedes_height '            ctx.add_force(i, j * inv_h)' \
+    '            ctx.add_force(i, Vec3Fix::ZERO)'
+
+# the water's own pair term left out of the ledger
+probe A4_pair_term_not_a_term "$R" "$ANGULAR" '            pair_angular: self.fluid.pair_angular(),' \
+    '            pair_angular: Vec3Fix::ZERO,'
+
+# the contact push not credited to the body's angular impulse
+probe A5_contact_torque_dropped "$F" "$ANGULAR" \
+    '                            *l = *l - (self.positions[i] - origin).cross(dv * m);' \
+    '                            *l = *l - Vec3Fix::ZERO;'
+
 exit "$fail"

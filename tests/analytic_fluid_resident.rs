@@ -10,9 +10,10 @@
 //!   counters), equals gravity plus the walls' impulse plus the damping and vorticity terms,
 //!   within a rounding bound derived below.
 
+use alice_physics_core::det_math::sqrt64;
 use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_participant::{FluidParticipant, FLUID_PARTICIPANT_KIND};
-use alice_physics_core::math::{Fix128, Vec3Fix};
+use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sleeping::SleepConfig;
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverConfig};
 use alice_physics_core::world_participant::{ParticipantFault, WorldFault};
@@ -67,7 +68,7 @@ fn lattice(w: f64, top: f64, hole: Option<([f64; 3], [f64; 3])>) -> Vec<Vec3Fix>
 
 /// State of the resident at participant 0: `(steps, ledger vectors, positions, velocities)`
 struct Read {
-    ledger: [Vec3Fix; 6],
+    ledger: [Vec3Fix; 8],
     positions: Vec<Vec3Fix>,
     velocities: Vec<Vec3Fix>,
 }
@@ -83,17 +84,17 @@ fn vec_at(b: &[u8], at: usize) -> Vec3Fix {
 }
 
 /// Parse the resident's state (layout of `FluidParticipant::write_state`: version u32,
-/// digest u64, steps u64, six ledger vectors, then position and velocity per particle)
+/// digest u64, steps u64, eight ledger vectors, then position and velocity per particle)
 fn read(world: &PhysicsWorld, n: usize) -> Read {
     let b = world
         .participant_state(0)
         .expect("participant 0 has a state");
-    assert_eq!(b.len(), 20 + 6 * 48 + n * 96, "state length");
-    let mut ledger = [Vec3Fix::ZERO; 6];
+    assert_eq!(b.len(), 20 + 8 * 48 + n * 96, "state length");
+    let mut ledger = [Vec3Fix::ZERO; 8];
     for (k, slot) in ledger.iter_mut().enumerate() {
         *slot = vec_at(&b, 20 + 48 * k);
     }
-    let base = 20 + 6 * 48;
+    let base = 20 + 8 * 48;
     let positions = (0..n).map(|i| vec_at(&b, base + 96 * i)).collect();
     let velocities = (0..n).map(|i| vec_at(&b, base + 96 * i + 48)).collect();
     Read {
@@ -386,7 +387,7 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
         assert_eq!(world.fault(), None, "frame {frame}");
         let (pf1, pb1) = momenta(&world, n, m, body, mass);
         let r = read(&world, n);
-        let [_, _, wall_impulse, to_bodies, damping, vorticity] = r.ledger;
+        let [_, _, wall_impulse, to_bodies, damping, vorticity, _, _] = r.ledger;
         let body_gravity = g * dt * mass;
         let change = (pf1 - pf0) + (pb1 - pb0);
         let expected = fluid_gravity + body_gravity + wall_impulse + damping + vorticity;
@@ -541,4 +542,721 @@ fn decouple_removes_the_solid() {
     assert!(resident.decouple(7));
     assert_eq!(resident.coupled(), &[] as &[u64]);
     assert_eq!(resident.fluid().body_count(), 0);
+}
+
+/// The box `[-h, h]^3` in its body frame (closed-form distance and outward normal)
+fn body_box(h: f64) -> alice_physics_core::sdf_collider::SdfCollider {
+    let h = h as f32;
+    collider(move |p| box_sdf(p, [-h; 3], [h; 3]))
+}
+
+/// Settled centre height (mean over the last second of 4 s) of a box of side `side` and
+/// density `rho_b` dropped onto water of spacing `s` filling `[0, w]^2 x [0, top]`
+fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
+    let (w, top) = (0.8, 0.4);
+    let sf = fx(s);
+    let h = sf * Fix128::from_int(2);
+    let cfg = FluidConfig {
+        rest_spacing: sf,
+        kernel_radius: h,
+        rest_density: fx(RHO0),
+        particle_mass: FluidConfig::lattice_mass(fx(RHO0), h, sf),
+        ..FluidConfig::default()
+    };
+    let (nx, ny) = ((w / s).round() as i64, (top / s).round() as i64);
+    let mut pts = Vec::new();
+    for i in 0..nx {
+        for j in 0..ny {
+            for k in 0..nx {
+                let at = |n: i64| (n as f64 + 0.5) * s;
+                pts.push(v(at(i), at(j), at(k)));
+            }
+        }
+    }
+    let fluid =
+        Fluid::new(pts, cfg).with_boundary(Fluid::box_boundary(Vec3Fix::ZERO, v(w, 1.2, w), sf, 2));
+    let dt = Fix128::from_ratio(1, 60);
+    let mut world = world(1, cfg.gravity);
+    let mass = fx(rho_b * side * side * side);
+    let body = world.add_body(RigidBody::new(v(w / 2.0, top + side, w / 2.0), mass));
+    let reach = side / 2.0 + 2.0 * s + 0.1;
+    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    resident
+        .couple(
+            world.body_stable_id(body).expect("id"),
+            body_box(side / 2.0),
+            v(-reach, -reach, -reach),
+            v(reach, reach, reach),
+        )
+        .expect("coupled");
+    world
+        .add_participant(Box::new(resident))
+        .expect("registered");
+    let mut sum = 0.0;
+    for frame in 0..240 {
+        world.step(dt);
+        assert_eq!(world.fault(), None, "frame {frame}");
+        if frame >= 180 {
+            sum += world.bodies[body].position.y.to_f64();
+        }
+    }
+    sum / 60.0
+}
+
+/// Closed-form settled centre height of a box of side `a` and density `rho_b` floating on
+/// water of density 1000 filling `[0, 0.8]^2 x [0, 0.4]` (Archimedes): the draft is
+/// `d = a rho_b / rho_w`, the displaced volume `a^2 d` raises the surface by `a^2 d / A`
+/// over the tank's area `A = 0.64 m^2`, and the centre sits `a/2 - d` above the surface
+fn archimedes_centre(rho_b: f64, a: f64) -> f64 {
+    let draft = a * rho_b / RHO0;
+    0.4 + a * a * draft / 0.64 - draft + a / 2.0
+}
+
+/// oracle 11 (Archimedes): a box of side 0.2 m and density 500 kg/m^3 dropped onto water of
+/// spacing 0.05 m settles (mean over the fourth second) at the closed-form centre height
+/// [`archimedes_centre`] = 0.40625 m within half a spacing: the water's surface is resolved
+/// to the particle layer, whose outermost centres sit half a spacing below the fill height.
+/// Measured: 0.39361 m (0.0126 m below, a quarter spacing). A body the water does not push
+/// (no buoyancy) sinks to the floor, 0.3 m below.
+#[test]
+fn a_box_floats_at_the_archimedes_height() {
+    let (s, rho_b, a) = (0.05, 500.0, 0.2);
+    let y = settle(s, rho_b, a);
+    let expected = archimedes_centre(rho_b, a);
+    eprintln!("Archimedes: centre {y:.5} m, closed form {expected:.5} m");
+    assert!(
+        (y - expected).abs() <= s / 2.0,
+        "centre {y} m, closed form {expected} m, half a spacing {}",
+        s / 2.0
+    );
+}
+
+/// The Archimedes table's check: a settled centre `y` at spacing `s` is within half a
+/// spacing of the closed form [`archimedes_centre`] (the water's surface is resolved to the
+/// particle layer, whose outermost centres sit half a spacing below the fill height)
+fn on_the_table(s: f64, rho_b: f64, a: f64, y: f64) -> bool {
+    (y - archimedes_centre(rho_b, a)).abs() <= s / 2.0
+}
+
+/// oracle 11 (Archimedes, table): at spacings 0.1 m and 0.05 m, boxes of side 0.2 m and
+/// density 500 and 750 kg/m^3 settle within half a spacing of the closed form (1000 is
+/// neutral, not floating, so it is not on the table). Only bodies on the stable side of the
+/// explicit coupling's added-mass limit are on the table (a lighter body is refused, see
+/// [`a_blown_up_light_box_is_off_the_table`]). Measured 2026-12-14: 0.39750 / 0.35220 at
+/// 0.1 m, 0.39361 / 0.34829 at 0.05 m (closed form 0.40625 / 0.35938); the slope between
+/// the two densities is about 3 % off the closed form at both spacings. Prints the table.
+#[test]
+#[ignore = "runtime: four 4 s floating-box runs, about 12 minutes at the ci-test profile"]
+fn the_floating_height_follows_archimedes_over_density_and_spacing() {
+    let a = 0.2;
+    let mut off = Vec::new();
+    for s in [0.1, 0.05] {
+        for rho_b in [500.0, 750.0] {
+            let y = settle(s, rho_b, a);
+            eprintln!(
+                "TABLE spacing={s} rho_b={rho_b} centre={y:.5} closed_form={:.5}",
+                archimedes_centre(rho_b, a)
+            );
+            if !on_the_table(s, rho_b, a, y) {
+                off.push((s, rho_b, y));
+            }
+        }
+    }
+    assert!(
+        off.is_empty(),
+        "centres off the closed form by more than s/2: {off:?}"
+    );
+}
+
+/// The table's check goes red on a body in the added-mass instability: a box of density
+/// 250 kg/m^3 at spacing 0.1 m (kernel radius 0.2 m) bounces with growing energy and leaves
+/// the tank (measured 2026-12-14: out at frame 160, mean centre over the fourth second
+/// 3.85 m), so it must be off the table
+#[test]
+fn a_blown_up_light_box_is_off_the_table() {
+    let (s, rho_b, a) = (0.1, 250.0, 0.2);
+    let y = settle(s, rho_b, a);
+    eprintln!(
+        "blown up: centre {y:.5} m, closed form {:.5} m",
+        archimedes_centre(rho_b, a)
+    );
+    assert!(
+        !on_the_table(s, rho_b, a, y),
+        "centre {y} m read as on the table"
+    );
+}
+
+/// diagnostic: one settled centre at `F_S` spacing and `F_RHO` body density (the spacing
+/// sweep of the 3 % slope bias, not a gate)
+#[test]
+#[ignore = "diagnostic: one floating-box run at a given spacing and density"]
+fn diagnostic_settle_one() {
+    let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
+    let rho_b: f64 = std::env::var("F_RHO")
+        .expect("F_RHO")
+        .parse()
+        .expect("F_RHO");
+    let y = settle(s, rho_b, 0.2);
+    eprintln!(
+        "SETTLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        archimedes_centre(rho_b, 0.2)
+    );
+}
+
+/// Count of water particles deeper than `depth` inside a box of half side `h` centred at
+/// `c` and turned about z by the angle whose sine and cosine are `turn` (exact values from
+/// the caller), by the closed-form box distance in the box frame (computed here in `f64`,
+/// not through the crate's frame transforms)
+fn inside(
+    positions: &[Vec3Fix],
+    c: [f64; 3],
+    turn: (f64, f64),
+    h: f64,
+    depth: f64,
+) -> (usize, f64) {
+    let (sn, cs) = turn;
+    let mut count = 0;
+    let mut deepest = 0.0_f64;
+    for p in positions {
+        let d = [
+            p.x.to_f64() - c[0],
+            p.y.to_f64() - c[1],
+            p.z.to_f64() - c[2],
+        ];
+        // R^T d for R the turn by `angle` about z
+        let local = [cs * d[0] + sn * d[1], -sn * d[0] + cs * d[1], d[2]];
+        let q = local.map(|x| x.abs() - h);
+        let dist = q[0].max(q[1]).max(q[2]);
+        if dist < 0.0 {
+            deepest = deepest.max(-dist);
+            if -dist > depth {
+                count += 1;
+            }
+        }
+    }
+    (count, deepest)
+}
+
+/// oracle (tilted solid): a box turned 45 degrees about z, held still in the water (a static
+/// body at the tank's centre), keeps every particle out of its volume: after each frame the
+/// last stage that moves particles inside the solid is the contact, which projects a
+/// particle onto the surface along the solid's normal. The closed-form distance of the
+/// turned box (here, in f64) then says no particle is deeper than the f32 evaluation
+/// allows: the SDF is evaluated in f32 at body-frame coordinates under 1 m, a few f32 ulp
+/// (1.2e-7) each, so 1e-5 m is a hundred times that. With the normal read in the world
+/// frame instead of turned by the body's rotation (mutant i), a particle at a face is pushed
+/// along a direction 45 degrees off its normal and stays about 0.3 of its depth inside.
+#[test]
+fn a_turned_static_solid_keeps_the_water_out() {
+    let (w, top, h) = (0.8, 0.4, 0.1);
+    let c = [w / 2.0, 0.2, w / 2.0];
+    let angle = core::f64::consts::FRAC_PI_4;
+    // sin and cos of 45 degrees
+    let turn = (sqrt64(0.5), sqrt64(0.5));
+    let pts: Vec<Vec3Fix> = lattice(w, top, None)
+        .into_iter()
+        .filter(|p| inside(&[*p], c, turn, h + S / 2.0, -1.0).0 == 0)
+        .collect();
+    let n = pts.len();
+    let cfg = config();
+    let fluid = Fluid::new(pts, cfg).with_boundary(Fluid::box_boundary(
+        Vec3Fix::ZERO,
+        v(w, 1.2, w),
+        fx(S),
+        2,
+    ));
+    let dt = Fix128::from_ratio(1, 60);
+    let mut world = world(1, cfg.gravity);
+    let mut solid = RigidBody::new_static(v(c[0], c[1], c[2]));
+    solid.rotation = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(angle));
+    let body = world.add_body(solid);
+    let reach = h * 2.0 + 2.0 * S;
+    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    resident
+        .couple(
+            world.body_stable_id(body).expect("id"),
+            body_box(h),
+            v(-reach, -reach, -reach),
+            v(reach, reach, reach),
+        )
+        .expect("coupled");
+    world
+        .add_participant(Box::new(resident))
+        .expect("registered");
+    let mut deepest = 0.0_f64;
+    let mut near = 0usize;
+    for frame in 0..60 {
+        world.step(dt);
+        assert_eq!(world.fault(), None, "frame {frame}");
+        let r = read(&world, n);
+        let (count, d) = inside(&r.positions, c, turn, h, 1e-5);
+        assert_eq!(
+            count, 0,
+            "frame {frame}: particles inside the turned box, deepest {d:e} m"
+        );
+        deepest = deepest.max(d);
+        // the scene must touch the solid: particles within one spacing of its surface
+        near = near.max(inside(&r.positions, c, turn, h + S, -1.0).0);
+    }
+    eprintln!("turned solid: deepest {deepest:e} m, particles within s of the surface {near}");
+    assert!(
+        near > 10,
+        "the water must reach the solid ({near} particles near it)"
+    );
+}
+
+/// measurement probe for item 15 (added-mass range): a box of side 0.2 m and density
+/// `rho_b` dropped onto the water, 600 frames of 1/60 s at 1 and 2 world substeps; prints
+/// the body's largest kinetic energy over frames 200-400 and 400-600 (a rise from the
+/// first window to the second is the explicit coupling's added-mass instability) and the
+/// first frame the body leaves the tank, if any
+#[test]
+#[ignore = "measurement probe, run with --ignored --nocapture"]
+fn probe_added_mass_sweep() {
+    let (w, top, side) = (0.8, 0.4, 0.2);
+    for substeps in [1usize, 2] {
+        for rho_b in [100.0, 200.0, 300.0, 500.0, 1000.0, 2000.0] {
+            let cfg = config();
+            let fluid = Fluid::new(lattice(w, top, None), cfg).with_boundary(Fluid::box_boundary(
+                Vec3Fix::ZERO,
+                v(w, 1.2, w),
+                fx(S),
+                2,
+            ));
+            let dt = Fix128::from_ratio(1, 60);
+            let mut world = world(substeps, cfg.gravity);
+            let mass = rho_b * side * side * side;
+            let body = world.add_body(RigidBody::new(v(w / 2.0, top + side, w / 2.0), fx(mass)));
+            let reach = side / 2.0 + 2.0 * S + 0.1;
+            let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+            resident
+                .couple(
+                    world.body_stable_id(body).expect("id"),
+                    body_box(side / 2.0),
+                    v(-reach, -reach, -reach),
+                    v(reach, reach, reach),
+                )
+                .expect("coupled");
+            world
+                .add_participant(Box::new(resident))
+                .expect("registered");
+            let (mut early, mut late) = (0.0_f64, 0.0_f64);
+            let mut left = None;
+            for frame in 0..600 {
+                world.step(dt);
+                if world.fault().is_some() {
+                    eprintln!("PROBE fault at frame {frame}: {:?}", world.fault());
+                    break;
+                }
+                let b = &world.bodies[body];
+                let vel = b.velocity;
+                let ke = 0.5
+                    * mass
+                    * (vel.x.to_f64() * vel.x.to_f64()
+                        + vel.y.to_f64() * vel.y.to_f64()
+                        + vel.z.to_f64() * vel.z.to_f64());
+                if (200..400).contains(&frame) {
+                    early = early.max(ke);
+                } else if frame >= 400 {
+                    late = late.max(ke);
+                }
+                let p = [
+                    b.position.x.to_f64(),
+                    b.position.y.to_f64(),
+                    b.position.z.to_f64(),
+                ];
+                if left.is_none()
+                    && (p[1] < -0.2
+                        || p[1] > 2.0
+                        || p[0] < -0.2
+                        || p[0] > w + 0.2
+                        || p[2] < -0.2
+                        || p[2] > w + 0.2)
+                {
+                    left = Some(frame);
+                }
+            }
+            let y = world.bodies[body].position.y.to_f64();
+            eprintln!(
+                "PROBE substeps={substeps} rho_b={rho_b} ke200-400={early:.3e} ke400-600={late:.3e} ratio={:.3} y600={y:.4} left={left:?}",
+                late / early.max(1e-300)
+            );
+        }
+    }
+}
+
+/// `sum_i m (x_i x v_i)` of the water about the world origin and `I w + M c x v` of a body
+/// with isotropic inertia `I`, both in `Fix128`
+fn angular(
+    world: &PhysicsWorld,
+    n: usize,
+    m: Fix128,
+    body: usize,
+    mass: Fix128,
+    inertia: Fix128,
+) -> (Vec3Fix, Vec3Fix) {
+    let r = read(world, n);
+    let water = r
+        .positions
+        .iter()
+        .zip(&r.velocities)
+        .fold(Vec3Fix::ZERO, |a, (x, v)| a + x.cross(*v) * m);
+    let b = &world.bodies[body];
+    (
+        water,
+        b.angular_velocity * inertia + b.position.cross(b.velocity * mass),
+    )
+}
+
+/// oracle (angular momentum, a turned and off-centre body): water with no gravity, no walls,
+/// no viscosity, cohesion, vorticity or damping, around a box turned 30 degrees about z,
+/// spinning at 4 rad/s about z and moving at 0.3 m/s along x, centred away from the
+/// origin. Nothing outside the water and the body acts, so their angular momentum about
+/// the world origin changes only by the contact projections' jump `sum m dx x v` (the
+/// ledger's `contact_jump`) and by the water's own pairs (`pair_angular`: PBF pairs are
+/// central along their predicted positions, not along the positions the step's identity
+/// uses; closed form: zero external torque). Frames where the pairs act (the water moving
+/// non-uniformly) are counted and must be at least a third of the run. The body's share
+/// comes only through the staged torque (about the body's centre) and force, so a torque
+/// left out or taken about another point breaks the identity.
+///
+/// Bound per world substep, per component (N m s): each per-particle momentum rounding of
+/// the linear ledger (`ledger_bound`, walls 0) enters with an arm of at most `R` (the
+/// largest distance from the origin) in two products of a cross product component:
+/// `2 R ledger_bound`; the fluid pairs' corrections are parallel to the pair's separation
+/// and the pair term's own sum, per particle, iteration and fluid substep, scales the
+/// pair part by `vol relaxation` (two products, apart from the correction's own) and
+/// crosses it with `x` (two products): `(m / d) ulp (4 R + 1) n S I`; the test's own `m (x cross v)` rounds two products
+/// and one product by `m` per component and particle: `4 n ulp`; the body's `I w` with `I`
+/// truncated: `|w| ulp`; the jump, one cross product and one product by `m` per contact,
+/// at most `n` contacts per pass and fluid substep: `4 n S CONTACT_PASSES ulp`
+/// (`CONTACT_PASSES` = 4, counted here as 4).
+#[test]
+fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
+    let side = 0.2;
+    let h = side / 2.0;
+    let c = [0.5, 0.3, 0.4];
+    let angle = core::f64::consts::PI / 6.0;
+    // sin and cos of 30 degrees
+    let turn = (0.5, sqrt64(0.75));
+    let cfg = FluidConfig {
+        gravity: Vec3Fix::ZERO,
+        viscosity: Fix128::ZERO,
+        vorticity_strength: Fix128::ZERO,
+        surface_tension: Fix128::ZERO,
+        damping: Fix128::ONE,
+        ..config()
+    };
+    let mut pts = Vec::new();
+    for i in 0..8 {
+        for j in 0..6 {
+            for k in 0..7 {
+                let p = v(
+                    0.1 + (f64::from(i) + 0.5) * S,
+                    (f64::from(j) + 0.5) * S,
+                    0.05 + (f64::from(k) + 0.5) * S,
+                );
+                if inside(&[p], c, turn, h + S / 2.0, -1.0).0 == 0 {
+                    pts.push(p);
+                }
+            }
+        }
+    }
+    let n = pts.len();
+    let fluid = Fluid::new(pts, cfg);
+    let dt = Fix128::from_ratio(1, 60);
+    let mut world = world(1, Vec3Fix::ZERO);
+    let mass = Fix128::from_int(4);
+    // isotropic inertia of a cube, m a^2 / 6 = 2/75 kg m^2
+    let inertia = Fix128::from_ratio(2, 75);
+    let mut cube = RigidBody::new(v(c[0], c[1], c[2]), mass);
+    cube.inv_inertia = v(37.5, 37.5, 37.5);
+    cube.rotation = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(angle));
+    cube.angular_velocity = v(0.0, 0.0, 4.0);
+    cube.velocity = v(0.3, 0.0, 0.0);
+    let body = world.add_body(cube);
+    let reach = h * 2.0 + 2.0 * S;
+    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    resident
+        .couple(
+            world.body_stable_id(body).expect("id"),
+            body_box(h),
+            v(-reach, -reach, -reach),
+            v(reach, reach, reach),
+        )
+        .expect("coupled");
+    world
+        .add_participant(Box::new(resident))
+        .expect("registered");
+    let m = cfg.particle_mass;
+    let mut worst = 0.0_f64;
+    let mut spin = 0.0_f64;
+    // frames where the water moves non-uniformly (its pairs change its angular momentum)
+    let mut moving = 0usize;
+    for frame in 0..30 {
+        let (w0, b0) = angular(&world, n, m, body, mass, inertia);
+        let omega0 = world.bodies[body].angular_velocity;
+        world.step(dt);
+        assert_eq!(world.fault(), None, "frame {frame}");
+        let (w1, b1) = angular(&world, n, m, body, mass, inertia);
+        let ledger = read(&world, n).ledger;
+        let (jump, pairs) = (ledger[6], ledger[7]);
+        let residual = largest((w1 - w0) + (b1 - b0) - jump - pairs);
+        moving += usize::from(largest(pairs) > 1e-9);
+        let to_bodies = largest(read(&world, n).ledger[3]);
+        let r_max = read(&world, n)
+            .positions
+            .iter()
+            .map(|x| x.length().to_f64())
+            .fold(1.0_f64, f64::max);
+        let bound = 2.0
+            * r_max
+            * ledger_bound(
+                n as f64,
+                m.to_f64(),
+                cfg.iterations as f64,
+                cfg.substeps as f64,
+                dt.to_f64(),
+                0.0,
+                1.0,
+                4.0,
+                to_bodies,
+            )
+            + (m.to_f64() / (dt.to_f64() / cfg.substeps as f64))
+                * ULP
+                * (4.0 * r_max + 1.0)
+                * n as f64
+                * cfg.substeps as f64
+                * cfg.iterations as f64
+            + 4.0 * n as f64 * ULP
+            + 4.0 * n as f64 * cfg.substeps as f64 * 4.0 * ULP
+            + 8.0 * ULP;
+        spin = spin.max(largest(world.bodies[body].angular_velocity - omega0) * inertia.to_f64());
+        eprintln!(
+            "frame {frame}: |dL water + body| = {residual:e} N m s, bound {bound:e}, body dL_spin {:e}, |J| {to_bodies:e}",
+            largest(world.bodies[body].angular_velocity - omega0) * inertia.to_f64()
+        );
+        worst = worst.max(residual / bound);
+    }
+    eprintln!("angular: worst residual / bound {worst:e}, largest spin change {spin:e} N m s, frames with the water moving {moving} of 30");
+    assert!(
+        moving >= 10,
+        "the scene must move the water non-uniformly ({moving} frames)"
+    );
+    assert!(
+        spin > 1e-4,
+        "the water must turn the body for the identity to say anything ({spin:e})"
+    );
+    assert!(
+        worst <= 1.0,
+        "angular momentum residual over its bound: {worst:e} of the bound"
+    );
+}
+
+/// The guard that keeps the staging from faulting after a write: a context whose stable
+/// ids do not cover its bodies (here none given) finds no coupled body, so the resident
+/// faults with `InvalidState` before the water moves; its state and the force slots are
+/// unchanged
+#[test]
+fn a_context_without_ids_for_its_bodies_faults_before_any_write() {
+    use alice_physics_core::world_participant::{ForceAccumulator, Participant, SubstepCtx};
+    let mut resident =
+        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), config()), Fix128::ONE)
+            .expect("resident");
+    resident
+        .couple(0, body_box(0.1), v(-0.4, -0.4, -0.4), v(0.4, 0.4, 0.4))
+        .expect("coupled");
+    let mut before = Vec::new();
+    resident.write_state(&mut before);
+    let bodies = vec![RigidBody::new(v(0.2, 0.1, 0.2), Fix128::from_int(4))];
+    let mut forces = ForceAccumulator::new(1);
+    let h = Fix128::from_ratio(1, 60);
+    let result = {
+        let mut ctx = SubstepCtx::new(&bodies, &mut forces, 0, 1, h).expect("one slot per body");
+        resident.substep(&mut ctx, h)
+    };
+    assert_eq!(result, Err(ParticipantFault::InvalidState));
+    let mut after = Vec::new();
+    resident.write_state(&mut after);
+    assert_eq!(before, after, "nothing of the resident changed");
+    assert_eq!(forces.force(0), Some(Vec3Fix::ZERO));
+    assert_eq!(forces.torque(0), Some(Vec3Fix::ZERO));
+}
+
+/// A state written under layout version 1 (six ledger vectors) is refused: by its length,
+/// and with a version-2 length but the version field 1, as an invalid value
+#[test]
+fn a_version_1_state_is_refused() {
+    use alice_physics_core::world_participant::{Participant, StateError};
+    let fluid = Fluid::new(lattice(0.4, 0.2, None), config());
+    let n = fluid.particle_count();
+    let resident = FluidParticipant::new(fluid, Fix128::ONE).expect("resident");
+    let mut v2 = Vec::new();
+    resident.write_state(&mut v2);
+    assert_eq!(v2.len(), 20 + 8 * 48 + n * 96);
+    assert_eq!(resident.check_state(&v2), Ok(()));
+    // version 1: the same header with six ledger vectors (no contact jump, no pair term)
+    let mut v1 = v2[..20 + 6 * 48].to_vec();
+    v1.extend_from_slice(&v2[20 + 8 * 48..]);
+    v1[..4].copy_from_slice(&1u32.to_le_bytes());
+    assert_eq!(
+        resident.check_state(&v1),
+        Err(StateError::Length {
+            expected: v2.len(),
+            found: v1.len()
+        })
+    );
+    let mut relabelled = v2.clone();
+    relabelled[..4].copy_from_slice(&1u32.to_le_bytes());
+    assert_eq!(
+        resident.check_state(&relabelled),
+        Err(StateError::InvalidValue)
+    );
+}
+
+/// diagnostic: the angular identity on the water side alone (a `Fluid` stepped directly,
+/// the body's frame held), per frame: the water's change, the angular impulse given to the
+/// body about the origin (`c x J + L`), the jump, the residual
+#[test]
+#[ignore = "diagnostic: prints the water-side angular identity per frame"]
+fn diagnostic_water_side_angular_identity() {
+    use alice_physics_core::fluid_boundary_map::BodyFrame;
+    let (h, c, angle) = (0.1, [0.5, 0.3, 0.4], core::f64::consts::PI / 6.0);
+    let turn = (0.5, sqrt64(0.75));
+    let cfg = FluidConfig {
+        gravity: Vec3Fix::ZERO,
+        viscosity: Fix128::ZERO,
+        vorticity_strength: Fix128::ZERO,
+        surface_tension: Fix128::ZERO,
+        damping: Fix128::ONE,
+        ..config()
+    };
+    let mut pts = Vec::new();
+    for i in 0..8 {
+        for j in 0..6 {
+            for k in 0..7 {
+                let p = v(
+                    0.1 + (f64::from(i) + 0.5) * S,
+                    (f64::from(j) + 0.5) * S,
+                    0.05 + (f64::from(k) + 0.5) * S,
+                );
+                if inside(&[p], c, turn, h + S / 2.0, -1.0).0 == 0 {
+                    pts.push(p);
+                }
+            }
+        }
+    }
+    let reach = h * 2.0 + 2.0 * S;
+    let mut fluid = Fluid::new(pts, cfg)
+        .with_body_in_frame(
+            body_box(h),
+            v(-reach, -reach, -reach),
+            v(reach, reach, reach),
+        )
+        .expect("solid");
+    let pose = |t: f64| BodyFrame {
+        position: v(c[0] + 0.3 * t, c[1], c[2]),
+        rotation: QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(angle + 4.0 * t)),
+        velocity: v(0.3, 0.0, 0.0),
+        angular_velocity: v(0.0, 0.0, 4.0),
+    };
+    let m = cfg.particle_mass;
+    let water = |f: &Fluid| {
+        f.positions
+            .iter()
+            .zip(&f.velocities)
+            .fold(Vec3Fix::ZERO, |a, (x, v)| a + x.cross(*v) * m)
+    };
+    let dt = Fix128::from_ratio(1, 60);
+    for frame_no in 0..30 {
+        let frame = pose(f64::from(frame_no) / 60.0);
+        assert!(fluid.set_body_frame(0, frame));
+        let centre = frame.position;
+        let l0 = water(&fluid);
+        fluid.step(dt);
+        let l1 = water(&fluid);
+        let j = fluid.body_impulses()[0];
+        let l = fluid.body_angular_impulses()[0];
+        let given = centre.cross(j) + l;
+        let jump = fluid.contact_jump();
+        let res = (l1 - l0) + given - jump - fluid.pair_angular();
+        eprintln!(
+            "DIAG frame {frame_no}: dLw {:+.3e} given {:+.3e} jump {:+.3e} pairs {:+.3e} residual {:+.3e} (z) |J| {:.2e}",
+            (l1 - l0).z.to_f64(),
+            given.z.to_f64(),
+            jump.z.to_f64(),
+            fluid.pair_angular().z.to_f64(),
+            res.z.to_f64(),
+            largest(j)
+        );
+    }
+}
+
+/// diagnostic: the floating box of [`settle`] traced every 10 frames (`F_S` spacing, `F_RHO`
+/// body density): centre height, vertical speed, angular speed
+#[test]
+#[ignore = "diagnostic: prints a floating-box trace, run by hand"]
+fn diagnostic_settle_trace() {
+    let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
+    let rho_b: f64 = std::env::var("F_RHO")
+        .expect("F_RHO")
+        .parse()
+        .expect("F_RHO");
+    let (w, top, side) = (0.8, 0.4, 0.2);
+    let sf = fx(s);
+    let h = sf * Fix128::from_int(2);
+    let cfg = FluidConfig {
+        rest_spacing: sf,
+        kernel_radius: h,
+        rest_density: fx(RHO0),
+        particle_mass: FluidConfig::lattice_mass(fx(RHO0), h, sf),
+        ..FluidConfig::default()
+    };
+    let (nx, ny) = ((w / s).round() as i64, (top / s).round() as i64);
+    let mut pts = Vec::new();
+    for i in 0..nx {
+        for j in 0..ny {
+            for k in 0..nx {
+                let at = |n: i64| (n as f64 + 0.5) * s;
+                pts.push(v(at(i), at(j), at(k)));
+            }
+        }
+    }
+    let fluid =
+        Fluid::new(pts, cfg).with_boundary(Fluid::box_boundary(Vec3Fix::ZERO, v(w, 1.2, w), sf, 2));
+    let dt = Fix128::from_ratio(1, 60);
+    let mut world = world(1, cfg.gravity);
+    let body = world.add_body(RigidBody::new(
+        v(w / 2.0, top + side, w / 2.0),
+        fx(rho_b * side * side * side),
+    ));
+    let reach = side / 2.0 + 2.0 * s + 0.1;
+    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    resident
+        .couple(
+            world.body_stable_id(body).expect("id"),
+            body_box(side / 2.0),
+            v(-reach, -reach, -reach),
+            v(reach, reach, reach),
+        )
+        .expect("coupled");
+    world
+        .add_participant(Box::new(resident))
+        .expect("registered");
+    for frame in 0..240 {
+        world.step(dt);
+        let b = &world.bodies[body];
+        if frame % 10 == 0 || world.fault().is_some() {
+            eprintln!(
+                "TRACE frame {frame}: y {:.4} vy {:+.4} |w| {:.4} fault {:?}",
+                b.position.y.to_f64(),
+                b.velocity.y.to_f64(),
+                largest(b.angular_velocity),
+                world.fault()
+            );
+        }
+        if world.fault().is_some() {
+            break;
+        }
+    }
 }

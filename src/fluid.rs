@@ -428,6 +428,10 @@ pub struct Fluid {
     wall_impulse: Vec3Fix,
     /// What each stage of the last step changed in `sum_i v_i`
     step_momentum: StepMomentum,
+    /// `sum m dx x v` of the contact projections over the last step (N m s)
+    contact_jump: Vec3Fix,
+    /// The fluid pairs' angular momentum change over the last step (N m s)
+    pair_angular: Vec3Fix,
     /// Particle centres still inside a density-map solid after the last substep's contact
     contact_left_inside: usize,
     /// Periodic images in the grid after the fluid and boundary entries: the entry they
@@ -494,6 +498,8 @@ impl Fluid {
             body_angular_impulses: Vec::new(),
             wall_impulse: Vec3Fix::ZERO,
             step_momentum: StepMomentum::ZERO,
+            contact_jump: Vec3Fix::ZERO,
+            pair_angular: Vec3Fix::ZERO,
             contact_left_inside: 0,
             images: Vec::new(),
             grid_dim,
@@ -634,10 +640,14 @@ impl Fluid {
     }
 
     /// Angular impulse (N m s) the fluid gave each solid over the last step, about the
-    /// solid's body origin (the world origin for a static solid): the sum over substeps and
-    /// particles of `(x_i - x_body) x f_ik` times the substep width, with `x_i` the
-    /// particle's position after the substep's constraints and contacts. Empty before the
-    /// first step.
+    /// solid's body origin (the world origin for a static solid). Each part is taken at the
+    /// position where it changed the particle's velocity, so that with
+    /// [`Fluid::contact_jump`] the angular momentum of the fluid and the solids closes
+    /// exactly (up to rounding): a density-map correction with the particle at the start of
+    /// the substep (`(x_k - x_body) x f_ik` times the substep width; the substep's velocity
+    /// is `(x_{k+1} - x_k) / dt`, so `x_{k+1} x v_{k+1} - x_k x v_k = x_k x (v_{k+1} - v_k)`),
+    /// and a contact push with the particle where the contact found it, before its
+    /// projection. Empty before the first step.
     #[must_use]
     pub fn body_angular_impulses(&self) -> &[Vec3Fix] {
         &self.body_angular_impulses
@@ -655,6 +665,29 @@ impl Fluid {
     #[must_use]
     pub fn step_momentum(&self) -> StepMomentum {
         self.step_momentum
+    }
+
+    /// The angular momentum (N m s) the contact projections changed over the last step
+    /// without a force: a contact moves a particle by `dx` (onto the solid's surface) and
+    /// sets its velocity to `v`, which changes `m x cross v` by `m dx cross v` beyond the
+    /// push's own angular impulse (`(x + dx) x (v0 + dv) - x x v0 = x x dv + dx x v`). It
+    /// does not depend on the point the angular momentum is taken about.
+    #[must_use]
+    pub fn contact_jump(&self) -> Vec3Fix {
+        self.contact_jump
+    }
+
+    /// The angular momentum (N m s) the fluid's own pairs changed over the last step. A
+    /// pair's correction is central along the pair's predicted positions, while a
+    /// substep's velocity is `(x_{k+1} - x_k) / dt`, so its angular momentum changes by
+    /// `sum_i x_k,i x m dv_i` with `x_k` the position at the substep's start (the identity
+    /// `x_{k+1} x v_{k+1} - x_k x v_k = x_k x (v_{k+1} - v_k)`); over a pair `(i, j)` that is
+    /// `(x_k,i - x_k,j) x m dp_ij / dt`, not 0 when the pair moves apart from its predicted
+    /// direction. Summed here from each particle's fluid-pair correction, each iteration
+    /// and substep (wall pairs are the walls' term, not this one).
+    #[must_use]
+    pub fn pair_angular(&self) -> Vec3Fix {
+        self.pair_angular
     }
 
     /// Particle centres still inside a solid added with [`Fluid::with_sdf_body`] after the
@@ -919,6 +952,8 @@ impl Fluid {
         self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
         self.wall_impulse = Vec3Fix::ZERO;
         self.step_momentum = StepMomentum::ZERO;
+        self.contact_jump = Vec3Fix::ZERO;
+        self.pair_angular = Vec3Fix::ZERO;
     }
 
     /// Add this substep's forces on the solids and from the walls, times `dt`, to the
@@ -932,6 +967,16 @@ impl Fluid {
         self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
         for k in 0..n_bodies {
             self.body_impulses[k] = self.body_impulses[k] + self.body_forces[k] * dt;
+        }
+    }
+
+    /// Add this substep's angular impulse of the density-map corrections on the solids,
+    /// with each particle at its position at the start of the substep (called before the
+    /// positions are updated; see [`Fluid::body_angular_impulses`])
+    fn accumulate_density_torques(&mut self, dt: Fix128) {
+        let n_bodies = self.body_forces.len();
+        self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        for k in 0..n_bodies {
             let origin = self.body_origin(k);
             let mut torque = Vec3Fix::ZERO;
             for (i, x) in self.positions.iter().enumerate() {
@@ -1081,6 +1126,9 @@ impl Fluid {
         let w_dq = poly6(h_sq * Fix128::from_ratio(1, 25), h);
         let mut corrections = vec![Vec3Fix::ZERO; n];
         let mut total_correction = Vec3Fix::ZERO;
+        // sum_i x_i x (the fluid pairs' part of particle i's correction), with x_i the
+        // position at the start of the substep (see `Fluid::pair_angular`)
+        let mut pair_arm = Vec3Fix::ZERO;
         let mut wall_corrections = vec![Vec3Fix::ZERO; self.boundary.len()];
         let mut body_corrections = vec![Vec3Fix::ZERO; n_bodies];
         let mut particle_corrections = vec![Vec3Fix::ZERO; n * n_bodies];
@@ -1156,6 +1204,7 @@ impl Fluid {
             pair_start[n] = pairs.len();
             for (i, slot) in corrections.iter_mut().enumerate() {
                 let mut correction = Vec3Fix::ZERO;
+                let mut fluid_pairs = Vec3Fix::ZERO;
                 for &(j, r_sq, dir, sg) in &pairs[pair_start[i]..pair_start[i + 1]] {
                     let grad = dir * sg;
                     let mut lambda_sum = self.lambdas[i];
@@ -1171,9 +1220,15 @@ impl Fluid {
                         let r2 = ratio * ratio;
                         lambda_sum = lambda_sum - artificial * r2 * r2 / s_ref;
                     }
-                    correction = correction + grad * lambda_sum;
+                    let term = grad * lambda_sum;
+                    correction = correction + term;
+                    if j < n {
+                        fluid_pairs = fluid_pairs + term;
+                    }
                 }
                 let mut correction = correction * vol * self.config.relaxation;
+                pair_arm =
+                    pair_arm + self.positions[i].cross(fluid_pairs * vol * self.config.relaxation);
                 if n_bodies > 0 {
                     let scale = self.lambdas[i] * self.inv_rest_density * self.config.relaxation;
                     let samples = &body_samples[i * n_bodies..(i + 1) * n_bodies];
@@ -1253,6 +1308,13 @@ impl Fluid {
             .into_iter()
             .map(|c| -(c * force_per_correction))
             .collect();
+
+        // the density corrections' torque on the solids, with the particles still at the
+        // start of the substep, and the fluid pairs' own angular change
+        self.accumulate_density_torques(dt);
+        if !dt.is_zero() {
+            self.pair_angular = self.pair_angular + pair_arm * (self.config.particle_mass / dt);
+        }
 
         // 4. Update velocities and positions
         let inv_dt = Fix128::ONE / dt;
@@ -1566,11 +1628,21 @@ impl Fluid {
                     if let Some((p, v)) =
                         body_contact(&self.bodies[k], self.positions[i], self.velocities[i])
                     {
-                        let push = (v - self.velocities[i]) * (m * inv_dt);
+                        let dv = v - self.velocities[i];
+                        let push = dv * (m * inv_dt);
                         on_fluid = on_fluid + push;
                         if let Some(f) = self.body_particle_forces.get_mut(i * n_bodies + k) {
                             *f = *f - push;
                         }
+                        // the push's angular impulse on the solid, at the particle where
+                        // the contact found it, and the projection's jump (see
+                        // `Fluid::contact_jump`)
+                        let origin = self.body_origin(k);
+                        if let Some(l) = self.body_angular_impulses.get_mut(k) {
+                            *l = *l - (self.positions[i] - origin).cross(dv * m);
+                        }
+                        self.contact_jump =
+                            self.contact_jump + (p - self.positions[i]).cross(v) * m;
                         self.positions[i] = p;
                         self.predicted[i] = p;
                         self.velocities[i] = v;
@@ -1724,7 +1796,6 @@ impl StepMomentum {
 }
 
 /// Which side of an SDF the fluid keeps to
-
 #[cfg(feature = "std")]
 #[derive(Clone, Copy)]
 enum ContactSide {

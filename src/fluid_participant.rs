@@ -24,19 +24,47 @@
 //!   to the bodies plus the frame damping and vorticity confinement terms (both not
 //!   conservative, carried as terms), up to rounding in the pairwise stages. The bodies
 //!   receive exactly the impulse the ledger records as given to them (`J / h` staged over
-//!   `h`). Mass: no particles are added or removed.
+//!   `h`). Mass: no particles are added or removed. Not a ledger term: the impulses the
+//!   world's rigid contacts give a coupled body (a body resting on a static body or on the
+//!   ground) and the world's own linear and angular damping of the body; the ledger closes
+//!   over the water and the bodies only where neither acts. The drop scene of the
+//!   verification uses fluid boundary particles for the tank (no static rigid body) and no
+//!   world damping, so it avoids both; a scene where a coupled body touches a static body
+//!   is not covered by the ledger oracle. Angular momentum: the torque on each body is
+//!   taken with each particle where it changed the particle's velocity, so the angular
+//!   momentum of the water and the bodies changes only by the contact projections' jump
+//!   ([`FluidLedger::contact_jump`], a term), by the water's own pairs
+//!   ([`FluidLedger::pair_angular`], a term: PBF is not angular-conserving in the discrete
+//!   step) and by the stages that change the water's own
+//!   angular momentum (gravity's torque, walls, viscosity, vorticity confinement, frame
+//!   damping; not angular terms of the ledger, so the angular oracle runs without them).
 //! - **Range**: the coupled bodies' colliders carry no pose of their own (the body pose is
 //!   the only transform, refused otherwise). A body coupled by stable id that leaves the
 //!   world faults the participant ([`ParticipantFault::InvalidState`]); decouple it first
 //!   ([`FluidParticipant::decouple`]). Explicit partitioned coupling is unstable for light
-//!   bodies (the added-mass effect, Causin, Gerbeau & Nobile 2005); the lightest stable
-//!   body-to-water density ratio is not measured yet and no refusal is made for it.
+//!   bodies (the added-mass effect, Causin, Gerbeau & Nobile 2005): measured, a box of
+//!   density 250 kg/m^3 at kernel radius 0.2 m bounces with growing energy and leaves the
+//!   tank, while at kernel radius 0.1 m it settles. The lightest stable ratio per kernel
+//!   radius is not measured yet and no refusal is made for it; such a run is not valid.
+//!   Floating heights carry a measured bias: the slope of the settled height over body
+//!   density is about 3 % off Archimedes at spacings 0.1 m and 0.05 m.
 //! - **Approximations**: those of [`Fluid`] and of the density maps; one substep of lag
 //!   between the body pose the water sees and the body's integration; the torque is taken
-//!   with each particle at its position after the substep's constraints and contacts.
-//! - **Verification**: `tests/analytic_fluid_resident.rs` (the static coupled solid gives
+//!   with each particle where it changed the particle's velocity (the start of the substep
+//!   for a density-map correction, the point the contact found it for a contact push).
+//! - **Verification**: `tests/analytic_fluid_resident.rs`: the static coupled solid gives
 //!   bit-equal states to [`Fluid::with_sdf_body`] stepped directly; the frame damping does
-//!   not depend on the world's substep count; the momentum ledger over a dropped body).
+//!   not depend on the world's substep count (closed form `0.9 v`); the momentum ledger over
+//!   a dropped body closes within a derived rounding bound, with and without damping and
+//!   vorticity; the angular momentum of the water and a turned, spinning, off-centre body
+//!   closes with the contact jump and the water's pair term within a derived rounding bound,
+//!   with the water moving non-uniformly in at least a third of the frames; a floating box
+//!   settles within half a spacing of the Archimedes height (per push at spacing 0.05 m, and
+//!   a weekly table over densities 500 and 750 at spacings 0.1 and 0.05 m), and a box in
+//!   the added-mass instability is off that table; a turned static solid
+//!   keeps every particle out (closed-form distance); a body keeps its coupling when
+//!   another is removed, and a removed coupled body faults before any write; a version-1
+//!   state is refused. Mutants: `scripts/fluid_resident_mutants.sh`.
 
 use crate::det_hash::DetHasher;
 use crate::fluid::{Fluid, StepMomentum};
@@ -66,8 +94,16 @@ pub const FLUID_OBS_DAMPING: u32 = 7;
 /// Observation channels 10-12: the vorticity confinement term of the last substep
 /// (N s, x y z)
 pub const FLUID_OBS_VORTICITY: u32 = 10;
+/// Observation channels 13-15: the contact projections' angular momentum change of the
+/// last substep (N m s, x y z, [`FluidLedger::contact_jump`])
+pub const FLUID_OBS_CONTACT_JUMP: u32 = 13;
+/// Observation channels 16-18: the water's own pairs' angular momentum change of the last
+/// substep (N m s, x y z, [`FluidLedger::pair_angular`])
+pub const FLUID_OBS_PAIR_ANGULAR: u32 = 16;
 
-const STATE_VERSION: u32 = 1;
+/// State layout version: 2 adds the ledger's contact jump and pair term (a version-1 state is refused,
+/// [`StateError::InvalidValue`])
+const STATE_VERSION: u32 = 2;
 
 /// Why a [`FluidParticipant`] was not built or a body not coupled
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,6 +136,16 @@ pub struct FluidLedger {
     pub damping: Vec3Fix,
     /// Vorticity confinement (not conservative)
     pub vorticity: Vec3Fix,
+    /// Angular momentum (N m s) the contact projections changed without a force
+    /// ([`Fluid::contact_jump`]): with it, the angular momentum of the water and the coupled
+    /// bodies closes over a substep where no gravity, walls, viscosity, cohesion, vorticity
+    /// or frame damping act (those stages change the water's angular momentum and are not
+    /// angular terms of this ledger)
+    pub contact_jump: Vec3Fix,
+    /// Angular momentum (N m s) the water's own pairs changed ([`Fluid::pair_angular`]):
+    /// Position Based Fluids keep linear momentum pair by pair but not angular momentum in
+    /// the discrete step, a term of the same angular identity
+    pub pair_angular: Vec3Fix,
     /// The water's own stages of the substep, as [`Fluid::step_momentum`] gave them
     pub stages: StepMomentum,
 }
@@ -113,6 +159,8 @@ impl FluidLedger {
         to_bodies: Vec3Fix::ZERO,
         damping: Vec3Fix::ZERO,
         vorticity: Vec3Fix::ZERO,
+        contact_jump: Vec3Fix::ZERO,
+        pair_angular: Vec3Fix::ZERO,
         stages: StepMomentum::ZERO,
     };
 }
@@ -282,8 +330,8 @@ impl FluidParticipant {
     }
 }
 
-/// version u32, digest u64, steps u64, the ledger's six vectors (6 * 48 bytes)
-const HEADER_LEN: usize = 4 + 8 + 8 + 6 * 48;
+/// version u32, digest u64, steps u64, the ledger's eight vectors (8 * 48 bytes)
+const HEADER_LEN: usize = 4 + 8 + 8 + 8 * 48;
 
 impl Participant for FluidParticipant {
     fn kind(&self) -> ParticipantKind {
@@ -332,6 +380,12 @@ impl Participant for FluidParticipant {
         let stages = self.fluid.step_momentum();
         let mut to_bodies = Vec3Fix::ZERO;
         let inv_h = Fix128::ONE / h;
+        // The staging below cannot fail after the water has stepped: `SubstepCtx::new`
+        // refuses a context without one force slot per body, and `body_index_of` returns an
+        // index only when the stable ids cover the bodies one to one, so every `i` read
+        // above (before any write) is a body with a slot. The `?` stays as a fault, never
+        // reached; `a_context_without_ids_for_its_bodies_faults_before_any_write` hits the
+        // guard that makes it so.
         for (k, &i) in index.iter().enumerate() {
             let j = self.fluid.body_impulses()[k];
             let l = self.fluid.body_angular_impulses()[k];
@@ -348,6 +402,8 @@ impl Participant for FluidParticipant {
             to_bodies,
             damping: (after - stepped) * m,
             vorticity: stages.vorticity * m,
+            contact_jump: self.fluid.contact_jump(),
+            pair_angular: self.fluid.pair_angular(),
             stages,
         };
         self.steps += 1;
@@ -364,6 +420,8 @@ impl Participant for FluidParticipant {
             (FLUID_OBS_TO_BODIES, self.ledger.to_bodies),
             (FLUID_OBS_DAMPING, self.ledger.damping),
             (FLUID_OBS_VORTICITY, self.ledger.vorticity),
+            (FLUID_OBS_CONTACT_JUMP, self.ledger.contact_jump),
+            (FLUID_OBS_PAIR_ANGULAR, self.ledger.pair_angular),
         ] {
             out.push(base, v.x);
             out.push(base + 1, v.y);
@@ -383,6 +441,8 @@ impl Participant for FluidParticipant {
             l.to_bodies,
             l.damping,
             l.vorticity,
+            l.contact_jump,
+            l.pair_angular,
         ] {
             put_vec(out, v);
         }
@@ -413,8 +473,16 @@ impl Participant for FluidParticipant {
             at += 48;
             v
         };
-        let (fluid, gravity, walls, to_bodies, damping, vorticity) =
-            (next(), next(), next(), next(), next(), next());
+        let (fluid, gravity, walls, to_bodies, damping, vorticity, contact_jump, pair_angular) = (
+            next(),
+            next(),
+            next(),
+            next(),
+            next(),
+            next(),
+            next(),
+            next(),
+        );
         // the stage sums are not part of the state: the next substep recomputes them
         self.ledger = FluidLedger {
             fluid,
@@ -423,6 +491,8 @@ impl Participant for FluidParticipant {
             to_bodies,
             damping,
             vorticity,
+            contact_jump,
+            pair_angular,
             stages: StepMomentum::ZERO,
         };
         for i in 0..self.fluid.particle_count() {

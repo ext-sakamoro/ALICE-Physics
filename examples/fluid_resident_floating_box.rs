@@ -42,8 +42,10 @@ fn box_solid(position: Vec3Fix) -> SdfCollider {
     let field = ClosureSdf::new(
         move |x, y, z| {
             let q = [x.abs() - h, y.abs() - h, z.abs() - h];
-            let outside =
-                (q[0].max(0.0).powi(2) + q[1].max(0.0).powi(2) + q[2].max(0.0).powi(2)).sqrt();
+            let outside = {
+                let (a, b, c) = (q[0].max(0.0), q[1].max(0.0), q[2].max(0.0));
+                (a * a + b * b + c * c).sqrt()
+            };
             outside + q[0].max(q[1]).max(q[2]).min(0.0)
         },
         move |x, y, z| {
