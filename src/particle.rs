@@ -1543,13 +1543,15 @@ mod tests {
         let mut rng = DeterministicRng::new(5);
         let dt = Fix128::from_ratio(1, 60);
         let travel = Fix128::from_ratio(1, 10);
+        // a step swaps each buffer with its scratch copy, so each pair is
+        // compared as the two capacities it holds, in order
+        let pair = |a: usize, b: usize| [a.min(b), a.max(b)];
         let capacities = |ps: &ParticleSystem| {
             [
-                ps.scratch_particles.capacity(),
-                ps.scratch_emitters.capacity(),
-                ps.scratch_on_surface.capacity(),
-                ps.scratch_tokens.capacity(),
-                ps.particles.capacity(),
+                pair(ps.particles.capacity(), ps.scratch_particles.capacity()),
+                pair(ps.emitters.capacity(), ps.scratch_emitters.capacity()),
+                pair(ps.on_surface.capacity(), ps.scratch_on_surface.capacity()),
+                pair(ps.scratch_tokens.capacity(), 0),
             ]
         };
         let targets = [LandingTarget::Field(&floor)];
