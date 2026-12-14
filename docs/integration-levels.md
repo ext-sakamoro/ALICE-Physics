@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 4 |
-| standalone | a Rust API that only examples call | 136 |
+| standalone | a Rust API that only examples call | 137 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -43,7 +43,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `torus` | step | 3 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `trimesh` | step | 7 / 7 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `wedge` | step | 6 / 2 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `world_participant` | step | 46 / 22 / 9 / 23 / 0 | C ABI, Python, WebAssembly |
+| `world_participant` | step | 47 / 22 / 9 / 24 / 0 | C ABI, Python, WebAssembly |
 | `audio_physics` | world API | 0 / 9 / 0 / 7 / 0 | — |
 | `cloth` | world API (step 6 of 72 items) | 6 / 43 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
 | `contact_viz` | world API | 0 / 5 / 0 / 0 / 0 | — |
@@ -56,7 +56,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `sensors` | world API | 0 / 19 / 0 / 11 / 0 | — |
 | `shape` | world API (step 4 of 11 items) | 4 / 7 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `shape_raycast` | world API | 0 / 41 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
-| `solver` | world API (step 77 of 246 items) | 77 / 140 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
+| `solver` | world API (step 77 of 247 items) | 77 / 141 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 10 items) | 2 / 8 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
@@ -108,9 +108,10 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `filter` | standalone (step 3, binding 1 of 18 items) | 3 / 0 / 1 / 14 / 0 | C ABI, Python, WebAssembly |
 | `flow_viz` | standalone | 0 / 0 / 0 / 8 / 0 | — |
-| `fluid` | standalone | 0 / 0 / 0 / 24 / 0 | — |
-| `fluid_boundary_map` | standalone | 0 / 0 / 0 / 12 / 0 | — |
+| `fluid` | standalone | 0 / 0 / 0 / 37 / 0 | — |
+| `fluid_boundary_map` | standalone | 0 / 0 / 0 / 22 / 0 | — |
 | `fluid_netcode` | standalone | 0 / 0 / 0 / 10 / 0 | — |
+| `fluid_participant` | standalone | 0 / 0 / 0 / 16 / 0 | — |
 | `fracture` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `fsi_advanced` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `gpu_sdf` | standalone (step 2 of 23 items) | 2 / 0 / 0 / 21 / 0 | C ABI, Python, WebAssembly |

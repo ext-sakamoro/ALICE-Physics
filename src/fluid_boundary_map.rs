@@ -449,9 +449,9 @@ impl FluidBody {
     #[must_use]
     pub fn sample_world(&self, p: Vec3Fix) -> (Fix128, Vec3Fix) {
         match &self.frame {
-            None => self.map.sample(p),
+            None => self.map().sample(p),
             Some(f) => {
-                let (r, g) = self.map.sample(f.to_body(p));
+                let (r, g) = self.map().sample(f.to_body(p));
                 (r, f.to_world(g))
             }
         }

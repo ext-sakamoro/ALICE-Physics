@@ -534,8 +534,9 @@ fn removing_the_coupled_body_faults_the_resident() {
     }
 }
 
-/// `decouple` removes the body from the water (its solid and its stable id) and refuses one
-/// that is not coupled
+/// `decouple` removes the body's stable id from the coupling and refuses one that is not
+/// coupled (that the water drops the body's solid with it is the library test
+/// `coupling_is_once_per_body_and_decoupling_undoes_it`)
 #[test]
 fn decouple_removes_the_solid() {
     let mut resident =
@@ -545,11 +546,10 @@ fn decouple_removes_the_solid() {
     resident
         .couple(7, solid, v(-0.4, -0.4, -0.4), v(0.4, 0.4, 0.4))
         .expect("coupled");
-    assert_eq!(resident.fluid().body_count(), 1);
+    assert_eq!(resident.coupled(), &[7]);
     assert!(!resident.decouple(8));
     assert!(resident.decouple(7));
     assert_eq!(resident.coupled(), &[] as &[u64]);
-    assert_eq!(resident.fluid().body_count(), 0);
 }
 
 /// The box `[-h, h]^3` in its body frame (closed-form distance and outward normal)

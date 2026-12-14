@@ -1780,19 +1780,6 @@ impl StepMomentum {
         damping: Vec3Fix::ZERO,
         colliders: Vec3Fix::ZERO,
     };
-
-    /// The sum of every stage
-    #[must_use]
-    pub fn total(&self) -> Vec3Fix {
-        self.gravity
-            + self.constraints
-            + self.contacts
-            + self.viscosity
-            + self.cohesion
-            + self.vorticity
-            + self.damping
-            + self.colliders
-    }
 }
 
 /// Which side of an SDF the fluid keeps to

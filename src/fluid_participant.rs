@@ -52,6 +52,7 @@
 //!   between the body pose the water sees and the body's integration; the torque is taken
 //!   with each particle where it changed the particle's velocity (the start of the substep
 //!   for a density-map correction, the point the contact found it for a contact push).
+//! - **Tiers**: L0 only.
 //! - **Verification**: `tests/analytic_fluid_resident.rs`: the static coupled solid gives
 //!   bit-equal states to [`Fluid::with_sdf_body`] stepped directly; the frame damping does
 //!   not depend on the world's substep count (closed form `0.9 v`); the momentum ledger over
@@ -270,22 +271,10 @@ impl FluidParticipant {
         true
     }
 
-    /// The water
-    #[must_use]
-    pub fn fluid(&self) -> &Fluid {
-        &self.fluid
-    }
-
     /// Stable ids of the coupled bodies
     #[must_use]
     pub fn coupled(&self) -> &[u64] {
         &self.coupled
-    }
-
-    /// Momentum terms of the last substep
-    #[must_use]
-    pub fn ledger(&self) -> FluidLedger {
-        self.ledger
     }
 
     fn config_digest(&self) -> u64 {
@@ -601,7 +590,7 @@ mod tests {
         // ln(1/2) / (1/60) = -41.5888 per second
         assert!((half.rate.to_f64() + 60.0 * core::f64::consts::LN_2).abs() < 1e-9);
         // the resident applies the retention itself, so the water's own damping is set to one
-        assert_eq!(half.fluid().config.damping, Fix128::ONE);
+        assert_eq!(half.fluid.config.damping, Fix128::ONE);
     }
 
     /// Water that already has a static solid is refused: a resident's solids are its bodies
@@ -624,7 +613,7 @@ mod tests {
         let digest = p.digest;
         p.couple(7, ball(Vec3Fix::ZERO), lo, hi).expect("coupled");
         assert_eq!(p.coupled(), &[7]);
-        assert_eq!(p.fluid().body_count(), 1);
+        assert_eq!(p.fluid.body_count(), 1);
         assert_ne!(
             p.digest, digest,
             "the coupling is part of the configuration digest"
@@ -652,11 +641,11 @@ mod tests {
             Err(FluidParticipantError::ColliderPose)
         );
         assert_eq!(p.coupled(), &[7], "a refusal couples nothing");
-        assert_eq!(p.fluid().body_count(), 1);
+        assert_eq!(p.fluid.body_count(), 1);
         assert_eq!(p.digest, coupled, "a refusal leaves the digest as it was");
         assert!(p.decouple(7));
         assert!(p.coupled().is_empty());
-        assert_eq!(p.fluid().body_count(), 0);
+        assert_eq!(p.fluid.body_count(), 0);
         assert_eq!(p.digest, digest, "decoupling restores the digest");
         assert!(!p.decouple(7), "a second decouple finds nothing");
     }
