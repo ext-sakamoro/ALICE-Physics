@@ -575,7 +575,8 @@ const THREE_BODY_XPBD: &str = "f44d1b3b68e1a5a755966700999c72bdce72b108b900c6a88
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c84bbe4f… → c96f7804…)
-const THREE_BODY_TGS: &str = "c96f7804c8d574ce8118f9daa311c9ea2de8a7be6e88d3caffb7ee18d3395e18";
+// re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (c96f7804… → 015d7861…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+const THREE_BODY_TGS: &str = "015d78614f48f247166788cd0eacec5fd28a7bef05108181a0510d5e41823ee1";
 
 /// golden (determinism): the world snapshot and the participant payload of
 /// the three-body scene after 256 frames, for each backend. CI runs this on

@@ -567,7 +567,8 @@ const GUST_XPBD: &str = "c8eb82a4cfb5bf19fc5ea407ff666861ec588d49254dd6ae079dc8b
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (f0b07552… → f4ef67cd…)
-const GUST_TGS: &str = "f4ef67cd49ab203ff46dead21fb3cb85b1642f584c44f3de5c40d96663facd31";
+// re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (f4ef67cd… → f9b01e4b…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
+const GUST_TGS: &str = "f9b01e4b8c22e3afb0d6a8e62f8b5ab047cf09e5dddbad7dc8801d1381b6ea9c";
 
 /// golden (determinism): the world snapshot and the payload of the gust scene
 /// after 256 frames, for each backend. CI runs this on every operating system
