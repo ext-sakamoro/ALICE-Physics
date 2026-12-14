@@ -122,8 +122,9 @@ pub trait SdfField: Send + Sync {
   implementation keeps its behaviour. A walled field limits each march step to
   `step_limit`. The entries that trust one reading within a radius (contacts,
   sphere traces, rays, particle landing) return
-  `Err(WalledFieldRefusal::ReachOverClearance { .. })` when the clearance is not
-  positive or the radius exceeds it (6.0.0; earlier versions panicked). The
+  `Err(WalledFieldRefusal::NoClearance { .. })` when the clearance is not
+  positive and `Err(WalledFieldRefusal::ReachOverClearance { .. })` when the
+  radius exceeds it (6.0.0; earlier versions panicked). The
   entries that read the field as a whole (world shape queries, thin-wall
   thickness, fluid boundary maps, `SdfRoad`, `ModifiedSdf`) return
   `Err(WalledFieldRefusal::Walled { .. })` for any walled field.

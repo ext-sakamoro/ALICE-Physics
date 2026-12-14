@@ -156,8 +156,9 @@ namespace AlicePhysics
     /// <summary>
     /// Why a world query was refused (status AliceStatus.WalledRefused), written by the
     /// refused call: kind (AliceQueryRefusal.Walled: a shape query and an admitted walled
-    /// SDF collider, any radius; ReachOverClearance: a ray and a walled field with no
-    /// positive clearance), the collider, its body (NoBody for a static one), the reach
+    /// SDF collider, any radius; ReachOverClearance: a reach over a positive clearance;
+    /// StepLimit: a march read a step limit that is not positive; NoClearance: a ray
+    /// and a walled field with no positive clearance), the collider, its body (NoBody for a static one), the reach
     /// the query reads the field with, the clearance in world units, and the radius.
     /// </summary>
     [StructLayout(LayoutKind.Sequential)]
@@ -172,6 +173,8 @@ namespace AlicePhysics
 
         public const uint Walled = 1;
         public const uint ReachOverClearance = 2;
+        public const uint StepLimit = 3;
+        public const uint NoClearance = 4;
     }
 
     /// <summary>Status codes of the world queries (ALICE_OK / ALICE_ERR_* in the C header).</summary>

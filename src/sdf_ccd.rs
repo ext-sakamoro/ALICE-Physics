@@ -120,7 +120,8 @@ pub fn sphere_trace_sdf(
 ///
 /// [`WalledFieldRefusal::ReachOverClearance`] when the field declares walls
 /// ([`SdfQuery::query_wall_clearance`] finite) and `radius` exceeds their
-/// clearance times the frame's scale (or the clearance is not positive): the
+/// clearance times the frame's scale ([`WalledFieldRefusal::NoClearance`]
+/// when that clearance is not positive): the
 /// field at the centre bounds the distance to the centre's own piece only,
 /// and a piece across a wall can be within reach without the trace seeing it.
 /// Nothing is evaluated then.
@@ -228,7 +229,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 ///
 /// # Errors
 ///
-/// [`WalledFieldRefusal::ReachOverClearance`] (reach 0) when the field has
+/// [`WalledFieldRefusal::NoClearance`] when the field has
 /// walls but no positive clearance, such as a modifier wrapping a field with
 /// walls. The field is checked here, where it is read: a field answers
 /// through `&self` and may change its answers after the collider was built

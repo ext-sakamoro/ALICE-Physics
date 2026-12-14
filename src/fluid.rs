@@ -946,8 +946,8 @@ impl Fluid {
     ///
     /// A collider whose field has walls and no positive clearance (times its
     /// scale): each particle (a point) reads the field at its position and is moved back by the distance it reads (reach 0), so the read must be exact at the point
-    /// ([`crate::sdf_collider::WalledFieldRefusal::ReachOverClearance`] with
-    /// reach 0). Checked before anything is written.
+    /// ([`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
+    /// before anything is written.
     #[cfg(feature = "std")]
     pub fn step_with_sdf(
         &mut self,

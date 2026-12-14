@@ -40,8 +40,11 @@ pub(crate) const SHAPE_TORUS: u32 = 5;
 pub(crate) enum RefusalKind {
     /// A shape query found an admitted SDF collider with walls (any radius).
     Walled,
-    /// A ray found an SDF collider with walls and no positive clearance.
+    /// A query read an SDF collider within a reach larger than its positive
+    /// wall clearance.
     ReachOverClearance,
+    /// A ray found an SDF collider with walls and no positive clearance.
+    NoClearance,
     /// A ray's march read a step limit that is not positive or not a number
     /// (`available` is that limit in world units: the field's answer times
     /// the collider's scale).
@@ -75,6 +78,9 @@ pub(crate) fn refusal_detail(
             (RefusalKind::ReachOverClearance, clearance, f64::from(reach))
         }
         WalledFieldRefusal::StepLimit { limit } => (RefusalKind::StepLimit, limit, radius),
+        WalledFieldRefusal::NoClearance { clearance } => {
+            (RefusalKind::NoClearance, clearance, radius)
+        }
     };
     let collider = w.sdf_colliders.get(e.collider);
     RefusalDetail {
