@@ -466,15 +466,30 @@ use alice_physics::flow_viz::Streamlines as _;
 use alice_physics::fluid as _;
 use alice_physics::fluid::Fluid as _;
 use alice_physics::fluid::FluidConfig as _;
+use alice_physics::fluid::MovingBodyRefusal as _;
 use alice_physics::fluid::PeriodicAxis as _;
+use alice_physics::fluid::StepMomentum as _;
 use alice_physics::fluid_boundary_map as _;
 use alice_physics::fluid_boundary_map::split_two as _;
+use alice_physics::fluid_boundary_map::BodyFrame as _;
 use alice_physics::fluid_boundary_map::BoundaryMap as _;
 use alice_physics::fluid_boundary_map::FluidBody as _;
 use alice_physics::fluid_boundary_map::GRAM_MIN as _;
 use alice_physics::fluid_netcode as _;
 use alice_physics::fluid_netcode::FluidDelta as _;
 use alice_physics::fluid_netcode::FluidSnapshot as _;
+use alice_physics::fluid_participant as _;
+use alice_physics::fluid_participant::FluidLedger as _;
+use alice_physics::fluid_participant::FluidParticipant as _;
+use alice_physics::fluid_participant::FluidParticipantError as _;
+use alice_physics::fluid_participant::FLUID_OBS_CONTACT_JUMP as _;
+use alice_physics::fluid_participant::FLUID_OBS_DAMPING as _;
+use alice_physics::fluid_participant::FLUID_OBS_MOMENTUM_CHANGE as _;
+use alice_physics::fluid_participant::FLUID_OBS_PAIR_ANGULAR as _;
+use alice_physics::fluid_participant::FLUID_OBS_PARTICLES as _;
+use alice_physics::fluid_participant::FLUID_OBS_TO_BODIES as _;
+use alice_physics::fluid_participant::FLUID_OBS_VORTICITY as _;
+use alice_physics::fluid_participant::FLUID_PARTICIPANT_KIND as _;
 use alice_physics::force as _;
 use alice_physics::force::apply_force_fields as _;
 use alice_physics::force::compute_force as _;
@@ -2057,7 +2072,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2039 paths, checked at compile time
+    // 2054 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
