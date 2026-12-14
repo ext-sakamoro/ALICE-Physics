@@ -5,7 +5,7 @@
 # must turn red (filter = the exact test name, with a base run first). Prints one line per
 # mutation:
 #
-#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED|KILLED_BY_OTHER_PANIC>
+#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED|KILLED_BY_OTHER_PANIC>|<probe line>
 #
 # and exits 0 only when every mutation is KILLED. Run from the repository root on a clean
 # tree (the probe restores each file from its own copy):
@@ -23,27 +23,17 @@ fi
 verdict() {
     case "$1" in
         0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
-        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; *) echo "EXIT_$1" ;;
+        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; 8) echo KILLED_BY_OTHER_PANIC ;; *) echo "EXIT_$1" ;;
     esac
 }
 fail=0
-probe() { # name file test from to [panic text the kill must carry]
-    python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base \
+probe() { # name file test from to [the oracle's own panic text, which the kill must carry]
+    local expect=()
+    [ -n "${6:-}" ] && expect=(--expect "$6")
+    python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base ${expect[@]+"${expect[@]}"} \
         -- --locked --profile ci-test --test analytic_fluid_resident "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
     local rc=$?
-    local v
-    v=$(verdict "$rc")
-    # a kill counts only if the test failed on its own oracle (the expected panic text), not
-    # on any panic (an unrelated assert, a fault check)
-    if [ "$rc" = 0 ] && [ -n "${6:-}" ]; then
-        if grep -qF -- "$6" "/tmp/mut-$1.log"; then
-            echo "KILL|$1|$(grep -F -- "$6" "/tmp/mut-$1.log" | head -1)"
-        else
-            v=KILLED_BY_OTHER_PANIC
-            rc=8
-        fi
-    fi
-    echo "MUT|$1|analytic_fluid_resident::$3|exit=$rc|$v"
+    echo "MUT|$1|analytic_fluid_resident::$3|exit=$rc|$(verdict "$rc")|$(cat "/tmp/mut-$1.log")"
     [ "$rc" = 0 ] || fail=1
 }
 R=src/fluid_participant.rs

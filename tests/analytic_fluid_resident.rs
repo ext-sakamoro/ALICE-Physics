@@ -550,9 +550,9 @@ fn body_box(h: f64) -> alice_physics_core::sdf_collider::SdfCollider {
     collider(move |p| box_sdf(p, [-h; 3], [h; 3]))
 }
 
-/// Settled centre height (mean over the last second of 4 s) of a box of side `side` and
-/// density `rho_b` dropped onto water of spacing `s` filling `[0, w]^2 x [0, top]`
-/// Mean centre height over the fourth second of [`settle_max`]
+/// Settled centre height (mean over the fourth second) of a box of side `side` and density
+/// `rho_b` dropped onto water of spacing `s` filling `[0, w]^2 x [0, top]`, by
+/// [`settle_max`]
 fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
     settle_max(s, rho_b, side).0
 }
@@ -560,6 +560,15 @@ fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
 /// A box of side `side` and density `rho_b` dropped onto the tank's water at spacing `s`:
 /// (mean centre height over the fourth second, highest centre height over the run)
 fn settle_max(s: f64, rho_b: f64, side: f64) -> (f64, f64) {
+    let trace = drop_trace(s, rho_b, side, 240);
+    let mean = trace[180..].iter().map(|f| f.0).sum::<f64>() / 60.0;
+    let highest = trace.iter().map(|f| f.0).fold(f64::MIN, f64::max);
+    (mean, highest)
+}
+
+/// The same drop over `frames` frames of 1/60 s: per frame, (centre height, kinetic
+/// energy of the box in J)
+fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize) -> Vec<(f64, f64)> {
     let (w, top) = (0.8, 0.4);
     let sf = fx(s);
     let h = sf * Fix128::from_int(2);
@@ -599,18 +608,122 @@ fn settle_max(s: f64, rho_b: f64, side: f64) -> (f64, f64) {
     world
         .add_participant(Box::new(resident))
         .expect("registered");
-    let mut sum = 0.0;
-    let mut highest = f64::MIN;
-    for frame in 0..240 {
+    let m = rho_b * side * side * side;
+    let mut trace = Vec::with_capacity(frames);
+    for frame in 0..frames {
         world.step(dt);
         assert_eq!(world.fault(), None, "frame {frame}");
-        let y = world.bodies[body].position.y.to_f64();
-        highest = highest.max(y);
-        if frame >= 180 {
-            sum += y;
+        let b = &world.bodies[body];
+        let (vx, vy, vz) = (
+            b.velocity.x.to_f64(),
+            b.velocity.y.to_f64(),
+            b.velocity.z.to_f64(),
+        );
+        trace.push((
+            b.position.y.to_f64(),
+            0.5 * m * (vx * vx + vy * vy + vz * vz),
+        ));
+    }
+    trace
+}
+
+/// measurement probe for item 21 (cause of the floating-height bias): a box of side 0.2 m
+/// held still with its bottom `F_D` below the 0.4 m fill height, at spacing `F_S`, the water
+/// filling the tank around it. Prints the vertical force the water exerts on the box
+/// (mean over frames 120-180, after the start-up) against rho0 g V_sub, with the surface
+/// height taken from the water volume (particle count x s^3, which is the volume the
+/// lattice holds at rest density), and the fluid particles' mean and largest density
+/// error rho/rho0 - 1 over the same frames
+#[test]
+#[ignore = "manual: measurement probe, run with F_S and F_D set, --ignored --nocapture"]
+fn diagnostic_static_buoyancy_ratio() {
+    let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
+    let d: f64 = std::env::var("F_D").expect("F_D").parse().expect("F_D");
+    let (w, top, a) = (0.8, 0.4, 0.2);
+    let sf = fx(s);
+    let h = sf * Fix128::from_int(2);
+    let cfg = FluidConfig {
+        rest_spacing: sf,
+        kernel_radius: h,
+        rest_density: fx(RHO0),
+        particle_mass: FluidConfig::lattice_mass(fx(RHO0), h, sf),
+        ..FluidConfig::default()
+    };
+    let bottom = top - d;
+    let (cx, cy, cz) = (w / 2.0, bottom + a / 2.0, w / 2.0);
+    let (nx, ny) = ((w / s).round() as i64, (top / s).round() as i64);
+    let mut pts = Vec::new();
+    for i in 0..nx {
+        for j in 0..ny {
+            for k in 0..nx {
+                let at = |n: i64| (n as f64 + 0.5) * s;
+                let (x, y, z) = (at(i), at(j), at(k));
+                let inside = (x - cx).abs() < a / 2.0
+                    && (y - cy).abs() < a / 2.0
+                    && (z - cz).abs() < a / 2.0;
+                if !inside {
+                    pts.push(v(x, y, z));
+                }
+            }
         }
     }
-    (sum / 60.0, highest)
+    let n = pts.len();
+    let mut solid = body_box(a / 2.0);
+    solid.position = v(cx, cy, cz);
+    let reach = a / 2.0 + 2.0 * s + 0.1;
+    let mut fluid = Fluid::new(pts, cfg)
+        .with_boundary(Fluid::box_boundary(Vec3Fix::ZERO, v(w, 1.2, w), sf, 2))
+        .with_sdf_body(
+            solid,
+            v(cx - reach, cy - reach, cz - reach),
+            v(cx + reach, cy + reach, cz + reach),
+        );
+    let dt = Fix128::from_ratio(1, 60);
+    let (mut fy, mut mean_err, mut max_err) = (0.0, 0.0, 0.0_f64);
+    for frame in 0..180 {
+        fluid.step(dt);
+        if frame >= 120 {
+            fy += fluid.body_forces()[0].y.to_f64() / 60.0;
+            let errs: Vec<f64> = fluid.densities[..n]
+                .iter()
+                .map(|r| r.to_f64() / RHO0 - 1.0)
+                .collect();
+            mean_err += errs.iter().sum::<f64>() / n as f64 / 60.0;
+            max_err = errs.iter().fold(max_err, |m, e| m.max(e.abs()));
+        }
+    }
+    // the surface from the water volume: n s^3 = w^2 H - a^2 (H - bottom) while the box crosses it
+    let water = n as f64 * s * s * s;
+    let surface = (water - a * a * bottom) / (w * w - a * a);
+    let v_sub = a * a * (surface - bottom);
+    let expect = RHO0 * 9.81 * v_sub;
+    eprintln!(
+        "STATIC spacing={s} draft={d} surface={surface:.5} force_y={fy:.4} rho0_g_vsub={expect:.4} ratio={:.5} density_err_mean={mean_err:.5} density_err_max={max_err:.5}",
+        fy / expect
+    );
+}
+
+/// measurement probe for item 22 (added-mass limit per kernel radius): the drop at spacing
+/// `F_S` and body density `F_RHO` over 600 frames; prints the box's largest kinetic energy
+/// over frames 200-400 and 400-600 and the highest centre (above the walls at 1.2 m = left
+/// the tank)
+#[test]
+#[ignore = "manual: measurement probe, run with F_S and F_RHO set, --ignored --nocapture"]
+fn diagnostic_added_mass_one() {
+    let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
+    let rho_b: f64 = std::env::var("F_RHO")
+        .expect("F_RHO")
+        .parse()
+        .expect("F_RHO");
+    let trace = drop_trace(s, rho_b, 0.2, 600);
+    let window = |a: usize, b: usize| trace[a..b].iter().map(|f| f.1).fold(0.0, f64::max);
+    let (early, late) = (window(200, 400), window(400, 600));
+    let highest = trace.iter().map(|f| f.0).fold(f64::MIN, f64::max);
+    let left = trace.iter().position(|f| f.0 > 1.2);
+    eprintln!(
+        "ADDED spacing={s} rho_b={rho_b} ke200-400={early:.3e} ke400-600={late:.3e} highest={highest:.4} left={left:?} y600={:.4}",
+        trace[599].0
+    );
 }
 
 /// Closed-form settled centre height of a box of side `a` and density `rho_b` floating on
@@ -690,7 +803,7 @@ fn the_floating_height_follows_archimedes_over_density_and_spacing() {
 /// 1.3 cm is there at 0.1 and 0.05 m, so it is not a resolution effect. When the bias is
 /// fixed this passes, and the ignore must be removed.
 #[test]
-#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes on an x86_64 notebook"]
+#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes measured on an x86_64 machine; budget 3000 s"]
 fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500() {
     let (s, rho_b, a) = (0.025, 500.0, 0.2);
     let y = settle(s, rho_b, a);
@@ -708,7 +821,7 @@ fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500() {
 /// the open bias is fixed. Measured 2026-12-14: 0.346121 m against 0.359375 m, 0.01325 m
 /// low. See [`the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500`].
 #[test]
-#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes on an x86_64 notebook"]
+#[ignore = "src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s run of 16k particles, 31 minutes measured on an x86_64 machine; budget 3000 s"]
 fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_750() {
     let (s, rho_b, a) = (0.025, 750.0, 0.2);
     let y = settle(s, rho_b, a);
@@ -748,7 +861,7 @@ fn a_blown_up_light_box_is_off_the_table() {
 /// diagnostic: one settled centre at `F_S` spacing and `F_RHO` body density (the spacing
 /// sweep of the 3 % slope bias, not a gate)
 #[test]
-#[ignore = "diagnostic: one floating-box run at a given spacing and density"]
+#[ignore = "manual: diagnostic, one floating-box run at the spacing F_S and density F_RHO"]
 fn diagnostic_settle_one() {
     let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
     let rho_b: f64 = std::env::var("F_RHO")
@@ -870,7 +983,7 @@ fn a_turned_static_solid_keeps_the_water_out() {
 /// first window to the second is the explicit coupling's added-mass instability) and the
 /// first frame the body leaves the tank, if any
 #[test]
-#[ignore = "measurement probe, run with --ignored --nocapture"]
+#[ignore = "manual: measurement probe, twelve 10 s runs, run with --ignored --nocapture"]
 fn probe_added_mass_sweep() {
     let (w, top, side) = (0.8, 0.4, 0.2);
     for substeps in [1usize, 2] {
@@ -1254,7 +1367,7 @@ fn diagnostic_water_side_angular_identity() {
 /// diagnostic: the floating box of [`settle`] traced every 10 frames (`F_S` spacing, `F_RHO`
 /// body density): centre height, vertical speed, angular speed
 #[test]
-#[ignore = "diagnostic: prints a floating-box trace, run by hand"]
+#[ignore = "manual: diagnostic, prints a floating-box trace"]
 fn diagnostic_settle_trace() {
     let s: f64 = std::env::var("F_S").expect("F_S").parse().expect("F_S");
     let rho_b: f64 = std::env::var("F_RHO")
