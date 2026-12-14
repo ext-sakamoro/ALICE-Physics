@@ -45,14 +45,7 @@ fn material() -> Mpm2dMaterial {
 }
 
 fn material_of(model: Mpm2dModel) -> Mpm2dMaterial {
-    Mpm2dMaterial {
-        youngs: fx(E),
-        poisson: fx(NU),
-        density: fx(RHO),
-        model,
-        maxwell: None,
-        plastic: None,
-    }
+    Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), model)
 }
 
 /// the plane strain bar speed `sqrt(E / ((1 − ν²) ρ))`
@@ -358,29 +351,23 @@ fn invalid_worlds_are_refused() {
     )
     .is_err());
     let m = material();
-    assert!(Mpm2d::new(
-        ok,
-        Mpm2dMaterial {
-            poisson: fx(0.5),
-            ..m
-        }
-    )
+    assert!(Mpm2d::new(ok, {
+        let mut x = m;
+        x.poisson = fx(0.5);
+        x
+    })
     .is_err());
-    assert!(Mpm2d::new(
-        ok,
-        Mpm2dMaterial {
-            youngs: Fix128::ZERO,
-            ..m
-        }
-    )
+    assert!(Mpm2d::new(ok, {
+        let mut x = m;
+        x.youngs = Fix128::ZERO;
+        x
+    })
     .is_err());
-    assert!(Mpm2d::new(
-        ok,
-        Mpm2dMaterial {
-            density: fx(-1.0),
-            ..m
-        }
-    )
+    assert!(Mpm2d::new(ok, {
+        let mut x = m;
+        x.density = fx(-1.0);
+        x
+    })
     .is_err());
 }
 

@@ -55,14 +55,7 @@ fn explicit_dt() -> f64 {
 }
 
 fn material(model: Mpm2dModel) -> Mpm2dMaterial {
-    Mpm2dMaterial {
-        youngs: fx(E),
-        poisson: fx(NU),
-        density: fx(RHO),
-        model,
-        maxwell: None,
-        plastic: None,
-    }
+    Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), model)
 }
 
 fn world(model: Mpm2dModel, gravity: f64, ground: Option<f64>, dt: f64) -> Mpm2d {

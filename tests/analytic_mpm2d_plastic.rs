@@ -95,16 +95,8 @@ fn dt() -> f64 {
 }
 
 fn material(model: Mpm2dModel, plastic: Option<f64>) -> Mpm2dMaterial {
-    Mpm2dMaterial {
-        youngs: fx(E),
-        poisson: fx(NU),
-        density: fx(RHO),
-        model,
-        maxwell: None,
-        plastic: plastic.map(|t| VonMises {
-            yield_stress: fx(t),
-        }),
-    }
+    Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), model)
+        .with_plastic(plastic.map(|t| VonMises::new(fx(t))))
 }
 
 fn world(m: Mpm2dMaterial, gravity: f64, ground: Option<f64>, nodes: [usize; 2]) -> Mpm2d {
@@ -519,5 +511,41 @@ fn the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot() {
             back.step().expect("step");
         }
         assert_eq!(back.state_digest(), w.state_digest(), "the replay drifts");
+    }
+}
+
+/// The state digests of a yielding slump and a fluid column after 300 steps, pinned
+/// (change detector: the clamp's contract, `b` the mean of the off-diagonals, and the fluid's
+/// pressure; the native and wasm runs must print the same).
+#[test]
+fn a_yielding_and_a_fluid_run_end_in_the_pinned_states() {
+    let hex = |d: [u8; 32]| d.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let runs = [
+        (
+            material(Mpm2dModel::NeoHookean, Some(slump_yield())),
+            "3ab0beb6c0e9c70eaca6dad992f9c3c720ba59fb9239cb8ffd818cd526f7c2ef",
+        ),
+        (
+            material(Mpm2dModel::Fluid, None),
+            "49a0f79fc707b23770e61f5b28f09c4bebe94f08fddf7b698165570f173942af",
+        ),
+    ];
+    for (m, want) in runs {
+        let mut w = column(m, H);
+        let mut yielded = false;
+        for _ in 0..300 {
+            w.step().expect("step");
+            if let Some(v) = m.plastic {
+                let k = v.yield_stress.to_f64() / mu();
+                yielded |= w.particles().iter().any(|p| {
+                    let (s1, s2) = singular_values(p.f);
+                    s1 / s2 >= k.exp() * (1.0 - 1e-9)
+                });
+            }
+        }
+        if m.plastic.is_some() {
+            assert!(yielded, "the pinned yield run never reaches the yield");
+        }
+        assert_eq!(hex(w.state_digest()), want, "{:?}", m.model);
     }
 }

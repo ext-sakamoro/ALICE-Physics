@@ -32,17 +32,12 @@ fn world(model: Mpm2dModel, maxwell: bool) -> Mpm2d {
             dt: fx(CELL / (1.0e5f64 / (0.91 * 1000.0)).sqrt() / 3.0),
             ground: Some(fx(GROUND)),
         },
-        Mpm2dMaterial {
-            youngs: fx(1.0e5),
-            poisson: fx(0.3),
-            density,
-            model,
-            maxwell: maxwell.then(|| Maxwell {
+        Mpm2dMaterial::new(fx(1.0e5), fx(0.3), density, model).with_maxwell(maxwell.then(|| {
+            Maxwell {
                 fraction: fx(0.5),
                 relaxation_time: fx(0.05),
-            }),
-            plastic: None,
-        },
+            }
+        })),
     )
     .expect("a valid world");
     // a 4 × 10 cell column, 2 × 2 particles a cell, two particle sizes so the masses differ

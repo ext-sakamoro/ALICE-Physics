@@ -98,14 +98,7 @@ fn main() {
             dt: fx(dt),
             ground: None,
         },
-        Mpm2dMaterial {
-            youngs: fx(e),
-            poisson: fx(nu),
-            density: fx(rho),
-            model: Mpm2dModel::NeoHookean,
-            maxwell: None,
-            plastic: None,
-        },
+        Mpm2dMaterial::new(fx(e), fx(nu), fx(rho), Mpm2dModel::NeoHookean),
     )
     .expect("a valid world");
     let pipe = ClosureSdfQuery::new(

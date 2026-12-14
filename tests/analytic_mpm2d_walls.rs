@@ -78,14 +78,7 @@ fn world(gravity: [f64; 2], ground: Option<f64>) -> Mpm2d {
             dt: fx(dt()),
             ground: ground.map(fx),
         },
-        Mpm2dMaterial {
-            youngs: fx(E),
-            poisson: fx(NU),
-            density: fx(RHO),
-            model: Mpm2dModel::FixedCorotated,
-            maxwell: None,
-            plastic: None,
-        },
+        Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::FixedCorotated),
     )
     .expect("valid world")
 }
