@@ -317,6 +317,10 @@ pub struct Mpm2d {
     walls: Option<Walls>,
     /// `(e^k, e^(k/2), e^(−k/2))` of the yield, `k = τ_Y / μ`
     yield_bounds: Option<(Fix128, Fix128, Fix128)>,
+    /// scratch (measurement arm): linear hardening `(H, τ_max)` and each particle's
+    /// accumulated plastic shear strain
+    hardening: Option<(Fix128, Fix128)>,
+    ep: Vec<Fix128>,
 }
 
 /// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the wall's unit
@@ -562,7 +566,20 @@ impl Mpm2d {
             particles: Vec::new(),
             walls: None,
             yield_bounds,
+            hardening: None,
+            ep: Vec::new(),
         })
+    }
+
+    /// scratch (measurement arm): linear hardening of the yield, `τ_Y = min(τ0 + H ε̄p, τ_max)`
+    pub fn set_hardening(&mut self, h: Fix128, tau_max: Fix128) {
+        self.hardening = Some((h, tau_max));
+    }
+
+    /// scratch: each particle's accumulated plastic shear strain
+    #[must_use]
+    pub fn plastic_strain(&self) -> &[Fix128] {
+        &self.ep
     }
 
     /// Walls from a signed distance field: `field(x)` gives the distance from `x` to the wall's
@@ -945,6 +962,7 @@ impl Mpm2d {
         }
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
+        let mut ep_next = Vec::with_capacity(self.particles.len());
         for (k, ((p, st), &(branch, branch_ref))) in self
             .particles
             .iter()
@@ -984,8 +1002,42 @@ impl Mpm2d {
             if self.material.model == Mpm2dModel::Fluid {
                 let s = det(f).sqrt();
                 f = [[s, Fix128::ZERO], [Fix128::ZERO, s]];
-            } else if let Some(bounds) = self.yield_bounds {
+            } else if let Some(bounds0) = self.yield_bounds {
+                let ep = self.ep.get(k).copied().unwrap_or(Fix128::ZERO);
+                let mut ep_new = ep;
+                let bounds = if let Some((h, tmax)) = self.hardening {
+                    let m = self.material;
+                    let mu = m.youngs / (Fix128::from_int(2) * (Fix128::ONE + m.poisson));
+                    let t0 = m.plastic.expect("plastic").yield_stress;
+                    let mut tau = t0 + h * ep;
+                    if tau > tmax {
+                        tau = tmax;
+                    }
+                    let kk = tau / mu;
+                    // the excess Hencky shear before the clamp
+                    let (a, b2, c2, d) = (
+                        f[0][0].to_f64(),
+                        f[0][1].to_f64(),
+                        f[1][0].to_f64(),
+                        f[1][1].to_f64(),
+                    );
+                    let e = a * a + b2 * b2 + c2 * c2 + d * d;
+                    let j = a * d - b2 * c2;
+                    let disc = (e * e - 4.0 * j * j).max(0.0).sqrt();
+                    let ratio = ((e + disc) / (e - disc).max(1e-300)).sqrt();
+                    let excess = ratio.ln() - kk.to_f64();
+                    if excess > 0.0 {
+                        ep_new = ep + Fix128::from_f64(excess / 2.0);
+                    }
+                    let half = kk / Fix128::from_int(2);
+                    (kk.exp(), half.exp(), (-half).exp())
+                } else {
+                    bounds0
+                };
+                ep_next.push(ep_new);
                 f = yield_clamp(f, bounds).ok_or(Mpm2dError::Inverted { particle: k })?;
+            } else {
+                ep_next.push(Fix128::ZERO);
             }
             next.push(MpmParticle2 {
                 x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
@@ -998,6 +1050,7 @@ impl Mpm2d {
             });
         }
         self.particles = next;
+        self.ep = ep_next;
         Ok(())
     }
 
