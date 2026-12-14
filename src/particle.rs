@@ -1515,6 +1515,58 @@ impl core::fmt::Debug for ParticleSystem {
 mod tests {
     use super::*;
 
+    /// The working copies of a landing step live in scratch buffers that keep
+    /// their capacity: once the particle count stops growing, a step does not
+    /// grow them (no allocation per step). Prints the sizes the copy moves per
+    /// particle and per emitter.
+    #[test]
+    fn the_landing_step_scratch_buffers_keep_their_capacity() {
+        println!(
+            "SIZES|particle={}|surface_record={}|emitter={}|token={}|",
+            core::mem::size_of::<Particle>(),
+            core::mem::size_of::<Option<SurfaceRecord>>(),
+            core::mem::size_of::<ParticleEmitter>(),
+            core::mem::size_of::<Option<CheckedReach>>()
+        );
+        let floor =
+            crate::sdf_collider::ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
+        let mut ps = ParticleSystem::new(16, Vec3Fix::from_int(0, -10, 0));
+        ps.add_emitter(ParticleEmitter::new(
+            Vec3Fix::from_int(0, 1, 0),
+            Vec3Fix::from_int(0, -1, 0),
+            Fix128::ZERO,
+            Fix128::from_int(600),
+            Fix128::ONE,
+            Fix128::ONE,
+            Fix128::ONE,
+        ));
+        let mut rng = DeterministicRng::new(5);
+        let dt = Fix128::from_ratio(1, 60);
+        let travel = Fix128::from_ratio(1, 10);
+        let capacities = |ps: &ParticleSystem| {
+            [
+                ps.scratch_particles.capacity(),
+                ps.scratch_emitters.capacity(),
+                ps.scratch_on_surface.capacity(),
+                ps.scratch_tokens.capacity(),
+                ps.particles.capacity(),
+            ]
+        };
+        let targets = [LandingTarget::Field(&floor)];
+        // fill the pool to its cap (600 per second, 10 per step)
+        for _ in 0..4 {
+            ps.step_with_landing(dt, &mut rng, &targets, travel, 0)
+                .expect("no walls");
+        }
+        assert_eq!(ps.particles.len(), 16, "the pool is full");
+        let warm = capacities(&ps);
+        for _ in 0..20 {
+            ps.step_with_landing(dt, &mut rng, &targets, travel, 0)
+                .expect("no walls");
+            assert_eq!(capacities(&ps), warm, "a step grew a buffer");
+        }
+    }
+
     /// oracle (MODEL, the crease hold): in a gutter whose crease line falls steeply (faces `y = |x| − 2 z`), most of
     /// gravity on the second face runs along the line and only its part across the line pulls a drop back to it.
     /// Computed here in f64 from the faces: `g_B = g − n_B (g·n_B)`, `p = g_B − l (g_B·l)`, `|p| = g / √30` (1.791) and
@@ -1536,7 +1588,11 @@ mod tests {
                 )
             },
         );
-        let target = LandingTarget::Field(&field);
+        let targets = [LandingTarget::Field(&field)];
+        let mut tokens = Vec::new();
+        refuse_walled_targets(&targets, &mut tokens).expect("no walls");
+        let refused = Cell::new(None);
+        let target = Checked::new(&targets, &tokens, 0, &refused);
         let v3 = |a: [f64; 3]| {
             Vec3Fix::new(
                 Fix128::from_f64(a[0]),

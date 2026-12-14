@@ -727,7 +727,7 @@ source = "Macklin et al. 2020 (Local optimization for robust SDF collision)"
 status = "partial"
 evidence = "box は角と中心、hull は頂点、他の凸形状は field 法線に対する support 点で標本化 tests/analytic_sdf_body_collider.rs::a_turned_box_on_a_ball_is_within_the_sampling_error"
 oracle_candidate = "曲がった field に面で接する箱の深さ (標本点の間)"
-limitation = "src/body_collider.rs::sdf_contact 'against a curved one a face or an edge can reach deeper than the points sampled.'"
+limitation = "src/body_collider.rs::sdf_contact_within 'against a curved one a face or an edge can reach deeper than the points sampled.'"
 
 [[item]]
 id = "COV-RIGID-069"
