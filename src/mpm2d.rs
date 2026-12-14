@@ -41,7 +41,8 @@
 //!   or neo-Hookean law): with `F = R S` and `S`'s eigenvalues `σ1 ≥ σ2`, after each step a
 //!   particle with `σ1 > σ2 e^k`, `k = τ_Y / μ`, has its eigenvalues pulled to
 //!   `√J e^(±k/2)` on the same eigenvectors (the Hencky shear `μ (ln σ1 − ln σ2)` capped at
-//!   `τ_Y`, the uniaxial stress at `2 τ_Y`; `J` kept; no plastic part stored).
+//!   `τ_Y`, the uniaxial stress at `2 τ_Y`; `J` kept; no plastic part stored; a yielding particle
+//!   whose `det S` rounds to `≤ 0` is reported inverted).
 //!   Implicit ([`Mpm2d::step_implicit`], backward Euler): the grid velocities `v` minimise the
 //!   incremental potential `Σ_i ½ m_i |v_i − v*_i|² + Σ_p (A⁰_p k ψ(F_p(v)) + Δt K_p : C_p(v))`,
 //!   `v*` the grid velocity without the stress (momentum, gravity, loads), `F_p(v) = (I + Δt
@@ -117,7 +118,7 @@
 //!   1 m/s has no particle deeper than `1.5 Δx` in it and leaves it no faster than it came;
 //!   a negative friction, a zero normal and the implicit step on walls are refused; the walls
 //!   are in the digest and a restored snapshot replays bit for bit.
-//!   Fluid and yield (`tests/analytic_mpm2d_plastic.rs::below_the_yield_the_plastic_material_is_the_elastic_one::above_the_yield_a_column_slumps_below_the_static_bound::a_sheared_fluid_block_keeps_shearing_and_never_returns::a_fluid_column_in_a_box_has_the_hydrostatic_pressure::invalid_yields_are_refused::the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing::the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot`,
+//!   Fluid and yield (`tests/analytic_mpm2d_plastic.rs::below_the_yield_the_plastic_material_is_the_elastic_one::above_the_yield_a_column_slumps_below_the_static_bound::a_sheared_fluid_block_keeps_shearing_and_never_returns::a_fluid_column_in_a_box_has_the_hydrostatic_pressure::invalid_yields_are_refused::the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing::the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot::a_yielding_and_a_fluid_run_end_in_the_pinned_states`,
 //!   in order): below the yield the particles are the elastic ones bit for bit and the column
 //!   settles by the bar value within 5 %; above it a column slumps below the static bound
 //!   `4 τ_Y / (ρ g)` plus a cell (and, a heuristic floor, stays above `0.1 H`), every step's
@@ -129,7 +130,9 @@
 //!   replay. The clamp alone (`yield_clamp_tests`): the ratio `e^k`, `J` and the axes against
 //!   an f64 closed-form singular value decomposition (uniaxial, shear, rotated, `a = d`, a tiny
 //!   off-diagonal, `J → 0`), a non-yielding or isotropic `F` untouched, the uniaxial yield at
-//!   `σ1/σ2 = e^k` and the stress difference capped at `2 τ_Y` past it.
+//!   `σ1/σ2 = e^k` and the stress difference capped at `2 τ_Y` past it, a yielding `S` with
+//!   `a d − b² ≤ 0` refused; the fluid's stress `K (J − 1) J` at `J = 0.5, 1.5`; the states of a
+//!   yielding slump and a fluid column after 300 steps pinned by digest.
 //! - **Tiers.** L0 only.
 //!
 
@@ -167,6 +170,7 @@ pub struct Mpm2dConfig {
 
 /// The hyperelastic law of a material.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[non_exhaustive]
 pub enum Mpm2dModel {
     /// Fixed co-rotated: `P = 2μ (F − R) + λ (J − 1) J F⁻ᵀ`, energy density
     /// `μ |F − R|² + λ (J − 1)² / 2`
@@ -188,9 +192,18 @@ pub enum Mpm2dModel {
 /// and the eigenvectors. The largest in-plane principal stress difference (the uniaxial
 /// stress) is so capped at `2 τ_Y`. Only the clamped `F` is kept (no plastic part is stored).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct VonMises {
     /// The shear yield stress `τ_Y`, Pa, with `τ_Y / μ ≥ 2⁻²⁴`
     pub yield_stress: Fix128,
+}
+
+impl VonMises {
+    /// A yield at the shear stress `yield_stress`, Pa (checked when the world is made).
+    #[must_use]
+    pub const fn new(yield_stress: Fix128) -> Self {
+        Self { yield_stress }
+    }
 }
 
 /// One Maxwell branch of a viscoelastic material: the stress is
@@ -206,8 +219,10 @@ pub struct Maxwell {
     pub relaxation_time: Fix128,
 }
 
-/// An isotropic elastic material.
+/// An isotropic elastic material. Made with [`Mpm2dMaterial::new`] (elastic) and the
+/// `with_*` methods (a Maxwell branch, a yield); the values are checked when the world is made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Mpm2dMaterial {
     /// Young's modulus, Pa
     pub youngs: Fix128,
@@ -221,6 +236,33 @@ pub struct Mpm2dMaterial {
     pub maxwell: Option<Maxwell>,
     /// A yield on the shape (plastic), or none
     pub plastic: Option<VonMises>,
+}
+
+impl Mpm2dMaterial {
+    /// An elastic material: no Maxwell branch, no yield.
+    #[must_use]
+    pub const fn new(youngs: Fix128, poisson: Fix128, density: Fix128, model: Mpm2dModel) -> Self {
+        Self {
+            youngs,
+            poisson,
+            density,
+            model,
+            maxwell: None,
+            plastic: None,
+        }
+    }
+
+    /// The material with the Maxwell branch `maxwell` (or none).
+    #[must_use]
+    pub const fn with_maxwell(self, maxwell: Option<Maxwell>) -> Self {
+        Self { maxwell, ..self }
+    }
+
+    /// The material with the yield `plastic` (or none).
+    #[must_use]
+    pub const fn with_plastic(self, plastic: Option<VonMises>) -> Self {
+        Self { plastic, ..self }
+    }
 }
 
 /// One material point.
@@ -380,30 +422,50 @@ fn rotation(f: M2) -> M2 {
 /// `σ2' = √J e^(−k/2)` with `√J = √(det S)`, and `S' = c0 I + c1 (S − m I)`,
 /// `c0 = (σ1' + σ2')/2`, `c1 = (σ1' − σ2')/r` (`S − m I` has the eigenvalues `±r/2`, so `S'`
 /// has `σ1', σ2'` on the same eigenvectors and `det S' = J`); `F' = R S'`. A non-yielding `F`
-/// (`r = 0` included) is returned untouched.
-fn yield_clamp(f: M2, (ek, eh, emh): (Fix128, Fix128, Fix128)) -> M2 {
+/// (`r = 0` included) is returned untouched. `None`: a yielding `F` whose `det S`
+/// (`a d − b²`) rounds to `≤ 0` (`J → 0`); the step reports the particle inverted.
+fn yield_clamp(f: M2, bounds: (Fix128, Fix128, Fix128)) -> Option<M2> {
     let r = rotation(f);
     let rt = [[r[0][0], r[1][0]], [r[0][1], r[1][1]]];
     let s = mul(rt, f);
+    let b = (s[0][1] + s[1][0]) / Fix128::from_int(2);
+    match clamp_symmetric(s[0][0], b, s[1][1], bounds)? {
+        Some(sp) => Some(mul(r, sp)),
+        None => Some(f),
+    }
+}
+
+/// The clamp on the symmetric `S = [[a, b], [b, d]]`: `Some(None)` = not yielding (left as
+/// it is), `Some(Some(S'))` = pulled to the yield, `None` = yielding with `a d − b² ≤ 0`.
+fn clamp_symmetric(
+    a: Fix128,
+    b: Fix128,
+    d: Fix128,
+    (ek, eh, emh): (Fix128, Fix128, Fix128),
+) -> Option<Option<M2>> {
     let two = Fix128::from_int(2);
-    let (a, d) = (s[0][0], s[1][1]);
-    let b = (s[0][1] + s[1][0]) / two;
     let ad = a - d;
     let rr = (ad * ad + Fix128::from_int(4) * b * b).sqrt();
     if rr == Fix128::ZERO {
-        return f;
+        return Some(None);
     }
     let m = (a + d) / two;
     let (s1, s2) = (m + rr / two, m - rr / two);
     if s1 <= s2 * ek {
-        return f;
+        return Some(None);
     }
-    let sj = (a * d - b * b).sqrt();
+    let j = a * d - b * b;
+    if j <= Fix128::ZERO {
+        return None;
+    }
+    let sj = j.sqrt();
     let (n1, n2) = (sj * eh, sj * emh);
     let c0 = (n1 + n2) / two;
     let c1 = (n1 - n2) / rr;
-    let sp = [[c0 + c1 * (a - m), c1 * b], [c1 * b, c0 + c1 * (d - m)]];
-    mul(r, sp)
+    Some(Some([
+        [c0 + c1 * (a - m), c1 * b],
+        [c1 * b, c0 + c1 * (d - m)],
+    ]))
 }
 
 /// The Kirchhoff stress `τ = P Fᵀ` of `model` (`J F⁻ᵀ` is the cofactor matrix of `F`).
@@ -923,7 +985,7 @@ impl Mpm2d {
                 let s = det(f).sqrt();
                 f = [[s, Fix128::ZERO], [Fix128::ZERO, s]];
             } else if let Some(bounds) = self.yield_bounds {
-                f = yield_clamp(f, bounds);
+                f = yield_clamp(f, bounds).ok_or(Mpm2dError::Inverted { particle: k })?;
             }
             next.push(MpmParticle2 {
                 x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
@@ -1197,30 +1259,21 @@ impl Mpm2d {
             dt: fix(5),
             ground: has_ground.then_some(ground),
         };
-        let material = Mpm2dMaterial {
-            youngs: fix(7),
-            poisson: fix(8),
-            density: fix(9),
-            model,
-            plastic: if has_plastic {
-                Some(VonMises {
-                    yield_stress: numbers[numbers.len() - 1],
-                })
-            } else {
-                None
-            },
-            maxwell: if has_maxwell {
-                Some(Maxwell {
-                    fraction: fix(10),
-                    relaxation_time: fix(11),
-                })
-            } else {
-                if fix(10) != Fix128::ZERO || fix(11) != Fix128::ZERO {
-                    return None;
-                }
-                None
-            },
+        let maxwell = if has_maxwell {
+            Some(Maxwell {
+                fraction: fix(10),
+                relaxation_time: fix(11),
+            })
+        } else {
+            if fix(10) != Fix128::ZERO || fix(11) != Fix128::ZERO {
+                return None;
+            }
+            None
         };
+        let plastic = has_plastic.then(|| VonMises::new(numbers[numbers.len() - 1]));
+        let material = Mpm2dMaterial::new(fix(7), fix(8), fix(9), model)
+            .with_maxwell(maxwell)
+            .with_plastic(plastic);
         let mut world = Self::new(config, material).ok()?;
         for i in 0..count {
             let k = NUMS + PER * i;
@@ -1332,7 +1385,7 @@ mod yield_clamp_tests {
         for (name, f) in cases {
             let (s1, s2) = sv(f);
             assert!(s1 / s2 > k.exp(), "{name}: the case must yield");
-            let g = yield_clamp(f, bounds(k));
+            let g = yield_clamp(f, bounds(k)).expect("a positive det S");
             let (t1, t2) = sv(g);
             assert!(
                 ((t1 / t2) / k.exp() - 1.0).abs() <= TOL,
@@ -1385,7 +1438,7 @@ mod yield_clamp_tests {
             ("r = 0 rotated", rot(0.4, m(0.8, 0.0, 0.0, 0.8))),
             ("identity", m(1.0, 0.0, 0.0, 1.0)),
         ] {
-            assert_eq!(yield_clamp(f, bounds(k)), f, "{name}");
+            assert_eq!(yield_clamp(f, bounds(k)), Some(f), "{name}");
         }
     }
 
@@ -1399,7 +1452,7 @@ mod yield_clamp_tests {
         for n in 0..400 {
             let e = n as f64 * 0.0001;
             let f = m(1.0 + e, 0.0, 0.0, 1.0);
-            let g = yield_clamp(f, bounds(k));
+            let g = yield_clamp(f, bounds(k)).expect("a positive det S");
             let (t1, t2) = sv(g);
             let diff = 2.0 * mu * (t1 / t2).ln();
             if (1.0 + e).ln() <= k * (1.0 - 1e-9) {
@@ -1418,5 +1471,54 @@ mod yield_clamp_tests {
             capped > 100,
             "the sweep must cross the yield ({capped} capped)"
         );
+    }
+
+    /// The fluid's Kirchhoff stress is `K (J − 1) J I`, `K = λ + μ`, at large area changes
+    /// (oracle: the closed form; the co-rotated stress of `√J I`,
+    /// `2μ (√J − 1) √J + λ (J − 1) J`, differs from it at second order in `J − 1`).
+    #[test]
+    fn the_fluid_stress_is_the_bulk_pressure_at_large_area_changes() {
+        let (mu, lambda) = (fx(7.0e3), fx(2.0e4));
+        for j in [0.5f64, 1.5] {
+            let s = j.sqrt();
+            let f = [[fx(s), Fix128::ZERO], [Fix128::ZERO, fx(s)]];
+            let jf = det(f).to_f64();
+            let want = (7.0e3 + 2.0e4) * (jf - 1.0) * jf;
+            let tau = kirchhoff(Mpm2dModel::Fluid, f, mu, lambda);
+            for (i, row) in tau.iter().enumerate() {
+                for (k, v) in row.iter().enumerate() {
+                    let w = if i == k { want } else { 0.0 };
+                    assert!(
+                        (v.to_f64() - w).abs() <= 1e-9 * want.abs(),
+                        "J {j}: τ[{i}][{k}] {} vs {w}",
+                        v.to_f64()
+                    );
+                }
+            }
+            let corot = kirchhoff(Mpm2dModel::FixedCorotated, f, mu, lambda)[0][0].to_f64();
+            assert!(
+                (corot - want).abs() > 1e2,
+                "J {j}: the co-rotated stress {corot} is not told from {want}"
+            );
+        }
+    }
+
+    /// A yielding `S` whose `a d − b²` is not positive (`J → 0` rounded through) is refused,
+    /// not pulled to a zero `F` (the step reports the particle inverted).
+    #[test]
+    fn a_yielding_s_without_a_positive_determinant_is_refused() {
+        let k = 0.1;
+        let one = Fix128::ONE;
+        let tiny = Fix128::from_raw(0, 1);
+        // a d − b² = 1 − (1 + 2⁻⁶⁴)² < 0 and 0 (exactly), both yielding (σ2 ≤ 0)
+        for b in [one + tiny, one] {
+            assert_eq!(clamp_symmetric(one, b, one, bounds(k)), None);
+        }
+        // a positive determinant just above: pulled, not refused
+        let b = fx(0.999);
+        assert!(matches!(
+            clamp_symmetric(one, b, one, bounds(k)),
+            Some(Some(_))
+        ));
     }
 }

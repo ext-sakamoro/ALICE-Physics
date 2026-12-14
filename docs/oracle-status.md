@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6807 |
+| 🟢 Not ignored (run by CI) | 6808 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6935** |
+| **Total** | **6936** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6807)
+## 🟢 Not ignored (6808)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -535,6 +535,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_math_util_wiring.rs` | 8 |
 | `analytic_metric_broadphase.rs` | 8 |
 | `analytic_mpm2d_implicit.rs` | 8 |
+| `analytic_mpm2d_plastic.rs` | 8 |
 | `analytic_mpm2d_walls.rs` | 8 |
 | `analytic_netcode_prediction.rs` | 8 |
 | `analytic_pressure_distributed.rs` | 8 |
@@ -569,7 +570,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_hyperelastic_degenerate.rs` | 7 |
 | `analytic_joint_reaction_per_type.rs` | 7 |
 | `analytic_joint_settle.rs` | 7 |
-| `analytic_mpm2d_plastic.rs` | 7 |
 | `analytic_multigrid.rs` | 7 |
 | `analytic_non_newtonian_wiring.rs` | 7 |
 | `analytic_overflow_flag_predicate.rs` | 7 |

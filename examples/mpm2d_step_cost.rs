@@ -52,14 +52,7 @@ fn measure_the_cost_per_frame_of_a_letter_sized_block(full: bool) {
                     dt: fx(dt),
                     ground: Some(fx(0.1)),
                 },
-                Mpm2dMaterial {
-                    youngs: fx(e),
-                    poisson: fx(NU),
-                    density: fx(rho),
-                    model: Mpm2dModel::NeoHookean,
-                    maxwell: None,
-                    plastic: None,
-                },
+                Mpm2dMaterial::new(fx(e), fx(NU), fx(rho), Mpm2dModel::NeoHookean),
             )
             .expect("valid");
             let n = (side / cell).round() as usize * 2;
@@ -144,14 +137,7 @@ fn measure_the_cost_per_frame_of_one_letter() {
                 dt: fx(FRAME / per_frame as f64),
                 ground: (!backed).then(|| fx(0.1)),
             },
-            Mpm2dMaterial {
-                youngs: fx(e),
-                poisson: fx(NU),
-                density: fx(rho),
-                model: Mpm2dModel::NeoHookean,
-                maxwell: None,
-                plastic: None,
-            },
+            Mpm2dMaterial::new(fx(e), fx(NU), fx(rho), Mpm2dModel::NeoHookean),
         )
         .expect("valid");
         let (x0, y0) = (0.2, 0.1);
@@ -253,14 +239,7 @@ fn measure_the_implicit_step_on_the_live_letter() {
                 dt: fx(FRAME / steps as f64),
                 ground: None,
             },
-            Mpm2dMaterial {
-                youngs: fx(e),
-                poisson: fx(NU),
-                density: fx(rho),
-                model: Mpm2dModel::NeoHookean,
-                maxwell: None,
-                plastic: None,
-            },
+            Mpm2dMaterial::new(fx(e), fx(NU), fx(rho), Mpm2dModel::NeoHookean),
         )
         .expect("valid");
         let inside = |x: f64, y: f64| {

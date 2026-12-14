@@ -33,14 +33,7 @@ fn config(dt: f64) -> Mpm2dConfig {
 }
 
 fn material() -> Mpm2dMaterial {
-    Mpm2dMaterial {
-        youngs: fx(2.0e4),
-        poisson: fx(0.3),
-        density: fx(1000.0),
-        model: Mpm2dModel::NeoHookean,
-        maxwell: None,
-        plastic: None,
-    }
+    Mpm2dMaterial::new(fx(2.0e4), fx(0.3), fx(1000.0), Mpm2dModel::NeoHookean)
 }
 
 fn lowest(w: &Mpm2d) -> f64 {
