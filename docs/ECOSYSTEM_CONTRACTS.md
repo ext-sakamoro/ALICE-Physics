@@ -117,7 +117,9 @@ pub trait SdfField: Send + Sync {
   grid of cells, each reading its own piece). `step_limit` is the distance along
   the unit direction `(dx, dy, dz)` from `(x, y, z)` to just past the next wall;
   `wall_clearance` is the least distance from any wall to the zero set; `walled`
-  is `wall_clearance().is_finite()`. The defaults (`f32::INFINITY`,
+  is `wall_clearance() != f32::INFINITY` (6.0.0: a clearance that is not a
+  number or `-inf` is a field with walls and no clearance, refused; before
+  6.0.0 it read as no walls). The defaults (`f32::INFINITY`,
   `f32::INFINITY`, `false`) describe a field without walls, so an existing
   implementation keeps its behaviour. A walled field limits each march step to
   `step_limit`. The entries that trust one reading within a radius (contacts,
