@@ -721,13 +721,15 @@ fn swing_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (215ffd48… → 789ef89a…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (789ef89a… → 0aa6b0ab…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SWING_XPBD: &str = "0aa6b0abe383228dd1060c0ea097e8e46d746b54c1c0285f3d33fb24ba0c6d8a";
+// re-pinned under PHYSICS_SEMANTICS_ID 8e1e7577… (the mpm2d walls pin added): the identifier in the header moved, nothing else
+const SWING_XPBD: &str = "fe35620ad938f1eb005ed1c170508e896fb808d75b4cedad2cd0b07643924c43";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (6262a066… → d1b6188c…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (d1b6188c… → 8ff3d796…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SWING_TGS: &str = "8ff3d796e20320a7eeca46969a208314e78108e7bad53d90652ceb159ea26322";
+// re-pinned under PHYSICS_SEMANTICS_ID 8e1e7577… (the mpm2d walls pin added): the identifier in the header moved, nothing else
+const SWING_TGS: &str = "f379b7d5ca4ea8d78300d828522ccfee591ac2bb0d4fdc3712c7ef47eb055fb2";
 
 /// golden (determinism): the world snapshot and the payload of the swing scene
 /// after 256 frames, for each backend, printed so the log shows the bits.

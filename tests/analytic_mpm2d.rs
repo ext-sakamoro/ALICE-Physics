@@ -25,7 +25,9 @@
 )]
 
 use alice_physics_core::math::Fix128;
-use alice_physics_core::mpm2d::{Maxwell, Mpm2d, Mpm2dConfig, Mpm2dMaterial, Mpm2dModel};
+use alice_physics_core::mpm2d::{
+    Maxwell, Mpm2d, Mpm2dConfig, Mpm2dError, Mpm2dMaterial, Mpm2dModel,
+};
 
 fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
@@ -265,7 +267,7 @@ fn the_energy_of_the_column_never_grows() {
     }
 }
 
-/// `Mpm2d::restore` refuses a blob it cannot read with `None`, never a panic: every truncation
+/// `Mpm2d::restore` refuses a blob it cannot read with an error, never a panic: every truncation
 /// (each length from 0 to one byte short), a blob one byte or one 16-byte number too long, and a
 /// blob with a byte cut from the middle (an odd length); a whole snapshot still restores to a
 /// world whose snapshot and state digest are bit-equal, and that world steps on identically.
@@ -278,20 +280,20 @@ fn restore_refuses_a_wrong_length_and_round_trips_bit_equal() {
     let blob = w.snapshot();
     for len in 0..blob.len() {
         assert!(
-            Mpm2d::restore(&blob[..len]).is_none(),
+            Mpm2d::restore(&blob[..len]).is_err(),
             "truncated to {len} of {}",
             blob.len()
         );
     }
     let mut longer = blob.clone();
     longer.push(0);
-    assert!(Mpm2d::restore(&longer).is_none(), "one byte too long");
+    assert!(Mpm2d::restore(&longer).is_err(), "one byte too long");
     let mut longer = blob.clone();
     longer.extend_from_slice(&[0u8; 16]);
-    assert!(Mpm2d::restore(&longer).is_none(), "one number too long");
+    assert!(Mpm2d::restore(&longer).is_err(), "one number too long");
     let mut cut = blob.clone();
     cut.remove(blob.len() / 2);
-    assert!(Mpm2d::restore(&cut).is_none(), "a byte cut from the middle");
+    assert!(Mpm2d::restore(&cut).is_err(), "a byte cut from the middle");
 
     let mut r = Mpm2d::restore(&blob).expect("a whole snapshot restores");
     assert_eq!(r.snapshot(), blob);
@@ -515,18 +517,26 @@ fn a_restored_snapshot_replays_bit_for_bit() {
         assert_eq!(a, b);
         let mut bad = blob.clone();
         bad[0] ^= 1;
-        assert!(Mpm2d::restore(&bad).is_none(), "magic");
+        assert!(Mpm2d::restore(&bad).is_err(), "magic");
         let mut bad = blob.clone();
         bad[4] ^= 1;
-        assert!(Mpm2d::restore(&bad).is_none(), "version");
-        assert!(Mpm2d::restore(&blob[..blob.len() - 1]).is_none(), "short");
+        let found = u16::from_le_bytes([bad[4], bad[5]]);
+        assert_eq!(
+            Mpm2d::restore(&bad),
+            Err(Mpm2dError::SnapshotVersion {
+                found,
+                readable: &Mpm2d::SNAPSHOT_READABLE
+            }),
+            "version"
+        );
+        assert!(Mpm2d::restore(&blob[..blob.len() - 1]).is_err(), "short");
         let mut long = blob.clone();
         long.push(0);
-        assert!(Mpm2d::restore(&long).is_none(), "long");
+        assert!(Mpm2d::restore(&long).is_err(), "long");
         let mut bad = blob.clone();
         let at = blob.len() - 10;
         bad[at] = 7;
-        assert!(Mpm2d::restore(&bad).is_none(), "model tag");
+        assert!(Mpm2d::restore(&bad).is_err(), "model tag");
     }
 }
 

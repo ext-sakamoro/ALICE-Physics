@@ -7,7 +7,7 @@ string is what tells them apart:
 | reason prefix                                     | meaning                        | expected |
 |---------------------------------------------------|--------------------------------|----------|
 | `runtime:` / `runtime only:`                      | passes, but too slow for CI    | **pass** |
-| `src gap:` / `src bug:` / `the red is correct`    | does not pass yet (a target)   | **fail** |
+| `src gap:` / `src bug:` / `the red is correct` / `known defect` | does not pass yet (a target) | **fail** |
 | `manual:`                                         | passes, but longer than the job | listed, not run |
 | anything else                                     | not yet triaged                | reported |
 
@@ -32,6 +32,11 @@ in a file, so it cannot drift on its own; what can drift is this parser's view o
 the source, which is why a test that runs without a table entry (or an entry with
 no run) is reported rather than ignored.
 
+A test target with `required-features` (read from `cargo metadata`, e.g. the
+`mpm2d` targets) is built on an axis of its own with exactly those features; a
+target that holds ignored tests and is built by no axis fails the run (before this,
+no lane built a feature-gated target, so its ignored tests ran nowhere).
+
 The feature sets come from `scripts/preflight.sh` (`NATIVE`) instead of being
 written out here: regenerating anything with a feature set that is one feature
 away from preflight's has cost this repository a 126-line public-API deletion.
@@ -54,7 +59,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 
 RUNTIME_PREFIXES = ("runtime:", "runtime only:")
-EXPECTED_RED_PREFIXES = ("src gap:", "src bug:", "the red is correct")
+EXPECTED_RED_PREFIXES = ("src gap:", "src bug:", "the red is correct", "known defect")
 MANUAL_PREFIXES = ("manual:",)
 
 # A reason may give one test its own time limit with the words `budget <N> s`
@@ -272,6 +277,39 @@ def native_features() -> str:
     return m.group(1)
 
 
+def required_features() -> dict[str, list[str]]:
+    """Each test target of this package and its `required-features` (from `cargo metadata`)."""
+    proc = _run(["cargo", "metadata", "--no-deps", "--format-version", "1"], stdout=subprocess.PIPE)
+    if proc.returncode != 0:
+        raise SystemExit(f"cargo metadata exited {proc.returncode}")
+    manifest = str((REPO / "Cargo.toml").resolve())
+    out: dict[str, list[str]] = {}
+    for pkg in json.loads(proc.stdout).get("packages", []):
+        if str(Path(pkg.get("manifest_path", "")).resolve()) != manifest:
+            continue
+        for t in pkg.get("targets", []):
+            if "test" in t.get("kind", []):
+                out[t["name"]] = list(t.get("required-features", []))
+    if not out:
+        raise SystemExit("cargo metadata listed no test target of this package; refusing to guess")
+    return out
+
+
+def feature_axes(binaries: list[str], features: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+    """One axis per distinct `required-features` set among `binaries` that have one: the
+    targets built with exactly those features."""
+    groups: dict[tuple[str, ...], list[str]] = {}
+    for b in sorted(set(binaries)):
+        f = tuple(sorted(features.get(b, [])))
+        if f:
+            groups.setdefault(f, []).append(b)
+    return [
+        (f"--features {','.join(f)} ({', '.join(ts)})",
+         ["--features", ",".join(f), *[a for t in ts for a in ("--test", t)]])
+        for f, ts in groups.items()
+    ]
+
+
 def build_binaries(extra: list[str]) -> list[tuple[str, str]]:
     """`cargo test --no-run` and return the (target name, executable) pairs."""
     cmd = ["cargo", "test", "--release", "--no-run", "--message-format=json", *extra]
@@ -472,10 +510,14 @@ def main() -> int:
             print(f"note: {n}")
         return 0
 
-    axes = [("default features", []), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()])]
+    features = required_features()
+    gated = feature_axes([e["binary"] for e in entries], features)
+    axes = [("default features", []), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()]), *gated]
     if args.binary:
-        # the test targets alone, built and run on the default axis (the lib axis has none of them)
-        axes = [("default features", [a for t in args.binary for a in ("--test", t)])]
+        # the test targets alone, those without required features on the default axis (the lib
+        # axis has none of them), the others with their own features
+        plain = [t for t in args.binary if not features.get(t)]
+        axes = ([("default features", [a for t in plain for a in ("--test", t)])] if plain else []) + feature_axes(args.binary, features)
 
     # a run that checked nothing is a failure, not a quiet pass
     broken: list[str] = []
@@ -488,12 +530,14 @@ def main() -> int:
     outcomes: dict[tuple[str, str], str] = {}
     logs: dict[str, str] = {}
     listed = 0
+    built: set[str] = set()
     for axis_label, extra in axes:
         print(f"\n===== axis: {axis_label}", flush=True)
         binaries = [(label, exe) for label, exe in build_binaries(extra)
                     if label not in args.skip_binary and (not args.binary or label in args.binary)]
         if not binaries:
             broken.append(f"axis `{axis_label}`: the build produced no test binary")
+        built.update(label for label, _ in binaries)
         for label, exe in binaries:
             skip = [e["name"] for e in entries if e["category"] == CAT_MANUAL and e["binary"] == label]
             budgets = {e["name"]: e["budget"] for e in entries
@@ -505,6 +549,12 @@ def main() -> int:
             for name, verdict in got.items():
                 outcomes[(label, name)] = verdict
                 logs[f"{label}::{name}"] = log
+    for b in sorted({e["binary"] for e in entries} - built):
+        need = features.get(b, [])
+        broken.append(
+            f"target `{b}` holds ignored tests and no axis built it"
+            + (f" (required features: {', '.join(need)})" if need else "")
+        )
     if listed == 0:
         broken.append("no binary listed an ignored test (`--list --ignored` gave 0 names): nothing was run")
 
