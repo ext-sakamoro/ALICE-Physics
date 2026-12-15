@@ -1,8 +1,9 @@
 //! The cube scene of `tests/analytic_fluid_sdf_body.rs` (a 1.6 m tank, s = 0.1 m, h = 2 s, a
 //! 0.4 m cube on the floor or held 2 h above it, fluid to 1.2 m) and the stored states of the
 //! run with the cube 2 h up: frame 124 ([`NEWTON`], read by `tests/analytic_fluid_newton_fixture.rs`)
-//! and frame 840 ([`SETTLED`], read by `tests/analytic_fluid_sdf_body.rs`). The example
-//! `fluid_cube_state` writes either.
+//! and frame 840 ([`SETTLED`], read by `tests/analytic_fluid_sdf_body.rs`, with three more of
+//! runs whose starting lattice is shifted by a tenth of a spacing: [`SETTLED_X`], [`SETTLED_Y`],
+//! [`SETTLED_D`]). The example `fluid_cube_state` writes any of them.
 //!
 //! A stored file is a short text header (lines starting with `#`, then the line `data`) followed
 //! by the particle count as a little-endian `u32` and, per particle, the position then the
@@ -14,7 +15,7 @@
     reason = "each user takes a different part of the shared scene"
 )]
 
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{DampingRate, Fluid, FluidConfig};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 
@@ -172,8 +173,8 @@ pub fn largest(v: Vec3Fix) -> f64 {
 /// The cube's bottom and the fluid's top of the stored scene, in m
 pub const BOTTOM: f64 = 0.4;
 pub const TOP: f64 = BOTTOM + 0.8;
-/// A stored state of the run with the cube 2 h up: the frame it was taken at, its file, and the
-/// test that reads it
+/// A stored state of the run with the cube 2 h up: the frame it was taken at, its file, the test
+/// that reads it, and the shift of the starting lattice
 pub struct Stored {
     /// Frames of 1/60 s stepped from the lattice before the state is stored
     pub frame: usize,
@@ -181,6 +182,16 @@ pub struct Stored {
     pub file: &'static str,
     /// The test that reads it, from the repository root
     pub reader: &'static str,
+    /// Shift of every particle of the starting lattice along x, y and z, in tenths of a spacing
+    pub shift: [i64; 3],
+    /// Whether the run is damped at [`kept_per_frame`] (only the Newton 3 state: see its doc)
+    pub damped: bool,
+}
+
+/// The damping rate that keeps 0.99 of every velocity per 1/60 s frame,
+/// `-60 ln 0.99` 1/s (the per-frame factor the fluid used before its damping was a rate)
+pub fn kept_per_frame() -> DampingRate {
+    DampingRate::new(-Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60)).expect("a loss")
 }
 
 /// Frame 124: one step from it with a grid built once per substep breaks Newton 3
@@ -188,6 +199,8 @@ pub const NEWTON: Stored = Stored {
     frame: 124,
     file: "tests/fixtures/fluid_newton_cube_f124.bin",
     reader: "tests/analytic_fluid_newton_fixture.rs",
+    shift: [0, 0, 0],
+    damped: true,
 };
 
 /// Frame 840: the last 60 frames of the 900-frame run step from it
@@ -195,13 +208,59 @@ pub const SETTLED: Stored = Stored {
     frame: 840,
     file: "tests/fixtures/fluid_cube_f840.bin",
     reader: "tests/analytic_fluid_sdf_body.rs",
+    shift: [0, 0, 0],
+    damped: false,
 };
+
+/// Frame 840 of the run whose starting lattice is shifted by a tenth of a spacing in x
+pub const SETTLED_X: Stored = Stored {
+    frame: 840,
+    file: "tests/fixtures/fluid_cube_f840_x.bin",
+    reader: "tests/analytic_fluid_sdf_body.rs",
+    shift: [1, 0, 0],
+    damped: false,
+};
+
+/// Frame 840 of the run whose starting lattice is shifted by a tenth of a spacing in y
+pub const SETTLED_Y: Stored = Stored {
+    frame: 840,
+    file: "tests/fixtures/fluid_cube_f840_y.bin",
+    reader: "tests/analytic_fluid_sdf_body.rs",
+    shift: [0, 1, 0],
+    damped: false,
+};
+
+/// Frame 840 of the run whose starting lattice is shifted by a tenth of a spacing along the
+/// diagonal (x, y and z)
+pub const SETTLED_D: Stored = Stored {
+    frame: 840,
+    file: "tests/fixtures/fluid_cube_f840_d.bin",
+    reader: "tests/analytic_fluid_sdf_body.rs",
+    shift: [1, 1, 1],
+    damped: false,
+};
+
+/// Every stored state, for the example that writes them
+pub const ALL: [Stored; 5] = [NEWTON, SETTLED, SETTLED_X, SETTLED_Y, SETTLED_D];
 
 impl Stored {
     fn header(&self) -> String {
+        let [a, b, c] = self.shift;
+        let shifted = if self.shift == [0, 0, 0] {
+            String::new()
+        } else {
+            format!("# The starting lattice is shifted by ({a}, {b}, {c}) tenths of a spacing.\n")
+        };
+        let damped = if self.damped {
+            "# Damped at -60 ln 0.99 per second (0.99 of every velocity kept per frame).\n"
+        } else {
+            ""
+        };
         format!(
             "# PBF fluid state: the cube scene of tests/support/fluid_cube_fixture.rs\n\
 # (cube 0.4 m above the floor, fluid to 1.2 m) stepped {} frames of 1/60 s from the lattice.\n\
+{shifted}\
+{damped}\
 # Read by {}; written by\n\
 # cargo run --release --example fluid_cube_state -- {} {}\n\
 # After the line `data`: u32 particle count, then per particle position xyz and velocity xyz,\n\
@@ -211,9 +270,23 @@ data\n",
         )
     }
 
+    /// The scene of the run on its lattice, damped if the run is
+    fn scene(&self) -> Scene {
+        let mut sc = scene(BOTTOM, TOP);
+        if self.damped {
+            sc.fluid.config.damping_rate = kept_per_frame();
+        }
+        sc
+    }
+
     /// The scene stepped [`Stored::frame`] frames from the lattice
     pub fn run(&self) -> Scene {
-        let mut sc = scene(BOTTOM, TOP);
+        let mut sc = self.scene();
+        let tenth = fx(S / 10.0);
+        let [a, b, c] = self.shift.map(|k| tenth * Fix128::from_int(k));
+        for p in &mut sc.fluid.positions {
+            *p = *p + Vec3Fix::new(a, b, c);
+        }
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..self.frame {
             sc.fluid.step(dt).expect("no solid of this fluid has walls");
@@ -252,7 +325,7 @@ data\n",
             Fix128::from_raw(hi, lo)
         };
         let vec = |k: usize| Vec3Fix::new(fix(k), fix(k + 1), fix(k + 2));
-        let mut sc = scene(BOTTOM, TOP);
+        let mut sc = self.scene();
         assert_eq!(n, sc.n, "particle count");
         sc.fluid.positions = (0..n).map(|i| vec(6 * i)).collect();
         sc.fluid.velocities = (0..n).map(|i| vec(6 * i + 3)).collect();

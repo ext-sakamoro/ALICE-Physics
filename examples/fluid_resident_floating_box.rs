@@ -116,7 +116,7 @@ fn main() {
         .body_stable_id(body)
         .expect("a body added to the world has a stable id");
 
-    let mut resident = FluidParticipant::new(fluid, dt).expect("retention 0.99 per frame");
+    let mut resident = FluidParticipant::new(fluid).expect("no damping");
     resident
         .couple(id, box_solid(Vec3Fix::ZERO), lo, hi)
         .expect("coupled");
