@@ -251,7 +251,8 @@ fn hex(b: &[u8]) -> String {
 const GOLDEN_STATE_DIGEST: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (2c9f8bdf… → 922830e5…)
     // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (922830e5… → f0c25464…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-    "f0c25464b3cc772f8841326dc1b643b4e32c2a8e1cb6d8f99914e88d4ef0f15e";
+    // re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (f0c25464… → 9b70002f…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+    "9b70002f91203b4ab1bb2b77571c477fa3203e8a04f3384ec5cf18fb5947e8d0";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
@@ -259,7 +260,8 @@ const GOLDEN_STATE_DIGEST: &str =
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…, the value the JS binding test read from CI for the same scene)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (fd30df55… → 56842f24…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const GOLDEN_LAW_ID: &str = "56842f24ec34f776d26aeb2a3628dd969a10854500231aea39f30088f4f0b6dc";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (56842f24… → 7fa32d69…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const GOLDEN_LAW_ID: &str = "7fa32d698146e82089485458be7e2bf99fb5793d90facd6436dbff37cb2096e6";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -274,7 +276,8 @@ const GOLDEN_LAW_ID: &str = "56842f24ec34f776d26aeb2a3628dd969a10854500231aea39f
 const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (90b86703… → 707a4493…)
     // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (707a4493… → a20549ee…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-    "a20549ee9de69ab2f3f71c6137bd8f3776b17048ea12d0d0211f0b46be8d1b34";
+    // re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (a20549ee… → 66d13085…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+    "66d13085567f6a6d2365a79e315a92041c0dba3cdc4fdbf72f060f30037caea7";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

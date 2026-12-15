@@ -625,7 +625,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "0cbaea9db7102493ca86cf936230540c40f58c9963b125cc6f61125cd800e5f7"
+        "2237937eede4693a148d6df48523784b60ca4a7bcd6ba44f5b4c2dfc836aecd7"
     );
 }
 
@@ -668,13 +668,15 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (7135c605… → 031dfa53…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (031dfa53… → 2b7bc715…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const DRIVE_XPBD: &str = "2b7bc7158208f9ce41be5ac67aacd9e9146ad38762538d0810419dd58fb1f5e1";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (2b7bc715… → dc338049…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const DRIVE_XPBD: &str = "dc3380491c689973a4a8098829f637ff620a72daa5a22f0c1ac59a1644b30357";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (e1693468… → 8f041ef0…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (8f041ef0… → c5392540…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const DRIVE_TGS: &str = "c539254081625f5c2c755e5f467b4ea6f56d50cc77886e741631fb9f5819e269";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (c5392540… → d06cfcb7…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const DRIVE_TGS: &str = "d06cfcb71f18f1097f90bb1c993485adab95f6d842dde57ad13cbafa44df7656";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every

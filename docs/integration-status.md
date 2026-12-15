@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3071 |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3077 |
 | live | reached without examples (crate-internal roots or a binding) | 962 |
-| | **total** | **4064** |
+| | **total** | **4070** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -108,7 +108,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (3071)
+## L1 — example-only (3077)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -171,7 +171,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/filter.rs`: `ALL`, `CollisionFilter::ALL`, `CollisionFilter::new`, `CollisionFilter::with_group`, `DEBRIS`, `DEFAULT`, `ENEMY`, `KINEMATIC`, `PLAYER`, `PROJECTILE`, `SENSOR`, `STATIC`, `TRIGGER`, `VEHICLE`
 - `src/fix128_kernels.rs`: `cbrt_floor`
 - `src/flow_viz.rs`: `FlowArrow`, `FlowVizConfig`, `Streamlines`, `Streamlines::is_empty`, `Streamlines::len`, `Streamlines::line`, `generate_flow_arrows`, `generate_streamlines`
-- `src/fluid.rs`: `Fluid`, `Fluid::add_body_in_frame`, `Fluid::body_angular_impulses`, `Fluid::body_count`, `Fluid::body_forces`, `Fluid::body_impulses`, `Fluid::body_particle_forces`, `Fluid::boundary_force`, `Fluid::boundary_forces`, `Fluid::box_boundary`, `Fluid::check_solids_refusal`, `Fluid::contact_jump`, `Fluid::contact_left_inside`, `Fluid::lattice_cells`, `Fluid::new`, `Fluid::new_block`, `Fluid::pair_angular`, `Fluid::particle_count`, `Fluid::remove_body`, `Fluid::set_body_frame`, `Fluid::step`, `Fluid::step_momentum`, `Fluid::step_with_sdf`, `Fluid::wall_impulse`, `Fluid::with_body_in_frame`, `Fluid::with_boundary`, `Fluid::with_sdf_body`, `FluidBodyRefusal`, `FluidConfig`, `FluidConfig::lattice_mass`, `FluidSdfStepRefusal`, `MovingBodyRefusal`, `PeriodicAxis`, `PeriodicAxis::hi`, `PeriodicAxis::lo`, `PeriodicAxis::new`, `StepMomentum`, `StepMomentum::ZERO`, `poly6_kernel`, `spiky_grad_kernel`
+- `src/fluid.rs`: `DampingRate`, `DampingRate::NONE`, `DampingRate::kept_over`, `DampingRate::new`, `DampingRate::per_second`, `Fluid`, `Fluid::add_body_in_frame`, `Fluid::body_angular_impulses`, `Fluid::body_count`, `Fluid::body_forces`, `Fluid::body_impulses`, `Fluid::body_particle_forces`, `Fluid::boundary_force`, `Fluid::boundary_forces`, `Fluid::box_boundary`, `Fluid::check_solids_refusal`, `Fluid::contact_jump`, `Fluid::contact_left_inside`, `Fluid::lattice_cells`, `Fluid::new`, `Fluid::new_block`, `Fluid::pair_angular`, `Fluid::particle_count`, `Fluid::remove_body`, `Fluid::set_body_frame`, `Fluid::step`, `Fluid::step_momentum`, `Fluid::step_with_sdf`, `Fluid::wall_impulse`, `Fluid::with_body_in_frame`, `Fluid::with_boundary`, `Fluid::with_sdf_body`, `FluidBodyRefusal`, `FluidConfig`, `FluidConfig::lattice_mass`, `FluidSdfStepRefusal`, `MovingBodyRefusal`, `NegativeDampingRate`, `PeriodicAxis`, `PeriodicAxis::hi`, `PeriodicAxis::lo`, `PeriodicAxis::new`, `StepMomentum`, `StepMomentum::ZERO`, `poly6_kernel`, `spiky_grad_kernel`
 - `src/fluid_boundary_map.rs`: `BodyFrame`, `BodyFrame::AT_ORIGIN`, `BodyFrame::point_velocity`, `BodyFrame::to_body`, `BodyFrame::to_world`, `BoundaryMap`, `BoundaryMap::from_sdf`, `BoundaryMap::node_count`, `BoundaryMap::sample`, `FluidBody`, `FluidBody::frame`, `FluidBody::in_frame`, `FluidBody::map`, `FluidBody::new`, `FluidBody::normal_world`, `FluidBody::normal_world_read`, `FluidBody::sample_world`, `FluidBody::sdf`, `FluidBody::set_frame`, `GRAM_MIN`, `sdf_distance`, `split_two`
 - `src/fluid_netcode.rs`: `FluidDelta`, `FluidDelta::apply`, `FluidDelta::changed_count`, `FluidDelta::compression_ratio`, `FluidDelta::compute`, `FluidSnapshot`, `FluidSnapshot::capture`, `FluidSnapshot::restore`, `FluidSnapshot::size_bytes`, `FluidSnapshot::verify`
 - `src/fluid_participant.rs`: `FLUID_OBS_CONTACT_JUMP`, `FLUID_OBS_DAMPING`, `FLUID_OBS_MOMENTUM_CHANGE`, `FLUID_OBS_PAIR_ANGULAR`, `FLUID_OBS_PARTICLES`, `FLUID_OBS_TO_BODIES`, `FLUID_OBS_VORTICITY`, `FLUID_PARTICIPANT_KIND`, `FluidLedger`, `FluidLedger::ZERO`, `FluidParticipant`, `FluidParticipant::couple`, `FluidParticipant::coupled`, `FluidParticipant::decouple`, `FluidParticipant::new`, `FluidParticipantError`

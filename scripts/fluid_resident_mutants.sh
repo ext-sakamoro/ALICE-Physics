@@ -7,7 +7,9 @@
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED|KILLED_BY_OTHER_PANIC>|<probe line>
 #
-# and exits 0 only when every mutation is KILLED. Run from the repository root on a clean
+# and exits 0 only when every mutation is KILLED, except the rows run by `survives`, which
+# must read SURVIVED (a named finding: a KILLED there means the finding changed, so the row
+# must be read again). Run from the repository root on a clean
 # tree (the probe restores each file from its own copy):
 #
 #   bash scripts/fluid_resident_mutants.sh
@@ -15,7 +17,7 @@
 # Author: Moroya Sakamoto
 set -u
 cd "$(dirname "$0")/.." || exit 9
-if [ -n "$(git status --porcelain -- src/fluid.rs src/fluid_participant.rs src/world_participant.rs tests/analytic_fluid_resident.rs)" ]; then
+if [ -n "$(git status --porcelain -- src/fluid.rs src/fluid_participant.rs src/world_participant.rs tests/analytic_fluid_resident.rs tests/analytic_fluid_damping_rate.rs tests/analytic_fluid_pbf_density.rs tests/analytic_fluid_sdf_body.rs)" ]; then
     echo "refusing: a file this script mutates or runs has uncommitted changes" >&2
     exit 9
 fi
@@ -31,15 +33,22 @@ probe() { # name file test from to [the oracle's own panic text, which the kill 
     local expect=()
     [ -n "${6:-}" ] && expect=(--expect "$6")
     python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base ${expect[@]+"${expect[@]}"} \
-        -- --locked --profile ci-test --test analytic_fluid_resident "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
+        -- --locked --profile ci-test --test "${BIN:-analytic_fluid_resident}" "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
     local rc=$?
-    echo "MUT|$1|analytic_fluid_resident::$3|exit=$rc|$(verdict "$rc")|$(cat "/tmp/mut-$1.log")"
+    echo "MUT|$1|${BIN:-analytic_fluid_resident}::$3|exit=$rc|$(verdict "$rc")|$(cat "/tmp/mut-$1.log")"
     [ "$rc" = 0 ] || fail=1
+}
+survives() { # name file test from to: a known survivor, kept with its measured reason
+    python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base \
+        -- --locked --profile ci-test --test "${BIN:-analytic_fluid_resident}" "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
+    local rc=$?
+    local v; v=$(verdict "$rc"); [ "$rc" = 2 ] && v=SURVIVED_AS_RECORDED
+    echo "MUT|$1|${BIN:-analytic_fluid_resident}::$3|exit=$rc|$v|$(cat "/tmp/mut-$1.log")"
+    [ "$rc" = 2 ] || fail=1
 }
 R=src/fluid_participant.rs
 F=src/fluid.rs
 PARITY=a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit
-DAMP=the_frame_damping_does_not_depend_on_the_world_substep_count
 LEDGER=the_momentum_ledger_closes_over_a_dropped_body_without_damping
 TERMS=the_momentum_ledger_carries_damping_and_vorticity
 RENUMBER=a_coupled_body_keeps_its_coupling_when_another_body_is_removed
@@ -56,16 +65,71 @@ probe F3_impulse_last_substep "$F" "$LEDGER" \
 # the walls' impulse keeps only the last wall particle
 probe F4_wall_impulse_last "$F" "$LEDGER" '            self.wall_impulse = self.wall_impulse + *f * dt;' \
     '            self.wall_impulse = *f * dt;'
-# (g) the retention per frame applied once per world substep
-probe G1_damping_per_world_substep "$R" "$DAMP" '            let factor = if h == self.frame {' \
-    '            let factor = if true {'
-# the frame damping not applied
-probe G2_damping_dropped "$R" "$PARITY" '                *v = *v * factor;' '                let _ = factor;'
+# (g) the damping: each against the closed form through the resident
+B=analytic_fluid_damping_rate
+CLOSED=the_resident_damps_as_the_closed_form
+DIRECT=the_velocity_decays_as_the_closed_form_at_any_step_rate
+# the rate read as a loss per step call (what it was before it was a rate)
+probe G1_damping_per_call "$F" "$CLOSED" '        (-(self.0 * dt)).exp()' \
+    '        (-(self.0 * Fix128::from_ratio(1, 60))).exp()'
+BIN=$B probe G1b_damping_per_call_direct "$F" "$DIRECT" '        (-(self.0 * dt)).exp()' \
+    '        (-(self.0 * Fix128::from_ratio(1, 60))).exp()'
+# not applied
+probe G2_damping_dropped "$F" "$CLOSED" '            *v = *v * d;' \
+    '            let _ = d;'
+# the sign of the exponent
+probe G3_sign_flipped "$F" "$CLOSED" '        (-(self.0 * dt)).exp()' \
+    '        (self.0 * dt).exp()'
+# the width left out
+probe G4_dt_left_out "$F" "$CLOSED" '        (-(self.0 * dt)).exp()' \
+    '        { let _ = dt; (-self.0).exp() }'
+# applied a second time by the resident
+probe G5_damped_twice "$R" "$CLOSED" '        let after = sum_velocities(&self.fluid);' \
+    '        let again = self.fluid.config.damping_rate.kept_over(h);
+        for v in &mut self.fluid.velocities {
+            *v = *v * again;
+        }
+        let after = sum_velocities(&self.fluid);'
+# the first order of the exponential
+probe G6_first_order "$F" "$CLOSED" '        (-(self.0 * dt)).exp()' \
+    '        Fix128::ONE - self.0 * dt'
+# the stage sum of the damping dropped
+BIN=$B probe G7_stage_dropped "$F" the_damping_stage_is_the_change_of_the_velocities '        self.add_stage(before, |m| &mut m.damping);' \
+    '        let _ = before;'
+# a default that damps
+BIN=$B probe G8_default_damps "$F" the_default_config_does_not_damp '            damping_rate: DampingRate::NONE,
+            viscosity: Fix128::from_ratio(3, 10),' \
+    '            damping_rate: DampingRate(Fix128::ONE),
+            viscosity: Fix128::from_ratio(3, 10),'
+# a negative rate built
+BIN=$B probe G9_negative_rate "$F" a_negative_rate_is_refused '        if per_second < Fix128::ZERO {' \
+    '        if per_second < -Fix128::ONE {'
+# the state version left at 2
+probe G10_state_version "$R" an_older_state_version_is_refused 'const STATE_VERSION: u32 = 3;' \
+    'const STATE_VERSION: u32 = 2;'
+# the rate missing from the digest
+probe G11_rate_not_in_digest "$R" a_state_of_another_damping_rate_is_refused '            c.damping_rate.per_second(),' \
+    ''
+# every velocity 5 % too large after each substep's constraint. Known survivor: the column's
+# energy gained after 5 s is -0.0130 J under this mutation against -0.0232 J unmutated, both
+# under the derived bound of 1.52 J (M g H e / 2); the scheme's dissipation outweighs the gain
+# and has no derived lower bound (fluid MODEL, known gap: dissipation floor)
+BIN=analytic_fluid_pbf_density survives E1_velocity_scaled_up "$F" \
+    an_undamped_column_gains_no_energy_over_ten_seconds \
+    '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;' \
+    '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt * Fix128::from_ratio(21, 20);'
+# one starting lattice read 10 % low (the x shift): the mean over the four placements moves by
+# 2.5 %, past the 1.9 % its measured mean (0.969) keeps from the 5 % line
+BIN=analytic_fluid_sdf_body probe E2_one_placement_biased tests/analytic_fluid_sdf_body.rs \
+    the_mean_over_four_starting_lattices_feels_archimedes \
+    '        ratio: fy / closed,' \
+    '        ratio: fy / closed * if p.stored.shift == [1, 0, 0] { 0.9 } else { 1.0 },' \
+    "mean over the placements"
 # (h) vorticity confinement left out of the ledger
 probe H1_vorticity_not_a_term "$R" "$TERMS" '            vorticity: stages.vorticity * m,' \
     '            vorticity: Vec3Fix::ZERO,'
 # the damping term left out of the ledger
-probe H2_damping_not_a_term "$R" "$TERMS" '            damping: (after - stepped) * m,' \
+probe H2_damping_not_a_term "$R" "$TERMS" '            damping: stages.damping * m,' \
     '            damping: Vec3Fix::ZERO,'
 # the coupled body found by its id read as an index (true only until a body is removed)
 probe I1_id_as_index "$R" "$RENUMBER" '                ctx.body_index_of(id)' \

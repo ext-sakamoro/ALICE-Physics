@@ -475,7 +475,7 @@ fn fluid_config_default_block_falls_as_a_whole_without_explosion() {
     // of mass falls like a single particle of the same integrator.
     let want = damped_fall_per_frame(
         config.gravity.y.to_f64(),
-        config.damping.to_f64(),
+        (-config.damping_rate.per_second().to_f64() * DT60).exp(),
         config.substeps,
         frames,
     );
