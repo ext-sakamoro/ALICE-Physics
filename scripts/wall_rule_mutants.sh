@@ -14,10 +14,11 @@
 # - W5 Coulomb's cut charged on the whole normal speed `μ |v·n|` instead of the part removed: a
 #   body sliding and closing on a wall whose surface is just below a node row gets more
 #   tangential impulse than `μ` times the normal one;
-# - W6 the CFL refusal dropped: a node faster than the shell per step is stepped.
+# - W6 the CFL refusal dropped: a node faster than the shell per step is stepped;
+# - W7 the step reports the first node's speed instead of the largest.
 # Each probe goes through scripts/mutant_probe.py (exact test name, base run first) and prints
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|...>
-# and the script exits 0 only when every probe is KILLED and 7 lines were printed.
+# and the script exits 0 only when every probe is KILLED and 8 lines were printed.
 #
 #   bash scripts/wall_rule_mutants.sh
 #
@@ -67,8 +68,12 @@ probe W6_no_cfl_refusal a_node_faster_than_the_shell_per_step_is_refused_and_cha
     '                    return Err(Mpm2dError::CflExceeded { node: idx });' \
     '                    let _ = idx;'
 
-if [ "$count" != 7 ]; then
-    echo "MUT-COUNT|$count of 7"
+probe W7_keep_first_node the_step_reports_its_fastest_node_and_the_reach \
+    '                if speed_sq > fastest_sq {' \
+    '                if fastest_sq == Fix128::ZERO {'
+
+if [ "$count" != 8 ]; then
+    echo "MUT-COUNT|$count of 8"
     fail=1
 fi
 exit "$fail"
