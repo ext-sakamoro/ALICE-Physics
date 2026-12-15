@@ -13,12 +13,15 @@
 #   F4  the resident's read-time refusal not reported.
 #   F5  FluidParticipant::couple reports a wall refusal as a pose refusal.
 #   F6  Fluid::add_body_in_frame reports a wall refusal as a pose refusal.
+#   F7  BoundaryMap::from_sdf accepts walls with a positive clearance (the
+#       rule the docs of with_sdf_body once stated): only the add test at
+#       clearance 0.25 sees it.
 #
 # Prints one line per probe:
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 6 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 7 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/fluid_solid_mutants.sh
@@ -65,8 +68,12 @@ probe F6_add_reports_pose src/fluid.rs a_moving_solid_without_clearance_is_refus
     $'        .map_err(MovingBodyRefusal::Walled)?;' \
     $'        .map_err(|_| MovingBodyRefusal::ColliderPose)?;'
 
-if [ "$count" != 6 ]; then
-    echo "MUT-COUNT|$count of 6"
+probe F7_map_accepts_positive_clearance src/fluid_boundary_map.rs a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance \
+    $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
+    $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|r| !matches!(r, crate::sdf_collider::WalledFieldRefusal::Walled { clearance } if *clearance > 0.0)) {'
+
+if [ "$count" != 7 ]; then
+    echo "MUT-COUNT|$count of 7"
     fail=1
 fi
 exit "$fail"
