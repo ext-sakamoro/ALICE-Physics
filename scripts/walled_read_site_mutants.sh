@@ -84,17 +84,17 @@ probe R06_rope_start src/rope.rs a_rope_step_checks_its_colliders_before_it_move
     $'        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {\n            return Err(refusal);\n        }\n        let substep_dt' \
     $'        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {\n            return Err(refusal);\n        }\n        let substep_dt'
 probe R07_rope_distance src/rope.rs a_rope_distance_read_is_checked_when_it_is_made \
-    $'            for (k, sdf) in sdf_colliders.iter().enumerate() {\n                if !readable(sdf, k, refused, first) {' \
-    $'            for (k, sdf) in sdf_colliders.iter().enumerate() {\n                if refused[k] {'
+    $'            for (k, sdf) in sdf_colliders.iter().enumerate() {\n                if !reads.readable(sdf, k, 0.0) {' \
+    $'            for (k, sdf) in sdf_colliders.iter().enumerate() {\n                if false {'
 probe R08_rope_normal src/rope.rs a_rope_normal_read_is_checked_when_it_is_made \
-    $'                if dist < 0.0 {\n                    if !readable(sdf, k, refused, first) {' \
-    $'                if dist < 0.0 {\n                    if refused[k] {'
+    $'                if dist < 0.0 {\n                    if !reads.readable(sdf, k, 0.0) {' \
+    $'                if dist < 0.0 {\n                    if false {'
 probe R09_sdf_force_distance src/sdf_force.rs an_sdf_force_distance_read_is_checked_when_it_is_made \
-    $'    let _distance_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;' \
-    $'    let _distance_read = crate::sdf_collider::checked_reach_of(sdf, 0.0).ok();'
+    $'    check_force_read(sdf, force_type)?;\n    let dist =' \
+    $'    let _ = check_force_read(sdf, force_type);\n    let dist ='
 probe R10_sdf_force_normal src/sdf_force.rs an_sdf_force_normal_read_is_checked_when_it_is_made \
-    $'    let _normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;' \
-    $'    let _normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0).ok();'
+    $'    check_force_read(sdf, force_type)?;\n    let (nx' \
+    $'    let _ = check_force_read(sdf, force_type);\n    let (nx'
 probe R11_sdf_force_written_per_body src/sdf_force.rs an_sdf_force_step_refused_at_a_later_body_writes_no_body \
     $'    let mut totals = Vec::with_capacity(bodies.len());\n    for (body_idx, body) in bodies.iter().enumerate() {\n        let mut total_force = Vec3Fix::ZERO;\n        if !body.is_static() {\n            for field in fields {\n                if !field.affects(body_idx) {\n                    continue;\n                }\n                if field.sdf_index >= sdf_colliders.len() {\n                    continue;\n                }\n\n                let sdf = &sdf_colliders[field.sdf_index];\n                total_force = total_force\n                    + compute_sdf_force(body, sdf, &field.force_type).map_err(|refusal| {\n                        crate::world_shape_query::WalledQueryRefusal {\n                            collider: field.sdf_index,\n                            refusal,\n                        }\n                    })?;\n            }\n        }\n        totals.push(total_force);\n' \
     $'    let mut totals = Vec::with_capacity(bodies.len());\n    for (body_idx, body) in bodies.iter_mut().enumerate() {\n        let mut total_force = Vec3Fix::ZERO;\n        if !body.is_static() {\n            for field in fields {\n                if !field.affects(body_idx) {\n                    continue;\n                }\n                if field.sdf_index >= sdf_colliders.len() {\n                    continue;\n                }\n\n                let sdf = &sdf_colliders[field.sdf_index];\n                total_force = total_force\n                    + compute_sdf_force(body, sdf, &field.force_type).map_err(|refusal| {\n                        crate::world_shape_query::WalledQueryRefusal {\n                            collider: field.sdf_index,\n                            refusal,\n                        }\n                    })?;\n            }\n        }\n        if !body.is_static() {\n            body.velocity = body.velocity + total_force * body.inv_mass * dt;\n        }\n        totals.push(total_force);\n'
@@ -154,8 +154,8 @@ probe R29_staircase_mesh_corner src/sdf_fem_mesh.rs a_staircase_mesh_corner_read
     $'                    let _corner_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;' \
     $'                    let _corner_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).ok();'
 probe R30_conforming_mesh_lattice src/sdf_fem_mesh.rs a_conforming_mesh_lattice_read_is_checked_when_it_is_made \
-    $'                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, cell)?;' \
-    $'                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, cell).ok();'
+    $'                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;' \
+    $'                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach).ok();'
 probe R31_wind_sample src/sdf_wind_field.rs a_wind_sample_read_is_checked_when_it_is_made \
     $'        let _distance_read = crate::sdf_collider::checked_reach(self.sdf, 1.0, reach)?;' \
     $'        let _distance_read = crate::sdf_collider::checked_reach(self.sdf, 1.0, reach).ok();'

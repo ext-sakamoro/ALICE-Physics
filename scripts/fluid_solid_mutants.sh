@@ -57,8 +57,8 @@ probe F1_start_check_ignored src/fluid.rs a_clearance_lowered_after_add_is_refus
     $'        self.check_solids()?;' \
     $'        let _ = self.check_solids();'
 probe F2_read_check_dropped src/fluid.rs a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_finishes \
-    $'        if !self.checked_body_read(k) {\n            return None;\n        }\n        body_contact(' \
-    $'        if false {\n            return None;\n        }\n        body_contact('
+    $'        body_contact(body, p, v, || body_readable(body, k, token, refusal))' \
+    $'        let _ = (token, refusal);\n        body_contact(body, p, v, || true)'
 probe F3_resident_start_check_ignored src/fluid_participant.rs a_coupled_solid_without_clearance_faults_the_resident_before_any_write \
     $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)?;' \
     $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)\n            .ok();'
@@ -72,9 +72,9 @@ probe F6_add_reports_pose src/fluid.rs a_moving_solid_without_clearance_is_refus
     $'        .map_err(MovingBodyRefusal::Walled)?;' \
     $'        .map_err(|_| MovingBodyRefusal::ColliderPose)?;'
 
-probe F7_map_accepts_positive_clearance src/fluid_boundary_map.rs a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance \
-    $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
-    $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|r| !matches!(r, crate::sdf_collider::WalledFieldRefusal::Walled { clearance } if *clearance > 0.0)) {'
+probe F7_map_accepts_positive_clearance src/sdf_collider.rs a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance \
+    $'pub(crate) fn walled_refusal<F: SdfQuery + ?Sized>(field: &F) -> Option<WalledFieldRefusal> {' \
+    $'pub(crate) fn walled_refusal<F: SdfQuery + ?Sized>(field: &F) -> Option<WalledFieldRefusal> {\n    if field.query_wall_clearance() > 0.0 {\n        return None;\n    }'
 probe F8_split_read_check_dropped src/fluid.rs a_clearance_lowered_at_a_split_read_stops_that_solids_reads_and_the_step_finishes \
     $'            self.checked_body_read(k)\n                .then(|| self.bodies[k].normal_world_read(p))' \
     $'            Some(self.bodies[k].normal_world_read(p))'

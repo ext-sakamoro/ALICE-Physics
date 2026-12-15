@@ -16,8 +16,8 @@
 # which probes nothing, steps over a walled road). Two more probe the reach
 # rule itself (E26-E27): the two refusals collapsed (a field with no positive
 # clearance reported as a reach over it), and the boundary made strict (a
-# reach equal to the clearance refused). E28 drops the per-node re-read of
-# Mpm2d::set_walls_from_sdf (feature mpm2d): a field whose clearance drops to 0
+# reach equal to the clearance refused). E28 drops the re-read before each
+# node's normal of Mpm2d::set_walls_from_sdf (feature mpm2d): a field whose clearance drops to 0
 # while the walls are sampled is read to the last node and its walls kept.
 # E28c drops the put-back of the walls set before a refused call. E28b drops
 # the entry check of set_walls_from_sdf: set_walls refuses a bad friction
@@ -40,13 +40,17 @@
 # The combined drop (no check at the entry nor at the read) is probed by C01
 # (every re-read skipped) and C07a-d (the reach rule disabled, every check
 # passes) in scripts/checked_reach_mutants.sh, against the tests of E08,
-# E11, E07 and E12. Three entry checks are probed alone, since their entry
-# can return before any read: the particle landing step's and run-off
+# E11, E07 and E12. The entry checks whose entry can return before any read
+# are probed alone, each with a call that reads nothing: the density map, the
+# sphere trace, the chain's step and stretch, the thickness measure, the road
+# and the world's casts (E04, E06, E14-E16, E19, E20, in
+# tests/analytic_walled_read_sweep.rs, whose own mutants are in
+# scripts/walled_read_sweep_mutants.sh), the particle landing step's and run-off
 # step's start checks (E05b, E05c: a step of length zero reads nothing),
 # and WorldRayCaster::refuse_unmarchable (E12: a ray with no direction
 # reads nothing, and `any` stops at a body it hits first). E09 and E10
-# drop the radius from both the entry's token and the read (two sites, one
-# mutation).
+# drop the radius from the one reach that the entry's token and every read of
+# the sphere and capsule contacts use.
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
@@ -93,10 +97,10 @@ probe E03_fluid src/fluid.rs fluid_step_with_sdf_refuses_a_field_without_clearan
     $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), FluidSdfStepRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {' \
     $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), FluidSdfStepRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {' \
     --test analytic_walled_step_refusal
-probe E04_boundary_map src/fluid_boundary_map.rs a_boundary_map_refuses_a_wrapper_over_walls \
+probe E04_boundary_map src/fluid_boundary_map.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {' \
-    --test analytic_walled_field_entries
+    --test analytic_walled_read_sweep
 probe E05_particle_field_reread src/particle.rs a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was \
     $'            LandingTarget::Field(field) => self.token().read(*field, 1.0, 0.0),' \
     $'            LandingTarget::Field(field) => {\n                let _ = field;\n                Ok(())\n            }' \
@@ -109,17 +113,17 @@ probe E05c_run_off_start_check src/particle.rs a_zero_length_landing_step_still_
     $'        let result = refuse_walled_targets(targets, &mut tokens).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(RunOffEvents::default());' \
     $'        let result = refuse_walled_targets(targets, &mut tokens).or(Ok(())).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(RunOffEvents::default());' \
     --test analytic_walled_field_entries
-probe E06_sphere_trace src/sdf_ccd.rs sphere_trace_refuses_a_wrapper_over_walls \
+probe E06_sphere_trace src/sdf_ccd.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(\n    start: Vec3Fix,\n    displacement: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    config: &SdfCcdConfig,\n) -> Result<Option<TOI>, WalledFieldRefusal> {\n    let radius_f32 = radius.to_f32();\n    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32)' \
     $'pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(\n    start: Vec3Fix,\n    displacement: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    config: &SdfCcdConfig,\n) -> Result<Option<TOI>, WalledFieldRefusal> {\n    let radius_f32 = radius.to_f32();\n    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32).filter(|_| false)' \
-    --test analytic_walled_field_entries
+    --test analytic_walled_read_sweep
 probe E09_sphere_contact src/sdf_collider.rs a_sphere_contact_wider_than_the_clearance_is_refused \
-    $'    let token = checked_reach(field, frame.scale_f32(), radius.to_f32() + margin)?;\n    collide_sphere_checked(center, radius, field, frame, margin, &token)\n}\n\n/// [`collide_sphere_sdf_within`] with a [`CheckedReach`] made for this field\n/// and scale: the walls and clearance are read again (reach\n/// `radius + margin`) and refused as [`reach_refusal`] refuses them, then the\n/// sphere is tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_sphere_checked<F: SdfQuery + ?Sized>(\n    center: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read(field, frame.scale_f32(), radius.to_f32() + margin)?;' \
-    $'    let token = checked_reach(field, frame.scale_f32(), margin)?;\n    collide_sphere_checked(center, radius, field, frame, margin, &token)\n}\n\n/// [`collide_sphere_sdf_within`] with a [`CheckedReach`] made for this field\n/// and scale: the walls and clearance are read again (reach\n/// `radius + margin`) and refused as [`reach_refusal`] refuses them, then the\n/// sphere is tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_sphere_checked<F: SdfQuery + ?Sized>(\n    center: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read(field, frame.scale_f32(), margin)?;' \
+    $'    radius.to_f32() + margin\n' \
+    $'    let _ = radius;\n    margin\n' \
     --test analytic_walled_field_entries
 probe E10_capsule src/sdf_collider.rs a_capsule_contact_wider_than_the_clearance_is_refused \
-    $'    let token = checked_reach_of(sdf, radius.to_f32())?;\n    collide_capsule_checked(a, b, radius, sdf, 0.0, &token)\n}\n\n/// [`collide_capsule_sdf`] with a speculative `margin` (see\n/// [`collide_sphere_sdf_within`]) and a [`CheckedReach`] made for `sdf`: the\n/// walls and clearance are read again (reach `radius + margin`) and refused\n/// as [`reach_refusal`] refuses them, then the three spheres are tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_capsule_checked(\n    a: Vec3Fix,\n    b: Vec3Fix,\n    radius: Fix128,\n    sdf: &SdfCollider,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read_collider(sdf, radius.to_f32() + margin)?;' \
-    $'    let token = checked_reach_of(sdf, 0.0)?;\n    collide_capsule_checked(a, b, radius, sdf, 0.0, &token)\n}\n\n/// [`collide_capsule_sdf`] with a speculative `margin` (see\n/// [`collide_sphere_sdf_within`]) and a [`CheckedReach`] made for `sdf`: the\n/// walls and clearance are read again (reach `radius + margin`) and refused\n/// as [`reach_refusal`] refuses them, then the three spheres are tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_capsule_checked(\n    a: Vec3Fix,\n    b: Vec3Fix,\n    radius: Fix128,\n    sdf: &SdfCollider,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read_collider(sdf, margin)?;' \
+    $'    radius.to_f32() + margin\n' \
+    $'    let _ = radius;\n    margin\n' \
     --test analytic_walled_field_entries
 probe E12_ray_caster_entry src/shape_raycast.rs a_ray_that_reads_no_sdf_collider_still_refuses_a_walled_one \
     $'                    crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0)\n                {\n                    return Err(crate::world_shape_query::WalledQueryRefusal { collider, refusal });' \
@@ -129,18 +133,18 @@ probe E13_world_step src/solver.rs the_steps_refuse_a_clearance_lowered_after_th
     $'            crate::sdf_collider::reach_refusal(&*sdf.field, scale, reach.to_f32())\n                .map(|refusal| crate::sdf_collider::WalledBodyRefusal { body, refusal })' \
     $'            crate::sdf_collider::reach_refusal(&*sdf.field, scale, reach.to_f32())\n                .map(|refusal| crate::sdf_collider::WalledBodyRefusal { body, refusal }).filter(|_| false)' \
     --test analytic_walled_step_refusal
-probe E14_chain_step src/thick_chain.rs a_chain_step_refuses_a_wrapper_over_walls \
+probe E14_chain_step src/thick_chain.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    pub fn step_in<F: SdfQuery>(\n        &mut self,\n        dt: Fix128,\n        walls: &F,\n        accel: &[P2],\n    ) -> Result<(), ThickChainError> {\n        if crate::sdf_collider::walled_refusal(walls).is_some() {' \
     $'    pub fn step_in<F: SdfQuery>(\n        &mut self,\n        dt: Fix128,\n        walls: &F,\n        accel: &[P2],\n    ) -> Result<(), ThickChainError> {\n        if crate::sdf_collider::walled_refusal(walls).is_some() && false {' \
-    --test analytic_walled_field_entries
-probe E15_chain_stretch src/thick_chain.rs a_chain_free_stretch_refuses_a_wrapper_over_walls \
+    --test analytic_walled_read_sweep
+probe E15_chain_stretch src/thick_chain.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    pub fn free_stretch<F: SdfQuery>(\n        &self,\n        k: usize,\n        walls: &F,\n    ) -> Result<Fix128, ThickChainError> {\n        if crate::sdf_collider::walled_refusal(walls).is_some() {' \
     $'    pub fn free_stretch<F: SdfQuery>(\n        &self,\n        k: usize,\n        walls: &F,\n    ) -> Result<Fix128, ThickChainError> {\n        if crate::sdf_collider::walled_refusal(walls).is_some() && false {' \
-    --test analytic_walled_field_entries
-probe E16_thickness_at src/thin_wall.rs thickness_at_a_point_refuses_a_wrapper_over_walls \
+    --test analytic_walled_read_sweep
+probe E16_thickness_at src/thin_wall.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'pub fn measure_thickness_at(\n    sdf: &dyn SdfField,\n    surface_point: Vec3Fix,\n    outward_normal: (f32, f32, f32),\n    config: &ThinWallConfig,\n) -> Result<Option<Fix128>, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {' \
     $'pub fn measure_thickness_at(\n    sdf: &dyn SdfField,\n    surface_point: Vec3Fix,\n    outward_normal: (f32, f32, f32),\n    config: &ThinWallConfig,\n) -> Result<Option<Fix128>, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false) {' \
-    --test analytic_walled_field_entries
+    --test analytic_walled_read_sweep
 probe E17_thickness src/thin_wall.rs thickness_of_no_points_still_refuses_a_wrapper_over_walls \
     $'pub fn analyze_thickness(\n    sdf: &dyn SdfField,\n    surface_points: &[Vec3Fix],\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {' \
     $'pub fn analyze_thickness(\n    sdf: &dyn SdfField,\n    surface_points: &[Vec3Fix],\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false) {' \
@@ -149,14 +153,14 @@ probe E18_thickness_grid src/thin_wall.rs analyze_thickness_grid_refuses_a_wrapp
     $'pub fn analyze_thickness_grid(\n    sdf: &dyn SdfField,\n    aabb_min: Vec3Fix,\n    aabb_max: Vec3Fix,\n    grid_step_mm: Fix128,\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {' \
     $'pub fn analyze_thickness_grid(\n    sdf: &dyn SdfField,\n    aabb_min: Vec3Fix,\n    aabb_max: Vec3Fix,\n    grid_step_mm: Fix128,\n    config: &ThinWallConfig,\n) -> Result<ThinWallReport, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false) {' \
     --test analytic_walled_field_entries
-probe E19_road_probe src/vehicle_dynamics/surface.rs a_road_probe_refuses_walls_declared_after_the_road_was_built \
+probe E19_road_probe src/vehicle_dynamics/surface.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    fn refusal(&self) -> Option<WalledFieldRefusal> {\n        crate::sdf_collider::walled_refusal(self.field)' \
     $'    fn refusal(&self) -> Option<WalledFieldRefusal> {\n        crate::sdf_collider::walled_refusal(self.field).filter(|_| false)' \
-    --test analytic_walled_field_entries
-probe E20_world_queries src/world_shape_query.rs cast_sphere_refuses_a_world_with_a_walled_sdf \
+    --test analytic_walled_read_sweep
+probe E20_world_queries src/world_shape_query.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    pub(crate) fn refuse_walled_sdfs(&self, filter: &RayFilter) -> Result<(), WalledQueryRefusal> {\n        #[cfg(feature = "std")]\n        if filter.include_sdf {\n            for (collider, sdf) in self.sdf_colliders.iter().enumerate() {\n                if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'    pub(crate) fn refuse_walled_sdfs(&self, filter: &RayFilter) -> Result<(), WalledQueryRefusal> {\n        #[cfg(feature = "std")]\n        if filter.include_sdf {\n            for (collider, sdf) in self.sdf_colliders.iter().enumerate() {\n                if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {' \
-    --test analytic_walled_field_entries
+    --test analytic_walled_read_sweep
 probe E21_step_entry src/solver/participants.rs the_steps_refuse_a_clearance_lowered_after_the_collider_was_added \
     $'        if let Some(e) = self.walled_shape_refusal(dt, contact_h) {' \
     $'        if let Some(e) = self.walled_shape_refusal(dt, contact_h).filter(|_| false) {' \
@@ -186,10 +190,10 @@ probe E27_reach_boundary_strict src/sdf_collider.rs a_reach_equal_to_the_clearan
     $'    } else if reach <= clearance {\n        None' \
     $'    } else if reach < clearance {\n        None' \
     --test analytic_walled_field_entries
-probe E28_mpm2d_walls_reread src/mpm2d.rs walls_from_a_field_with_walls_are_refused_without_clearance \
+probe E28_mpm2d_walls_reread src/mpm2d.rs every_read_of_a_2d_worlds_walls_is_checked \
     '                    refused.set(token.read(sdf, 1.0, 0.0).err());' \
     '                    let _ = &token;' \
-    --features mpm2d --test analytic_mpm2d_walls
+    --features mpm2d --test analytic_walled_read_sweep
 probe E28b_mpm2d_walls_entry src/mpm2d.rs walls_with_no_clearance_are_refused_before_a_bad_friction \
     $'            crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).map_err(Mpm2dError::WalledField)?;' \
     $'            crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).or_else(|_| crate::sdf_collider::checked_reach(&crate::sdf_collider::ClosureSdf::new(|_, _, _| 0.0, |_, _, _| (0.0, 1.0, 0.0)), 1.0, 0.0)).map_err(Mpm2dError::WalledField)?;' \
