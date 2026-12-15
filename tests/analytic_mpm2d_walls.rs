@@ -854,3 +854,69 @@ fn a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratc
         "deepest {deepest:.4} cells, ratchet {RATCHET}"
     );
 }
+
+/// The step's largest node speed, read with [`Mpm2d::step_with_loads_fastest`], is the node
+/// speed the CFL refusal compares: two lone particles (no gravity, no stress: one particle's
+/// F stays I), a slow one near the grid's origin (its nodes are visited first) and a fast one
+/// far from it. Each node holds one particle's mass and momentum with `C = 0` (the first step),
+/// so its velocity is that particle's: the step reports the fast one's speed (to the rounding of
+/// `m v / m` and the square root, a few `2^-64`, under the f64 to `Fix128` and back
+/// conversions, 1e-15 relative; asserted within 1e-12 relative), and the world ends as after
+/// `step_with_loads` bit for bit. At 0.99
+/// of [`Mpm2d::cfl_reach`] the step runs and reports 0.99 of it.
+#[test]
+fn the_step_reports_its_fastest_node_and_the_reach() {
+    let reach = 1.5 * CELL / dt();
+    assert!(
+        (w_reach() - reach).abs() <= 1e-12 * reach,
+        "{} vs {reach}",
+        w_reach()
+    );
+    let (slow, fast) = (0.1 * reach, 0.6 * reach);
+    let build = || {
+        let mut w = world([0.0, 0.0], None);
+        w.add_particle(
+            [fx(0.1), fx(0.1)],
+            [fx(slow), fx(0.0)],
+            fx(CELL * CELL / 4.0),
+        );
+        w.add_particle(
+            [fx(0.4), fx(0.4)],
+            [fx(0.0), fx(-fast)],
+            fx(CELL * CELL / 4.0),
+        );
+        w
+    };
+    let mut a = build();
+    let got = a
+        .step_with_loads_fastest(&[])
+        .expect("under the reach")
+        .to_f64();
+    println!("fastest node {got} m/s (fast particle {fast}, slow {slow}, reach {reach})");
+    assert!(
+        (got - fast).abs() <= 1e-12 * fast,
+        "reported {got}, the fast particle moves at {fast}"
+    );
+    let mut b = build();
+    b.step().expect("under the reach");
+    assert_eq!(a, b, "the reporting step left a different world");
+    let mut c = world([0.0, 0.0], None);
+    c.add_particle(
+        [fx(0.3), fx(0.3)],
+        [fx(0.99 * reach), fx(0.0)],
+        fx(CELL * CELL / 4.0),
+    );
+    let near = c
+        .step_with_loads_fastest(&[])
+        .expect("just under the reach")
+        .to_f64();
+    assert!(
+        (near - 0.99 * reach).abs() <= 1e-12 * reach,
+        "{near} vs {}",
+        0.99 * reach
+    );
+}
+
+fn w_reach() -> f64 {
+    world([0.0, 0.0], None).cfl_reach().to_f64()
+}
