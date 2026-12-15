@@ -23,7 +23,11 @@
 # Which version of each repository is placed: each consumer gets a layout directory
 # of its own ($DOWNSTREAM_ROOT/sdf, /lol, /trt) holding
 #
-#   the consumer          its main (ALICE-SDF, ALICE-LOL, ALICE-TRT)
+#   the consumer          its main (ALICE-SDF, ALICE-LOL, ALICE-TRT), or the branch
+#                         .github/downstream-refs names for it (scripts/downstream_refs.py:
+#                         a change that breaks a consumer on purpose is built against the
+#                         consumer's side of it; the check fails once that branch is in
+#                         the consumer's main and the line was left behind)
 #   ALICE-Physics         this checkout, linked in (the candidate, in every layout)
 #   every other           the commit the consumer pins in its .github/alice-siblings,
 #   repository the        followed through the siblings' own path dependencies
@@ -163,7 +167,15 @@ fetch() {
         git init -q "$dir"
         git -C "$dir" remote add origin "$URL/$name.git"
     fi
-    git -C "$dir" fetch -q --depth 1 origin "$ref"
+    if [ "$ref" = main ] || [ "${ref#refs/}" != "$ref" ] || [ ${#ref} = 40 ]; then
+        git -C "$dir" fetch -q --depth 1 origin "$ref"
+    else
+        # a branch .github/downstream-refs names: main too, with history (no blobs), to see
+        # whether the branch is already in it
+        git -C "$dir" fetch -q --filter=blob:none origin \
+            "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/${ref}:refs/remotes/origin/${ref}"
+        git -C "$dir" fetch -q origin "+refs/heads/${ref}:refs/remotes/origin/${ref}"
+    fi
     git -C "$dir" checkout -q --detach FETCH_HEAD
     echo "fetched $layout/$name $(git -C "$dir" rev-parse --short=12 HEAD) ($ref)"
 }
@@ -189,7 +201,11 @@ for layout in "${LAYOUTS[@]}"; do
         ln -s "$PHYSICS_DIR" "$link"
     fi
     if [ "$mode" != run ]; then
-        fetch "$layout" "$consumer" main
+        ref=$(python3 "$PHYSICS_DIR/scripts/downstream_refs.py" ref "$layout") || exit 1
+        fetch "$layout" "$consumer" "$ref"
+        if [ "$ref" != main ]; then
+            python3 "$PHYSICS_DIR/scripts/downstream_refs.py" landed "$layout" "$ROOT/$layout/$consumer" || exit 1
+        fi
         # siblings can take further siblings by path: place until nothing is missing
         for _ in 1 2 3 4 5 6 7 8; do
             todo=$(siblings "$layout")

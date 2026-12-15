@@ -9,6 +9,9 @@ src/**
 Cargo.toml
 rust-toolchain.toml
 scripts/downstream_check.sh
+# the consumer branches the check builds, and their reader
+.github/downstream-refs
+scripts/downstream_refs.py
 # sourced by downstream_check.sh
 scripts/downstream_trt_probe.sh
 scripts/downstream_resolve.sh

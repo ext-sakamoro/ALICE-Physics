@@ -340,6 +340,10 @@ jobs:
       - name: Downstream patches per lock source (tests)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
         run: python scripts/test_downstream_patches.py
+      # a git repository of its own per case (offline)
+      - name: Downstream consumer branches (tests)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
+        run: python scripts/test_downstream_refs.py
       - name: Coverage tables (docs/coverage vs src/ and tests/)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
         run: python scripts/coverage_check.py
