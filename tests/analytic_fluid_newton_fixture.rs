@@ -6,9 +6,18 @@
 //! The state is chosen because a grid built once per substep, instead of on every constraint
 //! iteration, finds a pair near a cell edge from one side only there: stepped once with that
 //! grid this state gives a largest |sum| of 9.18e5 times the rounding bound, against 2.7e-3 with
-//! the grid of every iteration (measured 2026-11-19 with the grid switched in a measurement
-//! build, frames 0 to 899 of the run: frames 124 and 128 leak, 128 at 2.2 times the bound). This
+//! the grid of every iteration (measured with the grid switched in a measurement build: frames
+//! 124 and 128 leak, 128 at 2.18 times the bound, frames 0 to 200 scanned 2026-12-16). This
 //! one-frame test is the per-push detector of that leak named in the fluid MODEL "Newton 3".
+//!
+//! The run is damped at `-60 ln 0.99` per second (0.99 of every velocity kept per frame,
+//! `fixture::kept_per_frame`), which the scenes of `tests/analytic_fluid_sdf_body.rs` are not.
+//! The detector needs a state where a pair crosses a cell edge inside the iterations, and only
+//! the damped flow gives one: the undamped run of the same scene, stepped the same way for
+//! frames 0 to 899, never leaks (largest 4.3e-3 of the bound, both grids equal on every frame,
+//! measured 2026-12-16). The damped state is bit-identical to the one this file held when the
+//! fluid kept 0.99 per step call (same particle bytes at frame 124; the header now names the
+//! damping).
 //!
 //! The file is an input state, written by the example `fluid_cube_state` from the code of
 //! the commit that adds it; the ignored test below writes it again and compares the SHA-256.
@@ -23,7 +32,7 @@ use alice_physics_core::math::Fix128;
 use sha2::{Digest, Sha256};
 
 const STATE: &[u8] = include_bytes!("fixtures/fluid_newton_cube_f124.bin");
-const STATE_SHA256: &str = "3ed9ccea89b9bbe330de353e8a06afb73a784910259e36c3e2a133c63845669a";
+const STATE_SHA256: &str = "387e20767db9a0db96b35bd464adee997e2f3a18b7996f24da66b197dbc2bb86";
 
 fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)

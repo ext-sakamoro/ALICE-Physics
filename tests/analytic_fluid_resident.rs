@@ -3,7 +3,7 @@
 //!
 //! - a static coupled solid gives the same state, bit for bit, as `Fluid::with_sdf_body`
 //!   stepped directly (the resident adds nothing to a scene the fluid already models);
-//! - the frame damping, given as a retention per frame, does not depend on how many world
+//! - the damping, a rate per second, does not depend on how many world
 //!   substeps the frame has;
 //! - momentum: over a body dropped into a closed tank, the change of the water's and the
 //!   body's momentum, both summed here from the state (not from the resident's own
@@ -11,7 +11,7 @@
 //!   within a rounding bound derived below.
 
 use alice_physics_core::det_math::sqrt64;
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{DampingRate, Fluid, FluidConfig};
 use alice_physics_core::fluid_participant::{FluidParticipant, FLUID_PARTICIPANT_KIND};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sleeping::SleepConfig;
@@ -122,7 +122,7 @@ fn world(substeps: usize, gravity: Vec3Fix) -> PhysicsWorld {
 /// oracle (parity): a solid coupled to the resident through a static body at the origin
 /// gives, frame by frame, the bits of a `Fluid` stepped directly with the same solid added
 /// by `with_sdf_body` (one world substep per frame, so the resident steps the frame width;
-/// the frame damping 0.99 is then applied as exactly 0.99). Two solids: an open tank and a
+/// the damping rate 0.6 per second acts inside that step in both). Two solids: an open tank and a
 /// cube standing in the water.
 #[test]
 fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
@@ -148,12 +148,10 @@ fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
     );
     let pts = lattice(w, top, Some(([lo_c, 0.0, lo_c], [lo_c + c, c, lo_c + c])));
     let n = pts.len();
-    let cfg = config();
-    assert_eq!(
-        cfg.damping,
-        Fix128::from_ratio(99, 100),
-        "the default retention is what this test applies"
-    );
+    let cfg = FluidConfig {
+        damping_rate: rate_of(0.99),
+        ..config()
+    };
 
     let mut direct = Fluid::new(pts.clone(), cfg)
         .with_sdf_body(tank(), tank_box.0, tank_box.1)
@@ -165,7 +163,7 @@ fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
     let mut world = world(1, cfg.gravity);
     let a = world.add_body(RigidBody::new_static(Vec3Fix::ZERO));
     let b = world.add_body(RigidBody::new_static(Vec3Fix::ZERO));
-    let mut resident = FluidParticipant::new(Fluid::new(pts, cfg), dt).expect("resident");
+    let mut resident = FluidParticipant::new(Fluid::new(pts, cfg)).expect("resident");
     resident
         .couple(
             world.body_stable_id(a).expect("id"),
@@ -205,13 +203,18 @@ fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
     }
 }
 
+/// The damping rate (1/s) that keeps `retention` of a velocity over 1/60 s
+fn rate_of(retention: f64) -> DampingRate {
+    DampingRate::new(-fx(retention).ln() * Fix128::from_int(60)).expect("a loss is a rate >= 0")
+}
+
 /// Velocities after one frame of particles too far apart to interact, with no gravity and
-/// a retention of 0.9 per frame, stepped in `world_substeps` world substeps
+/// the damping rate that keeps 0.9 per frame, stepped in `world_substeps` world substeps
 fn damped(world_substeps: usize) -> Vec<Vec3Fix> {
     let pts: Vec<Vec3Fix> = (0..4).map(|i| v(f64::from(i), 0.0, 0.0)).collect();
     let cfg = FluidConfig {
         gravity: Vec3Fix::ZERO,
-        damping: fx(0.9),
+        damping_rate: rate_of(0.9),
         ..config()
     };
     let mut fluid = Fluid::new(pts, cfg);
@@ -221,33 +224,32 @@ fn damped(world_substeps: usize) -> Vec<Vec3Fix> {
     let dt = Fix128::from_ratio(1, 60);
     let mut world = world(world_substeps, Vec3Fix::ZERO);
     world
-        .add_participant(Box::new(
-            FluidParticipant::new(fluid, dt).expect("resident"),
-        ))
+        .add_participant(Box::new(FluidParticipant::new(fluid).expect("resident")))
         .expect("registered");
     assert_eq!(world.step(dt), Ok(()));
     assert_eq!(world.fault(), None);
     read(&world, 4).velocities
 }
 
-/// oracle (closed form): the retention 0.9 per frame gives `v * 0.9` after one frame however
+/// oracle (closed form): the rate `k = -60 ln 0.9 = 6.33 /s` gives `v * 0.9` after one frame however
 /// many world substeps the frame has (1, 2 and 4 here). Bound per component: per world
 /// substep of width `h`, the particle's velocity is recomputed as `(x + v h - x) / h` (two
 /// roundings of half an ulp, the first divided by `h`: `ulp (1/h + 1)`), and the factor
-/// `exp(ln(0.9) h / T)` is within 2 ulp relative of its value (`ln` and `exp` round to
-/// nearest, the product and the quotient by `T` add one ulp each), so with `k` substeps the
-/// difference from `v * 0.9` is at most `k ulp (k / T + 1) + 4 k |v| ulp`.
+/// `exp(-(k h))` is within `k + 2` ulp relative of its value (`h` is off by at most one ulp,
+/// so `k h` by `k` ulp; the product and `exp` add one each), so two runs of 1 and `n` world
+/// substeps differ by at most `n ulp (n / T + 1) + (n + 1) (k + 2) |v| ulp`.
 #[test]
 fn the_frame_damping_does_not_depend_on_the_world_substep_count() {
     let one = damped(1);
     for k in [2usize, 4] {
         let got = damped(k);
         let frame = 60.0;
+        let rate = rate_of(0.9).per_second().to_f64();
         for (i, (a, b)) in one.iter().zip(&got).enumerate() {
             for (ca, cb) in [(a.x, b.x), (a.y, b.y), (a.z, b.z)] {
                 let speed = ca.to_f64().abs();
                 let kf = k as f64;
-                let bound = kf * ULP * (kf * frame + 1.0) + 4.0 * kf * speed * ULP;
+                let bound = kf * ULP * (kf * frame + 1.0) + (kf + 1.0) * (rate + 2.0) * speed * ULP;
                 let diff = (ca - cb).to_f64().abs();
                 assert!(
                     diff <= bound,
@@ -263,6 +265,109 @@ fn the_frame_damping_does_not_depend_on_the_world_substep_count() {
         "v_x = {}",
         one[0].x.to_f64()
     );
+}
+
+/// oracle (closed form, f64 `exp`, not the crate's): through the world, free particles
+/// without gravity decay as `v0 exp(-k T)` per component for 1, 2 and 4 world substeps at 60
+/// and 120 Hz, and the ledger's damping term of the last substep is
+/// `m (exp(-k h) - 1) sum v`, `v` the closed form at that substep's start.
+///
+/// Bound per component after `N` world substeps of width `h = 1 / N` s: each recomputes the
+/// velocity twice (the fluid's 2 substeps) as `(x + v d - x) / d`, `2 ulp (2 N + 1)`, and
+/// multiplies it by a factor off by `(2 k + 2) ulp` relative (`h` off by 2 ulp after two
+/// divisions, one each for the product and `exp`); 4 f64 epsilons for the reference. The
+/// ledger term is a difference of two such sums times `m`.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "analytic reference: f64 closed form exp(-k T) for free particles in the world"
+)]
+fn the_resident_damps_as_the_closed_form() {
+    let (k, n) = (2.0_f64, 4usize);
+    // under half a metre of travel, so the neighbour grid stays small
+    let v0 = |i: usize| [0.125 * (1.0 + i as f64), -0.0625, 0.03125];
+    let mut compared = 0;
+    for hz in [60usize, 120] {
+        for substeps in [1usize, 2, 4] {
+            let cfg = FluidConfig {
+                gravity: Vec3Fix::ZERO,
+                damping_rate: DampingRate::new(Fix128::from_int(2)).expect("2 per second"),
+                ..config()
+            };
+            // 0.5 m apart along y with the same y velocity: over the kernel radius for good
+            let pts = (0..n).map(|i| v(0.0, 0.5 * i as f64, 0.0)).collect();
+            let mut fluid = Fluid::new(pts, cfg);
+            for (i, vel) in fluid.velocities.iter_mut().enumerate() {
+                let [x, y, z] = v0(i);
+                *vel = v(x, y, z);
+            }
+            let mut world = world(substeps, Vec3Fix::ZERO);
+            world
+                .add_participant(Box::new(FluidParticipant::new(fluid).expect("resident")))
+                .expect("registered");
+            for _ in 0..hz {
+                assert_eq!(world.step(Fix128::from_ratio(1, hz as i64)), Ok(()));
+            }
+            let steps = (hz * substeps) as f64;
+            let h = 1.0 / steps;
+            let got = read(&world, n);
+            let bound = |speed: f64| {
+                steps * (2.0 * ULP * (2.0 * steps + 1.0) + (2.0 * k + 2.0) * speed * ULP)
+                    + 4.0 * f64::EPSILON * speed
+            };
+            let mut sum = [0.0_f64; 3];
+            let mut slack = [0.0_f64; 3];
+            for (i, vel) in got.velocities.iter().enumerate() {
+                for (c, (g, v0)) in [vel.x, vel.y, vel.z].iter().zip(v0(i)).enumerate() {
+                    let want = v0 * (-k).exp();
+                    let diff = (g.to_f64() - want).abs();
+                    assert!(
+                        diff <= bound(v0.abs()),
+                        "{hz} Hz, {substeps} substeps, particle {i}.{c}: {} vs {want} (|d| {diff:e}, bound {:e})",
+                        g.to_f64(),
+                        bound(v0.abs())
+                    );
+                    sum[c] += v0 * (-k * (1.0 - h)).exp();
+                    slack[c] += 2.0 * bound(v0.abs());
+                    compared += 1;
+                }
+            }
+            let m = cfg.particle_mass.to_f64();
+            let term = got.ledger[4];
+            for (c, t) in [term.x, term.y, term.z].iter().enumerate() {
+                let want = m * (-k * h).exp_m1() * sum[c];
+                let tol = m * slack[c] + 4.0 * ULP;
+                assert!(
+                    want.abs() > 1e3 * tol,
+                    "the term must stand above its bound"
+                );
+                assert!(
+                    (t.to_f64() - want).abs() <= tol,
+                    "{hz} Hz, {substeps} substeps, ledger {c}: {} vs {want} (bound {tol:e})",
+                    t.to_f64()
+                );
+            }
+        }
+    }
+    assert_eq!(compared, 72);
+}
+
+/// A state saved by water of one damping rate is refused by water of another, and taken by
+/// water of the same one
+#[test]
+fn a_state_of_another_damping_rate_is_refused() {
+    use alice_physics_core::world_participant::{Participant, StateError};
+    let of = |retention| {
+        let cfg = FluidConfig {
+            damping_rate: rate_of(retention),
+            ..config()
+        };
+        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), cfg)).expect("resident")
+    };
+    let mut state = Vec::new();
+    of(0.99).write_state(&mut state);
+    assert_eq!(of(0.99).check_state(&state), Ok(()));
+    assert_eq!(of(0.98).check_state(&state), Err(StateError::InvalidValue));
 }
 
 /// `m * sum v` of the water and `M v` of the body, in `Fix128`
@@ -363,7 +468,7 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
     let half = (side / 2.0) as f32;
     let solid = collider(move |p| box_sdf(p, [-half; 3], [half; 3]));
     let reach = side / 2.0 + 0.3;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(body).expect("id"),
@@ -438,23 +543,27 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
     worst
 }
 
-/// oracle (conservation): damping 1 and no vorticity confinement, so only gravity and the
+/// oracle (conservation): no damping and no vorticity confinement, so only gravity and the
 /// walls change the water's and the body's momentum together
 #[test]
 fn the_momentum_ledger_closes_over_a_dropped_body_without_damping() {
     let cfg = FluidConfig {
-        damping: Fix128::ONE,
+        damping_rate: DampingRate::NONE,
         vorticity_strength: Fix128::ZERO,
         ..config()
     };
     drop_ledger(cfg, 60);
 }
 
-/// oracle (conservation with the non-conservative terms): the default damping 0.99 and
+/// oracle (conservation with the non-conservative terms): a damping rate of 0.6 per second and
 /// vorticity confinement 1e-3, carried by the ledger as terms
 #[test]
 fn the_momentum_ledger_carries_damping_and_vorticity() {
-    drop_ledger(config(), 60);
+    let cfg = FluidConfig {
+        damping_rate: rate_of(0.99),
+        ..config()
+    };
+    drop_ledger(cfg, 60);
 }
 
 /// A cube (side 0.2 m, 4 kg, density 500 kg/m^3) dropped into a closed tank, with a second
@@ -467,7 +576,6 @@ fn floating_scene() -> (PhysicsWorld, usize, usize, usize) {
     let n = pts.len();
     let boundary = Fluid::box_boundary(Vec3Fix::ZERO, v(w, 1.2, w), fx(S), 2);
     let fluid = Fluid::new(pts, cfg).with_boundary(boundary);
-    let dt = Fix128::from_ratio(1, 60);
     let mut world = world(1, cfg.gravity);
     let other = world.add_body(RigidBody::new_static(v(5.0, 5.0, 5.0)));
     // dropped from 0.2 m above the surface (examples/fluid_resident_floating_box.rs: it
@@ -476,7 +584,7 @@ fn floating_scene() -> (PhysicsWorld, usize, usize, usize) {
     let half = (side / 2.0) as f32;
     let solid = collider(move |p| box_sdf(p, [-half; 3], [half; 3]));
     let reach = side / 2.0 + 0.3;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(cube).expect("id"),
@@ -542,8 +650,7 @@ fn removing_the_coupled_body_faults_the_resident() {
 #[test]
 fn decouple_removes_the_solid() {
     let mut resident =
-        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), config()), Fix128::ONE)
-            .expect("resident");
+        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), config())).expect("resident");
     let solid = collider(|p| box_sdf(p, [-0.1; 3], [0.1; 3]));
     resident
         .couple(7, solid, v(-0.4, -0.4, -0.4), v(0.4, 0.4, 0.4))
@@ -560,25 +667,34 @@ fn body_box(h: f64) -> alice_physics_core::sdf_collider::SdfCollider {
     collider(move |p| box_sdf(p, [-h; 3], [h; 3]))
 }
 
-/// Settled centre height (mean over the fourth second) of a box of side `side` and density
-/// `rho_b` dropped onto water of spacing `s` filling `[0, w]^2 x [0, top]`, by
-/// [`settle_max`]
-fn settle(s: f64, rho_b: f64, side: f64) -> f64 {
-    settle_max(s, rho_b, side).0
+/// A box of side `side` and density `rho_b` dropped onto the undamped water of spacing `s`,
+/// read over the fourth second (frames 181 to 240)
+struct Settled {
+    /// Mean centre height
+    mean: f64,
+    /// Largest distance of the centre from the closed form [`archimedes_centre`]
+    worst: f64,
+    /// Highest centre height over the whole run
+    highest: f64,
 }
 
-/// A box of side `side` and density `rho_b` dropped onto the tank's water at spacing `s`:
-/// (mean centre height over the fourth second, highest centre height over the run)
-fn settle_max(s: f64, rho_b: f64, side: f64) -> (f64, f64) {
-    let trace = drop_trace(s, rho_b, side, 240);
-    let mean = trace[180..].iter().map(|f| f.0).sum::<f64>() / 60.0;
-    let highest = trace.iter().map(|f| f.0).fold(f64::MIN, f64::max);
-    (mean, highest)
+fn settle(s: f64, rho_b: f64, side: f64) -> Settled {
+    let trace = drop_trace(s, rho_b, side, 240, DampingRate::NONE);
+    let last = &trace[180..];
+    let expected = archimedes_centre(rho_b, side);
+    Settled {
+        mean: last.iter().map(|f| f.0).sum::<f64>() / last.len() as f64,
+        worst: last
+            .iter()
+            .map(|f| (f.0 - expected).abs())
+            .fold(0.0, f64::max),
+        highest: trace.iter().map(|f| f.0).fold(f64::MIN, f64::max),
+    }
 }
 
 /// The same drop over `frames` frames of 1/60 s: per frame, (centre height, kinetic
 /// energy of the box in J)
-fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize) -> Vec<(f64, f64)> {
+fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize, rate: DampingRate) -> Vec<(f64, f64)> {
     let (w, top) = (0.8, 0.4);
     let sf = fx(s);
     let h = sf * Fix128::from_int(2);
@@ -587,6 +703,7 @@ fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize) -> Vec<(f64, f64)> {
         kernel_radius: h,
         rest_density: fx(RHO0),
         particle_mass: FluidConfig::lattice_mass(fx(RHO0), h, sf),
+        damping_rate: rate,
         ..FluidConfig::default()
     };
     let (nx, ny) = ((w / s).round() as i64, (top / s).round() as i64);
@@ -606,7 +723,7 @@ fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize) -> Vec<(f64, f64)> {
     let mass = fx(rho_b * side * side * side);
     let body = world.add_body(RigidBody::new(v(w / 2.0, top + side, w / 2.0), mass));
     let reach = side / 2.0 + 2.0 * s + 0.1;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(body).expect("id"),
@@ -748,7 +865,7 @@ fn diagnostic_added_mass_one() {
         .expect("F_RHO")
         .parse()
         .expect("F_RHO");
-    let trace = drop_trace(s, rho_b, 0.2, 600);
+    let trace = drop_trace(s, rho_b, 0.2, 600, DampingRate::NONE);
     let window = |a: usize, b: usize| trace[a..b].iter().map(|f| f.1).fold(0.0, f64::max);
     let (early, late) = (window(200, 400), window(400, 600));
     let highest = trace.iter().map(|f| f.0).fold(f64::MIN, f64::max);
@@ -780,7 +897,7 @@ fn archimedes_centre(rho_b: f64, a: f64) -> f64 {
 #[test]
 fn a_box_floats_at_the_archimedes_height() {
     let (s, rho_b, a) = (0.05, 500.0, 0.2);
-    let y = settle(s, rho_b, a);
+    let y = settle(s, rho_b, a).mean;
     let expected = archimedes_centre(rho_b, a);
     eprintln!("Archimedes: centre {y:.5} m, closed form {expected:.5} m");
     assert!(
@@ -790,18 +907,20 @@ fn a_box_floats_at_the_archimedes_height() {
     );
 }
 
-/// The Archimedes table's check: a settled centre `y` at spacing `s` is within half a
-/// spacing of the closed form [`archimedes_centre`]. The half spacing is a band, not a
+/// The Archimedes table's check: over the whole fourth second the centre at spacing `s` stays
+/// within half a spacing of the closed form [`archimedes_centre`]. The worst frame is read,
+/// not the mean: a box still bouncing can have its mean on the closed form (see
+/// [`a_bouncing_light_box_is_off_the_table`]). The half spacing is a band, not a
 /// derived tolerance: the measured centre sits about 1.3 cm low at every spacing (an open
 /// bias), so the check passes at 0.1 and 0.05 m and fails at 0.025 m
-fn on_the_table(s: f64, rho_b: f64, a: f64, y: f64) -> bool {
-    (y - archimedes_centre(rho_b, a)).abs() <= s / 2.0
+fn on_the_table(s: f64, y: &Settled) -> bool {
+    y.worst <= s / 2.0
 }
 
 /// oracle 11 (Archimedes, table): at spacings 0.1 m and 0.05 m, boxes of side 0.2 m and
 /// density 500 and 750 kg/m^3 settle within half a spacing of the closed form (1000 is
 /// neutral, not floating, so it is not on the table). Only bodies on the stable side of the
-/// explicit coupling's added-mass limit are on the table: a lighter body blows up (see
+/// explicit coupling's added-mass limit are on the table: a lighter body can blow up (see
 /// [`a_blown_up_light_box_is_off_the_table`]) and is not refused yet. Measured 2026-12-14: 0.39750 / 0.35220 at
 /// 0.1 m, 0.39361 / 0.34829 at 0.05 m (closed form 0.40625 / 0.35938); the slope between
 /// the two densities is about 3 % off the closed form at both spacings. The pass is within
@@ -816,17 +935,19 @@ fn the_floating_height_follows_archimedes_over_density_and_spacing() {
         for rho_b in [500.0, 750.0] {
             let y = settle(s, rho_b, a);
             eprintln!(
-                "TABLE spacing={s} rho_b={rho_b} centre={y:.5} closed_form={:.5}",
+                "TABLE spacing={s} rho_b={rho_b} centre={:.5} worst={:.5} closed_form={:.5}",
+                y.mean,
+                y.worst,
                 archimedes_centre(rho_b, a)
             );
-            if !on_the_table(s, rho_b, a, y) {
-                off.push((s, rho_b, y));
+            if !on_the_table(s, &y) {
+                off.push((s, rho_b, y.worst));
             }
         }
     }
     assert!(
         off.is_empty(),
-        "centres off the closed form by more than s/2: {off:?}"
+        "centres off the closed form by more than s/2 in the fourth second: {off:?}"
     );
 }
 
@@ -841,12 +962,15 @@ fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500() {
     let (s, rho_b, a) = (0.025, 500.0, 0.2);
     let y = settle(s, rho_b, a);
     eprintln!(
-        "TABLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        "TABLE spacing={s} rho_b={rho_b} centre={:.6} worst={:.6} closed_form={:.6}",
+        y.mean,
+        y.worst,
         archimedes_centre(rho_b, a)
     );
     assert!(
-        on_the_table(s, rho_b, a, y),
-        "centre {y} m off the closed form by more than s/2"
+        on_the_table(s, &y),
+        "centre off the closed form by {} m, more than s/2",
+        y.worst
     );
 }
 
@@ -859,36 +983,53 @@ fn the_floating_height_at_spacing_0_025_follows_archimedes_at_density_750() {
     let (s, rho_b, a) = (0.025, 750.0, 0.2);
     let y = settle(s, rho_b, a);
     eprintln!(
-        "TABLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        "TABLE spacing={s} rho_b={rho_b} centre={:.6} worst={:.6} closed_form={:.6}",
+        y.mean,
+        y.worst,
         archimedes_centre(rho_b, a)
     );
     assert!(
-        on_the_table(s, rho_b, a, y),
-        "centre {y} m off the closed form by more than s/2"
+        on_the_table(s, &y),
+        "centre off the closed form by {} m, more than s/2",
+        y.worst
     );
 }
 
 /// The table's check goes red on a body in the added-mass instability: a box of density
-/// 250 kg/m^3 at spacing 0.1 m (kernel radius 0.2 m) bounces with growing energy and leaves
-/// the tank, whose walls end at 1.2 m (measured 2026-12-14: out at frame 160, highest
-/// centre 4.26 m, mean centre over the fourth second 3.85 m). Asserted: the box went above
-/// the walls, and its centre is off the table.
+/// 200 kg/m^3 at spacing 0.1 m (kernel radius 0.2 m) on undamped water bounces with growing
+/// energy and leaves the tank, whose walls end at 1.2 m. Measured 2026-12-15: highest centre
+/// 3.286 m, 2.638 m off the closed form in the fourth second
 #[test]
 fn a_blown_up_light_box_is_off_the_table() {
-    let (s, rho_b, a) = (0.1, 250.0, 0.2);
-    let (y, highest) = settle_max(s, rho_b, a);
+    let (s, rho_b, a) = (0.1, 200.0, 0.2);
+    let y = settle(s, rho_b, a);
     eprintln!(
-        "blown up: centre {y:.5} m, highest {highest:.5} m, closed form {:.5} m",
-        archimedes_centre(rho_b, a)
+        "blown up: mean {:.5} m, worst {:.5} m, highest {:.5} m",
+        y.mean, y.worst, y.highest
     );
     assert!(
-        highest > 1.2,
-        "the light box must leave the tank: highest {highest} m"
+        y.highest > 1.2,
+        "the light box must leave the tank: highest {} m",
+        y.highest
     );
+    assert!(!on_the_table(s, &y), "worst {} m read as on", y.worst);
+}
+
+/// The table's check reads every frame, not the mean: a box of density 300 kg/m^3 at spacing
+/// 0.1 m on undamped water is still bouncing in the fourth second, with its mean centre on
+/// the closed form (measured 2026-12-15: mean 0.012 m off, worst frame 0.107 m off, band
+/// 0.05 m). It settles later; the scene is pinned for the check, not as a limit on density
+#[test]
+fn a_bouncing_light_box_is_off_the_table() {
+    let (s, rho_b, a) = (0.1, 300.0, 0.2);
+    let y = settle(s, rho_b, a);
+    eprintln!("bouncing: mean {:.5} m, worst {:.5} m", y.mean, y.worst);
     assert!(
-        !on_the_table(s, rho_b, a, y),
-        "centre {y} m read as on the table"
+        (y.mean - archimedes_centre(rho_b, a)).abs() <= s / 2.0,
+        "the scene must have its mean inside the band: {} m",
+        y.mean
     );
+    assert!(!on_the_table(s, &y), "worst {} m read as on", y.worst);
 }
 
 /// diagnostic: one settled centre at `F_S` spacing and `F_RHO` body density (the spacing
@@ -903,7 +1044,9 @@ fn diagnostic_settle_one() {
         .expect("F_RHO");
     let y = settle(s, rho_b, 0.2);
     eprintln!(
-        "SETTLE spacing={s} rho_b={rho_b} centre={y:.6} closed_form={:.6}",
+        "SETTLE spacing={s} rho_b={rho_b} centre={:.6} worst={:.6} closed_form={:.6}",
+        y.mean,
+        y.worst,
         archimedes_centre(rho_b, 0.2)
     );
 }
@@ -976,7 +1119,7 @@ fn a_turned_static_solid_keeps_the_water_out() {
     solid.rotation = QuatFix::from_axis_angle(Vec3Fix::UNIT_Z, fx(angle));
     let body = world.add_body(solid);
     let reach = h * 2.0 + 2.0 * S;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(body).expect("id"),
@@ -1033,7 +1176,7 @@ fn probe_added_mass_sweep() {
             let mass = rho_b * side * side * side;
             let body = world.add_body(RigidBody::new(v(w / 2.0, top + side, w / 2.0), fx(mass)));
             let reach = side / 2.0 + 2.0 * S + 0.1;
-            let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+            let mut resident = FluidParticipant::new(fluid).expect("resident");
             resident
                 .couple(
                     world.body_stable_id(body).expect("id"),
@@ -1148,7 +1291,7 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
         viscosity: Fix128::ZERO,
         vorticity_strength: Fix128::ZERO,
         surface_tension: Fix128::ZERO,
-        damping: Fix128::ONE,
+        damping_rate: DampingRate::NONE,
         ..config()
     };
     let mut pts = Vec::new();
@@ -1180,7 +1323,7 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
     cube.velocity = v(0.3, 0.0, 0.0);
     let body = world.add_body(cube);
     let reach = h * 2.0 + 2.0 * S;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(body).expect("id"),
@@ -1281,8 +1424,7 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
 fn a_context_without_ids_for_its_bodies_faults_before_any_write() {
     use alice_physics_core::world_participant::{ForceAccumulator, Participant, SubstepCtx};
     let mut resident =
-        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), config()), Fix128::ONE)
-            .expect("resident");
+        FluidParticipant::new(Fluid::new(lattice(0.4, 0.2, None), config())).expect("resident");
     resident
         .couple(0, body_box(0.1), v(-0.4, -0.4, -0.4), v(0.4, 0.4, 0.4))
         .expect("coupled");
@@ -1304,34 +1446,39 @@ fn a_context_without_ids_for_its_bodies_faults_before_any_write() {
 }
 
 /// A state written under layout version 1 (six ledger vectors) is refused: by its length,
-/// and with a version-2 length but the version field 1, as an invalid value
+/// and with the present length but the version field 1 or 2 (2 is this layout, written by
+/// water damped by a retention per call), as an invalid value
 #[test]
-fn a_version_1_state_is_refused() {
+fn an_older_state_version_is_refused() {
     use alice_physics_core::world_participant::{Participant, StateError};
     let fluid = Fluid::new(lattice(0.4, 0.2, None), config());
     let n = fluid.particle_count();
-    let resident = FluidParticipant::new(fluid, Fix128::ONE).expect("resident");
-    let mut v2 = Vec::new();
-    resident.write_state(&mut v2);
-    assert_eq!(v2.len(), 20 + 8 * 48 + n * 96);
-    assert_eq!(resident.check_state(&v2), Ok(()));
+    let resident = FluidParticipant::new(fluid).expect("resident");
+    let mut now = Vec::new();
+    resident.write_state(&mut now);
+    assert_eq!(now.len(), 20 + 8 * 48 + n * 96);
+    assert_eq!(resident.check_state(&now), Ok(()));
     // version 1: the same header with six ledger vectors (no contact jump, no pair term)
-    let mut v1 = v2[..20 + 6 * 48].to_vec();
-    v1.extend_from_slice(&v2[20 + 8 * 48..]);
+    let mut v1 = now[..20 + 6 * 48].to_vec();
+    v1.extend_from_slice(&now[20 + 8 * 48..]);
     v1[..4].copy_from_slice(&1u32.to_le_bytes());
     assert_eq!(
         resident.check_state(&v1),
         Err(StateError::Length {
-            expected: v2.len(),
+            expected: now.len(),
             found: v1.len()
         })
     );
-    let mut relabelled = v2.clone();
-    relabelled[..4].copy_from_slice(&1u32.to_le_bytes());
-    assert_eq!(
-        resident.check_state(&relabelled),
-        Err(StateError::InvalidValue)
-    );
+    assert_eq!(now[..4], 3u32.to_le_bytes());
+    for old in [1u32, 2] {
+        let mut relabelled = now.clone();
+        relabelled[..4].copy_from_slice(&old.to_le_bytes());
+        assert_eq!(
+            resident.check_state(&relabelled),
+            Err(StateError::InvalidValue),
+            "version {old}"
+        );
+    }
 }
 
 /// diagnostic: the angular identity on the water side alone (a `Fluid` stepped directly,
@@ -1348,7 +1495,7 @@ fn diagnostic_water_side_angular_identity() {
         viscosity: Fix128::ZERO,
         vorticity_strength: Fix128::ZERO,
         surface_tension: Fix128::ZERO,
-        damping: Fix128::ONE,
+        damping_rate: DampingRate::NONE,
         ..config()
     };
     let mut pts = Vec::new();
@@ -1451,7 +1598,7 @@ fn diagnostic_settle_trace() {
         fx(rho_b * side * side * side),
     ));
     let reach = side / 2.0 + 2.0 * s + 0.1;
-    let mut resident = FluidParticipant::new(fluid, dt).expect("resident");
+    let mut resident = FluidParticipant::new(fluid).expect("resident");
     resident
         .couple(
             world.body_stable_id(body).expect("id"),

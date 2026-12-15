@@ -721,13 +721,15 @@ fn swing_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (215ffd48… → 789ef89a…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (789ef89a… → 0aa6b0ab…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SWING_XPBD: &str = "0aa6b0abe383228dd1060c0ea097e8e46d746b54c1c0285f3d33fb24ba0c6d8a";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (0aa6b0ab… → c51dd03e…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const SWING_XPBD: &str = "c51dd03e41ebf5b5fe482d90949970d10bbff978a5b398d7bd5785d28076f1ec";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (6262a066… → d1b6188c…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (d1b6188c… → 8ff3d796…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SWING_TGS: &str = "8ff3d796e20320a7eeca46969a208314e78108e7bad53d90652ceb159ea26322";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (8ff3d796… → 317913ae…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const SWING_TGS: &str = "317913ae96cb1e663324db9fa51a5530ecd5aa38b9e0b20c574e45951812eacb";
 
 /// golden (determinism): the world snapshot and the payload of the swing scene
 /// after 256 frames, for each backend, printed so the log shows the bits.

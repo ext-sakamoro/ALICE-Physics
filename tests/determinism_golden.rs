@@ -852,7 +852,9 @@ fn determinism_fluid_step() {
 /// (boundary particles in the density, XSPH) and a free 5 x 5 x 5 block laid out 15 %
 /// wider than the rest spacing, without gravity, for 60 frames (`C >= 0` clamped, cohesion
 /// pulling it in). Positions, velocities and the floor reaction.
-const GOLDEN_FLUID_PBF: &str = "fc4a30b4f455577663d6df9c4be51bdc9f71088e0c4fb0ade574facec210d08c";
+/// Re-pinned (fc4a30b4… -> 79b95b04…) when the damping became a rate per second with none by
+/// default: the build before it gives 79b95b04… for the same scenes at `damping: Fix128::ONE`.
+const GOLDEN_FLUID_PBF: &str = "79b95b04ef0310aba333b42305fd16932cdf805283b2ed14e3c6f219367ce61c";
 
 #[test]
 fn determinism_fluid_pbf() {

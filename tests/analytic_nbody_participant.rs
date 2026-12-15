@@ -570,13 +570,15 @@ fn three_body_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (d8d55c98… → eb3d3dc9…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (eb3d3dc9… → f44d1b3b…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const THREE_BODY_XPBD: &str = "f44d1b3b68e1a5a755966700999c72bdce72b108b900c6a88db04ad64bc48948";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (f44d1b3b… → aaa31edf…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const THREE_BODY_XPBD: &str = "aaa31edf7fa6c69403b957316f25647cc7eb9a2310ada259696fdbbd6d00e81c";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c84bbe4f… → c96f7804…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (c96f7804… → 015d7861…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const THREE_BODY_TGS: &str = "015d78614f48f247166788cd0eacec5fd28a7bef05108181a0510d5e41823ee1";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (015d7861… → 9671703f…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const THREE_BODY_TGS: &str = "9671703f1d338fe785b9fab31543828b8fe312f895528c8f66d05c48547b61c9";
 
 /// golden (determinism): the world snapshot and the participant payload of
 /// the three-body scene after 256 frames, for each backend. CI runs this on

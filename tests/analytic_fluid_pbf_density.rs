@@ -23,7 +23,7 @@
     reason = "analytic reference: f64 weight M g and density ratios for the PBF hydrostatic and rest-block oracles"
 )]
 
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{DampingRate, Fluid, FluidConfig};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
 const NX: i64 = 4;
@@ -88,11 +88,7 @@ fn run(config: FluidConfig, frames: usize) -> Run {
         .map(|p| p.y.to_f64())
         .fold(f64::MIN, f64::max)
         / (NY as f64 * s);
-    let rho0 = fluid.config.rest_density.to_f64();
-    let mut d: Vec<f64> = fluid.densities.iter().map(|d| d.to_f64()).collect();
-    d.sort_by(f64::total_cmp);
-    let mid = &d[d.len() / 4..3 * d.len() / 4];
-    let density_error = mid.iter().map(|x| (x / rho0 - 1.0).abs()).sum::<f64>() / mid.len() as f64;
+    let density_error = density_error(&fluid);
     let g = fluid.config.gravity.y.to_f64().abs();
     let weight = fluid.particle_count() as f64 * fluid.config.particle_mass.to_f64() * g;
     let support = if weight > 0.0 {
@@ -106,6 +102,15 @@ fn run(config: FluidConfig, frames: usize) -> Run {
         max_speed,
         support,
     }
+}
+
+/// Mean `|rho / rho_0 - 1|` over the middle half of the sorted densities
+fn density_error(fluid: &Fluid) -> f64 {
+    let rho0 = fluid.config.rest_density.to_f64();
+    let mut d: Vec<f64> = fluid.densities.iter().map(|d| d.to_f64()).collect();
+    d.sort_by(f64::total_cmp);
+    let mid = &d[d.len() / 4..3 * d.len() / 4];
+    mid.iter().map(|x| (x / rho0 - 1.0).abs()).sum::<f64>() / mid.len() as f64
 }
 
 fn tail_max(v: &[f64], from: usize, to: usize) -> f64 {
@@ -256,6 +261,98 @@ fn cohesion_energy(positions: &[[f64; 3]], config: &FluidConfig) -> f64 {
     e
 }
 
+/// oracle (energy budget): a column started at rest, with no damping, can only move on the
+/// energy its particles released: `KE(t) <= U(0) - U(t)`, `U` the gravity potential plus
+/// the cohesion pair potential, over 10 s at the default config.
+///
+/// The scale of that bound is the energy the starting lattice releases when it sinks under
+/// its weight, 48.7 J at 10 s (measured 2026-12-15), so it catches a blow-up, not a column
+/// that keeps moving. After the first 5 s a second bound holds: a column at rest whose density is off
+/// the rest density by `e` has its centre off by `e H / 2`, so the only energy left to move
+/// it is `M g H e / 2`, 1.5 J at the stated density error `e = 0.003` (measured 2026-12-15:
+/// 0.243 J). The same budget bounds the energy the settled column gains: the projection only
+/// removes motion along the constraint normals, so from frame 300 on the total energy
+/// `E = KE + U` may rise by at most that `M g H e / 2` (measured 2026-12-16: the largest
+/// `E(t) - E(300)` is -0.0232 J, the energy only falls). The kinetic bound limits a level, which
+/// an injection the projection partly dissipates can stay under; the gain bound counts what
+/// was added. A velocity 5 % too large after every substep still passes both (gain -0.0130 J,
+/// measured 2026-12-16): the scheme's own dissipation is larger than that gain, and no lower
+/// bound on that dissipation is derived (MODEL, known gap: dissipation floor).
+/// Its premise is asserted in the same frames: the density error, a mean over the
+/// middle half of the sorted densities, stays at or under `e` (measured: 0.0018). That mean
+/// does not cover the particles at the surface: over all of them it reaches 0.007. The total
+/// energy is not monotone from frame to frame, an open gap (MODEL): it rises by up to 3.5 J
+/// in the frame of the first impact
+#[test]
+fn an_undamped_column_gains_no_energy_over_ten_seconds() {
+    let config = FluidConfig::default();
+    assert_eq!(config.damping_rate, DampingRate::NONE);
+    let mut fluid = column(config);
+    let m = config.particle_mass.to_f64();
+    let g = config.gravity.y.to_f64().abs();
+    let potential = |f: &Fluid| {
+        let p: Vec<[f64; 3]> = f
+            .positions
+            .iter()
+            .map(|v| [v.x.to_f64(), v.y.to_f64(), v.z.to_f64()])
+            .collect();
+        let height: f64 = p.iter().map(|q| q[1]).sum();
+        (m * g).mul_add(height, cohesion_energy(&p, &config))
+    };
+    let u0 = potential(&fluid);
+    // the MODEL's stated density error of a resting column, and the column's height
+    let height = NY as f64 * config.rest_spacing.to_f64();
+    let e = 0.003;
+    let rest_scale = 0.5 * e * m * fluid.particle_count() as f64 * g * height;
+    let (mut settled, mut off_rest) = (0.0_f64, 0.0_f64);
+    let (mut worst, mut at) = (f64::NEG_INFINITY, 0);
+    let (mut at_settle, mut gained) = (0.0_f64, f64::NEG_INFINITY);
+    for frame in 1..=600 {
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
+        let kinetic: f64 = fluid
+            .velocities
+            .iter()
+            .map(|v| 0.5 * m * v.length_squared().to_f64())
+            .sum();
+        let released = u0 - potential(&fluid);
+        if frame <= 10 || frame % 30 == 0 {
+            println!("frame {frame}: KE {kinetic:.6e} J, released {released:.6e} J");
+        }
+        if kinetic - released > worst {
+            (worst, at) = (kinetic - released, frame);
+        }
+        if frame == 300 {
+            at_settle = kinetic - released;
+        }
+        if frame > 300 {
+            gained = gained.max(kinetic - released - at_settle);
+            settled = settled.max(kinetic);
+            off_rest = off_rest.max(density_error(&fluid));
+        }
+    }
+    println!("largest KE - released: {worst:.6e} J at frame {at}");
+    assert!(
+        worst <= 0.0,
+        "frame {at}: KE exceeds the energy released by {worst} J"
+    );
+    println!("largest KE after 5 s: {settled:.6e} J, bound {rest_scale:.6e} J, density error {off_rest:.6}");
+    assert!(
+        off_rest <= e,
+        "the settled bound's premise: density error {off_rest} above {e}"
+    );
+    assert!(
+        settled > 0.0 && settled <= rest_scale,
+        "settled column: KE {settled} J, bound {rest_scale} J"
+    );
+    println!("largest energy gained after 5 s: {gained:.6e} J, bound {rest_scale:.6e} J");
+    assert!(
+        gained.is_finite() && gained <= rest_scale,
+        "settled column: energy gained since frame 300 {gained} J, bound {rest_scale} J"
+    );
+}
+
 /// One 30-frame sample of the stretched block
 struct StretchedSample {
     frame: usize,
@@ -271,8 +368,10 @@ struct StretchedSample {
 /// acceleration `a_coh` of the corner on the stretched lattice, damped once per frame, gives
 /// `v(n) = a_coh dt (1 - d^n) / (1 - d)` after `n` frames (`d` the frame damping)
 fn stretched_block(viscosity: Fix128) -> (Vec<StretchedSample>, f64, f64) {
+    // a damper is the subject of the drift below: 0.99 kept per 1/60 s, k = -60 ln 0.99
     let config = FluidConfig {
         viscosity,
+        damping_rate: kept_per_frame(),
         ..no_gravity()
     };
     let s = config.rest_spacing * Fix128::from_ratio(115, 100);
@@ -337,13 +436,13 @@ fn stretched_block(viscosity: Fix128) -> (Vec<StretchedSample>, f64, f64) {
             densest: q.iter().copied().fold(0.0, f64::max),
         });
     }
-    (samples, a_coh, config.damping.to_f64())
+    (samples, a_coh, 0.99)
 }
 
 /// A free block laid out on a lattice 15 % wider than the rest spacing (interior density
 /// `rho_0 / 1.15^3 = 0.66 rho_0`, `C < 0`, no gravity). With `C >= 0` clamped the density
 /// constraint never acts on it: the block contracts under cohesion alone, slowed by the
-/// frame damping and XSPH. Over 900 frames at the default config, sampled every 30:
+/// frame damping (0.99 kept per 1/60 s) and XSPH. Over 900 frames, sampled every 30:
 /// 1. energy budget: the kinetic energy never exceeds the cohesion energy released so far,
 ///    `KE(t) <= E_coh(0) - E_coh(t)` (closed-form pair potential; measured 1.1e-5 J against
 ///    5.4e-4 J at frame 840);
@@ -477,6 +576,11 @@ fn floor_reaction_scales_with_the_particle_mass() {
     );
 }
 
+/// The rate that keeps 0.99 of a velocity over 1/60 s
+fn kept_per_frame() -> DampingRate {
+    DampingRate::new(-Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60)).expect("a loss")
+}
+
 /// Settled column after `frames`, for the wall readings below
 fn settled(config: FluidConfig, frames: usize) -> Fluid {
     let mut fluid = column(config);
@@ -492,47 +596,57 @@ fn settled(config: FluidConfig, frames: usize) -> Fluid {
 /// read in 0.1 m bins, `K = F_bin / integral_bin rho_0 g (H - y) D dy`, so a wrong profile
 /// cannot pass through cancellation (the total over the wall reads 1.035 with the bottom
 /// bin 15 % high and the top one 50 % low). Interior bins (0.2-0.5 m) are hydrostatic
-/// within 5 % at the default solver settings. The floor/wall junction and the three bins
-/// under the free surface are structural (4x the iterations cut the bottom density residual
-/// 6x and left K unchanged; see the fluid MODEL) and are stated rows with bounds that may
-/// only tighten. The per-particle readings also add up to `boundary_force`.
+/// within 5 % at the default solver settings, undamped, averaged over frames 601-900.
+///
+/// The other five bins are measured rows, not derived: the floor/wall junction and the three
+/// bins under the free surface are structural (4x the iterations cut the bottom density
+/// residual 6x and left K unchanged; see the fluid MODEL). Each is held on both sides to its
+/// value measured on 2026-12-15 (frames 601-900, undamped) with the largest deviation of a
+/// 60-frame block mean as the margin. Margins may only tighten; a row that moves is a change
+/// of the fluid to explain, also when it moves towards 1. The floor bin reads 1.129 where a
+/// pressure read at most half a bin below its centre allows 1.067: an open gap (MODEL).
+///
+/// [`side_wall_load_of_a_damped_column`] keeps the rows of the column that loses 1 % of a
+/// velocity per 1/60 s.
 #[test]
 fn side_wall_load_per_height_bin_matches_the_hydrostatic_profile() {
-    let fluid = settled(FluidConfig::default(), 900);
-    let s = fluid.config.rest_spacing.to_f64();
-    let rho0 = fluid.config.rest_density.to_f64();
-    let g = fluid.config.gravity.y.to_f64().abs();
-    let (w, d) = (NX as f64 * s, NZ as f64 * s);
-    let mass = fluid.particle_count() as f64 * fluid.config.particle_mass.to_f64();
-    let height = mass / (rho0 * w * d);
-    let wall = Fix128::from_int(NX) * fluid.config.rest_spacing;
-    let mut load = [0.0_f64; NY as usize];
-    let mut counted = 0usize;
-    for (p, f) in fluid.boundary.iter().zip(fluid.boundary_forces()) {
-        if p.x > wall && p.y > Fix128::ZERO {
-            let bin = ((p.y.to_f64() / s).floor() as usize).min(NY as usize - 1);
-            load[bin] += -f.x.to_f64();
-            counted += 1;
-        }
+    let frames = side_wall_load(FluidConfig::default());
+    assert_eq!(frames.len(), 300);
+    let mean = |b: usize| frames.iter().map(|k| k[b]).sum::<f64>() / frames.len() as f64;
+    for b in 2..5 {
+        let k = mean(b);
+        assert!((k - 1.0).abs() < 0.05, "interior bin {b}: K = {k}");
     }
-    assert!(counted > 0, "no x+ wall particles selected");
-    let k: Vec<f64> = (0..NY as usize)
-        .map(|b| {
-            let (lo, hi) = (
-                (b as f64 * s).min(height),
-                ((b as f64 + 1.0) * s).min(height),
-            );
-            let closed = rho0 * g * d * (height * (hi - lo) - 0.5 * (hi * hi - lo * lo));
-            load[b] / closed
-        })
-        .collect();
-    eprintln!("side wall K per 0.1 m bin, floor up: {k:.3?}");
+    for (b, measured, margin) in [
+        (0, 1.1292, 0.0274),
+        (1, 1.1246, 0.0183),
+        (5, 0.8790, 0.0232),
+        (6, 0.7386, 0.0223),
+        (7, 0.4377, 0.0229),
+    ] {
+        let k = mean(b);
+        assert!(
+            (k - measured).abs() <= margin,
+            "measured row, bin {b}: K = {k}, was {measured} +- {margin}"
+        );
+    }
+}
+
+/// The rows of [`side_wall_load_per_height_bin_matches_the_hydrostatic_profile`] in a column
+/// that keeps 0.99 of a velocity per 1/60 s (`k = -60 ln 0.99`), read at frame 900: the
+/// interior bins within 5 %, and stated rows measured on 2026-11-18 with a 0.01 margin, the
+/// floor/wall junction (1.203) and the three bins under the free surface (0.899 / 0.804 /
+/// 0.488)
+#[test]
+fn side_wall_load_of_a_damped_column() {
+    let frames = side_wall_load(FluidConfig {
+        damping_rate: kept_per_frame(),
+        ..FluidConfig::default()
+    });
+    let k = frames.last().expect("300 frames");
     for (b, kb) in k.iter().enumerate().take(5).skip(2) {
         assert!((kb - 1.0).abs() < 0.05, "interior bin {b}: K = {kb}");
     }
-    // stated rows, each from the default config with C >= 0 clamped (measured 2026-11-18,
-    // 900 frames) and a 0.01 margin: the floor/wall junction (1.203) and the three bins under
-    // the free surface (0.899 / 0.804 / 0.488)
     assert!(
         k[0] <= 1.21,
         "floor/wall junction bin: K = {} (measured 1.203)",
@@ -545,12 +659,48 @@ fn side_wall_load_per_height_bin_matches_the_hydrostatic_profile() {
         "surface bin 0.7-0.8 m: K = {} (measured 0.488)",
         k[7]
     );
-    let total: f64 = fluid.boundary_forces().iter().map(|f| f.y.to_f64()).sum();
-    let reported = fluid.boundary_force().y.to_f64();
-    assert!(
-        (total - reported).abs() <= 1e-6 * reported.abs(),
-        "per-particle sum {total} vs boundary_force {reported}"
-    );
+}
+
+/// The x+ wall's `K` per height bin in each of the frames 601 to 900; checks in every frame
+/// that the per-particle readings add up to `boundary_force`
+fn side_wall_load(config: FluidConfig) -> Vec<[f64; NY as usize]> {
+    let mut fluid = settled(config, 600);
+    let s = fluid.config.rest_spacing.to_f64();
+    let rho0 = fluid.config.rest_density.to_f64();
+    let g = fluid.config.gravity.y.to_f64().abs();
+    let (w, d) = (NX as f64 * s, NZ as f64 * s);
+    let mass = fluid.particle_count() as f64 * fluid.config.particle_mass.to_f64();
+    let height = mass / (rho0 * w * d);
+    let wall = Fix128::from_int(NX) * fluid.config.rest_spacing;
+    let mut frames = Vec::with_capacity(300);
+    for _ in 0..300 {
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
+        let mut k = [0.0_f64; NY as usize];
+        let mut counted = 0usize;
+        for (p, f) in fluid.boundary.iter().zip(fluid.boundary_forces()) {
+            if p.x > wall && p.y > Fix128::ZERO {
+                let bin = ((p.y.to_f64() / s).floor() as usize).min(NY as usize - 1);
+                k[bin] += -f.x.to_f64();
+                counted += 1;
+            }
+        }
+        assert!(counted > 0, "no x+ wall particles selected");
+        for (b, load) in k.iter_mut().enumerate() {
+            let lo = (b as f64 * s).min(height);
+            let hi = ((b as f64 + 1.0) * s).min(height);
+            *load /= rho0 * g * d * (height * (hi - lo) - 0.5 * (hi * hi - lo * lo));
+        }
+        let total: f64 = fluid.boundary_forces().iter().map(|f| f.y.to_f64()).sum();
+        let reported = fluid.boundary_force().y.to_f64();
+        assert!(
+            (total - reported).abs() <= 1e-6 * reported.abs(),
+            "per-particle sum {total} vs boundary_force {reported}"
+        );
+        frames.push(k);
+    }
+    frames
 }
 
 /// Substeps, not iterations, set the accuracy (S154); the settled answer must not

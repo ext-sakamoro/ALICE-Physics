@@ -8,15 +8,21 @@
 //! - gravity: the column settles and the reaction of the floor (`Fluid::boundary_force`) must carry the weight `M g`, the
 //!   integral of `rho g h` over the floor
 //!
+//! The optional argument is a damping rate in 1/s for the gravity run (0, no damping, without
+//! it); a negative one is refused.
+//!
 //! ```bash
-//! cargo run --release --example fluid_pbf_rest_column --features std
+//! cargo run --release --example fluid_pbf_rest_column --features std -- 0.6
 //! ```
 
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{DampingRate, Fluid, FluidConfig, NegativeDampingRate};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
-fn column(gravity: bool) -> Fluid {
-    let mut config = FluidConfig::default();
+fn column(gravity: bool, damping_rate: DampingRate) -> Fluid {
+    let mut config = FluidConfig {
+        damping_rate,
+        ..FluidConfig::default()
+    };
     if !gravity {
         config.gravity = Vec3Fix::ZERO;
     }
@@ -42,8 +48,8 @@ fn column(gravity: bool) -> Fluid {
     fluid.with_boundary(Fluid::box_boundary(min, max, s, 2))
 }
 
-fn run(gravity: bool, frames: usize) -> (f64, f64, f64, f64) {
-    let mut fluid = column(gravity);
+fn run(gravity: bool, damping_rate: DampingRate, frames: usize) -> (f64, f64, f64, f64) {
+    let mut fluid = column(gravity, damping_rate);
     let dt = Fix128::from_ratio(1, 60);
     let rest_top = 8.0 * fluid.config.rest_spacing.to_f64();
     let mut tail = 0.0f64;
@@ -95,9 +101,14 @@ fn run(gravity: bool, frames: usize) -> (f64, f64, f64, f64) {
     )
 }
 
-fn main() {
-    let (top, err, tail, floor) = run(false, 300);
+fn main() -> Result<(), NegativeDampingRate> {
+    let per_second = std::env::args()
+        .nth(1)
+        .map_or(0.0, |a| a.parse().expect("a damping rate in 1/s"));
+    let rate = DampingRate::new(Fix128::from_f64(per_second))?;
+    let (top, err, tail, floor) = run(false, DampingRate::NONE, 300);
     println!("no gravity: top/rest {top:.3} (rest 0.938), density error {err:.4}, max speed over last 60 frames {tail:.4} m/s, wall force {floor:.4} N");
-    let (top, err, tail, floor) = run(true, 900);
+    let (top, err, tail, floor) = run(true, rate, 900);
     println!("gravity:    top/rest {top:.3}, density error {err:.4}, max speed over last 60 frames {tail:.4} m/s, floor reaction / weight {floor:.5}");
+    Ok(())
 }

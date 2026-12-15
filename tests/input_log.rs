@@ -525,7 +525,8 @@ fn what_is_not_a_second_form_code_is_refused() {
 /// The generation of a fixed world and step length: pins the bytes the hash reads and their order
 // recorded from CI under PHYSICS_SEMANTICS_ID 12b69825… (x86_64 / arm64 Linux, the same on every job)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved; the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [227, 231, 121, 57];
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved; the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [208, 31, 198, 126];
 
 #[test]
 fn the_generation_of_a_fixed_world_is_pinned() {
