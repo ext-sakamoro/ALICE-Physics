@@ -5346,6 +5346,30 @@ impl core::marker::Unpin for alice_physics_core::fluid::MovingBodyRefusal
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::MovingBodyRefusal
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::MovingBodyRefusal
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::MovingBodyRefusal
+pub struct alice_physics_core::fluid::DampingRate(_)
+impl alice_physics_core::fluid::DampingRate
+pub const alice_physics_core::fluid::DampingRate::NONE: Self
+pub fn alice_physics_core::fluid::DampingRate::kept_over(self, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::DampingRate::new(alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid::NegativeDampingRate>
+pub const fn alice_physics_core::fluid::DampingRate::per_second(self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::DampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::default() -> Self
+impl core::fmt::Debug for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::DampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::DampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::DampingRate
+impl core::marker::Send for alice_physics_core::fluid::DampingRate
+impl core::marker::Sync for alice_physics_core::fluid::DampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::DampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::DampingRate
 #[repr(C, align(64))] pub struct alice_physics_core::fluid::Fluid
 pub alice_physics_core::fluid::Fluid::boundary: alloc::vec::Vec<alice_physics_core::math::Vec3Fix>
 pub alice_physics_core::fluid::Fluid::config: alice_physics_core::fluid::FluidConfig
@@ -5410,7 +5434,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::Flui
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidBodyRefusal
 pub struct alice_physics_core::fluid::FluidConfig
 pub alice_physics_core::fluid::FluidConfig::artificial_pressure: alice_physics_core::math::Fix128
-pub alice_physics_core::fluid::FluidConfig::damping: alice_physics_core::math::Fix128
+pub alice_physics_core::fluid::FluidConfig::damping_rate: alice_physics_core::fluid::DampingRate
 pub alice_physics_core::fluid::FluidConfig::epsilon: alice_physics_core::math::Fix128
 pub alice_physics_core::fluid::FluidConfig::gravity: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::fluid::FluidConfig::iterations: usize
@@ -5444,6 +5468,26 @@ impl core::marker::Unpin for alice_physics_core::fluid::FluidConfig
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidConfig
+pub struct alice_physics_core::fluid::NegativeDampingRate(pub alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::NegativeDampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::fluid::NegativeDampingRate
+impl core::fmt::Debug for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Send for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Sync for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeDampingRate
 pub struct alice_physics_core::fluid::PeriodicAxis
 impl alice_physics_core::fluid::PeriodicAxis
 pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
@@ -5607,7 +5651,6 @@ pub mod alice_physics_core::fluid_participant
 pub enum alice_physics_core::fluid_participant::FluidParticipantError
 pub alice_physics_core::fluid_participant::FluidParticipantError::AlreadyCoupled
 pub alice_physics_core::fluid_participant::FluidParticipantError::ColliderPose
-pub alice_physics_core::fluid_participant::FluidParticipantError::Damping
 pub alice_physics_core::fluid_participant::FluidParticipantError::StaticSolid
 pub alice_physics_core::fluid_participant::FluidParticipantError::Walled(alice_physics_core::sdf_collider::WalledFieldRefusal)
 impl core::clone::Clone for alice_physics_core::fluid_participant::FluidParticipantError
@@ -5658,7 +5701,7 @@ impl alice_physics_core::fluid_participant::FluidParticipant
 pub fn alice_physics_core::fluid_participant::FluidParticipant::couple(&mut self, u64, alice_physics_core::sdf_collider::SdfCollider, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix) -> core::result::Result<(), alice_physics_core::fluid_participant::FluidParticipantError>
 pub fn alice_physics_core::fluid_participant::FluidParticipant::coupled(&self) -> &[u64]
 pub fn alice_physics_core::fluid_participant::FluidParticipant::decouple(&mut self, u64) -> bool
-pub fn alice_physics_core::fluid_participant::FluidParticipant::new(alice_physics_core::fluid::Fluid, alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid_participant::FluidParticipantError>
+pub fn alice_physics_core::fluid_participant::FluidParticipant::new(alice_physics_core::fluid::Fluid) -> core::result::Result<Self, alice_physics_core::fluid_participant::FluidParticipantError>
 impl alice_physics_core::world_participant::Participant for alice_physics_core::fluid_participant::FluidParticipant
 pub fn alice_physics_core::fluid_participant::FluidParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::fluid_participant::FluidParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
@@ -12920,6 +12963,30 @@ impl core::marker::Unpin for alice_physics_core::joint::D6Joint
 impl core::marker::UnsafeUnpin for alice_physics_core::joint::D6Joint
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::joint::D6Joint
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::joint::D6Joint
+pub struct alice_physics_core::prelude::DampingRate(_)
+impl alice_physics_core::fluid::DampingRate
+pub const alice_physics_core::fluid::DampingRate::NONE: Self
+pub fn alice_physics_core::fluid::DampingRate::kept_over(self, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::DampingRate::new(alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid::NegativeDampingRate>
+pub const fn alice_physics_core::fluid::DampingRate::per_second(self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::DampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::default() -> Self
+impl core::fmt::Debug for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::DampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::DampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::DampingRate
+impl core::marker::Send for alice_physics_core::fluid::DampingRate
+impl core::marker::Sync for alice_physics_core::fluid::DampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::DampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::DampingRate
 pub struct alice_physics_core::prelude::DebugColor
 pub alice_physics_core::prelude::DebugColor::a: u8
 pub alice_physics_core::prelude::DebugColor::b: u8
@@ -13600,7 +13667,7 @@ impl !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::Flu
 impl !core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::Fluid
 pub struct alice_physics_core::prelude::FluidConfig
 pub alice_physics_core::prelude::FluidConfig::artificial_pressure: alice_physics_core::math::Fix128
-pub alice_physics_core::prelude::FluidConfig::damping: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::FluidConfig::damping_rate: alice_physics_core::fluid::DampingRate
 pub alice_physics_core::prelude::FluidConfig::epsilon: alice_physics_core::math::Fix128
 pub alice_physics_core::prelude::FluidConfig::gravity: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::prelude::FluidConfig::iterations: usize
@@ -14521,6 +14588,26 @@ impl core::marker::Unpin for alice_physics_core::character::MoveResult
 impl core::marker::UnsafeUnpin for alice_physics_core::character::MoveResult
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::character::MoveResult
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::character::MoveResult
+pub struct alice_physics_core::prelude::NegativeDampingRate(pub alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::NegativeDampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::fluid::NegativeDampingRate
+impl core::fmt::Debug for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Send for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Sync for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeDampingRate
 pub struct alice_physics_core::prelude::NetcodeConfig
 pub alice_physics_core::prelude::NetcodeConfig::checksum_history_len: usize
 pub alice_physics_core::prelude::NetcodeConfig::fixed_dt: alice_physics_core::math::Fix128
@@ -26468,6 +26555,30 @@ impl core::marker::Unpin for alice_physics_core::joint::D6Joint
 impl core::marker::UnsafeUnpin for alice_physics_core::joint::D6Joint
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::joint::D6Joint
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::joint::D6Joint
+pub struct alice_physics_core::DampingRate(_)
+impl alice_physics_core::fluid::DampingRate
+pub const alice_physics_core::fluid::DampingRate::NONE: Self
+pub fn alice_physics_core::fluid::DampingRate::kept_over(self, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::fluid::DampingRate::new(alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid::NegativeDampingRate>
+pub const fn alice_physics_core::fluid::DampingRate::per_second(self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::DampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::default() -> Self
+impl core::fmt::Debug for alice_physics_core::fluid::DampingRate
+pub fn alice_physics_core::fluid::DampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::DampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::DampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::DampingRate
+impl core::marker::Send for alice_physics_core::fluid::DampingRate
+impl core::marker::Sync for alice_physics_core::fluid::DampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::DampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::DampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::DampingRate
 pub struct alice_physics_core::DebugColor
 pub alice_physics_core::DebugColor::a: u8
 pub alice_physics_core::DebugColor::b: u8
@@ -27148,7 +27259,7 @@ impl !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::Flu
 impl !core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::Fluid
 pub struct alice_physics_core::FluidConfig
 pub alice_physics_core::FluidConfig::artificial_pressure: alice_physics_core::math::Fix128
-pub alice_physics_core::FluidConfig::damping: alice_physics_core::math::Fix128
+pub alice_physics_core::FluidConfig::damping_rate: alice_physics_core::fluid::DampingRate
 pub alice_physics_core::FluidConfig::epsilon: alice_physics_core::math::Fix128
 pub alice_physics_core::FluidConfig::gravity: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::FluidConfig::iterations: usize
@@ -28112,6 +28223,26 @@ impl core::marker::Unpin for alice_physics_core::character::MoveResult
 impl core::marker::UnsafeUnpin for alice_physics_core::character::MoveResult
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::character::MoveResult
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::character::MoveResult
+pub struct alice_physics_core::NegativeDampingRate(pub alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::NegativeDampingRate
+impl core::cmp::PartialEq for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::fluid::NegativeDampingRate
+impl core::fmt::Debug for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::NegativeDampingRate
+pub fn alice_physics_core::fluid::NegativeDampingRate::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Freeze for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Send for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Sync for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::Unpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeDampingRate
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeDampingRate
 pub struct alice_physics_core::NetcodeConfig
 pub alice_physics_core::NetcodeConfig::checksum_history_len: usize
 pub alice_physics_core::NetcodeConfig::fixed_dt: alice_physics_core::math::Fix128

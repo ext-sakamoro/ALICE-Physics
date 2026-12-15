@@ -97,10 +97,12 @@
 //!   every iteration, the sum stays within the bound, at no measurable cost. The per-push
 //!   check that sees a grid built once per substep is one frame from a stored state
 //!   (`tests/analytic_fluid_newton_fixture.rs`: the cube two kernel radii above the floor,
-//!   3008 particles, at frame 124 of its run): with that grid the step gives 9.18e5 times the
+//!   3008 particles, at frame 124 of its run, damped at `-60 ln 0.99` 1/s: the undamped run
+//!   of that scene never moves a pair across a cell edge inside the iterations over frames 0
+//!   to 899, measured 2026-12-16): with that grid the step gives 9.18e5 times the
 //!   bound, with the grid of every iteration 2.7e-3 (measured 2026-11-19). The 900-frame cube
-//!   run (`the_cube_two_kernel_radii_above_the_floor_feels_archimedes_over_900_frames` in
-//!   `tests/analytic_fluid_sdf_body.rs`, weekly) sees it too (1.45e6 times the bound); the two
+//!   run (the weekly runs of `tests/analytic_fluid_sdf_body.rs`, measured with the earlier
+//!   damped water) saw it too (1.45e6 times the bound); the two
 //!   small scenes of the unit tests do not move a particle across a cell inside the
 //!   iterations and stay bit-identical either way.
 //! - the side-wall load is not isotropic at the floor/wall junction and under the free
@@ -121,11 +123,29 @@
 //!   `h`), and positions wrap into `[lo, hi)` at the end of each substep; with a period
 //!   shorter than `h` a particle also sees its own images, as in the periodic medium it
 //!   stands for. Density-map solids and SDF colliders are not repeated.
-//! - frame damping is an artificial drag: `damping` (0.99 per frame) removes 1 % of the
-//!   velocity every frame. Where the only driving force is weak (cohesion pulling a stretched
-//!   block together, about 1e-3 m/s^2) it sets the speed (terminal drift `a dt / (1 - d)`,
-//!   about 2e-3 m/s) and the time scale (a 0.05 m contraction takes about 3000 frames instead
-//!   of about 560 under cohesion alone).
+//! - frame damping is an artificial drag and is off by default: `damping_rate` `k` (1/s)
+//!   multiplies every velocity by `exp(-(k dt))` once per `step(dt)`, after the last substep
+//!   (so after gravity, the density constraint, contacts, viscosity, cohesion and vorticity
+//!   of every substep). A free velocity decays as `exp(-k t)` whatever `dt` and `substeps`
+//!   are. Under a constant acceleration `a` the velocity tends to
+//!   `a dt e / (1 - e)` with `e = exp(-(k dt))`, which is `a / k` only for `k dt << 1`.
+//!   The chatter, settling, density and wall-load numbers above were measured with 0.99 of a
+//!   velocity kept per 1/60 s (`k = 0.603`). Undamped, the default 4x8x4 column keeps moving for
+//!   longer: its kinetic energy is 0.24 J at frame 390 and 0.003 J at frame 600, never above the
+//!   potential energy it has released, and its wall-load ratios averaged over frames 601-900 are
+//!   1.129 / 1.125 at the floor, 0.99-1.04 at 0.2-0.5 m and 0.879 / 0.739 / 0.438 under the
+//!   surface (measured 2026-12-15).
+//! - known gap, energy: the density constraint is not energy-monotone. In the default 4x8x4
+//!   column (127 kg, 48.7 J released over 10 s) the total energy rises by up to 3.5 J in the
+//!   frame of the first impact (frame 29; 3.5 J with damping too), by 6.1 J in all around it,
+//!   and by 0.95 J between frames 120 and 180 (measured 2026-12-15).
+//! - known gap, dissipation floor: the scheme's numerical dissipation has no derived lower
+//!   bound. The settled column loses energy (largest gain after 5 s -0.0232 J), and a
+//!   velocity 5 % too large after every substep still loses it (-0.0130 J, measured
+//!   2026-12-16), so an energy budget of the form "gains no energy" cannot see that error.
+//! - known gap, floor/wall junction: the lowest 0.1 m of a side wall carries 1.129 times the
+//!   hydrostatic load (undamped, frames 601-900), where a pressure read at most half a bin
+//!   below the bin's centre allows 1.067.
 //!
 //! **Range.** Weakly compressible water-like fluids at `h ~ 2 s`, frame `dt` up to 1/60 s
 //! with two substeps; density error of a resting column under gravity is ~0.3 %. Not
@@ -168,6 +188,60 @@ use alloc::vec::Vec;
 // Fluid Configuration
 // ============================================================================
 
+/// A damping rate in 1/s, zero or above: a velocity keeps `exp(-(rate * dt))` of itself over
+/// `dt`. A negative rate would feed energy into the fluid, so it cannot be built, and no
+/// step has to check for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DampingRate(Fix128);
+
+/// The negative rate [`DampingRate::new`] refused
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NegativeDampingRate(pub Fix128);
+
+impl core::fmt::Display for NegativeDampingRate {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "a damping rate of {} per second is negative",
+            self.0.to_f64()
+        )
+    }
+}
+
+impl core::error::Error for NegativeDampingRate {}
+
+impl DampingRate {
+    /// No damping
+    pub const NONE: Self = Self(Fix128::ZERO);
+
+    /// The rate `per_second` (1/s)
+    ///
+    /// # Errors
+    ///
+    /// [`NegativeDampingRate`] below zero (a `Fix128` is always finite).
+    pub fn new(per_second: Fix128) -> Result<Self, NegativeDampingRate> {
+        if per_second < Fix128::ZERO {
+            return Err(NegativeDampingRate(per_second));
+        }
+        Ok(Self(per_second))
+    }
+
+    /// The rate in 1/s
+    #[must_use]
+    pub const fn per_second(self) -> Fix128 {
+        self.0
+    }
+
+    /// The share of a velocity kept over `dt` (s), `exp(-(rate * dt))`; exactly one at rate 0
+    #[must_use]
+    pub fn kept_over(self, dt: Fix128) -> Fix128 {
+        if self.0.is_zero() {
+            return Fix128::ONE;
+        }
+        (-(self.0 * dt)).exp()
+    }
+}
+
 /// Fluid simulation configuration
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FluidConfig {
@@ -181,9 +255,11 @@ pub struct FluidConfig {
     pub substeps: usize,
     /// Gravity vector
     pub gravity: Vec3Fix,
-    /// Velocity retention per frame (`step()` call), applied once per frame
-    /// since 1.2.0 (per substep before, which made the result depend on `substeps`)
-    pub damping: Fix128,
+    /// Damping rate in 1/s ([`DampingRate::NONE`] by default): every velocity is multiplied by
+    /// `exp(-(damping_rate * dt))` once per `step(dt)` call, after the substeps, so the
+    /// loss per second depends neither on `dt` nor on `substeps` (the convention of
+    /// [`crate::solver::SolverConfig::damping_rate`])
+    pub damping_rate: DampingRate,
     /// Viscosity coefficient (XSPH)
     pub viscosity: Fix128,
     /// Vorticity confinement strength ε (`Δv = ε · dt · N × ω`, PBF §5)
@@ -294,7 +370,7 @@ impl Default for FluidConfig {
             iterations: 10,
             substeps: 2,
             gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_int(-10), Fix128::ZERO),
-            damping: Fix128::from_ratio(99, 100),
+            damping_rate: DampingRate::NONE,
             viscosity: Fix128::from_ratio(3, 10),
             vorticity_strength: Fix128::from_ratio(1, 1000),
             surface_tension: Fix128::from_ratio(1, 100),
@@ -975,7 +1051,7 @@ impl Fluid {
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
         }
-        self.apply_frame_damping();
+        self.apply_frame_damping(dt);
         self.solids_result()
     }
 
@@ -1062,7 +1138,7 @@ impl Fluid {
             self.step_momentum.colliders =
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
-        self.apply_frame_damping();
+        self.apply_frame_damping(dt);
         // a solid's refusal left behind a collider's is cleared by the next
         // step's start check
         reads.finish().map_err(FluidSdfStepRefusal::Collider)?;
@@ -1549,10 +1625,14 @@ impl Fluid {
         }
     }
 
-    /// `damping` once per frame (velocity retention per `step()` call).
-    fn apply_frame_damping(&mut self) {
+    /// `exp(-(damping_rate * dt))` once per `step(dt)` call; a rate of 0 writes nothing
+    /// (no rounding of an undamped velocity, and the stage sum stays zero).
+    fn apply_frame_damping(&mut self, dt: Fix128) {
+        if self.config.damping_rate == DampingRate::NONE {
+            return;
+        }
         let before = sum_of(&self.velocities);
-        let d = self.config.damping;
+        let d = self.config.damping_rate.kept_over(dt);
         for v in &mut self.velocities {
             *v = *v * d;
         }
@@ -2458,7 +2538,7 @@ mod tests {
         // so the contact acts in the first frames
         let config = FluidConfig {
             substeps: 1,
-            damping: Fix128::ONE,
+            damping_rate: DampingRate::NONE,
             vorticity_strength: Fix128::ZERO,
             ..FluidConfig::default()
         };

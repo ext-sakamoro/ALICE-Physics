@@ -132,7 +132,7 @@ fn coupling_a_solid_without_clearance_is_refused_as_walled() {
     let (lo, hi) = reach();
     let (solid, clearance) = floor();
     lower(&clearance);
-    let mut resident = FluidParticipant::new(falling_water(), dt()).expect("resident");
+    let mut resident = FluidParticipant::new(falling_water()).expect("resident");
     assert_eq!(
         resident.couple(7, solid, lo, hi),
         Err(FluidParticipantError::Walled(WALLED_MAP))
@@ -307,7 +307,7 @@ fn a_coupled_solid_without_clearance_faults_the_resident_before_any_write() {
     });
     let body = world.add_body(RigidBody::new(v(0.0, 0.5, 0.0), Fix128::ONE));
     let (solid, clearance) = floor();
-    let mut resident = FluidParticipant::new(falling_water(), dt()).expect("resident");
+    let mut resident = FluidParticipant::new(falling_water()).expect("resident");
     resident
         .couple(world.body_stable_id(body).expect("id"), solid, lo, hi)
         .expect("coupled");
@@ -348,7 +348,7 @@ fn a_coupled_solid_refused_at_a_read_faults_the_resident_after_its_substep() {
         QuatFix::IDENTITY,
     )
     .expect("no walls");
-    let mut resident = FluidParticipant::new(falling_water(), dt()).expect("resident");
+    let mut resident = FluidParticipant::new(falling_water()).expect("resident");
     resident
         .couple(world.body_stable_id(body).expect("id"), solid, lo, hi)
         .expect("coupled");
