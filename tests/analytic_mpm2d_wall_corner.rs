@@ -174,9 +174,7 @@ fn flat_face_depth_is_printed() {
 
 #[allow(
     dead_code,
-    clippy::all,
-    clippy::pedantic,
-    reason = "the pipe's field as the scene it was measured in defines it, kept verbatim"
+    reason = "the pipe's field as the scene it was measured in defines it, kept verbatim; the test reads only part of it"
 )]
 mod pipe {
     //! The pipe: the points within its radius of a bent line (a level run from the inlet, a
