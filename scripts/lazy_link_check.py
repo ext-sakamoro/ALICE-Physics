@@ -35,8 +35,8 @@ TARGET = "wasm32-unknown-unknown"
 WATCHED: list[tuple[str, list[str]]] = [
     ("the continuous-collision sweep", ["world_ccd", "ccd_sweep"]),
     # the shape casts the sweep runs: the bulk of what it pulls in, and named even when the sweep is inlined
-    ("the sphere cast", ["world_shape_query", "cast_sphere"]),
-    ("the sphere overlap", ["overlap_sphere"]),
+    ("the shape cast", ["world_shape_query", "cast_core"]),
+    ("the sphere overlap", ["overlap_sphere_checked"]),
     ("the cloth's own step (awake)", ["cloth", "step_awake"]),
     # the frame repair itself is inlined into the step; its impact zones (called twice) stay a function
     ("the cloth's self contact over a frame (impact zones)", ["cloth", "resolve_impact_zones"]),

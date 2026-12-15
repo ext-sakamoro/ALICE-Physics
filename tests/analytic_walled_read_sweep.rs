@@ -61,6 +61,7 @@ use alice_physics_core::thin_wall::{
 };
 use alice_physics_core::vehicle_dynamics::surface::{RoadSurface, SdfRoad};
 use alice_physics_core::world_shape_query::WalledQueryRefusal;
+use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -136,6 +137,21 @@ fn sweep_open(
     shut: f32,
     entry: &dyn Fn(Numbered, &State) -> Refused,
 ) -> (usize, Vec<Refused>) {
+    sweep_with(open, shut, true, entry)
+}
+
+/// [`sweep`] for an entry that may refuse after the read it refuses for (an
+/// answer kept with a distance and used later)
+fn sweep_made(shut: f32, entry: &dyn Fn(Numbered, &State) -> Refused) -> (usize, Vec<Refused>) {
+    sweep_with(OPEN, shut, false, entry)
+}
+
+fn sweep_with(
+    open: f32,
+    shut: f32,
+    at_once: bool,
+    entry: &dyn Fn(Numbered, &State) -> Refused,
+) -> (usize, Vec<Refused>) {
     let run = |shut_at: usize| {
         let state = Arc::new(State::default());
         let field = Numbered {
@@ -153,7 +169,7 @@ fn sweep_open(
     let mut answers = Vec::new();
     for k in (0..reads).filter(|k| reads <= 600 || *k < 300 || *k >= reads - 300) {
         let (got, made) = run(k);
-        if got.is_err() {
+        if at_once && got.is_err() {
             assert_eq!(made, k, "read {k} was refused: nothing is read after it");
         }
         answers.push(got);
@@ -342,6 +358,61 @@ fn every_read_of_a_fluid_solid_is_checked() {
     }
 }
 
+/// A container and a solid refused at a read of the same step: the container's
+/// refusal is returned, and the solid's is not left for the next step, which
+/// runs once both fields are open again
+#[test]
+fn a_fluid_step_returns_the_containers_refusal_and_keeps_none() {
+    let states = [Arc::new(State::default()), Arc::new(State::default())];
+    let field = |k: usize, shut_at: usize| Numbered {
+        state: Arc::clone(&states[k]),
+        open: OPEN,
+        shut: 0.0,
+        shut_at,
+    };
+    let water = |solid: Numbered| {
+        let config = FluidConfig {
+            substeps: 1,
+            ..FluidConfig::default()
+        };
+        let mut fluid = Fluid::new(vec![v3(0.0, 0.005, 0.0)], config);
+        fluid.velocities[0] = v3(0.0, -2.0, 0.0);
+        let (lo, hi) = (v3(-0.3, -0.3, -0.3), v3(0.3, 0.3, 0.3));
+        fluid.with_sdf_body(collider(solid), lo, hi).expect("open")
+    };
+    // the solid alone, refused at its second read
+    let mut fluid = water(field(1, 1));
+    states[1].start();
+    assert!(matches!(
+        fluid.step_with_sdf(dt(), &[]),
+        Err(FluidSdfStepRefusal::Body(b)) if b.refusal == NO_CLEARANCE
+    ));
+    // with a container too, whose inside is below `y = -1`: the drop is out of
+    // it, so it reads a normal after the distance, refused as well
+    states[1].armed.store(false, Ordering::SeqCst);
+    let mut fluid = water(field(1, 1));
+    let container =
+        SdfCollider::new_static(Box::new(field(0, 1)), v3(0.0, -1.0, 0.0), QuatFix::IDENTITY);
+    let floors = [container.expect("open")];
+    states.iter().for_each(|s| s.start());
+    let got = fluid.step_with_sdf(dt(), &floors);
+    assert_eq!(
+        (states[0].reads(), states[1].reads()),
+        (1, 1),
+        "both were refused during the step"
+    );
+    assert_eq!(
+        got,
+        Err(FluidSdfStepRefusal::Collider(WalledQueryRefusal {
+            collider: 0,
+            refusal: NO_CLEARANCE
+        }))
+    );
+    // both open again
+    states.iter().for_each(|s| s.read());
+    assert_eq!(fluid.step_with_sdf(dt(), &floors), Ok(()));
+}
+
 // ---------------------------------------------------------------------------
 // Contacts and manifolds
 // ---------------------------------------------------------------------------
@@ -362,6 +433,22 @@ fn every_read_of_a_manifold_is_checked() {
     };
     assert_eq!(every_read_refused(NO_CLEARANCE, &entry), 2 + 2 * 25);
     every_read_reaches(&|_| 0.5, &entry);
+}
+
+/// A negative `min_depth` keeps samples up to that far outside the sphere, so
+/// their distances are used up to `1/2 + 1/4`; the centre's only up to 1/2
+#[test]
+fn a_manifold_that_keeps_samples_outside_reads_that_much_further() {
+    let entry = |f: Numbered, state: &State| {
+        let floor = collider(f);
+        let config = ManifoldConfig {
+            min_depth: -0.25,
+            ..ManifoldConfig::default()
+        };
+        state.start();
+        generate_sdf_manifold(v3(0.0, 0.25, 0.0), half(), &floor, &config).map(|_| ())
+    };
+    every_read_reaches(&|k| if k < 2 { 0.5 } else { 0.75 }, &entry);
 }
 
 /// A sphere of radius 1/2 centred 1/4 above the floor
@@ -403,39 +490,57 @@ fn every_read_of_a_box_contact_is_checked() {
     every_read_reaches(&|_| 0.0, &entry);
 }
 
-/// A cylinder sunk into the floor of a world: its contact reads the normal at
-/// the centre and at each support point, and the distance and normal there.
-/// The step returns the refusal, or keeps it as the world's fault.
-#[test]
-fn every_read_of_a_cylinder_in_a_world_step_is_checked() {
+/// One world step of a body of `shape` sunk into the floor, falling at 1: the
+/// reads it made and those, with the clearance at `shut` before them, that
+/// were not refused. The step returns the refusal or keeps it as the world's
+/// fault.
+fn unrefused_in_a_world_step(shape: &Shape, shut: f32) -> (usize, Vec<usize>) {
     let run = |shut_at: usize| {
         let state = Arc::new(State::default());
         let mut w = PhysicsWorld::new(PhysicsConfig::default());
         w.add_sdf_collider(collider(Numbered {
             state: Arc::clone(&state),
             open: OPEN,
-            shut: 0.0,
+            shut,
             shut_at,
         }))
         .expect("open");
-        w.add_shaped_body(
-            &Shape::Cylinder {
-                radius: half(),
-                half_height: half(),
-            },
-            Fix128::ONE,
-            v3(0.0, 0.25, 0.0),
-        )
-        .expect("a cylinder has a mass");
+        let body = w
+            .add_shaped_body(shape, Fix128::ONE, v3(0.0, 0.25, 0.0))
+            .expect("the shape has a mass");
+        w.bodies[body].velocity = down();
         state.start();
         let got = w.step(dt());
         (got.is_err() || w.fault().is_some(), state.reads())
     };
     let (refused, reads) = run(NEVER);
     assert!(!refused, "an open floor refuses nothing");
-    assert!(reads >= 3, "normal, distance, normal: {reads}");
-    let missed: Vec<usize> = (0..reads).filter(|k| !run(*k).0).collect();
-    assert_eq!(missed, Vec::<usize>::new(), "of {reads} reads");
+    (reads, (0..reads).filter(|k| !run(*k).0).collect())
+}
+
+/// A cylinder's contact reads the normal at the centre and at each support
+/// point, and the distance and normal there; a box's reads its points
+#[test]
+fn every_read_of_a_shaped_body_in_a_world_step_is_checked() {
+    let shapes = [
+        Shape::Cylinder {
+            radius: half(),
+            half_height: half(),
+        },
+        Shape::Box {
+            half_extents: Vec3Fix::new(half(), half(), half()),
+        },
+    ];
+    for shape in shapes {
+        let (reads, missed) = unrefused_in_a_world_step(&shape, 0.0);
+        assert!(reads >= 3, "{shape:?}: {reads}");
+        assert_eq!(missed, Vec::<usize>::new(), "{shape:?}: of {reads} reads");
+        // the points are read within the speculative margin, at least
+        // `|g| dt h` (3.5e-4 at the default 8 substeps) whatever the speed,
+        // so a clearance of 1e-5 refuses every one of them too
+        let (reads, missed) = unrefused_in_a_world_step(&shape, 1.0e-5);
+        assert_eq!(missed, Vec::<usize>::new(), "{shape:?}: of {reads} reads");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -574,6 +679,38 @@ fn every_read_of_a_surface_sampling_is_checked() {
             WALLED
         };
         assert_eq!(*got, Err(want), "read {k}");
+    }
+}
+
+/// The clearance is 1/2, under the step 1, at one sample only. The samples on
+/// either side of the crossing (`y = -1` and `y = 0` on the Y line) make the
+/// point, so each of them refuses by its own answer, read with its distance;
+/// at any other sample it changes nothing. With the box from `y = -1` the
+/// crossing starts at the line's first sample, from `y = -2` at its second.
+#[test]
+fn a_crossing_is_refused_by_what_either_of_its_samples_answered() {
+    for bottom in [1_usize, 2] {
+        let (lo, hi) = (v3(0.0, -(bottom as f64), 0.0), v3(0.0, 1.0, 0.0));
+        let (reads, answers) = sweep_made(0.5, &|f, state| {
+            state.start();
+            sample_surface_points(&f, lo, hi, Fix128::ONE).map(|_| ())
+        });
+        // the box has `bottom + 2` points: one X line through each, one Y
+        // line over them, one Z line through each
+        let points = bottom + 2;
+        assert_eq!(reads, 3 * points);
+        let before = points + bottom - 1;
+        for (k, got) in answers.iter().enumerate() {
+            let want = if k == before || k == before + 1 {
+                Err(WalledFieldRefusal::ReachOverClearance {
+                    reach: 1.0,
+                    clearance: 0.5,
+                })
+            } else {
+                Ok(())
+            };
+            assert_eq!(*got, want, "from {bottom} below: sample {k}");
+        }
     }
 }
 
@@ -806,6 +943,9 @@ fn every_read_of_a_density_map_is_checked() {
 fn every_read_of_a_landing_and_a_run_off_is_checked() {
     for as_collider in [false, true] {
         for run_off in [false, true] {
+            // how many reads the landing made, all probes (every read, without
+            // a run-off)
+            let landed_after = Cell::new(usize::MAX);
             let entry = |f: Numbered, state: &State| {
                 let (field, solid) = if as_collider {
                     (None, Some(collider(f)))
@@ -838,6 +978,7 @@ fn every_read_of_a_landing_and_a_run_off_is_checked() {
                 let mut rng = DeterministicRng::new(1);
                 let travel = Fix128::from_ratio(1, 4);
                 state.start();
+                let mut probes = None;
                 for _ in 0..4 {
                     let got = if run_off {
                         let law = RunOff {
@@ -845,7 +986,11 @@ fn every_read_of_a_landing_and_a_run_off_is_checked() {
                             drip_cos: Fix128::from_ratio(9, 10),
                         };
                         s.step_with_run_off(dt(), &mut rng, &targets, travel, law)
-                            .map(|_| ())
+                            .map(|events| {
+                                if !events.landed.is_empty() {
+                                    probes = Some(state.reads());
+                                }
+                            })
                     } else if s.particles.is_empty() {
                         Ok(())
                     } else {
@@ -858,11 +1003,18 @@ fn every_read_of_a_landing_and_a_run_off_is_checked() {
                         Err(e) => panic!("{e:?}"),
                     }
                 }
+                if let Some(n) = probes {
+                    landed_after.set(n);
+                }
                 Ok(())
             };
             let reads = every_read_refused(NO_CLEARANCE, &entry);
             assert!(reads >= 4, "{as_collider} {run_off}: {reads}");
-            every_read_reaches(&|_| 0.0, &entry);
+            // a probe asks whether a point is occupied; on the surface the
+            // distance is used up to the travel a step may project over
+            let probes = landed_after.get();
+            assert_eq!(run_off, probes < reads, "reads on the surface");
+            every_read_reaches(&|k| if k < probes { 0.0 } else { 0.25 }, &entry);
         }
     }
 }
@@ -1216,6 +1368,17 @@ fn a_batch_gives_no_contacts_past_the_radius_it_was_read_for() {
             checked: 0.25
         })
     );
+    // a NaN is not at most anything, whichever side it is on
+    assert!(b.extract_contacts(f32::NAN).is_err(), "asked for a NaN");
+    execute_batch_cpu(&mut b, &f, f32::NAN).expect("open");
+    assert!(b.extract_contacts(0.0).is_err(), "read for a NaN");
+    // results a device writes carry no radius
+    execute_batch_cpu(&mut b, &f, 0.25).expect("open");
+    b.prepare_output();
+    assert!(b.extract_contacts(1.0).is_ok(), "space for a device");
+    execute_batch_cpu(&mut b, &f, 0.25).expect("open");
+    assert_eq!(b.result_bytes_mut().len(), 2 * 16);
+    assert!(b.extract_contacts(1.0).is_ok(), "bytes for a device");
     b.clear();
     assert_eq!(b.extract_contacts(1.0).expect("no results").len(), 0);
 }

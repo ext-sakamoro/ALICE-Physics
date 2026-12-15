@@ -1028,10 +1028,20 @@ impl Fluid {
     /// # Errors
     ///
     /// A collider whose field has walls and no positive clearance (times its
-    /// scale): each particle (a point) reads the field at its position and is moved back by the distance it reads (reach 0), so the read must be exact at the point
-    /// ([`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
-    /// before anything is written ([`FluidSdfStepRefusal::Collider`]). The
-    /// fluid's own solids as in [`Fluid::step`] ([`FluidSdfStepRefusal::Body`]).
+    /// scale), [`FluidSdfStepRefusal::Collider`] with
+    /// [`crate::sdf_collider::WalledFieldRefusal::NoClearance`]: each particle
+    /// (a point) reads the field at its position and is moved back by the
+    /// distance it reads (reach 0). The fluid's own solids are refused as in
+    /// [`Fluid::step`] ([`FluidSdfStepRefusal::Body`]).
+    ///
+    /// Both are checked at the start, before anything is written, and again
+    /// right before each read (a field answers through `&self` and may change
+    /// its walls at any time). A refusal at a read comes after the step has
+    /// written: the collider or solid is read no further, the step finishes
+    /// without its contacts, and the first refusal is returned. When a
+    /// collider and a solid are both refused during one step, the collider's
+    /// is returned; the solid's is not kept for the next step, whose start
+    /// checks the solids again.
     #[cfg(feature = "std")]
     pub fn step_with_sdf(
         &mut self,
@@ -1053,10 +1063,10 @@ impl Fluid {
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
         self.apply_frame_damping();
-        // taken whatever the colliders answered, so it is not left for the next step
-        let solids = self.solids_result();
+        // a solid's refusal left behind a collider's is cleared by the next
+        // step's start check
         reads.finish().map_err(FluidSdfStepRefusal::Collider)?;
-        solids.map_err(FluidSdfStepRefusal::Body)
+        self.solids_result().map_err(FluidSdfStepRefusal::Body)
     }
 
     /// Zero the impulses and stage sums that one step accumulates
@@ -1927,7 +1937,9 @@ impl core::fmt::Display for FluidBodyRefusal {
 #[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FluidSdfStepRefusal {
-    /// A container collider, checked before anything is written
+    /// A container collider: at the start, with nothing written, or at a read
+    /// during the step, which then finished without that collider. It is the
+    /// one returned when a solid was refused in the same step too
     Collider(crate::world_shape_query::WalledQueryRefusal),
     /// One of the fluid's own solids, as in [`Fluid::step`]
     Body(FluidBodyRefusal),

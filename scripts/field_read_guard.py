@@ -7,9 +7,9 @@ any two reads; a read is trusted only when the check right before it covers it
 when the code is itself a field forwarding to another field (whose reader
 checks the whole). This guard finds every call of the field accessors
 
-    .distance(  .normal(  .distance_and_normal(  .query_distance(  .query_normal(  .step_limit(
+    .distance(  .normal(  .distance_and_normal(  .query_distance(  .query_normal(  .step_limit(  .query_step_limit(
 
-in the production code of src/ (comments and `#[cfg(test)]` items left out),
+(or the same called as SdfField::name( or SdfQuery::name() in the production code of src/ (comments and `#[cfg(test)]` items left out),
 groups them by file and enclosing function, and compares the counts with
 scripts/field-read-sites.tsv:
 
@@ -45,7 +45,9 @@ LIST = ROOT / "scripts" / "field-read-sites.tsv"
 GATE = re.compile(r"^(?:(?:(src/[\w/]+\.rs):)?(\w+)>)?(\w+)\*([1-9]\d*)$")
 CALL = re.compile(r"(?<!fn )\b([a-z_]\w*)(?:::<[^>]*>)?\(")
 KINDS = ("checked", "forwarding", "other")
-ACCESSOR = re.compile(r"\.(distance|normal|distance_and_normal|query_distance|query_normal|step_limit)\(")
+ACCESSOR = re.compile(r"(?:\.|SdfField::|SdfQuery::)"
+                      r"(distance|normal|distance_and_normal|step_limit"
+                      r"|query_distance|query_normal|query_step_limit)\(")
 FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+(\w+)")
 TEST_ATTR = re.compile(r"^\s*#\[cfg\((?:test|all\(test\b[^]]*)\)\]")
 

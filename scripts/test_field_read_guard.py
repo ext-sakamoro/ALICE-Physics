@@ -90,6 +90,18 @@ class FieldReadGuard(unittest.TestCase):
         self.assertEqual(len(errors), 1)
         self.assertIn("unlisted read", errors[0])
 
+    def test_every_accessor_is_seen_raw_in_each_form(self):
+        seen = 0
+        for name in ("distance", "normal", "distance_and_normal", "step_limit",
+                     "query_distance", "query_normal", "query_step_limit"):
+            for call in (f"f.{name}(", f"SdfField::{name}(f, ", f"SdfQuery::{name}(f, "):
+                text = f"pub fn raw(f: &dyn SdfField) -> f32 {{\n    {call}0.0, 0.0, 0.0)\n}}\n"
+                errors = g.compare(g.scan(tree({"src/a.rs": text})), {})
+                self.assertEqual(len(errors), 1, call)
+                self.assertIn("unlisted read", errors[0])
+                seen += 1
+        self.assertEqual(seen, 21)
+
     def test_a_new_function_with_a_read_is_a_finding(self):
         root = tree({"src/a.rs": GATED + "\npub fn raw(f: &dyn SdfField) -> f32 {\n    f.query_distance(0.0, 0.0, 0.0)\n}\n"})
         errors = g.compare(g.scan(root), {("src/a.rs", "read"): 1})

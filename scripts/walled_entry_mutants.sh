@@ -102,7 +102,7 @@ probe E04_boundary_map src/fluid_boundary_map.rs an_entry_refuses_its_field_befo
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {' \
     --test analytic_walled_read_sweep
 probe E05_particle_field_reread src/particle.rs a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was \
-    $'            LandingTarget::Field(field) => self.token().read(*field, 1.0, 0.0),' \
+    $'            LandingTarget::Field(field) => self.token().read(*field, 1.0, reach),' \
     $'            LandingTarget::Field(field) => {\n                let _ = field;\n                Ok(())\n            }' \
     --test analytic_walled_field_entries
 probe E05b_landing_start_check src/particle.rs a_zero_length_landing_step_still_refuses_a_walled_field_target \

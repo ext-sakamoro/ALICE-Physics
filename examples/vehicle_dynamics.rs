@@ -48,7 +48,9 @@ use alice_physics_core::vehicle_dynamics::surface::{
     FlatGround, HeightFieldRoad, InclinedPlane, RoadCondition, RoadSurface, SdfRoad, TriMeshRoad,
     Weather,
 };
-use alice_physics_core::vehicle_dynamics::tire::{MagicFormulaTire, TireInput, TireModel};
+use alice_physics_core::vehicle_dynamics::tire::{
+    BrushTire, BrushTireError, MagicFormulaTire, TireAxis, TireInput, TireModel,
+};
 use alice_physics_core::vehicle_dynamics::{
     AbsConfig, DynamicVehicle, DynamicVehicleConfig, Environment,
 };
@@ -405,6 +407,29 @@ fn tyre_curves() {
             "tyre force within the peak coefficient"
         );
     }
+    // Brush contract: the slope at zero slip is the stiffness the tyre was
+    // built with. At κ = −1/4096 the demand C κ = 20 N is far under the peak,
+    // where the force falls short of C κ by the order of |C κ| / (3 μ F_z).
+    let stiffness = 81_920.0;
+    let built = BrushTire::try_new(fx(stiffness), fx(60_000.0)).expect("both are positive");
+    let small = TireModel::Brush(built).force(&TireInput {
+        slip_ratio: -Fix128::from_ratio(1, 4096),
+        slip_tan_alpha: Fix128::ZERO,
+        normal_load: fx(fz),
+        grip,
+    });
+    let (demand, got) = (stiffness / 4096.0, -small.longitudinal.to_f64());
+    println!("[vehicle_dynamics] brush at kappa -1/4096: {got:.3} N of C kappa = {demand:.3} N");
+    assert!(got <= demand && got > demand * (1.0 - demand / peak));
+    // a tyre with no lateral stiffness is refused, naming the axis
+    let refused = BrushTire::try_new(fx(stiffness), Fix128::ZERO);
+    assert_eq!(
+        refused,
+        Err(BrushTireError::StiffnessNotPositive {
+            axis: TireAxis::Lateral,
+            stiffness: Fix128::ZERO
+        })
+    );
     // Brush contract: a locked wheel slides at exactly μ_k F_z.
     let locked = brush.force(&TireInput {
         slip_ratio: Fix128::NEG_ONE,
@@ -448,12 +473,11 @@ fn stops_on_road_geometries() {
 
     // SDF of the half-space below y = 0: distance y, normal +y.
     let plane = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
-    locked_stop_on(
-        "sdf",
-        SdfRoad::new(&plane, Fix128::from_ratio(1, 10_000), 64).expect("the plane has no walls"),
-        0.0,
-        Weather::Dry,
-    );
+    let sdf_road =
+        SdfRoad::new(&plane, Fix128::from_ratio(1, 10_000), 64).expect("the plane has no walls");
+    // the road's height is read from the field it was built on
+    let sdf_y = -f64::from(sdf_road.field().distance(0.0, 0.0, 0.0));
+    locked_stop_on("sdf", sdf_road, sdf_y, Weather::Dry);
 }
 
 /// Rev-limited speed per gear. With the powertrain built from an engine whose

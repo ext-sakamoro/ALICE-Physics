@@ -62,7 +62,7 @@ src/fracture.rs	modify_distance	crack . length < 1e-5	1	f32	predicate	an if cond
 src/fracture.rs	modify_distance	d < width * 2.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/fracture.rs	propagate_cracks	crack . length >= max_len	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/gpu_sdf.rs	execute_batch_cpu	sum > 0.0	1	f32	select	an f32 `x > 0 ? x : 0` (the reach of a check); reviewed in scripts/g2-rewrite-sites.tsv as equivalent to maximumNumber(x, +0)
-src/gpu_sdf.rs	extract_contacts	collision_radius > checked	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
+src/gpu_sdf.rs	extract_contacts	collision_radius <= checked	1	f32	predicate	a condition bound to a name and read by the next if: the result picks a branch, no operand value is chosen by the comparison
 src/gpu_sdf.rs	extract_contacts	penetration > 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/lib.rs	raw_clamp64	lo <= hi	1	f64	predicate	an assertion: checks an invariant, chooses no value
 src/lib.rs	raw_clamp64	y < lo	1	f64	select	assign shape of the rewrite scan; reviewed in scripts/g2-rewrite-sites.tsv as pending: f64 comparisons of raw_clamp64, the stand-in for the 64-bit clamp of alice-det-math (a NaN x passes through, a -0 x stays -0): wait for that clamp
@@ -179,6 +179,7 @@ src/sdf_fem_mesh.rs	try_refine_conforming	max_edge_length > 0.0	1	f32	predicate	
 src/sdf_force.rs	force_of	dist <= 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/sdf_force.rs	force_of	dist > 0.0	2	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/sdf_manifold.rs	build_tangent_frame	nx . abs () < 0.9	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
+src/sdf_manifold.rs	generate_sdf_manifold	config . min_depth < 0.0	1	f32	select	the widening of a check's reach by a negative depth, `x < 0 ? -x : 0`: NaN and both zeros give +0, as maximumNumber(-x, +0) does
 src/sdf_manifold.rs	generate_sdf_manifold	half > 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/sdf_manifold.rs	generate_sdf_manifold	penetration > config . min_depth	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/sdf_manifold.rs	generate_sdf_manifold	radius_f32 - world_dist <= 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison

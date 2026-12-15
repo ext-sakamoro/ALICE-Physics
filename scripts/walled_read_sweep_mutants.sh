@@ -63,6 +63,12 @@ probe container_distance src/fluid.rs every_read_of_a_fluid_container_is_checked
 probe container_normal src/fluid.rs every_read_of_a_fluid_container_is_checked \
     $'    if !wrong_side {\n        return None;\n    }\n    if !readable() {' \
     $'    if !wrong_side {\n        return None;\n    }\n    if false {'
+probe container_refusal_after_solid src/fluid.rs a_fluid_step_returns_the_containers_refusal_and_keeps_none \
+    $'        reads.finish().map_err(FluidSdfStepRefusal::Collider)?;\n        self.solids_result().map_err(FluidSdfStepRefusal::Body)\n' \
+    $'        self.solids_result().map_err(FluidSdfStepRefusal::Body)?;\n        reads.finish().map_err(FluidSdfStepRefusal::Collider)\n'
+probe solid_refusal_left_over src/fluid.rs a_fluid_step_returns_the_containers_refusal_and_keeps_none \
+    $'        self.body_tokens.clear();\n        self.body_refusal = None;\n' \
+    $'        self.body_tokens.clear();\n'
 probe container_refusal_dropped src/fluid.rs every_read_of_a_fluid_container_is_checked \
     $'        reads.finish().map_err(FluidSdfStepRefusal::Collider)?;' \
     $'        drop(reads);'
@@ -85,17 +91,20 @@ probe manifold_centre_normal_read_reach src/sdf_manifold.rs every_read_of_a_mani
     $'let _centre_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;' \
     $'let _centre_normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;'
 probe manifold_sample_read src/sdf_manifold.rs every_read_of_a_manifold_is_checked \
-    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;' \
-    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, reach).ok();'
+    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;' \
+    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach).ok();'
 probe manifold_sample_read_reach src/sdf_manifold.rs every_read_of_a_manifold_is_checked \
-    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;' \
+    $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;' \
     $'let _sample_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;'
 probe manifold_sample_normal_read src/sdf_manifold.rs every_read_of_a_manifold_is_checked \
-    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;' \
-    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach).ok();'
+    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;' \
+    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach).ok();'
 probe manifold_sample_normal_read_reach src/sdf_manifold.rs every_read_of_a_manifold_is_checked \
-    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;' \
+    $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;' \
     $'let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;'
+probe manifold_negative_min_depth src/sdf_manifold.rs a_manifold_that_keeps_samples_outside_reads_that_much_further \
+    $'let sample_reach = reach + outside;' \
+    $'let sample_reach = reach;'
 probe point_distance src/sdf_collider.rs every_read_of_a_box_contact_is_checked \
     $'    // Early-out: distance only (1 eval instead of 5)\n    token.read(field, frame.scale_f32(), margin)?;' \
     $'    // Early-out: distance only (1 eval instead of 5)\n    token.read(field, frame.scale_f32(), margin).ok();'
@@ -108,7 +117,16 @@ probe sphere_distance src/sdf_collider.rs every_read_of_a_capsule_contact_is_che
 probe sphere_normal src/sdf_collider.rs every_read_of_a_capsule_contact_is_checked \
     $'    // Only compute normal for penetrating spheres (4 additional evals)\n    token.read(field, frame.scale_f32(), sphere_reach(radius, margin))?;' \
     $'    // Only compute normal for penetrating spheres (4 additional evals)\n    token.read(field, frame.scale_f32(), sphere_reach(radius, margin)).ok();'
-probe support_normal src/body_collider.rs every_read_of_a_cylinder_in_a_world_step_is_checked \
+probe support_normal_reach src/body_collider.rs every_read_of_a_shaped_body_in_a_world_step_is_checked \
+    $'        token.read_collider(sdf, margin)?;\n        let (nx' \
+    $'        token.read_collider(sdf, 0.0)?;\n        let (nx'
+probe point_distance_reach src/sdf_collider.rs every_read_of_a_shaped_body_in_a_world_step_is_checked \
+    $'    // Early-out: distance only (1 eval instead of 5)\n    token.read(field, frame.scale_f32(), margin)?;' \
+    $'    // Early-out: distance only (1 eval instead of 5)\n    token.read(field, frame.scale_f32(), 0.0)?;'
+probe point_normal_reach src/sdf_collider.rs every_read_of_a_shaped_body_in_a_world_step_is_checked \
+    $'    // Only compute normal for penetrating points (4 additional evals)\n    token.read(field, frame.scale_f32(), margin)?;' \
+    $'    // Only compute normal for penetrating points (4 additional evals)\n    token.read(field, frame.scale_f32(), 0.0)?;'
+probe support_normal src/body_collider.rs every_read_of_a_shaped_body_in_a_world_step_is_checked \
     $'        token.read_collider(sdf, margin)?;\n        let (nx' \
     $'        let _ = token.read_collider(sdf, margin);\n        let (nx'
 probe ray_distance src/sdf_ccd.rs every_read_of_a_march_is_checked \
@@ -151,11 +169,20 @@ probe thickness_point_normal src/thin_wall.rs every_read_of_a_thickness_measure_
     $'    for &p in surface_points {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf)' \
     $'    for &p in surface_points {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false)'
 probe surface_sample src/thin_wall.rs every_read_of_a_surface_sampling_is_checked \
-    $'let _sample_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;' \
-    $'let _sample_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).ok();'
+    $'            Some(refusal) => return Err(refusal),' \
+    $'            Some(_) => None,'
 probe surface_segment src/thin_wall.rs a_surface_point_is_interpolated_only_within_the_clearance \
-    $'crate::sdf_collider::checked_reach(sdf, 1.0, q[axis] - p[axis])?;' \
-    $'crate::sdf_collider::checked_reach(sdf, 1.0, q[axis] - p[axis]).ok();'
+    $'if let Some(refusal) = prev_uncovered.or(uncovered) {' \
+    $'if let Some(refusal) = prev_uncovered.or(uncovered).filter(|_| false) {'
+probe surface_first_sample_answer src/thin_wall.rs a_crossing_is_refused_by_what_either_of_its_samples_answered \
+    $'prev_uncovered.or(uncovered)' \
+    $'uncovered.filter(|_| prev_uncovered.is_none())'
+probe surface_second_sample_answer src/thin_wall.rs a_crossing_is_refused_by_what_either_of_its_samples_answered \
+    $'prev_uncovered.or(uncovered)' \
+    $'prev_uncovered'
+probe surface_answer_not_kept src/thin_wall.rs a_crossing_is_refused_by_what_either_of_its_samples_answered \
+    $'                    prev_uncovered = uncovered;' \
+    $'                    prev_uncovered = None;'
 probe measure_entry src/thin_wall.rs an_entry_refuses_its_field_before_it_finds_nothing_to_read \
     $'    config: &ThinWallConfig,\n) -> Result<Option<Fix128>, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf)' \
     $'    config: &ThinWallConfig,\n) -> Result<Option<Fix128>, WalledFieldRefusal> {\n    if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf).filter(|_| false)'
@@ -178,20 +205,32 @@ probe density_map_entry src/fluid_boundary_map.rs an_entry_refuses_its_field_bef
     $'    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|_| false) {'
 probe landing_probe_normal src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
-    $'                if d >= 0.0 {\n                    return None;\n                }\n                if !self.readable() {' \
+    $'                if d >= 0.0 {\n                    return None;\n                }\n                if !self.readable(Fix128::ZERO) {' \
     $'                if d >= 0.0 {\n                    return None;\n                }\n                if false {'
 probe landing_distance src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
-    $'    fn distance(&self, point: Vec3Fix) -> Option<Fix128> {\n        if !self.readable() {' \
-    $'    fn distance(&self, point: Vec3Fix) -> Option<Fix128> {\n        if false {'
+    $'    fn distance(&self, point: Vec3Fix, reach: Fix128) -> Option<Fix128> {\n        if !self.readable(reach) {' \
+    $'    fn distance(&self, point: Vec3Fix, reach: Fix128) -> Option<Fix128> {\n        let _ = reach;\n        if false {'
 probe landing_surface_distance src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
-    $'reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {\n        if !self.readable() {' \
+    $'reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {\n        if !self.readable(reach) {' \
     $'reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {\n        if false {'
 probe landing_surface_field_normal src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
-    $'(d.abs() <= reach && self.readable()).then' \
+    $'(d.abs() <= reach && self.readable(reach)).then' \
     $'(d.abs() <= reach).then'
 probe landing_surface_collider_normal src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
-    $'if d.abs() > reach || !self.readable() {' \
+    $'if d.abs() > reach || !self.readable(reach) {' \
     $'if d.abs() > reach {'
+probe run_off_distance_reach src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
+    $'fn distance(&self, point: Vec3Fix, reach: Fix128) -> Option<Fix128> {\n        if !self.readable(reach) {' \
+    $'fn distance(&self, point: Vec3Fix, reach: Fix128) -> Option<Fix128> {\n        if !self.readable(reach - reach) {'
+probe run_off_surface_distance_reach src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
+    $'reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {\n        if !self.readable(reach) {' \
+    $'reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {\n        if !self.readable(reach - reach) {'
+probe run_off_surface_field_normal_reach src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
+    $'(d.abs() <= reach && self.readable(reach))' \
+    $'(d.abs() <= reach && self.readable(reach - reach))'
+probe run_off_surface_collider_normal_reach src/particle.rs every_read_of_a_landing_and_a_run_off_is_checked \
+    $'if d.abs() > reach || !self.readable(reach) {' \
+    $'if d.abs() > reach || !self.readable(reach - reach) {'
 probe query_read src/world_shape_query.rs every_read_of_a_world_query_is_checked \
     $'    if !piece.readable() {' \
     $'    if !piece.readable() && piece.refused.take().is_none() {'
@@ -220,8 +259,17 @@ probe batch_query_radius_reach src/gpu_sdf.rs a_batch_reads_within_both_its_radi
     $'let sum = collision_radius + query.radius;' \
     $'let sum = collision_radius;'
 probe batch_larger_radius src/gpu_sdf.rs a_batch_gives_no_contacts_past_the_radius_it_was_read_for \
-    $'            if collision_radius > checked {' \
-    $'            if false {'
+    $'            if !covered {' \
+    $'            if !covered && false {'
+probe batch_nan_radius src/gpu_sdf.rs a_batch_gives_no_contacts_past_the_radius_it_was_read_for \
+    $'let covered = collision_radius <= checked;' \
+    $'let covered = !(collision_radius > checked);'
+probe batch_output_space_keeps_radius src/gpu_sdf.rs a_batch_gives_no_contacts_past_the_radius_it_was_read_for \
+    $'pub fn prepare_output(&mut self) {\n        self.checked_radius = None;' \
+    $'pub fn prepare_output(&mut self) {'
+probe batch_output_bytes_keep_radius src/gpu_sdf.rs a_batch_gives_no_contacts_past_the_radius_it_was_read_for \
+    $'pub fn result_bytes_mut(&mut self) -> &mut [u8] {\n        self.checked_radius = None;' \
+    $'pub fn result_bytes_mut(&mut self) -> &mut [u8] {'
 probe batch_forgets_radius src/gpu_sdf.rs a_batch_gives_no_contacts_past_the_radius_it_was_read_for \
     $'    batch.checked_radius = Some(collision_radius);' \
     $'    batch.checked_radius = None;'
@@ -289,7 +337,7 @@ probe adaptive_offset_reach src/sdf_adaptive.rs the_adaptive_normal_reads_within
     $'crate::sdf_collider::checked_reach_of(sdf, eps * sdf.scale_f32)?;' \
     $'crate::sdf_collider::checked_reach_of(sdf, 0.0)?;'
 
-want=$(((83 + shares - 1 - share) / shares))
+want=$(((99 + shares - 1 - share) / shares))
 echo "MUT-COUNT|$run of $want (share $share of $shares, $seen mutants)"
-[ "$seen" = 83 ] && [ "$run" = "$want" ] && [ "$run" -gt 0 ] || fail=1
+[ "$seen" = 99 ] && [ "$run" = "$want" ] && [ "$run" -gt 0 ] || fail=1
 exit "$fail"

@@ -36,7 +36,9 @@ pub struct ManifoldConfig {
     /// that maximise the contact area), so values above 4 only matter when
     /// there are fewer candidates than that. `0` yields an empty manifold.
     pub max_contacts: usize,
-    /// Minimum penetration depth to include in manifold
+    /// Minimum penetration depth to include in manifold. A negative one keeps
+    /// samples up to that far outside the sphere, so it widens how far the
+    /// field's distance is trusted.
     pub min_depth: f32,
 }
 
@@ -133,7 +135,8 @@ fn build_tangent_frame(normal: Vec3Fix) -> (Vec3Fix, Vec3Fix) {
 ///
 /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is not
 /// trusted within `radius` (a distance under it is a penetration; a radius
-/// that is not positive reads points). The
+/// that is not positive reads points), or a sample's within
+/// `radius - min_depth` when `min_depth` is negative. The
 /// centre's distance and normal and each sample's are checked right before they
 /// are read (a field answers through `&self` and may change its walls at any
 /// time).
@@ -167,6 +170,15 @@ pub fn generate_sdf_manifold(
     let world_normal = sdf.local_normal_to_world(nx, ny, nz);
     let (t1, t2) = build_tangent_frame(world_normal);
 
+    // a sample counts down to `min_depth`, which a negative one puts outside the
+    // sphere: its distance is used up to `radius - min_depth`
+    let outside = if config.min_depth < 0.0 {
+        -config.min_depth
+    } else {
+        0.0
+    };
+    let sample_reach = reach + outside;
+
     // 3. Sample grid around contact point
     let n = config.samples_per_axis;
     // Grid centred on the contact point: offsets run from `-sample_radius` to
@@ -190,12 +202,12 @@ pub fn generate_sdf_manifold(
             let sample_pos = center + offset;
 
             let (slx, sly, slz) = sdf.world_to_local(sample_pos);
-            let _sample_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
+            let _sample_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;
             let sample_dist = sdf.field.distance(slx, sly, slz) * scale;
             let penetration = radius_f32 - sample_dist;
 
             if penetration > config.min_depth {
-                let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
+                let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, sample_reach)?;
                 let (snx, sny, snz) = sdf.field.normal(slx, sly, slz);
                 let sample_normal = sdf.local_normal_to_world(snx, sny, snz);
                 let depth = Fix128::from_f32(penetration);

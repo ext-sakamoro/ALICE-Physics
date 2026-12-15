@@ -87,8 +87,9 @@ impl Default for GpuDispatchConfig {
 
 /// Batch of SDF queries prepared for GPU dispatch
 pub struct GpuSdfBatch {
-    /// Input query buffer
-    pub queries: Vec<GpuSdfQuery>,
+    /// Input query buffer: not public, since the results are read for the
+    /// radii it had ([`Self::queries`] reads it)
+    queries: Vec<GpuSdfQuery>,
     /// Output result buffer
     pub results: Vec<GpuSdfResult>,
     /// Body index for each query (to map results back)
@@ -99,8 +100,9 @@ pub struct GpuSdfBatch {
     checked_radius: Option<f32>,
 }
 
-/// [`GpuSdfBatch::extract_contacts`] was asked for a larger collision radius
-/// than the one the results were read for: the field was not checked that far.
+/// [`GpuSdfBatch::extract_contacts`] was asked for a collision radius that is
+/// not at most the one the results were read for (larger, or either of them not
+/// a number): the field was not checked that far.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CollisionRadiusRefusal {
     /// The collision radius asked for
@@ -134,6 +136,12 @@ impl GpuSdfBatch {
         self.body_indices.push(body_idx);
     }
 
+    /// The queries, in the order they were added
+    #[must_use]
+    pub fn queries(&self) -> &[GpuSdfQuery] {
+        &self.queries
+    }
+
     /// Number of queries in the batch
     #[inline]
     #[must_use]
@@ -148,8 +156,10 @@ impl GpuSdfBatch {
         n.div_ceil(self.config.workgroup_size)
     }
 
-    /// Prepare output buffer (allocate space for results)
+    /// Prepare output buffer (allocate space for results) for a device to
+    /// write: the batch forgets the radius [`execute_batch_cpu`] read it for
     pub fn prepare_output(&mut self) {
+        self.checked_radius = None;
         self.results
             .resize(self.queries.len(), GpuSdfResult::default());
     }
@@ -176,8 +186,10 @@ impl GpuSdfBatch {
         }
     }
 
-    /// Get mutable raw result buffer as bytes (for GPU readback)
+    /// Get mutable raw result buffer as bytes (for GPU readback): the batch
+    /// forgets the radius [`execute_batch_cpu`] read it for
     pub fn result_bytes_mut(&mut self) -> &mut [u8] {
+        self.checked_radius = None;
         // SAFETY: GpuSdfResult is repr(C, align(16)) with no padding or uninitialized bytes
         // (all fields are f32, default-initialized). The pointer is derived from a valid
         // Vec<GpuSdfResult>, and the byte length equals results.len() * size_of::<GpuSdfResult>().
@@ -198,15 +210,16 @@ impl GpuSdfBatch {
     ///
     /// # Errors
     ///
-    /// [`CollisionRadiusRefusal`] when `collision_radius` is larger than the one
-    /// [`execute_batch_cpu`] read the results for (results written by a device
+    /// [`CollisionRadiusRefusal`] when `collision_radius` is not at most the one
+    /// [`execute_batch_cpu`] read the results for (a NaN never is; results written by a device
     /// carry none and are taken as given).
     pub fn extract_contacts(
         &self,
         collision_radius: f32,
     ) -> Result<Vec<GpuSdfContact>, CollisionRadiusRefusal> {
         if let Some(checked) = self.checked_radius {
-            if collision_radius > checked {
+            let covered = collision_radius <= checked;
+            if !covered {
                 return Err(CollisionRadiusRefusal {
                     asked: collision_radius,
                     checked,

@@ -66,7 +66,7 @@ fn record_layout_is_four_f32_in_documented_order() {
 fn add_query_converts_non_dyadic_positions_to_the_nearest_f32() {
     let mut b = GpuSdfBatch::new(GpuDispatchConfig::default());
     b.add_query(7, v3(0.1, -0.7, 123.456), fx(0.3));
-    let q = b.queries[0];
+    let q = b.queries()[0];
     assert_eq!(q.x, 0.1_f64 as f32);
     assert_eq!(q.y, -0.7_f64 as f32);
     assert_eq!(q.z, 123.456_f64 as f32);
@@ -82,7 +82,7 @@ fn body_indices_stay_parallel_to_queries_in_insertion_order() {
     }
     assert_eq!(b.body_indices, vec![9, 2, 2, 5]);
     assert_eq!(
-        b.queries.iter().map(|q| q.x).collect::<Vec<_>>(),
+        b.queries().iter().map(|q| q.x).collect::<Vec<_>>(),
         vec![0.0, 1.0, 2.0, 3.0]
     );
     assert_eq!(b.query_count(), 4);
@@ -142,7 +142,7 @@ fn clear_empties_all_three_buffers_and_keeps_the_config() {
     b.prepare_output();
     b.clear();
     assert_eq!(
-        (b.queries.len(), b.results.len(), b.body_indices.len()),
+        (b.queries().len(), b.results.len(), b.body_indices.len()),
         (0, 0, 0)
     );
     assert_eq!(b.query_bytes().len(), 0);

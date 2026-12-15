@@ -237,7 +237,7 @@ pub enum LandingTarget<'a> {
     /// reported position is the point projected back onto the surface.
     Field(&'a dyn SdfField),
     /// A placed SDF collider (position, rotation, scale), tested with
-    /// [`collide_point_sdf`]; the reported position is the contact's surface point.
+    /// [`crate::sdf_collider::collide_point_sdf`]; the reported position is the contact's surface point.
     #[cfg(feature = "std")]
     Collider(&'a SdfCollider),
     /// A non-SDF occupant (cloth particles, a voxel mask, ...): returns the outward
@@ -323,8 +323,11 @@ fn refuse_walled_targets(
 
 /// A landing target read through the token of its step's check: every read
 /// (the probes of a landing, the surface and distance of a run-off) reads
-/// the field's walls and clearance again first (reach 0, unit scale for a
-/// field target, the collider's scale for a collider). A refused read is
+/// the field's walls and clearance again first (unit scale for a field
+/// target, the collider's scale for a collider). A landing's probe asks
+/// whether a point is occupied (reach 0); a run-off uses the distance up to
+/// its `max_travel`, to project a drop back and to tell an edge from a slope,
+/// so its reads reach that far. A refused read is
 /// kept in `refused` (the first one) and answers as nothing found; the step
 /// returns it once the particle being computed is done, from its working
 /// copy, so nothing was moved.
@@ -369,13 +372,14 @@ impl<'t, 'f> Checked<'t, 'f> {
             .unwrap_or_else(|| unreachable!("a field or collider target has a token"))
     }
 
-    /// The field's walls and clearance read again (reach 0); `false` (the
-    /// refusal kept) when they no longer let a point be read.
-    fn readable(&self) -> bool {
+    /// The field's walls and clearance read again; `false` (the refusal kept)
+    /// when they no longer let a point be read and trusted within `reach`.
+    fn readable(&self, reach: Fix128) -> bool {
+        let reach = reach.to_f32();
         let read = match self.target {
-            LandingTarget::Field(field) => self.token().read(*field, 1.0, 0.0),
+            LandingTarget::Field(field) => self.token().read(*field, 1.0, reach),
             #[cfg(feature = "std")]
-            LandingTarget::Collider(collider) => self.token().read_collider(collider, 0.0),
+            LandingTarget::Collider(collider) => self.token().read_collider(collider, reach),
             LandingTarget::Query(_) => Ok(()),
         };
         read.map_err(|r| self.refuse(r)).is_ok()
@@ -385,7 +389,7 @@ impl<'t, 'f> Checked<'t, 'f> {
     fn probe(&self, point: Vec3Fix) -> Option<(Vec3Fix, Vec3Fix)> {
         match self.target {
             LandingTarget::Field(field) => {
-                if !self.readable() {
+                if !self.readable(Fix128::ZERO) {
                     return None;
                 }
                 let (x, y, z) = point.to_f32();
@@ -393,7 +397,7 @@ impl<'t, 'f> Checked<'t, 'f> {
                 if d >= 0.0 {
                     return None;
                 }
-                if !self.readable() {
+                if !self.readable(Fix128::ZERO) {
                     return None;
                 }
                 let (nx, ny, nz) = field.normal(x, y, z);
@@ -422,10 +426,10 @@ impl<'t, 'f> Checked<'t, 'f> {
 
     /// `(point on the surface, outward normal)` when `point` is on this target or within
     /// `reach` of it, on either side. A query has no distance: it answers for occupied points.
-    /// The signed distance of `point` from the target (negative inside), at any range; `None` for a query, which
-    /// says only whether a point is occupied
-    fn distance(&self, point: Vec3Fix) -> Option<Fix128> {
-        if !self.readable() {
+    /// The signed distance of `point` from the target (negative inside), used up to `reach`; `None` for a query,
+    /// which says only whether a point is occupied
+    fn distance(&self, point: Vec3Fix, reach: Fix128) -> Option<Fix128> {
+        if !self.readable(reach) {
             return None;
         }
         match self.target {
@@ -445,12 +449,12 @@ impl<'t, 'f> Checked<'t, 'f> {
     }
 
     fn surface(&self, point: Vec3Fix, reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {
-        if !self.readable() {
+        if !self.readable(reach) {
             return None;
         }
         let on_field = |field: &dyn SdfField, x: f32, y: f32, z: f32| {
             let d = Fix128::from_f32(field.distance(x, y, z));
-            (d.abs() <= reach && self.readable()).then(|| (d, field.normal(x, y, z)))
+            (d.abs() <= reach && self.readable(reach)).then(|| (d, field.normal(x, y, z)))
         };
         match self.target {
             LandingTarget::Field(field) => {
@@ -463,7 +467,7 @@ impl<'t, 'f> Checked<'t, 'f> {
             LandingTarget::Collider(collider) => {
                 let (x, y, z) = collider.world_to_local(point);
                 let d = Fix128::from_f32(collider.field.distance(x, y, z) * collider.scale_f32);
-                if d.abs() > reach || !self.readable() {
+                if d.abs() > reach || !self.readable(reach) {
                     return None;
                 }
                 let (nx, ny, nz) = collider.field.normal(x, y, z);
@@ -912,7 +916,7 @@ impl ParticleSystem {
                 // past an edge); otherwise it slides along the surface and drips where the normal tips past `drip_cos`.
                 // A straight move that ends deep inside (into a second face of a crotch) is no edge: it slides, and the
                 // crease holds it
-                let past_edge = match target.distance(moved) {
+                let past_edge = match target.distance(moved, max_travel) {
                     Some(d) => d > max_travel,
                     None => target.surface(moved, max_travel).is_none(),
                 };

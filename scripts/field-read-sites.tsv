@@ -24,7 +24,7 @@ src/particle.rs	surface	4	checked	readable*3	readable before the distance (one r
 src/rope.rs	resolve_sdf_collisions	2	checked	readable*2	StepReads::readable before the distance and before the normal
 src/sdf_adaptive.rs	evaluate_and_cache	2	checked	checked_reach_of*2	checked_reach_of right before the point read and each offset read
 src/sdf_ccd.rs	ray_march_checked	3	checked	read_collider*4	the token before the loop, then before each distance, normal and step limit
-src/sdf_ccd.rs	sphere_trace_core	2	checked	checked_reach*3	checked_reach at the start, then before each distance and normal
+src/sdf_ccd.rs	sphere_trace_core	3	checked	checked_reach*3	checked_reach before each distance, normal and step limit
 src/sdf_character.rs	distance_and_normal	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
 src/sdf_character.rs	ground_contact	2	checked	checked_reach*2	checked_reach right before the probe distance and normal reads
 src/sdf_character.rs	nearest	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
@@ -55,7 +55,7 @@ src/sim_modifier.rs	distance_and_normal	2	forwarding	-	the modifier wrappers for
 src/sim_modifier.rs	eval_distance	2	forwarding	-	the modifier wrappers forward to the wrapped field
 src/thick_chain.rs	wall_distance	1	checked	walled_refusal*1	the one read of the chain, refused for a field with walls right before it
 src/thin_wall.rs	analyze_thickness	1	checked	walled_refusal*2	walled_refusal at entry and again before each sample normal
-src/thin_wall.rs	axis_coord	1	checked	checked_reach*2	the sampling closure of sample_surface_points: before each sample, and the segment before its interpolation
+src/thin_wall.rs	axis_coord	1	checked	reach_refusal*1	the sampling closure of sample_surface_points: before each sample, its answer about the step kept with the distance
 src/thin_wall.rs	measure_checked	2	checked	walled_refusal*2	walled_refusal before the approach read and before the march read
 src/trimesh.rs	unit_normal	1	other	-	the normal of a triangle, not a field read
 src/vehicle_dynamics/surface.rs	sample	1	checked	refusal*1	SdfRoad::refusal right before its one distance_and_normal call

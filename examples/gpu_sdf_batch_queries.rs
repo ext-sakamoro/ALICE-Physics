@@ -101,6 +101,14 @@ fn main() {
     let sphere = unit_sphere();
     execute_batch_cpu(&mut batch, &sphere, 0.05).expect("the field has no walls");
 
+    // each result beside the query it was read for: the unit sphere's distance
+    // is |p| - 1 (f32, so within a few roundings of it)
+    for (q, r) in batch.queries().iter().zip(&batch.results) {
+        let [x, y, z] = [q.x, q.y, q.z].map(f64::from);
+        let exact = (x * x + y * y + z * z).sqrt() - 1.0;
+        assert!((f64::from(r.distance) - exact).abs() < 1e-6);
+    }
+
     let contacts: Vec<GpuSdfContact> = batch
         .extract_contacts(0.05)
         .expect("within the radius the batch was read for");

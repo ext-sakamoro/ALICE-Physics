@@ -400,9 +400,11 @@ pub fn analyze_thickness_grid(
 /// # Errors
 ///
 /// [`WalledFieldRefusal`] when a sample's field has walls with no positive
-/// clearance, or when the segment a surface point is interpolated on is longer
-/// than the clearance. Each sample is checked right before it is read (a field
-/// answers through `&self` and may change its walls at any time).
+/// clearance, or when a surface point is interpolated between two samples and
+/// the clearance at either was less than the step. Each sample is checked
+/// right before it is read, and its answer about the step is kept with its
+/// distance (a field answers through `&self` and may change its walls at any
+/// time, so a later answer says nothing about an earlier distance).
 #[cfg(feature = "std")]
 pub fn sample_surface_points(
     sdf: &dyn SdfField,
@@ -465,9 +467,14 @@ pub fn sample_surface_points(
         axis_steps(zmin, zmax, step),
     ];
     let coord = |axis: usize, i: u32| axis_coord(lo[axis], hi[axis], step, i);
+    // a sample's distance, and why it may not be used a step away (if so)
     let at = |p: [f32; 3]| {
-        let _sample_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;
-        Ok::<f32, WalledFieldRefusal>(sdf.distance(p[0], p[1], p[2]))
+        let uncovered = match crate::sdf_collider::reach_refusal(sdf, 1.0, step) {
+            Some(far @ WalledFieldRefusal::ReachOverClearance { .. }) => Some(far),
+            Some(refusal) => return Err(refusal),
+            None => None,
+        };
+        Ok((sdf.distance(p[0], p[1], p[2]), uncovered))
     };
 
     let mut out = Vec::new();
@@ -480,17 +487,18 @@ pub fn sample_surface_points(
                 p[u] = coord(u, ui);
                 p[v] = coord(v, vi);
                 p[axis] = coord(axis, 0);
-                let mut prev_d = at(p)?;
+                let (mut prev_d, mut prev_uncovered) = at(p)?;
                 for ai in 1..=steps[axis] {
                     let mut q = p;
                     q[axis] = coord(axis, ai);
-                    let d = at(q)?;
+                    let (d, uncovered) = at(q)?;
                     if (prev_d < 0.0 && d >= 0.0) || (prev_d >= 0.0 && d < 0.0) {
                         // Sign change: linear interp on the segment [p, q].
                         let denom = d - prev_d;
                         if denom.abs() > f32::EPSILON {
-                            let _segment_reach =
-                                crate::sdf_collider::checked_reach(sdf, 1.0, q[axis] - p[axis])?;
+                            if let Some(refusal) = prev_uncovered.or(uncovered) {
+                                return Err(refusal);
+                            }
                             let t = -prev_d / denom; // in [0, 1]
                             let mut c = p;
                             c[axis] = p[axis] + t * (q[axis] - p[axis]);
@@ -502,6 +510,7 @@ pub fn sample_surface_points(
                         }
                     }
                     prev_d = d;
+                    prev_uncovered = uncovered;
                     p = q;
                 }
             }

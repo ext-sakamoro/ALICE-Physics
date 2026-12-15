@@ -143,10 +143,10 @@ fn test_add_query_round_trips_exact_fields_through_query_bytes() {
         Fix128::from_f32(0.75),
     );
 
-    assert_eq!(batch.queries[0].x, 1.5);
-    assert_eq!(batch.queries[0].y, -2.25);
-    assert_eq!(batch.queries[0].z, 3.0);
-    assert_eq!(batch.queries[0].radius, 0.75);
+    assert_eq!(batch.queries()[0].x, 1.5);
+    assert_eq!(batch.queries()[0].y, -2.25);
+    assert_eq!(batch.queries()[0].z, 3.0);
+    assert_eq!(batch.queries()[0].radius, 0.75);
 
     let bytes = batch.query_bytes();
     assert_eq!(bytes.len(), 16);
@@ -610,7 +610,7 @@ fn test_extreme_coordinates_do_not_panic() {
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut batch = batch_with_queries(64, &[(f32::MAX, f32::MAX, f32::MAX)]);
         execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
-        (batch.queries[0].x, batch.results[0].distance)
+        (batch.queries()[0].x, batch.results[0].distance)
     }));
     assert!(
         result.is_ok(),
