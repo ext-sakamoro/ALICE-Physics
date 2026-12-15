@@ -17,10 +17,11 @@
 # - W6 the CFL refusal dropped: a particle faster than the shell per step is stepped;
 # - W7 the step reports the largest node speed instead of the largest particle speed;
 # - W8 the CFL check reads only the first particle;
-# - W9 the CFL check runs after the particles are written (the refused step changes the world).
+# - W9 the CFL check runs after the particles are written (the refused step changes the world);
+# - W10 restore does not refuse a particle with det F <= 0.
 # Each probe goes through scripts/mutant_probe.py (exact test name, base run first) and prints
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|...>
-# and the script exits 0 only when every probe is KILLED and 10 lines were printed.
+# and the script exits 0 only when every probe is KILLED and 11 lines were printed.
 #
 #   bash scripts/wall_rule_mutants.sh
 #
@@ -79,8 +80,12 @@ probe W9_check_after_write a_particle_faster_than_the_shell_per_step_is_refused_
     $'        if let Some(k) = too_fast {\n            return Err(Mpm2dError::CflExceeded { particle: k });\n        }\n        self.particles = next;' \
     $'        self.particles = next;\n        if let Some(k) = too_fast {\n            return Err(Mpm2dError::CflExceeded { particle: k });\n        }'
 
-if [ "$count" != 10 ]; then
-    echo "MUT-COUNT|$count of 10"
+probe W10_no_restore_det_guard a_snapshot_with_an_inverted_particle_is_refused \
+    '            .position(|p| det(p.f) <= Fix128::ZERO)' \
+    '            .position(|_| false)'
+
+if [ "$count" != 11 ]; then
+    echo "MUT-COUNT|$count of 11"
     fail=1
 fi
 exit "$fail"
