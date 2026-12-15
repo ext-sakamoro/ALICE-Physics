@@ -93,6 +93,13 @@ typedef struct AlicePhysicsWorld AlicePhysicsWorld;
 #define ALICE_REFUSAL_NO_CLEARANCE 4
 
 /**
+ * `AliceQueryRefusal::kind`: a read was made through the check of another SDF
+ * collider or at another scale, a bug of the library reported instead of
+ * reading (`available` is 0).
+ */
+#define ALICE_REFUSAL_TOKEN_MISMATCH 5
+
+/**
  * C-compatible physics config
  */
 typedef struct {
@@ -308,7 +315,8 @@ typedef struct {
 typedef struct {
   /**
    * `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE`,
-   * `ALICE_REFUSAL_STEP_LIMIT` or `ALICE_REFUSAL_NO_CLEARANCE`.
+   * `ALICE_REFUSAL_STEP_LIMIT`, `ALICE_REFUSAL_NO_CLEARANCE` or
+   * `ALICE_REFUSAL_TOKEN_MISMATCH`.
    */
   uint32_t kind;
   /**

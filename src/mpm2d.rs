@@ -127,7 +127,11 @@
 //!   column's ground force acts within the cell below the ground (the nodes' balance
 //!   `Σ p J A⁰ = M g ȳ + Σ m y a − y_g F`) and its two-cell pressure bins are within 500 Pa of
 //!   `ρ g (h − y)`; refusals change nothing; the yield and the fluid are in the digest and
-//!   replay. The clamp alone (`yield_clamp_tests`): the ratio `e^k`, `J` and the axes against
+//!   replay. The clamp alone
+//!   (`a_yielding_stretch_is_pulled_to_the_yield_ratio_keeping_j_and_the_axes`,
+//!   `a_non_yielding_or_isotropic_f_is_returned_untouched`, `the_uniaxial_yield_falls_at_the_cap`,
+//!   `the_fluid_stress_is_the_bulk_pressure_at_large_area_changes`,
+//!   `a_yielding_s_without_a_positive_determinant_is_refused`): the ratio `e^k`, `J` and the axes against
 //!   an f64 closed-form singular value decomposition (uniaxial, shear, rotated, `a = d`, a tiny
 //!   off-diagonal, `J → 0`), a non-yielding or isotropic `F` untouched, the uniaxial yield at
 //!   `σ1/σ2 = e^k` and the stress difference capped at `2 τ_Y` past it, a yielding `S` with

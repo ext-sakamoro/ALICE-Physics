@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6817 |
+| 🟢 Not ignored (run by CI) | 6818 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6945** |
+| **Total** | **6946** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6817)
+## 🟢 Not ignored (6818)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -200,7 +200,7 @@ Per-file counts (the test names are in `tests/`):
 |------|-------|
 | `integration_physics.rs` | 75 |
 | `world_participant_conformance.rs` | 52 |
-| `analytic_walled_field_entries.rs` | 50 |
+| `analytic_walled_field_entries.rs` | 51 |
 | `audit_joint.rs` | 48 |
 | `audit_solver.rs` | 42 |
 | `audit_trimesh.rs` | 41 |

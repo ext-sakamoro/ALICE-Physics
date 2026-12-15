@@ -192,6 +192,9 @@ struct AliceQueryTarget {
 #define ALICE_REFUSAL_STEP_LIMIT 3
 // AliceQueryRefusal.kind: a ray and a walled field with no positive clearance
 #define ALICE_REFUSAL_NO_CLEARANCE 4
+// AliceQueryRefusal.kind: a read through the check of another collider or at
+// another scale (a bug of the library; available = 0)
+#define ALICE_REFUSAL_TOKEN_MISMATCH 5
 
 // Why a query was refused (ALICE_ERR_WALLED_REFUSED), written by the call
 struct AliceQueryRefusal {

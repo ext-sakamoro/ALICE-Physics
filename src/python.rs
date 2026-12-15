@@ -1083,6 +1083,7 @@ fn walled_error(
         binding_api::RefusalKind::ReachOverClearance => "reach_over_clearance",
         binding_api::RefusalKind::StepLimit => "step_limit",
         binding_api::RefusalKind::NoClearance => "no_clearance",
+        binding_api::RefusalKind::TokenMismatch => "token_mismatch",
     };
     let set = Python::attach(|py| -> PyResult<()> {
         let v = err.value(py);

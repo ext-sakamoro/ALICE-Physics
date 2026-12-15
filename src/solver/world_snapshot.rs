@@ -2204,7 +2204,7 @@ impl PhysicsWorld {
     /// | section | content |
     /// |---|---|
     /// | `participants` | `count: u64`, then per participant `kind: u32`, `payload_len: u64`, payload |
-    /// | `fault` | `u8` code: `0` none, `1` participant (`index: u64`, `kind: u32`, fault tag `u8`), `2` rigid overflow, `3` force out of range (`body: u64`), `4` field out of range (`field: u32`, `index: u64`), `5` panicked (version 5), `6` walled reach (version 12: `body: u64`, `collider: u64`, refusal tag `u8` and its `f32` values) |
+    /// | `fault` | `u8` code: `0` none, `1` participant (`index: u64`, `kind: u32`, fault tag `u8`), `2` rigid overflow, `3` force out of range (`body: u64`), `4` field out of range (`field: u32`, `index: u64`), `5` panicked (version 5), `6` walled reach (version 12: `body: u64`, `collider: u64`, refusal tag `u8` and its values: `1` walled `f32`, `2` reach over clearance `f32 f32`, `3` step limit `f32`, `4` no clearance `f32`, `5` token of another collider (`u8` 0 a field / 1 then the `u64` id checked, then the `u64` id read), `6` token at another scale `f32 f32`) |
     /// | `fields` | [`crate::world_participant::FieldBoard::write_values`] |
     ///
     /// Version 3 appends one section after `fields`:
@@ -3660,6 +3660,22 @@ fn w_fault(w: &mut W, fault: Option<WorldFault>) {
                     w.u8(4);
                     w.f32(clearance);
                 }
+                Wr::TokenCollider { checked, read } => {
+                    w.u8(5);
+                    match checked {
+                        None => w.u8(0),
+                        Some(id) => {
+                            w.u8(1);
+                            w.u64(id);
+                        }
+                    }
+                    w.u64(read);
+                }
+                Wr::TokenScale { checked, read } => {
+                    w.u8(6);
+                    w.f32(checked);
+                    w.f32(read);
+                }
             }
         }
     }
@@ -3710,6 +3726,18 @@ fn r_fault(r: &mut R<'_>, version: u16) -> Res<Option<WorldFault>> {
                 3 => Wr::StepLimit { limit: r.f32()? },
                 4 => Wr::NoClearance {
                     clearance: r.f32()?,
+                },
+                5 => Wr::TokenCollider {
+                    checked: match r.u8()? {
+                        0 => None,
+                        1 => Some(r.u64()?),
+                        _ => return Err(invalid),
+                    },
+                    read: r.u64()?,
+                },
+                6 => Wr::TokenScale {
+                    checked: r.f32()?,
+                    read: r.f32()?,
                 },
                 _ => return Err(invalid),
             };
@@ -5021,6 +5049,18 @@ mod tests {
             Wr::NoClearance {
                 clearance: f32::NAN,
             },
+            Wr::TokenCollider {
+                checked: Some(7),
+                read: u64::MAX,
+            },
+            Wr::TokenCollider {
+                checked: None,
+                read: 3,
+            },
+            Wr::TokenScale {
+                checked: 1.0,
+                read: -0.0,
+            },
         ];
         for refusal in walled {
             let f = Some(WorldFault::WalledReach {
@@ -5042,6 +5082,9 @@ mod tests {
                         vec![reach.to_bits(), clearance.to_bits()]
                     }
                     Wr::StepLimit { limit } => vec![limit.to_bits()],
+                    // integers: compared by the Debug text above
+                    Wr::TokenCollider { .. } => Vec::new(),
+                    Wr::TokenScale { checked, read } => vec![checked.to_bits(), read.to_bits()],
                 },
                 _ => Vec::new(),
             };
@@ -5059,6 +5102,17 @@ mod tests {
         w.usize(0);
         w.usize(0);
         w.u8(0xEE);
+        assert_eq!(
+            super::r_fault(&mut reader(&w.0), PhysicsWorld::WORLD_SNAPSHOT_VERSION),
+            Err(WorldSnapshotError::InvalidValue { section: "fault" })
+        );
+        // a token refusal whose checked collider is neither absent (0) nor present (1)
+        let mut w = super::W(Vec::new());
+        w.u8(6);
+        w.usize(0);
+        w.usize(0);
+        w.u8(5);
+        w.u8(2);
         assert_eq!(
             super::r_fault(&mut reader(&w.0), PhysicsWorld::WORLD_SNAPSHOT_VERSION),
             Err(WorldSnapshotError::InvalidValue { section: "fault" })

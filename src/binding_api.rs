@@ -35,7 +35,7 @@ pub(crate) const SHAPE_ELLIPSOID: u32 = 3;
 pub(crate) const SHAPE_WEDGE: u32 = 4;
 pub(crate) const SHAPE_TORUS: u32 = 5;
 
-/// The two kinds of walled query refusal the bindings report.
+/// The kinds of walled query refusal the bindings report.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RefusalKind {
     /// A shape query found an admitted SDF collider with walls (any radius).
@@ -49,6 +49,10 @@ pub(crate) enum RefusalKind {
     /// (`available` is that limit in world units: the field's answer times
     /// the collider's scale).
     StepLimit,
+    /// A read was made through the check of another collider or at another
+    /// scale: a bug of this crate, reported instead of reading (`available`
+    /// is 0).
+    TokenMismatch,
 }
 
 /// A walled query refusal in the bindings' units: `required` is the reach
@@ -80,6 +84,9 @@ pub(crate) fn refusal_detail(
         WalledFieldRefusal::StepLimit { limit } => (RefusalKind::StepLimit, limit, radius),
         WalledFieldRefusal::NoClearance { clearance } => {
             (RefusalKind::NoClearance, clearance, radius)
+        }
+        WalledFieldRefusal::TokenCollider { .. } | WalledFieldRefusal::TokenScale { .. } => {
+            (RefusalKind::TokenMismatch, 0.0, radius)
         }
     };
     let collider = w.sdf_colliders.get(e.collider);

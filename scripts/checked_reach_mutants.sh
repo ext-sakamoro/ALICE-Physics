@@ -9,13 +9,15 @@
 # refuses (C07a-d, against the entry tests whose single-site mutants are
 # equivalent, see scripts/walled_entry_mutants.sh), the old walled rule that
 # read a NaN clearance as no walls (C08) and a union that hides a NaN part
-# (C09). Each runs through
+# (C09), a token read on another collider or at another scale (C10, C11:
+# read anyway), and a landing target that changed its answer about the held
+# point (C12: not reported). Each runs through
 # scripts/mutant_probe.py (exact
 # test name, base run first) and prints
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and the script exits 0 only when every probe is KILLED and 12 lines were
+# and the script exits 0 only when every probe is KILLED and 15 lines were
 # printed. Run from the repository root:
 #
 #   bash scripts/checked_reach_mutants.sh
@@ -97,9 +99,26 @@ probe C09_union_hides_nan src/sdf_collider.rs a_clearance_of_zero_is_no_clearanc
     $'        nan_min(self.a.wall_clearance(), self.b.wall_clearance())' \
     $'        crate::det_math::min(self.a.wall_clearance(), self.b.wall_clearance())' \
     --test analytic_walled_field_entries
+# a token read on another collider, or at another scale, read anyway
+probe C10_token_collider_unchecked src/sdf_collider.rs \
+    sdf_collider::tests::a_token_read_on_another_collider_is_refused \
+    $'        if self.collider != Some(sdf.id) {' \
+    $'        if false && self.collider != Some(sdf.id) {' \
+    --lib
+probe C11_token_scale_unchecked src/sdf_collider.rs \
+    sdf_collider::tests::a_token_read_at_another_scale_is_refused \
+    $'        if self.scale_bits != scale.to_bits() {' \
+    $'        if false && self.scale_bits != scale.to_bits() {' \
+    --lib
+# a target that changed its answer about the held point, not reported
+probe C12_probe_changed_unreported src/particle.rs \
+    a_target_that_changes_its_answer_about_a_point_is_refused \
+    $'                    if refused.get().is_none() {\n                        refused.set(Some(LandingRefusal::ProbeChanged {' \
+    $'                    if false && refused.get().is_none() {\n                        refused.set(Some(LandingRefusal::ProbeChanged {' \
+    --test analytic_walled_field_entries
 
-if [ "$count" != 12 ]; then
-    echo "MUT-COUNT|$count of 12"
+if [ "$count" != 15 ]; then
+    echo "MUT-COUNT|$count of 15"
     fail=1
 fi
 exit "$fail"

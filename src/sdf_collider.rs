@@ -224,6 +224,25 @@ pub enum WalledFieldRefusal {
         /// The clearance of the field
         clearance: f32,
     },
+    /// A read was made through a check of another SDF collider (or of a
+    /// field on its own): the check did not cover this field. A bug of this
+    /// crate, reported instead of reading.
+    TokenCollider {
+        /// [`SdfCollider::id`] of the collider checked, `None` for a field
+        /// checked on its own
+        checked: Option<u64>,
+        /// [`SdfCollider::id`] of the collider read
+        read: u64,
+    },
+    /// A read was made at another scale than its check: the check's reach
+    /// was measured in other units. A bug of this crate, reported instead of
+    /// reading.
+    TokenScale {
+        /// The scale of the check
+        checked: f32,
+        /// The scale of the read
+        read: f32,
+    },
 }
 
 impl core::fmt::Display for WalledFieldRefusal {
@@ -245,13 +264,33 @@ impl core::fmt::Display for WalledFieldRefusal {
                 f,
                 "the field's step limit {limit} is not positive, so a march cannot advance by it"
             ),
+            Self::TokenCollider {
+                checked: Some(checked),
+                read,
+            } => write!(
+                f,
+                "a read of collider {read} was made through the check of collider {checked}"
+            ),
+            Self::TokenCollider {
+                checked: None,
+                read,
+            } => write!(
+                f,
+                "a read of collider {read} was made through the check of a field on its own"
+            ),
+            Self::TokenScale { checked, read } => write!(
+                f,
+                "a read at scale {read} was made through a check at scale {checked}"
+            ),
         }
     }
 }
 
 /// `Some` when a field's [`SdfField::step_limit`] answer `limit` (local
 /// units) cannot bound a march step: not positive or not a number. `+∞` is
-/// the answer of a field with no wall ahead and passes.
+/// the answer of a field with no wall ahead and passes. Read only by the
+/// marches, which need `std`.
+#[cfg(feature = "std")]
 #[inline]
 pub(crate) fn step_limit_refusal(limit: f32) -> Option<WalledFieldRefusal> {
     // `−0.0 <= 0.0` holds, so −0 is refused with +0
@@ -337,43 +376,42 @@ impl CheckedReach {
     /// units): `Err` with the refusal of [`reach_refusal`] for the field as
     /// it answers now.
     ///
-    /// # Panics
-    ///
-    /// When `scale` is not the scale the token was made at: a token used
-    /// with another placement is a bug of this crate, not a property of the
-    /// field.
+    /// A token used at another scale than its check is a bug of this crate
+    /// (its reach was measured in other units), refused as
+    /// [`WalledFieldRefusal::TokenScale`] before anything is read.
     pub(crate) fn read<F: SdfQuery + ?Sized>(
         &self,
         field: &F,
         scale: f32,
         reach: f32,
     ) -> Result<(), WalledFieldRefusal> {
-        assert!(
-            self.scale_bits == scale.to_bits(),
-            "a reach checked at scale {} read at scale {scale}",
-            f32::from_bits(self.scale_bits)
-        );
+        if self.scale_bits != scale.to_bits() {
+            return Err(WalledFieldRefusal::TokenScale {
+                checked: f32::from_bits(self.scale_bits),
+                read: scale,
+            });
+        }
         reach_refusal(field, scale, reach).map_or(Ok(()), Err)
     }
 
     /// [`Self::read`] of the field of `sdf`, at its scale.
     ///
-    /// # Panics
-    ///
-    /// When the token was made for another collider (or for a field on its
-    /// own), or at another scale: a bug of this crate.
+    /// A token made for another collider (or for a field on its own) is a
+    /// bug of this crate, refused as [`WalledFieldRefusal::TokenCollider`]
+    /// before anything is read; so is one made at another scale (see
+    /// [`Self::read`]).
     #[cfg(feature = "std")]
     pub(crate) fn read_collider(
         &self,
         sdf: &SdfCollider,
         reach: f32,
     ) -> Result<(), WalledFieldRefusal> {
-        assert!(
-            self.collider == Some(sdf.id),
-            "a reach checked for collider {:?} read on collider {}",
-            self.collider,
-            sdf.id
-        );
+        if self.collider != Some(sdf.id) {
+            return Err(WalledFieldRefusal::TokenCollider {
+                checked: self.collider,
+                read: sdf.id,
+            });
+        }
         self.read(&*sdf.field, sdf.scale_f32, reach)
     }
 }
@@ -1739,17 +1777,51 @@ mod tests {
     }
 
     /// A token made for one collider and read on another is a bug of the
-    /// crate: the read panics (the ids differ).
+    /// crate: the read is refused with both ids, before anything is read.
     #[test]
-    #[should_panic(expected = "read on collider")]
-    fn a_token_read_on_another_collider_panics() {
+    fn a_token_read_on_another_collider_is_refused() {
         let a = SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
             .expect("no walls");
         let b = SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
             .expect("no walls");
         assert_ne!(a.id, b.id, "two colliders have two ids");
         let token = checked_reach_of(&a, 0.0).expect("no walls");
-        let _ = collide_points_checked(&[Vec3Fix::ZERO], &b, 0.0, &token);
+        assert_eq!(
+            collide_points_checked(&[Vec3Fix::ZERO], &b, 0.0, &token),
+            Err(WalledFieldRefusal::TokenCollider {
+                checked: Some(a.id),
+                read: b.id,
+            })
+        );
+        // a field checked on its own is no check of a collider
+        let token = checked_reach(&ground_plane(), 1.0, 0.0).expect("no walls");
+        assert_eq!(
+            token.read_collider(&a, 0.0),
+            Err(WalledFieldRefusal::TokenCollider {
+                checked: None,
+                read: a.id,
+            })
+        );
+        // the right collider reads
+        let token = checked_reach_of(&a, 0.0).expect("no walls");
+        assert_eq!(token.read_collider(&a, 0.0), Ok(()));
+    }
+
+    /// A token checked at one scale and read at another is a bug of the
+    /// crate (its reach was measured in other units): refused with both
+    /// scales, before anything is read.
+    #[test]
+    fn a_token_read_at_another_scale_is_refused() {
+        let field = ground_plane();
+        let token = checked_reach(&field, 1.0, 0.0).expect("no walls");
+        assert_eq!(
+            token.read(&field, 2.0, 0.0),
+            Err(WalledFieldRefusal::TokenScale {
+                checked: 1.0,
+                read: 2.0,
+            })
+        );
+        assert_eq!(token.read(&field, 1.0, 0.0), Ok(()));
     }
 
     #[test]

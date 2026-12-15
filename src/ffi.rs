@@ -2000,6 +2000,10 @@ pub const ALICE_REFUSAL_STEP_LIMIT: u32 = 3;
 /// with walls and no positive clearance (`available`), so the ray cannot be
 /// marched.
 pub const ALICE_REFUSAL_NO_CLEARANCE: u32 = 4;
+/// `AliceQueryRefusal::kind`: a read was made through the check of another SDF
+/// collider or at another scale, a bug of the library reported instead of
+/// reading (`available` is 0).
+pub const ALICE_REFUSAL_TOKEN_MISMATCH: u32 = 5;
 
 /// Why a query was refused (`ALICE_ERR_WALLED_REFUSED`), written by the
 /// refused call itself.
@@ -2007,7 +2011,8 @@ pub const ALICE_REFUSAL_NO_CLEARANCE: u32 = 4;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AliceQueryRefusal {
     /// `ALICE_REFUSAL_WALLED`, `ALICE_REFUSAL_REACH_OVER_CLEARANCE`,
-    /// `ALICE_REFUSAL_STEP_LIMIT` or `ALICE_REFUSAL_NO_CLEARANCE`.
+    /// `ALICE_REFUSAL_STEP_LIMIT`, `ALICE_REFUSAL_NO_CLEARANCE` or
+    /// `ALICE_REFUSAL_TOKEN_MISMATCH`.
     pub kind: u32,
     /// Index of the refused SDF collider.
     pub collider: u32,
@@ -2137,6 +2142,7 @@ unsafe fn walled_status(
                 binding_api::RefusalKind::ReachOverClearance => ALICE_REFUSAL_REACH_OVER_CLEARANCE,
                 binding_api::RefusalKind::StepLimit => ALICE_REFUSAL_STEP_LIMIT,
                 binding_api::RefusalKind::NoClearance => ALICE_REFUSAL_NO_CLEARANCE,
+                binding_api::RefusalKind::TokenMismatch => ALICE_REFUSAL_TOKEN_MISMATCH,
             },
             collider: u32_index(d.collider),
             body: d.body.map_or(ALICE_PHYSICS_NO_BODY, u32_index),

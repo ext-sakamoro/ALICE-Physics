@@ -175,6 +175,8 @@ namespace AlicePhysics
         public const uint ReachOverClearance = 2;
         public const uint StepLimit = 3;
         public const uint NoClearance = 4;
+        // a read through the check of another collider or at another scale (a bug of the library; available = 0)
+        public const uint TokenMismatch = 5;
     }
 
     /// <summary>Status codes of the world queries (ALICE_OK / ALICE_ERR_* in the C header).</summary>

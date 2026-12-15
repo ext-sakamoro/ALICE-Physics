@@ -1003,7 +1003,7 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
     assert!(ps.alive_count() > 0, "the scene holds particles");
 
     walls.store(true, Ordering::SeqCst);
-    let refused = LandingRefusal {
+    let refused = LandingRefusal::Walled {
         target: 1,
         refusal: NO_CLEARANCE,
     };
@@ -1032,7 +1032,7 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
 fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_built() {
     let dt = Fix128::from_ratio(1, 60);
     let travel = Fix128::from_ratio(1, 10);
-    let refused = LandingRefusal {
+    let refused = LandingRefusal::Walled {
         target: 0,
         refusal: NO_CLEARANCE,
     };
@@ -1373,7 +1373,7 @@ impl SdfField for Lowering {
 fn a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_was() {
     let dt = Fix128::from_ratio(1, 60);
     let travel = Fix128::from_ratio(1, 10);
-    let refused = LandingRefusal {
+    let refused = LandingRefusal::Walled {
         target: 0,
         refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
     };
@@ -1444,7 +1444,7 @@ fn a_zero_length_landing_step_still_refuses_a_walled_field_target() {
         "walls off: a zero-length step reports no landing"
     );
     walls.store(true, Ordering::SeqCst);
-    let refused = LandingRefusal {
+    let refused = LandingRefusal::Walled {
         target: 0,
         refusal: NO_CLEARANCE,
     };
@@ -1488,4 +1488,54 @@ fn a_ray_that_reads_no_sdf_collider_still_refuses_a_walled_one() {
     assert_eq!(caster.closest(o, none, t), Err(refused), "no direction");
     assert_eq!(caster.all(o, none, t), Err(refused), "no direction");
     assert_eq!(caster.any(o, none, t), Err(refused), "no direction");
+}
+
+/// A query target that answers "occupied" once and "free" ever after: the
+/// landing step finds the crossing at the first sample, then asks about the
+/// same point again and is told it is free. That target gives no surface to
+/// land on, so the step is refused (`ProbeChanged`, naming the target) with
+/// nothing moved, by both landing entries.
+// oracle: the refusal names target 0; the particles' state (position and
+// velocity) is bit-equal before and after the refused step
+#[test]
+fn a_target_that_changes_its_answer_about_a_point_is_refused() {
+    let dt = Fix128::from_ratio(1, 60);
+    let travel = Fix128::from_ratio(1, 10);
+    let run_off = RunOff {
+        drag: Fix128::ONE,
+        drip_cos: Fix128::ZERO,
+    };
+    let mut ps = emitting();
+    let mut rng = DeterministicRng::new(1);
+    let free = |_: Vec3Fix| -> Option<Vec3Fix> { None };
+    ps.step_with_landing(dt, &mut rng, &[LandingTarget::Query(&free)], travel, 0)
+        .expect("a free query refuses nothing");
+    assert!(ps.alive_count() > 0, "the scene holds particles");
+    let before = particle_state(&ps);
+    let mut compared = 0;
+    for run_off_step in [false, true] {
+        let answered = AtomicBool::new(false);
+        let once = |p: Vec3Fix| -> Option<Vec3Fix> {
+            (!answered.swap(true, Ordering::SeqCst)).then_some(p)
+        };
+        let targets = [LandingTarget::Query(&once)];
+        let got = if run_off_step {
+            ps.step_with_run_off(dt, &mut rng, &targets, travel, run_off)
+                .map(|_| ())
+        } else {
+            ps.step_with_landing(dt, &mut rng, &targets, travel, 0)
+                .map(|_| ())
+        };
+        assert!(
+            matches!(got, Err(LandingRefusal::ProbeChanged { target: 0, .. })),
+            "run-off {run_off_step}: {got:?}"
+        );
+        assert_eq!(
+            particle_state(&ps),
+            before,
+            "run-off {run_off_step}: nothing moved"
+        );
+        compared += 1;
+    }
+    assert_eq!(compared, 2);
 }

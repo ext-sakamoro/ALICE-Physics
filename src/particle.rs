@@ -257,20 +257,40 @@ impl core::fmt::Debug for LandingTarget<'_> {
     }
 }
 
-/// A landing step refused before it moved anything: the target at `target`
-/// (its index in the slice) is a field or an SDF collider whose field has
-/// walls and no positive clearance, so a point read (reach 0) cannot trust it.
+/// A landing step refused, with nothing moved (the step runs on a working
+/// copy and keeps the system as it was).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LandingRefusal {
-    /// Index of the refused target in the slice passed to the step.
-    pub target: usize,
-    /// Why its field cannot be read.
-    pub refusal: WalledFieldRefusal,
+pub enum LandingRefusal {
+    /// The target at `target` (its index in the slice) is a field or an SDF
+    /// collider whose field has walls and no positive clearance, so a point
+    /// read (reach 0) cannot trust it.
+    Walled {
+        /// Index of the refused target in the slice passed to the step.
+        target: usize,
+        /// Why its field cannot be read.
+        refusal: WalledFieldRefusal,
+    },
+    /// The target at `target` answered that `point` is occupied and then,
+    /// asked again about the same point, that it is free: a query or a field
+    /// that changes its answers during a step (each answers through `&self`)
+    /// gives no surface to land on.
+    ProbeChanged {
+        /// Index of the target in the slice passed to the step.
+        target: usize,
+        /// The point it answered both ways about.
+        point: Vec3Fix,
+    },
 }
 
 impl core::fmt::Display for LandingRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        write!(f, "landing target {}: {}", self.target, self.refusal)
+        match self {
+            Self::Walled { target, refusal } => write!(f, "landing target {target}: {refusal}"),
+            Self::ProbeChanged { target, point } => write!(
+                f,
+                "landing target {target} answered that {point:?} is occupied, then that it is free"
+            ),
+        }
     }
 }
 
@@ -296,7 +316,7 @@ fn refuse_walled_targets(
             LandingTarget::Collider(collider) => checked_reach_of(collider, 0.0).map(Some),
             LandingTarget::Query(_) => Ok(None),
         };
-        tokens.push(token.map_err(|refusal| LandingRefusal { target, refusal })?);
+        tokens.push(token.map_err(|refusal| LandingRefusal::Walled { target, refusal })?);
     }
     Ok(())
 }
@@ -335,7 +355,7 @@ impl<'t, 'f> Checked<'t, 'f> {
     /// Keep the first refusal.
     fn refuse(&self, refusal: WalledFieldRefusal) {
         if self.refused.get().is_none() {
-            self.refused.set(Some(LandingRefusal {
+            self.refused.set(Some(LandingRefusal::Walled {
                 target: self.index,
                 refusal,
             }));
@@ -1438,14 +1458,18 @@ fn first_landing(
                         }
                     }
                 }
-                let Some((position, normal)) = target.probe(start + displacement * held) else {
-                    // `held` is only ever an occupied point: the probe answers
-                    // nothing there only when its read was refused (kept in
-                    // `refused`, which the step returns)
-                    assert!(
-                        refused.get().is_some(),
-                        "`held` is only ever an occupied point"
-                    );
+                let at = start + displacement * held;
+                let Some((position, normal)) = target.probe(at) else {
+                    // `held` was answered occupied: nothing here now means the
+                    // read was refused (kept in `refused`), or the target
+                    // changed its answer about this point (kept here); the
+                    // step returns the first refusal
+                    if refused.get().is_none() {
+                        refused.set(Some(LandingRefusal::ProbeChanged {
+                            target: ti,
+                            point: at,
+                        }));
+                    }
                     return None;
                 };
                 let time = if held == Fix128::ONE { dt } else { dt * held };
