@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- **破壊的変更** 版を 6.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) 6.0.0 の破壊的変更は以下の `Breaking (6.0.0)` の各項目 (壁を持つ場を読む入口が拒否を返す、`PHYSICS_SEMANTICS_ID` が動く、world snapshot 形式 12 など) 利用側の版の要求は 6 を含むように広げる
 - `Fix128::ln` を速くする (結果は bit 単位で不変): 内部の級数 (`ln_q120`) を、次の項が丸めに影響しない所で打ち切り、Q124 の割り算 (`div_q124_fast`) を f64 の商の見積もりと 256 bit の厳密な引き算で行う 見積もりは剰余の商を超えないよう 1 − 2⁻⁴⁶ を掛け、最後は 1 ずつ合わせるので、商は従来の 1 bit ずつの割り算と同じ 試験: 32 bit 桁の積を既知の値で固定し、ln と割り算を従来の実装と境界・帯域・乱数で比べる (13 件) 見積もりが商を超えた時は debug_assert で止まる
 - 連続衝突判定 (CCD) の掃引は、SDF collider を読まない剛体だけの cast (`cast_sphere_rigid`、内部) を使う 掃引の filter はもともと SDF collider を除いており、これまでは拒否を返しうる cast の `Err` を「当たり無し」と同じに扱っていた 型の上で拒否が生じない経路にしたので、取りこぼす `Err` が無い 結果は変わらない (変異は `scripts/rigid_cast_mutants.sh`)
 - **Breaking (6.0.0):** SDF の march (`sdf_ccd::sphere_trace_sdf` / `sphere_trace_sdf_field` / `ray_march_sdf`、world の光線 `cast_ray` / `cast_ray_all` / `cast_ray_any` / 半径 0 の `cast_sphere`、`Lidar::scan`) は、壁のある場の `step_limit` を各 step で読んだ所で確かめ、正でない答え (`0`、`−0`、負、`−∞`) と NaN を `WalledFieldRefusal::StepLimit { limit }` で拒否する これまでは `debug_assert!` だけで、release build では 0 の答えで進まずに反復を使い切り、NaN で step が未定義になっていた `+∞` は契約どおり「先に壁が無い」答えとして受け、壁の無い場と bit 一致の march になる `WalledFieldRefusal` は `#[non_exhaustive]` にした (外で `match` している場合は `_` の腕が要る) 拒否された `Lidar::scan` は雑音を引かない (全光線を投げてから雑音を引く) C ABI は `AliceQueryRefusal::kind` に `ALICE_REFUSAL_STEP_LIMIT` (3、`available` はその答えに scale を掛けた値)、Python は `kind == "step_limit"` を足した
