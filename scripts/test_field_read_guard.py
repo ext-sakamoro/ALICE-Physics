@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Tests of scripts/field_read_guard.py: the real tree is all listed, and a raw
+read added anywhere in production code is a finding (a read in a test module or
+a comment is not).
+
+    python3 scripts/test_field_read_guard.py
+
+Author: Moroya Sakamoto
+"""
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import field_read_guard as g  # noqa: E402
+
+
+def tree(files: dict[str, str]) -> pathlib.Path:
+    root = pathlib.Path(tempfile.mkdtemp())
+    for rel, text in files.items():
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text, encoding="utf-8")
+    return root
+
+
+GATED = """
+pub fn read(f: &dyn SdfField) -> f32 {
+    let _t = checked(f)?;
+    f.distance(0.0, 0.0, 0.0)
+}
+"""
+
+
+class FieldReadGuard(unittest.TestCase):
+    def test_the_tree_is_listed_and_reads_something(self):
+        found = g.scan()
+        self.assertGreater(sum(found.values()), 50, "the scan found the field reads of src/")
+        listed, errors = g.read_list()
+        self.assertEqual(errors, [])
+        self.assertEqual(g.compare(found, listed), [])
+
+    def test_a_raw_read_added_to_a_listed_function_is_a_finding(self):
+        root = tree({"src/a.rs": GATED.replace("    f.distance(0.0, 0.0, 0.0)",
+                                               "    f.normal(1.0, 0.0, 0.0);\n    f.distance(0.0, 0.0, 0.0)")})
+        found = g.scan(root)
+        self.assertEqual(found, {("src/a.rs", "read"): 2})
+        errors = g.compare(found, {("src/a.rs", "read"): 1})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("unlisted read", errors[0])
+
+    def test_a_new_function_with_a_read_is_a_finding(self):
+        root = tree({"src/a.rs": GATED + "\npub fn raw(f: &dyn SdfField) -> f32 {\n    f.query_distance(0.0, 0.0, 0.0)\n}\n"})
+        errors = g.compare(g.scan(root), {("src/a.rs", "read"): 1})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("src/a.rs raw", errors[0])
+
+    def test_a_listed_read_that_is_gone_is_a_finding(self):
+        errors = g.compare(g.scan(tree({"src/a.rs": GATED})), {("src/a.rs", "read"): 2})
+        self.assertEqual(len(errors), 1)
+        self.assertIn("update the list", errors[0])
+
+    def test_reads_in_test_modules_and_comments_are_not_counted(self):
+        text = GATED + """
+// f.distance(1.0, 0.0, 0.0) in a comment
+/// f.normal(1.0, 0.0, 0.0) in a doc comment
+#[cfg(test)]
+mod tests {
+    fn t(f: &dyn SdfField) {
+        let _ = f.distance(0.0, 0.0, 0.0);
+        let _ = f.normal(0.0, 0.0, 0.0);
+    }
+}
+
+#[cfg(all(test, feature = "std"))]
+mod more {
+    fn u(f: &dyn SdfField) {
+        let _ = f.distance_and_normal(0.0, 0.0, 0.0);
+    }
+}
+"""
+        self.assertEqual(g.scan(tree({"src/a.rs": text})), {("src/a.rs", "read"): 1})
+
+    def test_a_tree_with_no_read_finds_nothing(self):
+        self.assertEqual(g.scan(tree({"src/a.rs": "pub fn f() {}\n"})), {})
+
+    def test_list_rows_are_checked(self):
+        root = tree({"l.tsv": "src/a.rs\tread\t1\tunknown\tshort\nsrc/a.rs\tread\t0\tchecked\ta long enough reason\n"})
+        _, errors = g.read_list(root / "l.tsv")
+        self.assertEqual(len(errors), 3, errors)
+
+
+if __name__ == "__main__":
+    unittest.main()

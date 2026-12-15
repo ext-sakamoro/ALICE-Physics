@@ -209,6 +209,10 @@ step "wiring-guard (oracle + 新規の未配線 / 理由の無い dead_code が�
 python3 scripts/test_wiring_guard.py
 python3 scripts/wiring_guard.py
 
+step "field-read-guard (oracle + every SDF field read in src/ is listed)"
+python3 scripts/test_field_read_guard.py
+python3 scripts/field_read_guard.py
+
 step "local receipt (the script's tests, and every workflow step has a rule)"
 python3 scripts/test_local_receipt.py
 python3 scripts/local_receipt.py steps > /dev/null

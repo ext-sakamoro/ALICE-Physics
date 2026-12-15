@@ -1200,6 +1200,12 @@ jobs:
         run: python3 scripts/test_wiring_guard.py
       - name: wiring-guard (新規の未配線 / 理由の無い dead_code が無い)
         run: python3 scripts/wiring_guard.py
+      # 場の読みの一覧: src の SDF の場の読み (距離・法線) が、読む直前に確かめるもの・他の場へ
+      # 渡すもの・場でないものとして scripts/field-read-sites.tsv に載っている (載っていない読みで失敗)
+      - name: field-read-guard oracle (検査器自身の試験)
+        run: python3 scripts/test_field_read_guard.py
+      - name: field-read-guard (場の読みがすべて一覧にある)
+        run: python3 scripts/field_read_guard.py
 
       # scripts/local_receipt.py sorts every workflow step into "run before a landing" and "the
       # CI's" by scripts/local-receipt-rules.tsv: its tests, and that every step here has a rule
