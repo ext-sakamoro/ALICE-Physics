@@ -1508,8 +1508,11 @@ fn a_target_that_changes_its_answer_about_a_point_is_refused() {
     let mut ps = emitting();
     let mut rng = DeterministicRng::new(1);
     let free = |_: Vec3Fix| -> Option<Vec3Fix> { None };
-    ps.step_with_landing(dt, &mut rng, &[LandingTarget::Query(&free)], travel, 0)
-        .expect("a free query refuses nothing");
+    // 60 a second times 1/60 rounded down is just under one particle a step
+    for _ in 0..2 {
+        ps.step_with_landing(dt, &mut rng, &[LandingTarget::Query(&free)], travel, 0)
+            .expect("a free query refuses nothing");
+    }
     assert!(ps.alive_count() > 0, "the scene holds particles");
     let before = particle_state(&ps);
     let mut compared = 0;
