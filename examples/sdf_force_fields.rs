@@ -64,13 +64,15 @@ fn main() {
     // ------------------------------------------------------------------
     let attract = SdfForceField::attract(0, Fix128::from_int(3));
     let body_out = RigidBody::new(Vec3Fix::from_int(3, 0, 0), Fix128::ONE); // dist = 2
-    let f_attract = compute_sdf_force(&body_out, &sphere, &attract.force_type);
+    let f_attract = compute_sdf_force(&body_out, &sphere, &attract.force_type)
+        .expect("no SDF collider here has walls");
     println!("[sdf_force] attract(strength=3) at dist=2: force={f_attract}");
     assert_eq!(f_attract, Vec3Fix::from_int(-6, 0, 0));
 
     // clamp: strength=3 at dist=20 would be 60, but max_force = 3*10 = 30.
     let body_far = RigidBody::new(Vec3Fix::from_int(21, 0, 0), Fix128::ONE); // dist = 20
-    let f_clamped = compute_sdf_force(&body_far, &sphere, &attract.force_type);
+    let f_clamped = compute_sdf_force(&body_far, &sphere, &attract.force_type)
+        .expect("no SDF collider here has walls");
     println!("[sdf_force] attract(strength=3) at dist=20 (clamped): force={f_clamped}");
     assert_eq!(f_clamped, Vec3Fix::from_int(-30, 0, 0));
 
@@ -80,7 +82,8 @@ fn main() {
     // ------------------------------------------------------------------
     let repel = SdfForceField::repel(0, Fix128::from_int(8), Fix128::from_int(4));
     let body_mid = RigidBody::new(Vec3Fix::from_int(2, 0, 0), Fix128::ONE); // dist = 1
-    let f_repel = compute_sdf_force(&body_mid, &sphere, &repel.force_type);
+    let f_repel = compute_sdf_force(&body_mid, &sphere, &repel.force_type)
+        .expect("no SDF collider here has walls");
     let factor = Fix128::ONE - Fix128::ONE / Fix128::from_int(4); // 1 - dist/range
     let expect_repel = Fix128::from_int(8) * factor * factor;
     println!(
@@ -93,7 +96,8 @@ fn main() {
 
     // degenerate: far outside the field's range of effect -> zero.
     let body_outside_range = RigidBody::new(Vec3Fix::from_int(10, 0, 0), Fix128::ONE); // dist = 9
-    let f_repel_out = compute_sdf_force(&body_outside_range, &sphere, &repel.force_type);
+    let f_repel_out = compute_sdf_force(&body_outside_range, &sphere, &repel.force_type)
+        .expect("no SDF collider here has walls");
     println!("[sdf_force] repel() beyond range (dist=9 > range=4): force={f_repel_out}");
     assert_eq!(f_repel_out, Vec3Fix::ZERO);
 
@@ -104,14 +108,16 @@ fn main() {
     let damping = Fix128::from_ratio(1, 10);
     let mut body_inside = RigidBody::new(Vec3Fix::from_int(0, -2, 0), Fix128::ONE);
     body_inside.velocity = Vec3Fix::from_int(8, 0, 0);
-    let f_in = compute_sdf_force(&body_inside, &ground, &contain.force_type);
+    let f_in = compute_sdf_force(&body_inside, &ground, &contain.force_type)
+        .expect("no SDF collider here has walls");
     let expect_in = body_inside.velocity * (-damping);
     println!("[sdf_force] contain(strength=10) inside (dist=-2): force={f_in} (expect {expect_in}, damping-only)");
     assert_eq!(f_in, expect_in);
 
     let mut body_outside = RigidBody::new(Vec3Fix::from_int(0, 3, 0), Fix128::ONE); // dist = 3
     body_outside.velocity = Vec3Fix::from_int(8, 0, 0);
-    let f_out = compute_sdf_force(&body_outside, &ground, &contain.force_type);
+    let f_out = compute_sdf_force(&body_outside, &ground, &contain.force_type)
+        .expect("no SDF collider here has walls");
     let push = -Vec3Fix::UNIT_Y * (Fix128::from_int(10) * Fix128::from_int(3));
     let damp = body_outside.velocity * (-damping);
     println!(
@@ -126,7 +132,8 @@ fn main() {
     // ------------------------------------------------------------------
     let flow = SdfForceField::surface_flow(0, Vec3Fix::from_int(0, 0, 8), Fix128::from_int(5));
     let body_flow = RigidBody::new(Vec3Fix::from_int(3, 0, 0), Fix128::ONE); // dist = 2
-    let f_flow = compute_sdf_force(&body_flow, &sphere, &flow.force_type);
+    let f_flow = compute_sdf_force(&body_flow, &sphere, &flow.force_type)
+        .expect("no SDF collider here has walls");
     println!("[sdf_force] surface_flow(dir=(0,0,8), strength=5) at dist=2 (== influence_distance): force={f_flow}");
     // dist == influence_distance -> falloff = 1 - 2/2 = 0 -> zero, even though
     // the tangential direction itself is well-defined (flow (0,0,8) is
@@ -134,7 +141,8 @@ fn main() {
     assert_eq!(f_flow, Vec3Fix::ZERO);
 
     let body_flow_mid = RigidBody::new(Vec3Fix::from_f32(2.0, 0.0, 0.0), Fix128::ONE); // dist = 1
-    let f_flow_mid = compute_sdf_force(&body_flow_mid, &sphere, &flow.force_type);
+    let f_flow_mid = compute_sdf_force(&body_flow_mid, &sphere, &flow.force_type)
+        .expect("no SDF collider here has walls");
     let falloff = Fix128::ONE - Fix128::ONE / Fix128::from_int(2);
     let expect_flow_mid = Vec3Fix::from_int(0, 0, 1) * (Fix128::from_int(5) * falloff);
     println!("[sdf_force] surface_flow() at dist=1: force={f_flow_mid} (expect {expect_flow_mid})");
@@ -143,7 +151,8 @@ fn main() {
     // degenerate: flow parallel to the normal has no tangential component.
     let radial_flow =
         SdfForceField::surface_flow(0, Vec3Fix::from_int(5, 0, 0), Fix128::from_int(5));
-    let f_radial = compute_sdf_force(&body_flow_mid, &sphere, &radial_flow.force_type);
+    let f_radial = compute_sdf_force(&body_flow_mid, &sphere, &radial_flow.force_type)
+        .expect("no SDF collider here has walls");
     println!("[sdf_force] surface_flow(dir=(5,0,0)) parallel to normal: force={f_radial} (expect zero, no tangent)");
     assert_eq!(f_radial, Vec3Fix::ZERO);
 
@@ -173,7 +182,8 @@ fn main() {
         &[ground_collider()],
         &mut all_bodies,
         dt,
-    );
+    )
+    .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] with_affected_bodies: default scope -> body0.v={} body1.v={}",
         all_bodies[0].velocity, all_bodies[1].velocity
@@ -185,7 +195,8 @@ fn main() {
     // empty scope (Some(vec![])) affects no body: documented no-op.
     let empty_scope = push_field.clone().with_affected_bodies(vec![]);
     let mut none_bodies = vec![make_body(), make_body()];
-    apply_sdf_force_fields(&[empty_scope], &[ground_collider()], &mut none_bodies, dt);
+    apply_sdf_force_fields(&[empty_scope], &[ground_collider()], &mut none_bodies, dt)
+        .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] with_affected_bodies(vec![]): body0.v={} body1.v={} (expect both zero, no-op)",
         none_bodies[0].velocity, none_bodies[1].velocity
@@ -196,7 +207,8 @@ fn main() {
     // scoped to body 1 only.
     let scoped = push_field.with_affected_bodies(vec![1]);
     let mut scoped_bodies = vec![make_body(), make_body()];
-    apply_sdf_force_fields(&[scoped], &[ground_collider()], &mut scoped_bodies, dt);
+    apply_sdf_force_fields(&[scoped], &[ground_collider()], &mut scoped_bodies, dt)
+        .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] with_affected_bodies(vec![1]): body0.v={} body1.v={}",
         scoped_bodies[0].velocity, scoped_bodies[1].velocity
@@ -226,7 +238,8 @@ fn main() {
         &colliders,
         &mut bodies,
         dt2,
-    );
+    )
+    .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] apply_sdf_force_fields(attract+repel) dyn.v={} static.v={}",
         bodies[0].velocity, bodies[1].velocity
@@ -239,7 +252,8 @@ fn main() {
     // degenerate: an empty fields slice and an empty bodies slice are both
     // no-ops (the production loop simply has nothing to iterate).
     let mut untouched = vec![RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE)];
-    apply_sdf_force_fields(&[], &colliders, &mut untouched, dt2);
+    apply_sdf_force_fields(&[], &colliders, &mut untouched, dt2)
+        .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] apply_sdf_force_fields(no fields): v={}",
         untouched[0].velocity
@@ -251,7 +265,8 @@ fn main() {
         &colliders,
         &mut no_bodies,
         dt2,
-    );
+    )
+    .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] apply_sdf_force_fields(no bodies): len={}",
         no_bodies.len()
@@ -263,7 +278,8 @@ fn main() {
     //    force is exactly zero regardless of which branch is taken.
     // ------------------------------------------------------------------
     let body_on_surface = RigidBody::new(Vec3Fix::from_int(1, 0, 0), Fix128::ONE);
-    let f_on_surface = compute_sdf_force(&body_on_surface, &sphere, &attract.force_type);
+    let f_on_surface = compute_sdf_force(&body_on_surface, &sphere, &attract.force_type)
+        .expect("no SDF collider here has walls");
     println!(
         "[sdf_force] attract() exactly on surface (dist=0): force={f_on_surface} (expect zero)"
     );
@@ -278,6 +294,7 @@ fn main() {
     let body_large = RigidBody::new(large_pos, Fix128::ONE);
     let large_attract = panic::catch_unwind(AssertUnwindSafe(|| {
         compute_sdf_force(&body_large, &sphere, &attract.force_type)
+            .expect("no SDF collider here has walls")
     }));
     println!("[sdf_force] large position (dist~1e9), attract(): {large_attract:?} (expect clamped to max_force=30)");
     assert!(large_attract.is_ok());
@@ -306,6 +323,7 @@ fn main() {
     let body_extreme = RigidBody::new(extreme_pos, Fix128::ONE);
     let extreme_attract = panic::catch_unwind(AssertUnwindSafe(|| {
         compute_sdf_force(&body_extreme, &sphere, &attract.force_type)
+            .expect("no SDF collider here has walls")
     }));
     let (lx, _, _) = extreme_pos.to_f32();
     let dist_f64 = f64::from(lx) - 1.0; // unit_sphere()'s eval_fn at (lx, 0, 0)
@@ -320,6 +338,7 @@ fn main() {
 
     let extreme_repel = panic::catch_unwind(AssertUnwindSafe(|| {
         compute_sdf_force(&body_extreme, &sphere, &repel.force_type)
+            .expect("no SDF collider here has walls")
     }));
     println!(
         "[sdf_force] extreme position, repel(): {extreme_repel:?} (expect zero, beyond range)"

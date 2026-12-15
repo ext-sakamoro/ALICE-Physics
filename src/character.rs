@@ -26,6 +26,7 @@ use crate::math::{Fix128, Vec3Fix};
 use crate::raycast::{ray_plane, ray_sphere, sweep_ray_sphere, Ray, RayHit};
 use crate::sdf_collider::SdfCollider;
 use crate::solver::RigidBody;
+use crate::world_shape_query::WalledQueryRefusal;
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -160,12 +161,22 @@ impl CharacterController {
     /// Static bodies are seen as spheres of the character's radius at their
     /// positions (see `sweep_against_bodies`); for the true shapes and the
     /// world's static colliders use [`crate::solver::PhysicsWorld::move_character`].
+    ///
+    /// # Errors
+    ///
+    /// [`WalledQueryRefusal`] for the first SDF collider (index in
+    /// `sdf_colliders`) whose field cannot be trusted within the reach a read
+    /// takes: the push-out reads (reach: the radius), the stair check (the
+    /// radius) and the ground probe (the probe distance plus the radius). Each
+    /// read checks its collider's walls and clearance when it reads (a field
+    /// answers through `&self` and may change its answers at any time). The
+    /// controller is left as it was.
     pub fn move_and_slide(
         &mut self,
         displacement: Vec3Fix,
         bodies: &[RigidBody],
         sdf_colliders: &[SdfCollider],
-    ) -> MoveResult {
+    ) -> Result<MoveResult, WalledQueryRefusal> {
         // Add platform velocity from previous frame
         let mut remaining = displacement + self.platform_velocity;
         let mut pos = self.position;
@@ -207,7 +218,7 @@ impl CharacterController {
         // SDF collision: push out of any SDF surfaces
         #[cfg(feature = "std")]
         {
-            pos = self.resolve_sdf(pos, sdf_colliders);
+            pos = self.resolve_sdf(pos, sdf_colliders)?;
         }
 
         // Stair stepping: if blocked horizontally and grounded, try stepping up
@@ -233,7 +244,7 @@ impl CharacterController {
                 let step_clear = self.check_position_clear(test_pos, bodies);
 
                 #[cfg(feature = "std")]
-                let step_clear_sdf = self.check_sdf_clear(test_pos, sdf_colliders);
+                let step_clear_sdf = self.check_sdf_clear(test_pos, sdf_colliders)?;
                 #[cfg(not(feature = "std"))]
                 let step_clear_sdf = true;
 
@@ -260,7 +271,7 @@ impl CharacterController {
         }
 
         // Ground detection
-        let (grounded, ground_idx) = self.detect_ground(pos, bodies, sdf_colliders);
+        let (grounded, ground_idx) = self.detect_ground(pos, bodies, sdf_colliders)?;
 
         // Compute platform velocity from ground body
         let platform_vel = ground_idx.map_or(Vec3Fix::ZERO, |idx| {
@@ -277,12 +288,12 @@ impl CharacterController {
         self.platform_velocity = platform_vel;
         self.velocity = displacement; // Caller controls velocity
 
-        MoveResult {
+        Ok(MoveResult {
             position: pos,
             grounded,
             velocity: displacement,
             platform_velocity: platform_vel,
-        }
+        })
     }
 
     // COV-MBD-104: collision against the true body shapes and the world's static
@@ -349,9 +360,15 @@ impl CharacterController {
         true
     }
 
-    /// Resolve SDF collisions: push character out of SDF surfaces
+    /// Resolve SDF collisions: push character out of SDF surfaces. Each read
+    /// is checked at reach `radius` (a sample nearer than the radius is
+    /// pushed by what the field says there).
     #[cfg(feature = "std")]
-    fn resolve_sdf(&self, mut pos: Vec3Fix, sdf_colliders: &[SdfCollider]) -> Vec3Fix {
+    fn resolve_sdf(
+        &self,
+        mut pos: Vec3Fix,
+        sdf_colliders: &[SdfCollider],
+    ) -> Result<Vec3Fix, WalledQueryRefusal> {
         let half_h = self.config.height.half();
         // Check at 3 points along the capsule: bottom, center, top
         let offsets = [
@@ -360,14 +377,16 @@ impl CharacterController {
             Vec3Fix::new(Fix128::ZERO, half_h - self.config.radius, Fix128::ZERO),
         ];
 
-        for sdf in sdf_colliders {
+        let threshold = self.config.radius.to_f32();
+        for (i, sdf) in sdf_colliders.iter().enumerate() {
             for offset in &offsets {
                 let sample_pos = pos + *offset;
                 let (lx, ly, lz) = sdf.world_to_local(sample_pos);
+                let _distance_read = checked_sdf(sdf, i, threshold)?;
                 let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
-                let threshold = self.config.radius.to_f32();
 
                 if dist < threshold {
+                    let _normal_read = checked_sdf(sdf, i, threshold)?;
                     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
                     let normal = sdf.local_normal_to_world(nx, ny, nz);
                     let push = Fix128::from_f32(threshold - dist);
@@ -375,20 +394,27 @@ impl CharacterController {
                 }
             }
         }
-        pos
+        Ok(pos)
     }
 
-    /// Check if a position is clear of SDF surfaces
+    /// Check if a position is clear of SDF surfaces (each read checked at
+    /// reach `radius`)
     #[cfg(feature = "std")]
-    fn check_sdf_clear(&self, pos: Vec3Fix, sdf_colliders: &[SdfCollider]) -> bool {
-        for sdf in sdf_colliders {
+    fn check_sdf_clear(
+        &self,
+        pos: Vec3Fix,
+        sdf_colliders: &[SdfCollider],
+    ) -> Result<bool, WalledQueryRefusal> {
+        let radius = self.config.radius.to_f32();
+        for (i, sdf) in sdf_colliders.iter().enumerate() {
             let (lx, ly, lz) = sdf.world_to_local(pos);
+            let _distance_read = checked_sdf(sdf, i, radius)?;
             let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
-            if dist < self.config.radius.to_f32() {
-                return false;
+            if dist < radius {
+                return Ok(false);
             }
         }
-        true
+        Ok(true)
     }
 
     /// Detect if the character is on the ground.
@@ -405,7 +431,7 @@ impl CharacterController {
             )
         )]
         sdf_colliders: &[SdfCollider],
-    ) -> (bool, Option<usize>) {
+    ) -> Result<(bool, Option<usize>), WalledQueryRefusal> {
         let feet = Vec3Fix::new(
             pos.x,
             pos.y - self.config.height.half() + self.config.radius,
@@ -422,28 +448,31 @@ impl CharacterController {
             }
             let body_sphere = Sphere::new(body.position, self.config.radius);
             if ray_sphere(&ray, &body_sphere, probe).is_some() {
-                return (true, Some(i));
+                return Ok((true, Some(i)));
             }
         }
 
         // Check SDF ground
         #[cfg(feature = "std")]
-        for sdf in sdf_colliders {
+        for (i, sdf) in sdf_colliders.iter().enumerate() {
+            let reach = probe.to_f32() + self.config.radius.to_f32();
             let (lx, ly, lz) = sdf.world_to_local(feet);
+            let _distance_read = checked_sdf(sdf, i, reach)?;
             let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
-            if dist < (probe.to_f32() + self.config.radius.to_f32()) {
+            if dist < reach {
                 // Check slope angle
+                let _normal_read = checked_sdf(sdf, i, reach)?;
                 let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
                 let normal = sdf.local_normal_to_world(nx, ny, nz);
                 let up_dot = normal.dot(Vec3Fix::UNIT_Y);
                 let cos_max = self.config.max_slope_angle.cos();
                 if up_dot >= cos_max {
-                    return (true, None); // SDF ground, no body index
+                    return Ok((true, None)); // SDF ground, no body index
                 }
             }
         }
 
-        (false, None)
+        Ok((false, None))
     }
 
     /// Compute push impulses for dynamic bodies overlapping the character.
@@ -524,6 +553,22 @@ impl core::fmt::Debug for CharacterController {
 // Tests
 // ============================================================================
 
+/// The check of SDF collider `index` for one read within `reach` (world
+/// units), made right before that read (a field answers through `&self` and
+/// may change its walls at any time, so each read checks again): the token,
+/// or the refusal named by the collider.
+#[cfg(feature = "std")]
+fn checked_sdf(
+    sdf: &SdfCollider,
+    index: usize,
+    reach: f32,
+) -> Result<crate::sdf_collider::CheckedReach, WalledQueryRefusal> {
+    crate::sdf_collider::checked_reach_of(sdf, reach).map_err(|refusal| WalledQueryRefusal {
+        collider: index,
+        refusal,
+    })
+}
+
 #[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
@@ -553,7 +598,9 @@ mod tests {
     fn test_move_and_slide_no_collision() {
         let mut cc = CharacterController::new_default(Vec3Fix::from_int(0, 5, 0));
         let displacement = Vec3Fix::from_int(1, 0, 0);
-        let result = cc.move_and_slide(displacement, &[], &[]);
+        let result = cc
+            .move_and_slide(displacement, &[], &[])
+            .expect("no SDF collider here has walls");
         // Should move freely with no collisions
         let dx = (result.position.x - Fix128::ONE).abs();
         assert!(dx < Fix128::from_ratio(1, 10), "Should have moved to x=1");
@@ -568,7 +615,8 @@ mod tests {
         platform.velocity = Vec3Fix::from_int(5, 0, 0); // moving right
         let bodies = vec![platform];
 
-        cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+        cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+            .expect("no SDF collider here has walls");
 
         // If grounded on the platform, platform_velocity should be tracked
         if cc.grounded {
@@ -662,7 +710,9 @@ mod tests {
         dynamic.velocity = Vec3Fix::from_int(-9, 0, 0);
         let bodies = vec![dynamic, platform];
 
-        let res = cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+        let res = cc
+            .move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+            .expect("no SDF collider here has walls");
         assert!(cc.grounded);
         assert_eq!(cc.ground_body_index, Some(1));
         assert_eq!(cc.get_platform_velocity(), Vec3Fix::from_int(5, 0, 0));
@@ -671,7 +721,9 @@ mod tests {
 
         // 次 frame: platform 速度が変位に加算されて character が (5, 1, 0) へ運ばれ、
         // platform 上から外れるので platform 速度は ZERO に戻る
-        let res2 = cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+        let res2 = cc
+            .move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+            .expect("no SDF collider here has walls");
         assert_eq!(cc.position, Vec3Fix::from_int(5, 1, 0));
         assert!(!cc.grounded);
         assert_eq!(cc.ground_body_index, None);

@@ -268,7 +268,9 @@ fn select(distances: &[f32]) -> (u32, f32) {
         distances: distances.to_vec(),
         next: std::sync::atomic::AtomicUsize::new(0),
     };
-    let out = c.move_and_slide(&field, [0.0, 0.0, 0.0]);
+    let out = c
+        .move_and_slide(&field, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged);
     assert_eq!(
         field.next.load(std::sync::atomic::Ordering::Relaxed),

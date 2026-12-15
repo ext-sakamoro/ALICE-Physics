@@ -693,12 +693,12 @@ fn sdf_force_attract_matches_negative_gradient_of_harmonic_potential() {
         let mag = -k * phi / len;
         let want = (mag * d.0, mag * d.1, mag * d.2);
         let body = RigidBody::new(v3(p.0, p.1, p.2), Fix128::ONE);
-        let f = compute_sdf_force(&body, &sdf, &attract);
+        let f = compute_sdf_force(&body, &sdf, &attract).expect("no SDF collider here has walls");
         assert_vec_close(f, want, 1e-5, &format!("F = −k φ ∇φ at {p:?}"));
     }
     // Cap: far away the magnitude saturates at max_force along −∇φ.
     let far = RigidBody::new(v3(1.0 + 60.0, -2.0, 0.5), Fix128::ONE);
-    let f = compute_sdf_force(&far, &sdf, &attract);
+    let f = compute_sdf_force(&far, &sdf, &attract).expect("no SDF collider here has walls");
     assert_vec_close(f, (-100.0, 0.0, 0.0), 1e-5, "|F| capped at max_force");
 }
 
@@ -721,7 +721,7 @@ fn sdf_force_contain_repel_and_vortex_match_their_closed_forms() {
     };
     let mut body = RigidBody::new(v3(0.0, 3.0, 0.0), Fix128::ONE); // φ = 2, n̂ = +y
     body.velocity = v3(1.0, -2.0, 4.0);
-    let f = compute_sdf_force(&body, &sdf, &contain);
+    let f = compute_sdf_force(&body, &sdf, &contain).expect("no SDF collider here has walls");
     assert_vec_close(
         f,
         (-0.5, -8.0 + 1.0, -2.0),
@@ -729,7 +729,7 @@ fn sdf_force_contain_repel_and_vortex_match_their_closed_forms() {
         "contain outside: −k φ n̂ − c v",
     );
     body.position = v3(0.0, 0.25, 0.0); // inside
-    let f_in = compute_sdf_force(&body, &sdf, &contain);
+    let f_in = compute_sdf_force(&body, &sdf, &contain).expect("no SDF collider here has walls");
     assert_vec_close(f_in, (-0.5, 1.0, -2.0), 1e-9, "contain inside: −c v only");
 
     let rho = 2.0;
@@ -745,7 +745,7 @@ fn sdf_force_contain_repel_and_vortex_match_their_closed_forms() {
         (-2.0, -k * 0.25),  // φ = 1 on the −x side → −x
     ] {
         let b = RigidBody::new(v3(x, 0.0, 0.0), Fix128::ONE);
-        let f = compute_sdf_force(&b, &sdf, &repel);
+        let f = compute_sdf_force(&b, &sdf, &repel).expect("no SDF collider here has walls");
         assert_vec_close(f, (want_fx, 0.0, 0.0), 1e-5, &format!("repel at x = {x}"));
     }
 
@@ -755,7 +755,7 @@ fn sdf_force_contain_repel_and_vortex_match_their_closed_forms() {
         influence_distance: Fix128::from_f64(rho),
     };
     let b = RigidBody::new(v3(1.5, 0.0, 0.0), Fix128::ONE); // φ = 0.5, n̂ = +x
-    let f = compute_sdf_force(&b, &sdf, &vortex);
+    let f = compute_sdf_force(&b, &sdf, &vortex).expect("no SDF collider here has walls");
     // ŷ × x̂ = −ẑ, falloff 1 − 0.5/2 = 3/4 → (0, 0, −3)
     assert_vec_close(f, (0.0, 0.0, -3.0), 1e-5, "vortex = k f (â × n̂)");
     assert!(fix_close(f.dot(Vec3Fix::UNIT_Y), Fix128::ZERO), "⟂ axis");

@@ -176,16 +176,19 @@ impl CompoundShape {
     /// Decompose `sdf` inside `[min, max]` ([`crate::convex_decompose::decompose_sdf`])
     /// and build the compound of its convex pieces
     /// ([`from_decomposition`](Self::from_decomposition)).
+    ///
+    /// # Errors
+    ///
+    /// As [`crate::convex_decompose::decompose_sdf`].
     #[cfg(feature = "std")]
-    #[must_use]
     pub fn from_sdf(
         sdf: &dyn crate::sdf_collider::SdfField,
         min: Vec3Fix,
         max: Vec3Fix,
         config: &crate::convex_decompose::DecomposeConfig,
-    ) -> Self {
-        Self::from_decomposition(&crate::convex_decompose::decompose_sdf(
-            sdf, min, max, config,
+    ) -> Result<Self, crate::sdf_collider::WalledFieldRefusal> {
+        Ok(Self::from_decomposition(
+            &crate::convex_decompose::decompose_sdf(sdf, min, max, config)?,
         ))
     }
 

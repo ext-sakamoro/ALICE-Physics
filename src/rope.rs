@@ -218,15 +218,39 @@ impl Rope {
     }
 
     /// Step rope with SDF collision
+    ///
+    /// Each particle is a point read (reach 0) and moved out by the distance
+    /// it reads.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::world_shape_query::WalledQueryRefusal`] for an SDF collider
+    /// whose field has walls with no positive clearance. The colliders are
+    /// checked at the start, before anything is written, and refused there
+    /// with nothing changed. Each read (the distance, then the normal of a
+    /// penetrating particle) checks its collider again, since a field answers
+    /// through `&self` and may change its walls at any time: a collider
+    /// refused at a read is read no further for the rest of the step, the step
+    /// finishes, and the first such refusal is returned.
     #[cfg(feature = "std")]
-    pub fn step_with_sdf(&mut self, dt: Fix128, sdf_colliders: &[SdfCollider]) {
+    pub fn step_with_sdf(
+        &mut self,
+        dt: Fix128,
+        sdf_colliders: &[SdfCollider],
+    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {
+            return Err(refusal);
+        }
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
+        let mut refused = vec![false; sdf_colliders.len()];
+        let mut first = None;
 
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
-            self.resolve_sdf_collisions(sdf_colliders);
+            self.resolve_sdf_collisions(sdf_colliders, &mut refused, &mut first);
         }
         self.apply_frame_damping();
+        first.map_or(Ok(()), Err)
     }
 
     /// `config.damping` once per frame (velocity retention per `step()` call).
@@ -311,19 +335,32 @@ impl Rope {
         }
     }
 
-    /// Resolve SDF collisions for all particles
+    /// Resolve SDF collisions for all particles. Each read checks its
+    /// collider first (reach 0); a refused collider is marked in `refused`
+    /// and read no further, and the first refusal is kept in `first`.
     #[cfg(feature = "std")]
-    fn resolve_sdf_collisions(&mut self, sdf_colliders: &[SdfCollider]) {
+    fn resolve_sdf_collisions(
+        &mut self,
+        sdf_colliders: &[SdfCollider],
+        refused: &mut [bool],
+        first: &mut Option<crate::world_shape_query::WalledQueryRefusal>,
+    ) {
         for i in 0..self.particle_count() {
             if self.inv_masses[i].is_zero() {
                 continue;
             }
 
-            for sdf in sdf_colliders {
+            for (k, sdf) in sdf_colliders.iter().enumerate() {
+                if !readable(sdf, k, refused, first) {
+                    continue;
+                }
                 let (lx, ly, lz) = sdf.world_to_local(self.positions[i]);
                 let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
 
                 if dist < 0.0 {
+                    if !readable(sdf, k, refused, first) {
+                        continue;
+                    }
                     // Penetrating: push out along gradient
                     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
                     let normal = sdf.local_normal_to_world(nx, ny, nz);
@@ -365,6 +402,33 @@ impl Rope {
             length = length + (self.positions[i + 1] - self.positions[i]).length();
         }
         length
+    }
+}
+
+/// Whether SDF collider `index` may be read now (a point read, reach 0): not
+/// refused earlier in the step, and its walls and clearance checked again
+/// here. A refusal marks it in `refused` and is kept in `first` (the first
+/// only).
+#[cfg(feature = "std")]
+fn readable(
+    sdf: &SdfCollider,
+    index: usize,
+    refused: &mut [bool],
+    first: &mut Option<crate::world_shape_query::WalledQueryRefusal>,
+) -> bool {
+    if refused[index] {
+        return false;
+    }
+    match crate::sdf_collider::checked_reach_of(sdf, 0.0) {
+        Ok(_) => true,
+        Err(refusal) => {
+            refused[index] = true;
+            first.get_or_insert(crate::world_shape_query::WalledQueryRefusal {
+                collider: index,
+                refusal,
+            });
+            false
+        }
     }
 }
 
@@ -535,7 +599,8 @@ mod tests {
         let dt = Fix128::from_ratio(1, 60);
         let mut min_dist = f32::MAX;
         for frame in 0..60 {
-            rope.step_with_sdf(dt, &sphere);
+            rope.step_with_sdf(dt, &sphere)
+                .expect("no SDF collider here has walls");
             for (i, p) in rope.positions.iter().enumerate() {
                 let d = sphere_dist(*p);
                 min_dist = min_dist.min(d);
@@ -573,7 +638,9 @@ mod tests {
         );
         pinned.pin_start();
         for _ in 0..10 {
-            pinned.step_with_sdf(dt, &sphere);
+            pinned
+                .step_with_sdf(dt, &sphere)
+                .expect("no SDF collider here has walls");
         }
         assert_eq!(pinned.positions[0], Vec3Fix::from_f32(0.0, 0.5, 0.0));
 
@@ -581,7 +648,8 @@ mod tests {
         let mut a = make();
         let mut b = make();
         for _ in 0..10 {
-            a.step_with_sdf(dt, &[]);
+            a.step_with_sdf(dt, &[])
+                .expect("no SDF collider here has walls");
             b.step(dt);
         }
         assert_eq!(a.positions, b.positions);

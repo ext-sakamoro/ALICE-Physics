@@ -57,7 +57,8 @@ fn logo_sized_body(material: Material) -> DeformableBody {
         [-half[0] - cell, -half[1] - cell, -half[2] - cell],
         [half[0] + cell, half[1] + cell, half[2] + cell],
         cell,
-    );
+    )
+    .expect("the field has no walls");
     let positions: Vec<Vec3Fix> = mesh
         .vertices
         .iter()

@@ -74,7 +74,7 @@ fn isolated_particle_density_and_pressure() {
     let cfg = SphConfig::water_like();
     let f = far_field();
     let mut s = SphSolver::new(vec![SphParticle::at_rest([0.0, 0.0, 0.0])], cfg, &f);
-    s.step(0.0);
+    s.step(0.0).expect("the field has no walls");
     let rho = 315.0 * cfg.particle_mass as f64 / (64.0 * PI * (cfg.kernel_radius as f64).powi(3));
     assert!(
         close(s.particles[0].density, rho, 2e-4),
@@ -87,7 +87,7 @@ fn isolated_particle_density_and_pressure() {
     let mut cfg2 = cfg;
     cfg2.rest_density = 100.0;
     let mut s2 = SphSolver::new(vec![SphParticle::at_rest([0.0, 0.0, 0.0])], cfg2, &f);
-    s2.step(0.0);
+    s2.step(0.0).expect("the field has no walls");
     assert!(close(
         s2.particles[0].pressure,
         cfg2.gas_stiffness as f64 * (rho - 100.0),
@@ -102,7 +102,7 @@ fn gravity_and_boundary_repulsion_on_an_isolated_particle() {
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let cfg = SphConfig::water_like();
     let mut s = SphSolver::new(vec![SphParticle::at_rest([0.0, 0.01, 0.0])], cfg, &plane);
-    s.step(0.001);
+    s.step(0.001).expect("the field has no walls");
     assert!(
         close(s.particles[0].velocity[1], -4.81e-3, 2e-3),
         "{}",
@@ -116,7 +116,7 @@ fn gravity_and_boundary_repulsion_on_an_isolated_particle() {
     ));
     // The hashed path applies the same boundary force.
     let mut s = SphSolver::new(vec![SphParticle::at_rest([0.0, 0.01, 0.0])], cfg, &plane);
-    s.step_hashed(0.001);
+    s.step_hashed(0.001).expect("the field has no walls");
     assert!(
         close(s.particles[0].velocity[1], -4.81e-3, 2e-3),
         "{}",
@@ -124,7 +124,7 @@ fn gravity_and_boundary_repulsion_on_an_isolated_particle() {
     );
     // Outside the repel range only gravity acts.
     let mut s = SphSolver::new(vec![SphParticle::at_rest([0.0, 0.5, 0.0])], cfg, &plane);
-    s.step(0.001);
+    s.step(0.001).expect("the field has no walls");
     assert!(close(s.particles[0].velocity[1], -9.81e-3, 1e-4));
     assert_eq!(s.particles[0].velocity[0], 0.0);
     assert_eq!(s.particles[0].velocity[2], 0.0);
@@ -209,8 +209,8 @@ fn hashed_step_equals_the_naive_step() {
     let mut naive = SphSolver::new(ps.clone(), cfg, &f);
     let mut hashed = SphSolver::new(ps, cfg, &f);
     for _ in 0..3 {
-        naive.step(1.0e-4);
-        hashed.step_hashed(1.0e-4);
+        naive.step(1.0e-4).expect("the field has no walls");
+        hashed.step_hashed(1.0e-4).expect("the field has no walls");
     }
     for (a, b) in naive.particles.iter().zip(&hashed.particles) {
         for ax in 0..3 {
@@ -258,9 +258,9 @@ fn run_pair(hashed: bool, v0: f32, v1: f32) -> (SphSolver<'static, ClosureSdf>, 
     let mut s = SphSolver::new(vec![a, b], cfg, f);
     let dt = 1.0e-4;
     if hashed {
-        s.step_hashed(dt);
+        s.step_hashed(dt).expect("the field has no walls");
     } else {
-        s.step(dt);
+        s.step(dt).expect("the field has no walls");
     }
     (s, dt as f64)
 }
@@ -327,9 +327,9 @@ fn pressure_and_viscosity_conserve_momentum_for_an_asymmetric_cluster() {
         let mut s = SphSolver::new(ps, cfg, &f);
         let dt = 1.0e-5;
         if hashed {
-            s.step_hashed(dt);
+            s.step_hashed(dt).expect("the field has no walls");
         } else {
-            s.step(dt);
+            s.step(dt).expect("the field has no walls");
         }
         // sum of velocity changes (uniform mass) must vanish
         let mut sum = [0.0_f64; 3];
@@ -376,9 +376,9 @@ fn viscosity_reduces_the_relative_velocity_with_the_closed_form_magnitude() {
         let mut s = SphSolver::new(vec![a, b], cfg, f);
         let dt = 1.0e-5_f32;
         if hashed {
-            s.step_hashed(dt)
+            s.step_hashed(dt).expect("the field has no walls")
         } else {
-            s.step(dt)
+            s.step(dt).expect("the field has no walls")
         }
         let da = (s.particles[0].velocity[axis] as f64 - 1.0) / dt as f64;
         let db = s.particles[1].velocity[axis] as f64 / dt as f64;

@@ -290,7 +290,8 @@ fn demo_get_platform_velocity() {
     platform.velocity = Vec3Fix::from_int(5, 0, 0);
     let bodies = vec![platform];
 
-    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(
         cc.grounded,
         "[character] FAIL get_platform_velocity: expected grounded on platform"
@@ -304,7 +305,8 @@ fn demo_get_platform_velocity() {
 
     // Next frame: platform velocity carries the character away (to x=5),
     // leaving the platform -> get_platform_velocity resets to ZERO.
-    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert_close(
         "get_platform_velocity (left platform, reset)",
         cc.get_platform_velocity().x.to_f64(),

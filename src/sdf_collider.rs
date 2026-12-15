@@ -334,7 +334,7 @@ pub(crate) fn reach_refusal<F: SdfQuery + ?Sized>(
 /// The smaller of `a` and `b`, NaN when either is NaN (`det_math::min`
 /// returns the other operand for one NaN, which would hide a broken part of a
 /// union behind the other part's value).
-fn nan_min(a: f32, b: f32) -> f32 {
+pub(crate) fn nan_min(a: f32, b: f32) -> f32 {
     if a.is_nan() || b.is_nan() {
         f32::NAN
     } else {

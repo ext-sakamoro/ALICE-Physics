@@ -96,7 +96,8 @@ fn set_exposure_at_splats_a_smoothstep_blob_and_accumulates() {
 #[test]
 fn windward_faces_of_a_sphere_get_exposure_one_and_leeward_faces_zero() {
     let mut m = modifier(config(ErosionType::Wind)); // flow +x
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     let at = |x: i32, y: i32, z: i32| {
         m.exposure
             .get((x + 4) as usize, (y + 4) as usize, (z + 4) as usize)
@@ -139,7 +140,8 @@ fn flow_direction_sets_which_side_is_exposed_and_is_normalised() {
     let mut cfg = config(ErosionType::Wind);
     cfg.flow_direction = (-3.0, 0.0, 0.0); // not unit length
     let mut m = modifier(cfg);
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!(
         (m.exposure.get(6, 4, 4) - 1.0).abs() < 1e-6,
         "flow -x exposes the +x pole"
@@ -149,7 +151,8 @@ fn flow_direction_sets_which_side_is_exposed_and_is_normalised() {
     let mut cfg_y = config(ErosionType::Wind);
     cfg_y.flow_direction = (0.0, 2.0, 0.0);
     let mut my = modifier(cfg_y);
-    my.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    my.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!((my.exposure.get(4, 2, 4) - 1.0).abs() < 1e-6);
     assert_eq!(my.exposure.get(4, 6, 4), 0.0);
 }
@@ -161,20 +164,23 @@ fn z_and_oblique_flows_expose_the_matching_poles_and_recomputation_overwrites() 
     let mut m = modifier(cfg);
     m.exposure.set(4, 4, 4, 0.0);
     m.exposure.set(4, 4, 2, 5.0); // stale value on a band node
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!(
         (m.exposure.get(4, 4, 2) - 1.0).abs() < 1e-6,
         "z = -2 pole faces a +z flow; the old 5.0 is overwritten"
     );
     assert_eq!(m.exposure.get(4, 4, 6), 0.0);
     // recomputing is idempotent (assignment, not accumulation)
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!((m.exposure.get(4, 4, 2) - 1.0).abs() < 1e-6);
     // an oblique flow (1, 0, 1)/sqrt2 weights the node by n . f: node (-2, 0, 0) has n = -x
     let mut cfg = config(ErosionType::Wind);
     cfg.flow_direction = (1.0, 0.0, 1.0);
     let mut o = modifier(cfg);
-    o.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    o.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!((o.exposure.get(2, 4, 4) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
     assert!((o.exposure.get(4, 4, 2) - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
 }
@@ -192,7 +198,8 @@ fn zero_flow_direction_falls_back_to_plus_x() {
     let mut cfg = config(ErosionType::Wind);
     cfg.flow_direction = (0.0, 0.0, 0.0);
     let mut m = modifier(cfg);
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert!((m.exposure.get(2, 4, 4) - 1.0).abs() < 1e-6);
 }
 
@@ -200,7 +207,8 @@ fn zero_flow_direction_falls_back_to_plus_x() {
 fn threshold_is_strict_and_nodes_outside_it_keep_their_old_exposure() {
     let mut m = modifier(config(ErosionType::Wind));
     m.exposure.set(4, 4, 4, 5.0); // deep inside the sphere, outside any band
-    m.compute_exposure_from_normals(&sphere(2.0), 0.5);
+    m.compute_exposure_from_normals(&sphere(2.0), 0.5)
+        .expect("the field has no walls");
     assert_eq!(
         m.exposure.get(4, 4, 4),
         5.0,
@@ -208,11 +216,13 @@ fn threshold_is_strict_and_nodes_outside_it_keep_their_old_exposure() {
     );
     // |phi| == threshold is excluded: sphere radius 2.5, node at x = -2 has |phi| = 0.5
     let mut s = modifier(config(ErosionType::Wind));
-    s.compute_exposure_from_normals(&sphere(2.5), 0.5);
+    s.compute_exposure_from_normals(&sphere(2.5), 0.5)
+        .expect("the field has no walls");
     assert_eq!(s.exposure.get(2, 4, 4), 0.0);
     // a slightly wider band includes it, with the exact alignment (normal -x => 1)
     let mut w = modifier(config(ErosionType::Wind));
-    w.compute_exposure_from_normals(&sphere(2.5), 0.5001);
+    w.compute_exposure_from_normals(&sphere(2.5), 0.5001)
+        .expect("the field has no walls");
     assert!((w.exposure.get(2, 4, 4) - 1.0).abs() < 1e-6);
 }
 

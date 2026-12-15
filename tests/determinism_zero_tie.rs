@@ -79,7 +79,8 @@ fn exposure_state_in(normal: (f32, f32, f32), flow: (f32, f32, f32)) -> (Vec<u32
         ..ErosionConfig::default()
     };
     let mut er = ErosionModifier::new(cfg, 4, (-1.0, -1.0, -1.0), (1.0, 1.0, 1.0));
-    er.compute_exposure_from_normals(&Surface(normal.0, normal.1, normal.2), 0.5);
+    er.compute_exposure_from_normals(&Surface(normal.0, normal.1, normal.2), 0.5)
+        .expect("the field has no walls");
     let bits = er.exposure.data.iter().map(|v| v.to_bits()).collect();
     let mut state = Vec::new();
     er.write_state(&mut state);

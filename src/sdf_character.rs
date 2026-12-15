@@ -95,7 +95,8 @@
 //! for _ in 0..240 {
 //!     ch.apply_gravity([0.0, -9.81, 0.0], dt);
 //!     // `control` is the frame's own locomotion, already scaled by dt.
-//!     ch.step(&field, dt, [0.0, 0.0, 0.0]);
+//!     ch.step(&field, dt, [0.0, 0.0, 0.0])
+//!         .expect("the field has no walls");
 //! }
 //! // Resting on the surface, with the fall absorbed by the contact.
 //! assert!((ch.position[1] - (0.35 + ch.skin_width)).abs() < 1.0e-3);
@@ -269,13 +270,21 @@ impl SdfCharacter {
     /// Returns the outcome without mutating `self`. Callers who want
     /// the character to remember the new position should assign
     /// `outcome.position` back to `self.position`.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of `field` is not trusted within
+    /// `radius + skin_width` (the reach of the resolution: a distance under
+    /// the radius is pushed out by what it says). Each read (the distance at
+    /// each iteration, the normal of a push) checks the field right before
+    /// it is made, since a field answers through `&self` and may change its
+    /// walls at any time.
     pub fn move_and_slide<F: SdfField + ?Sized>(
         &self,
         field: &F,
         displacement: [f32; 3],
-    ) -> MoveOutcome {
-        self.resolve(field, displacement, false).0
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
+        Ok(self.resolve(field, displacement, false)?.0)
     }
 
     /// [`Self::move_and_slide`], optionally resolving walkable contacts
@@ -293,7 +302,8 @@ impl SdfCharacter {
         field: &F,
         displacement: [f32; 3],
         walkable_along_up: bool,
-    ) -> (MoveOutcome, [f32; 3]) {
+    ) -> Result<(MoveOutcome, [f32; 3]), crate::sdf_collider::WalledFieldRefusal> {
+        let reach = self.radius + self.skin_width;
         // Sum of the pushes as applied (direction × magnitude), kept apart
         // from `pos`: differencing two positions of magnitude `|p|` loses
         // the direction of a push much smaller than `ulp(|p|)`.
@@ -321,6 +331,7 @@ impl SdfCharacter {
         let mut best_position = pos;
         let mut best_distance = f32::NEG_INFINITY;
         while iterations < self.max_iterations {
+            let _distance_read = crate::sdf_collider::checked_reach(field, 1.0, reach)?;
             let d = field.distance(pos[0], pos[1], pos[2]);
             if d > best_distance {
                 best_distance = d;
@@ -330,6 +341,7 @@ impl SdfCharacter {
                 converged = true;
                 break;
             }
+            let _normal_read = crate::sdf_collider::checked_reach(field, 1.0, reach)?;
             let (mut nx, mut ny, mut nz) = field.normal(pos[0], pos[1], pos[2]);
             if let Some(up) = guard_up {
                 // A normal facing the centre of the world would push the
@@ -365,13 +377,14 @@ impl SdfCharacter {
             // the budget-exhausted case would compare `best` against one
             // sample too few — and that final push is exactly the one
             // that can have made things worse.
+            let _last_read = crate::sdf_collider::checked_reach(field, 1.0, reach)?;
             let d = field.distance(pos[0], pos[1], pos[2]);
             if d > best_distance {
                 best_distance = d;
                 best_position = pos;
             }
         }
-        (
+        Ok((
             MoveOutcome {
                 position: pos,
                 converged,
@@ -380,7 +393,7 @@ impl SdfCharacter {
                 best_distance,
             },
             pushed,
-        )
+        ))
     }
 
     /// Integrate an acceleration into [`Self::velocity`] (`v += a·dt`).
@@ -415,12 +428,17 @@ impl SdfCharacter {
     /// instead of sticking to it. Velocity already pointing away from the
     /// surface is untouched, so brushing the floor mid-jump does not eat
     /// the jump.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::move_and_slide`]; a refused step leaves the character as it
+    /// was.
     pub fn step<F: SdfField + ?Sized>(
         &mut self,
         field: &F,
         dt: f32,
         control: [f32; 3],
-    ) -> MoveOutcome {
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
         self.step_resolved(field, dt, control, false)
     }
 
@@ -454,13 +472,33 @@ impl SdfCharacter {
     ///
     /// A character at the centre itself has no up axis; the arc move is
     /// skipped and steps 4 and 5 still run.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::move_and_slide`], and the snap's reads (within
+    /// `radius + skin_width`); the frame runs on a copy of the character, so
+    /// a refused frame leaves it as it was.
     pub fn step_on_sphere<F: SdfField + ?Sized>(
         &mut self,
         field: &F,
         center: [f32; 3],
         dt: f32,
         tangent_velocity: [f32; 3],
-    ) -> MoveOutcome {
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
+        let mut work = *self;
+        let outcome = work.step_on_sphere_in_place(field, center, dt, tangent_velocity)?;
+        *self = work;
+        Ok(outcome)
+    }
+
+    /// Body of [`Self::step_on_sphere`], writing `self` as it goes
+    fn step_on_sphere_in_place<F: SdfField + ?Sized>(
+        &mut self,
+        field: &F,
+        center: [f32; 3],
+        dt: f32,
+        tangent_velocity: [f32; 3],
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
         let rel = [
             self.position[0] - center[0],
             self.position[1] - center[1],
@@ -511,9 +549,9 @@ impl SdfCharacter {
                 self.up = new_up;
             }
         }
-        let outcome = self.step_resolved(field, dt, [0.0; 3], true);
-        self.snap_to_walkable_ground(field);
-        outcome
+        let outcome = self.step_resolved(field, dt, [0.0; 3], true)?;
+        self.snap_to_walkable_ground(field)?;
+        Ok(outcome)
     }
 
     /// Ground snap for [`Self::step_on_sphere`].
@@ -527,14 +565,19 @@ impl SdfCharacter {
     /// lifted back to the top of the band and its velocity toward the ground
     /// is removed, so it rests at one height. A character moving away (a
     /// jump) is left alone, and the snap only ever lifts.
-    fn snap_to_walkable_ground<F: SdfField + ?Sized>(&mut self, field: &F) {
+    fn snap_to_walkable_ground<F: SdfField + ?Sized>(
+        &mut self,
+        field: &F,
+    ) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
         let [x, y, z] = self.position;
-        let d = field.distance(x, y, z);
         let band = self.radius + self.skin_width;
+        let _distance_read = crate::sdf_collider::checked_reach(field, 1.0, band)?;
+        let d = field.distance(x, y, z);
         if d >= band || d.is_nan() {
-            return;
+            return Ok(());
         }
         let up = self.up_unit();
+        let _normal_read = crate::sdf_collider::checked_reach(field, 1.0, band)?;
         let (nx, ny, nz) = field.normal(x, y, z);
         let along = nx * up[0] + ny * up[1] + nz * up[2];
         let v_up = self.velocity[0] * up[0] + self.velocity[1] * up[1] + self.velocity[2] * up[2];
@@ -545,6 +588,7 @@ impl SdfCharacter {
                 *v -= u * v_up;
             }
         }
+        Ok(())
     }
 
     /// Body of [`Self::step`] and [`Self::step_on_sphere`].
@@ -554,7 +598,7 @@ impl SdfCharacter {
         dt: f32,
         control: [f32; 3],
         walkable_along_up: bool,
-    ) -> MoveOutcome {
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
         let displacement = [
             self.velocity[0] * dt + control[0],
             self.velocity[1] * dt + control[1],
@@ -565,7 +609,7 @@ impl SdfCharacter {
             self.position[1] + displacement[1],
             self.position[2] + displacement[2],
         ];
-        let (outcome, pushed) = self.resolve(field, displacement, walkable_along_up);
+        let (outcome, pushed) = self.resolve(field, displacement, walkable_along_up)?;
         let adopted = outcome.resolved_position();
         self.position = adopted;
 
@@ -603,7 +647,7 @@ impl SdfCharacter {
                 self.velocity[2] -= n[2] * into;
             }
         }
-        outcome
+        Ok(outcome)
     }
 
     /// [`Self::up`] normalized, falling back to `+Y` for a zero or
@@ -633,8 +677,16 @@ impl SdfCharacter {
     /// `ground_probe_epsilon` from any surface (the character is in the
     /// air). The alignment test itself is left to the caller, or to
     /// [`Self::is_grounded`].
-    #[must_use]
-    pub fn ground_contact<F: SdfField + ?Sized>(&self, field: &F) -> Option<GroundContact> {
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of `field` at the probe is not trusted within
+    /// `ground_probe_epsilon` (the distance it compares); the distance and
+    /// the normal are each checked right before they are read.
+    pub fn ground_contact<F: SdfField + ?Sized>(
+        &self,
+        field: &F,
+    ) -> Result<Option<GroundContact>, crate::sdf_collider::WalledFieldRefusal> {
         let up = self.up_unit();
         let reach = self.radius + self.ground_probe_epsilon;
         let probe = [
@@ -642,16 +694,20 @@ impl SdfCharacter {
             self.position[1] - up[1] * reach,
             self.position[2] - up[2] * reach,
         ];
+        let _distance_read =
+            crate::sdf_collider::checked_reach(field, 1.0, self.ground_probe_epsilon)?;
         let distance = field.distance(probe[0], probe[1], probe[2]);
         if distance > self.ground_probe_epsilon {
-            return None;
+            return Ok(None);
         }
+        let _normal_read =
+            crate::sdf_collider::checked_reach(field, 1.0, self.ground_probe_epsilon)?;
         let (nx, ny, nz) = field.normal(probe[0], probe[1], probe[2]);
-        Some(GroundContact {
+        Ok(Some(GroundContact {
             distance,
             normal: [nx, ny, nz],
             up_alignment: nx * up[0] + ny * up[1] + nz * up[2],
-        })
+        }))
     }
 
     /// Build the per-tick sensor readings for [`crate::character_state::transition`]
@@ -668,7 +724,10 @@ impl SdfCharacter {
     ///
     /// `in_water`, `crouch_requested` and `jump_pressed` are the caller's own
     /// inputs and are copied through.
-    #[must_use]
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::ground_contact`].
     pub fn locomotion_context<F: SdfField + ?Sized>(
         &self,
         field: &F,
@@ -676,30 +735,37 @@ impl SdfCharacter {
         crouch_requested: bool,
         jump_pressed: bool,
         max_walkable_slope: f32,
-    ) -> CharacterStateContext {
-        let (is_grounded, slope_radians) = match self.ground_contact(field) {
+    ) -> Result<CharacterStateContext, crate::sdf_collider::WalledFieldRefusal> {
+        let (is_grounded, slope_radians) = match self.ground_contact(field)? {
             Some(c) => (
                 true,
                 crate::det_math::acos(crate::det_math::clamp(c.up_alignment, -1.0, 1.0)),
             ),
             None => (false, 0.0),
         };
-        CharacterStateContext {
+        Ok(CharacterStateContext {
             is_grounded,
             slope_radians,
             in_water,
             crouch_requested,
             jump_pressed,
             max_walkable_slope,
-        }
+        })
     }
 
     /// `true` when the character stands on a surface whose normal points
     /// predominantly along [`Self::up`].
-    #[must_use]
-    pub fn is_grounded<F: SdfField + ?Sized>(&self, field: &F) -> bool {
-        self.ground_contact(field)
-            .is_some_and(|c| c.up_alignment >= self.ground_up_threshold)
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::ground_contact`].
+    pub fn is_grounded<F: SdfField + ?Sized>(
+        &self,
+        field: &F,
+    ) -> Result<bool, crate::sdf_collider::WalledFieldRefusal> {
+        Ok(self
+            .ground_contact(field)?
+            .is_some_and(|c| c.up_alignment >= self.ground_up_threshold))
     }
 }
 
@@ -766,6 +832,41 @@ impl SdfField for WorldSdfField<'_> {
             None => (f32::INFINITY, (0.0, 1.0, 0.0)),
         }
     }
+
+    /// The smallest clearance of the colliders, in world units (each
+    /// collider's clearance times its scale), as
+    /// [`crate::sdf_collider::SdfUnion`] takes the smaller of its parts': a
+    /// collider's clearance that is not a number is the field's, so a broken
+    /// collider is refused rather than hidden. `+∞` (no walls) with no
+    /// colliders.
+    fn wall_clearance(&self) -> f32 {
+        self.colliders.iter().fold(f32::INFINITY, |acc, c| {
+            crate::sdf_collider::nan_min(acc, c.field.wall_clearance() * c.frame().scale_f32())
+        })
+    }
+
+    /// Walled when any collider is.
+    fn walled(&self) -> bool {
+        self.colliders.iter().any(|c| c.field.walled())
+    }
+
+    /// The nearest of the walled colliders' step limits, in world units
+    /// (each read in the collider's local space along the direction turned
+    /// into it, times its scale); a limit that is not a number is the
+    /// field's. `+∞` when no collider has walls.
+    fn step_limit(&self, x: f32, y: f32, z: f32, dx: f32, dy: f32, dz: f32) -> f32 {
+        let p = crate::math::Vec3Fix::from_f32(x, y, z);
+        let dir = crate::math::Vec3Fix::from_f32(dx, dy, dz);
+        self.colliders.iter().fold(f32::INFINITY, |acc, c| {
+            if !c.field.walled() {
+                return acc;
+            }
+            let (lx, ly, lz) = c.world_to_local(p);
+            let (ldx, ldy, ldz) = c.frame().world_dir_to_local(dir);
+            let limit = c.field.step_limit(lx, ly, lz, ldx, ldy, ldz) * c.frame().scale_f32();
+            crate::sdf_collider::nan_min(acc, limit)
+        })
+    }
 }
 
 #[cfg(feature = "std")]
@@ -788,12 +889,17 @@ impl crate::solver::PhysicsWorld {
     /// The character sees only the SDF colliders, not bodies or static
     /// colliders; for a capsule against everything the world collides with see
     /// [`PhysicsWorld::move_character`](crate::solver::PhysicsWorld::move_character).
+    ///
+    /// # Errors
+    ///
+    /// As [`SdfCharacter::step`]: [`WorldSdfField`] reports the walls and the
+    /// smallest clearance of the world's SDF colliders.
     pub fn move_sdf_character(
         &self,
         ch: &mut SdfCharacter,
         dt: f32,
         control: [f32; 3],
-    ) -> MoveOutcome {
+    ) -> Result<MoveOutcome, crate::sdf_collider::WalledFieldRefusal> {
         ch.step(&self.sdf_field(), dt, control)
     }
 }
@@ -822,7 +928,9 @@ mod tests {
     fn move_in_free_space_leaves_character_unchanged() {
         let field = ground_plane();
         let character = SdfCharacter::new([0.0, 2.0, 0.0], 0.35, 1.8);
-        let outcome = character.move_and_slide(&field, [1.0, 0.0, 0.0]);
+        let outcome = character
+            .move_and_slide(&field, [1.0, 0.0, 0.0])
+            .expect("the field has no walls");
         assert!(outcome.converged);
         assert_eq!(outcome.iterations, 0);
         assert!((outcome.position[0] - 1.0).abs() < 1.0e-6);
@@ -835,7 +943,9 @@ mod tests {
         // Character radius 0.35 sitting with centre at y = 0.1 →
         // penetrating the ground.
         let character = SdfCharacter::new([0.0, 0.1, 0.0], 0.35, 1.8);
-        let outcome = character.move_and_slide(&field, [0.0, 0.0, 0.0]);
+        let outcome = character
+            .move_and_slide(&field, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         assert!(outcome.converged);
         // Final centre should be at y ≥ radius.
         assert!(
@@ -851,7 +961,9 @@ mod tests {
         let field = unit_sphere();
         // Character penetrating a unit sphere at the +x pole.
         let character = SdfCharacter::new([0.9, 0.0, 0.0], 0.35, 1.8);
-        let outcome = character.move_and_slide(&field, [0.0, 0.0, 0.0]);
+        let outcome = character
+            .move_and_slide(&field, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         // After resolution the centre should sit sphere radius +
         // character radius outward.
         let dist = (outcome.position[0] * outcome.position[0]
@@ -868,14 +980,18 @@ mod tests {
     fn is_grounded_true_on_plane() {
         let field = ground_plane();
         let character = SdfCharacter::new([0.0, 0.35, 0.0], 0.35, 1.8);
-        assert!(character.is_grounded(&field));
+        assert!(character
+            .is_grounded(&field)
+            .expect("the field has no walls"));
     }
 
     #[test]
     fn is_grounded_false_in_air() {
         let field = ground_plane();
         let character = SdfCharacter::new([0.0, 5.0, 0.0], 0.35, 1.8);
-        assert!(!character.is_grounded(&field));
+        assert!(!character
+            .is_grounded(&field)
+            .expect("the field has no walls"));
     }
 
     #[test]
@@ -889,7 +1005,9 @@ mod tests {
         // slope should be borderline; make the threshold stricter.
         let mut character = SdfCharacter::new([0.5, 0.85, 0.0], 0.35, 1.8);
         character.ground_up_threshold = 0.9;
-        assert!(!character.is_grounded(&slope));
+        assert!(!character
+            .is_grounded(&slope)
+            .expect("the field has no walls"));
     }
 
     #[test]
@@ -904,7 +1022,9 @@ mod tests {
     fn zero_iterations_when_no_penetration_after_move() {
         let field = ground_plane();
         let character = SdfCharacter::new([0.0, 5.0, 0.0], 0.35, 1.8);
-        let outcome = character.move_and_slide(&field, [1.0, 0.0, 0.0]);
+        let outcome = character
+            .move_and_slide(&field, [1.0, 0.0, 0.0])
+            .expect("the field has no walls");
         assert_eq!(outcome.iterations, 0);
         assert!(outcome.converged);
     }
@@ -946,7 +1066,9 @@ mod tests {
         let planet = sphere_of(10.0);
         let mut ch = SdfCharacter::new([0.0, 10.5, 0.0], 0.5, 1.8);
         let v = 10.5 * core::f32::consts::FRAC_PI_2;
-        let _ = ch.step_on_sphere(&planet, [0.0; 3], 1.0, [v, 0.0, 0.0]);
+        let _ = ch
+            .step_on_sphere(&planet, [0.0; 3], 1.0, [v, 0.0, 0.0])
+            .expect("the field has no walls");
         let [x, y, z] = ch.position;
         assert!(
             (x - 10.5).abs() < 1e-3 && y.abs() < 1e-3 && z.abs() < 1e-3,
@@ -974,7 +1096,9 @@ mod tests {
     fn step_on_sphere_at_the_centre_stays() {
         let planet = sphere_of(10.0);
         let mut ch = SdfCharacter::new([0.0; 3], 0.5, 1.8);
-        let _ = ch.step_on_sphere(&planet, [0.0; 3], 1.0, [1.0, 0.0, 0.0]);
+        let _ = ch
+            .step_on_sphere(&planet, [0.0; 3], 1.0, [1.0, 0.0, 0.0])
+            .expect("the field has no walls");
         assert_eq!(ch.position, [0.0; 3]);
     }
 
@@ -1008,7 +1132,9 @@ mod tests {
         let (nx, ny, nz) = field.normal(0.0, 3.0, 0.0);
         assert!(nx.abs() < 1e-6 && (ny - 1.0).abs() < 1e-6 && nz.abs() < 1e-6);
         let mut ch = SdfCharacter::new([0.0, 1.0, 0.0], 0.5, 1.8);
-        let out = world.move_sdf_character(&mut ch, 1.0, [0.0, -1.0, 0.0]);
+        let out = world
+            .move_sdf_character(&mut ch, 1.0, [0.0, -1.0, 0.0])
+            .expect("the field has no walls");
         assert!(out.converged);
         assert!(ch.position[1] >= 0.5 - 1e-4, "{:?}", ch.position);
     }

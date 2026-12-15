@@ -150,7 +150,7 @@ fn marching_tets_axis_half_space_volume_is_exact_and_elements_are_positive() {
         let sdf = plane([1.0, 0.0, 0.0], s);
         let max = [n as f32 * cell; 3];
         assert!(warp_free(&sdf, [0.0; 3], cell, [n, n, n]));
-        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell);
+        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell).expect("the field has no walls");
         let want = f64::from(s) * 2.0 * 2.0;
         assert!(
             (volume(&m) - want).abs() < 1e-5 * want,
@@ -190,7 +190,7 @@ fn marching_tets_tilted_half_space_volumes_match_polytope_formulas() {
         if !warp_free(&sdf, [0.0; 3], cell, [n, n, n]) {
             continue;
         }
-        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell);
+        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell).expect("the field has no walls");
         let sd = f64::from(s);
         let area = if sd <= l {
             sd * sd / 2.0
@@ -217,7 +217,7 @@ fn marching_tets_tilted_half_space_volumes_match_polytope_formulas() {
         if !warp_free(&sdf, [0.0; 3], cell, [n, n, n]) {
             continue;
         }
-        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell);
+        let m = generate_marching_tets(&sdf, [0.0; 3], max, cell).expect("the field has no walls");
         let want = tilted_cube_volume(l, f64::from(s));
         assert!(
             (volume(&m) - want).abs() < 2e-5 * want.max(1.0),
@@ -236,7 +236,8 @@ fn marching_tets_tilted_half_space_volumes_match_polytope_formulas() {
 /// (every boundary edge shared by exactly two boundary faces) of Euler characteristic 2.
 #[test]
 fn marching_tets_ball_boundary_is_a_closed_sphere() {
-    let m = generate_marching_tets(&ball(1.5), [-2.0; 3], [2.0; 3], 0.25);
+    let m = generate_marching_tets(&ball(1.5), [-2.0; 3], [2.0; 3], 0.25)
+        .expect("the field has no walls");
     let faces = m.boundary_faces().expect("manifold");
     assert!(!faces.is_empty());
     let mut edge_uses: HashMap<(u32, u32), usize> = HashMap::new();
@@ -298,7 +299,7 @@ fn generate_counts_match_brute_force_occupancy_and_elements_are_positive() {
         }
     }
     assert!(cubes > 0);
-    let m = generate(&sdf, min, [2.0; 3], cell);
+    let m = generate(&sdf, min, [2.0; 3], cell).expect("the field has no walls");
     assert_eq!(m.tet_count(), 5 * cubes);
     let want = f64::from(cubes as i32) * 0.125;
     assert!(
@@ -318,8 +319,9 @@ fn generate_counts_match_brute_force_occupancy_and_elements_are_positive() {
 #[test]
 fn marching_volume_contains_the_staircase_volume_for_a_ball() {
     let sdf = ball(1.55);
-    let a = generate(&sdf, [-2.0; 3], [2.0; 3], 0.25);
-    let b = generate_marching_tets(&sdf, [-2.0; 3], [2.0; 3], 0.25);
+    let a = generate(&sdf, [-2.0; 3], [2.0; 3], 0.25).expect("the field has no walls");
+    let b =
+        generate_marching_tets(&sdf, [-2.0; 3], [2.0; 3], 0.25).expect("the field has no walls");
     assert!(
         volume(&b) >= volume(&a) - 1e-9,
         "{} vs {}",
@@ -337,9 +339,10 @@ fn lattice_cell_count_is_robust_to_f32_rounding_of_the_quotient() {
     let sdf = everywhere_inside();
     // (max extent, cell, expected cells)
     for (len, cell, n) in [(1.3f32, 0.1f32, 13usize), (0.9, 0.3, 3), (0.3, 0.1, 3)] {
-        let m = generate(&sdf, [0.0; 3], [len, cell, cell], cell);
+        let m = generate(&sdf, [0.0; 3], [len, cell, cell], cell).expect("the field has no walls");
         assert_eq!(m.tet_count(), 5 * n, "generate len {len} cell {cell}");
-        let m2 = generate_marching_tets(&everywhere_inside(), [0.0; 3], [len, cell, cell], cell);
+        let m2 = generate_marching_tets(&everywhere_inside(), [0.0; 3], [len, cell, cell], cell)
+            .expect("the field has no walls");
         assert_eq!(volume(&m2).round(), 0.0);
         let expect = f64::from(cell).powi(3) * n as f64;
         assert!(
@@ -354,9 +357,11 @@ fn lattice_cell_count_is_robust_to_f32_rounding_of_the_quotient() {
 /// This is the documented floor behaviour of the lattice (pinned, not a defect by itself).
 #[test]
 fn a_partial_last_cell_is_dropped_not_meshed() {
-    let m = generate(&everywhere_inside(), [0.0; 3], [2.2, 0.5, 0.5], 0.5);
+    let m = generate(&everywhere_inside(), [0.0; 3], [2.2, 0.5, 0.5], 0.5)
+        .expect("the field has no walls");
     assert_eq!(m.tet_count(), 5 * 4);
-    let m = generate(&everywhere_inside(), [0.0; 3], [0.2, 0.2, 0.2], 0.5);
+    let m = generate(&everywhere_inside(), [0.0; 3], [0.2, 0.2, 0.2], 0.5)
+        .expect("the field has no walls");
     assert_eq!(
         m.tet_count(),
         5,
@@ -369,7 +374,7 @@ fn a_partial_last_cell_is_dropped_not_meshed() {
 // ---------------------------------------------------------------------------
 
 fn block() -> SdfTetMesh {
-    generate(&everywhere_inside(), [0.0; 3], [1.5, 1.0, 1.0], 0.5)
+    generate(&everywhere_inside(), [0.0; 3], [1.5, 1.0, 1.0], 0.5).expect("the field has no walls")
 }
 
 fn boundary_area(m: &SdfTetMesh) -> f64 {

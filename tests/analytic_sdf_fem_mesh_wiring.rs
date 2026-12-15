@@ -113,7 +113,8 @@ fn mesh_volume(mesh: &SdfTetMesh) -> f64 {
 fn one_lattice_cell_has_five_tets_eight_vertices_and_a_face_diagonal_max_edge() {
     let cell = 2.0_f32;
     let sdf = box_region_sdf([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-    let mesh = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], cell);
+    let mesh =
+        generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], cell).expect("the field has no walls");
 
     assert_eq!(mesh.tet_count(), 5, "oracle: one cell dices into 5 tets");
     assert_eq!(mesh.vertex_count(), 8, "oracle: no new vertex is created");
@@ -187,7 +188,7 @@ fn a_non_cubic_block_matches_the_closed_form_tet_vertex_and_boundary_counts() {
     let min = [0.0_f32, 0.0, 0.0];
     let max = [nx as f32, ny as f32, nz as f32];
     let sdf = box_region_sdf(min, max);
-    let mesh = generate(&sdf, min, max, 1.0);
+    let mesh = generate(&sdf, min, max, 1.0).expect("the field has no walls");
 
     assert_eq!(
         mesh.tet_count(),
@@ -237,8 +238,8 @@ fn generate_marching_tets_matches_generate_exactly_when_nothing_crosses() {
         [max[0] + pad, max[1] + pad, max[2] + pad],
     );
 
-    let interior = generate(&sdf, min, max, 1.0);
-    let surface = generate_marching_tets(&sdf, min, max, 1.0);
+    let interior = generate(&sdf, min, max, 1.0).expect("the field has no walls");
+    let surface = generate_marching_tets(&sdf, min, max, 1.0).expect("the field has no walls");
 
     assert_eq!(surface.tet_count(), interior.tet_count());
     assert_eq!(surface.vertex_count(), interior.vertex_count());
@@ -274,8 +275,8 @@ fn exact_zero_distance_at_every_corner_is_meshed_by_generate_but_not_by_marching
     let max = [nx as f32, ny as f32, nz as f32];
     let sdf = box_region_sdf(min, max);
 
-    let interior = generate(&sdf, min, max, 1.0);
-    let surface = generate_marching_tets(&sdf, min, max, 1.0);
+    let interior = generate(&sdf, min, max, 1.0).expect("the field has no walls");
+    let surface = generate_marching_tets(&sdf, min, max, 1.0).expect("the field has no walls");
 
     assert_eq!(
         interior.tet_count(),
@@ -305,7 +306,8 @@ fn exact_zero_distance_at_every_corner_is_meshed_by_generate_but_not_by_marching
 fn generate_marching_tets_volume_matches_the_half_space_closed_form() {
     let plane_x = 0.375_f32;
     let sdf = half_space_sdf(plane_x);
-    let mesh = generate_marching_tets(&sdf, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0);
+    let mesh = generate_marching_tets(&sdf, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], 1.0)
+        .expect("the field has no walls");
 
     assert!(mesh.tet_count() > 0, "the plane crosses this cube");
     let got = mesh_volume(&mesh);
@@ -324,7 +326,7 @@ fn a_region_with_no_zero_crossing_yields_an_empty_mesh_from_both_generators() {
     let sdf = box_region_sdf([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
     let far = ([10.0_f32, 10.0, 10.0], [11.0_f32, 11.0, 11.0]);
 
-    let interior = generate(&sdf, far.0, far.1, 0.5);
+    let interior = generate(&sdf, far.0, far.1, 0.5).expect("the field has no walls");
     assert_eq!(interior.tet_count(), 0);
     assert_eq!(interior.vertex_count(), 0);
     assert_eq!(
@@ -333,7 +335,7 @@ fn a_region_with_no_zero_crossing_yields_an_empty_mesh_from_both_generators() {
         "oracle: documented empty-mesh value"
     );
 
-    let surface = generate_marching_tets(&sdf, far.0, far.1, 0.5);
+    let surface = generate_marching_tets(&sdf, far.0, far.1, 0.5).expect("the field has no walls");
     assert_eq!(surface.tet_count(), 0);
     assert_eq!(surface.vertex_count(), 0);
 }
@@ -495,6 +497,7 @@ fn generate_panics_on_nonpositive_cell_zero_and_negative() {
     for bad_cell in [0.0_f32, -1.0_f32, -0.5_f32] {
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
             generate(&sdf, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], bad_cell)
+                .expect("the field has no walls")
         }));
         assert!(
             outcome.is_err(),
@@ -509,6 +512,7 @@ fn generate_marching_tets_panics_on_nonpositive_cell_zero_and_negative() {
     for bad_cell in [0.0_f32, -1.0_f32, -0.5_f32] {
         let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
             generate_marching_tets(&sdf, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0], bad_cell)
+                .expect("the field has no walls")
         }));
         assert!(
             outcome.is_err(),
@@ -552,7 +556,7 @@ fn generate_with_a_cell_far_larger_than_the_bounding_box_does_not_panic() {
     );
     let cell = f32::MAX / 2.0;
     let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
-        generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], cell)
+        generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], cell).expect("the field has no walls")
     }));
     assert!(
         outcome.is_ok(),

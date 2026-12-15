@@ -351,7 +351,9 @@ fn main() {
             "fixture must start exactly at y=-0.5"
         );
     }
-    rope_e.step_with_sdf(dt, &plane);
+    rope_e
+        .step_with_sdf(dt, &plane)
+        .expect("no SDF collider here has walls");
     for (i, p) in rope_e.positions.iter().enumerate() {
         assert_eq!(
             p.y,
@@ -380,7 +382,9 @@ fn main() {
     let sphere = [unit_sphere()];
     let mut min_dist = f32::MAX;
     for frame in 0..60 {
-        rope_f.step_with_sdf(dt, &sphere);
+        rope_f
+            .step_with_sdf(dt, &sphere)
+            .expect("no SDF collider here has walls");
         for (i, p) in rope_f.positions.iter().enumerate() {
             let d = sphere_dist(*p);
             min_dist = min_dist.min(d);

@@ -77,7 +77,7 @@ fn config(max_hulls: usize) -> DecomposeConfig {
 
 fn run(field: &dyn SdfField, cfg: &DecomposeConfig) -> DecompositionResult {
     let (lo, hi) = grid();
-    decompose_sdf(field, lo, hi, cfg)
+    decompose_sdf(field, lo, hi, cfg).expect("the field has no walls")
 }
 
 /// The volume of a hull's solid (mass at unit density), from the exact integral.
@@ -320,7 +320,8 @@ use alice_physics_core::solver::{PhysicsWorld, SolverConfig};
 fn the_compound_of_an_l_has_the_mass_and_centre_of_its_two_bars() {
     let (lo, hi) = grid();
     let c = CELL;
-    let compound = CompoundShape::from_sdf(&l_shape(), lo, hi, &config(16));
+    let compound =
+        CompoundShape::from_sdf(&l_shape(), lo, hi, &config(16)).expect("the field has no walls");
     assert_eq!(compound.len(), 2);
     let density = 3.0;
     let p = compound.mass_properties(Fix128::from_f64(density));
@@ -362,7 +363,8 @@ fn the_compound_of_an_l_has_the_mass_and_centre_of_its_two_bars() {
 #[test]
 fn the_body_of_an_l_collides_as_an_l_not_as_its_hull() {
     let (lo, hi) = grid();
-    let compound = CompoundShape::from_sdf(&l_shape(), lo, hi, &config(16));
+    let compound =
+        CompoundShape::from_sdf(&l_shape(), lo, hi, &config(16)).expect("the field has no walls");
     let density = Fix128::from_int(1000);
     let com = compound.mass_properties(density).center_of_mass;
 

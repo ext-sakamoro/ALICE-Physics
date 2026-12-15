@@ -286,7 +286,8 @@ fn inbound_contact_scales_normal_by_minus_tenth_and_applies_coulomb_friction() {
     r.positions[0] = v3(0.0, -0.01, 0.0);
     r.positions[1] = v3(1.0, -0.01, 0.0);
     r.prev_positions = r.positions.clone();
-    r.step_with_sdf(fx(0.125), &[ground()]);
+    r.step_with_sdf(fx(0.125), &[ground()])
+        .expect("no SDF collider here has walls");
     // moved by v*dt = (0.25, -0.375): y = -0.385 < 0 -> pushed to y = 0
     assert!(
         r.positions[0].y.to_f64().abs() < 1e-5,
@@ -313,7 +314,8 @@ fn separating_normal_velocity_is_not_reversed_by_the_contact() {
     r.velocities[0] = v3(0.0, 3.0, 0.0);
     r.velocities[1] = v3(0.0, 3.0, 0.0);
     // dt 1/8: y -> -0.5 + 0.375 = -0.125, still inside, moving outward
-    r.step_with_sdf(fx(0.125), &[ground()]);
+    r.step_with_sdf(fx(0.125), &[ground()])
+        .expect("no SDF collider here has walls");
     assert!(
         r.velocities[0].y.to_f64() >= 0.0,
         "outward velocity reversed to {}",
@@ -337,7 +339,8 @@ fn tangential_loss_per_frame_is_independent_of_the_substep_count() {
         r.prev_positions = r.positions.clone();
         r.velocities[0] = v3(5.0, 0.0, 0.0);
         r.velocities[1] = v3(5.0, 0.0, 0.0);
-        r.step_with_sdf(fx(0.0625), &[ground()]);
+        r.step_with_sdf(fx(0.0625), &[ground()])
+            .expect("no SDF collider here has walls");
         speeds.push(r.velocities[0].x.to_f64());
     }
     let rel = (speeds[0] - speeds[1]).abs() / speeds[0].abs().max(1e-9);
@@ -362,7 +365,8 @@ fn untouched_collider_does_not_change_the_step() {
     let mut b = mk();
     let g = [ground()];
     for _ in 0..5 {
-        a.step_with_sdf(fx(1.0 / 64.0), &g);
+        a.step_with_sdf(fx(1.0 / 64.0), &g)
+            .expect("no SDF collider here has walls");
         b.step(fx(1.0 / 64.0));
     }
     assert_eq!(a.positions, b.positions);
@@ -401,7 +405,8 @@ fn a_particle_exactly_on_the_surface_keeps_its_velocity() {
     r.prev_positions = r.positions.clone();
     r.velocities[0] = v3(2.0, 0.0, 0.0);
     r.velocities[1] = v3(2.0, 0.0, 0.0);
-    r.step_with_sdf(fx(0.125), &[ground()]);
+    r.step_with_sdf(fx(0.125), &[ground()])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.velocities[0].x.to_f64() - 2.0).abs() < 1e-12,
         "{}",
@@ -416,6 +421,7 @@ fn coulomb_friction_stops_at_zero_tangential_speed() {
     let mut r = contact_rope(1, 0.5);
     r.velocities[0] = v3(0.5, -10.0, 0.0);
     r.velocities[1] = v3(0.5, -10.0, 0.0);
-    r.step_with_sdf(fx(0.125), &[ground()]);
+    r.step_with_sdf(fx(0.125), &[ground()])
+        .expect("no SDF collider here has walls");
     assert_eq!(r.velocities[0].x, Fix128::ZERO, "{:?}", r.velocities[0]);
 }

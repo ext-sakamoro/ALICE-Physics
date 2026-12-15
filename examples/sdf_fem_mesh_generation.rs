@@ -68,7 +68,8 @@ fn main() {
         [-0.5, -0.5, -0.5],
         [0.5, 0.5, 0.5],
         cell,
-    );
+    )
+    .expect("the field has no walls");
     report("generate (one cell)", &one_cell);
     println!(
         "[sdf_fem_mesh] closed form: 5 tets, 8 vertices, max edge {:.6} (cell * sqrt(2))",
@@ -79,8 +80,8 @@ fn main() {
     let radius = 0.9_f32;
     let (min, max, cell) = ([-1.2_f32; 3], [1.2_f32; 3], 0.4_f32);
     let sdf = ball_sdf(radius);
-    let interior = generate(&sdf, min, max, cell);
-    let surface = generate_marching_tets(&sdf, min, max, cell);
+    let interior = generate(&sdf, min, max, cell).expect("the field has no walls");
+    let surface = generate_marching_tets(&sdf, min, max, cell).expect("the field has no walls");
     report("generate (ball, interior-only)", &interior);
     report(
         "generate_marching_tets (ball, surface-conforming)",
@@ -104,7 +105,8 @@ fn main() {
 
     // A region with no zero crossing at all meshes to nothing — there is no
     // lattice corner for either generator to call "inside".
-    let empty = generate_marching_tets(&sdf, [5.0, 5.0, 5.0], [6.0, 6.0, 6.0], cell);
+    let empty = generate_marching_tets(&sdf, [5.0, 5.0, 5.0], [6.0, 6.0, 6.0], cell)
+        .expect("the field has no walls");
     println!(
         "[sdf_fem_mesh] generate_marching_tets outside the ball: {} tets (closed form: 0)",
         empty.tet_count()

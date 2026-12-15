@@ -183,7 +183,8 @@ fn mesh_at(cell: f64) -> Level {
         [0.0, 0.0, 0.0],
         [LENGTH as f32, WIDTH as f32, THICKNESS as f32],
         cell as f32,
-    );
+    )
+    .expect("the field has no walls");
     Level {
         mesh,
         cells: [nx, ny, nz],

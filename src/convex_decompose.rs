@@ -94,7 +94,14 @@ struct VoxelGrid {
 }
 
 impl VoxelGrid {
-    fn new(sdf: &dyn SdfField, min: Vec3Fix, max: Vec3Fix, res: usize) -> Self {
+    /// The grid of the field's distances at the cell centres: each a point
+    /// read (reach 0), checked right before it is made
+    fn new(
+        sdf: &dyn SdfField,
+        min: Vec3Fix,
+        max: Vec3Fix,
+        res: usize,
+    ) -> Result<Self, crate::sdf_collider::WalledFieldRefusal> {
         let size = max - min;
         let cell_size = size.x / Fix128::from_int(res as i64);
         let total = res * res * res;
@@ -106,17 +113,18 @@ impl VoxelGrid {
                     let fx = (x as f32 + 0.5).mul_add(cell_size.to_f32(), min.x.to_f32());
                     let fy = (y as f32 + 0.5).mul_add(cell_size.to_f32(), min.y.to_f32());
                     let fz = (z as f32 + 0.5).mul_add(cell_size.to_f32(), min.z.to_f32());
+                    let _cell_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;
                     values[x + y * res + z * res * res] = sdf.distance(fx, fy, fz);
                 }
             }
         }
 
-        Self {
+        Ok(Self {
             values,
             res,
             min,
             cell_size,
-        }
+        })
     }
 
     #[inline]
@@ -231,13 +239,20 @@ impl VoxelGrid {
 /// The SDF is sampled on a voxel grid within the given bounds,
 /// surface voxels are grouped into connected convex regions,
 /// and each region produces a `ConvexHull`.
+///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when the field has walls with no
+/// positive clearance: each sample is a point read (reach 0), checked right
+/// before it is made (a field answers through `&self` and may change its walls
+/// at any time).
 pub fn decompose_sdf(
     sdf: &dyn SdfField,
     min: Vec3Fix,
     max: Vec3Fix,
     config: &DecomposeConfig,
-) -> DecompositionResult {
-    let grid = VoxelGrid::new(sdf, min, max, config.resolution);
+) -> Result<DecompositionResult, crate::sdf_collider::WalledFieldRefusal> {
+    let grid = VoxelGrid::new(sdf, min, max, config.resolution)?;
 
     // 1. Extract surface points
     let mut surface_points: Vec<Vec3Fix> = Vec::new();
@@ -252,11 +267,11 @@ pub fn decompose_sdf(
     }
 
     if surface_points.is_empty() {
-        return DecompositionResult {
+        return Ok(DecompositionResult {
             hulls: Vec::new(),
             centers: Vec::new(),
             volumes: Vec::new(),
-        };
+        });
     }
 
     // 2. Cluster surface points into groups (index-based, no point copies)
@@ -314,11 +329,11 @@ pub fn decompose_sdf(
         volumes.push(vol);
     }
 
-    DecompositionResult {
+    Ok(DecompositionResult {
         hulls,
         centers,
         volumes,
-    }
+    })
 }
 
 /// Spatial clustering using axis-aligned splitting.
@@ -580,7 +595,8 @@ mod tests {
             Vec3Fix::from_f32(-2.0, -2.0, -2.0),
             Vec3Fix::from_f32(2.0, 2.0, 2.0),
             &config,
-        );
+        )
+        .expect("the field has no walls");
 
         assert!(
             !result.hulls.is_empty(),
@@ -603,7 +619,8 @@ mod tests {
             Vec3Fix::from_f32(-1.0, -1.0, -1.0),
             Vec3Fix::from_f32(1.0, 1.0, 1.0),
             &config,
-        );
+        )
+        .expect("the field has no walls");
 
         assert!(result.hulls.is_empty(), "Empty SDF should produce no hulls");
     }
@@ -641,7 +658,8 @@ mod tests {
             Vec3Fix::from_f32(-1.0, -1.0, -1.0),
             Vec3Fix::from_f32(1.0, 1.0, 1.0),
             8,
-        );
+        )
+        .expect("the field has no walls");
         let points: Vec<Vec3Fix> = corners
             .iter()
             .map(|c| Vec3Fix::from_f32(c.0, c.1, c.2))
@@ -675,7 +693,8 @@ mod tests {
             Vec3Fix::from_f32(-1.0, -1.0, -1.0),
             Vec3Fix::from_f32(1.0, 1.0, 1.0),
             8,
-        );
+        )
+        .expect("the field has no walls");
         let points: Vec<Vec3Fix> = (0..10)
             .map(|i| Vec3Fix::from_f32(-1.0 + 0.2 * i as f32, 0.0, 0.0))
             .collect();

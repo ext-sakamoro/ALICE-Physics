@@ -194,7 +194,7 @@ fn execute_batch_cpu_overwrites_stale_results_and_preserves_query_order() {
     b.add_query(1, v3(0.0, -2.0, 0.0), Fix128::ZERO);
     b.prepare_output();
     b.results[0].distance = 99.0;
-    execute_batch_cpu(&mut b, &UnitSphere);
+    execute_batch_cpu(&mut b, &UnitSphere).expect("the field has no walls");
     assert_eq!(b.results[0].distance, 2.0);
     assert_eq!(
         (
@@ -305,7 +305,7 @@ fn per_query_radius_contributes_to_penetration() {
     // centre at distance 0.3 outside the unit sphere
     b.add_query(0, v3(1.3, 0.0, 0.0), fx(0.5));
     b.prepare_output();
-    execute_batch_cpu(&mut b, &UnitSphere);
+    execute_batch_cpu(&mut b, &UnitSphere).expect("the field has no walls");
     let c = b.extract_contacts(0.0);
     assert_eq!(
         c.len(),
@@ -346,7 +346,7 @@ fn execute_batch_cpu_passes_coordinates_to_the_field_in_x_y_z_order() {
     let mut b = GpuSdfBatch::new(GpuDispatchConfig::default());
     b.add_query(0, v3(1.0, 2.0, 3.0), Fix128::ZERO);
     b.prepare_output();
-    execute_batch_cpu(&mut b, &LinearField);
+    execute_batch_cpu(&mut b, &LinearField).expect("the field has no walls");
     let r = b.results[0];
     assert_eq!(r.distance, 1.0 + 4.0 + 12.0);
     assert_eq!((r.normal_x, r.normal_y, r.normal_z), (11.0, 22.0, 33.0));

@@ -139,7 +139,7 @@ impl Frame {
 fn force(f: &Frame, p: V, vel: V, t: &SdfForceType) -> V {
     let mut b = RigidBody::new(v3(p), Fix128::ONE);
     b.velocity = v3(vel);
-    arr(compute_sdf_force(&b, &f.collider(), t))
+    arr(compute_sdf_force(&b, &f.collider(), t).expect("no SDF collider here has walls"))
 }
 
 #[test]
@@ -486,7 +486,8 @@ fn apply_integrates_force_times_inverse_mass_times_dt() {
     let far = RigidBody::new_dynamic(Vec3Fix::new(fx(-3.0), fx(4.0), fx(0.0)), fx(2.0));
     let statik = RigidBody::new_static(Vec3Fix::new(fx(0.0), fx(2.0), fx(0.0)));
     let mut bodies = vec![near, far, statik];
-    apply_sdf_force_fields(&[field], &cols, &mut bodies, fx(0.5));
+    apply_sdf_force_fields(&[field], &cols, &mut bodies, fx(0.5))
+        .expect("no SDF collider here has walls");
     // near: d = 2 -> F_y = -6, invm = 1/4, dt = 1/2 -> dv_y = -0.75
     assert_eq!(arr(bodies[0].velocity), [1.0, -0.75, 0.0]);
     // far: d = 4 -> F_y = -12, invm = 1/2 -> dv_y = -3
@@ -508,7 +509,8 @@ fn apply_respects_enabled_filter_and_sums_fields() {
     let f3 = SdfForceField::attract(0, fx(2.0)).with_affected_bodies(vec![1]);
     let dangling = SdfForceField::attract(5, fx(100.0));
     let mut bodies = vec![mk(2.0), mk(2.0)];
-    apply_sdf_force_fields(&[f1, f2, f3, dangling], &cols, &mut bodies, fx(1.0));
+    apply_sdf_force_fields(&[f1, f2, f3, dangling], &cols, &mut bodies, fx(1.0))
+        .expect("no SDF collider here has walls");
     // body 0: only f1: -3*2 = -6 ; body 1: f1 + f3 = -6 - 4 = -10
     assert_eq!(arr(bodies[0].velocity)[1], -6.0);
     assert_eq!(arr(bodies[1].velocity)[1], -10.0);
@@ -525,7 +527,7 @@ fn force_is_translation_covariant() {
     };
     let a = {
         let b = RigidBody::new(Vec3Fix::new(fx(3.0), fx(2.0), fx(1.0)), Fix128::ONE);
-        arr(compute_sdf_force(&b, &plane_up(), &t))
+        arr(compute_sdf_force(&b, &plane_up(), &t).expect("no SDF collider here has walls"))
     };
     let shifted = SdfCollider::new_static(
         Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
@@ -534,7 +536,7 @@ fn force_is_translation_covariant() {
     )
     .expect("a field without walls or with positive clearance");
     let b = RigidBody::new(Vec3Fix::new(fx(13.0), fx(-3.0), fx(3.0)), Fix128::ONE);
-    let got = arr(compute_sdf_force(&b, &shifted, &t));
+    let got = arr(compute_sdf_force(&b, &shifted, &t).expect("no SDF collider here has walls"));
     assert!(close(a, got), "{a:?} vs {got:?}");
 }
 
@@ -556,6 +558,7 @@ fn vortex_zero_beyond_influence_and_index_equal_to_len_is_skipped() {
         &cols,
         &mut bodies,
         fx(1.0),
-    );
+    )
+    .expect("no SDF collider here has walls");
     assert_eq!(arr(bodies[0].velocity), [0.0; 3]);
 }

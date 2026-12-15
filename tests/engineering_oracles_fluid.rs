@@ -378,7 +378,7 @@ fn sdf_sph_lattice_density_recovers_rest_density() {
     let far_plane = ClosureSdf::new(|_x, _y, _z| 10.0, |_x, _y, _z| (0.0, 1.0, 0.0));
     let mut solver = SphSolver::new(particles, config, &far_plane);
     let before: Vec<[f32; 3]> = solver.particles.iter().map(|p| p.position).collect();
-    solver.step(0.0);
+    solver.step(0.0).expect("the field has no walls");
     let centre = (n * n * n / 2) as usize; // (4, 4, 4)
     let rho = f64::from(solver.particles[centre].density);
     assert!(
@@ -1240,12 +1240,22 @@ fn sdf_wind_field_shelter_ramp_invariants() {
     let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let mut field = SdfWindField::new(&ground, [0.6, 0.0, 0.8], 10.0);
     field.decay_scale_m = 4.0;
-    assert_eq!(field.sample([0.0, -1.0, 0.0]), [0.0, 0.0, 0.0]);
-    assert_eq!(field.sample([0.0, 0.0, 0.0]), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        field
+            .sample([0.0, -1.0, 0.0])
+            .expect("the field has no walls"),
+        [0.0, 0.0, 0.0]
+    );
+    assert_eq!(
+        field
+            .sample([0.0, 0.0, 0.0])
+            .expect("the field has no walls"),
+        [0.0, 0.0, 0.0]
+    );
     let mut prev = 0.0f32;
     for k in 1..=16 {
         let y = k as f32 * 0.5;
-        let v = field.sample([0.0, y, 0.0]);
+        let v = field.sample([0.0, y, 0.0]).expect("the field has no walls");
         let speed = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         let want = 10.0 * (y / 4.0).min(1.0);
         assert!((speed - want).abs() < 1e-5, "|v|({y}) = {speed} vs {want}");

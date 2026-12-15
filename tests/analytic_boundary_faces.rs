@@ -193,7 +193,7 @@ fn z_len(n: [f32; 3]) -> f32 {
 fn a_single_cell_has_twelve_boundary_faces_and_four_interior_ones() {
     let sdf = ball_sdf(2.0);
     let (min, max, cell) = ([-1.0_f32; 3], [1.0_f32; 3], 2.0_f32);
-    let mesh = generate(&sdf, min, max, cell);
+    let mesh = generate(&sdf, min, max, cell).expect("the field has no walls");
 
     // 前提: 1 cell / 5 tet / 8 頂点 であること (閉形式の導出がこれに立っている)
     assert_eq!(
@@ -228,7 +228,7 @@ fn a_single_cell_has_twelve_boundary_faces_and_four_interior_ones() {
 fn a_two_by_two_block_has_twelve_n_squared_boundary_faces() {
     let sdf = ball_sdf(2.0);
     let (min, max, cell) = ([-1.0_f32; 3], [1.0_f32; 3], 1.0_f32);
-    let mesh = generate(&sdf, min, max, cell);
+    let mesh = generate(&sdf, min, max, cell).expect("the field has no walls");
 
     assert_eq!(mesh.tet_count(), 8 * 5, "oracle: 2x2x2 = 8 cell x 5 四面体");
 

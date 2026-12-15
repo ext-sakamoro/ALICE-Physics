@@ -36,14 +36,19 @@ fn main() {
         (60.0, CharacterState::Sliding),
     ] {
         let field = plane(deg.to_radians());
-        let contact = ch.ground_contact(&field).expect("probe lands on the plane");
-        let ctx = ch.locomotion_context(&field, false, false, false, max_slope);
+        let contact = ch
+            .ground_contact(&field)
+            .expect("the field has no walls")
+            .expect("probe lands on the plane");
+        let ctx = ch
+            .locomotion_context(&field, false, false, false, max_slope)
+            .expect("the field has no walls");
         state = transition(state, ctx);
         println!(
             "[character_state] slope {deg:>4.0} deg: alignment {:.4} (cos = {:.4}) is_grounded={} -> {} (accepts input: {})",
             contact.up_alignment,
             deg.to_radians().cos(),
-            ch.is_grounded(&field),
+            ch.is_grounded(&field).expect("the field has no walls"),
             state.name(),
             state.accepts_locomotion()
         );
@@ -51,7 +56,9 @@ fn main() {
         assert!((contact.up_alignment - deg.to_radians().cos()).abs() < 1e-5);
     }
     let air = SdfCharacter::new([0.0, 5.0, 0.0], 0.35, 1.8);
-    let ctx = air.locomotion_context(&plane(0.0), false, false, false, max_slope);
+    let ctx = air
+        .locomotion_context(&plane(0.0), false, false, false, max_slope)
+        .expect("the field has no walls");
     state = transition(state, ctx);
     println!("[character_state] in the air -> {}", state.name());
     assert_eq!(state, CharacterState::Airborne);

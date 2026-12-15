@@ -170,7 +170,7 @@ pub enum FilmEdge {
 }
 
 /// Why a bed or film could not be built.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FilmBuildError {
     /// The grid has no cells, the heights do not match it, or a new bed is on another grid
     /// or does not raise the generation.
@@ -181,6 +181,9 @@ pub enum FilmBuildError {
     NoSurface,
     /// A configuration value is out of range.
     BadConfig,
+    /// The SDF of [`FilmBed::from_sdf`] has walls with no positive clearance, so the sign
+    /// of its distance at a point cannot be trusted; checked right before each read.
+    Walled(crate::sdf_collider::WalledFieldRefusal),
 }
 
 /// The bed under the film: one height per cell centre, in depth quanta, with a generation
@@ -277,7 +280,9 @@ impl FilmBed {
     /// # Errors
     ///
     /// [`FilmBuildError::NoSurface`] when a column has no sign change between the two
-    /// heights, otherwise as [`Self::from_heights`].
+    /// heights, [`FilmBuildError::Walled`] when a read of the field is refused (each is a
+    /// point read, reach 0, checked right before it is made: a field answers through
+    /// `&self` and may change its walls at any time), otherwise as [`Self::from_heights`].
     pub fn from_sdf(
         nx: usize,
         nz: usize,
@@ -300,12 +305,17 @@ impl FilmBed {
                 let (xf, zf) = bed.centre(i, k);
                 let (x, z) = (xf.to_f32(), zf.to_f32());
                 let (mut lo, mut hi) = y_range;
-                if field.distance(x, lo, z) >= 0.0 || field.distance(x, hi, z) <= 0.0 {
+                let distance = |y: f32| {
+                    let _point_read = crate::sdf_collider::checked_reach(field, 1.0, 0.0)
+                        .map_err(FilmBuildError::Walled)?;
+                    Ok::<f32, FilmBuildError>(field.distance(x, y, z))
+                };
+                if distance(lo)? >= 0.0 || distance(hi)? <= 0.0 {
                     return Err(FilmBuildError::NoSurface);
                 }
                 for _ in 0..48 {
                     let mid = lo + (hi - lo) * 0.5;
-                    if field.distance(x, mid, z) < 0.0 {
+                    if distance(mid)? < 0.0 {
                         lo = mid;
                     } else {
                         hi = mid;

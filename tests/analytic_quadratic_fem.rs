@@ -547,7 +547,8 @@ mod cantilever {
             [0.0, 0.0, 0.0],
             [length as f32, WIDTH as f32, THICKNESS as f32],
             cell as f32,
-        );
+        )
+        .expect("the field has no walls");
         let nx = (length / cell).round() as usize;
         let ny = (WIDTH / cell).round() as usize;
         let nz = (THICKNESS / cell).round() as usize;

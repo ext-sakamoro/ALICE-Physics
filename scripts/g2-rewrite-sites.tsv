@@ -327,9 +327,13 @@ src/secondary_chain.rs	fit_to_rest	assign	d - cap . radius < r	fixed-point	opera
 src/cloth.rs	from_outline	assign	p [k] < lo [k]	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/cloth.rs	from_outline	assign	p [k] > hi [k]	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/cloth.rs	within_of_outline	expr	t > Fix128 :: ONE	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
+src/erosion.rs	compute_exposure_from_normals	expr	surface_threshold > 0.0	equivalent	f32 `t > 0 ? t : 0` (the reach of a check) is maximumNumber(t, +0) for every t: -0, +0 and NaN all give the +0 literal
 src/shape_raycast.rs	ray_extent	assign	reach > out	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/shape_raycast.rs	ray_extent	expr	a > b	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/shape_raycast.rs	ray_extent	expr	r > m	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/mpm2d/implicit.rs	hessian_times_exact	assign	e . abs () > big	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/mpm2d/implicit.rs	power_of_two_scale	assign	a . abs () > m	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/fluid.rs	fit_grid	assign	dim > self . grid_dim	integer	operands are usize (integer, no signed zero or NaN)
+src/gpu_sdf.rs	execute_batch_cpu	expr	query . radius > 0.0	equivalent	f32 `r > 0 ? r : 0` (the reach of a check) is maximumNumber(r, +0) for every r: -0, +0 and NaN all give the +0 literal
+src/sdf_sph.rs	checked_boundary	expr	self . config . repel_range > 0.0	equivalent	f32 `r > 0 ? r : 0` (the reach of a check) is maximumNumber(r, +0) for every r: -0, +0 and NaN all give the +0 literal
+src/sdf_wind_field.rs	sample	expr	self . decay_scale_m > 0.0	equivalent	f32 `s > 0 ? s : 0` (the reach of a check) is maximumNumber(s, +0) for every s: -0, +0 and NaN all give the +0 literal

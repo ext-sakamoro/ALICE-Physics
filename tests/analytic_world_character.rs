@@ -261,7 +261,9 @@ fn a_box_corner_stops_the_capsule_where_the_old_sphere_approximation_passes_thro
     // r at (0, 1, 0) grown by r: |z| = 1.2 > 0.6, no hit, the capsule passes
     // through the box to x = 3.
     let mut old = CharacterController::new(start, config);
-    let res_old = old.move_and_slide(d, &w.bodies, &[]);
+    let res_old = old
+        .move_and_slide(d, &w.bodies, &[])
+        .expect("no SDF collider here has walls");
     assert_eq!(res_old.position, v3(3.0, 1.0, 1.2));
     assert!(w.bodies[b].is_static());
 }
@@ -524,7 +526,9 @@ fn characterisation_old_move_and_slide_falls_through_a_plane_floor() {
     let mut w = world();
     floor_plane(&mut w, 0.0);
     let mut c = ctrl_at([0.0, STAND, 0.0]);
-    let res = c.move_and_slide(v3(0.0, -2.0, 0.0), &w.bodies, &[]);
+    let res = c
+        .move_and_slide(v3(0.0, -2.0, 0.0), &w.bodies, &[])
+        .expect("no SDF collider here has walls");
     // the full displacement, 2 below the start: through the floor y = 0
     assert_pos(res.position, [0.0, STAND - 2.0, 0.0], EXACT);
     assert!(!res.grounded);

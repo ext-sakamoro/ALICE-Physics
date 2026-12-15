@@ -52,7 +52,9 @@ fn cfg() -> CharacterConfig {
 #[test]
 fn free_move_translates_exactly_by_the_displacement() {
     let mut c = CharacterController::new(v3(1.0, 5.0, -2.0), cfg());
-    let r = c.move_and_slide(v3(0.5, -0.25, 1.0), &[], &[]);
+    let r = c
+        .move_and_slide(v3(0.5, -0.25, 1.0), &[], &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 1.5).abs() < 1e-9);
     assert!((r.position.y.to_f64() - 4.75).abs() < 1e-9);
     assert!((r.position.z.to_f64() - -1.0).abs() < 1e-9);
@@ -66,7 +68,9 @@ fn displacement_shorter_than_skin_width_is_not_discarded() {
     // "Try to move the full displacement": 5 mm is below skin_width (1 cm) but
     // nothing is in the way, so the character must advance 5 mm.
     let mut c = CharacterController::new(v3(0.0, 5.0, 0.0), cfg());
-    let r = c.move_and_slide(v3(0.005, 0.0, 0.0), &[], &[]);
+    let r = c
+        .move_and_slide(v3(0.005, 0.0, 0.0), &[], &[])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 0.005).abs() < 1e-9,
         "moved {} m instead of 0.005 m",
@@ -81,7 +85,9 @@ fn head_on_static_body_stops_one_skin_before_the_inflated_sphere() {
     // and the stop is `skin` short of it: x = 2.39. y/z untouched.
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let bodies = [static_at(3.0, 0.0, 0.0)];
-    let r = c.move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[]);
+    let r = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 2.39).abs() < 1e-6,
         "x = {}",
@@ -96,7 +102,9 @@ fn dynamic_bodies_do_not_block_the_sweep() {
     // doc: "Skip dynamic bodies for now (character interacts with statics)"
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let bodies = [RigidBody::new(v3(3.0, 0.0, 0.0), Fix128::ONE)];
-    let r = c.move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[]);
+    let r = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 5.0).abs() < 1e-9);
 }
 
@@ -104,7 +112,9 @@ fn dynamic_bodies_do_not_block_the_sweep() {
 fn nearer_of_two_static_bodies_wins() {
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let bodies = [static_at(6.0, 0.0, 0.0), static_at(3.0, 0.0, 0.0)];
-    let r = c.move_and_slide(v3(8.0, 0.0, 0.0), &bodies, &[]);
+    let r = c
+        .move_and_slide(v3(8.0, 0.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 2.39).abs() < 1e-6);
 }
 
@@ -115,7 +125,9 @@ fn oblique_hit_never_ends_inside_the_inflated_sphere() {
     // skin of numerical slack).
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let bodies = [static_at(3.0, 0.3, 0.0)];
-    let r = c.move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[]);
+    let r = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     let dx = r.position.x.to_f64() - 3.0;
     let dy = r.position.y.to_f64() - 0.3;
     let dz = r.position.z.to_f64();
@@ -136,7 +148,9 @@ fn result_velocity_has_no_component_into_the_wall_after_a_head_on_slide() {
     // slid velocity along the wall plane is zero.
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let bodies = [static_at(3.0, 0.0, 0.0)];
-    let r = c.move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[]);
+    let r = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(
         r.velocity.x.to_f64().abs() < 1e-6,
         "velocity into the wall is still {} (input returned verbatim)",
@@ -153,7 +167,8 @@ fn character_overlapping_a_static_body_can_walk_away() {
     let mut c = CharacterController::new(v3(0.5, 0.0, 0.0), cfg());
     let bodies = [static_at(0.0, 0.0, 0.0)];
     for _ in 0..30 {
-        c.move_and_slide(v3(0.1, 0.0, 0.0), &bodies, &[]);
+        c.move_and_slide(v3(0.1, 0.0, 0.0), &bodies, &[])
+            .expect("no SDF collider here has walls");
     }
     assert!(
         c.position.x.to_f64() > 3.0,
@@ -172,9 +187,17 @@ fn flat_sdf_floor_grounds_within_probe_of_the_capsule_bottom() {
     // 0.05 < probe + skin (0.11) -> grounded; 0.20 -> airborne.
     let floor = [plane_sdf(0.0, 1.0, 0.0)];
     let mut near = CharacterController::new(v3(0.0, 0.95, 0.0), cfg());
-    assert!(near.move_and_slide(Vec3Fix::ZERO, &[], &floor).grounded);
+    assert!(
+        near.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+            .expect("no SDF collider here has walls")
+            .grounded
+    );
     let mut far = CharacterController::new(v3(0.0, 1.10, 0.0), cfg());
-    assert!(!far.move_and_slide(Vec3Fix::ZERO, &[], &floor).grounded);
+    assert!(
+        !far.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+            .expect("no SDF collider here has walls")
+            .grounded
+    );
 }
 
 #[test]
@@ -186,7 +209,9 @@ fn static_body_grounds_within_probe_of_the_capsule_bottom_like_an_sdf_floor() {
     // branch must as well.
     let bodies = [static_at(0.0, 0.0, 0.0)];
     let mut c = CharacterController::new(v3(0.0, 1.25, 0.0), cfg());
-    let r = c.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    let r = c
+        .move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(
         r.grounded,
         "capsule bottom 5 cm above a static body is not grounded"
@@ -204,7 +229,9 @@ fn slope_limit_decides_grounded_on_a_tilted_sdf_plane() {
         // x = 0 so  n.p = y_feet * cos t = 0.35
         let y_feet = 0.35 / theta.cos();
         let mut c = CharacterController::new(v3(0.0, y_feet + 0.6, 0.0), cfg());
-        c.move_and_slide(Vec3Fix::ZERO, &[], &floor).grounded
+        c.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+            .expect("no SDF collider here has walls")
+            .grounded
     };
     assert!(
         place(30.0_f64.to_radians()),
@@ -232,7 +259,8 @@ fn sdf_push_out_lifts_a_sunken_capsule_to_radius_clearance() {
     // i.e. centre y = 0.9. Samples at centre/top are already clear.
     let floor = [plane_sdf(0.0, 1.0, 0.0)];
     let mut c = CharacterController::new(v3(0.0, 0.5, 0.0), cfg());
-    c.move_and_slide(Vec3Fix::ZERO, &[], &floor);
+    c.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+        .expect("no SDF collider here has walls");
     assert!(
         (c.position.y.to_f64() - 0.9).abs() < 1e-3,
         "y = {}",
@@ -244,7 +272,9 @@ fn sdf_push_out_lifts_a_sunken_capsule_to_radius_clearance() {
 fn platform_velocity_is_added_to_the_next_displacement() {
     let mut c = CharacterController::new(v3(0.0, 5.0, 0.0), cfg());
     c.platform_velocity = v3(2.0, 0.0, 0.0);
-    let r = c.move_and_slide(v3(1.0, 0.0, 0.0), &[], &[]);
+    let r = c
+        .move_and_slide(v3(1.0, 0.0, 0.0), &[], &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 3.0).abs() < 1e-9);
 }
 
@@ -312,9 +342,11 @@ fn walk_into_block(height: f32) -> f64 {
         block([1.0, 0.0, -5.0], [3.0, height, 5.0]),
     ];
     let mut c = CharacterController::new(v3(0.0, 0.92, 0.0), cfg());
-    c.move_and_slide(Vec3Fix::ZERO, &[], &sdfs); // settle: grounded = true
+    c.move_and_slide(Vec3Fix::ZERO, &[], &sdfs)
+        .expect("no SDF collider here has walls"); // settle: grounded = true
     for _ in 0..20 {
-        c.move_and_slide(v3(0.2, 0.0, 0.0), &[], &sdfs);
+        c.move_and_slide(v3(0.2, 0.0, 0.0), &[], &sdfs)
+            .expect("no SDF collider here has walls");
     }
     c.position.x.to_f64()
 }
@@ -343,7 +375,8 @@ fn capsule_bottom_does_not_sink_into_a_static_body_it_lands_on() {
     // landing keeps centre y >= 0.3 + 0.9 - skin.
     let mut c = CharacterController::new(v3(0.0, 3.0, 0.0), cfg());
     let bodies = [static_at(0.0, 0.0, 0.0)];
-    c.move_and_slide(v3(0.0, -5.0, 0.0), &bodies, &[]);
+    c.move_and_slide(v3(0.0, -5.0, 0.0), &bodies, &[])
+        .expect("no SDF collider here has walls");
     let bottom = c.position.y.to_f64() - 0.9;
     assert!(
         bottom >= 0.3 - 0.011,
@@ -374,7 +407,9 @@ fn slide_along_an_oblique_contact_matches_the_collide_and_slide_closed_form() {
     let slide = [left - n[0] * rn, -n[1] * rn, -n[2] * rn];
     let want = [x_s + slide[0], slide[1], slide[2]];
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
-    let res = c.move_and_slide(v3(5.0, 0.0, 0.0), &[static_at(3.0, 0.0, d)], &[]);
+    let res = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &[static_at(3.0, 0.0, d)], &[])
+        .expect("no SDF collider here has walls");
     let got = [
         res.position.x.to_f64(),
         res.position.y.to_f64(),
@@ -393,7 +428,9 @@ fn max_slides_one_stops_after_the_first_contact() {
     let mut conf = cfg();
     conf.max_slides = 1;
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), conf);
-    let r = c.move_and_slide(v3(5.0, 0.0, 0.0), &[static_at(3.0, 0.0, 0.3)], &[]);
+    let r = c
+        .move_and_slide(v3(5.0, 0.0, 0.0), &[static_at(3.0, 0.0, 0.3)], &[])
+        .expect("no SDF collider here has walls");
     let x_h = 3.0 - (0.36_f64 - 0.09).sqrt();
     assert!((r.position.x.to_f64() - (x_h - 0.01)).abs() < 1e-4);
     assert!(
@@ -406,11 +443,15 @@ fn max_slides_one_stops_after_the_first_contact() {
 fn nearer_body_wins_when_listed_first_and_far_bodies_beyond_the_displacement_do_not_block() {
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
     let near_first = [static_at(3.0, 0.0, 0.0), static_at(6.0, 0.0, 0.0)];
-    let r = c.move_and_slide(v3(8.0, 0.0, 0.0), &near_first, &[]);
+    let r = c
+        .move_and_slide(v3(8.0, 0.0, 0.0), &near_first, &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 2.39).abs() < 1e-6);
     // displacement 2.0 ends before the inflated surface at x = 2.4
     let mut c = CharacterController::new(v3(0.0, 0.0, 0.0), cfg());
-    let r = c.move_and_slide(v3(2.0, 0.0, 0.0), &[static_at(3.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(2.0, 0.0, 0.0), &[static_at(3.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 2.0).abs() < 1e-9,
         "x = {}",
@@ -430,7 +471,9 @@ fn stair_step_lifts_by_step_height_and_advances_the_full_displacement_when_clear
     // moved < 25 %), the stepped test point (1.29, 0.3, 0) is 0.417 from the
     // body centre (> radius + skin = 0.31) so the step is taken.
     let mut c = stepper(0.38);
-    let r = c.move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 1.29).abs() < 1e-6,
         "x = {}",
@@ -447,7 +490,9 @@ fn stair_step_lifts_by_step_height_and_advances_the_full_displacement_when_clear
 fn stair_step_needs_a_grounded_character() {
     let mut c = stepper(0.38);
     c.grounded = false;
-    let r = c.move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 0.39).abs() < 1e-6);
     assert!(r.position.y.to_f64().abs() < 1e-9);
 }
@@ -457,12 +502,16 @@ fn stair_step_is_refused_when_the_stepped_point_is_inside_the_body_clearance() {
     // displacement 0.6: stepped point (0.99, 0.3, 0) is 0.3002 from the body
     // centre, inside radius + skin = 0.31 -> blocked, no step.
     let mut c = stepper(0.38);
-    let r = c.move_and_slide(v3(0.6, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.6, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 0.39).abs() < 1e-6);
     assert!(r.position.y.to_f64().abs() < 1e-9);
     // 0.555: stepped point is 0.305 from the centre: still inside r + skin (0.31)
     let mut c = stepper(0.38);
-    let r = c.move_and_slide(v3(0.555, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.555, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!(
         r.position.y.to_f64().abs() < 1e-9,
         "step taken inside the skin clearance"
@@ -473,7 +522,9 @@ fn stair_step_is_refused_when_the_stepped_point_is_inside_the_body_clearance() {
 fn stair_step_is_not_attempted_when_the_character_moved_more_than_a_quarter() {
     // start 0, move 0.7: stops at 0.39, moved^2 / desired^2 = 0.31 > 1/4
     let mut c = stepper(0.0);
-    let r = c.move_and_slide(v3(0.7, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.7, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!((r.position.x.to_f64() - 0.39).abs() < 1e-6);
     assert!(
         r.position.y.to_f64().abs() < 1e-9,
@@ -487,7 +538,9 @@ fn stair_step_is_refused_when_an_sdf_wall_occupies_the_stepped_point() {
     // 0.3 clearance (x = 0.7); stepped point (1.2, 0.3, 0) is inside the wall.
     let wall = block([1.0, -50.0, -50.0], [3.0, 50.0, 50.0]);
     let mut c = stepper(0.65);
-    let r = c.move_and_slide(v3(0.5, 0.0, 0.0), &[], &[wall]);
+    let r = c
+        .move_and_slide(v3(0.5, 0.0, 0.0), &[], &[wall])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 0.7).abs() < 1e-3,
         "x = {}",
@@ -506,7 +559,8 @@ fn sdf_push_out_applies_below_the_radius_by_the_exact_shortfall() {
     // up by 0.02 -> centre y = 0.88 + 0.02 = 0.9
     let floor = [plane_sdf(0.0, 1.0, 0.0)];
     let mut c = CharacterController::new(v3(0.0, 0.88, 0.0), cfg());
-    c.move_and_slide(Vec3Fix::ZERO, &[], &floor);
+    c.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+        .expect("no SDF collider here has walls");
     assert!(
         (c.position.y.to_f64() - 0.9).abs() < 1e-3,
         "y = {}",
@@ -520,7 +574,8 @@ fn sdf_push_out_uses_the_top_hemisphere_centre_for_a_ceiling() {
     // y = 1.2 -> 1.8 -> distance 0.2 < 0.3 -> pushed down by 0.1 to y = 1.1.
     let ceiling = [plane_sdf(0.0, -1.0, -2.0)];
     let mut c = CharacterController::new(v3(0.0, 1.2, 0.0), cfg());
-    c.move_and_slide(Vec3Fix::ZERO, &[], &ceiling);
+    c.move_and_slide(Vec3Fix::ZERO, &[], &ceiling)
+        .expect("no SDF collider here has walls");
     assert!(
         (c.position.y.to_f64() - 1.1).abs() < 1e-3,
         "y = {}",
@@ -535,7 +590,11 @@ fn static_body_beyond_the_probe_does_not_ground() {
     let bodies = [static_at(0.0, 0.0, 0.0)];
     // feet = y - 0.6; top at 0.3; feet = 0.5 -> y = 1.1
     let mut c = CharacterController::new(v3(0.0, 1.1, 0.0), cfg());
-    assert!(!c.move_and_slide(Vec3Fix::ZERO, &bodies, &[]).grounded);
+    assert!(
+        !c.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+            .expect("no SDF collider here has walls")
+            .grounded
+    );
 }
 
 #[test]
@@ -549,7 +608,9 @@ fn max_slope_angle_is_compared_through_its_cosine() {
         let floor = [plane_sdf(s, co, 0.0)];
         let y_feet = 0.35 / theta.cos();
         let mut c = CharacterController::new(v3(0.0, y_feet + 0.6, 0.0), conf);
-        c.move_and_slide(Vec3Fix::ZERO, &[], &floor).grounded
+        c.move_and_slide(Vec3Fix::ZERO, &[], &floor)
+            .expect("no SDF collider here has walls")
+            .grounded
     };
     assert!(grounded_on(20.0_f64.to_radians()));
     assert!(!grounded_on(40.0_f64.to_radians()));
@@ -583,7 +644,9 @@ fn result_and_controller_velocity_equal_the_displacement_argument() {
     // in (a per-frame distance, see AUD-A-S3W3-005 / the units note)
     let mut c = CharacterController::new(v3(0.0, 9.0, 0.0), cfg());
     let d = v3(0.25, -0.5, 0.125);
-    let r = c.move_and_slide(d, &[], &[]);
+    let r = c
+        .move_and_slide(d, &[], &[])
+        .expect("no SDF collider here has walls");
     assert_eq!(c.velocity, d);
     assert_eq!(r.velocity, d);
 }
@@ -599,9 +662,11 @@ fn stair_snap_down_settles_the_character_on_the_ledge() {
         block([1.0, 0.0, -5.0], [3.0, 0.2, 5.0]),
     ];
     let mut c = CharacterController::new(v3(0.0, 0.92, 0.0), cfg());
-    c.move_and_slide(Vec3Fix::ZERO, &[], &sdfs);
+    c.move_and_slide(Vec3Fix::ZERO, &[], &sdfs)
+        .expect("no SDF collider here has walls");
     for _ in 0..20 {
-        c.move_and_slide(v3(0.2, 0.0, 0.0), &[], &sdfs);
+        c.move_and_slide(v3(0.2, 0.0, 0.0), &[], &sdfs)
+            .expect("no SDF collider here has walls");
     }
     assert!(c.position.x.to_f64() > 2.0, "ledge not climbed");
     let hover = c.position.y.to_f64() - 0.9 - 0.2;
@@ -623,7 +688,9 @@ fn stair_step_with_a_short_capsule_does_not_lower_the_character() {
     conf.height = fx(0.8);
     let mut c = CharacterController::new(v3(0.38, 0.0, 0.0), conf);
     c.grounded = true;
-    let r = c.move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[]);
+    let r = c
+        .move_and_slide(v3(0.9, 0.0, 0.0), &[static_at(1.0, 0.0, 0.0)], &[])
+        .expect("no SDF collider here has walls");
     assert!(
         (r.position.x.to_f64() - 1.29).abs() < 1e-6,
         "step not taken: x = {}",

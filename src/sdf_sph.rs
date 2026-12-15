@@ -113,9 +113,24 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
     }
 
     /// Advance the solver by `dt` seconds using symplectic Euler.
-    pub fn step(&mut self, dt: f32) {
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the boundary SDF is not trusted within
+    /// `repel_range` (the distance the repulsion compares; a range that is not
+    /// positive reads points). Each distance and normal read is checked right
+    /// before it is made (a field answers through `&self` and may change its
+    /// walls at any time). A refused step leaves the particles as they were.
+    pub fn step(&mut self, dt: f32) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
+        let saved = self.particles.clone();
         self.compute_density_and_pressure();
-        let accelerations = self.compute_accelerations();
+        let accelerations = match self.compute_accelerations() {
+            Ok(a) => a,
+            Err(refusal) => {
+                self.particles = saved;
+                return Err(refusal);
+            }
+        };
         for (i, p) in self.particles.iter_mut().enumerate() {
             p.velocity[0] += accelerations[i][0] * dt;
             p.velocity[1] += accelerations[i][1] * dt;
@@ -124,6 +139,7 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
             p.position[1] += p.velocity[1] * dt;
             p.position[2] += p.velocity[2] * dt;
         }
+        Ok(())
     }
 
     /// Advance one step using a **spatial-hash-accelerated** neighbour
@@ -132,10 +148,21 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
     /// Behaviourally equivalent to [`step`](Self::step) up to
     /// floating-point ordering; asymptotically `O(N · k)` where `k` is
     /// the average neighbour count per cell instead of `O(N²)`.
-    pub fn step_hashed(&mut self, dt: f32) {
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::step`].
+    pub fn step_hashed(&mut self, dt: f32) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
         let hash = SphSpatialHash::build(&self.particles, self.config.kernel_radius);
+        let saved = self.particles.clone();
         self.compute_density_and_pressure_hashed(&hash);
-        let accelerations = self.compute_accelerations_hashed(&hash);
+        let accelerations = match self.compute_accelerations_hashed(&hash) {
+            Ok(a) => a,
+            Err(refusal) => {
+                self.particles = saved;
+                return Err(refusal);
+            }
+        };
         for (i, p) in self.particles.iter_mut().enumerate() {
             p.velocity[0] += accelerations[i][0] * dt;
             p.velocity[1] += accelerations[i][1] * dt;
@@ -144,6 +171,19 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
             p.position[1] += p.velocity[1] * dt;
             p.position[2] += p.velocity[2] * dt;
         }
+        Ok(())
+    }
+
+    /// The boundary's check for one read within `repel_range`
+    fn checked_boundary(
+        &self,
+    ) -> Result<crate::sdf_collider::CheckedReach, crate::sdf_collider::WalledFieldRefusal> {
+        let reach = if self.config.repel_range > 0.0 {
+            self.config.repel_range
+        } else {
+            0.0
+        };
+        crate::sdf_collider::checked_reach(self.boundary_sdf, 1.0, reach)
     }
 
     fn compute_density_and_pressure_hashed(&mut self, hash: &SphSpatialHash) {
@@ -170,7 +210,10 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
         }
     }
 
-    fn compute_accelerations_hashed(&self, hash: &SphSpatialHash) -> Vec<[f32; 3]> {
+    fn compute_accelerations_hashed(
+        &self,
+        hash: &SphSpatialHash,
+    ) -> Result<Vec<[f32; 3]>, crate::sdf_collider::WalledFieldRefusal> {
         let h = self.config.kernel_radius;
         let m = self.config.particle_mass;
         let h_sq = h * h;
@@ -209,10 +252,12 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
                 ay += viscosity_scale * (pj.velocity[1] - pi.velocity[1]);
                 az += viscosity_scale * (pj.velocity[2] - pi.velocity[2]);
             });
+            let _distance_read = self.checked_boundary()?;
             let d = self
                 .boundary_sdf
                 .distance(pi.position[0], pi.position[1], pi.position[2]);
             if d < self.config.repel_range {
+                let _normal_read = self.checked_boundary()?;
                 let (nx, ny, nz) =
                     self.boundary_sdf
                         .normal(pi.position[0], pi.position[1], pi.position[2]);
@@ -223,7 +268,7 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
             }
             out.push([ax, ay, az]);
         }
-        out
+        Ok(out)
     }
 
     fn compute_density_and_pressure(&mut self) {
@@ -250,7 +295,9 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
         }
     }
 
-    fn compute_accelerations(&self) -> Vec<[f32; 3]> {
+    fn compute_accelerations(
+        &self,
+    ) -> Result<Vec<[f32; 3]>, crate::sdf_collider::WalledFieldRefusal> {
         let h = self.config.kernel_radius;
         let m = self.config.particle_mass;
         let mut out = Vec::with_capacity(self.particles.len());
@@ -291,10 +338,12 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
                 az += viscosity_scale * (pj.velocity[2] - pi.velocity[2]);
             }
             // Boundary repulsion.
+            let _distance_read = self.checked_boundary()?;
             let d = self
                 .boundary_sdf
                 .distance(pi.position[0], pi.position[1], pi.position[2]);
             if d < self.config.repel_range {
+                let _normal_read = self.checked_boundary()?;
                 let (nx, ny, nz) =
                     self.boundary_sdf
                         .normal(pi.position[0], pi.position[1], pi.position[2]);
@@ -305,7 +354,7 @@ impl<'a, F: SdfField + ?Sized> SphSolver<'a, F> {
             }
             out.push([ax, ay, az]);
         }
-        out
+        Ok(out)
     }
 }
 
@@ -486,8 +535,8 @@ mod tests {
         let sdf = ground_plane();
         let mut naive = SphSolver::new(particles.clone(), config, &sdf);
         let mut hashed = SphSolver::new(particles, config, &sdf);
-        naive.step(1.0e-4);
-        hashed.step_hashed(1.0e-4);
+        naive.step(1.0e-4).expect("the field has no walls");
+        hashed.step_hashed(1.0e-4).expect("the field has no walls");
         for i in 0..naive.particles.len() {
             for axis in 0..3 {
                 let n = naive.particles[i].position[axis];
@@ -518,7 +567,7 @@ mod tests {
         let plane = ground_plane();
         let particles = vec![SphParticle::at_rest([0.0, 5.0, 0.0])];
         let mut solver = SphSolver::new(particles, SphConfig::water_like(), &plane);
-        solver.step(0.01);
+        solver.step(0.01).expect("the field has no walls");
         assert!(solver.particles[0].velocity[1] < 0.0);
         assert!(solver.particles[0].position[1] < 5.0);
     }
@@ -533,7 +582,7 @@ mod tests {
         let particles = vec![SphParticle::at_rest([0.0, 0.005, 0.0])];
         let mut solver = SphSolver::new(particles, cfg, &plane);
         for _ in 0..20 {
-            solver.step(0.001);
+            solver.step(0.001).expect("the field has no walls");
         }
         // Boundary should have pushed it above the ground.
         assert!(solver.particles[0].position[1] > 0.005 - 0.02);

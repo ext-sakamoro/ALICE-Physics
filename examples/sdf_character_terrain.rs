@@ -71,11 +71,16 @@ fn main() {
     // ---- free fall, then landing on the ground plane --------------------
     let y0 = 2.0_f32;
     let mut c = SdfCharacter::new([0.0, y0, 0.0], 0.35, 1.8);
-    assert!(!c.is_grounded(&Ground), "starts in the air");
+    assert!(
+        !c.is_grounded(&Ground).expect("the field has no walls"),
+        "starts in the air"
+    );
     let mut landed_at = None;
     for n in 1..=120 {
         c.apply_gravity([0.0, g, 0.0], dt);
-        let out = c.step(&Ground, dt, [0.0, 0.0, 0.0]);
+        let out = c
+            .step(&Ground, dt, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         let free_y = y0 + g * dt * dt * (n * (n + 1)) as f32 / 2.0;
         if free_y > c.radius {
             // no contact yet: semi-implicit Euler from rest
@@ -103,7 +108,10 @@ fn main() {
         c.velocity[1], 0.0,
         "the downward velocity is removed exactly"
     );
-    assert!(c.is_grounded(&Ground), "grounded after landing");
+    assert!(
+        c.is_grounded(&Ground).expect("the field has no walls"),
+        "grounded after landing"
+    );
     println!(
         "landing: frame {n_land}, rest height {:.6} (radius {r}), vy {}",
         c.position[1], c.velocity[1]
@@ -113,7 +121,7 @@ fn main() {
     let mut w = SdfCharacter::new([1.0, 0.0, 0.0], 0.35, 1.8);
     let control = [-0.3_f32, 0.0, 0.2];
     for n in 1..=10 {
-        w.step(&Wall, dt, control);
+        w.step(&Wall, dt, control).expect("the field has no walls");
         assert!(
             w.position[0] >= w.radius,
             "never inside the wall: x = {}",
@@ -140,7 +148,9 @@ fn main() {
     // ---- move_and_slide on a field that pushes the wrong way ------------
     let mut deep = SdfCharacter::new([0.0, 0.1, 0.0], 0.35, 1.8);
     deep.max_iterations = 3;
-    let out: MoveOutcome = deep.move_and_slide(&InvertedGround, [0.0, 0.0, 0.0]);
+    let out: MoveOutcome = deep
+        .move_and_slide(&InvertedGround, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         !out.converged,
         "an inward normal never resolves the penetration"
@@ -173,7 +183,9 @@ fn main() {
     );
 
     // on the consistent field the same call converges and both reads agree
-    let ok = deep.move_and_slide(&Ground, [0.0, 0.0, 0.0]);
+    let ok = deep
+        .move_and_slide(&Ground, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(ok.converged);
     assert_eq!(ok.resolved_position(), ok.position);
     println!("all SDF character checks passed");

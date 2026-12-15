@@ -880,7 +880,9 @@ fn character_config_default_lands_on_floor_and_walks_level() {
         if !cc.grounded {
             vel = vel + g * dt60();
         }
-        let res = cc.move_and_slide(vel * dt60(), &[], &floor);
+        let res = cc
+            .move_and_slide(vel * dt60(), &[], &floor)
+            .expect("no SDF collider here has walls");
         if res.grounded {
             vel.y = Fix128::ZERO;
             if landed_at.is_none() {
@@ -917,7 +919,9 @@ fn character_config_default_lands_on_floor_and_walks_level() {
     let x0 = cc.position.x.to_f64();
     let walk = Vec3Fix::from_int(1, 0, 0);
     for frame in 0..60 {
-        let res = cc.move_and_slide(walk * dt60(), &[], &floor);
+        let res = cc
+            .move_and_slide(walk * dt60(), &[], &floor)
+            .expect("no SDF collider here has walls");
         assert!(res.grounded, "frame {frame}: lost the ground while walking");
         assert!(
             (cc.position.y.to_f64() - y_landed).abs() < 1e-9,

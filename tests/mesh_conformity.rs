@@ -193,7 +193,7 @@ fn census(mesh: &SdfTetMesh, min: [f32; 3], cell: f32, cells: &HashSet<(i32, i32
 }
 
 fn check_conforming(name: &str, sdf: &dyn SdfField, min: [f32; 3], max: [f32; 3], cell: f32) {
-    let mesh = generate(sdf, min, max, cell);
+    let mesh = generate(sdf, min, max, cell).expect("the field has no walls");
     assert!(!mesh.tets.is_empty(), "{name}: the scene must produce tets");
     let counts = [
         ((max[0] - min[0]) / cell).max(1.0) as i32,
@@ -309,7 +309,8 @@ fn generate_does_not_repeat_vertex_positions() {
         [-12.0, -12.0, -12.0],
         [12.0, 12.0, 12.0],
         4.0,
-    );
+    )
+    .expect("the field has no walls");
     assert_positions_are_deduplicated("generate", &mesh);
 }
 
@@ -320,7 +321,8 @@ fn generate_marching_tets_does_not_repeat_vertex_positions() {
         [-10.0, -10.0, -10.0],
         [10.0, 10.0, 10.0],
         2.0,
-    );
+    )
+    .expect("the field has no walls");
     assert_positions_are_deduplicated("generate_marching_tets", &mesh);
 }
 
@@ -395,7 +397,8 @@ fn generate_marching_tets_is_conforming_inside() {
     let cell = 2.0_f32;
     let sdf = ball_sdf(9.0);
     let min = [-10.0, -10.0, -10.0];
-    let mesh = generate_marching_tets(&sdf, min, [10.0, 10.0, 10.0], cell);
+    let mesh = generate_marching_tets(&sdf, min, [10.0, 10.0, 10.0], cell)
+        .expect("the field has no walls");
     assert_interior_faces_are_shared("marching tets, ball r=9mm", &mesh, &sdf, min, cell);
 }
 
@@ -404,6 +407,7 @@ fn generate_marching_tets_is_conforming_inside_a_box() {
     let cell = 3.0_f32;
     let sdf = box_sdf(10.0);
     let min = [-12.0, -12.0, -12.0];
-    let mesh = generate_marching_tets(&sdf, min, [12.0, 12.0, 12.0], cell);
+    let mesh = generate_marching_tets(&sdf, min, [12.0, 12.0, 12.0], cell)
+        .expect("the field has no walls");
     assert_interior_faces_are_shared("marching tets, box 20mm", &mesh, &sdf, min, cell);
 }

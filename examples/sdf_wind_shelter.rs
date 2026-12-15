@@ -64,7 +64,7 @@ fn main() {
         (5.0, 10.0),
         (20.0, 10.0),
     ] {
-        let got = wind.sample([3.0, y, -7.0]);
+        let got = wind.sample([3.0, y, -7.0]).expect("the field has no walls");
         println!("[sdf_wind] y = {y:>5}: wind = {got:?} (closed form [{want_x}, 0, 0])");
         close(got, [want_x, 0.0, 0.0], "ground shelter");
     }
@@ -73,7 +73,9 @@ fn main() {
     let s = core::f32::consts::FRAC_1_SQRT_2;
     let diagonal = SdfWindField::new(&ground, [s, 0.0, s], speed);
     close(
-        diagonal.sample([0.0, 2.5, 0.0]),
+        diagonal
+            .sample([0.0, 2.5, 0.0])
+            .expect("the field has no walls"),
         [5.0 * s, 0.0, 5.0 * s],
         "diagonal",
     );
@@ -81,22 +83,30 @@ fn main() {
     let boulder = Boulder;
     let around = SdfWindField::new(&boulder, [0.0, 0.0, 1.0], speed);
     close(
-        around.sample([0.0, 3.0, 0.0]),
+        around
+            .sample([0.0, 3.0, 0.0])
+            .expect("the field has no walls"),
         [0.0, 0.0, 2.0],
         "1 m above the boulder",
     );
     close(
-        around.sample([4.0, 0.0, 0.0]),
+        around
+            .sample([4.0, 0.0, 0.0])
+            .expect("the field has no walls"),
         [0.0, 0.0, 4.0],
         "2 m beside the boulder",
     );
     close(
-        around.sample([0.0, 0.0, -9.0]),
+        around
+            .sample([0.0, 0.0, -9.0])
+            .expect("the field has no walls"),
         [0.0, 0.0, 10.0],
         "7 m upstream: full speed",
     );
     close(
-        around.sample([0.5, 0.0, 0.0]),
+        around
+            .sample([0.5, 0.0, 0.0])
+            .expect("the field has no walls"),
         [0.0, 0.0, 0.0],
         "inside the boulder",
     );

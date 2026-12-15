@@ -4190,7 +4190,8 @@ mod tests {
                 Vec3Fix::new(fx(1, 20), Fix128::ZERO, Fix128::ZERO),
                 &w.bodies,
                 &w.sdf_colliders,
-            );
+            )
+            .expect("no SDF collider here has walls");
             for push in ch.compute_push_impulses(&w.bodies, fx(1, 2)) {
                 let b = &mut w.bodies[push.body_index];
                 if !b.is_static() {

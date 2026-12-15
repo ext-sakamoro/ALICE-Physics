@@ -48,7 +48,7 @@ fn gpu_batch_clear() {
     for (i, x) in [0.5_f32, 3.0, -2.0].into_iter().enumerate() {
         batch.add_query(i, Vec3Fix::from_f32(x, 0.0, 0.0), Fix128::ZERO);
     }
-    execute_batch_cpu(&mut batch, &sphere);
+    execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
     assert_eq!(
         batch.extract_contacts(0.0).len(),
         1,
@@ -72,7 +72,7 @@ fn gpu_batch_clear() {
     for (k, x) in xs.into_iter().enumerate() {
         batch.add_query(10 + k, Vec3Fix::from_f32(x, 0.0, 0.0), Fix128::ZERO);
     }
-    execute_batch_cpu(&mut batch, &sphere);
+    execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
     assert_eq!(batch.query_count(), 2, "two queries after the refill");
     for (k, x) in xs.into_iter().enumerate() {
         let d = batch.results[k].distance;
@@ -100,7 +100,9 @@ fn adaptive_resize() {
     let frame = |ev: &mut AdaptiveSdfEvaluator| {
         ev.begin_frame();
         for (i, p) in pos.iter().enumerate() {
-            let (d, _) = ev.evaluate(i, *p, &sphere);
+            let (d, _) = ev
+                .evaluate(i, *p, &sphere)
+                .expect("no SDF collider here has walls");
             assert!((d - 14.0).abs() < 1e-4, "body {i}: |p| - 1 = 14, got {d}");
         }
         ev.stats()

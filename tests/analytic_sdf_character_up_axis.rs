@@ -91,7 +91,7 @@ fn north_pole_is_grounded_with_the_default_y_up() {
     // and the normal there is +Y, i.e. the up axis. Grounded.
     let ch = SdfCharacter::new(standing_on([0.0, 1.0, 0.0]), CAP_R, 1.8);
     assert_eq!(ch.up, [0.0, 1.0, 0.0], "default up axis must stay +Y");
-    assert!(ch.is_grounded(&planet()));
+    assert!(ch.is_grounded(&planet()).expect("the field has no walls"));
 }
 
 #[test]
@@ -109,7 +109,7 @@ fn equator_is_not_grounded_with_a_fixed_y_up_axis() {
         "closed form must exceed the probe epsilon: {expected} vs {PROBE_EPS}"
     );
     assert!(
-        !ch.is_grounded(&planet()),
+        !ch.is_grounded(&planet()).expect("the field has no walls"),
         "a +Y-only probe cannot find the ground at the equator"
     );
 }
@@ -118,7 +118,7 @@ fn equator_is_not_grounded_with_a_fixed_y_up_axis() {
 fn equator_is_grounded_once_the_up_axis_is_radial() {
     let mut ch = SdfCharacter::new(standing_on([1.0, 0.0, 0.0]), CAP_R, 1.8);
     ch.up = [1.0, 0.0, 0.0];
-    assert!(ch.is_grounded(&planet()));
+    assert!(ch.is_grounded(&planet()).expect("the field has no walls"));
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn every_direction_on_the_sphere_is_grounded_with_a_radial_up_axis() {
                 let mut ch = SdfCharacter::new(standing_on(dir), CAP_R, 1.8);
                 ch.up = dir;
                 assert!(
-                    ch.is_grounded(&field),
+                    ch.is_grounded(&field).expect("the field has no walls"),
                     "not grounded at lattice {ix},{iy},{iz} -> dir {dir:?}"
                 );
                 checked += 1;
@@ -170,7 +170,7 @@ fn a_short_non_unit_up_axis_still_reaches_the_ground() {
         raw_probe_distance > PROBE_EPS,
         "oracle needs the un-normalized probe to miss: {raw_probe_distance} vs {PROBE_EPS}"
     );
-    assert!(ch.is_grounded(&planet()));
+    assert!(ch.is_grounded(&planet()).expect("the field has no walls"));
 }
 
 #[test]
@@ -181,7 +181,10 @@ fn a_long_non_unit_up_axis_does_not_scale_the_reported_alignment() {
     // be satisfied by geometry at almost any angle.
     let mut ch = SdfCharacter::new(standing_on([1.0, 0.0, 0.0]), CAP_R, 1.8);
     ch.up = [7.5, 0.0, 0.0];
-    let contact = ch.ground_contact(&planet()).expect("probe hits the planet");
+    let contact = ch
+        .ground_contact(&planet())
+        .expect("the field has no walls")
+        .expect("probe hits the planet");
     assert!(
         (contact.up_alignment - 1.0).abs() < 1.0e-5,
         "alignment must be a cosine, got {}",
@@ -205,6 +208,7 @@ fn a_degenerate_up_axis_falls_back_to_y_instead_of_producing_nan() {
         ch.up = axis;
         let contact = ch
             .ground_contact(&field)
+            .expect("the field has no walls")
             .unwrap_or_else(|| panic!("degenerate axis {axis:?} lost the ground"));
         assert!(
             contact.distance.is_finite(),
@@ -216,7 +220,10 @@ fn a_degenerate_up_axis_falls_back_to_y_instead_of_producing_nan() {
             "axis {axis:?} should behave as +Y, alignment {}",
             contact.up_alignment
         );
-        assert!(ch.is_grounded(&field), "axis {axis:?} lost the ground");
+        assert!(
+            ch.is_grounded(&field).expect("the field has no walls"),
+            "axis {axis:?} lost the ground"
+        );
     }
 }
 
@@ -226,6 +233,7 @@ fn ground_contact_reports_the_closed_form_distance_and_normal() {
     ch.up = [1.0, 0.0, 0.0];
     let contact = ch
         .ground_contact(&planet())
+        .expect("the field has no walls")
         .expect("standing on the planet must report a contact");
     // Probe sits at |p| = R - PROBE_EPS, so the SDF there is -PROBE_EPS.
     assert!(
@@ -248,8 +256,11 @@ fn ground_contact_is_none_when_the_probe_finds_nothing() {
     ch.up = [1.0, 0.0, 0.0];
     // Lift the character far above the surface: the probe is in free air.
     ch.position = [PLANET_R + 50.0, 0.0, 0.0];
-    assert!(ch.ground_contact(&planet()).is_none());
-    assert!(!ch.is_grounded(&planet()));
+    assert!(ch
+        .ground_contact(&planet())
+        .expect("the field has no walls")
+        .is_none());
+    assert!(!ch.is_grounded(&planet()).expect("the field has no walls"));
 }
 
 // ───────────────────── non-exact field / push clamp ─────────────────────
@@ -316,7 +327,9 @@ fn one_unclamped_push_overshoots_the_free_pocket_into_the_next_sheet() {
         "default must stay unclamped so existing arithmetic is untouched"
     );
     ch.max_iterations = 1;
-    let out = ch.move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let (lo, hi) = pocket_above_origin(CAP_R);
     assert!(
         (out.position[1] - 2.0501).abs() < 1.0e-4,
@@ -343,7 +356,9 @@ fn an_unclamped_run_converges_in_a_different_pocket_after_tunnelling() {
     // there. A caller that trusts `converged` alone cannot tell this from
     // a clean resolution.
     let ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
-    let out = ch.move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let (lo, hi) = pocket_above_origin(CAP_R);
     assert!(out.converged, "measured behaviour is that it does converge");
     assert!(
@@ -362,7 +377,9 @@ fn an_unclamped_run_converges_in_a_different_pocket_after_tunnelling() {
 fn a_clamped_push_lands_in_the_analytic_free_band() {
     let mut ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
     ch.max_push = 0.2;
-    let out = ch.move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.converged, "clamped push must escape the sheet");
     // Closed form: steps of 0.2 from y = 0.1 give 0.3, 0.5, 0.7; the
     // exit condition |u| >= 0.5875 first holds at y = 0.7.
@@ -394,7 +411,9 @@ fn the_clamp_only_bounds_the_step_and_never_reverses_it() {
     ch.max_iterations = 1;
     let mut y = ch.position[1];
     for _ in 0..8 {
-        let out = ch.move_and_slide(&field, [0.0, 0.0, 0.0]);
+        let out = ch
+            .move_and_slide(&field, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         let step = out.position[1] - y;
         assert!(
             step >= 0.0 && step <= ch.max_push + 1.0e-6,
@@ -417,7 +436,9 @@ fn an_exact_distance_field_is_untouched_by_the_clamp_being_reachable() {
     // path's arithmetic visible if the formula is ever reordered.
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let ch = SdfCharacter::new([0.0, -0.1, 0.0], CAP_R, 1.8);
-    let out = ch.move_and_slide(&plane, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&plane, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.converged);
     assert_eq!(out.iterations, 1);
     // push = radius - d + skin = 0.35 + 0.1 + 1e-4, from y = -0.1.
@@ -456,7 +477,9 @@ fn an_inward_normal_drives_the_character_toward_the_centre_by_default() {
         ch.min_up_alignment.is_infinite() && ch.min_up_alignment.is_sign_negative(),
         "default must not substitute the push direction"
     );
-    let out = ch.move_and_slide(&inward_normal_field(x0), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&inward_normal_field(x0), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let expected = PLANET_R - (CAP_R - (x0 - PLANET_R) + ch.skin_width);
     assert!(
         (out.position[0] - expected).abs() < 1.0e-4,
@@ -480,7 +503,9 @@ fn the_guard_substitutes_the_up_axis_when_the_normal_faces_the_centre() {
     ch.up = [1.0, 0.0, 0.0];
     ch.min_up_alignment = -0.2;
     ch.max_iterations = 1;
-    let out = ch.move_and_slide(&inward_normal_field(x0), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&inward_normal_field(x0), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let expected = PLANET_R + (CAP_R - (x0 - PLANET_R) + ch.skin_width);
     assert!(
         (out.position[0] - expected).abs() < 1.0e-4,
@@ -504,7 +529,9 @@ fn the_guard_leaves_a_sideways_normal_alone() {
     ch.up = [0.0, 1.0, 0.0];
     ch.min_up_alignment = -0.2;
     ch.max_iterations = 1;
-    let out = ch.move_and_slide(&wall, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&wall, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let expected = -0.1 + (CAP_R - (-0.1) + ch.skin_width);
     assert!(
         (out.position[2] - expected).abs() < 1.0e-6,
@@ -528,7 +555,9 @@ fn the_outcome_reports_the_least_penetrating_sample_it_saw() {
     let field = periodic_sheets();
     let mut ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
     ch.max_iterations = 1;
-    let out = ch.move_and_slide(&field, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&field, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged);
     let final_d = SHEET_L * (sheet_offset(out.position[1]).abs() - SHEET_T);
     assert!(
@@ -559,7 +588,9 @@ fn the_best_sample_equals_the_final_one_when_the_run_converges() {
     // `position`.
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let ch = SdfCharacter::new([0.0, -0.1, 0.0], CAP_R, 1.8);
-    let out = ch.move_and_slide(&plane, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&plane, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.converged);
     assert_eq!(out.best_position, out.position);
     assert!(
@@ -575,7 +606,9 @@ fn a_collision_free_move_reports_the_sampled_distance_as_best() {
     // `best_*` must describe that sample rather than stay at a sentinel.
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let ch = SdfCharacter::new([0.0, 2.0, 0.0], CAP_R, 1.8);
-    let out = ch.move_and_slide(&plane, [1.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&plane, [1.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert_eq!(out.iterations, 0);
     assert!(out.converged);
     assert_eq!(out.best_position, out.position);
@@ -604,7 +637,9 @@ fn the_best_sample_is_the_start_when_every_push_makes_it_worse() {
     // -0.6785 — worse than the position it was handed.
     let mut ch = SdfCharacter::new([0.0, 0.0, 0.0], CAP_R, 1.8);
     ch.max_iterations = 3;
-    let out = ch.move_and_slide(&worsening_funnel(), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&worsening_funnel(), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged);
     assert!(
         (out.best_distance - (-0.5)).abs() < 1.0e-5,
@@ -640,7 +675,9 @@ fn the_best_sample_includes_the_position_the_last_push_produced() {
     // a position that is actually clear of the geometry.
     let mut ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
     ch.max_iterations = 5;
-    let out = ch.move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&periodic_sheets(), [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged, "budget must run out on the escaping push");
     assert_eq!(out.iterations, 5);
     assert!(
@@ -706,7 +743,9 @@ fn a_free_fall_step_advances_by_velocity_times_dt_and_keeps_the_velocity() {
     let mut ch = SdfCharacter::new([0.0, 10.0, 0.0], CAP_R, 1.8);
     ch.velocity = [0.0, -5.0, 0.0];
     let dt = 1.0 / 60.0;
-    let out = ch.step(&ground_plane(), dt, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&ground_plane(), dt, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert_eq!(out.iterations, 0, "free fall must not resolve anything");
     assert!((ch.position[1] - (10.0 - 5.0 * dt)).abs() < 1.0e-6);
     assert!(
@@ -724,7 +763,9 @@ fn landing_removes_the_velocity_into_the_surface_and_keeps_the_tangent() {
     // normal component — so `vy` becomes 0 while `vx` is untouched.
     let mut ch = SdfCharacter::new([0.0, CAP_R, 0.0], CAP_R, 1.8);
     ch.velocity = [3.0, -20.0, 0.0];
-    let out = ch.step(&ground_plane(), 1.0 / 60.0, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&ground_plane(), 1.0 / 60.0, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.iterations >= 1, "the fall must have penetrated");
     assert!(
         (ch.position[1] - (CAP_R + ch.skin_width)).abs() < 1.0e-5,
@@ -750,7 +791,9 @@ fn a_contact_does_not_add_velocity_away_from_the_surface() {
     // jump. Only the component pointing INTO the surface is removed.
     let mut ch = SdfCharacter::new([0.0, CAP_R * 0.5, 0.0], CAP_R, 1.8);
     ch.velocity = [0.0, 8.0, 0.0];
-    let out = ch.step(&ground_plane(), 1.0 / 60.0, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&ground_plane(), 1.0 / 60.0, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         out.iterations >= 1,
         "must have been penetrating at the start"
@@ -769,7 +812,9 @@ fn a_wall_removes_only_the_component_into_the_wall() {
     let wall = ClosureSdf::new(|_x, _y, z| z, |_x, _y, _z| (0.0, 0.0, 1.0));
     let mut ch = SdfCharacter::new([0.0, 0.0, CAP_R * 0.5], CAP_R, 1.8);
     ch.velocity = [1.0, 0.0, -6.0];
-    let out = ch.step(&wall, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&wall, 1.0 / 60.0, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.iterations >= 1);
     assert!(
         ch.velocity[2].abs() < 1.0e-6,
@@ -791,7 +836,9 @@ fn the_control_displacement_is_added_on_top_of_the_velocity() {
     let mut ch = SdfCharacter::new([0.0, 10.0, 0.0], CAP_R, 1.8);
     ch.velocity = [0.0, -5.0, 0.0];
     let dt = 1.0 / 60.0;
-    let out = ch.step(&ground_plane(), dt, [2.0 * dt, 0.0, 0.0]);
+    let out = ch
+        .step(&ground_plane(), dt, [2.0 * dt, 0.0, 0.0])
+        .expect("the field has no walls");
     assert_eq!(out.iterations, 0);
     assert!((ch.position[0] - 2.0 * dt).abs() < 1.0e-6);
     assert!((ch.position[1] - (10.0 - 5.0 * dt)).abs() < 1.0e-6);
@@ -808,7 +855,9 @@ fn step_on_a_sphere_world_rests_at_the_surface_with_zero_radial_velocity() {
     ch.up = dir;
     ch.min_up_alignment = -0.2;
     ch.velocity = [-20.0, 0.0, 2.0];
-    let out = ch.step(&field, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&field, 1.0 / 60.0, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.iterations >= 1, "the fall must have penetrated");
     let radius_now = (ch.position[0] * ch.position[0]
         + ch.position[1] * ch.position[1]
@@ -881,9 +930,13 @@ fn step_reports_the_same_outcome_move_and_slide_would() {
     stepped.velocity = [0.0, -1.0, 0.0];
     let direct = {
         let probe = stepped;
-        probe.move_and_slide(&field, [0.0, -dt, 0.0])
+        probe
+            .move_and_slide(&field, [0.0, -dt, 0.0])
+            .expect("the field has no walls")
     };
-    let out = stepped.step(&field, dt, [0.0, 0.0, 0.0]);
+    let out = stepped
+        .step(&field, dt, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert_eq!(out.position, direct.position);
     assert_eq!(out.converged, direct.converged);
     assert_eq!(out.iterations, direct.iterations);
@@ -898,7 +951,9 @@ fn step_takes_the_least_penetrating_sample_when_the_run_did_not_converge() {
     let field = periodic_sheets();
     let mut ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
     ch.max_iterations = 1;
-    let out = ch.step(&field, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+    let out = ch
+        .step(&field, 1.0 / 60.0, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged);
     assert_eq!(
         ch.position, out.best_position,
@@ -931,7 +986,9 @@ fn capping_the_push_by_default_would_strand_a_deeply_penetrating_character() {
     let deep = [0.0, -5.0, 0.0];
 
     let unclamped = SdfCharacter::new(deep, CAP_R, 1.8);
-    let out = unclamped.move_and_slide(&plane, [0.0, 0.0, 0.0]);
+    let out = unclamped
+        .move_and_slide(&plane, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         out.converged && out.iterations == 1,
         "既定 (INFINITY) は 1 反復で脱出する: converged={} iters={}",
@@ -950,7 +1007,9 @@ fn capping_the_push_by_default_would_strand_a_deeply_penetrating_character() {
 
     let mut capped = SdfCharacter::new(deep, CAP_R, 1.8);
     capped.max_push = CAP_R;
-    let out = capped.move_and_slide(&plane, [0.0, 0.0, 0.0]);
+    let out = capped
+        .move_and_slide(&plane, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         !out.converged,
         "cap を既定にすると脱出できない (この test が既定変更の red 化を担う)"
@@ -982,7 +1041,9 @@ fn substituting_up_by_default_would_push_a_character_into_a_ceiling() {
     let push = CAP_R + 0.1 + 1.0e-4;
 
     let plain = SdfCharacter::new(inside, CAP_R, 1.8);
-    let out = plain.move_and_slide(&ceiling, [0.0, 0.0, 0.0]);
+    let out = plain
+        .move_and_slide(&ceiling, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         (out.position[1] - (0.1 - push)).abs() < 1.0e-5,
         "既定は法線方向 (-Y) に逃がす: expected {}, got {}",
@@ -995,7 +1056,9 @@ fn substituting_up_by_default_would_push_a_character_into_a_ceiling() {
     let mut one_step = SdfCharacter::new(inside, CAP_R, 1.8);
     one_step.min_up_alignment = -0.2;
     one_step.max_iterations = 1;
-    let out = one_step.move_and_slide(&ceiling, [0.0, 0.0, 0.0]);
+    let out = one_step
+        .move_and_slide(&ceiling, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         (out.position[1] - (0.1 + push)).abs() < 1.0e-5,
         "guard を既定にすると +Y に押される: expected {}, got {}",
@@ -1008,7 +1071,9 @@ fn substituting_up_by_default_would_push_a_character_into_a_ceiling() {
     // 外した (実測 114.88) 反復の累積を忘れない
     let mut guarded = SdfCharacter::new(inside, CAP_R, 1.8);
     guarded.min_up_alignment = -0.2;
-    let out = guarded.move_and_slide(&ceiling, [0.0, 0.0, 0.0]);
+    let out = guarded
+        .move_and_slide(&ceiling, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged, "天井の中を昇り続けるので収束しない");
     assert_eq!(out.iterations, guarded.max_iterations);
     assert!(
@@ -1030,14 +1095,18 @@ fn the_resolved_position_helper_is_the_safe_read_of_an_outcome() {
     let field = periodic_sheets();
     let mut ch = SdfCharacter::new([0.0, 0.1, 0.0], CAP_R, 1.8);
     ch.max_iterations = 1;
-    let out = ch.move_and_slide(&field, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&field, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(!out.converged);
     assert_eq!(out.resolved_position(), out.best_position);
     assert_ne!(out.resolved_position(), out.position);
 
     let plane = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
     let ch = SdfCharacter::new([0.0, -0.1, 0.0], CAP_R, 1.8);
-    let out = ch.move_and_slide(&plane, [0.0, 0.0, 0.0]);
+    let out = ch
+        .move_and_slide(&plane, [0.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(out.converged);
     assert_eq!(out.resolved_position(), out.position);
 }

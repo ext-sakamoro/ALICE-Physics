@@ -491,7 +491,8 @@ fn report(name: &str, cell: f32, q: &Quality, analytic_volume: f64) {
 fn whole_cube_dicing_has_uniform_quality() {
     let scene = &scenes()[0];
     for cell in [0.375_f32, 0.25, 0.1875] {
-        let mesh = generate(&scene.sdf, [-1.5, -1.5, -1.5], [1.5, 1.5, 1.5], cell);
+        let mesh = generate(&scene.sdf, [-1.5, -1.5, -1.5], [1.5, 1.5, 1.5], cell)
+            .expect("the field has no walls");
         let q = measure(&mesh);
         report("generate", cell, &q, scene.volume);
         assert_eq!(q.degenerate, 0, "cell {cell}: no element may be degenerate");
@@ -563,7 +564,8 @@ fn marching_series(scene: &Scene) -> Vec<(f32, Quality)> {
     [0.375_f32, 0.25, 0.1875]
         .into_iter()
         .map(|cell| {
-            let mesh = generate_marching_tets(&scene.sdf, [-h, -h, -h], [h, h, h], cell);
+            let mesh = generate_marching_tets(&scene.sdf, [-h, -h, -h], [h, h, h], cell)
+                .expect("the field has no walls");
             let q = measure(&mesh);
             report(scene.name, cell, &q, scene.volume);
             (cell, q)
@@ -586,6 +588,7 @@ fn marching_tets_volume_converges() {
 fn mesh_for_probe(scene: &Scene, cell: f32) -> SdfTetMesh {
     let h = scene.half_extent;
     generate_marching_tets(&scene.sdf, [-h, -h, -h], [h, h, h], cell)
+        .expect("the field has no walls")
 }
 
 fn check_volume_converges(scene: &Scene) {
@@ -719,7 +722,8 @@ fn thin_bodies_keep_their_thickness() {
         // Measured first, asserted afterwards, so that a failure at the coarsest
         // level does not hide how the series was going.
         for cell in cells {
-            let mesh = generate_marching_tets(&sdf, [-3.0, -3.0, -3.0], [3.0, 3.0, 3.0], cell);
+            let mesh = generate_marching_tets(&sdf, [-3.0, -3.0, -3.0], [3.0, 3.0, 3.0], cell)
+                .expect("the field has no walls");
             let q = measure(&mesh);
             let extent = measured_extent(&mesh);
             let ratios: [f64; 3] = std::array::from_fn(|k| extent[k] / exact[k]);
@@ -816,7 +820,8 @@ fn a_gap_wider_than_a_cell_is_not_bridged() {
             },
             |_, _, _| (0.0, 0.0, 1.0),
         );
-        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL);
+        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL)
+            .expect("the field has no walls");
         let deepest = deepest_outside(&mesh, &sdf);
         let bridged = deepest > half_gap * 0.5;
         eprintln!(
@@ -861,7 +866,8 @@ fn a_gap_wider_than_a_cell_is_not_bridged() {
 fn concave_shapes_do_not_get_filled_in() {
     for (name, sdf, volume) in non_convex_scenes() {
         for cell in [0.25_f32, 0.1875, 0.125] {
-            let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], cell);
+            let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], cell)
+                .expect("the field has no walls");
             let q = measure(&mesh);
             let deepest = deepest_outside(&mesh, &sdf);
             eprintln!(
@@ -1017,7 +1023,8 @@ fn a_cavity_narrower_than_a_cell_leaves_no_trace() {
     let bridged = deepest_outside(&sub_cell, &cavity_sdf(0.05));
     let mut legitimate = f64::NEG_INFINITY;
     for (name, sdf, _) in non_convex_scenes() {
-        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL);
+        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL)
+            .expect("the field has no walls");
         let d = deepest_outside(&mesh, &sdf);
         eprintln!(
             "[overlap] concave {name:<8} deepest {d:+.4} ({:.2} cells)",
@@ -1114,6 +1121,7 @@ fn cavity_mesh(cavity_half: f32, cell: f32) -> SdfTetMesh {
         [2.0, 2.0, 2.0],
         cell,
     )
+    .expect("the field has no walls")
 }
 
 /// The sweep the two assertions above were read off, kept for the table.
@@ -1140,7 +1148,8 @@ fn cavity_size_sweep() {
             },
             |_, _, _| (0.0, 0.0, 1.0),
         );
-        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL);
+        let mesh = generate_marching_tets(&sdf, [-2.0, -2.0, -2.0], [2.0, 2.0, 2.0], CELL)
+            .expect("the field has no walls");
         let deepest = deepest_outside(&mesh, &sdf);
         let exact = 8.0 - 8.0 * f64::from(cavity_half).powi(3);
         let q = measure(&mesh);

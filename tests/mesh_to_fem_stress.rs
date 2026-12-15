@@ -228,7 +228,8 @@ fn marching_tets_mesh_carries_an_exact_uniform_stress() {
     let material = steel();
     let eps = 1.0e-3;
     for cell in [0.5_f32, 0.375, 0.25] {
-        let mesh = generate_marching_tets(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell);
+        let mesh = generate_marching_tets(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell)
+            .expect("the field has no walls");
         let bc = prescribe_uniaxial(&mesh, POISSON, eps);
         let solution = solve(&mesh, &material, &bc, &SolverConfig::default()).unwrap_or_else(|e| {
             panic!("cell {cell}: the FEM rejected a mesh this crate produced: {e:?}")
@@ -250,7 +251,8 @@ fn marching_tets_mesh_carries_an_exact_uniform_stress() {
         );
         let amplification = worst / solution.relative_residual.to_f64();
 
-        let reference = generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell);
+        let reference = generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell)
+            .expect("the field has no walls");
         let reference_amplification = uniform_stress_amplification(&reference, &material, eps);
         let penalty = amplification / reference_amplification;
         eprintln!(
@@ -311,7 +313,8 @@ fn whole_cube_dicing_is_not_a_stress_mesh() {
     let expected = YOUNGS_MPA * eps;
     let mut volumes = Vec::new();
     for cell in [0.5_f32, 0.375, 0.25] {
-        let mesh = generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell);
+        let mesh = generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell)
+            .expect("the field has no walls");
         let bc = prescribe_uniaxial(&mesh, POISSON, eps);
         let solution = solve(&mesh, &material, &bc, &SolverConfig::default())
             .unwrap_or_else(|e| panic!("cell {cell}: {e:?}"));
@@ -409,11 +412,13 @@ fn amplification_growth_is_problem_size_or_element_shape() {
         for (name, mesh) in [
             (
                 "generate",
-                generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell),
+                generate(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell)
+                    .expect("the field has no walls"),
             ),
             (
                 "marching",
-                generate_marching_tets(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell),
+                generate_marching_tets(&sdf, [-6.0, -3.0, -3.0], [6.0, 3.0, 3.0], cell)
+                    .expect("the field has no walls"),
             ),
         ] {
             let bc = prescribe_uniaxial(&mesh, POISSON, eps);

@@ -762,7 +762,7 @@ impl Fluid {
         #[cfg(feature = "std")]
         {
             self.checked_body_read(k)
-                .then(|| self.bodies[k].normal_world(p))
+                .then(|| self.bodies[k].normal_world_read(p))
         }
         #[cfg(not(feature = "std"))]
         {

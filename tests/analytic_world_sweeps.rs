@@ -381,7 +381,9 @@ mod sdf {
         let mut w = world();
         add_static(&mut w, floor_field(), Vec3Fix::ZERO);
         let mut ch = SdfCharacter::new([0.0, 0.3, 0.0], 0.35, 1.8);
-        let out = w.move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+        let out = w
+            .move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         // oracle: d = 0.3 < r: pushed to y = r + skin = 0.35 + 1e-4.
         let want = 0.35 + ch.skin_width;
         assert!(out.converged);
@@ -392,7 +394,8 @@ mod sdf {
         );
         // oracle: standing still at rest stays there.
         for _ in 0..10 {
-            w.move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+            w.move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0])
+                .expect("the field has no walls");
         }
         assert!(
             (ch.position[1] - want).abs() < F32,
@@ -410,7 +413,8 @@ mod sdf {
         let dt = 1.0 / 60.0;
         for _ in 0..240 {
             ch.apply_gravity([0.0, -9.81, 0.0], dt);
-            w.move_sdf_character(&mut ch, dt, [0.0, 0.0, 0.0]);
+            w.move_sdf_character(&mut ch, dt, [0.0, 0.0, 0.0])
+                .expect("the field has no walls");
         }
         // oracle: resting at 1 + r + skin, fall absorbed.
         let want = 1.0 + 0.35 + ch.skin_width;
@@ -430,7 +434,9 @@ mod sdf {
         add_static(&mut w, wall_field(), Vec3Fix::ZERO);
         let r = 0.35_f32;
         let mut ch = SdfCharacter::new([4.0, r + 1e-4, 0.0], r, 1.8);
-        let out = w.move_sdf_character(&mut ch, 1.0 / 60.0, [2.0, 0.0, 0.0]);
+        let out = w
+            .move_sdf_character(&mut ch, 1.0 / 60.0, [2.0, 0.0, 0.0])
+            .expect("the field has no walls");
         // oracle: x = 6 is 1 inside the wall (d = −1): pushed back to
         // x = 5 − (r + skin).
         assert!(out.converged);
@@ -459,11 +465,19 @@ mod sdf {
             ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0]),
         ] {
             let mut ch = SdfCharacter::new(start, 0.35, 1.8);
-            let want = ch.move_and_slide(&direct, disp);
+            let want = ch
+                .move_and_slide(&direct, disp)
+                .expect("the field has no walls");
             // through the world field: the same call on the union of colliders
-            assert_eq!(ch.move_and_slide(&w.sdf_field(), disp), want);
+            assert_eq!(
+                ch.move_and_slide(&w.sdf_field(), disp)
+                    .expect("the field has no walls"),
+                want
+            );
             // through the world entry point (zero velocity: displacement = control)
-            let out = w.move_sdf_character(&mut ch, 1.0 / 60.0, disp);
+            let out = w
+                .move_sdf_character(&mut ch, 1.0 / 60.0, disp)
+                .expect("the field has no walls");
             assert_eq!(out, want);
             assert_eq!(ch.position, want.resolved_position());
         }
@@ -481,8 +495,12 @@ mod sdf {
             let control = [0.01 * (i % 7) as f32, 0.0, -0.005];
             a.apply_gravity([0.0, -9.81, 0.0], dt);
             b.apply_gravity([0.0, -9.81, 0.0], dt);
-            let oa = w.move_sdf_character(&mut a, dt, control);
-            let ob = b.step(&direct, dt, control);
+            let oa = w
+                .move_sdf_character(&mut a, dt, control)
+                .expect("the field has no walls");
+            let ob = b
+                .step(&direct, dt, control)
+                .expect("the field has no walls");
             assert_eq!(oa, ob, "frame {i}");
             assert_eq!(a, b, "frame {i}");
         }
@@ -520,7 +538,8 @@ mod sdf {
         assert!((f.distance(3.0, 0.0, 0.0) - 1.0).abs() < F32);
         // a character of radius 0.35 dropped onto its top rests at 2 + r + skin.
         let mut ch = SdfCharacter::new([0.0, 2.2, 0.0], 0.35, 1.8);
-        w.move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0]);
+        w.move_sdf_character(&mut ch, 1.0 / 60.0, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
         let want = 2.0 + 0.35 + ch.skin_width;
         assert!(
             (ch.position[1] - want).abs() < 1e-5,
@@ -534,7 +553,9 @@ mod sdf {
         let w = world();
         let mut ch = SdfCharacter::new([1.0, 2.0, 3.0], 0.35, 1.8);
         ch.velocity = [1.0, 0.0, 0.0];
-        let out = w.move_sdf_character(&mut ch, 0.5, [0.0, 0.0, 0.25]);
+        let out = w
+            .move_sdf_character(&mut ch, 0.5, [0.0, 0.0, 0.25])
+            .expect("the field has no walls");
         // oracle: nothing to resolve: position + v·dt + control.
         assert!(out.converged);
         assert_eq!(out.iterations, 0);
@@ -553,15 +574,20 @@ mod sdf {
             let mut a = SdfCharacter::new([0.0, 1.0, 0.0], 0.35, 1.8);
             a.velocity = [2.0, -1.0, 0.0];
             let mut b = a;
-            let oa = w.move_sdf_character(&mut a, dt, [0.1, 0.0, 0.0]);
-            let ob = b.step(&direct, dt, [0.1, 0.0, 0.0]);
+            let oa = w
+                .move_sdf_character(&mut a, dt, [0.1, 0.0, 0.0])
+                .expect("the field has no walls");
+            let ob = b
+                .step(&direct, dt, [0.1, 0.0, 0.0])
+                .expect("the field has no walls");
             assert_eq!(oa, ob);
             assert_eq!(a, b);
         }
         // oracle: dt = 0 moves by the control only.
         let mut c = SdfCharacter::new([0.0, 1.0, 0.0], 0.35, 1.8);
         c.velocity = [2.0, -1.0, 0.0];
-        w.move_sdf_character(&mut c, 0.0, [0.1, 0.0, 0.0]);
+        w.move_sdf_character(&mut c, 0.0, [0.1, 0.0, 0.0])
+            .expect("the field has no walls");
         assert_eq!(c.position, [0.1, 1.0, 0.0]);
     }
 }

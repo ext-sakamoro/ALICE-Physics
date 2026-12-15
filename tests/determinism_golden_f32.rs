@@ -401,7 +401,7 @@ fn golden_sdf_sph() {
         .collect();
     let mut solver = SphSolver::new(particles, SphConfig::water_like(), &boundary);
     for _ in 0..5 {
-        solver.step(0.004);
+        solver.step(0.004).expect("the field has no walls");
     }
     for p in &solver.particles {
         s.arr3(p.position);
@@ -556,7 +556,9 @@ fn golden_sdf_collision_family() {
         adaptive.begin_frame();
         for b in 0..4usize {
             let p = Vec3Fix::from_f32(0.5 + 0.05 * frame as f32, 0.1 * b as f32, 0.2);
-            let (d, n) = adaptive.evaluate(b, p, &collider);
+            let (d, n) = adaptive
+                .evaluate(b, p, &collider)
+                .expect("no SDF collider here has walls");
             s.f32(d);
             s.f32x3(n);
         }
@@ -604,7 +606,8 @@ fn golden_sdf_soft_family() {
     let sphere = unit_sphere();
     let mut s = Sink::default();
 
-    let mut mesh = generate(&sphere, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.5);
+    let mut mesh = generate(&sphere, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.5)
+        .expect("the field has no walls");
     s.usize(mesh.vertex_count());
     s.usize(mesh.tet_count());
     s.f32(mesh.max_edge_length());
@@ -646,21 +649,26 @@ fn golden_sdf_soft_family() {
     );
     let mut ch = SdfCharacter::new([-2.0, 0.2, 0.0], 0.3, 1.0);
     for _ in 0..12 {
-        let out = ch.move_and_slide(&ground, [0.25, -0.1, 0.02]);
+        let out = ch
+            .move_and_slide(&ground, [0.25, -0.1, 0.02])
+            .expect("the field has no walls");
         ch.position = out.position;
         s.arr3(out.position);
         s.bool(out.converged);
         s.usize(out.iterations);
-        s.bool(ch.is_grounded(&ground));
+        s.bool(ch.is_grounded(&ground).expect("the field has no walls"));
     }
 
     let wind = SdfWindField::new(&sphere, [1.0, 0.0, 0.0], 8.0);
     for i in 0..16u32 {
-        s.arr3(wind.sample([
-            prand(i) * 6.0 - 3.0,
-            prand(i + 2) * 2.0 - 1.0,
-            prand(i + 4) * 2.0 - 1.0,
-        ]));
+        s.arr3(
+            wind.sample([
+                prand(i) * 6.0 - 3.0,
+                prand(i + 2) * 2.0 - 1.0,
+                prand(i + 4) * 2.0 - 1.0,
+            ])
+            .expect("the field has no walls"),
+        );
     }
 
     let mut batch = GpuSdfBatch::new(GpuDispatchConfig::default());
@@ -857,7 +865,8 @@ fn golden_engineering_family() {
             max_hulls: 4,
             ..DecomposeConfig::default()
         },
-    );
+    )
+    .expect("the field has no walls");
     s.usize(res.hulls.len());
     for (h, (c, v)) in res
         .hulls

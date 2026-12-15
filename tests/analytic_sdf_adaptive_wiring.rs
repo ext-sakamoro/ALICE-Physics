@@ -44,9 +44,15 @@ fn levels_follow_the_cached_distance() {
     let mut e = ev(3);
     e.begin_frame();
     // First sight of every body: full evaluation (nothing saved).
-    let (d_far, _) = e.evaluate(0, at(15.0), &sdf); // 14 > cache_threshold 10
-    let (d_mid, _) = e.evaluate(1, at(5.0), &sdf); // 4 in (2, 10]
-    let (d_near, _) = e.evaluate(2, at(2.0), &sdf); // 1 < 2
+    let (d_far, _) = e
+        .evaluate(0, at(15.0), &sdf)
+        .expect("no SDF collider here has walls"); // 14 > cache_threshold 10
+    let (d_mid, _) = e
+        .evaluate(1, at(5.0), &sdf)
+        .expect("no SDF collider here has walls"); // 4 in (2, 10]
+    let (d_near, _) = e
+        .evaluate(2, at(2.0), &sdf)
+        .expect("no SDF collider here has walls"); // 1 < 2
     assert!(
         (d_far - 14.0).abs() < 1e-4 && (d_mid - 4.0).abs() < 1e-4 && (d_near - 1.0).abs() < 1e-4
     );
@@ -56,7 +62,9 @@ fn levels_follow_the_cached_distance() {
     e.begin_frame();
     assert_eq!(e.stats(), (0, 0), "begin_frame resets the counters");
     for (i, x, want) in [(0, 15.0, 14.0), (1, 5.0, 4.0), (2, 2.0, 1.0)] {
-        let (d, n) = e.evaluate(i, at(x), &sdf);
+        let (d, n) = e
+            .evaluate(i, at(x), &sdf)
+            .expect("no SDF collider here has walls");
         assert!((d - want).abs() < 1e-4, "body {i}: {d}");
         assert!(
             (n.0 - 1.0).abs() < 1e-3 && n.1.abs() < 1e-3,
@@ -71,15 +79,21 @@ fn cached_value_is_returned_stale_until_the_body_moves_far_enough() {
     let sdf = sdf_at(0);
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, at(5.0), &sdf); // d = 4
+    let _ = e
+        .evaluate(0, at(5.0), &sdf)
+        .expect("no SDF collider here has walls"); // d = 4
     e.begin_frame();
     // Moved 1.9 < 0.5 * 4 = 2: still Cached, returns the old distance 4 (not 5.9 - 1 = 4.9).
-    let (d, _) = e.evaluate(0, at(6.9), &sdf);
+    let (d, _) = e
+        .evaluate(0, at(6.9), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 4.0).abs() < 1e-4, "d = {d}");
     assert_eq!(e.stats().0, 1);
     // Moved 2.1 from the cached position (5.0 -> 7.1) >= 2: re-evaluated, exact value.
     e.begin_frame();
-    let (d, _) = e.evaluate(0, at(7.1), &sdf);
+    let (d, _) = e
+        .evaluate(0, at(7.1), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 6.1).abs() < 1e-4, "d = {d}");
     assert_eq!(e.stats(), (0, 1));
 }
@@ -95,16 +109,22 @@ fn cache_expires_after_max_age_frames() {
         },
     );
     e.begin_frame();
-    let _ = e.evaluate(0, at(5.0), &sdf);
+    let _ = e
+        .evaluate(0, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     // age 3 is still valid (age > max_age expires): frames 2..=4.
     for _ in 0..3 {
         e.begin_frame();
-        let _ = e.evaluate(0, at(5.0), &sdf);
+        let _ = e
+            .evaluate(0, at(5.0), &sdf)
+            .expect("no SDF collider here has walls");
         assert_eq!(e.stats(), (1, 1));
     }
     // The cache refreshed only at frame 1; frame 5 has age 4 > 3 -> re-evaluated.
     e.begin_frame();
-    let _ = e.evaluate(0, at(5.0), &sdf);
+    let _ = e
+        .evaluate(0, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert_eq!(e.stats(), (0, 1));
 }
 
@@ -114,12 +134,20 @@ fn invalidate_forces_a_fresh_evaluation_for_that_body_only() {
     let moved = sdf_at(1); // sphere centred at x = 1: distance at (5,0,0) is 3
     let mut e = ev(2);
     e.begin_frame();
-    let _ = e.evaluate(0, at(5.0), &near);
-    let _ = e.evaluate(1, at(5.0), &near);
+    let _ = e
+        .evaluate(0, at(5.0), &near)
+        .expect("no SDF collider here has walls");
+    let _ = e
+        .evaluate(1, at(5.0), &near)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
     e.invalidate(0);
-    let (d0, _) = e.evaluate(0, at(5.0), &moved);
-    let (d1, _) = e.evaluate(1, at(5.0), &moved);
+    let (d0, _) = e
+        .evaluate(0, at(5.0), &moved)
+        .expect("no SDF collider here has walls");
+    let (d1, _) = e
+        .evaluate(1, at(5.0), &moved)
+        .expect("no SDF collider here has walls");
     assert!(
         (d0 - 3.0).abs() < 1e-4,
         "invalidated body re-evaluated: {d0}"
@@ -137,12 +165,16 @@ fn invalidate_all_forces_every_body_to_re_evaluate() {
     let mut e = ev(3);
     e.begin_frame();
     for i in 0..3 {
-        let _ = e.evaluate(i, at(5.0), &near);
+        let _ = e
+            .evaluate(i, at(5.0), &near)
+            .expect("no SDF collider here has walls");
     }
     e.begin_frame();
     e.invalidate_all();
     for i in 0..3 {
-        let (d, _) = e.evaluate(i, at(5.0), &moved);
+        let (d, _) = e
+            .evaluate(i, at(5.0), &moved)
+            .expect("no SDF collider here has walls");
         assert!((d - 3.0).abs() < 1e-4, "body {i}: {d}");
     }
     assert_eq!(e.stats(), (0, 3));
@@ -157,10 +189,14 @@ fn unknown_body_index_is_evaluated_exactly_and_never_cached() {
     let sdf = sdf_at(0);
     let mut e = ev(1);
     e.begin_frame();
-    let (d, _) = e.evaluate(7, at(5.0), &sdf);
+    let (d, _) = e
+        .evaluate(7, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 4.0).abs() < 1e-4);
     e.begin_frame();
-    let (d, _) = e.evaluate(7, at(9.0), &sdf);
+    let (d, _) = e
+        .evaluate(7, at(9.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert!(
         (d - 8.0).abs() < 1e-4,
         "no stale value for an unregistered body: {d}"
@@ -169,9 +205,13 @@ fn unknown_body_index_is_evaluated_exactly_and_never_cached() {
     // resize makes the index valid.
     e.resize(8);
     e.begin_frame();
-    let _ = e.evaluate(7, at(5.0), &sdf);
+    let _ = e
+        .evaluate(7, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let _ = e.evaluate(7, at(5.0), &sdf);
+    let _ = e
+        .evaluate(7, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert_eq!(e.stats(), (1, 1));
 }
 
@@ -182,9 +222,13 @@ fn high_res_normal_is_the_exact_gradient_direction() {
     e.begin_frame();
     // A point near the surface at (1, 1, 0)/sqrt(2) * 1.5: normal (1,1,0)/sqrt(2).
     let p = Vec3Fix::from_f32(1.06066, 1.06066, 0.0);
-    let _ = e.evaluate(0, p, &sdf);
+    let _ = e
+        .evaluate(0, p, &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, n) = e.evaluate(0, p, &sdf); // distance 0.5 < 2: HighRes
+    let (d, n) = e
+        .evaluate(0, p, &sdf)
+        .expect("no SDF collider here has walls"); // distance 0.5 < 2: HighRes
     let s = core::f32::consts::FRAC_1_SQRT_2;
     assert!((d - 0.5).abs() < 2e-3, "d = {d}");
     assert!(
@@ -208,7 +252,9 @@ fn normal_of_a_rotated_collider_is_in_world_space() {
     let p = Vec3Fix::from_f32(-3.0, 0.0, 0.0); // 3 m on the free side (world -X)
     let mut e = ev(1);
     e.begin_frame();
-    let (d, n) = e.evaluate(0, p, &sdf); // Standard path
+    let (d, n) = e
+        .evaluate(0, p, &sdf)
+        .expect("no SDF collider here has walls"); // Standard path
     assert!((d - 3.0).abs() < 2e-3, "d = {d}");
     assert!(
         (n.0 + 1.0).abs() < 2e-3 && n.1.abs() < 2e-3 && n.2.abs() < 2e-3,
@@ -218,9 +264,13 @@ fn normal_of_a_rotated_collider_is_in_world_space() {
     let p = Vec3Fix::from_f32(-1.0, 0.0, 0.0);
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, p, &sdf);
+    let _ = e
+        .evaluate(0, p, &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, n) = e.evaluate(0, p, &sdf);
+    let (d, n) = e
+        .evaluate(0, p, &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 1.0).abs() < 2e-3, "d = {d}");
     assert!(
         (n.0 + 1.0).abs() < 2e-3 && n.1.abs() < 2e-3 && n.2.abs() < 2e-3,
@@ -235,7 +285,9 @@ fn scaled_collider_distance_is_in_world_metres() {
         .with_scale(Fix128::from_int(2)); // world radius 2
     let mut e = ev(1);
     e.begin_frame();
-    let (d, _) = e.evaluate(0, at(5.0), &sdf);
+    let (d, _) = e
+        .evaluate(0, at(5.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 3.0).abs() < 1e-3, "d = {d}");
 }
 
@@ -262,9 +314,13 @@ fn high_res_applies_below_the_threshold_only_and_uses_fine_differences() {
     // Cached distance exactly 2.0 (dyadic): `distance < high_res_threshold` is false -> Standard.
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, at(3.0), &sdf);
+    let _ = e
+        .evaluate(0, at(3.0), &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, n) = e.evaluate(0, at(3.0), &sdf);
+    let (d, n) = e
+        .evaluate(0, at(3.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert_eq!(d, 2.0);
     assert!(
         is_reported_normal(n),
@@ -273,9 +329,13 @@ fn high_res_applies_below_the_threshold_only_and_uses_fine_differences() {
     // Distance 1.75 < 2: HighRes, normal from differences = +X.
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, at(2.75), &sdf);
+    let _ = e
+        .evaluate(0, at(2.75), &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (_, n) = e.evaluate(0, at(2.75), &sdf);
+    let (_, n) = e
+        .evaluate(0, at(2.75), &sdf)
+        .expect("no SDF collider here has walls");
     assert!(
         (n.0 - 1.0).abs() < 1e-3 && n.1.abs() < 1e-3 && n.2.abs() < 1e-3,
         "{n:?}"
@@ -287,9 +347,13 @@ fn high_res_applies_below_the_threshold_only_and_uses_fine_differences() {
     let p = Vec3Fix::from_f32(0.6, 0.45, 0.0);
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, p, &small);
+    let _ = e
+        .evaluate(0, p, &small)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, n) = e.evaluate(0, p, &small);
+    let (d, n) = e
+        .evaluate(0, p, &small)
+        .expect("no SDF collider here has walls");
     assert!((d - 0.45).abs() < 1e-3);
     assert!(
         (n.0 - 0.8).abs() < 2e-3 && (n.1 - 0.6).abs() < 2e-3 && n.2.abs() < 2e-3,
@@ -303,17 +367,25 @@ fn far_skip_requires_small_movement_and_cache_requires_less_than_half_the_distan
     // Distance 14 (> cache_threshold 10): moving 8 >= 0.5 * 14 = 7 -> re-evaluated.
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, at(15.0), &sdf);
+    let _ = e
+        .evaluate(0, at(15.0), &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, _) = e.evaluate(0, at(23.0), &sdf);
+    let (d, _) = e
+        .evaluate(0, at(23.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 22.0).abs() < 1e-4, "d = {d}");
     assert_eq!(e.stats(), (0, 1));
     // Moving 6 < 7: still the cached 14.
     let mut e = ev(1);
     e.begin_frame();
-    let _ = e.evaluate(0, at(15.0), &sdf);
+    let _ = e
+        .evaluate(0, at(15.0), &sdf)
+        .expect("no SDF collider here has walls");
     e.begin_frame();
-    let (d, _) = e.evaluate(0, at(21.0), &sdf);
+    let (d, _) = e
+        .evaluate(0, at(21.0), &sdf)
+        .expect("no SDF collider here has walls");
     assert!((d - 14.0).abs() < 1e-4, "d = {d}");
     assert_eq!(e.stats(), (1, 1));
 }

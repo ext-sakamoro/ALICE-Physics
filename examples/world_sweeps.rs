@@ -120,7 +120,9 @@ fn sdf_character() {
     let dt = 1.0 / 60.0;
     for _ in 0..240 {
         ch.apply_gravity([0.0, -9.81, 0.0], dt);
-        world.move_sdf_character(&mut ch, dt, [0.0, 0.0, 0.0]);
+        world
+            .move_sdf_character(&mut ch, dt, [0.0, 0.0, 0.0])
+            .expect("the field has no walls");
     }
     // Resting at radius + skin above the floor.
     let rest = f64::from(ch.radius + ch.skin_width);
@@ -132,7 +134,9 @@ fn sdf_character() {
     );
 
     // Walk 6 m toward the wall: stops radius + skin short of x = 5.
-    world.move_sdf_character(&mut ch, dt, [6.0, 0.0, 0.0]);
+    world
+        .move_sdf_character(&mut ch, dt, [6.0, 0.0, 0.0])
+        .expect("the field has no walls");
     check(
         "character at the wall: x",
         f64::from(ch.position[0]),

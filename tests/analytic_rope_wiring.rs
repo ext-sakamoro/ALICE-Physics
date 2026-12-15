@@ -434,7 +434,8 @@ fn step_with_sdf_plane_exact_resolution_from_below() {
     rope.config.substeps = 1;
     let plane = [ground_plane()];
 
-    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane);
+    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane)
+        .expect("no SDF collider here has walls");
     for (i, p) in rope.positions.iter().enumerate() {
         assert_eq!(p.y, Fix128::ZERO, "particle {i}");
     }
@@ -457,7 +458,8 @@ fn step_with_sdf_rope_entirely_inside_the_sdf() {
     rope.config.substeps = 1;
     let plane = [ground_plane()];
 
-    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane);
+    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane)
+        .expect("no SDF collider here has walls");
     for (i, p) in rope.positions.iter().enumerate() {
         assert_eq!(
             p.y,
@@ -482,7 +484,8 @@ fn step_with_sdf_rope_entirely_outside_the_sdf_is_untouched() {
     rope.config.substeps = 1;
     let plane = [ground_plane()];
 
-    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane);
+    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane)
+        .expect("no SDF collider here has walls");
     assert_eq!(
         rope.positions, before,
         "a rope entirely outside the SDF, under no gravity, must be untouched by step_with_sdf"
@@ -506,7 +509,9 @@ fn step_with_sdf_empty_collider_list_matches_plain_step_bit_exactly() {
 
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..30 {
-        with_empty_sdf.step_with_sdf(dt, &[]);
+        with_empty_sdf
+            .step_with_sdf(dt, &[])
+            .expect("no SDF collider here has walls");
         plain.step(dt);
     }
     assert_eq!(with_empty_sdf.positions, plain.positions);
@@ -549,7 +554,8 @@ fn step_with_sdf_extreme_xz_magnitude_is_insensitive_for_a_y_only_plane() {
     rope.config.substeps = 1;
     let plane = [ground_plane()];
 
-    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane);
+    rope.step_with_sdf(Fix128::from_ratio(1, 60), &plane)
+        .expect("no SDF collider here has walls");
     for (i, p) in rope.positions.iter().enumerate() {
         assert_eq!(
             p.y,

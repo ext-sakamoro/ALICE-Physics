@@ -76,8 +76,8 @@ probe F7_map_accepts_positive_clearance src/fluid_boundary_map.rs a_solid_with_w
     $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|r| !matches!(r, crate::sdf_collider::WalledFieldRefusal::Walled { clearance } if *clearance > 0.0)) {'
 probe F8_split_read_check_dropped src/fluid.rs a_clearance_lowered_at_a_split_read_stops_that_solids_reads_and_the_step_finishes \
-    $'            self.checked_body_read(k)\n                .then(|| self.bodies[k].normal_world(p))' \
-    $'            Some(self.bodies[k].normal_world(p))'
+    $'            self.checked_body_read(k)\n                .then(|| self.bodies[k].normal_world_read(p))' \
+    $'            Some(self.bodies[k].normal_world_read(p))'
 
 if [ "$count" != 8 ]; then
     echo "MUT-COUNT|$count of 8"

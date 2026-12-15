@@ -131,11 +131,26 @@ impl ErosionModifier {
     /// Mark surface points as exposed based on flow direction alignment
     ///
     /// Points where the SDF normal faces the flow receive higher exposure.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of `sdf` is not
+    /// trusted within `surface_threshold` (the distance it compares; a threshold
+    /// that is not positive reads points). Each distance and normal read is
+    /// checked right before it is made (a field answers through `&self` and may
+    /// change its walls at any time). Every point is read before any exposure is
+    /// written, so a refusal leaves the exposure as it was.
     pub fn compute_exposure_from_normals(
         &mut self,
         sdf: &dyn crate::sdf_collider::SdfField,
         surface_threshold: f32,
-    ) {
+    ) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
+        let reach = if surface_threshold > 0.0 {
+            surface_threshold
+        } else {
+            0.0
+        };
+        let mut writes = Vec::new();
         let nx = self.exposure.nx;
         let ny = self.exposure.ny;
         let nz = self.exposure.nz;
@@ -161,19 +176,24 @@ impl ErosionModifier {
                         + iz as f32 * (self.exposure.max.2 - self.exposure.min.2)
                             / (nz - 1).max(1) as f32;
 
+                    let _distance_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
                     let dist = sdf.distance(wx, wy, wz).abs();
 
                     if dist < surface_threshold {
+                        let _normal_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
                         let (snx, sny, snz) = sdf.normal(wx, wy, wz);
                         // Dot product: how much the surface faces the flow
                         let alignment = windward_alignment((snx, sny, snz), (fx, fy, fz));
                         let exp = crate::det_math::max(alignment, 0.0); // Only windward faces
-                        let idx = self.exposure.index(ix, iy, iz);
-                        self.exposure.data[idx] = exp;
+                        writes.push((self.exposure.index(ix, iy, iz), exp));
                     }
                 }
             }
         }
+        for (idx, exp) in writes {
+            self.exposure.data[idx] = exp;
+        }
+        Ok(())
     }
 
     /// Get current erosion depth at a point
@@ -508,7 +528,9 @@ mod tests {
             ..Default::default()
         };
         let mut modifier = ErosionModifier::new(config, 16, (-2.0, -2.0, -2.0), (2.0, 2.0, 2.0));
-        modifier.compute_exposure_from_normals(&sphere, 0.3);
+        modifier
+            .compute_exposure_from_normals(&sphere, 0.3)
+            .expect("the field has no walls");
 
         // +X face should be exposed (faces into wind)
         let exp_windward = modifier.exposure.sample(1.0, 0.0, 0.0);
@@ -591,7 +613,8 @@ mod tests {
             (1.0, 1.0, 1.0),
         );
         m.exposure.data.fill(7.0);
-        m.compute_exposure_from_normals(&ground, 0.5);
+        m.compute_exposure_from_normals(&ground, 0.5)
+            .expect("the field has no walls");
         // the middle layer (y = 0) is on the surface: exposure 0 there
         for iz in 0..3 {
             for ix in 0..3 {

@@ -97,12 +97,18 @@ fn main() {
     // Naive O(N²) neighbour search.
     let particles_naive = seed_particles();
     let mut solver_naive = SphSolver::new(particles_naive, config, &bowl);
-    let t_naive = simulate("O(N²) step", |dt| solver_naive.step(dt));
+    let t_naive = simulate("O(N²) step", |dt| {
+        solver_naive.step(dt).expect("the field has no walls")
+    });
 
     // Spatial-hash-accelerated O(N·k).
     let particles_hashed = seed_particles();
     let mut solver_hashed = SphSolver::new(particles_hashed, config, &bowl);
-    let t_hashed = simulate("O(N·k) step_hashed", |dt| solver_hashed.step_hashed(dt));
+    let t_hashed = simulate("O(N·k) step_hashed", |dt| {
+        solver_hashed
+            .step_hashed(dt)
+            .expect("the field has no walls")
+    });
 
     let speedup = t_naive / t_hashed;
     println!("\nSpeedup (naive / hashed): {:.2}×", speedup);

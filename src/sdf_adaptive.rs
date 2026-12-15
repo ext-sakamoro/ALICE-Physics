@@ -181,18 +181,27 @@ impl AdaptiveSdfEvaluator {
     /// Evaluate SDF for a body with adaptive resolution
     ///
     /// Returns the distance in world metres and the unit normal in world space.
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is
+    /// not trusted: the distance and normal at the point are a point read
+    /// (reach 0), and the finer normal of [`EvalLevel::HighRes`] reads the
+    /// distance at points `0.0005` (local units) to each side (reach: that
+    /// offset times the scale). Each read is checked right before it is made
+    /// (a field answers through `&self` and may change its walls at any time).
+    /// A refused evaluation counts nothing and leaves the cache as it was; a
+    /// skipped or cached one reads nothing and is never refused.
     #[cfg(feature = "std")]
     pub fn evaluate(
         &mut self,
         body_idx: usize,
         position: Vec3Fix,
         sdf: &SdfCollider,
-    ) -> (f32, (f32, f32, f32)) {
-        self.stats_total += 1;
-
+    ) -> Result<(f32, (f32, f32, f32)), crate::sdf_collider::WalledFieldRefusal> {
         let level = self.determine_level(body_idx, position);
 
-        match level {
+        let out = match level {
             EvalLevel::Skip => {
                 self.stats_saved += 1;
                 if body_idx < self.cache.len() {
@@ -204,19 +213,23 @@ impl AdaptiveSdfEvaluator {
             }
 
             EvalLevel::Cached => {
-                self.stats_saved += 1;
                 if body_idx < self.cache.len() && self.cache[body_idx].valid {
+                    self.stats_saved += 1;
                     let entry = &self.cache[body_idx];
                     (entry.distance, entry.normal)
                 } else {
-                    self.evaluate_and_cache(body_idx, position, sdf, false)
+                    let read = self.evaluate_and_cache(body_idx, position, sdf, false)?;
+                    self.stats_saved += 1;
+                    read
                 }
             }
 
-            EvalLevel::Standard => self.evaluate_and_cache(body_idx, position, sdf, false),
+            EvalLevel::Standard => self.evaluate_and_cache(body_idx, position, sdf, false)?,
 
-            EvalLevel::HighRes => self.evaluate_and_cache(body_idx, position, sdf, true),
-        }
+            EvalLevel::HighRes => self.evaluate_and_cache(body_idx, position, sdf, true)?,
+        };
+        self.stats_total += 1;
+        Ok(out)
     }
 
     /// Evaluate SDF and update cache
@@ -227,17 +240,23 @@ impl AdaptiveSdfEvaluator {
         position: Vec3Fix,
         sdf: &SdfCollider,
         high_res: bool,
-    ) -> (f32, (f32, f32, f32)) {
+    ) -> Result<(f32, (f32, f32, f32)), crate::sdf_collider::WalledFieldRefusal> {
         let (lx, ly, lz) = sdf.world_to_local(position);
+        let _point_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
         let (dist, normal) = sdf.field.distance_and_normal(lx, ly, lz);
         let world_dist = dist * sdf.scale_f32;
 
         let final_normal = if high_res && world_dist.abs() < self.config.high_res_threshold {
-            // Refined normal: use tighter finite differences
+            // Refined normal: use tighter finite differences, each sample a
+            // read within `eps` of the point
             let eps = 0.0005;
-            let dx = sdf.field.distance(lx + eps, ly, lz) - sdf.field.distance(lx - eps, ly, lz);
-            let dy = sdf.field.distance(lx, ly + eps, lz) - sdf.field.distance(lx, ly - eps, lz);
-            let dz = sdf.field.distance(lx, ly, lz + eps) - sdf.field.distance(lx, ly, lz - eps);
+            let sample = |x: f32, y: f32, z: f32| {
+                let _offset_read = crate::sdf_collider::checked_reach_of(sdf, eps * sdf.scale_f32)?;
+                Ok::<f32, crate::sdf_collider::WalledFieldRefusal>(sdf.field.distance(x, y, z))
+            };
+            let dx = sample(lx + eps, ly, lz)? - sample(lx - eps, ly, lz)?;
+            let dy = sample(lx, ly + eps, lz)? - sample(lx, ly - eps, lz)?;
+            let dz = sample(lx, ly, lz + eps)? - sample(lx, ly, lz - eps)?;
             let len = (dx * dx + dy * dy + dz * dz).sqrt();
             if len > 1e-10 {
                 (dx / len, dy / len, dz / len)
@@ -270,7 +289,7 @@ impl AdaptiveSdfEvaluator {
             };
         }
 
-        (world_dist, final_normal)
+        Ok((world_dist, final_normal))
     }
 
     /// Get evaluation statistics as (saved, total) counts
@@ -327,12 +346,16 @@ mod tests {
         let mut evaluator = AdaptiveSdfEvaluator::new(2, AdaptiveConfig::default());
 
         evaluator.begin_frame();
-        let (dist, _) = evaluator.evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf);
+        let (dist, _) = evaluator
+            .evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf)
+            .expect("no SDF collider here has walls");
         assert!(dist > 0.0, "Should be outside sphere");
 
         // Second evaluation should potentially use cache
         evaluator.begin_frame();
-        let (dist2, _) = evaluator.evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf);
+        let (dist2, _) = evaluator
+            .evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf)
+            .expect("no SDF collider here has walls");
         assert!((dist2 - dist).abs() < 0.1, "Cached value should be close");
     }
 
@@ -352,7 +375,9 @@ mod tests {
 
         let mut evaluator = AdaptiveSdfEvaluator::new(1, AdaptiveConfig::default());
         evaluator.begin_frame();
-        evaluator.evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf);
+        evaluator
+            .evaluate(0, Vec3Fix::from_f32(5.0, 0.0, 0.0), &sdf)
+            .expect("no SDF collider here has walls");
 
         evaluator.invalidate(0);
         let level = evaluator.determine_level(0, Vec3Fix::from_f32(5.0, 0.0, 0.0));
@@ -385,7 +410,9 @@ mod tests {
         let mut evaluator = AdaptiveSdfEvaluator::new(3, AdaptiveConfig::default());
         evaluator.begin_frame();
         for (i, p) in positions.iter().enumerate() {
-            let (d, _) = evaluator.evaluate(i, *p, &sdf);
+            let (d, _) = evaluator
+                .evaluate(i, *p, &sdf)
+                .expect("no SDF collider here has walls");
             assert!((d - 4.0).abs() < 1e-5, "body {i} dist {d}");
         }
         // 全 body が cache 済 (距離 4 > high_res 2、移動 0) → 次 frame は Cached
@@ -398,7 +425,9 @@ mod tests {
             );
         }
         // 対照: invalidate しないと shifted SDF に対しても stale な 4 が返る
-        let (stale, _) = evaluator.evaluate(0, positions[0], &shifted);
+        let (stale, _) = evaluator
+            .evaluate(0, positions[0], &shifted)
+            .expect("no SDF collider here has walls");
         assert!((stale - 4.0).abs() < 1e-5, "stale cached dist {stale}");
         assert_eq!(evaluator.stats(), (1, 1));
 
@@ -414,7 +443,9 @@ mod tests {
         evaluator.begin_frame();
         let expected = [3.0_f32, (26.0_f32).sqrt() - 1.0, (26.0_f32).sqrt() - 1.0];
         for (i, p) in positions.iter().enumerate() {
-            let (d, _) = evaluator.evaluate(i, *p, &shifted);
+            let (d, _) = evaluator
+                .evaluate(i, *p, &shifted)
+                .expect("no SDF collider here has walls");
             assert!(
                 (d - expected[i]).abs() < 1e-4,
                 "body {i} dist {d}, want {}",

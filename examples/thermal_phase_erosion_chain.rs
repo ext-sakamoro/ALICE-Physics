@@ -82,7 +82,9 @@ fn main() {
         (-4.0, -4.0, -4.0),
         (4.0, 4.0, 4.0),
     );
-    erosion.compute_exposure_from_normals(&sphere, 0.5);
+    erosion
+        .compute_exposure_from_normals(&sphere, 0.5)
+        .expect("the field has no walls");
     erosion.set_exposure_at(0.0, 3.0, 0.0, 1.0, 1.0); // a gust away from the sphere
     erosion.update(0.1);
     let upwind = erosion.erosion_at(-2.0, 0.0, 0.0);

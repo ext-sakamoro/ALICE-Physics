@@ -59,7 +59,9 @@ fn main() {
     // 1. drop onto the north pole
     for _ in 0..240 {
         walker.apply_central_gravity(centre, g, dt);
-        walker.step_on_sphere(&world, centre, dt, [0.0; 3]);
+        walker
+            .step_on_sphere(&world, centre, dt, [0.0; 3])
+            .expect("the field has no walls");
     }
     let r = (walker.position[1].powi(2) + walker.position[0].powi(2) + walker.position[2].powi(2))
         .sqrt();
@@ -69,7 +71,7 @@ fn main() {
     let want = R + 0.5 + (walker.radius + walker.skin_width) * k;
     println!("landed at r = {r:.4} (closed form {want:.4})");
     assert!((r - want).abs() < 2e-3);
-    assert!(walker.is_grounded(&world));
+    assert!(walker.is_grounded(&world).expect("the field has no walls"));
 
     // 2. walk south along the +x meridian at 5 m/s for a quarter turn
     let speed = 5.0;
@@ -79,12 +81,14 @@ fn main() {
         // heading = (y × x) × up, i.e. toward +x on the north side
         let heading = [up[1], -up[0], 0.0];
         walker.apply_central_gravity(centre, g, dt);
-        walker.step_on_sphere(
-            &world,
-            centre,
-            dt,
-            [heading[0] * speed, heading[1] * speed, heading[2] * speed],
-        );
+        walker
+            .step_on_sphere(
+                &world,
+                centre,
+                dt,
+                [heading[0] * speed, heading[1] * speed, heading[2] * speed],
+            )
+            .expect("the field has no walls");
     }
     let p = walker.position;
     let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
@@ -96,12 +100,14 @@ fn main() {
         let up = walker.up;
         let heading = [up[1], -up[0], 0.0];
         walker.apply_central_gravity(centre, g, dt);
-        walker.step_on_sphere(
-            &world,
-            centre,
-            dt,
-            [heading[0] * speed, heading[1] * speed, heading[2] * speed],
-        );
+        walker
+            .step_on_sphere(
+                &world,
+                centre,
+                dt,
+                [heading[0] * speed, heading[1] * speed, heading[2] * speed],
+            )
+            .expect("the field has no walls");
     }
     let p = walker.position;
     let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();

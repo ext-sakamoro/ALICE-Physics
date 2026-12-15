@@ -151,18 +151,32 @@ fn is_parallel_to_normal(residual: Vec3Fix, dir: Vec3Fix, normal: Vec3Fix) -> bo
 ///
 /// Evaluates the SDF at the body's position and computes force
 /// based on the distance and gradient.
+///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when the collider's field has
+/// walls with no positive clearance: the distance and the normal are point
+/// reads (reach 0), and each is checked right before it is made (a field
+/// answers through `&self` and may change its walls between the two).
 #[cfg(feature = "std")]
-#[must_use]
 pub fn compute_sdf_force(
     body: &RigidBody,
     sdf: &SdfCollider,
     force_type: &SdfForceType,
-) -> Vec3Fix {
+) -> Result<Vec3Fix, crate::sdf_collider::WalledFieldRefusal> {
     let (lx, ly, lz) = sdf.world_to_local(body.position);
+    let _distance_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
     let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
+    let _normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
     let normal = sdf.local_normal_to_world(nx, ny, nz);
+    Ok(force_of(body, dist, normal, force_type))
+}
 
+/// The force of `force_type` on `body` at distance `dist` (world units) with
+/// outward normal `normal` (world axes)
+#[cfg(feature = "std")]
+fn force_of(body: &RigidBody, dist: f32, normal: Vec3Fix, force_type: &SdfForceType) -> Vec3Fix {
     let dist_fix = Fix128::from_f32(dist);
 
     match force_type {
@@ -267,36 +281,54 @@ pub fn compute_sdf_force(
 }
 
 /// Apply all SDF force fields to bodies for one timestep.
+///
+/// # Errors
+///
+/// [`crate::world_shape_query::WalledQueryRefusal`] naming the SDF collider
+/// (`SdfForceField::sdf_index`) whose read [`compute_sdf_force`] refused. Every
+/// force is computed before any velocity is written, so a refusal leaves all
+/// bodies as they were.
 #[cfg(feature = "std")]
 pub fn apply_sdf_force_fields(
     fields: &[SdfForceField],
     sdf_colliders: &[SdfCollider],
     bodies: &mut [RigidBody],
     dt: Fix128,
-) {
-    for (body_idx, body) in bodies.iter_mut().enumerate() {
+) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+    let mut totals = Vec::with_capacity(bodies.len());
+    for (body_idx, body) in bodies.iter().enumerate() {
+        let mut total_force = Vec3Fix::ZERO;
+        if !body.is_static() {
+            for field in fields {
+                if !field.affects(body_idx) {
+                    continue;
+                }
+                if field.sdf_index >= sdf_colliders.len() {
+                    continue;
+                }
+
+                let sdf = &sdf_colliders[field.sdf_index];
+                total_force = total_force
+                    + compute_sdf_force(body, sdf, &field.force_type).map_err(|refusal| {
+                        crate::world_shape_query::WalledQueryRefusal {
+                            collider: field.sdf_index,
+                            refusal,
+                        }
+                    })?;
+            }
+        }
+        totals.push(total_force);
+    }
+
+    for (body, total_force) in bodies.iter_mut().zip(totals) {
         if body.is_static() {
             continue;
         }
-
-        let mut total_force = Vec3Fix::ZERO;
-
-        for field in fields {
-            if !field.affects(body_idx) {
-                continue;
-            }
-            if field.sdf_index >= sdf_colliders.len() {
-                continue;
-            }
-
-            let sdf = &sdf_colliders[field.sdf_index];
-            total_force = total_force + compute_sdf_force(body, sdf, &field.force_type);
-        }
-
         // F = ma, a = F * inv_mass, v += a * dt
         let acceleration = total_force * body.inv_mass;
         body.velocity = body.velocity + acceleration * dt;
     }
+    Ok(())
 }
 
 // ============================================================================
@@ -384,7 +416,8 @@ mod tests {
             max_force: Fix128::from_int(100),
         };
 
-        let force = compute_sdf_force(&body, &sdf, &force_type);
+        let force =
+            compute_sdf_force(&body, &sdf, &force_type).expect("no SDF collider here has walls");
         // Body outside sphere, should be pulled inward (negative X)
         assert!(force.x < Fix128::ZERO, "Should pull toward sphere surface");
     }
@@ -401,7 +434,8 @@ mod tests {
             damping: Fix128::from_ratio(1, 10),
         };
 
-        let force = compute_sdf_force(&body, &sdf, &force_type);
+        let force =
+            compute_sdf_force(&body, &sdf, &force_type).expect("no SDF collider here has walls");
         // Body inside containment: only damping, no push
         // Velocity is zero, so force should be near zero
         let mag = force.length().to_f32();
@@ -423,7 +457,8 @@ mod tests {
             damping: Fix128::from_ratio(1, 10),
         };
 
-        let force = compute_sdf_force(&body, &sdf, &force_type);
+        let force =
+            compute_sdf_force(&body, &sdf, &force_type).expect("no SDF collider here has walls");
         // Body outside containment: should push inward
         assert!(force.x < Fix128::ZERO, "Should push body inward");
     }
@@ -442,7 +477,8 @@ mod tests {
             influence_distance: Fix128::from_int(2),
         };
 
-        let force = compute_sdf_force(&body, &sdf, &force_type);
+        let force =
+            compute_sdf_force(&body, &sdf, &force_type).expect("no SDF collider here has walls");
         // At (1.1, 0, 0), normal is +X. Flow in Z projected onto tangent plane should give Z force
         assert!(
             force.z.to_f32().abs() > 0.01,
@@ -462,7 +498,8 @@ mod tests {
             range: Fix128::from_int(5),
         };
 
-        let force = compute_sdf_force(&body, &sdf, &force_type);
+        let force =
+            compute_sdf_force(&body, &sdf, &force_type).expect("no SDF collider here has walls");
         // Body outside, should push further away
         assert!(
             force.x > Fix128::ZERO,
@@ -501,26 +538,31 @@ mod tests {
         // (1.5, 0, 0): dist 0.5、normal +X → flow (1,0,1) の接線成分は +Z、
         // falloff 1 - 0.5/2 = 3/4 → force = (0, 0, 8 * 3/4) = (0, 0, 6)
         let body = RigidBody::new(Vec3Fix::from_f32(1.5, 0.0, 0.0), Fix128::ONE);
-        let f = compute_sdf_force(&body, &sdf, &field.force_type);
+        let f = compute_sdf_force(&body, &sdf, &field.force_type)
+            .expect("no SDF collider here has walls");
         assert!(near_v(f, 0.0, 0.0, 6.0), "{f:?}");
         // 表面上 (dist 0) は falloff 1 → (0, 0, 8)
         let on = RigidBody::new(Vec3Fix::from_f32(1.0, 0.0, 0.0), Fix128::ONE);
-        let f_on = compute_sdf_force(&on, &sdf, &field.force_type);
+        let f_on = compute_sdf_force(&on, &sdf, &field.force_type)
+            .expect("no SDF collider here has walls");
         assert!(near_v(f_on, 0.0, 0.0, 8.0), "{f_on:?}");
         // 内側 (0.5, 0, 0) も |dist| 0.5 で同じ大きさ、法線 +X → (0, 0, 6)
         let inside = RigidBody::new(Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::ONE);
-        let f_in = compute_sdf_force(&inside, &sdf, &field.force_type);
+        let f_in = compute_sdf_force(&inside, &sdf, &field.force_type)
+            .expect("no SDF collider here has walls");
         assert!(near_v(f_in, 0.0, 0.0, 6.0), "{f_in:?}");
         // influence_distance (2) の外は 0
         let far = RigidBody::new(Vec3Fix::from_f32(4.0, 0.0, 0.0), Fix128::ONE);
         assert_eq!(
-            compute_sdf_force(&far, &sdf, &field.force_type),
+            compute_sdf_force(&far, &sdf, &field.force_type)
+                .expect("no SDF collider here has walls"),
             Vec3Fix::ZERO
         );
         // flow が法線と平行なら接線成分なし → 0
         let radial = SdfForceField::surface_flow(0, Vec3Fix::UNIT_X, Fix128::from_int(8));
         assert_eq!(
-            compute_sdf_force(&body, &sdf, &radial.force_type),
+            compute_sdf_force(&body, &sdf, &radial.force_type)
+                .expect("no SDF collider here has walls"),
             Vec3Fix::ZERO
         );
     }
@@ -564,7 +606,8 @@ mod tests {
             &colliders,
             &mut bodies,
             dt,
-        );
+        )
+        .expect("no SDF collider here has walls");
         assert!(
             near_v(bodies[0].velocity, 3.0, -7.0, 0.0),
             "{:?}",
@@ -577,7 +620,8 @@ mod tests {
         let mut off = contain.clone();
         off.enabled = false;
         let mut b2 = vec![make()];
-        apply_sdf_force_fields(&[attract.clone(), off], &colliders, &mut b2, dt);
+        apply_sdf_force_fields(&[attract.clone(), off], &colliders, &mut b2, dt)
+            .expect("no SDF collider here has walls");
         assert!(
             near_v(b2[0].velocity, 4.0, -3.0, 0.0),
             "{:?}",
@@ -593,13 +637,15 @@ mod tests {
             },
         );
         let mut b3 = vec![make()];
-        apply_sdf_force_fields(&[dangling], &colliders, &mut b3, dt);
+        apply_sdf_force_fields(&[dangling], &colliders, &mut b3, dt)
+            .expect("no SDF collider here has walls");
         assert_eq!(b3[0].velocity, Vec3Fix::from_int(4, 0, 0));
 
         // affected_bodies filter: body 1 だけに contain を適用
         let only_one = contain.with_affected_bodies(vec![1]);
         let mut b4 = vec![make(), make()];
-        apply_sdf_force_fields(&[only_one], &colliders, &mut b4, dt);
+        apply_sdf_force_fields(&[only_one], &colliders, &mut b4, dt)
+            .expect("no SDF collider here has walls");
         assert_eq!(b4[0].velocity, Vec3Fix::from_int(4, 0, 0));
         // contain のみ: F = (-2, -8, 0) → Δv = (-1, -4, 0) → (3, -4, 0)
         assert!(
@@ -610,7 +656,8 @@ mod tests {
 
         // field なし → 不変
         let mut b5 = vec![make()];
-        apply_sdf_force_fields(&[], &colliders, &mut b5, dt);
+        apply_sdf_force_fields(&[], &colliders, &mut b5, dt)
+            .expect("no SDF collider here has walls");
         assert_eq!(b5[0].velocity, Vec3Fix::from_int(4, 0, 0));
     }
 }

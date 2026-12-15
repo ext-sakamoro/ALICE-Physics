@@ -603,16 +603,21 @@ fn lattice_cells(min: [f32; 3], max: [f32; 3], cell: f32) -> [i32; 3] {
 /// approximate: its element quality is a flat 54.74° minimum dihedral angle at
 /// every cell size, because every element is one of the two 5-tet patterns.
 ///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when the field has walls with no positive clearance: each corner
+/// is a point read (reach 0), checked right before it is made (a field
+/// answers through `&self` and may change its walls at any time).
+///
 /// # Panics
 ///
 /// Panics if `cell <= 0`.
-#[must_use]
 pub fn generate<F: SdfField + ?Sized>(
     sdf: &F,
     min: [f32; 3],
     max: [f32; 3],
     cell: f32,
-) -> SdfTetMesh {
+) -> Result<SdfTetMesh, crate::sdf_collider::WalledFieldRefusal> {
     assert!(cell > 0.0, "cell must be positive");
     let mut mesh = SdfTetMesh::default();
     let mut vertex_index: DetHashMap<(i32, i32, i32), u32> = DetHashMap::default();
@@ -639,9 +644,15 @@ pub fn generate<F: SdfField + ?Sized>(
                     ]
                 });
                 // Skip cubes that are not fully interior.
-                let all_inside = corner_positions
-                    .iter()
-                    .all(|p| sdf.distance(p[0], p[1], p[2]) <= 0.0);
+                let mut all_inside = true;
+                for p in &corner_positions {
+                    let _corner_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;
+                    if sdf.distance(p[0], p[1], p[2]) <= 0.0 {
+                        continue;
+                    }
+                    all_inside = false;
+                    break;
+                }
                 if !all_inside {
                     continue;
                 }
@@ -666,7 +677,7 @@ pub fn generate<F: SdfField + ?Sized>(
             }
         }
     }
-    mesh
+    Ok(mesh)
 }
 
 /// The lattice `generate_marching_tets` clips against, after every corner that
@@ -734,7 +745,15 @@ impl WarpedLattice {
         })
     }
 
-    fn build<F: SdfField + ?Sized>(sdf: &F, origin: [f32; 3], cell: f32, dims: [i32; 3]) -> Self {
+    /// The lattice of the field's distances at the corners, each read within
+    /// `cell` (the crossings are interpolated along the cell's edges) and
+    /// checked right before it is made
+    fn build<F: SdfField + ?Sized>(
+        sdf: &F,
+        origin: [f32; 3],
+        cell: f32,
+        dims: [i32; 3],
+    ) -> Result<Self, crate::sdf_collider::WalledFieldRefusal> {
         let counts = [dims[0] + 1, dims[1] + 1, dims[2] + 1];
         let total = (counts[0] as usize) * (counts[1] as usize) * (counts[2] as usize);
         let mut raw = Vec::with_capacity(total);
@@ -742,6 +761,7 @@ impl WarpedLattice {
             for iy in 0..counts[1] {
                 for ix in 0..counts[0] {
                     let p = corner_pos(origin, cell, ix, iy, iz);
+                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, cell)?;
                     raw.push((p, sdf.distance(p[0], p[1], p[2])));
                 }
             }
@@ -793,12 +813,12 @@ impl WarpedLattice {
                 }
             }
         }
-        Self {
+        Ok(Self {
             origin,
             cell,
             dims,
             nodes,
-        }
+        })
     }
 
     fn index(&self, id: [i32; 3]) -> usize {
@@ -830,22 +850,27 @@ impl WarpedLattice {
 /// variant). Surface vertices are inserted at exact linear
 /// interpolations of the SDF along each crossed edge.
 ///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is not trusted within `cell` (each lattice
+/// corner's distance, interpolated along the cell's edges), checked right
+/// before it is made.
+///
 /// # Panics
 ///
 /// Panics if `cell <= 0`.
-#[must_use]
 pub fn generate_marching_tets<F: SdfField + ?Sized>(
     sdf: &F,
     min: [f32; 3],
     max: [f32; 3],
     cell: f32,
-) -> SdfTetMesh {
+) -> Result<SdfTetMesh, crate::sdf_collider::WalledFieldRefusal> {
     assert!(cell > 0.0, "cell must be positive");
     let mut mesh = SdfTetMesh::default();
     let mut table: DetHashMap<VertexKey, u32> = DetHashMap::default();
     let [nx, ny, nz] = lattice_cells(min, max, cell);
 
-    let lattice = WarpedLattice::build(sdf, min, cell, [nx, ny, nz]);
+    let lattice = WarpedLattice::build(sdf, min, cell, [nx, ny, nz])?;
 
     for iz in 0..nz {
         for iy in 0..ny {
@@ -878,7 +903,7 @@ pub fn generate_marching_tets<F: SdfField + ?Sized>(
             }
         }
     }
-    mesh
+    Ok(mesh)
 }
 
 fn corner_pos(min: [f32; 3], cell: f32, ix: i32, iy: i32, iz: i32) -> [f32; 3] {
@@ -1360,7 +1385,8 @@ mod tests {
         // Empty AABB that lies entirely outside the surface produces
         // no tets.
         let sdf = ball_sdf();
-        let mesh = generate(&sdf, [2.0, 2.0, 2.0], [3.0, 3.0, 3.0], 0.5);
+        let mesh =
+            generate(&sdf, [2.0, 2.0, 2.0], [3.0, 3.0, 3.0], 0.5).expect("the field has no walls");
         assert!(mesh.tets.is_empty());
         assert!(mesh.vertices.is_empty());
     }
@@ -1368,7 +1394,8 @@ mod tests {
     #[test]
     fn generate_produces_tets_inside_cube() {
         let sdf = unit_cube();
-        let mesh = generate(&sdf, [-1.5, -1.5, -1.5], [1.5, 1.5, 1.5], 0.5);
+        let mesh = generate(&sdf, [-1.5, -1.5, -1.5], [1.5, 1.5, 1.5], 0.5)
+            .expect("the field has no walls");
         assert!(!mesh.tets.is_empty());
         // Every cube contributes 5 tets.
         assert_eq!(mesh.tet_count() % 5, 0);
@@ -1377,7 +1404,8 @@ mod tests {
     #[test]
     fn vertices_are_deduplicated() {
         let sdf = unit_cube();
-        let mesh = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 1.0);
+        let mesh = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 1.0)
+            .expect("the field has no walls");
         // For a 2×2×2 cube of cells (8 cubes), the vertex count is
         // 3^3 = 27 corners of the enclosing grid; dedup should keep
         // it well below the naive 8 * 8 = 64.
@@ -1388,13 +1416,15 @@ mod tests {
     #[should_panic(expected = "cell must be positive")]
     fn generate_panics_on_zero_cell() {
         let sdf = unit_cube();
-        let _ = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.0);
+        let _ = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.0)
+            .expect("the field has no walls");
     }
 
     #[test]
     fn tet_count_helper_matches_len() {
         let sdf = unit_cube();
-        let mesh = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.5);
+        let mesh = generate(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.5)
+            .expect("the field has no walls");
         assert_eq!(mesh.tet_count(), mesh.tets.len());
         assert_eq!(mesh.vertex_count(), mesh.vertices.len());
     }
@@ -1407,8 +1437,9 @@ mod tests {
         let bbox_min = [-1.5, -1.5, -1.5];
         let bbox_max = [1.5, 1.5, 1.5];
         let cell = 0.5;
-        let interior = generate(&sdf, bbox_min, bbox_max, cell);
-        let marching = generate_marching_tets(&sdf, bbox_min, bbox_max, cell);
+        let interior = generate(&sdf, bbox_min, bbox_max, cell).expect("the field has no walls");
+        let marching =
+            generate_marching_tets(&sdf, bbox_min, bbox_max, cell).expect("the field has no walls");
         // Marching tets fills in the surface layer that `generate`
         // skipped, so the tet count must be strictly greater.
         assert!(marching.tet_count() >= interior.tet_count());
@@ -1417,7 +1448,8 @@ mod tests {
     #[test]
     fn marching_tets_yields_empty_outside_geometry() {
         let sdf = ball_sdf();
-        let mesh = generate_marching_tets(&sdf, [3.0, 3.0, 3.0], [4.0, 4.0, 4.0], 0.5);
+        let mesh = generate_marching_tets(&sdf, [3.0, 3.0, 3.0], [4.0, 4.0, 4.0], 0.5)
+            .expect("the field has no walls");
         assert!(mesh.tets.is_empty());
     }
 
@@ -1427,8 +1459,10 @@ mod tests {
         // marching-tets output should match the interior-only generator
         // in terms of coverage (equal tet count).
         let sdf = ball_sdf();
-        let interior = generate(&sdf, [-0.4, -0.4, -0.4], [0.4, 0.4, 0.4], 0.2);
-        let marching = generate_marching_tets(&sdf, [-0.4, -0.4, -0.4], [0.4, 0.4, 0.4], 0.2);
+        let interior = generate(&sdf, [-0.4, -0.4, -0.4], [0.4, 0.4, 0.4], 0.2)
+            .expect("the field has no walls");
+        let marching = generate_marching_tets(&sdf, [-0.4, -0.4, -0.4], [0.4, 0.4, 0.4], 0.2)
+            .expect("the field has no walls");
         assert_eq!(marching.tet_count(), interior.tet_count());
     }
 
@@ -1436,7 +1470,8 @@ mod tests {
     #[should_panic(expected = "cell must be positive")]
     fn marching_tets_panics_on_zero_cell() {
         let sdf = ball_sdf();
-        let _ = generate_marching_tets(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.0);
+        let _ = generate_marching_tets(&sdf, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], 0.0)
+            .expect("the field has no walls");
     }
 
     #[test]

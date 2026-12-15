@@ -279,7 +279,8 @@ fn arc_step_travels_speed_times_time_along_the_great_circle() {
                 axis[2] * up[0] - axis[0] * up[2],
                 axis[0] * up[1] - axis[1] * up[0],
             ]);
-            ch.step_on_sphere(&field, [0.0; 3], dt, scale(heading, speed));
+            ch.step_on_sphere(&field, [0.0; 3], dt, scale(heading, speed))
+                .expect("the field has no walls");
         }
         let angle_want = speed * dt * steps as f32 / r;
         let angle_got =
@@ -307,7 +308,8 @@ fn arc_step_travels_speed_times_time_along_the_great_circle() {
 fn radial_part_of_the_tangent_velocity_is_ignored() {
     let field = empty();
     let mut ch = SdfCharacter::new([0.0, R, 0.0], 0.3, 1.7);
-    ch.step_on_sphere(&field, [0.0; 3], 0.1, [0.0, 50.0, 0.0]);
+    ch.step_on_sphere(&field, [0.0; 3], 0.1, [0.0, 50.0, 0.0])
+        .expect("the field has no walls");
     assert!(
         len(sub(ch.position, [0.0, R, 0.0])) < 1e-4,
         "{:?}",
@@ -322,7 +324,8 @@ fn radial_velocity_stays_radial_across_an_arc_step() {
     let mut ch = SdfCharacter::new([0.0, R, 0.0], 0.3, 1.7);
     ch.velocity = [0.0, 4.0, 0.0];
     let dt = 0.05;
-    ch.step_on_sphere(&field, [0.0; 3], dt, [10.0, 0.0, 0.0]);
+    ch.step_on_sphere(&field, [0.0; 3], dt, [10.0, 0.0, 0.0])
+        .expect("the field has no walls");
     let up = unit(ch.position);
     let radial = dot(ch.velocity, up);
     let tangential = len(sub(ch.velocity, scale(up, radial)));
@@ -336,11 +339,14 @@ fn radial_velocity_stays_radial_across_an_arc_step() {
 fn zero_dt_and_centre_position_are_harmless() {
     let field = empty();
     let mut ch = SdfCharacter::new([0.0, R, 0.0], 0.3, 1.7);
-    ch.step_on_sphere(&field, [0.0; 3], 0.0, [5.0, 0.0, 0.0]);
+    ch.step_on_sphere(&field, [0.0; 3], 0.0, [5.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert_eq!(ch.position, [0.0, R, 0.0]);
     let mut at_centre = SdfCharacter::new([0.0; 3], 0.3, 1.7);
     at_centre.apply_central_gravity([0.0; 3], 9.8, 0.1);
-    at_centre.step_on_sphere(&field, [0.0; 3], 0.1, [5.0, 0.0, 0.0]);
+    at_centre
+        .step_on_sphere(&field, [0.0; 3], 0.1, [5.0, 0.0, 0.0])
+        .expect("the field has no walls");
     assert!(at_centre.position.iter().all(|v| v.is_finite()));
     assert!(at_centre.velocity.iter().all(|v| v.is_finite()));
     // no up axis at the centre: up is left as it was (+Y from the constructor)
@@ -357,7 +363,8 @@ fn central_gravity_settles_on_the_sphere_at_every_latitude() {
         let mut ch = SdfCharacter::new(scale(d, R + 3.0), 0.3, 1.7);
         for _ in 0..600 {
             ch.apply_central_gravity([0.0; 3], 9.8, dt);
-            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3]);
+            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3])
+                .expect("the field has no walls");
         }
         let want = R + 0.3 + ch.skin_width;
         assert!(
@@ -375,7 +382,10 @@ fn central_gravity_settles_on_the_sphere_at_every_latitude() {
             "dir {d:?}: velocity {:?}",
             ch.velocity
         );
-        assert!(ch.is_grounded(&field), "dir {d:?}: not grounded");
+        assert!(
+            ch.is_grounded(&field).expect("the field has no walls"),
+            "dir {d:?}: not grounded"
+        );
     }
 }
 
@@ -401,7 +411,8 @@ fn walkable_slope_holds_and_steep_slope_slides() {
         let mut ch = SdfCharacter::new([0.0, 0.31, 0.0], 0.3, 1.7);
         for _ in 0..240 {
             ch.apply_central_gravity(centre, g, dt);
-            ch.step_on_sphere(&field, centre, dt, [0.0; 3]);
+            ch.step_on_sphere(&field, centre, dt, [0.0; 3])
+                .expect("the field has no walls");
         }
         let drift = ch.position[0].abs();
         if should_hold {
@@ -425,13 +436,15 @@ fn standing_still_is_stationary_with_a_thick_skin() {
         ch.skin_width = 0.01;
         for _ in 0..600 {
             ch.apply_central_gravity([0.0; 3], 9.8, dt);
-            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3]);
+            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3])
+                .expect("the field has no walls");
         }
         let mut lo = f32::MAX;
         let mut hi = f32::MIN;
         for _ in 0..120 {
             ch.apply_central_gravity([0.0; 3], 9.8, dt);
-            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3]);
+            ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3])
+                .expect("the field has no walls");
             let r = len(ch.position);
             lo = lo.min(r);
             hi = hi.max(r);
@@ -454,7 +467,8 @@ fn a_jump_from_the_ground_is_not_snapped_back() {
     let mut ch = SdfCharacter::new([0.0, R + 0.305, 0.0], 0.3, 1.7);
     ch.skin_width = 0.01;
     ch.velocity = [0.0, 0.1, 0.0];
-    ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3]);
+    ch.step_on_sphere(&field, [0.0; 3], dt, [0.0; 3])
+        .expect("the field has no walls");
     let want = R + 0.305 + 0.1 * dt;
     assert!(
         (ch.position[1] - want).abs() < 1e-5,
@@ -473,7 +487,8 @@ fn a_steep_contact_inside_the_skin_band_is_not_snapped() {
     let mut ch = SdfCharacter::new([0.0, 0.305 / 0.5, 0.0], 0.3, 1.7); // d = 0.305
     ch.skin_width = 0.01;
     let before = ch.position;
-    ch.step_on_sphere(&field, centre, 0.0, [0.0; 3]);
+    ch.step_on_sphere(&field, centre, 0.0, [0.0; 3])
+        .expect("the field has no walls");
     assert!(
         len(sub(ch.position, before)) < 1e-6,
         "{:?} -> {:?}",

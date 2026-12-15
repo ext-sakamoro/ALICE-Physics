@@ -467,8 +467,21 @@ impl FluidBody {
     }
 
     /// Unit outward normal (world axes) at world point `p`
-    #[must_use]
-    pub fn normal_world(&self, p: Vec3Fix) -> Vec3Fix {
+    ///
+    /// # Errors
+    ///
+    /// [`WalledFieldRefusal`] when the solid's field has walls with no positive
+    /// clearance: the normal is a point read (reach 0), checked right before it
+    /// is made (a field answers through `&self` and may change its walls after
+    /// the solid was added).
+    pub fn normal_world(&self, p: Vec3Fix) -> Result<Vec3Fix, WalledFieldRefusal> {
+        let _normal_read = crate::sdf_collider::checked_reach_of(&self.sdf, 0.0)?;
+        Ok(self.normal_world_read(p))
+    }
+
+    /// [`Self::normal_world`] for a caller that has just checked the solid's
+    /// field itself (the fluid step reads it through the solid's token)
+    pub(crate) fn normal_world_read(&self, p: Vec3Fix) -> Vec3Fix {
         match &self.frame {
             None => sdf_normal(&self.sdf, p),
             Some(f) => f.to_world(sdf_normal(&self.sdf, f.to_body(p))),

@@ -9,7 +9,7 @@
 //! Author: Moroya Sakamoto
 
 use alice_physics_core::fluid::{Fluid, FluidConfig};
-use alice_physics_core::fluid_boundary_map::BoundaryMap;
+use alice_physics_core::fluid_boundary_map::{BoundaryMap, FluidBody};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use std::time::Instant;
@@ -246,6 +246,22 @@ fn main() {
     println!("map lookups of one frame: {sample_ms:.1} ms");
     println!("SDF normals of one frame (every particle, upper bound): {normal_ms:.1} ms");
     println!("(checksums {} {nsum})", acc.to_f64());
+
+    // a solid's normal read through FluidBody::normal_world, which checks the
+    // field's walls right before it reads (the cube has none)
+    let cube_map = BoundaryMap::from_sdf(
+        &cube(),
+        v((W - CUBE) / 2.0 - 0.3, -0.3, (W - CUBE) / 2.0 - 0.3),
+        v((W + CUBE) / 2.0 + 0.3, CUBE + 0.3, (W + CUBE) / 2.0 + 0.3),
+        step,
+        fx(RHO0),
+        h,
+    )
+    .expect("the field has no walls");
+    let top = FluidBody::new(cube(), cube_map)
+        .normal_world(v(W / 2.0, CUBE + 0.1, W / 2.0))
+        .expect("the field has no walls");
+    println!("cube normal above its top face: y = {}", top.y.to_f64());
     // the forces the fluid put on the solids in the last timed frame (N): Newton 3 says they
     // sum to minus the solids' push on the fluid
     let forces = with_bodies.body_forces();

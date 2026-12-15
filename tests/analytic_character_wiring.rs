@@ -393,7 +393,8 @@ fn get_platform_velocity_reports_ground_body_velocity_then_clears() {
     platform.velocity = Vec3Fix::from_int(6, 0, 0);
     let bodies = vec![platform];
 
-    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(cc.grounded);
     assert!(approx(
         cc.get_platform_velocity().x.to_f64(),
@@ -403,7 +404,8 @@ fn get_platform_velocity_reports_ground_body_velocity_then_clears() {
 
     // Next frame: the platform velocity carries the character to x=6,
     // leaving the platform underneath it -> resets to ZERO.
-    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(!cc.grounded);
     assert!(approx(cc.get_platform_velocity().x.to_f64(), 0.0, TOL));
 }
@@ -413,7 +415,8 @@ fn get_platform_velocity_degenerate_no_platform_under_character() {
     // Degenerate: no bodies and no SDF colliders at all (free fall) ->
     // never grounded, platform velocity stays ZERO regardless of movement.
     let mut cc = CharacterController::new_default(Vec3Fix::from_int(0, 1000, 0));
-    cc.move_and_slide(Vec3Fix::from_int(0, -5, 0), &[], &[]);
+    cc.move_and_slide(Vec3Fix::from_int(0, -5, 0), &[], &[])
+        .expect("no SDF collider here has walls");
     assert!(!cc.grounded);
     assert!(approx(cc.get_platform_velocity().x.to_f64(), 0.0, TOL));
     assert!(approx(cc.get_platform_velocity().y.to_f64(), 0.0, TOL));
@@ -432,7 +435,8 @@ fn get_platform_velocity_degenerate_dynamic_body_underneath_never_grounds() {
     dynamic.velocity = Vec3Fix::from_int(9, 0, 0);
     let bodies = vec![dynamic];
 
-    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[]);
+    cc.move_and_slide(Vec3Fix::ZERO, &bodies, &[])
+        .expect("no SDF collider here has walls");
     assert!(!cc.grounded);
     assert_eq!(cc.ground_body_index, None);
     assert!(approx(cc.get_platform_velocity().x.to_f64(), 0.0, TOL));

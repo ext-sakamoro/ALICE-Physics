@@ -407,7 +407,8 @@ fn law_output_convex_decompose() {
         Vec3Fix::from_int(-2, -2, -2),
         Vec3Fix::from_int(2, 2, 2),
         &config,
-    );
+    )
+    .expect("the field has no walls");
     r.u32(u32::try_from(result.hulls.len()).unwrap());
     for hull in &result.hulls {
         r.u32(u32::try_from(hull.vertices.len()).unwrap());
@@ -625,7 +626,9 @@ fn law_output_sdf_character() {
         c.skin_width = -0.5;
         c.max_push = black_box(max_push);
         c.max_iterations = 1;
-        let out = c.move_and_slide(&Constant(distance, (0.0, 1.0, 0.0)), [-0.0; 3]);
+        let out = c
+            .move_and_slide(&Constant(distance, (0.0, 1.0, 0.0)), [-0.0; 3])
+            .expect("the field has no walls");
         for v in out.position {
             r.f32_or_nan(v);
         }
@@ -636,7 +639,9 @@ fn law_output_sdf_character() {
         (f32::NAN, 1.0, 0.0),
     ] {
         let c = SdfCharacter::new([0.0; 3], 0.5, 2.0);
-        let ctx = c.locomotion_context(&Constant(0.0, normal), false, false, false, 0.8);
+        let ctx = c
+            .locomotion_context(&Constant(0.0, normal), false, false, false, 0.8)
+            .expect("the field has no walls");
         r.f32_or_nan(ctx.slope_radians);
     }
     assert_eq!(r.hex(), SDF_CHARACTER_GOLDEN);
@@ -900,9 +905,9 @@ fn law_output_sdf_sph() {
             ];
             let mut s = SphSolver::new(particles, config, &far);
             if hashed {
-                s.step_hashed(0.001);
+                s.step_hashed(0.001).expect("the field has no walls");
             } else {
-                s.step(0.001);
+                s.step(0.001).expect("the field has no walls");
             }
             for p in &s.particles {
                 r.f32_or_nan(p.pressure);
@@ -926,7 +931,7 @@ fn law_output_sdf_wind_field() {
         let field = Constant(d, (0.0, 1.0, 0.0));
         let mut w = SdfWindField::new(&field, [1.0, 0.0, 0.0], 1.0);
         w.decay_scale_m = black_box(scale);
-        for v in w.sample([0.0, 0.0, 0.0]) {
+        for v in w.sample([0.0, 0.0, 0.0]).expect("the field has no walls") {
             r.f32_or_nan(v);
         }
     }

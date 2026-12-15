@@ -336,26 +336,48 @@ pub struct GpuSdfContact {
 // ============================================================================
 
 /// Execute batch on CPU (fallback when GPU is unavailable)
+///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when a read of `sdf` is not
+/// trusted within the query's radius (its reach: a contact is a distance under
+/// the radius; a radius that is not positive reads a point). The distance and
+/// the normal of each query are checked right before they are read (a field
+/// answers through `&self` and may change its walls at any time). Every result
+/// is computed before any is written, so a refused batch keeps its results as
+/// they were.
 #[cfg(feature = "std")]
-pub fn execute_batch_cpu(batch: &mut GpuSdfBatch, sdf: &dyn crate::sdf_collider::SdfField) {
-    batch.prepare_output();
-
-    for (i, query) in batch.queries.iter().enumerate() {
+pub fn execute_batch_cpu(
+    batch: &mut GpuSdfBatch,
+    sdf: &dyn crate::sdf_collider::SdfField,
+) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
+    let mut results = Vec::with_capacity(batch.queries.len());
+    for query in &batch.queries {
+        let reach = if query.radius > 0.0 {
+            query.radius
+        } else {
+            0.0
+        };
+        let _distance_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
         let dist = sdf.distance(query.x, query.y, query.z);
 
         let (nx, ny, nz) = if batch.config.compute_normals {
+            let _normal_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
             sdf.normal(query.x, query.y, query.z)
         } else {
             (0.0, 0.0, 0.0)
         };
 
-        batch.results[i] = GpuSdfResult {
+        results.push(GpuSdfResult {
             distance: dist,
             normal_x: nx,
             normal_y: ny,
             normal_z: nz,
-        };
+        });
     }
+    batch.prepare_output();
+    batch.results.copy_from_slice(&results);
+    Ok(())
 }
 
 // ============================================================================
@@ -449,7 +471,7 @@ mod tests {
         batch.add_query(0, Vec3Fix::from_f32(2.0, 0.0, 0.0), Fix128::from_f32(0.5));
         batch.add_query(1, Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::from_f32(0.5));
 
-        execute_batch_cpu(&mut batch, &sphere);
+        execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
 
         // Point at (2,0,0): distance = 1.0 (outside)
         assert!(batch.results[0].distance > 0.0, "Should be outside sphere");
@@ -474,7 +496,7 @@ mod tests {
         let mut batch = GpuSdfBatch::new(GpuDispatchConfig::default());
         batch.add_query(0, Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::from_f32(0.5));
 
-        execute_batch_cpu(&mut batch, &sphere);
+        execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
 
         let contacts = batch.extract_contacts(0.5);
         assert!(
@@ -560,7 +582,7 @@ mod tests {
         });
         batch.add_query(2, Vec3Fix::from_f32(0.0, 0.25, 0.0), Fix128::from_f32(0.5));
         batch.add_query(5, Vec3Fix::from_f32(0.0, 2.0, 0.0), Fix128::ZERO);
-        execute_batch_cpu(&mut batch, &plane);
+        execute_batch_cpu(&mut batch, &plane).expect("the field has no walls");
         assert_eq!(batch.results[0].distance, 0.25);
         assert_eq!(
             (

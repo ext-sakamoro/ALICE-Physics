@@ -172,7 +172,8 @@ impl Beam {
             [0.0, 0.0, 0.0],
             [self.length as f32, self.width as f32, self.thickness as f32],
             self.cell as f32,
-        );
+        )
+        .expect("the field has no walls");
         assert!(
             mesh.tet_count() == 5 * nx * ny * nz,
             "L={} t={} cell={}: the generator emitted {} tets, not the {} the \

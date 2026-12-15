@@ -62,6 +62,7 @@ fn box_mesh(half: [f32; 3], cell: f32, pad_cells: f32) -> SdfTetMesh {
         [half[0] + pad, half[1] + pad, half[2] + pad],
         cell,
     )
+    .expect("the field has no walls")
 }
 
 /// (vertices on the bottom plane, area of the boundary triangles lying on it)

@@ -55,7 +55,7 @@ fn main() {
         ..DecomposeConfig::default()
     };
 
-    let pieces = decompose_sdf(&l_shape, lo, hi, &config);
+    let pieces = decompose_sdf(&l_shape, lo, hi, &config).expect("the field has no walls");
     println!(
         "the L is cut into {} convex hulls (volumes {:?}; a hull is the solid shrunk by half a cell)",
         pieces.hulls.len(),
@@ -67,7 +67,8 @@ fn main() {
     );
 
     let density = Fix128::from_int(1000);
-    let compound = CompoundShape::from_sdf(&l_shape, lo, hi, &config);
+    let compound =
+        CompoundShape::from_sdf(&l_shape, lo, hi, &config).expect("the field has no walls");
     let props = compound.mass_properties(density);
     println!(
         "compound: {} children, mass {:.1} kg, centre of mass ({:.3}, {:.3}, {:.3})",

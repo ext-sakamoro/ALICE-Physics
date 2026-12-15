@@ -39,7 +39,9 @@ fn main() {
 
     ev.begin_frame();
     for i in 0..3 {
-        let (d, _) = ev.evaluate(i, pos(i), &before);
+        let (d, _) = ev
+            .evaluate(i, pos(i), &before)
+            .expect("no SDF collider here has walls");
         println!(
             "[sdf_adaptive] frame 1 body {i}: d = {d:.3} (closed form {})",
             xs[i] - 1.0
@@ -50,7 +52,9 @@ fn main() {
 
     ev.begin_frame();
     for i in 0..3 {
-        let _ = ev.evaluate(i, pos(i), &before);
+        let _ = ev
+            .evaluate(i, pos(i), &before)
+            .expect("no SDF collider here has walls");
     }
     let (saved, total) = ev.stats();
     println!("[sdf_adaptive] frame 2: saved {saved} of {total} evaluations");
@@ -60,8 +64,12 @@ fn main() {
     let after = sphere_at(1);
     ev.begin_frame();
     ev.invalidate(1);
-    let (d0, _) = ev.evaluate(0, pos(0), &after);
-    let (d1, _) = ev.evaluate(1, pos(1), &after);
+    let (d0, _) = ev
+        .evaluate(0, pos(0), &after)
+        .expect("no SDF collider here has walls");
+    let (d1, _) = ev
+        .evaluate(1, pos(1), &after)
+        .expect("no SDF collider here has walls");
     println!("[sdf_adaptive] after teleport: body 0 (stale) d = {d0:.3}, body 1 (invalidated) d = {d1:.3}");
     assert!((d0 - 14.0).abs() < 1e-4, "stale cached value expected");
     assert!((d1 - 3.0).abs() < 1e-4, "fresh value expected (5 - 1 - 1)");
@@ -69,7 +77,9 @@ fn main() {
     ev.begin_frame();
     ev.invalidate_all();
     for i in 0..3 {
-        let (d, _) = ev.evaluate(i, pos(i), &after);
+        let (d, _) = ev
+            .evaluate(i, pos(i), &after)
+            .expect("no SDF collider here has walls");
         assert!((d - (xs[i] - 2.0)).abs() < 1e-4);
     }
     println!(
