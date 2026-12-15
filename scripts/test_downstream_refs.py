@@ -31,6 +31,26 @@ def git(d: Path, *args: str) -> str:
                           env=env).stdout.strip()
 
 
+def rebased_consumer(partly: bool) -> Path:
+    """main moved on, then took the branch's patch by a rebase (a new commit with the same
+    diff); refs/remotes/origin/wip/x still names the original commit. `partly`: the branch has
+    a second commit main did not take"""
+    d = consumer(merged=False)
+    git(d, "checkout", "-q", "-b", "rebased", "refs/remotes/origin/wip/x")
+    git(d, "rebase", "-q", "main")
+    git(d, "checkout", "-q", "main")
+    git(d, "merge", "-q", "--ff-only", "rebased")
+    git(d, "update-ref", "refs/remotes/origin/main", "main")
+    if partly:
+        git(d, "checkout", "-q", "refs/remotes/origin/wip/x")
+        (d / "c").write_text("4")
+        git(d, "add", "c")
+        git(d, "commit", "-q", "-m", "a second consumer commit main does not have")
+        git(d, "update-ref", "refs/remotes/origin/wip/x", "HEAD")
+        git(d, "checkout", "-q", "main")
+    return d
+
+
 def consumer(merged: bool) -> Path:
     """a git dir with refs/remotes/origin/main and refs/remotes/origin/wip/x, the branch one
     commit past main's base; `merged`: main then takes the branch"""
@@ -90,6 +110,31 @@ class Landed(unittest.TestCase):
         self.assertIsNotNone(why)
         self.assertIn("remove its line", why)
         self.assertEqual(dr.main(["landed", "sdf", str(consumer(merged=True)), "--file", str(p)]), 1)
+
+    def test_a_branch_rebased_onto_a_moved_main_and_taken_fails(self):
+        p = refs_file("sdf wip/x\n")
+        d = rebased_consumer(partly=False)
+        # the premise: the tip itself is not an ancestor of main
+        r = subprocess.run(["git", "-C", str(d), "merge-base", "--is-ancestor",
+                            "refs/remotes/origin/wip/x", "refs/remotes/origin/main"])
+        self.assertEqual(r.returncode, 1)
+        why = dr.landed("sdf", d, p)
+        self.assertIsNotNone(why)
+        self.assertIn("every patch", why)
+
+    def test_a_branch_with_a_patch_main_lacks_still_passes(self):
+        p = refs_file("sdf wip/x\n")
+        self.assertIsNone(dr.landed("sdf", rebased_consumer(partly=True), p))
+
+    def test_a_shallow_repository_cannot_decide(self):
+        p = refs_file("sdf wip/x\n")
+        src = consumer(merged=True)
+        git(src, "branch", "-f", "wip/x", "refs/remotes/origin/wip/x")
+        d = Path(tempfile.mkdtemp()) / "shallow"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", "--no-single-branch",
+                        f"file://{src}", str(d)], check=True, capture_output=True)
+        with self.assertRaises(dr.RefsError):
+            dr.landed("sdf", d, p)
 
     def test_a_layout_the_file_does_not_name_has_nothing_to_check(self):
         p = refs_file("sdf wip/x\n")

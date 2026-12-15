@@ -170,9 +170,12 @@ fetch() {
     if [ "$ref" = main ] || [ "${ref#refs/}" != "$ref" ] || [ ${#ref} = 40 ]; then
         git -C "$dir" fetch -q --depth 1 origin "$ref"
     else
-        # a branch .github/downstream-refs names: main too, with history (no blobs), to see
-        # whether the branch is already in it
-        git -C "$dir" fetch -q --filter=blob:none origin \
+        # a branch .github/downstream-refs names: main too, with full history and contents, to
+        # see whether the branch or every patch of it is already in main (a cached directory
+        # from an earlier depth-1 fetch is unshallowed first)
+        local deepen=
+        [ "$(git -C "$dir" rev-parse --is-shallow-repository)" = true ] && deepen=--unshallow
+        git -C "$dir" fetch -q $deepen origin \
             "+refs/heads/main:refs/remotes/origin/main" "+refs/heads/${ref}:refs/remotes/origin/${ref}"
         git -C "$dir" fetch -q origin "+refs/heads/${ref}:refs/remotes/origin/${ref}"
     fi

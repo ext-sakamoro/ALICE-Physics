@@ -19,7 +19,9 @@ fails and asks for the line to be removed.
         prints the branch for the layout, or `main` when the file names none
     python3 scripts/downstream_refs.py landed <layout> <git dir> [--file F]
         for a layout the file names: exit 1 when the branch's tip (refs/remotes/origin/<branch>
-        in the git dir) is already an ancestor of refs/remotes/origin/main, 0 when it is not;
+        in the git dir) is already an ancestor of refs/remotes/origin/main, or every patch of
+        the branch is in main (git cherry: a branch rebased onto a main that moved), 0 when
+        not; a shallow git dir cannot tell and fails (exit 2);
         nothing to check (exit 0) for a layout the file does not name
     python3 scripts/downstream_refs.py --check [--file F]
         reads the file and fails on a malformed line
@@ -91,6 +93,10 @@ def landed(layout: str, git_dir: Path, path: Path = FILE) -> str | None:
             raise RefsError(f"{git_dir}: {name} is not fetched")
         return r.stdout.strip()
 
+    shallow = subprocess.run(["git", "-C", str(git_dir), "rev-parse", "--is-shallow-repository"],
+                             capture_output=True, text=True)
+    if shallow.returncode != 0 or shallow.stdout.strip() != "false":
+        raise RefsError(f"{git_dir}: a shallow repository cannot tell whether {branch} is in main")
     tip, main = rev(f"refs/remotes/origin/{branch}"), rev("refs/remotes/origin/main")
     r = subprocess.run(["git", "-C", str(git_dir), "merge-base", "--is-ancestor", tip, main])
     if r.returncode == 0:
@@ -98,6 +104,14 @@ def landed(layout: str, git_dir: Path, path: Path = FILE) -> str | None:
                 f"remove its line from .github/downstream-refs")
     if r.returncode != 1:
         raise RefsError(f"{git_dir}: git merge-base failed ({r.returncode})")
+    # a branch rebased or cherry-picked onto a main that moved: every patch of it is in main
+    c = subprocess.run(["git", "-C", str(git_dir), "cherry", main, tip], capture_output=True, text=True)
+    if c.returncode != 0:
+        raise RefsError(f"{git_dir}: git cherry failed ({c.returncode})")
+    marks = [line[:1] for line in c.stdout.splitlines() if line.strip()]
+    if marks and all(m == "-" for m in marks):
+        return (f"{layout}: every patch of {branch} ({tip[:12]}, {len(marks)} commit(s)) is already in "
+                f"main ({main[:12]}): remove its line from .github/downstream-refs")
     return None
 
 
