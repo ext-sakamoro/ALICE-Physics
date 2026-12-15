@@ -30,6 +30,9 @@
 //!    move inwards. The block leaves the wall again (no adhesion).
 //! 6. Invalid walls are refused, and the walls are part of the state: digest, snapshot,
 //!    replay.
+//! 7. Walls from a field with walls ([`Mpm2d::set_walls_from_sdf`]): the field is read at each
+//!    node (reach 0), so it is refused once its clearance is not positive, before the first
+//!    node and between two nodes, and the world is unchanged.
 #![allow(
     clippy::disallowed_methods,
     reason = "analytic reference: closed forms are evaluated in f64, never by the code under test"
@@ -39,6 +42,8 @@ use alice_physics_core::math::Fix128;
 use alice_physics_core::mpm2d::{
     ImplicitSolve, Mpm2d, Mpm2dConfig, Mpm2dError, Mpm2dMaterial, Mpm2dModel, V2,
 };
+use alice_physics_core::sdf_collider::{SdfField, WalledFieldRefusal};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 fn fx(v: f64) -> Fix128 {
     Fix128::from_f64(v)
@@ -393,6 +398,94 @@ fn the_walls_are_part_of_the_state() {
     // a world without walls keeps the first layout: version 1, byte for byte
     assert_eq!(bare.snapshot()[4..6], 1u16.to_le_bytes());
     assert_eq!(a.snapshot()[4..6], 2u16.to_le_bytes());
+}
+
+/// The floor `y = 0.1` with walls `1/2` from it, whose clearance drops to 0 once its distance
+/// has been read `after` times (never when `after` is 0): a field that changes while the walls
+/// are sampled from it.
+struct Lowering {
+    reads: AtomicU32,
+    after: u32,
+    clearance: AtomicU32,
+}
+
+impl Lowering {
+    fn new(after: u32, clearance: f32) -> Self {
+        Self {
+            reads: AtomicU32::new(0),
+            after,
+            clearance: AtomicU32::new(clearance.to_bits()),
+        }
+    }
+}
+
+impl SdfField for Lowering {
+    fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+        let n = self.reads.fetch_add(1, Ordering::SeqCst) + 1;
+        if self.after != 0 && n >= self.after {
+            self.clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        }
+        y - 0.1
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        (0.0, 1.0, 0.0)
+    }
+    fn wall_clearance(&self) -> f32 {
+        f32::from_bits(self.clearance.load(Ordering::SeqCst))
+    }
+}
+
+/// oracle 7: the contract of `WalledFieldRefusal::NoClearance` for a read at reach 0. A field
+/// with walls and a positive clearance gives the walls of the same field without walls (bit for
+/// bit, digest); a clearance of 0 is refused before any node is read; a clearance that drops to 0 after
+/// the 10th read (of `64 × 64` nodes) is refused at the next node, after 10 reads and not
+/// more, and the world is what it was.
+#[test]
+fn walls_from_a_field_with_walls_are_refused_without_clearance() {
+    let no_clearance = Err(Mpm2dError::WalledField(WalledFieldRefusal::NoClearance {
+        clearance: 0.0,
+    }));
+    let mut w = world([0.0, -G], None);
+    block(&mut w, [0.28, 0.2], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]);
+    let before = w.clone();
+    // the same floor without walls (clearance +∞)
+    let mut flat = w.clone();
+    flat.set_walls_from_sdf(&Lowering::new(0, f32::INFINITY), fx(MU))
+        .expect("a field without walls is read");
+    assert_ne!(flat, w, "the floor is in the world");
+    // a positive clearance: the floor, read at every node
+    let open = Lowering::new(0, 0.5);
+    let mut from_field = w.clone();
+    from_field
+        .set_walls_from_sdf(&open, fx(MU))
+        .expect("a positive clearance is read at reach 0");
+    assert_eq!(open.reads.load(Ordering::SeqCst) as usize, NODES * NODES);
+    assert_eq!(from_field.state_digest(), flat.state_digest());
+    // no clearance from the start: nothing read
+    let shut = Lowering::new(0, 0.0);
+    assert_eq!(w.set_walls_from_sdf(&shut, fx(MU)), no_clearance);
+    assert_eq!(
+        shut.reads.load(Ordering::SeqCst),
+        0,
+        "refused before any read"
+    );
+    assert_eq!(w, before);
+    // the clearance drops to 0 at the 10th read: the 11th node is refused
+    let lowering = Lowering::new(10, 0.5);
+    assert_eq!(w.set_walls_from_sdf(&lowering, fx(MU)), no_clearance);
+    assert_eq!(
+        lowering.reads.load(Ordering::SeqCst),
+        10,
+        "no read after the drop"
+    );
+    assert_eq!(w, before);
+    // walls already set are kept when the new ones are refused
+    let mut kept = flat.clone();
+    assert_eq!(
+        kept.set_walls_from_sdf(&Lowering::new(10, 0.5), fx(0.25)),
+        no_clearance
+    );
+    assert_eq!(kept, flat);
 }
 
 /// Measurement (not an oracle): the slope runs sampled in time.
