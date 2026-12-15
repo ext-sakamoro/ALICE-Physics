@@ -1419,3 +1419,73 @@ fn a_field_lowered_between_two_reads_of_a_landing_step_leaves_everything_as_it_w
         );
     }
 }
+
+/// A landing step of length zero moves nothing, but it still checks its
+/// targets first: a field target whose walls were switched on after
+/// construction (clearance 0) is refused, by both landing entries, before
+/// the zero-length step returns. Without the start check the step would
+/// return no events, since nothing is read when nothing moves.
+// oracle: reach_refusal's rule at reach 0, scale 1 (NoClearance at clearance
+// 0), at the index of the only target
+#[test]
+fn a_zero_length_landing_step_still_refuses_a_walled_field_target() {
+    let (field, walls) = switchable();
+    let travel = Fix128::from_ratio(1, 10);
+    let run_off = RunOff {
+        drag: Fix128::ONE,
+        drip_cos: Fix128::ZERO,
+    };
+    let targets = [LandingTarget::Field(&field)];
+    let mut ps = emitting();
+    let mut rng = DeterministicRng::new(1);
+    assert_eq!(
+        ps.step_with_landing(Fix128::ZERO, &mut rng, &targets, travel, 0),
+        Ok(vec![]),
+        "walls off: a zero-length step reports no landing"
+    );
+    walls.store(true, Ordering::SeqCst);
+    let refused = LandingRefusal {
+        target: 0,
+        refusal: NO_CLEARANCE,
+    };
+    let mut compared = 0;
+    let got = ps.step_with_landing(Fix128::ZERO, &mut rng, &targets, travel, 0);
+    assert_eq!(got.map(|_| ()), Err(refused), "landing");
+    compared += 1;
+    let got = ps.step_with_run_off(Fix128::ZERO, &mut rng, &targets, travel, run_off);
+    assert_eq!(got.map(|_| ()), Err(refused), "run-off");
+    compared += 1;
+    assert_eq!(compared, 2);
+}
+
+/// The world ray caster checks every SDF collider before the cast, and the
+/// cast can end before it reads one: `any` stops at a body it hits first,
+/// and a ray with no direction reads nothing. Both still refuse a collider
+/// whose walls were switched on after it was added (clearance 0).
+// oracle: reach_refusal's rule at reach 0 for SDF collider 0; the body is a
+// unit sphere at x = 2 on the ray from the origin along +x (hit at t = 1)
+#[test]
+fn a_ray_that_reads_no_sdf_collider_still_refuses_a_walled_one() {
+    let refused = WalledQueryRefusal {
+        collider: 0,
+        refusal: NO_CLEARANCE,
+    };
+    let (o, d, t) = (origin(), v(1.0, 0.0, 0.0), Fix128::from_int(10));
+    let none = Vec3Fix::ZERO;
+    let mut w = world(false);
+    w.add_body_with_radius(RigidBody::new_static(v(2.0, 0.0, 0.0)), Fix128::ONE);
+    let caster = w.ray_caster(RayFilter::default());
+    // walls off: the body is hit first, and an empty ray hits nothing
+    assert_eq!(caster.any(o, d, t), Ok(true));
+    assert_eq!(caster.closest(o, none, t), Ok(None));
+    assert_eq!(caster.all(o, none, t), Ok(vec![]));
+    assert_eq!(caster.any(o, none, t), Ok(false));
+
+    let mut w = world(true);
+    w.add_body_with_radius(RigidBody::new_static(v(2.0, 0.0, 0.0)), Fix128::ONE);
+    let caster = w.ray_caster(RayFilter::default());
+    assert_eq!(caster.any(o, d, t), Err(refused), "a body hit first");
+    assert_eq!(caster.closest(o, none, t), Err(refused), "no direction");
+    assert_eq!(caster.all(o, none, t), Err(refused), "no direction");
+    assert_eq!(caster.any(o, none, t), Err(refused), "no direction");
+}

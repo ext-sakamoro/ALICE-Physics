@@ -23,29 +23,28 @@
 # token's re-read in collide_*_checked, ray_march_checked and the particle
 # reader). A token cannot be made outside src/sdf_collider.rs, so dropping
 # one of the two checks of an entry leaves the other, which refuses with the
-# same value. These single-site mutations are equivalent and not probed:
-# - E05b (the particle step's start check of a field target): the reader's
-#   re-read (E05 here) refuses the first read with the same NoClearance
-#   { clearance: 0 } at the same target index, and the working copy keeps
-#   the system as it was (C02 in scripts/checked_reach_mutants.sh);
+# same value, as long as the entry goes on to the read. These single-site
+# mutations are equivalent and not probed:
 # - E07 (ray_march_sdf's entry check): ray_march_checked's re-read refuses
 #   with the same NoClearance { clearance: 0 } before the first step;
 # - E08 (collide_point_sdf_within's entry check): collide_point_checked's
 #   re-read refuses with the same value (reach = the margin);
 # - E11 (collide_aabb_sdf's entry check): collide_points_checked's re-read
-#   refuses with the same value (reach 0);
-# - E12 (WorldRayCaster::refuse_unmarchable): the ray's own read (ray_sdf
-#   makes its token at the read) refuses the same collider with the same
-#   value, before any noise is drawn (a scan draws noise after its casts).
+#   refuses with the same value (reach 0).
 # The combined drop (no check at the entry nor at the read) is probed by C01
 # (every re-read skipped) and C07a-d (the reach rule disabled, every check
 # passes) in scripts/checked_reach_mutants.sh, against the tests of E08,
-# E11, E07 and E12. E09 and E10 drop the radius from both the entry's token
-# and the read (two sites, one mutation).
+# E11, E07 and E12. Three entry checks are probed alone, since their entry
+# can return before any read: the particle landing step's and run-off
+# step's start checks (E05b, E05c: a step of length zero reads nothing),
+# and WorldRayCaster::refuse_unmarchable (E12: a ray with no direction
+# reads nothing, and `any` stops at a body it hits first). E09 and E10
+# drop the radius from both the entry's token and the read (two sites, one
+# mutation).
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 23 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 26 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -96,6 +95,14 @@ probe E05_particle_field_reread src/particle.rs a_field_lowered_between_two_read
     $'            LandingTarget::Field(field) => self.token().read(*field, 1.0, 0.0),' \
     $'            LandingTarget::Field(field) => {\n                let _ = field;\n                Ok(())\n            }' \
     --test analytic_walled_field_entries
+probe E05b_landing_start_check src/particle.rs a_zero_length_landing_step_still_refuses_a_walled_field_target \
+    $'        let result = refuse_walled_targets(targets, &mut tokens).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(Vec::new());' \
+    $'        let result = refuse_walled_targets(targets, &mut tokens).or(Ok(())).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(Vec::new());' \
+    --test analytic_walled_field_entries
+probe E05c_run_off_start_check src/particle.rs a_zero_length_landing_step_still_refuses_a_walled_field_target \
+    $'        let result = refuse_walled_targets(targets, &mut tokens).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(RunOffEvents::default());' \
+    $'        let result = refuse_walled_targets(targets, &mut tokens).or(Ok(())).and_then(|()| {\n            if dt.is_zero() {\n                return Ok(RunOffEvents::default());' \
+    --test analytic_walled_field_entries
 probe E06_sphere_trace src/sdf_ccd.rs sphere_trace_refuses_a_wrapper_over_walls \
     $'pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(\n    start: Vec3Fix,\n    displacement: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    config: &SdfCcdConfig,\n) -> Result<Option<TOI>, WalledFieldRefusal> {\n    let radius_f32 = radius.to_f32();\n    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32)' \
     $'pub fn sphere_trace_sdf_field<F: SdfQuery + ?Sized>(\n    start: Vec3Fix,\n    displacement: Vec3Fix,\n    radius: Fix128,\n    field: &F,\n    frame: &SdfFrame,\n    config: &SdfCcdConfig,\n) -> Result<Option<TOI>, WalledFieldRefusal> {\n    let radius_f32 = radius.to_f32();\n    if let Some(refusal) = crate::sdf_collider::reach_refusal(field, frame.scale_f32(), radius_f32).filter(|_| false)' \
@@ -107,6 +114,10 @@ probe E09_sphere_contact src/sdf_collider.rs a_sphere_contact_wider_than_the_cle
 probe E10_capsule src/sdf_collider.rs a_capsule_contact_wider_than_the_clearance_is_refused \
     $'    let token = checked_reach_of(sdf, radius.to_f32())?;\n    collide_capsule_checked(a, b, radius, sdf, 0.0, &token)\n}\n\n/// [`collide_capsule_sdf`] with a speculative `margin` (see\n/// [`collide_sphere_sdf_within`]) and a [`CheckedReach`] made for `sdf`: the\n/// walls and clearance are read again (reach `radius + margin`) and refused\n/// as [`reach_refusal`] refuses them, then the three spheres are tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_capsule_checked(\n    a: Vec3Fix,\n    b: Vec3Fix,\n    radius: Fix128,\n    sdf: &SdfCollider,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read_collider(sdf, radius.to_f32() + margin)?;' \
     $'    let token = checked_reach_of(sdf, 0.0)?;\n    collide_capsule_checked(a, b, radius, sdf, 0.0, &token)\n}\n\n/// [`collide_capsule_sdf`] with a speculative `margin` (see\n/// [`collide_sphere_sdf_within`]) and a [`CheckedReach`] made for `sdf`: the\n/// walls and clearance are read again (reach `radius + margin`) and refused\n/// as [`reach_refusal`] refuses them, then the three spheres are tested.\n#[cfg(feature = "std")]\npub(crate) fn collide_capsule_checked(\n    a: Vec3Fix,\n    b: Vec3Fix,\n    radius: Fix128,\n    sdf: &SdfCollider,\n    margin: f32,\n    token: &CheckedReach,\n) -> Result<Option<Contact>, WalledFieldRefusal> {\n    token.read_collider(sdf, margin)?;' \
+    --test analytic_walled_field_entries
+probe E12_ray_caster_entry src/shape_raycast.rs a_ray_that_reads_no_sdf_collider_still_refuses_a_walled_one \
+    $'                    crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0)\n                {\n                    return Err(crate::world_shape_query::WalledQueryRefusal { collider, refusal });' \
+    $'                    crate::sdf_collider::reach_refusal(&*sdf.field, sdf.scale_f32, 0.0).filter(|_| false)\n                {\n                    return Err(crate::world_shape_query::WalledQueryRefusal { collider, refusal });' \
     --test analytic_walled_field_entries
 probe E13_world_step src/solver.rs the_steps_refuse_a_clearance_lowered_after_the_collider_was_added \
     $'            crate::sdf_collider::reach_refusal(&*sdf.field, scale, reach.to_f32())\n                .map(|refusal| crate::sdf_collider::WalledBodyRefusal { body, refusal })' \
@@ -170,8 +181,8 @@ probe E27_reach_boundary_strict src/sdf_collider.rs a_reach_equal_to_the_clearan
     $'    } else if reach < clearance {\n        None' \
     --test analytic_walled_field_entries
 
-if [ "$count" != 23 ]; then
-    echo "MUT-COUNT|$count of 23"
+if [ "$count" != 26 ]; then
+    echo "MUT-COUNT|$count of 26"
     fail=1
 fi
 exit "$fail"
