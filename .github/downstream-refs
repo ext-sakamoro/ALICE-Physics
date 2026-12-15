@@ -3,4 +3,5 @@
 # For a change here that breaks a consumer on purpose. Remove the line once the consumer
 # has landed the branch: the check fails while the branch is already in its main.
 sdf wip/20261216-physics-6-walled-reads
+lol wip/20261216-physics-6-walled-reads
 trt wip/20261216-physics-6-walled-reads
