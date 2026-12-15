@@ -488,6 +488,34 @@ fn walls_from_a_field_with_walls_are_refused_without_clearance() {
     assert_eq!(kept, flat);
 }
 
+/// oracle 8: the entry check comes before the other refusals of the call. A friction that is
+/// not finite or negative is refused by `set_walls` before it reads any node, so a field with
+/// no clearance given with such a friction is refused for its walls (the entry check), not for
+/// the friction; the same friction with a field without walls is refused for the friction.
+#[test]
+fn walls_with_no_clearance_are_refused_before_a_bad_friction() {
+    let mut w = world([0.0, -G], None);
+    let before = w.clone();
+    let shut = Lowering::new(0, 0.0);
+    assert_eq!(
+        w.set_walls_from_sdf(&shut, fx(-1.0)),
+        Err(Mpm2dError::WalledField(WalledFieldRefusal::NoClearance {
+            clearance: 0.0
+        }))
+    );
+    assert_eq!(
+        shut.reads.load(Ordering::SeqCst),
+        0,
+        "refused before any read"
+    );
+    assert_eq!(w, before);
+    assert_eq!(
+        w.set_walls_from_sdf(&Lowering::new(0, f32::INFINITY), fx(-1.0)),
+        Err(Mpm2dError::Invalid("walls: friction")),
+        "without walls the friction is what is refused"
+    );
+}
+
 /// Measurement (not an oracle): the slope runs sampled in time.
 #[test]
 #[ignore = "measurement: prints the travel down the slope and along the normal over time"]

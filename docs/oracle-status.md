@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6856 |
+| 🟢 Not ignored (run by CI) | 6857 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6984** |
+| **Total** | **6985** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6856)
+## 🟢 Not ignored (6857)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -479,6 +479,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_linear_elastic_fem_wiring_additional.rs` | 10 |
 | `analytic_magnetic_fluid_surface.rs` | 10 |
 | `analytic_molecular_dynamics.rs` | 10 |
+| `analytic_mpm2d_walls.rs` | 10 |
 | `analytic_particle_run_off.rs` | 10 |
 | `analytic_physics2d_contact_normals.rs` | 10 |
 | `analytic_physics2d_wiring.rs` | 10 |
@@ -504,7 +505,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_magnet_induced_dipole.rs` | 9 |
 | `analytic_magnet_world.rs` | 9 |
 | `analytic_material_wiring.rs` | 9 |
-| `analytic_mpm2d_walls.rs` | 9 |
 | `analytic_quadratic_fem.rs` | 9 |
 | `analytic_quadratic_hyperelastic.rs` | 9 |
 | `analytic_ragdoll_wiring.rs` | 9 |

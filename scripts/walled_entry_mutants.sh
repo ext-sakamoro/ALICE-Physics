@@ -19,7 +19,10 @@
 # reach equal to the clearance refused). E28 drops the per-node re-read of
 # Mpm2d::set_walls_from_sdf (feature mpm2d): a field whose clearance drops to 0
 # while the walls are sampled is read to the last node and its walls kept.
-# E28c drops the put-back of the walls set before a refused call.
+# E28c drops the put-back of the walls set before a refused call. E28b drops
+# the entry check of set_walls_from_sdf: set_walls refuses a bad friction
+# before it reads a node, so the entry check is the only one that refuses a
+# field with no clearance given with such a friction.
 #
 # Each read of a walled field is checked twice: at its entry (to make the
 # CheckedReach token the read takes) and again at the read itself (the
@@ -33,10 +36,7 @@
 # - E08 (collide_point_sdf_within's entry check): collide_point_checked's
 #   re-read refuses with the same value (reach = the margin);
 # - E11 (collide_aabb_sdf's entry check): collide_points_checked's re-read
-#   refuses with the same value (reach 0);
-# - E28b (Mpm2d::set_walls_from_sdf's entry check): the re-read before the
-#   first node refuses with the same NoClearance { clearance: 0 } before any
-#   distance is read, and the walls are written only after the last node.
+#   refuses with the same value (reach 0).
 # The combined drop (no check at the entry nor at the read) is probed by C01
 # (every re-read skipped) and C07a-d (the reach rule disabled, every check
 # passes) in scripts/checked_reach_mutants.sh, against the tests of E08,
@@ -50,7 +50,7 @@
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 28 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 29 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/walled_entry_mutants.sh
@@ -190,13 +190,17 @@ probe E28_mpm2d_walls_reread src/mpm2d.rs walls_from_a_field_with_walls_are_refu
     '                    refused.set(token.read(sdf, 1.0, 0.0).err());' \
     '                    let _ = &token;' \
     --features mpm2d --test analytic_mpm2d_walls
+probe E28b_mpm2d_walls_entry src/mpm2d.rs walls_with_no_clearance_are_refused_before_a_bad_friction \
+    $'            crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).map_err(Mpm2dError::WalledField)?;' \
+    $'            crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).or_else(|_| crate::sdf_collider::checked_reach(&crate::sdf_collider::ClosureSdf::new(|_, _, _| 0.0, |_, _, _| (0.0, 1.0, 0.0)), 1.0, 0.0)).map_err(Mpm2dError::WalledField)?;' \
+    --features mpm2d --test analytic_mpm2d_walls
 probe E28c_mpm2d_walls_not_put_back src/mpm2d.rs walls_from_a_field_with_walls_are_refused_without_clearance \
     '                self.walls = kept;' \
     '                let _ = kept;' \
     --features mpm2d --test analytic_mpm2d_walls
 
-if [ "$count" != 28 ]; then
-    echo "MUT-COUNT|$count of 28"
+if [ "$count" != 29 ]; then
+    echo "MUT-COUNT|$count of 29"
     fail=1
 fi
 exit "$fail"
