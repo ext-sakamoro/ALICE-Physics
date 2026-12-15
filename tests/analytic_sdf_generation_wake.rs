@@ -387,9 +387,13 @@ fn carving_a_destructible_floor_wakes_the_sleeping_ball() {
         };
         let mut w = PhysicsWorld::new(config);
         w.set_sdf_collision_radius(Fix128::from_ratio(1, 2));
-        let floor = Arc::new(std::sync::Mutex::new(DestructibleSdf::new(Box::new(
-            ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0)),
-        ))));
+        let floor = Arc::new(std::sync::Mutex::new(
+            DestructibleSdf::new(Box::new(ClosureSdf::new(
+                |_, y, _| y,
+                |_, _, _| (0.0, 1.0, 0.0),
+            )))
+            .expect("the field has no walls"),
+        ));
         w.add_sdf_collider(
             SdfCollider::new_static(
                 Box::new(SharedDestructible(Arc::clone(&floor))),

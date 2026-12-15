@@ -1213,7 +1213,7 @@ fn physics2d_inertia_and_impulse_momentum_closed_forms() {
 #[test]
 fn sdf_destruction_sphere_crater_removes_a_hemisphere() {
     let radius = 1.0f32;
-    let mut sharp = DestructibleSdf::new(Box::new(ground_plane()));
+    let mut sharp = DestructibleSdf::new(Box::new(ground_plane())).expect("the field has no walls");
     let (min, max) = ((-1.0, -1.0, -1.0), (1.0, 0.0, 1.0));
     let n = 100;
     let v_before = solid_volume(&sharp, min, max, n);
@@ -1247,7 +1247,8 @@ fn sdf_destruction_sphere_crater_removes_a_hemisphere() {
         v_before - v_after
     );
 
-    let mut smooth = DestructibleSdf::new(Box::new(ground_plane()));
+    let mut smooth =
+        DestructibleSdf::new(Box::new(ground_plane())).expect("the field has no walls");
     smooth.apply_destruction(destruction_from_explosion(Vec3Fix::ZERO, radius, 0.2));
     let v_smooth = solid_volume(&smooth, min, max, n);
     assert!(
@@ -1297,7 +1298,8 @@ fn sdf_destruction_projectile_bore_matches_capped_cylinder_closed_form() {
         ((inv_sqrt2, inv_sqrt2, 0.0), (0.0, 0.0, 1.0)),
         ((0.0, 0.0, -1.0), (1.0, 0.0, 0.0)),
     ] {
-        let mut dsdf = DestructibleSdf::new(Box::new(solid_clone(&solid)));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(solid_clone(&solid))).expect("the field has no walls");
         dsdf.apply_destruction(destruction_from_projectile(
             entry,
             v3(dir.0, dir.1, dir.2),

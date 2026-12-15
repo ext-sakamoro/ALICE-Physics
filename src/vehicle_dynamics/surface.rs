@@ -644,17 +644,25 @@ impl TriMeshRoad<'_> {
 }
 
 impl SdfRoad<'_> {
-    /// Field distance and unit normal at `p`; `None` for a non-finite distance.
-    fn sample(&self, p: Vec3Fix, dir: Vec3Fix) -> Option<(Fix128, Vec3Fix)> {
+    /// Field distance and unit normal at `p`, read in one call after
+    /// [`RoadSurface::refusal`]; `None` for a non-finite distance.
+    fn sample(
+        &self,
+        p: Vec3Fix,
+        dir: Vec3Fix,
+    ) -> Result<Option<(Fix128, Vec3Fix)>, WalledFieldRefusal> {
+        if let Some(refusal) = self.refusal() {
+            return Err(refusal);
+        }
         let (x, y, z) = p.to_f32();
         let (d, (nx, ny, nz)) = self.field.distance_and_normal(x, y, z);
         if !d.is_finite() || !nx.is_finite() || !ny.is_finite() || !nz.is_finite() {
-            return None;
+            return Ok(None);
         }
         let n = Vec3Fix::from_f32(nx, ny, nz)
             .try_normalize()
             .unwrap_or(-dir);
-        Some((Fix128::from_f32(d), n))
+        Ok(Some((Fix128::from_f32(d), n)))
     }
 }
 
@@ -674,42 +682,52 @@ impl RoadSurface for SdfRoad<'_> {
         if let Some(refusal) = self.refusal() {
             return Err(refusal);
         }
-        Ok(self.trace(origin, dir, max_dist))
+        self.trace(origin, dir, max_dist)
     }
 }
 
 impl SdfRoad<'_> {
-    /// The sphere trace of [`RoadSurface::probe`], for a field without walls.
-    fn trace(&self, origin: Vec3Fix, dir: Vec3Fix, max_dist: Fix128) -> Option<GroundHit> {
+    /// The sphere trace of [`RoadSurface::probe`], for a field without walls
+    /// (asked again at every sample).
+    fn trace(
+        &self,
+        origin: Vec3Fix,
+        dir: Vec3Fix,
+        max_dist: Fix128,
+    ) -> Result<Option<GroundHit>, WalledFieldRefusal> {
         if max_dist < Fix128::ZERO {
-            return None;
+            return Ok(None);
         }
-        let (d0, n0) = self.sample(origin, dir)?;
+        let Some((d0, n0)) = self.sample(origin, dir)? else {
+            return Ok(None);
+        };
         if d0 <= Fix128::ZERO {
-            return Some(GroundHit {
+            return Ok(Some(GroundHit {
                 distance: Fix128::ZERO,
                 point: origin - n0 * d0,
                 normal: n0,
-            });
+            }));
         }
         let tol = self.tolerance.max(Fix128::ZERO);
         let mut t = Fix128::ZERO;
         for _ in 0..self.max_steps {
             let p = origin + dir * t;
-            let (d, n) = self.sample(p, dir)?;
+            let Some((d, n)) = self.sample(p, dir)? else {
+                return Ok(None);
+            };
             if d <= tol {
-                return Some(GroundHit {
+                return Ok(Some(GroundHit {
                     distance: t,
                     point: p - n * d,
                     normal: n,
-                });
+                }));
             }
             t = t + d;
             if t > max_dist {
-                return None;
+                return Ok(None);
             }
         }
-        None
+        Ok(None)
     }
 }
 

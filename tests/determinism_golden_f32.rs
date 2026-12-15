@@ -243,7 +243,7 @@ fn golden_sdf_destruction() {
         destruction_from_impact, destruction_from_projectile, DestructibleSdf, DestructionShape,
         DestructionType,
     };
-    let mut d = DestructibleSdf::new(Box::new(unit_sphere()));
+    let mut d = DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     d.apply_destruction(DestructionShape {
         center: Vec3Fix::from_f32(0.5, 0.2, 0.1),
         rotation: QuatFix::IDENTITY,
@@ -435,7 +435,8 @@ fn golden_thin_wall() {
         Vec3Fix::from_f32(-1.2, -1.2, -1.2),
         Vec3Fix::from_f32(1.2, 1.2, 1.2),
         Fix128::from_ratio(3, 10),
-    );
+    )
+    .expect("the field has no walls");
     let report = analyze_thickness(&shell, &pts, &ThinWallConfig::default())
         .expect("the field has no walls");
     let mut s = Sink::default();
@@ -527,7 +528,8 @@ fn golden_sdf_collision_family() {
         Fix128::from_ratio(3, 10),
         &collider,
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     s.usize(manifold.len());
     if let Some(c) = manifold.deepest() {
         s.vec3(c.point_a);
@@ -687,7 +689,10 @@ fn golden_sdf_soft_family() {
     for (i, b) in batch.result_bytes_mut().iter_mut().enumerate() {
         *b = (i as u8).wrapping_mul(31);
     }
-    for c in batch.extract_contacts(0.2) {
+    for c in batch
+        .extract_contacts(0.2)
+        .expect("within the radius the batch was read for")
+    {
         s.usize(c.body_index);
         s.f32(c.penetration);
         s.f32x3(c.normal);

@@ -172,7 +172,7 @@ impl ThinWallReport {
 ///
 /// [`WalledFieldRefusal::Walled`] when the field has walls
 /// ([`SdfField::walled`]): the march steps by the distance as if the field
-/// were Lipschitz across them. Nothing is evaluated then.
+/// were Lipschitz across them. The field is read no further.
 #[cfg(feature = "std")]
 pub fn measure_thickness_at(
     sdf: &dyn SdfField,
@@ -183,24 +183,25 @@ pub fn measure_thickness_at(
     if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
         return Err(refusal);
     }
-    Ok(measure_checked(sdf, surface_point, outward_normal, config))
+    measure_checked(sdf, surface_point, outward_normal, config)
 }
 
-/// [`measure_thickness_at`] after its check.
+/// [`measure_thickness_at`] after its entry check; each distance asks the
+/// field for walls again right before it is read.
 #[cfg(feature = "std")]
 fn measure_checked(
     sdf: &dyn SdfField,
     surface_point: Vec3Fix,
     outward_normal: (f32, f32, f32),
     config: &ThinWallConfig,
-) -> Option<Fix128> {
+) -> Result<Option<Fix128>, WalledFieldRefusal> {
     // Inward normal = -outward
     let inward = (-outward_normal.0, -outward_normal.1, -outward_normal.2);
 
     // Verify normal is unit-ish; degenerate inputs cannot be marched.
     let n_len_sq = inward.0 * inward.0 + inward.1 * inward.1 + inward.2 * inward.2;
     if n_len_sq < 0.5 || n_len_sq > 1.5 {
-        return None;
+        return Ok(None);
     }
 
     // Convert to f32 for hot loop (SdfField is f32-native).
@@ -217,6 +218,9 @@ fn measure_checked(
     let mut iterations = 0;
     let mut approach = 0.0_f32;
     loop {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+            return Err(refusal);
+        }
         let d = sdf.distance(px, py, pz);
         if d <= config.start_offset_mm {
             break;
@@ -225,14 +229,14 @@ fn measure_checked(
         let step = crate::det_math::max(d, config.min_step_mm);
         approach += step;
         if iterations > config.max_iterations || approach > max_dist_f32 {
-            return None;
+            return Ok(None);
         }
         let prev = (px, py, pz);
         px += inward.0 * step;
         py += inward.1 * step;
         pz += inward.2 * step;
         if (px, py, pz) == prev {
-            return None;
+            return Ok(None);
         }
     }
 
@@ -255,14 +259,17 @@ fn measure_checked(
     // existing `None` contract ("ray did not hit an opposite surface") —
     // not a signature change, a correctness fix within it.
     if (px, py, pz) == (prev_px, prev_py, prev_pz) {
-        return None;
+        return Ok(None);
     }
 
     for _ in iterations..config.max_iterations {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+            return Err(refusal);
+        }
         let d = sdf.distance(px, py, pz);
         if d >= 0.0 {
             // Exited through the opposite surface.
-            return Some(Fix128::from_f32(distance));
+            return Ok(Some(Fix128::from_f32(distance)));
         }
         // Inside: |SDF| is exact distance to nearest surface, safe to advance.
         let step = crate::det_math::max(-d, config.min_step_mm);
@@ -274,14 +281,14 @@ fn measure_checked(
         // (not just the single start offset) can sit at a magnitude where
         // no achievable `step` moves the query point at all.
         if (px, py, pz) == (prev_px, prev_py, prev_pz) {
-            return None;
+            return Ok(None);
         }
         distance += step;
         if approach + distance > max_dist_f32 {
-            return None;
+            return Ok(None);
         }
     }
-    None
+    Ok(None)
 }
 
 // ============================================================================
@@ -298,7 +305,7 @@ fn measure_checked(
 ///
 /// [`WalledFieldRefusal::Walled`] when the field has walls
 /// ([`SdfField::walled`]): the march steps by the distance as if the field
-/// were Lipschitz across them. Nothing is evaluated then.
+/// were Lipschitz across them. The field is read no further.
 #[cfg(feature = "std")]
 pub fn analyze_thickness(
     sdf: &dyn SdfField,
@@ -315,8 +322,11 @@ pub fn analyze_thickness(
     };
 
     for &p in surface_points {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
+            return Err(refusal);
+        }
         let normal = sdf.normal(p.x.to_f32(), p.y.to_f32(), p.z.to_f32());
-        match measure_checked(sdf, p, normal, config) {
+        match measure_checked(sdf, p, normal, config)? {
             Some(thickness) => {
                 if thickness < report.min_thickness_seen {
                     report.min_thickness_seen = thickness;
@@ -369,7 +379,7 @@ pub fn analyze_thickness_grid(
     if let Some(refusal) = crate::sdf_collider::walled_refusal(sdf) {
         return Err(refusal);
     }
-    let surface_points = sample_surface_points(sdf, aabb_min, aabb_max, grid_step_mm);
+    let surface_points = sample_surface_points(sdf, aabb_min, aabb_max, grid_step_mm)?;
     analyze_thickness(sdf, &surface_points, config)
 }
 
@@ -382,20 +392,27 @@ pub fn analyze_thickness_grid(
 /// point lies inside `[aabb_min, aabb_max]` and the whole box is scanned.
 /// Exposed for tests and advanced callers.
 ///
-/// Reads only the sign of the field, so a field with walls
-/// ([`SdfField::walled`]) is accepted: its zero set keeps a clearance from
-/// every wall, and the field there is positive.
+/// A sample reads the sign of the field at a point, so a field with walls and
+/// a positive clearance ([`SdfField::walled`]) is accepted; where the sign
+/// changes between two samples, both distances are used to place the surface
+/// on the segment, so they are trusted over its length.
+///
+/// # Errors
+///
+/// [`WalledFieldRefusal`] when a sample's field has walls with no positive
+/// clearance, or when the segment a surface point is interpolated on is longer
+/// than the clearance. Each sample is checked right before it is read (a field
+/// answers through `&self` and may change its walls at any time).
 #[cfg(feature = "std")]
-#[must_use]
 pub fn sample_surface_points(
     sdf: &dyn SdfField,
     aabb_min: Vec3Fix,
     aabb_max: Vec3Fix,
     grid_step_mm: Fix128,
-) -> Vec<Vec3Fix> {
+) -> Result<Vec<Vec3Fix>, WalledFieldRefusal> {
     let step = grid_step_mm.to_f32();
     if step <= 0.0 {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
     let xmin = aabb_min.x.to_f32();
@@ -448,7 +465,10 @@ pub fn sample_surface_points(
         axis_steps(zmin, zmax, step),
     ];
     let coord = |axis: usize, i: u32| axis_coord(lo[axis], hi[axis], step, i);
-    let at = |p: [f32; 3]| sdf.distance(p[0], p[1], p[2]);
+    let at = |p: [f32; 3]| {
+        let _sample_read = crate::sdf_collider::checked_reach(sdf, 1.0, 0.0)?;
+        Ok::<f32, WalledFieldRefusal>(sdf.distance(p[0], p[1], p[2]))
+    };
 
     let mut out = Vec::new();
     // lines along `axis`, the two other axes `u` (outer) and `v` (inner) in
@@ -460,15 +480,17 @@ pub fn sample_surface_points(
                 p[u] = coord(u, ui);
                 p[v] = coord(v, vi);
                 p[axis] = coord(axis, 0);
-                let mut prev_d = at(p);
+                let mut prev_d = at(p)?;
                 for ai in 1..=steps[axis] {
                     let mut q = p;
                     q[axis] = coord(axis, ai);
-                    let d = at(q);
+                    let d = at(q)?;
                     if (prev_d < 0.0 && d >= 0.0) || (prev_d >= 0.0 && d < 0.0) {
                         // Sign change: linear interp on the segment [p, q].
                         let denom = d - prev_d;
                         if denom.abs() > f32::EPSILON {
+                            let _segment_reach =
+                                crate::sdf_collider::checked_reach(sdf, 1.0, q[axis] - p[axis])?;
                             let t = -prev_d / denom; // in [0, 1]
                             let mut c = p;
                             c[axis] = p[axis] + t * (q[axis] - p[axis]);
@@ -486,7 +508,7 @@ pub fn sample_surface_points(
         }
     }
 
-    out
+    Ok(out)
 }
 
 // ============================================================================
@@ -721,7 +743,8 @@ mod tests {
                 Fix128::from_int(7),
             ),
             Fix128::from_int(1),
-        );
+        )
+        .expect("the field has no walls");
         // Should find many surface crossings; each point should lie on |p|≈5
         assert!(!pts.is_empty());
         for p in &pts {
@@ -909,9 +932,17 @@ mod tests {
         let s = sphere_sdf(1.0);
         let lo = at(-2.0, -2.0, -2.0);
         let hi = at(2.0, 2.0, 2.0);
-        assert!(sample_surface_points(&s, lo, hi, Fix128::ZERO).is_empty());
-        assert!(sample_surface_points(&s, lo, hi, Fix128::from_int(-1)).is_empty());
-        assert!(sample_surface_points(&s, hi, lo, Fix128::from_ratio(1, 2)).is_empty());
-        assert!(!sample_surface_points(&s, lo, hi, Fix128::from_ratio(1, 2)).is_empty());
+        assert!(sample_surface_points(&s, lo, hi, Fix128::ZERO)
+            .expect("the field has no walls")
+            .is_empty());
+        assert!(sample_surface_points(&s, lo, hi, Fix128::from_int(-1))
+            .expect("the field has no walls")
+            .is_empty());
+        assert!(sample_surface_points(&s, hi, lo, Fix128::from_ratio(1, 2))
+            .expect("the field has no walls")
+            .is_empty());
+        assert!(!sample_surface_points(&s, lo, hi, Fix128::from_ratio(1, 2))
+            .expect("the field has no walls")
+            .is_empty());
     }
 }

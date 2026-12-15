@@ -2823,6 +2823,28 @@ fn sweep_triangle(
 // Geometry pieces
 // ============================================================================
 
+/// An SDF collider as a piece of one query. Each read asks the field for walls
+/// first (a field answers through `&self` and may change its walls while the
+/// query runs); the first refusal is kept, and the query returns it
+/// ([`for_each_target`]).
+#[cfg(feature = "std")]
+struct SdfPiece<'a> {
+    sdf: &'a crate::sdf_collider::SdfCollider,
+    refused: core::cell::Cell<Option<crate::sdf_collider::WalledFieldRefusal>>,
+}
+
+#[cfg(feature = "std")]
+impl SdfPiece<'_> {
+    /// Whether the field may be read now: no walls, and none seen before
+    fn readable(&self) -> bool {
+        if self.refused.get().is_none() {
+            self.refused
+                .set(crate::sdf_collider::walled_refusal(&*self.sdf.field));
+        }
+        self.refused.get().is_none()
+    }
+}
+
 /// One piece of geometry a query tests, placed in the world.
 enum Piece<'a> {
     Sphere {
@@ -2841,7 +2863,7 @@ enum Piece<'a> {
     Height(&'a HeightField),
     Mesh(&'a TriMesh),
     #[cfg(feature = "std")]
-    Sdf(&'a crate::sdf_collider::SdfCollider),
+    Sdf(SdfPiece<'a>),
 }
 
 /// The pieces of a body (see [`crate::shape_raycast`] for which geometry).
@@ -3554,7 +3576,12 @@ fn torus_meets_aabb(posed: &PosedShape, major: Fix128, minor: Fix128, aabb: &AAB
 }
 
 #[cfg(feature = "std")]
-fn point_sdf(sdf: &crate::sdf_collider::SdfCollider, p: Vec3Fix) -> Dist {
+fn point_sdf(piece: &SdfPiece<'_>, p: Vec3Fix) -> Dist {
+    if !piece.readable() {
+        // ends every search at once; the query returns the refusal instead
+        return Dist::Inside;
+    }
+    let sdf = piece.sdf;
     let (lx, ly, lz) = sdf.world_to_local(p);
     let (d, (nx, ny, nz)) = sdf.field.distance_and_normal(lx, ly, lz);
     let d = d * sdf.scale_f32;
@@ -3575,7 +3602,7 @@ fn point_sdf(sdf: &crate::sdf_collider::SdfCollider, p: Vec3Fix) -> Dist {
 /// accepting a centre inside; a leaf (depth `SDF_BOX_DEPTH`) within its
 /// half-diagonal is counted as meeting.
 #[cfg(feature = "std")]
-fn sdf_meets_aabb(sdf: &crate::sdf_collider::SdfCollider, aabb: &AABB) -> bool {
+fn sdf_meets_aabb(sdf: &SdfPiece<'_>, aabb: &AABB) -> bool {
     let mut stack = vec![(aabb.min, aabb.max, 0u32)];
     while let Some((lo, hi, depth)) = stack.pop() {
         let c = half_vec(lo + hi);
@@ -3657,13 +3684,14 @@ fn box_is_valid(aabb: &AABB) -> bool {
 // ============================================================================
 
 /// The colliders a query sees whose box meets `query`: each target with its body
-/// and its pieces, in target order.
+/// and its pieces, in target order. `Err` for an SDF collider that gained walls
+/// while its piece was read ([`SdfPiece`]); what `visit` made of it is void.
 fn for_each_target<'w>(
     world: &'w PhysicsWorld,
     filter: &RayFilter,
     query: &AABB,
     mut visit: impl FnMut(RayTarget, Option<usize>, &[Piece<'w>]),
-) {
+) -> Result<(), WalledQueryRefusal> {
     let (bvh, _) = world.query_body_bvh(filter);
     let mut bodies: Vec<u32> = bvh.query(query);
     bodies.sort_unstable();
@@ -3694,10 +3722,22 @@ fn for_each_target<'w>(
             if body.is_some_and(|b| !filter.sees_body(world, b)) {
                 continue;
             }
-            let piece = Piece::Sdf(sdf);
+            let piece = Piece::Sdf(SdfPiece {
+                sdf,
+                refused: core::cell::Cell::new(None),
+            });
             visit(RayTarget::Sdf(k), body, core::slice::from_ref(&piece));
+            if let Piece::Sdf(read) = &piece {
+                if let Some(refusal) = read.refused.get() {
+                    return Err(WalledQueryRefusal {
+                        collider: k,
+                        refusal,
+                    });
+                }
+            }
         }
     }
+    Ok(())
 }
 
 /// Why a shape query refused a world: the SDF collider with walls it found
@@ -3777,7 +3817,7 @@ impl PhysicsWorld {
                     body: h.body,
                 }));
         }
-        Ok(self.cast_core(center, center, radius, direction, max_t, filter))
+        self.cast_core(center, center, radius, direction, max_t, filter)
     }
 
     /// [`Self::cast_sphere_checked`] over bodies and static colliders only: no
@@ -3808,7 +3848,9 @@ impl PhysicsWorld {
                     body: h.body,
                 });
         }
+        // no SDF collider is read (`with_sdf(false)`), so nothing refuses
         self.cast_core(center, center, radius, direction, max_t, &filter)
+            .unwrap_or(None)
     }
 
     /// Refuses a world holding an SDF collider with walls when the query reads
@@ -3877,7 +3919,7 @@ impl PhysicsWorld {
         if radius.is_negative() {
             return Ok(None);
         }
-        Ok(self.cast_core(a, b, radius, tame_direction(direction), max_t, filter))
+        self.cast_core(a, b, radius, tame_direction(direction), max_t, filter)
     }
 
     /// Every collider a sphere of `radius` about `center` overlaps, sorted by
@@ -3899,7 +3941,7 @@ impl PhysicsWorld {
             return Ok(Vec::new());
         }
         self.refuse_walled_sdfs(filter)?;
-        Ok(self.overlap_sphere_checked(center, radius, filter))
+        self.overlap_sphere_checked(center, radius, filter)
     }
 
     /// [`PhysicsWorld::overlap_sphere`] after its checks (a non-negative
@@ -3909,7 +3951,7 @@ impl PhysicsWorld {
         center: Vec3Fix,
         radius: Fix128,
         filter: &RayFilter,
-    ) -> Vec<RayTarget> {
+    ) -> Result<Vec<RayTarget>, WalledQueryRefusal> {
         let mut out = Vec::new();
         let query = core_box(center, center, radius);
         let cap = radius + radius + Fix128::ONE;
@@ -3920,9 +3962,9 @@ impl PhysicsWorld {
             {
                 out.push(target);
             }
-        });
+        })?;
         out.sort_unstable();
-        out
+        Ok(out)
     }
 
     /// Every collider `aabb` overlaps, sorted by target (see
@@ -3948,7 +3990,7 @@ impl PhysicsWorld {
             if pieces.iter().any(|p| p.meets_aabb(aabb)) {
                 out.push(target);
             }
-        });
+        })?;
         out.sort_unstable();
         Ok(out)
     }
@@ -3964,7 +4006,7 @@ impl PhysicsWorld {
         b: Vec3Fix,
         r: Fix128,
         filter: &RayFilter,
-    ) -> Option<Vec<Penetration>> {
+    ) -> Result<Option<Vec<Penetration>>, WalledQueryRefusal> {
         let query = core_box(a, b, r);
         let cap = r + r + Fix128::ONE;
         let mut out = Vec::new();
@@ -3983,12 +4025,12 @@ impl PhysicsWorld {
                     _ => {}
                 }
             }
-        });
+        })?;
         if core_inside {
-            return None;
+            return Ok(None);
         }
         out.sort_by_key(|x| x.target);
-        Some(out)
+        Ok(Some(out))
     }
 
     /// The nearest hit of the core `a`–`b` grown by `r > 0` (or `r = 0` with
@@ -4005,11 +4047,13 @@ impl PhysicsWorld {
         direction: Vec3Fix,
         max_t: Fix128,
         filter: &RayFilter,
-    ) -> Option<WorldShapeHit> {
+    ) -> Result<Option<WorldShapeHit>, WalledQueryRefusal> {
         if max_t <= Fix128::ZERO {
-            return None;
+            return Ok(None);
         }
-        let d = direction.try_normalize()?;
+        let Some(d) = direction.try_normalize() else {
+            return Ok(None);
+        };
         let settings = Settings {
             #[cfg(feature = "std")]
             sdf: filter.sdf,
@@ -4063,8 +4107,8 @@ impl PhysicsWorld {
                     best = Some(hit);
                 }
             }
-        });
-        best
+        })?;
+        Ok(best)
     }
 }
 
@@ -5242,6 +5286,7 @@ mod tests {
         // 0.3 − 0.2 = 0.1 along +Y.
         let pens = w
             .capsule_penetrations(v3(0.0, 0.2, 0.0), v3(0.0, 1.4, 0.0), fx(0.3), &all())
+            .expect("no SDF collider has walls")
             .expect("the segment is outside");
         assert_eq!(pens.len(), 1);
         assert_eq!(pens[0].target, RayTarget::StaticCollider(p));
@@ -5250,11 +5295,13 @@ mod tests {
         // oracle: 0.4 above: no overlap.
         assert!(w
             .capsule_penetrations(v3(0.0, 0.4, 0.0), v3(0.0, 1.4, 0.0), fx(0.3), &all())
+            .expect("no SDF collider has walls")
             .expect("outside")
             .is_empty());
         // oracle: a segment crossing the plane has no push-out direction.
         assert!(w
             .capsule_penetrations(v3(0.0, -0.2, 0.0), v3(0.0, 1.4, 0.0), fx(0.3), &all())
+            .expect("no SDF collider has walls")
             .is_none());
     }
 

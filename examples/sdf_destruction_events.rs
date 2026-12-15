@@ -50,7 +50,7 @@ fn main() {
     //    the three raw shape constructors — each call increments both
     //    destruction_count() and total_destruction_count() by exactly 1.
     // ------------------------------------------------------------------
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     println!(
         "[sdf_destruction] start: count={} total={}",
         dsdf.destruction_count(),
@@ -155,9 +155,9 @@ fn main() {
     // 2. with_smoothing: a smoothed crater reads back differently from a
     //    sharp one of identical center/radius (observable builder effect).
     // ------------------------------------------------------------------
-    let mut sharp = DestructibleSdf::new(Box::new(ground()));
+    let mut sharp = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     sharp.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0));
-    let mut smooth = DestructibleSdf::new(Box::new(ground()));
+    let mut smooth = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     smooth.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0).with_smoothing(3.0));
     let (d_sharp, d_smooth) = (
         sharp.distance(0.0, 0.0, 0.0),
@@ -186,7 +186,7 @@ fn main() {
     assert_eq!(dsdf.destruction_count(), 6);
     assert_eq!(dsdf.total_destruction_count(), 6);
 
-    let mut empty = DestructibleSdf::new(Box::new(ground()));
+    let mut empty = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     let before = empty.distance(0.0, 0.0, 0.0);
     empty.optimize();
     let after = empty.distance(0.0, 0.0, 0.0);
@@ -214,7 +214,8 @@ fn main() {
     assert!((dsdf.distance(5.0, 0.0, 0.0) - 1.0).abs() < 1e-6);
 
     // (b) A crater that removes 100% of a bounded shape.
-    let mut bounded = DestructibleSdf::new(Box::new(unit_sphere()));
+    let mut bounded =
+        DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     let inside_before = bounded.distance(0.0, 0.0, 0.0);
     bounded.apply_destruction(destruction_from_explosion(Vec3Fix::ZERO, 100.0, 0.0));
     let inside_after = bounded.distance(0.0, 0.0, 0.0);
@@ -231,7 +232,7 @@ fn main() {
     //     formula still applies: a zero-radius sphere only carves where the
     //     base value was already negative (`0 > dist`), so a ground point
     //     (dist == 0) is left untouched.
-    let mut zero = DestructibleSdf::new(Box::new(ground()));
+    let mut zero = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     zero.apply_destruction(DestructionShape::sphere(
         Vec3Fix::from_f32(50.0, 0.0, 0.0),
         0.0,

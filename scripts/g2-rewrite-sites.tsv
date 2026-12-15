@@ -334,6 +334,6 @@ src/shape_raycast.rs	ray_extent	expr	r > m	fixed-point	operands are Fix128, so t
 src/mpm2d/implicit.rs	hessian_times_exact	assign	e . abs () > big	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/mpm2d/implicit.rs	power_of_two_scale	assign	a . abs () > m	fixed-point	operands are Fix128, so the comparison is exact and has no signed zero or NaN
 src/fluid.rs	fit_grid	assign	dim > self . grid_dim	integer	operands are usize (integer, no signed zero or NaN)
-src/gpu_sdf.rs	execute_batch_cpu	expr	query . radius > 0.0	equivalent	f32 `r > 0 ? r : 0` (the reach of a check) is maximumNumber(r, +0) for every r: -0, +0 and NaN all give the +0 literal
+src/gpu_sdf.rs	execute_batch_cpu	expr	sum > 0.0	equivalent	f32 `s > 0 ? s : 0` (the reach of a check) is maximumNumber(s, +0) for every s: -0, +0 and NaN all give the +0 literal
 src/sdf_sph.rs	checked_boundary	expr	self . config . repel_range > 0.0	equivalent	f32 `r > 0 ? r : 0` (the reach of a check) is maximumNumber(r, +0) for every r: -0, +0 and NaN all give the +0 literal
 src/sdf_wind_field.rs	sample	expr	self . decay_scale_m > 0.0	equivalent	f32 `s > 0 ? s : 0` (the reach of a check) is maximumNumber(s, +0) for every s: -0, +0 and NaN all give the +0 literal

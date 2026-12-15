@@ -657,6 +657,11 @@ impl Mpm2d {
                 }
                 let (px, py) = (x[0].to_f32(), x[1].to_f32());
                 let n = sdf.query_normal(px, py, 0.0);
+                // the distance is a read of its own: checked again
+                refused.set(token.read(sdf, 1.0, 0.0).err());
+                if refused.get().is_some() {
+                    return (Fix128::ONE, [Fix128::ZERO; 2]);
+                }
                 (
                     Fix128::from_f32(sdf.query_distance(px, py, 0.0)),
                     [Fix128::from_f32(n.0), Fix128::from_f32(n.1)],

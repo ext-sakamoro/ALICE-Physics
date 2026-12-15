@@ -243,14 +243,21 @@ impl Sweep<'_> {
 
     /// The capsule at `position` pushed out of the colliders it starts overlapping
     /// (module doc § Starting overlap): `None` when it cannot be freed.
-    fn depenetrate(self, position: Vec3Fix, max_push: Fix128) -> Option<Vec3Fix> {
+    fn depenetrate(
+        self,
+        position: Vec3Fix,
+        max_push: Fix128,
+    ) -> Result<Option<Vec3Fix>, crate::world_shape_query::WalledQueryRefusal> {
         let off = Vec3Fix::new(Fix128::ZERO, self.half, Fix128::ZERO);
         let mut p = position;
         let mut pushed = Fix128::ZERO;
         for _ in 0..=self.max_slides {
-            let overlaps =
+            let Some(overlaps) =
                 self.world
-                    .capsule_penetrations(p - off, p + off, self.radius, self.filter)?;
+                    .capsule_penetrations(p - off, p + off, self.radius, self.filter)?
+            else {
+                return Ok(None);
+            };
             // Deepest first, ties by target (the list is sorted by target and only
             // a strictly deeper one replaces the first).
             let Some(deepest) =
@@ -261,16 +268,16 @@ impl Sweep<'_> {
                         _ => Some(o),
                     })
             else {
-                return Some(p);
+                return Ok(Some(p));
             };
             let step = deepest.depth + self.skin;
             pushed = pushed + step;
             if pushed > max_push {
-                return None;
+                return Ok(None);
             }
             p = p + deepest.normal * step;
         }
-        None
+        Ok(None)
     }
 
     /// The walkable ground under a capsule at `position` (module doc § Ground).
@@ -362,7 +369,7 @@ impl PhysicsWorld {
         // A capsule that cannot be freed keeps its position, and the sweep from
         // inside then blocks the move (module doc § Starting overlap).
         let start = sweep
-            .depenetrate(ctrl.position, config.radius + config.height)
+            .depenetrate(ctrl.position, config.radius + config.height)?
             .unwrap_or(ctrl.position);
         let total = displacement + ctrl.platform_velocity;
         // every cast is read before the controller is written: a refused

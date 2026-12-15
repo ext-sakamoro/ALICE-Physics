@@ -1495,6 +1495,11 @@ impl Cloth {
     /// the thickness as the reach, or
     /// [`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
     /// before anything is written.
+    /// Each read (the distance, then the normal of a particle in contact)
+    /// checks its collider again, since a field answers through `&self` and may
+    /// change its walls at any time: a collider refused at a read is read no
+    /// further for the rest of the step, the step finishes, and the first such
+    /// refusal is returned.
     #[cfg(feature = "std")]
     #[inline(always)]
     pub fn step_with_sdf(
@@ -1511,17 +1516,18 @@ impl Cloth {
         self.place_grabs();
         self.sleeping = None;
         let frame_start = self.snapshot_for_self_contact();
+        let mut reads = crate::sdf_collider::StepReads::new(sdf_colliders.len());
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         for _ in 0..self.config.substeps {
             self.substep(substep_dt, &mut []);
-            self.resolve_sdf_collisions(sdf_colliders);
+            self.resolve_sdf_collisions(sdf_colliders, &mut reads);
         }
         if let Some(start) = frame_start {
             self.resolve_self_contact_over_frame(&start, dt);
         }
         self.apply_frame_damping(dt);
         self.record_grabs(dt);
-        Ok(())
+        reads.finish()
     }
 
     /// Frame-start positions, kept only when self-contact is enabled.
@@ -3618,7 +3624,11 @@ impl Cloth {
     /// Resolve SDF collisions for all particles
     #[cfg(feature = "std")]
     #[inline(always)]
-    fn resolve_sdf_collisions(&mut self, sdf_colliders: &[SdfCollider]) {
+    fn resolve_sdf_collisions(
+        &mut self,
+        sdf_colliders: &[SdfCollider],
+        reads: &mut crate::sdf_collider::StepReads,
+    ) {
         let thickness = self.config.thickness.to_f32();
 
         for i in 0..self.particle_count() {
@@ -3626,11 +3636,17 @@ impl Cloth {
                 continue;
             }
 
-            for sdf in sdf_colliders {
+            for (k, sdf) in sdf_colliders.iter().enumerate() {
+                if !reads.readable(sdf, k, thickness) {
+                    continue;
+                }
                 let (lx, ly, lz) = sdf.world_to_local(self.positions[i]);
                 let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
 
                 if dist < thickness {
+                    if !reads.readable(sdf, k, thickness) {
+                        continue;
+                    }
                     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
                     let normal = sdf.local_normal_to_world(nx, ny, nz);
                     let push = Fix128::from_f32(thickness - dist);

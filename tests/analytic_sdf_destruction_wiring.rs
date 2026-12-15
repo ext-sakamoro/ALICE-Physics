@@ -59,7 +59,7 @@ const EPS: f32 = 1e-6;
 
 #[test]
 fn apply_destruction_increments_count_and_total_by_exactly_one_per_call() {
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     assert_eq!(dsdf.destruction_count(), 0);
     assert_eq!(dsdf.total_destruction_count(), 0);
 
@@ -100,7 +100,7 @@ fn apply_destruction_increments_count_and_total_by_exactly_one_per_call() {
 
 #[test]
 fn sphere_cube_cylinder_craters_all_read_back_as_their_radius_at_center() {
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     dsdf.apply_destruction(DestructionShape::sphere(
         Vec3Fix::from_f32(0.0, 0.0, 0.0),
         1.0,
@@ -134,10 +134,10 @@ fn sphere_cube_cylinder_craters_all_read_back_as_their_radius_at_center() {
 
 #[test]
 fn with_smoothing_matches_the_hand_derived_smooth_max_and_differs_from_sharp() {
-    let mut sharp = DestructibleSdf::new(Box::new(ground()));
+    let mut sharp = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     sharp.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0));
 
-    let mut smooth = DestructibleSdf::new(Box::new(ground()));
+    let mut smooth = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     smooth.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0).with_smoothing(3.0));
 
     let d_sharp = sharp.distance(0.0, 0.0, 0.0);
@@ -272,7 +272,7 @@ fn destruction_from_projectile_closed_form_center_and_rotation() {
 
 #[test]
 fn optimize_is_a_no_op_below_the_cap_and_on_an_undamaged_volume() {
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     for i in 0..6 {
         dsdf.apply_destruction(DestructionShape::sphere(
             Vec3Fix::from_f32(i as f32 * 10.0, 0.0, 0.0),
@@ -286,7 +286,7 @@ fn optimize_is_a_no_op_below_the_cap_and_on_an_undamaged_volume() {
         assert!((dsdf.distance(i as f32 * 10.0, 0.0, 0.0) - 1.0).abs() < EPS);
     }
 
-    let mut empty = DestructibleSdf::new(Box::new(ground()));
+    let mut empty = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     let before = empty.distance(1.0, 2.0, 3.0);
     empty.optimize();
     assert_eq!(empty.destruction_count(), 0);
@@ -303,7 +303,7 @@ fn optimize_is_a_no_op_in_the_mid_range_strictly_below_the_cap() {
     // other existing scene) drains by the same amount either way as long as
     // the drain count itself isn't touched. 20 sits strictly between the
     // two thresholds.
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     for i in 0..20 {
         dsdf.apply_destruction(DestructionShape::sphere(
             Vec3Fix::from_f32(i as f32 * 10.0, 0.0, 0.0),
@@ -328,7 +328,7 @@ fn optimize_above_the_cap_drops_exactly_the_oldest_overflow_and_is_idempotent() 
     // named `destruction_from_explosion` constructor rather than the raw
     // `DestructionShape::sphere` constructor, to pin the same invariant
     // through a different production entry point.
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     let center_x = |i: usize| (i * 3) as f32;
     for i in 0..40 {
         dsdf.apply_destruction(destruction_from_explosion(
@@ -369,7 +369,7 @@ fn optimize_above_the_cap_drops_exactly_the_oldest_overflow_and_is_idempotent() 
 
 #[test]
 fn reset_clears_destruction_count_but_not_the_lifetime_total() {
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     dsdf.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0));
     dsdf.apply_destruction(DestructionShape::sphere(
         Vec3Fix::from_f32(10.0, 0.0, 0.0),
@@ -404,7 +404,7 @@ fn degenerate_event_far_from_any_query_point_is_still_recorded() {
     // `apply_destruction` never inspects the shape's geometry; it always
     // pushes + counts, documented behavior for an event that (at the scale
     // we query) never touches the surface.
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     dsdf.apply_destruction(destruction_from_explosion(
         Vec3Fix::from_f32(1.0e6, 0.0, 0.0),
         0.5,
@@ -420,7 +420,7 @@ fn degenerate_event_far_from_any_query_point_is_still_recorded() {
 
 #[test]
 fn degenerate_crater_larger_than_the_shape_removes_100_percent_of_it() {
-    let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+    let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     assert!(
         dsdf.distance(0.0, 0.0, 0.0) < 0.0,
         "origin starts inside the unit sphere"
@@ -444,14 +444,14 @@ fn degenerate_zero_size_shapes_do_not_panic() {
     // Documented behavior: a zero-radius sphere only carves where the base
     // value was already negative (`0 > dist`); the ground (dist == 0 at
     // y == 0) is exactly the boundary, `0 > 0` is false, so it is untouched.
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     dsdf.apply_destruction(zero_sphere.unwrap());
     assert!((dsdf.distance(0.0, 0.0, 0.0) - 0.0).abs() < EPS);
 }
 
 #[test]
 fn degenerate_extreme_coordinates_do_not_panic_and_stay_finite() {
-    let mut dsdf = DestructibleSdf::new(Box::new(ground()));
+    let mut dsdf = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     dsdf.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 1.0));
 
     let result = panic::catch_unwind(AssertUnwindSafe(|| dsdf.distance(1.0e30, 1.0e30, 1.0e30)));

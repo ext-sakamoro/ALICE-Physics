@@ -382,7 +382,8 @@ fn surface_exactly_on_a_node_yields_one_crossing_each() {
         |x, _y, _z| x.abs() - 1.0,
         |x, _y, _z| (x.signum(), 0.0, 0.0),
     );
-    let pts = sample_surface_points(&s, v(-2.0, 0.0, 0.0), v(2.0, 0.0, 0.0), Fix128::ONE);
+    let pts = sample_surface_points(&s, v(-2.0, 0.0, 0.0), v(2.0, 0.0, 0.0), Fix128::ONE)
+        .expect("the field has no walls");
     let xs: Vec<f64> = pts.iter().map(|p| p.x.to_f64()).collect();
     assert_eq!(xs, vec![-1.0, 1.0]);
 }
@@ -398,7 +399,8 @@ fn surface_exactly_on_a_node_yields_one_crossing_each() {
 #[test]
 fn sphere_unit_grid_crossing_count_and_accuracy() {
     let s = sphere(5.0);
-    let pts = sample_surface_points(&s, v(-7.0, -7.0, -7.0), v(7.0, 7.0, 7.0), Fix128::ONE);
+    let pts = sample_surface_points(&s, v(-7.0, -7.0, -7.0), v(7.0, 7.0, 7.0), Fix128::ONE)
+        .expect("the field has no walls");
     assert_eq!(pts.len(), 3 * 2 * 69);
     // X lines first, then Y, then Z: block k holds the crossings of the axis-k
     // lines, whose two other coordinates are grid values
@@ -474,7 +476,7 @@ fn grid_pipeline_detects_thin_plate_parallel_to_scan_axis() {
 fn sampled_points_stay_inside_the_aabb() {
     let s = sphere(5.0);
     let (lo, hi) = (v(-6.0, 0.0, 0.0), v(4.5, 0.5, 0.0));
-    let pts = sample_surface_points(&s, lo, hi, Fix128::ONE);
+    let pts = sample_surface_points(&s, lo, hi, Fix128::ONE).expect("the field has no walls");
     assert!(!pts.is_empty());
     for p in &pts {
         assert!(
@@ -495,7 +497,7 @@ fn sampled_points_stay_inside_the_aabb() {
 fn a_surface_between_the_last_grid_point_and_max_is_found() {
     let s = sphere(4.2);
     let (lo, hi) = (v(-6.0, 0.0, 0.0), v(4.5, 0.0, 0.0));
-    let pts = sample_surface_points(&s, lo, hi, Fix128::ONE);
+    let pts = sample_surface_points(&s, lo, hi, Fix128::ONE).expect("the field has no walls");
     let xs: Vec<f64> = pts.iter().map(|p| p.x.to_f64()).collect();
     assert_eq!(xs.len(), 2, "{xs:?}");
     assert!(

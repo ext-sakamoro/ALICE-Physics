@@ -148,13 +148,6 @@ pub(crate) fn sdf_distance(sdf: &SdfCollider, p: Vec3Fix) -> Fix128 {
     Fix128::from_f32(sdf.field.distance(lx, ly, lz) * sdf.scale_f32)
 }
 
-/// Unit outward normal of the solid at a world point
-pub(crate) fn sdf_normal(sdf: &SdfCollider, p: Vec3Fix) -> Vec3Fix {
-    let (lx, ly, lz) = sdf.world_to_local(p);
-    let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
-    sdf.local_normal_to_world(nx, ny, nz)
-}
-
 impl BoundaryMap {
     /// Build the map of one solid over the box `[lo, hi]` (world space) with grid `step`.
     /// The box should cover every point a fluid particle can reach within `kernel_radius`
@@ -172,8 +165,9 @@ impl BoundaryMap {
     ///
     /// [`WalledFieldRefusal::Walled`] when the field has walls
     /// ([`crate::sdf_collider::SdfField::walled`]): it is not 1-Lipschitz
-    /// across them, so skipping nodes by the distance would be wrong. Nothing
-    /// is evaluated then.
+    /// across them, so skipping nodes by the distance would be wrong. Asked at
+    /// the start and again right before each node's distance is read (a field answers
+    /// through `&self` and may change its walls at any time).
     pub fn from_sdf(
         sdf: &SdfCollider,
         lo: Vec3Fix,
@@ -216,6 +210,9 @@ impl BoundaryMap {
             for b in 0..pd[1] {
                 for c in 0..pd[2] {
                     let p = Vec3Fix::new(node(a, lo.x), node(b, lo.y), node(c, lo.z));
+                    if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {
+                        return Err(refusal);
+                    }
                     let d = sdf_distance(sdf, p);
                     dist[(a * pd[1] + b) * pd[2] + c] = d;
                     let v = Fix128::ONE.half() - d * inv_step;
@@ -482,10 +479,12 @@ impl FluidBody {
     /// [`Self::normal_world`] for a caller that has just checked the solid's
     /// field itself (the fluid step reads it through the solid's token)
     pub(crate) fn normal_world_read(&self, p: Vec3Fix) -> Vec3Fix {
-        match &self.frame {
-            None => sdf_normal(&self.sdf, p),
-            Some(f) => f.to_world(sdf_normal(&self.sdf, f.to_body(p))),
-        }
+        let sdf = &self.sdf;
+        let at = self.frame.as_ref().map_or(p, |f| f.to_body(p));
+        let (lx, ly, lz) = sdf.world_to_local(at);
+        let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
+        let n = sdf.local_normal_to_world(nx, ny, nz);
+        self.frame.as_ref().map_or(n, |f| f.to_world(n))
     }
 
     /// The solid's SDF

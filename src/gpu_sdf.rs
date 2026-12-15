@@ -95,6 +95,18 @@ pub struct GpuSdfBatch {
     pub body_indices: Vec<usize>,
     /// Dispatch config
     pub config: GpuDispatchConfig,
+    /// The collision radius the results were read for by [`execute_batch_cpu`]
+    checked_radius: Option<f32>,
+}
+
+/// [`GpuSdfBatch::extract_contacts`] was asked for a larger collision radius
+/// than the one the results were read for: the field was not checked that far.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CollisionRadiusRefusal {
+    /// The collision radius asked for
+    pub asked: f32,
+    /// The collision radius given to [`execute_batch_cpu`]
+    pub checked: f32,
 }
 
 impl GpuSdfBatch {
@@ -106,6 +118,7 @@ impl GpuSdfBatch {
             results: Vec::new(),
             body_indices: Vec::new(),
             config,
+            checked_radius: None,
         }
     }
 
@@ -146,6 +159,7 @@ impl GpuSdfBatch {
         self.queries.clear();
         self.results.clear();
         self.body_indices.clear();
+        self.checked_radius = None;
     }
 
     /// Get raw query buffer as bytes (for GPU upload)
@@ -181,8 +195,24 @@ impl GpuSdfBatch {
     /// A query is a sphere of its own `radius` (0 for a point) grown by the
     /// common `collision_radius`: it penetrates by
     /// `collision_radius + radius − distance` when that is positive.
-    #[must_use]
-    pub fn extract_contacts(&self, collision_radius: f32) -> Vec<GpuSdfContact> {
+    ///
+    /// # Errors
+    ///
+    /// [`CollisionRadiusRefusal`] when `collision_radius` is larger than the one
+    /// [`execute_batch_cpu`] read the results for (results written by a device
+    /// carry none and are taken as given).
+    pub fn extract_contacts(
+        &self,
+        collision_radius: f32,
+    ) -> Result<Vec<GpuSdfContact>, CollisionRadiusRefusal> {
+        if let Some(checked) = self.checked_radius {
+            if collision_radius > checked {
+                return Err(CollisionRadiusRefusal {
+                    asked: collision_radius,
+                    checked,
+                });
+            }
+        }
         let mut contacts = Vec::new();
 
         for (i, result) in self.results.iter().enumerate() {
@@ -198,7 +228,7 @@ impl GpuSdfBatch {
             }
         }
 
-        contacts
+        Ok(contacts)
     }
 }
 
@@ -340,8 +370,10 @@ pub struct GpuSdfContact {
 /// # Errors
 ///
 /// [`crate::sdf_collider::WalledFieldRefusal`] when a read of `sdf` is not
-/// trusted within the query's radius (its reach: a contact is a distance under
-/// the radius; a radius that is not positive reads a point). The distance and
+/// trusted within the query's radius plus `collision_radius` (its reach: a
+/// contact is a distance under that sum; a sum that is not positive reads a
+/// point). The batch keeps `collision_radius` for
+/// [`GpuSdfBatch::extract_contacts`]. The distance and
 /// the normal of each query are checked right before they are read (a field
 /// answers through `&self` and may change its walls at any time). Every result
 /// is computed before any is written, so a refused batch keeps its results as
@@ -350,14 +382,12 @@ pub struct GpuSdfContact {
 pub fn execute_batch_cpu(
     batch: &mut GpuSdfBatch,
     sdf: &dyn crate::sdf_collider::SdfField,
+    collision_radius: f32,
 ) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
     let mut results = Vec::with_capacity(batch.queries.len());
     for query in &batch.queries {
-        let reach = if query.radius > 0.0 {
-            query.radius
-        } else {
-            0.0
-        };
+        let sum = collision_radius + query.radius;
+        let reach = if sum > 0.0 { sum } else { 0.0 };
         let _distance_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
         let dist = sdf.distance(query.x, query.y, query.z);
 
@@ -377,6 +407,7 @@ pub fn execute_batch_cpu(
     }
     batch.prepare_output();
     batch.results.copy_from_slice(&results);
+    batch.checked_radius = Some(collision_radius);
     Ok(())
 }
 
@@ -471,7 +502,7 @@ mod tests {
         batch.add_query(0, Vec3Fix::from_f32(2.0, 0.0, 0.0), Fix128::from_f32(0.5));
         batch.add_query(1, Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::from_f32(0.5));
 
-        execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
+        execute_batch_cpu(&mut batch, &sphere, 0.5).expect("the field has no walls");
 
         // Point at (2,0,0): distance = 1.0 (outside)
         assert!(batch.results[0].distance > 0.0, "Should be outside sphere");
@@ -496,9 +527,11 @@ mod tests {
         let mut batch = GpuSdfBatch::new(GpuDispatchConfig::default());
         batch.add_query(0, Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::from_f32(0.5));
 
-        execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
+        execute_batch_cpu(&mut batch, &sphere, 0.5).expect("the field has no walls");
 
-        let contacts = batch.extract_contacts(0.5);
+        let contacts = batch
+            .extract_contacts(0.5)
+            .expect("within the radius the batch was read for");
         assert!(
             !contacts.is_empty(),
             "Should detect contact for body inside sphere"
@@ -582,7 +615,7 @@ mod tests {
         });
         batch.add_query(2, Vec3Fix::from_f32(0.0, 0.25, 0.0), Fix128::from_f32(0.5));
         batch.add_query(5, Vec3Fix::from_f32(0.0, 2.0, 0.0), Fix128::ZERO);
-        execute_batch_cpu(&mut batch, &plane).expect("the field has no walls");
+        execute_batch_cpu(&mut batch, &plane, 0.5).expect("the field has no walls");
         assert_eq!(batch.results[0].distance, 0.25);
         assert_eq!(
             (
@@ -593,7 +626,9 @@ mod tests {
             (0.0, 0.0, 0.0)
         );
         // penetration = collision_radius + radius - distance = 0.25 + 0.5 - 0.25
-        let contacts = batch.extract_contacts(0.25);
+        let contacts = batch
+            .extract_contacts(0.25)
+            .expect("within the radius the batch was read for");
         assert_eq!(contacts.len(), 1);
         assert_eq!(contacts[0].body_index, 2);
         assert_eq!(contacts[0].penetration, 0.5);

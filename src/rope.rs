@@ -242,15 +242,14 @@ impl Rope {
             return Err(refusal);
         }
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
-        let mut refused = vec![false; sdf_colliders.len()];
-        let mut first = None;
+        let mut reads = crate::sdf_collider::StepReads::new(sdf_colliders.len());
 
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
-            self.resolve_sdf_collisions(sdf_colliders, &mut refused, &mut first);
+            self.resolve_sdf_collisions(sdf_colliders, &mut reads);
         }
         self.apply_frame_damping();
-        first.map_or(Ok(()), Err)
+        reads.finish()
     }
 
     /// `config.damping` once per frame (velocity retention per `step()` call).
@@ -336,14 +335,12 @@ impl Rope {
     }
 
     /// Resolve SDF collisions for all particles. Each read checks its
-    /// collider first (reach 0); a refused collider is marked in `refused`
-    /// and read no further, and the first refusal is kept in `first`.
+    /// collider first (reach 0) through `reads`.
     #[cfg(feature = "std")]
     fn resolve_sdf_collisions(
         &mut self,
         sdf_colliders: &[SdfCollider],
-        refused: &mut [bool],
-        first: &mut Option<crate::world_shape_query::WalledQueryRefusal>,
+        reads: &mut crate::sdf_collider::StepReads,
     ) {
         for i in 0..self.particle_count() {
             if self.inv_masses[i].is_zero() {
@@ -351,14 +348,14 @@ impl Rope {
             }
 
             for (k, sdf) in sdf_colliders.iter().enumerate() {
-                if !readable(sdf, k, refused, first) {
+                if !reads.readable(sdf, k, 0.0) {
                     continue;
                 }
                 let (lx, ly, lz) = sdf.world_to_local(self.positions[i]);
                 let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
 
                 if dist < 0.0 {
-                    if !readable(sdf, k, refused, first) {
+                    if !reads.readable(sdf, k, 0.0) {
                         continue;
                     }
                     // Penetrating: push out along gradient
@@ -402,33 +399,6 @@ impl Rope {
             length = length + (self.positions[i + 1] - self.positions[i]).length();
         }
         length
-    }
-}
-
-/// Whether SDF collider `index` may be read now (a point read, reach 0): not
-/// refused earlier in the step, and its walls and clearance checked again
-/// here. A refusal marks it in `refused` and is kept in `first` (the first
-/// only).
-#[cfg(feature = "std")]
-fn readable(
-    sdf: &SdfCollider,
-    index: usize,
-    refused: &mut [bool],
-    first: &mut Option<crate::world_shape_query::WalledQueryRefusal>,
-) -> bool {
-    if refused[index] {
-        return false;
-    }
-    match crate::sdf_collider::checked_reach_of(sdf, 0.0) {
-        Ok(_) => true,
-        Err(refusal) => {
-            refused[index] = true;
-            first.get_or_insert(crate::world_shape_query::WalledQueryRefusal {
-                collider: index,
-                refusal,
-            });
-            false
-        }
     }
 }
 

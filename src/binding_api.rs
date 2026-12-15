@@ -85,7 +85,7 @@ pub(crate) fn refusal_detail(
         WalledFieldRefusal::NoClearance { clearance } => {
             (RefusalKind::NoClearance, clearance, radius)
         }
-        WalledFieldRefusal::TokenCollider { .. } | WalledFieldRefusal::TokenScale { .. } => {
+        WalledFieldRefusal::TokenCollider | WalledFieldRefusal::TokenScale { .. } => {
             (RefusalKind::TokenMismatch, 0.0, radius)
         }
     };

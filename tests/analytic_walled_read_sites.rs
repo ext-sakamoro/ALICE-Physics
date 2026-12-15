@@ -290,14 +290,15 @@ fn a_rope_normal_read_is_checked_when_it_is_made() {
 
 // ---------------------------------------------------------------------------
 // sdf_force: compute_sdf_force reads the distance, then the normal, at the
-// body's centre (point reads); apply_sdf_force_fields computes every force
+// body's centre, each within the force's range; apply_sdf_force_fields computes every force
 // before it writes any velocity.
 // ---------------------------------------------------------------------------
 
-fn attract() -> SdfForceType {
-    SdfForceType::Attract {
+/// Acts within 4 of the floor; the bodies are 1 and 2 above it
+fn repel() -> SdfForceType {
+    SdfForceType::Repel {
         strength: Fix128::ONE,
-        max_force: Fix128::from_int(10),
+        range: Fix128::from_int(4),
     }
 }
 
@@ -306,12 +307,12 @@ fn force_case(gap: (usize, usize)) -> ((usize, usize), Result<(), WalledFieldRef
     let (floor, gate) = gated_floor();
     let body = RigidBody::new(v3(0.0, 1.0, 0.0), Fix128::ONE);
     gate.arm(usize::MAX, usize::MAX);
-    compute_sdf_force(&body, &floor, &attract()).expect("never on");
+    compute_sdf_force(&body, &floor, &repel()).expect("never on");
     let reads = gate.reads();
     gate.arm(gap.0, gap.1);
     (
         reads,
-        compute_sdf_force(&body, &floor, &attract()).map(|_| ()),
+        compute_sdf_force(&body, &floor, &repel()).map(|_| ()),
     )
 }
 
@@ -337,7 +338,7 @@ fn an_sdf_force_normal_read_is_checked_when_it_is_made() {
 fn an_sdf_force_step_refused_at_a_later_body_writes_no_body() {
     let (floor, gate) = gated_floor();
     let floors = [floor];
-    let field = SdfForceField::new(0, attract());
+    let field = SdfForceField::new(0, repel());
     let fresh = || {
         vec![
             RigidBody::new(v3(0.0, 1.0, 0.0), Fix128::ONE),
@@ -352,7 +353,7 @@ fn an_sdf_force_step_refused_at_a_later_body_writes_no_body() {
     assert_eq!(gate.reads(), (2, 2), "one distance and one normal per body");
     assert!(
         moved[0].velocity != Vec3Fix::ZERO,
-        "the first body is pulled"
+        "the first body is pushed"
     );
     let mut bodies = fresh();
     gate.arm(1, 1);
@@ -610,21 +611,21 @@ fn batch() -> GpuSdfBatch {
 /// The second query's distance read, and a refused batch writes no result
 #[test]
 fn a_batch_distance_read_is_checked_when_it_is_made() {
-    let (reads, got) = field_case((1, 1), |f| execute_batch_cpu(&mut batch(), f));
+    let (reads, got) = field_case((1, 1), |f| execute_batch_cpu(&mut batch(), f, 0.0));
     assert_eq!(reads, (2, 2));
     assert_eq!(got, Err(NO_CLEARANCE));
     let gate = Arc::new(Gate::default());
     let field = ReadGate(Arc::clone(&gate));
     let mut b = batch();
     gate.arm(1, 1);
-    assert_eq!(execute_batch_cpu(&mut b, &field), Err(NO_CLEARANCE));
+    assert_eq!(execute_batch_cpu(&mut b, &field, 0.0), Err(NO_CLEARANCE));
     assert!(b.results.is_empty(), "no result was written");
 }
 
 /// The first query's normal read
 #[test]
 fn a_batch_normal_read_is_checked_when_it_is_made() {
-    let (reads, got) = field_case((1, 0), |f| execute_batch_cpu(&mut batch(), f));
+    let (reads, got) = field_case((1, 0), |f| execute_batch_cpu(&mut batch(), f, 0.0));
     assert_eq!(reads, (2, 2));
     assert_eq!(got, Err(NO_CLEARANCE));
 }

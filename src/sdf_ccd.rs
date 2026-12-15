@@ -124,7 +124,7 @@ pub fn sphere_trace_sdf(
 /// when that clearance is not positive): the
 /// field at the centre bounds the distance to the centre's own piece only,
 /// and a piece across a wall can be within reach without the trace seeing it.
-/// Nothing is evaluated then.
+/// The field is read no further.
 ///
 /// [`WalledFieldRefusal::StepLimit`] when, at a step of the march, a field
 /// with walls answers a [`crate::sdf_collider::SdfField::step_limit`] that is
@@ -165,13 +165,6 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 
     let inv_disp_len = Fix128::ONE / disp_len;
     let mut t = Fix128::ZERO;
-    // Fields without walls never read the limit, so their trace is unchanged bit for bit.
-    let walled = field.query_walled();
-    let ldir = if walled {
-        frame.world_dir_to_local(displacement * inv_disp_len)
-    } else {
-        (0.0, 0.0, 0.0)
-    };
 
     for _ in 0..config.max_iterations {
         // Current position along trajectory
@@ -179,6 +172,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 
         // SDF distance query in local space
         let (lx, ly, lz) = frame.world_to_local(pos);
+        let _distance_read = crate::sdf_collider::checked_reach(field, scale, radius_f32)?;
         let dist = field.query_distance(lx, ly, lz) * scale;
 
         // Gap = distance to surface minus sphere radius
@@ -186,6 +180,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 
         if gap <= config.tolerance {
             // Contact found
+            let _normal_read = crate::sdf_collider::checked_reach(field, scale, radius_f32)?;
             let (nx, ny, nz) = field.query_normal(lx, ly, lz);
             let normal = frame.local_normal_to_world(nx, ny, nz);
             let point = pos - normal * Fix128::from_f32(dist);
@@ -195,7 +190,11 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 
         // Safe advance: the SDF guarantees no surface within `gap` distance
         let mut step = gap * config.step_safety;
-        if walled {
+        // Fields without walls never read the limit, so their trace is unchanged
+        // bit for bit; asked at every step, since a field may gain walls.
+        if field.query_walled() {
+            let _limit_read = crate::sdf_collider::checked_reach(field, scale, radius_f32)?;
+            let ldir = frame.world_dir_to_local(displacement * inv_disp_len);
             // The field is Lipschitz only up to the next wall: stop just past
             // it. The answer is read here, at every step, so it is checked
             // here (a field answers through `&self`).
@@ -234,7 +233,7 @@ fn sphere_trace_core<F: SdfQuery + ?Sized>(
 /// walls. The field is checked here, where it is read: a field answers
 /// through `&self` and may change its answers after the collider was built
 /// (and [`SdfCollider::field`] is a public field), so a check at construction
-/// does not cover it; this read is the gate. Nothing is evaluated then.
+/// does not cover it; this read is the gate. The field is read no further.
 ///
 /// [`WalledFieldRefusal::StepLimit`] when, at a step of the march, a field
 /// with walls answers a [`crate::sdf_collider::SdfField::step_limit`] that is
@@ -281,21 +280,16 @@ pub(crate) fn ray_march_checked(
     };
     let scale = sdf.scale_f32;
     let mut t = Fix128::ZERO;
-    // Fields without walls never read the limit, so their march is unchanged bit for bit.
-    let walled = sdf.field.walled();
-    let ldir = if walled {
-        sdf.frame().world_dir_to_local(direction)
-    } else {
-        (0.0, 0.0, 0.0)
-    };
 
     for _ in 0..config.max_iterations {
         let pos = origin + direction * t;
 
         let (lx, ly, lz) = sdf.world_to_local(pos);
+        token.read_collider(sdf, 0.0)?;
         let dist = sdf.field.distance(lx, ly, lz) * scale;
 
         if dist < config.tolerance {
+            token.read_collider(sdf, 0.0)?;
             let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
             let normal = sdf.local_normal_to_world(nx, ny, nz);
             let point = pos;
@@ -304,7 +298,11 @@ pub(crate) fn ray_march_checked(
         }
 
         let mut step = dist * config.step_safety;
-        if walled {
+        // Fields without walls never read the limit, so their march is unchanged
+        // bit for bit; asked at every step, since a field may gain walls.
+        if sdf.field.walled() {
+            token.read_collider(sdf, 0.0)?;
+            let ldir = sdf.frame().world_dir_to_local(direction);
             // The field is Lipschitz only up to the next wall: stop just past
             // it. The answer is read here, at every step, so it is checked
             // here (a field answers through `&self`).

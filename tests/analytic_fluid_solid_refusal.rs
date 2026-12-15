@@ -184,35 +184,53 @@ fn a_clearance_lowered_after_add_is_refused_at_the_start_of_the_step() {
     }
 }
 
-/// The floor whose field changes after it was added: once `armed`, its first
-/// distance read (the step's first contact read) either lowers its clearance
-/// to zero (`lowers`, so every later read is refused) or, in the reference,
-/// moves the floor far away (every later distance is 1000, no contact).
+/// When the floor changes: at a read of the step's first contact
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum When {
+    /// Its distance read, so its normal is the first read refused
+    Distance,
+    /// Its normal read, so it is taken and the next contact is refused
+    Normal,
+}
+
+/// The floor whose field changes after it was added: once `armed`, the read
+/// `when` of the step's first contact either lowers its clearance to zero
+/// (`lowers`, so every later read is refused) or, in the reference, moves the
+/// floor far away (every later distance is 1000, no contact). The reference
+/// of a change at the distance read is far away from that read on: a contact
+/// whose normal is refused is not taken.
 struct Changing {
+    when: When,
     armed: Arc<AtomicBool>,
-    read: AtomicBool,
+    changed: AtomicBool,
     lowers: bool,
     clearance: AtomicU32,
 }
 
+impl Changing {
+    /// The change, once, at the read `at` of an armed field
+    fn read(&self, at: When) {
+        if self.armed.load(Ordering::SeqCst)
+            && at == self.when
+            && !self.changed.swap(true, Ordering::SeqCst)
+            && self.lowers
+        {
+            self.clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+        }
+    }
+}
+
 impl SdfField for Changing {
     fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
-        if !self.armed.load(Ordering::SeqCst) {
-            return y;
-        }
-        if !self.read.swap(true, Ordering::SeqCst) {
-            if self.lowers {
-                self.clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
-            }
-            return y;
-        }
-        if self.lowers {
-            y
-        } else {
+        self.read(When::Distance);
+        if !self.lowers && self.changed.load(Ordering::SeqCst) {
             1000.0
+        } else {
+            y
         }
     }
     fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        self.read(When::Normal);
         (0.0, 1.0, 0.0)
     }
     fn wall_clearance(&self) -> f32 {
@@ -220,13 +238,14 @@ impl SdfField for Changing {
     }
 }
 
-fn changing_water(lowers: bool) -> (Fluid, Arc<AtomicBool>) {
+fn changing_water(when: When, lowers: bool) -> (Fluid, Arc<AtomicBool>) {
     let (lo, hi) = reach();
     let armed = Arc::new(AtomicBool::new(false));
     let solid = SdfCollider::new_static(
         Box::new(Changing {
+            when,
             armed: Arc::clone(&armed),
-            read: AtomicBool::new(false),
+            changed: AtomicBool::new(false),
             lowers,
             clearance: AtomicU32::new(CLEAR.to_bits()),
         }),
@@ -240,37 +259,40 @@ fn changing_water(lowers: bool) -> (Fluid, Arc<AtomicBool>) {
     (f, armed)
 }
 
-/// oracle (refusal at a read): the field gains walls with no clearance right
-/// after the step's first contact read. The step finishes and returns the refusal, and
-/// its state equals, bit for bit, the step of a solid that takes no contact
-/// after that read (the reference field answers 1000 from then on). Without
-/// the change the floor's contact moves the water: the reference is not the
-/// plain step.
+/// oracle (refusal at a read): the field gains walls with no clearance at the
+/// distance or at the normal read of the step's first contact. The step
+/// finishes and returns the refusal, and its state equals, bit for bit, the
+/// step of a solid that takes no contact from the refused read on (the
+/// reference field answers 1000 from then on): none at all when the first
+/// normal is refused, the first one alone when the read after it is. Without
+/// the change the floor's contacts move the water: the references are not the
+/// plain step, nor each other.
 #[test]
 fn a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_finishes() {
-    let (mut refused, armed) = changing_water(true);
-    armed.store(true, Ordering::SeqCst);
-    assert_eq!(
-        refused.step(dt()),
-        Err(FluidBodyRefusal {
-            body: 0,
-            refusal: NO_CLEARANCE
-        })
-    );
-
-    let (mut reference, armed) = changing_water(false);
-    armed.store(true, Ordering::SeqCst);
-    reference
-        .step(dt())
-        .expect("the reference keeps its clearance");
-    assert!(state(&refused) == state(&reference));
-
-    let (mut plain, _) = changing_water(false);
+    let (mut plain, _) = changing_water(When::Normal, false);
     plain.step(dt()).expect("never armed");
-    assert!(
-        state(&plain) != state(&reference),
-        "the floor's contact acts after the first read"
-    );
+    let mut seen = vec![state(&plain)];
+    for when in [When::Distance, When::Normal] {
+        let (mut refused, armed) = changing_water(when, true);
+        armed.store(true, Ordering::SeqCst);
+        assert_eq!(
+            refused.step(dt()),
+            Err(FluidBodyRefusal {
+                body: 0,
+                refusal: NO_CLEARANCE
+            }),
+            "{when:?}"
+        );
+
+        let (mut reference, armed) = changing_water(when, false);
+        armed.store(true, Ordering::SeqCst);
+        reference
+            .step(dt())
+            .expect("the reference keeps its clearance");
+        assert!(state(&refused) == state(&reference), "{when:?}");
+        assert!(!seen.contains(&state(&reference)), "{when:?}: it acts");
+        seen.push(state(&reference));
+    }
 }
 
 /// oracle (participant): a coupled solid given walls with no clearance faults
@@ -316,8 +338,9 @@ fn a_coupled_solid_refused_at_a_read_faults_the_resident_after_its_substep() {
     let armed = Arc::new(AtomicBool::new(false));
     let solid = SdfCollider::new_static(
         Box::new(Changing {
+            when: When::Distance,
             armed: Arc::clone(&armed),
-            read: AtomicBool::new(false),
+            changed: AtomicBool::new(false),
             lowers: true,
             clearance: AtomicU32::new(CLEAR.to_bits()),
         }),

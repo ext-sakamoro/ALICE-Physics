@@ -48,9 +48,12 @@ fn gpu_batch_clear() {
     for (i, x) in [0.5_f32, 3.0, -2.0].into_iter().enumerate() {
         batch.add_query(i, Vec3Fix::from_f32(x, 0.0, 0.0), Fix128::ZERO);
     }
-    execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &sphere, 1.0).expect("the field has no walls");
     assert_eq!(
-        batch.extract_contacts(0.0).len(),
+        batch
+            .extract_contacts(0.0)
+            .expect("within the radius the batch was read for")
+            .len(),
         1,
         "only x = 0.5 is inside"
     );
@@ -63,7 +66,10 @@ fn gpu_batch_clear() {
         "clear drops the body indices"
     );
     assert!(
-        batch.extract_contacts(10.0).is_empty(),
+        batch
+            .extract_contacts(10.0)
+            .expect("within the radius the batch was read for")
+            .is_empty(),
         "a cleared batch has no contacts, however large the radius"
     );
 
@@ -72,7 +78,7 @@ fn gpu_batch_clear() {
     for (k, x) in xs.into_iter().enumerate() {
         batch.add_query(10 + k, Vec3Fix::from_f32(x, 0.0, 0.0), Fix128::ZERO);
     }
-    execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &sphere, 1.0).expect("the field has no walls");
     assert_eq!(batch.query_count(), 2, "two queries after the refill");
     for (k, x) in xs.into_iter().enumerate() {
         let d = batch.results[k].distance;
@@ -82,7 +88,9 @@ fn gpu_batch_clear() {
         );
         assert_eq!(batch.body_indices[k], 10 + k, "body index of query {k}");
     }
-    let contacts = batch.extract_contacts(1.0);
+    let contacts = batch
+        .extract_contacts(1.0)
+        .expect("within the radius the batch was read for");
     assert_eq!(contacts.len(), 1, "within 1 of the sphere: only x = -1.5");
     assert_eq!(contacts[0].body_index, 11);
     println!(
@@ -132,7 +140,8 @@ fn manifold_emptiness() {
             r,
             &plane,
             &config,
-        );
+        )
+        .expect("the field has no walls");
         assert_eq!(!m.is_empty(), touching, "centre at y = {y}, radius 1");
         assert_eq!(
             m.is_empty(),
@@ -166,7 +175,8 @@ fn manifold_emptiness() {
             r,
             &plane,
             &few,
-        );
+        )
+        .expect("the field has no walls");
         assert_eq!(m.len(), keep, "max_contacts = {keep} keeps {keep}");
         assert!(!m.is_empty(), "{keep} contact(s) is not empty");
     }
@@ -180,7 +190,8 @@ fn manifold_emptiness() {
         r,
         &plane,
         &none,
-    );
+    )
+    .expect("the field has no walls");
     assert!(m.is_empty(), "max_contacts = 0 yields an empty manifold");
 }
 

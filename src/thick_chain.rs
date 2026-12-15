@@ -1315,6 +1315,20 @@ pub struct ThickChain {
     last_pass_move: Fix128,
 }
 
+/// The walls' distance at `(x, y)` in the chain's plane, asked for walls of
+/// its own right before the read (a field answers through `&self` and may
+/// change its walls at any time): [`ThickChainError::WalledField`] then.
+fn wall_distance(
+    walls: &dyn crate::sdf_collider::SdfQuery,
+    x: f32,
+    y: f32,
+) -> Result<f32, ThickChainError> {
+    if crate::sdf_collider::walled_refusal(walls).is_some() {
+        return Err(ThickChainError::WalledField);
+    }
+    Ok(walls.query_distance(x, y, 0.0))
+}
+
 impl ThickChain {
     const SNAPSHOT_MAGIC: [u8; 4] = *b"TCHN";
     const SNAPSHOT_VERSION: u32 = 1;
@@ -2195,7 +2209,7 @@ impl ThickChain {
             scale(self.x[k + 1], lean.t),
         );
         let (px, py) = (p[0].to_f32(), p[1].to_f32());
-        let far = walls.query_distance(px, py, 0.0);
+        let far = wall_distance(walls, px, py)?;
         if !far.is_finite() {
             return Err(ThickChainError::Field { link: k });
         }
@@ -2978,7 +2992,7 @@ impl ThickChain {
         let e = self.config.min_radius.shr_bits(3);
         let over = Fix128::ONE / (e + e);
         let field = |q: P2| -> Result<Fix128, ThickChainError> {
-            let d = walls.query_distance(q[0].to_f32(), q[1].to_f32(), 0.0);
+            let d = wall_distance(walls, q[0].to_f32(), q[1].to_f32())?;
             if d.is_finite() {
                 Ok(Fix128::from_f32(d))
             } else {
@@ -3143,7 +3157,7 @@ impl ThickChain {
             return Err(ThickChainError::Invalid("fit"));
         };
         let field = |p: P2| -> Result<Fix128, ThickChainError> {
-            let d = walls.query_distance(p[0].to_f32(), p[1].to_f32(), 0.0);
+            let d = wall_distance(walls, p[0].to_f32(), p[1].to_f32())?;
             if d.is_finite() {
                 Ok(Fix128::from_f32(d))
             } else {
@@ -3337,7 +3351,7 @@ impl ThickChain {
         for j in 0..=n {
             let t = Fix128::from_ratio(j, n);
             let p = add(scale(self.x[k], Fix128::ONE - t), scale(self.x[k + 1], t));
-            let d = walls.query_distance(p[0].to_f32(), p[1].to_f32(), 0.0);
+            let d = wall_distance(walls, p[0].to_f32(), p[1].to_f32())?;
             if !d.is_finite() {
                 return Err(ThickChainError::Field { link: k });
             }
@@ -3412,7 +3426,7 @@ impl ThickChain {
         walls: &dyn SdfQuery,
     ) -> Result<Option<(Fix128, P2)>, ThickChainError> {
         let field = |p: P2| -> Result<Fix128, ThickChainError> {
-            let d = walls.query_distance(p[0].to_f32(), p[1].to_f32(), 0.0);
+            let d = wall_distance(walls, p[0].to_f32(), p[1].to_f32())?;
             if d.is_finite() {
                 Ok(Fix128::from_f32(d))
             } else {
@@ -3462,7 +3476,7 @@ impl ThickChain {
         walls: &dyn SdfQuery,
     ) -> Result<(P2, P2), ThickChainError> {
         let field = |p: P2| -> Result<Fix128, ThickChainError> {
-            let d = walls.query_distance(p[0].to_f32(), p[1].to_f32(), 0.0);
+            let d = wall_distance(walls, p[0].to_f32(), p[1].to_f32())?;
             if d.is_finite() {
                 Ok(Fix128::from_f32(d))
             } else {

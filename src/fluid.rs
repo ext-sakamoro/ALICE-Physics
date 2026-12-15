@@ -1044,15 +1044,19 @@ impl Fluid {
         self.check_solids().map_err(FluidSdfStepRefusal::Body)?;
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         self.begin_step();
+        let mut reads = crate::sdf_collider::StepReads::new(sdf_colliders.len());
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
             let before = sum_of(&self.velocities);
-            self.resolve_sdf_boundary(sdf_colliders);
+            self.resolve_sdf_boundary(sdf_colliders, &mut reads);
             self.step_momentum.colliders =
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
         self.apply_frame_damping();
-        self.solids_result().map_err(FluidSdfStepRefusal::Body)
+        // taken whatever the colliders answered, so it is not left for the next step
+        let solids = self.solids_result();
+        reads.finish().map_err(FluidSdfStepRefusal::Collider)?;
+        solids.map_err(FluidSdfStepRefusal::Body)
     }
 
     /// Zero the impulses and stage sums that one step accumulates
@@ -1708,15 +1712,20 @@ impl Fluid {
 
     /// Resolve SDF boundary collisions
     #[cfg(feature = "std")]
-    fn resolve_sdf_boundary(&mut self, sdf_colliders: &[SdfCollider]) {
+    fn resolve_sdf_boundary(
+        &mut self,
+        sdf_colliders: &[SdfCollider],
+        reads: &mut crate::sdf_collider::StepReads,
+    ) {
         for i in 0..self.particle_count() {
-            for sdf in sdf_colliders {
+            for (k, sdf) in sdf_colliders.iter().enumerate() {
                 // For containment: push particles inside if they escape
                 if let Some((p, v)) = sdf_contact(
                     sdf,
                     self.positions[i],
                     self.velocities[i],
                     ContactSide::Container,
+                    || reads.readable(sdf, k, 0.0),
                 ) {
                     self.positions[i] = p;
                     self.predicted[i] = p;
@@ -1792,10 +1801,11 @@ impl Fluid {
     /// so the solid takes no further contact this step)
     #[cfg(feature = "std")]
     fn checked_body_contact(&mut self, k: usize, i: usize) -> Option<(Vec3Fix, Vec3Fix)> {
-        if !self.checked_body_read(k) {
-            return None;
-        }
-        body_contact(&self.bodies[k], self.positions[i], self.velocities[i])
+        let (p, v) = (self.positions[i], self.velocities[i]);
+        let body = self.bodies.get(k)?;
+        let token = self.body_tokens.get_mut(k)?;
+        let refusal = &mut self.body_refusal;
+        body_contact(body, p, v, || body_readable(body, k, token, refusal))
     }
 
     /// Whether solid `k` may be read now: its token (made at the start of the
@@ -1805,17 +1815,10 @@ impl Fluid {
     /// read no further this step)
     #[cfg(feature = "std")]
     fn checked_body_read(&mut self, k: usize) -> bool {
-        let Some(token) = self.body_tokens.get(k).copied().flatten() else {
-            return false;
-        };
-        if let Err(refusal) = token.read_collider(self.bodies[k].sdf(), 0.0) {
-            self.body_tokens[k] = None;
-            if self.body_refusal.is_none() {
-                self.body_refusal = Some(FluidBodyRefusal { body: k, refusal });
-            }
-            return false;
+        match (self.bodies.get(k), self.body_tokens.get_mut(k)) {
+            (Some(body), Some(token)) => body_readable(body, k, token, &mut self.body_refusal),
+            _ => false,
         }
-        true
     }
 }
 
@@ -1843,6 +1846,29 @@ fn set_axis(p: &mut Vec3Fix, axis: usize, c: Fix128) {
 #[cfg(feature = "std")]
 const CONTACT_PASSES: usize = 4;
 
+/// [`Fluid::checked_body_read`] on the parts it needs: the token of solid `k`
+/// reads the field's walls and clearance again; a refusal drops the token and
+/// is kept in `first` (the first only)
+#[cfg(feature = "std")]
+fn body_readable(
+    body: &crate::fluid_boundary_map::FluidBody,
+    k: usize,
+    token: &mut Option<crate::sdf_collider::CheckedReach>,
+    first: &mut Option<FluidBodyRefusal>,
+) -> bool {
+    let Some(checked) = *token else {
+        return false;
+    };
+    match checked.read_collider(body.sdf(), 0.0) {
+        Ok(()) => true,
+        Err(refusal) => {
+            *token = None;
+            first.get_or_insert(FluidBodyRefusal { body: k, refusal });
+            false
+        }
+    }
+}
+
 /// Contact of a fluid centre with a solid (see `sdf_contact`): a static solid uses its SDF
 /// in world space; a solid in a body frame reads its SDF at the body-frame point, moves the
 /// centre along the world normal and removes the normal velocity relative to the solid's
@@ -1852,14 +1878,21 @@ fn body_contact(
     body: &crate::fluid_boundary_map::FluidBody,
     p: Vec3Fix,
     v: Vec3Fix,
+    mut readable: impl FnMut() -> bool,
 ) -> Option<(Vec3Fix, Vec3Fix)> {
     let Some(frame) = body.frame() else {
-        return sdf_contact(body.sdf(), p, v, ContactSide::Solid);
+        return sdf_contact(body.sdf(), p, v, ContactSide::Solid, readable);
     };
     let sdf = body.sdf();
     let (lx, ly, lz) = sdf.world_to_local(frame.to_body(p));
+    if !readable() {
+        return None;
+    }
     let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
     if dist >= 0.0 {
+        return None;
+    }
+    if !readable() {
         return None;
     }
     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
@@ -1968,21 +2001,29 @@ enum ContactSide {
 /// The contact rule of container colliders and solids: a centre on the wrong side of the
 /// surface is moved back onto it along the normal (by `-d`); a container reflects its normal
 /// velocity with restitution 0.5 (`v - 1.5 (v . n) n`), a solid removes it (`v - (v . n) n`);
-/// `None` when the centre is on its side
+/// `None` when the centre is on its side. `readable` is asked before each read of the field
+/// (the distance, then the normal); a `false` ends the test with `None`
 #[cfg(feature = "std")]
 fn sdf_contact(
     sdf: &SdfCollider,
     p: Vec3Fix,
     v: Vec3Fix,
     side: ContactSide,
+    mut readable: impl FnMut() -> bool,
 ) -> Option<(Vec3Fix, Vec3Fix)> {
     let (lx, ly, lz) = sdf.world_to_local(p);
+    if !readable() {
+        return None;
+    }
     let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
     let wrong_side = match side {
         ContactSide::Container => dist > 0.0,
         ContactSide::Solid => dist < 0.0,
     };
     if !wrong_side {
+        return None;
+    }
+    if !readable() {
         return None;
     }
     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);

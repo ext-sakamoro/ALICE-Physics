@@ -347,7 +347,8 @@ fn sample_surface_points_sphere_grid_matches_hand_enumerated_crossings() {
         Vec3Fix::from_int(-6, -6, -6),
         Vec3Fix::from_int(6, 6, 6),
         Fix128::from_int(6),
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(pts.len(), 6, "exactly 6 crossings expected, got {pts:?}");
     let want = [
         (-5, 0, 0),
@@ -377,7 +378,8 @@ fn sample_surface_points_zero_grid_step_returns_empty() {
         Vec3Fix::from_int(-6, -6, -6),
         Vec3Fix::from_int(6, 6, 6),
         Fix128::ZERO,
-    );
+    )
+    .expect("the field has no walls");
     assert!(pts.is_empty(), "grid_step_mm = 0 must return an empty Vec");
 }
 
@@ -390,7 +392,8 @@ fn sample_surface_points_inverted_aabb_returns_empty() {
         Vec3Fix::from_int(6, 6, 6),
         Vec3Fix::from_int(-6, -6, -6),
         Fix128::from_int(1),
-    );
+    )
+    .expect("the field has no walls");
     assert!(pts.is_empty(), "inverted AABB must yield no samples");
 }
 
@@ -409,6 +412,7 @@ fn sample_surface_points_extreme_aabb_does_not_panic() {
             Vec3Fix::from_int(1_000_000_128, 128, 128),
             Fix128::from_int(128),
         )
+        .expect("the field has no walls")
     }));
     assert!(
         result.is_ok(),
@@ -434,7 +438,8 @@ fn sample_surface_points_step_smaller_than_ulp_terminates() {
         Vec3Fix::from_int(999_999_999, 999_999_999, 999_999_999),
         Vec3Fix::from_int(1_000_000_001, 1_000_000_001, 1_000_000_001),
         Fix128::from_int(1),
-    );
+    )
+    .expect("the field has no walls");
     // Far from the origin-centred radius-5 sphere, so no surface crossing —
     // correctness here is "terminated with a well-formed (possibly empty)
     // result", which this assertion exercises (an empty `Vec` is fine).

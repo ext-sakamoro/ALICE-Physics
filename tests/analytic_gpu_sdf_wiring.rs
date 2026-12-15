@@ -336,7 +336,7 @@ fn test_execute_batch_cpu_matches_unit_sphere_closed_form() {
         (0.0, 0.0, 0.0),
     ];
     let mut batch = batch_with_queries(64, points);
-    execute_batch_cpu(&mut batch, &UnitSphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
 
     for (i, &(x, y, z)) in points.iter().enumerate() {
         let (exp_dist, (exp_nx, exp_ny, exp_nz)) =
@@ -377,7 +377,7 @@ fn test_execute_batch_cpu_compute_normals_false_zeroes_normal() {
     };
     let mut batch = GpuSdfBatch::new(config);
     batch.add_query(0, Vec3Fix::from_f32(2.0, 0.0, 0.0), Fix128::from_f32(0.0));
-    execute_batch_cpu(&mut batch, &UnitSphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
 
     assert_eq!(
         batch.results[0].distance, 1.0,
@@ -401,8 +401,10 @@ fn test_extract_contacts_strict_inequality_boundary() {
     // collision_radius = 0.0: penetration = 0.0 - 0.0 = 0.0, which is NOT
     // > 0.0, so it must be excluded.
     let mut on_surface = batch_with_queries(64, &[(1.0, 0.0, 0.0)]);
-    execute_batch_cpu(&mut on_surface, &UnitSphere).expect("the field has no walls");
-    let contacts: Vec<GpuSdfContact> = on_surface.extract_contacts(0.0);
+    execute_batch_cpu(&mut on_surface, &UnitSphere, 0.0).expect("the field has no walls");
+    let contacts: Vec<GpuSdfContact> = on_surface
+        .extract_contacts(0.0)
+        .expect("within the radius the batch was read for");
     assert!(
         contacts.is_empty(),
         "a point exactly on the surface at collision_radius=0.0 must be excluded"
@@ -410,8 +412,10 @@ fn test_extract_contacts_strict_inequality_boundary() {
 
     // Query strictly inside: penetration = 0.0 - (-0.5) = 0.5 > 0.0, included.
     let mut inside = batch_with_queries(64, &[(0.5, 0.0, 0.0)]);
-    execute_batch_cpu(&mut inside, &UnitSphere).expect("the field has no walls");
-    let contacts: Vec<GpuSdfContact> = inside.extract_contacts(0.0);
+    execute_batch_cpu(&mut inside, &UnitSphere, 0.0).expect("the field has no walls");
+    let contacts: Vec<GpuSdfContact> = inside
+        .extract_contacts(0.0)
+        .expect("within the radius the batch was read for");
     assert_eq!(
         contacts.len(),
         1,
@@ -437,9 +441,11 @@ fn test_extract_contacts_preserves_distinct_body_indices() {
     batch.add_query(10, Vec3Fix::from_f32(0.5, 0.0, 0.0), Fix128::from_f32(0.0));
     batch.add_query(20, Vec3Fix::from_f32(0.0, 0.5, 0.0), Fix128::from_f32(0.0));
     batch.add_query(30, Vec3Fix::from_f32(0.0, 0.0, 0.5), Fix128::from_f32(0.0));
-    execute_batch_cpu(&mut batch, &UnitSphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
 
-    let contacts: Vec<GpuSdfContact> = batch.extract_contacts(0.0);
+    let contacts: Vec<GpuSdfContact> = batch
+        .extract_contacts(0.0)
+        .expect("within the radius the batch was read for");
     assert_eq!(
         contacts.len(),
         3,
@@ -463,7 +469,9 @@ fn test_extract_contacts_without_results_is_empty_not_panic() {
     let batch = batch_with_queries(64, &[(0.0, 0.0, 0.0); 3]);
     assert_eq!(batch.results.len(), 0);
     assert_eq!(batch.body_indices.len(), 3);
-    let contacts: Vec<GpuSdfContact> = batch.extract_contacts(10.0);
+    let contacts: Vec<GpuSdfContact> = batch
+        .extract_contacts(10.0)
+        .expect("within the radius the batch was read for");
     assert!(
         contacts.is_empty(),
         "extract_contacts() without prepare_output()/execute_batch_cpu() must be empty"
@@ -574,7 +582,7 @@ fn test_sdf_eval_wgsl_placeholder_numeric_parity_with_cpu_reference() {
     // and the CPU-side behavior.
     let points: &[(f32, f32, f32)] = &[(3.0, 4.0, 0.0), (0.0, 0.0, 5.0)];
     let mut batch = batch_with_queries(64, points);
-    execute_batch_cpu(&mut batch, &UnitSphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
     for (i, &(x, y, z)) in points.iter().enumerate() {
         assert_eq!(
             batch.results[i].distance,
@@ -601,7 +609,7 @@ fn test_extreme_coordinates_do_not_panic() {
     // *finite* number, not `f32::INFINITY`.
     let result = catch_unwind(AssertUnwindSafe(|| {
         let mut batch = batch_with_queries(64, &[(f32::MAX, f32::MAX, f32::MAX)]);
-        execute_batch_cpu(&mut batch, &UnitSphere).expect("the field has no walls");
+        execute_batch_cpu(&mut batch, &UnitSphere, 0.0).expect("the field has no walls");
         (batch.queries[0].x, batch.results[0].distance)
     }));
     assert!(

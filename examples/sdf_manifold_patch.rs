@@ -30,7 +30,8 @@ fn main() {
         Fix128::ONE,
         &ground,
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     println!(
         "[sdf_manifold] {} contacts, average depth {:.4}",
         m.len(),

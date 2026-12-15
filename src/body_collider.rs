@@ -225,14 +225,15 @@ fn convex_sdf_contact(
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
     let outward = |at: Vec3Fix| {
         let (lx, ly, lz) = sdf.world_to_local(at);
+        token.read_collider(sdf, margin)?;
         let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
-        sdf.local_normal_to_world(nx, ny, nz)
+        Ok::<Vec3Fix, WalledFieldRefusal>(sdf.local_normal_to_world(nx, ny, nz))
     };
     let mut at = centre;
     let mut best = None;
     let frame = sdf.frame();
     for _ in 0..SDF_SUPPORT_ITERATIONS {
-        let point = solid.support(-outward(at));
+        let point = solid.support(-outward(at)?);
         deeper(
             &mut best,
             collide_point_checked(point, &*sdf.field, &frame, margin, token)?,

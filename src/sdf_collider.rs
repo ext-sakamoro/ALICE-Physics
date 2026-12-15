@@ -226,14 +226,9 @@ pub enum WalledFieldRefusal {
     },
     /// A read was made through a check of another SDF collider (or of a
     /// field on its own): the check did not cover this field. A bug of this
-    /// crate, reported instead of reading.
-    TokenCollider {
-        /// [`SdfCollider::id`] of the collider checked, `None` for a field
-        /// checked on its own
-        checked: Option<u64>,
-        /// [`SdfCollider::id`] of the collider read
-        read: u64,
-    },
+    /// crate, reported instead of reading. It names no collider: their ids are
+    /// local to a process, and a world's refusal carries the index.
+    TokenCollider,
     /// A read was made at another scale than its check: the check's reach
     /// was measured in other units. A bug of this crate, reported instead of
     /// reading.
@@ -264,19 +259,8 @@ impl core::fmt::Display for WalledFieldRefusal {
                 f,
                 "the field's step limit {limit} is not positive, so a march cannot advance by it"
             ),
-            Self::TokenCollider {
-                checked: Some(checked),
-                read,
-            } => write!(
-                f,
-                "a read of collider {read} was made through the check of collider {checked}"
-            ),
-            Self::TokenCollider {
-                checked: None,
-                read,
-            } => write!(
-                f,
-                "a read of collider {read} was made through the check of a field on its own"
+            Self::TokenCollider => f.write_str(
+                "a read of an SDF collider was made through the check of another field",
             ),
             Self::TokenScale { checked, read } => write!(
                 f,
@@ -407,10 +391,7 @@ impl CheckedReach {
         reach: f32,
     ) -> Result<(), WalledFieldRefusal> {
         if self.collider != Some(sdf.id) {
-            return Err(WalledFieldRefusal::TokenCollider {
-                checked: self.collider,
-                read: sdf.id,
-            });
+            return Err(WalledFieldRefusal::TokenCollider);
         }
         self.read(&*sdf.field, sdf.scale_f32, reach)
     }
@@ -445,6 +426,51 @@ pub(crate) fn checked_reach_of(
         collider: Some(sdf.id),
         scale_bits: sdf.scale_f32.to_bits(),
     })
+}
+
+/// The reads of SDF colliders over one step of a solver that writes as it
+/// goes: each read checks its collider first, a collider refused at a read is
+/// read no further for the rest of the step, and the first refusal is kept for
+/// the step to return once it has finished.
+#[cfg(feature = "std")]
+pub(crate) struct StepReads {
+    refused: Vec<bool>,
+    first: Option<crate::world_shape_query::WalledQueryRefusal>,
+}
+
+#[cfg(feature = "std")]
+impl StepReads {
+    /// No collider refused yet
+    pub(crate) fn new(colliders: usize) -> Self {
+        Self {
+            refused: vec![false; colliders],
+            first: None,
+        }
+    }
+
+    /// Whether collider `index` may be read now, within `reach` (world units)
+    pub(crate) fn readable(&mut self, sdf: &SdfCollider, index: usize, reach: f32) -> bool {
+        if self.refused[index] {
+            return false;
+        }
+        match checked_reach_of(sdf, reach) {
+            Ok(_) => true,
+            Err(refusal) => {
+                self.refused[index] = true;
+                self.first
+                    .get_or_insert(crate::world_shape_query::WalledQueryRefusal {
+                        collider: index,
+                        refusal,
+                    });
+                false
+            }
+        }
+    }
+
+    /// The first refusal of the step, if any
+    pub(crate) fn finish(self) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+        self.first.map_or(Ok(()), Err)
+    }
 }
 
 /// The first collider (index order) whose field has walls that a point read
@@ -1210,7 +1236,7 @@ pub fn sync_dynamic_sdf_colliders(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_point_sdf(
     point: Vec3Fix,
@@ -1232,7 +1258,7 @@ pub fn collide_point_sdf(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_point_sdf_field<F: SdfQuery + ?Sized>(
     point: Vec3Fix,
@@ -1269,41 +1295,44 @@ pub(crate) fn collide_point_checked<F: SdfQuery + ?Sized>(
     margin: f32,
     token: &CheckedReach,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
-    token.read(field, frame.scale_f32(), margin)?;
-    Ok(point_contact(point, field, frame, margin))
+    point_contact(point, field, frame, margin, token)
 }
 
-/// The point test of [`collide_point_checked`], after its read check.
+/// The point test of [`collide_point_checked`]: the distance and the normal
+/// are each read through `token` (reach `margin`).
 #[cfg(feature = "std")]
 fn point_contact<F: SdfQuery + ?Sized>(
     point: Vec3Fix,
     field: &F,
     frame: &SdfFrame,
     margin: f32,
-) -> Option<Contact> {
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     let (lx, ly, lz) = frame.world_to_local(point);
 
     // Early-out: distance only (1 eval instead of 5)
+    token.read(field, frame.scale_f32(), margin)?;
     let dist = field.query_distance(lx, ly, lz);
     let world_dist = dist * frame.scale_f32();
 
     if world_dist >= margin {
-        return None; // Outside (beyond the margin) or on the surface
+        return Ok(None); // Outside (beyond the margin) or on the surface
     }
 
     // Only compute normal for penetrating points (4 additional evals)
+    token.read(field, frame.scale_f32(), margin)?;
     let (nx, ny, nz) = field.query_normal(lx, ly, lz);
 
     let depth = Fix128::from_f32(-world_dist);
     let normal = frame.local_normal_to_world(nx, ny, nz);
     let surface_point = point + normal * depth;
 
-    Some(Contact {
+    Ok(Some(Contact {
         depth,
         normal,
         point_a: point,
         point_b: surface_point,
-    })
+    }))
 }
 
 /// Collide a sphere against an SDF.
@@ -1319,7 +1348,7 @@ fn point_contact<F: SdfQuery + ?Sized>(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_sphere_sdf(
     center: Vec3Fix,
@@ -1343,7 +1372,7 @@ pub fn collide_sphere_sdf(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_sphere_sdf_field<F: SdfQuery + ?Sized>(
     center: Vec3Fix,
@@ -1366,7 +1395,7 @@ pub(crate) fn collide_sphere_sdf_within<F: SdfQuery + ?Sized>(
     frame: &SdfFrame,
     margin: f32,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
-    let token = checked_reach(field, frame.scale_f32(), radius.to_f32() + margin)?;
+    let token = checked_reach(field, frame.scale_f32(), sphere_reach(radius, margin))?;
     collide_sphere_checked(center, radius, field, frame, margin, &token)
 }
 
@@ -1383,11 +1412,19 @@ pub(crate) fn collide_sphere_checked<F: SdfQuery + ?Sized>(
     margin: f32,
     token: &CheckedReach,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
-    token.read(field, frame.scale_f32(), radius.to_f32() + margin)?;
-    Ok(sphere_contact(center, radius, field, frame, margin))
+    sphere_contact(center, radius, field, frame, margin, token)
 }
 
-/// The sphere test of [`collide_sphere_checked`], after its read check.
+/// How far from its centre a sphere's contact trusts the distance: a contact
+/// is a distance under the radius plus the margin. The reach of the checks of
+/// the sphere and the capsule contacts.
+#[cfg(feature = "std")]
+fn sphere_reach(radius: Fix128, margin: f32) -> f32 {
+    radius.to_f32() + margin
+}
+
+/// The sphere test of [`collide_sphere_checked`]: the distance and the normal
+/// are each read through `token` (reach `radius + margin`).
 #[cfg(feature = "std")]
 fn sphere_contact<F: SdfQuery + ?Sized>(
     center: Vec3Fix,
@@ -1395,10 +1432,12 @@ fn sphere_contact<F: SdfQuery + ?Sized>(
     field: &F,
     frame: &SdfFrame,
     margin: f32,
-) -> Option<Contact> {
+    token: &CheckedReach,
+) -> Result<Option<Contact>, WalledFieldRefusal> {
     let (lx, ly, lz) = frame.world_to_local(center);
 
     // Early-out: distance only (1 eval)
+    token.read(field, frame.scale_f32(), sphere_reach(radius, margin))?;
     let dist = field.query_distance(lx, ly, lz);
     let world_dist = dist * frame.scale_f32();
     let radius_f32 = radius.to_f32();
@@ -1407,10 +1446,11 @@ fn sphere_contact<F: SdfQuery + ?Sized>(
     let penetration = radius_f32 - world_dist;
 
     if penetration <= -margin {
-        return None; // Sphere doesn't reach the surface (nor the margin)
+        return Ok(None); // Sphere doesn't reach the surface (nor the margin)
     }
 
     // Only compute normal for penetrating spheres (4 additional evals)
+    token.read(field, frame.scale_f32(), sphere_reach(radius, margin))?;
     let (nx, ny, nz) = field.query_normal(lx, ly, lz);
 
     let depth = Fix128::from_f32(penetration);
@@ -1421,12 +1461,12 @@ fn sphere_contact<F: SdfQuery + ?Sized>(
     // Contact point on SDF surface
     let point_b = center - normal * Fix128::from_f32(world_dist);
 
-    Some(Contact {
+    Ok(Some(Contact {
         depth,
         normal,
         point_a,
         point_b,
-    })
+    }))
 }
 
 /// Collide a capsule against an SDF.
@@ -1440,7 +1480,7 @@ fn sphere_contact<F: SdfQuery + ?Sized>(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_capsule_sdf(
     a: Vec3Fix,
@@ -1448,7 +1488,7 @@ pub fn collide_capsule_sdf(
     radius: Fix128,
     sdf: &SdfCollider,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
-    let token = checked_reach_of(sdf, radius.to_f32())?;
+    let token = checked_reach_of(sdf, sphere_reach(radius, 0.0))?;
     collide_capsule_checked(a, b, radius, sdf, 0.0, &token)
 }
 
@@ -1465,7 +1505,7 @@ pub(crate) fn collide_capsule_checked(
     margin: f32,
     token: &CheckedReach,
 ) -> Result<Option<Contact>, WalledFieldRefusal> {
-    token.read_collider(sdf, radius.to_f32() + margin)?;
+    token.read_collider(sdf, sphere_reach(radius, margin))?;
     let frame = sdf.frame();
     let mid = Vec3Fix::new((a.x + b.x).half(), (a.y + b.y).half(), (a.z + b.z).half());
 
@@ -1473,7 +1513,7 @@ pub(crate) fn collide_capsule_checked(
     let mut best: Option<Contact> = None;
 
     for &point in &samples {
-        if let Some(contact) = sphere_contact(point, radius, &*sdf.field, &frame, margin) {
+        if let Some(contact) = sphere_contact(point, radius, &*sdf.field, &frame, margin, token)? {
             match &best {
                 Some(prev) if prev.depth >= contact.depth => {}
                 _ => best = Some(contact),
@@ -1526,7 +1566,7 @@ pub(crate) fn collide_points_checked(
     let mut best: Option<Contact> = None;
     let frame = sdf.frame();
     for &point in points {
-        if let Some(contact) = point_contact(point, &*sdf.field, &frame, margin) {
+        if let Some(contact) = point_contact(point, &*sdf.field, &frame, margin, token)? {
             match &best {
                 Some(prev) if prev.depth >= contact.depth => {}
                 _ => best = Some(contact),
@@ -1549,7 +1589,7 @@ pub(crate) fn collide_points_checked(
 /// ([`SdfField::walled`]) and no positive clearance, and
 /// [`WalledFieldRefusal::ReachOverClearance`] when the reach (radius plus
 /// margin) is larger than its clearance: the field read at one point is
-/// trusted only within the clearance. Nothing is evaluated then.
+/// trusted only within the clearance. The field is read no further.
 #[cfg(feature = "std")]
 pub fn collide_aabb_sdf(
     min: Vec3Fix,
@@ -1777,7 +1817,7 @@ mod tests {
     }
 
     /// A token made for one collider and read on another is a bug of the
-    /// crate: the read is refused with both ids, before anything is read.
+    /// crate: the read is refused before anything is read.
     #[test]
     fn a_token_read_on_another_collider_is_refused() {
         let a = SdfCollider::new_static(Box::new(ground_plane()), Vec3Fix::ZERO, QuatFix::IDENTITY)
@@ -1788,19 +1828,13 @@ mod tests {
         let token = checked_reach_of(&a, 0.0).expect("no walls");
         assert_eq!(
             collide_points_checked(&[Vec3Fix::ZERO], &b, 0.0, &token),
-            Err(WalledFieldRefusal::TokenCollider {
-                checked: Some(a.id),
-                read: b.id,
-            })
+            Err(WalledFieldRefusal::TokenCollider)
         );
         // a field checked on its own is no check of a collider
         let token = checked_reach(&ground_plane(), 1.0, 0.0).expect("no walls");
         assert_eq!(
             token.read_collider(&a, 0.0),
-            Err(WalledFieldRefusal::TokenCollider {
-                checked: None,
-                read: a.id,
-            })
+            Err(WalledFieldRefusal::TokenCollider)
         );
         // the right collider reads
         let token = checked_reach_of(&a, 0.0).expect("no walls");

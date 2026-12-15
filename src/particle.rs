@@ -393,6 +393,9 @@ impl<'t, 'f> Checked<'t, 'f> {
                 if d >= 0.0 {
                     return None;
                 }
+                if !self.readable() {
+                    return None;
+                }
                 let (nx, ny, nz) = field.normal(x, y, z);
                 let normal = Vec3Fix::from_f32(nx, ny, nz).normalize();
                 Some((point + normal * Fix128::from_f32(-d), normal))
@@ -447,7 +450,7 @@ impl<'t, 'f> Checked<'t, 'f> {
         }
         let on_field = |field: &dyn SdfField, x: f32, y: f32, z: f32| {
             let d = Fix128::from_f32(field.distance(x, y, z));
-            (d.abs() <= reach).then(|| (d, field.normal(x, y, z)))
+            (d.abs() <= reach && self.readable()).then(|| (d, field.normal(x, y, z)))
         };
         match self.target {
             LandingTarget::Field(field) => {
@@ -460,7 +463,7 @@ impl<'t, 'f> Checked<'t, 'f> {
             LandingTarget::Collider(collider) => {
                 let (x, y, z) = collider.world_to_local(point);
                 let d = Fix128::from_f32(collider.field.distance(x, y, z) * collider.scale_f32);
-                if d.abs() > reach {
+                if d.abs() > reach || !self.readable() {
                     return None;
                 }
                 let (nx, ny, nz) = collider.field.normal(x, y, z);

@@ -154,10 +154,13 @@ fn is_parallel_to_normal(residual: Vec3Fix, dir: Vec3Fix, normal: Vec3Fix) -> bo
 ///
 /// # Errors
 ///
-/// [`crate::sdf_collider::WalledFieldRefusal`] when the collider's field has
-/// walls with no positive clearance: the distance and the normal are point
-/// reads (reach 0), and each is checked right before it is made (a field
-/// answers through `&self` and may change its walls between the two).
+/// [`crate::sdf_collider::WalledFieldRefusal`] when the distance is used
+/// further than the field's clearance: `Repel` uses it up to its `range`,
+/// `SurfaceFlow` and `SdfVortex` up to their `influence_distance` (beyond it
+/// the force is zero). `Attract` and `Contain` use it at any distance, so they
+/// refuse every field with walls. The distance and the normal are each checked
+/// right before they are read (a field answers through `&self` and may change
+/// its walls between the two).
 #[cfg(feature = "std")]
 pub fn compute_sdf_force(
     body: &RigidBody,
@@ -165,12 +168,39 @@ pub fn compute_sdf_force(
     force_type: &SdfForceType,
 ) -> Result<Vec3Fix, crate::sdf_collider::WalledFieldRefusal> {
     let (lx, ly, lz) = sdf.world_to_local(body.position);
-    let _distance_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
+    check_force_read(sdf, force_type)?;
     let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
-    let _normal_read = crate::sdf_collider::checked_reach_of(sdf, 0.0)?;
+    check_force_read(sdf, force_type)?;
     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
     let normal = sdf.local_normal_to_world(nx, ny, nz);
     Ok(force_of(body, dist, normal, force_type))
+}
+
+/// The check of one read for `force_type`: within the distance the force uses
+/// the field over, or of a field without walls where that has no bound
+#[cfg(feature = "std")]
+fn check_force_read(
+    sdf: &SdfCollider,
+    force_type: &SdfForceType,
+) -> Result<(), crate::sdf_collider::WalledFieldRefusal> {
+    let reach = match force_type {
+        SdfForceType::Attract { .. } | SdfForceType::Contain { .. } => {
+            return crate::sdf_collider::walled_refusal(&*sdf.field).map_or(Ok(()), Err);
+        }
+        SdfForceType::Repel { range, .. } => *range,
+        SdfForceType::SurfaceFlow {
+            influence_distance, ..
+        }
+        | SdfForceType::SdfVortex {
+            influence_distance, ..
+        } => *influence_distance,
+    };
+    let reach = if reach.is_negative() {
+        0.0
+    } else {
+        reach.to_f32()
+    };
+    crate::sdf_collider::checked_reach_of(sdf, reach).map(|_| ())
 }
 
 /// The force of `force_type` on `body` at distance `dist` (world units) with

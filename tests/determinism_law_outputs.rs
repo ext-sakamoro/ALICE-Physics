@@ -826,7 +826,8 @@ fn law_output_sdf_destruction() {
         (f32::NAN, 0.5),
         (0.5, f32::NAN),
     ] {
-        let mut d = DestructibleSdf::new(Box::new(Constant(original, (0.0, 1.0, 0.0))));
+        let mut d = DestructibleSdf::new(Box::new(Constant(original, (0.0, 1.0, 0.0))))
+            .expect("the field has no walls");
         d.apply_destruction(custom(carved));
         r.f32_or_nan(d.distance(0.0, 0.0, 0.0));
     }
@@ -836,7 +837,8 @@ fn law_output_sdf_destruction() {
         DestructionShape::sphere(Vec3Fix::ZERO, 1.0).with_smoothing(0.5),
         DestructionShape::cube(Vec3Fix::ZERO, (0.5, 0.75, 1.0)),
     ] {
-        let mut d = DestructibleSdf::new(Box::new(Constant(-5.0, (0.0, 1.0, 0.0))));
+        let mut d = DestructibleSdf::new(Box::new(Constant(-5.0, (0.0, 1.0, 0.0))))
+            .expect("the field has no walls");
         d.apply_destruction(shape);
         r.f32_or_nan(d.distance(0.25, 0.0, 0.0));
     }

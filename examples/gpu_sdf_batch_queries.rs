@@ -99,9 +99,11 @@ fn main() {
     );
 
     let sphere = unit_sphere();
-    execute_batch_cpu(&mut batch, &sphere).expect("the field has no walls");
+    execute_batch_cpu(&mut batch, &sphere, 0.05).expect("the field has no walls");
 
-    let contacts: Vec<GpuSdfContact> = batch.extract_contacts(0.05);
+    let contacts: Vec<GpuSdfContact> = batch
+        .extract_contacts(0.05)
+        .expect("within the radius the batch was read for");
     println!(
         "[gpu_sdf] extract_contacts(0.05) found {} contact(s):",
         contacts.len()
@@ -150,7 +152,7 @@ fn main() {
     // is a real second SDF (not just a label passed to add_batch).
     let mut box_batch = GpuSdfBatch::new(GpuDispatchConfig::default());
     box_batch.add_query(100, Vec3Fix::from_f32(0.5, 0.5, 0.5), Fix128::from_f32(0.0));
-    execute_batch_cpu(&mut box_batch, &unit_box()).expect("the field has no walls");
+    execute_batch_cpu(&mut box_batch, &unit_box(), 0.05).expect("the field has no walls");
     println!(
         "[gpu_sdf] unit_box distance at (0.5,0.5,0.5) = {:.4}",
         box_batch.results[0].distance

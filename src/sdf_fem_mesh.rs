@@ -746,7 +746,8 @@ impl WarpedLattice {
     }
 
     /// The lattice of the field's distances at the corners, each read within
-    /// `cell` (the crossings are interpolated along the cell's edges) and
+    /// `√3 · cell` (the crossings are interpolated along the edges of the
+    /// tetrahedra a cube is cut into, the longest of them its diagonal) and
     /// checked right before it is made
     fn build<F: SdfField + ?Sized>(
         sdf: &F,
@@ -757,11 +758,13 @@ impl WarpedLattice {
         let counts = [dims[0] + 1, dims[1] + 1, dims[2] + 1];
         let total = (counts[0] as usize) * (counts[1] as usize) * (counts[2] as usize);
         let mut raw = Vec::with_capacity(total);
+        // the longest edge a crossing is interpolated on: a cube's diagonal
+        let reach = LATTICE_REACH * cell;
         for iz in 0..counts[2] {
             for iy in 0..counts[1] {
                 for ix in 0..counts[0] {
                     let p = corner_pos(origin, cell, ix, iy, iz);
-                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, cell)?;
+                    let _lattice_read = crate::sdf_collider::checked_reach(sdf, 1.0, reach)?;
                     raw.push((p, sdf.distance(p[0], p[1], p[2])));
                 }
             }
@@ -852,9 +855,9 @@ impl WarpedLattice {
 ///
 /// # Errors
 ///
-/// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is not trusted within `cell` (each lattice
-/// corner's distance, interpolated along the cell's edges), checked right
-/// before it is made.
+/// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is not trusted within `√3 · cell` (each lattice
+/// corner's distance, interpolated along the edges of a cube's tetrahedra),
+/// checked right before it is made.
 ///
 /// # Panics
 ///
@@ -1058,6 +1061,10 @@ fn intern(
         index
     })
 }
+
+/// The reach of a lattice read in cells: `√3`, rounded up, the diagonal of a
+/// cube and no shorter than any edge of the tetrahedra it is cut into.
+const LATTICE_REACH: f32 = 1.732_051;
 
 /// Index of the zero crossing on sub-tet edge `(a, b)`.
 ///

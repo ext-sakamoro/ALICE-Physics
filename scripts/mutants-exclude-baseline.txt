@@ -39,5 +39,5 @@
 1	replace < with <= in Cloth::build_constraints$
 1	replace < with <= in Cloth::mesh_edges$
 1	replace \|\| with && in Cloth::solve_bend$
-26	thick_chain\.rs:24(3[2-9]|[45][0-9]|6[0-2]):.*in ThickChain::step_between$
+26	thick_chain\.rs:24(5[3-9]|[67][0-9]|8[0-3]):.*in ThickChain::step_between$
 2	thick_chain\.rs:(883|919):.*replace > with >= in hold_walls$

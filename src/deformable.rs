@@ -475,6 +475,11 @@ impl DeformableBody {
     /// scale): each particle reads the field at its position and is pushed out by the distance it reads when inside (reach 0), so the read must be exact at the point
     /// ([`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
     /// before anything is written.
+    /// Each read (the distance, then the normal of a particle in contact)
+    /// checks its collider again, since a field answers through `&self` and may
+    /// change its walls at any time: a collider refused at a read is read no
+    /// further for the rest of the step, the step finishes, and the first such
+    /// refusal is returned.
     #[cfg(feature = "std")]
     pub fn step_with_sdf(
         &mut self,
@@ -484,13 +489,14 @@ impl DeformableBody {
         if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {
             return Err(refusal);
         }
+        let mut reads = crate::sdf_collider::StepReads::new(sdf_colliders.len());
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
-            self.resolve_sdf_collisions(sdf_colliders);
+            self.resolve_sdf_collisions(sdf_colliders, &mut reads);
         }
         self.apply_frame_damping();
-        Ok(())
+        reads.finish()
     }
 
     /// `config.damping` once per frame (velocity retention per `step()` call).
@@ -763,17 +769,27 @@ impl DeformableBody {
 
     /// Resolve SDF collisions
     #[cfg(feature = "std")]
-    fn resolve_sdf_collisions(&mut self, sdf_colliders: &[SdfCollider]) {
+    fn resolve_sdf_collisions(
+        &mut self,
+        sdf_colliders: &[SdfCollider],
+        reads: &mut crate::sdf_collider::StepReads,
+    ) {
         for i in 0..self.particle_count() {
             if self.inv_masses[i].is_zero() {
                 continue;
             }
 
-            for sdf in sdf_colliders {
+            for (k, sdf) in sdf_colliders.iter().enumerate() {
+                if !reads.readable(sdf, k, 0.0) {
+                    continue;
+                }
                 let (lx, ly, lz) = sdf.world_to_local(self.positions[i]);
                 let dist = sdf.field.distance(lx, ly, lz) * sdf.scale_f32;
 
                 if dist < 0.0 {
+                    if !reads.readable(sdf, k, 0.0) {
+                        continue;
+                    }
                     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
                     let normal = sdf.local_normal_to_world(nx, ny, nz);
                     let depth = Fix128::from_f32(-dist);

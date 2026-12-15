@@ -94,7 +94,8 @@ fn flat_ground_manifold_has_closed_form_contacts() {
         r(1.0),
         &ground(),
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(m.len(), 4);
     assert!(!m.is_empty());
     for c in &m.contacts {
@@ -123,7 +124,8 @@ fn reduced_manifold_spans_the_whole_contact_patch() {
         r(1.0),
         &ground(),
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     let pts: Vec<(f32, f32)> = m
         .contacts
         .iter()
@@ -147,7 +149,8 @@ fn curved_surface_deepest_contact_is_under_the_centre() {
         max_contacts: 25,
         ..ManifoldConfig::default()
     };
-    let m = generate_sdf_manifold(p(0.0, 1.3, 0.0), r(0.5), &unit_sphere(), &cfg);
+    let m = generate_sdf_manifold(p(0.0, 1.3, 0.0), r(0.5), &unit_sphere(), &cfg)
+        .expect("the field has no walls");
     assert_eq!(m.len(), 25);
     let d = m.deepest().unwrap();
     assert!(
@@ -179,28 +182,36 @@ fn curved_surface_deepest_contact_is_under_the_centre() {
 #[test]
 fn no_contact_and_min_depth_give_an_empty_manifold() {
     let cfg = ManifoldConfig::default();
-    let far = generate_sdf_manifold(p(0.0, 5.0, 0.0), r(1.0), &ground(), &cfg);
+    let far = generate_sdf_manifold(p(0.0, 5.0, 0.0), r(1.0), &ground(), &cfg)
+        .expect("the field has no walls");
     assert!(far.is_empty());
     assert_eq!(far.len(), 0);
     assert_eq!(far.avg_depth, Fix128::ZERO);
     assert_eq!(far.normal, Vec3Fix::ZERO);
     assert!(far.deepest().is_none());
     // Exactly touching (gap 0): radius - dist = 0 -> no contact.
-    let touch = generate_sdf_manifold(p(0.0, 1.0, 0.0), r(1.0), &ground(), &cfg);
+    let touch = generate_sdf_manifold(p(0.0, 1.0, 0.0), r(1.0), &ground(), &cfg)
+        .expect("the field has no walls");
     assert!(touch.is_empty());
     // min_depth above the 0.7 penetration drops every sample.
     let strict = ManifoldConfig {
         min_depth: 0.8,
         ..cfg
     };
-    assert!(generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &strict).is_empty());
+    assert!(
+        generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &strict)
+            .expect("the field has no walls")
+            .is_empty()
+    );
     // ... and just below keeps them.
     let loose = ManifoldConfig {
         min_depth: 0.69,
         ..cfg
     };
     assert_eq!(
-        generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &loose).len(),
+        generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &loose)
+            .expect("the field has no walls")
+            .len(),
         4
     );
 }
@@ -212,7 +223,8 @@ fn max_contacts_is_an_upper_bound() {
             max_contacts: max,
             ..ManifoldConfig::default()
         };
-        let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg);
+        let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg)
+            .expect("the field has no walls");
         assert_eq!(m.len(), max, "max_contacts {max}");
         assert_eq!(m.is_empty(), max == 0);
     }
@@ -222,7 +234,9 @@ fn max_contacts_is_an_upper_bound() {
         ..ManifoldConfig::default()
     };
     assert_eq!(
-        generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg).len(),
+        generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg)
+            .expect("the field has no walls")
+            .len(),
         25
     );
     // The reduction never returns the same sample twice.
@@ -231,7 +245,8 @@ fn max_contacts_is_an_upper_bound() {
         r(1.0),
         &ground(),
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     for a in 0..m.len() {
         for b in (a + 1)..m.len() {
             assert_ne!(m.contacts[a].point_b, m.contacts[b].point_b);
@@ -250,7 +265,8 @@ fn sample_grid_is_centred_for_every_size() {
             max_contacts: 64,
             ..ManifoldConfig::default()
         };
-        let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg);
+        let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg)
+            .expect("the field has no walls");
         assert_eq!(m.len(), n * n, "n = {n}");
         let xs: Vec<f32> = m.contacts.iter().map(|c| c.point_b.to_f32().0).collect();
         let zs: Vec<f32> = m.contacts.iter().map(|c| c.point_b.to_f32().2).collect();
@@ -278,7 +294,8 @@ fn deepest_prefers_the_largest_depth() {
         max_contacts: 25,
         ..ManifoldConfig::default()
     };
-    let m = generate_sdf_manifold(p(0.0, 1.3, 0.0), r(0.5), &unit_sphere(), &cfg);
+    let m = generate_sdf_manifold(p(0.0, 1.3, 0.0), r(0.5), &unit_sphere(), &cfg)
+        .expect("the field has no walls");
     let max = m
         .contacts
         .iter()
@@ -295,7 +312,11 @@ fn touching_is_not_a_contact_even_with_a_negative_min_depth() {
         min_depth: -1.0,
         ..ManifoldConfig::default()
     };
-    assert!(generate_sdf_manifold(p(0.0, 1.0, 0.0), r(1.0), &ground(), &cfg).is_empty());
+    assert!(
+        generate_sdf_manifold(p(0.0, 1.0, 0.0), r(1.0), &ground(), &cfg)
+            .expect("the field has no walls")
+            .is_empty()
+    );
 }
 
 #[test]
@@ -305,13 +326,19 @@ fn min_depth_comparison_is_strict() {
         min_depth: 0.5,
         ..ManifoldConfig::default()
     };
-    assert!(generate_sdf_manifold(p(0.0, 0.5, 0.0), r(1.0), &ground(), &at).is_empty());
+    assert!(
+        generate_sdf_manifold(p(0.0, 0.5, 0.0), r(1.0), &ground(), &at)
+            .expect("the field has no walls")
+            .is_empty()
+    );
     let below = ManifoldConfig {
         min_depth: 0.499,
         ..ManifoldConfig::default()
     };
     assert_eq!(
-        generate_sdf_manifold(p(0.0, 0.5, 0.0), r(1.0), &ground(), &below).len(),
+        generate_sdf_manifold(p(0.0, 0.5, 0.0), r(1.0), &ground(), &below)
+            .expect("the field has no walls")
+            .len(),
         4
     );
 }
@@ -336,7 +363,8 @@ fn scaled_collider_uses_world_distances() {
         samples_per_axis: 1,
         ..ManifoldConfig::default()
     };
-    let m = generate_sdf_manifold(p(0.0, 2.3, 0.0), r(0.5), &sdf, &cfg);
+    let m = generate_sdf_manifold(p(0.0, 2.3, 0.0), r(0.5), &sdf, &cfg)
+        .expect("the field has no walls");
     assert_eq!(m.len(), 1);
     assert!(
         (m.contacts[0].depth.to_f32() - 0.2).abs() < 2e-3,
@@ -356,7 +384,8 @@ fn reduced_curved_manifold_keeps_the_deepest_sample() {
         r(0.5),
         &unit_sphere(),
         &ManifoldConfig::default(),
-    );
+    )
+    .expect("the field has no walls");
     assert_eq!(m.len(), 4);
     assert!((m.deepest().unwrap().depth.to_f32() - 0.2).abs() < 1e-3);
     assert!(m.contacts.iter().any(|c| {
@@ -371,7 +400,8 @@ fn zero_max_contacts_is_fully_empty() {
         max_contacts: 0,
         ..ManifoldConfig::default()
     };
-    let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg);
+    let m = generate_sdf_manifold(p(0.0, 0.3, 0.0), r(1.0), &ground(), &cfg)
+        .expect("the field has no walls");
     assert!(m.is_empty());
     assert_eq!(m.normal, Vec3Fix::ZERO);
     assert_eq!(m.avg_depth, Fix128::ZERO);
@@ -398,7 +428,8 @@ fn shrunk_collider_decides_contact_in_world_distance() {
         samples_per_axis: 1,
         ..ManifoldConfig::default()
     };
-    let m = generate_sdf_manifold(p(0.0, 1.1, 0.0), r(0.7), &sdf, &cfg);
+    let m = generate_sdf_manifold(p(0.0, 1.1, 0.0), r(0.7), &sdf, &cfg)
+        .expect("the field has no walls");
     assert_eq!(m.len(), 1);
     assert!((m.contacts[0].depth.to_f32() - 0.1).abs() < 2e-3);
 }
@@ -413,7 +444,8 @@ fn contact_normal_along_x_still_gets_a_full_tangent_frame() {
         QuatFix::IDENTITY,
     )
     .expect("a field without walls or with positive clearance");
-    let m = generate_sdf_manifold(p(0.3, 0.0, 0.0), r(1.0), &wall, &ManifoldConfig::default());
+    let m = generate_sdf_manifold(p(0.3, 0.0, 0.0), r(1.0), &wall, &ManifoldConfig::default())
+        .expect("the field has no walls");
     assert_eq!(m.len(), 4);
     let pts: Vec<(f32, f32)> = m
         .contacts

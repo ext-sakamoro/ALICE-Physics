@@ -336,7 +336,10 @@ impl PhysicsWorld {
         let mut hidden = Hidden::default();
         // `filter` admits no SDF collider (`with_sdf(false)`), so no walled
         // field can refuse the queries below.
-        for target in self.overlap_sphere_checked(start, radius, &filter) {
+        for target in self
+            .overlap_sphere_checked(start, radius, &filter)
+            .unwrap_or_default()
+        {
             let other = match target {
                 crate::shape_raycast::RayTarget::Body(j) => Some(j),
                 _ => None,

@@ -117,7 +117,8 @@ fn main() {
         Vec3Fix::from_int(-6, -6, -6),
         Vec3Fix::from_int(6, 6, 6),
         Fix128::from_int(6),
-    );
+    )
+    .expect("the field has no walls");
     println!(
         "[thin_wall] sample_surface_points(sphere r=5, grid=6mm): count={} (expect 2)",
         surface_pts.len()

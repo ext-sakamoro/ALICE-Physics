@@ -246,14 +246,25 @@ pub struct DestructibleSdf {
 
 impl DestructibleSdf {
     /// Create a new destructible SDF wrapping an original field
-    #[must_use]
-    pub fn new(original: Box<dyn SdfField>) -> Self {
-        Self {
+    ///
+    /// # Errors
+    ///
+    /// [`crate::sdf_collider::WalledFieldRefusal::Walled`] when `original` has
+    /// walls: a destruction changes the distance by an amount that is not
+    /// declared, so the original's clearance would say nothing about the
+    /// result.
+    pub fn new(
+        original: Box<dyn SdfField>,
+    ) -> Result<Self, crate::sdf_collider::WalledFieldRefusal> {
+        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*original) {
+            return Err(refusal);
+        }
+        Ok(Self {
             original,
             destructions: Vec::new(),
             total_destructions: 0,
             generation: 0,
-        }
+        })
     }
 
     /// Apply a destruction event
@@ -342,6 +353,24 @@ impl SdfField for DestructibleSdf {
     /// original field's generation (their wrapping sum).
     fn generation(&self) -> u64 {
         self.original.generation().wrapping_add(self.generation)
+    }
+
+    /// Asks the original field as it answers now (a field answers through
+    /// `&self` and may declare walls after construction), so every entry that
+    /// refuses a field with walls refuses this one too.
+    fn walled(&self) -> bool {
+        self.original.walled()
+    }
+
+    /// 0 when the original field has walls: a destruction changes the distance
+    /// by an amount that is not declared, so no clearance is kept; infinite
+    /// otherwise.
+    fn wall_clearance(&self) -> f32 {
+        if self.original.walled() {
+            0.0
+        } else {
+            f32::INFINITY
+        }
     }
 }
 
@@ -485,7 +514,7 @@ mod tests {
 
     #[test]
     fn test_destructible_sdf_no_destruction() {
-        let dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let dsdf = DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         // Should behave identically to original
         let d = dsdf.distance(0.0, 0.0, 0.0);
@@ -497,7 +526,8 @@ mod tests {
 
     #[test]
     fn test_sphere_destruction() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         // Carve a hole at the +X surface
         dsdf.apply_destruction(DestructionShape::sphere(
@@ -522,7 +552,8 @@ mod tests {
 
     #[test]
     fn test_smooth_destruction() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         dsdf.apply_destruction(
             DestructionShape::sphere(Vec3Fix::from_f32(1.0, 0.0, 0.0), 0.5).with_smoothing(0.1),
@@ -536,7 +567,8 @@ mod tests {
 
     #[test]
     fn test_box_destruction() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         dsdf.apply_destruction(DestructionShape::cube(
             Vec3Fix::from_f32(0.0, 1.0, 0.0),
@@ -548,7 +580,8 @@ mod tests {
 
     #[test]
     fn test_multiple_destructions() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         for i in 0..5 {
             dsdf.apply_destruction(DestructionShape::sphere(
@@ -563,7 +596,8 @@ mod tests {
 
     #[test]
     fn test_reset() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
 
         dsdf.apply_destruction(DestructionShape::sphere(Vec3Fix::ZERO, 0.5));
         assert_eq!(dsdf.destruction_count(), 1);
@@ -587,7 +621,8 @@ mod tests {
 
     #[test]
     fn test_normal_after_destruction() {
-        let mut dsdf = DestructibleSdf::new(Box::new(unit_sphere()));
+        let mut dsdf =
+            DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
         dsdf.apply_destruction(DestructionShape::sphere(
             Vec3Fix::from_f32(1.0, 0.0, 0.0),
             0.3,
@@ -606,7 +641,7 @@ mod tests {
         // 地面 (distance = y): crater i は中心 (3i, 0, 0) 半径 1 の球
         // crater 中心では sharp subtraction max(0, -(-1)) = 1、未破壊なら 0
         let ground = ClosureSdf::new(|_x, y, _z| y, |_x, _y, _z| (0.0, 1.0, 0.0));
-        let mut dsdf = DestructibleSdf::new(Box::new(ground));
+        let mut dsdf = DestructibleSdf::new(Box::new(ground)).expect("the field has no walls");
         let center_x = |i: usize| (i * 3) as f32;
 
         // 32 個までは optimize が何もしない

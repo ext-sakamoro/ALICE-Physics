@@ -7,18 +7,26 @@ any two reads; a read is trusted only when the check right before it covers it
 when the code is itself a field forwarding to another field (whose reader
 checks the whole). This guard finds every call of the field accessors
 
-    .distance(  .normal(  .distance_and_normal(  .query_distance(  .query_normal(
+    .distance(  .normal(  .distance_and_normal(  .query_distance(  .query_normal(  .step_limit(
 
 in the production code of src/ (comments and `#[cfg(test)]` items left out),
 groups them by file and enclosing function, and compares the counts with
 scripts/field-read-sites.tsv:
 
-    file <TAB> function <TAB> reads <TAB> kind <TAB> how the reads are covered
+    file <TAB> function <TAB> reads <TAB> kind <TAB> gate <TAB> how the reads are covered
 
 `kind` is `checked` (each read is checked right before it is made, or the
 entry checks and reads in one call), `forwarding` (a field or wrapper that
 answers by reading another field) or `other` (a method of the same name on
-something that is not a field, such as a triangle's normal). A function with more reads than listed, or
+something that is not a field, such as a triangle's normal).
+
+`gate` of a `checked` row names the call that checks the reads and how often
+it is made: `checked_reach*2` in the reading function itself, or
+`caller>read_collider*2` in the named function that calls the reading one
+(`src/file.rs:caller>...` when it is in another file); several are joined by `,`. The guard counts those calls in the
+code (comments and test items left out) and compares both ways, so a check
+that is dropped, or one that is added without the list, is a finding. `caller`
+must also call the reading function. The other kinds have the gate `-`. A function with more reads than listed, or
 one not listed, fails: a new raw read cannot come in unnoticed; one with fewer
 fails too, so the list follows the code. Finding no read at all fails (the
 scan read nothing).
@@ -34,8 +42,10 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 LIST = ROOT / "scripts" / "field-read-sites.tsv"
+GATE = re.compile(r"^(?:(?:(src/[\w/]+\.rs):)?(\w+)>)?(\w+)\*([1-9]\d*)$")
+CALL = re.compile(r"(?<!fn )\b([a-z_]\w*)(?:::<[^>]*>)?\(")
 KINDS = ("checked", "forwarding", "other")
-ACCESSOR = re.compile(r"\.(distance|normal|distance_and_normal|query_distance|query_normal)\(")
+ACCESSOR = re.compile(r"\.(distance|normal|distance_and_normal|query_distance|query_normal|step_limit)\(")
 FN = re.compile(r"^\s*(?:pub(?:\([a-z]+\))?\s+)?(?:const\s+)?(?:unsafe\s+)?fn\s+(\w+)")
 TEST_ATTR = re.compile(r"^\s*#\[cfg\((?:test|all\(test\b[^]]*)\)\]")
 
@@ -78,9 +88,8 @@ def test_spans(lines: list[str]) -> list[tuple[int, int]]:
     return spans
 
 
-def scan(root: pathlib.Path = ROOT) -> dict[tuple[str, str], int]:
-    """(file, function) -> number of accessor calls in production code"""
-    out: dict[tuple[str, str], int] = {}
+def production_lines(root: pathlib.Path):
+    """(file, enclosing function, code) of every production line of src/"""
     for path in sorted((root / "src").rglob("*.rs")):
         rel = path.relative_to(root).as_posix()
         lines = path.read_text(encoding="utf-8").split("\n")
@@ -90,39 +99,80 @@ def scan(root: pathlib.Path = ROOT) -> dict[tuple[str, str], int]:
             m = FN.match(line)
             if m:
                 fn = m.group(1)
-            if any(a <= n <= b for a, b in skip):
+            if any(a <= n <= b for a, b in skip) or line.lstrip().startswith("//"):
                 continue
-            stripped = line.lstrip()
-            if stripped.startswith("//"):
-                continue
-            hits = len(ACCESSOR.findall(strip_comment(line)))
-            if hits:
-                out[(rel, fn)] = out.get((rel, fn), 0) + hits
+            yield rel, fn, strip_comment(line)
+
+
+def scan(root: pathlib.Path = ROOT) -> dict[tuple[str, str], int]:
+    """(file, function) -> number of accessor calls in production code"""
+    out: dict[tuple[str, str], int] = {}
+    for rel, fn, code in production_lines(root):
+        hits = len(ACCESSOR.findall(code))
+        if hits:
+            out[(rel, fn)] = out.get((rel, fn), 0) + hits
     return out
 
 
-def read_list(path: pathlib.Path = LIST) -> tuple[dict[tuple[str, str], int], list[str]]:
+def scan_calls(root: pathlib.Path = ROOT) -> dict[tuple[str, str, str], int]:
+    """(file, function, name) -> number of calls of `name` in that function"""
+    out: dict[tuple[str, str, str], int] = {}
+    for rel, fn, code in production_lines(root):
+        for name in CALL.findall(code):
+            out[(rel, fn, name)] = out.get((rel, fn, name), 0) + 1
+    return out
+
+
+def check_gates(gates: dict[tuple[str, str], str],
+                calls: dict[tuple[str, str, str], int]) -> list[str]:
+    """Every gate of a `checked` row is called as often as the row says, in the
+    reading function or in the named caller of it"""
+    errors = []
+    for (file, fn), spec in sorted(gates.items()):
+        for one in spec.split(","):
+            m = GATE.match(one)
+            if not m:
+                errors.append(f"{file} {fn}: gate {one!r} is not `call*n` or `caller>call*n`")
+                continue
+            where, caller = m.group(1) or file, m.group(2) or fn
+            name, want = m.group(3), int(m.group(4))
+            got = calls.get((where, caller, name), 0)
+            if got != want:
+                errors.append(f"{file} {fn}: its gate {name} is called {got} time(s) in {caller}, "
+                              f"{want} listed: a read lost its check, or the list is stale")
+            if (where, caller) != (file, fn) and not calls.get((where, caller, fn), 0):
+                errors.append(f"{file} {fn}: the named caller {caller} does not call it")
+    return errors
+
+
+def read_list(path: pathlib.Path = LIST) -> tuple[
+        dict[tuple[str, str], int], dict[tuple[str, str], str], list[str]]:
     listed: dict[tuple[str, str], int] = {}
+    gates: dict[tuple[str, str], str] = {}
     errors = []
     for n, raw in enumerate(path.read_text(encoding="utf-8").split("\n"), 1):
         if not raw.strip() or raw.startswith("#"):
             continue
         cols = raw.split("\t")
-        if len(cols) != 5:
-            errors.append(f"{path.name}:{n}: 5 tab-separated columns expected, got {len(cols)}")
+        if len(cols) != 6:
+            errors.append(f"{path.name}:{n}: 6 tab-separated columns expected, got {len(cols)}")
             continue
-        file, fn, reads, kind, why = cols
+        file, fn, reads, kind, gate, why = cols
         if kind not in KINDS:
             errors.append(f"{path.name}:{n}: kind {kind!r} is not one of {KINDS}")
         if not reads.isdigit() or int(reads) == 0:
             errors.append(f"{path.name}:{n}: reads {reads!r} is not a positive count")
             continue
+        if kind == "checked":
+            gates[(file, fn)] = gate
+        elif gate != "-":
+            errors.append(f"{path.name}:{n}: only a checked row has a gate, got {gate!r}")
         if len(why.strip()) < 12:
             errors.append(f"{path.name}:{n}: the reason is shorter than 12 characters")
         if (file, fn) in listed:
             errors.append(f"{path.name}:{n}: {file} {fn} is listed twice")
         listed[(file, fn)] = int(reads)
-    return listed, errors
+    return listed, gates, errors
 
 
 def compare(found: dict[tuple[str, str], int], listed: dict[tuple[str, str], int]) -> list[str]:
@@ -146,13 +196,16 @@ def main(argv: list[str]) -> int:
     if not found:
         print("field_read_guard: no field read found in src/ (the scan read nothing)")
         return 1
-    listed, errors = read_list()
+    listed, gates, errors = read_list()
     errors += compare(found, listed)
+    if not gates:
+        errors.append("no checked row: no gate was compared")
+    errors += check_gates(gates, scan_calls())
     for e in errors:
         print(f"field_read_guard: {e}")
     total = sum(found.values())
     print(f"field_read_guard: {total} field reads in {len(found)} functions compared, "
-          f"{len(listed)} listed, {len(errors)} finding(s)")
+          f"{len(listed)} listed, {len(gates)} gates, {len(errors)} finding(s)")
     return 1 if errors else 0
 
 

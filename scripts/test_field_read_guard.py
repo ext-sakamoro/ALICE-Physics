@@ -37,9 +37,49 @@ class FieldReadGuard(unittest.TestCase):
     def test_the_tree_is_listed_and_reads_something(self):
         found = g.scan()
         self.assertGreater(sum(found.values()), 50, "the scan found the field reads of src/")
-        listed, errors = g.read_list()
+        listed, gates, errors = g.read_list()
         self.assertEqual(errors, [])
         self.assertEqual(g.compare(found, listed), [])
+        self.assertGreater(len(gates), 30, "the checked rows name their gates")
+        self.assertEqual(g.check_gates(gates, g.scan_calls()), [])
+
+    def test_every_listed_gate_is_a_finding_once_one_call_of_it_is_gone(self):
+        _, gates, _ = g.read_list()
+        calls = g.scan_calls()
+        compared = 0
+        for (file, fn), spec in gates.items():
+            for one in spec.split(","):
+                m = g.GATE.match(one)
+                key = (m.group(1) or file, m.group(2) or fn, m.group(3))
+                errors = g.check_gates(gates, {**calls, key: calls[key] - 1})
+                self.assertTrue(any(f"{file} {fn}: its gate" in e for e in errors), key)
+                compared += 1
+        self.assertGreater(compared, 30)
+
+    def test_a_row_whose_gate_is_not_in_the_function_is_a_finding(self):
+        raw = GATED.replace("    let _t = checked(f)?;\n", "    // checked(f)?\n")
+        gates = {("src/a.rs", "read"): "checked*1"}
+        self.assertEqual(g.check_gates(gates, g.scan_calls(tree({"src/a.rs": GATED}))), [])
+        errors = g.check_gates(gates, g.scan_calls(tree({"src/a.rs": raw})))
+        self.assertEqual(len(errors), 1)
+        self.assertIn("is called 0 time(s)", errors[0])
+
+    def test_a_gate_in_a_caller_is_looked_for_there(self):
+        helper = "fn raw(f: &dyn SdfField) -> f32 {\n    f.distance(0.0, 0.0, 0.0)\n}\n"
+        caller = "fn entry(f: &dyn SdfField) -> f32 {\n    checked(f)?;\n    raw(f)\n}\n"
+        here = {("src/a.rs", "raw"): "entry>checked*1"}
+        there = {("src/a.rs", "raw"): "src/b.rs:entry>checked*1"}
+        one = g.scan_calls(tree({"src/a.rs": helper + caller}))
+        two = g.scan_calls(tree({"src/a.rs": helper, "src/b.rs": caller}))
+        self.assertEqual(g.check_gates(here, one), [])
+        self.assertEqual(g.check_gates(there, two), [])
+        self.assertEqual(len(g.check_gates(here, two)), 2, "neither the gate nor the call")
+        idle = g.scan_calls(tree({"src/a.rs": helper + caller.replace("    raw(f)\n", "    0.0\n")}))
+        errors = g.check_gates(here, idle)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("does not call it", errors[0])
+        for bad in ("checked", "checked*0", "", "entry>"):
+            self.assertEqual(len(g.check_gates({("src/a.rs", "raw"): bad}, one)), 1, bad)
 
     def test_a_raw_read_added_to_a_listed_function_is_a_finding(self):
         root = tree({"src/a.rs": GATED.replace("    f.distance(0.0, 0.0, 0.0)",
@@ -86,9 +126,10 @@ mod more {
         self.assertEqual(g.scan(tree({"src/a.rs": "pub fn f() {}\n"})), {})
 
     def test_list_rows_are_checked(self):
-        root = tree({"l.tsv": "src/a.rs\tread\t1\tunknown\tshort\nsrc/a.rs\tread\t0\tchecked\ta long enough reason\n"})
-        _, errors = g.read_list(root / "l.tsv")
-        self.assertEqual(len(errors), 3, errors)
+        root = tree({"l.tsv": "src/a.rs\tread\t1\tunknown\t-\tshort\nsrc/a.rs\tread\t0\tchecked\tc*1\ta long enough reason\n"
+                              "src/a.rs\tnormal\t1\tother\tc*1\ta long enough reason\n"})
+        _, _, errors = g.read_list(root / "l.tsv")
+        self.assertEqual(len(errors), 4, errors)
 
 
 if __name__ == "__main__":

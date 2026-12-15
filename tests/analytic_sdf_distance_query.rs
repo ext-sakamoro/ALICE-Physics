@@ -178,8 +178,8 @@ fn four_entry_points_are_bit_identical_to_the_reference_formula() {
     let single_identity =
         SingleModifiedSdf::new(boxed_sphere(), Identity).expect("the field has no walls");
     let single = SingleModifiedSdf::new(boxed_sphere(), Ripple).expect("the field has no walls");
-    let destructible_empty = DestructibleSdf::new(boxed_sphere());
-    let mut destructible = DestructibleSdf::new(boxed_sphere());
+    let destructible_empty = DestructibleSdf::new(boxed_sphere()).expect("the field has no walls");
+    let mut destructible = DestructibleSdf::new(boxed_sphere()).expect("the field has no walls");
     destructible.apply_destruction(DestructionShape::sphere(
         Vec3Fix::from_f32(0.9, 0.2, 0.0),
         0.4,

@@ -124,7 +124,7 @@ fn sharp_subtraction_is_max_of_original_and_negated_shape_for_rotated_shapes() {
         ),
     ];
     for (name, shape, local) in cases {
-        let mut d = DestructibleSdf::new(Box::new(ground()));
+        let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
         d.apply_destruction(shape);
         let mut s = 5u64;
         let mut carved = 0;
@@ -159,7 +159,7 @@ fn custom_shape_is_evaluated_in_the_local_frame() {
     shape.shape = DestructionType::Custom {
         sdf: Arc::new(|lx, ly, lz| 2.0 * lx + 0.5 * ly - 0.25 * lz + 0.1),
     };
-    let mut d = DestructibleSdf::new(Box::new(deep()));
+    let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
     d.apply_destruction(shape);
     for p in [[1.0, 0.0, 0.5], [-0.5, 1.5, 2.0], [0.2, -0.3, 0.9]] {
         let l = rot(conj(q), [p[0] - C[0], p[1] - C[1], p[2] - C[2]]);
@@ -177,7 +177,7 @@ fn smax_ref(a: f64, b: f64, k: f64) -> f64 {
 #[test]
 fn smooth_subtraction_matches_the_quadratic_smooth_max() {
     for k in [0.05_f32, 0.4, 1.5] {
-        let mut d = DestructibleSdf::new(Box::new(ground()));
+        let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
         d.apply_destruction(DestructionShape::sphere(v3(0.0, 0.0, 0.0), 1.0).with_smoothing(k));
         let mut blended = 0;
         for i in 0..400 {
@@ -208,7 +208,7 @@ fn smooth_subtraction_matches_the_quadratic_smooth_max() {
 #[test]
 fn non_positive_smoothing_is_a_sharp_subtraction() {
     for k in [0.0_f32, -0.5] {
-        let mut d = DestructibleSdf::new(Box::new(ground()));
+        let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
         d.apply_destruction(DestructionShape::sphere(v3(0.0, 0.0, 0.0), 1.0).with_smoothing(k));
         let got = d.distance(0.0, 0.5, 0.0);
         assert!((got - 0.5).abs() < 1e-6, "k={k}: {got}");
@@ -223,7 +223,7 @@ fn sharp_destructions_commute() {
     let b = || DestructionShape::cube(v3(0.5, 0.2, 0.0), (0.4, 0.4, 0.4));
     let c = || DestructionShape::cylinder(v3(-0.5, 0.1, 0.3), 0.3, 0.6);
     let mk = |order: [usize; 3]| {
-        let mut d = DestructibleSdf::new(Box::new(ground()));
+        let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
         let shapes = [a(), b(), c()];
         for i in order {
             d.apply_destruction(shapes[i].clone());
@@ -246,7 +246,7 @@ fn sharp_destructions_commute() {
 #[test]
 #[ignore = "known defect: AUD-A-S5W3-009: optimize() is documented as removing shapes fully contained by newer ones, but drops the 8 oldest of 40 disjoint craters regardless of containment, so carved geometry is restored (crater centre reads 1.0 before optimize, 0.0 after)"]
 fn optimize_does_not_restore_material_carved_by_disjoint_craters() {
-    let mut d = DestructibleSdf::new(Box::new(ground()));
+    let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     for i in 0..40 {
         d.apply_destruction(DestructionShape::sphere(
             v3(f64::from(i) * 3.0, 0.0, 0.0),
@@ -269,7 +269,7 @@ fn optimize_does_not_restore_material_carved_by_disjoint_craters() {
 
 #[test]
 fn optimize_leaves_the_field_unchanged_when_nothing_exceeds_the_cap() {
-    let mut d = DestructibleSdf::new(Box::new(ground()));
+    let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     for i in 0..32 {
         d.apply_destruction(DestructionShape::sphere(
             v3(f64::from(i) * 3.0, 0.0, 0.0),
@@ -371,7 +371,7 @@ fn projectile_bore_end_caps_sit_at_entry_and_entry_plus_depth_for_a_unit_directi
     let depth = 4.0_f32;
     let dd = f64::from(depth);
     let shape = destruction_from_projectile(v3(e[0], e[1], e[2]), v3(u[0], u[1], u[2]), 0.5, depth);
-    let mut d = DestructibleSdf::new(Box::new(deep()));
+    let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
     d.apply_destruction(shape);
     let at = |t: f64, off: [f64; 3]| {
         let p = [
@@ -416,7 +416,7 @@ fn projectile_direction_near_the_pole_is_not_snapped_to_it() {
 
 #[test]
 fn normal_points_toward_the_crater_centre_inside_a_carved_region() {
-    let mut d = DestructibleSdf::new(Box::new(ground()));
+    let mut d = DestructibleSdf::new(Box::new(ground())).expect("the field has no walls");
     d.apply_destruction(DestructionShape::sphere(v3(0.0, 0.0, 0.0), 1.0));
     for p in [[0.3, 0.2, 0.1], [-0.4, -0.2, 0.2], [0.1, -0.3, 0.6]] {
         // Inside the crater (|p| < 1): d = 1 - |p| > y there, gradient = -p/|p|.
@@ -435,7 +435,7 @@ fn normal_points_toward_the_crater_centre_inside_a_carved_region() {
 
 #[test]
 fn normal_is_accurate_far_from_the_origin() {
-    let d = DestructibleSdf::new(Box::new(unit_sphere()));
+    let d = DestructibleSdf::new(Box::new(unit_sphere())).expect("the field has no walls");
     let n = d.normal(1.0e4, 5.0e3, 0.0);
     let s5 = 5.0_f32.sqrt();
     assert!(
@@ -447,7 +447,7 @@ fn normal_is_accurate_far_from_the_origin() {
 #[test]
 fn non_unit_rotation_does_not_resize_the_crater() {
     let q = QuatFix::new(Fix128::ZERO, Fix128::ZERO, Fix128::ZERO, fx(2.0));
-    let mut d = DestructibleSdf::new(Box::new(deep()));
+    let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
     d.apply_destruction(DestructionShape::sphere(v3(0.0, 0.0, 0.0), 1.0).with_rotation(q));
     let got = d.distance(0.5, 0.0, 0.0);
     assert!(
@@ -463,7 +463,7 @@ fn crater_depth_reads_back_as_the_radius_at_the_centre_for_each_shape() {
         DestructionShape::cube(v3(0.0, 0.0, 0.0), (0.7, 0.9, 1.1)),
         DestructionShape::cylinder(v3(0.0, 0.0, 0.0), 0.7, 0.9),
     ] {
-        let mut d = DestructibleSdf::new(Box::new(deep()));
+        let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
         d.apply_destruction(shape);
         assert!((d.distance(0.0, 0.0, 0.0) - 0.7).abs() < 1e-5);
     }
@@ -478,7 +478,7 @@ fn normal_finite_difference_step_is_small_enough_for_a_curved_crater() {
     shape.shape = DestructionType::Custom {
         sdf: Arc::new(move |lx, ly, _lz| -(c * lx * lx * lx + ly)),
     };
-    let mut d = DestructibleSdf::new(Box::new(deep()));
+    let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
     d.apply_destruction(shape);
     let x = 0.1_f64;
     let gx = 3.0 * f64::from(c) * x * x;
@@ -504,7 +504,7 @@ fn normal_direction_does_not_depend_on_a_small_slope_magnitude() {
     shape.shape = DestructionType::Custom {
         sdf: Arc::new(|lx, _ly, _lz| -0.1 * lx),
     };
-    let mut d = DestructibleSdf::new(Box::new(deep()));
+    let mut d = DestructibleSdf::new(Box::new(deep())).expect("the field has no walls");
     d.apply_destruction(shape);
     let n = d.normal(0.3, 0.2, 0.1);
     assert!(

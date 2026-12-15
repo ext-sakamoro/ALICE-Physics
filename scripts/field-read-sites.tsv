@@ -1,67 +1,66 @@
-# Every SDF field read in src/ (scripts/field_read_guard.py): file, function, reads, kind, how covered.
-# kind: checked (checked right before the read, or a check-and-read entry), forwarding (a field
-# answering by reading another field), other (an accessor of the same name that is not a field read).
-src/body_collider.rs	convex_sdf_contact	1	checked	token from the solver read token, re-read at the read
-src/character.rs	check_sdf_clear	1	checked	checked_sdf right before the stair read
-src/character.rs	detect_ground	2	checked	checked_sdf right before the probe distance and normal reads
-src/character.rs	resolve_sdf	2	checked	checked_sdf right before each push-out distance and normal read
-src/cloth.rs	resolve_sdf_collisions	2	checked	step_with_sdf checks the colliders at entry, then reads in one call
-src/convex_decompose.rs	new	1	checked	checked_reach right before each voxel cell read
-src/deformable.rs	resolve_sdf_collisions	2	checked	step_with_sdf checks the colliders at entry, then reads in one call
-src/erosion.rs	compute_exposure_from_normals	2	checked	checked_reach right before each distance and normal read
-src/fluid.rs	body_contact	2	checked	called through checked_body_contact, the solid token re-read first
-src/fluid.rs	sdf_contact	2	checked	step_with_sdf checks the container colliders at entry
-src/fluid_boundary_map.rs	sdf_distance	1	checked	read by BoundaryMap::from_sdf after its walled check
-src/fluid_boundary_map.rs	sdf_normal	1	checked	read by normal_world after its check and by the fluid after the solid token
-src/fracture.rs	modify_distance	1	other	a crack plane distance function, not a field read
-src/gpu_sdf.rs	execute_batch_cpu	2	checked	checked_reach right before each query distance and normal read
-src/mpm2d.rs	set_walls_from_sdf	2	checked	checked_reach at entry and a re-read per node
-src/particle.rs	distance	2	checked	Checked reader: the target token is read again first (readable)
-src/particle.rs	probe	2	checked	Checked reader: the target token is read again first (readable)
-src/particle.rs	run_off_pass	1	checked	reads through the Checked reader, whose token is read again first
-src/particle.rs	surface	4	checked	Checked reader: the target token is read again first (readable)
-src/rope.rs	resolve_sdf_collisions	2	checked	readable() checks the collider right before each read
-src/sdf_adaptive.rs	evaluate_and_cache	2	checked	checked_reach_of right before the point read and each offset read
-src/sdf_ccd.rs	ray_march_checked	2	checked	token re-read with read_collider before the march reads
-src/sdf_ccd.rs	sphere_trace_core	2	checked	sphere traces check the field and read in one call
-src/sdf_character.rs	distance_and_normal	1	forwarding	WorldSdfField forwards to its colliders and reports their walls
-src/sdf_character.rs	ground_contact	2	checked	checked_reach right before the probe distance and normal reads
-src/sdf_character.rs	nearest	1	forwarding	WorldSdfField forwards to its colliders and reports their walls
-src/sdf_character.rs	normal	1	forwarding	WorldSdfField forwards to its colliders and reports their walls
-src/sdf_character.rs	resolve	3	checked	checked_reach right before each distance, normal and last read
-src/sdf_character.rs	snap_to_walkable_ground	2	checked	checked_reach right before the snap distance and normal reads
-src/sdf_collider.rs	distance	2	forwarding	SdfUnion forwards to its parts and reports their walls
-src/sdf_collider.rs	distance_and_normal	2	forwarding	the trait default forwards to the same field
-src/sdf_collider.rs	normal	4	forwarding	SdfUnion forwards to its parts and reports their walls
-src/sdf_collider.rs	point_contact	2	checked	reached through collide_*_checked after the token re-read
-src/sdf_collider.rs	query_distance	1	forwarding	the SdfQuery blanket forwards to the same field
-src/sdf_collider.rs	query_normal	1	forwarding	the SdfQuery blanket forwards to the same field
-src/sdf_collider.rs	sphere_contact	2	checked	reached through collide_*_checked after the token re-read
-src/sdf_destruction.rs	distance	1	forwarding	DestructibleSdf forwards to its original field
-src/sdf_destruction.rs	normal	1	forwarding	DestructibleSdf forwards to its own distance
-src/sdf_fem_mesh.rs	build	1	checked	checked_reach right before each lattice corner read
-src/sdf_fem_mesh.rs	generate	1	checked	checked_reach right before each cube corner read
-src/sdf_force.rs	compute_sdf_force	2	checked	checked_reach_of right before the distance and normal reads
-src/sdf_manifold.rs	generate_sdf_manifold	4	checked	token from the solver read token, re-read at the read
-src/sdf_sph.rs	compute_accelerations	2	checked	checked_boundary right before the distance and normal reads
-src/sdf_sph.rs	compute_accelerations_hashed	2	checked	checked_boundary right before the distance and normal reads
-src/sdf_wind_field.rs	sample	1	checked	checked_reach right before the distance read
-src/shape_raycast.rs	ray_sdf	1	checked	ray_sdf makes its token with checked_reach_of at the read
-src/sim_modifier.rs	distance_and_normal	2	forwarding	the modifier wrappers forward to the wrapped field
-src/sim_modifier.rs	eval_distance	2	forwarding	the modifier wrappers forward to the wrapped field
-src/thick_chain.rs	conform	1	checked	the chain entries check the walls at entry, then read
-src/thick_chain.rs	fit	1	checked	the chain entries check the walls at entry, then read
-src/thick_chain.rs	shares_of	1	checked	the chain entries check the walls at entry, then read
-src/thick_chain.rs	slope_of	1	checked	the chain entries check the walls at entry, then read
-src/thick_chain.rs	wall_gap	1	checked	the chain entries check the walls at entry, then read
-src/thick_chain.rs	wall_slopes	1	checked	the chain entries check the walls at entry, then read
-src/thin_wall.rs	analyze_thickness	1	checked	thin_wall entries check the field and read in one call
-src/thin_wall.rs	axis_coord	1	checked	a closure of analyze_thickness_grid, checked at entry
-src/thin_wall.rs	measure_checked	2	checked	thin_wall entries check the field and read in one call
-src/trimesh.rs	unit_normal	1	other	the normal of a triangle, not a field read
-src/vehicle_dynamics/surface.rs	sample	1	checked	SdfRoad::probe refuses a walled field at entry, then traces
-src/water_film.rs	from_sdf	1	checked	checked_reach right before each bisection read
-src/world_shape_query.rs	heightfield_dist	1	other	the normal of a height field cell, not a field read
-src/world_shape_query.rs	mesh_dist	1	other	the normal of a mesh triangle, not a field read
-src/world_shape_query.rs	point_sdf	1	checked	the world queries refuse walled SDF colliders at entry
-src/world_shape_query.rs	sweep_triangle	1	other	the normal of a mesh triangle, not a field read
+# Every SDF field read in src/ (scripts/field_read_guard.py): file, function, reads, kind, gate, how covered.
+# kind: checked (checked right before each read), forwarding (a field answering by reading another
+# field), other (an accessor of the same name that is not a field read). gate: call*count of the
+# checks in the function, caller>call*count when its caller makes them, - for the other kinds.
+src/body_collider.rs	convex_sdf_contact	1	checked	read_collider*1	the token reads the collider again before each support normal
+src/character.rs	check_sdf_clear	1	checked	checked_sdf*1	checked_sdf right before the stair read
+src/character.rs	detect_ground	2	checked	checked_sdf*2	checked_sdf right before the probe distance and normal reads
+src/character.rs	resolve_sdf	2	checked	checked_sdf*2	checked_sdf right before each push-out distance and normal read
+src/cloth.rs	resolve_sdf_collisions	2	checked	readable*2	StepReads::readable before the distance and before the normal
+src/convex_decompose.rs	new	1	checked	checked_reach*1	checked_reach right before each voxel cell read
+src/deformable.rs	resolve_sdf_collisions	2	checked	readable*2	StepReads::readable before the distance and before the normal
+src/erosion.rs	compute_exposure_from_normals	2	checked	checked_reach*2	checked_reach right before each distance and normal read
+src/fluid.rs	body_contact	2	checked	readable*2	the solid token (body_readable) before the distance and before the normal
+src/fluid.rs	sdf_contact	2	checked	readable*2	the caller gives the check (StepReads or the solid token), asked before each read
+src/fluid_boundary_map.rs	normal_world_read	1	checked	normal_world>checked_reach_of*1,src/fluid.rs:checked_body_normal>checked_body_read*1	normal_world checks right before it; the fluid reads the solid token first
+src/fluid_boundary_map.rs	sdf_distance	1	checked	from_sdf>walled_refusal*2	from_sdf asks for walls at entry and before each grid node read
+src/fracture.rs	modify_distance	1	other	-	a crack plane distance function, not a field read
+src/gpu_sdf.rs	execute_batch_cpu	2	checked	checked_reach*2	checked_reach right before each query distance and normal read
+src/mpm2d.rs	set_walls_from_sdf	2	checked	checked_reach*1,read*2	the token is read again before the normal and before the distance of each node
+src/particle.rs	distance	2	checked	readable*1	readable before the match; each arm makes one read
+src/particle.rs	probe	2	checked	readable*2	readable before the distance and before the normal of a field; a collider goes through collide_point_checked
+src/particle.rs	run_off_pass	1	other	-	the distance of the checked reader, whose own read is listed
+src/particle.rs	surface	4	checked	readable*3	readable before the distance (one read per arm) and before the normal in each arm
+src/rope.rs	resolve_sdf_collisions	2	checked	readable*2	StepReads::readable before the distance and before the normal
+src/sdf_adaptive.rs	evaluate_and_cache	2	checked	checked_reach_of*2	checked_reach_of right before the point read and each offset read
+src/sdf_ccd.rs	ray_march_checked	3	checked	read_collider*4	the token before the loop, then before each distance, normal and step limit
+src/sdf_ccd.rs	sphere_trace_core	2	checked	checked_reach*3	checked_reach at the start, then before each distance and normal
+src/sdf_character.rs	distance_and_normal	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
+src/sdf_character.rs	ground_contact	2	checked	checked_reach*2	checked_reach right before the probe distance and normal reads
+src/sdf_character.rs	nearest	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
+src/sdf_character.rs	normal	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
+src/sdf_character.rs	resolve	3	checked	checked_reach*3	checked_reach right before each distance, normal and last read
+src/sdf_character.rs	snap_to_walkable_ground	2	checked	checked_reach*2	checked_reach right before the snap distance and normal reads
+src/sdf_character.rs	step_limit	1	forwarding	-	WorldSdfField forwards to its colliders and reports their walls
+src/sdf_collider.rs	distance	2	forwarding	-	SdfUnion forwards to its parts and reports their walls
+src/sdf_collider.rs	distance_and_normal	2	forwarding	-	the trait default forwards to the same field
+src/sdf_collider.rs	normal	4	forwarding	-	SdfUnion forwards to its parts and reports their walls
+src/sdf_collider.rs	point_contact	2	checked	read*2	the token is read again before the distance and before the normal
+src/sdf_collider.rs	query_distance	1	forwarding	-	the SdfQuery blanket forwards to the same field
+src/sdf_collider.rs	query_normal	1	forwarding	-	the SdfQuery blanket forwards to the same field
+src/sdf_collider.rs	query_step_limit	1	forwarding	-	the SdfQuery blanket forwards to the same field
+src/sdf_collider.rs	sphere_contact	2	checked	read*2	the token is read again before the distance and before the normal
+src/sdf_collider.rs	step_limit	2	forwarding	-	SdfUnion forwards to its parts and reports their walls
+src/sdf_destruction.rs	distance	1	forwarding	-	DestructibleSdf forwards to its original field
+src/sdf_destruction.rs	normal	1	forwarding	-	DestructibleSdf forwards to its own distance
+src/sdf_fem_mesh.rs	build	1	checked	checked_reach*1	checked_reach right before each lattice corner read
+src/sdf_fem_mesh.rs	generate	1	checked	checked_reach*1	checked_reach right before each cube corner read
+src/sdf_force.rs	compute_sdf_force	2	checked	check_force_read*2	check_force_read (the reach of the force) before the distance and before the normal
+src/sdf_manifold.rs	generate_sdf_manifold	4	checked	checked_reach_of*4	checked_reach_of before the centre and sample distances and normals
+src/sdf_sph.rs	compute_accelerations	2	checked	checked_boundary*2	checked_boundary right before the distance and normal reads
+src/sdf_sph.rs	compute_accelerations_hashed	2	checked	checked_boundary*2	checked_boundary right before the distance and normal reads
+src/sdf_wind_field.rs	sample	1	checked	checked_reach*1	checked_reach right before the distance read
+src/shape_raycast.rs	ray_sdf	1	checked	checked_reach_of*1	checked_reach_of makes the token that the one read is made through
+src/sim_modifier.rs	distance_and_normal	2	forwarding	-	the modifier wrappers forward to the wrapped field
+src/sim_modifier.rs	eval_distance	2	forwarding	-	the modifier wrappers forward to the wrapped field
+src/thick_chain.rs	wall_distance	1	checked	walled_refusal*1	the one read of the chain, refused for a field with walls right before it
+src/thin_wall.rs	analyze_thickness	1	checked	walled_refusal*2	walled_refusal at entry and again before each sample normal
+src/thin_wall.rs	axis_coord	1	checked	checked_reach*2	the sampling closure of sample_surface_points: before each sample, and the segment before its interpolation
+src/thin_wall.rs	measure_checked	2	checked	walled_refusal*2	walled_refusal before the approach read and before the march read
+src/trimesh.rs	unit_normal	1	other	-	the normal of a triangle, not a field read
+src/vehicle_dynamics/surface.rs	sample	1	checked	refusal*1	SdfRoad::refusal right before its one distance_and_normal call
+src/water_film.rs	from_sdf	1	checked	checked_reach*1	checked_reach right before each bisection read
+src/world_shape_query.rs	heightfield_dist	1	other	-	the normal of a height field cell, not a field read
+src/world_shape_query.rs	mesh_dist	1	other	-	the normal of a mesh triangle, not a field read
+src/world_shape_query.rs	point_sdf	1	checked	readable*1	SdfPiece::readable right before its one distance_and_normal call
+src/world_shape_query.rs	sweep_triangle	1	other	-	the normal of a mesh triangle, not a field read

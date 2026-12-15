@@ -128,26 +128,41 @@ fn build_tangent_frame(normal: Vec3Fix) -> (Vec3Fix, Vec3Fix) {
 ///
 /// Samples the SDF surface around an initial contact point to build
 /// a stable manifold for constraint solving.
+///
+/// # Errors
+///
+/// [`crate::sdf_collider::WalledFieldRefusal`] when a read of the field is not
+/// trusted within `radius` (a distance under it is a penetration; a radius
+/// that is not positive reads points). The
+/// centre's distance and normal and each sample's are checked right before they
+/// are read (a field answers through `&self` and may change its walls at any
+/// time).
 #[cfg(feature = "std")]
-#[must_use]
 pub fn generate_sdf_manifold(
     center: Vec3Fix,
     radius: Fix128,
     sdf: &SdfCollider,
     config: &ManifoldConfig,
-) -> SdfManifold {
+) -> Result<SdfManifold, crate::sdf_collider::WalledFieldRefusal> {
+    let reach = if radius > Fix128::ZERO {
+        radius.to_f32()
+    } else {
+        0.0
+    };
     // 1. Initial probe: check if there's any contact at all
     let (lx, ly, lz) = sdf.world_to_local(center);
+    let _centre_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
     let dist = sdf.field.distance(lx, ly, lz);
     let scale = sdf.scale_f32;
     let world_dist = dist * scale;
     let radius_f32 = radius.to_f32();
 
     if radius_f32 - world_dist <= 0.0 {
-        return SdfManifold::empty();
+        return Ok(SdfManifold::empty());
     }
 
     // 2. Get initial normal and build tangent frame
+    let _centre_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
     let (nx, ny, nz) = sdf.field.normal(lx, ly, lz);
     let world_normal = sdf.local_normal_to_world(nx, ny, nz);
     let (t1, t2) = build_tangent_frame(world_normal);
@@ -175,10 +190,12 @@ pub fn generate_sdf_manifold(
             let sample_pos = center + offset;
 
             let (slx, sly, slz) = sdf.world_to_local(sample_pos);
+            let _sample_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
             let sample_dist = sdf.field.distance(slx, sly, slz) * scale;
             let penetration = radius_f32 - sample_dist;
 
             if penetration > config.min_depth {
+                let _sample_normal_read = crate::sdf_collider::checked_reach_of(sdf, reach)?;
                 let (snx, sny, snz) = sdf.field.normal(slx, sly, slz);
                 let sample_normal = sdf.local_normal_to_world(snx, sny, snz);
                 let depth = Fix128::from_f32(penetration);
@@ -200,13 +217,13 @@ pub fn generate_sdf_manifold(
     }
 
     if candidates.is_empty() {
-        return SdfManifold::empty();
+        return Ok(SdfManifold::empty());
     }
 
     // 4. Reduce to max_contacts using area-maximizing selection
     let contacts = reduce_manifold(&candidates, config.max_contacts);
     if contacts.is_empty() {
-        return SdfManifold::empty();
+        return Ok(SdfManifold::empty());
     }
 
     // 5. Compute average normal and depth
@@ -224,11 +241,11 @@ pub fn generate_sdf_manifold(
         sum_depth / count
     };
 
-    SdfManifold {
+    Ok(SdfManifold {
         contacts,
         normal: avg_normal,
         avg_depth,
-    }
+    })
 }
 
 /// Reduce contact candidates to N points maximizing contact area.
@@ -400,7 +417,8 @@ mod tests {
         let radius = Fix128::ONE;
         let config = ManifoldConfig::default();
 
-        let manifold = generate_sdf_manifold(center, radius, &sdf, &config);
+        let manifold =
+            generate_sdf_manifold(center, radius, &sdf, &config).expect("the field has no walls");
         assert!(!manifold.is_empty(), "Should generate contacts");
         assert!(
             manifold.len() <= config.max_contacts,
@@ -419,7 +437,8 @@ mod tests {
         let radius = Fix128::ONE;
         let config = ManifoldConfig::default();
 
-        let manifold = generate_sdf_manifold(center, radius, &sdf, &config);
+        let manifold =
+            generate_sdf_manifold(center, radius, &sdf, &config).expect("the field has no walls");
         assert!(manifold.is_empty(), "Should have no contacts");
     }
 
@@ -438,7 +457,8 @@ mod tests {
             ..Default::default()
         };
 
-        let manifold = generate_sdf_manifold(center, radius, &sdf, &config);
+        let manifold =
+            generate_sdf_manifold(center, radius, &sdf, &config).expect("the field has no walls");
         assert!(
             !manifold.is_empty(),
             "Should generate contacts inside sphere"
