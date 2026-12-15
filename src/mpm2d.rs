@@ -104,7 +104,7 @@
 //!   branches (a Prony series) are not offered. The energy reported for a viscoelastic
 //!   material leaves out the branch's stored part. Contact between two bodies of particles is
 //!   the grid's (they stick where their stencils overlap).
-//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state::walls_from_a_field_with_walls_are_refused_without_clearance::the_wall_rule_moves_by_the_field_change_in_one_step::a_body_resting_two_cells_off_a_wall_steps_as_without_it::a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near::a_node_faster_than_the_shell_per_step_is_refused_and_changes_nothing::friction_takes_mu_times_the_removed_normal_speed::a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratchet::the_step_reports_its_fastest_node_and_the_reach`ρ g H² (1 − ν²) / (2 E)`; its first axial period within 5 % of `4 H / c`; each
+//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state::walls_from_a_field_with_walls_are_refused_without_clearance::the_wall_rule_moves_by_the_field_change_in_one_step::a_body_resting_two_cells_off_a_wall_steps_as_without_it::a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near::a_particle_faster_than_the_shell_per_step_is_refused_and_changes_nothing::friction_takes_mu_times_the_removed_normal_speed::a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratchet::the_step_reports_its_fastest_particle_and_the_reach::the_step_reports_the_fastest_particle_not_a_node`ρ g H² (1 − ν²) / (2 E)`; its first axial period within 5 % of `4 H / c`; each
 //!   period's largest energy at most the previous one's; two runs give the same digest;
 //!   invalid worlds refused; a refused step leaves every particle as it was; a seeded disk has the disk's area; a snapshot restored mid-run replays bit for bit; the viscoelastic column's settlement within 5 % of `δ∞ (1 − g e^(−t/τc))` at four times; a branch of fraction 0 is bit for bit the elastic material; a force on part of a free blob gives the momentum `n Δt F` and the centre of mass `c0 + Δt² (F / M) n (n + 1) / 2` to 1e-12, loads on one particle add; no loads is the plain step bit for bit; a load on no particle is refused; a body on a foundation under gravity settles by `ρ g / κ` on average over four periods of `√(κ / ρ)` within 2 %, unstrained; anchors at the hanging equilibrium hold it within 1e-9 m; anchors not one a particle are refused; with damping, the free decay's logarithmic decrement is `2π ζ / √(1 − ζ²)` within 3 %; a patch takes exactly the particles within its radius; a shared force's parts are in proportion to area and add up to the force bit for bit); each particle keeps the mass `ρ A⁰` it was added with, and the total stays `ρ Σ A⁰` bit for bit, through explicit, loaded, viscoelastic and implicit steps, a restored snapshot and a refused step.
 //!   Walls (in order): a flat wall with `μ = 0` gives the particles of the `ground` run bit
@@ -329,13 +329,17 @@ pub enum Mpm2dError {
     /// [`Mpm2d::set_walls_from_sdf`] read a field with walls whose clearance is not positive
     /// (it reads the field at each node, reach 0)
     WalledField(crate::sdf_collider::WalledFieldRefusal),
-    /// A grid node moves faster than the walls' shell is wide per step (`|v| > 1.5 Δx / Δt`,
-    /// the stencil's reach): the step's CFL bound is broken, so the walls' rule (continuous only
-    /// within the shell) could be skipped by a node; checked at every node with mass, with or
-    /// without walls, before any particle is written (the world is unchanged)
+    /// A particle would move farther than the walls' shell is wide in one step
+    /// (`|v_p| > 1.5 Δx / Δt`, [`Mpm2d::cfl_reach`]): it could cross the shell, where the walls'
+    /// rule acts, without a step inside it. Checked for every particle after the grid to
+    /// particle transfer and before any particle is written (the world is unchanged), with or
+    /// without walls. A sufficient condition for the shell: a particle that starts outside it
+    /// ends outside the wall; one already inside it relies on the walls' rule at its nodes. A
+    /// fast node that moves no particle that fast (a light node at the edge of the particles'
+    /// support) is not refused: it moves each particle only by its weight
     CflExceeded {
-        /// The node's index (`i * ny + j`)
-        node: usize,
+        /// The particle's index
+        particle: usize,
     },
     /// [`Mpm2d::restore`] read a snapshot whose format version it does not read: an unknown
     /// version, or an older one whose walls hold no node distances (2 and 4)
@@ -372,6 +376,27 @@ struct Walls {
 /// wall rule. It is the reach of the quadratic B-spline stencil, so every node a particle
 /// beside the wall reads is ruled.
 pub const WALL_SHELL: (i64, i64) = (3, 2);
+
+/// The largest squared particle speed of `particles`, and the first particle faster than
+/// `reach` (`|v|² > reach²`: a particle at exactly the reach moves exactly the shell's width and
+/// is allowed)
+fn fastest_particle(particles: &[MpmParticle2], reach: Fix128) -> (Fix128, Option<usize>) {
+    let reach_sq = reach * reach;
+    let mut fastest_sq = Fix128::ZERO;
+    for (k, p) in particles.iter().enumerate() {
+        let speed_sq = p.v[0] * p.v[0] + p.v[1] * p.v[1];
+        if exceeds_reach(speed_sq, reach_sq) {
+            return (fastest_sq.max(speed_sq), Some(k));
+        }
+        fastest_sq = fastest_sq.max(speed_sq);
+    }
+    (fastest_sq, None)
+}
+
+/// Whether a squared speed is over the squared reach (strict: equal is allowed)
+fn exceeds_reach(speed_sq: Fix128, reach_sq: Fix128) -> bool {
+    speed_sq > reach_sq
+}
 
 /// The wall rule on one node's velocity ([`Mpm2d::set_walls`]), at a node at distance `d`
 /// from the wall (negative in it) with the step `dt`: the normal speed may not go below
@@ -950,9 +975,9 @@ impl Mpm2d {
         self.config.cell * Fix128::from_ratio(WALL_SHELL.0, WALL_SHELL.1) / self.config.dt
     }
 
-    /// [`Self::step_with_loads`], returning the largest grid node speed of the step (m/s, after
-    /// gravity, the loads and the stress, before the ground and the walls: the speed the step's
-    /// CFL refusal compares with [`Self::cfl_reach`]). A caller reads its margin from it; the
+    /// [`Self::step_with_loads`], returning the largest particle speed the step gives (m/s, after
+    /// the grid to particle transfer: the speed the step's CFL refusal compares with
+    /// [`Self::cfl_reach`]). A caller reads its margin from it; the
     /// world is the same as after [`Self::step_with_loads`] (nothing is kept).
     ///
     /// # Errors
@@ -1039,10 +1064,7 @@ impl Mpm2d {
                 }
             }
         }
-        // grid: momentum to velocity, gravity, the CFL bound, the ground, the walls
-        let reach = self.cfl_reach();
-        let reach_sq = reach * reach;
-        let mut fastest_sq = Fix128::ZERO;
+        // grid: momentum to velocity, gravity, the ground, the walls
         for i in 0..nx {
             for j in 0..ny {
                 let idx = i * ny + j;
@@ -1052,13 +1074,6 @@ impl Mpm2d {
                 let mut v = [gv[idx][0] / gm[idx], gv[idx][1] / gm[idx]];
                 v[0] = v[0] + dt * cfg.gravity[0];
                 v[1] = v[1] + dt * cfg.gravity[1];
-                let speed_sq = v[0] * v[0] + v[1] * v[1];
-                if speed_sq > reach_sq {
-                    return Err(Mpm2dError::CflExceeded { node: idx });
-                }
-                if speed_sq > fastest_sq {
-                    fastest_sq = speed_sq;
-                }
                 if let Some(g) = cfg.ground {
                     let y = cfg.origin[1] + cfg.cell * Fix128::from_int(j as i64);
                     if y <= g && v[1] < Fix128::ZERO {
@@ -1069,8 +1084,8 @@ impl Mpm2d {
                     let n = walls.normals[idx];
                     if n != [Fix128::ZERO; 2] {
                         // the shell's outer edge is the rule's one discontinuity (a node just
-                        // beyond it has no rule); the CFL refusal above keeps a node from
-                        // closing the shell's width in one step, so the rule never clips there
+                        // beyond it has no rule); the particles' CFL refusal below keeps a
+                        // particle from crossing the shell's width in one step
                         v = wall_rule(v, n, walls.distances[idx], dt, walls.friction);
                     }
                 }
@@ -1106,7 +1121,9 @@ impl Mpm2d {
                 [four_inv_dx2 * b[0][0], four_inv_dx2 * b[0][1]],
                 [four_inv_dx2 * b[1][0], four_inv_dx2 * b[1][1]],
             ];
-            // F ← (I + dt C) F
+            // F ← (I + dt C) F; an increment that inverts (det(I + dt C) ≤ 0) is refused here
+            // as `Inverted`: every stored F has det F > 0 and det((I + dt C) F) = det(I + dt C)
+            // det F, so the new F's determinant has the increment's sign
             let g = [
                 [Fix128::ONE + dt * c[0][0], dt * c[0][1]],
                 [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
@@ -1130,6 +1147,11 @@ impl Mpm2d {
                 branch_ref,
                 ..*p
             });
+        }
+        // the CFL bound on the particles, before any is written
+        let (fastest_sq, too_fast) = fastest_particle(&next, self.cfl_reach());
+        if let Some(k) = too_fast {
+            return Err(Mpm2dError::CflExceeded { particle: k });
         }
         self.particles = next;
         Ok(fastest_sq.sqrt())
@@ -1480,6 +1502,23 @@ impl Mpm2d {
 // `mpm2d` feature), so their paths count in the `--lib` coverage. The implicit-step oracles
 // (`tests/analytic_mpm2d_implicit.rs`, about 37 s under the ci-test profile) stay integration
 // tests only: lib tests run once per mutant.
+#[cfg(test)]
+mod reach_edge {
+    use super::*;
+
+    /// The CFL check is strict: a squared speed equal to the squared reach is allowed (the
+    /// particle moves exactly the shell's width), the next representable value above it is
+    /// refused, the one below it allowed
+    #[test]
+    fn a_speed_at_the_reach_is_allowed_and_one_step_above_is_refused() {
+        let reach_sq = Fix128::from_ratio(529, 1);
+        let ulp = Fix128::from_raw(0, 1);
+        assert!(!exceeds_reach(reach_sq, reach_sq));
+        assert!(exceeds_reach(reach_sq + ulp, reach_sq));
+        assert!(!exceeds_reach(reach_sq - ulp, reach_sq));
+    }
+}
+
 #[cfg(test)]
 #[path = "../tests/analytic_mpm2d_mass.rs"]
 mod analytic_mpm2d_mass_oracle;
