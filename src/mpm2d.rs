@@ -95,7 +95,7 @@
 //!   branches (a Prony series) are not offered. The energy reported for a viscoelastic
 //!   material leaves out the branch's stored part. Contact between two bodies of particles is
 //!   the grid's (they stick where their stencils overlap).
-//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state`
+//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state::walls_from_a_field_with_walls_are_refused_without_clearance`
 //!   (in order: the centre of mass on symplectic Euler's discrete parabola to 1e-12 m; momenta
 //!   within the rounding budget; the time-averaged settlement of a self-weight column within
 //!   5 % of `ρ g H² (1 − ν²) / (2 E)`; its first axial period within 5 % of `4 H / c`; each
@@ -116,7 +116,9 @@
 //!   the second difference sums four samples, so `|a − g (sin θ − μ cos θ)| ≤ 4 w / h²`
 //!   (0.37 to 0.45 m/s² in the oracle's scene; measured 0.05 to 0.08 m/s² under Coulomb's value); a block thrown at a wall at
 //!   1 m/s has no particle deeper than `1.5 Δx` in it and leaves it no faster than it came;
-//!   a negative friction, a zero normal and the implicit step on walls are refused; the walls
+//!   a negative friction, a zero normal and the implicit step on walls are refused, and so are
+//!   walls from a field with walls and no positive clearance, before any node and between two
+//!   nodes, read at reach 0 (the world unchanged); the walls
 //!   are in the digest and a restored snapshot replays bit for bit.
 //!   Fluid and yield (`tests/analytic_mpm2d_plastic.rs::below_the_yield_the_plastic_material_is_the_elastic_one::above_the_yield_a_column_slumps_below_the_static_bound::a_sheared_fluid_block_keeps_shearing_and_never_returns::a_fluid_column_in_a_box_has_the_hydrostatic_pressure::invalid_yields_are_refused::the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing::the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot::a_yielding_and_a_fluid_run_end_in_the_pinned_states`,
 //!   in order): below the yield the particles are the elastic ones bit for bit and the column
@@ -291,7 +293,7 @@ pub struct MpmParticle2 {
 }
 
 /// Why a world cannot be made or stepped.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mpm2dError {
     /// A configuration or material value out of its range (the field named)
     Invalid(&'static str),
@@ -310,6 +312,9 @@ pub enum Mpm2dError {
         /// The Newton iterations it ran
         newton: u32,
     },
+    /// [`Mpm2d::set_walls_from_sdf`] read a field with walls whose clearance is not positive
+    /// (it reads the field at each node, reach 0)
+    WalledField(crate::sdf_collider::WalledFieldRefusal),
 }
 
 /// A 2D MPM world: one material, its particles and the grid.
@@ -620,18 +625,36 @@ impl Mpm2d {
     /// `f32`; the walls kept are the `Q64.64` values of its answers at the nodes, so two
     /// machines agree on the walls when the field's `f32` answers agree (the digest tells).
     ///
+    /// The field is read at each node on its own (reach 0, unit scale): a field with walls is
+    /// read only while its clearance is positive. The walls and clearance are checked before the
+    /// first node and again before each node, as the field answers then (a field answers through
+    /// `&self` and may change its walls between two reads).
+    ///
     /// # Errors
     ///
     /// As [`Self::set_walls`]; a normal with no in-plane part at a node in the wall is a zero
-    /// normal.
+    /// normal. [`Mpm2dError::WalledField`] with the refusal of the first check that fails (a
+    /// field with walls and no positive clearance); the world is then unchanged.
     #[cfg(feature = "std")]
     pub fn set_walls_from_sdf<Q: crate::sdf_collider::SdfQuery + ?Sized>(
         &mut self,
         sdf: &Q,
         friction: Fix128,
     ) -> Result<(), Mpm2dError> {
-        self.set_walls(
+        let token =
+            crate::sdf_collider::checked_reach(sdf, 1.0, 0.0).map_err(Mpm2dError::WalledField)?;
+        // the first refusal is kept and no node after it is read (it answers as free); the walls
+        // set before are put back
+        let refused = core::cell::Cell::new(None);
+        let kept = self.walls.clone();
+        let set = self.set_walls(
             |x: V2| {
+                if refused.get().is_none() {
+                    refused.set(token.read(sdf, 1.0, 0.0).err());
+                }
+                if refused.get().is_some() {
+                    return (Fix128::ONE, [Fix128::ZERO; 2]);
+                }
                 let (px, py) = (x[0].to_f32(), x[1].to_f32());
                 let n = sdf.query_normal(px, py, 0.0);
                 (
@@ -640,7 +663,14 @@ impl Mpm2d {
                 )
             },
             friction,
-        )
+        );
+        match (set, refused.get()) {
+            (Ok(()), Some(refusal)) => {
+                self.walls = kept;
+                Err(Mpm2dError::WalledField(refusal))
+            }
+            (set, _) => set,
+        }
     }
 
     /// Removes the walls ([`Self::set_walls`]).
