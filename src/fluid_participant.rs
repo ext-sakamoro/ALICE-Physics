@@ -11,9 +11,9 @@
 //!   coupling by boundary terms as in Akinci et al. 2012). Each world substep of width `h`:
 //!   (1) every coupled body's pose and velocity is read from the substep start
 //!   ([`SubstepCtx::bodies`]), (2) the water advances by `h` with the bodies at those poses
-//!   ([`Fluid::step`], its own `substeps` inside `h`), (3) its frame damping is applied as a
-//!   per-time rate, `v *= exp(r h)` with `r = ln(d) / T` from the per-frame retention `d`
-//!   and frame width `T` given at construction (`v *= d` exactly when `h = T`), (4) each
+//!   ([`Fluid::step`], its own `substeps` inside `h`), (3) its damping acts inside that step,
+//!   `v *= exp(-(k h))` after its substeps with `k` the fluid's own
+//!   [`crate::fluid::FluidConfig::damping_rate`] (1/s), (4) each
 //!   body is given the force `J / h` and torque `L / h`, with `J` and `L` the impulse and
 //!   angular impulse the water gave it over all its substeps in `h`
 //!   ([`Fluid::body_impulses`], [`Fluid::body_angular_impulses`]). This is an explicit
@@ -42,10 +42,13 @@
 //!   the only transform, refused otherwise). A body coupled by stable id that leaves the
 //!   world faults the participant ([`ParticipantFault::InvalidState`]); decouple it first
 //!   ([`FluidParticipant::decouple`]). Explicit partitioned coupling is unstable for light
-//!   bodies (the added-mass effect, Causin, Gerbeau & Nobile 2005): measured, a box of
-//!   density 250 kg/m^3 at kernel radius 0.2 m bounces with growing energy and leaves the
-//!   tank, while at kernel radius 0.1 m it settles. The lightest stable ratio per kernel
-//!   radius is not measured yet and no refusal is made for it; such a run is not valid.
+//!   bodies (the added-mass effect, Causin, Gerbeau & Nobile 2005). Measured in undamped water
+//!   at kernel radius 0.2 m (2026-12-15, a 0.2 m box dropped from 0.2 m): density 200 kg/m^3
+//!   bounces with growing energy and leaves the tank; 150, 250 and 300 bounce to 1.1-1.9 m
+//!   and then float; 500 and 750 float. Floating at the end does not show a stable
+//!   coupling, and the outcome is not monotone in the density. The lightest stable ratio
+//!   per kernel radius is not measured yet and no refusal is made for it; such a run is not
+//!   valid.
 //!   Floating heights carry a measured bias: the slope of the settled height over body
 //!   density is about 3 % off Archimedes at spacings 0.1 m and 0.05 m.
 //! - **Approximations**: those of [`Fluid`] and of the density maps; one substep of lag
@@ -64,8 +67,8 @@
 //!   a weekly table over densities 500 and 750 at spacings 0.1 and 0.05 m), and a box in
 //!   the added-mass instability is off that table; a turned static solid
 //!   keeps every particle out (closed-form distance); a body keeps its coupling when
-//!   another is removed, and a removed coupled body faults before any write; a version-1
-//!   state is refused. Mutants: `scripts/fluid_resident_mutants.sh`.
+//!   another is removed, and a removed coupled body faults before any write; a state of an
+//!   older version is refused. Mutants: `scripts/fluid_resident_mutants.sh`.
 
 use crate::det_hash::DetHasher;
 use crate::fluid::{Fluid, StepMomentum};
@@ -102,15 +105,14 @@ pub const FLUID_OBS_CONTACT_JUMP: u32 = 13;
 /// substep (N m s, x y z, [`FluidLedger::pair_angular`])
 pub const FLUID_OBS_PAIR_ANGULAR: u32 = 16;
 
-/// State layout version: 2 adds the ledger's contact jump and pair term (a version-1 state is refused,
+/// State version: 2 added the ledger's contact jump and pair term; 3 is the layout of 2 for
+/// water damped by a rate per second (a state of version 1 or 2 is refused,
 /// [`StateError::InvalidValue`])
-const STATE_VERSION: u32 = 2;
+const STATE_VERSION: u32 = 3;
 
 /// Why a [`FluidParticipant`] was not built or a body not coupled
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FluidParticipantError {
-    /// The per-frame retention is not in `(0, 1]` or the frame width is not positive
-    Damping,
     /// The water has static solids of its own ([`Fluid::with_sdf_body`]); a resident's
     /// solids are its coupled bodies
     StaticSolid,
@@ -175,11 +177,6 @@ pub struct FluidParticipant {
     fluid: Fluid,
     /// Stable ids of the coupled bodies, in the order of the fluid's solids
     coupled: Vec<u64>,
-    /// Per-frame retention and frame width given at construction
-    retention: Fix128,
-    frame: Fix128,
-    /// `ln(retention) / frame` (1/s)
-    rate: Fix128,
     ledger: FluidLedger,
     steps: u64,
     digest: u64,
@@ -190,43 +187,26 @@ impl core::fmt::Debug for FluidParticipant {
         f.debug_struct("FluidParticipant")
             .field("particles", &self.fluid.particle_count())
             .field("coupled", &self.coupled)
-            .field("retention", &self.retention)
-            .field("frame", &self.frame)
+            .field("damping_rate", &self.fluid.config.damping_rate)
             .field("steps", &self.steps)
             .finish_non_exhaustive()
     }
 }
 
 impl FluidParticipant {
-    /// Water from `fluid`, whose `config.damping` is read as the velocity retention per
-    /// frame of width `frame` (s) and then applied by this participant as a per-time rate
-    /// (see the module MODEL); the fluid's own per-call damping is set to one.
+    /// Water from `fluid`, stepped with its own configuration (its `damping_rate` is per
+    /// second, so it needs no frame width: see the module MODEL).
     ///
     /// # Errors
     ///
-    /// [`FluidParticipantError::Damping`] for a retention outside `(0, 1]` or a frame
-    /// width that is not positive; [`FluidParticipantError::StaticSolid`] when the fluid
-    /// already has solids.
-    pub fn new(mut fluid: Fluid, frame: Fix128) -> Result<Self, FluidParticipantError> {
-        let retention = fluid.config.damping;
-        if retention <= Fix128::ZERO || retention > Fix128::ONE || frame <= Fix128::ZERO {
-            return Err(FluidParticipantError::Damping);
-        }
+    /// [`FluidParticipantError::StaticSolid`] when the fluid already has solids.
+    pub fn new(fluid: Fluid) -> Result<Self, FluidParticipantError> {
         if fluid.body_count() != 0 {
             return Err(FluidParticipantError::StaticSolid);
         }
-        let rate = if retention == Fix128::ONE {
-            Fix128::ZERO
-        } else {
-            retention.ln() / frame
-        };
-        fluid.config.damping = Fix128::ONE;
         let mut p = Self {
             fluid,
             coupled: Vec::new(),
-            retention,
-            frame,
-            rate,
             ledger: FluidLedger::ZERO,
             steps: 0,
             digest: 0,
@@ -304,8 +284,7 @@ impl FluidParticipant {
             c.rest_spacing,
             c.epsilon,
             c.artificial_pressure,
-            self.retention,
-            self.frame,
+            c.damping_rate.per_second(),
         ] {
             crate::buoyancy_zone::hash_fix(&mut h, f);
         }
@@ -372,17 +351,6 @@ impl Participant for FluidParticipant {
         // contact (see `Fluid::step`); the substep is staged as any other and then
         // reported, so the world records the fault after a whole substep
         let refused_at_read = self.fluid.step(h).is_err();
-        let stepped = sum_velocities(&self.fluid);
-        if !self.rate.is_zero() {
-            let factor = if h == self.frame {
-                self.retention
-            } else {
-                (self.rate * h).exp()
-            };
-            for v in &mut self.fluid.velocities {
-                *v = *v * factor;
-            }
-        }
         let after = sum_velocities(&self.fluid);
         let stages = self.fluid.step_momentum();
         let mut to_bodies = Vec3Fix::ZERO;
@@ -407,7 +375,7 @@ impl Participant for FluidParticipant {
             gravity: stages.gravity * m,
             walls: self.fluid.wall_impulse(),
             to_bodies,
-            damping: (after - stepped) * m,
+            damping: stages.damping * m,
             vorticity: stages.vorticity * m,
             contact_jump: self.fluid.contact_jump(),
             pair_angular: self.fluid.pair_angular(),
@@ -570,16 +538,9 @@ mod tests {
             .expect("a sphere without walls")
     }
 
-    fn water(damping: Fix128) -> Fluid {
-        let cfg = FluidConfig {
-            damping,
-            ..FluidConfig::default()
-        };
+    fn water() -> Fluid {
+        let cfg = FluidConfig::default();
         Fluid::new(vec![Vec3Fix::from_f32(0.5, 0.5, 0.5)], cfg)
-    }
-
-    fn frame() -> Fix128 {
-        Fix128::from_ratio(1, 60)
     }
 
     fn reach() -> (Vec3Fix, Vec3Fix) {
@@ -589,41 +550,15 @@ mod tests {
         )
     }
 
-    /// A retention outside (0, 1] and a frame width that is not positive are refused; the
-    /// edge values 1 and a positive frame are taken
-    #[test]
-    fn the_retention_and_the_frame_width_are_checked() {
-        for bad in [Fix128::ZERO, -Fix128::ONE, Fix128::from_int(2)] {
-            assert_eq!(
-                FluidParticipant::new(water(bad), frame()).err(),
-                Some(FluidParticipantError::Damping),
-                "retention {bad:?}"
-            );
-        }
-        for width in [Fix128::ZERO, -frame()] {
-            assert_eq!(
-                FluidParticipant::new(water(Fix128::ONE), width).err(),
-                Some(FluidParticipantError::Damping)
-            );
-        }
-        let kept = FluidParticipant::new(water(Fix128::ONE), frame()).expect("retention 1");
-        assert_eq!(kept.rate, Fix128::ZERO, "retention 1 is no damping");
-        let half = FluidParticipant::new(water(Fix128::from_ratio(1, 2)), frame()).expect("1/2");
-        // ln(1/2) / (1/60) = -41.5888 per second
-        assert!((half.rate.to_f64() + 60.0 * core::f64::consts::LN_2).abs() < 1e-9);
-        // the resident applies the retention itself, so the water's own damping is set to one
-        assert_eq!(half.fluid.config.damping, Fix128::ONE);
-    }
-
     /// Water that already has a static solid is refused: a resident's solids are its bodies
     #[test]
     fn water_with_a_static_solid_is_refused() {
         let (lo, hi) = reach();
-        let fluid = water(Fix128::ONE)
+        let fluid = water()
             .with_sdf_body(ball(Vec3Fix::ZERO), lo, hi)
             .expect("a sphere without walls");
         assert_eq!(
-            FluidParticipant::new(fluid, frame()).err(),
+            FluidParticipant::new(fluid).err(),
             Some(FluidParticipantError::StaticSolid)
         );
     }
@@ -633,7 +568,7 @@ mod tests {
     #[test]
     fn coupling_is_once_per_body_and_decoupling_undoes_it() {
         let (lo, hi) = reach();
-        let mut p = FluidParticipant::new(water(Fix128::ONE), frame()).expect("resident");
+        let mut p = FluidParticipant::new(water()).expect("resident");
         let digest = p.digest;
         p.couple(7, ball(Vec3Fix::ZERO), lo, hi).expect("coupled");
         assert_eq!(p.coupled(), &[7]);

@@ -647,13 +647,15 @@ fn splash_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (c07ce872… → 691e6070…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SPLASH_XPBD: &str = "691e607043235ac509073cb3547ec63f0bad5c92586b562c6dc450d97502805a";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (691e6070… → de1e721e…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const SPLASH_XPBD: &str = "de1e721e4ff0ed47e13081cddb04b0bc05ae4e92d2d68da374405d011ad43fc1";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (8893f294… → d1c188d0…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-const SPLASH_TGS: &str = "d1c188d01bfeb14bcd01bc4d1b6e174eeb0b4724382c474aa8feb6b6a46d9617";
+// re-pinned under PHYSICS_SEMANTICS_ID 2237937e… (the fluid pbf pin: the particle fluid's damping is a rate per second with none by default): the identifier in the header moved (d1c188d0… → 80089158…); the same tree with the identifier set back to 0cbaea9d… gives the previous pin bit for bit
+const SPLASH_TGS: &str = "8008915834c0a5741bec75086596743aee71af488798ecb62f06912ae65d3225";
 
 /// golden (determinism): the world snapshot and the payload of the splash scene
 /// after 256 frames, for each backend. CI runs this on every operating system

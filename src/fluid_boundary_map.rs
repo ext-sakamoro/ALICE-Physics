@@ -92,13 +92,15 @@
 //!
 //! **Range and open limitation.** The coupling is verified at s = 0.1 m, h = 2 s for a cube of
 //! 4 spacings: lying on the floor (vertical force within 5 % of the top-only closed form) and
-//! 2 h above it (Archimedes within 5 % for the placement the test uses: 0.990 at 900 frames).
-//! The 2 h result depends on where the particles start: shifting the initial lattice by a tenth
-//! of a spacing in +x, in +z, or in -x and +z gives 0.934, 0.930 and 1.032 at 900 frames
-//! (measured 2026-11-19, cube 2 h up, mean of the last 60 frames; the lattice in reverse order
-//! gives the unshifted 0.990 bit for bit), so two of four placements are outside 5 %. Whether
-//! that spread shrinks with more frames, particles or iterations (sampling) or stays (model)
-//! is not measured yet. With only 1 h of fluid between the floor and the
+//! 2 h above it (Archimedes within 5 % on the mean over four starting lattices). The 2 h result
+//! depends on where the particles start, and that is a known defect: in undamped water the
+//! unshifted lattice gives 0.932 of Archimedes over frames 901-1800 (range of the 60-frame
+//! means 0.920-0.951), the lattice shifted by a tenth of a spacing in +x, in +y and along the
+//! diagonal 0.986, 0.996 and 1.006 (measured 2026-12-15, cube 2 h up). The spread does not
+//! shrink with the frames: the unshifted placement stays about 7 % low for 900 frames after
+//! the water has settled. With 0.99 of a velocity kept per frame the same placements read
+//! 0.990 (unshifted), 0.934, 0.930 and 1.032 (measured 2026-11-19, other shifts). Whether the
+//! spread shrinks with particles or iterations is not measured yet. With only 1 h of fluid between the floor and the
 //! body's bottom (two particle layers), the buoyancy is 0.79-0.81 of Archimedes in the
 //! prototype on both PBF and DFSPH: this case is open and not covered by this split. Solids
 //! are static; moving bodies are not covered.
