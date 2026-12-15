@@ -343,3 +343,27 @@ fn a_coupled_solid_refused_at_a_read_faults_the_resident_after_its_substep() {
         "the substep finished"
     );
 }
+
+/// oracle (refusal at add, positive clearance): the density map samples the
+/// distance over a box, so a field with walls is refused whatever its
+/// clearance (here 0.25, which a point read would accept), static and moving
+/// solids alike, and nothing is added
+#[test]
+fn a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance() {
+    let (lo, hi) = reach();
+    let positive = WalledFieldRefusal::Walled { clearance: 0.25 };
+    let (solid, clearance) = floor();
+    clearance.store(0.25_f32.to_bits(), Ordering::SeqCst);
+    let mut f = falling_water();
+    assert_eq!(
+        f.add_body_in_frame(solid, lo, hi),
+        Err(MovingBodyRefusal::Walled(positive))
+    );
+    assert_eq!(f.body_count(), 0);
+    let (solid, clearance) = floor();
+    clearance.store(0.25_f32.to_bits(), Ordering::SeqCst);
+    assert_eq!(
+        falling_water().with_sdf_body(solid, lo, hi).err(),
+        Some(positive)
+    );
+}
