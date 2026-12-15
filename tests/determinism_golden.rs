@@ -1116,3 +1116,108 @@ fn hashing_helper_is_deterministic() {
         "hash_world must return identical bytes for identical inputs on the same platform"
     );
 }
+
+/// The 2D material point method with walls: a soft block thrown at 1 m/s into the inside
+/// corner of an L-shaped wall (the floor and a side wall meeting at a right angle, an exact
+/// field), 300 steps. The walls' rule acts at the nodes in and near the wall, including nodes
+/// just outside it whose bound `−d/dt` the throw reaches, so the bits pin it. Particle positions and velocities, hashed in order (the snapshot's own layout is left
+/// out: only the stepping is pinned here).
+#[cfg(feature = "mpm2d")]
+const GOLDEN_MPM2D_WALLS: &str = "ec894cbacb2c091b6a3c5dca31d533d04b3c462efc31bd59268e0833b303b162";
+
+#[cfg(feature = "mpm2d")]
+#[test]
+fn determinism_mpm2d_walls() {
+    use alice_physics_core::mpm2d::{Mpm2d, Mpm2dConfig, Mpm2dMaterial, Mpm2dModel, V2};
+    let cell = Fix128::from_ratio(1, 50);
+    // `lift`: the nodes outside the wall read as beyond the shell (a node outside the wall has
+    // no rule), the twin a witness compares with once the rule acts outside the wall
+    let run = |lift: bool| {
+        let mut w = Mpm2d::new(
+            Mpm2dConfig {
+                origin: [Fix128::ZERO; 2],
+                cell,
+                nodes: [24, 24],
+                gravity: [Fix128::ZERO, Fix128::from_ratio(-981, 100)],
+                dt: Fix128::from_ratio(1, 1000),
+                ground: None,
+            },
+            Mpm2dMaterial::new(
+                Fix128::from_int(20_000),
+                Fix128::from_ratio(3, 10),
+                Fix128::from_int(1000),
+                Mpm2dModel::NeoHookean,
+            ),
+        )
+        .expect("valid world");
+        // the free space is x > 0.0995 and y > 0.0995 (a 40th of a cell below the node line at 0.1,
+        // so the nodes there are just outside the wall, where the rule's bound −d/dt is reached by
+        // a body at 1 m/s); the distance is exact on both sides
+        let c = Fix128::from_ratio(199, 2000);
+        let field = |x: V2| {
+            let (dx, dy) = (x[0] - c, x[1] - c);
+            if dx >= Fix128::ZERO && dy >= Fix128::ZERO {
+                if dx < dy {
+                    (dx, [Fix128::ONE, Fix128::ZERO])
+                } else {
+                    (dy, [Fix128::ZERO, Fix128::ONE])
+                }
+            } else if dx < Fix128::ZERO && dy < Fix128::ZERO {
+                let r = (dx * dx + dy * dy).sqrt();
+                if r == Fix128::ZERO {
+                    // a node a rounding off the corner point: the diagonal out of the corner
+                    (Fix128::ZERO, [Fix128::ONE, Fix128::ONE])
+                } else {
+                    (-r, [-dx / r, -dy / r])
+                }
+            } else if dx < Fix128::ZERO {
+                (dx, [Fix128::ONE, Fix128::ZERO])
+            } else {
+                (dy, [Fix128::ZERO, Fix128::ONE])
+            }
+        };
+        w.set_walls(
+            |x: V2| {
+                let (d, n) = field(x);
+                if lift && d > Fix128::ZERO {
+                    (d.max(cell * Fix128::from_int(2)), n)
+                } else {
+                    (d, n)
+                }
+            },
+            Fix128::from_ratio(1, 10),
+        )
+        .expect("valid walls");
+        let h = cell / Fix128::from_int(2);
+        for i in 0..12 {
+            for j in 0..8 {
+                w.add_particle(
+                    [
+                        Fix128::from_ratio(16, 100)
+                            + h * Fix128::from_int(i)
+                            + h / Fix128::from_int(2),
+                        Fix128::from_ratio(16, 100)
+                            + h * Fix128::from_int(j)
+                            + h / Fix128::from_int(2),
+                    ],
+                    [-Fix128::ONE, -Fix128::ONE],
+                    h * h,
+                );
+            }
+        }
+        for _ in 0..300 {
+            w.step().expect("the step succeeds");
+        }
+        w
+    };
+    let w = run(false);
+    let mut bytes = Vec::new();
+    for p in w.particles() {
+        for x in [p.x[0], p.x[1], p.v[0], p.v[1]] {
+            write_fix128(&mut bytes, x);
+        }
+    }
+    let got = hash_hex(&sha256_bytes(&bytes));
+    println!("mpm2d walls: {got}");
+    assert_eq!(got, GOLDEN_MPM2D_WALLS, "the mpm2d walls run's bits moved");
+}
