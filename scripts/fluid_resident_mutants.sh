@@ -112,18 +112,34 @@ probe G11_rate_not_in_digest "$R" a_state_of_another_damping_rate_is_refused '  
     ''
 # every velocity 5 % too large after each substep's constraint. Known survivor: the column's
 # energy gained after 5 s is -0.0130 J under this mutation against -0.0232 J unmutated, both
-# under the derived bound of 1.52 J (M g H e / 2); the scheme's dissipation outweighs the gain
-# and has no derived lower bound (fluid MODEL, known gap: dissipation floor)
+# under the derived bound of 3.80 J (M g H e_all / 2, e_all = 0.0075); the scheme's dissipation
+# outweighs the gain and has no derived lower bound (fluid MODEL, known gap: dissipation floor)
 BIN=analytic_fluid_pbf_density survives E1_velocity_scaled_up "$F" \
     an_undamped_column_gains_no_energy_over_ten_seconds \
     '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;' \
     '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt * Fix128::from_ratio(21, 20);'
+# every velocity 10 % too large: the smallest scale of the measured sweep (21/20, 11/10, 6/5,
+# 3/2) that the column test kills; the column blows up at frame 460 and KE exceeds the energy
+# released (measured 2026-12-16)
+BIN=analytic_fluid_pbf_density probe E3_velocity_scaled_up_tenth "$F" \
+    an_undamped_column_gains_no_energy_over_ten_seconds \
+    '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;' \
+    '            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt * Fix128::from_ratio(11, 10);' \
+    "exceeds the energy released"
 # one starting lattice read 10 % low (the x shift): the mean over the four placements moves by
 # 2.5 %, past the 1.9 % its measured mean (0.969) keeps from the 5 % line
 BIN=analytic_fluid_sdf_body probe E2_one_placement_biased tests/analytic_fluid_sdf_body.rs \
     the_mean_over_four_starting_lattices_feels_archimedes \
     '        ratio: fy / closed,' \
     '        ratio: fy / closed * if p.stored.shift == [1, 0, 0] { 0.9 } else { 1.0 },' \
+    "mean over the placements"
+# the boundary map's cell volume read 6 % low (a source change of the solid's push): the mean
+# over the four placements falls to 0.916 (measured 2026-12-16), checked before the pinned end
+# states, so the mean gate is what fails
+BIN=analytic_fluid_sdf_body probe E4_map_volume_low src/fluid_boundary_map.rs \
+    the_mean_over_four_starting_lattices_feels_archimedes \
+    '        let dv = step * step * step * rest_density;' \
+    '        let dv = step * step * step * rest_density * Fix128::from_ratio(94, 100);' \
     "mean over the placements"
 # (h) vorticity confinement left out of the ledger
 probe H1_vorticity_not_a_term "$R" "$TERMS" '            vorticity: stages.vorticity * m,' \

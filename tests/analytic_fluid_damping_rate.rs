@@ -9,7 +9,9 @@
     reason = "analytic reference: f64 closed form exp(-k T) for the damped free block"
 )]
 
-use alice_physics_core::fluid::{DampingRate, Fluid, FluidConfig, NegativeDampingRate};
+use alice_physics_core::fluid::{
+    DampingRate, Fluid, FluidConfig, FluidSdfStepRefusal, FluidStepRefusal, NegativeDampingRate,
+};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
 /// One unit in the last place of `Fix128`
@@ -148,4 +150,49 @@ fn a_negative_rate_is_refused() {
     }
     assert_eq!(DampingRate::new(Fix128::ZERO), Ok(DampingRate::NONE));
     assert_eq!(DampingRate::NONE.kept_over(Fix128::ONE), Fix128::ONE);
+}
+
+/// A step of no length, or of one ulp backwards, is refused before anything is written, by
+/// both entries: with a rate `k > 0` a negative `dt` would scale every velocity by
+/// `exp(+k |dt|)`, adding energy, and the stage would record it as damping
+#[test]
+fn a_step_of_no_or_negative_length_is_refused_with_nothing_written() {
+    let rate = DampingRate::new(Fix128::from_int(3)).expect("a loss");
+    let back_one_ulp = Fix128::from_raw(-1, u64::MAX);
+    assert!(back_one_ulp < Fix128::ZERO && back_one_ulp + Fix128::from_raw(0, 1) == Fix128::ZERO);
+    for dt in [Fix128::ZERO, back_one_ulp] {
+        for sdf in [false, true] {
+            let mut fluid = pair(rate, 2);
+            // one step first, so the stage sums the refused step must keep are not zero
+            fluid.step(Fix128::from_ratio(1, 60)).expect("no solids");
+            let before = (
+                fluid.positions.clone(),
+                fluid.velocities.clone(),
+                fluid.step_momentum(),
+            );
+            assert_ne!(before.2.damping, Vec3Fix::ZERO, "the first step damped");
+            if sdf {
+                assert_eq!(
+                    fluid.step_with_sdf(dt, &[]),
+                    Err(FluidSdfStepRefusal::NonPositiveDt(dt)),
+                    "dt {dt:?}"
+                );
+            } else {
+                assert_eq!(
+                    fluid.step(dt),
+                    Err(FluidStepRefusal::NonPositiveDt(dt)),
+                    "dt {dt:?}"
+                );
+            }
+            let after = (
+                fluid.positions.clone(),
+                fluid.velocities.clone(),
+                fluid.step_momentum(),
+            );
+            assert!(
+                after == before,
+                "dt {dt:?}, with sdf {sdf}: nothing written"
+            );
+        }
+    }
 }

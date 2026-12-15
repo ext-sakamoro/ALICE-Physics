@@ -113,6 +113,17 @@ fn density_error(fluid: &Fluid) -> f64 {
     mid.iter().map(|x| (x / rho0 - 1.0).abs()).sum::<f64>() / mid.len() as f64
 }
 
+/// The mean of `|rho / rho_0 - 1|` over all particles
+fn density_error_all(fluid: &Fluid) -> f64 {
+    let rho0 = fluid.config.rest_density.to_f64();
+    fluid
+        .densities
+        .iter()
+        .map(|d| (d.to_f64() / rho0 - 1.0).abs())
+        .sum::<f64>()
+        / fluid.densities.len() as f64
+}
+
 fn tail_max(v: &[f64], from: usize, to: usize) -> f64 {
     v[from..to].iter().copied().fold(0.0, f64::max)
 }
@@ -267,22 +278,24 @@ fn cohesion_energy(positions: &[[f64; 3]], config: &FluidConfig) -> f64 {
 ///
 /// The scale of that bound is the energy the starting lattice releases when it sinks under
 /// its weight, 48.7 J at 10 s (measured 2026-12-15), so it catches a blow-up, not a column
-/// that keeps moving. After the first 5 s a second bound holds: a column at rest whose density is off
-/// the rest density by `e` has its centre off by `e H / 2`, so the only energy left to move
-/// it is `M g H e / 2`, 1.5 J at the stated density error `e = 0.003` (measured 2026-12-15:
-/// 0.243 J). The same budget bounds the energy the settled column gains: the projection only
-/// removes motion along the constraint normals, so from frame 300 on the total energy
-/// `E = KE + U` may rise by at most that `M g H e / 2` (measured 2026-12-16: the largest
-/// `E(t) - E(300)` is -0.0232 J, the energy only falls). The kinetic bound limits a level, which
-/// an injection the projection partly dissipates can stay under; the gain bound counts what
-/// was added. A velocity 5 % too large after every substep still passes both (gain -0.0130 J,
-/// measured 2026-12-16): the scheme's own dissipation is larger than that gain, and no lower
-/// bound on that dissipation is derived (MODEL, known gap: dissipation floor).
-/// Its premise is asserted in the same frames: the density error, a mean over the
-/// middle half of the sorted densities, stays at or under `e` (measured: 0.0018). That mean
-/// does not cover the particles at the surface: over all of them it reaches 0.007. The total
-/// energy is not monotone from frame to frame, an open gap (MODEL): it rises by up to 3.5 J
-/// in the frame of the first impact
+/// that keeps moving. After the first 5 s a second bound holds. Let `e_all` bound the mean
+/// of `|rho / rho_0 - 1|` over all particles. The mean of the signed error is at most that,
+/// and a column at rest whose mean density is off the rest density by `s` has its centre
+/// off by `s H / 2`, so the only energy left to move it is `M g H e_all / 2`. `e_all` is a
+/// premise, measured, that may only tighten: 0.0075 (measured 2026-12-16: 0.0071 over frames
+/// 301-600; the surface particles carry most of it, the middle half of the sorted densities
+/// is at 0.0018). The bound derived from it is 3.80 J (measured: 0.243 J). The same budget bounds the energy the settled column gains:
+/// the projection only removes motion along the constraint normals, so from frame 300 on the
+/// total energy `E = KE + U` may rise by at most that `M g H e_all / 2` (measured 2026-12-16:
+/// the largest `E(t) - E(300)` is -0.0232 J, the energy only falls). The kinetic bound limits
+/// a level, which an injection the projection partly dissipates can stay under; the gain
+/// bound counts what was added. Velocities scaled by 21/20 after every substep still pass
+/// both (gain -0.0130 J, `e_all` 0.0059, measured 2026-12-16): the scheme's own dissipation
+/// is larger than that gain, and no lower bound on that dissipation is derived (MODEL, known
+/// gap: dissipation floor). Scaled by 11/10 the column blows up within 8 s and the first
+/// bound fails. The premise `e_all` is asserted in the same frames, and so is the MODEL's
+/// stated middle-half error `e = 0.003`. The total energy is not monotone from frame to frame,
+/// an open gap (MODEL): it rises by up to 3.5 J in the frame of the first impact
 #[test]
 fn an_undamped_column_gains_no_energy_over_ten_seconds() {
     let config = FluidConfig::default();
@@ -303,8 +316,11 @@ fn an_undamped_column_gains_no_energy_over_ten_seconds() {
     // the MODEL's stated density error of a resting column, and the column's height
     let height = NY as f64 * config.rest_spacing.to_f64();
     let e = 0.003;
-    let rest_scale = 0.5 * e * m * fluid.particle_count() as f64 * g * height;
-    let (mut settled, mut off_rest) = (0.0_f64, 0.0_f64);
+    // premise, measured 0.0071, may only tighten: the mean |rho / rho_0 - 1| over all
+    // particles of the settled column, asserted below
+    let e_all = 0.0075;
+    let rest_scale = 0.5 * e_all * m * fluid.particle_count() as f64 * g * height;
+    let (mut settled, mut off_rest, mut off_rest_all) = (0.0_f64, 0.0_f64, 0.0_f64);
     let (mut worst, mut at) = (f64::NEG_INFINITY, 0);
     let (mut at_settle, mut gained) = (0.0_f64, f64::NEG_INFINITY);
     for frame in 1..=600 {
@@ -330,6 +346,7 @@ fn an_undamped_column_gains_no_energy_over_ten_seconds() {
             gained = gained.max(kinetic - released - at_settle);
             settled = settled.max(kinetic);
             off_rest = off_rest.max(density_error(&fluid));
+            off_rest_all = off_rest_all.max(density_error_all(&fluid));
         }
     }
     println!("largest KE - released: {worst:.6e} J at frame {at}");
@@ -338,9 +355,14 @@ fn an_undamped_column_gains_no_energy_over_ten_seconds() {
         "frame {at}: KE exceeds the energy released by {worst} J"
     );
     println!("largest KE after 5 s: {settled:.6e} J, bound {rest_scale:.6e} J, density error {off_rest:.6}");
+    println!("mean density error over all particles after 5 s: {off_rest_all:.6}, stated {e_all}");
     assert!(
         off_rest <= e,
-        "the settled bound's premise: density error {off_rest} above {e}"
+        "the MODEL's stated density error: middle half {off_rest} above {e}"
+    );
+    assert!(
+        off_rest_all > 0.0 && off_rest_all <= e_all,
+        "the settled bound's premise: mean density error over all particles {off_rest_all} above {e_all}"
     );
     assert!(
         settled > 0.0 && settled <= rest_scale,

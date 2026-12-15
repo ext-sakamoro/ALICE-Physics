@@ -9,7 +9,9 @@
 //!
 //! Author: Moroya Sakamoto
 
-use alice_physics_core::fluid::{Fluid, FluidBodyRefusal, FluidConfig, MovingBodyRefusal};
+use alice_physics_core::fluid::{
+    Fluid, FluidBodyRefusal, FluidConfig, FluidStepRefusal, MovingBodyRefusal,
+};
 use alice_physics_core::fluid_participant::{FluidParticipant, FluidParticipantError};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{SdfCollider, SdfField, WalledFieldRefusal};
@@ -174,10 +176,10 @@ fn a_clearance_lowered_after_add_is_refused_at_the_start_of_the_step() {
         );
         assert_eq!(
             f.step(dt()),
-            Err(FluidBodyRefusal {
+            Err(FluidStepRefusal::Body(FluidBodyRefusal {
                 body: 1,
                 refusal: NO_CLEARANCE
-            }),
+            })),
             "moving {moving}"
         );
         assert!(state(&f) == before, "moving {moving}: nothing written");
@@ -277,10 +279,10 @@ fn a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_fi
         armed.store(true, Ordering::SeqCst);
         assert_eq!(
             refused.step(dt()),
-            Err(FluidBodyRefusal {
+            Err(FluidStepRefusal::Body(FluidBodyRefusal {
                 body: 0,
                 refusal: NO_CLEARANCE
-            }),
+            })),
             "{when:?}"
         );
 
@@ -492,10 +494,10 @@ fn a_clearance_lowered_at_a_split_read_stops_that_solids_reads_and_the_step_fini
     armed.store(true, Ordering::SeqCst);
     assert_eq!(
         refused.step(dt()),
-        Err(FluidBodyRefusal {
+        Err(FluidStepRefusal::Body(FluidBodyRefusal {
             body: 1,
             refusal: NO_CLEARANCE
-        })
+        }))
     );
 
     let (mut reference, armed) = cornered_water(false);
