@@ -453,8 +453,12 @@ fn pipe_run(cell: f64, stand_off: f64) -> (f64, usize, [f32; 2], usize, f64) {
     (deepest, frame, place, over, near)
 }
 
-/// `stand_off`: how far behind the pipe's walls the felt walls stand, in cells
-fn driven_round_the_corners(cell: f64, stand_off: f64) {
+/// `stand_off`: how far behind the pipe's walls the felt walls stand, in cells; `ratchet`: the
+/// deepest this fixture measured (cells, rounded up to 0.01), which a change may only lower. The
+/// flat wall's contract (1.5 cells, the stencil's reach) is asserted as well; the walls'
+/// contract proper (a particle's centre outside the solid, ROOT 1 of the design) is not met yet
+/// and is pinned by `..._keeps_every_centre_out_of_the_walls` as a known defect.
+fn driven_round_the_corners(cell: f64, stand_off: f64, ratchet: f64) {
     let (deepest, frame, place, over, near) = pipe_run(cell, stand_off);
     assert!(
         near < 1.0,
@@ -464,29 +468,63 @@ fn driven_round_the_corners(cell: f64, stand_off: f64) {
         over == 0,
         "a particle went {deepest:.2} cells past the felt walls at frame {frame}, {place:?} ({over} steps deeper than 1.5 cells)"
     );
+    assert!(
+        deepest <= ratchet,
+        "a particle went {deepest:.3} cells past the felt walls at frame {frame}, {place:?}, deeper than this fixture's ratchet {ratchet}"
+    );
+}
+
+/// The walls' contract (ROOT 1): no particle's centre past the felt walls, within the field's
+/// rounding (`f32` at 1.2 m, 1.2e-7 m, 2.4e-5 cell at 5 mm, taken as 1e-4 cell). The product's
+/// setting (the felt walls half a cell back) at half the cell.
+#[test]
+#[ignore = "known defect: a particle's centre goes past the felt walls at the pipe's corners; measured 0.977 cells at Δx/2 with the walls half a cell back (the node rule is continuous since ROOT 6; the particle step, ROOT 3, is not built)"]
+fn a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls() {
+    let (deepest, frame, place, _, near) = pipe_run(0.005, 0.5);
+    assert!(
+        near < 1.0,
+        "the body never came within 1 cell of a corner point"
+    );
+    assert!(
+        deepest <= 1e-4,
+        "a particle's centre went {deepest:.3} cells past the felt walls at frame {frame}, {place:?}"
+    );
 }
 
 #[test]
-#[ignore = "known defect: the body goes deeper than 1.5 cells past the felt walls at the pipe's corners (cause not yet measured); measured with this fixture at Δx = 10 mm: 1.541 cells past the felt walls at frame 394 near the outlet's lip, 15 steps deeper than 1.5 cells in frames 394-396, all while held"]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.445 cells at most past the felt walls one cell back (1.541 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners() {
-    driven_round_the_corners(0.01, 1.0);
+    driven_round_the_corners(0.01, 1.0, 0.45);
 }
 
 #[test]
-#[ignore = "known defect: the body goes deeper than 1.5 cells past the felt walls at the pipe's corners (cause not yet measured); measured with this fixture at Δx/2 = 5 mm: 1.726 cells past the felt walls at frame 351 at the outlet's lip, 220 steps deeper than 1.5 cells in 7 frames (313-492), all while held"]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.804 cells at most past the felt walls one cell back (1.726 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_at_half_the_cell() {
-    driven_round_the_corners(0.005, 1.0);
+    driven_round_the_corners(0.005, 1.0, 0.81);
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 1.044 cells at most past the felt walls"]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.910 cells at most past the felt walls (1.044 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back() {
-    driven_round_the_corners(0.01, 0.5);
+    driven_round_the_corners(0.01, 0.5, 0.92);
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 1.043 cells at most past the felt walls"]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most past the felt walls (1.043 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back_at_half_the_cell(
 ) {
-    driven_round_the_corners(0.005, 0.5);
+    driven_round_the_corners(0.005, 0.5, 0.98);
+}
+
+#[test]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most past the felt walls two cells back, on a node line"]
+fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back() {
+    driven_round_the_corners(0.01, 2.0, 0.54);
+}
+
+#[test]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most past the felt walls two cells back, on a node line (1.74 or more before the walls' rule was continuous in the node distance)"]
+fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back_at_half_the_cell(
+) {
+    driven_round_the_corners(0.005, 2.0, 0.71);
 }

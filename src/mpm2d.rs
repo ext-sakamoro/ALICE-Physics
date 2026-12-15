@@ -21,10 +21,16 @@
 //!   settles by `u = ρ g / κ` as a whole, and anchors `X_p − ρ g / κ` hold it at `X_p`. In the
 //!   transfer `A_p = m_p C_p − Δt A⁰_p (4 / Δx²) τ_p` (`A⁰_p` the particle's rest
 //!   area, `τ = P Fᵀ` the Kirchhoff stress). Grid: `v_i = (m v)_i / m_i + Δt g`, then the
-//!   ground, then the walls ([`Mpm2d::set_walls`], `wall_rule`): a node in or on a wall with
-//!   unit normal `n` out of it and `v·n < 0` gets `v ← max(0, 1 − μ |v·n| / |v_t|) v_t`,
-//!   `v_t = v − (v·n) n` (the impulse along the wall is at most `μ` times the impulse off it:
-//!   Coulomb). Grid to particle: `v_p = Σ_i w_ip v_i`, `C_p = (4 / Δx²) Σ_i w_ip v_i (x_i −
+//!   ground, then the walls ([`Mpm2d::set_walls`], `wall_rule`): a node at distance `d` from a
+//!   wall within the shell (`d < 1.5 Δx`, the stencil's reach), with unit normal `n` out of it
+//!   and `v·n < b`, `b = −max(d, 0)/Δt`, gets `v ← b n + max(0, 1 − μ (b − v·n) / |v_t|) v_t`,
+//!   `v_t = v − (v·n) n`: a node may close its distance to the wall within one step and no
+//!   faster, and the impulse along the wall is at most `μ` times the one removed off it
+//!   (Coulomb). In or on the wall `b = 0` (the part into the wall is removed). The bound is
+//!   continuous in `d`, so the field's rounding at a node on the wall's surface moves the rule by
+//!   `ε/Δt` in speed and never a node (Catto's speculative contacts; it replaces the level-set
+//!   rule of Stomakhin et al. 2013 applied at the nodes in the wall only, which moved the wall
+//!   by a node row when a node on the surface read `+ε`). Grid to particle: `v_p = Σ_i w_ip v_i`, `C_p = (4 / Δx²) Σ_i w_ip v_i (x_i −
 //!   x_p)ᵀ`, `x_p += Δt v_p`, `F_p ← (I + Δt C_p) F_p`. Weights: quadratic B-splines,
 //!   `w(f) = ½(1.5 − f)², ¾ − (f − 1)², ½(f − ½)²` per axis. Material: fixed co-rotated,
 //!   `P = 2μ (F − R) + λ (J − 1) J F⁻ᵀ`, energy density `μ |F − R|² + λ (J − 1)² / 2`, `R` the
@@ -83,8 +89,11 @@
 //!   is linear elasticity under rotation at small strain and its own large-strain law beyond
 //!   it. One material per world. The ground is frictionless and only stops downward motion
 //!   (no adhesion). Walls ([`Mpm2d::set_walls`]) are a signed distance field sampled on the
-//!   nodes: the wall's surface is resolved to a cell, a body rests up to a cell off it, and
-//!   friction acts through the nodes in the wall (Coulomb with one coefficient, static and
+//!   nodes (their distances and normals kept): the wall's surface is resolved to a cell, a body
+//!   rests up to a cell off it, a particle's centre can still go up to a cell past a 90° corner
+//!   (the nodes either side of the corner's bisector carry one face's normal each; the particle
+//!   step that reads the field at the particle is not built), and friction acts through the
+//!   nodes in and near the wall (Coulomb with one coefficient, static and
 //!   kinetic alike; [`wall_rule`]); the backward Euler step refuses a world with walls. The yield
 //!   is perfectly plastic (no hardening) on the Hencky strain, `τ_Y / μ ≥ 2⁻²⁴`, not with a
 //!   Maxwell branch, not in the backward Euler step; the fluid has no viscosity and no
@@ -95,10 +104,7 @@
 //!   branches (a Prony series) are not offered. The energy reported for a viscoelastic
 //!   material leaves out the branch's stored part. Contact between two bodies of particles is
 //!   the grid's (they stick where their stencils overlap).
-//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state::walls_from_a_field_with_walls_are_refused_without_clearance`
-//!   (in order: the centre of mass on symplectic Euler's discrete parabola to 1e-12 m; momenta
-//!   within the rounding budget; the time-averaged settlement of a self-weight column within
-//!   5 % of `ρ g H² (1 − ν²) / (2 E)`; its first axial period within 5 % of `4 H / c`; each
+//! - **Validation.** `tests/analytic_mpm2d.rs::a_free_blob_falls_on_the_discrete_parabola::a_spinning_free_blob_keeps_its_momenta::a_column_settles_by_the_plane_strain_bar_value::a_column_oscillates_with_the_quarter_wave_period::the_energy_of_the_column_never_grows::two_runs_end_in_the_same_state::invalid_worlds_are_refused::a_refused_step_changes_nothing::a_seeded_disk_has_the_disk_area::a_restored_snapshot_replays_bit_for_bit::a_viscoelastic_column_creeps_like_the_standard_linear_solid::a_zero_fraction_branch_is_the_elastic_material::a_force_on_some_particles_moves_the_centre_of_mass_by_newtons_law::no_loads_is_the_plain_step::a_load_on_no_particle_is_refused::a_uniform_load_on_a_foundation_moves_the_body_by_load_over_stiffness::anchors_at_the_hanging_equilibrium_hold_the_body_at_rest::foundation_anchors_must_match_the_particles::a_damped_foundation_decays_by_the_logarithmic_decrement::a_patch_takes_the_particles_within_its_radius::a_shared_force_adds_up_to_the_force_exactly`, `tests/analytic_mpm2d_implicit.rs::a_free_blob_falls_on_the_discrete_parabola::a_column_at_frame_steps_settles_by_the_plane_strain_bar_value::backward_euler_does_not_create_energy::the_implicit_run_approaches_the_explicit_one_as_the_step_shrinks::a_viscoelastic_column_at_frame_steps_creeps_like_the_standard_linear_solid::a_spinning_free_blob_keeps_its_momentum_within_the_tolerance::implicit_runs_are_deterministic_and_replay_from_a_snapshot::a_solve_that_cannot_converge_is_refused_and_changes_nothing`, `tests/analytic_mpm2d_mass.rs::every_step_keeps_each_particle_mass_and_the_total_exactly`, `tests/analytic_mpm2d_walls.rs::a_flat_frictionless_wall_is_the_ground::a_block_rests_on_a_flat_wall_without_drift::a_block_below_the_friction_angle_holds::a_block_above_the_friction_angle_slides_by_coulomb::friction_is_read_from_the_walls::no_particle_passes_a_wall_and_the_block_leaves_it::invalid_walls_are_refused_and_change_nothing::the_walls_are_part_of_the_state::walls_from_a_field_with_walls_are_refused_without_clearance::the_wall_rule_moves_by_the_field_change_in_one_step::a_body_resting_two_cells_off_a_wall_steps_as_without_it::a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near`ρ g H² (1 − ν²) / (2 E)`; its first axial period within 5 % of `4 H / c`; each
 //!   period's largest energy at most the previous one's; two runs give the same digest;
 //!   invalid worlds refused; a refused step leaves every particle as it was; a seeded disk has the disk's area; a snapshot restored mid-run replays bit for bit; the viscoelastic column's settlement within 5 % of `δ∞ (1 − g e^(−t/τc))` at four times; a branch of fraction 0 is bit for bit the elastic material; a force on part of a free blob gives the momentum `n Δt F` and the centre of mass `c0 + Δt² (F / M) n (n + 1) / 2` to 1e-12, loads on one particle add; no loads is the plain step bit for bit; a load on no particle is refused; a body on a foundation under gravity settles by `ρ g / κ` on average over four periods of `√(κ / ρ)` within 2 %, unstrained; anchors at the hanging equilibrium hold it within 1e-9 m; anchors not one a particle are refused; with damping, the free decay's logarithmic decrement is `2π ζ / √(1 − ζ²)` within 3 %; a patch takes exactly the particles within its radius; a shared force's parts are in proportion to area and add up to the force bit for bit); each particle keeps the mass `ρ A⁰` it was added with, and the total stays `ρ Σ A⁰` bit for bit, through explicit, loaded, viscoelastic and implicit steps, a restored snapshot and a refused step.
 //!   Walls (in order): a flat wall with `μ = 0` gives the particles of the `ground` run bit
@@ -119,7 +125,15 @@
 //!   a negative friction, a zero normal and the implicit step on walls are refused, and so are
 //!   walls from a field with walls and no positive clearance, before any node and between two
 //!   nodes, read at reach 0 (the world unchanged); the walls
-//!   are in the digest and a restored snapshot replays bit for bit.
+//!   are in the digest and a restored snapshot replays bit for bit; walls moved by `±1e-7 m`
+//!   give, after one step from the same state, velocities within `2 (1 + μ) e / Δt` and
+//!   positions within `Δt` times that (the rule's continuity; derived, measured 2.4e-4 against
+//!   9.4e-4 m/s); a body at rest 2 Δx off a wall and a body thrown at one at 1 m/s while it is
+//!   more than 1.6 Δx away step bit for bit as without walls. Corners
+//!   (`tests/analytic_mpm2d_wall_corner.rs`, `runtime:` tests of the weekly ignored-tests job,
+//!   not counted here): a body driven round a bent
+//!   pipe stays within 1.5 Δx of the walls it feels at every step, with the felt walls 0.5, 1
+//!   and 2 cells behind the pipe's, at Δx and Δx/2, each under its measured ratchet.
 //!   Fluid and yield (`tests/analytic_mpm2d_plastic.rs::below_the_yield_the_plastic_material_is_the_elastic_one::above_the_yield_a_column_slumps_below_the_static_bound::a_sheared_fluid_block_keeps_shearing_and_never_returns::a_fluid_column_in_a_box_has_the_hydrostatic_pressure::invalid_yields_are_refused::the_implicit_step_refuses_the_yield_and_the_fluid_and_changes_nothing::the_yield_and_the_fluid_are_in_the_digest_and_replay_from_a_snapshot::a_yielding_and_a_fluid_run_end_in_the_pinned_states`,
 //!   in order): below the yield the particles are the elastic ones bit for bit and the column
 //!   settles by the bar value within 5 %; above it a column slumps below the static bound
@@ -315,6 +329,14 @@ pub enum Mpm2dError {
     /// [`Mpm2d::set_walls_from_sdf`] read a field with walls whose clearance is not positive
     /// (it reads the field at each node, reach 0)
     WalledField(crate::sdf_collider::WalledFieldRefusal),
+    /// [`Mpm2d::restore`] read a snapshot whose format version it does not read: an unknown
+    /// version, or an older one whose walls hold no node distances (2 and 4)
+    SnapshotVersion {
+        /// The version the snapshot names
+        found: u16,
+        /// The versions this build reads
+        readable: &'static [u16],
+    },
 }
 
 /// A 2D MPM world: one material, its particles and the grid.
@@ -328,32 +350,57 @@ pub struct Mpm2d {
     yield_bounds: Option<(Fix128, Fix128, Fix128)>,
 }
 
-/// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the wall's unit
-/// normal out of the wall where the node is in or on it, `[0, 0]` where it is free.
+/// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the field's
+/// distance there (m, negative in the wall) and the wall's unit normal out of the wall where the
+/// node is within the shell (distance below [`WALL_SHELL`] cells), `[0, 0]` beyond it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Walls {
     friction: Fix128,
     normals: Vec<V2>,
+    distances: Vec<Fix128>,
 }
 
-/// The wall rule on one node's velocity ([`Mpm2d::set_walls`]): the part into the wall is
-/// removed, and the part along it loses `μ` times what was removed, down to rest.
-fn wall_rule(v: V2, n: V2, friction: Fix128) -> V2 {
+/// The shell of the walls, in cells: a node nearer the wall than this keeps a normal and the
+/// wall rule. It is the reach of the quadratic B-spline stencil, so every node a particle
+/// beside the wall reads is ruled.
+pub const WALL_SHELL: (i64, i64) = (3, 2);
+
+/// The wall rule on one node's velocity ([`Mpm2d::set_walls`]), at a node at distance `d`
+/// from the wall (negative in it) with the step `dt`: the normal speed may not go below
+/// `−max(d, 0)/dt` (a node may close its distance to the wall within one step, not more), the
+/// part below that bound is removed, and the part along the wall loses `μ` times what was
+/// removed, down to rest. In or on the wall (`d <= 0`) the bound is 0: the part into the wall
+/// is removed. The bound is continuous in `d`, so the field's rounding at a node on the wall's
+/// surface moves the rule by `ε/dt` in speed, not by a node.
+fn wall_rule(v: V2, n: V2, d: Fix128, dt: Fix128, friction: Fix128) -> V2 {
     let vn = v[0] * n[0] + v[1] * n[1];
-    if vn >= Fix128::ZERO {
+    let bound = if d > Fix128::ZERO {
+        -(d / dt)
+    } else {
+        Fix128::ZERO
+    };
+    if vn >= bound {
         return v;
     }
+    let removed = bound - vn;
     let t = [v[0] - vn * n[0], v[1] - vn * n[1]];
-    if friction == Fix128::ZERO {
-        return t;
+    let t = if friction == Fix128::ZERO {
+        t
+    } else {
+        let speed = (t[0] * t[0] + t[1] * t[1]).sqrt();
+        let cut = friction * removed;
+        if speed <= cut {
+            [Fix128::ZERO; 2]
+        } else {
+            let keep = (speed - cut) / speed;
+            [t[0] * keep, t[1] * keep]
+        }
+    };
+    if bound == Fix128::ZERO {
+        t
+    } else {
+        [t[0] + bound * n[0], t[1] + bound * n[1]]
     }
-    let speed = (t[0] * t[0] + t[1] * t[1]).sqrt();
-    let cut = friction * (-vn);
-    if speed <= cut {
-        return [Fix128::ZERO; 2];
-    }
-    let keep = (speed - cut) / speed;
-    [t[0] * keep, t[1] * keep]
 }
 
 /// The 3×3 quadratic B-spline stencil of one particle: the lower-left node and the weights
@@ -597,7 +644,9 @@ impl Mpm2d {
         }
         let cfg = &self.config;
         let (nx, ny) = (cfg.nodes[0], cfg.nodes[1]);
+        let shell = cfg.cell * Fix128::from_ratio(WALL_SHELL.0, WALL_SHELL.1);
         let mut normals = Vec::with_capacity(nx * ny);
+        let mut distances = Vec::with_capacity(nx * ny);
         for i in 0..nx {
             for j in 0..ny {
                 let x = [
@@ -605,7 +654,8 @@ impl Mpm2d {
                     cfg.origin[1] + cfg.cell * Fix128::from_int(j as i64),
                 ];
                 let (distance, n) = field(x);
-                if distance > Fix128::ZERO {
+                distances.push(distance);
+                if distance >= shell {
                     normals.push([Fix128::ZERO; 2]);
                     continue;
                 }
@@ -616,7 +666,11 @@ impl Mpm2d {
                 normals.push([n[0] / len, n[1] / len]);
             }
         }
-        self.walls = Some(Walls { friction, normals });
+        self.walls = Some(Walls {
+            friction,
+            normals,
+            distances,
+        });
         Ok(())
     }
 
@@ -976,7 +1030,15 @@ impl Mpm2d {
                 if let Some(walls) = &self.walls {
                     let n = walls.normals[idx];
                     if n != [Fix128::ZERO; 2] {
-                        v = wall_rule(v, n, walls.friction);
+                        // the shell's outer edge is the rule's one discontinuity (a node just
+                        // beyond it has no rule); the step's CFL keeps a node from closing the
+                        // shell's width in one step, so the rule never clips there
+                        debug_assert!(
+                            v[0] * n[0] + v[1] * n[1]
+                                > -(cfg.cell * Fix128::from_ratio(WALL_SHELL.0, WALL_SHELL.1) / dt),
+                            "a node closes the walls' shell in one step (a CFL breach)"
+                        );
+                        v = wall_rule(v, n, walls.distances[idx], dt, walls.friction);
                     }
                 }
                 gv[idx] = v;
@@ -1135,13 +1197,16 @@ impl Mpm2d {
     pub const SNAPSHOT_MAGIC: [u8; 4] = *b"AMP2";
     /// The snapshot format version
     pub const SNAPSHOT_VERSION: u16 = 1;
-    /// The snapshot format version of a world with walls
-    pub const SNAPSHOT_VERSION_WALLS: u16 = 2;
+    /// The snapshot format version of a world with walls: per node its normal and the field's
+    /// distance there (three `Fix128`). Version 2 held the normal only; its walls had no
+    /// distances, so it is refused
+    pub const SNAPSHOT_VERSION_WALLS: u16 = 5;
     /// The snapshot format version of a world with a yield ([`VonMises`]): version 1 or 2's
     /// layout with the yield stress (one `Fix128`) before the tail; 3 without walls, 4 with
     pub const SNAPSHOT_VERSION_PLASTIC: u16 = 3;
-    /// The snapshot format version of a world with a yield and walls
-    pub const SNAPSHOT_VERSION_PLASTIC_WALLS: u16 = 4;
+    /// The snapshot format version of a world with a yield and walls (version 4 held no node
+    /// distances and is refused)
+    pub const SNAPSHOT_VERSION_PLASTIC_WALLS: u16 = 6;
 
     /// The whole world as bytes: [`Self::restore`] makes a world that steps on bit for bit
     /// as this one.
@@ -1188,9 +1253,10 @@ impl Mpm2d {
         }
         if let Some(walls) = &self.walls {
             put(walls.friction);
-            for n in &walls.normals {
+            for (n, d) in walls.normals.iter().zip(&walls.distances) {
                 put(n[0]);
                 put(n[1]);
+                put(*d);
             }
         }
         if let Some(vm) = self.material.plastic {
@@ -1212,11 +1278,36 @@ impl Mpm2d {
         out
     }
 
-    /// The world [`Self::snapshot`] wrote. `None` for a wrong magic or version, a length that
-    /// does not match the particle count, a ground flag or model tag out of range, or a
-    /// configuration or material [`Self::new`] refuses.
-    #[must_use]
-    pub fn restore(data: &[u8]) -> Option<Self> {
+    /// The format versions [`Self::restore`] reads
+    pub const SNAPSHOT_READABLE: [u16; 4] = [
+        Self::SNAPSHOT_VERSION,
+        Self::SNAPSHOT_VERSION_PLASTIC,
+        Self::SNAPSHOT_VERSION_WALLS,
+        Self::SNAPSHOT_VERSION_PLASTIC_WALLS,
+    ];
+
+    /// The world [`Self::snapshot`] wrote.
+    ///
+    /// # Errors
+    ///
+    /// [`Mpm2dError::SnapshotVersion`] for a version this build does not read (the walls of
+    /// versions 2 and 4 hold no node distances); [`Mpm2dError::Invalid`] (`"snapshot"`) for a
+    /// wrong magic, a length that does not match the particle count, a ground flag or model tag
+    /// out of range, or a configuration or material [`Self::new`] refuses.
+    pub fn restore(data: &[u8]) -> Result<Self, Mpm2dError> {
+        if data.len() >= 6 && data[0..4] == Self::SNAPSHOT_MAGIC {
+            let found = u16::from_le_bytes([data[4], data[5]]);
+            if !Self::SNAPSHOT_READABLE.contains(&found) {
+                return Err(Mpm2dError::SnapshotVersion {
+                    found,
+                    readable: &Self::SNAPSHOT_READABLE,
+                });
+            }
+        }
+        Self::restore_body(data).ok_or(Mpm2dError::Invalid("snapshot"))
+    }
+
+    fn restore_body(data: &[u8]) -> Option<Self> {
         const HEAD: usize = 6;
         const NUMS: usize = 12;
         const PER: usize = 22;
@@ -1256,11 +1347,11 @@ impl Mpm2d {
             _ => return None,
         };
         let count = usize::try_from(u(&tail[19..27])?).ok()?;
-        // with walls: the friction and two numbers a node
+        // with walls: the friction and three numbers a node
         let wall_numbers = if has_walls {
             nodes[0]
                 .checked_mul(nodes[1])?
-                .checked_mul(2)?
+                .checked_mul(3)?
                 .checked_add(1)?
         } else {
             0
@@ -1333,12 +1424,11 @@ impl Mpm2d {
             if friction < Fix128::ZERO {
                 return None;
             }
+            let per_node = &numbers[k + 1..numbers.len() - usize::from(has_plastic)];
             world.walls = Some(Walls {
                 friction,
-                normals: numbers[k + 1..numbers.len() - usize::from(has_plastic)]
-                    .chunks_exact(2)
-                    .map(|n| [n[0], n[1]])
-                    .collect(),
+                normals: per_node.chunks_exact(3).map(|n| [n[0], n[1]]).collect(),
+                distances: per_node.chunks_exact(3).map(|n| n[2]).collect(),
             });
         }
         Some(world)
