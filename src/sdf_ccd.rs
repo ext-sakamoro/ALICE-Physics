@@ -671,13 +671,14 @@ mod tests {
             clearance: 0.25,
             limit: f32::INFINITY,
         };
-        assert_eq!(
-            trace(&narrow, down, &config),
-            Err(WalledFieldRefusal::ReachOverClearance {
-                reach: 0.5,
-                clearance: 0.25
-            })
-        );
+        let over = Err(WalledFieldRefusal::ReachOverClearance {
+            reach: 0.5,
+            clearance: 0.25,
+        });
+        assert_eq!(trace(&narrow, down, &config), over);
+        // the entry refuses whatever the sweep: one of no length, which the
+        // march itself ends before any read, is refused too
+        assert_eq!(trace(&narrow, Vec3Fix::ZERO, &config), over);
         for limit in [0.0, -1.0, f32::NEG_INFINITY] {
             let field = WalledPlane {
                 clearance: 1.0,
