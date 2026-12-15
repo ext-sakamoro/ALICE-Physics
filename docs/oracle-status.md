@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6903 |
+| 🟢 Not ignored (run by CI) | 6904 |
 | 🔴 Red by design | 78 |
 | ⏱ Gated (runtime / diagnostic / manual) | 54 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7035** |
+| **Total** | **7036** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -197,7 +197,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6903)
+## 🟢 Not ignored (6904)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -635,6 +635,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_contact_static_friction.rs` | 5 |
 | `analytic_euler_fv_participant.rs` | 5 |
 | `analytic_fix128_transcendentals.rs` | 5 |
+| `analytic_fluid_damping_rate.rs` | 5 |
 | `analytic_hyperelastic_mms_order.rs` | 5 |
 | `analytic_magic_formula_tire_params.rs` | 5 |
 | `analytic_math_ln.rs` | 5 |
@@ -671,7 +672,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_contact_friction_cap.rs` | 4 |
 | `analytic_critically_damped_tether.rs` | 4 |
 | `analytic_damping_rate.rs` | 4 |
-| `analytic_fluid_damping_rate.rs` | 4 |
 | `analytic_joint_break_bridge.rs` | 4 |
 | `analytic_kinematic_impact.rs` | 4 |
 | `analytic_sdf_dynamic_collider_pose.rs` | 4 |

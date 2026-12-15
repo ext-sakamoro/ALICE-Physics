@@ -54,7 +54,7 @@ probe() { # name file test from to
 }
 
 probe F1_start_check_ignored src/fluid.rs a_clearance_lowered_after_add_is_refused_at_the_start_of_the_step \
-    $'        self.check_solids()?;' \
+    $'        self.check_solids().map_err(FluidStepRefusal::Body)?;' \
     $'        let _ = self.check_solids();'
 probe F2_read_check_dropped src/fluid.rs a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_finishes \
     $'        body_contact(body, p, v, || body_readable(body, k, token, refusal))' \
