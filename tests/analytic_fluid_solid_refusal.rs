@@ -3,7 +3,8 @@
 //! samples the distance over a box). Walls the field gains afterwards are
 //! read at points (reach 0), so walls with no positive clearance are refused
 //! at the start of a step (`Fluid::step`, nothing written) and at each
-//! contact read (the solid takes no further contact that step, the step
+//! read of a solid's field, the contact and the normal that splits two
+//! solids' density push (the solid is read no further that step, the step
 //! finishes and returns the refusal).
 //!
 //! Author: Moroya Sakamoto
@@ -365,5 +366,126 @@ fn a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance() {
     assert_eq!(
         falling_water().with_sdf_body(solid, lo, hi).err(),
         Some(positive)
+    );
+}
+
+/// A wall beside the water whose distance rises along `(1, 0.25, 0)` (zero
+/// at `x + 0.25 y = -0.07`) while its normal reads `+x`: the density map
+/// samples the distance, so the wall's push is not along the normal it
+/// reports, and sharing a particle's push by the normals moves it (a split
+/// that only returned each solid's own push could not be seen). Once `armed`,
+/// its first normal read (where the floor and the wall share a particle's
+/// density push) either lowers its clearance to zero (`lowers`, so every
+/// later read of the wall is refused) or, in the reference, makes the wall
+/// one the step no longer reads: later normals are the floor's own `+y`
+/// (parallel normals: the pair is not split, each solid keeps its push) and
+/// later distances are 1000 (no contact).
+struct SideWall {
+    armed: Arc<AtomicBool>,
+    read: AtomicBool,
+    lowers: bool,
+    clearance: AtomicU32,
+}
+
+impl SdfField for SideWall {
+    fn distance(&self, x: f32, y: f32, _z: f32) -> f32 {
+        if self.armed.load(Ordering::SeqCst) && self.read.load(Ordering::SeqCst) && !self.lowers {
+            return 1000.0;
+        }
+        x + 0.25 * y + 0.07
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        if !self.armed.load(Ordering::SeqCst) {
+            return (1.0, 0.0, 0.0);
+        }
+        if !self.read.swap(true, Ordering::SeqCst) {
+            if self.lowers {
+                self.clearance.store(0.0_f32.to_bits(), Ordering::SeqCst);
+            }
+            return (1.0, 0.0, 0.0);
+        }
+        if self.lowers {
+            (1.0, 0.0, 0.0)
+        } else {
+            (0.0, 1.0, 0.0)
+        }
+    }
+    fn wall_clearance(&self) -> f32 {
+        f32::from_bits(self.clearance.load(Ordering::SeqCst))
+    }
+}
+
+/// The falling water between the floor (solid 0) and the side wall (solid 1)
+fn cornered_water(lowers: bool) -> (Fluid, Arc<AtomicBool>) {
+    let (lo, hi) = reach();
+    let armed = Arc::new(AtomicBool::new(false));
+    let (floor, _) = floor();
+    let wall = SdfCollider::new_static(
+        Box::new(SideWall {
+            armed: Arc::clone(&armed),
+            read: AtomicBool::new(false),
+            lowers,
+            clearance: AtomicU32::new(CLEAR.to_bits()),
+        }),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("no walls");
+    let f = falling_water()
+        .with_sdf_body(floor, lo, hi)
+        .expect("no walls")
+        .with_sdf_body(wall, lo, hi)
+        .expect("no walls");
+    (f, armed)
+}
+
+/// The water's state and what each solid took of it: a split attributes the
+/// density push between the two solids, which the solids' forces and
+/// impulses carry (the water's own correction is their sum either way)
+fn shared(f: &Fluid) -> SharedState {
+    (
+        state(f),
+        f.body_forces().to_vec(),
+        f.body_impulses().to_vec(),
+    )
+}
+
+type SharedState = (
+    (Vec<Vec3Fix>, Vec<Vec3Fix>, Vec<Fix128>),
+    Vec<Vec3Fix>,
+    Vec<Vec3Fix>,
+);
+
+/// oracle (refusal at the split read): two solids near the water, the side
+/// wall's field gains walls with no clearance at its first normal read, the
+/// read that shares a particle's density push between the floor and the
+/// wall. The step finishes and returns the wall's refusal, and its state and
+/// the solids' forces and impulses equal, bit for bit, the step of a wall that
+/// is read no further after that read (no split, no contact). Without the change the step differs from the
+/// reference (the wall's split and contact act after the first read).
+#[test]
+fn a_clearance_lowered_at_a_split_read_stops_that_solids_reads_and_the_step_finishes() {
+    let (mut refused, armed) = cornered_water(true);
+    armed.store(true, Ordering::SeqCst);
+    assert_eq!(
+        refused.step(dt()),
+        Err(FluidBodyRefusal {
+            body: 1,
+            refusal: NO_CLEARANCE
+        })
+    );
+
+    let (mut reference, armed) = cornered_water(false);
+    armed.store(true, Ordering::SeqCst);
+    reference
+        .step(dt())
+        .expect("the reference keeps its clearance");
+    assert!(shared(&refused) == shared(&reference));
+
+    let (mut plain, _) = cornered_water(false);
+    plain.step(dt()).expect("never armed");
+    assert!(
+        shared(&plain) != shared(&reference),
+        "the wall's split and contact act after its first normal read"
     );
 }

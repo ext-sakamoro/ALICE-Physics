@@ -751,19 +751,22 @@ impl Fluid {
         }
     }
 
-    /// Unit outward normal of solid `k` at `p`
+    /// Unit outward normal of solid `k` at `p`, read through the solid's token
+    /// (see [`Self::checked_body_read`]): `None` for a solid refused earlier in
+    /// the step or at this read
     #[allow(
         unused_variables,
         reason = "the arguments are read only with feature `std`, which holds the solids"
     )]
-    fn body_normal(&self, k: usize, p: Vec3Fix) -> Vec3Fix {
+    fn checked_body_normal(&mut self, k: usize, p: Vec3Fix) -> Option<Vec3Fix> {
         #[cfg(feature = "std")]
         {
-            self.bodies[k].normal_world(p)
+            self.checked_body_read(k)
+                .then(|| self.bodies[k].normal_world(p))
         }
         #[cfg(not(feature = "std"))]
         {
-            Vec3Fix::ZERO
+            None
         }
     }
 
@@ -954,13 +957,16 @@ impl Fluid {
     /// [`Fluid::with_body_in_frame`]) whose field has walls and no positive
     /// clearance: a centre is a point read and moved back by the distance it
     /// reads (reach 0). The solids are checked at the start of the step, before
-    /// anything is written, and refused there with nothing changed. Each contact
-    /// read checks its solid again (a field answers through `&self` and may
-    /// change its walls at any time): a solid refused at a read takes no further
-    /// contact for the rest of the step, the step finishes, and the first such
-    /// refusal is returned. The state is then a whole step in which that solid's
-    /// contact stopped at that read (its density map, built when it was added,
-    /// still applies). A fluid without solids is never refused.
+    /// anything is written, and refused there with nothing changed. Each read of
+    /// a solid's field checks the solid again (a field answers through `&self`
+    /// and may change its walls at any time): the contact of a particle, and the
+    /// normal read where two solids share a particle's density push. A solid
+    /// refused at a read is read no further for the rest of the step (no contact,
+    /// and a pair it is in is not split: each solid takes its own push), the step
+    /// finishes, and the first such refusal is returned. The state is then a
+    /// whole step in which that solid's reads stopped at that read (its density
+    /// map, built when it was added, still applies). A fluid without solids is
+    /// never refused.
     pub fn step(&mut self, dt: Fix128) -> Result<(), FluidBodyRefusal> {
         #[cfg(feature = "std")]
         self.check_solids()?;
@@ -1359,10 +1365,15 @@ impl Fluid {
                         let (r_a, _) = samples[a];
                         let (r_b, _) = samples[b];
                         let share_b = r_b / (r_a + r_b);
-                        let n_a = self.body_normal(a, self.predicted[i]);
-                        let n_b = self.body_normal(b, self.predicted[i]);
-                        if let Some(to_b) = Self::split_pair(total, n_a, n_b, share_b) {
-                            split = Some((a, b, to_b));
+                        // each normal is a read of its solid's field, checked like a
+                        // contact: a solid refused (now or earlier in the step) gives no
+                        // normal, and the pair is not split
+                        let n_a = self.checked_body_normal(a, self.predicted[i]);
+                        let n_b = self.checked_body_normal(b, self.predicted[i]);
+                        if let (Some(n_a), Some(n_b)) = (n_a, n_b) {
+                            if let Some(to_b) = Self::split_pair(total, n_a, n_b, share_b) {
+                                split = Some((a, b, to_b));
+                            }
                         }
                     }
                     if let Some((a, b, to_b)) = split {
@@ -1781,16 +1792,30 @@ impl Fluid {
     /// so the solid takes no further contact this step)
     #[cfg(feature = "std")]
     fn checked_body_contact(&mut self, k: usize, i: usize) -> Option<(Vec3Fix, Vec3Fix)> {
-        let token = self.body_tokens.get(k).copied().flatten()?;
-        let body = &self.bodies[k];
-        if let Err(refusal) = token.read_collider(body.sdf(), 0.0) {
+        if !self.checked_body_read(k) {
+            return None;
+        }
+        body_contact(&self.bodies[k], self.positions[i], self.velocities[i])
+    }
+
+    /// Whether solid `k` may be read now: its token (made at the start of the
+    /// step) reads the field's walls and clearance again. `false` for a solid
+    /// refused earlier in the step, and for one refused at this read (the
+    /// refusal is kept, the first only, and the token dropped, so the solid is
+    /// read no further this step)
+    #[cfg(feature = "std")]
+    fn checked_body_read(&mut self, k: usize) -> bool {
+        let Some(token) = self.body_tokens.get(k).copied().flatten() else {
+            return false;
+        };
+        if let Err(refusal) = token.read_collider(self.bodies[k].sdf(), 0.0) {
             self.body_tokens[k] = None;
             if self.body_refusal.is_none() {
                 self.body_refusal = Some(FluidBodyRefusal { body: k, refusal });
             }
-            return None;
+            return false;
         }
-        body_contact(body, self.positions[i], self.velocities[i])
+        true
     }
 }
 

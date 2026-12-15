@@ -7,7 +7,7 @@
 #       stepped anyway (with no token, so without contact) and the step
 #       returns Ok.
 #   F2  the check at each contact read dropped: the solid keeps its contact
-#       after the field lost its clearance.
+#       after the field lost its clearance (and the step returns Ok).
 #   F3  the resident's start check ignored: it sets the body frames and
 #       steps before the water refuses, so its state moves.
 #   F4  the resident's read-time refusal not reported.
@@ -16,12 +16,16 @@
 #   F7  BoundaryMap::from_sdf accepts walls with a positive clearance (the
 #       rule the docs of with_sdf_body once stated): only the add test at
 #       clearance 0.25 sees it.
+#   F8  the check at the normal read that splits two solids' density push
+#       dropped: the wall's split goes on after its field lost its
+#       clearance (against tests/analytic_fluid_solid_refusal.rs's two-solid
+#       case).
 #
 # Prints one line per probe:
 #
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
 #
-# and exits 0 only when every probe is KILLED and 7 lines were printed. Run
+# and exits 0 only when every probe is KILLED and 8 lines were printed. Run
 # from the repository root:
 #
 #   bash scripts/fluid_solid_mutants.sh
@@ -53,8 +57,8 @@ probe F1_start_check_ignored src/fluid.rs a_clearance_lowered_after_add_is_refus
     $'        self.check_solids()?;' \
     $'        let _ = self.check_solids();'
 probe F2_read_check_dropped src/fluid.rs a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_finishes \
-    $'        if let Err(refusal) = token.read_collider(body.sdf(), 0.0) {' \
-    $'        if let Some(refusal) = token.read_collider(body.sdf(), 0.0).err().filter(|_| false) {'
+    $'        if !self.checked_body_read(k) {\n            return None;\n        }\n        body_contact(' \
+    $'        if false {\n            return None;\n        }\n        body_contact('
 probe F3_resident_start_check_ignored src/fluid_participant.rs a_coupled_solid_without_clearance_faults_the_resident_before_any_write \
     $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)?;' \
     $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)\n            .ok();'
@@ -71,9 +75,12 @@ probe F6_add_reports_pose src/fluid.rs a_moving_solid_without_clearance_is_refus
 probe F7_map_accepts_positive_clearance src/fluid_boundary_map.rs a_solid_with_walls_is_refused_when_added_even_with_a_positive_clearance \
     $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
     $'        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field).filter(|r| !matches!(r, crate::sdf_collider::WalledFieldRefusal::Walled { clearance } if *clearance > 0.0)) {'
+probe F8_split_read_check_dropped src/fluid.rs a_clearance_lowered_at_a_split_read_stops_that_solids_reads_and_the_step_finishes \
+    $'            self.checked_body_read(k)\n                .then(|| self.bodies[k].normal_world(p))' \
+    $'            Some(self.bodies[k].normal_world(p))'
 
-if [ "$count" != 7 ]; then
-    echo "MUT-COUNT|$count of 7"
+if [ "$count" != 8 ]; then
+    echo "MUT-COUNT|$count of 8"
     fail=1
 fi
 exit "$fail"
