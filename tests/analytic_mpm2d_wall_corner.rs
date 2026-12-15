@@ -471,8 +471,21 @@ fn pipe_run(cell: f64, stand_off: f64) -> (f64, usize, [f32; 2], usize, f64) {
 /// flat wall's contract (1.5 cells, the stencil's reach) is asserted as well; the walls'
 /// contract proper (a particle's centre outside the solid, ROOT 1 of the design) is not met yet
 /// and is pinned by `..._keeps_every_centre_out_of_the_walls` as a known defect.
-fn driven_round_the_corners(cell: f64, stand_off: f64, ratchet: f64) {
+///
+/// The scenes are chaotic at the ratchet's scale: moving the felt walls by one `f32` ulp changes
+/// which nodes a wall's sign or shell reaches and so the run's deepest point by up to 0.19 cell.
+/// Each ratchet is the largest deepest value over 9 runs of the scene (the felt walls' offset
+/// moved by −4 … +4 ulps; for the three scenes that move, the pipe-line position moved −4 … +4
+/// ulps as well) plus 0.05 cell, rounded up to 0.01; the spread is listed per test (min / median /
+/// max, measured 2026-12-15 on the notebook). The unperturbed run is pinned exactly as well
+/// (`exact`, the deepest value's bits): a change that moves it, even by an ulp, is seen, and
+/// re-pinned only with a new spread.
+fn driven_round_the_corners(cell: f64, stand_off: f64, ratchet: f64, exact: Option<u64>) {
     let (deepest, frame, place, over, near) = pipe_run(cell, stand_off);
+    println!(
+        "pipe Δx={cell} stand_off={stand_off}: exact pin {deepest:?} bits {:#x}",
+        deepest.to_bits()
+    );
     assert!(
         near < 1.0,
         "the body never came within 1 cell of a corner point (closest {near:.2} cells)"
@@ -485,6 +498,14 @@ fn driven_round_the_corners(cell: f64, stand_off: f64, ratchet: f64) {
         deepest <= ratchet,
         "a particle went {deepest:.3} cells past the felt walls at frame {frame}, {place:?}, deeper than this fixture's ratchet {ratchet}"
     );
+    if let Some(bits) = exact {
+        assert_eq!(
+            deepest.to_bits(),
+            bits,
+            "the unperturbed run moved: {deepest:?} against the pinned {:?}",
+            f64::from_bits(bits)
+        );
+    }
 }
 
 /// The walls' contract (ROOT 1): no particle's centre past the felt walls, within the field's
@@ -505,39 +526,39 @@ fn a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls() {
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.445 cells at most past the felt walls one cell back (1.541 before the walls' rule was continuous in the node distance)"]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.445 cells at most (spread over 9 offset runs 0.445 / 0.445 / 0.445; ratchet 0.50) past the felt walls one cell back (1.541 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners() {
-    driven_round_the_corners(0.01, 1.0, 0.45);
+    driven_round_the_corners(0.01, 1.0, 0.50, Some(0x3fdc_8127_1800_0000));
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.804 cells at most past the felt walls one cell back (1.726 before the walls' rule was continuous in the node distance)"]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.804 cells at most (spread 0.804 / 0.804 / 0.804; ratchet 0.86) past the felt walls one cell back (1.726 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_at_half_the_cell() {
-    driven_round_the_corners(0.005, 1.0, 0.81);
+    driven_round_the_corners(0.005, 1.0, 0.86, Some(0x3fe9_b95e_4c00_0000));
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.910 cells at most past the felt walls (1.044 before the walls' rule was continuous in the node distance)"]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.910 cells at most (spread 0.910 / 0.910 / 0.910; ratchet 0.96) past the felt walls (1.044 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back() {
-    driven_round_the_corners(0.01, 0.5, 0.92);
+    driven_round_the_corners(0.01, 0.5, 0.96, Some(0x3fed_1f89_c600_0000));
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most past the felt walls (1.043 before the walls' rule was continuous in the node distance)"]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most (spread 0.963 / 0.964 / 1.052 over 9 offset runs, 0.920 / 0.964 / 0.977 over 9 runs with the pipe-line position moved −4 … +4 ulps, ratchet 1.11; excluded: 1.114 from an earlier test field that was wrong, not a perturbation) past the felt walls (1.043 before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back_at_half_the_cell(
 ) {
-    driven_round_the_corners(0.005, 0.5, 0.98);
+    driven_round_the_corners(0.005, 0.5, 1.11, Some(0x3fef_461f_c600_0000));
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most past the felt walls two cells back, on a node line"]
+#[ignore = "runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most (spread 0.536 / 0.538 / 0.724 over the offset, 0.524 / 0.536 / 0.536 over the pipe-line position; ratchet 0.78) past the felt walls two cells back, on a node line"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back() {
-    driven_round_the_corners(0.01, 2.0, 0.54);
+    driven_round_the_corners(0.01, 2.0, 0.78, Some(0x3fe1_2773_b800_0000));
 }
 
 #[test]
-#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most past the felt walls two cells back, on a node line (1.74 or more before the walls' rule was continuous in the node distance)"]
+#[ignore = "runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most (spread 0.559 / 0.619 / 0.706 over the offset, 0.608 / 0.635 / 0.706 over the pipe-line position; ratchet 0.76) past the felt walls two cells back, on a node line (1.74 or more before the walls' rule was continuous in the node distance)"]
 fn a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back_at_half_the_cell(
 ) {
-    driven_round_the_corners(0.005, 2.0, 0.71);
+    driven_round_the_corners(0.005, 2.0, 0.76, Some(0x3fe6_98e5_9800_0000));
 }
