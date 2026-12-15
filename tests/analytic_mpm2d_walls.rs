@@ -706,3 +706,151 @@ fn a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near() {
     assert!(compared > 10, "compared {compared} steps");
     assert!(reached, "the body never came near the wall");
 }
+
+/// A grid node faster than the walls' shell per step (`1.5 Δx / Δt`) is refused before any
+/// particle is written, with walls and without: a particle thrown at twice that speed
+#[test]
+fn a_node_faster_than_the_shell_per_step_is_refused_and_changes_nothing() {
+    let reach = 1.5 * CELL / dt();
+    for walled in [false, true] {
+        let mut w = world([0.0, 0.0], None);
+        if walled {
+            w.set_walls(half_plane([0.0, 0.1], [0.0, 1.0]), fx(MU))
+                .expect("valid walls");
+        }
+        w.add_particle(
+            [fx(0.3), fx(0.3)],
+            [fx(2.0 * reach), fx(0.0)],
+            fx(CELL * CELL / 4.0),
+        );
+        let before = w.clone();
+        let got = w.step();
+        assert!(
+            matches!(got, Err(Mpm2dError::CflExceeded { .. })),
+            "walled {walled}: {got:?}"
+        );
+        assert_eq!(
+            w, before,
+            "walled {walled}: the refused step changed the world"
+        );
+        // just under the bound it steps
+        let mut ok = world([0.0, 0.0], None);
+        ok.add_particle(
+            [fx(0.3), fx(0.3)],
+            [fx(0.9 * reach), fx(0.0)],
+            fx(CELL * CELL / 4.0),
+        );
+        ok.step().expect("a node under the bound steps");
+    }
+}
+
+/// Coulomb's cut is `μ` times the part of the normal speed the rule removes, not `μ |v·n|`: a
+/// body sliding at 3 m/s and closing on a wall at 5 m/s, the wall's surface 0.1 cell below a node
+/// row (so that row's nodes are outside it, at `d = 0.1 Δx`, and the rule only clips their speed
+/// below `−d/Δt`). With no gravity the momentum changes only by the walls' impulses, and per node
+/// the tangential impulse is at most `μ` times the normal one, so over a step
+/// `|ΔP_t| ≤ μ ΔP_n` (plus the rounding of the momentum sums). Charging `μ |v·n|` breaks it at
+/// the shell's nodes.
+#[test]
+fn friction_takes_mu_times_the_removed_normal_speed() {
+    let row = 0.1 - 0.1 * CELL;
+    let mut w = world([0.0, 0.0], None);
+    w.set_walls(half_plane([0.0, row], [0.0, 1.0]), fx(MU))
+        .expect("valid walls");
+    block(
+        &mut w,
+        [0.2, 0.1 + 2.0 * CELL],
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [3.0, -5.0],
+    );
+    let (mut compared, mut largest) = (0usize, 0.0f64);
+    for step in 0..200 {
+        let before = w.momentum();
+        w.step().expect("step");
+        let after = w.momentum();
+        let (dt_, dn) = (
+            (after[0] - before[0]).to_f64(),
+            (after[1] - before[1]).to_f64(),
+        );
+        if dn > 1e-12 {
+            compared += 1;
+            largest = largest.max(dt_.abs() / dn);
+            assert!(
+                dt_.abs() <= MU * dn + 1e-12,
+                "step {step}: tangential impulse {dt_:e} over μ times the normal {dn:e}"
+            );
+        }
+    }
+    println!("friction: {compared} steps with a wall impulse, largest |ΔP_t| / ΔP_n {largest:.4} (μ {MU})");
+    assert!(compared > 0, "the body never touched the wall");
+}
+
+/// The deepest (in cells, at every step) any particle centre goes past two walls meeting at a
+/// right angle at `(c, c)` (a quarter of the domain solid), a block thrown at it at `speed` along
+/// the diagonal and pulled into it by `pull` (m/s², along the diagonal), over `steps` steps
+fn corner_deepest(c: f64, speed: f64, pull: f64, steps: usize) -> f64 {
+    let corner = move |x: V2| {
+        let (dx, dy) = (x[0] - fx(c), x[1] - fx(c));
+        if dx >= Fix128::ZERO && dy >= Fix128::ZERO {
+            if dx < dy {
+                (dx, [Fix128::ONE, Fix128::ZERO])
+            } else {
+                (dy, [Fix128::ZERO, Fix128::ONE])
+            }
+        } else if dx < Fix128::ZERO && dy < Fix128::ZERO {
+            let r = (dx * dx + dy * dy).sqrt();
+            if r == Fix128::ZERO {
+                (Fix128::ZERO, [Fix128::ONE, Fix128::ONE])
+            } else {
+                (-r, [-dx / r, -dy / r])
+            }
+        } else if dx < Fix128::ZERO {
+            (dx, [Fix128::ONE, Fix128::ZERO])
+        } else {
+            (dy, [Fix128::ZERO, Fix128::ONE])
+        }
+    };
+    let g = -pull / std::f64::consts::SQRT_2;
+    let mut w = world([g, g], None);
+    w.set_walls(corner, fx(MU)).expect("valid walls");
+    let v = -speed / std::f64::consts::SQRT_2;
+    block(
+        &mut w,
+        [c + 2.0 * CELL, c + 2.0 * CELL],
+        [1.0, 0.0],
+        [0.0, 1.0],
+        [v, v],
+    );
+    let mut deepest = f64::NEG_INFINITY;
+    for _ in 0..steps {
+        w.step().expect("step");
+        for p in w.particles() {
+            deepest = deepest.max(-corner(p.x).0.to_f64() / CELL);
+        }
+    }
+    deepest
+}
+
+/// A short corner scene for every push, the measured cause in small: the walls' corner a
+/// nanometre inside the node lines (`c = 0.1 − 1e-9` m), so the nodes on those lines read a
+/// distance of `+1e-9` m, as the f32 field's rounding made them read in the pipe (+4.7e-9 to
+/// +1.9e-8 m). A block thrown at 1 m/s and pulled at 30 m/s² into the corner, 300 steps.
+/// Measured 2026-12-16: the continuous rule keeps every centre 0.7345 cells outside; the sign
+/// test (nodes at `d > 0` get no normal) lets it 0.2880 cells in. The deepest may not exceed
+/// the ratchet (lowered only), and every centre stays outside the solid.
+#[test]
+fn a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratchet() {
+    const RATCHET: f64 = -0.73;
+    let deepest = corner_deepest(0.1 - 1.0e-9, 1.0, 30.0, 300);
+    println!("corner: deepest {deepest:.4} cells past the walls");
+    assert!(deepest > -1.0, "the block never came near the corner");
+    assert!(
+        deepest <= 0.0,
+        "a centre went {deepest:.4} cells into the solid"
+    );
+    assert!(
+        deepest <= RATCHET,
+        "deepest {deepest:.4} cells, ratchet {RATCHET}"
+    );
+}
