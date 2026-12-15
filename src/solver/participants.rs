@@ -540,7 +540,7 @@ impl PhysicsWorld {
     /// `step_parallel` is deterministic — the same world stepped twice, on any
     /// number of threads and on every platform, produces the same bits (graph
     /// colouring is deterministic and constraints inside a batch touch
-    /// disjoint bodies). With [`SolverBackend::Xpbd`] it is also bit-identical
+    /// disjoint bodies). With [`crate::solver::SolverBackend::Xpbd`] it is also bit-identical
     /// to [`Self::step`]: the colouring keeps every body's constraints in the
     /// serial order (`rebuild_batches`) and constraints on disjoint bodies
     /// commute, so the batches make the serial Gauss–Seidel's writes
@@ -549,8 +549,8 @@ impl PhysicsWorld {
     /// # Solver backend
     ///
     /// `config.solver_backend` is not consulted: this path always runs the
-    /// XPBD substep loop, so with [`SolverBackend::Tgs`] it gives the same
-    /// bits as with [`SolverBackend::Xpbd`]. A batched TGS path does not exist
+    /// XPBD substep loop, so with [`crate::solver::SolverBackend::Tgs`] it gives the same
+    /// bits as with [`crate::solver::SolverBackend::Xpbd`]. A batched TGS path does not exist
     /// yet; use [`Self::step`] for TGS.
     ///
     /// # Checks

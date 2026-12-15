@@ -173,20 +173,33 @@ fn a_world_with_a_cloth_rolls_back_exactly() {
     assert_ne!(reference.first(), reference.last());
 }
 
-/// The size and the time of the two snapshot forms on the participant world
-/// and the cloth world, printed for the design note. Asserts only that the
-/// full form restores the world it saved.
 /// A named way to build one of the measured worlds.
 type WorldBuilder = (&'static str, Box<dyn Fn() -> PhysicsWorld>);
 
+/// The mean wall time of `reps` calls of `f`
+fn mean_time<T>(reps: u32, mut f: impl FnMut() -> T) -> std::time::Duration {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "timing harness: the mean time is printed for the record, never asserted"
+    )]
+    let start = std::time::Instant::now();
+    for _ in 0..reps {
+        std::hint::black_box(f());
+    }
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "timing harness: the mean time is printed for the record, never asserted"
+    )]
+    let spent = start.elapsed();
+    spent / reps
+}
+
+/// The size and the time of the two snapshot forms on the participant world
+/// and the cloth world, printed for the design note. Asserts only that the
+/// full form restores the world it saved.
 #[test]
 #[ignore = "measurement: full world snapshot size and time for rollback"]
-#[allow(
-    clippy::disallowed_methods,
-    reason = "timing harness: the save and restore times are printed for the record, never asserted"
-)]
 fn full_snapshot_size_and_time() {
-    use std::time::Instant;
     let worlds: [WorldBuilder; 3] = [
         ("rigid", Box::new(|| sim().world)),
         (
@@ -216,24 +229,12 @@ fn full_snapshot_size_and_time() {
         }
         let blob = w.serialize_state();
         let full = w.snapshot_world();
-        let t = Instant::now();
-        for _ in 0..REPS {
-            std::hint::black_box(w.snapshot_world());
-        }
-        let save = t.elapsed() / REPS;
+        let save = mean_time(REPS, || w.snapshot_world());
         let digest = w.state_digest();
         let mut target = build();
-        let t = Instant::now();
-        for _ in 0..REPS {
-            target.restore_world(&full).expect("restore");
-        }
-        let restore = t.elapsed() / REPS;
+        let restore = mean_time(REPS, || target.restore_world(&full).expect("restore"));
         assert_eq!(target.state_digest(), digest, "{name}: full restore");
-        let t = Instant::now();
-        for _ in 0..REPS {
-            std::hint::black_box(w.serialize_state());
-        }
-        let blob_save = t.elapsed() / REPS;
+        let blob_save = mean_time(REPS, || w.serialize_state());
         println!(
             "MEASURE|{name}|blob_bytes={}|full_bytes={}|full_save={save:?}|full_restore={restore:?}|blob_save={blob_save:?}",
             blob.len(),

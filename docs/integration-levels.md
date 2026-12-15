@@ -12,10 +12,10 @@ only an example calls is *standalone*, usable from Rust but not wired into
 
 | Level | Meaning | Modules |
 |-------|---------|--------:|
-| step | runs when `PhysicsWorld` steps | 24 |
+| step | runs when `PhysicsWorld` steps | 23 |
 | world API | used through another `PhysicsWorld` method | 15 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 4 |
-| standalone | a Rust API that only examples call | 137 |
+| standalone | a Rust API that only examples call | 138 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -37,28 +37,27 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `metric` | step | 5 / 3 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `motor` | step | 9 / 6 / 0 / 7 / 0 | C ABI, Python, WebAssembly |
 | `plane_collider` | step | 4 / 0 / 1 / 4 / 0 | C ABI, Python, WebAssembly |
-| `sdf_collider` | step | 24 / 0 / 0 / 20 / 0 | C ABI, Python, WebAssembly |
 | `sleeping` | step | 23 / 3 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
 | `static_collider` | step | 2 / 0 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `torus` | step | 3 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `trimesh` | step | 7 / 7 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `wedge` | step | 6 / 2 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `world_participant` | step | 47 / 22 / 9 / 24 / 0 | C ABI, Python, WebAssembly |
+| `world_participant` | step | 47 / 22 / 10 / 24 / 0 | C ABI, Python, WebAssembly |
 | `audio_physics` | world API | 0 / 9 / 0 / 7 / 0 | — |
-| `cloth` | world API (step 6 of 72 items) | 6 / 43 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
+| `cloth` | world API (step 6 of 73 items) | 6 / 44 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
 | `contact_viz` | world API | 0 / 5 / 0 / 0 / 0 | — |
 | `convex_mesh_builder` | world API | 0 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `debug_render` | world API | 0 / 23 / 0 / 5 / 0 | — |
 | `heatmap` | world API | 0 / 5 / 0 / 2 / 0 | — |
 | `law_id` | world API | 0 / 5 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `mass_properties` | world API | 0 / 8 / 0 / 1 / 0 | — |
-| `sdf_ccd` | world API | 0 / 6 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
+| `sdf_ccd` | world API | 0 / 6 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `sensors` | world API | 0 / 19 / 0 / 11 / 0 | — |
 | `shape` | world API (step 4 of 11 items) | 4 / 7 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `shape_raycast` | world API | 0 / 41 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
-| `solver` | world API (step 77 of 247 items) | 77 / 141 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
+| `shape_raycast` | world API | 0 / 44 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
+| `solver` | world API (step 78 of 249 items) | 78 / 142 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
-| `world_shape_query` | world API (step 2 of 10 items) | 2 / 8 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
+| `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
@@ -108,13 +107,13 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `filter` | standalone (step 3, binding 1 of 18 items) | 3 / 0 / 1 / 14 / 0 | C ABI, Python, WebAssembly |
 | `flow_viz` | standalone | 0 / 0 / 0 / 8 / 0 | — |
-| `fluid` | standalone | 0 / 0 / 0 / 37 / 0 | — |
+| `fluid` | standalone | 0 / 0 / 0 / 40 / 0 | — |
 | `fluid_boundary_map` | standalone | 0 / 0 / 0 / 22 / 0 | — |
 | `fluid_netcode` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `fluid_participant` | standalone | 0 / 0 / 0 / 16 / 0 | — |
 | `fracture` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `fsi_advanced` | standalone | 0 / 0 / 0 / 5 / 0 | — |
-| `gpu_sdf` | standalone (step 2 of 23 items) | 2 / 0 / 0 / 21 / 0 | C ABI, Python, WebAssembly |
+| `gpu_sdf` | standalone (step 2 of 25 items) | 2 / 0 / 0 / 23 / 0 | C ABI, Python, WebAssembly |
 | `hyperelastic` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `ik_physics_bridge` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `input_log` | standalone (binding 7 of 25 items) | 0 / 0 / 7 / 18 / 0 | WebAssembly |
@@ -141,7 +140,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `neural` | standalone | 0 / 0 / 0 / 26 / 0 | — |
 | `non_newtonian` | standalone | 0 / 0 / 0 / 14 / 0 | — |
 | `pair_potential` | standalone | 0 / 0 / 0 / 23 / 0 | — |
-| `particle` | standalone | 0 / 0 / 0 / 20 / 0 | — |
+| `particle` | standalone | 0 / 0 / 0 / 21 / 0 | — |
 | `phase_change` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `physics2d` | standalone (world API 1 of 60 items) | 0 / 1 / 0 / 59 / 0 | C ABI, Python, WebAssembly |
 | `piezoelectric` | standalone | 0 / 0 / 0 / 8 / 0 | — |
@@ -164,6 +163,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `scene_io` | standalone (step 1 of 11 items) | 1 / 0 / 0 / 10 / 0 | C ABI, Python, WebAssembly |
 | `sdf_adaptive` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `sdf_character` | standalone (world API 7 of 16 items) | 0 / 7 / 0 / 9 / 0 | — |
+| `sdf_collider` | standalone (step 29, world API 6 of 65 items) | 29 / 6 / 0 / 30 / 0 | C ABI, Python, WebAssembly |
 | `sdf_destruction` | standalone | 0 / 0 / 0 / 17 / 0 | — |
 | `sdf_fem_mesh` | standalone | 0 / 0 / 0 / 15 / 0 | — |
 | `sdf_force` | standalone | 0 / 0 / 0 / 10 / 0 | — |
@@ -193,7 +193,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `transient_thermal` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `turbulence` | standalone | 0 / 0 / 0 / 34 / 0 | — |
 | `vehicle` | standalone | 0 / 0 / 0 / 28 / 0 | — |
-| `vehicle_dynamics` | standalone | 0 / 0 / 0 / 83 / 0 | — |
+| `vehicle_dynamics` | standalone | 0 / 0 / 0 / 101 / 0 | — |
 | `vibration_wall` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `warp_risk` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `water_film` | standalone | 0 / 0 / 0 / 63 / 0 | — |
