@@ -55,8 +55,8 @@ probe A1_core_world src/sdf_collider.rs a_box_lands_flat_on_a_ball_by_its_face_c
     "$CORE_FROM" "$CORE_TO" --test analytic_sdf_body_collider
 
 # the particle fluid's SDF step reads no reach refusal
-FLUID_FROM=$'colliders_reach_refusal(sdf_colliders, 0.0) {\n            return Err(refusal);'
-FLUID_TO=$'colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {\n            return Err(refusal);'
+FLUID_FROM=$'colliders_reach_refusal(sdf_colliders, 0.0) {\n            return Err(FluidSdfStepRefusal::Collider(refusal));'
+FLUID_TO=$'colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {\n            return Err(FluidSdfStepRefusal::Collider(refusal));'
 probe R1_fluid_refusal src/fluid.rs fluid_step_with_sdf_refuses_a_field_without_clearance \
     "$FLUID_FROM" "$FLUID_TO" --test analytic_walled_step_refusal
 

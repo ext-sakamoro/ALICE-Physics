@@ -85,8 +85,8 @@ probe E02_deformable src/deformable.rs deformable_step_with_sdf_refuses_a_field_
     $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {' \
     --test analytic_walled_step_refusal
 probe E03_fluid src/fluid.rs fluid_step_with_sdf_refuses_a_field_without_clearance \
-    $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {' \
-    $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {' \
+    $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), FluidSdfStepRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {' \
+    $'    pub fn step_with_sdf(\n        &mut self,\n        dt: Fix128,\n        sdf_colliders: &[SdfCollider],\n    ) -> Result<(), FluidSdfStepRefusal> {\n        if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0).filter(|_| false) {' \
     --test analytic_walled_step_refusal
 probe E04_boundary_map src/fluid_boundary_map.rs a_boundary_map_refuses_a_wrapper_over_walls \
     $'    pub fn from_sdf(\n        sdf: &SdfCollider,\n        lo: Vec3Fix,\n        hi: Vec3Fix,\n        step: Fix128,\n        rest_density: Fix128,\n        kernel_radius: Fix128,\n    ) -> Result<Self, WalledFieldRefusal> {\n        if let Some(refusal) = crate::sdf_collider::walled_refusal(&*sdf.field) {' \
