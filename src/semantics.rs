@@ -10,13 +10,13 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 0cbaea9db7102493ca86cf936230540c40f58c9963b125cc6f61125cd800e5f7
+//! 8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8
 //! ```
 //!
 //! # Entries
 //!
 //! [`PHYSICS_SEMANTICS_PINS`] has one entry per row of the `PINS` table of
-//! `tests/determinism_golden_coverage.rs` (26 rows), named by the
+//! `tests/determinism_golden_coverage.rs` (27 rows), named by the
 //! combination that row pins, with the SHA-256 golden of the test it names,
 //! plus one entry per Law output: the golden of
 //! `tests/determinism_law_outputs.rs` for each src file that calls the Law
@@ -359,6 +359,10 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     ("alice-analytics", PHYSICS_PEER_IDS[0].1),
     ("alice-ml", PHYSICS_PEER_IDS[1].1),
+    (
+        "mpm2d walls",
+        hex32("f881b995b424b32eeaaea1fa936d3ff5e0ee8e015a380c0d47188625355e8542"),
+    ),
 ];
 
 /// The `alice-det-math` functions this crate calls.
@@ -1273,10 +1277,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `0cbaea9db7102493ca86cf936230540c40f58c9963b125cc6f61125cd800e5f7`.
+/// Hex: `8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("0cbaea9db7102493ca86cf936230540c40f58c9963b125cc6f61125cd800e5f7");
+    hex32("8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.

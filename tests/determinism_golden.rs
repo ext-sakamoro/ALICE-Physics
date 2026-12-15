@@ -1123,15 +1123,15 @@ fn hashing_helper_is_deterministic() {
 /// just outside it whose bound `−d/dt` the throw reaches, so the bits pin it. Particle positions and velocities, hashed in order (the snapshot's own layout is left
 /// out: only the stepping is pinned here).
 #[cfg(feature = "mpm2d")]
-const GOLDEN_MPM2D_WALLS: &str = "ec894cbacb2c091b6a3c5dca31d533d04b3c462efc31bd59268e0833b303b162";
+const GOLDEN_MPM2D_WALLS: &str = "f881b995b424b32eeaaea1fa936d3ff5e0ee8e015a380c0d47188625355e8542";
 
 #[cfg(feature = "mpm2d")]
 #[test]
 fn determinism_mpm2d_walls() {
     use alice_physics_core::mpm2d::{Mpm2d, Mpm2dConfig, Mpm2dMaterial, Mpm2dModel, V2};
     let cell = Fix128::from_ratio(1, 50);
-    // `lift`: the nodes outside the wall read as beyond the shell (a node outside the wall has
-    // no rule), the twin a witness compares with once the rule acts outside the wall
+    // `lift`: the nodes outside the wall read as beyond the shell (the rule before it was
+    // continuous: a node outside the wall had no rule), the twin the witness compares with
     let run = |lift: bool| {
         let mut w = Mpm2d::new(
             Mpm2dConfig {
@@ -1219,5 +1219,12 @@ fn determinism_mpm2d_walls() {
     }
     let got = hash_hex(&sha256_bytes(&bytes));
     println!("mpm2d walls: {got}");
+    // the scene reaches a node just outside the wall faster than its bound −d/dt: the run
+    // with that rule lifted (the rule before ROOT 6) ends elsewhere
+    assert_ne!(
+        w.particles(),
+        run(true).particles(),
+        "the scene never clips a node outside the wall: it pins nothing of the rule there"
+    );
     assert_eq!(got, GOLDEN_MPM2D_WALLS, "the mpm2d walls run's bits moved");
 }
