@@ -445,9 +445,12 @@ fn a_refused_step_changes_nothing() {
     );
     assert_ne!(before, snapshot);
     // an inversion: a particle squeezed through itself in one step
+    // (at 0.9 of the CFL bound 1.5 Δx / Δt, which refuses any faster node first; measured
+    // 2026-12-16: inverted from 0.8 of the bound up, stepped at 0.7)
+    let v = 0.9 * 1.5 * CELL / dt();
     let mut w = world(0.0, None, [16, 16]);
     block(&mut w, 0.05, 0.05, 0.02, 0.02, |x, _| {
-        [if x < 0.06 { 400.0 } else { -400.0 }, 0.0]
+        [if x < 0.06 { v } else { -v }, 0.0]
     });
     let start = w.particles().to_vec();
     let got = w.step();

@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6897 |
+| 🟢 Not ignored (run by CI) | 6900 |
 | 🔴 Red by design | 78 |
 | ⏱ Gated (runtime / diagnostic / manual) | 58 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7033** |
+| **Total** | **7036** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -172,7 +172,6 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `diagnostic_water_side_angular_identity` (analytic_fluid_resident.rs) — diagnostic: prints the water-side angular identity per frame
 - `duct_profile_develops_toward_the_parabola` (analytic_cfd_flow_bc.rs) — runtime only: 4096 steps on 24x16 cells with 200 GS sweeps, release-only; the accuracy it asks for is reached,…
 - `finest_level_residual_floor_by_preconditioner` (analytic_fem_convergence.rs) — 4 solves at 12,800 tets (about 45 s in release, measured 2026-10-03); the stopping-rule diagnostic
-- `flat_face_depth_is_printed` (analytic_mpm2d_wall_corner.rs) — measurement: prints the flat face's depth at Δx and Δx/2
 - `full_snapshot_size_and_time` (netcode_rollback_full_state.rs) — measurement: full world snapshot size and time for rollback
 - `gs_control_rates` (analytic_multigrid.rs) — diagnostic: GS control rates for oracle 2
 - `gs_satisfies_exact_solution_oracle` (analytic_multigrid.rs) — diagnostic: oracle validity against the existing GS
@@ -195,13 +194,14 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `the_cube_lying_on_the_floor_carries_only_the_column_above_it_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the 120-frame test above runs every tim…
 - `the_cube_two_kernel_radii_above_the_floor_feels_archimedes_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the stored-state test above runs every …
 - `the_example_writes_the_stored_state_again` (analytic_fluid_newton_fixture.rs) — runtime: about 3.5 min in release (124 frames of 3008 particles); run by run_ignored.py
+- `the_flat_face_lets_the_body_in_no_deeper_than_before` (analytic_mpm2d_wall_corner.rs) — runtime: 0.6 s of a pressed block at Δx and Δx/2, about 1 min in release
 - `the_floating_height_follows_archimedes_over_density_and_spacing` (analytic_fluid_resident.rs) — runtime: four 4 s floating-box runs, about 12 minutes at the ci-test profile
 - `the_two_schemes_bracket_the_reattachment_length_at_ny_8_and_16` (armaly_backward_step.rs) — runtime: about 30 min in release (ny = 8 and 16, both advection schemes, each to t_settle at Courant 0.75); ru…
 - `tolerance_floor_rises_as_the_mesh_refines` (analytic_fem_convergence.rs) — 4 solves (finest level 12,800 tets, about 1 s in release, measured 2026-10-03); the tolerance-floor measuremen…
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6897)
+## 🟢 Not ignored (6900)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -349,6 +349,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_fracture_wiring.rs` | 16 |
 | `analytic_lift_drag.rs` | 16 |
 | `analytic_linear_elastic_fem.rs` | 16 |
+| `analytic_mpm2d_walls.rs` | 16 |
 | `analytic_privacy_wiring.rs` | 16 |
 | `analytic_profiling_wiring.rs` | 16 |
 | `analytic_rope_participant.rs` | 16 |
@@ -411,7 +412,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_interface_capture_wiring.rs` | 13 |
 | `analytic_kinematic_loop_wiring.rs` | 13 |
 | `analytic_math_wiring.rs` | 13 |
-| `analytic_mpm2d_walls.rs` | 13 |
 | `analytic_physics.rs` | 13 |
 | `analytic_rans.rs` | 13 |
 | `analytic_sdf_ccd_wiring.rs` | 13 |
