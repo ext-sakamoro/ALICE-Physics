@@ -2620,6 +2620,111 @@ mod tests {
 /// `tests/analytic_fluid_periodic.rs`); every expected value is written from the definition,
 /// with ranges and offsets that are exact binary fractions so no comparison sits on a
 /// rounding edge.
+/// The refusals of solids and containers whose fields gain walls with no
+/// clearance after they were accepted (contract: `check_solids_refusal`,
+/// `step` and `step_with_sdf`'s # Errors).
+#[cfg(all(test, feature = "std"))]
+mod walled_solid_tests {
+    use super::*;
+    use crate::math::QuatFix;
+    use crate::sdf_collider::{SdfCollider, SdfField, WalledFieldRefusal};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::Arc;
+
+    /// A sphere of radius 0.2 whose declared wall clearance the test sets.
+    struct Switched(Arc<AtomicU32>);
+
+    impl SdfField for Switched {
+        fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
+            (x * x + y * y + z * z).sqrt() - 0.2
+        }
+        fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+            let len = (x * x + y * y + z * z).sqrt().max(1.0e-6);
+            (x / len, y / len, z / len)
+        }
+        fn wall_clearance(&self) -> f32 {
+            f32::from_bits(self.0.load(Ordering::SeqCst))
+        }
+    }
+
+    fn switched() -> (SdfCollider, Arc<AtomicU32>) {
+        let handle = Arc::new(AtomicU32::new(f32::INFINITY.to_bits()));
+        let collider = SdfCollider::new_static(
+            Box::new(Switched(Arc::clone(&handle))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("no walls");
+        (collider, handle)
+    }
+
+    fn fluid_with_solid() -> (Fluid, Arc<AtomicU32>) {
+        let (solid, handle) = switched();
+        let fluid = Fluid::new(
+            vec![Vec3Fix::from_f32(0.0, 0.6, 0.0)],
+            FluidConfig::default(),
+        )
+        .with_sdf_body(
+            solid,
+            Vec3Fix::from_f32(-0.5, -0.5, -0.5),
+            Vec3Fix::from_f32(0.5, 0.5, 0.5),
+        )
+        .expect("the field has no walls");
+        (fluid, handle)
+    }
+
+    #[test]
+    fn a_solid_that_gains_walls_with_no_clearance_is_refused_by_index_before_a_step() {
+        let (mut fluid, handle) = fluid_with_solid();
+        assert_eq!(fluid.check_solids_refusal(), Ok(()));
+        handle.store(0.0f32.to_bits(), Ordering::SeqCst);
+        let want = FluidBodyRefusal {
+            body: 0,
+            refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
+        };
+        let before = fluid.positions.clone();
+        assert_eq!(fluid.check_solids_refusal(), Err(want));
+        assert_eq!(fluid.step(Fix128::from_ratio(1, 60)), Err(want));
+        assert_eq!(
+            fluid.step_with_sdf(Fix128::from_ratio(1, 60), &[]),
+            Err(FluidSdfStepRefusal::Body(want))
+        );
+        assert_eq!(
+            fluid.positions, before,
+            "a refusal at the start writes nothing"
+        );
+        assert!(want.to_string().starts_with("fluid solid 0: "));
+    }
+
+    #[test]
+    fn a_container_that_gains_walls_with_no_clearance_is_refused_by_index_before_a_step() {
+        let mut fluid = Fluid::new(
+            vec![Vec3Fix::from_f32(0.0, 0.6, 0.0)],
+            FluidConfig::default(),
+        );
+        let (plain, _) = switched();
+        let (container, handle) = switched();
+        let colliders = [plain, container];
+        let dt = Fix128::from_ratio(1, 60);
+        assert_eq!(fluid.step_with_sdf(dt, &colliders), Ok(()));
+        handle.store(0.0f32.to_bits(), Ordering::SeqCst);
+        let before = fluid.positions.clone();
+        assert_eq!(
+            fluid.step_with_sdf(dt, &colliders),
+            Err(FluidSdfStepRefusal::Collider(
+                crate::world_shape_query::WalledQueryRefusal {
+                    collider: 1,
+                    refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
+                }
+            ))
+        );
+        assert_eq!(
+            fluid.positions, before,
+            "a refusal at the start writes nothing"
+        );
+    }
+}
+
 #[cfg(test)]
 mod periodic_tests {
     use super::*;

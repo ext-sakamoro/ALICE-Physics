@@ -660,4 +660,39 @@ mod tests {
         assert_eq!(batch.num_workgroups(), 3);
         assert_eq!(batch_size(), crate::math::SIMD_WIDTH);
     }
+
+    /// `queries` reads back each query in the order added (position and
+    /// radius as f32), and `extract_contacts` refuses a collision radius
+    /// larger than the one `execute_batch_cpu` read the field for, or a NaN,
+    /// naming both; one at most the checked radius is answered.
+    /// (contract: `extract_contacts`' # Errors)
+    #[test]
+    fn contacts_are_refused_past_the_radius_the_field_was_read_for() {
+        let plane = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
+        let mut batch = GpuSdfBatch::new(GpuDispatchConfig::default());
+        batch.add_query(4, Vec3Fix::from_f32(1.0, 0.25, -2.0), Fix128::from_f32(0.5));
+        batch.add_query(7, Vec3Fix::from_f32(0.0, 3.0, 0.0), Fix128::ZERO);
+        let q = batch.queries();
+        assert_eq!(q.len(), 2);
+        assert_eq!(
+            (q[0].x, q[0].y, q[0].z, q[0].radius),
+            (1.0, 0.25, -2.0, 0.5)
+        );
+        assert_eq!((q[1].x, q[1].y, q[1].z, q[1].radius), (0.0, 3.0, 0.0, 0.0));
+        execute_batch_cpu(&mut batch, &plane, 0.5).expect("the field has no walls");
+        for asked in [0.75, f32::NAN, f32::INFINITY] {
+            let refusal = batch
+                .extract_contacts(asked)
+                .expect_err("not checked that far");
+            assert_eq!(refusal.checked, 0.5);
+            assert!(refusal.asked.to_bits() == asked.to_bits(), "asked {asked}");
+        }
+        // within the checked radius: query 0 penetrates by 0.5 + 0.5 - 0.25
+        for asked in [0.5, 0.25] {
+            let contacts = batch.extract_contacts(asked).expect("checked that far");
+            assert_eq!(contacts.len(), 1);
+            assert_eq!(contacts[0].body_index, 4);
+            assert_eq!(contacts[0].penetration, asked + 0.5 - 0.25);
+        }
+    }
 }

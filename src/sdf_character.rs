@@ -1138,4 +1138,121 @@ mod tests {
         assert!(out.converged);
         assert!(ch.position[1] >= 0.5 - 1e-4, "{:?}", ch.position);
     }
+
+    /// The plane `y = 0` declared with walls: a clearance and a step limit the
+    /// test chooses.
+    struct WalledPlane {
+        clearance: f32,
+        limit: f32,
+    }
+
+    impl SdfField for WalledPlane {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            self.clearance
+        }
+        fn step_limit(&self, _x: f32, _y: f32, _z: f32, _dx: f32, _dy: f32, _dz: f32) -> f32 {
+            self.limit
+        }
+    }
+
+    /// `PhysicsWorld::sdf_field`: walled when any collider is, the smallest
+    /// clearance and the nearest step limit of the walled colliders (a NaN
+    /// limit is the field's), and no walls (`+inf`) with none walled or no
+    /// colliders. (contract: `WorldSdfField`'s `wall_clearance`, `walled`,
+    /// `step_limit` docs)
+    #[cfg(feature = "std")]
+    #[test]
+    fn the_world_field_takes_the_smallest_clearance_and_limit_of_its_walled_colliders() {
+        use crate::math::{Fix128, QuatFix, Vec3Fix};
+        use crate::sdf_collider::SdfCollider;
+        use crate::solver::{PhysicsWorld, SolverConfig};
+        let collider = |field: Box<dyn SdfField>| {
+            SdfCollider::new_static(field, Vec3Fix::ZERO, QuatFix::IDENTITY)
+                .expect("positive clearance")
+        };
+        let mut world = PhysicsWorld::new(SolverConfig::default());
+        world.sdf_collision_radius = Fix128::ZERO;
+        let empty = world.sdf_field();
+        assert!(!empty.walled());
+        assert_eq!(empty.wall_clearance(), f32::INFINITY);
+        assert_eq!(
+            empty.step_limit(0.0, 1.0, 0.0, 0.0, -1.0, 0.0),
+            f32::INFINITY
+        );
+        world
+            .add_sdf_collider(collider(Box::new(ground_plane())))
+            .expect("no walls");
+        let plain = world.sdf_field();
+        assert!(!plain.walled());
+        assert_eq!(plain.wall_clearance(), f32::INFINITY);
+        assert_eq!(
+            plain.step_limit(0.0, 1.0, 0.0, 0.0, -1.0, 0.0),
+            f32::INFINITY
+        );
+        for (clearance, limit) in [(0.75, 2.0), (0.5, 3.0)] {
+            world
+                .add_sdf_collider(collider(Box::new(WalledPlane { clearance, limit })))
+                .expect("radius 0");
+        }
+        let field = world.sdf_field();
+        assert!(field.walled());
+        assert_eq!(field.wall_clearance(), 0.5);
+        assert_eq!(field.step_limit(0.0, 1.0, 0.0, 0.0, -1.0, 0.0), 2.0);
+        world
+            .add_sdf_collider(collider(Box::new(WalledPlane {
+                clearance: 1.0,
+                limit: f32::NAN,
+            })))
+            .expect("radius 0");
+        assert!(world
+            .sdf_field()
+            .step_limit(0.0, 1.0, 0.0, 0.0, -1.0, 0.0)
+            .is_nan());
+    }
+
+    /// `locomotion_context`: on a plane the character is grounded with slope
+    /// 0 and the caller's inputs are copied through; a field with walls whose
+    /// clearance is below the probe's reach is refused (`ReachOverClearance`)
+    /// with no context. A character high above the ground is not snapped.
+    /// (contract: `locomotion_context`'s # Errors, as `ground_contact`)
+    #[test]
+    fn the_locomotion_context_is_read_on_the_ground_and_refused_on_a_narrow_walled_field() {
+        let mut ch = SdfCharacter::new([0.0, 0.35, 0.0], 0.35, 1.8);
+        let ctx = ch
+            .locomotion_context(&ground_plane(), true, false, true, 0.8)
+            .expect("the field has no walls");
+        assert!(ctx.is_grounded);
+        assert_eq!(ctx.slope_radians, 0.0);
+        assert_eq!(
+            (
+                ctx.in_water,
+                ctx.crouch_requested,
+                ctx.jump_pressed,
+                ctx.max_walkable_slope
+            ),
+            (true, false, true, 0.8)
+        );
+        let narrow = WalledPlane {
+            clearance: 1.0e-9,
+            limit: f32::INFINITY,
+        };
+        let refused = ch.locomotion_context(&narrow, false, false, false, 0.8);
+        assert!(
+            matches!(refused, Err(crate::sdf_collider::WalledFieldRefusal::ReachOverClearance { clearance, .. }) if clearance == 1.0e-9),
+            "{refused:?}"
+        );
+        // far above the ground: the snap reads the distance and leaves the
+        // character where the step put it
+        ch.position = [0.0, 50.0, 0.0];
+        ch.velocity = [0.0; 3];
+        let out = ch.step(&ground_plane(), 0.0, [0.0; 3]).expect("no walls");
+        assert_eq!(out.position, [0.0, 50.0, 0.0]);
+        assert_eq!(ch.position, [0.0, 50.0, 0.0]);
+    }
 }

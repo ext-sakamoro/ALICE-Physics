@@ -16106,3 +16106,121 @@ mod loom_tests {
         check_batches(batches, n);
     }
 }
+
+/// A walled SDF collider against bodies whose reach its clearance does not
+/// cover: refused by body and collider index at `add_sdf_collider`, at the
+/// start of `step` and in `sdf_contacts`, with the world unchanged (contract:
+/// the three functions' # Errors).
+#[cfg(all(test, feature = "std"))]
+mod walled_sdf_tests {
+    use super::*;
+    use crate::sdf_collider::{SdfField, SdfPairRefusal, WalledBodyRefusal, WalledFieldRefusal};
+
+    /// The plane `y = 0` declared with walls of clearance 0.3.
+    struct WalledPlane;
+
+    impl SdfField for WalledPlane {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            0.3
+        }
+    }
+
+    fn plane() -> SdfCollider {
+        SdfCollider::new_static(Box::new(WalledPlane), Vec3Fix::ZERO, QuatFix::IDENTITY)
+            .expect("a positive clearance")
+    }
+
+    fn f(v: f32) -> Fix128 {
+        Fix128::from_f32(v)
+    }
+
+    /// Body 0 static, body 1 a sensor of radius 1 (both never read the
+    /// field), body 2 dynamic of radius `r` at height `y`.
+    fn world(r: f32, y: f32) -> PhysicsWorld {
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        w.add_body(RigidBody::new_static(Vec3Fix::from_f32(0.0, -10.0, 0.0)));
+        let mut sensor = RigidBody::new_dynamic(Vec3Fix::from_f32(4.0, 5.0, 0.0), Fix128::ONE);
+        sensor.is_sensor = true;
+        w.add_body_with_radius(sensor, Fix128::ONE);
+        w.add_body_with_radius(
+            RigidBody::new_dynamic(Vec3Fix::from_f32(0.0, y, 0.0), Fix128::ONE),
+            f(r),
+        );
+        w
+    }
+
+    #[test]
+    fn a_walled_collider_is_refused_at_add_for_the_first_body_it_does_not_cover() {
+        let mut w = world(0.5, 5.0);
+        assert_eq!(
+            w.add_sdf_collider(plane()).map(|_| ()),
+            Err(WalledBodyRefusal {
+                body: 2,
+                refusal: WalledFieldRefusal::ReachOverClearance {
+                    reach: 0.5,
+                    clearance: 0.3
+                },
+            })
+        );
+        assert!(w.sdf_colliders.is_empty(), "the world is left unchanged");
+        let mut w = world(0.25, 5.0);
+        assert_eq!(w.add_sdf_collider(plane()).map_err(|_| ()), Ok(0));
+    }
+
+    #[test]
+    fn a_step_is_refused_for_a_body_whose_reach_with_its_margin_passes_the_clearance() {
+        let mut w = world(0.25, 5.0);
+        w.add_sdf_collider(plane()).expect("0.25 is within 0.3");
+        let dt = Fix128::from_ratio(1, 60);
+        assert_eq!(w.step(dt), Ok(()));
+        w.set_body_collision_radius(2, f(0.2995));
+        // after one step of free fall the margin bound is about
+        // (|v| + |g| dt) h + |g| h^2 = (0.16 + 0.16) / 480 + 4e-5 = 7e-4 (h = dt / 8):
+        // the reach passes 0.3 though the radius does not
+        let before: Vec<_> = w.bodies.iter().map(|b| (b.position, b.velocity)).collect();
+        let refused = w.step(dt);
+        assert!(
+            matches!(
+                refused,
+                Err(crate::world_participant::StepError::WalledField {
+                    body: 2,
+                    collider: 0,
+                    refusal: WalledFieldRefusal::ReachOverClearance { reach, clearance },
+                }) if reach > 0.3 && clearance == 0.3
+            ),
+            "{refused:?}"
+        );
+        let after: Vec<_> = w.bodies.iter().map(|b| (b.position, b.velocity)).collect();
+        assert_eq!(before, after, "a refused step changes nothing");
+        // with the speculative margin off the same radius is within reach
+        w.config.speculative_contacts = false;
+        assert_eq!(w.step(dt), Ok(()));
+    }
+
+    #[test]
+    fn the_sdf_contacts_name_the_refused_pair_and_list_the_contacts_otherwise() {
+        let mut w = world(0.25, 0.2);
+        w.add_sdf_collider(plane()).expect("0.25 is within 0.3");
+        let contacts = w.sdf_contacts().expect("covered");
+        assert_eq!(contacts.len(), 1);
+        assert_eq!(contacts[0].0, 2);
+        w.set_body_collision_radius(2, f(0.5));
+        assert_eq!(
+            w.sdf_contacts().map(|c| c.len()),
+            Err(SdfPairRefusal {
+                body: 2,
+                collider: 0,
+                refusal: WalledFieldRefusal::ReachOverClearance {
+                    reach: 0.5,
+                    clearance: 0.3
+                },
+            })
+        );
+    }
+}

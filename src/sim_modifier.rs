@@ -955,4 +955,80 @@ mod tests {
         observe_max(&mut out, 0, &empty);
         assert!(out.values().is_empty());
     }
+
+    /// A plane whose declared wall clearance the test sets at any time (a field
+    /// answers through `&self` and may declare walls after construction).
+    struct SwitchedWalls(std::sync::Arc<std::sync::atomic::AtomicU32>);
+
+    impl SwitchedWalls {
+        fn set(&self, clearance: f32) {
+            self.0
+                .store(clearance.to_bits(), std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl SdfField for SwitchedWalls {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            f32::from_bits(self.0.load(std::sync::atomic::Ordering::SeqCst))
+        }
+    }
+
+    fn switched(clearance: f32) -> (SwitchedWalls, SwitchedWalls) {
+        let shared = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(clearance.to_bits()));
+        (
+            SwitchedWalls(std::sync::Arc::clone(&shared)),
+            SwitchedWalls(shared),
+        )
+    }
+
+    /// Both wrappers refuse a field that declares walls when built, naming
+    /// its clearance (`refuse_walled`: a modifier changes the distance by an
+    /// amount it does not declare). (contract: the constructors' # Errors)
+    #[test]
+    fn the_wrappers_refuse_a_field_with_walls_naming_its_clearance() {
+        let want = Err(WalledFieldRefusal::Walled { clearance: 0.25 });
+        let (field, _) = switched(0.25);
+        assert_eq!(ModifiedSdf::new(Box::new(field)).map(|_| ()), want);
+        let (field, _) = switched(0.25);
+        let single = SingleModifiedSdf::new(Box::new(field), ExpandModifier { amount: 0.1 });
+        assert_eq!(single.map(|_| ()), want);
+        let (field, _) = switched(f32::INFINITY);
+        assert!(ModifiedSdf::new(Box::new(field)).is_ok());
+    }
+
+    /// A field accepted without walls that declares walls later: each wrapper
+    /// then reports walls with clearance 0 (no clearance is kept under a
+    /// modifier), so every entry that refuses a walled field refuses the
+    /// wrapper; while the held field has none, the wrapper declares none.
+    /// (contract: `walled` / `wall_clearance` of both wrappers)
+    #[test]
+    fn a_wrapper_reports_the_walls_its_field_declares_later_with_no_clearance() {
+        let (field, handle) = switched(f32::INFINITY);
+        let chain = ModifiedSdf::new(Box::new(field)).expect("no walls yet");
+        let (field, single_handle) = switched(f32::INFINITY);
+        let single = SingleModifiedSdf::new(Box::new(field), ExpandModifier { amount: 0.1 })
+            .expect("no walls yet");
+        assert!(!chain.walled() && !single.walled());
+        assert_eq!(
+            (chain.wall_clearance(), single.wall_clearance()),
+            (f32::INFINITY, f32::INFINITY)
+        );
+        handle.set(0.5);
+        single_handle.set(0.5);
+        assert!(chain.walled() && single.walled());
+        assert_eq!(
+            (chain.wall_clearance(), single.wall_clearance()),
+            (0.0, 0.0)
+        );
+        assert_eq!(
+            crate::sdf_collider::walled_refusal(&chain),
+            Some(WalledFieldRefusal::Walled { clearance: 0.0 })
+        );
+    }
 }

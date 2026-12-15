@@ -1400,4 +1400,167 @@ mod tests {
         let fm = mf().force(&input(-h, 0.0, 4000.0, g)).longitudinal.to_f64();
         assert!(((fp - fm) / (2.0 * h) - s.to_f64()).abs() / s.to_f64() < 1e-6);
     }
+
+    /// `BrushTire::try_new`: each stiffness that is not positive is refused by
+    /// name with its axis and value, longitudinal before lateral; positive
+    /// ones are kept and read back unchanged. (contract: the constructor's
+    /// doc)
+    #[test]
+    fn brush_try_new_names_the_first_stiffness_not_positive() {
+        let (kx, ky) = (fx(70_000.0), fx(50_000.0));
+        let tyre = BrushTire::try_new(kx, ky).expect("positive stiffnesses");
+        assert_eq!(
+            (tyre.longitudinal_stiffness(), tyre.cornering_stiffness()),
+            (kx, ky)
+        );
+        for (x, y, axis, given) in [
+            (Fix128::ZERO, ky, TireAxis::Longitudinal, Fix128::ZERO),
+            (fx(-1.0), fx(-2.0), TireAxis::Longitudinal, fx(-1.0)),
+            (kx, Fix128::ZERO, TireAxis::Lateral, Fix128::ZERO),
+            (kx, fx(-3.0), TireAxis::Lateral, fx(-3.0)),
+        ] {
+            assert_eq!(
+                BrushTire::try_new(x, y),
+                Err(BrushTireError::StiffnessNotPositive {
+                    axis,
+                    stiffness: given
+                })
+            );
+        }
+        assert_eq!(
+            BrushTireError::StiffnessNotPositive {
+                axis: TireAxis::Lateral,
+                stiffness: fx(-3.0),
+            }
+            .to_string(),
+            "lateral slip stiffness C = -3 is not positive"
+        );
+    }
+
+    /// `MagicFormulaTire::try_new`: the first coefficient outside `B > 0`,
+    /// `0 < C <= 2`, `E <= 1` is refused by name (order B, C, E, longitudinal
+    /// before lateral), the bounds themselves are accepted, and an accepted
+    /// tyre reads back its six coefficients. (contract: the constructor's
+    /// doc)
+    #[test]
+    fn magic_formula_try_new_names_the_first_coefficient_outside_the_sign_condition() {
+        let ok = [fx(10.0), fx(1.9), fx(0.97), fx(8.0), fx(1.3), fx(-1.0)];
+        let t =
+            MagicFormulaTire::try_new(ok[0], ok[1], ok[2], ok[3], ok[4], ok[5]).expect("inside");
+        assert_eq!([t.b_x(), t.c_x(), t.e_x(), t.b_y(), t.c_y(), t.e_y()], ok);
+        // the closed ends of the condition: C = 2, E = 1
+        assert!(
+            MagicFormulaTire::try_new(ok[0], fx(2.0), fx(1.0), ok[3], fx(2.0), fx(1.0)).is_ok()
+        );
+        let two_and_a_bit = Fix128::from_int(2) + Fix128::from_raw(0, 1);
+        let one_and_a_bit = Fix128::ONE + Fix128::from_raw(0, 1);
+        let refused = |k: usize, v: Fix128| {
+            let mut c = ok;
+            c[k] = v;
+            MagicFormulaTire::try_new(c[0], c[1], c[2], c[3], c[4], c[5])
+        };
+        use MagicFormulaTireError as E;
+        use TireAxis::{Lateral as Y, Longitudinal as X};
+        let cases = [
+            (
+                0,
+                Fix128::ZERO,
+                E::StiffnessNotPositive {
+                    axis: X,
+                    b: Fix128::ZERO,
+                },
+            ),
+            (
+                1,
+                Fix128::ZERO,
+                E::ShapeOutOfRange {
+                    axis: X,
+                    c: Fix128::ZERO,
+                },
+            ),
+            (
+                1,
+                two_and_a_bit,
+                E::ShapeOutOfRange {
+                    axis: X,
+                    c: two_and_a_bit,
+                },
+            ),
+            (
+                2,
+                one_and_a_bit,
+                E::CurvatureOverOne {
+                    axis: X,
+                    e: one_and_a_bit,
+                },
+            ),
+            (
+                3,
+                fx(-8.0),
+                E::StiffnessNotPositive {
+                    axis: Y,
+                    b: fx(-8.0),
+                },
+            ),
+            (
+                4,
+                fx(-1.0),
+                E::ShapeOutOfRange {
+                    axis: Y,
+                    c: fx(-1.0),
+                },
+            ),
+            (
+                5,
+                fx(3.0),
+                E::CurvatureOverOne {
+                    axis: Y,
+                    e: fx(3.0),
+                },
+            ),
+        ];
+        for (k, v, want) in cases {
+            assert_eq!(refused(k, v), Err(want), "coefficient {k}");
+        }
+        // B before C before E, longitudinal before lateral
+        assert_eq!(
+            MagicFormulaTire::try_new(Fix128::ZERO, Fix128::ZERO, fx(5.0), fx(-1.0), ok[4], ok[5]),
+            Err(E::StiffnessNotPositive {
+                axis: X,
+                b: Fix128::ZERO
+            })
+        );
+        assert_eq!(
+            MagicFormulaTire::try_new(ok[0], ok[1], ok[2], ok[3], Fix128::ZERO, fx(5.0)),
+            Err(E::ShapeOutOfRange {
+                axis: Y,
+                c: Fix128::ZERO
+            })
+        );
+        let texts = [
+            E::StiffnessNotPositive {
+                axis: Y,
+                b: fx(-8.0),
+            }
+            .to_string(),
+            E::ShapeOutOfRange {
+                axis: X,
+                c: fx(-1.0),
+            }
+            .to_string(),
+            E::CurvatureOverOne {
+                axis: Y,
+                e: fx(3.0),
+            }
+            .to_string(),
+        ];
+        assert_eq!(
+            texts,
+            [
+                "lateral stiffness factor B = -8 is not positive",
+                "longitudinal shape factor C = -1 is not in (0, 2]",
+                "lateral curvature factor E = 3 is over 1",
+            ]
+        );
+    }
 }

@@ -619,4 +619,205 @@ mod tests {
         assert_eq!(no3.len(), 3);
         assert!(no3.iter().all(|(b, _, _)| *b == 0));
     }
+
+    /// The plane `y = 0` declared with walls: a clearance and a step limit the
+    /// test chooses (the same answer everywhere).
+    struct WalledPlane {
+        clearance: f32,
+        limit: f32,
+    }
+
+    impl crate::sdf_collider::SdfField for WalledPlane {
+        fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+            y
+        }
+        fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+            (0.0, 1.0, 0.0)
+        }
+        fn wall_clearance(&self) -> f32 {
+            self.clearance
+        }
+        fn step_limit(&self, _x: f32, _y: f32, _z: f32, _dx: f32, _dy: f32, _dz: f32) -> f32 {
+            self.limit
+        }
+    }
+
+    fn walled(clearance: f32, limit: f32) -> SdfCollider {
+        SdfCollider::new_static(
+            Box::new(WalledPlane { clearance, limit }),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a positive clearance")
+    }
+
+    /// `sphere_trace_sdf_field`: a radius past the clearance is refused before
+    /// any read (`ReachOverClearance` naming both); a step limit that is not
+    /// positive or not a number is refused at the step that reads it
+    /// (`StepLimit`); a sweep of no length, or one whose limited steps use up
+    /// the iterations before the surface, has no time of impact. (contract:
+    /// the function's # Errors and the core's early returns)
+    #[test]
+    fn a_sphere_trace_refuses_by_name_and_returns_none_without_a_hit() {
+        let frame = SdfFrame::new(Vec3Fix::ZERO, QuatFix::IDENTITY, Fix128::ONE);
+        let config = SdfCcdConfig::default();
+        let start = Vec3Fix::from_f32(0.0, 5.0, 0.0);
+        let down = Vec3Fix::from_f32(0.0, -10.0, 0.0);
+        let half = Fix128::from_ratio(1, 2);
+        let trace = |field: &WalledPlane, disp: Vec3Fix, config: &SdfCcdConfig| {
+            sphere_trace_sdf_field(start, disp, half, field, &frame, config)
+        };
+        let narrow = WalledPlane {
+            clearance: 0.25,
+            limit: f32::INFINITY,
+        };
+        assert_eq!(
+            trace(&narrow, down, &config),
+            Err(WalledFieldRefusal::ReachOverClearance {
+                reach: 0.5,
+                clearance: 0.25
+            })
+        );
+        for limit in [0.0, -1.0, f32::NEG_INFINITY] {
+            let field = WalledPlane {
+                clearance: 1.0,
+                limit,
+            };
+            assert_eq!(
+                trace(&field, down, &config),
+                Err(WalledFieldRefusal::StepLimit { limit })
+            );
+        }
+        let nan = trace(
+            &WalledPlane {
+                clearance: 1.0,
+                limit: f32::NAN,
+            },
+            down,
+            &config,
+        );
+        assert!(matches!(nan, Err(WalledFieldRefusal::StepLimit { limit }) if limit.is_nan()));
+        let open = WalledPlane {
+            clearance: 1.0,
+            limit: f32::INFINITY,
+        };
+        assert_eq!(trace(&open, Vec3Fix::ZERO, &config), Ok(None));
+        // steps of at most 0.01 cannot cover the 4.5 to the surface in 3 iterations
+        let short = WalledPlane {
+            clearance: 1.0,
+            limit: 0.01,
+        };
+        let three = SdfCcdConfig {
+            max_iterations: 3,
+            ..config
+        };
+        assert_eq!(trace(&short, down, &three), Ok(None));
+        // the same field with the default budget reaches the surface: the
+        // `None` above is the budget's, not a miss
+        let hit = trace(&open, down, &config)
+            .expect("readable")
+            .expect("a hit");
+        assert!(hit.t > Fix128::ZERO && hit.t < Fix128::ONE);
+    }
+
+    /// `ray_march_sdf`: a step limit that is not positive is refused
+    /// (`StepLimit`), a field with walls and no positive clearance read later
+    /// is refused (`NoClearance`), and a ray of no direction, one that leaves
+    /// the surface behind past `max_distance`, or one whose limited steps use
+    /// up the iterations has no hit. (contract: the function's # Errors)
+    #[test]
+    fn a_ray_march_refuses_by_name_and_returns_none_without_a_hit() {
+        let config = SdfCcdConfig::default();
+        let origin = Vec3Fix::from_f32(0.0, 5.0, 0.0);
+        let down = Vec3Fix::from_f32(0.0, -1.0, 0.0);
+        let far = Fix128::from_int(100);
+        assert_eq!(
+            ray_march_sdf(origin, down, far, &walled(1.0, 0.0), &config),
+            Err(WalledFieldRefusal::StepLimit { limit: 0.0 })
+        );
+        let mut lost = walled(1.0, f32::INFINITY);
+        lost.field = Box::new(WalledPlane {
+            clearance: 0.0,
+            limit: f32::INFINITY,
+        });
+        assert_eq!(
+            ray_march_sdf(origin, down, far, &lost, &config),
+            Err(WalledFieldRefusal::NoClearance { clearance: 0.0 })
+        );
+        let open = walled(1.0, f32::INFINITY);
+        assert_eq!(
+            ray_march_sdf(origin, Vec3Fix::ZERO, far, &open, &config),
+            Ok(None)
+        );
+        let up = Vec3Fix::from_f32(0.0, 1.0, 0.0);
+        assert_eq!(
+            ray_march_sdf(origin, up, Fix128::from_int(2), &open, &config),
+            Ok(None)
+        );
+        let three = SdfCcdConfig {
+            max_iterations: 3,
+            ..config
+        };
+        assert_eq!(
+            ray_march_sdf(origin, down, far, &walled(1.0, 0.01), &three),
+            Ok(None)
+        );
+        let hit = ray_march_sdf(origin, down, far, &open, &config)
+            .expect("readable")
+            .expect("a hit");
+        assert!((hit.t.to_f32() - 5.0).abs() < 0.01);
+    }
+
+    /// `batch_sphere_trace_sdf` and `PhysicsWorld::sdf_ccd_hits`: the first
+    /// refused (body, collider) pair is returned with both indices and the
+    /// field's refusal, and no hits; static bodies are not swept. (contract:
+    /// both functions' # Errors)
+    #[test]
+    fn a_batch_sweep_names_the_refused_pair() {
+        use crate::solver::{PhysicsWorld, RigidBody, SolverConfig};
+        let config = SdfCcdConfig::default();
+        let mut moving = RigidBody::new_dynamic(Vec3Fix::from_f32(0.0, 5.0, 0.0), Fix128::ONE);
+        moving.velocity = Vec3Fix::from_f32(0.0, -600.0, 0.0);
+        let still = RigidBody::new_static(Vec3Fix::from_f32(3.0, 5.0, 0.0));
+        let bodies = [still, moving];
+        let disp = [Vec3Fix::ZERO, Vec3Fix::from_f32(0.0, -10.0, 0.0)];
+        let colliders = [walled(1.0, f32::INFINITY), walled(0.25, f32::INFINITY)];
+        let half = Fix128::from_ratio(1, 2);
+        assert_eq!(
+            batch_sphere_trace_sdf(&bodies, &disp, half, &colliders, &config),
+            Err(SdfPairRefusal {
+                body: 1,
+                collider: 1,
+                refusal: WalledFieldRefusal::ReachOverClearance {
+                    reach: 0.5,
+                    clearance: 0.25
+                },
+            })
+        );
+        let hits = batch_sphere_trace_sdf(&bodies, &disp, half, &colliders[..1], &config)
+            .expect("readable");
+        assert_eq!(hits.len(), 1);
+        assert_eq!((hits[0].0, hits[0].1), (1, 0));
+
+        let mut world = PhysicsWorld::new(SolverConfig::default());
+        world.sdf_collision_radius = Fix128::from_ratio(1, 10);
+        world.add_body(moving);
+        world
+            .add_sdf_collider(walled(0.25, f32::INFINITY))
+            .expect("0.1 is within 0.25");
+        let dt = Fix128::from_ratio(1, 60);
+        assert_eq!(world.sdf_ccd_hits(dt, &config).map(|h| h.len()), Ok(1));
+        world.sdf_collision_radius = half;
+        assert_eq!(
+            world.sdf_ccd_hits(dt, &config),
+            Err(SdfPairRefusal {
+                body: 0,
+                collider: 0,
+                refusal: WalledFieldRefusal::ReachOverClearance {
+                    reach: 0.5,
+                    clearance: 0.25
+                },
+            })
+        );
+    }
 }
