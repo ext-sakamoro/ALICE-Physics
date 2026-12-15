@@ -325,14 +325,16 @@ mod narrow {
     /// Where `x` is along the pipe's line (m from the inlet) and the line's way there: the level
     /// run or the rise, whichever is nearer (the rise goes on above the outlet).
     pub fn along(x: [f32; 2]) -> (f32, [f32; 2]) {
-        let lx = x[0].clamp(INLET[0], BEND[0]);
-        let ry = x[1].max(BEND[1]);
-        let to_level = (lx - x[0]) * (lx - x[0]) + (INLET[1] - x[1]) * (INLET[1] - x[1]);
-        let to_rise = (BEND[0] - x[0]) * (BEND[0] - x[0]) + (ry - x[1]) * (ry - x[1]);
-        if to_level <= to_rise {
-            (lx - INLET[0], [1.0, 0.0])
+        // the nearest point of the level run (the segment inlet → bend, by projection)
+        let run = sub(BEND, INLET);
+        let t = (dot(sub(x, INLET), run) / dot(run, run)).clamp(0.0, 1.0);
+        let level = [INLET[0] + t * run[0], INLET[1] + t * run[1]];
+        let rise = [BEND[0], x[1].max(BEND[1])];
+        let to = |c: [f32; 2]| dot(sub(c, x), sub(c, x));
+        if to(level) <= to(rise) {
+            (level[0] - INLET[0], [1.0, 0.0])
         } else {
-            ((BEND[0] - INLET[0]) + (ry - BEND[1]), [0.0, 1.0])
+            (BEND[0] - INLET[0] + rise[1] - BEND[1], [0.0, 1.0])
         }
     }
 
