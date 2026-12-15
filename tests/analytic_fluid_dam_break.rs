@@ -219,7 +219,7 @@ fn run(n: i64) -> Vec<f64> {
     let mut out = Vec::new();
     for k in 1..=H4_MEASURED.len() {
         for _ in 0..15 {
-            fluid.step(dt);
+            fluid.step(dt).expect("no solid of this fluid has walls");
         }
         let h = probe_height(column_count(&fluid, px, pz), at_rest);
         println!("n = {n}: t = {:.2} s, H4 = {h:.4} m", k as f64 * 0.25);
@@ -326,7 +326,7 @@ fn diagnose(arm: &str, iterations: usize, substeps: usize, samples: usize) {
     let (pxf, pzf) = (px.to_f64(), pz.to_f64());
     for k in 1..=samples {
         for _ in 0..15 {
-            fluid.step(dt);
+            fluid.step(dt).expect("no solid of this fluid has walls");
         }
         let mut count = 0usize;
         let mut sum = 0.0;
@@ -611,7 +611,7 @@ fn startup(n: i64) {
     fluid.config.substeps = 1;
     let start_region: Vec<usize> = fl.iter().map(region).collect();
     for k in 1..=(15 * sub) {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         let mut best = (f64::MIN, 0usize);
         for (i, v) in fluid.velocities.iter().enumerate() {
             let vy = v.y.to_f64();

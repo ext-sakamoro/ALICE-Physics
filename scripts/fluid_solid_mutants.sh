@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# The wall checks of a fluid's solids (src/fluid.rs, src/fluid_participant.rs),
+# each probe through scripts/mutant_probe.py (exact test name, base run first)
+# against tests/analytic_fluid_solid_refusal.rs:
+#
+#   F1  Fluid::step's start check ignored: a solid refused at the start is
+#       stepped anyway (with no token, so without contact) and the step
+#       returns Ok.
+#   F2  the check at each contact read dropped: the solid keeps its contact
+#       after the field lost its clearance.
+#   F3  the resident's start check ignored: it sets the body frames and
+#       steps before the water refuses, so its state moves.
+#   F4  the resident's read-time refusal not reported.
+#   F5  FluidParticipant::couple reports a wall refusal as a pose refusal.
+#   F6  Fluid::add_body_in_frame reports a wall refusal as a pose refusal.
+#
+# Prints one line per probe:
+#
+#   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|UNVIABLE|NOTHING|BAD_MUTATION|BASE_FAILED|NOT_RESTORED>
+#
+# and exits 0 only when every probe is KILLED and 6 lines were printed. Run
+# from the repository root:
+#
+#   bash scripts/fluid_solid_mutants.sh
+#
+# Author: Moroya Sakamoto
+set -u
+cd "$(dirname "$0")/.." || exit 9
+
+verdict() {
+    case "$1" in
+        0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
+        5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; *) echo "EXIT_$1" ;;
+    esac
+}
+fail=0
+count=0
+probe() { # name file test from to
+    local name=$1 file=$2 test=$3 from=$4 to=$5
+    python3 scripts/mutant_probe.py --file "$file" --from "$from" --to "$to" --base \
+        -- --locked --profile ci-test --test analytic_fluid_solid_refusal "$test" -- --exact \
+        > "/tmp/mut-$name.log" 2>&1
+    local rc=$?
+    echo "MUT|$name|$test|exit=$rc|$(verdict "$rc")"
+    count=$((count + 1))
+    [ "$rc" = 0 ] || fail=1
+}
+
+probe F1_start_check_ignored src/fluid.rs a_clearance_lowered_after_add_is_refused_at_the_start_of_the_step \
+    $'        self.check_solids()?;' \
+    $'        let _ = self.check_solids();'
+probe F2_read_check_dropped src/fluid.rs a_clearance_lowered_during_the_step_stops_that_solids_contact_and_the_step_finishes \
+    $'        if let Err(refusal) = token.read_collider(body.sdf(), 0.0) {' \
+    $'        if let Some(refusal) = token.read_collider(body.sdf(), 0.0).err().filter(|_| false) {'
+probe F3_resident_start_check_ignored src/fluid_participant.rs a_coupled_solid_without_clearance_faults_the_resident_before_any_write \
+    $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)?;' \
+    $'            .check_solids_refusal()\n            .map_err(|_| ParticipantFault::Walled)\n            .ok();'
+probe F4_resident_read_refusal_unreported src/fluid_participant.rs a_coupled_solid_refused_at_a_read_faults_the_resident_after_its_substep \
+    $'        if refused_at_read {' \
+    $'        if false && refused_at_read {'
+probe F5_couple_reports_pose src/fluid_participant.rs coupling_a_solid_without_clearance_is_refused_as_walled \
+    $'                crate::fluid::MovingBodyRefusal::Walled(r) => FluidParticipantError::Walled(r),' \
+    $'                crate::fluid::MovingBodyRefusal::Walled(_) => FluidParticipantError::ColliderPose,'
+probe F6_add_reports_pose src/fluid.rs a_moving_solid_without_clearance_is_refused_when_it_is_added \
+    $'        .map_err(MovingBodyRefusal::Walled)?;' \
+    $'        .map_err(|_| MovingBodyRefusal::ColliderPose)?;'
+
+if [ "$count" != 6 ]; then
+    echo "MUT-COUNT|$count of 6"
+    fail=1
+fi
+exit "$fail"

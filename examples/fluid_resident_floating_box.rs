@@ -61,6 +61,7 @@ fn box_solid(position: Vec3Fix) -> SdfCollider {
         },
     );
     SdfCollider::new_static(Box::new(field), position, QuatFix::IDENTITY)
+        .expect("a box without walls")
 }
 
 fn main() {
@@ -136,7 +137,7 @@ fn main() {
         top + 0.2
     );
     for frame in 1..=180 {
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         if frame % 30 == 0 {
             let b = &world.bodies[body];

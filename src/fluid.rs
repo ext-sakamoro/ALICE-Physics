@@ -434,6 +434,13 @@ pub struct Fluid {
     pair_angular: Vec3Fix,
     /// Particle centres still inside a density-map solid after the last substep's contact
     contact_left_inside: usize,
+    /// One token per solid, made at the start of each step (`None` from the read
+    /// that refused it on, for the rest of the step); scratch, reused
+    #[cfg(feature = "std")]
+    body_tokens: Vec<Option<crate::sdf_collider::CheckedReach>>,
+    /// The first read-time refusal of the step, returned when the step ends
+    #[cfg(feature = "std")]
+    body_refusal: Option<FluidBodyRefusal>,
     /// Periodic images in the grid after the fluid and boundary entries: the entry they
     /// repeat and the shift (a sum of `±period` per periodic axis)
     images: Vec<(usize, Vec3Fix)>,
@@ -501,6 +508,10 @@ impl Fluid {
             contact_jump: Vec3Fix::ZERO,
             pair_angular: Vec3Fix::ZERO,
             contact_left_inside: 0,
+            #[cfg(feature = "std")]
+            body_tokens: Vec::new(),
+            #[cfg(feature = "std")]
+            body_refusal: None,
             images: Vec::new(),
             grid_dim,
             max_grid_dim: MAX_GRID_DIM,
@@ -517,10 +528,12 @@ impl Fluid {
     /// # Errors
     ///
     /// As [`crate::fluid_boundary_map::BoundaryMap::from_sdf`]: the solid's
-    /// field has walls and no positive clearance. `self` is consumed, so the
-    /// fluid is dropped with the error. A field without walls
-    /// ([`crate::sdf_collider::SdfField::walled`] false), or with walls and
-    /// a positive clearance, is never refused.
+    /// field has walls ([`crate::sdf_collider::WalledFieldRefusal::Walled`],
+    /// whatever its clearance: the density map skips grid nodes by the
+    /// distance). `self` is consumed, so the fluid is dropped with the error.
+    /// A field without walls ([`crate::sdf_collider::SdfField::walled`]
+    /// false) is never refused here; walls it gains later are refused by
+    /// [`Fluid::step`] when they have no positive clearance.
     #[cfg(feature = "std")]
     pub fn with_sdf_body(
         mut self,
@@ -569,7 +582,8 @@ impl Fluid {
     ///
     /// [`MovingBodyRefusal::ColliderPose`] when the collider carries a pose of its own
     /// (position not zero, rotation not the identity or scale not one): the body pose is
-    /// the only transform of a moving solid.
+    /// the only transform of a moving solid. [`MovingBodyRefusal::Walled`] when its field
+    /// has walls (as [`Fluid::with_sdf_body`]). Nothing is added on a refusal.
     #[cfg(feature = "std")]
     pub fn with_body_in_frame(
         mut self,
@@ -585,7 +599,8 @@ impl Fluid {
     ///
     /// # Errors
     ///
-    /// [`MovingBodyRefusal::ColliderPose`] as for [`Fluid::with_body_in_frame`].
+    /// [`MovingBodyRefusal::ColliderPose`] and [`MovingBodyRefusal::Walled`] as for
+    /// [`Fluid::with_body_in_frame`].
     #[cfg(feature = "std")]
     pub fn add_body_in_frame(
         &mut self,
@@ -607,7 +622,8 @@ impl Fluid {
             step,
             self.config.rest_density,
             self.config.kernel_radius,
-        );
+        )
+        .map_err(MovingBodyRefusal::Walled)?;
         self.bodies
             .push(crate::fluid_boundary_map::FluidBody::in_frame(
                 sdf,
@@ -931,13 +947,74 @@ impl Fluid {
     }
 
     /// Step fluid simulation
-    pub fn step(&mut self, dt: Fix128) {
+    ///
+    /// # Errors
+    ///
+    /// [`FluidBodyRefusal`] for a solid ([`Fluid::with_sdf_body`],
+    /// [`Fluid::with_body_in_frame`]) whose field has walls and no positive
+    /// clearance: a centre is a point read and moved back by the distance it
+    /// reads (reach 0). The solids are checked at the start of the step, before
+    /// anything is written, and refused there with nothing changed. Each contact
+    /// read checks its solid again (a field answers through `&self` and may
+    /// change its walls at any time): a solid refused at a read takes no further
+    /// contact for the rest of the step, the step finishes, and the first such
+    /// refusal is returned. The state is then a whole step in which that solid's
+    /// contact stopped at that read (its density map, built when it was added,
+    /// still applies). A fluid without solids is never refused.
+    pub fn step(&mut self, dt: Fix128) -> Result<(), FluidBodyRefusal> {
+        #[cfg(feature = "std")]
+        self.check_solids()?;
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         self.begin_step();
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
         }
         self.apply_frame_damping();
+        self.solids_result()
+    }
+
+    /// The first solid (in the order they were added) whose field would be
+    /// refused by [`Fluid::step`] now; nothing is written. A caller that writes
+    /// before it steps (a participant setting the body frames) checks this first.
+    ///
+    /// # Errors
+    ///
+    /// As the start of [`Fluid::step`].
+    pub fn check_solids_refusal(&self) -> Result<(), FluidBodyRefusal> {
+        #[cfg(feature = "std")]
+        for (body, b) in self.bodies.iter().enumerate() {
+            if let Err(refusal) = crate::sdf_collider::checked_reach_of(b.sdf(), 0.0) {
+                return Err(FluidBodyRefusal { body, refusal });
+            }
+        }
+        Ok(())
+    }
+
+    /// The step-start check: one token per solid, or the first refusal (only
+    /// the scratch tokens are written)
+    #[cfg(feature = "std")]
+    fn check_solids(&mut self) -> Result<(), FluidBodyRefusal> {
+        self.body_tokens.clear();
+        self.body_refusal = None;
+        for (body, b) in self.bodies.iter().enumerate() {
+            match crate::sdf_collider::checked_reach_of(b.sdf(), 0.0) {
+                Ok(token) => self.body_tokens.push(Some(token)),
+                Err(refusal) => {
+                    self.body_tokens.clear();
+                    return Err(FluidBodyRefusal { body, refusal });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The first read-time refusal of the step that just ended, if any
+    fn solids_result(&mut self) -> Result<(), FluidBodyRefusal> {
+        #[cfg(feature = "std")]
+        if let Some(refusal) = self.body_refusal.take() {
+            return Err(refusal);
+        }
+        Ok(())
     }
 
     /// Step with SDF boundary
@@ -947,16 +1024,18 @@ impl Fluid {
     /// A collider whose field has walls and no positive clearance (times its
     /// scale): each particle (a point) reads the field at its position and is moved back by the distance it reads (reach 0), so the read must be exact at the point
     /// ([`crate::sdf_collider::WalledFieldRefusal::NoClearance`]). Checked
-    /// before anything is written.
+    /// before anything is written ([`FluidSdfStepRefusal::Collider`]). The
+    /// fluid's own solids as in [`Fluid::step`] ([`FluidSdfStepRefusal::Body`]).
     #[cfg(feature = "std")]
     pub fn step_with_sdf(
         &mut self,
         dt: Fix128,
         sdf_colliders: &[SdfCollider],
-    ) -> Result<(), crate::world_shape_query::WalledQueryRefusal> {
+    ) -> Result<(), FluidSdfStepRefusal> {
         if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {
-            return Err(refusal);
+            return Err(FluidSdfStepRefusal::Collider(refusal));
         }
+        self.check_solids().map_err(FluidSdfStepRefusal::Body)?;
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         self.begin_step();
         for _ in 0..self.config.substeps {
@@ -967,7 +1046,7 @@ impl Fluid {
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
         self.apply_frame_damping();
-        Ok(())
+        self.solids_result().map_err(FluidSdfStepRefusal::Body)
     }
 
     /// Zero the impulses and stage sums that one step accumulates
@@ -1652,9 +1731,7 @@ impl Fluid {
             for k in 0..n_bodies {
                 let mut on_fluid = Vec3Fix::ZERO;
                 for i in 0..self.particle_count() {
-                    if let Some((p, v)) =
-                        body_contact(&self.bodies[k], self.positions[i], self.velocities[i])
-                    {
+                    if let Some((p, v)) = self.checked_body_contact(k, i) {
                         let dv = v - self.velocities[i];
                         let push = dv * (m * inv_dt);
                         on_fluid = on_fluid + push;
@@ -1690,15 +1767,30 @@ impl Fluid {
         // what the passes left: 0 unless the cap ran out (read by `contact_left_inside`)
         let mut left = 0;
         for i in 0..self.particle_count() {
-            let inside = self
-                .bodies
-                .iter()
-                .any(|b| body_contact(b, self.positions[i], self.velocities[i]).is_some());
+            let inside = (0..n_bodies).any(|k| self.checked_body_contact(k, i).is_some());
             if inside {
                 left += 1;
             }
         }
         self.contact_left_inside = left;
+    }
+
+    /// [`body_contact`] of solid `k` and particle `i` through the solid's token:
+    /// `None` for a solid refused earlier in the step, and for one refused at
+    /// this read (the refusal is kept, the first only, and the token dropped,
+    /// so the solid takes no further contact this step)
+    #[cfg(feature = "std")]
+    fn checked_body_contact(&mut self, k: usize, i: usize) -> Option<(Vec3Fix, Vec3Fix)> {
+        let token = self.body_tokens.get(k).copied().flatten()?;
+        let body = &self.bodies[k];
+        if let Err(refusal) = token.read_collider(body.sdf(), 0.0) {
+            self.body_tokens[k] = None;
+            if self.body_refusal.is_none() {
+                self.body_refusal = Some(FluidBodyRefusal { body: k, refusal });
+            }
+            return None;
+        }
+        body_contact(body, self.positions[i], self.velocities[i])
     }
 }
 
@@ -1757,12 +1849,41 @@ fn sum_of(v: &[Vec3Fix]) -> Vec3Fix {
     v.iter().fold(Vec3Fix::ZERO, |a, b| a + *b)
 }
 
+/// Why [`Fluid::step`] refused a solid: its index (in the order the solids
+/// were added) and the refusal of its field
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FluidBodyRefusal {
+    /// Index of the solid
+    pub body: usize,
+    /// The refusal of its field (reach 0)
+    pub refusal: crate::sdf_collider::WalledFieldRefusal,
+}
+
+impl core::fmt::Display for FluidBodyRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "fluid solid {}: {}", self.body, self.refusal)
+    }
+}
+
+/// Why [`Fluid::step_with_sdf`] refused or stopped reading a field
+#[cfg(feature = "std")]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FluidSdfStepRefusal {
+    /// A container collider, checked before anything is written
+    Collider(crate::world_shape_query::WalledQueryRefusal),
+    /// One of the fluid's own solids, as in [`Fluid::step`]
+    Body(FluidBodyRefusal),
+}
+
 /// Why [`Fluid::with_body_in_frame`] refused a solid
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MovingBodyRefusal {
     /// The collider has a pose of its own (position, rotation or scale); the body pose
     /// must be the only transform of a moving solid
     ColliderPose,
+    /// The solid's field has walls: its density map
+    /// ([`crate::fluid_boundary_map::BoundaryMap::from_sdf`]) refuses them
+    Walled(crate::sdf_collider::WalledFieldRefusal),
 }
 
 /// What each stage of one [`Fluid::step`] changed in `sum_i v_i` (m/s summed over the
@@ -1950,7 +2071,8 @@ mod tests {
         let config = FluidConfig::default();
         let mut f = small_boxed(config, 3);
         for _ in 0..240 {
-            f.step(Fix128::from_ratio(1, 60));
+            f.step(Fix128::from_ratio(1, 60))
+                .expect("no solid of this fluid has walls");
         }
         let weight = f.particle_count() as f64 * config.particle_mass.to_f64() * 10.0;
         let support = f.boundary_force().y.to_f64() / weight;
@@ -1976,8 +2098,10 @@ mod tests {
         let mut fa = small_boxed(a, 2);
         let mut fb = small_boxed(b, 2);
         for _ in 0..10 {
-            fa.step(Fix128::from_ratio(1, 60));
-            fb.step(Fix128::from_ratio(1, 60));
+            fa.step(Fix128::from_ratio(1, 60))
+                .expect("no solid of this fluid has walls");
+            fb.step(Fix128::from_ratio(1, 60))
+                .expect("no solid of this fluid has walls");
         }
         let top = |f: &Fluid| {
             f.positions
@@ -2019,7 +2143,7 @@ mod tests {
 
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..60 {
-            fluid.step(dt);
+            fluid.step(dt).expect("no solid of this fluid has walls");
         }
 
         let y = fluid.positions[0].y.to_f32();
@@ -2201,7 +2325,8 @@ mod tests {
         let mut newton = 0.0_f64;
         let wd = side.to_f64();
         for frame in 0..frames {
-            f.step(Fix128::from_ratio(1, 60));
+            f.step(Fix128::from_ratio(1, 60))
+                .expect("no solid of this fluid has walls");
             let bf = f.body_forces();
             assert_eq!(bf.len(), 2);
             // no centre inside either solid at any frame (the contact puts it back on the
@@ -2290,7 +2415,8 @@ mod tests {
                 .iter()
                 .map(|p| p.y.to_f64())
                 .fold(f64::MAX, f64::min);
-            f.step(Fix128::from_ratio(1, 60));
+            f.step(Fix128::from_ratio(1, 60))
+                .expect("no solid of this fluid has walls");
             let mut dp = [0.0; 3];
             for (a, b) in f.velocities.iter().zip(&before) {
                 let d = *a - *b;
@@ -2392,7 +2518,7 @@ mod tests {
         // SDF なしでは粒子は落下して球外へ
         let mut free = make();
         for _ in 0..120 {
-            free.step(dt);
+            free.step(dt).expect("no solid of this fluid has walls");
         }
         for (i, p) in free.positions.iter().enumerate() {
             let d = sphere_dist(*p);
@@ -2405,7 +2531,7 @@ mod tests {
         for _ in 0..10 {
             a.step_with_sdf(dt, &[])
                 .expect("nothing in this scene is refused");
-            b.step(dt);
+            b.step(dt).expect("no solid of this fluid has walls");
         }
         assert_eq!(a.positions, b.positions);
         assert_eq!(a.velocities, b.velocities);
@@ -2589,7 +2715,9 @@ mod periodic_tests {
             }
         }
         let mut fluid = Fluid::new(pos, cfg);
-        fluid.step(r(1, 60));
+        fluid
+            .step(r(1, 60))
+            .expect("no solid of this fluid has walls");
         for d in &fluid.densities {
             let ratio = (*d / cfg.rest_density).to_f64();
             assert!((ratio - 1.0).abs() < 1e-12, "rho / rho_0 = {ratio}");
@@ -2650,8 +2778,12 @@ mod grid_tests {
         let mut fixed = Fluid::new(pos, cfg);
         fixed.max_grid_dim = INITIAL_GRID_DIM;
         for _ in 0..frames {
-            grown.step(r(1, 60));
-            fixed.step(r(1, 60));
+            grown
+                .step(r(1, 60))
+                .expect("no solid of this fluid has walls");
+            fixed
+                .step(r(1, 60))
+                .expect("no solid of this fluid has walls");
         }
         (grown, fixed)
     }

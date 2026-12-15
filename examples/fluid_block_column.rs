@@ -52,7 +52,7 @@ fn main() {
     let y0 = com(&fluid);
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..15 {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
     }
     let fall = y0 - com(&fluid);
     let free_fall = 0.5 * 10.0 * 0.25 * 0.25;

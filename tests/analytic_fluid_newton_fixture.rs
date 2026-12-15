@@ -36,7 +36,9 @@ fn sha256(bytes: &[u8]) -> String {
 fn one_frame_from_the_stored_state_keeps_newton_3_within_the_rounding_bound() {
     assert_eq!(sha256(STATE), STATE_SHA256, "the stored state");
     let mut sc = fixture::NEWTON.restore(STATE);
-    sc.fluid.step(Fix128::from_ratio(1, 60));
+    sc.fluid
+        .step(Fix128::from_ratio(1, 60))
+        .expect("no solid of this fluid has walls");
     let bf = sc.fluid.body_forces();
     assert_eq!(bf.len(), 2, "both solids report a force");
     let sum = fixture::largest(bf[0] + bf[1] + sc.fluid.boundary_force());

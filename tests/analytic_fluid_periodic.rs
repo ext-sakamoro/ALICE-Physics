@@ -68,7 +68,9 @@ fn periodic_lattice_density(k: i64) -> (Fix128, usize) {
         ..cfg0
     };
     let mut fluid = Fluid::new(lattice(lo, s, k), cfg);
-    fluid.step(f(1, 60));
+    fluid
+        .step(f(1, 60))
+        .expect("no solid of this fluid has walls");
     let first = fluid.densities[0];
     let differing = fluid.densities.iter().filter(|d| **d != first).count();
     (first, differing)
@@ -133,7 +135,9 @@ fn the_same_lattice_without_periodic_axes_has_thinner_faces() {
     };
     let s = cfg.rest_spacing;
     let mut fluid = Fluid::new(lattice(f(-2, 5), s, 8), cfg);
-    fluid.step(f(1, 60));
+    fluid
+        .step(f(1, 60))
+        .expect("no solid of this fluid has walls");
     let lo_d = fluid
         .densities
         .iter()
@@ -211,8 +215,11 @@ fn two_particles_across_the_seam_push_each_other_apart_equally() {
             "open run near a seam plane: {p:?}"
         );
     }
-    fluid.step(f(1, 60));
-    open.step(f(1, 60));
+    fluid
+        .step(f(1, 60))
+        .expect("no solid of this fluid has walls");
+    open.step(f(1, 60))
+        .expect("no solid of this fluid has walls");
 
     let mut px = Fix128::ZERO;
     for v in &fluid.velocities {
@@ -322,9 +329,13 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
         *v = u;
     }
     for _ in 0..30 {
-        away.step(f(1, 60));
-        across.step(f(1, 60));
-        free.step(f(1, 60));
+        away.step(f(1, 60))
+            .expect("no solid of this fluid has walls");
+        across
+            .step(f(1, 60))
+            .expect("no solid of this fluid has walls");
+        free.step(f(1, 60))
+            .expect("no solid of this fluid has walls");
     }
     // `away` is periodic too; it may cross the seam late, so unwrap its displacement into
     // (-l/2, l/2] before averaging
@@ -396,7 +407,9 @@ fn a_uniform_stream_through_the_seam_stays_uniform_and_inside_the_period() {
         *v = Vec3Fix::new(u, Fix128::ZERO, Fix128::ZERO);
     }
     for _ in 0..60 {
-        fluid.step(f(1, 60));
+        fluid
+            .step(f(1, 60))
+            .expect("no solid of this fluid has walls");
     }
     let v0 = fluid.velocities[0];
     let d0 = fluid.densities[0];

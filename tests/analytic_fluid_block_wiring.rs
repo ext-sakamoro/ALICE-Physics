@@ -159,7 +159,8 @@ fn interior_density_matches_the_normalised_poly6_sum() {
         cfg,
     );
     assert_eq!(f.particle_count(), n * n * n);
-    f.step(Fix128::from_ratio(1, 60));
+    f.step(Fix128::from_ratio(1, 60))
+        .expect("no solid of this fluid has walls");
     let centre = (n / 2) * n * n + (n / 2) * n + n / 2;
     let mut want = 0.0;
     let c = (n / 2) as f64;
@@ -204,7 +205,8 @@ fn centre_density(s: f64, h: f64, mass: f64, n: usize) -> f64 {
         Fix128::from_f64(s),
         cfg,
     );
-    f.step(Fix128::from_ratio(1, 60));
+    f.step(Fix128::from_ratio(1, 60))
+        .expect("no solid of this fluid has walls");
     f.densities[(n / 2) * n * n + (n / 2) * n + n / 2].to_f64()
 }
 

@@ -119,14 +119,14 @@ fn lattice() -> Vec<Vec3Fix> {
 
 fn ms_per_frame(fluid: &mut Fluid) -> f64 {
     let dt = Fix128::from_ratio(1, 60);
-    fluid.step(dt);
+    fluid.step(dt).expect("no solid of this fluid has walls");
     #[allow(
         clippy::disallowed_methods,
         reason = "timing harness: wall time printed, never asserted"
     )]
     let t0 = Instant::now();
     for _ in 0..TIMED {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
     }
     #[allow(
         clippy::disallowed_methods,

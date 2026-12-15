@@ -500,6 +500,14 @@ pub enum ParticipantFault {
     /// after it changed its own state. The panic still reaches the caller of
     /// the step; the world records the fault on the way out.
     Panicked,
+    /// A field the participant reads has walls that its reads would cross
+    /// (for the water of [`crate::fluid_participant`], a solid's field with
+    /// no positive clearance). Refused at the start of the substep the
+    /// participant is unchanged; refused at a read, the participant finished
+    /// its substep without that field's contact (as the world's
+    /// [`WorldFault::WalledReach`]) and is not unchanged. Snapshot tag 4, read
+    /// from snapshot format 12.
+    Walled,
 }
 
 impl ParticipantFault {
@@ -510,6 +518,7 @@ impl ParticipantFault {
             Self::OutOfRange => 1,
             Self::InvalidState => 2,
             Self::Panicked => 3,
+            Self::Walled => 4,
         }
     }
 
@@ -520,6 +529,7 @@ impl ParticipantFault {
             1 => Some(Self::OutOfRange),
             2 => Some(Self::InvalidState),
             3 => Some(Self::Panicked),
+            4 => Some(Self::Walled),
             _ => None,
         }
     }
@@ -708,6 +718,7 @@ impl core::fmt::Display for ParticipantFault {
             Self::OutOfRange => "a value left its range",
             Self::InvalidState => "its state is inconsistent",
             Self::Panicked => "it panicked",
+            Self::Walled => "a field it reads has walls its reads would cross",
         })
     }
 }

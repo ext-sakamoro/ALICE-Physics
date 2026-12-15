@@ -157,7 +157,9 @@ fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
 
     let mut direct = Fluid::new(pts.clone(), cfg)
         .with_sdf_body(tank(), tank_box.0, tank_box.1)
-        .with_sdf_body(cube(), cube_box.0, cube_box.1);
+        .expect("the tank has no walls")
+        .with_sdf_body(cube(), cube_box.0, cube_box.1)
+        .expect("the cube has no walls");
 
     let dt = Fix128::from_ratio(1, 60);
     let mut world = world(1, cfg.gravity);
@@ -186,8 +188,8 @@ fn a_static_coupled_solid_steps_as_with_sdf_body_bit_for_bit() {
     assert_eq!(world.participant_kinds(), vec![FLUID_PARTICIPANT_KIND]);
 
     for frame in 0..40 {
-        direct.step(dt);
-        world.step(dt);
+        direct.step(dt).expect("no solid of this fluid has walls");
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         let got = read(&world, n);
         for i in 0..n {
@@ -223,7 +225,7 @@ fn damped(world_substeps: usize) -> Vec<Vec3Fix> {
             FluidParticipant::new(fluid, dt).expect("resident"),
         ))
         .expect("registered");
-    world.step(dt);
+    assert_eq!(world.step(dt), Ok(()));
     assert_eq!(world.fault(), None);
     read(&world, 4).velocities
 }
@@ -390,7 +392,7 @@ fn drop_ledger(cfg: FluidConfig, frames: usize) -> f64 {
     for frame in 0..frames {
         let vb0 = world.bodies[body].velocity;
         let (pf0, pb0) = momenta(&world, n, m, body, mass);
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         let (pf1, pb1) = momenta(&world, n, m, body, mass);
         let r = read(&world, n);
@@ -504,7 +506,7 @@ fn a_coupled_body_keeps_its_coupling_when_another_body_is_removed() {
     assert_eq!(world.body_stable_id(0), Some(id), "the cube is body 0 now");
     let dt = Fix128::from_ratio(1, 60);
     for frame in 0..60 {
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
     }
     let (y, vy) = (
@@ -524,7 +526,7 @@ fn a_coupled_body_keeps_its_coupling_when_another_body_is_removed() {
 fn removing_the_coupled_body_faults_the_resident() {
     let (mut world, _, cube, _) = floating_scene();
     world.remove_body(cube).expect("removed");
-    world.step(Fix128::from_ratio(1, 60));
+    assert!(world.step(Fix128::from_ratio(1, 60)).is_err());
     match world.fault() {
         Some(WorldFault::Participant { index, kind, fault }) => {
             assert_eq!((index, kind), (0, FLUID_PARTICIPANT_KIND));
@@ -619,7 +621,7 @@ fn drop_trace(s: f64, rho_b: f64, side: f64, frames: usize) -> Vec<(f64, f64)> {
     let m = rho_b * side * side * side;
     let mut trace = Vec::with_capacity(frames);
     for frame in 0..frames {
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         let b = &world.bodies[body];
         let (vx, vy, vz) = (
@@ -685,7 +687,8 @@ fn diagnostic_static_buoyancy_ratio() {
             solid,
             v(cx - reach, cy - reach, cz - reach),
             v(cx + reach, cy + reach, cz + reach),
-        );
+        )
+        .expect("the solid has no walls");
     let dt = Fix128::from_ratio(1, 60);
     let (mut fy, mut mean_err, mut max_err) = (0.0, 0.0, 0.0_f64);
     // the vertical force split by where the particle sits: below the bottom face, beside the
@@ -694,7 +697,7 @@ fn diagnostic_static_buoyancy_ratio() {
     let (mut below, mut side, mut rim) = (0.0, 0.0, 0.0);
     let band = 2.0 * s;
     for frame in 0..180 {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         if frame >= 120 {
             fy += fluid.body_forces()[0].y.to_f64() / 60.0;
             for (i, f) in fluid.body_particle_forces().iter().enumerate().take(n) {
@@ -988,7 +991,7 @@ fn a_turned_static_solid_keeps_the_water_out() {
     let mut deepest = 0.0_f64;
     let mut near = 0usize;
     for frame in 0..60 {
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         let r = read(&world, n);
         let (count, d) = inside(&r.positions, c, turn, h, 1e-5);
@@ -1045,8 +1048,7 @@ fn probe_added_mass_sweep() {
             let (mut early, mut late) = (0.0_f64, 0.0_f64);
             let mut left = None;
             for frame in 0..600 {
-                world.step(dt);
-                if world.fault().is_some() {
+                if world.step(dt).is_err() || world.fault().is_some() {
                     eprintln!("PROBE fault at frame {frame}: {:?}", world.fault());
                     break;
                 }
@@ -1204,7 +1206,7 @@ fn angular_momentum_about_the_origin_is_kept_with_a_turned_off_centre_body() {
         let (w0, b0) = angular(&world, n, m, body, mass, inertia);
         let omega0 = world.bodies[body].angular_velocity;
         let vb0 = world.bodies[body].velocity;
-        world.step(dt);
+        assert_eq!(world.step(dt), Ok(()), "frame {frame}");
         assert_eq!(world.fault(), None, "frame {frame}");
         let (w1, b1) = angular(&world, n, m, body, mass, inertia);
         let ledger = read(&world, n).ledger;
@@ -1391,7 +1393,7 @@ fn diagnostic_water_side_angular_identity() {
         assert!(fluid.set_body_frame(0, frame));
         let centre = frame.position;
         let l0 = water(&fluid);
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         let l1 = water(&fluid);
         let j = fluid.body_impulses()[0];
         let l = fluid.body_angular_impulses()[0];
@@ -1462,9 +1464,9 @@ fn diagnostic_settle_trace() {
         .add_participant(Box::new(resident))
         .expect("registered");
     for frame in 0..240 {
-        world.step(dt);
+        let stepped = world.step(dt);
         let b = &world.bodies[body];
-        if frame % 10 == 0 || world.fault().is_some() {
+        if frame % 10 == 0 || stepped.is_err() || world.fault().is_some() {
             eprintln!(
                 "TRACE frame {frame}: y {:.4} vy {:+.4} |w| {:.4} fault {:?}",
                 b.position.y.to_f64(),

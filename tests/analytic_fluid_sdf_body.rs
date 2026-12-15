@@ -45,7 +45,7 @@ fn settle(sc: &mut Scene, default_frames: usize) -> (f64, f64) {
     let mut cube_y = 0.0;
     let mut newton = 0.0_f64;
     for f in 0..total {
-        sc.fluid.step(dt);
+        sc.fluid.step(dt).expect("no solid of this fluid has walls");
         let bf = sc.fluid.body_forces();
         assert_eq!(bf.len(), 2, "both solids report a force");
         // Newton 3 on every frame: the solids' forces sum to minus their push on the fluid
@@ -117,7 +117,7 @@ fn settle_with_faces(sc: &mut Scene, bottom: f64, total: usize) -> (f64, f64, Fa
         bottom_bins: [0.0; 4],
     };
     for f in 0..total {
-        sc.fluid.step(dt);
+        sc.fluid.step(dt).expect("no solid of this fluid has walls");
         let bf = sc.fluid.body_forces();
         let sum = bf[0] + bf[1] + sc.fluid.boundary_force();
         // Newton 3: the solids' forces sum to minus their push on the fluid, to rounding

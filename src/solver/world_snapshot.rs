@@ -3667,7 +3667,7 @@ fn w_fault(w: &mut W, fault: Option<WorldFault>) {
 
 /// The fault of a blob of format `version`; the panic faults (code 5 and the
 /// participant fault tag 3) exist from version 5 on, the walled reach (code
-/// 6) from version 12.
+/// 6) and the walled participant fault (tag 4) from version 12.
 fn r_fault(r: &mut R<'_>, version: u16) -> Res<Option<WorldFault>> {
     const SECTION: &str = "fault";
     let invalid = WorldSnapshotError::InvalidValue { section: SECTION };
@@ -3679,6 +3679,9 @@ fn r_fault(r: &mut R<'_>, version: u16) -> Res<Option<WorldFault>> {
             let fault =
                 crate::world_participant::ParticipantFault::from_tag(r.u8()?).ok_or(invalid)?;
             if version < 5 && fault == crate::world_participant::ParticipantFault::Panicked {
+                return Err(invalid);
+            }
+            if version < 12 && fault == crate::world_participant::ParticipantFault::Walled {
                 return Err(invalid);
             }
             Some(WorldFault::Participant { index, kind, fault })

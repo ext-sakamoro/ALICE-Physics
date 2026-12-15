@@ -882,8 +882,8 @@ fn determinism_fluid_pbf() {
     let mut block = Fluid::new_block(Vec3Fix::ZERO, Vec3Fix::new(w(4), w(4), w(4)), wide, free);
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..60 {
-        column.step(dt);
-        block.step(dt);
+        column.step(dt).expect("no solid of this fluid has walls");
+        block.step(dt).expect("no solid of this fluid has walls");
     }
     let mut bytes = Vec::new();
     for fluid in [&column, &block] {
@@ -954,7 +954,7 @@ fn determinism_fluid_pbf() {
     )
     .expect("the field has no walls");
     for _ in 0..30 {
-        on_floor.step(dt);
+        on_floor.step(dt).expect("no solid of this fluid has walls");
     }
     for (p, v) in on_floor.positions.iter().zip(&on_floor.velocities) {
         write_vec3(&mut bytes, *p);

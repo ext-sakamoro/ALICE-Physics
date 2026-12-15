@@ -53,7 +53,7 @@ fn chatter(config: FluidConfig) -> (f64, f64) {
     let dt = Fix128::from_ratio(1, 60);
     let (mut early, mut late) = (0.0f64, 0.0f64);
     for frame in 1..=900 {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         let in_early = (240..=300).contains(&frame);
         let in_late = (840..=900).contains(&frame);
         if in_early || in_late {

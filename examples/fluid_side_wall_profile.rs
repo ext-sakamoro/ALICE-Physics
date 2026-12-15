@@ -44,7 +44,9 @@ fn main() {
     );
     let mut fluid = fluid.with_boundary(boundary);
     for _ in 0..900 {
-        fluid.step(Fix128::from_ratio(1, 60));
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
     }
     let sf = s.to_f64();
     let rho0 = config.rest_density.to_f64();

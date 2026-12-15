@@ -48,7 +48,7 @@ fn run(gravity: bool, frames: usize) -> (f64, f64, f64, f64) {
     let rest_top = 8.0 * fluid.config.rest_spacing.to_f64();
     let mut tail = 0.0f64;
     for frame in 0..frames {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         if frame + 60 >= frames {
             let v = fluid
                 .velocities

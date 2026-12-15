@@ -27,7 +27,7 @@
 
 use alice_physics_core::cloth::Cloth;
 use alice_physics_core::deformable::DeformableBody;
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{Fluid, FluidConfig, FluidSdfStepRefusal};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{
     SdfCollider, SdfField, WalledBodyRefusal, WalledFieldRefusal,
@@ -565,10 +565,10 @@ fn fluid_step_with_sdf_refuses_a_field_without_clearance() {
     let start = f.positions.clone();
     assert_eq!(
         f.step_with_sdf(dt(), &[floor_without_clearance()]),
-        Err(WalledQueryRefusal {
+        Err(FluidSdfStepRefusal::Collider(WalledQueryRefusal {
             collider: 0,
             refusal: WalledFieldRefusal::NoClearance { clearance: 0.0 },
-        })
+        }))
     );
     assert_eq!(f.positions, start, "nothing was written");
 }

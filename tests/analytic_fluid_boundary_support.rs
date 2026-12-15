@@ -58,7 +58,9 @@ fn lattice_densities(layers: usize, h_over_s: i64) -> (Fluid, Vec<f64>) {
     let mut fluid = fluid.with_boundary(boundary);
     // the probes are found on the lattice: a short support moves the particles in the step
     let lattice = fluid.positions.clone();
-    fluid.step(Fix128::from_ratio(1, 1_000_000));
+    fluid
+        .step(Fix128::from_ratio(1, 1_000_000))
+        .expect("no solid of this fluid has walls");
     fluid.positions = lattice;
     let rho0 = config.rest_density.to_f64();
     let ratio = fluid.densities.iter().map(|d| d.to_f64() / rho0).collect();

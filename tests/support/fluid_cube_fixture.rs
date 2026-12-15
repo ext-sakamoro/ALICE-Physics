@@ -216,7 +216,7 @@ data\n",
         let mut sc = scene(BOTTOM, TOP);
         let dt = Fix128::from_ratio(1, 60);
         for _ in 0..self.frame {
-            sc.fluid.step(dt);
+            sc.fluid.step(dt).expect("no solid of this fluid has walls");
         }
         sc
     }

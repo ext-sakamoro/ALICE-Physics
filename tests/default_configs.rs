@@ -446,7 +446,9 @@ fn fluid_config_default_block_falls_as_a_whole_without_explosion() {
     let frames = 30;
     let mut prev_y = com0.1;
     for frame in 0..frames {
-        fluid.step(dt60());
+        fluid
+            .step(dt60())
+            .expect("no solid of this fluid has walls");
         assert_eq!(fluid.particle_count(), n, "particle count changed");
         let c = com(&fluid);
         assert!(

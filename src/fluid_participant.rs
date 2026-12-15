@@ -107,7 +107,7 @@ pub const FLUID_OBS_PAIR_ANGULAR: u32 = 16;
 const STATE_VERSION: u32 = 2;
 
 /// Why a [`FluidParticipant`] was not built or a body not coupled
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FluidParticipantError {
     /// The per-frame retention is not in `(0, 1]` or the frame width is not positive
     Damping,
@@ -118,6 +118,9 @@ pub enum FluidParticipantError {
     ColliderPose,
     /// The body is already coupled
     AlreadyCoupled,
+    /// The collider's field has walls
+    /// ([`crate::fluid::MovingBodyRefusal::Walled`])
+    Walled(crate::sdf_collider::WalledFieldRefusal),
 }
 
 /// Momentum terms of the last substep (N s). `fluid` is the water's momentum change;
@@ -240,7 +243,9 @@ impl FluidParticipant {
     /// # Errors
     ///
     /// [`FluidParticipantError::AlreadyCoupled`] for a body coupled before;
-    /// [`FluidParticipantError::ColliderPose`] for a collider with a pose of its own.
+    /// [`FluidParticipantError::ColliderPose`] for a collider with a pose of its own;
+    /// [`FluidParticipantError::Walled`] for a field with walls. Nothing changes on a
+    /// refusal.
     pub fn couple(
         &mut self,
         body: u64,
@@ -253,7 +258,12 @@ impl FluidParticipant {
         }
         self.fluid
             .add_body_in_frame(sdf, lo, hi)
-            .map_err(|_| FluidParticipantError::ColliderPose)?;
+            .map_err(|e| match e {
+                crate::fluid::MovingBodyRefusal::ColliderPose => {
+                    FluidParticipantError::ColliderPose
+                }
+                crate::fluid::MovingBodyRefusal::Walled(r) => FluidParticipantError::Walled(r),
+            })?;
         self.coupled.push(body);
         self.digest = self.config_digest();
         Ok(())
@@ -339,6 +349,11 @@ impl Participant for FluidParticipant {
                     .ok_or(ParticipantFault::InvalidState)?,
             );
         }
+        // a solid whose field has walls the contact reads would cross: refused before
+        // the body frames (the first write) are set
+        self.fluid
+            .check_solids_refusal()
+            .map_err(|_| ParticipantFault::Walled)?;
         for (k, &i) in index.iter().enumerate() {
             let b = &ctx.bodies()[i];
             self.fluid.set_body_frame(
@@ -353,7 +368,10 @@ impl Participant for FluidParticipant {
         }
         let m = self.fluid.config.particle_mass;
         let before = sum_velocities(&self.fluid);
-        self.fluid.step(h);
+        // a solid refused at a read: the water finished its step without that solid's
+        // contact (see `Fluid::step`); the substep is staged as any other and then
+        // reported, so the world records the fault after a whole substep
+        let refused_at_read = self.fluid.step(h).is_err();
         let stepped = sum_velocities(&self.fluid);
         if !self.rate.is_zero() {
             let factor = if h == self.frame {
@@ -396,6 +414,9 @@ impl Participant for FluidParticipant {
             stages,
         };
         self.steps += 1;
+        if refused_at_read {
+            return Err(ParticipantFault::Walled);
+        }
         Ok(())
     }
 
@@ -546,6 +567,7 @@ mod tests {
             },
         );
         SdfCollider::new_static(Box::new(sphere), position, rotation)
+            .expect("a sphere without walls")
     }
 
     fn water(damping: Fix128) -> Fluid {
@@ -597,7 +619,9 @@ mod tests {
     #[test]
     fn water_with_a_static_solid_is_refused() {
         let (lo, hi) = reach();
-        let fluid = water(Fix128::ONE).with_sdf_body(ball(Vec3Fix::ZERO), lo, hi);
+        let fluid = water(Fix128::ONE)
+            .with_sdf_body(ball(Vec3Fix::ZERO), lo, hi)
+            .expect("a sphere without walls");
         assert_eq!(
             FluidParticipant::new(fluid, frame()).err(),
             Some(FluidParticipantError::StaticSolid)

@@ -72,7 +72,7 @@ fn run(config: FluidConfig, frames: usize) -> Run {
     let dt = Fix128::from_ratio(1, 60);
     let mut max_speed = Vec::with_capacity(frames);
     for _ in 0..frames {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
         max_speed.push(
             fluid
                 .velocities
@@ -167,7 +167,9 @@ fn floor_reaction_is_zero_without_boundary_particles() {
         fluid.boundary_forces().is_empty(),
         "no readings before a step"
     );
-    fluid.step(Fix128::from_ratio(1, 60));
+    fluid
+        .step(Fix128::from_ratio(1, 60))
+        .expect("no solid of this fluid has walls");
     assert_eq!(fluid.boundary_force(), Vec3Fix::ZERO);
     assert!(
         fluid.boundary_forces().is_empty(),
@@ -311,7 +313,9 @@ fn stretched_block(viscosity: Fix128) -> (Vec<StretchedSample>, f64, f64) {
     let a_coh = a.iter().map(|x| x * x).sum::<f64>().sqrt();
     let mut samples = Vec::new();
     for frame in 1..=900 {
-        fluid.step(Fix128::from_ratio(1, 60));
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
         if frame % 30 != 0 {
             continue;
         }
@@ -478,7 +482,7 @@ fn settled(config: FluidConfig, frames: usize) -> Fluid {
     let mut fluid = column(config);
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..frames {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
     }
     fluid
 }
@@ -622,7 +626,7 @@ fn submerged_cube_feels_the_archimedes_force() {
     let mut fluid = Fluid::new(fluid_points, config).with_boundary(boundary);
     let dt = Fix128::from_ratio(1, 60);
     for _ in 0..300 {
-        fluid.step(dt);
+        fluid.step(dt).expect("no solid of this fluid has walls");
     }
     let g = fluid.config.gravity.y.to_f64().abs();
     let sf = s.to_f64();

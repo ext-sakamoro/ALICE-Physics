@@ -54,7 +54,9 @@ fn main() {
         fluid.particle_count()
     );
     for frame in 1..=60 {
-        fluid.step(Fix128::from_ratio(1, 60));
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
         if frame % 15 == 0 {
             let rho = fluid.densities[0] / config.rest_density;
             let x0 = fluid.positions[0].x;
