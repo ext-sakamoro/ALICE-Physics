@@ -96,7 +96,10 @@
 //! depends on where the particles start, and that is a known defect: in undamped water the
 //! unshifted lattice gives 0.932 of Archimedes over frames 901-1800 (range of the 60-frame
 //! means 0.920-0.951), the lattice shifted by a tenth of a spacing in +x, in +y and along the
-//! diagonal 0.986, 0.996 and 1.006 (measured 2026-12-15, cube 2 h up). The spread does not
+//! diagonal 0.989, 0.996 and 1.004 (means of the 60-frame blocks, measured 2026-12-15, cube
+//! 2 h up). Over the first 60 frames after frame 840 (841-900, the window the per-push test
+//! reads) the four read 0.929, 0.947, 1.008 and 0.993: the x shift is then outside 5 % too,
+//! and only the mean of the four (0.969) is within it. The spread does not
 //! shrink with the frames: the unshifted placement stays about 7 % low for 900 frames after
 //! the water has settled. With 0.99 of a velocity kept per frame the same placements read
 //! 0.990 (unshifted), 0.934, 0.930 and 1.032 (measured 2026-11-19, other shifts). Whether the
