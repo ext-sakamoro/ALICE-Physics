@@ -172,6 +172,10 @@ required-features = ["mpm2d"]
 name = "analytic_mpm2d_plastic"
 required-features = ["mpm2d"]
 
+[[test]]
+name = "analytic_mpm2d_wall_corner"
+required-features = ["mpm2d"]
+
 [[example]]
 name = "mpm2d_step_cost"
 required-features = ["mpm2d"]
