@@ -965,6 +965,41 @@ fn the_step_reports_the_fastest_particle_not_a_node() {
     assert_eq!(compared, 6);
 }
 
+/// A snapshot holding a particle with `det F <= 0` is refused (`Inverted`): a step's refusal of
+/// an inverting increment `I + Δt C` reads the new F's determinant, which has the increment's
+/// sign only while every stored F has `det F > 0`. One particle's F set to diag(1, −1) in the
+/// bytes (its F₁₁ is number 12 + 13 of the snapshot, each number 16 bytes after the 6-byte
+/// header: the high i64 then the low u64, little-endian); the same bytes with F₁₁ = 1 restore.
+#[test]
+fn a_snapshot_with_an_inverted_particle_is_refused() {
+    let mut w = world([0.0, 0.0], None);
+    w.add_particle(
+        [fx(0.3), fx(0.3)],
+        [fx(0.0), fx(0.0)],
+        fx(CELL * CELL / 4.0),
+    );
+    let mut snap = w.snapshot();
+    let at = 6 + 16 * (12 + 13);
+    assert_eq!(
+        &snap[at..at + 8],
+        &1i64.to_le_bytes(),
+        "the bytes read are not F₁₁ = 1"
+    );
+    assert_eq!(
+        &snap[at + 8..at + 16],
+        &0u64.to_le_bytes(),
+        "the bytes read are not F₁₁ = 1"
+    );
+    Mpm2d::restore(&snap).expect("the untouched snapshot restores");
+    snap[at..at + 8].copy_from_slice(&(-1i64).to_le_bytes());
+    let got = Mpm2d::restore(&snap);
+    assert!(
+        matches!(got, Err(Mpm2dError::Inverted { particle: 0 })),
+        "{:?}",
+        got.map(|_| ())
+    );
+}
+
 fn w_reach() -> f64 {
     world([0.0, 0.0], None).cfl_reach().to_f64()
 }
