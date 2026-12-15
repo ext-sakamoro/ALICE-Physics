@@ -707,40 +707,46 @@ fn a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near() {
     assert!(reached, "the body never came near the wall");
 }
 
-/// A grid node faster than the walls' shell per step (`1.5 Δx / Δt`) is refused before any
-/// particle is written, with walls and without: a particle thrown at twice that speed
+/// A particle faster than the walls' shell per step (`1.5 Δx / Δt`) is refused before any
+/// particle is written, with walls and without: three lone particles, the middle one (not the
+/// first or the last) thrown at twice that speed; the error names it and the world is bit for
+/// bit as before (its snapshot too). Just under the bound the same world steps.
 #[test]
-fn a_node_faster_than_the_shell_per_step_is_refused_and_changes_nothing() {
+fn a_particle_faster_than_the_shell_per_step_is_refused_and_changes_nothing() {
     let reach = 1.5 * CELL / dt();
     for walled in [false, true] {
-        let mut w = world([0.0, 0.0], None);
-        if walled {
-            w.set_walls(half_plane([0.0, 0.1], [0.0, 1.0]), fx(MU))
-                .expect("valid walls");
-        }
-        w.add_particle(
-            [fx(0.3), fx(0.3)],
-            [fx(2.0 * reach), fx(0.0)],
-            fx(CELL * CELL / 4.0),
-        );
+        let build = |fast: f64| {
+            let mut w = world([0.0, 0.0], None);
+            if walled {
+                w.set_walls(half_plane([0.0, 0.1], [0.0, 1.0]), fx(MU))
+                    .expect("valid walls");
+            }
+            for (k, x) in [0.2, 0.3, 0.4].into_iter().enumerate() {
+                let v = if k == 1 { fast } else { 0.1 * reach };
+                w.add_particle([fx(x), fx(0.3)], [fx(v), fx(0.0)], fx(CELL * CELL / 4.0));
+            }
+            w
+        };
+        let mut w = build(2.0 * reach);
         let before = w.clone();
+        let snap = w.snapshot();
         let got = w.step();
         assert!(
-            matches!(got, Err(Mpm2dError::CflExceeded { .. })),
+            matches!(got, Err(Mpm2dError::CflExceeded { particle: 1 })),
             "walled {walled}: {got:?}"
         );
         assert_eq!(
             w, before,
             "walled {walled}: the refused step changed the world"
         );
-        // just under the bound it steps
-        let mut ok = world([0.0, 0.0], None);
-        ok.add_particle(
-            [fx(0.3), fx(0.3)],
-            [fx(0.9 * reach), fx(0.0)],
-            fx(CELL * CELL / 4.0),
+        assert_eq!(
+            w.snapshot(),
+            snap,
+            "walled {walled}: the refused step changed the snapshot"
         );
-        ok.step().expect("a node under the bound steps");
+        build(0.9 * reach)
+            .step()
+            .expect("a particle under the bound steps");
     }
 }
 
@@ -855,7 +861,7 @@ fn a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratc
     );
 }
 
-/// The step's largest node speed, read with [`Mpm2d::step_with_loads_fastest`], is the node
+/// The step's largest particle speed, read with [`Mpm2d::step_with_loads_fastest`], is the
 /// speed the CFL refusal compares: two lone particles (no gravity, no stress: one particle's
 /// F stays I), a slow one near the grid's origin (its nodes are visited first) and a fast one
 /// far from it. Each node holds one particle's mass and momentum with `C = 0` (the first step),
@@ -865,7 +871,7 @@ fn a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratc
 /// `step_with_loads` bit for bit. At 0.99
 /// of [`Mpm2d::cfl_reach`] the step runs and reports 0.99 of it.
 #[test]
-fn the_step_reports_its_fastest_node_and_the_reach() {
+fn the_step_reports_its_fastest_particle_and_the_reach() {
     let reach = 1.5 * CELL / dt();
     assert!(
         (w_reach() - reach).abs() <= 1e-12 * reach,
@@ -915,6 +921,48 @@ fn the_step_reports_its_fastest_node_and_the_reach() {
         "{near} vs {}",
         0.99 * reach
     );
+}
+
+/// The reported speed is the particles' largest, not a node's: a block squeezed along x (its
+/// velocity `−k (x − x₀)`) builds stress, and the nodes at the edge of its support carry the
+/// stress force over little mass, so some node moves faster than every particle. Over 6 steps
+/// the step reports, bit for bit, the largest particle speed of the particles it wrote (a
+/// report of the largest node speed fails it: the mutant that returns the node maximum is red
+/// here, measured).
+#[test]
+fn the_step_reports_the_fastest_particle_not_a_node() {
+    let mut w = world([0.0, 0.0], None);
+    block(&mut w, [0.2, 0.2], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]);
+    let x0 = 0.2 + W / 2.0;
+    let squeezed: Vec<_> = w
+        .particles()
+        .iter()
+        .map(|p| {
+            let mut q = *p;
+            q.v = [fx(-40.0 * (p.x[0].to_f64() - x0)), Fix128::ZERO];
+            q
+        })
+        .collect();
+    let mut w2 = world([0.0, 0.0], None);
+    for p in &squeezed {
+        w2.add_particle(p.x, p.v, p.area0);
+    }
+    let mut compared = 0;
+    for step in 0..6 {
+        let got = w2.step_with_loads_fastest(&[]).expect("under the reach");
+        let most = w2
+            .particles()
+            .iter()
+            .map(|p| (p.v[0] * p.v[0] + p.v[1] * p.v[1]).sqrt())
+            .max()
+            .expect("particles");
+        assert_eq!(
+            got, most,
+            "step {step}: reported {got:?}, the particles' largest {most:?}"
+        );
+        compared += 1;
+    }
+    assert_eq!(compared, 6);
 }
 
 fn w_reach() -> f64 {
