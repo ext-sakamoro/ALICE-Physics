@@ -316,7 +316,8 @@ pub enum Mpm2dError {
         /// The particle index
         particle: usize,
     },
-    /// A particle's deformation gradient has `det F <= 0`
+    /// A particle's deformation gradient has `det F <= 0` (a step would invert it, or a snapshot
+    /// holds one)
     Inverted {
         /// The particle index
         particle: usize,
@@ -1359,7 +1360,18 @@ impl Mpm2d {
                 });
             }
         }
-        Self::restore_body(data).ok_or(Mpm2dError::Invalid("snapshot"))
+        let world = Self::restore_body(data).ok_or(Mpm2dError::Invalid("snapshot"))?;
+        // every path that sets F keeps det F > 0 (add_particle sets I, a step refuses an inverted
+        // F), and the step's refusal of an inverting increment rests on it: a snapshot holding
+        // det F <= 0 is refused here
+        if let Some(k) = world
+            .particles
+            .iter()
+            .position(|p| det(p.f) <= Fix128::ZERO)
+        {
+            return Err(Mpm2dError::Inverted { particle: k });
+        }
+        Ok(world)
     }
 
     fn restore_body(data: &[u8]) -> Option<Self> {
