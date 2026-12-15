@@ -184,7 +184,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     // solids as density maps with the force on each solid (the normal split at a foot)
     (
         "fluid pbf",
-        hex32("fc4a30b4f455577663d6df9c4be51bdc9f71088e0c4fb0ade574facec210d08c"),
+        hex32("79b95b04ef0310aba333b42305fd16932cdf805283b2ed14e3c6f219367ce61c"),
     ),
     // the cloth's damping as a rate (a 120 Hz step keeps the square root of the 60 Hz retention)
     (
@@ -1333,4 +1333,6 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///   vehicle's aerodynamics reads the frame's entry velocity now (not the velocity after the
 ///   frame's contact and friction impulses), so a world under that identifier holding a
 ///   `DynamicVehicle` with drag or lift does not step to that build's bits here.
+/// * `0cbaea9d…`, the identifier before the particle fluid's damping became a rate per second, is
+///   not listed: a world holding a fluid at the default settings is not damped now.
 pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];

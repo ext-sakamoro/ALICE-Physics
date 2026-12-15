@@ -866,13 +866,14 @@ jobs:
           if-no-files-found: ignore
 
   ignored-fluid-sdf-body:
-    # the two `runtime:` tests of tests/analytic_fluid_sdf_body.rs take about 20 min each on the
-    # runner (900 frames, weekly run 47581953812); in the job above they would take its 143 min to
-    # about 185 of its 180. They run here, built alone (one test target), each in its own process
-    name: Ignored tests (fluid SDF body, 2 x ~20 min)
+    # the four `runtime:` tests of tests/analytic_fluid_sdf_body.rs (840 frames from the unshifted
+    # starting lattice and from three shifted ones) take about 20 min each on the runner (weekly
+    # run 47581953812, one of them); in the job above they would push it past its 180 min. They
+    # run here, built alone (one test target), each in its own process: about 80 min of tests
+    name: Ignored tests (fluid SDF body, 4 x ~20 min)
     if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable

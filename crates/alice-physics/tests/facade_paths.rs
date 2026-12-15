@@ -477,11 +477,13 @@ use alice_physics::flow_viz::FlowArrow as _;
 use alice_physics::flow_viz::FlowVizConfig as _;
 use alice_physics::flow_viz::Streamlines as _;
 use alice_physics::fluid as _;
+use alice_physics::fluid::DampingRate as _;
 use alice_physics::fluid::Fluid as _;
 use alice_physics::fluid::FluidBodyRefusal as _;
 use alice_physics::fluid::FluidConfig as _;
 use alice_physics::fluid::FluidSdfStepRefusal as _;
 use alice_physics::fluid::MovingBodyRefusal as _;
+use alice_physics::fluid::NegativeDampingRate as _;
 use alice_physics::fluid::PeriodicAxis as _;
 use alice_physics::fluid::StepMomentum as _;
 use alice_physics::fluid_boundary_map as _;
@@ -1049,6 +1051,7 @@ use alice_physics::prelude::Cylinder as _;
 use alice_physics::prelude::D6Joint as _;
 use alice_physics::prelude::D6Motion as _;
 use alice_physics::prelude::DDSketch as _;
+use alice_physics::prelude::DampingRate as _;
 use alice_physics::prelude::DebugColor as _;
 use alice_physics::prelude::DebugDrawData as _;
 use alice_physics::prelude::DebugDrawFlags as _;
@@ -1129,6 +1132,7 @@ use alice_physics::prelude::ModifiedSdf as _;
 use alice_physics::prelude::MotorMode as _;
 use alice_physics::prelude::MouseJoint as _;
 use alice_physics::prelude::MoveResult as _;
+use alice_physics::prelude::NegativeDampingRate as _;
 use alice_physics::prelude::NetcodeConfig as _;
 use alice_physics::prelude::OrientedBox as _;
 use alice_physics::prelude::OverlapResult as _;
@@ -1899,6 +1903,7 @@ use alice_physics::Cylinder as _;
 use alice_physics::D6Joint as _;
 use alice_physics::D6Motion as _;
 use alice_physics::DDSketch as _;
+use alice_physics::DampingRate as _;
 use alice_physics::DebugColor as _;
 use alice_physics::DebugDrawData as _;
 use alice_physics::DebugDrawFlags as _;
@@ -1982,6 +1987,7 @@ use alice_physics::ModifiedSdf as _;
 use alice_physics::MotorMode as _;
 use alice_physics::MouseJoint as _;
 use alice_physics::MoveResult as _;
+use alice_physics::NegativeDampingRate as _;
 use alice_physics::NetcodeConfig as _;
 use alice_physics::OrientedBox as _;
 use alice_physics::OutlineDesc as _;
@@ -2096,7 +2102,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2078 paths, checked at compile time
+    // 2084 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

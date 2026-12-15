@@ -271,7 +271,7 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     let cfg0 = config();
     let s = cfg0.rest_spacing;
     let lo = Fix128::ZERO;
-    // 32 s = 3.2 m: half the period (1.6 m) exceeds the 0.858 m travel, so a displacement
+    // 32 s = 3.2 m: half the period (1.6 m) exceeds the 1 m travel, so a displacement
     // unwraps uniquely
     let l = s * Fix128::from_int(32);
     let cfg = FluidConfig {
@@ -284,14 +284,13 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
     //
     // Precondition (derived): the density correction, XSPH (read from a copy of the
     // velocities, symmetric weight) and cohesion act in antisymmetric pairs, so they leave
-    // the mean velocity unchanged; frame damping (0.99) is applied after each frame. Without
+    // the mean velocity unchanged, and the default config has no damping. Without
     // vorticity confinement the mean x displacement over 30 frames of 1/60 s is therefore
-    // u dt sum_{f=0}^{29} 0.99^f = 2 / 60 x (1 - 0.99^30) / 0.01 = 0.867665 m, checked below
-    // on a twin run with eps_v = 0 (Fix128 rounding: far below 1e-9 m).
+    // u t = 2 m/s x 0.5 s = 1 m, checked below on a twin run with eps_v = 0 (Fix128 rounding: far below 1e-9 m).
     // Vorticity confinement is the only term outside those pairs. The velocity starts
     // uniform, so the curl and the confinement are exactly 0 at the first frame; what it
     // adds by frame 30 is measured as the difference between the two runs and must stay
-    // below the 0.367 m margin that the 0.5 m precondition leaves.
+    // below the 0.5 m margin that the 0.5 m precondition leaves.
     let wide = s * f(11, 10);
     let block = |x0: Fix128| {
         let mut out = Vec::new();
@@ -361,13 +360,8 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
         moved_free = moved_free + (p.x - block(x_mid)[i].x);
     }
     let mean_free = moved_free / count;
-    // u dt sum_{f=0}^{29} 0.99^f, summed term by term (no libm)
-    let mut expected_free = 0.0f64;
-    let mut retained = 1.0f64;
-    for _ in 0..30 {
-        expected_free += 2.0 / 60.0 * retained;
-        retained *= 0.99;
-    }
+    // u t, no damping
+    let expected_free = 1.0f64;
     let confinement = (mean - mean_free).to_f64();
     println!(
         "mean x displacement {:.9} m, without vorticity {:.9} m (derived {expected_free:.9}), added by confinement {confinement:.3e} m, particles that differ: {differing}",
@@ -380,7 +374,7 @@ fn a_block_across_the_seam_ends_as_the_same_block_away_from_it() {
         mean_free.to_f64()
     );
     assert!(
-        confinement.abs() < 0.367,
+        confinement.abs() < 0.5,
         "vorticity confinement must stay within the margin the precondition leaves: {confinement}"
     );
     assert!(
