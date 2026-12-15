@@ -295,6 +295,43 @@ def required_features() -> dict[str, list[str]]:
     return out
 
 
+CFG_FEATURE_RE = re.compile(r'cfg\(\s*feature\s*=\s*"([^"]+)"\s*\)')
+
+
+def source_gates(features: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Each test target's features as its source gates them: every `cfg(feature = "...")` in
+    `tests/<target>.rs` (a `#![cfg(...)]` on the file, a `#[cfg(...)]` on a `mod`), added to its
+    `required-features`. A target whose tests compile only under a feature its manifest entry
+    does not name builds empty on the default axis; this puts it on an axis with the feature.
+    Only names the package declares are taken (`cfg(feature = "x")` of an undeclared `x` is
+    never true and would fail the build), and not those the default build already has on."""
+    declared, default = package_features()
+    out = {t: list(f) for t, f in features.items()}
+    for t in out:
+        path = REPO / "tests" / f"{t}.rs"
+        if not path.is_file():
+            continue
+        found = set(CFG_FEATURE_RE.findall(path.read_text(encoding="utf-8")))
+        extra = (found & declared) - default
+        if extra:
+            out[t] = sorted(set(out[t]) | extra)
+    return out
+
+
+def package_features() -> tuple[set[str], set[str]]:
+    """The feature names `Cargo.toml` declares under `[features]`, and those `default` turns on
+    (its direct list; a default that enables another feature through it names that one too)."""
+    text = (REPO / "Cargo.toml").read_text(encoding="utf-8")
+    m = re.search(r"(?ms)^\[features\]\s*$(.*?)(?=^\[)", text)
+    if not m:
+        raise SystemExit("Cargo.toml has no [features] table; refusing to guess")
+    table = m.group(1)
+    declared = set(re.findall(r'(?m)^([A-Za-z0-9_-]+)\s*=', table))
+    d = re.search(r'(?m)^default\s*=\s*\[([^\]]*)\]', table)
+    default = set(re.findall(r'"([^"]+)"', d.group(1))) if d else set()
+    return declared, default
+
+
 def feature_axes(binaries: list[str], features: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
     """One axis per distinct `required-features` set among `binaries` that have one: the
     targets built with exactly those features."""
@@ -510,7 +547,7 @@ def main() -> int:
             print(f"note: {n}")
         return 0
 
-    features = required_features()
+    features = source_gates(required_features())
     gated = feature_axes([e["binary"] for e in entries], features)
     axes = [("default features", []), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()]), *gated]
     if args.binary:
@@ -534,7 +571,8 @@ def main() -> int:
     for axis_label, extra in axes:
         print(f"\n===== axis: {axis_label}", flush=True)
         binaries = [(label, exe) for label, exe in build_binaries(extra)
-                    if label not in args.skip_binary and (not args.binary or label in args.binary)]
+                    if label not in args.skip_binary and (not args.binary or label in args.binary)
+                    and not (axis_label == "default features" and features.get(label))]
         if not binaries:
             broken.append(f"axis `{axis_label}`: the build produced no test binary")
         built.update(label for label, _ in binaries)
@@ -573,9 +611,11 @@ def main() -> int:
             (manual if verdict is None else errors).append(row)
         elif verdict is None:
             missing.append(row)
-            if e["category"] == CAT_RUNTIME:
-                # its reason claims it passes; a claim that was not run is not checked
-                broken.append(f"`runtime:` test did not run: `{e['name']}` ({e['file']}:{e['line']})")
+            # every table entry that is not `manual:` must have run under some axis: a lane
+            # that compiles a test out (a cfg, a feature, a rename) compares nothing for it
+            broken.append(
+                f"{e['category']} test did not run under any axis: `{e['name']}` ({e['file']}:{e['line']})"
+            )
         elif e["category"] == CAT_RUNTIME:
             (as_documented if verdict == "ok" else errors).append(row)
         elif e["category"] == CAT_EXPECTED_RED:
