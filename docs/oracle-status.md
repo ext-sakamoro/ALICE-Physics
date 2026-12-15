@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6900 |
+| 🟢 Not ignored (run by CI) | 6903 |
 | 🔴 Red by design | 78 |
 | ⏱ Gated (runtime / diagnostic / manual) | 58 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7036** |
+| **Total** | **7039** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -143,12 +143,12 @@ Correct tests that are too slow for every push, or that print a measurement tabl
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
 
 - `a_ball_is_cradled_in_the_hole_of_a_torus` (indep_shaped_sphere_rest_heights.rs) — known limitation: a torus collides as its convex hull, a ball cannot enter the hole (rests at rho + r = 1.3, w…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.445 cells at most past the felt…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.804 cells at most past the fe…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.910 cells at most past the felt…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most past the fe…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most past the felt…
-- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most past the fe…
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.445 cells at most (spread over …
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.804 cells at most (spread 0.8…
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.910 cells at most (spread 0.910…
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most (spread 0.9…
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most (spread 0.536…
+- `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most (spread 0.5…
 - `adaptive_cubic_beats_uniform_per_node` (analytic_adaptive_refinement_high_order.rs) — runtime: about 40 s in release (P3 reference at two uniform passes, a uniform coarse solve and a six-round ada…
 - `adaptive_quadratic_beats_uniform_per_node` (analytic_adaptive_refinement_high_order.rs) — runtime: about 2 s in release, measured 2026-10-03 (P2 reference at two uniform passes, a uniform coarse solve…
 - `amplification_growth_is_problem_size_or_element_shape` (mesh_to_fem_stress.rs) — diagnostic: run when the amplification threshold is in question
@@ -201,7 +201,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6900)
+## 🟢 Not ignored (6903)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -300,6 +300,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
+| `analytic_mpm2d_walls.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |
@@ -349,7 +350,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_fracture_wiring.rs` | 16 |
 | `analytic_lift_drag.rs` | 16 |
 | `analytic_linear_elastic_fem.rs` | 16 |
-| `analytic_mpm2d_walls.rs` | 16 |
 | `analytic_privacy_wiring.rs` | 16 |
 | `analytic_profiling_wiring.rs` | 16 |
 | `analytic_rope_participant.rs` | 16 |
