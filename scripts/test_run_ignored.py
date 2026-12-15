@@ -25,7 +25,7 @@ OK_RUN = (
 )
 
 
-def run_main(entries, binaries, runs, argv=()):
+def run_main(entries, binaries, runs, argv=(), features=None, built_by_axis=None):
     """`main()` with the table, the build and the binaries replaced (a binary's run
     is given as (rc, output) of the whole binary, turned into run_binary's problems)."""
     def fake_run(label, exe, skip, budgets=None):
@@ -36,8 +36,13 @@ def run_main(entries, binaries, runs, argv=()):
         elif ri.crashed(rc, out):
             problems.append(f"`{label}::x` stopped before reporting (exit {rc})")
         return ri.parse_outcomes(out), out, problems
+    def fake_build(extra):
+        if built_by_axis is None:
+            return binaries
+        return built_by_axis(extra)
     with mock.patch.object(ri, "collect_table", return_value=(entries, [])), \
-         mock.patch.object(ri, "build_binaries", return_value=binaries), \
+         mock.patch.object(ri, "build_binaries", side_effect=fake_build), \
+         mock.patch.object(ri, "required_features", return_value=features or {}), \
          mock.patch.object(ri, "run_binary", side_effect=fake_run), \
          mock.patch.object(ri, "native_features", return_value="std"), \
          mock.patch.object(ri, "emit"), \
@@ -107,6 +112,45 @@ class Main(unittest.TestCase):
                "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 9 filtered out\n")
         self.assertEqual(run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (101, out)}), 1)
 
+
+
+class RequiredFeatures(unittest.TestCase):
+    """A test target with `required-features` is built on an axis of its own, with exactly
+    those features; a target holding ignored tests that no axis built fails the run."""
+
+    GATED = dict(RUNTIME, binary="g", name="slow_one")
+    OK_G = ("running 1 test\ntest slow_one ... ok\n"
+            "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 9 filtered out\n")
+
+    def test_the_gated_target_gets_an_axis_with_its_features(self):
+        axes = ri.feature_axes(["g", "a", "g"], {"g": ["mpm2d"], "a": []})
+        self.assertEqual(len(axes), 1)
+        self.assertEqual(axes[0][1], ["--features", "mpm2d", "--test", "g"])
+
+    def test_a_gated_target_built_on_its_axis_passes(self):
+        def by_axis(extra):
+            return [("g", "exe-g")] if "mpm2d" in extra else [("a", "exe-a")]
+        self.assertEqual(run_main([RUNTIME, GAP, self.GATED], None, {"exe-a": (101, OK_RUN), "exe-g": (0, self.OK_G)},
+                                  features={"g": ["mpm2d"]}, built_by_axis=by_axis), 0)
+
+    def test_a_gated_target_left_unbuilt_fails(self):
+        # the mutant the gate is for: the target's features dropped, so cargo skips it
+        def by_axis(extra):
+            return [("a", "exe-a")]
+        self.assertEqual(run_main([RUNTIME, GAP, self.GATED], None, {"exe-a": (101, OK_RUN)},
+                                  features={"g": ["mpm2d"]}, built_by_axis=by_axis), 1)
+
+    def test_binary_builds_a_gated_target_with_its_features(self):
+        seen = []
+        def by_axis(extra):
+            seen.append(list(extra))
+            return [("g", "exe-g")] if "mpm2d" in extra else []
+        self.assertEqual(run_main([self.GATED], None, {"exe-g": (0, self.OK_G)}, ["--binary", "g"],
+                                  features={"g": ["mpm2d"]}, built_by_axis=by_axis), 0)
+        self.assertEqual(seen, [["--features", "mpm2d", "--test", "g"]])
+
+    def test_a_known_defect_is_expected_red(self):
+        self.assertEqual(ri.classify("known defect: not yet"), ri.CAT_EXPECTED_RED)
 
 
 # a libtest binary in Python: `--list --ignored --format terse` lists three tests;

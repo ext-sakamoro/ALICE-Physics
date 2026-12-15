@@ -397,7 +397,25 @@ fn the_walls_are_part_of_the_state() {
     assert_eq!(a.state_digest(), back.state_digest());
     // a world without walls keeps the first layout: version 1, byte for byte
     assert_eq!(bare.snapshot()[4..6], 1u16.to_le_bytes());
-    assert_eq!(a.snapshot()[4..6], 2u16.to_le_bytes());
+    assert_eq!(
+        a.snapshot()[4..6],
+        Mpm2d::SNAPSHOT_VERSION_WALLS.to_le_bytes()
+    );
+    assert_eq!(
+        Mpm2d::SNAPSHOT_VERSION_WALLS,
+        5,
+        "the walls' layout with node distances"
+    );
+    // a snapshot of the walls' layout before node distances (version 2) is refused by name
+    let mut old = a.snapshot();
+    old[4..6].copy_from_slice(&2u16.to_le_bytes());
+    assert_eq!(
+        Mpm2d::restore(&old),
+        Err(Mpm2dError::SnapshotVersion {
+            found: 2,
+            readable: &Mpm2d::SNAPSHOT_READABLE
+        })
+    );
 }
 
 /// The floor `y = 0.1` with walls `1/2` from it, whose clearance drops to 0 once its distance
@@ -537,4 +555,154 @@ fn measure_the_slope_runs_in_time() {
             );
         }
     }
+}
+
+/// The wall rule is continuous in the field's distance at the nodes: two worlds that differ only
+/// in walls whose field is moved by `±e` (`e` = 1e-7 m, 1e-5 cell) step once from the same stored
+/// state to velocities within `2 (1 + μ) e / dt` of each other and positions within `dt` times
+/// that, plus the rounding of one step (a few `Fix128` ulps, taken as 1e-24). Derivation: the
+/// rule's bound `−max(d, 0)/dt` moves by at most `e/dt` per world at every node, the removed part
+/// and so Coulomb's cut by at most `(1 + μ)` times that, a particle's velocity is the grid's
+/// weighted by weights that sum to 1, and its position moves by `dt` times its velocity. The
+/// stored state is a block pressed into the corner of two walls, so nodes near the walls are
+/// clipped; no node lies within `2e` of the shell's edge (checked), where a normal would appear.
+#[test]
+fn the_wall_rule_moves_by_the_field_change_in_one_step() {
+    let e = 1.0e-7;
+    let corner = |off: f64| {
+        let c = fx(0.1 + off);
+        move |x: V2| {
+            let (dx, dy) = (x[0] - c, x[1] - c);
+            if dx >= Fix128::ZERO && dy >= Fix128::ZERO {
+                if dx < dy {
+                    (dx, [Fix128::ONE, Fix128::ZERO])
+                } else {
+                    (dy, [Fix128::ZERO, Fix128::ONE])
+                }
+            } else if dx < Fix128::ZERO && dy < Fix128::ZERO {
+                let r = (dx * dx + dy * dy).sqrt();
+                if r == Fix128::ZERO {
+                    // a node a rounding off the corner point: the diagonal out of the corner
+                    (Fix128::ZERO, [Fix128::ONE, Fix128::ONE])
+                } else {
+                    (-r, [-dx / r, -dy / r])
+                }
+            } else if dx < Fix128::ZERO {
+                (dx, [Fix128::ONE, Fix128::ZERO])
+            } else {
+                (dy, [Fix128::ZERO, Fix128::ONE])
+            }
+        }
+    };
+    // no node within 2e of the shell's edge (1.5 cells) in the corner's field
+    let field = corner(0.0);
+    let mut nearest = f64::INFINITY;
+    for i in 0..NODES {
+        for j in 0..NODES {
+            let x = [fx(i as f64 * CELL), fx(j as f64 * CELL)];
+            nearest = nearest.min((field(x).0.to_f64() - 1.5 * CELL).abs());
+        }
+    }
+    assert!(
+        nearest > 2.0 * e,
+        "a node {nearest} m from the shell's edge"
+    );
+    let mut w = world([0.0, -G], None);
+    w.set_walls(corner(0.0), fx(MU)).expect("valid walls");
+    block(&mut w, [0.13, 0.13], [1.0, 0.0], [0.0, 1.0], [-1.0, -1.0]);
+    for _ in 0..60 {
+        w.step().expect("step");
+    }
+    let stored = w.snapshot();
+    let mut runs = Vec::new();
+    for off in [-e, e] {
+        let mut v = Mpm2d::restore(&stored).expect("restores");
+        v.set_walls(corner(off), fx(MU)).expect("valid walls");
+        v.step().expect("step");
+        runs.push(v);
+    }
+    let bound_v = 2.0 * (1.0 + MU) * e / dt() + 1e-24;
+    let bound_x = dt() * bound_v + 1e-24;
+    let (mut dv, mut dx) = (0.0f64, 0.0f64);
+    for (a, b) in runs[0].particles().iter().zip(runs[1].particles()) {
+        for k in 0..2 {
+            dv = dv.max((a.v[k] - b.v[k]).to_f64().abs());
+            dx = dx.max((a.x[k] - b.x[k]).to_f64().abs());
+        }
+    }
+    println!("one step, field ±{e}: velocity {dv:e} (bound {bound_v:e}), position {dx:e} (bound {bound_x:e})");
+    assert!(
+        dv > 0.0,
+        "the two worlds stepped alike: the walls did not act on the block"
+    );
+    assert!(dv <= bound_v, "velocities {dv:e} apart, bound {bound_v:e}");
+    assert!(dx <= bound_x, "positions {dx:e} apart, bound {bound_x:e}");
+}
+
+/// Error side: a body at rest two cells off a wall, out of reach of the walls' rule (the shell is
+/// 1.5 cells and its stencil 1.5 cells, but a resting body's nodes have no speed below the bound),
+/// steps bit for bit as the same body with no walls.
+#[test]
+fn a_body_resting_two_cells_off_a_wall_steps_as_without_it() {
+    let mut walled = world([0.0, 0.0], None);
+    walled
+        .set_walls(half_plane([0.0, 0.1], [0.0, 1.0]), fx(MU))
+        .expect("valid walls");
+    let mut free = world([0.0, 0.0], None);
+    for w in [&mut walled, &mut free] {
+        block(
+            w,
+            [0.2, 0.1 + 2.0 * CELL],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [0.0, 0.0],
+        );
+    }
+    for step in 0..300 {
+        walled.step().expect("step");
+        free.step().expect("step");
+        assert_eq!(walled.particles(), free.particles(), "step {step}");
+    }
+}
+
+/// Error side: a body thrown at a wall at 1 m/s is not slowed before it is near: while every
+/// particle is more than 1.6 cells off the wall, no node its stencil reads is nearer than
+/// `|v| dt` (the rule's bound `−d/dt` is then below `−|v|`), so it steps bit for bit as the same
+/// body with no walls; it does come nearer later (checked), so the comparison ran.
+#[test]
+fn a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near() {
+    let row = 0.1;
+    let mut walled = world([0.0, 0.0], None);
+    walled
+        .set_walls(half_plane([0.0, row], [0.0, 1.0]), fx(MU))
+        .expect("valid walls");
+    let mut free = world([0.0, 0.0], None);
+    for w in [&mut walled, &mut free] {
+        block(
+            w,
+            [0.2, row + 4.0 * CELL],
+            [1.0, 0.0],
+            [0.0, 1.0],
+            [0.0, -1.0],
+        );
+    }
+    let (mut compared, mut reached) = (0usize, false);
+    for step in 0..400 {
+        walled.step().expect("step");
+        free.step().expect("step");
+        let lowest = free
+            .particles()
+            .iter()
+            .map(|p| p.x[1].to_f64())
+            .fold(f64::INFINITY, f64::min);
+        if lowest - row > 1.6 * CELL {
+            assert_eq!(walled.particles(), free.particles(), "step {step}");
+            compared += 1;
+        } else {
+            reached = true;
+            break;
+        }
+    }
+    assert!(compared > 10, "compared {compared} steps");
+    assert!(reached, "the body never came near the wall");
 }

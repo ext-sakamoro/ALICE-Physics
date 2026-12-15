@@ -303,6 +303,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "mpm2d walls",
+        "determinism_golden.rs",
+        "determinism_mpm2d_walls",
+        "mpm2d",
+    ),
+    (
         "cloth damping rate",
         "determinism_golden.rs",
         "determinism_cloth_damping_rate",
@@ -443,6 +449,8 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     ("cloth fold", &["move_grab(", "release_grab("], 1),
     // the particle fluid with boundary particles and SDF solids as density maps
     ("fluid pbf", &["box_boundary(", "with_sdf_body("], 1),
+    // the 2D material point method with walls: the walls' rule at the nodes in and near them
+    ("mpm2d walls", &["set_walls("], 1),
     // a cloth stepped at a width other than 1/60 s: the damping as a rate
     ("cloth damping rate", &["damping_over("], 1),
     // a cloth registered as a world resident, its steps placed per frame
