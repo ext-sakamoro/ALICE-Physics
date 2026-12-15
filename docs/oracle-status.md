@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6814 |
+| 🟢 Not ignored (run by CI) | 6815 |
 | 🔴 Red by design | 77 |
 | ⏱ Gated (runtime / diagnostic / manual) | 51 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **6942** |
+| **Total** | **6943** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -192,7 +192,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6814)
+## 🟢 Not ignored (6815)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -566,6 +566,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_deformable_static_sag.rs` | 7 |
 | `analytic_electromagnetic_wiring.rs` | 7 |
 | `analytic_fluid_periodic.rs` | 7 |
+| `analytic_fluid_solid_refusal.rs` | 7 |
 | `analytic_frame_input_wire.rs` | 7 |
 | `analytic_hyperelastic_degenerate.rs` | 7 |
 | `analytic_joint_reaction_per_type.rs` | 7 |
@@ -590,7 +591,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_analytics_bridge_wiring.rs` | 6 |
 | `analytic_assign.rs` | 6 |
 | `analytic_bvh_leaf_aabb_wiring.rs` | 6 |
-| `analytic_fluid_solid_refusal.rs` | 6 |
 | `analytic_geometry_helpers.rs` | 6 |
 | `analytic_isotropic_inertia.rs` | 6 |
 | `analytic_mass_properties_exactness.rs` | 6 |
