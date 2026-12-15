@@ -5313,6 +5313,7 @@ pub mod alice_physics_core::fluid
 pub enum alice_physics_core::fluid::FluidSdfStepRefusal
 pub alice_physics_core::fluid::FluidSdfStepRefusal::Body(alice_physics_core::fluid::FluidBodyRefusal)
 pub alice_physics_core::fluid::FluidSdfStepRefusal::Collider(alice_physics_core::world_shape_query::WalledQueryRefusal)
+pub alice_physics_core::fluid::FluidSdfStepRefusal::NonPositiveDt(alice_physics_core::math::Fix128)
 impl core::clone::Clone for alice_physics_core::fluid::FluidSdfStepRefusal
 pub fn alice_physics_core::fluid::FluidSdfStepRefusal::clone(&self) -> Self
 impl core::cmp::PartialEq for alice_physics_core::fluid::FluidSdfStepRefusal
@@ -5328,6 +5329,26 @@ impl core::marker::Unpin for alice_physics_core::fluid::FluidSdfStepRefusal
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FluidSdfStepRefusal
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FluidSdfStepRefusal
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidSdfStepRefusal
+pub enum alice_physics_core::fluid::FluidStepRefusal
+pub alice_physics_core::fluid::FluidStepRefusal::Body(alice_physics_core::fluid::FluidBodyRefusal)
+pub alice_physics_core::fluid::FluidStepRefusal::NonPositiveDt(alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::FluidStepRefusal
+pub fn alice_physics_core::fluid::FluidStepRefusal::clone(&self) -> Self
+impl core::cmp::PartialEq for alice_physics_core::fluid::FluidStepRefusal
+pub fn alice_physics_core::fluid::FluidStepRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::FluidStepRefusal
+pub fn alice_physics_core::fluid::FluidStepRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::FluidStepRefusal
+pub fn alice_physics_core::fluid::FluidStepRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::Freeze for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::Send for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::Sync for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::Unpin for alice_physics_core::fluid::FluidStepRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FluidStepRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FluidStepRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidStepRefusal
 pub enum alice_physics_core::fluid::MovingBodyRefusal
 pub alice_physics_core::fluid::MovingBodyRefusal::ColliderPose
 pub alice_physics_core::fluid::MovingBodyRefusal::Walled(alice_physics_core::sdf_collider::WalledFieldRefusal)
@@ -5396,7 +5417,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
-pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
+pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::wall_impulse(&self) -> alice_physics_core::math::Vec3Fix
@@ -13649,7 +13670,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
-pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
+pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::wall_impulse(&self) -> alice_physics_core::math::Vec3Fix
@@ -27241,7 +27262,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
-pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
+pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::wall_impulse(&self) -> alice_physics_core::math::Vec3Fix

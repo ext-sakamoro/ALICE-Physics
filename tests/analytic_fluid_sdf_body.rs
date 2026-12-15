@@ -183,16 +183,18 @@ fn the_cube_two_kernel_radii_above_the_floor_has_its_measured_face_loads() {
             "{name}: {got}, measured row {row} +- {margin}"
         );
     }
+    ends_on_its_pinned_state(&PLACEMENTS[0], &w);
 }
 
 /// Archimedes at the one placement of the stored run: expected to fail until the placement
 /// dependence of the boundary map is fixed. Measured 2026-12-15, undamped: 0.929 of `rho_0 g V`
 /// over frames 841-900, 0.932 over frames 901-1800, so about 7 % low for the whole run, while
-/// the starting lattice shifted by a tenth of a spacing gives 0.986 to 1.006 (see
+/// the starting lattice shifted by a tenth of a spacing gives 0.989 to 1.004 over frames
+/// 901-1800 and 0.947 to 1.008 over frames 841-900 (see
 /// [`the_mean_over_four_starting_lattices_feels_archimedes`]). With 0.99 of a velocity kept per
 /// frame the same placement read 0.990, which hid it.
 #[test]
-#[ignore = "known defect: placement dependence, 0.932 measured; F_y / (rho_0 g V) of the cube 2 h up is about 7 % low at the unshifted starting lattice and within 2 % at three shifted ones"]
+#[ignore = "known defect: placement dependence, 0.932 measured; F_y / (rho_0 g V) of the cube 2 h up is about 7 % low at the unshifted starting lattice over frames 901-1800 (0.929 over 841-900), while three shifted ones are within 2 % over 901-1800 but not over 841-900, where the x shift reads 0.947"]
 fn the_cube_two_kernel_radii_above_the_floor_is_within_five_percent_of_archimedes() {
     let w = window(&PLACEMENTS[0]);
     assert!(
@@ -200,6 +202,7 @@ fn the_cube_two_kernel_radii_above_the_floor_is_within_five_percent_of_archimede
         "F_y / (rho g V) = {}",
         w.ratio
     );
+    ends_on_its_pinned_state(&PLACEMENTS[0], &w);
 }
 
 /// Archimedes on the mean over four starting lattices: the stored run and the runs whose
@@ -212,7 +215,16 @@ fn the_cube_two_kernel_radii_above_the_floor_is_within_five_percent_of_archimede
 /// deriving one is part of the open work on the placement dependence. Measured 2026-12-15,
 /// undamped: 0.929 / 0.947 / 1.008 / 0.993, mean 0.969; the same four over frames 901-1800
 /// (900 frames each) average 0.980. Each window's end state is pinned (SHA-256), so a target
-/// that steps to other bits fails here on every push.
+/// that steps to other bits fails here on every push; the pin is checked after the force
+/// checks, so a change of the forces fails on the mean or a placement's row first.
+///
+/// Each placement is held on both sides too, so that a change moving the placements against
+/// each other cannot hide in the mean: its row is the mean of its sixteen 60-frame blocks over
+/// frames 841-1800 and its margin the largest deviation of a block from that mean, widened by
+/// 0.0002 for the printing (each block ratio was printed to 4 decimals, within 0.00005; the
+/// row, the deviation and the comparison together are within 0.00015). Measured 2026-12-15,
+/// undamped, from the block logs of the four runs: 0.9322 +- 0.0187 unshifted, 0.9859 +-
+/// 0.0491 x, 0.9963 +- 0.0191 y, 1.0036 +- 0.0296 diagonal. Margins may only tighten.
 #[test]
 fn the_mean_over_four_starting_lattices_feels_archimedes() {
     let windows: Vec<Window> = std::thread::scope(|s| {
@@ -232,6 +244,21 @@ fn the_mean_over_four_starting_lattices_feels_archimedes() {
         (mean - 1.0).abs() < 0.05,
         "mean over the placements {mean} ({each:?})"
     );
+    for (w, (name, row, margin)) in windows.iter().zip([
+        ("unshifted", 0.9322, 0.0187),
+        ("x", 0.9859, 0.0491),
+        ("y", 0.9963, 0.0191),
+        ("diagonal", 1.0036, 0.0296),
+    ]) {
+        assert!(
+            (w.ratio - row).abs() <= margin,
+            "{name} placement: {}, measured row {row} +- {margin}",
+            w.ratio
+        );
+    }
+    for (p, w) in PLACEMENTS.iter().zip(&windows) {
+        ends_on_its_pinned_state(p, w);
+    }
 }
 
 /// Steps placement `k` 840 frames from its lattice and checks that it reaches its stored state
@@ -325,9 +352,24 @@ struct Window {
     top: f64,
     bottom: f64,
     side: f64,
+    /// SHA-256 of the state at frame 900, checked by [`ends_on_its_pinned_state`] after the
+    /// caller's force checks, so that a changed force fails on the force first
+    end: String,
 }
 
-/// The 60 frames after the stored state of `p`; checks the stored file and the end state
+/// The end state of `p`'s window is the pinned one: the stepping is Fix128 and the solids'
+/// maps are built from f32 SDFs with correctly rounded operations only, so every target
+/// continues the stored state to the same bits
+fn ends_on_its_pinned_state(p: &Placement, w: &Window) {
+    assert_eq!(
+        w.end, p.window_end,
+        "the state at frame 900 of {}",
+        p.stored.file
+    );
+}
+
+/// The 60 frames after the stored state of `p`; checks the stored file (the end state is
+/// checked by the caller, [`ends_on_its_pinned_state`])
 fn window(p: &Placement) -> Window {
     assert_eq!(
         sha256(p.bytes),
@@ -352,18 +394,11 @@ fn window(p: &Placement) -> Window {
         top: -faces.top / top_closed,
         bottom: faces.bottom / bottom_closed,
         side: faces.side,
+        end: sha256(&p.stored.encode(&sc.fluid)),
     };
     eprintln!(
         "{}: F_y / (rho g V) = {}, Newton 3 |sum| / rounding bound {newton}; top {} / bottom {} of closed, sides {} N, bottom bins {bins:?}",
         p.stored.file, w.ratio, w.top, w.bottom, w.side
-    );
-    // the stepping is Fix128 and the solids' maps are built from f32 SDFs with correctly
-    // rounded operations only, so every target continues the stored state to the same bits
-    assert_eq!(
-        sha256(&p.stored.encode(&sc.fluid)),
-        p.window_end,
-        "the state at frame 900 of {}",
-        p.stored.file
     );
     w
 }

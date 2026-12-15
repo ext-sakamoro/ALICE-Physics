@@ -24,7 +24,7 @@ use alice_physics_core::character::CharacterController;
 use alice_physics_core::cloth::Cloth;
 use alice_physics_core::deformable::DeformableBody;
 use alice_physics_core::erosion::{ErosionConfig, ErosionModifier};
-use alice_physics_core::fluid::{Fluid, FluidConfig, FluidSdfStepRefusal};
+use alice_physics_core::fluid::{Fluid, FluidConfig, FluidSdfStepRefusal, FluidStepRefusal};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::gpu_sdf::{
     execute_batch_cpu, CollisionRadiusRefusal, GpuDispatchConfig, GpuSdfBatch,
@@ -320,6 +320,7 @@ fn every_read_of_a_fluid_container_is_checked() {
         fluid.step_with_sdf(dt(), &floors).map_err(|e| match e {
             FluidSdfStepRefusal::Collider(c) => of_collider(c),
             FluidSdfStepRefusal::Body(b) => panic!("no solid was added: {b:?}"),
+            FluidSdfStepRefusal::NonPositiveDt(t) => panic!("dt {t:?} is positive"),
         })
     };
     assert_eq!(every_read_refused(NO_CLEARANCE, &entry), 4);
@@ -348,9 +349,12 @@ fn every_read_of_a_fluid_solid_is_checked() {
                 fluid.with_sdf_body(solid, lo, hi).expect("open")
             };
             state.start();
-            fluid.step(dt()).map_err(|e| {
-                assert_eq!(e.body, 0);
-                e.refusal
+            fluid.step(dt()).map_err(|e| match e {
+                FluidStepRefusal::Body(b) => {
+                    assert_eq!(b.body, 0);
+                    b.refusal
+                }
+                FluidStepRefusal::NonPositiveDt(t) => panic!("dt {t:?} is positive"),
             })
         };
         let reads = every_read_refused(NO_CLEARANCE, &entry);

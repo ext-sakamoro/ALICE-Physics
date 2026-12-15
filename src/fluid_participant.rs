@@ -350,7 +350,15 @@ impl Participant for FluidParticipant {
         // a solid refused at a read: the water finished its step without that solid's
         // contact (see `Fluid::step`); the substep is staged as any other and then
         // reported, so the world records the fault after a whole substep
-        let refused_at_read = self.fluid.step(h).is_err();
+        let refused_at_read = match self.fluid.step(h) {
+            Ok(()) => false,
+            Err(crate::fluid::FluidStepRefusal::Body(_)) => true,
+            // `h > 0` was checked above, before any write; a refusal of the step's
+            // length here is a fault of this resident, not a solid's read
+            Err(crate::fluid::FluidStepRefusal::NonPositiveDt(_)) => {
+                return Err(ParticipantFault::OutOfRange)
+            }
+        };
         let after = sum_velocities(&self.fluid);
         let stages = self.fluid.step_momentum();
         let mut to_bodies = Vec3Fix::ZERO;
