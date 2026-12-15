@@ -8677,7 +8677,6 @@ pub const alice_physics_core::math::Fix128::PI: Self
 pub const alice_physics_core::math::Fix128::TWO_PI: Self
 pub const alice_physics_core::math::Fix128::ZERO: Self
 pub fn alice_physics_core::math::Fix128::abs(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::add_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::atan(self) -> Self
 pub fn alice_physics_core::math::Fix128::atan2(Self, Self) -> Self
 pub const fn alice_physics_core::math::Fix128::ceil(self) -> Self
@@ -8697,7 +8696,6 @@ pub const fn alice_physics_core::math::Fix128::shr_bits(self, u32) -> Self
 pub fn alice_physics_core::math::Fix128::sin(self) -> Self
 pub fn alice_physics_core::math::Fix128::sin_cos(self) -> (Self, Self)
 pub fn alice_physics_core::math::Fix128::sqrt(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::sub_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::to_f32(self) -> f32
 pub fn alice_physics_core::math::Fix128::to_f64(self) -> f64
 impl alice_physics_core::math::Fix128
@@ -8861,9 +8859,7 @@ pub fn alice_physics_core::math::Vec3Fix::checked_length_squared(self) -> core::
 pub fn alice_physics_core::math::Vec3Fix::checked_normalize(self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::checked_sub(self, Self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::cross(self, Self) -> Self
-pub fn alice_physics_core::math::Vec3Fix::cross_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Vec3Fix::dot(self, Self) -> alice_physics_core::math::Fix128
-pub fn alice_physics_core::math::Vec3Fix::dot_batch_4([Self; 4], [Self; 4]) -> [alice_physics_core::math::Fix128; 4]
 pub fn alice_physics_core::math::Vec3Fix::dot_simd(self, Self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::math::Vec3Fix::from_f32(f32, f32, f32) -> Self
 pub const fn alice_physics_core::math::Vec3Fix::from_int(i64, i64, i64) -> Self
@@ -13410,7 +13406,6 @@ pub const alice_physics_core::math::Fix128::PI: Self
 pub const alice_physics_core::math::Fix128::TWO_PI: Self
 pub const alice_physics_core::math::Fix128::ZERO: Self
 pub fn alice_physics_core::math::Fix128::abs(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::add_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::atan(self) -> Self
 pub fn alice_physics_core::math::Fix128::atan2(Self, Self) -> Self
 pub const fn alice_physics_core::math::Fix128::ceil(self) -> Self
@@ -13430,7 +13425,6 @@ pub const fn alice_physics_core::math::Fix128::shr_bits(self, u32) -> Self
 pub fn alice_physics_core::math::Fix128::sin(self) -> Self
 pub fn alice_physics_core::math::Fix128::sin_cos(self) -> (Self, Self)
 pub fn alice_physics_core::math::Fix128::sqrt(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::sub_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::to_f32(self) -> f32
 pub fn alice_physics_core::math::Fix128::to_f64(self) -> f64
 impl alice_physics_core::math::Fix128
@@ -16348,9 +16342,7 @@ pub fn alice_physics_core::math::Vec3Fix::checked_length_squared(self) -> core::
 pub fn alice_physics_core::math::Vec3Fix::checked_normalize(self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::checked_sub(self, Self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::cross(self, Self) -> Self
-pub fn alice_physics_core::math::Vec3Fix::cross_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Vec3Fix::dot(self, Self) -> alice_physics_core::math::Fix128
-pub fn alice_physics_core::math::Vec3Fix::dot_batch_4([Self; 4], [Self; 4]) -> [alice_physics_core::math::Fix128; 4]
 pub fn alice_physics_core::math::Vec3Fix::dot_simd(self, Self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::math::Vec3Fix::from_f32(f32, f32, f32) -> Self
 pub const fn alice_physics_core::math::Vec3Fix::from_int(i64, i64, i64) -> Self
@@ -26962,7 +26954,6 @@ pub const alice_physics_core::math::Fix128::PI: Self
 pub const alice_physics_core::math::Fix128::TWO_PI: Self
 pub const alice_physics_core::math::Fix128::ZERO: Self
 pub fn alice_physics_core::math::Fix128::abs(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::add_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::atan(self) -> Self
 pub fn alice_physics_core::math::Fix128::atan2(Self, Self) -> Self
 pub const fn alice_physics_core::math::Fix128::ceil(self) -> Self
@@ -26982,7 +26973,6 @@ pub const fn alice_physics_core::math::Fix128::shr_bits(self, u32) -> Self
 pub fn alice_physics_core::math::Fix128::sin(self) -> Self
 pub fn alice_physics_core::math::Fix128::sin_cos(self) -> (Self, Self)
 pub fn alice_physics_core::math::Fix128::sqrt(self) -> Self
-pub unsafe fn alice_physics_core::math::Fix128::sub_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Fix128::to_f32(self) -> f32
 pub fn alice_physics_core::math::Fix128::to_f64(self) -> f64
 impl alice_physics_core::math::Fix128
@@ -30141,9 +30131,7 @@ pub fn alice_physics_core::math::Vec3Fix::checked_length_squared(self) -> core::
 pub fn alice_physics_core::math::Vec3Fix::checked_normalize(self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::checked_sub(self, Self) -> core::option::Option<Self>
 pub fn alice_physics_core::math::Vec3Fix::cross(self, Self) -> Self
-pub fn alice_physics_core::math::Vec3Fix::cross_simd(self, Self) -> Self
 pub fn alice_physics_core::math::Vec3Fix::dot(self, Self) -> alice_physics_core::math::Fix128
-pub fn alice_physics_core::math::Vec3Fix::dot_batch_4([Self; 4], [Self; 4]) -> [alice_physics_core::math::Fix128; 4]
 pub fn alice_physics_core::math::Vec3Fix::dot_simd(self, Self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::math::Vec3Fix::from_f32(f32, f32, f32) -> Self
 pub const fn alice_physics_core::math::Vec3Fix::from_int(i64, i64, i64) -> Self

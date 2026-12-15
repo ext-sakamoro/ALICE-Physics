@@ -24,6 +24,7 @@ body_filter src/solver/world_snapshot.rs section label of the snapshot reader er
 body_materials src/solver/world_snapshot.rs section label of the snapshot reader errors (InvalidValue / DanglingIndex) and of the snapshot test digest; not written to the snapshot bytes
 CallbackCountMismatch src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 ChecksumMismatch src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
+ClothConstraintRestNotStored src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 contact_cache src/profiling.rs profile entry label; the profiler is not exported
 contact_cache src/solver/world_snapshot.rs section label in snapshot read errors and in the debug dump; neither is exported
 contact_constraints src/gpu_bridge.rs panic messages of the bridge methods a backend does not implement
@@ -65,5 +66,7 @@ SemanticsMismatch src/solver/world_snapshot.rs WorldSnapshotError::kind, the err
 static_bodies src/solver/world_snapshot.rs section label of the snapshot reader errors (InvalidValue / DanglingIndex) and of the snapshot test digest; not written to the snapshot bytes
 static_collider src/solver.rs Debug output of PhysicsWorld, a bridge check label and test messages
 static_collider src/solver/world_snapshot.rs section label of the snapshot reader errors (InvalidValue / DanglingIndex) and of the snapshot test digest; not written to the snapshot bytes
+StepError src/wasm.rs the name of the Error the browser package throws when a step does not run normally; not hashed
 TrailingBytes src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 UnsupportedVersion src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
+WalledQueryRefusal src/wasm.rs the name of the Error the browser package throws when a world query refuses a walled field; not hashed
