@@ -8,10 +8,16 @@
 #   wall is no longer the ground;
 # - W3 the shell's width 0 (only nodes strictly inside the wall are ruled): as W1;
 # - W4 the step `dt` replaced by the frame time 1/60 s in the bound: a body thrown at 1 m/s is
-#   slowed while it is still far from the wall.
+#   slowed while it is still far from the wall;
+# - W1c the sign test again, on the per-push corner scene (its walls a nanometre inside the
+#   node lines): the block goes into the solid;
+# - W5 Coulomb's cut charged on the whole normal speed `μ |v·n|` instead of the part removed: a
+#   body sliding and closing on a wall whose surface is just below a node row gets more
+#   tangential impulse than `μ` times the normal one;
+# - W6 the CFL refusal dropped: a node faster than the shell per step is stepped.
 # Each probe goes through scripts/mutant_probe.py (exact test name, base run first) and prints
 #   MUT|<name>|<test>|exit=<code>|<KILLED|SURVIVED|...>
-# and the script exits 0 only when every probe is KILLED and 4 lines were printed.
+# and the script exits 0 only when every probe is KILLED and 7 lines were printed.
 #
 #   bash scripts/wall_rule_mutants.sh
 #
@@ -51,8 +57,18 @@ probe W4_frame_time a_body_thrown_at_a_wall_is_not_slowed_before_it_is_near \
     '        -(d / dt)' \
     '        -(d * Fix128::from_int(60))'
 
-if [ "$count" != 4 ]; then
-    echo "MUT-COUNT|$count of 4"
+probe W1c_sign_test_corner a_block_pulled_into_a_corner_just_inside_the_node_lines_stays_within_its_ratchet \
+    '                if distance >= shell {' \
+    '                if distance > Fix128::ZERO {'
+probe W5_friction_full_vn friction_takes_mu_times_the_removed_normal_speed \
+    '        let cut = friction * removed;' \
+    '        let cut = friction * (-vn);'
+probe W6_no_cfl_refusal a_node_faster_than_the_shell_per_step_is_refused_and_changes_nothing \
+    '                    return Err(Mpm2dError::CflExceeded { node: idx });' \
+    '                    let _ = idx;'
+
+if [ "$count" != 7 ]; then
+    echo "MUT-COUNT|$count of 7"
     fail=1
 fi
 exit "$fail"

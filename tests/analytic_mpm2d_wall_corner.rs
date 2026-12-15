@@ -158,11 +158,22 @@ fn depths(cell: f64, centre: f64, press: [f64; 2]) -> (f64, f64) {
 
 /// the same press straight down onto the top face, four block widths from the edge: the depth
 /// the flat face lets in, against which the edge's is read
+/// Error side of the walls' rule: the flat face lets the body in no deeper than it did before the
+/// rule was continuous (measured then: the nearest particle 0.612 / 0.613 cells outside while
+/// pressed and 0.663 / 0.673 at rest, at Δx and Δx/2; asserted at 0.61 and 0.66)
 #[test]
-#[ignore = "measurement: prints the flat face's depth at Δx and Δx/2"]
-fn flat_face_depth_is_printed() {
+#[ignore = "runtime: 0.6 s of a pressed block at Δx and Δx/2, about 1 min in release"]
+fn the_flat_face_lets_the_body_in_no_deeper_than_before() {
     for cell in [0.01, 0.005] {
-        let _ = depths(cell, EDGE[0] - 2.0 * W, [0.0, DRIVE]);
+        let (pressed, rest) = depths(cell, EDGE[0] - 2.0 * W, [0.0, DRIVE]);
+        assert!(
+            pressed >= 0.61,
+            "Δx={cell}: pressed, the nearest particle {pressed:.3} cells off the face"
+        );
+        assert!(
+            rest >= 0.66,
+            "Δx={cell}: at rest, the nearest particle {rest:.3} cells off the face"
+        );
     }
 }
 
