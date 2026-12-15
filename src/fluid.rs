@@ -143,6 +143,10 @@
 //!   bound. The settled column loses energy (largest gain after 5 s -0.0232 J), and a
 //!   velocity 5 % too large after every substep still loses it (-0.0130 J, measured
 //!   2026-12-16), so an energy budget of the form "gains no energy" cannot see that error.
+//!   That budget, `M g H e_all / 2` = 3.80 J for the column, is derived from a premise: the
+//!   mean `|rho / rho_0 - 1|` over all particles of the settled column is at most
+//!   `e_all = 0.0075` (premise, measured 0.0071 on 2026-12-16, may only tighten), asserted in
+//!   the same frames. 10 % instead of 5 % blows the column up within 8 s.
 //! - known gap, floor/wall junction: the lowest 0.1 m of a side wall carries 1.129 times the
 //!   hydrostatic load (undamped, frames 601-900), where a pressure read at most half a bin
 //!   below the bin's centre allows 1.067.
@@ -1043,16 +1047,23 @@ impl Fluid {
     /// whole step in which that solid's reads stopped at that read (its density
     /// map, built when it was added, still applies). A fluid without solids is
     /// never refused.
-    pub fn step(&mut self, dt: Fix128) -> Result<(), FluidBodyRefusal> {
+    ///
+    /// [`FluidStepRefusal::NonPositiveDt`] for `dt <= 0`, before anything is
+    /// written: a step goes forward in time, and with a damping rate a negative
+    /// `dt` would scale the velocities by `exp(+k |dt|)`, adding energy.
+    pub fn step(&mut self, dt: Fix128) -> Result<(), FluidStepRefusal> {
+        if dt <= Fix128::ZERO {
+            return Err(FluidStepRefusal::NonPositiveDt(dt));
+        }
         #[cfg(feature = "std")]
-        self.check_solids()?;
+        self.check_solids().map_err(FluidStepRefusal::Body)?;
         let substep_dt = dt / Fix128::from_int(self.config.substeps as i64);
         self.begin_step();
         for _ in 0..self.config.substeps {
             self.substep(substep_dt);
         }
         self.apply_frame_damping(dt);
-        self.solids_result()
+        self.solids_result().map_err(FluidStepRefusal::Body)
     }
 
     /// The first solid (in the order they were added) whose field would be
@@ -1124,6 +1135,9 @@ impl Fluid {
         dt: Fix128,
         sdf_colliders: &[SdfCollider],
     ) -> Result<(), FluidSdfStepRefusal> {
+        if dt <= Fix128::ZERO {
+            return Err(FluidSdfStepRefusal::NonPositiveDt(dt));
+        }
         if let Some(refusal) = crate::sdf_collider::colliders_reach_refusal(sdf_colliders, 0.0) {
             return Err(FluidSdfStepRefusal::Collider(refusal));
         }
@@ -2013,6 +2027,25 @@ impl core::fmt::Display for FluidBodyRefusal {
     }
 }
 
+/// Why [`Fluid::step`] refused or stopped reading a solid
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum FluidStepRefusal {
+    /// `dt <= 0` (the value given), refused before anything is written
+    NonPositiveDt(Fix128),
+    /// One of the fluid's own solids: at the start, with nothing written, or at a
+    /// read during the step, which then finished without that solid's reads
+    Body(FluidBodyRefusal),
+}
+
+impl core::fmt::Display for FluidStepRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NonPositiveDt(dt) => write!(f, "fluid step: dt {dt:?} is not positive"),
+            Self::Body(b) => b.fmt(f),
+        }
+    }
+}
+
 /// Why [`Fluid::step_with_sdf`] refused or stopped reading a field
 #[cfg(feature = "std")]
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -2023,6 +2056,8 @@ pub enum FluidSdfStepRefusal {
     Collider(crate::world_shape_query::WalledQueryRefusal),
     /// One of the fluid's own solids, as in [`Fluid::step`]
     Body(FluidBodyRefusal),
+    /// `dt <= 0`, refused before anything is written, as in [`Fluid::step`]
+    NonPositiveDt(Fix128),
 }
 
 /// Why [`Fluid::with_body_in_frame`] refused a solid
@@ -2764,7 +2799,10 @@ mod walled_solid_tests {
         };
         let before = fluid.positions.clone();
         assert_eq!(fluid.check_solids_refusal(), Err(want));
-        assert_eq!(fluid.step(Fix128::from_ratio(1, 60)), Err(want));
+        assert_eq!(
+            fluid.step(Fix128::from_ratio(1, 60)),
+            Err(FluidStepRefusal::Body(want))
+        );
         assert_eq!(
             fluid.step_with_sdf(Fix128::from_ratio(1, 60), &[]),
             Err(FluidSdfStepRefusal::Body(want))

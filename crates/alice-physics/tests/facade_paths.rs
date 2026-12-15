@@ -482,6 +482,7 @@ use alice_physics::fluid::Fluid as _;
 use alice_physics::fluid::FluidBodyRefusal as _;
 use alice_physics::fluid::FluidConfig as _;
 use alice_physics::fluid::FluidSdfStepRefusal as _;
+use alice_physics::fluid::FluidStepRefusal as _;
 use alice_physics::fluid::MovingBodyRefusal as _;
 use alice_physics::fluid::NegativeDampingRate as _;
 use alice_physics::fluid::PeriodicAxis as _;
@@ -2102,7 +2103,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2084 paths, checked at compile time
+    // 2085 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
