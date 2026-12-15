@@ -153,6 +153,59 @@ class RequiredFeatures(unittest.TestCase):
         self.assertEqual(ri.classify("known defect: not yet"), ri.CAT_EXPECTED_RED)
 
 
+class SourceGates(unittest.TestCase):
+    """A target whose tests compile only under a feature its source names (`#![cfg(feature =
+    ...)]`) gets an axis with that feature; any table entry that ran under no axis fails the run,
+    whatever kept it from running."""
+
+    CARGO = ('[package]\nname = "p"\n\n[features]\ndefault = ["std"]\nstd = []\n'
+             'bridge = ["std"]\n\n[dependencies]\n')
+    CFG = {"file": "tests/c.rs", "line": 4, "binary": "c", "name": "gap_c",
+           "reason": "known defect: not yet", "category": ri.CAT_EXPECTED_RED}
+    RAN_C = ("running 1 test\ntest gap_c ... FAILED\n"
+             "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out\n")
+    EMPTY = "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out\n"
+
+    def repo(self, body):
+        import tempfile
+
+        root = Path(tempfile.mkdtemp())
+        (root / "tests").mkdir()
+        (root / "Cargo.toml").write_text(self.CARGO, encoding="utf-8")
+        (root / "tests" / "c.rs").write_text(body, encoding="utf-8")
+        return root
+
+    def test_a_file_cfg_adds_its_feature_but_not_a_default_or_an_undeclared_one(self):
+        root = self.repo('#![cfg(feature = "bridge")]\n#[cfg(feature = "std")]\nmod a {}\n'
+                         '#[cfg(feature = "nope")]\nmod b {}\n#[cfg(not(feature = "bridge"))]\nmod c {}\n')
+        with mock.patch.object(ri, "REPO", root):
+            self.assertEqual(ri.source_gates({"c": [], "d": ["x"]}), {"c": ["bridge"], "d": ["x"]})
+
+    def run_cfg(self, gates):
+        """main() over a target `c` gated by `#![cfg(feature = "bridge")]`: built empty
+        without the feature, holding its ignored test with it"""
+        root = self.repo('#![cfg(feature = "bridge")]\n')
+        def by_axis(extra):
+            if "bridge" in extra:
+                return [("c", "exe-c-bridge")]
+            return [("a", "exe-a"), ("c", "exe-c-empty")]
+        runs = {"exe-a": (101, OK_RUN), "exe-c-bridge": (101, self.RAN_C), "exe-c-empty": (0, self.EMPTY)}
+        with mock.patch.object(ri, "REPO", root), mock.patch.object(ri, "source_gates", side_effect=gates):
+            return run_main([RUNTIME, GAP, self.CFG], None, runs, features={"a": [], "c": []},
+                            built_by_axis=by_axis)
+
+    def test_a_cfg_gated_target_runs_on_its_axis(self):
+        self.assertEqual(self.run_cfg(ri.source_gates), 0)
+
+    def test_dropping_the_cfg_reading_leaves_the_entry_unrun_and_fails(self):
+        # the mutant: the source gates are not read, so `c` is built only on the default axis,
+        # empty; the name check (every entry ran under some axis) is what turns it red
+        self.assertEqual(self.run_cfg(lambda f: f), 1)
+
+    def test_an_expected_red_entry_that_no_binary_lists_fails(self):
+        self.assertEqual(run_main([RUNTIME, GAP, self.CFG], [("a", "exe-a")], {"exe-a": (101, OK_RUN)}), 1)
+
+
 # a libtest binary in Python: `--list --ignored --format terse` lists three tests;
 # `--exact NAME` runs one (`slow_*` sleeps, `crash_*` exits without a report)
 FAKE_LIBTEST = """import sys, time
