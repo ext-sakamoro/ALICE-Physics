@@ -3202,13 +3202,13 @@ mod damping_rate_tests {
     /// 60 Hz) and a factor off by `(k + 2)` ulp relative, plus 4 f64 epsilons.
     #[test]
     fn a_free_velocity_decays_as_exp_of_minus_k_t() {
-        let k = 2.0;
+        let k = 2.0_f64;
         let mut fluid = pair(DampingRate::new(Fix128::from_int(2)).expect("positive"));
         for _ in 0..60 {
             fluid.step(Fix128::from_ratio(1, 60)).expect("no solid");
         }
         let substeps = fluid.config.substeps as f64;
-        for (i, v0) in [0.125, -0.375].into_iter().enumerate() {
+        for (i, v0) in [0.125_f64, -0.375].into_iter().enumerate() {
             let got = fluid.velocities[i].x.to_f64();
             let want = v0 * (-k).exp();
             let recomputed = substeps * ULP * (60.0 * substeps + 1.0);
