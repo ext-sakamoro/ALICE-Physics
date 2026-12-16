@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- **破壊的変更** 版を 7.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) 7.0.0 の破壊的変更は以下の `Breaking (7.0.0)` の各項目 (mpm2d の壁の規則と `Mpm2d::restore` の型、粒子流体の減衰の率と `Fluid::step` の型など) 利用側の版の要求は 7 を含むように広げる
 - **破壊的変更** 版を 6.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) 6.0.0 の破壊的変更は以下の `Breaking (6.0.0)` の各項目 (壁を持つ場を読む入口が拒否を返す、`PHYSICS_SEMANTICS_ID` が動く、world snapshot 形式 12 など) 利用側の版の要求は 6 を含むように広げる
 - `Fix128::ln` を速くする (結果は bit 単位で不変): 内部の級数 (`ln_q120`) を、次の項が丸めに影響しない所で打ち切り、Q124 の割り算 (`div_q124_fast`) を f64 の商の見積もりと 256 bit の厳密な引き算で行う 見積もりは剰余の商を超えないよう 1 − 2⁻⁴⁶ を掛け、最後は 1 ずつ合わせるので、商は従来の 1 bit ずつの割り算と同じ 試験: 32 bit 桁の積を既知の値で固定し、ln と割り算を従来の実装と境界・帯域・乱数で比べる (13 件) 見積もりが商を超えた時は debug_assert で止まる
 - 連続衝突判定 (CCD) の掃引は、SDF collider を読まない剛体だけの cast (`cast_sphere_rigid`、内部) を使う 掃引の filter はもともと SDF collider を除いており、これまでは拒否を返しうる cast の `Err` を「当たり無し」と同じに扱っていた 型の上で拒否が生じない経路にしたので、取りこぼす `Err` が無い 結果は変わらない (変異は `scripts/rigid_cast_mutants.sh`)
