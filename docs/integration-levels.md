@@ -107,7 +107,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `filter` | standalone (step 3, binding 1 of 18 items) | 3 / 0 / 1 / 14 / 0 | C ABI, Python, WebAssembly |
 | `flow_viz` | standalone | 0 / 0 / 0 / 8 / 0 | — |
-| `fluid` | standalone | 0 / 0 / 0 / 46 / 0 | — |
+| `fluid` | standalone | 0 / 0 / 0 / 47 / 0 | — |
 | `fluid_boundary_map` | standalone | 0 / 0 / 0 / 22 / 0 | — |
 | `fluid_netcode` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `fluid_participant` | standalone | 0 / 0 / 0 / 16 / 0 | — |
