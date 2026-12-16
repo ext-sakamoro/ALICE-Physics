@@ -2,3 +2,6 @@
 # line per consumer: <layout> <branch>, layout sdf, lol or trt (scripts/downstream_refs.py).
 # For a change here that breaks a consumer on purpose. Remove the line once the consumer
 # has landed the branch: the check fails while the branch is already in its main.
+sdf wip/20261216-physics-7
+lol wip/20261216-physics-7
+trt wip/20261216-physics-7

@@ -341,6 +341,7 @@ were introduced during that release window.
 - CI: test job を Linux と Windows では 4 つの job (shard) に分けて並べて走らせる matrix の値は `<runner>, <shard>` (`checks` / `default` / `parallel` / `features`)、各 step は `matrix.os` の `if:` で走る shard を決める step は 1 つも消さず、macOS は従来どおり 1 job で全 step を走らせる (job 名も同じ) `scripts/ci_test_shards_check.py` が、全 step が runner ごとにちょうど 1 回走ること、各 runner が全 event で 4 shard を持つこと、読めない条件が無いことを確かめる (比較 0 件は失敗)
 - CI (Downstream): lavapipe を入れる step は、runner の image にある packages.microsoft.com の apt source を外してから `apt-get update` する (その source が 403 を返し、下流を build する前に job が止まっていた) 入れた 3 package が `dpkg -s` で入っていなければ失敗する
 - CI (Downstream): `.github/downstream-refs` から ALICE-LOL・ALICE-TRT・ALICE-SDF の行を外した (3 つとも 6.0 に合わせた branch が main に入ったので、Downstream は各 main を build する)
+- CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
 - 検査: `scripts/field_read_guard.py` (CI と preflight) が src の SDF の場の読み (`distance` / `normal` / `distance_and_normal` / `query_distance` / `query_normal`、test module と comment を除く) を関数ごとに数え、`scripts/field-read-sites.tsv` (読む直前に確かめるもの / 他の場へ渡すもの / 場でないもの、それぞれ理由つき) と突き合わせる 載っていない読み、数の合わない関数、読みが 1 件も無い走査で失敗する 変異: `scripts/walled_read_site_mutants.sh` (読みごとの確かめを外す変異、36 件)
