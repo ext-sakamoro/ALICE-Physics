@@ -907,6 +907,9 @@ impl Fluid {
     /// or `hi < lo`.
     #[must_use]
     pub fn lattice_cells(lo: Fix128, hi: Fix128, spacing: Fix128) -> i64 {
+        // `spacing <= 0` is the refusal (the count below would never stop); `hi < lo` is
+        // only a fast path: no whole spacing fits and the remainder is negative, so the
+        // count below is 0 as well
         if spacing <= Fix128::ZERO || hi < lo {
             return 0;
         }
@@ -947,6 +950,8 @@ impl Fluid {
         layers: usize,
     ) -> Vec<Vec3Fix> {
         let mut out = Vec::new();
+        // `layers == 0` is only a fast path: with no shells every lattice point below is
+        // inside the box and none is laid
         if spacing <= Fix128::ZERO || layers == 0 || min.x > max.x || min.y > max.y || min.z > max.z
         {
             return out;
