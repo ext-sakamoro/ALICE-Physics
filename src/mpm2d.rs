@@ -796,6 +796,9 @@ impl Mpm2d {
         &self.particles
     }
 
+    #[doc(hidden)]
+    #[allow(missing_docs)]
+    pub fn zz_set(&mut self, k: usize, f: M2, c: M2) { self.particles[k].f = f; self.particles[k].c = c; }
     /// Add a particle at rest shape (`F = I`, `C = 0`) of area `area0` at `x` moving at `v`;
     /// its mass is `density × area0`. Returns its index.
     pub fn add_particle(&mut self, x: V2, v: V2, area0: Fix128) -> usize {
@@ -1039,6 +1042,11 @@ impl Mpm2d {
                 branches.push((h, hat));
             } else {
                 branches.push((p.branch, p.branch_ref));
+            }
+            if probe::visc() > 0.0 {
+                let e = Fix128::from_f64(probe::visc());
+                let tr = lambda * (p.c[0][0] + p.c[1][1]);
+                for i in 0..2 { for k in 0..2 { tau[i][k] = tau[i][k] + e * mu * (p.c[i][k] + p.c[k][i]); } tau[i][i] = tau[i][i] + e * tr; }
             }
             // affine = −dt · area0 · 4/Δx² · τ + m C
             let s = -(dt * p.area0 * four_inv_dx2);
@@ -1764,10 +1772,11 @@ fn particle_wall(st: &Stencil, walls: &Walls, ny: usize) -> (Fix128, V2) {
 }
 /// prototype: particle non-penetration with Coulomb friction, impulses on the grid
 fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128) {
-    struct C { k: [(usize, Fix128, Fix128); 9], n: V2, b: Fix128, kinv: Fix128, ln: Fix128, lt: Fix128 }
+    struct C { k: [(usize, Fix128, Fix128); 9], n: V2, b: Fix128, kinv: Fix128, ln: Fix128, lt: Fix128, who: u64 }
+    let give = if probe::give() > 0.0 { Fix128::from_f64(1.0 / (probe::give() * 1000.0 * (1.0e5f64 * 0.7 / (1.3 * 0.4) / 1000.0).sqrt() * cell.to_f64() / 2.0 * dt.to_f64())) } else { Fix128::ZERO };
     let shell = cell * Fix128::from_ratio(3, 2);
     let mut cs: Vec<C> = Vec::new();
-    for st in stencils {
+    for (who, st) in stencils.iter().enumerate() {
         let (d, n) = particle_wall(st, walls, ny);
         if d >= shell || n == [Fix128::ZERO; 2] { continue; }
         let mut k = [(0usize, Fix128::ZERO, Fix128::ZERO); 9];
@@ -1780,7 +1789,7 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
             kk = kk + w * wm;
         } }
         let b = if d > Fix128::ZERO || probe::push() { -(d / dt) } else { Fix128::ZERO };
-        cs.push(C { k, n, b, kinv: Fix128::ONE / kk, ln: Fix128::ZERO, lt: Fix128::ZERO });
+        cs.push(C { k, n, b, kinv: Fix128::ONE / kk, ln: Fix128::ZERO, lt: Fix128::ZERO, who: who as u64 });
     }
     let vel = |c: &C, gv: &[V2]| { let mut v = [Fix128::ZERO; 2]; for &(i, w, _) in &c.k { v = [v[0] + w * gv[i][0], v[1] + w * gv[i][1]]; } v };
     let ke = |gv: &[V2]| gm.iter().zip(gv).map(|(m, v)| 0.5 * m.to_f64() * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2))).sum::<f64>();
@@ -1795,7 +1804,7 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
             let c = &mut cs[if back { count - 1 - q } else { q }];
             let v = vel(c, gv);
             let vn = v[0] * c.n[0] + v[1] * c.n[1];
-            let ln = (c.ln + (c.b - vn) * c.kinv).max(Fix128::ZERO);
+            let ln = if give == Fix128::ZERO { (c.ln + (c.b - vn) * c.kinv).max(Fix128::ZERO) } else { (c.ln + (c.b - vn - give * c.ln) / (Fix128::ONE / c.kinv + give)).max(Fix128::ZERO) };
             let dn = ln - c.ln; c.ln = ln;
             if dn != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * dn * c.n[0], gv[i][1] + wm * dn * c.n[1]]; } }
             if frozen { continue; }
@@ -1808,6 +1817,9 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
             if d != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * d * t[0], gv[i][1] + wm * d * t[1]]; } }
         }
     }
+    let mut h = 0xcbf2_9ce4_8422_2325u64;
+    for c in &cs { if c.ln > Fix128::ZERO { h = (h ^ (c.who + 1)).wrapping_mul(0x100_0000_01b3); } }
+    probe::touched(h);
     let (mut rn, mut rt, mut sl, mut slack) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
     let mut sum = [0.0f64; 2];
     for c in &cs {
@@ -1831,12 +1843,21 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
 pub mod probe {
     use std::cell::RefCell;
     thread_local! { static R: RefCell<[f64; 2]> = const { RefCell::new([0.0; 2]) }; }
-    fn env(k: &str, d: usize) -> usize { std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
-    pub fn mode() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLM", 0)) }
-    pub fn iters() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLI", 30)) }
+    // 0 rule, 1 sweeps, 2 order, 3 push back, 4 viscosity (s), 5 contact that gives way (times rho c; 0 = rigid)
+    thread_local! { static K: RefCell<[f64; 6]> = const { RefCell::new([0.0, 30.0, 1.0, 1.0, 0.0, 0.0]) }; }
     thread_local! { static S: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) }; }
-    pub fn order() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLO", 0)) }
-    pub fn push() -> bool { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLP", 0)) == 1 }
+    thread_local! { static T: RefCell<u64> = const { RefCell::new(0) }; }
+    pub fn set(k: [f64; 6]) { K.with(|c| *c.borrow_mut() = k); }
+    fn get(i: usize) -> f64 { K.with(|c| c.borrow()[i]) }
+    pub fn mode() -> usize { get(0) as usize }
+    pub fn iters() -> usize { get(1) as usize }
+    pub fn order() -> usize { get(2) as usize }
+    pub fn push() -> bool { get(3) != 0.0 }
+    pub fn visc() -> f64 { get(4) }
+    pub fn give() -> f64 { get(5) }
+    pub fn touched(h: u64) { T.with(|c| *c.borrow_mut() = h); }
+    /// which particles carried a contact impulse in the last step, as one number
+    pub fn touching() -> u64 { T.with(|c| *c.borrow()) }
     pub fn step(x: [f64; 7]) { S.with(|c| *c.borrow_mut() = x); }
     pub fn last() -> [f64; 7] { S.with(|c| *c.borrow()) }
     pub fn mom(x: f64) { R.with(|c| { let mut c = c.borrow_mut(); c[1] = c[1].max(x); }); }
