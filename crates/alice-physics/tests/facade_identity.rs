@@ -8,7 +8,7 @@
 
 use core::any::TypeId;
 
-const PINNED_ID_HEX: &str = "8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8";
+const PINNED_ID_HEX: &str = "da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()

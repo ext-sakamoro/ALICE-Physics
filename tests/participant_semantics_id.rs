@@ -127,8 +127,8 @@ fn participants_without_an_identifier_keep_the_law_id() {
         hex(&law_id(&world(&[None, None]))),
         // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (eea893ba… → a0547445…)
         // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (a0547445… → 102db918…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
-        // re-pinned under PHYSICS_SEMANTICS_ID 8e1e7577… (the mpm2d walls pin added): the identifier in the header moved, nothing else
-        "d337a6258b2bf47e87a76a316c568a107f0ec08a94e97d296a0e952dd1c82851",
+        // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
+        "6fe32a3420c7d6f6f37bbafd24740ed8704fb237d998f687d864773a7d42cc95",
         "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order, then with the static plane and dynamic vehicle pins"
     );
 }
