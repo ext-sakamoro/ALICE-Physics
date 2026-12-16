@@ -308,6 +308,7 @@ pub struct MpmParticle2 {
 
 /// Why a world cannot be made or stepped.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
 pub enum Mpm2dError {
     /// A configuration or material value out of its range (the field named)
     Invalid(&'static str),
