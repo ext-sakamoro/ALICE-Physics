@@ -6,16 +6,16 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6903 |
-| 🔴 Red by design | 78 |
-| ⏱ Gated (runtime / diagnostic / manual) | 58 |
+| 🟢 Not ignored (run by CI) | 6914 |
+| 🔴 Red by design | 79 |
+| ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7039** |
+| **Total** | **7054** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (78)
+## 🔴 Red by design (79)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -88,6 +88,7 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `submerged_cube_feels_the_archimedes_force` (analytic_fluid_pbf_density.rs) — known defect: a cube of boundary particles in place of fluid is pushed up by 1.535 rho_0 g V (measured, s = 0.…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 - `the_answer_does_not_depend_on_the_increment_count` (analytic_corotational.rs) — the red is correct: bit-identical displacements across increment counts need an exact fixed point of the frame…
+- `the_cube_two_kernel_radii_above_the_floor_is_within_five_percent_of_archimedes` (analytic_fluid_sdf_body.rs) — known defect: placement dependence, 0.932 measured; F_y / (rho_0 g V) of the cube 2 h up is about 7 % low at t…
 - `the_floating_height_at_spacing_0_025_follows_archimedes_at_density_500` (analytic_fluid_resident.rs) — src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s r…
 - `the_floating_height_at_spacing_0_025_follows_archimedes_at_density_750` (analytic_fluid_resident.rs) — src gap: the floating height sits about 1.3 cm low at every spacing, past half a spacing at 0.025 m; one 4 s r…
 - `the_full_step_keeps_the_edge_edge_violations_at_the_recorded_baseline` (analytic_self_contact.rs) — known defect: AUD-A-S6W1-013: start 0 of the free-pair ensemble below reads 6 free pairs inside the thickness;…
@@ -117,7 +118,7 @@ remains.
 
 - (none)
 
-## ⚠️ Known defects without an id (14)
+## ⚠️ Known defects without an id (15)
 
 A known-defect reason should start with `AUD-…` so pins, external causes and
 `scripts/audit_refs.py` can refer to it.
@@ -125,6 +126,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_3` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear locking: the tip deflection of a cantilever under its own weight is 0.49 of the Timoshe…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_49` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear and volumetric locking at ν 0.49: the tip deflection is 0.09 of the Timoshenko closed f…
 - `submerged_cube_feels_the_archimedes_force` (analytic_fluid_pbf_density.rs) — known defect: a cube of boundary particles in place of fluid is pushed up by 1.535 rho_0 g V (measured, s = 0.…
+- `the_cube_two_kernel_radii_above_the_floor_is_within_five_percent_of_archimedes` (analytic_fluid_sdf_body.rs) — known defect: placement dependence, 0.932 measured; F_y / (rho_0 g V) of the cube 2 h up is about 7 % low at t…
 - `hilbert_ten_is_past_the_breakdown_threshold_and_should_report_breakdown` (analytic_hilbert_breakdown_boundary.rs) — known defect: COV-NUM-080: gmres returns Ok(..) for a Hilbert system past the ~2^40 condition-number threshold…
 - `held_for_long_with_sleep_on_it_stays_at_its_place` (analytic_holds.rs) — known defect: physics-hold-sleep-creep: the island sleeps while the spring is not at rest, and the sleeping bo…
 - `a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls` (analytic_mpm2d_wall_corner.rs) — known defect: a particle's centre goes past the felt walls at the pipe's corners; measured 0.977 cells at Δx/2…
@@ -137,7 +139,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (58)
+## ⏱ Gated (61)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -192,16 +194,19 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `reattachment_lengthens_under_grid_refinement` (armaly_backward_step.rs) — runtime only: 256x16 cells for 8192 steps, release-only (about 190 s, measured 2026-10-03); the measured value…
 - `reservoir_height_follows_the_measured_dam_break_and_converges` (analytic_fluid_dam_break.rs) — runtime: two resolutions of a 3D dam break (about 5k and 40k particles), run on the weekly ignored job
 - `the_cube_lying_on_the_floor_carries_only_the_column_above_it_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the 120-frame test above runs every tim…
-- `the_cube_two_kernel_radii_above_the_floor_feels_archimedes_over_900_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the stored-state test above runs every …
+- `the_cube_two_kernel_radii_above_the_floor_reaches_its_stored_state_over_840_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, measured 2026-11-18; the stored-state tests above run every …
 - `the_example_writes_the_stored_state_again` (analytic_fluid_newton_fixture.rs) — runtime: about 3.5 min in release (124 frames of 3008 particles); run by run_ignored.py
 - `the_flat_face_lets_the_body_in_no_deeper_than_before` (analytic_mpm2d_wall_corner.rs) — runtime: 0.6 s of a pressed block at Δx and Δx/2, about 1 min in release
 - `the_floating_height_follows_archimedes_over_density_and_spacing` (analytic_fluid_resident.rs) — runtime: four 4 s floating-box runs, about 12 minutes at the ci-test profile
+- `the_lattice_shifted_along_the_diagonal_reaches_its_stored_state_over_840_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, as the unshifted run; run by the weekly job
+- `the_lattice_shifted_in_x_reaches_its_stored_state_over_840_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, as the unshifted run; run by the weekly job
+- `the_lattice_shifted_in_y_reaches_its_stored_state_over_840_frames` (analytic_fluid_sdf_body.rs) — runtime: about 20 min on the slowest test runner, as the unshifted run; run by the weekly job
 - `the_two_schemes_bracket_the_reattachment_length_at_ny_8_and_16` (armaly_backward_step.rs) — runtime: about 30 min in release (ny = 8 and 16, both advection schemes, each to t_settle at Courant 0.75); ru…
 - `tolerance_floor_rises_as_the_mesh_refines` (analytic_fem_convergence.rs) — 4 solves (finest level 12,800 tets, about 1 s in release, measured 2026-10-03); the tolerance-floor measuremen…
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6903)
+## 🟢 Not ignored (6914)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -347,6 +352,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_audio_physics_wiring.rs` | 16 |
 | `analytic_damping_rayleigh_wiring.rs` | 16 |
 | `analytic_fdtd_materials.rs` | 16 |
+| `analytic_fluid_resident.rs` | 16 |
 | `analytic_fracture_wiring.rs` | 16 |
 | `analytic_lift_drag.rs` | 16 |
 | `analytic_linear_elastic_fem.rs` | 16 |
@@ -407,7 +413,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_dynamic_fem_corotational.rs` | 13 |
 | `analytic_erosion_wiring.rs` | 13 |
 | `analytic_filter_wiring.rs` | 13 |
-| `analytic_fluid_resident.rs` | 13 |
 | `analytic_gyroscopic.rs` | 13 |
 | `analytic_interface_capture_wiring.rs` | 13 |
 | `analytic_kinematic_loop_wiring.rs` | 13 |
@@ -431,6 +436,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_collision_mesh_gen_wiring.rs` | 12 |
 | `analytic_contact_cache_wiring.rs` | 12 |
 | `analytic_deformable_wiring.rs` | 12 |
+| `analytic_fluid_pbf_density.rs` | 12 |
 | `analytic_layer_adhesion_wiring.rs` | 12 |
 | `analytic_particle_landing.rs` | 12 |
 | `analytic_structural_fatigue_buckling_wiring.rs` | 12 |
@@ -485,7 +491,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_cfd_flow_bc.rs` | 10 |
 | `analytic_cloth_rest_tether.rs` | 10 |
 | `analytic_cubic_hyperelastic.rs` | 10 |
-| `analytic_fluid_pbf_density.rs` | 10 |
 | `analytic_fsi_advanced_wiring.rs` | 10 |
 | `analytic_linear_elastic_fem_wiring_additional.rs` | 10 |
 | `analytic_magnetic_fluid_surface.rs` | 10 |
@@ -602,6 +607,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_analytics_bridge_wiring.rs` | 6 |
 | `analytic_assign.rs` | 6 |
 | `analytic_bvh_leaf_aabb_wiring.rs` | 6 |
+| `analytic_fluid_sdf_body.rs` | 6 |
 | `analytic_geometry_helpers.rs` | 6 |
 | `analytic_isotropic_inertia.rs` | 6 |
 | `analytic_mass_properties_exactness.rs` | 6 |
@@ -638,7 +644,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_contact_static_friction.rs` | 5 |
 | `analytic_euler_fv_participant.rs` | 5 |
 | `analytic_fix128_transcendentals.rs` | 5 |
-| `analytic_fluid_sdf_body.rs` | 5 |
+| `analytic_fluid_damping_rate.rs` | 5 |
 | `analytic_hyperelastic_mms_order.rs` | 5 |
 | `analytic_magic_formula_tire_params.rs` | 5 |
 | `analytic_math_ln.rs` | 5 |
