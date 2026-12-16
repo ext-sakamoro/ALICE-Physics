@@ -1010,6 +1010,8 @@ impl Mpm2d {
         // particle to grid: mass, APIC momentum and the MLS stress force
         let mut gm = vec![Fix128::ZERO; nx * ny];
         let mut gv = vec![[Fix128::ZERO; 2]; nx * ny];
+        let mode = probe::mode();
+        let mut gmin = vec![Fix128::from_int(1000); nx * ny];
         // the Maxwell branch: h ← e^(−Δt/T) h + γ (τ̂ − τ̂_last), γ = (1 − e^(−Δt/T)) T / Δt
         // (exact for τ̂ linear in time over the step), in the unrotated frame
         let decay = self
@@ -1061,6 +1063,10 @@ impl Mpm2d {
                     let d = st.dpos(&cfg, a, b);
                     let idx = (st.base[0] + a) * ny + st.base[1] + b;
                     gm[idx] = gm[idx] + w * p.mass;
+                    if mode == 3 { if let Some(walls) = &self.walls {
+                        let (dp, _) = particle_wall(st, walls, ny);
+                        if dp < gmin[idx] { gmin[idx] = dp; }
+                    } }
                     gv[idx][0] = gv[idx][0] + w * (mv[0] + aff[0][0] * d[0] + aff[0][1] * d[1]);
                     gv[idx][1] = gv[idx][1] + w * (mv[1] + aff[1][0] * d[0] + aff[1][1] * d[1]);
                 }
@@ -1084,16 +1090,17 @@ impl Mpm2d {
                 }
                 if let Some(walls) = &self.walls {
                     let n = walls.normals[idx];
-                    if n != [Fix128::ZERO; 2] {
+                    if n != [Fix128::ZERO; 2] && mode != 5 {
                         // the shell's outer edge is the rule's one discontinuity (a node just
                         // beyond it has no rule); the particles' CFL refusal below keeps a
                         // particle from crossing the shell's width in one step
-                        v = wall_rule(v, n, walls.distances[idx], dt, walls.friction);
+                        v = wall_rule(v, n, if mode == 3 { gmin[idx] } else { walls.distances[idx] }, dt, walls.friction);
                     }
                 }
                 gv[idx] = v;
             }
         }
+        if mode == 5 { if let Some(walls) = &self.walls { solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell); } }
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
         for (k, ((p, st), &(branch, branch_ref))) in self
@@ -1154,6 +1161,12 @@ impl Mpm2d {
         let (fastest_sq, too_fast) = fastest_particle(&next, self.cfl_reach());
         if let Some(k) = too_fast {
             return Err(Mpm2dError::CflExceeded { particle: k });
+        }
+        {
+            let (mut a, mut b) = ([0.0f64; 2], [0.0f64; 2]);
+            for k in 0..nx * ny { for r in 0..2 { a[r] += gm[k].to_f64() * gv[k][r].to_f64(); } }
+            for q in &next { for r in 0..2 { b[r] += q.mass.to_f64() * q.v[r].to_f64(); } }
+            probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
         self.particles = next;
         Ok(fastest_sq.sqrt())
@@ -1735,4 +1748,97 @@ mod yield_clamp_tests {
             Some(Some(_))
         ));
     }
+}
+
+fn particle_wall(st: &Stencil, walls: &Walls, ny: usize) -> (Fix128, V2) {
+    let mut d = Fix128::ZERO;
+    let mut n = [Fix128::ZERO; 2];
+    for a in 0..3 { for c in 0..3 {
+        let w = st.w[0][a] * st.w[1][c];
+        let k = (st.base[0] + a) * ny + st.base[1] + c;
+        d = d + w * walls.distances[k];
+        n = [n[0] + w * walls.normals[k][0], n[1] + w * walls.normals[k][1]];
+    } }
+    let len = (n[0] * n[0] + n[1] * n[1]).sqrt();
+    if len == Fix128::ZERO { (d, n) } else { (d, [n[0] / len, n[1] / len]) }
+}
+/// prototype: particle non-penetration with Coulomb friction, impulses on the grid
+fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128) {
+    struct C { k: [(usize, Fix128, Fix128); 9], n: V2, b: Fix128, kinv: Fix128, ln: Fix128, lt: Fix128 }
+    let shell = cell * Fix128::from_ratio(3, 2);
+    let mut cs: Vec<C> = Vec::new();
+    for st in stencils {
+        let (d, n) = particle_wall(st, walls, ny);
+        if d >= shell || n == [Fix128::ZERO; 2] { continue; }
+        let mut k = [(0usize, Fix128::ZERO, Fix128::ZERO); 9];
+        let mut kk = Fix128::ZERO;
+        for a in 0..3 { for c in 0..3 {
+            let w = st.w[0][a] * st.w[1][c];
+            let idx = (st.base[0] + a) * ny + st.base[1] + c;
+            let wm = if gm[idx] == Fix128::ZERO { Fix128::ZERO } else { w / gm[idx] };
+            k[a * 3 + c] = (idx, w, wm);
+            kk = kk + w * wm;
+        } }
+        let b = if d > Fix128::ZERO || probe::push() { -(d / dt) } else { Fix128::ZERO };
+        cs.push(C { k, n, b, kinv: Fix128::ONE / kk, ln: Fix128::ZERO, lt: Fix128::ZERO });
+    }
+    let vel = |c: &C, gv: &[V2]| { let mut v = [Fix128::ZERO; 2]; for &(i, w, _) in &c.k { v = [v[0] + w * gv[i][0], v[1] + w * gv[i][1]]; } v };
+    let ke = |gv: &[V2]| gm.iter().zip(gv).map(|(m, v)| 0.5 * m.to_f64() * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2))).sum::<f64>();
+    let e0 = ke(gv);
+    let p0 = (0..2).map(|r| gm.iter().zip(&*gv).map(|(m, v)| m.to_f64() * v[r].to_f64()).sum::<f64>()).collect::<Vec<_>>();
+    let count = cs.len();
+    let total = probe::iters();
+    for it in 0..total + 5 {
+        let frozen = it >= total;
+        for q in 0..count {
+            let back = match probe::order() { 0 => false, 1 => it % 2 == 1, _ => true };
+            let c = &mut cs[if back { count - 1 - q } else { q }];
+            let v = vel(c, gv);
+            let vn = v[0] * c.n[0] + v[1] * c.n[1];
+            let ln = (c.ln + (c.b - vn) * c.kinv).max(Fix128::ZERO);
+            let dn = ln - c.ln; c.ln = ln;
+            if dn != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * dn * c.n[0], gv[i][1] + wm * dn * c.n[1]]; } }
+            if frozen { continue; }
+            let t = [-c.n[1], c.n[0]];
+            let v = vel(c, gv);
+            let vt = v[0] * t[0] + v[1] * t[1];
+            let cap = walls.friction * c.ln;
+            let lt = (c.lt - vt * c.kinv).max(-cap).min(cap);
+            let d = lt - c.lt; c.lt = lt;
+            if d != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * d * t[0], gv[i][1] + wm * d * t[1]]; } }
+        }
+    }
+    let (mut rn, mut rt, mut sl, mut slack) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
+    let mut sum = [0.0f64; 2];
+    for c in &cs {
+        let v = vel(c, gv);
+        let t = [-c.n[1], c.n[0]];
+        let (vn, vt) = ((v[0] * c.n[0] + v[1] * c.n[1]).to_f64(), (v[0] * t[0] + v[1] * t[1]).to_f64());
+        let (kp, ln, lt) = (1.0 / c.kinv.to_f64(), c.ln.to_f64(), c.lt.to_f64());
+        let r = kp * (ln - (ln - (vn - c.b.to_f64()) / kp).max(0.0)).abs();
+        let cap = walls.friction.to_f64() * ln;
+        let q = kp * (lt - (lt - vt / kp).clamp(-cap, cap)).abs();
+        rn = rn.max(r); rt = rt.max(q); sl += ln; slack += ln * r + lt.abs() * q;
+        for a in 0..2 { sum[a] += ln * c.n[a].to_f64() + lt * t[a].to_f64(); }
+    }
+    let mut load = 0.0f64;
+    for r in 0..2 { let p1 = gm.iter().zip(&*gv).map(|(m, v)| m.to_f64() * v[r].to_f64()).sum::<f64>(); load = load.max((p1 - p0[r] - sum[r]).abs()); }
+    let gain = ke(gv) - e0;
+    probe::step([rn, rt, sl, gain, gain - slack, load, count as f64]);
+}
+#[doc(hidden)]
+#[allow(missing_docs)]
+pub mod probe {
+    use std::cell::RefCell;
+    thread_local! { static R: RefCell<[f64; 2]> = const { RefCell::new([0.0; 2]) }; }
+    fn env(k: &str, d: usize) -> usize { std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d) }
+    pub fn mode() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLM", 0)) }
+    pub fn iters() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLI", 30)) }
+    thread_local! { static S: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) }; }
+    pub fn order() -> usize { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLO", 0)) }
+    pub fn push() -> bool { static M: std::sync::OnceLock<usize> = std::sync::OnceLock::new(); *M.get_or_init(|| env("WALLP", 0)) == 1 }
+    pub fn step(x: [f64; 7]) { S.with(|c| *c.borrow_mut() = x); }
+    pub fn last() -> [f64; 7] { S.with(|c| *c.borrow()) }
+    pub fn mom(x: f64) { R.with(|c| { let mut c = c.borrow_mut(); c[1] = c[1].max(x); }); }
+    pub fn take() -> [f64; 2] { R.with(|c| std::mem::replace(&mut *c.borrow_mut(), [0.0; 2])) }
 }

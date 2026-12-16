@@ -1180,3 +1180,60 @@ fn a_snapshot_with_an_inverted_particle_is_refused() {
 fn w_reach() -> f64 {
     world([0.0, 0.0], None).cfl_reach().to_f64()
 }
+
+#[test]
+#[ignore = "prototype table"]
+fn zz_contact_table() {
+    use alice_physics_core::mpm2d::probe;
+    let (na, nb) = ((W / CELL).round() as usize * 2, (H / CELL).round() as usize * 2);
+    let q = CELL / 4.0;
+    // name, degrees, friction, speed along, start of the bottom row above the face, raised particle, seconds
+    let scenes = [("flat-contact", 0.0f64, MU, 0.0, 0.0, false, 0.8), ("flat-thrown", 0.0, MU, -0.5, 0.0, false, 0.8), ("flat-drop", 0.0, MU, 0.0, q, false, 0.8), ("flat-mu0", 0.0, 0.0, 0.0, 0.0, false, 0.4), ("flat-rough", 0.0, MU, 0.0, 0.0, true, 0.8),
+        ("20-contact", 20.0, MU, 0.0, 0.0, false, 0.8), ("33-mu.5", 33.0, MU, 0.0, 0.0, false, 0.4), ("33-mu.25", 33.0, MU / 2.0, 0.0, 0.0, false, 0.4), ("33-mu0", 33.0, 0.0, 0.0, 0.0, false, 0.4)];
+    for (name, deg, mu, v0, start, rough, time) in scenes {
+        let theta = deg.to_radians();
+        let (s, c) = theta.sin_cos();
+        let (t, n) = ([c, s], [-s, c]);
+        let p0 = [0.50, 0.42];
+        let mut w = world([0.0, -G], None);
+        w.set_walls(half_plane(p0, n), fx(mu)).expect("walls");
+        let a0 = 0.06 - W / 2.0;
+        let corner = [p0[0] + a0 * t[0] + (start - q) * n[0], p0[1] + a0 * t[1] + (start - q) * n[1]];
+        if rough {
+            for i in 0..na { for j in 0..nb {
+                let (x, mut h) = ((i as f64 + 0.5) * CELL / 2.0, (j as f64 + 0.5) * CELL / 2.0);
+                if i == na / 2 && j == 0 { h += q; }
+                w.add_particle([fx(corner[0] + x * t[0] + h * n[0]), fx(corner[1] + x * t[1] + h * n[1])], [Fix128::ZERO; 2], fx(CELL * CELL / 4.0));
+            } }
+        } else { block(&mut w, corner, t, n, [v0, 0.0]); }
+        let hn = |w: &Mpm2d, i: usize, j: usize| { let x = w.particles()[i * nb + j].x; (x[0].to_f64() - p0[0]) * n[0] + (x[1].to_f64() - p0[1]) * n[1] };
+        let row = |w: &Mpm2d, j: usize| (0..na).map(|i| hn(w, i, j)).sum::<f64>() / na as f64;
+        let along = |w: &Mpm2d| { let e = centre_of_mass(w); e[0] * t[0] + e[1] * t[1] };
+        let hgt0 = row(&w, nb - 1) - row(&w, 0);
+        let x0 = along(&w);
+        let mgdt = w.mass().to_f64() * G * c * dt();
+        let steps = (time / dt()).round() as usize;
+        let (mut low, mut sq, mut a, mut rn, mut rt, mut gain, mut over, mut load, mut lam, mut nl, mut kmax) = (f64::MAX, 0.0f64, vec![], 0.0f64, 0.0f64, f64::MIN, f64::MIN, 0.0f64, 0.0f64, 0usize, 0.0f64);
+        let mut bump = vec![]; let mut half = 0.0; let mut lowhalf = 0.0; let mut end = None;
+        let clock = std::time::Instant::now();
+        for k in 1..=steps {
+            if let Err(e) = w.step() { end = Some((k, e)); break; }
+            for i in 0..na { low = low.min(hn(&w, i, 0)); }
+            sq = sq.max((row(&w, nb - 1) - row(&w, 0) - hgt0).abs());
+            let z = probe::last();
+            rn = rn.max(z[0]); rt = rt.max(z[1]); gain = gain.max(z[3]); over = over.max(z[4]); load = load.max(z[5]);
+            kmax = kmax.max(w.kinetic_energy().to_f64());
+            if k > steps * 3 / 4 { lam += z[2]; nl += 1; }
+            if k == steps / 2 { half = along(&w); lowhalf = row(&w, 0); }
+            for m in [0.1, 0.15, 0.2] { if k == (m / dt()).round() as usize { a.push(along(&w)); } }
+            if rough && [1usize, 30, 100, 300, 1000, steps].contains(&k) { bump.push((k, (hn(&w, na / 2, 0) * 1e6).round())); }
+        }
+        let us = clock.elapsed().as_secs_f64() * 1e6 / steps as f64;
+        let acc = if a.len() > 2 { -(a[2] - 2.0 * a[1] + a[0]) / 0.0025 } else { f64::NAN };
+        let imp = if start > 0.0 { (2.0 * G * c * start).sqrt() / (p_modulus() / RHO).sqrt() * (H + CELL) } else { 0.0 };
+        println!("CT m{} it{} o{} p{} {name}: end {end:?} | tilt {:+.5} | low {:+.5} lastrow half {:+.5} end {:+.5} | squeeze {:.4} of {:.4} | acc {acc:.4} coul {:.4} | along total {:+.5} 2nd half {:+.5} mm | KEmax {kmax:.2e} end {:.2e} | rn {rn:.2e} rt {rt:.2e} m/s (rn.dt {:.1e} cell) | dE max {gain:+.2e} over slack {over:+.2e} J/m | load err {:.1e} | mean lam/Mgcdt {:.5} | {us:.0} us {} ",
+            probe::mode(), probe::iters(), probe::order(), u8::from(probe::push()), (hn(&w, na - 1, 0) - hn(&w, 0, 0)) * 1e3, low * 1e3, lowhalf * 1e3, row(&w, 0) * 1e3, sq * 1e3, (height_wobble(theta) + imp) * 1e3,
+            (G * (theta.sin() - mu * theta.cos())).max(0.0), (along(&w) - x0) * 1e3, (along(&w) - half) * 1e3, w.kinetic_energy().to_f64(), rn * dt() / CELL, load / mgdt, lam / nl.max(1) as f64 / mgdt,
+            if rough { format!("| bump um {bump:?}") } else { String::new() });
+    }
+}
