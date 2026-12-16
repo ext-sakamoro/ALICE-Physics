@@ -102,9 +102,21 @@ jobs:
       # lanes. downstream_check.sh fails the TRT step when the adapter is
       # missing. Not cached: apt-get update is most of the ~20 s and must run
       - name: Install Mesa software Vulkan (lavapipe) for the ALICE-TRT GPU tests
+        # Only the distribution's sources are read: the runner image's own source for
+        # packages.microsoft.com is not needed here and has refused the update (403), which
+        # stopped the job before any consumer was built. The packages are checked after.
         run: |
+          n=0
+          for f in /etc/apt/sources.list.d/*; do
+            [ -f "$f" ] || continue
+            if grep -q 'packages\.microsoft\.com' "$f"; then echo "apt: dropping $f"; sudo rm -f "$f"; n=$((n + 1)); fi
+          done
+          echo "apt: $n source file(s) for packages.microsoft.com dropped"
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers libvulkan1 vulkan-tools
+          for p in mesa-vulkan-drivers libvulkan1 vulkan-tools; do
+            dpkg -s "$p" > /dev/null || { echo "apt: $p is not installed"; exit 1; }
+          done
           vulkaninfo --summary || echo "vulkaninfo --summary failed (exit $?); the ALICE-TRT GPU probe decides"
 
       # fetched first so the cache below can key on the downstream manifests
