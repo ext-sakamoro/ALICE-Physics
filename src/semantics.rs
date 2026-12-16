@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8
+//! da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690
 //! ```
 //!
 //! # Entries
@@ -1277,10 +1277,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8`.
+/// Hex: `da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8");
+    hex32("da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1333,6 +1333,7 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///   vehicle's aerodynamics reads the frame's entry velocity now (not the velocity after the
 ///   frame's contact and friction impulses), so a world under that identifier holding a
 ///   `DynamicVehicle` with drag or lift does not step to that build's bits here.
-/// * `0cbaea9d…`, the identifier before the particle fluid's damping became a rate per second, is
-///   not listed: a world holding a fluid at the default settings is not damped now.
+/// * `0cbaea9d…`, the identifier before the mpm2d walls pin and the particle fluid's damping as a
+///   rate per second, is not listed: a world holding a fluid at the default settings is not damped
+///   now, and an mpm2d body near a wall steps by the node's distance to it.
 pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];

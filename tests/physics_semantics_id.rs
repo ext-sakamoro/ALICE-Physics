@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "8e1e7577f744df3bec4bb9d736caedbf97d98b67be6c79e7d7e714a42b1be4d8";
+const PINNED_ID_HEX: &str = "da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690";
 
 const DET_MATH: &str = "alice-det-math";
 
