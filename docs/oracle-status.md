@@ -7,15 +7,15 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 | Category | Count |
 |----------|-------|
 | 🟢 Not ignored (run by CI) | 6914 |
-| 🔴 Red by design | 79 |
-| ⏱ Gated (runtime / diagnostic / manual) | 61 |
+| 🔴 Red by design | 80 |
+| ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7054** |
+| **Total** | **7053** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (79)
+## 🔴 Red by design (80)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -29,6 +29,7 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `a_face_one_cell_wide_is_still_a_face` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets reduces the bottom of a one-cell-wide column to a single vertex (0.0125 ×…
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
+- `a_thrown_block_comes_to_rest_level` (analytic_mpm2d_walls.rs) — known defect: the rest height on a wall is not unique (a band of 0.5 Δx above the top in-wall node row); a blo…
 - `a_world_with_a_cloth_rolls_back_exactly` (netcode_rollback_full_state.rs) — src gap: netcode-rollback-participant-state
 - `a_world_with_a_participant_rolls_back_exactly` (netcode_rollback_full_state.rs) — src gap: netcode-rollback-participant-state
 - `adaptive_toi_substeps_bounds_euclidean_travel_per_substep` (audit_ccd.rs) — known defect: AUD-A-S2W2-014: adaptive_toi_substeps sizes sub-steps from the L-infinity speed, so a body movin…
@@ -118,7 +119,7 @@ remains.
 
 - (none)
 
-## ⚠️ Known defects without an id (15)
+## ⚠️ Known defects without an id (16)
 
 A known-defect reason should start with `AUD-…` so pins, external causes and
 `scripts/audit_refs.py` can refer to it.
@@ -130,6 +131,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `hilbert_ten_is_past_the_breakdown_threshold_and_should_report_breakdown` (analytic_hilbert_breakdown_boundary.rs) — known defect: COV-NUM-080: gmres returns Ok(..) for a Hilbert system past the ~2^40 condition-number threshold…
 - `held_for_long_with_sleep_on_it_stays_at_its_place` (analytic_holds.rs) — known defect: physics-hold-sleep-creep: the island sleeps while the spring is not at rest, and the sleeping bo…
 - `a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls` (analytic_mpm2d_wall_corner.rs) — known defect: a particle's centre goes past the felt walls at the pipe's corners; measured 0.977 cells at Δx/2…
+- `a_thrown_block_comes_to_rest_level` (analytic_mpm2d_walls.rs) — known defect: the rest height on a wall is not unique (a band of 0.5 Δx above the top in-wall node row); a blo…
 - `a_heavy_load_on_a_light_rope_holds_its_length` (analytic_rope_participant.rs) — known defect: rope:body 1:1000 stretches 5 % at frame 9 (reach 2.10 on 2.0); the chain's sweep does not conver…
 - `a_face_one_cell_wide_is_still_a_face` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets reduces the bottom of a one-cell-wide column to a single vertex (0.0125 ×…
 - `a_flat_face_keeps_its_area_to_within_a_half_cell_chamfer` (analytic_sdf_fem_mesh_flat_face.rs) — known defect: generate_marching_tets chamfers a full cell ring off a flat face (a 0.2 m cube at 0.04 m cells k…
@@ -139,7 +141,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (61)
+## ⏱ Gated (59)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -179,9 +181,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `gs_satisfies_exact_solution_oracle` (analytic_multigrid.rs) — diagnostic: oracle validity against the existing GS
 - `iterations_to_same_precision` (analytic_multigrid.rs) — diagnostic: cycles vs GS iterations to the same precision (use --release)
 - `maccormack_converges_and_the_schemes_bracket_the_limit_at_ny_8_16_32` (armaly_backward_step.rs) — manual: about 4 h in release (ny = 8 / 16 / 32, both schemes, each to t_settle), longer than the 180-min ignor…
-- `measure_the_energy_per_period` (analytic_mpm2d.rs) — a measurement, not a check
 - `measure_the_late_orbit_of_the_held_body` (analytic_sleep_spring_creep.rs) — a measurement, not a check
-- `measure_the_slope_runs_in_time` (analytic_mpm2d_walls.rs) — measurement: prints the travel down the slope and along the normal over time
 - `measure_when_the_held_body_reaches_its_fixed_point_and_sleeps` (analytic_sleep_spring_creep.rs) — a measurement, not a check
 - `mg_rate_report` (analytic_multigrid.rs) — diagnostic: multigrid rates used to fix the thresholds
 - `moved_slowly_a_conforming_chains_push_works_what_its_shares_take_over_25_mm` (analytic_thick_chain_entry.rs) — runtime: about 5 min at opt-level 2, measured 2026-11-19 (100 moves of 0.25 mm, each brought to rest); the 10-…
