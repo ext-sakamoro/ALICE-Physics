@@ -2804,6 +2804,11 @@ mod walled_solid_tests {
             Err(FluidStepRefusal::Body(want))
         );
         assert_eq!(
+            FluidStepRefusal::Body(want).to_string(),
+            want.to_string(),
+            "a solid's refusal reads as the solid's own"
+        );
+        assert_eq!(
             fluid.step_with_sdf(Fix128::from_ratio(1, 60), &[]),
             Err(FluidSdfStepRefusal::Body(want))
         );
@@ -3147,5 +3152,95 @@ mod grid_tests {
             largest <= 8,
             "images have their own cells: largest {largest}"
         );
+    }
+}
+
+/// The damping rate and the refusal of a step of no length (contract: `DampingRate::new`,
+/// `DampingRate::kept_over`, `step` and `step_with_sdf`'s # Errors, MODEL "frame damping").
+/// Scene: two particles 5 kernel radii apart with no gravity and no solid, so the damping
+/// is the only stage that changes a velocity.
+#[cfg(all(test, feature = "std"))]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "analytic reference: f64 closed form exp(-k t), independent of the Fix128 exp it checks"
+)]
+mod damping_rate_tests {
+    use super::*;
+
+    /// One unit in the last place of `Fix128`
+    const ULP: f64 = 1.0 / 18_446_744_073_709_551_616.0;
+
+    fn pair(rate: DampingRate) -> Fluid {
+        let config = FluidConfig {
+            gravity: Vec3Fix::ZERO,
+            damping_rate: rate,
+            ..FluidConfig::default()
+        };
+        let mut fluid = Fluid::new(vec![Vec3Fix::from_int(1, 0, 0), Vec3Fix::ZERO], config);
+        fluid.velocities[0] = Vec3Fix::new(Fix128::from_ratio(1, 8), Fix128::ZERO, Fix128::ZERO);
+        fluid.velocities[1] = Vec3Fix::new(Fix128::from_ratio(-3, 8), Fix128::ZERO, Fix128::ZERO);
+        fluid
+    }
+
+    #[test]
+    fn a_negative_rate_is_refused_and_zero_is_none() {
+        let rate = Fix128::from_ratio(-1, 2);
+        assert_eq!(DampingRate::new(rate), Err(NegativeDampingRate(rate)));
+        assert_eq!(
+            NegativeDampingRate(rate).to_string(),
+            "a damping rate of -0.5 per second is negative"
+        );
+        assert_eq!(DampingRate::new(Fix128::ZERO), Ok(DampingRate::NONE));
+        let two = DampingRate::new(Fix128::from_int(2)).expect("positive");
+        assert_eq!(two.per_second(), Fix128::from_int(2));
+        assert_eq!(DampingRate::NONE.kept_over(Fix128::ONE), Fix128::ONE);
+    }
+
+    /// oracle (closed form): one second of 60 steps keeps `exp(-k)` of a free velocity.
+    /// Bound as in `tests/analytic_fluid_damping_rate.rs`: per step two roundings of the
+    /// velocity recomputed from the moved position (`(2 * 60 + 1)` ulp for 2 substeps at
+    /// 60 Hz) and a factor off by `(k + 2)` ulp relative, plus 4 f64 epsilons.
+    #[test]
+    fn a_free_velocity_decays_as_exp_of_minus_k_t() {
+        let k = 2.0;
+        let mut fluid = pair(DampingRate::new(Fix128::from_int(2)).expect("positive"));
+        for _ in 0..60 {
+            fluid.step(Fix128::from_ratio(1, 60)).expect("no solid");
+        }
+        let substeps = fluid.config.substeps as f64;
+        for (i, v0) in [0.125, -0.375].into_iter().enumerate() {
+            let got = fluid.velocities[i].x.to_f64();
+            let want = v0 * (-k).exp();
+            let recomputed = substeps * ULP * (60.0 * substeps + 1.0);
+            let bound =
+                60.0 * (recomputed + (k + 2.0) * v0.abs() * ULP) + 4.0 * f64::EPSILON * v0.abs();
+            assert!(
+                (got - want).abs() <= bound,
+                "particle {i}: {got} vs {want} (bound {bound:e})"
+            );
+        }
+        assert_ne!(
+            fluid.step_momentum().damping,
+            Vec3Fix::ZERO,
+            "the damping stage is recorded"
+        );
+    }
+
+    #[test]
+    fn a_step_of_no_or_negative_length_is_refused_with_nothing_written() {
+        let mut fluid = pair(DampingRate::new(Fix128::ONE).expect("positive"));
+        let (x, v) = (fluid.positions.clone(), fluid.velocities.clone());
+        for dt in [Fix128::ZERO, Fix128::from_ratio(-1, 60)] {
+            assert_eq!(fluid.step(dt), Err(FluidStepRefusal::NonPositiveDt(dt)));
+            assert_eq!(
+                fluid.step_with_sdf(dt, &[]),
+                Err(FluidSdfStepRefusal::NonPositiveDt(dt))
+            );
+            assert!(FluidStepRefusal::NonPositiveDt(dt)
+                .to_string()
+                .ends_with("is not positive"));
+        }
+        assert_eq!(fluid.positions, x);
+        assert_eq!(fluid.velocities, v);
     }
 }

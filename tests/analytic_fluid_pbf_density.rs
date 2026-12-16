@@ -310,7 +310,7 @@ fn an_undamped_column_gains_no_energy_over_ten_seconds() {
             .map(|v| [v.x.to_f64(), v.y.to_f64(), v.z.to_f64()])
             .collect();
         let height: f64 = p.iter().map(|q| q[1]).sum();
-        (m * g).mul_add(height, cohesion_energy(&p, &config))
+        m * g * height + cohesion_energy(&p, &config)
     };
     let u0 = potential(&fluid);
     // the MODEL's stated density error of a resting column, and the column's height
