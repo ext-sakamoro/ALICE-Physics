@@ -14,7 +14,7 @@
 //! 4. The same column's first axial mode: a quarter-wave bar fixed at the ground, period
 //!    `4 H / c`, `c = sqrt(E / ((1 − ν²) ρ))`.
 //! 5. Energy: kinetic + elastic + potential does not grow: the largest value in each period of
-//!    the first mode is at most the previous period's, over 20 periods. Symplectic Euler's
+//!    the first mode is at most the previous period's, over 40 periods. Symplectic Euler's
 //!    energy oscillates within a period (measured: above the start by 3.6e-5 of it in the
 //!    first period only), and APIC dissipates (measured: about 3e-5 of the start per period),
 //!    so the bound is on the period maxima, not on every step.
@@ -252,7 +252,7 @@ fn the_energy_of_the_column_never_grows() {
             |w: &Mpm2d| w.kinetic_energy().to_f64() + w.elastic_energy().to_f64() + potential(w);
         let per = (4.0 * H / bar_speed() / dt()).round() as usize;
         let mut previous = f64::INFINITY;
-        for k in 0..20 {
+        for k in 0..40 {
             let mut top = f64::NEG_INFINITY;
             for _ in 0..per {
                 w.step().expect("the step succeeds");
@@ -371,40 +371,6 @@ fn invalid_worlds_are_refused() {
         x
     })
     .is_err());
-}
-
-#[test]
-#[ignore = "a measurement, not a check"]
-fn measure_the_energy_per_period() {
-    let (mut w, _) = column(Mpm2dModel::FixedCorotated);
-    let ground = 0.05;
-    let potential = |w: &Mpm2d| {
-        w.particles()
-            .iter()
-            .map(|p| p.mass.to_f64() * G * (p.x[1].to_f64() - ground))
-            .sum::<f64>()
-    };
-    let total =
-        |w: &Mpm2d| w.kinetic_energy().to_f64() + w.elastic_energy().to_f64() + potential(w);
-    let e0 = total(&w);
-    let per = (4.0 * H / bar_speed() / dt()).round() as usize;
-    let mut drift = Vec::new();
-    for k in 0..40 {
-        let (mut hi, mut lo) = (f64::MIN, f64::MAX);
-        for _ in 0..per {
-            w.step().expect("step");
-            let e = total(&w) - e0;
-            hi = hi.max(e);
-            lo = lo.min(e);
-        }
-        drift.push((k, hi / e0, lo / e0));
-    }
-    for d in drift {
-        println!(
-            "period {:2}: max {:+.3e} min {:+.3e} (relative to E0)",
-            d.0, d.1, d.2
-        );
-    }
 }
 
 /// A refused step changes nothing: a particle whose stencil leaves the grid makes the step
