@@ -613,7 +613,7 @@ fn walls_with_no_clearance_are_refused_before_a_bad_friction() {
 /// to 0.5 Δx above that row is held there (the quadratic stencil gives the row the weight
 /// `3/4 − (h/Δx)²`), and the tilt the deceleration gives stays.
 #[test]
-#[ignore = "known defect: the rest height on a wall is not unique (a band of 0.5 Δx above the top in-wall node row); a block thrown at 0.5 m/s along a flat wall with μ 0.5 rests with its rear 0.887 mm above its front (0.89 to 1.3 mm on the slopes), against a tolerance of 0.121 mm; the fix changes the contact rule and is planned for the next major version"]
+#[ignore = "known defect: AUD-A-S6W1-014: the rest height on a wall is not unique (a band of 0.5 Δx above the top in-wall node row); a block thrown at 0.5 m/s along a flat wall with μ 0.5 rests with its rear 0.887 mm above its front (0.89 to 1.3 mm on the slopes), against a tolerance of 0.121 mm; the fix changes the contact rule and is planned for the next major version"]
 fn a_thrown_block_comes_to_rest_level() {
     let p0 = [0.32, 0.2];
     let mut w = world([0.0, -G], None);
