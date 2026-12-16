@@ -60,7 +60,7 @@ filament_db.rs 462 16
 fillet_stress.rs 124 1
 filter.rs 57 0
 flow_viz.rs 239 7
-fluid.rs 455 26
+fluid.rs 1815 91
 fluid_netcode.rs 204 6
 force.rs 490 4
 fracture.rs 455 11
