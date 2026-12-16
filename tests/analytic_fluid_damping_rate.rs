@@ -41,7 +41,7 @@ fn pair(rate: DampingRate, substeps: usize) -> Fluid {
 /// roundings of at most one ulp each, the first divided by `h = 1 / (hz substeps)`
 fn recomputed(hz: i64, substeps: usize) -> f64 {
     let n = substeps as f64;
-    n * ULP * (hz as f64).mul_add(n, 1.0)
+    n * ULP * (hz as f64 * n + 1.0)
 }
 
 /// oracle (closed form): after one second the velocity is `v0 exp(-k)` whatever the cut.
