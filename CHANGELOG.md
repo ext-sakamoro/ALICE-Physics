@@ -17,6 +17,9 @@ were introduced during that release window.
 
 ### Changed
 - **既知の不具合** mpm2d の壁: 静止の高さが一意でない 壁は壁の中の node の行を法線速度 0 に保つので、底の粒子はその行から 0〜0.5 Δx のどの高さでも支えられ、摩擦で減速する間に付いた傾きが戻らない (平らな壁に μ 0.5 で 0.5 m/s で投げた体の後端が前端より 0.887 mm 高いまま、斜面で 0.89〜1.3 mm) 試験 `tests/analytic_mpm2d_walls.rs::a_thrown_block_comes_to_rest_level` (known defect) 直すには壁の接触の規則を変える (次の major)
+- mpm2d の壁の試験: 斜面 (20°、μ 0.5) に置いた 8 × 4 cm の体は、重さを 0.2 秒かけて載せると Δx 10 mm でも 5 mm でも止まる (`tests/analytic_mpm2d_walls.rs::a_slowly_loaded_block_holds_on_a_slope_at_both_cell_sizes`)
+  - 重さを一度に載せると、Δx 10 mm では止まるが 5 mm では 1 秒に 16.5 mm 滑る (6.0.0 も 16.6 mm で同じ) 同じように一度に載せた独立の弾性体の参照解でも滑る (参照解は要素を細かくしても収束していない) この計算に減衰は無い
+  - 一度に載せた時の Δx 5 mm の滑りの大きさは、壁の面の上とそのすぐ近くに来る node に敏感 底の行を面の上に置いて始めると 6.0.0 は 27.5 mm、7.0.0 は 30.4 mm で、壁の高さを丸め 1 段だけ上げると 6.0.0 も 30.4 mm になる 7.0.0 は面のすぐ外の node にも働くので個々の結果は変わるが、壁の高さを ±4e-5 m の中で動かした 9 通りで 6.0.0 の最大 (30.4 mm) を超えることは無かった
 - **破壊的変更** 版を 7.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) 7.0.0 の破壊的変更は以下の `Breaking (7.0.0)` の各項目 (mpm2d の壁の規則と `Mpm2d::restore` の型、粒子流体の減衰の率と `Fluid::step` の型など) 利用側の版の要求は 7 を含むように広げる
 - **破壊的変更** 版を 6.0.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package) 6.0.0 の破壊的変更は以下の `Breaking (6.0.0)` の各項目 (壁を持つ場を読む入口が拒否を返す、`PHYSICS_SEMANTICS_ID` が動く、world snapshot 形式 12 など) 利用側の版の要求は 6 を含むように広げる
 - **Breaking (7.0.0):** 粒子流体の減衰を、step 1 回ごとの残る割合から 1 秒あたりの率にする `fluid::FluidConfig::damping: Fix128` (既定 0.99) → `damping_rate: DampingRate` (1/s、既定 `DampingRate::NONE`) 速度は `step(dt)` ごとに substep の後で 1 回 `exp(−(率 · dt))` 倍になり、1 秒あたりの減り方は `dt` にも `substeps` にも依らない (剛体の `SolverConfig::damping_rate` と同じ決まり) これまでは同じ 1 秒を 60 Hz で進めると 0.99⁶⁰、120 Hz で進めると 0.99¹²⁰ だけ残っていた 率 0 では速度を書かない

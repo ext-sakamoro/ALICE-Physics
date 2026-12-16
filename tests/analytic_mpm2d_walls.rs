@@ -642,6 +642,98 @@ fn a_thrown_block_comes_to_rest_level() {
     );
 }
 
+/// The block on a 20° slope with `μ = 0.5` at the given cell size, its bottom row `lift` above the
+/// face at the start, its weight raised evenly from 0 over 0.2 s and then held: the travel of
+/// its centre of mass down the slope at 0.25 s and at 0.5 s, m. The weight is a load on every
+/// particle, since a world's gravity is fixed.
+fn travel_under_a_slow_load(cell: f64, lift: f64) -> (f64, f64) {
+    let (s, c) = 20f64.to_radians().sin_cos();
+    let (t, n, p0) = ([c, s], [-s, c], [0.5, 0.42]);
+    let dt = cell / (E / ((1.0 - NU * NU) * RHO)).sqrt() / 3.0;
+    let nodes = (NODES as f64 * CELL / cell).round() as usize;
+    let mut w = Mpm2d::new(
+        Mpm2dConfig {
+            origin: [Fix128::ZERO, Fix128::ZERO],
+            cell: fx(cell),
+            nodes: [nodes, nodes],
+            gravity: [Fix128::ZERO, Fix128::ZERO],
+            dt: fx(dt),
+            ground: None,
+        },
+        Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::FixedCorotated),
+    )
+    .expect("valid world");
+    w.set_walls(half_plane(p0, n), fx(MU)).expect("valid walls");
+    let (na, nb) = (
+        (W / cell).round() as usize * 2,
+        (H / cell).round() as usize * 2,
+    );
+    for i in 0..na {
+        for j in 0..nb {
+            let (a, h) = (
+                0.02 + (i as f64 + 0.5) * cell / 2.0,
+                lift + j as f64 * cell / 2.0,
+            );
+            w.add_particle(
+                [
+                    fx(p0[0] + a * t[0] + h * n[0]),
+                    fx(p0[1] + a * t[1] + h * n[1]),
+                ],
+                [Fix128::ZERO, Fix128::ZERO],
+                fx(cell * cell / 4.0),
+            );
+        }
+    }
+    let start = centre_of_mass(&w);
+    let mut run = |from: f64, to: f64| {
+        for k in (from / dt).round() as usize..(to / dt).round() as usize {
+            let g = fx(G * ((k + 1) as f64 * dt / 0.2).min(1.0));
+            let loads: Vec<(usize, V2)> = w
+                .particles()
+                .iter()
+                .enumerate()
+                .map(|(i, p)| (i, [Fix128::ZERO, -(p.mass * g)]))
+                .collect();
+            w.step_with_loads(&loads).expect("step");
+        }
+        let end = centre_of_mass(&w);
+        -((end[0] - start[0]) * t[0] + (end[1] - start[1]) * t[1])
+    };
+    let settled = run(0.0, 0.25);
+    (settled, run(0.25, 0.5))
+}
+
+/// A block loaded slowly holds on a slope below the friction angle (`tan θ < μ`, rigid statics:
+/// the friction the weight asks for is `tan θ / μ = 0.73` of what Coulomb allows), at `Δx` and
+/// at `Δx / 2`, started a quarter cell above the face and on it. Two limits: after the load is
+/// steady it does not creep by more than the static shear travel of the block's centre of mass,
+/// `ρ g sin θ L² / (3 G)` with `L = H + Δx` (half of `shear_wobble`, which is for a load applied
+/// at once); and from the start it stays within `a_block_below_the_friction_angle_holds`'s limit.
+/// The slow load is part of the claim: statics says nothing about a load applied at once to a
+/// body with no damping, and at `Δx / 2` such a block slides (the CHANGELOG gives the numbers).
+#[test]
+fn a_slowly_loaded_block_holds_on_a_slope_at_both_cell_sizes() {
+    let theta = 20f64.to_radians();
+    assert!(theta.tan() < MU);
+    for cell in [CELL, CELL / 2.0] {
+        let shear = RHO * G * theta.sin() * (H + cell).powi(2) / (3.0 * shear_modulus());
+        let whole = 2.0 * shear + 1.5 * cell * theta.tan();
+        for lift in [cell / 4.0, 0.0] {
+            let (settled, end) = travel_under_a_slow_load(cell, lift);
+            println!("Δx {cell}, start {lift}: {settled:e} m at 0.25 s, {end:e} m at 0.5 s, creep limit {shear:e}, whole {whole:e}");
+            assert!(
+                (end - settled).abs() <= shear,
+                "Δx {cell}, start {lift}: crept {} m in 0.25 s, the static shear travel is {shear}",
+                end - settled
+            );
+            assert!(
+                end.abs() <= whole,
+                "Δx {cell}, start {lift}: moved {end} m, allowed {whole}"
+            );
+        }
+    }
+}
+
 /// The wall rule is continuous in the field's distance at the nodes: two worlds that differ only
 /// in walls whose field is moved by `±e` (`e` = 1e-7 m, 1e-5 cell) step once from the same stored
 /// state to velocities within `2 (1 + μ) e / dt` of each other and positions within `dt` times
