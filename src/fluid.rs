@@ -3244,3 +3244,7 @@ mod damping_rate_tests {
         assert_eq!(fluid.velocities, v);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/lib/fluid_edge_oracles.rs"]
+mod edge_oracles;
