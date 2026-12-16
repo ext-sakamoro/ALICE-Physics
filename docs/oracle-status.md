@@ -6,21 +6,22 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6914 |
-| 🔴 Red by design | 80 |
+| 🟢 Not ignored (run by CI) | 6915 |
+| 🔴 Red by design | 81 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7053** |
+| **Total** | **7055** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (80)
+## 🔴 Red by design (81)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
 
 - `a_ball_jointed_pendulum_keeps_its_length_and_does_not_gain_energy_under_tgs` (tgs_joints_static_colliders.rs) — known defect: AUD-A-P1A-001: the TGS ball joint lets the pendulum anchor drift more than the scheme explains: …
+- `a_block_holds_on_a_slope_at_half_the_cell` (analytic_mpm2d_walls.rs) — known defect: AUD-A-S6W1-015: at half the cell (Δx 5 mm) a block that friction must hold (20°, μ 0.5) slides 1…
 - `a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls` (analytic_mpm2d_wall_corner.rs) — known defect: a particle's centre goes past the felt walls at the pipe's corners; measured 0.977 cells at Δx/2…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_3` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear locking: the tip deflection of a cantilever under its own weight is 0.49 of the Timoshe…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_49` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear and volumetric locking at ν 0.49: the tip deflection is 0.09 of the Timoshenko closed f…
@@ -205,7 +206,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6914)
+## 🟢 Not ignored (6915)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -293,6 +294,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_fluid_netcode_wiring.rs` | 20 |
 | `analytic_joint_extra_wiring.rs` | 20 |
 | `analytic_linear_solver.rs` | 20 |
+| `analytic_mpm2d_walls.rs` | 20 |
 | `analytic_wave_ship_wiring.rs` | 20 |
 | `audit_print_pipeline_solver.rs` | 20 |
 | `audit_sdf_destruction.rs` | 20 |
@@ -304,7 +306,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
-| `analytic_mpm2d_walls.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |

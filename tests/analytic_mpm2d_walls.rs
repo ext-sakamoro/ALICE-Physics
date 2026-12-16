@@ -642,6 +642,91 @@ fn a_thrown_block_comes_to_rest_level() {
     );
 }
 
+/// The block on a 20° slope with `μ = 0.5` at the given cell size, started as `block` starts it
+/// (the bottom row a quarter cell above the face): after 1 s, the travel of its centre of mass
+/// down the slope, the mean height of its bottom row off the face and the rear's height above
+/// the front's, m.
+fn hold_on_a_slope(cell: f64) -> (f64, f64, f64) {
+    let (s, c) = 20f64.to_radians().sin_cos();
+    let (t, n, p0) = ([c, s], [-s, c], [0.5, 0.42]);
+    let dt = cell / (E / ((1.0 - NU * NU) * RHO)).sqrt() / 3.0;
+    let nodes = (NODES as f64 * CELL / cell).round() as usize;
+    let mut w = Mpm2d::new(
+        Mpm2dConfig {
+            origin: [Fix128::ZERO, Fix128::ZERO],
+            cell: fx(cell),
+            nodes: [nodes, nodes],
+            gravity: [Fix128::ZERO, fx(-G)],
+            dt: fx(dt),
+            ground: None,
+        },
+        Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::FixedCorotated),
+    )
+    .expect("valid world");
+    w.set_walls(half_plane(p0, n), fx(MU)).expect("valid walls");
+    let (na, nb) = (
+        (W / cell).round() as usize * 2,
+        (H / cell).round() as usize * 2,
+    );
+    for i in 0..na {
+        for j in 0..nb {
+            let (a, h) = (
+                0.02 + (i as f64 + 0.5) * cell / 2.0,
+                (j as f64 + 0.5) * cell / 2.0,
+            );
+            w.add_particle(
+                [
+                    fx(p0[0] + a * t[0] + h * n[0]),
+                    fx(p0[1] + a * t[1] + h * n[1]),
+                ],
+                [Fix128::ZERO, Fix128::ZERO],
+                fx(cell * cell / 4.0),
+            );
+        }
+    }
+    let start = centre_of_mass(&w);
+    for _ in 0..(1.0 / dt).round() as usize {
+        w.step().expect("step");
+    }
+    let end = centre_of_mass(&w);
+    let height = |i: usize| {
+        let x = w.particles()[i * nb].x;
+        (x[0].to_f64() - p0[0]) * n[0] + (x[1].to_f64() - p0[1]) * n[1]
+    };
+    (
+        -((end[0] - start[0]) * t[0] + (end[1] - start[1]) * t[1]),
+        (0..na).map(height).sum::<f64>() / na as f64,
+        height(na - 1) - height(0),
+    )
+}
+
+/// What `hold_on_a_slope` may travel: the shear column (as `shear_wobble`, its base up to a cell
+/// off the wall) and the base found to the stencil's reach (`1.5 Δx tan θ`), as in
+/// `a_block_below_the_friction_angle_holds`.
+fn assert_holds_on_a_slope(cell: f64) {
+    let theta = 20f64.to_radians();
+    assert!(theta.tan() < MU);
+    let allowed = 2.0 * RHO * G * theta.sin() * (H + cell).powi(2) / (3.0 * shear_modulus())
+        + 1.5 * cell * theta.tan();
+    let (travel, height, tilt) = hold_on_a_slope(cell);
+    println!("Δx {cell}: travel {travel} m (allowed {allowed}), bottom row {height} m off the face, rear {tilt} m above the front");
+    assert!(
+        travel.abs() <= allowed,
+        "the block slid {travel} m in 1 s, allowed {allowed}"
+    );
+}
+
+#[test]
+fn a_block_holds_on_a_slope_for_a_second() {
+    assert_holds_on_a_slope(CELL);
+}
+
+#[test]
+#[ignore = "known defect: AUD-A-S6W1-015: at half the cell (Δx 5 mm) a block that friction must hold (20°, μ 0.5) slides 16.5 mm in 1 s against 2.85 mm allowed, its bottom row 2.9 mm off the wall; at Δx 10 mm it holds; the fix is the contact rule of AUD-A-S6W1-014, planned for the next major version"]
+fn a_block_holds_on_a_slope_at_half_the_cell() {
+    assert_holds_on_a_slope(CELL / 2.0);
+}
+
 /// The wall rule is continuous in the field's distance at the nodes: two worlds that differ only
 /// in walls whose field is moved by `±e` (`e` = 1e-7 m, 1e-5 cell) step once from the same stored
 /// state to velocities within `2 (1 + μ) e / dt` of each other and positions within `dt` times
