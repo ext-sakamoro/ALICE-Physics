@@ -1817,6 +1817,10 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
             if d != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * d * t[0], gv[i][1] + wm * d * t[1]]; } }
         }
     }
+    if probe::extra() > 0.0 {
+        let e = Fix128::from_f64(probe::extra());
+        for c in &cs { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * e * c.ln * c.n[0], gv[i][1] + wm * e * c.ln * c.n[1]]; } }
+    }
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for c in &cs { if c.ln > Fix128::ZERO { h = (h ^ (c.who + 1)).wrapping_mul(0x100_0000_01b3); } }
     probe::touched(h);
@@ -1847,7 +1851,11 @@ pub mod probe {
     thread_local! { static K: RefCell<[f64; 6]> = const { RefCell::new([0.0, 30.0, 1.0, 1.0, 0.0, 0.0]) }; }
     thread_local! { static S: RefCell<[f64; 7]> = const { RefCell::new([0.0; 7]) }; }
     thread_local! { static T: RefCell<u64> = const { RefCell::new(0) }; }
+    thread_local! { static X: RefCell<f64> = const { RefCell::new(0.0) }; }
     pub fn set(k: [f64; 6]) { K.with(|c| *c.borrow_mut() = k); }
+    /// a share of every solved normal impulse, given once more after the solve (0 = none)
+    pub fn set_extra(x: f64) { X.with(|c| *c.borrow_mut() = x); }
+    pub fn extra() -> f64 { X.with(|c| *c.borrow()) }
     fn get(i: usize) -> f64 { K.with(|c| c.borrow()[i]) }
     pub fn mode() -> usize { get(0) as usize }
     pub fn iters() -> usize { get(1) as usize }

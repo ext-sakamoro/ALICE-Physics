@@ -83,6 +83,8 @@ struct Run {
     sweeps: f64,
     visc: f64,
     give: f64,
+    /// a share of every solved normal impulse, given once more after the solve
+    extra: f64,
     /// how far down the slope the block starts, in cells
     start: f64,
     /// the weight, over the full one: at 1/1000 everything is in the linear range
@@ -129,6 +131,7 @@ fn growth() {
             sweeps,
             visc: 0.0,
             give: 0.0,
+            extra: 0.0,
             start,
             weight: 1e-3,
         };
@@ -164,6 +167,29 @@ fn growth() {
         runs.push(one("no friction 53Hz", 2, 0.0, 100.0));
         runs.push(one("no friction 55Hz", 3, 0.0, 100.0));
     }
+    // PART=x11: only the rule with every normal impulse a tenth too large; unset: the 82 runs, without it
+    match std::env::var("PART").ok().as_deref() {
+        None => {}
+        Some("x11") => {
+            runs = [0.0, 0.3, 0.6, 0.9]
+                .map(|start| Run {
+                    name: "MUTANT normal x1.1",
+                    cell: 0.005,
+                    case: 0,
+                    mu: 0.5,
+                    part: 1.0,
+                    sweeps: 100.0,
+                    visc: 0.0,
+                    give: 0.0,
+                    extra: 0.1,
+                    start,
+                    weight: 1e-3,
+                })
+                .into();
+        }
+        Some(other) => panic!("PART={other}: x11 or nothing"),
+    }
+    println!("HARNESS list {} runs", runs.len());
     // what the verdict reads comes first, what is only printed comes last (the sort keeps the order within each)
     runs.sort_by_key(|r| match r.name {
         "52Hz" if r.sweeps >= 100.0 => 0,
@@ -282,6 +308,7 @@ fn growth() {
             r.visc,
             r.give,
         ]);
+        probe::set_extra(r.extra);
         let (mut still, mut moved) = (make(0.0), make(amp));
         let steps = (2.0 * 2.0 * PI / k.omega / dt) as usize + 1;
         let (mut same, mut sets, mut last, mut rn, mut rt) = (true, 0usize, 0u64, 0.0f64, 0.0f64);
