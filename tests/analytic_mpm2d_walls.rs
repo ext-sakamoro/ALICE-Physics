@@ -233,6 +233,73 @@ fn normal_wobble(theta: f64) -> f64 {
     2.0 * RHO * G * theta.cos() * (H + CELL).powi(2) / (3.0 * p_modulus())
 }
 
+/// twice the static shortening of the block between its bottom and top along the normal: a bar
+/// of length `L` under its own weight `ρ g cos θ` shortens at its free end by `ρ g cos θ L² / (2 M)`
+/// (`M` the P-wave modulus), doubled for the load applied at once; `L` is taken as `H + Δx` (the
+/// base found up to a cell off the wall, as in `normal_wobble`, which is the same bar's centre
+/// of mass, `L² / 3` in place of `L² / 2`)
+fn height_wobble(theta: f64) -> f64 {
+    RHO * G * theta.cos() * (H + CELL).powi(2) / p_modulus()
+}
+
+/// The block on a slope of angle `theta` over `until` s: the largest change of its height (the
+/// mean of the top row minus the mean of the bottom row, along the normal) and the lowest travel
+/// of the bottom row's mean along the normal (negative toward the wall), m.
+fn slope_contact(theta: f64, mu: f64, until: f64) -> (f64, f64) {
+    let (s, c) = theta.sin_cos();
+    let (t, n) = ([c, s], [-s, c]);
+    let p0 = [0.32, 0.2];
+    let mut w = world([0.0, -G], None);
+    w.set_walls(half_plane(p0, n), fx(mu)).expect("valid walls");
+    let corner = [
+        p0[0] + (0.06 - W / 2.0) * t[0],
+        p0[1] + (0.06 - W / 2.0) * t[1],
+    ];
+    block(&mut w, corner, t, n, [0.0, 0.0]);
+    let (na, nb) = (
+        (W / CELL).round() as usize * 2,
+        (H / CELL).round() as usize * 2,
+    );
+    let rows = |w: &Mpm2d| {
+        let along_n = |k: usize| {
+            let x = w.particles()[k].x;
+            (x[0].to_f64() - p0[0]) * n[0] + (x[1].to_f64() - p0[1]) * n[1]
+        };
+        let bottom = (0..na).map(|i| along_n(i * nb)).sum::<f64>() / na as f64;
+        let top = (0..na).map(|i| along_n(i * nb + nb - 1)).sum::<f64>() / na as f64;
+        (bottom, top - bottom)
+    };
+    let (bottom0, height0) = rows(&w);
+    let (mut squeeze, mut sink) = (0.0f64, 0.0f64);
+    for _ in 0..(until / dt()).round() as usize {
+        w.step().expect("step");
+        let (bottom, height) = rows(&w);
+        squeeze = squeeze.max((height - height0).abs());
+        sink = sink.min(bottom - bottom0);
+    }
+    (squeeze, sink)
+}
+
+/// Along the normal, the block on a slope keeps to two derived bounds over 0.2 s: its height
+/// changes by at most `height_wobble` (twice the static shortening of the block under
+/// `ρ g cos θ`, the load applied at once), and its bottom row sinks by at most `Δx / 4`, the row's
+/// starting height above the face (a particle's centre does not pass a flat face the grid's
+/// nodes lie along). The bottom row's rise is not bounded here: under friction the block tilts
+/// and the rest height is not unique (`a_thrown_block_comes_to_rest_level`, a known defect).
+fn assert_slope_contact(theta: f64, mu: f64) {
+    let (squeeze, sink) = slope_contact(theta, mu, 0.2);
+    assert!(
+        squeeze <= height_wobble(theta),
+        "θ {theta} μ {mu}: the block's height changed by {squeeze} m, over {}",
+        height_wobble(theta)
+    );
+    assert!(
+        sink >= -CELL / 4.0,
+        "θ {theta} μ {mu}: the bottom row sank {sink} m, past the face at {}",
+        -CELL / 4.0
+    );
+}
+
 /// the acceleration down the slope from three samples `h` apart (a second difference), and
 /// what the block's wobble can add to it: each sample is off the rigid travel by at most the
 /// shear wobble and `mu` times the normal wobble, and the second difference sums four of them
@@ -262,6 +329,7 @@ fn a_block_below_the_friction_angle_holds() {
     // along the normal, so `1.5 Δx tan θ` along the slope before the wall's nodes carry it)
     let whole = shear_wobble(theta) + 1.5 * CELL * theta.tan();
     assert!(s[1].0.abs() <= whole, "moved {} m, allowed {whole}", s[1].0);
+    assert_slope_contact(theta, MU);
 }
 
 #[test]
@@ -279,6 +347,7 @@ fn a_block_above_the_friction_angle_slides_by_coulomb() {
         G * theta.sin() - expected > 2.0 * bound,
         "the scene separates μ from no friction"
     );
+    assert_slope_contact(theta, MU);
 }
 
 #[test]
@@ -292,6 +361,7 @@ fn friction_is_read_from_the_walls() {
             (a - expected).abs() <= bound,
             "μ {mu}: accelerates at {a} m/s², Coulomb gives {expected} ± {bound}"
         );
+        assert_slope_contact(theta, mu);
     }
 }
 
@@ -535,26 +605,41 @@ fn walls_with_no_clearance_are_refused_before_a_bad_friction() {
 }
 
 /// Measurement (not an oracle): the slope runs sampled in time.
+/// A block thrown along a flat wall with friction comes to rest level: the bottom row's rear and
+/// front stand at the same height within `normal_wobble(0)`, twice the static compression of
+/// the block under its weight (the tolerance a resting elastic block can carry as a difference
+/// along its base; friction only tilts it while it decelerates). Today the rest height is not
+/// unique: the wall holds a node row at zero normal speed, so a bottom particle anywhere from 0
+/// to 0.5 Δx above that row is held there (the quadratic stencil gives the row the weight
+/// `3/4 − (h/Δx)²`), and the tilt the deceleration gives stays.
 #[test]
-#[ignore = "measurement: prints the travel down the slope and along the normal over time"]
-fn measure_the_slope_runs_in_time() {
-    let times = [0.05, 0.1, 0.15, 0.2];
-    for (deg, mu) in [(20.0f64, MU), (33.0, MU), (33.0, MU / 2.0), (33.0, 0.0)] {
-        let theta = deg.to_radians();
-        let a = (G * (theta.sin() - mu * theta.cos())).max(0.0);
-        for (time, (down, normal)) in times.iter().zip(slope_run(theta, mu, &times)) {
-            println!(
-                "deg {deg} μ {mu} t {time}: down {down:.6} (rigid {:.6}), normal {normal:.6}",
-                a * time * time / 2.0
-            );
-        }
-        if a > 0.0 {
-            println!(
-                "  settled acceleration {:?}, Coulomb {a}",
-                settled_acceleration(theta, mu)
-            );
-        }
+#[ignore = "known defect: the rest height on a wall is not unique (a band of 0.5 Δx above the top in-wall node row); a block thrown at 0.5 m/s along a flat wall with μ 0.5 rests with its rear 0.887 mm above its front (0.89 to 1.3 mm on the slopes), against a tolerance of 0.121 mm; the fix changes the contact rule and is planned for the next major version"]
+fn a_thrown_block_comes_to_rest_level() {
+    let p0 = [0.32, 0.2];
+    let mut w = world([0.0, -G], None);
+    w.set_walls(half_plane(p0, [0.0, 1.0]), fx(MU))
+        .expect("valid walls");
+    let corner = [p0[0] + 0.06 - W / 2.0, p0[1]];
+    block(&mut w, corner, [1.0, 0.0], [0.0, 1.0], [-0.5, 0.0]);
+    for _ in 0..(0.4 / dt()).round() as usize {
+        w.step().expect("step");
     }
+    let nb = (H / CELL).round() as usize * 2;
+    let na = (W / CELL).round() as usize * 2;
+    let height = |i: usize| w.particles()[i * nb].x[1].to_f64() - p0[1];
+    let speed = w
+        .particles()
+        .iter()
+        .map(|p| p.v[0].to_f64().hypot(p.v[1].to_f64()))
+        .fold(0.0f64, f64::max);
+    assert!(speed < 0.01, "the block is still moving at {speed} m/s");
+    let tilt = height(na - 1) - height(0);
+    assert!(
+        tilt.abs() <= normal_wobble(0.0),
+        "the block rests tilted: rear {} m above front, the tolerance is {}",
+        tilt,
+        normal_wobble(0.0)
+    );
 }
 
 /// The wall rule is continuous in the field's distance at the nodes: two worlds that differ only
