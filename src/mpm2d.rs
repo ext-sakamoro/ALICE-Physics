@@ -1286,7 +1286,41 @@ impl Mpm2d {
             probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
         if probe::counting() { probe::counted(part); probe::netted(net); probe::sorted(kinds); }
-        self.particles = next;
+        if probe::counting() {
+            // the energy of the step in separate pieces (J/m): the particles' motion after less before, the grid's, what the weights do not
+            // carry, the contact's work at the mean grid speed, all other forces' work at it, of that the loads and the weight, the same at the
+            // way the particles went, the change of the elastic energy
+            let half = |v: V2| 0.5 * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2));
+            let dot = |a: [f64; 2], b: [f64; 2]| a[0] * b[0] + a[1] * b[1];
+            let mut e = [0.0f64; 8];
+            e[0] = self.particles.iter().zip(&next).map(|(p, q)| p.mass.to_f64() * (half(q.v) - half(p.v))).sum();
+            e[2] = part[..3].iter().sum::<f64>() + part[6..9].iter().sum::<f64>();
+            let mut mid = vec![[0.0f64; 2]; nx * ny];
+            for i in 0..nx * ny {
+                if gm[i] == Fix128::ZERO { continue; }
+                let m = gm[i].to_f64();
+                let (a, f, b) = (gold[i].map(|z| (z / gm[i]).to_f64()), free[i].map(|z| z.to_f64()), gv[i].map(|z| z.to_f64()));
+                mid[i] = [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])];
+                e[1] += 0.5 * m * (dot(b, b) - dot(a, a));
+                e[3] += m * dot([b[0] - f[0], b[1] - f[1]], mid[i]);
+                e[4] += m * dot([f[0] - a[0], f[1] - a[1]], mid[i]);
+                e[5] += m * dt.to_f64() * dot(cfg.gravity.map(|z| z.to_f64()), mid[i]);
+            }
+            for ((p, q), (st, l)) in self.particles.iter().zip(&next).zip(stencils.iter().zip(&force)) {
+                let l = l.map(|z| z.to_f64());
+                for a in 0..3 { for b in 0..3 {
+                    e[5] += dt.to_f64() * (st.w[0][a] * st.w[1][b]).to_f64() * dot(l, mid[(st.base[0] + a) * ny + st.base[1] + b]);
+                } }
+                let way = [0, 1].map(|r| (q.x[r] - p.x[r]).to_f64());
+                e[6] += dot([0, 1].map(|r| l[r] + p.mass.to_f64() * cfg.gravity[r].to_f64()), way);
+            }
+            let before = self.instantaneous_energy().to_f64();
+            self.particles = next;
+            e[7] = self.instantaneous_energy().to_f64() - before;
+            probe::ledger(e);
+        } else {
+            self.particles = next;
+        }
         self.contact = contact;
         Ok(fastest_sq.sqrt())
     }
@@ -2168,6 +2202,9 @@ pub mod probe {
     pub fn sorted(x: Vec<(bool, usize)>) { J.with(|c| *c.borrow_mut() = x); }
     /// of each particle in the last step: near the wall, and its class by the contacts around it
     pub fn last_sorted() -> Vec<(bool, usize)> { J.with(|c| c.borrow().clone()) }
+    thread_local! { static M: RefCell<[f64; 8]> = const { RefCell::new([0.0; 8]) }; }
+    pub fn ledger(x: [f64; 8]) { M.with(|c| *c.borrow_mut() = x); }
+    pub fn last_ledger() -> [f64; 8] { M.with(|c| *c.borrow()) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }
