@@ -475,10 +475,11 @@ fn pipe() {
     let rule = env("RULE").expect("RULE");
     let own = env("FIELD").as_deref() == Some("own");
     let name = format!("{rule}{}", if own { "+own distance" } else { "" });
+    let base: f64 = env("SWEEPS").map_or(30.0, |v| v.parse().expect("SWEEPS"));
     let radius = match rule.as_str() {
         "today" => 0.0,
         "disc" => {
-            probe::set([6.0, 30.0, 1.0, 1.0, 0.0, 0.0]);
+            probe::set([6.0, base, 1.0, 1.0, 0.0, 0.0]);
             probe::set_warm(true);
             probe::set_corner(0.25, false, false, 4);
             0.25
@@ -530,6 +531,9 @@ fn pipe() {
     println!("PIPE {name} cell {} off {off_cells} shift {shift}: at the start the deepest {} is {start:+.3} cell past the wall", cell * 1e3, if radius > 0.0 { "disc" } else { "centre" });
     // MORE=1: a refused step is solved again from the same state with more sweeps (a refused step changes nothing)
     let more = env("MORE").is_some();
+    // EVERY (s): the motion and what took the energy, that often from the start of the drive. SWEEPS instead of 30
+    let every: f64 = env("EVERY").map_or(0.0, |v| v.parse().expect("EVERY"));
+    let mut took = [0.0f64; 4];
     let (mut again, mut worst_sweeps) = (0usize, 0.0f64);
     // the felt wall's corners: the solid's corner points moved back by the stand-off
     let b = off_cells * cell;
@@ -642,7 +646,7 @@ fn pipe() {
                         }
                     }
                 }
-                probe::set([6.0, 30.0, 1.0, 1.0, 0.0, 0.0]);
+                probe::set([6.0, base, 1.0, 1.0, 0.0, 0.0]);
                 if first {
                     println!("PIPE {name} cell {} off {off_cells}: refused step {steps} (frame {f}, number {again}), deepest by sweeps: {}", cell * 1e3, line.join("; "));
                 }
@@ -653,6 +657,30 @@ fn pipe() {
                 break 'run;
             }
             steps += 1;
+            if every > 0.0 && f >= 300 {
+                let ps = w.particles();
+                if rule == "disc" {
+                    took[0] -= probe::last_corner()[5];
+                    let q = probe::last_lost();
+                    took[1] += q.iter().map(|q| q[0]).sum::<f64>();
+                    took[2] += q.iter().map(|q| q[1]).sum::<f64>();
+                }
+                took[3] += loads.iter().map(|(i, l)| (l[0].to_f64() * ps[*i].v[0].to_f64() + l[1].to_f64() * ps[*i].v[1].to_f64()) / (60.0 * per_frame as f64)).sum::<f64>();
+                let since = steps - 300 * per_frame;
+                let beat = (every * 60.0 * per_frame as f64).round() as usize;
+                if since % beat == 0 {
+                    let (mut head, mut tail, mut mean, mut speed, mut own, mut high) = (f64::MIN, f64::MAX, 0.0, 0.0, 0.0, 0.0);
+                    for p in ps {
+                        let (a, t) = narrow64::along([p.x[0].to_f64(), p.x[1].to_f64()]);
+                        (head, tail, mean) = (f64::max(head, a), f64::min(tail, a), mean + a / count as f64);
+                        speed += (p.v[0].to_f64() * t[0] + p.v[1].to_f64() * t[1]) / count as f64;
+                        own += 0.5 * (p.v[0].to_f64().powi(2) + p.v[1].to_f64().powi(2)) / count as f64;
+                        high += G * p.x[1].to_f64() / count as f64;
+                    }
+                    let mass = w.mass().to_f64();
+                    println!("TIME {name} cell {} off {off_cells} sweeps {base}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
+                }
+            }
             if rule == "disc" {
                 let (s, c) = (probe::last(), probe::last_corner());
                 (rn, rt, rounds, faces) = (rn.max(s[0]), rt.max(s[1]), rounds.max(c[0]), faces.max(c[2]));
