@@ -1090,16 +1090,18 @@ impl Mpm2d {
                 let it = [[f[1][1] / j, -(f[1][0] / j)], [-(f[0][1] / j), f[0][0] / j]];
                 tau = mul(tau, it);
             }
+            // without the affine part a particle brings its speed alone to the grid (a scratch setting)
+            let pc = if probe::plain() { [[Fix128::ZERO; 2]; 2] } else { p.c };
             // affine = −dt · area0 · 4/Δx² · τ + m C
             let s = -(dt * p.area0 * four_inv_dx2);
             let aff = [
                 [
-                    s * tau[0][0] + p.mass * p.c[0][0],
-                    s * tau[0][1] + p.mass * p.c[0][1],
+                    s * tau[0][0] + p.mass * pc[0][0],
+                    s * tau[0][1] + p.mass * pc[0][1],
                 ],
                 [
-                    s * tau[1][0] + p.mass * p.c[1][0],
-                    s * tau[1][1] + p.mass * p.c[1][1],
+                    s * tau[1][0] + p.mass * pc[1][0],
+                    s * tau[1][1] + p.mass * pc[1][1],
                 ],
             ];
             // the particle's momentum and the impulse of its load over the step
@@ -1113,7 +1115,7 @@ impl Mpm2d {
                     let d = st.dpos(&cfg, a, b);
                     let idx = (st.base[0] + a) * ny + st.base[1] + b;
                     gm[idx] = gm[idx] + w * p.mass;
-                    if own != Fix128::ZERO { for r in 0..2 { gold[idx][r] = gold[idx][r] + w * p.mass * (p.v[r] + p.c[r][0] * d[0] + p.c[r][1] * d[1]); } }
+                    if own != Fix128::ZERO { for r in 0..2 { gold[idx][r] = gold[idx][r] + w * p.mass * (p.v[r] + pc[r][0] * d[0] + pc[r][1] * d[1]); } }
                     if mode == 3 { if let Some(walls) = &self.walls {
                         let (dp, _) = particle_wall(st, walls, ny);
                         if dp < gmin[idx] { gmin[idx] = dp; }
@@ -2095,6 +2097,9 @@ pub mod probe {
     /// take the weights where the particles are now for every later step (None: where they are in each step)
     pub fn set_born(x: Option<Vec<super::V2>>) { B.with(|c| *c.borrow_mut() = x.map(std::rc::Rc::new)); }
     pub fn born() -> Option<std::rc::Rc<Vec<super::V2>>> { B.with(|c| c.borrow().clone()) }
+    thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
+    pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
+    pub fn plain() -> bool { G.with(|c| *c.borrow()) }
     thread_local! { static U: RefCell<bool> = const { RefCell::new(false) }; }
     /// leave out the measures no rule needs, for timing
     pub fn set_quiet(x: bool) { U.with(|c| *c.borrow_mut() = x); }

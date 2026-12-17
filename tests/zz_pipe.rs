@@ -557,6 +557,7 @@ fn pipe() {
         let spent_before = spent;
         let hold = (300..600).contains(&f);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
+        probe::set_plain(f >= 300 && env("PLAIN").is_some());
         for _ in 0..per_frame {
             let loads: Vec<(usize, V2)> = if hold {
                 w.particles()
@@ -689,7 +690,7 @@ fn pipe() {
                         high += G * p.x[1].to_f64() / count as f64;
                     }
                     let mass = w.mass().to_f64();
-                    println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share} born {}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, env("BORN").is_some(), since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
+                    println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share} born {} plain {}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, env("BORN").is_some(), env("PLAIN").is_some(), since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                 }
             }
             if rule == "disc" {
