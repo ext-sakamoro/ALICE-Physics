@@ -561,6 +561,32 @@ fn pipe() {
             let clock = std::time::Instant::now();
             let mut done = if hold { w.step_with_loads(&loads) } else { w.step() };
             spent += clock.elapsed().as_secs_f64();
+            if done.is_err() && env("TRACE").is_some() {
+                // every sweep of the refused step, with and without friction and the start from the last impulses, on copies of the state
+                for (label, warm, mu) in [("as it is", true, 0.03), ("no warm start", false, 0.03), ("no friction", true, 0.0)] {
+                    let mut copy = w.clone();
+                    if mu == 0.0 {
+                        copy.set_walls_from_sdf(&walls, Fix128::ZERO).expect("walls");
+                        copy.zz_field(move |x: V2| {
+                            let (d, n) = narrow::felt([x[0].to_f32(), x[1].to_f32()], off, own);
+                            (Fix128::from_f32(d), [Fix128::from_f32(n[0]), Fix128::from_f32(n[1])])
+                        });
+                    }
+                    probe::set([6.0, 400.0, 1.0, 1.0, 0.0, 0.0]);
+                    probe::set_warm(warm);
+                    probe::trace();
+                    let got = if hold { copy.step_with_loads(&loads) } else { copy.step() };
+                    let t = probe::take_trace();
+                    println!("TRACE {label}: {} after {} sweeps of all rounds; per sweep: round sweep r_n r_t particle x y pushing of faces sum", if got.is_ok() { "solved" } else { "refused" }, t.len());
+                    for q in &t {
+                        let p = &w.particles()[q[4] as usize];
+                        if q[1] < 60.0 || q[1] % 20.0 == 0.0 {
+                            println!("TRACE {label}: {} {} {:.3e} {:.3e} {} {:.4} {:.4} {} {} {:.6e}", q[0], q[1], q[2], q[3], q[4], p.x[0].to_f64(), p.x[1].to_f64(), q[5], q[6], q[7]);
+                        }
+                    }
+                }
+                break 'run;
+            }
             if done.is_err() && more {
                 let (first, mut line) = (again == 0 || again == 10 || again == 100, Vec::new());
                 for sweeps in [5.0, 10.0, 20.0, 30.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0] {

@@ -1951,6 +1951,20 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
                     let d = lt - c.lt; c.lt = lt;
                     if d != z { give(p, gv, [d * t[0], d * t[1]]); }
                 }
+                if probe::tracing() {
+                    // after this sweep: the largest normal and tangential residual, whose, the faces that push, the sum of the normal impulses
+                    let (mut rn, mut rt, mut who, mut on, mut sum) = (0.0f64, 0.0f64, 0usize, 0usize, 0.0f64);
+                    for (i, c) in &faces {
+                        let (v, t, kp) = (speed(&ps[*i], gv), [-c.n[1], c.n[0]], 1.0 / ps[*i].kinv.to_f64());
+                        let (ln, lt, cap) = (c.ln.to_f64(), c.lt.to_f64(), (walls.friction * c.ln).to_f64());
+                        let vn = (v[0] * c.n[0] + v[1] * c.n[1]).to_f64() - c.b.to_f64();
+                        let q = kp * (ln - (ln - vn / kp).max(0.0)).abs();
+                        if q > rn { rn = q; who = c.who; }
+                        rt = rt.max(kp * (lt - (lt - (v[0] * t[0] + v[1] * t[1]).to_f64() / kp).clamp(-cap, cap)).abs());
+                        on += usize::from(c.ln > z); sum += ln;
+                    }
+                    probe::traced([rounds as f64, it as f64, rn, rt, who as f64, on as f64, faces.len() as f64, sum]);
+                }
             }
         }
         // where does each disc end, and is that inside?
@@ -2047,6 +2061,12 @@ pub mod probe {
     pub fn last_lost() -> Vec<[f64; 2]> { Q.with(|c| c.borrow().clone()) }
     /// rounds, deepest (cells), faces, the walls' impulse x and y, the contact's work, the grid's kinetic energy before the forces and after, of the last step
     pub fn last_corner() -> [f64; 8] { O.with(|c| *c.borrow()) }
+    thread_local! { static Y: RefCell<Option<Vec<[f64; 8]>>> = const { RefCell::new(None) }; }
+    /// record every sweep of the corner solve; the take of it ends the recording
+    pub fn trace() { Y.with(|c| *c.borrow_mut() = Some(Vec::new())); }
+    pub fn tracing() -> bool { Y.with(|c| c.borrow().is_some()) }
+    pub fn traced(x: [f64; 8]) { Y.with(|c| if let Some(v) = c.borrow_mut().as_mut() { v.push(x); }); }
+    pub fn take_trace() -> Vec<[f64; 8]> { Y.with(|c| c.borrow_mut().take().unwrap_or_default()) }
     /// start each step's contact from the last step's impulses
     pub fn set_warm(x: bool) { W.with(|c| *c.borrow_mut() = x); }
     pub fn warm() -> bool { W.with(|c| *c.borrow()) }
