@@ -679,7 +679,7 @@ fn pipe() {
                 if rule == "disc" {
                     took[0] -= probe::last_corner()[5];
                     rub -= probe::last_rub();
-                    for (l, (near, kind)) in q.iter().zip(probe::last_sorted()) {
+                    for (l, (near, kind)) in probe::last_lost().iter().zip(probe::last_sorted()) {
                         let i = kind + if near { 0 } else { 4 };
                         kept[i] += l[0] + l[1];
                         heads[i] += 1;
