@@ -8,7 +8,9 @@ Run from a checkout whose HEAD sits on top of an origin/main base. The script
      noreply@github.com, *@users.noreply.github.com, the names web-flow and
      GitHub, case-insensitive); no internal vocabulary
      in the messages (the docs_lint word list and private-name hashes), a
-     CHANGELOG line when src/ changes (--no-changelog for a pure refactor);
+     CHANGELOG line when src/ changes (--no-changelog for a pure refactor); then
+     asks the version step of the pre-push gate about the push to main
+     (early_version_gate), in a dry run too, before any long check;
   2. takes the per-repository landing lock of this machine (LandLock) only for the
      critical section of each attempt: fetch, the check of what main gained, the
      rebase and checks a documents-only move needs, and the push to main. A new
@@ -1539,11 +1541,12 @@ class Lander:
                             + "\n  ".join((r.stderr or r.stdout).strip().splitlines()[-6:]))
         self.record.append(f"ci receipt: {sha}")
 
-    def run_gate(self, lines: list[str]) -> None:
+    def run_gate(self, lines: list[str], tool: str = "hooks/git_pre_push.py") -> None:
         """the hooks checkout's git pre-push gate (hooks/git_pre_push.py, not the git-hooks/ wrapper: that also runs the
         repository's own hook) on the exact ref lines git would hand a pre-push hook for the push that follows; a
-        refusal, a failure or a missing gate stops the landing before anything is sent"""
-        gate = hooks_tool("hooks/git_pre_push.py")
+        refusal, a failure or a missing gate stops the landing before anything is sent; `tool` is one step of that gate
+        when only that step can be asked yet (early_version_gate)"""
+        gate = hooks_tool(tool)
         url = self.git("remote", "get-url", "--push", self.remote)
         try:
             r = subprocess.run([sys.executable, str(gate), self.remote, url], input="".join(f"{ln}\n" for ln in lines),
@@ -1556,6 +1559,16 @@ class Lander:
         if r.returncode != 0:
             raise LandError(f"the pre-push gate refused the push (exit {r.returncode}): nothing pushed\n  "
                             + "\n  ".join((r.stderr or r.stdout).strip().splitlines()[-12:]))
+
+    def early_version_gate(self) -> None:
+        """the version step of the pre-push gate (hooks/wiring_gate.py: consumers that cannot take a new version, the
+        requirements and locks of the pushed commit) on the line of the push to main, before the preflight and the CI
+        evidence and in a dry run too. It needs no receipt, and the whole gate, which does, runs again before the push
+        (2026-12-16: a landing was refused by this step after three hours of receipts; its dry run had passed)"""
+        sha = self.git("rev-parse", "HEAD")
+        ref = f"refs/heads/{self.branch}"
+        self.log(f"version gate for {sha[:7]} -> {self.branch}, before the checks and the evidence")
+        self.run_gate([f"{sha} {sha} {ref} {self.hook_remote_sha(ref)}"], "hooks/wiring_gate.py")
 
     def hook_remote_sha(self, full_ref: str) -> str:
         """the remote's current sha of `full_ref` (all zeros when it has none), as git hands it to a pre-push hook"""
@@ -2486,6 +2499,7 @@ class Lander:
         if problems:
             raise LandError("commit checks failed:\n  " + "\n  ".join(problems))
         self.original_messages = self.our_messages()   # before any rebase
+        self.early_version_gate()
         self.lib_test_gate()
         if self.direct_reason is not None:
             lane = "direct"

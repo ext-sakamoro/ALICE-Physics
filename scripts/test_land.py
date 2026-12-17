@@ -187,6 +187,19 @@ echo "$*" >> "$(cd "$(dirname "$0")/.." && pwd)/run-preflight.log"
 """
 
 
+# the version step of the gate, asked by itself before the checks: records its lines; refuses when version-rc says so
+VERSION_GATE_STAND_IN = """import sys
+from pathlib import Path
+cc = Path(__file__).resolve().parent.parent
+with open(cc / "version-gate.log", "a", encoding="utf-8") as f:
+    f.write("ARGV " + " ".join(sys.argv[1:]) + "\\n" + sys.stdin.read())
+rc = cc / "hooks" / "version-rc"
+if rc.exists():
+    print("stand-in: version gate refused", file=sys.stderr)
+    sys.exit(int(rc.read_text(encoding="utf-8")))
+"""
+
+
 # the macOS receipt verifier: records its arguments; passes for a tree listed in macos-receipts.txt next to the checkout
 RECEIPT_VERIFY_STAND_IN = """import sys
 from pathlib import Path
@@ -226,6 +239,7 @@ def stand_in_hooks_checkout(d: Path) -> Path:
     (cc / ".git" / "config").write_text(f'[remote "origin"]\n\turl = git@github.com:{land.HOOKS_OWNER}/{STAND_IN_REPO}.git\n')
     (cc / "hooks" / "git-hooks").mkdir(parents=True)
     (cc / "hooks" / "git_pre_push.py").write_text(GATE_STAND_IN)
+    (cc / "hooks" / "wiring_gate.py").write_text(VERSION_GATE_STAND_IN)
     (cc / "scripts").mkdir()
     (cc / "scripts" / "run-preflight.sh").write_text(RUN_PREFLIGHT_STAND_IN)
     (cc / "scripts" / "receipt_verify.py").write_text(RECEIPT_VERIFY_STAND_IN)
@@ -2327,6 +2341,44 @@ class GlobalGate(Isolated):
                         f"{sha}:refs/heads/main"], capture_output=True)
         got = (rec / "got").read_text().splitlines()
         self.assertEqual(got, self.gate_lines()[2:4], "land.py's line for the landing is not the one git hands a hook")
+
+    def version_gate_lines(self) -> list[str]:
+        log = self.cc / "version-gate.log"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def test_the_version_gate_is_asked_for_the_main_push_before_the_checks(self):
+        # in a landing and in a dry run; the hatches of the caller do not reach it (gate_env)
+        for dry in (True, False):
+            with self.subTest(dry_run=dry):
+                (self.cc / "version-gate.log").unlink(missing_ok=True)
+                commit(self.r.work, {"src/b.rs": f"{dry}\n", "CHANGELOG.md": f"# Changelog\n\n## [Unreleased]\n\n- start\n- {dry}\n"},
+                       f"feat: {dry}")
+                source, before = git(self.r.work, "rev-parse", "HEAD"), self.origin_main()
+                lander = self.r.lander(dry_run=dry)
+                url = lander.git("remote", "get-url", "--push", "origin")
+                lander.land()
+                self.assertEqual(self.version_gate_lines(), [f"ARGV origin {url}", f"{source} {source} refs/heads/main {before}"])
+
+    def test_a_refusing_version_gate_stops_before_the_checks_and_the_evidence(self):
+        (self.cc / "hooks" / "version-rc").write_text("2\n", encoding="utf-8")
+        for dry in (True, False):
+            with self.subTest(dry_run=dry):
+                lander = self.land_b(dry_run=dry) if dry else self.r.lander()
+                prepared: list[str] = []
+                lander.prepare = lambda verify: prepared.append(verify)
+                before = self.origin_main()
+                with self.assertRaises(land.LandError) as e:
+                    lander.land()
+                self.assertIn("version gate refused", str(e.exception))
+                self.assertEqual(prepared, [], "the checks started before the version gate answered")
+                self.assertEqual(self.gate_lines(), [], "a push was prepared")
+                self.assertEqual(self.origin_main(), before)
+
+    def test_a_missing_version_gate_stops_the_landing(self):
+        (self.cc / "hooks" / "wiring_gate.py").unlink()
+        with self.assertRaises(land.LandError) as e:
+            self.land_b(dry_run=True).land()
+        self.assertIn("wiring_gate.py", str(e.exception))
 
     def test_a_refusing_gate_sends_nothing(self):
         (self.cc / "hooks" / "rc").write_text("1\n")
