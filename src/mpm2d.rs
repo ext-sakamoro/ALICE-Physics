@@ -1048,7 +1048,8 @@ impl Mpm2d {
         let mut gv = vec![[Fix128::ZERO; 2]; nx * ny];
         // the grid's speed before any force, for the particles that keep a share of their own
         let own = Fix128::from_f64(probe::own());
-        let mut gold = vec![[Fix128::ZERO; 2]; if own == Fix128::ZERO { 0 } else { nx * ny }];
+        let count = own != Fix128::ZERO || probe::counting();
+        let mut gold = vec![[Fix128::ZERO; 2]; if count { nx * ny } else { 0 }];
         let mode = probe::mode();
         let mut gmin = vec![Fix128::from_int(1000); nx * ny];
         // the Maxwell branch: h ← e^(−Δt/T) h + γ (τ̂ − τ̂_last), γ = (1 − e^(−Δt/T)) T / Δt
@@ -1115,7 +1116,7 @@ impl Mpm2d {
                     let d = st.dpos(&cfg, a, b);
                     let idx = (st.base[0] + a) * ny + st.base[1] + b;
                     gm[idx] = gm[idx] + w * p.mass;
-                    if own != Fix128::ZERO { for r in 0..2 { gold[idx][r] = gold[idx][r] + w * p.mass * (p.v[r] + pc[r][0] * d[0] + pc[r][1] * d[1]); } }
+                    if count { for r in 0..2 { gold[idx][r] = gold[idx][r] + w * p.mass * (p.v[r] + pc[r][0] * d[0] + pc[r][1] * d[1]); } }
                     if mode == 3 { if let Some(walls) = &self.walls {
                         let (dp, _) = particle_wall(st, walls, ny);
                         if dp < gmin[idx] { gmin[idx] = dp; }
@@ -1153,6 +1154,8 @@ impl Mpm2d {
                 gv[idx] = v;
             }
         }
+        let free = if probe::counting() { gv.clone() } else { Vec::new() };
+        let mut part = [0.0f64; 12];
         let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact),
             Some(walls) if mode == 6 => {
                 let field = self.field.as_ref().ok_or(Mpm2dError::Invalid("walls: field"))?;
@@ -1188,6 +1191,36 @@ impl Mpm2d {
                         }
                     }
                 }
+            }
+            if probe::counting() {
+                // of the grid's change of speed in this step, what the weights do not carry to the particle: by the contact (c), by the
+                // forces (f) and the two together; near the wall or not; all of it, and what an affine part would carry besides
+                let near = self.field.as_ref().is_some_and(|w| (w.0)(p.x).0 < Fix128::from_ratio(3, 2) * cfg.cell);
+                let (mut q, mut m, mut a2) = ([0.0f64; 3], [[0.0f64; 2]; 2], [[[0.0f64; 2]; 2]; 2]);
+                for a in 0..3 { for c in 0..3 {
+                    let i = (st.base[0] + a) * ny + st.base[1] + c;
+                    if gm[i] == Fix128::ZERO { continue; }
+                    let (w, d) = ((st.w[0][a] * st.w[1][c]).to_f64(), st.dpos(&cfg, a, c).map(|z| z.to_f64()));
+                    for r in 0..2 {
+                        let dc = (gv[i][r] - free[i][r]).to_f64();
+                        let df = (free[i][r] - gold[i][r] / gm[i]).to_f64();
+                        q[0] += w * dc * dc; q[1] += w * df * df; q[2] += 2.0 * w * dc * df;
+                        m[0][r] += w * dc; m[1][r] += w * df;
+                        for e in 0..2 { a2[0][r][e] += w * dc * d[e]; a2[1][r][e] += w * df * d[e]; }
+                    }
+                } }
+                let half = 0.5 * p.mass.to_f64();
+                let at = if near { 0 } else { 6 };
+                let aff = four_inv_dx2.to_f64();
+                for r in 0..2 {
+                    q[0] -= m[0][r] * m[0][r]; q[1] -= m[1][r] * m[1][r]; q[2] -= 2.0 * m[0][r] * m[1][r];
+                }
+                for k in 0..3 { part[at + k] += half * q[k]; }
+                for r in 0..2 { for e in 0..2 {
+                    part[at + 3] += half * aff * a2[0][r][e] * a2[0][r][e];
+                    part[at + 4] += half * aff * a2[1][r][e] * a2[1][r][e];
+                    part[at + 5] += half * aff * 2.0 * a2[0][r][e] * a2[1][r][e];
+                } }
             }
             let c = [
                 [four_inv_dx2 * b[0][0], four_inv_dx2 * b[0][1]],
@@ -1232,6 +1265,7 @@ impl Mpm2d {
             for q in &next { for r in 0..2 { b[r] += q.mass.to_f64() * q.v[r].to_f64(); } }
             probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
+        if probe::counting() { probe::counted(part); }
         self.particles = next;
         self.contact = contact;
         Ok(fastest_sq.sqrt())
@@ -2097,6 +2131,13 @@ pub mod probe {
     /// take the weights where the particles are now for every later step (None: where they are in each step)
     pub fn set_born(x: Option<Vec<super::V2>>) { B.with(|c| *c.borrow_mut() = x.map(std::rc::Rc::new)); }
     pub fn born() -> Option<std::rc::Rc<Vec<super::V2>>> { B.with(|c| c.borrow().clone()) }
+    thread_local! { static H: RefCell<(bool, [f64; 12])> = const { RefCell::new((false, [0.0; 12])) }; }
+    /// count what of the grid's change the particles do not get; the sums of the last step: near the wall contact, force, both, then what an
+    /// affine part carries of each, then the same six away from it (J/m)
+    pub fn count(x: bool) { H.with(|c| c.borrow_mut().0 = x); }
+    pub fn counting() -> bool { H.with(|c| c.borrow().0) }
+    pub fn counted(x: [f64; 12]) { H.with(|c| c.borrow_mut().1 = x); }
+    pub fn last_count() -> [f64; 12] { H.with(|c| c.borrow().1) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }
