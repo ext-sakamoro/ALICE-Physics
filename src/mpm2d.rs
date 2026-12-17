@@ -1155,7 +1155,7 @@ impl Mpm2d {
             }
         }
         let free = if probe::counting() { gv.clone() } else { Vec::new() };
-        let mut part = [0.0f64; 12];
+        let (mut part, mut net) = ([0.0f64; 12], [0.0f64; 4]);
         let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact),
             Some(walls) if mode == 6 => {
                 let field = self.field.as_ref().ok_or(Mpm2dError::Invalid("walls: field"))?;
@@ -1216,6 +1216,10 @@ impl Mpm2d {
                     q[0] -= m[0][r] * m[0][r]; q[1] -= m[1][r] * m[1][r]; q[2] -= 2.0 * m[0][r] * m[1][r];
                 }
                 for k in 0..3 { part[at + k] += half * q[k]; }
+                // the net of the three by the particle's own contact: begun within 3 steps, ended within 3, on for longer, off for longer
+                let on = contact.get(k).is_some_and(|c| c[0] > Fix128::ZERO);
+                let age = probe::aged(k, on);
+                net[if age < 3 { usize::from(!on) } else { 2 + usize::from(!on) }] += half * (q[0] + q[1] + q[2]);
                 for r in 0..2 { for e in 0..2 {
                     part[at + 3] += half * aff * a2[0][r][e] * a2[0][r][e];
                     part[at + 4] += half * aff * a2[1][r][e] * a2[1][r][e];
@@ -1265,7 +1269,7 @@ impl Mpm2d {
             for q in &next { for r in 0..2 { b[r] += q.mass.to_f64() * q.v[r].to_f64(); } }
             probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
-        if probe::counting() { probe::counted(part); }
+        if probe::counting() { probe::counted(part); probe::netted(net); }
         self.particles = next;
         self.contact = contact;
         Ok(fastest_sq.sqrt())
@@ -2138,6 +2142,11 @@ pub mod probe {
     pub fn counting() -> bool { H.with(|c| c.borrow().0) }
     pub fn counted(x: [f64; 12]) { H.with(|c| c.borrow_mut().1 = x); }
     pub fn last_count() -> [f64; 12] { H.with(|c| c.borrow().1) }
+    thread_local! { static I: RefCell<([f64; 4], Vec<(bool, u32)>)> = const { RefCell::new(([0.0; 4], Vec::new())) }; }
+    pub fn netted(x: [f64; 4]) { I.with(|c| c.borrow_mut().0 = x); }
+    pub fn last_net() -> [f64; 4] { I.with(|c| c.borrow().0) }
+    /// how many steps ago the particle's contact last began or ended (0: in this step)
+    pub fn aged(k: usize, on: bool) -> u32 { I.with(|c| { let v = &mut c.borrow_mut().1; if v.len() <= k { v.resize(k + 1, (false, 1000)); } let q = &mut v[k]; if q.0 == on { q.1 = q.1.saturating_add(1); } else { *q = (on, 0); } q.1 }) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }
