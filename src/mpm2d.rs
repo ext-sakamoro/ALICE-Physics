@@ -1997,6 +1997,11 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
             (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
         }).sum(),
         gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]);
+    // the part of that work which is friction: the tangential impulses alone
+    probe::rubbed(faces.iter().map(|(i, c)| {
+        let (j, v) = ([-c.lt * c.n[1], c.lt * c.n[0]], speed(&ps[*i], gv));
+        (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
+    }).sum());
     // what each particle loses to the grid and back: the spread of the speeds it brings to its nodes about the nodes' own, then the
     // spread of the nodes' new speeds about the affine one it takes away. Both are >= 0 and add up to the whole transfer's loss
     probe::lost(particles.iter().zip(stencils).map(|(p, st)| {
@@ -2061,6 +2066,10 @@ pub mod probe {
     pub fn last_lost() -> Vec<[f64; 2]> { Q.with(|c| c.borrow().clone()) }
     /// rounds, deepest (cells), faces, the walls' impulse x and y, the contact's work, the grid's kinetic energy before the forces and after, of the last step
     pub fn last_corner() -> [f64; 8] { O.with(|c| *c.borrow()) }
+    thread_local! { static Z: RefCell<f64> = const { RefCell::new(0.0) }; }
+    pub fn rubbed(x: f64) { Z.with(|c| *c.borrow_mut() = x); }
+    /// the friction's part of the contact's work in the last step (J/m)
+    pub fn last_rub() -> f64 { Z.with(|c| *c.borrow()) }
     thread_local! { static Y: RefCell<Option<Vec<[f64; 8]>>> = const { RefCell::new(None) }; }
     /// record every sweep of the corner solve; the take of it ends the recording
     pub fn trace() { Y.with(|c| *c.borrow_mut() = Some(Vec::new())); }

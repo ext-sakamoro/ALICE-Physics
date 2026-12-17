@@ -533,7 +533,7 @@ fn pipe() {
     let more = env("MORE").is_some();
     // EVERY (s): the motion and what took the energy, that often from the start of the drive. SWEEPS instead of 30
     let every: f64 = env("EVERY").map_or(0.0, |v| v.parse().expect("EVERY"));
-    let mut took = [0.0f64; 4];
+    let (mut took, mut rub) = ([0.0f64; 4], 0.0f64);
     let (mut again, mut worst_sweeps) = (0usize, 0.0f64);
     // the felt wall's corners: the solid's corner points moved back by the stand-off
     let b = off_cells * cell;
@@ -661,6 +661,7 @@ fn pipe() {
                 let ps = w.particles();
                 if rule == "disc" {
                     took[0] -= probe::last_corner()[5];
+                    rub -= probe::last_rub();
                     let q = probe::last_lost();
                     took[1] += q.iter().map(|q| q[0]).sum::<f64>();
                     took[2] += q.iter().map(|q| q[1]).sum::<f64>();
@@ -678,7 +679,7 @@ fn pipe() {
                         high += G * p.x[1].to_f64() / count as f64;
                     }
                     let mass = w.mass().to_f64();
-                    println!("TIME {name} cell {} off {off_cells} sweeps {base}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
+                    println!("TIME {name} cell {} off {off_cells} sweeps {base}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                 }
             }
             if rule == "disc" {
