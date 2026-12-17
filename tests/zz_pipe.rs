@@ -443,6 +443,148 @@ const NU: f64 = 0.4;
 fn env(key: &str) -> Option<String> {
     std::env::var(key).ok()
 }
+/// The pipe with its corners rounded to the radius `q` (m, of the drawn solid): the bend turns about one centre with the passage 0.06 wide all
+/// round, the ends of the narrowing and both lips are rounded by the same radius. The distance to the nearest wall, positive in the free space,
+/// and the way further into it
+mod round64 {
+    type V = [f64; 2];
+    enum Piece {
+        Line(V, V),
+        /// centre, radius, and the two directions the sector lies between, anticlockwise from the first to the second (less than half a turn)
+        Arc(V, f64, V, V),
+    }
+    fn cross(a: V, b: V) -> f64 {
+        a[0] * b[1] - a[1] * b[0]
+    }
+    fn sub(a: V, b: V) -> V {
+        [a[0] - b[0], a[1] - b[1]]
+    }
+    fn norm(a: V) -> f64 {
+        (a[0] * a[0] + a[1] * a[1]).sqrt()
+    }
+    /// the centres: the bend, the two blunt corners, the two lips; and where the blunt ones touch the slope
+    fn centres(q: f64) -> ([V; 5], [V; 2]) {
+        let s = 5f64.sqrt();
+        let x = 0.28 + q * (s - 2.0);
+        (
+            [[0.42 - q, 0.18 + q], [x, 0.18 + q], [x, 0.12 - q], [0.42 - q, 0.50 - q], [0.48 + q, 0.50 - q]],
+            [[x - q / s, 0.18 + q - 2.0 * q / s], [x - q / s, 0.12 - q + 2.0 * q / s]],
+        )
+    }
+    fn pieces(q: f64) -> Vec<Piece> {
+        use Piece::{Arc, Line};
+        let ([b, u, d, l, r], [tu, td]) = centres(q);
+        let s = 5f64.sqrt();
+        vec![
+            Line([0.12, 0.21], [0.22, 0.21]),
+            Line([0.22, 0.21], tu),
+            Arc(u, q, [-1.0 / s, -2.0 / s], [0.0, -1.0]),
+            Line([u[0], 0.18], [b[0], 0.18]),
+            Arc(b, q, [0.0, -1.0], [1.0, 0.0]),
+            Line([0.42, b[1]], [0.42, l[1]]),
+            Arc(l, q, [1.0, 0.0], [0.0, 1.0]),
+            Line([l[0], 0.50], [0.04, 0.50]),
+            Line([0.04, 0.50], [0.04, 1.16]),
+            Line([0.04, 1.16], [0.60, 1.16]),
+            Line([0.60, 1.16], [0.60, 0.50]),
+            Line([0.60, 0.50], [r[0], 0.50]),
+            Arc(r, q, [0.0, 1.0], [-1.0, 0.0]),
+            Line([0.48, r[1]], [0.48, b[1]]),
+            Arc(b, 0.06 + q, [0.0, -1.0], [1.0, 0.0]),
+            Line([b[0], 0.12], [d[0], 0.12]),
+            Arc(d, q, [0.0, 1.0], [-1.0 / s, 2.0 / s]),
+            Line(td, [0.22, 0.09]),
+            Line([0.22, 0.09], [0.12, 0.09]),
+        ]
+    }
+    fn free(x: V, q: f64) -> bool {
+        let ([b, u, d, l, r], [tu, td]) = centres(q);
+        if x[0] <= 0.04 || x[0] >= 0.60 || x[1] >= 1.16 {
+            return false;
+        }
+        if x[1] > 0.50 {
+            return true;
+        }
+        let from = |c: V| norm(sub(x, c));
+        if x[0] > b[0] && x[1] < b[1] {
+            return from(b) > q && from(b) < 0.06 + q;
+        }
+        // the corners' rounded-off bits
+        let lip = x[1] > l[1] && ((x[0] > l[0] && x[0] <= 0.42 && from(l) > q) || (x[0] < r[0] && x[0] >= 0.48 && from(r) > q));
+        let up = x[0] > tu[0] && x[0] < u[0] && x[1] < u[1] && x[1] > 0.15 && from(u) > q;
+        let down = x[0] > td[0] && x[0] < d[0] && x[1] > d[1] && x[1] <= 0.15 && from(d) > q;
+        let rise = x[0] > 0.42 && x[0] < 0.48 && x[1] >= b[1];
+        let along = x[0] - 0.12;
+        let half = if along <= 0.10 { 0.06 } else if along >= 0.16 { 0.03 } else { 0.06 - (along - 0.10) / 2.0 };
+        let level = x[0] >= 0.12 && x[0] <= b[0] && (x[1] - 0.15).abs() < half;
+        let back = x[0] < 0.12 && norm(sub(x, [0.12, 0.15])) < 0.06;
+        lip || up || down || rise || level || back
+    }
+    pub fn free_space(x: V, q: f64) -> (f64, V) {
+        let (mut best, mut at) = (f64::INFINITY, x);
+        let mut near = |c: V| {
+            let e = norm(sub(x, c));
+            if e < best {
+                (best, at) = (e, c);
+            }
+        };
+        for p in pieces(q) {
+            match p {
+                Piece::Line(a, b) => {
+                    let t = sub(b, a);
+                    let u = (((x[0] - a[0]) * t[0] + (x[1] - a[1]) * t[1]) / (t[0] * t[0] + t[1] * t[1])).clamp(0.0, 1.0);
+                    near([a[0] + u * t[0], a[1] + u * t[1]]);
+                }
+                Piece::Arc(c, r, from, to) => {
+                    let w = sub(x, c);
+                    let e = norm(w);
+                    if e > 0.0 && cross(from, w) >= 0.0 && cross(w, to) >= 0.0 {
+                        near([c[0] + w[0] / e * r, c[1] + w[1] / e * r]);
+                    }
+                }
+            }
+        }
+        // the chamber's back
+        let w = sub(x, [0.12, 0.15]);
+        let e = norm(w);
+        if e > 0.0 && w[0] <= 0.0 {
+            near([0.12 + w[0] / e * 0.06, 0.15 + w[1] / e * 0.06]);
+        }
+        let sign = if free(x, q) { 1.0 } else { -1.0 };
+        (sign * best, if best > 0.0 { [sign * (x[0] - at[0]) / best, sign * (x[1] - at[1]) / best] } else { [0.0, 1.0] })
+    }
+}
+/// the rounded field: its sign agrees with a walk round the wall, its value with the gradient, and at a tiny radius it is the old pipe's
+#[test]
+fn the_rounded_field_is_a_distance() {
+    let mut seen = 0;
+    for q in [0.01, 0.02, 0.04] {
+        let mut jump = 0.0f64;
+        for i in 0..280 {
+            for j in 0..260 {
+                let x = [0.0603 + f64::from(i) * 0.0017, 0.0607 + f64::from(j) * 0.0019];
+                let (d, n) = round64::free_space(x, q);
+                let h = 1e-6;
+                let y = round64::free_space([x[0] + h * n[0], x[1] + h * n[1]], q).0;
+                if d.abs() > 1e-4 && d < 0.024 && d > -0.009 {
+                    // one way along the normal the distance grows by as much; the skeleton is left out by the bounds
+                    jump = jump.max(((y - d) / h - 1.0).abs());
+                    seen += 1;
+                }
+                // two neighbours differ by at most their distance: no jump of the sign anywhere
+                let z = round64::free_space([x[0] + 0.0017, x[1]], q).0;
+                assert!((z - d).abs() <= 0.0017 + 1e-12, "q {q} at {x:?}: {d} then {z}");
+                let z = round64::free_space([x[0], x[1] + 0.0019], q).0;
+                assert!((z - d).abs() <= 0.0019 + 1e-12, "q {q} at {x:?}: {d} then {z}");
+            }
+        }
+        assert!(jump < 1e-3, "q {q}: slope off by {jump}");
+        // the passage is 0.06 wide half way round the bend
+        let m = (0.03 + q) / 2f64.sqrt();
+        assert!((round64::free_space([0.42 - q + m, 0.18 + q - m], q).0 - 0.03).abs() < 1e-12);
+    }
+    assert!(seen > 20_000, "{seen}");
+}
 /// the two fields agree away from the corners' quadrants, the felt one is never the smaller, and its slope is 1 (the last: what makes it a distance)
 #[test]
 fn the_felt_field_is_a_distance() {
@@ -474,7 +616,16 @@ fn pipe() {
     let frames: usize = env("FRAMES").map_or(900, |f| f.parse().expect("FRAMES"));
     let rule = env("RULE").expect("RULE");
     let own = env("FIELD").as_deref() == Some("own");
-    let name = format!("{rule}{}", if own { "+own distance" } else { "" });
+    // ROUND (m): the pipe with its corners rounded to this radius (round64); unset: the pipe as it is
+    let round: Option<f64> = env("ROUND").map(|v| v.parse().expect("ROUND"));
+    let field = move |x: [f32; 2], off: f32| match round {
+        None => narrow::felt(x, off, own),
+        Some(q) => {
+            let (d, n) = round64::free_space([f64::from(x[0]), f64::from(x[1])], q);
+            ((d + f64::from(off)) as f32, n.map(|v| v as f32))
+        }
+    };
+    let name = format!("{rule}{}{}", if own { "+own distance" } else { "" }, round.map_or(String::new(), |q| format!(" round {}", q * 1e3)));
     let base: f64 = env("SWEEPS").map_or(30.0, |v| v.parse().expect("SWEEPS"));
     // PER: particles along a cell; a disc's radius is half their distance
     let per: usize = env("PER").map_or(2, |v| v.parse().expect("PER"));
@@ -507,16 +658,16 @@ fn pipe() {
     .expect("world");
     let off = (off_cells * cell) as f32;
     let walls = ClosureSdfQuery::new(
-        move |x: f32, y: f32, _z: f32| narrow::felt([x, y], off, own).0,
+        move |x: f32, y: f32, _z: f32| field([x, y], off).0,
         move |x: f32, y: f32, _z: f32| {
-            let n = narrow::felt([x, y], off, own).1;
+            let n = field([x, y], off).1;
             (n[0], n[1], 0.0)
         },
     );
     w.set_walls_from_sdf(&walls, fx(env("MU").map_or(0.03, |v| v.parse().expect("MU")))).expect("walls");
     if rule == "disc" {
         w.zz_field(move |x: V2| {
-            let (d, n) = narrow::felt([x[0].to_f32(), x[1].to_f32()], off, own);
+            let (d, n) = field([x[0].to_f32(), x[1].to_f32()], off);
             (Fix128::from_f32(d), [Fix128::from_f32(n[0]), Fix128::from_f32(n[1])])
         });
     }
@@ -533,7 +684,10 @@ fn pipe() {
     }
     assert!(count > 0, "no particle");
     // the test's own reading, in f64: cells past the felt wall, of a centre
-    let past = |x: [f64; 2]| -narrow64::felt(x, off_cells * cell, own).0 / cell;
+    let past = |x: [f64; 2]| match round {
+        None => -narrow64::felt(x, off_cells * cell, own).0 / cell,
+        Some(q) => -(round64::free_space(x, q).0 + off_cells * cell) / cell,
+    };
     let born: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64(), p.x[1].to_f64()]).collect();
     let start = w.particles().iter().map(|p| past([p.x[0].to_f64(), p.x[1].to_f64()])).fold(f64::MIN, f64::max) + radius;
     println!("PIPE {name} cell {} off {off_cells} shift {shift}: at the start the deepest {} is {start:+.3} cell past the wall", cell * 1e3, if radius > 0.0 { "disc" } else { "centre" });
@@ -634,7 +788,7 @@ fn pipe() {
                     if mu == 0.0 {
                         copy.set_walls_from_sdf(&walls, Fix128::ZERO).expect("walls");
                         copy.zz_field(move |x: V2| {
-                            let (d, n) = narrow::felt([x[0].to_f32(), x[1].to_f32()], off, own);
+                            let (d, n) = field([x[0].to_f32(), x[1].to_f32()], off);
                             (Fix128::from_f32(d), [Fix128::from_f32(n[0]), Fix128::from_f32(n[1])])
                         });
                     }
