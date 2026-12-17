@@ -1163,11 +1163,11 @@ impl Mpm2d {
                 solve_corners(&self.particles, &cfg, &stencils, walls, field, &gm, &mut gv, ny, dt, cfg.cell, &self.contact)?
             }
             _ => Vec::new() };
-        let around: Vec<([f64; 2], bool, u32)> = if probe::counting() {
+        let around: Vec<([f64; 2], bool, u32, bool)> = if probe::counting() {
             self.particles.iter().enumerate().filter_map(|(k, p)| {
                 let on = contact.get(k).is_some_and(|c| c[0] > Fix128::ZERO);
                 let age = probe::aged(k, on);
-                (on || age < 3).then(|| (p.x.map(|z| z.to_f64()), on, age))
+                (on || age < 3).then(|| (p.x.map(|z| z.to_f64()), on, age, probe::begins(k) > 1))
             }).collect()
         } else { Vec::new() };
         // grid to particle: velocity, affine velocity, position, deformation gradient
@@ -1228,14 +1228,17 @@ impl Mpm2d {
                 // and by the contacts around it, closer than two cells: one begun within 3 steps, else one ended within 3, else some on, else none
                 let at_k = p.x.map(|z| z.to_f64());
                 let far = 2.0 * cfg.cell.to_f64();
-                let mut kind = 3;
-                for &(x, on, age) in &around {
+                let (mut kind, mut fresh) = (3, (f64::INFINITY, false));
+                for &(x, on, age, again) in &around {
                     if (x[0] - at_k[0]).abs() < far && (x[1] - at_k[1]).abs() < far {
                         kind = kind.min(if age < 3 { usize::from(!on) } else if on { 2 } else { 3 });
+                        let d = (x[0] - at_k[0]).hypot(x[1] - at_k[1]);
+                        if age < 3 && on && d < fresh.0 { fresh = (d, again); }
                     }
                 }
                 net[kind] += half * (q[0] + q[1] + q[2]);
-                kinds.push((near, kind));
+                // 4: the nearest contact just begun had begun before
+                kinds.push((near, if kind == 0 && fresh.1 { 4 } else { kind }));
                 for r in 0..2 { for e in 0..2 {
                     part[at + 3] += half * aff * a2[0][r][e] * a2[0][r][e];
                     part[at + 4] += half * aff * a2[1][r][e] * a2[1][r][e];
@@ -2197,7 +2200,12 @@ pub mod probe {
     pub fn netted(x: [f64; 4]) { I.with(|c| c.borrow_mut().0 = x); }
     pub fn last_net() -> [f64; 4] { I.with(|c| c.borrow().0) }
     /// how many steps ago the particle's contact last began or ended (0: in this step)
-    pub fn aged(k: usize, on: bool) -> u32 { I.with(|c| { let v = &mut c.borrow_mut().1; if v.len() <= k { v.resize(k + 1, (false, 1000)); } let q = &mut v[k]; if q.0 == on { q.1 = q.1.saturating_add(1); } else { *q = (on, 0); } q.1 }) }
+    pub fn aged(k: usize, on: bool) -> u32 { I.with(|c| { let v = &mut c.borrow_mut().1; if v.len() <= k { v.resize(k + 1, (false, 1000)); } let q = &mut v[k]; if q.0 == on { q.1 = q.1.saturating_add(1); } else { if q.0 { LIVES.with(|l| l.borrow_mut().1.push(q.1 + 1)); } *q = (on, 0); if on { LIVES.with(|l| { let b = &mut l.borrow_mut().0; if b.len() <= k { b.resize(k + 1, 0); } b[k] += 1; }); } } q.1 }) }
+    thread_local! { static LIVES: RefCell<(Vec<u32>, Vec<u32>)> = const { RefCell::new((Vec::new(), Vec::new())) }; }
+    /// how often each particle's contact began, and how many steps every ended contact lasted, since the last call to forget
+    pub fn lives() -> (Vec<u32>, Vec<u32>) { LIVES.with(|l| l.borrow().clone()) }
+    pub fn begins(k: usize) -> u32 { LIVES.with(|l| l.borrow().0.get(k).copied().unwrap_or(0)) }
+    pub fn forget() { LIVES.with(|l| *l.borrow_mut() = (Vec::new(), Vec::new())); }
     thread_local! { static J: RefCell<Vec<(bool, usize)>> = const { RefCell::new(Vec::new()) }; }
     pub fn sorted(x: Vec<(bool, usize)>) { J.with(|c| *c.borrow_mut() = x); }
     /// of each particle in the last step: near the wall, and its class by the contacts around it

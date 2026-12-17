@@ -541,6 +541,7 @@ fn pipe() {
     let every: f64 = env("EVERY").map_or(0.0, |v| v.parse().expect("EVERY"));
     let (mut lost_by, mut net) = ([0.0f64; 12], [0.0f64; 4]);
     let mut book = [0.0f64; 8];
+    let (mut again_loss, mut again_heads) = (0.0f64, 0u64);
     let (mut kept, mut heads) = ([0.0f64; 8], [0u64; 8]);
     probe::count(every > 0.0 && rule == "disc");
     let (mut took, mut rub) = ([0.0f64; 4], 0.0f64);
@@ -563,6 +564,9 @@ fn pipe() {
         let hold = (300..600).contains(&f);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
         probe::set_plain(f >= 300 && env("PLAIN").is_some());
+        if f == 300 {
+            probe::forget();
+        }
         for _ in 0..per_frame {
             let loads: Vec<(usize, V2)> = if hold {
                 w.particles()
@@ -680,7 +684,11 @@ fn pipe() {
                     took[0] -= probe::last_corner()[5];
                     rub -= probe::last_rub();
                     for (l, (near, kind)) in probe::last_lost().iter().zip(probe::last_sorted()) {
-                        let i = kind + if near { 0 } else { 4 };
+                        if kind == 4 {
+                            again_loss += l[0] + l[1];
+                            again_heads += 1;
+                        }
+                        let i = kind % 4 + if near { 0 } else { 4 };
                         kept[i] += l[0] + l[1];
                         heads[i] += 1;
                     }
@@ -713,6 +721,16 @@ fn pipe() {
                     let mass = w.mass().to_f64();
                     println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share} born {} plain {}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, env("BORN").is_some(), env("PLAIN").is_some(), since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                     println!("PART {name} cell {} off {off_cells} {:.2} s mean {:.0}: J/kg not carried to the particles, near the wall: contact {:.4} force {:.4} both {:.4} (an affine part carries {:.4} {:.4} {:.4}); elsewhere: {:.4} {:.4} {:.4} ({:.4} {:.4} {:.4}); SUM {:.4} near {:.4}; by the contacts within two cells: one begun within 3 steps {:.4} one ended within 3 {:.4} only older {:.4} none {:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), mean * 1e3, lost_by[0] / mass, lost_by[1] / mass, lost_by[2] / mass, lost_by[3] / mass, lost_by[4] / mass, lost_by[5] / mass, lost_by[6] / mass, lost_by[7] / mass, lost_by[8] / mass, lost_by[9] / mass, lost_by[10] / mass, lost_by[11] / mass, (lost_by[..3].iter().sum::<f64>() + lost_by[6..9].iter().sum::<f64>()) / mass, lost_by[..3].iter().sum::<f64>() / mass, net[0] / mass, net[1] / mass, net[2] / mass, net[3] / mass);
+                    let (begins, lasts) = probe::lives();
+                    let pick = |v: &[u32]| {
+                        let mut v: Vec<u32> = v.iter().copied().filter(|&q| q > 0).collect();
+                        v.sort_unstable();
+                        if v.is_empty() { return "none".to_string(); }
+                        let at = |q: f64| v[((v.len() as f64 * q) as usize).min(v.len() - 1)];
+                        format!("{} of them, 10 % {} median {} 90 % {} most {}", v.len(), at(0.1), at(0.5), at(0.9), v[v.len() - 1])
+                    };
+                    let repeats: u32 = begins.iter().map(|&q| q.saturating_sub(1)).sum();
+                    println!("LIVES {name} cell {} off {off_cells} {:.2} s mean {:.0} ({} steps): begins a particle: {}; all begins {}, of them repeats {repeats}; steps an ended contact lasted: {}; loss at contacts just begun {:.4}, of it where that contact had begun before {:.4} (particle-steps {:.1} % and {:.1} %)", cell * 1e3, since as f64 / (60.0 * per_frame as f64), mean * 1e3, since, pick(&begins), begins.iter().sum::<u32>(), pick(&lasts), (kept[0] + kept[4]) / mass, again_loss / mass, 100.0 * (heads[0] + heads[4]) as f64 / heads.iter().sum::<u64>().max(1) as f64, 100.0 * again_heads as f64 / heads.iter().sum::<u64>().max(1) as f64);
                     let b = book.map(|q| q / mass);
                     println!("BOOK {name} cell {} off {off_cells} {:.2} s mean {:.0}: J/kg particles' motion {:+.4}, grid's {:+.4}, not carried {:.4}, contact {:+.4}, other forces {:+.4}, of them loads and weight {:+.4}, the same by the way gone {:+.4}, elastic {:+.4}; off: 1 {:+.5} 2 {:+.5} 3 {:+.5} 4 {:+.5}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), mean * 1e3, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7], b[0] - (b[1] - b[2]), b[1] - b[3] - b[4], b[5] - b[6], b[4] - b[5] + b[7]);
                     let all: u64 = heads.iter().sum();
