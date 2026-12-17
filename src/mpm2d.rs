@@ -1034,11 +1034,13 @@ impl Mpm2d {
         let four_inv_dx2 = Fix128::from_int(4) * inv_dx * inv_dx;
         let (mu, lambda) = self.lame();
         let dt = cfg.dt;
+        // the weights of the body's unstrained shape, taken where each particle was born (a scratch setting)
+        let born = probe::born();
         // every particle's stencil first: a step either runs whole or not at all
         let mut stencils = Vec::with_capacity(self.particles.len());
         for (k, p) in self.particles.iter().enumerate() {
             let st =
-                Stencil::new(&cfg, inv_dx, p.x).ok_or(Mpm2dError::OutOfGrid { particle: k })?;
+                Stencil::new(&cfg, inv_dx, born.as_ref().map_or(p.x, |b| b[k])).ok_or(Mpm2dError::OutOfGrid { particle: k })?;
             stencils.push(st);
         }
         // particle to grid: mass, APIC momentum and the MLS stress force
@@ -1081,6 +1083,12 @@ impl Mpm2d {
                 let e = Fix128::from_f64(probe::visc());
                 let tr = lambda * (p.c[0][0] + p.c[1][1]);
                 for i in 0..2 { for k in 0..2 { tau[i][k] = tau[i][k] + e * mu * (p.c[i][k] + p.c[k][i]); } tau[i][i] = tau[i][i] + e * tr; }
+            }
+            if born.is_some() {
+                // the first Piola-Kirchhoff stress, tau F^-T, works on the unstrained shape's slopes
+                let (f, j) = (p.f, det(p.f));
+                let it = [[f[1][1] / j, -(f[1][0] / j)], [-(f[0][1] / j), f[0][0] / j]];
+                tau = mul(tau, it);
             }
             // affine = −dt · area0 · 4/Δx² · τ + m C
             let s = -(dt * p.area0 * four_inv_dx2);
@@ -1191,6 +1199,7 @@ impl Mpm2d {
                 [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
             ];
             let mut f = mul(g, p.f);
+            if born.is_some() { for r in 0..2 { for q in 0..2 { f[r][q] = p.f[r][q] + dt * c[r][q]; } } }
             if det(f) <= Fix128::ZERO {
                 return Err(Mpm2dError::Inverted { particle: k });
             }
@@ -1215,7 +1224,7 @@ impl Mpm2d {
         if let Some(k) = too_fast {
             return Err(Mpm2dError::CflExceeded { particle: k });
         }
-        {
+        if !probe::quiet() {
             let (mut a, mut b) = ([0.0f64; 2], [0.0f64; 2]);
             for k in 0..nx * ny { for r in 0..2 { a[r] += gm[k].to_f64() * gv[k][r].to_f64(); } }
             for q in &next { for r in 0..2 { b[r] += q.mass.to_f64() * q.v[r].to_f64(); } }
@@ -1909,9 +1918,10 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     let mut ps: Vec<P> = Vec::new();
     let mut faces: Vec<(usize, C)> = Vec::new();
     for (who, st) in stencils.iter().enumerate() {
-        if particle_wall(st, walls, ny).0 >= reach + radius { continue; }
+        if probe::born().is_none() && particle_wall(st, walls, ny).0 >= reach + radius { continue; }
         let (d, n) = (field.0)(particles[who].x);
         let d = d - radius;
+        if d >= reach { continue; }
         let (mut k, mut kk) = ([(0usize, z, z); 9], z);
         for a in 0..3 { for c in 0..3 {
             let w = st.w[0][a] * st.w[1][c];
@@ -1930,12 +1940,12 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     let ke = |gv: &[V2]| gm.iter().zip(gv).map(|(m, v)| 0.5 * m.to_f64() * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2))).sum::<f64>();
     // the grid's velocity before any force of this step (the measures below read it, the solve does not)
     let mut old = vec![[0.0f64; 2]; gv.len()];
-    for (p, st) in particles.iter().zip(stencils) { for a in 0..3 { for b in 0..3 {
+    if !probe::quiet() { for (p, st) in particles.iter().zip(stencils) { for a in 0..3 { for b in 0..3 {
         let (w, d) = ((st.w[0][a] * st.w[1][b]).to_f64(), st.dpos(cfg, a, b));
         let i = (st.base[0] + a) * ny + st.base[1] + b;
         for r in 0..2 { old[i][r] += w * p.mass.to_f64() * (p.v[r] + p.c[r][0] * d[0] + p.c[r][1] * d[1]).to_f64(); }
     } } }
-    for (o, m) in old.iter_mut().zip(gm) { if *m > z { for r in 0..2 { o[r] /= m.to_f64(); } } }
+    for (o, m) in old.iter_mut().zip(gm) { if *m > z { for r in 0..2 { o[r] /= m.to_f64(); } } } }
     let total = probe::iters();
     // the mutants of solve_contacts: a face that gives way like a damper, impulses a share too large
     let give_way = if probe::give() > 0.0 { Fix128::from_f64(1.0 / (probe::give() * 1000.0 * (1.0e5f64 * 0.7 / (1.3 * 0.4) / 1000.0).sqrt() * cell.to_f64() / 2.0 * dt.to_f64())) } else { z };
@@ -1998,14 +2008,15 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
         if faces.len() == had || rounds > most { break; }
         for (i, c) in &faces[had..] { if c.ln != z || c.lt != z { give(&ps[*i], gv, [c.ln * c.n[0] - c.lt * c.n[1], c.ln * c.n[1] + c.lt * c.n[0]]); } }
     }
-    probe::cornered([rounds as f64, (deepest / cell).to_f64(), faces.len() as f64, faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[0].to_f64() - c.lt.to_f64() * c.n[1].to_f64()).sum(), faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[1].to_f64() + c.lt.to_f64() * c.n[0].to_f64()).sum(),
+    if probe::quiet() { probe::cornered([rounds as f64, (deepest / cell).to_f64(), faces.len() as f64, 0.0, 0.0, 0.0, 0.0, 0.0]); } else { probe::cornered([rounds as f64, (deepest / cell).to_f64(), faces.len() as f64, faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[0].to_f64() - c.lt.to_f64() * c.n[1].to_f64()).sum(), faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[1].to_f64() + c.lt.to_f64() * c.n[0].to_f64()).sum(),
         // the contact's work: each impulse on the mean of its particle's speed before this step's forces and after them all. A block at
         // rest reads 0. Then the grid's kinetic energy before the forces and after
         faces.iter().map(|(i, c)| {
             let (j, v) = ([c.ln * c.n[0] - c.lt * c.n[1], c.ln * c.n[1] + c.lt * c.n[0]], speed(&ps[*i], gv));
             (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
         }).sum(),
-        gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]);
+        gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]); }
+    if !probe::quiet() {
     // the part of that work which is friction: the tangential impulses alone
     probe::rubbed(faces.iter().map(|(i, c)| {
         let (j, v) = ([-c.lt * c.n[1], c.lt * c.n[0]], speed(&ps[*i], gv));
@@ -2032,6 +2043,7 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
         let take: f64 = near.iter().map(|(w, d, g)| (0..2).map(|r| 0.5 * m * w * (g[r] - v[r] - b[r][0] * d[0] - b[r][1] * d[1]).powi(2)).sum::<f64>()).sum();
         [give, take]
     }).collect());
+    }
     // what the sweeps left, read as solve_contacts reads it, and which discs push
     let (mut rn, mut rt, mut h) = (0.0f64, 0.0f64, 0xcbf2_9ce4_8422_2325u64);
     for (i, c) in &faces {
@@ -2079,6 +2091,14 @@ pub mod probe {
     /// the share of its own speed a particle keeps: v = the grid's + share * (its own - the grid's before the forces); 0 = the grid's alone
     pub fn set_own(x: f64) { N.with(|c| *c.borrow_mut() = x); }
     pub fn own() -> f64 { N.with(|c| *c.borrow()) }
+    thread_local! { static B: RefCell<Option<std::rc::Rc<Vec<super::V2>>>> = const { RefCell::new(None) }; }
+    /// take the weights where the particles are now for every later step (None: where they are in each step)
+    pub fn set_born(x: Option<Vec<super::V2>>) { B.with(|c| *c.borrow_mut() = x.map(std::rc::Rc::new)); }
+    pub fn born() -> Option<std::rc::Rc<Vec<super::V2>>> { B.with(|c| c.borrow().clone()) }
+    thread_local! { static U: RefCell<bool> = const { RefCell::new(false) }; }
+    /// leave out the measures no rule needs, for timing
+    pub fn set_quiet(x: bool) { U.with(|c| *c.borrow_mut() = x); }
+    pub fn quiet() -> bool { U.with(|c| *c.borrow()) }
     thread_local! { static Z: RefCell<f64> = const { RefCell::new(0.0) }; }
     pub fn rubbed(x: f64) { Z.with(|c| *c.borrow_mut() = x); }
     /// the friction's part of the contact's work in the last step (J/m)

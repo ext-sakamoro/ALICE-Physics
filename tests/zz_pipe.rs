@@ -525,6 +525,9 @@ fn pipe() {
         2,
     );
     let count = w.particles().len();
+    if env("BORN").is_some() {
+        probe::set_born(Some(w.particles().iter().map(|p| p.x).collect()));
+    }
     assert!(count > 0, "no particle");
     // the test's own reading, in f64: cells past the felt wall, of a centre
     let past = |x: [f64; 2]| -narrow64::felt(x, off_cells * cell, own).0 / cell;
@@ -547,7 +550,11 @@ fn pipe() {
     let (mut steps, mut refused, mut spent, mut way) = (0usize, String::new(), 0.0f64, Vec::new());
     // where the head, the mean and the tail are along the pipe after each frame (m)
     let mut went: Vec<[f64; 3]> = Vec::new();
+    // QUIET=1: without the measures, and the time of every frame's steps
+    probe::set_quiet(env("QUIET").is_some());
+    let mut frame_ms: Vec<f64> = Vec::new();
     'run: for f in 0..frames {
+        let spent_before = spent;
         let hold = (300..600).contains(&f);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
         for _ in 0..per_frame {
@@ -682,7 +689,7 @@ fn pipe() {
                         high += G * p.x[1].to_f64() / count as f64;
                     }
                     let mass = w.mass().to_f64();
-                    println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
+                    println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share} born {}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, env("BORN").is_some(), since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                 }
             }
             if rule == "disc" {
@@ -712,9 +719,18 @@ fn pipe() {
             }
         }
         let s: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).collect();
+        frame_ms.push((spent - spent_before) * 1e3);
         went.push([s.iter().copied().fold(f64::MIN, f64::max), s.iter().sum::<f64>() / count as f64, s.iter().copied().fold(f64::MAX, f64::min)]);
         if (f + 1) % 100 == 0 {
             way.push(format!("{:.0}", went[f][1] * 1e3));
+        }
+    }
+    if env("QUIET").is_some() {
+        for (what, part) in [("at rest", &frame_ms[60..300.min(frame_ms.len())]), ("driven", &frame_ms[300.min(frame_ms.len() - 1)..600.min(frame_ms.len())]), ("the worst 60 frames from the start of the drive", &frame_ms[300.min(frame_ms.len() - 1)..360.min(frame_ms.len())])] {
+            let mut v = part.to_vec();
+            v.sort_by(f64::total_cmp);
+            let at = |q: f64| v[((v.len() as f64 * q) as usize).min(v.len() - 1)];
+            println!("FRAME {name} cell {} off {off_cells} {what}: {} frames of {per_frame} steps, ms a frame mean {:.2} median {:.2} p95 {:.2} p99 {:.2} most {:.2}", cell * 1e3, v.len(), v.iter().sum::<f64>() / v.len() as f64, at(0.5), at(0.95), at(0.99), v[v.len() - 1]);
         }
     }
     // a corner is passed from the frame the head reaches its place along the pipe to the frame the tail leaves it
