@@ -525,6 +525,7 @@ fn pipe() {
     assert!(count > 0, "no particle");
     // the test's own reading, in f64: cells past the felt wall, of a centre
     let past = |x: [f64; 2]| -narrow64::felt(x, off_cells * cell, own).0 / cell;
+    let born: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64(), p.x[1].to_f64()]).collect();
     let start = w.particles().iter().map(|p| past([p.x[0].to_f64(), p.x[1].to_f64()])).fold(f64::MIN, f64::max) + radius;
     println!("PIPE {name} cell {} off {off_cells} shift {shift}: at the start the deepest {} is {start:+.3} cell past the wall", cell * 1e3, if radius > 0.0 { "disc" } else { "centre" });
     // MORE=1: a refused step is solved again from the same state with more sweeps (a refused step changes nothing)
@@ -566,28 +567,30 @@ fn pipe() {
                 // distance at the start, against the stretch of the same line by F (the mean of the two particles')
                 {
                     let ps = w.particles();
-                    let rows = (0.10 / cell).round() as usize * 2;
                     let h = cell / 2.0;
                     let mut seen: Vec<(f64, f64, f64, usize, usize, f64)> = Vec::new();
                     for k in 0..ps.len() {
-                        for (step, dir) in [(1usize, 1usize), (rows, 0)] {
-                            let j = k + step;
-                            if j >= ps.len() || (step == 1 && j % rows == 0) {
+                        for j in 0..ps.len() {
+                            let o = [0, 1].map(|r| born[j][r] - born[k][r]);
+                            if !((o[0] - h).abs() < 1e-6 && o[1].abs() < 1e-6 || (o[1] - h).abs() < 1e-6 && o[0].abs() < 1e-6) {
                                 continue;
                             }
                             let d = [0, 1].map(|r| ps[j].x[r].to_f64() - ps[k].x[r].to_f64());
-                            let f = [0, 1].map(|r| 0.5 * (ps[k].f[r][dir].to_f64() + ps[j].f[r][dir].to_f64()));
-                            let wall = past([ps[k].x[0].to_f64(), ps[k].x[1].to_f64()]);
-                            seen.push((d[0].hypot(d[1]) / h, f[0].hypot(f[1]), wall, k, j, (d[0] / h - f[0]).hypot(d[1] / h - f[1])));
+                            let f = [0, 1].map(|r| (0..2).map(|c| 0.5 * (ps[k].f[r][c].to_f64() + ps[j].f[r][c].to_f64()) * o[c]).sum::<f64>());
+                            let wall = past([ps[k].x[0].to_f64(), ps[k].x[1].to_f64()]).min(past([ps[j].x[0].to_f64(), ps[j].x[1].to_f64()]));
+                            seen.push((d[0].hypot(d[1]) / h, f[0].hypot(f[1]) / h, wall, k, j, (d[0] - f[0]).hypot(d[1] - f[1]) / h));
                         }
                     }
+                    assert!(seen.len() > ps.len(), "neighbours found: {}", seen.len());
                     let near: Vec<_> = seen.iter().filter(|q| q.2 > -0.3).collect();
                     let stat = |v: &[f64]| { let mut v = v.to_vec(); v.sort_by(f64::total_cmp); format!("least {:.3} median {:.3} most {:.3}", v[0], v[v.len() / 2], v[v.len() - 1]) };
                     println!("PAIRS all {}: distance {}; F says {}; difference {}", seen.len(), stat(&seen.iter().map(|q| q.0).collect::<Vec<_>>()), stat(&seen.iter().map(|q| q.1).collect::<Vec<_>>()), stat(&seen.iter().map(|q| q.5).collect::<Vec<_>>()));
                     println!("PAIRS on the wall {}: distance {}; F says {}; difference {}", near.len(), stat(&near.iter().map(|q| q.0).collect::<Vec<_>>()), stat(&near.iter().map(|q| q.1).collect::<Vec<_>>()), stat(&near.iter().map(|q| q.5).collect::<Vec<_>>()));
                     for (a, b) in [(1847usize, 1850usize), (956, 957), (1799, 1877)] {
                         let d = [0, 1].map(|r| ps[b].x[r].to_f64() - ps[a].x[r].to_f64());
-                        println!("PAIR {a} {b}: {:.4} mm apart now, columns {} {} rows {} {}; F {:?} and {:?}", d[0].hypot(d[1]) * 1e3, a / rows, b / rows, a % rows, b % rows, ps[a].f.map(|r| r.map(|q| (q.to_f64() * 1e3).round() / 1e3)), ps[b].f.map(|r| r.map(|q| (q.to_f64() * 1e3).round() / 1e3)));
+                        let o = [0, 1].map(|r| (born[b][r] - born[a][r]) * 1e3);
+                        let f = [0, 1].map(|r| (0..2).map(|c| 0.5 * (ps[a].f[r][c].to_f64() + ps[b].f[r][c].to_f64()) * o[c]).sum::<f64>());
+                        println!("PAIR {a} {b}: at the start {:.3} {:.3} mm from each other, now {:.3} {:.3} ({:.3} long), their strain says {:.3} {:.3} ({:.3} long)", o[0], o[1], d[0] * 1e3, d[1] * 1e3, d[0].hypot(d[1]) * 1e3, f[0], f[1], f[0].hypot(f[1]));
                     }
                 }
                 // every sweep of the refused step, with and without friction and the start from the last impulses, on copies of the state
