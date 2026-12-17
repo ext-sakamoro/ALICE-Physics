@@ -835,6 +835,94 @@ fn isqrt_shifted(n: u128) -> u128 {
 ///
 /// Both properties are part of the determinism contract: the same
 /// operands yield the same bits on every platform.
+/// `[a[0] * b[0], a[1] * b[1]]`, each the same bits as `*` gives.
+#[cfg(not(all(target_arch = "wasm32", target_feature = "simd128")))]
+#[inline]
+pub(crate) fn mul_two(a: [Fix128; 2], b: [Fix128; 2]) -> [Fix128; 2] {
+    [a[0] * b[0], a[1] * b[1]]
+}
+
+/// `[a[0] * b[0], a[1] * b[1]]`, each the same bits as `*` gives: both products at once, by rows of 32-bit words
+/// (`t = word * word + word + word` never passes `2^64 - 1`), one product a vector lane.
+#[cfg(all(target_arch = "wasm32", target_feature = "simd128"))]
+#[inline]
+pub(crate) fn mul_two(a: [Fix128; 2], b: [Fix128; 2]) -> [Fix128; 2] {
+    use core::arch::wasm32::*;
+    let m = u64x2_splat(0xFFFF_FFFF);
+    let (al, ah) = (
+        u64x2(a[0].lo, a[1].lo),
+        u64x2(a[0].hi as u64, a[1].hi as u64),
+    );
+    let (bl, bh) = (
+        u64x2(b[0].lo, b[1].lo),
+        u64x2(b[0].hi as u64, b[1].hi as u64),
+    );
+    // limbs of both numbers side by side: [x0, y0, x1, y1] and [x2, y2, x3, y3]
+    let (a01, a23) = (
+        i32x4_shuffle::<0, 2, 1, 3>(al, al),
+        i32x4_shuffle::<0, 2, 1, 3>(ah, ah),
+    );
+    let (b0, b1) = (
+        i32x4_shuffle::<0, 2, 0, 2>(bl, bl),
+        i32x4_shuffle::<1, 3, 1, 3>(bl, bl),
+    );
+    let (b2, b3) = (
+        i32x4_shuffle::<0, 2, 0, 2>(bh, bh),
+        i32x4_shuffle::<1, 3, 1, 3>(bh, bh),
+    );
+    let lo = |a, b| u64x2_extmul_low_u32x4(a, b);
+    let up = |a, b| u64x2_extmul_high_u32x4(a, b);
+    let add = |a, b| u64x2_add(a, b);
+    let t = lo(a01, b0);
+    let r0 = v128_and(t, m);
+    let t = add(up(a01, b0), u64x2_shr(t, 32));
+    let r1 = v128_and(t, m);
+    let t = add(lo(a23, b0), u64x2_shr(t, 32));
+    let r2 = v128_and(t, m);
+    let t = add(up(a23, b0), u64x2_shr(t, 32));
+    let r3 = v128_and(t, m);
+    let h = u64x2_shr(t, 32);
+    let t = add(lo(a01, b1), r1);
+    let r1 = t;
+    let t = add(add(up(a01, b1), r2), u64x2_shr(t, 32));
+    let r2 = v128_and(t, m);
+    let t = add(add(lo(a23, b1), r3), u64x2_shr(t, 32));
+    let r3 = v128_and(t, m);
+    let h = add(add(h, up(a23, b1)), u64x2_shr(t, 32));
+    let t = add(lo(a01, b2), r2);
+    let r2 = v128_and(t, m);
+    let t = add(add(up(a01, b2), r3), u64x2_shr(t, 32));
+    let r3 = v128_and(t, m);
+    let h = add(add(h, lo(a23, b2)), u64x2_shr(t, 32));
+    let t = add(lo(a01, b3), r3);
+    let r3 = t;
+    let h = add(
+        add(add(h, up(a01, b3)), u64x2_shr(t, 32)),
+        i64x2_shl(add(lo(a23, b3), up(a23, b2)), 32),
+    );
+    let h = u64x2_sub(
+        u64x2_sub(h, v128_and(i64x2_shr(ah, 63), bl)),
+        v128_and(i64x2_shr(bh, 63), al),
+    );
+    let low = v128_or(r2, i64x2_shl(r3, 32));
+    let dropped = v128_or(r0, i64x2_shl(r1, 32));
+    // up by one when the dropped half bit is set and either the rest is not 0 or the result is odd
+    let odd = v128_or(low, i64x2_ne(i64x2_shl(dropped, 1), i64x2_splat(0)));
+    let one = v128_and(u64x2_shr(dropped, 63), odd);
+    let low = add(low, one);
+    let h = add(h, v128_and(i64x2_eq(low, i64x2_splat(0)), one));
+    [
+        Fix128 {
+            hi: i64x2_extract_lane::<0>(h),
+            lo: u64x2_extract_lane::<0>(low),
+        },
+        Fix128 {
+            hi: i64x2_extract_lane::<1>(h),
+            lo: u64x2_extract_lane::<1>(low),
+        },
+    ]
+}
+
 impl Mul for Fix128 {
     type Output = Self;
 
@@ -4133,6 +4221,67 @@ mod tests {
             let hi = ((state >> 1) >> shift) as i64;
             Fix128 { hi, lo }
         })
+    }
+
+    #[test]
+    fn mul_two_gives_each_lane_the_bits_of_its_own_product() {
+        // oracle: `*`, the product of one pair. Off wasm32 with simd128 `mul_two` is `*` twice; the vector form runs
+        // in the wasm32 test job built with simd128.
+        let words = [
+            0u64,
+            1,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            0xFFFF_FFFF_0000_0000,
+            (1 << 63) - 1,
+            1 << 63,
+            u64::MAX,
+        ];
+        let mut compared = 0u64;
+        // a product in lane 0 differs from the one in lane 1 in this many comparisons: swapped or copied lanes cannot pass
+        let mut apart = 0u64;
+        let mut same = |a: [Fix128; 2], b: [Fix128; 2]| {
+            let one = [a[0] * b[0], a[1] * b[1]];
+            assert_eq!(mul_two(a, b), one, "{a:?} * {b:?}");
+            compared += 1;
+            apart += u64::from(one[0] != one[1]);
+        };
+        let at = |hi: u64, lo: u64| Fix128 { hi: hi as i64, lo };
+        for &p in &words {
+            for &q in &words {
+                for &r in &words {
+                    for &s in &words {
+                        same([at(p, q), at(s, r)], [at(r, s), at(q, p)]);
+                    }
+                }
+            }
+        }
+        let mut x = 0x9E37_79B9_7F4A_7C15u64;
+        let mut next = || {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        };
+        for k in 0..200_000u32 {
+            let (a, b) = (at(next(), next()), at(next(), next()));
+            let near = |v: u64, lo: u64| at(0u64.wrapping_sub(v & 1), lo);
+            // ties: an odd low word times one half of the last place leaves exactly half a unit
+            let pair = match k % 3 {
+                0 => ([a, b], [b, at(next(), next())]),
+                1 => (
+                    [near(a.lo, b.lo), near(b.lo, a.lo)],
+                    [near(next(), next()), near(next(), next())],
+                ),
+                _ => (
+                    [at(a.hi as u64, 1 << 63), at(b.hi as u64, 1 << 63)],
+                    [at(b.lo, a.lo | 1), at(a.lo, b.lo | 1)],
+                ),
+            };
+            same(pair.0, pair.1);
+        }
+        assert_eq!(compared, 4096 + 200_000);
+        assert!(apart > 200_000, "{apart}");
     }
 
     #[test]
