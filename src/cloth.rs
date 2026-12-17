@@ -2533,15 +2533,43 @@ impl Cloth {
     /// against the repair.
     fn resolve_self_contact_over_frame(&mut self, start: &[Vec3Fix], dt: Fix128) {
         let thickness = self.config.self_collision_distance;
+        #[cfg(all(test, feature = "std"))]
+        if zone_probe::tracing() {
+            let n = self.particle_count();
+            let from: Vec<Vec3Fix> = (0..n)
+                .map(|i| start.get(i).copied().unwrap_or(self.positions[i]))
+                .collect();
+            zone_probe::begin_frame(self.static_self_keys(&from));
+            self.diag_snap(start, "free");
+        }
         let inv_dt = self.repair_frame_crossings(start, dt);
         // The repair restores a crossed pair to gap 0, not to the thickness, and the
         // substep passes have already run, so the thickness is restored here, every
         // frame; the zones then restore the crossing invariant if separation broke it,
         // and the zones' frame-start spacing is separated once more.
+        #[cfg(all(test, feature = "std"))]
+        self.diag_snap(start, "repair");
         self.separate_contacts(thickness, inv_dt);
+        #[cfg(all(test, feature = "std"))]
+        self.diag_snap(start, "sep1");
         if self.resolve_impact_zones(start) {
+            #[cfg(all(test, feature = "std"))]
+            self.diag_snap(start, "zone1");
             self.separate_contacts(thickness, inv_dt);
+            #[cfg(all(test, feature = "std"))]
+            self.diag_snap(start, "sep2");
             self.resolve_impact_zones(start);
+            #[cfg(all(test, feature = "std"))]
+            self.diag_snap(start, "zone2");
+        }
+    }
+
+    #[cfg(all(test, feature = "std"))]
+    fn diag_snap(&self, start: &[Vec3Fix], label: &'static str) {
+        if zone_probe::tracing() {
+            let keys = self.static_self_keys(&self.positions);
+            let hits = self.zone_pairs(start).len();
+            zone_probe::push_phase(label, keys, hits);
         }
     }
 
@@ -3341,8 +3369,16 @@ impl Cloth {
         // can only meet pairs whose four points all sit in frozen zones; such a pair does not
         // move, so its continuous test is `Clear` or `StartsInside` and it is not a zone pair:
         // the next round finds no pair and the loop ends.
+        #[cfg(all(test, feature = "std"))]
+        let mut diag_rounds = 0usize;
         loop {
+            #[cfg(all(test, feature = "std"))]
+            {
+                diag_rounds += 1;
+            }
             if offenders.is_empty() {
+                #[cfg(all(test, feature = "std"))]
+                zone_probe::note_rounds(diag_rounds - 1, false);
                 return true;
             }
             let mut progress = false;
@@ -3400,6 +3436,8 @@ impl Cloth {
             if !progress {
                 #[cfg(all(test, feature = "std"))]
                 zone_probe::record_stall();
+                #[cfg(all(test, feature = "std"))]
+                zone_probe::note_rounds(diag_rounds, true);
                 return true;
             }
             for i in 0..n {
@@ -5867,6 +5905,45 @@ pub(crate) mod zone_probe {
         pub zones: usize,
         /// free particles in frozen zones at the end of the call
         pub frozen: usize,
+    }
+
+    /// diagnostic trace: per frame, the static keys at the frame start and per phase
+    pub(crate) struct DiagFrame {
+        pub start_keys: std::collections::BTreeSet<[u32; 6]>,
+        pub phases: Vec<(&'static str, std::collections::BTreeSet<[u32; 6]>, usize)>,
+        pub rounds: Vec<(usize, bool)>,
+    }
+    std::thread_local! {
+        static TRACING: Cell<bool> = const { Cell::new(false) };
+        static TRACE: RefCell<Vec<DiagFrame>> = const { RefCell::new(Vec::new()) };
+    }
+    pub(crate) fn tracing() -> bool {
+        TRACING.with(Cell::get)
+    }
+    pub(crate) fn set_tracing(v: bool) {
+        TRACING.with(|c| c.set(v));
+    }
+    pub(crate) fn begin_frame(start_keys: std::collections::BTreeSet<[u32; 6]>) {
+        TRACE.with(|t| t.borrow_mut().push(DiagFrame { start_keys, phases: Vec::new(), rounds: Vec::new() }));
+    }
+    pub(crate) fn push_phase(l: &'static str, k: std::collections::BTreeSet<[u32; 6]>, hits: usize) {
+        TRACE.with(|t| {
+            if let Some(f) = t.borrow_mut().last_mut() {
+                f.phases.push((l, k, hits));
+            }
+        });
+    }
+    pub(crate) fn note_rounds(r: usize, stall: bool) {
+        if tracing() {
+            TRACE.with(|t| {
+                if let Some(f) = t.borrow_mut().last_mut() {
+                    f.rounds.push((r, stall));
+                }
+            });
+        }
+    }
+    pub(crate) fn take_trace() -> Vec<DiagFrame> {
+        TRACE.with(|t| core::mem::take(&mut *t.borrow_mut()))
     }
 
     std::thread_local! {
@@ -8899,6 +8976,140 @@ mod impact_zone_tests {
             }
         }
         (frames, left)
+    }
+
+    /// DIAGNOSTIC (scratch, not for landing): per-key birth trace of the crumple.
+    #[test]
+    #[ignore = "diagnostic print"]
+    fn diag_crumple_key_trace() {
+        for steps in [20usize, 40, 100] {
+            diag_crumple(steps);
+        }
+    }
+
+    fn ccd_class(c: ccd::Ccd) -> &'static str {
+        match c {
+            ccd::Ccd::Clear => "Clear",
+            ccd::Ccd::StartsInside => "StartsInside",
+            ccd::Ccd::Hit { .. } => "Hit",
+            ccd::Ccd::Capped { .. } => "Capped",
+        }
+    }
+
+    /// CCD classes of the primitive pairs behind one key, over the frame `from -> to`.
+    fn key_ccd(cloth: &Cloth, from: &[Vec3Fix], key: [u32; 6]) -> std::string::String {
+        use std::format;
+        let params = ccd::CcdParams {
+            delta: Fix128::ZERO,
+            eps_b: max2(
+                cloth.config.self_collision_distance / Fix128::from_int(1024),
+                Fix128::from_raw(0, 1 << 24),
+            ),
+            t_depth: 20,
+            max_boxes: 4096,
+        };
+        let pos = &cloth.positions;
+        let m = |i: u32| [from[i as usize], pos[i as usize]];
+        let vf = |p: u32, t: [u32; 3]| ccd_class(ccd::vertex_face(m(p), m(t[0]), m(t[1]), m(t[2]), &params));
+        let ee = |a: [u32; 2], b: [u32; 2]| ccd_class(ccd::edge_edge(m(a[0]), m(a[1]), m(b[0]), m(b[1]), &params));
+        let tris_of = |v: u32| -> Vec<[u32; 3]> {
+            cloth.triangles.iter().filter(|t| t.contains(&(v as usize))).map(|t| [t[0] as u32, t[1] as u32, t[2] as u32]).collect()
+        };
+        match key[0] {
+            KEY_VERTEX_TRIANGLE => {
+                let t = [key[2], key[3], key[4]];
+                let mut s = format!("vf(v{} T{:?})={}", key[1], t, vf(key[1], t));
+                // the vertex's edges against the triangle's edges
+                for tv in tris_of(key[1]) {
+                    for e in [[tv[0], tv[1]], [tv[1], tv[2]], [tv[2], tv[0]]] {
+                        if !e.contains(&key[1]) { continue; }
+                        for f in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] {
+                            s += &format!(" ee({:?}x{:?})={}", e, f, ee(e, f));
+                        }
+                    }
+                }
+                s
+            }
+            KEY_EDGE_EDGE => format!("ee({:?}x{:?})={}", [key[1], key[2]], [key[3], key[4]], ee([key[1], key[2]], [key[3], key[4]])),
+            KEY_FOLD => {
+                let t = [key[3], key[4], key[5]];
+                let mut s = format!("fold e[{},{}] T{:?}:", key[1], key[2], t);
+                for v in [key[1], key[2]] { if !t.contains(&v) { s += &format!(" vf(v{v})={}", vf(v, t)); } }
+                for f in [[t[0], t[1]], [t[1], t[2]], [t[2], t[0]]] { s += &format!(" ee={}", ee([key[1], key[2]], f)); }
+                s
+            }
+            _ => format!("degenerate tris {} {}", key[1], key[2]),
+        }
+    }
+
+    fn diag_crumple(steps: usize) {
+        use std::collections::{BTreeMap, BTreeSet};
+        const RES: usize = 9;
+        let mut cloth = Cloth::new_grid(Vec3Fix::ZERO, Fix128::from_int(8), Fix128::from_int(8), RES, RES, Fix128::from_ratio(1, 100));
+        cloth.config.self_collision = true;
+        cloth.config.self_collision_distance = Fix128::from_ratio(5, 100);
+        let bump = Fix128::from_ratio(1, 8);
+        cloth.positions[4 * RES + 4].y = bump;
+        cloth.prev_positions[4 * RES + 4].y = bump;
+        let is_boundary = |i: usize| { let (r, c) = (i / RES, i % RES); r == 0 || c == 0 || r == RES - 1 || c == RES - 1 };
+        let rest = cloth.positions.clone();
+        for i in 0..RES * RES { if is_boundary(i) { cloth.inv_masses[i] = Fix128::ZERO; } }
+        let dt = Fix128::from_ratio(1, 60);
+        let center = Fix128::from_int(4);
+        let total = Fix128::from_int(steps as i64);
+        zone_probe::take_trace();
+        zone_probe::set_tracing(true);
+        // birth record: key -> (frame, status at birth, ccd string at birth, phase it first appeared in)
+        let mut birth: BTreeMap<[u32; 6], (usize, &'static str, std::string::String, &'static str)> = BTreeMap::new();
+        let mut left_total = 0usize;
+        for s in 0..steps {
+            let shrink = Fix128::ONE - Fix128::from_ratio(7, 8) * Fix128::from_int(s as i64) / total;
+            for (i, r) in rest.iter().enumerate() {
+                if is_boundary(i) {
+                    cloth.positions[i].x = center + (r.x - center) * shrink;
+                    cloth.positions[i].z = center + (r.z - center) * shrink;
+                }
+            }
+            let before = cloth.positions.clone();
+            cloth.step(dt);
+            let keys = cloth.self_contact_keys(&before);
+            let newk: BTreeSet<[u32; 6]> = keys.new.iter().map(|(k, _)| *k).collect();
+            let carried: BTreeSet<[u32; 6]> = keys.carried.iter().copied().collect();
+            let end = cloth.static_self_keys(&cloth.positions);
+            let uncounted: BTreeSet<[u32; 6]> = end.iter().filter(|k| !newk.contains(*k) && !carried.contains(*k)).copied().collect();
+            let sampled = cloth.sampled_vf_crossings(&before, PREMISE_SAMPLES);
+            let left = newk.len() + carried.len();
+            left_total += left;
+            let tr = zone_probe::take_trace();
+            let mut line = std::format!("steps {steps} frame {s:>3}: end {:>3} new {:>3} carried {:>3} uncounted {:>3} sampled_vf {:>3} |", end.len(), newk.len(), carried.len(), uncounted.len(), sampled);
+            let mut phase_of: BTreeMap<[u32; 6], &'static str> = BTreeMap::new();
+            for f in &tr {
+                line += &std::format!(" start={}", f.start_keys.len());
+                let mut prev: BTreeSet<[u32; 6]> = f.start_keys.clone();
+                for (l, k, h) in &f.phases {
+                    line += &std::format!(" {l}={}/{}h", k.len(), h);
+                    for key in k.difference(&prev) { phase_of.entry(*key).or_insert(l); }
+                    prev = k.clone();
+                }
+                if !f.rounds.is_empty() { line += &std::format!(" rounds={:?}", f.rounds); }
+            }
+            eprintln!("{line}");
+            for k in &end {
+                if birth.contains_key(k) { continue; }
+                let st = if newk.contains(k) { "new" } else if carried.contains(k) { "carried" } else { "UNCOUNTED" };
+                birth.insert(*k, (s, st, key_ccd(&cloth, &before, *k), phase_of.get(k).copied().unwrap_or("start")));
+            }
+        }
+        zone_probe::set_tracing(false);
+        let end = cloth.static_self_keys(&cloth.positions);
+        eprintln!("steps {steps}: left_total {left_total}, end keys at last frame {}", end.len());
+        let mut by: BTreeMap<std::string::String, usize> = BTreeMap::new();
+        for k in &end {
+            let (f, st, c, ph) = &birth[k];
+            eprintln!("  key {:?} born frame {f} as {st} via {ph}: {c}", k);
+            *by.entry(std::format!("{st}/{ph}")).or_insert(0) += 1;
+        }
+        eprintln!("steps {steps}: birth status/phase of end keys {:?}", by);
     }
 
     std::thread_local! {
