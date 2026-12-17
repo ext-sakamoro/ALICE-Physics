@@ -350,6 +350,8 @@ fn a_loaded_block_slides_back_over_an_edge() {
             let p0 = b.speed()[0];
             let (e0, mut took, mut lost) = (b.energy(), 0.0, 0.0);
             let mut before = e0[0] + e0[1];
+            // the transfer's loss by place: within two cells of the edge, the rest of the two lowest cells, above them; [to the grid, back]
+            let mut by = [[0.0f64; 2]; 3];
             let flat = if env("FLAT", 0.0) == 0.0 {
                 0
             } else {
@@ -365,6 +367,16 @@ fn a_loaded_block_slides_back_over_an_edge() {
                 deep = deep.min(z[1]);
                 rounds = rounds.max(z[0] as usize);
                 took += z[5] / b.mass;
+                for (i, q) in probe::last_lost().iter().enumerate() {
+                    let x = b.place(i);
+                    let at = if x[1] >= 2.0 * cell {
+                        2
+                    } else {
+                        usize::from(x[0].abs() >= 2.0 * cell)
+                    };
+                    by[at][0] += q[0] / b.mass;
+                    by[at][1] += q[1] / b.mass;
+                }
                 // particles to grid and back
                 let e = b.energy();
                 lost += z[6] / b.mass - before + e[0] + e[1] - z[7] / b.mass;
@@ -381,6 +393,8 @@ fn a_loaded_block_slides_back_over_an_edge() {
                 100.0 * lost / whole,
             );
             println!("CORNER energy dx {cell} at {v} m/s edge at {place} ({}, the top face ends at x = 0) step/{} flat {}, % of the first motion: mean motion {:+.4}, rest of the motion {:+.4}, elastic {:+.4}, gravity {:+.4}, sum {sum:+.4} = contact {took:+.4}, particles to grid and back {lost:+.4}, left over {:+.4}; {n} steps", std::env::var("EDGE").map_or("sharp".into(), |e| format!("round {e} mm")), env("SPLIT", 1.0), flat > 0, d[0], d[1], d[2], d[3], sum - took - lost);
+            let w = |q: f64| 100.0 * q / whole;
+            println!("CORNER place dx {cell} edge at {place}: transfer's loss to the grid / back, within two cells of the edge {:.4} / {:.4}, rest of the two lowest cells {:.4} / {:.4}, above {:.4} / {:.4}; sum {:.4}", w(by[0][0]), w(by[0][1]), w(by[1][0]), w(by[1][1]), w(by[2][0]), w(by[2][1]), w(by.iter().flatten().sum()));
             all.push(100.0 * hit / v);
         }
         let mean = all.iter().sum::<f64>() / 4.0;

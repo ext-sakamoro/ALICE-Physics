@@ -1983,6 +1983,27 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
             (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
         }).sum(),
         gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]);
+    // what each particle loses to the grid and back: the spread of the speeds it brings to its nodes about the nodes' own, then the
+    // spread of the nodes' new speeds about the affine one it takes away. Both are >= 0 and add up to the whole transfer's loss
+    probe::lost(particles.iter().zip(stencils).map(|(p, st)| {
+        let (m, quarter) = (p.mass.to_f64(), 0.25 * cell.to_f64().powi(2));
+        let (pv, pc) = (p.v.map(|q| q.to_f64()), p.c.map(|r| r.map(|q| q.to_f64())));
+        let (mut give, mut v, mut b) = (0.0f64, [0.0f64; 2], [[0.0f64; 2]; 2]);
+        let mut near = [(0.0f64, [0.0f64; 2], [0.0f64; 2]); 9];
+        for a in 0..3 { for c in 0..3 {
+            let (w, d) = ((st.w[0][a] * st.w[1][c]).to_f64(), st.dpos(cfg, a, c).map(|q| q.to_f64()));
+            let i = (st.base[0] + a) * ny + st.base[1] + c;
+            let g = gv[i].map(|q| q.to_f64());
+            near[a * 3 + c] = (w, d, g);
+            for r in 0..2 {
+                give += 0.5 * m * w * (pv[r] + pc[r][0] * d[0] + pc[r][1] * d[1] - old[i][r]).powi(2);
+                v[r] += w * g[r];
+                for q in 0..2 { b[r][q] += w * g[r] * d[q] / quarter; }
+            }
+        } }
+        let take: f64 = near.iter().map(|(w, d, g)| (0..2).map(|r| 0.5 * m * w * (g[r] - v[r] - b[r][0] * d[0] - b[r][1] * d[1]).powi(2)).sum::<f64>()).sum();
+        [give, take]
+    }).collect());
     // what the sweeps left, read as solve_contacts reads it, and which discs push
     let (mut rn, mut rt, mut h) = (0.0f64, 0.0f64, 0xcbf2_9ce4_8422_2325u64);
     for (i, c) in &faces {
@@ -2020,6 +2041,10 @@ pub mod probe {
     pub fn set_corner(radius: f64, start: bool, uncapped: bool, rounds: usize) { D.with(|c| *c.borrow_mut() = (radius, start, uncapped, rounds)); }
     pub fn corner() -> (f64, bool, bool, usize) { D.with(|c| *c.borrow()) }
     pub fn cornered(x: [f64; 8]) { O.with(|c| *c.borrow_mut() = x); }
+    thread_local! { static Q: RefCell<Vec<[f64; 2]>> = const { RefCell::new(Vec::new()) }; }
+    pub fn lost(x: Vec<[f64; 2]>) { Q.with(|c| *c.borrow_mut() = x); }
+    /// what each particle lost to the grid, and from the grid back, in the last step (J/m)
+    pub fn last_lost() -> Vec<[f64; 2]> { Q.with(|c| c.borrow().clone()) }
     /// rounds, deepest (cells), faces, the walls' impulse x and y, the contact's work, the grid's kinetic energy before the forces and after, of the last step
     pub fn last_corner() -> [f64; 8] { O.with(|c| *c.borrow()) }
     /// start each step's contact from the last step's impulses
