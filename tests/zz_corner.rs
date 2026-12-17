@@ -601,3 +601,28 @@ fn table() {
         if rows.iter().all(|r| r.3) { "all came back" } else { "NOT ALL back" }
     );
 }
+/// the block at rest on a flat face, disc or side: the strain along the height by rows, over a free-standing bar's in plane strain
+#[test]
+fn flat_rows() {
+    fn flat(p: V2) -> (Fix128, V2) {
+        (p[1], [Z, Fix128::ONE])
+    }
+    let per = env("PER", 2.0);
+    for side in [false, true] {
+        for cell in [0.01, 0.005] {
+            rule(0.25);
+            probe::set_side(side.then(|| (fx(0.5 * cell / per), vec![])));
+            let mut b = body(cell, 0.125, [0.0, 0.0], 0.0, flat, 0.0);
+            let (_, deep, _) = rest(&mut b, [0.0, -9.81], 0.5);
+            let nb = (H / cell * per).round() as usize;
+            let na = b.w.particles().len() / nb;
+            let rows: Vec<String> = (0..4).map(|j| {
+                let y = (j as f64 + 0.5) * cell / per;
+                let exact = -1000.0 * 9.81 * (H - y) * (1.0 - 0.09) / 1.0e5;
+                let mid: Vec<f64> = (na / 4..3 * na / 4).map(|i| (b.w.particles()[i * nb + j].f[1][1].to_f64() - 1.0) / exact).collect();
+                format!("{:.3}", mid.iter().sum::<f64>() / mid.len() as f64)
+            }).collect();
+            println!("ROWS {} dx {} per {per}: strain over the exact bar's, rows from the floor {}; deepest {deep:+.1e} cell", if side { "side" } else { "disc" }, cell * 1e3, rows.join(" "));
+        }
+    }
+}

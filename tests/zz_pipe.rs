@@ -552,6 +552,13 @@ fn pipe() {
     // the felt wall's corners: the solid's corner points moved back by the stand-off
     let b = off_cells * cell;
     let corners = [[0.42 - b, 0.18 + b], [0.42 - b, 0.50 - b]];
+    // SIDE=1: contact on the particles' own pieces. The wall's sharp corners: the bend's inner one, both lips, and the narrowing's ends
+    if env("SIDE").is_some() {
+        let o = off_cells * cell;
+        // where the narrowing meets the passage the solid's corner is blunt (its faces turn by atan(1/2)); moved back by the stand-off along both faces
+        let blunt = o * (0.5f64.atan() / 2.0).tan();
+        probe::set_side(Some((fx(0.5 * cell / per as f64), [[0.42 - o, 0.18 + o], [0.42 - o, 0.50 - o], [0.48 + o, 0.50 - o], [0.28 + blunt, 0.18 + o], [0.28 + blunt, 0.12 - o]].into_iter().map(|c| [fx(c[0]), fx(c[1])]).collect())));
+    }
     let length = narrow::length();
     let (mut deep, mut deep32, mut when, mut place) = (f64::NEG_INFINITY, f64::NEG_INFINITY, 0usize, [0.0; 2]);
     let (mut near, mut under, mut at_corner) = ([f64::INFINITY; 2], [0usize; 2], [f64::NEG_INFINITY; 2]);

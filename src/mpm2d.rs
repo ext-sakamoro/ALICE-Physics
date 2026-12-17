@@ -2003,14 +2003,45 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
 #[allow(clippy::too_many_arguments)]
 fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Stencil], walls: &Walls, field: &WallField, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128, before: &[V2]) -> Result<Vec<V2>, Mpm2dError> {
     struct C { who: usize, n: V2, b: Fix128, ln: Fix128, lt: Fix128 }
-    struct P { who: usize, k: [(usize, Fix128, Fix128); 9], kinv: Fix128, goal: Fix128 }
+    struct P { who: usize, key: usize, x: V2, k: [(usize, Fix128, Fix128); 9], kinv: Fix128, goal: Fix128 }
     let z = Fix128::ZERO;
     let (radius, start, uncapped, most) = probe::corner();
     let (radius, tol) = (cell * Fix128::from_f64(radius), cell * Fix128::from_ratio(1, 1000));
     let reach = cell * Fix128::from_int(2);
     let mut ps: Vec<P> = Vec::new();
     let mut faces: Vec<(usize, C)> = Vec::new();
+    // the contact on each particle's own piece of the body, x + F (+-h/2, +-h/2), instead of a disc (a scratch setting): its four corners, and
+    // the point of a side that faces a sharp corner of the wall; each with the grid's speed there
+    let side = probe::side();
+    let points = stencils.len();
+    let weigh = |at: V2| -> Option<([(usize, Fix128, Fix128); 9], Fix128)> {
+        let st = Stencil::new(cfg, Fix128::ONE / cfg.cell, at)?;
+        let (mut k, mut sum, mut kk) = ([(0usize, z, z); 9], z, z);
+        for a in 0..3 { for c in 0..3 {
+            let idx = (st.base[0] + a) * ny + st.base[1] + c;
+            let w = if gm[idx] == z { z } else { st.w[0][a] * st.w[1][c] };
+            k[a * 3 + c] = (idx, w, z);
+            sum = sum + w;
+        } }
+        if sum <= z { return None; }
+        // nodes that carry nothing are left out and the rest made to add up to 1
+        for q in &mut k { q.1 = q.1 / sum; if q.1 != z { q.2 = q.1 / gm[q.0]; kk = kk + q.1 * q.2; } }
+        Some((k, Fix128::ONE / kk))
+    };
+    if let Some((half, _)) = &side {
+        for (who, p) in particles.iter().enumerate() {
+            if (field.0)(p.x).0 >= reach { continue; }
+            for (c, (a, b)) in [(-1i64, -1i64), (1, -1), (1, 1), (-1, 1)].into_iter().enumerate() {
+                let o = [*half * Fix128::from_int(a), *half * Fix128::from_int(b)];
+                let at = [p.x[0] + p.f[0][0] * o[0] + p.f[0][1] * o[1], p.x[1] + p.f[1][0] * o[0] + p.f[1][1] * o[1]];
+                let d = (field.0)(at).0;
+                let Some((k, kinv)) = weigh(at) else { continue };
+                ps.push(P { who, key: points + who * 5 + c, x: at, k, kinv, goal: if d < -tol { d + tol } else { z } });
+            }
+        }
+    }
     for (who, st) in stencils.iter().enumerate() {
+        if side.is_some() { break; }
         if probe::born().is_none() && particle_wall(st, walls, ny).0 >= reach + radius { continue; }
         let (d, n) = (field.0)(particles[who].x);
         let d = d - radius;
@@ -2026,7 +2057,7 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
         // without the push back (a mutant's setting) a disc inside is left where it is
         let goal = if !probe::push() { d.min(z) } else if d < -tol && !uncapped { d + tol } else { z };
         if start && d < cell { faces.push((ps.len(), C { who, n: unit(n), b: (goal - d) / dt, ln: z, lt: z })); }
-        ps.push(P { who, k, kinv: Fix128::ONE / kk, goal });
+        ps.push(P { who, key: who, x: particles[who].x, k, kinv: Fix128::ONE / kk, goal });
     }
     let speed = |p: &P, gv: &[V2]| { let mut v = [z; 2]; for &(i, w, _) in &p.k { v = [v[0] + w * gv[i][0], v[1] + w * gv[i][1]]; } v };
     let give = |p: &P, gv: &mut [V2], j: V2| for &(i, _, wm) in &p.k { gv[i] = [gv[i][0] + wm * j[0], gv[i][1] + wm * j[1]]; };
@@ -2085,8 +2116,8 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
         deepest = z;
         for (i, p) in ps.iter().enumerate() {
             let v = speed(p, gv);
-            let (d, n) = (field.0)([particles[p.who].x[0] + dt * v[0], particles[p.who].x[1] + dt * v[1]]);
-            let short = d - radius - p.goal;
+            let (d, n) = (field.0)([p.x[0] + dt * v[0], p.x[1] + dt * v[1]]);
+            let short = d - if side.is_some() { z } else { radius } - p.goal;
             if short >= z { continue; }
             let n = unit(n);
             // a face it already has is only short by what the sweeps left
@@ -2094,9 +2125,54 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
             if short < deepest { deepest = short; }
             if known { continue; }
             let first = !faces[..had].iter().any(|(j, _)| *j == i);
-            let [ln, lt] = if probe::warm() && first { before.get(p.who).copied().unwrap_or([z; 2]) } else { [z; 2] };
+            let [ln, lt] = if probe::warm() && first { before.get(p.key).copied().unwrap_or([z; 2]) } else { [z; 2] };
             let lt = lt.max(-(walls.friction * ln)).min(walls.friction * ln);
             faces.push((i, C { who: p.who, n, b: v[0] * n[0] + v[1] * n[1] - short / dt, ln, lt }));
+        }
+        // a sharp corner of the wall inside a particle's piece, between the piece's own corners: the side it came in by is pushed back
+        if let Some((_, corners)) = &side {
+            let mut extra: Vec<(P, V2, Fix128)> = Vec::new();
+            let mut i = 0;
+            while i + 3 < ps.len() {
+                let who = ps[i].who;
+                if ps[i + 3].who != who { i += 1; continue; }
+                if ps[i].key < points || (ps[i].key - points) % 5 != 0 { i += 1; continue; }
+                let q: [V2; 4] = std::array::from_fn(|c| { let v = speed(&ps[i + c], gv); [ps[i + c].x[0] + dt * v[0], ps[i + c].x[1] + dt * v[1]] });
+                for corner in corners {
+                    let mut best: Option<(Fix128, usize, Fix128, V2)> = None;
+                    let mut inside = true;
+                    for c in 0..4 {
+                        let (a, b) = (q[c], q[(c + 1) % 4]);
+                        let t = [b[0] - a[0], b[1] - a[1]];
+                        let l = (t[0] * t[0] + t[1] * t[1]).sqrt();
+                        // the way into the piece (its corners go round anticlockwise while det F > 0)
+                        let n = [-(t[1] / l), t[0] / l];
+                        let r = [corner[0] - a[0], corner[1] - a[1]];
+                        let deep = r[0] * n[0] + r[1] * n[1];
+                        if deep <= z { inside = false; break; }
+                        let u = (r[0] * t[0] + r[1] * t[1]) / (l * l);
+                        if best.as_ref().is_none_or(|w| deep < w.0) { best = Some((deep, c, u, n)); }
+                    }
+                    let Some((deep, c, u, n)) = best.filter(|_| inside) else { continue };
+                    let u = u.max(z).min(Fix128::ONE);
+                    let (a, b) = (ps[i + c].x, ps[i + (c + 1) % 4].x);
+                    let at = [a[0] + u * (b[0] - a[0]), a[1] + u * (b[1] - a[1])];
+                    let Some((k, kinv)) = weigh(at) else { continue };
+                    if -deep < deepest { deepest = -deep; }
+                    let key = points + who * 5 + 4;
+                    let known = faces[..had].iter().any(|(j, f)| ps[*j].key == key && f.n[0] * n[0] + f.n[1] * n[1] > Fix128::from_ratio(999_999, 1_000_000));
+                    if !known { extra.push((P { who, key, x: at, k, kinv, goal: z }, n, deep)); }
+                }
+                i += 4;
+            }
+            for (p, n, deep) in extra {
+                let v = speed(&p, gv);
+                let first = !faces[..had].iter().any(|(j, _)| ps[*j].key == p.key);
+                let [ln, lt] = if probe::warm() && first { before.get(p.key).copied().unwrap_or([z; 2]) } else { [z; 2] };
+                let lt = lt.max(-(walls.friction * ln)).min(walls.friction * ln);
+                faces.push((ps.len(), C { who: p.who, n, b: v[0] * n[0] + v[1] * n[1] + deep / dt, ln, lt }));
+                ps.push(p);
+            }
         }
         rounds += 1;
         if faces.len() == had || rounds > most { break; }
@@ -2152,8 +2228,12 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     probe::step([rn, rt, 0.0, 0.0, 0.0, 0.0, faces.len() as f64]);
     if give_way == z && deepest < -tol { return Err(Mpm2dError::NotConverged { newton: rounds as u32 }); }
     if probe::extra() > 0.0 { let e = Fix128::from_f64(probe::extra()); for (i, c) in &faces { give(&ps[*i], gv, [e * c.ln * c.n[0], e * c.ln * c.n[1]]); } }
-    let mut after = vec![[z; 2]; stencils.len()];
-    for (_, c) in faces.iter().rev() { after[c.who] = [c.ln, c.lt]; }
+    let mut after = vec![[z; 2]; if side.is_some() { points * 6 } else { points }];
+    for (i, c) in faces.iter().rev() {
+        after[ps[*i].key] = [c.ln, c.lt];
+        // the particle's own entry: the sum over its points
+        if side.is_some() { after[c.who] = [after[c.who][0] + c.ln, after[c.who][1] + c.lt]; }
+    }
     Ok(after)
 }
 fn unit(n: V2) -> V2 { let l = (n[0] * n[0] + n[1] * n[1]).sqrt(); if l == Fix128::ZERO { n } else { [n[0] / l, n[1] / l] } }
@@ -2213,6 +2293,10 @@ pub mod probe {
     thread_local! { static M: RefCell<[f64; 8]> = const { RefCell::new([0.0; 8]) }; }
     pub fn ledger(x: [f64; 8]) { M.with(|c| *c.borrow_mut() = x); }
     pub fn last_ledger() -> [f64; 8] { M.with(|c| *c.borrow()) }
+    thread_local! { static SIDE: RefCell<Option<(super::Fix128, Vec<super::V2>)>> = const { RefCell::new(None) }; }
+    /// contact on the particles' own pieces: half their side at rest (m), and the wall's sharp corners
+    pub fn set_side(x: Option<(super::Fix128, Vec<super::V2>)>) { SIDE.with(|c| *c.borrow_mut() = x); }
+    pub fn side() -> Option<(super::Fix128, Vec<super::V2>)> { SIDE.with(|c| c.borrow().clone()) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }
