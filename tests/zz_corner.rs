@@ -21,7 +21,11 @@ fn rule(radius: f64) {
     );
     probe::set([6.0, env("SWEEPS", 30.0), 1.0, 1.0, 0.0, 0.0]);
     probe::set_warm(env("WARM", 0.0) != 0.0);
-    let radius = if m == "point" { 0.0 } else { radius };
+    let radius = if m == "point" {
+        0.0
+    } else {
+        radius * 2.0 / env("PER", 2.0)
+    };
     probe::set_corner(radius, m == "start", m == "uncapped", 4);
 }
 /// the outside of the solid x < 0, y < 0 (an edge at the origin)
@@ -113,17 +117,19 @@ fn body(
     let field = move |x: V2| walls([x[0] - face[0], x[1] - face[1]]);
     w.set_walls(field, fx(mu)).expect("walls");
     w.zz_field(field);
+    // PER: particles along a cell (2); a disc's radius is half their distance
+    let per = env("PER", 2.0);
     let (na, nb) = (
-        (L / cell).round() as usize * 2,
-        (H / cell).round() as usize * 2,
+        (L / cell * per).round() as usize,
+        (H / cell * per).round() as usize,
     );
     for i in 0..na {
         for j in 0..nb {
             let x = [
-                fx(origin[0] + at[0] + (i as f64 + 0.5) * cell / 2.0),
-                fx(origin[1] + at[1] + (j as f64 + 0.5) * cell / 2.0),
+                fx(origin[0] + at[0] + (i as f64 + 0.5) * cell / per),
+                fx(origin[1] + at[1] + (j as f64 + 0.5) * cell / per),
             ];
-            w.add_particle(x, [Z; 2], fx(cell * cell / 4.0));
+            w.add_particle(x, [Z; 2], fx(cell * cell / per / per));
         }
     }
     let mass = w.mass().to_f64();
