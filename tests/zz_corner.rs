@@ -321,16 +321,24 @@ fn an_edge_under_an_overhang_carries_the_weight_under_the_centre() {
 #[test]
 fn a_loaded_block_slides_back_over_an_edge() {
     rule(0.25);
-    for (cell, v) in [
+    // CELL and SPEED together: that one case, whatever it is; one of them: the cases of the list that have it
+    let list = [
         (0.01, 1.0),
         (0.005, 1.0),
         (0.01, 0.2),
         (0.005, 0.2),
         (0.0025, 0.2),
-    ] {
-        if env("CELL", cell) != cell || env("SPEED", v) != v {
-            continue;
-        }
+    ];
+    let cases: Vec<(f64, f64)> = if std::env::var("CELL").is_ok() && std::env::var("SPEED").is_ok()
+    {
+        vec![(env("CELL", 0.0), env("SPEED", 0.0))]
+    } else {
+        list.into_iter()
+            .filter(|&(c, v)| env("CELL", c) == c && env("SPEED", v) == v)
+            .collect()
+    };
+    assert!(!cases.is_empty(), "no case of the list");
+    for (cell, v) in cases {
         let mut all = vec![];
         // PLACES=new: four places nobody had run when the rule was written. FLAT=1: the same run far from the edge
         let shift = if std::env::var("PLACES").is_ok_and(|p| p == "new") {
