@@ -514,7 +514,9 @@ fn pipe() {
             (Fix128::from_f32(d), [Fix128::from_f32(n[0]), Fix128::from_f32(n[1])])
         });
     }
-    let (half, centre) = ([0.06, 0.05], [0.12 - 0.04 + 0.06, 0.15]);
+    // SHIFT (m): the body further along the pipe, so that every disc starts outside the wall
+    let shift: f64 = env("SHIFT").map_or(0.0, |v| v.parse().expect("SHIFT"));
+    let (half, centre) = ([0.06, 0.05], [0.12 - 0.04 + 0.06 + shift, 0.15]);
     w.seed(
         |x: V2| fx(((x[0].to_f64() - centre[0]).abs() - half[0]).max((x[1].to_f64() - centre[1]).abs() - half[1])),
         2,
@@ -523,6 +525,11 @@ fn pipe() {
     assert!(count > 0, "no particle");
     // the test's own reading, in f64: cells past the felt wall, of a centre
     let past = |x: [f64; 2]| -narrow64::felt(x, off_cells * cell, own).0 / cell;
+    let start = w.particles().iter().map(|p| past([p.x[0].to_f64(), p.x[1].to_f64()])).fold(f64::MIN, f64::max) + radius;
+    println!("PIPE {name} cell {} off {off_cells} shift {shift}: at the start the deepest {} is {start:+.3} cell past the wall", cell * 1e3, if radius > 0.0 { "disc" } else { "centre" });
+    // MORE=1: a refused step is solved again from the same state with more sweeps (a refused step changes nothing)
+    let more = env("MORE").is_some();
+    let (mut again, mut worst_sweeps) = (0usize, 0.0f64);
     // the felt wall's corners: the solid's corner points moved back by the stand-off
     let b = off_cells * cell;
     let corners = [[0.42 - b, 0.18 + b], [0.42 - b, 0.50 - b]];
@@ -552,8 +559,38 @@ fn pipe() {
                 Vec::new()
             };
             let clock = std::time::Instant::now();
-            let done = if hold { w.step_with_loads(&loads) } else { w.step() };
+            let mut done = if hold { w.step_with_loads(&loads) } else { w.step() };
             spent += clock.elapsed().as_secs_f64();
+            if done.is_err() && more {
+                let (first, mut line) = (again == 0 || again == 10 || again == 100, Vec::new());
+                for sweeps in [5.0, 10.0, 20.0, 30.0, 50.0, 100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0] {
+                    if !first && sweeps <= 30.0 {
+                        continue;
+                    }
+                    // the history needs the state back: solved on a copy
+                    let mut copy = if first { Some(w.clone()) } else { None };
+                    probe::set([6.0, sweeps, 1.0, 1.0, 0.0, 0.0]);
+                    let target = copy.as_mut().unwrap_or(&mut w);
+                    let got = if hold { target.step_with_loads(&loads) } else { target.step() };
+                    let (c, l) = (probe::last_corner(), probe::last());
+                    line.push(format!("{sweeps}: {:.2e} cell r_n {:.1e} rounds {} faces {}{}", c[1], l[0], c[0], c[2], if got.is_ok() { " ok" } else { "" }));
+                    if got.is_ok() && sweeps > 30.0 {
+                        worst_sweeps = worst_sweeps.max(sweeps);
+                        if !first {
+                            done = got;
+                            break;
+                        }
+                        if done.is_err() {
+                            done = if hold { w.step_with_loads(&loads) } else { w.step() };
+                        }
+                    }
+                }
+                probe::set([6.0, 30.0, 1.0, 1.0, 0.0, 0.0]);
+                if first {
+                    println!("PIPE {name} cell {} off {off_cells}: refused step {steps} (frame {f}, number {again}), deepest by sweeps: {}", cell * 1e3, line.join("; "));
+                }
+                again += 1;
+            }
             if let Err(e) = done {
                 refused = format!("{e:?} at frame {f}, step {steps}, deepest then {:.2e} cell", probe::last_corner()[1]);
                 break 'run;
@@ -610,7 +647,7 @@ fn pipe() {
         cell * 1e3, frames * per_frame, if refused.is_empty() { "0" } else { &refused }, place[0], place[1], at_corner[0], at_corner[1], near[0], under[0], near[1], under[1]
     );
     println!(
-        "PIPE {name} cell {} off {off_cells}: r_n {rn:.2e} r_t {rt:.2e} m/s, rounds at most {rounds}, {full} steps with 4 or more, faces at most {faces}; {:.3} ms a step; mean way along the pipe every 100 frames, mm: {}; centre by the test's old f32 reading {deep32:?} bits {:#x}",
+        "PIPE {name} cell {} off {off_cells}: solved again {again} times, at most {worst_sweeps} sweeps; r_n {rn:.2e} r_t {rt:.2e} m/s, rounds at most {rounds}, {full} steps with 4 or more, faces at most {faces}; {:.3} ms a step; mean way along the pipe every 100 frames, mm: {}; centre by the test's old f32 reading {deep32:?} bits {:#x}",
         cell * 1e3, spent / steps.max(1) as f64 * 1e3, way.join(" "), deep32.to_bits()
     );
 }
