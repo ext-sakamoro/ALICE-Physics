@@ -476,13 +476,15 @@ fn pipe() {
     let own = env("FIELD").as_deref() == Some("own");
     let name = format!("{rule}{}", if own { "+own distance" } else { "" });
     let base: f64 = env("SWEEPS").map_or(30.0, |v| v.parse().expect("SWEEPS"));
+    // PER: particles along a cell; a disc's radius is half their distance
+    let per: usize = env("PER").map_or(2, |v| v.parse().expect("PER"));
     let radius = match rule.as_str() {
         "today" => 0.0,
         "disc" => {
             probe::set([6.0, base, 1.0, 1.0, 0.0, 0.0]);
             probe::set_warm(true);
-            probe::set_corner(0.25, false, false, 4);
-            0.25
+            probe::set_corner(0.5 / per as f64, false, false, 4);
+            0.5 / per as f64
         }
         r => panic!("RULE={r}"),
     };
@@ -523,7 +525,7 @@ fn pipe() {
     let (half, centre) = ([0.06, 0.05], [0.12 - 0.04 + 0.06 + shift, 0.15]);
     w.seed(
         |x: V2| fx(((x[0].to_f64() - centre[0]).abs() - half[0]).max((x[1].to_f64() - centre[1]).abs() - half[1])),
-        2,
+        per,
     );
     let count = w.particles().len();
     if env("BORN").is_some() {
