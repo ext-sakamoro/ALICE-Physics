@@ -1446,6 +1446,20 @@ class Lander:
         raise LandError("no full preflight made on an arm64 Mac for this landing (the hosted macOS legs are weekly; "
                         "run the full preflight of the tree on an arm64 Mac first):\n  " + "\n  ".join(reasons))
 
+    def check_reservation(self) -> None:
+        """ask whether main is reserved for a commit this landing does not carry, before any other check: the
+        pre-push gate asks the same at the push, after every check has run (2026-12-17: a landing was refused there
+        after 50 minutes). The hooks checkout's scripts/land_reserve.py decides and records nothing; an answer other
+        than exit 0 is a refusal, also when it could not decide"""
+        tool = hooks_tool("scripts/land_reserve.py")
+        r = subprocess.run([sys.executable, str(tool), "check", str(self.root), self.git("rev-parse", "HEAD")],
+                           cwd=self.root, capture_output=True, text=True, env=gate_env())
+        said = [line for line in (r.stdout + r.stderr).splitlines() if line.strip()]
+        if r.returncode != 0:
+            raise LandError("main is not free for this commit (nothing was run):\n  "
+                            + "\n  ".join(said[-6:] or [f"land_reserve.py check: exit {r.returncode}, no output"]))
+        self.log(said[-1] if said else "land_reserve.py check: exit 0")
+
     def run_cheap(self) -> None:
         """a public repository: run-preflight.sh --cheap (the prepass's gates, no build of its own crates), whose
         receipt the pre-push gate asks for on a ci/** push; the build and the tests are its CI's"""
@@ -2467,6 +2481,7 @@ class Lander:
         if not self.dry_run:
             self.check_gh_auth()   # the evidence and the post-push identity read go through gh
         self.fetch()
+        self.check_reservation()
         problems = self.check_commits()
         if problems:
             raise LandError("commit checks failed:\n  " + "\n  ".join(problems))
