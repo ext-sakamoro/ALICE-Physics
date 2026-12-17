@@ -19,6 +19,11 @@ fn rule(radius: f64) {
         ["", "start", "uncapped", "point"].contains(&m.as_str()),
         "MUTANT={m}"
     );
+    if std::env::var("RULE").is_ok_and(|r| r == "today") {
+        // the released wall rule: no contact solve at all
+        probe::set([0.0, 30.0, 1.0, 1.0, 0.0, 0.0]);
+        return;
+    }
     probe::set([6.0, env("SWEEPS", 30.0), 1.0, 1.0, 0.0, 0.0]);
     probe::set_warm(env("WARM", 0.0) != 0.0);
     let radius = if m == "point" {
@@ -524,4 +529,75 @@ fn a_weightless_block_slides_back_over_an_edge() {
             println!("CORNER weightless dx {cell} row at {lift:+} cell, 1 m/s: the walls took {:?} of the speed, at most {:.4} %, pushed up {:.2e} m/s at most", all.iter().map(|a| format!("{:.2e}", a.0)).collect::<Vec<_>>(), 100.0 * worst, all.iter().map(|a| a.1.abs()).fold(0.0, f64::max));
         }
     }
+}
+/// the same scenes read the same way under RULE=today or the discs: from the body's momentum and the test's own distance, not from the solver.
+/// SCENE=slide (CELL, SPEED, EDGE; four new places) | light (no weight, 1 m/s) | inside | overhang (CELL)
+#[test]
+fn table() {
+    let today = std::env::var("RULE").is_ok_and(|r| r == "today");
+    let name = if today { "today" } else { "disc" };
+    let (cell, v, scene) = (env("CELL", 0.01), env("SPEED", 0.2), std::env::var("SCENE").expect("SCENE"));
+    rule(0.25);
+    let walls: fn(V2) -> (Fix128, V2) = if scene == "inside" { nook } else { chosen_edge() };
+    let mut rows = vec![];
+    for place in [0.125, 0.375, 0.625, 0.875] {
+        let at = match scene.as_str() {
+            "inside" => [0.0, 0.0],
+            _ => [-0.75 * L, 0.0],
+        };
+        let g = match scene.as_str() {
+            "inside" => [-4.0, -9.0],
+            "light" => [0.0; 2],
+            _ => [0.0, -9.81],
+        };
+        let mut b = body(cell, place, at, 0.0, walls, 0.0);
+        // how far a centre is past the wall, and how far a disc of a quarter cell reaches into it, in cells
+        let past = |b: &Body| {
+            (0..b.w.particles().len())
+                .map(|i| {
+                    let x = b.place(i);
+                    -walls([fx(x[0]), fx(x[1])]).0.to_f64() / cell
+                })
+                .fold(f64::MIN, f64::max)
+        };
+        let (mut deep, mut steps) = (f64::MIN, 0);
+        let settle = if scene == "light" { 0.0 } else if scene == "slide" { 0.25 } else { 0.5 };
+        for k in 0..(settle / b.dt) as usize {
+            let s = ((k + 1) as f64 * b.dt / 0.1).min(1.0);
+            b.step([g[0] * s, g[1] * s]);
+            b.drain(1.0 - 40.0 * b.dt, [0.0; 2]);
+            deep = deep.max(past(&b));
+            steps += 1;
+        }
+        if scene == "slide" || scene == "light" {
+            b.drain(1.0, [-v, 0.0]);
+            let p0 = b.speed()[0];
+            let mut n = 0;
+            while b.low.iter().any(|&i| b.place(i)[0] > -0.1 * cell) && (n as f64) * b.dt < 0.18 * (0.2 / v).max(1.0) {
+                b.step(g);
+                deep = deep.max(past(&b));
+                n += 1;
+            }
+            let back = b.low.iter().all(|&i| b.place(i)[0] <= 0.0);
+            rows.push((100.0 * (1.0 - b.speed()[0] / p0), deep, n, back, b.speed()[1]));
+        } else {
+            let u = b.speed();
+            rows.push((u[0].hypot(u[1]), deep, steps, true, u[1]));
+        }
+    }
+    let list = |f: &dyn Fn(&(f64, f64, usize, bool, f64)) -> String| rows.iter().map(f).collect::<Vec<_>>().join(" ");
+    let mean = rows.iter().map(|r| r.0).sum::<f64>() / 4.0;
+    let deep = rows.iter().map(|r| r.1).fold(f64::MIN, f64::max);
+    println!(
+        "TABLE {scene} {name} dx {} edge {} {}: {} {} mean {mean:.4}; deepest centre past the wall {} cell, at most {deep:+.4} (a disc of a quarter cell: {:+.2e}); steps {}; {}",
+        cell * 1e3,
+        std::env::var("EDGE").unwrap_or("sharp".into()),
+        if scene == "slide" || scene == "light" { format!("{v} m/s") } else { "at rest".into() },
+        if scene == "slide" || scene == "light" { "speed lost %" } else { "speed left m/s" },
+        list(&|r| format!("{:.4}", r.0)),
+        list(&|r| format!("{:+.4}", r.1)),
+        deep + 0.25,
+        list(&|r| r.2.to_string()),
+        if rows.iter().all(|r| r.3) { "all came back" } else { "NOT ALL back" }
+    );
 }
