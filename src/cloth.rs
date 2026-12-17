@@ -3304,7 +3304,7 @@ impl Cloth {
             return false;
         }
         let n = self.particle_count().min(start.len());
-        let mut offenders = self.zone_pairs(start);
+        let mut offenders = self.self_contact_offenders(start);
         if offenders.is_empty() {
             return false;
         }
@@ -3416,7 +3416,7 @@ impl Cloth {
                     self.velocities[i] = momentum[r] * inv_m;
                 }
             }
-            offenders = self.zone_pairs(start);
+            offenders = self.self_contact_offenders(start);
             #[cfg(all(test, feature = "std"))]
             if offenders.is_empty() {
                 let mut size = vec![0usize; n];
