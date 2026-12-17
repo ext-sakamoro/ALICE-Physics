@@ -1044,6 +1044,9 @@ impl Mpm2d {
         // particle to grid: mass, APIC momentum and the MLS stress force
         let mut gm = vec![Fix128::ZERO; nx * ny];
         let mut gv = vec![[Fix128::ZERO; 2]; nx * ny];
+        // the grid's speed before any force, for the particles that keep a share of their own
+        let own = Fix128::from_f64(probe::own());
+        let mut gold = vec![[Fix128::ZERO; 2]; if own == Fix128::ZERO { 0 } else { nx * ny }];
         let mode = probe::mode();
         let mut gmin = vec![Fix128::from_int(1000); nx * ny];
         // the Maxwell branch: h ← e^(−Δt/T) h + γ (τ̂ − τ̂_last), γ = (1 − e^(−Δt/T)) T / Δt
@@ -1102,6 +1105,7 @@ impl Mpm2d {
                     let d = st.dpos(&cfg, a, b);
                     let idx = (st.base[0] + a) * ny + st.base[1] + b;
                     gm[idx] = gm[idx] + w * p.mass;
+                    if own != Fix128::ZERO { for r in 0..2 { gold[idx][r] = gold[idx][r] + w * p.mass * (p.v[r] + p.c[r][0] * d[0] + p.c[r][1] * d[1]); } }
                     if mode == 3 { if let Some(walls) = &self.walls {
                         let (dp, _) = particle_wall(st, walls, ny);
                         if dp < gmin[idx] { gmin[idx] = dp; }
@@ -1155,9 +1159,14 @@ impl Mpm2d {
             .enumerate()
         {
             let mut v = [Fix128::ZERO; 2];
+            let mut was = [Fix128::ZERO; 2];
             let mut b = [[Fix128::ZERO; 2]; 2];
             for a in 0..3 {
                 for c in 0..3 {
+                    if own != Fix128::ZERO {
+                        let i = (st.base[0] + a) * ny + st.base[1] + c;
+                        for r in 0..2 { was[r] = was[r] + st.w[0][a] * st.w[1][c] * gold[i][r] / gm[i]; }
+                    }
                     let w = st.w[0][a] * st.w[1][c];
                     let d = st.dpos(&cfg, a, c);
                     let gvi = gv[(st.base[0] + a) * ny + st.base[1] + c];
@@ -1193,7 +1202,7 @@ impl Mpm2d {
             }
             next.push(MpmParticle2 {
                 x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
-                v,
+                v: if own == Fix128::ZERO { v } else { [v[0] + own * (p.v[0] - was[0]), v[1] + own * (p.v[1] - was[1])] },
                 c,
                 f,
                 branch,
@@ -2066,6 +2075,10 @@ pub mod probe {
     pub fn last_lost() -> Vec<[f64; 2]> { Q.with(|c| c.borrow().clone()) }
     /// rounds, deepest (cells), faces, the walls' impulse x and y, the contact's work, the grid's kinetic energy before the forces and after, of the last step
     pub fn last_corner() -> [f64; 8] { O.with(|c| *c.borrow()) }
+    thread_local! { static N: RefCell<f64> = const { RefCell::new(0.0) }; }
+    /// the share of its own speed a particle keeps: v = the grid's + share * (its own - the grid's before the forces); 0 = the grid's alone
+    pub fn set_own(x: f64) { N.with(|c| *c.borrow_mut() = x); }
+    pub fn own() -> f64 { N.with(|c| *c.borrow()) }
     thread_local! { static Z: RefCell<f64> = const { RefCell::new(0.0) }; }
     pub fn rubbed(x: f64) { Z.with(|c| *c.borrow_mut() = x); }
     /// the friction's part of the contact's work in the last step (J/m)

@@ -488,6 +488,8 @@ fn pipe() {
     };
     let wave = (E / ((1.0 - NU * NU) * RHO)).sqrt();
     let per_frame = (wave * 3.0 / (cell * 60.0)).ceil() as usize;
+    // OWN: the share of its own speed a particle keeps, from the start of the drive
+    let own_share: f64 = env("OWN").map_or(0.0, |v| v.parse().expect("OWN"));
     let mut w = Mpm2d::new(
         Mpm2dConfig {
             origin: [Fix128::ZERO; 2],
@@ -547,6 +549,7 @@ fn pipe() {
     let mut went: Vec<[f64; 3]> = Vec::new();
     'run: for f in 0..frames {
         let hold = (300..600).contains(&f);
+        probe::set_own(if f >= 300 { own_share } else { 0.0 });
         for _ in 0..per_frame {
             let loads: Vec<(usize, V2)> = if hold {
                 w.particles()
@@ -679,7 +682,7 @@ fn pipe() {
                         high += G * p.x[1].to_f64() / count as f64;
                     }
                     let mass = w.mass().to_f64();
-                    println!("TIME {name} cell {} off {off_cells} sweeps {base}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
+                    println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                 }
             }
             if rule == "disc" {
