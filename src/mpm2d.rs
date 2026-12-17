@@ -156,7 +156,7 @@
 //! - **Tiers.** L0 only.
 //!
 
-use crate::math::Fix128;
+use crate::math::{mul_two, Fix128};
 
 mod implicit;
 pub use implicit::{ImplicitReport, ImplicitSolve};
@@ -477,6 +477,30 @@ impl Stencil {
             (Fix128::from_int(b as i64) - self.frac[1]) * cfg.cell,
         ]
     }
+
+    /// The nine node weights `w[0][a] * w[1][b]` at `a * 3 + b`, and the offsets: `along[a][0]` is every node of column
+    /// `a`'s `dpos` along x, `along[b][1]` every node of row `b`'s along y.
+    fn products(&self, cfg: &Mpm2dConfig) -> ([Fix128; 9], [V2; 3]) {
+        let w = &self.w;
+        let mut out = [Fix128::ZERO; 9];
+        for a in 0..3 {
+            let two = mul_two([w[0][a]; 2], [w[1][0], w[1][1]]);
+            (out[a * 3], out[a * 3 + 1]) = (two[0], two[1]);
+        }
+        let two = mul_two([w[0][0], w[0][1]], [w[1][2]; 2]);
+        (out[2], out[5], out[8]) = (two[0], two[1], w[0][2] * w[1][2]);
+        (out, core::array::from_fn(|k| self.dpos(cfg, k, k)))
+    }
+}
+
+/// each of the nine weights times `x`
+fn nine(weight: &[Fix128; 9], x: Fix128) -> [Fix128; 9] {
+    let mut out = [weight[8] * x; 9];
+    for k in 0..4 {
+        let two = mul_two([weight[2 * k], weight[2 * k + 1]], [x; 2]);
+        (out[2 * k], out[2 * k + 1]) = (two[0], two[1]);
+    }
+    out
 }
 
 fn mul(a: M2, b: M2) -> M2 {
@@ -1055,14 +1079,20 @@ impl Mpm2d {
                 p.mass * p.v[0] + dt * load[0],
                 p.mass * p.v[1] + dt * load[1],
             ];
+            let (weight, along) = st.products(&cfg);
+            let mass = nine(&weight, p.mass);
+            // aff's columns times the offset along x (one for each a) and along y (one for each b)
+            let ax: [V2; 3] =
+                core::array::from_fn(|a| mul_two([aff[0][0], aff[1][0]], [along[a][0]; 2]));
+            let ay: [V2; 3] =
+                core::array::from_fn(|b| mul_two([aff[0][1], aff[1][1]], [along[b][1]; 2]));
             for a in 0..3 {
+                let m = [mv[0] + ax[a][0], mv[1] + ax[a][1]];
                 for b in 0..3 {
-                    let w = st.w[0][a] * st.w[1][b];
-                    let d = st.dpos(&cfg, a, b);
                     let idx = (st.base[0] + a) * ny + st.base[1] + b;
-                    gm[idx] = gm[idx] + w * p.mass;
-                    gv[idx][0] = gv[idx][0] + w * (mv[0] + aff[0][0] * d[0] + aff[0][1] * d[1]);
-                    gv[idx][1] = gv[idx][1] + w * (mv[1] + aff[1][0] * d[0] + aff[1][1] * d[1]);
+                    gm[idx] = gm[idx] + mass[a * 3 + b];
+                    let g = mul_two([m[0] + ay[b][0], m[1] + ay[b][1]], [weight[a * 3 + b]; 2]);
+                    gv[idx] = [gv[idx][0] + g[0], gv[idx][1] + g[1]];
                 }
             }
         }
@@ -1105,18 +1135,17 @@ impl Mpm2d {
         {
             let mut v = [Fix128::ZERO; 2];
             let mut b = [[Fix128::ZERO; 2]; 2];
+            let (weight, along) = st.products(&cfg);
             for a in 0..3 {
                 for c in 0..3 {
-                    let w = st.w[0][a] * st.w[1][c];
-                    let d = st.dpos(&cfg, a, c);
                     let gvi = gv[(st.base[0] + a) * ny + st.base[1] + c];
-                    v[0] = v[0] + w * gvi[0];
-                    v[1] = v[1] + w * gvi[1];
-                    for r in 0..2 {
-                        for q in 0..2 {
-                            b[r][q] = b[r][q] + w * gvi[r] * d[q];
-                        }
-                    }
+                    let g = mul_two(gvi, [weight[a * 3 + c]; 2]);
+                    v = [v[0] + g[0], v[1] + g[1]];
+                    let (x, y) = (mul_two(g, [along[a][0]; 2]), mul_two(g, [along[c][1]; 2]));
+                    b = [
+                        [b[0][0] + x[0], b[0][1] + y[0]],
+                        [b[1][0] + x[1], b[1][1] + y[1]],
+                    ];
                 }
             }
             let c = [

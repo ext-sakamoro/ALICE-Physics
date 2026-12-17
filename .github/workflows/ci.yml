@@ -849,6 +849,35 @@ jobs:
       - name: Lazy linking of continuous collision and cloth (wasm32 probe)
         run: python3 scripts/lazy_link_check.py
 
+  # Fix128 multiplies two numbers at once on wasm32 when simd128 is on (src/math.rs `mul_two`), and no other job
+  # builds that code: each lane against the product of one pair, the pinned mpm2d run through it, and three
+  # mutations of it that must be red
+  wasm-simd-test:
+    if: github.event_name != 'schedule'
+    name: Test (wasm32-wasip1 with simd128 via wasmtime)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install Rust toolchain (with wasm32-wasip1)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+
+      - name: Ensure wasm32-wasip1 rust-std is installed
+        run: rustup target add wasm32-wasip1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wasm-wasip1-simd128
+
+      - name: Install wasmtime
+        uses: bytecodealliance/actions/wasmtime/setup@v1
+
+      - name: Two products at once, and its mutations
+        run: bash scripts/wasm_two_products.sh
+
   wasm-test:
     if: github.event_name != 'schedule'
     name: Test (wasm32-wasip1 via wasmtime)
