@@ -1026,11 +1026,14 @@ impl Mpm2d {
         let dt = cfg.dt;
         // every particle's stencil first: a step either runs whole or not at all
         let mut stencils = Vec::with_capacity(self.particles.len());
+        phase_stencils(|| -> Result<(), Mpm2dError> {
         for (k, p) in self.particles.iter().enumerate() {
             let st =
                 Stencil::new(&cfg, inv_dx, p.x).ok_or(Mpm2dError::OutOfGrid { particle: k })?;
             stencils.push(st);
         }
+            Ok(())
+        })?;
         // particle to grid: mass, APIC momentum and the MLS stress force
         let mut gm = vec![Fix128::ZERO; nx * ny];
         let mut gv = vec![[Fix128::ZERO; 2]; nx * ny];
@@ -1042,6 +1045,7 @@ impl Mpm2d {
             .filter(|m| m.fraction > Fix128::ZERO)
             .map(|m| ((-(dt / m.relaxation_time)).exp(), m));
         let mut branches = Vec::with_capacity(self.particles.len());
+        phase_p2g(|| -> Result<(), Mpm2dError> {
         for ((p, st), load) in self.particles.iter().zip(&stencils).zip(&force) {
             let mut tau = kirchhoff(self.material.model, p.f, mu, lambda);
             if let Some((e, m)) = decay {
@@ -1096,7 +1100,10 @@ impl Mpm2d {
                 }
             }
         }
+            Ok(())
+        })?;
         // grid: momentum to velocity, gravity, the ground, the walls
+        phase_grid(|| -> Result<(), Mpm2dError> {
         for i in 0..nx {
             for j in 0..ny {
                 let idx = i * ny + j;
@@ -1124,8 +1131,11 @@ impl Mpm2d {
                 gv[idx] = v;
             }
         }
+            Ok(())
+        })?;
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
+        phase_g2p(|| -> Result<(), Mpm2dError> {
         for (k, ((p, st), &(branch, branch_ref))) in self
             .particles
             .iter()
@@ -1179,6 +1189,8 @@ impl Mpm2d {
                 ..*p
             });
         }
+            Ok(())
+        })?;
         // the CFL bound on the particles, before any is written
         let (fastest_sq, too_fast) = fastest_particle(&next, self.cfl_reach());
         if let Some(k) = too_fast {
@@ -1765,3 +1777,13 @@ mod yield_clamp_tests {
         ));
     }
 }
+
+// scratch: each phase of a step in a function of its own, so a profile names it
+#[inline(never)]
+fn phase_stencils<F: FnOnce() -> Result<(), Mpm2dError>>(f: F) -> Result<(), Mpm2dError> { f() }
+#[inline(never)]
+fn phase_p2g<F: FnOnce() -> Result<(), Mpm2dError>>(f: F) -> Result<(), Mpm2dError> { f() }
+#[inline(never)]
+fn phase_grid<F: FnOnce() -> Result<(), Mpm2dError>>(f: F) -> Result<(), Mpm2dError> { f() }
+#[inline(never)]
+fn phase_g2p<F: FnOnce() -> Result<(), Mpm2dError>>(f: F) -> Result<(), Mpm2dError> { f() }
