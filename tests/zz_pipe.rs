@@ -677,3 +677,142 @@ fn pipe() {
         cell * 1e3, spent / steps.max(1) as f64 * 1e3, way.join(" "), deep32.to_bits()
     );
 }
+
+/// How much false strain a run through the pipe leaves in the body: after the run the walls are taken away, the weight is cancelled and the
+/// body is drained to rest; an elastic body without any load has no strain. PLAN=rest (never driven) | once (5 s of drive) | pulse (half a
+/// second on, half off, for SECS), CELL, OFF; today's rule
+#[test]
+fn exposure() {
+    let num = |k: &str, d: f64| env(k).map_or(d, |v| v.parse().unwrap_or_else(|e| panic!("{k}: {e}")));
+    let (cell, off_cells, secs, plan) = (num("CELL", 0.01), num("OFF", 0.5), num("SECS", 60.0), env("PLAN").expect("PLAN"));
+    let wave = (E / ((1.0 - NU * NU) * RHO)).sqrt();
+    let per_frame = (wave * 3.0 / (cell * 60.0)).ceil() as usize;
+    let dt = 1.0 / (60.0 * per_frame as f64);
+    let mut w = Mpm2d::new(
+        Mpm2dConfig {
+            origin: [Fix128::ZERO; 2],
+            cell: fx(cell),
+            nodes: [(0.64 / cell).round() as usize, (1.2 / cell).round() as usize],
+            gravity: [Fix128::ZERO, fx(-G)],
+            dt: fx(dt),
+            ground: None,
+        },
+        Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::NeoHookean),
+    )
+    .expect("world");
+    let off = (off_cells * cell) as f32;
+    let walls = ClosureSdfQuery::new(
+        move |x: f32, y: f32, _z: f32| narrow::free_space([x, y]).0 + off,
+        move |x: f32, y: f32, _z: f32| {
+            let n = narrow::free_space([x, y]).1;
+            (n[0], n[1], 0.0)
+        },
+    );
+    w.set_walls_from_sdf(&walls, fx(0.03)).expect("walls");
+    let (half, centre) = ([0.06, 0.05], [0.14, 0.15]);
+    w.seed(
+        |x: V2| fx(((x[0].to_f64() - centre[0]).abs() - half[0]).max((x[1].to_f64() - centre[1]).abs() - half[1])),
+        2,
+    );
+    let first: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64(), p.x[1].to_f64()]).collect();
+    let strain = |w: &Mpm2d| {
+        w.particles()
+            .iter()
+            .map(|p| {
+                let f = p.f.map(|r| r.map(|q| q.to_f64()));
+                let g = |a: usize, b: usize| (f[0][a] * f[0][b] + f[1][a] * f[1][b] - f64::from(u8::from(a == b))) / 2.0;
+                g(0, 0).abs().max(g(1, 1).abs()).max(g(0, 1).abs())
+            })
+            .fold(0.0f64, f64::max)
+    };
+    let mass = w.mass().to_f64();
+    let length = narrow::length();
+    let frames = match plan.as_str() {
+        "rest" => 300,
+        "once" => 900,
+        "pulse" => 300 + (secs * 60.0) as usize,
+        o => panic!("PLAN={o}"),
+    };
+    let (mut most, mut energy, mut pushes) = (0.0f64, 0.0f64, 0);
+    for f in 0..frames {
+        let hold = match plan.as_str() {
+            "once" => (300..600).contains(&f),
+            "pulse" => f >= 300 && (f - 300) % 60 < 30,
+            _ => false,
+        };
+        pushes += usize::from(plan == "pulse" && f >= 300 && (f - 300) % 60 == 0);
+        for _ in 0..per_frame {
+            if hold {
+                let loads: Vec<(usize, V2)> = w
+                    .particles()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        let x = [p.x[0].to_f32(), p.x[1].to_f32()];
+                        (narrow::along(x).0 < length).then(|| {
+                            let (to, force) = (narrow::flow(x), p.mass * fx(20.0));
+                            (i, [force * fx(f64::from(to[0])), force * fx(f64::from(to[1]))])
+                        })
+                    })
+                    .collect();
+                w.step_with_loads(&loads).expect("step");
+            } else {
+                w.step().expect("step");
+            }
+        }
+        most = most.max(strain(&w));
+        energy = energy.max(w.elastic_energy().to_f64() / mass);
+    }
+    let way = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).sum::<f64>() / first.len() as f64;
+    // let go: no walls, the weight cancelled, the speeds drained, about the mean so that the body stays where it is
+    w.clear_walls();
+    let mut line = Vec::new();
+    for k in 0..(2.0 / dt) as usize {
+        let u = w.momentum().map(|q| q.to_f64() / mass);
+        let keep = 40.0 * dt;
+        let loads: Vec<(usize, V2)> = w
+            .particles()
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let m = p.mass.to_f64();
+                let a = |r: usize| -((p.v[r].to_f64() - u[r]) * keep + u[r]) / dt;
+                (i, [fx(m * a(0)), fx(m * (a(1) + G))])
+            })
+            .collect();
+        w.step_with_loads(&loads).expect("free step");
+        if (k + 1) % ((0.5 / dt) as usize) == 0 {
+            line.push(format!("{:.3e}", strain(&w)));
+        }
+    }
+    let now: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64(), p.x[1].to_f64()]).collect();
+    let mean = |a: &[[f64; 2]]| [0, 1].map(|r| a.iter().map(|x| x[r]).sum::<f64>() / a.len() as f64);
+    let (a, b) = (mean(&first), mean(&now));
+    let (mut s, mut c) = (0.0, 0.0);
+    for (p, q) in first.iter().zip(&now) {
+        let (p, q) = ([p[0] - a[0], p[1] - a[1]], [q[0] - b[0], q[1] - b[1]]);
+        s += p[0] * q[1] - p[1] * q[0];
+        c += p[0] * q[0] + p[1] * q[1];
+    }
+    let h = s.hypot(c);
+    let off_by: Vec<f64> = first
+        .iter()
+        .zip(&now)
+        .map(|(p, q)| {
+            let p = [p[0] - a[0], p[1] - a[1]];
+            let r = [(c * p[0] - s * p[1]) / h, (s * p[0] + c * p[1]) / h];
+            (q[0] - b[0] - r[0]).hypot(q[1] - b[1] - r[1]) * 1e3
+        })
+        .collect();
+    println!(
+        "EXPOSE {plan} cell {} off {off_cells}: {frames} frames, {pushes} pushes, mean way {:.0} mm; largest strain in the run {most:.3}, largest elastic energy {energy:.4} J/kg; let go: strain at 0.5 1 1.5 2 s {}, energy {:.3e} J/kg ({:.2} %), shape off by at most {:.3} mm, rms {:.3} mm, turned {:.1} deg",
+        cell * 1e3,
+        way * 1e3,
+        line.join(" "),
+        w.elastic_energy().to_f64() / mass,
+        100.0 * w.elastic_energy().to_f64() / mass / energy,
+        off_by.iter().copied().fold(0.0, f64::max),
+        (off_by.iter().map(|q| q * q).sum::<f64>() / off_by.len() as f64).sqrt(),
+        s.atan2(c).to_degrees()
+    );
+}
