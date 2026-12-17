@@ -923,8 +923,43 @@ fn exposure() {
             let a = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0) * 1e3);
             println!("PIECES {plan} cell {} off {off_cells} frame {f}: {one:?} apart by a cell, {three:?} apart by three; the body from {:.0} to {:.0} mm along the pipe, largest strain so far {most:.2}", cell * 1e3, a.clone().fold(f64::MAX, f64::min), a.fold(f64::MIN, f64::max));
         }
+        if env("TRACK").is_some() {
+            let l: Vec<String> = w.particles().iter().map(|p| format!("{:.5} {:.5} {:.4} {:.4} {:.4} {:.4}", p.x[0].to_f64(), p.x[1].to_f64(), p.f[0][0].to_f64(), p.f[0][1].to_f64(), p.f[1][0].to_f64(), p.f[1][1].to_f64())).collect();
+            println!("AT {f} {}", l.join(" "));
+        }
         most = most.max(strain(&w));
         energy = energy.max(w.elastic_energy().to_f64() / mass);
+    }
+    // TRACK=1: every particle of every frame; then a body never driven, laid down where this one lies now and settled there: what a lawful one looks like
+    let track = |tag: &str, f: usize, w: &Mpm2d| {
+        if env("TRACK").is_some() {
+            let l: Vec<String> = w.particles().iter().map(|p| format!("{:.5} {:.5} {:.4} {:.4} {:.4} {:.4}", p.x[0].to_f64(), p.x[1].to_f64(), p.f[0][0].to_f64(), p.f[0][1].to_f64(), p.f[1][0].to_f64(), p.f[1][1].to_f64())).collect();
+            println!("{tag} {f} {}", l.join(" "));
+        }
+    };
+    if env("TRACK").is_some() {
+        let now: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64(), p.x[1].to_f64()]).collect();
+        let mean = |a: &[[f64; 2]]| [0, 1].map(|r| a.iter().map(|x| x[r]).sum::<f64>() / a.len() as f64);
+        let (a, b) = (mean(&first), mean(&now));
+        let (mut s, mut c) = (0.0, 0.0);
+        for (p, q) in first.iter().zip(&now) {
+            let (p, q) = ([p[0] - a[0], p[1] - a[1]], [q[0] - b[0], q[1] - b[1]]);
+            s += p[0] * q[1] - p[1] * q[0];
+            c += p[0] * q[0] + p[1] * q[1];
+        }
+        let h = s.hypot(c);
+        let mut fresh = Mpm2d::new(*w.config(), Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::NeoHookean)).expect("world");
+        fresh.set_walls_from_sdf(&walls, fx(0.03)).expect("walls");
+        for p in &first {
+            let p = [p[0] - a[0], p[1] - a[1]];
+            // a little higher, so that it starts outside the floor
+            fresh.add_particle([fx(b[0] + (c * p[0] - s * p[1]) / h), fx(b[1] + 0.004 + (s * p[0] + c * p[1]) / h)], [Fix128::ZERO; 2], fx(cell * cell / 4.0));
+        }
+        println!("TURN {:.2}", s.atan2(c).to_degrees());
+        for _ in 0..600 * per_frame {
+            fresh.step().expect("fresh step");
+        }
+        track("FRESH", 0, &fresh);
     }
     let way = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).sum::<f64>() / first.len() as f64;
     // let go: no walls, the weight cancelled, the speeds drained, about the mean so that the body stays where it is
