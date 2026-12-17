@@ -16,6 +16,10 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- mpm2d: 粒子から格子へ、格子から粒子への 2 つの受け渡しで、同じ積を 2 度計算しない 結果は 1 bit も変わらない (Fix128 の加算は桁あふれまで含めて厳密なので、足す順は結果に入らない、`PHYSICS_SEMANTICS_ID` と golden は同じ)
+  - wasm32 を `-C target-feature=+simd128` で build すると、この 2 つの受け渡しは Fix128 の積を 2 つ同時に計算する (`src/math.rs` の `mul_two`、crate の中だけの関数) wasm には 64 bit × 64 bit の上位 64 bit を返す命令が無く、積 1 つに 32 bit どうしの積が 12 回と 64 bit どうしの積の下位 64 bit が 1 回要る vector の命令は同じ形の積を 2 組ずつ計算する
+  - 測定 (この変更を 6.0.0 に当てた版、Apple M3、480 粒子 × 25 step の場面を 120 frame 同じように 7 回走らせ、native は frame ごと、ブラウザは 10 frame ごとに 7 回のうち最も短い時間を取り、120 frame で平均した値): 1 frame は native 8.2 → 6.8 ms、WebKit 26.3 → 22.1 ms (simd128 なし) / 18.5 ms (simd128 あり)、Chromium 24.6 → 22.4 / 20.8 ms
+  - 試験: 各列を 1 組の積と比べる (`math::tests::mul_two_gives_each_lane_the_bits_of_its_own_product`)、それを simd128 の wasm で走らせ、壊した 3 通りが落ちることも確かめる CI の job (`scripts/wasm_two_products.sh`)
 - **既知の不具合** mpm2d の壁: 静止の高さが一意でない 壁は壁の中の node の行を法線速度 0 に保つので、底の粒子はその行から 0〜0.5 Δx のどの高さでも支えられ、摩擦で減速する間に付いた傾きが戻らない (平らな壁に μ 0.5 で 0.5 m/s で投げた体の後端が前端より 0.887 mm 高いまま、斜面で 0.89〜1.3 mm) 試験 `tests/analytic_mpm2d_walls.rs::a_thrown_block_comes_to_rest_level` (known defect) 直すには壁の接触の規則を変える (次の major)
 - **既知の不具合** mpm2d: 体が格子の中を動いている間に狭い荷重が体の上を通ると、荷重が無くなった後もひずみの一部が弾性体に残る (正しい答えは 0) 陽解法の step で測った値で、陰解法と 3D は測っていない
   - 測定: 80 × 40 mm の自由な体 (セル 5 mm、セルごとに 2 × 2 粒子、fixed corotated、E 1e5 Pa、ν 0.3、密度 1000) の上下の面を向かい合う力 (奥行き 1 m あたり 8 N、ガウス分布) で押し、荷重を体に対して 0.2 m/s で 20 mm 動かしてから 0.1 秒で 0 にし、さらに 0.2 秒置く 粒子の速度は、荷重をかける間、0 にする間、その後の 0.2 秒は 40 1/s で減衰させ、荷重を動かす間は減衰させない 値は、残った Green ひずみの最大の成分を、動かす前の荷重の下での同じ量で割ったもの
