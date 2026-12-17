@@ -201,6 +201,18 @@ print("receipt_verify: no receipt of this tree", file=sys.stderr)
 sys.exit(1)
 """
 
+# the reservation check: records its arguments; refuses with reserved.txt's text when that file is next to the checkout
+LAND_RESERVE_STAND_IN = """import sys
+from pathlib import Path
+cc = Path(__file__).resolve().parent.parent
+with open(cc / "land-reserve.log", "a") as f:
+    f.write(" ".join(sys.argv[1:]) + "\\n")
+if (cc / "reserved.txt").exists():
+    print((cc / "reserved.txt").read_text())
+    sys.exit(1)
+print("land_reserve: OK")
+"""
+
 
 STAND_IN_REPO = "hooks-stand-in"
 
@@ -217,6 +229,7 @@ def stand_in_hooks_checkout(d: Path) -> Path:
     (cc / "scripts").mkdir()
     (cc / "scripts" / "run-preflight.sh").write_text(RUN_PREFLIGHT_STAND_IN)
     (cc / "scripts" / "receipt_verify.py").write_text(RECEIPT_VERIFY_STAND_IN)
+    (cc / "scripts" / "land_reserve.py").write_text(LAND_RESERVE_STAND_IN)
     (d / "home").mkdir()
     (d / "home" / ".gitconfig").write_text(f"[core]\n\thooksPath = {cc / 'hooks' / 'git-hooks'}\n")
     return cc
@@ -637,6 +650,39 @@ class PublicLanding(Isolated):
         self.assertIn("preflight", lander.calls)
         self.assertNotIn("cheap", lander.calls)
         self.assertFalse(any(c.startswith("ci_receipt") for c in lander.calls))
+
+
+class Reservation(Isolated):
+    """main reserved for another commit stops a landing before its first check, not at its push"""
+
+    def land_one(self) -> tuple[PublicLander, str]:
+        commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": PublicLanding.CL}, "feat: b")
+        return PublicLander(self.r.work, "T-1"), git(self.r.work, "rev-parse", "HEAD")
+
+    def test_a_reservation_for_another_commit_stops_the_landing_before_any_check(self):
+        lander, _ = self.land_one()
+        before = self.r.origin_head()
+        (self.cc / "reserved.txt").write_text("reserved by someone for 0123456789ab")
+        with self.assertRaisesRegex(land.LandError, "reserved by someone for 0123456789ab"):
+            lander.land()
+        self.assertEqual([c for c in lander.calls if c != "gh-auth"], [], "a check ran before the refusal")
+        self.assertEqual(self.r.origin_head(), before)
+
+    def test_the_commit_being_landed_is_the_one_asked_about_once_and_first(self):
+        lander, sha = self.land_one()
+        landed = lander.land()
+        asked = (self.cc / "land-reserve.log").read_text().splitlines()
+        self.assertEqual(len(asked), 1, asked)
+        self.assertEqual(asked[0].split()[0], "check")
+        self.assertEqual(asked[0].split()[-1], sha)
+        self.assertEqual(self.r.origin_head(), landed)
+
+    def test_a_check_that_cannot_decide_is_a_refusal(self):
+        lander, _ = self.land_one()
+        (self.cc / "scripts" / "land_reserve.py").write_text("import sys\nsys.exit(2)\n")
+        with self.assertRaisesRegex(land.LandError, "exit 2, no output"):
+            lander.land()
+        self.assertEqual([c for c in lander.calls if c != "gh-auth"], [])
 
 
 class MacosReceipt(Isolated):
