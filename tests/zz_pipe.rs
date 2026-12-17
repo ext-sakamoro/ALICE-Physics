@@ -487,7 +487,8 @@ fn pipe() {
         r => panic!("RULE={r}"),
     };
     let wave = (E / ((1.0 - NU * NU) * RHO)).sqrt();
-    let per_frame = (wave * 3.0 / (cell * 60.0)).ceil() as usize;
+    // SPLIT: the step divided by this
+    let per_frame = (wave * 3.0 / (cell * 60.0)).ceil() as usize * env("SPLIT").map_or(1, |v| v.parse::<usize>().expect("SPLIT"));
     // OWN: the share of its own speed a particle keeps, from the start of the drive
     let own_share: f64 = env("OWN").map_or(0.0, |v| v.parse().expect("OWN"));
     let mut w = Mpm2d::new(
