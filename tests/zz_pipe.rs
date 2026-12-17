@@ -540,6 +540,7 @@ fn pipe() {
     // EVERY (s): the motion and what took the energy, that often from the start of the drive. SWEEPS instead of 30
     let every: f64 = env("EVERY").map_or(0.0, |v| v.parse().expect("EVERY"));
     let (mut lost_by, mut net) = ([0.0f64; 12], [0.0f64; 4]);
+    let mut near_file = env("NEAR").map(|p| std::io::BufWriter::new(std::fs::File::create(p).expect("NEAR")));
     let mut book = [0.0f64; 8];
     let (mut again_loss, mut again_heads) = (0.0f64, 0u64);
     let (mut kept, mut heads) = ([0.0f64; 8], [0u64; 8]);
@@ -678,6 +679,20 @@ fn pipe() {
                 break 'run;
             }
             steps += 1;
+            if let (Some(out), true) = (near_file.as_mut(), f >= 300) {
+                // every particle within 1.5 cells of the felt wall: step, number, normal impulse over its mass (m/s), gap of its disc (cells),
+                // place (mm), speed along and into the wall (m/s), what the transfer took from it (J/kg of the body, 1e-9)
+                use std::io::Write;
+                let (lost, mass) = (probe::last_lost(), w.mass().to_f64());
+                for (k, p) in w.particles().iter().enumerate() {
+                    let x = [p.x[0].to_f64(), p.x[1].to_f64()];
+                    let (d, n) = narrow64::felt(x, off_cells * cell, own);
+                    if d < 1.5 * cell {
+                        let v = [p.v[0].to_f64(), p.v[1].to_f64()];
+                        writeln!(out, "{} {k} {:.5} {:.5} {:.3} {:.3} {:.4} {:.4} {:.3}", steps, w.zz_contact()[k][0].to_f64() / p.mass.to_f64(), d / cell - radius, x[0] * 1e3, x[1] * 1e3, v[1] * n[0] - v[0] * n[1], -(v[0] * n[0] + v[1] * n[1]), lost.get(k).map_or(0.0, |q| (q[0] + q[1]) / mass * 1e9)).expect("write");
+                    }
+                }
+            }
             if every > 0.0 && f >= 300 {
                 let ps = w.particles();
                 if rule == "disc" {
