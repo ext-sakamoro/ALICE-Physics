@@ -364,7 +364,20 @@ pub struct Mpm2d {
     yield_bounds: Option<(Fix128, Fix128, Fix128)>,
     /// prototype: each particle's contact impulses of the last step, normal and tangential
     contact: Vec<V2>,
+    /// prototype: the walls' field itself, read at the particles (the corner rule)
+    field: Option<WallField>,
 }
+
+/// prototype: a field of walls kept with the world; two are equal when they are the same one
+#[derive(Clone)]
+struct WallField(std::sync::Arc<dyn Fn(V2) -> (Fix128, V2) + Send + Sync>);
+impl core::fmt::Debug for WallField {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { f.write_str("WallField") }
+}
+impl PartialEq for WallField {
+    fn eq(&self, other: &Self) -> bool { std::sync::Arc::ptr_eq(&self.0, &other.0) }
+}
+impl Eq for WallField {}
 
 /// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the field's
 /// distance there (m, negative in the wall) and the wall's unit normal out of the wall where the
@@ -655,6 +668,7 @@ impl Mpm2d {
             particles: Vec::new(),
             walls: None,
             contact: Vec::new(),
+            field: None,
             yield_bounds,
         })
     }
@@ -711,6 +725,7 @@ impl Mpm2d {
         });
         // impulses of other walls say nothing about these
         self.contact = Vec::new();
+        self.field = None;
         Ok(())
     }
 
@@ -776,6 +791,7 @@ impl Mpm2d {
     pub fn clear_walls(&mut self) {
         self.walls = None;
         self.contact = Vec::new();
+        self.field = None;
     }
 
     /// Coulomb's coefficient of the walls, or `None` without walls
@@ -805,6 +821,9 @@ impl Mpm2d {
     #[doc(hidden)]
     #[allow(missing_docs)]
     pub fn zz_move(&mut self, k: usize, x: V2, v: V2) { self.particles[k].x = x; self.particles[k].v = v; }
+    #[doc(hidden)]
+    #[allow(missing_docs)]
+    pub fn zz_field<F: Fn(V2) -> (Fix128, V2) + Send + Sync + 'static>(&mut self, f: F) { self.field = Some(WallField(std::sync::Arc::new(f))); }
     #[doc(hidden)]
     #[allow(missing_docs)]
     pub fn zz_contact(&self) -> &[V2] { &self.contact }
@@ -1110,7 +1129,7 @@ impl Mpm2d {
                 }
                 if let Some(walls) = &self.walls {
                     let n = walls.normals[idx];
-                    if n != [Fix128::ZERO; 2] && mode != 5 {
+                    if n != [Fix128::ZERO; 2] && mode != 5 && mode != 6 {
                         // the shell's outer edge is the rule's one discontinuity (a node just
                         // beyond it has no rule); the particles' CFL refusal below keeps a
                         // particle from crossing the shell's width in one step
@@ -1120,7 +1139,12 @@ impl Mpm2d {
                 gv[idx] = v;
             }
         }
-        let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact), _ => Vec::new() };
+        let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact),
+            Some(walls) if mode == 6 => {
+                let field = self.field.as_ref().ok_or(Mpm2dError::Invalid("walls: field"))?;
+                solve_corners(&self.particles, &cfg, &stencils, walls, field, &gm, &mut gv, ny, dt, cfg.cell, &self.contact)?
+            }
+            _ => Vec::new() };
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
         for (k, ((p, st), &(branch, branch_ref))) in self
@@ -1862,6 +1886,105 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
     for c in &cs { after[c.who as usize] = [c.ln, c.lt]; }
     after
 }
+/// prototype: the contact solver with walls of any shape. A particle is a disc of `radius` cells. The step is solved without walls;
+/// where that takes a disc into the wall, the face at the place it reaches is added, and the step is solved again, until no disc
+/// is deeper than 1e-3 cell (a disc that starts deeper has to come out by that much, not at once)
+#[allow(clippy::too_many_arguments)]
+fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Stencil], walls: &Walls, field: &WallField, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128, before: &[V2]) -> Result<Vec<V2>, Mpm2dError> {
+    struct C { who: usize, n: V2, b: Fix128, ln: Fix128, lt: Fix128 }
+    struct P { who: usize, k: [(usize, Fix128, Fix128); 9], kinv: Fix128, goal: Fix128 }
+    let z = Fix128::ZERO;
+    let (radius, start, uncapped, most) = probe::corner();
+    let (radius, tol) = (cell * Fix128::from_f64(radius), cell * Fix128::from_ratio(1, 1000));
+    let reach = cell * Fix128::from_int(2);
+    let mut ps: Vec<P> = Vec::new();
+    let mut faces: Vec<(usize, C)> = Vec::new();
+    for (who, st) in stencils.iter().enumerate() {
+        if particle_wall(st, walls, ny).0 >= reach + radius { continue; }
+        let (d, n) = (field.0)(particles[who].x);
+        let d = d - radius;
+        let (mut k, mut kk) = ([(0usize, z, z); 9], z);
+        for a in 0..3 { for c in 0..3 {
+            let w = st.w[0][a] * st.w[1][c];
+            let idx = (st.base[0] + a) * ny + st.base[1] + c;
+            let wm = if gm[idx] == z { z } else { w / gm[idx] };
+            k[a * 3 + c] = (idx, w, wm);
+            kk = kk + w * wm;
+        } }
+        let goal = if d < -tol && !uncapped { d + tol } else { z };
+        if start && d < cell { faces.push((ps.len(), C { who, n: unit(n), b: (goal - d) / dt, ln: z, lt: z })); }
+        ps.push(P { who, k, kinv: Fix128::ONE / kk, goal });
+    }
+    let speed = |p: &P, gv: &[V2]| { let mut v = [z; 2]; for &(i, w, _) in &p.k { v = [v[0] + w * gv[i][0], v[1] + w * gv[i][1]]; } v };
+    let give = |p: &P, gv: &mut [V2], j: V2| for &(i, _, wm) in &p.k { gv[i] = [gv[i][0] + wm * j[0], gv[i][1] + wm * j[1]]; };
+    let ke = |gv: &[V2]| gm.iter().zip(gv).map(|(m, v)| 0.5 * m.to_f64() * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2))).sum::<f64>();
+    // the grid's velocity before any force of this step (the measures below read it, the solve does not)
+    let mut old = vec![[0.0f64; 2]; gv.len()];
+    for (p, st) in particles.iter().zip(stencils) { for a in 0..3 { for b in 0..3 {
+        let (w, d) = ((st.w[0][a] * st.w[1][b]).to_f64(), st.dpos(cfg, a, b));
+        let i = (st.base[0] + a) * ny + st.base[1] + b;
+        for r in 0..2 { old[i][r] += w * p.mass.to_f64() * (p.v[r] + p.c[r][0] * d[0] + p.c[r][1] * d[1]).to_f64(); }
+    } } }
+    for (o, m) in old.iter_mut().zip(gm) { if *m > z { for r in 0..2 { o[r] /= m.to_f64(); } } }
+    let total = probe::iters();
+    let (mut rounds, mut deepest) = (0, z);
+    loop {
+        if !faces.is_empty() {
+            for it in 0..total + 5 {
+                for q in 0..faces.len() {
+                    let at = if it % 2 == 1 { faces.len() - 1 - q } else { q };
+                    let (i, c) = &mut faces[at];
+                    let p = &ps[*i];
+                    let v = speed(p, gv);
+                    let ln = (c.ln + (c.b - v[0] * c.n[0] - v[1] * c.n[1]) * p.kinv).max(z);
+                    let d = ln - c.ln; c.ln = ln;
+                    if d != z { give(p, gv, [d * c.n[0], d * c.n[1]]); }
+                    if it >= total { continue; }
+                    let t = [-c.n[1], c.n[0]];
+                    let v = speed(p, gv);
+                    let cap = walls.friction * c.ln;
+                    let lt = (c.lt - (v[0] * t[0] + v[1] * t[1]) * p.kinv).max(-cap).min(cap);
+                    let d = lt - c.lt; c.lt = lt;
+                    if d != z { give(p, gv, [d * t[0], d * t[1]]); }
+                }
+            }
+        }
+        // where does each disc end, and is that inside?
+        let had = faces.len();
+        deepest = z;
+        for (i, p) in ps.iter().enumerate() {
+            let v = speed(p, gv);
+            let (d, n) = (field.0)([particles[p.who].x[0] + dt * v[0], particles[p.who].x[1] + dt * v[1]]);
+            let short = d - radius - p.goal;
+            if short >= z { continue; }
+            let n = unit(n);
+            // a face it already has is only short by what the sweeps left
+            let known = faces[..had].iter().any(|(j, c)| *j == i && c.n[0] * n[0] + c.n[1] * n[1] > Fix128::from_ratio(999_999, 1_000_000));
+            if short < deepest { deepest = short; }
+            if known { continue; }
+            let first = !faces[..had].iter().any(|(j, _)| *j == i);
+            let [ln, lt] = if probe::warm() && first { before.get(p.who).copied().unwrap_or([z; 2]) } else { [z; 2] };
+            let lt = lt.max(-(walls.friction * ln)).min(walls.friction * ln);
+            faces.push((i, C { who: p.who, n, b: v[0] * n[0] + v[1] * n[1] - short / dt, ln, lt }));
+        }
+        rounds += 1;
+        if faces.len() == had || rounds > most { break; }
+        for (i, c) in &faces[had..] { if c.ln != z || c.lt != z { give(&ps[*i], gv, [c.ln * c.n[0] - c.lt * c.n[1], c.ln * c.n[1] + c.lt * c.n[0]]); } }
+    }
+    probe::cornered([rounds as f64, (deepest / cell).to_f64(), faces.len() as f64, faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[0].to_f64() - c.lt.to_f64() * c.n[1].to_f64()).sum(), faces.iter().map(|(_, c)| c.ln.to_f64() * c.n[1].to_f64() + c.lt.to_f64() * c.n[0].to_f64()).sum(),
+        // the contact's work: each impulse on the mean of its particle's speed before this step's forces and after them all. A block at
+        // rest reads 0. Then the grid's kinetic energy before the forces and after
+        faces.iter().map(|(i, c)| {
+            let (j, v) = ([c.ln * c.n[0] - c.lt * c.n[1], c.ln * c.n[1] + c.lt * c.n[0]], speed(&ps[*i], gv));
+            (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
+        }).sum(),
+        gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]);
+    if deepest < -tol { return Err(Mpm2dError::NotConverged { newton: rounds as u32 }); }
+    let mut after = vec![[z; 2]; stencils.len()];
+    for (_, c) in faces.iter().rev() { after[c.who] = [c.ln, c.lt]; }
+    Ok(after)
+}
+fn unit(n: V2) -> V2 { let l = (n[0] * n[0] + n[1] * n[1]).sqrt(); if l == Fix128::ZERO { n } else { [n[0] / l, n[1] / l] } }
 #[doc(hidden)]
 #[allow(missing_docs)]
 pub mod probe {
@@ -1874,6 +1997,14 @@ pub mod probe {
     thread_local! { static X: RefCell<f64> = const { RefCell::new(0.0) }; }
     pub fn set(k: [f64; 6]) { K.with(|c| *c.borrow_mut() = k); }
     thread_local! { static W: RefCell<bool> = const { RefCell::new(false) }; }
+    thread_local! { static D: RefCell<(f64, bool, bool, usize)> = const { RefCell::new((0.25, false, false, 4)) }; }
+    thread_local! { static O: RefCell<[f64; 8]> = const { RefCell::new([0.0; 8]) }; }
+    /// the corner rule: the disc's radius in cells, and the mutants: the face at the start place, no limit on how fast a deep disc leaves; the rounds
+    pub fn set_corner(radius: f64, start: bool, uncapped: bool, rounds: usize) { D.with(|c| *c.borrow_mut() = (radius, start, uncapped, rounds)); }
+    pub fn corner() -> (f64, bool, bool, usize) { D.with(|c| *c.borrow()) }
+    pub fn cornered(x: [f64; 8]) { O.with(|c| *c.borrow_mut() = x); }
+    /// rounds, deepest (cells), faces, the walls' impulse x and y, the contact's work, the grid's kinetic energy before the forces and after, of the last step
+    pub fn last_corner() -> [f64; 8] { O.with(|c| *c.borrow()) }
     /// start each step's contact from the last step's impulses
     pub fn set_warm(x: bool) { W.with(|c| *c.borrow_mut() = x); }
     pub fn warm() -> bool { W.with(|c| *c.borrow()) }
