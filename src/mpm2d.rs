@@ -1162,6 +1162,13 @@ impl Mpm2d {
                 solve_corners(&self.particles, &cfg, &stencils, walls, field, &gm, &mut gv, ny, dt, cfg.cell, &self.contact)?
             }
             _ => Vec::new() };
+        let around: Vec<([f64; 2], bool, u32)> = if probe::counting() {
+            self.particles.iter().enumerate().filter_map(|(k, p)| {
+                let on = contact.get(k).is_some_and(|c| c[0] > Fix128::ZERO);
+                let age = probe::aged(k, on);
+                (on || age < 3).then(|| (p.x.map(|z| z.to_f64()), on, age))
+            }).collect()
+        } else { Vec::new() };
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
         for (k, ((p, st), &(branch, branch_ref))) in self
@@ -1217,9 +1224,16 @@ impl Mpm2d {
                 }
                 for k in 0..3 { part[at + k] += half * q[k]; }
                 // the net of the three by the particle's own contact: begun within 3 steps, ended within 3, on for longer, off for longer
-                let on = contact.get(k).is_some_and(|c| c[0] > Fix128::ZERO);
-                let age = probe::aged(k, on);
-                net[if age < 3 { usize::from(!on) } else { 2 + usize::from(!on) }] += half * (q[0] + q[1] + q[2]);
+                // and by the contacts around it, closer than two cells: one begun within 3 steps, else one ended within 3, else some on, else none
+                let at_k = p.x.map(|z| z.to_f64());
+                let far = 2.0 * cfg.cell.to_f64();
+                let mut kind = 3;
+                for &(x, on, age) in &around {
+                    if (x[0] - at_k[0]).abs() < far && (x[1] - at_k[1]).abs() < far {
+                        kind = kind.min(if age < 3 { usize::from(!on) } else if on { 2 } else { 3 });
+                    }
+                }
+                net[kind] += half * (q[0] + q[1] + q[2]);
                 for r in 0..2 { for e in 0..2 {
                     part[at + 3] += half * aff * a2[0][r][e] * a2[0][r][e];
                     part[at + 4] += half * aff * a2[1][r][e] * a2[1][r][e];
@@ -1983,7 +1997,8 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     if !probe::quiet() { for (p, st) in particles.iter().zip(stencils) { for a in 0..3 { for b in 0..3 {
         let (w, d) = ((st.w[0][a] * st.w[1][b]).to_f64(), st.dpos(cfg, a, b));
         let i = (st.base[0] + a) * ny + st.base[1] + b;
-        for r in 0..2 { old[i][r] += w * p.mass.to_f64() * (p.v[r] + p.c[r][0] * d[0] + p.c[r][1] * d[1]).to_f64(); }
+        let c = if probe::plain() { [[z; 2]; 2] } else { p.c };
+        for r in 0..2 { old[i][r] += w * p.mass.to_f64() * (p.v[r] + c[r][0] * d[0] + c[r][1] * d[1]).to_f64(); }
     } } }
     for (o, m) in old.iter_mut().zip(gm) { if *m > z { for r in 0..2 { o[r] /= m.to_f64(); } } } }
     let total = probe::iters();
