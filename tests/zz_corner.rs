@@ -444,3 +444,27 @@ fn a_block_lands_at_one_metre_a_second() {
         }
     }
 }
+/// the way back over the edge without weight, the row at three heights: the path never enters the wall by more than the contract allows
+#[test]
+fn a_weightless_block_slides_back_over_an_edge() {
+    rule(0.25);
+    for cell in [0.01, 0.005] {
+        for lift in [0.0, 0.01, -5e-4] {
+            let mut all = vec![];
+            for place in [0.0, 0.25, 0.5, 0.75] {
+                let mut b = body(cell, place, [-0.75 * L, lift * cell], 0.0, edge, 0.0);
+                b.drain(1.0, [-1.0, 0.0]);
+                let (mut hit, mut up, mut n) = (0.0, 0.0, 0);
+                while b.low.iter().any(|&i| b.place(i)[0] > -0.1 * cell) && n < 4000 {
+                    let f = b.step([0.0; 2]);
+                    hit += f[0] * b.dt;
+                    up += f[1] * b.dt;
+                    n += 1;
+                }
+                all.push((hit, up, n));
+            }
+            let worst = all.iter().map(|a| a.0.abs()).fold(0.0, f64::max);
+            println!("CORNER weightless dx {cell} row at {lift:+} cell, 1 m/s: the walls took {:?} of the speed, at most {:.4} %, pushed up {:.2e} m/s at most", all.iter().map(|a| format!("{:.2e}", a.0)).collect::<Vec<_>>(), 100.0 * worst, all.iter().map(|a| a.1.abs()).fold(0.0, f64::max));
+        }
+    }
+}

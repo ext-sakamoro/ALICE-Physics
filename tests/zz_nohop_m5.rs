@@ -8,7 +8,21 @@ const E: f64 = 1.0e5;
 const NU: f64 = 0.3;
 const RHO: f64 = 1000.0;
 /// how high the bottom row starts above the face, in cells: each rule at its own standing height
-const START: f64 = 0.0;
+/// (RULE=disc: the first row stands its discs' radius off the face)
+fn start() -> f64 {
+    if disc() {
+        0.25
+    } else {
+        0.0
+    }
+}
+fn disc() -> bool {
+    match std::env::var("RULE").ok().as_deref() {
+        None => false,
+        Some("disc") => true,
+        Some(other) => panic!("RULE={other}: disc or nothing"),
+    }
+}
 /// the rule as it is, and two that must not pass
 #[derive(Clone, Copy, PartialEq)]
 enum Rule {
@@ -31,7 +45,15 @@ fn set_rule(r: Rule) {
             v.parse().unwrap_or_else(|e| panic!("{key}={v}: {e}"))
         })
     };
-    probe::set([5.0, set("SWEEPS", 100.0), 1.0, back, 0.0, give]);
+    probe::set_corner(0.25, false, false, 4);
+    probe::set([
+        if disc() { 6.0 } else { 5.0 },
+        set("SWEEPS", 100.0),
+        1.0,
+        back,
+        0.0,
+        give,
+    ]);
     probe::set_warm(set("WARM", 0.0) != 0.0);
     probe::set_extra(if r == Rule::PushesMore { 0.1 } else { 0.0 });
 }
@@ -89,6 +111,9 @@ fn run(a: Scene) -> Seen {
             fx(a.mu),
         )
         .expect("walls");
+        if disc() {
+            w.zz_field(move |x: V2| ((x[0] - p[0]) * q[0] + (x[1] - p[1]) * q[1], q));
+        }
     }
     let (na, nb) = (
         (0.08 / cell).round() as usize * 2,
@@ -98,7 +123,7 @@ fn run(a: Scene) -> Seen {
         for j in 0..nb {
             let (x, h) = (
                 0.02 - a.shift * cell + (i as f64 + 0.5) * cell / 2.0,
-                (START + j as f64 / 2.0) * cell,
+                (start() + j as f64 / 2.0) * cell,
             );
             w.add_particle(
                 [
@@ -115,7 +140,7 @@ fn run(a: Scene) -> Seen {
         let (mut up, mut on) = (vec![], 0.0);
         for p in w.particles().iter().step_by(nb) {
             let d = [p.x[0].to_f64() - p0[0], p.x[1].to_f64() - p0[1]];
-            up.push((d[0] * n[0] + d[1] * n[1] - START * cell) * 1e3);
+            up.push((d[0] * n[0] + d[1] * n[1] - start() * cell) * 1e3);
             on += d[0] * t[0] + d[1] * t[1];
         }
         (up, on / na as f64 * 1e3)
@@ -297,8 +322,9 @@ fn slide(
 fn nohop() {
     let part = std::env::var("PART").expect("PART=mutants or PART=m5");
     println!(
-        "NOHOP code {} part {part} sweeps {} warm {}",
+        "NOHOP code {} part {part} rule {} sweeps {} warm {}",
         code(),
+        if disc() { "disc" } else { "point" },
         std::env::var("SWEEPS").unwrap_or("100".into()),
         std::env::var("WARM").unwrap_or("0".into())
     );

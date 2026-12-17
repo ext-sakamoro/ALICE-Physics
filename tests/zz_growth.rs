@@ -90,6 +90,15 @@ struct Run {
     /// the weight, over the full one: at 1/1000 everything is in the linear range
     weight: f64,
 }
+/// RULE=disc: a particle is a disc of a quarter cell and the block's first row stands that far off the face; WARM and SWEEPS are then
+/// the solver's own (the list's 100 sweeps mean SWEEPS, its 300 three times that, its 30 a third)
+fn disc() -> bool {
+    match std::env::var("RULE").ok().as_deref() {
+        None => false,
+        Some("disc") => true,
+        Some(other) => panic!("RULE={other}: disc or nothing"),
+    }
+}
 /// the commit this was built from, with `-dirty` if the tree differs from it in any file
 fn code() -> String {
     let git = |a: &[&str]| {
@@ -218,7 +227,13 @@ fn growth() {
     if std::env::var("WARM").is_ok_and(|v| v == "1") {
         probe::set_warm(true);
     }
-    println!("HARNESS list {} runs, warm {}", runs.len(), probe::warm());
+    println!(
+        "HARNESS list {} runs, warm {}, {}, the list's 100 sweeps are {}",
+        runs.len(),
+        probe::warm(),
+        if disc() { "discs" } else { "points" },
+        std::env::var("SWEEPS").unwrap_or("100".into())
+    );
     // what the verdict reads comes first, what is only printed comes last (the sort keeps the order within each)
     runs.sort_by_key(|r| match r.name {
         "52Hz" if r.sweeps >= 100.0 => 0,
@@ -291,6 +306,10 @@ fn growth() {
                 fx(r.mu),
             )
             .expect("walls");
+            if disc() {
+                w.zz_field(move |x: V2| ((x[0] - p[0]) * q[0] + (x[1] - p[1]) * q[1], q));
+                probe::set_corner(0.25, false, false, 4);
+            }
             for i in 0..na {
                 for j in 0..nb {
                     let (x, y) = spot(i, j);
@@ -306,7 +325,10 @@ fn growth() {
                         d[1] = 0.0;
                         u[1] = 0.0;
                     }
-                    let (along, off) = (x - r.start * cell + d[0], y - cell / 4.0 + d[1]);
+                    let (along, off) = (
+                        x - r.start * cell + d[0],
+                        y - if disc() { 0.0 } else { cell / 4.0 } + d[1],
+                    );
                     let id = w.add_particle(
                         [
                             fx(p0[0] + along * t[0] + off * n[0]),
@@ -329,9 +351,10 @@ fn growth() {
             w
         };
         // the weights, per particle, of the mode followed and of the other reading at this friction
+        let own = std::env::var("SWEEPS").map_or(100.0, |v| v.parse::<f64>().expect("SWEEPS"));
         probe::set([
-            5.0,
-            r.sweeps,
+            if disc() { 6.0 } else { 5.0 },
+            (r.sweeps * own / 100.0).round(),
             1.0,
             if r.give > 0.0 { 0.0 } else { 1.0 },
             r.visc,

@@ -1911,7 +1911,8 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
             k[a * 3 + c] = (idx, w, wm);
             kk = kk + w * wm;
         } }
-        let goal = if d < -tol && !uncapped { d + tol } else { z };
+        // without the push back (a mutant's setting) a disc inside is left where it is
+        let goal = if !probe::push() { d.min(z) } else if d < -tol && !uncapped { d + tol } else { z };
         if start && d < cell { faces.push((ps.len(), C { who, n: unit(n), b: (goal - d) / dt, ln: z, lt: z })); }
         ps.push(P { who, k, kinv: Fix128::ONE / kk, goal });
     }
@@ -1927,6 +1928,8 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     } } }
     for (o, m) in old.iter_mut().zip(gm) { if *m > z { for r in 0..2 { o[r] /= m.to_f64(); } } }
     let total = probe::iters();
+    // the mutants of solve_contacts: a face that gives way like a damper, impulses a share too large
+    let give_way = if probe::give() > 0.0 { Fix128::from_f64(1.0 / (probe::give() * 1000.0 * (1.0e5f64 * 0.7 / (1.3 * 0.4) / 1000.0).sqrt() * cell.to_f64() / 2.0 * dt.to_f64())) } else { z };
     let (mut rounds, mut deepest) = (0, z);
     loop {
         if !faces.is_empty() {
@@ -1936,7 +1939,8 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
                     let (i, c) = &mut faces[at];
                     let p = &ps[*i];
                     let v = speed(p, gv);
-                    let ln = (c.ln + (c.b - v[0] * c.n[0] - v[1] * c.n[1]) * p.kinv).max(z);
+                    let miss = c.b - v[0] * c.n[0] - v[1] * c.n[1];
+                    let ln = if give_way == z { (c.ln + miss * p.kinv).max(z) } else { (c.ln + (miss - give_way * c.ln) / (Fix128::ONE / p.kinv + give_way)).max(z) };
                     let d = ln - c.ln; c.ln = ln;
                     if d != z { give(p, gv, [d * c.n[0], d * c.n[1]]); }
                     if it >= total { continue; }
@@ -1979,7 +1983,20 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
             (0..2).map(|r| j[r].to_f64() * 0.5 * (v[r].to_f64() + ps[*i].k.iter().map(|q| q.1.to_f64() * old[q.0][r]).sum::<f64>())).sum::<f64>()
         }).sum(),
         gm.iter().zip(&old).map(|(m, v)| 0.5 * m.to_f64() * (v[0] * v[0] + v[1] * v[1])).sum(), ke(gv)]);
-    if deepest < -tol { return Err(Mpm2dError::NotConverged { newton: rounds as u32 }); }
+    // what the sweeps left, read as solve_contacts reads it, and which discs push
+    let (mut rn, mut rt, mut h) = (0.0f64, 0.0f64, 0xcbf2_9ce4_8422_2325u64);
+    for (i, c) in &faces {
+        let (p, v, t) = (&ps[*i], speed(&ps[*i], gv), [-c.n[1], c.n[0]]);
+        let (vn, vt, kp) = ((v[0] * c.n[0] + v[1] * c.n[1]).to_f64(), (v[0] * t[0] + v[1] * t[1]).to_f64(), 1.0 / p.kinv.to_f64());
+        let (ln, lt, cap) = (c.ln.to_f64(), c.lt.to_f64(), (walls.friction * c.ln).to_f64());
+        rn = rn.max(kp * (ln - (ln - (vn - c.b.to_f64()) / kp).max(0.0)).abs());
+        rt = rt.max(kp * (lt - (lt - vt / kp).clamp(-cap, cap)).abs());
+        if c.ln > z { h = (h ^ (c.who as u64 + 1)).wrapping_mul(0x100_0000_01b3); }
+    }
+    probe::touched(h);
+    probe::step([rn, rt, 0.0, 0.0, 0.0, 0.0, faces.len() as f64]);
+    if give_way == z && deepest < -tol { return Err(Mpm2dError::NotConverged { newton: rounds as u32 }); }
+    if probe::extra() > 0.0 { let e = Fix128::from_f64(probe::extra()); for (i, c) in &faces { give(&ps[*i], gv, [e * c.ln * c.n[0], e * c.ln * c.n[1]]); } }
     let mut after = vec![[z; 2]; stencils.len()];
     for (_, c) in faces.iter().rev() { after[c.who] = [c.ln, c.lt]; }
     Ok(after)
