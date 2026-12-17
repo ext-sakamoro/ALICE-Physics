@@ -1156,6 +1156,7 @@ impl Mpm2d {
         }
         let free = if probe::counting() { gv.clone() } else { Vec::new() };
         let (mut part, mut net) = ([0.0f64; 12], [0.0f64; 4]);
+        let mut kinds: Vec<(bool, usize)> = Vec::new();
         let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact),
             Some(walls) if mode == 6 => {
                 let field = self.field.as_ref().ok_or(Mpm2dError::Invalid("walls: field"))?;
@@ -1234,6 +1235,7 @@ impl Mpm2d {
                     }
                 }
                 net[kind] += half * (q[0] + q[1] + q[2]);
+                kinds.push((near, kind));
                 for r in 0..2 { for e in 0..2 {
                     part[at + 3] += half * aff * a2[0][r][e] * a2[0][r][e];
                     part[at + 4] += half * aff * a2[1][r][e] * a2[1][r][e];
@@ -1283,7 +1285,7 @@ impl Mpm2d {
             for q in &next { for r in 0..2 { b[r] += q.mass.to_f64() * q.v[r].to_f64(); } }
             probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
-        if probe::counting() { probe::counted(part); probe::netted(net); }
+        if probe::counting() { probe::counted(part); probe::netted(net); probe::sorted(kinds); }
         self.particles = next;
         self.contact = contact;
         Ok(fastest_sq.sqrt())
@@ -2162,6 +2164,10 @@ pub mod probe {
     pub fn last_net() -> [f64; 4] { I.with(|c| c.borrow().0) }
     /// how many steps ago the particle's contact last began or ended (0: in this step)
     pub fn aged(k: usize, on: bool) -> u32 { I.with(|c| { let v = &mut c.borrow_mut().1; if v.len() <= k { v.resize(k + 1, (false, 1000)); } let q = &mut v[k]; if q.0 == on { q.1 = q.1.saturating_add(1); } else { *q = (on, 0); } q.1 }) }
+    thread_local! { static J: RefCell<Vec<(bool, usize)>> = const { RefCell::new(Vec::new()) }; }
+    pub fn sorted(x: Vec<(bool, usize)>) { J.with(|c| *c.borrow_mut() = x); }
+    /// of each particle in the last step: near the wall, and its class by the contacts around it
+    pub fn last_sorted() -> Vec<(bool, usize)> { J.with(|c| c.borrow().clone()) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }

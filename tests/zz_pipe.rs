@@ -540,6 +540,7 @@ fn pipe() {
     // EVERY (s): the motion and what took the energy, that often from the start of the drive. SWEEPS instead of 30
     let every: f64 = env("EVERY").map_or(0.0, |v| v.parse().expect("EVERY"));
     let (mut lost_by, mut net) = ([0.0f64; 12], [0.0f64; 4]);
+    let (mut kept, mut heads) = ([0.0f64; 8], [0u64; 8]);
     probe::count(every > 0.0 && rule == "disc");
     let (mut took, mut rub) = ([0.0f64; 4], 0.0f64);
     let (mut again, mut worst_sweeps) = (0usize, 0.0f64);
@@ -677,6 +678,11 @@ fn pipe() {
                 if rule == "disc" {
                     took[0] -= probe::last_corner()[5];
                     rub -= probe::last_rub();
+                    for (l, (near, kind)) in q.iter().zip(probe::last_sorted()) {
+                        let i = kind + if near { 0 } else { 4 };
+                        kept[i] += l[0] + l[1];
+                        heads[i] += 1;
+                    }
                     for (a, b) in net.iter_mut().zip(probe::last_net()) {
                         *a += b;
                     }
@@ -703,6 +709,8 @@ fn pipe() {
                     let mass = w.mass().to_f64();
                     println!("TIME {name} cell {} off {off_cells} sweeps {base} own {own_share} born {} plain {}: {:.2} s head {:.0} mean {:.0} tail {:.0} mm speed {speed:.3} m/s; J/kg: drive +{:.3} contact -{:.4} (friction {:.4}) to the grid -{:.4} back -{:.4}; motion {own:.4} elastic {:.4} height {high:.4}", cell * 1e3, env("BORN").is_some(), env("PLAIN").is_some(), since as f64 / (60.0 * per_frame as f64), head * 1e3, mean * 1e3, tail * 1e3, took[3] / mass, took[0] / mass, rub / mass, took[1] / mass, took[2] / mass, w.elastic_energy().to_f64() / mass);
                     println!("PART {name} cell {} off {off_cells} {:.2} s mean {:.0}: J/kg not carried to the particles, near the wall: contact {:.4} force {:.4} both {:.4} (an affine part carries {:.4} {:.4} {:.4}); elsewhere: {:.4} {:.4} {:.4} ({:.4} {:.4} {:.4}); SUM {:.4} near {:.4}; by the contacts within two cells: one begun within 3 steps {:.4} one ended within 3 {:.4} only older {:.4} none {:.4}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), mean * 1e3, lost_by[0] / mass, lost_by[1] / mass, lost_by[2] / mass, lost_by[3] / mass, lost_by[4] / mass, lost_by[5] / mass, lost_by[6] / mass, lost_by[7] / mass, lost_by[8] / mass, lost_by[9] / mass, lost_by[10] / mass, lost_by[11] / mass, (lost_by[..3].iter().sum::<f64>() + lost_by[6..9].iter().sum::<f64>()) / mass, lost_by[..3].iter().sum::<f64>() / mass, net[0] / mass, net[1] / mass, net[2] / mass, net[3] / mass);
+                    let all: u64 = heads.iter().sum();
+                    println!("OWNLOSS {name} cell {} off {off_cells} {:.2} s mean {:.0}: J/kg the transfer took, near the wall by contacts within two cells (begun, ended, only older, none): {}; elsewhere: {}; share of the particle-steps %: {}", cell * 1e3, since as f64 / (60.0 * per_frame as f64), mean * 1e3, kept[..4].iter().map(|q| format!("{:.4}", q / mass)).collect::<Vec<_>>().join(" "), kept[4..].iter().map(|q| format!("{:.4}", q / mass)).collect::<Vec<_>>().join(" "), heads.iter().map(|q| format!("{:.1}", 100.0 * *q as f64 / all.max(1) as f64)).collect::<Vec<_>>().join(" "));
                 }
             }
             if rule == "disc" {
