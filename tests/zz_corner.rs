@@ -37,6 +37,34 @@ fn edge(p: V2) -> (Fix128, V2) {
         (b, [Z, Fix128::ONE])
     }
 }
+/// the same solid with its edge rounded to `r` (m): the top face y = 0 ends at x = 0, the side is x = r
+fn round(p: V2, r: f64) -> (Fix128, V2) {
+    let r = fx(r);
+    let (a, b) = (p[0], p[1] + r);
+    if a > Z && b > Z {
+        let h = (a * a + b * b).sqrt();
+        (h - r, if h == Z { [Fix128::ONE; 2] } else { [a, b] })
+    } else if a - r > p[1] {
+        (a - r, [Fix128::ONE, Z])
+    } else {
+        (p[1], [Z, Fix128::ONE])
+    }
+}
+fn round10(p: V2) -> (Fix128, V2) {
+    round(p, 0.01)
+}
+fn round5(p: V2) -> (Fix128, V2) {
+    round(p, 0.005)
+}
+/// EDGE=10 or 5 (mm), else sharp
+fn chosen_edge() -> fn(V2) -> (Fix128, V2) {
+    match std::env::var("EDGE").ok().as_deref() {
+        None => edge,
+        Some("10") => round10,
+        Some("5") => round5,
+        Some(e) => panic!("EDGE={e}"),
+    }
+}
 /// the room x > 0, y > 0 (an inside corner at the origin)
 fn nook(p: V2) -> (Fix128, V2) {
     let (a, b) = (p[0], p[1]);
@@ -65,7 +93,8 @@ fn body(
     walls: fn(V2) -> (Fix128, V2),
     lift: f64,
 ) -> Body {
-    let dt = cell / (1.0e5 / (0.91 * 1000.0f64)).sqrt() / 3.0;
+    // SPLIT divides the step
+    let dt = cell / (1.0e5 / (0.91 * 1000.0f64)).sqrt() / 3.0 / env("SPLIT", 1.0);
     let (n, o) = ((0.5 / cell).round(), (0.2 / cell).round());
     let origin = [(o + place) * cell, o * cell];
     let mut w = Mpm2d::new(
@@ -309,7 +338,7 @@ fn a_loaded_block_slides_back_over_an_edge() {
             -1.5 * L
         };
         for place in [0.0, 0.25, 0.5, 0.75].map(|p| p + shift) {
-            let mut b = body(cell, place, [from, 0.0], 0.0, edge, 0.0);
+            let mut b = body(cell, place, [from, 0.0], 0.0, chosen_edge(), 0.0);
             rest(&mut b, [0.0, -9.81], 0.25);
             b.drain(1.0, [-v, 0.0]);
             let p0 = b.speed()[0];
@@ -345,7 +374,7 @@ fn a_loaded_block_slides_back_over_an_edge() {
                 100.0 * took / whole,
                 100.0 * lost / whole,
             );
-            println!("CORNER energy dx {cell} at {v} m/s edge at {place} flat {}, % of the first motion: mean motion {:+.4}, rest of the motion {:+.4}, elastic {:+.4}, gravity {:+.4}, sum {sum:+.4} = contact {took:+.4}, particles to grid and back {lost:+.4}, left over {:+.4}; {n} steps", flat > 0, d[0], d[1], d[2], d[3], sum - took - lost);
+            println!("CORNER energy dx {cell} at {v} m/s edge at {place} ({}, the top face ends at x = 0) step/{} flat {}, % of the first motion: mean motion {:+.4}, rest of the motion {:+.4}, elastic {:+.4}, gravity {:+.4}, sum {sum:+.4} = contact {took:+.4}, particles to grid and back {lost:+.4}, left over {:+.4}; {n} steps", std::env::var("EDGE").map_or("sharp".into(), |e| format!("round {e} mm")), env("SPLIT", 1.0), flat > 0, d[0], d[1], d[2], d[3], sum - took - lost);
             all.push(100.0 * hit / v);
         }
         let mean = all.iter().sum::<f64>() / 4.0;
