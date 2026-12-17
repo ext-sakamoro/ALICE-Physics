@@ -1,0 +1,616 @@
+//! scratch: the six pipe scenes (analytic_mpm2d_wall_corner.rs, the same field and drive) under today's rule or the disc rule.
+//! RULE=today|disc, CELL (m), OFF (stand-off in cells), FRAMES (900; fewer only to try the test out) from the environment. One run a process
+#![allow(dead_code)]
+use alice_physics_core::math::Fix128;
+use alice_physics_core::mpm2d::{probe, Mpm2d, Mpm2dConfig, Mpm2dMaterial, Mpm2dModel, V2};
+use alice_physics_core::sdf_collider::ClosureSdfQuery;
+fn fx(v: f64) -> Fix128 {
+    Fix128::from_f64(v)
+}
+const RHO: f64 = 1000.0;
+const G: f64 = 9.81;
+/// The scene: a bent pipe from its numbers. A chamber of radius 0.06 about the inlet line
+/// (its back a half circle about the inlet), narrowing over 0.06 m to a passage of radius 0.03;
+/// the passage runs level to a bend about (0.45, 0.15) (inner point (0.42, 0.18), outer quarter
+/// circle of radius 0.03), rises to y = 0.50 and opens into a room 0.04 < x < 0.60, y < 1.16.
+/// Distances in metres, in `f32` as the walls are read.
+mod narrow {
+    /// the inlet: the start of the pipe's line
+    pub const INLET: [f32; 2] = [0.12, 0.15];
+    /// the bend: the level run ends and the rise starts
+    pub const BEND: [f32; 2] = [0.45, 0.15];
+    /// the height of the outlet
+    pub const OUTLET: f32 = 0.50;
+    /// the passage's radius
+    const R: f32 = 0.03;
+    /// the chamber: its radius, the run it keeps it for, the run it narrows over
+    const CHAMBER: [f32; 3] = [0.06, 0.10, 0.06];
+    /// the room: its side walls and its ceiling
+    const ROOM: [f32; 3] = [0.04, 0.60, 1.16];
+
+    /// The length of the pipe's line, inlet to outlet.
+    pub fn length() -> f32 {
+        (BEND[0] - INLET[0]) + (OUTLET - BEND[1])
+    }
+
+    fn sub(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+        [a[0] - b[0], a[1] - b[1]]
+    }
+    fn dot(a: [f32; 2], b: [f32; 2]) -> f32 {
+        a[0] * b[0] + a[1] * b[1]
+    }
+    fn norm(a: [f32; 2]) -> f32 {
+        dot(a, a).sqrt()
+    }
+
+    /// the wall's pieces, one closed loop: a segment `(a, b)`, or an arc `(centre, radius,
+    /// sector)` whose sector says which points' nearest point lies on it (no trigonometry, so
+    /// every platform reads the same field)
+    enum Piece {
+        Segment([f32; 2], [f32; 2]),
+        Arc([f32; 2], f32, fn([f32; 2]) -> bool),
+    }
+
+    fn pieces() -> [Piece; 15] {
+        let [ix, iy] = INLET;
+        let [bx, by] = BEND;
+        let [wide, keep, taper] = CHAMBER;
+        let (k1, k2) = (ix + keep, ix + keep + taper);
+        let [left, right, top] = ROOM;
+        let s = |a: [f32; 2], b: [f32; 2]| Piece::Segment(a, b);
+        [
+            s([ix, iy + wide], [k1, iy + wide]),
+            s([k1, iy + wide], [k2, iy + R]),
+            s([k2, iy + R], [bx - R, by + R]),
+            s([bx - R, by + R], [bx - R, OUTLET]),
+            s([bx - R, OUTLET], [left, OUTLET]),
+            s([left, OUTLET], [left, top]),
+            s([left, top], [right, top]),
+            s([right, top], [right, OUTLET]),
+            s([right, OUTLET], [bx + R, OUTLET]),
+            s([bx + R, OUTLET], [bx + R, by]),
+            // the bend's outer quarter: below and beyond the bend point
+            Piece::Arc(BEND, R, |x| x[0] >= BEND[0] && x[1] <= BEND[1]),
+            s([bx, by - R], [k2, iy - R]),
+            s([k2, iy - R], [k1, iy - wide]),
+            s([k1, iy - wide], [ix, iy - wide]),
+            // the chamber's back: the half behind the inlet
+            Piece::Arc(INLET, CHAMBER[0], |x| x[0] <= INLET[0]),
+        ]
+    }
+
+    /// the nearest point of a piece to `x` (`None`: an arc whose sector does not hold `x`)
+    fn nearest_on(p: &Piece, x: [f32; 2]) -> Option<[f32; 2]> {
+        match *p {
+            Piece::Segment(a, b) => {
+                let ab = sub(b, a);
+                let t = (dot(sub(x, a), ab) / dot(ab, ab)).clamp(0.0, 1.0);
+                Some([a[0] + t * ab[0], a[1] + t * ab[1]])
+            }
+            Piece::Arc(c, r, sector) => {
+                if !sector(x) {
+                    return None;
+                }
+                let d = sub(x, c);
+                let len = norm(d);
+                Some(if len > 0.0 {
+                    [c[0] + d[0] / len * r, c[1] + d[1] / len * r]
+                } else {
+                    [c[0], c[1] - r]
+                })
+            }
+        }
+    }
+
+    /// the chamber's or passage's radius at `x` along the level run
+    fn level_radius(along: f32) -> f32 {
+        let [wide, keep, taper] = CHAMBER;
+        if along <= keep {
+            wide
+        } else if along >= keep + taper {
+            R
+        } else {
+            wide + (R - wide) * ((along - keep) / taper)
+        }
+    }
+
+    /// whether `x` is in the free space: the room (above the outlet, inside its walls), the rise
+    /// (|x − bend x| < R, up to the outlet), the bend's quarter circle, the level run (|y − inlet
+    /// y| below the run's radius there), or the chamber's back (within its radius of the inlet)
+    fn free(x: [f32; 2]) -> bool {
+        let [ix, iy] = INLET;
+        let [bx, by] = BEND;
+        let [left, right, top] = ROOM;
+        if x[0] <= left || x[0] >= right || x[1] >= top {
+            return false;
+        }
+        if x[1] > OUTLET {
+            return true;
+        }
+        let rise = (x[0] - bx).abs() < R && x[1] >= by;
+        let bend = x[0] >= bx && x[1] < by && norm(sub(x, BEND)) < R;
+        let level = x[0] >= ix && x[0] <= bx && (x[1] - iy).abs() < level_radius(x[0] - ix);
+        let back = x[0] < ix && norm(sub(x, INLET)) < CHAMBER[0];
+        rise || bend || level || back
+    }
+
+    /// The free space at `x`: the distance to the nearest wall (positive in the free space) and
+    /// the unit direction further into it.
+    pub fn free_space(x: [f32; 2]) -> (f32, [f32; 2]) {
+        let (mut d, mut q) = (f32::INFINITY, x);
+        for p in pieces().iter() {
+            let Some(c) = nearest_on(p, x) else { continue };
+            let e = norm(sub(x, c));
+            if e < d {
+                (d, q) = (e, c);
+            }
+        }
+        let sign = if free(x) { 1.0 } else { -1.0 };
+        let n = if d > 0.0 {
+            [sign * (x[0] - q[0]) / d, sign * (x[1] - q[1]) / d]
+        } else {
+            [0.0, 1.0]
+        };
+        (sign * d, n)
+    }
+
+    /// The distance to the felt wall itself (the solid moved back by `off` first, then measured): the field's value plus `off`
+    /// is that everywhere but round the three right-angled corners of the solid, where its level lines stay sharp
+    pub fn felt(x: [f32; 2], off: f32, own: bool) -> (f32, [f32; 2]) {
+        let (d, n) = free_space(x);
+        // corner point, the way out of the solid, the two pieces that meet there
+        let corners = [
+            ([BEND[0] - R - off, BEND[1] + R + off], [1.0, -1.0], [2usize, 3]),
+            ([BEND[0] - R - off, OUTLET - off], [1.0, 1.0], [3, 4]),
+            ([BEND[0] + R + off, OUTLET - off], [-1.0, 1.0], [8, 9]),
+        ];
+        let (mut best, mut to, mut gone, mut any) = (f32::INFINITY, n, [false; 15], false);
+        for (c, s, [a, b]) in corners {
+            let q = sub(x, c);
+            if q[0] * s[0] >= 0.0 && q[1] * s[1] >= 0.0 {
+                let e = norm(q);
+                (any, gone[a], gone[b]) = (true, true, true);
+                if e < best {
+                    (best, to) = (e, if e > 0.0 { [q[0] / e, q[1] / e] } else { [s[0] * f32::sqrt(0.5), s[1] * f32::sqrt(0.5)] });
+                }
+            }
+        }
+        if !own || !any {
+            return (d + off, n);
+        }
+        for (k, p) in pieces().iter().enumerate() {
+            if gone[k] {
+                continue;
+            }
+            let Some(c) = nearest_on(p, x) else { continue };
+            let e = norm(sub(x, c));
+            if !free(x) && e <= -d {
+                // in the drawn solid and nearest to another of its faces
+                return (d + off, n);
+            }
+            if e + off < best && e > 0.0 {
+                (best, to) = (e + off, [(x[0] - c[0]) / e, (x[1] - c[1]) / e]);
+            }
+        }
+        (best, to)
+    }
+
+    /// Where `x` is along the pipe's line (m from the inlet) and the line's way there: the level
+    /// run or the rise, whichever is nearer (the rise goes on above the outlet).
+    pub fn along(x: [f32; 2]) -> (f32, [f32; 2]) {
+        // the nearest point of the level run (the segment inlet → bend, by projection)
+        let run = sub(BEND, INLET);
+        let t = (dot(sub(x, INLET), run) / dot(run, run)).clamp(0.0, 1.0);
+        let level = [INLET[0] + t * run[0], INLET[1] + t * run[1]];
+        let rise = [BEND[0], x[1].max(BEND[1])];
+        let to = |c: [f32; 2]| dot(sub(c, x), sub(c, x));
+        if to(level) <= to(rise) {
+            (level[0] - INLET[0], [1.0, 0.0])
+        } else {
+            (BEND[0] - INLET[0] + rise[1] - BEND[1], [0.0, 1.0])
+        }
+    }
+
+    /// The way the pipe leads at `x`: round the bend in the wedge beyond and below it, else
+    /// along the line.
+    pub fn flow(x: [f32; 2]) -> [f32; 2] {
+        let r = sub(x, BEND);
+        if r[0] > 0.0 && r[1] < 0.0 {
+            let len = norm(r);
+            return [-r[1] / len, r[0] / len];
+        }
+        along(x).1
+    }
+}
+
+/// The scene: a bent pipe from its numbers. A chamber of radius 0.06 about the inlet line
+/// (its back a half circle about the inlet), narrowing over 0.06 m to a passage of radius 0.03;
+/// the passage runs level to a bend about (0.45, 0.15) (inner point (0.42, 0.18), outer quarter
+/// circle of radius 0.03), rises to y = 0.50 and opens into a room 0.04 < x < 0.60, y < 1.16.
+/// Distances in metres, in `f64` as the walls are read.
+mod narrow64 {
+    /// the inlet: the start of the pipe's line
+    pub const INLET: [f64; 2] = [0.12, 0.15];
+    /// the bend: the level run ends and the rise starts
+    pub const BEND: [f64; 2] = [0.45, 0.15];
+    /// the height of the outlet
+    pub const OUTLET: f64 = 0.50;
+    /// the passage's radius
+    const R: f64 = 0.03;
+    /// the chamber: its radius, the run it keeps it for, the run it narrows over
+    const CHAMBER: [f64; 3] = [0.06, 0.10, 0.06];
+    /// the room: its side walls and its ceiling
+    const ROOM: [f64; 3] = [0.04, 0.60, 1.16];
+
+    /// The length of the pipe's line, inlet to outlet.
+    pub fn length() -> f64 {
+        (BEND[0] - INLET[0]) + (OUTLET - BEND[1])
+    }
+
+    fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+        [a[0] - b[0], a[1] - b[1]]
+    }
+    fn dot(a: [f64; 2], b: [f64; 2]) -> f64 {
+        a[0] * b[0] + a[1] * b[1]
+    }
+    fn norm(a: [f64; 2]) -> f64 {
+        dot(a, a).sqrt()
+    }
+
+    /// the wall's pieces, one closed loop: a segment `(a, b)`, or an arc `(centre, radius,
+    /// sector)` whose sector says which points' nearest point lies on it (no trigonometry, so
+    /// every platform reads the same field)
+    enum Piece {
+        Segment([f64; 2], [f64; 2]),
+        Arc([f64; 2], f64, fn([f64; 2]) -> bool),
+    }
+
+    fn pieces() -> [Piece; 15] {
+        let [ix, iy] = INLET;
+        let [bx, by] = BEND;
+        let [wide, keep, taper] = CHAMBER;
+        let (k1, k2) = (ix + keep, ix + keep + taper);
+        let [left, right, top] = ROOM;
+        let s = |a: [f64; 2], b: [f64; 2]| Piece::Segment(a, b);
+        [
+            s([ix, iy + wide], [k1, iy + wide]),
+            s([k1, iy + wide], [k2, iy + R]),
+            s([k2, iy + R], [bx - R, by + R]),
+            s([bx - R, by + R], [bx - R, OUTLET]),
+            s([bx - R, OUTLET], [left, OUTLET]),
+            s([left, OUTLET], [left, top]),
+            s([left, top], [right, top]),
+            s([right, top], [right, OUTLET]),
+            s([right, OUTLET], [bx + R, OUTLET]),
+            s([bx + R, OUTLET], [bx + R, by]),
+            // the bend's outer quarter: below and beyond the bend point
+            Piece::Arc(BEND, R, |x| x[0] >= BEND[0] && x[1] <= BEND[1]),
+            s([bx, by - R], [k2, iy - R]),
+            s([k2, iy - R], [k1, iy - wide]),
+            s([k1, iy - wide], [ix, iy - wide]),
+            // the chamber's back: the half behind the inlet
+            Piece::Arc(INLET, CHAMBER[0], |x| x[0] <= INLET[0]),
+        ]
+    }
+
+    /// the nearest point of a piece to `x` (`None`: an arc whose sector does not hold `x`)
+    fn nearest_on(p: &Piece, x: [f64; 2]) -> Option<[f64; 2]> {
+        match *p {
+            Piece::Segment(a, b) => {
+                let ab = sub(b, a);
+                let t = (dot(sub(x, a), ab) / dot(ab, ab)).clamp(0.0, 1.0);
+                Some([a[0] + t * ab[0], a[1] + t * ab[1]])
+            }
+            Piece::Arc(c, r, sector) => {
+                if !sector(x) {
+                    return None;
+                }
+                let d = sub(x, c);
+                let len = norm(d);
+                Some(if len > 0.0 {
+                    [c[0] + d[0] / len * r, c[1] + d[1] / len * r]
+                } else {
+                    [c[0], c[1] - r]
+                })
+            }
+        }
+    }
+
+    /// the chamber's or passage's radius at `x` along the level run
+    fn level_radius(along: f64) -> f64 {
+        let [wide, keep, taper] = CHAMBER;
+        if along <= keep {
+            wide
+        } else if along >= keep + taper {
+            R
+        } else {
+            wide + (R - wide) * ((along - keep) / taper)
+        }
+    }
+
+    /// whether `x` is in the free space: the room (above the outlet, inside its walls), the rise
+    /// (|x − bend x| < R, up to the outlet), the bend's quarter circle, the level run (|y − inlet
+    /// y| below the run's radius there), or the chamber's back (within its radius of the inlet)
+    fn free(x: [f64; 2]) -> bool {
+        let [ix, iy] = INLET;
+        let [bx, by] = BEND;
+        let [left, right, top] = ROOM;
+        if x[0] <= left || x[0] >= right || x[1] >= top {
+            return false;
+        }
+        if x[1] > OUTLET {
+            return true;
+        }
+        let rise = (x[0] - bx).abs() < R && x[1] >= by;
+        let bend = x[0] >= bx && x[1] < by && norm(sub(x, BEND)) < R;
+        let level = x[0] >= ix && x[0] <= bx && (x[1] - iy).abs() < level_radius(x[0] - ix);
+        let back = x[0] < ix && norm(sub(x, INLET)) < CHAMBER[0];
+        rise || bend || level || back
+    }
+
+    /// The free space at `x`: the distance to the nearest wall (positive in the free space) and
+    /// the unit direction further into it.
+    pub fn free_space(x: [f64; 2]) -> (f64, [f64; 2]) {
+        let (mut d, mut q) = (f64::INFINITY, x);
+        for p in pieces().iter() {
+            let Some(c) = nearest_on(p, x) else { continue };
+            let e = norm(sub(x, c));
+            if e < d {
+                (d, q) = (e, c);
+            }
+        }
+        let sign = if free(x) { 1.0 } else { -1.0 };
+        let n = if d > 0.0 {
+            [sign * (x[0] - q[0]) / d, sign * (x[1] - q[1]) / d]
+        } else {
+            [0.0, 1.0]
+        };
+        (sign * d, n)
+    }
+
+    /// The distance to the felt wall itself (the solid moved back by `off` first, then measured): the field's value plus `off`
+    /// is that everywhere but round the three right-angled corners of the solid, where its level lines stay sharp
+    pub fn felt(x: [f64; 2], off: f64, own: bool) -> (f64, [f64; 2]) {
+        let (d, n) = free_space(x);
+        // corner point, the way out of the solid, the two pieces that meet there
+        let corners = [
+            ([BEND[0] - R - off, BEND[1] + R + off], [1.0, -1.0], [2usize, 3]),
+            ([BEND[0] - R - off, OUTLET - off], [1.0, 1.0], [3, 4]),
+            ([BEND[0] + R + off, OUTLET - off], [-1.0, 1.0], [8, 9]),
+        ];
+        let (mut best, mut to, mut gone, mut any) = (f64::INFINITY, n, [false; 15], false);
+        for (c, s, [a, b]) in corners {
+            let q = sub(x, c);
+            if q[0] * s[0] >= 0.0 && q[1] * s[1] >= 0.0 {
+                let e = norm(q);
+                (any, gone[a], gone[b]) = (true, true, true);
+                if e < best {
+                    (best, to) = (e, if e > 0.0 { [q[0] / e, q[1] / e] } else { [s[0] * f64::sqrt(0.5), s[1] * f64::sqrt(0.5)] });
+                }
+            }
+        }
+        if !own || !any {
+            return (d + off, n);
+        }
+        for (k, p) in pieces().iter().enumerate() {
+            if gone[k] {
+                continue;
+            }
+            let Some(c) = nearest_on(p, x) else { continue };
+            let e = norm(sub(x, c));
+            if !free(x) && e <= -d {
+                // in the drawn solid and nearest to another of its faces
+                return (d + off, n);
+            }
+            if e + off < best && e > 0.0 {
+                (best, to) = (e + off, [(x[0] - c[0]) / e, (x[1] - c[1]) / e]);
+            }
+        }
+        (best, to)
+    }
+
+    /// Where `x` is along the pipe's line (m from the inlet) and the line's way there: the level
+    /// run or the rise, whichever is nearer (the rise goes on above the outlet).
+    pub fn along(x: [f64; 2]) -> (f64, [f64; 2]) {
+        // the nearest point of the level run (the segment inlet → bend, by projection)
+        let run = sub(BEND, INLET);
+        let t = (dot(sub(x, INLET), run) / dot(run, run)).clamp(0.0, 1.0);
+        let level = [INLET[0] + t * run[0], INLET[1] + t * run[1]];
+        let rise = [BEND[0], x[1].max(BEND[1])];
+        let to = |c: [f64; 2]| dot(sub(c, x), sub(c, x));
+        if to(level) <= to(rise) {
+            (level[0] - INLET[0], [1.0, 0.0])
+        } else {
+            (BEND[0] - INLET[0] + rise[1] - BEND[1], [0.0, 1.0])
+        }
+    }
+
+    /// The way the pipe leads at `x`: round the bend in the wedge beyond and below it, else
+    /// along the line.
+    pub fn flow(x: [f64; 2]) -> [f64; 2] {
+        let r = sub(x, BEND);
+        if r[0] > 0.0 && r[1] < 0.0 {
+            let len = norm(r);
+            return [-r[1] / len, r[0] / len];
+        }
+        along(x).1
+    }
+}
+
+
+const E: f64 = 2.0e4;
+const NU: f64 = 0.4;
+fn env(key: &str) -> Option<String> {
+    std::env::var(key).ok()
+}
+/// the two fields agree away from the corners' quadrants, the felt one is never the smaller, and its slope is 1 (the last: what makes it a distance)
+#[test]
+fn the_felt_field_is_a_distance() {
+    let (mut seen, mut differ) = (0, 0);
+    for off in [0.005, 0.01, 0.02] {
+        for i in 0..240 {
+            for j in 0..440 {
+                let x = [0.3601 + f64::from(i) * 0.0007, 0.1301 + f64::from(j) * 0.0011];
+                let (a, _) = narrow64::felt(x, off, false);
+                let (b, n) = narrow64::felt(x, off, true);
+                if b <= 0.0 {
+                    continue;
+                }
+                seen += 1;
+                differ += usize::from((a - b).abs() > 1e-9);
+                assert!(b >= a - 1e-9, "{x:?} {off}: {b} < {a}");
+                // one step of length b against the normal lands on the wall
+                let y = [x[0] - n[0] * b, x[1] - n[1] * b];
+                assert!(narrow64::felt(y, off, true).0.abs() < 1e-9, "{x:?} {off}: the wall is not {b} away along {n:?}");
+            }
+        }
+    }
+    assert!(seen > 50_000 && differ > 1_000, "compared {seen}, of which {differ} differ");
+}
+#[test]
+fn pipe() {
+    let cell: f64 = env("CELL").expect("CELL").parse().expect("CELL");
+    let off_cells: f64 = env("OFF").expect("OFF").parse().expect("OFF");
+    let frames: usize = env("FRAMES").map_or(900, |f| f.parse().expect("FRAMES"));
+    let rule = env("RULE").expect("RULE");
+    let own = env("FIELD").as_deref() == Some("own");
+    let name = format!("{rule}{}", if own { "+own distance" } else { "" });
+    let radius = match rule.as_str() {
+        "today" => 0.0,
+        "disc" => {
+            probe::set([6.0, 30.0, 1.0, 1.0, 0.0, 0.0]);
+            probe::set_warm(true);
+            probe::set_corner(0.25, false, false, 4);
+            0.25
+        }
+        r => panic!("RULE={r}"),
+    };
+    let wave = (E / ((1.0 - NU * NU) * RHO)).sqrt();
+    let per_frame = (wave * 3.0 / (cell * 60.0)).ceil() as usize;
+    let mut w = Mpm2d::new(
+        Mpm2dConfig {
+            origin: [Fix128::ZERO; 2],
+            cell: fx(cell),
+            nodes: [(0.64 / cell).round() as usize, (1.2 / cell).round() as usize],
+            gravity: [Fix128::ZERO, fx(-G)],
+            dt: fx(1.0 / (60.0 * per_frame as f64)),
+            ground: None,
+        },
+        Mpm2dMaterial::new(fx(E), fx(NU), fx(RHO), Mpm2dModel::NeoHookean),
+    )
+    .expect("world");
+    let off = (off_cells * cell) as f32;
+    let walls = ClosureSdfQuery::new(
+        move |x: f32, y: f32, _z: f32| narrow::felt([x, y], off, own).0,
+        move |x: f32, y: f32, _z: f32| {
+            let n = narrow::felt([x, y], off, own).1;
+            (n[0], n[1], 0.0)
+        },
+    );
+    w.set_walls_from_sdf(&walls, fx(0.03)).expect("walls");
+    if rule == "disc" {
+        w.zz_field(move |x: V2| {
+            let (d, n) = narrow::felt([x[0].to_f32(), x[1].to_f32()], off, own);
+            (Fix128::from_f32(d), [Fix128::from_f32(n[0]), Fix128::from_f32(n[1])])
+        });
+    }
+    let (half, centre) = ([0.06, 0.05], [0.12 - 0.04 + 0.06, 0.15]);
+    w.seed(
+        |x: V2| fx(((x[0].to_f64() - centre[0]).abs() - half[0]).max((x[1].to_f64() - centre[1]).abs() - half[1])),
+        2,
+    );
+    let count = w.particles().len();
+    assert!(count > 0, "no particle");
+    // the test's own reading, in f64: cells past the felt wall, of a centre
+    let past = |x: [f64; 2]| -narrow64::felt(x, off_cells * cell, own).0 / cell;
+    // the felt wall's corners: the solid's corner points moved back by the stand-off
+    let b = off_cells * cell;
+    let corners = [[0.42 - b, 0.18 + b], [0.42 - b, 0.50 - b]];
+    let length = narrow::length();
+    let (mut deep, mut deep32, mut when, mut place) = (f64::NEG_INFINITY, f64::NEG_INFINITY, 0usize, [0.0; 2]);
+    let (mut near, mut under, mut at_corner) = ([f64::INFINITY; 2], [0usize; 2], [f64::NEG_INFINITY; 2]);
+    let (mut rn, mut rt, mut rounds, mut full, mut faces) = (0.0f64, 0.0f64, 0.0f64, 0usize, 0.0f64);
+    let (mut steps, mut refused, mut spent, mut way) = (0usize, String::new(), 0.0f64, Vec::new());
+    // where the head, the mean and the tail are along the pipe after each frame (m)
+    let mut went: Vec<[f64; 3]> = Vec::new();
+    'run: for f in 0..frames {
+        let hold = (300..600).contains(&f);
+        for _ in 0..per_frame {
+            let loads: Vec<(usize, V2)> = if hold {
+                w.particles()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, p)| {
+                        let x = [p.x[0].to_f32(), p.x[1].to_f32()];
+                        (narrow::along(x).0 < length).then(|| {
+                            let (to, force) = (narrow::flow(x), p.mass * fx(20.0));
+                            (i, [force * fx(f64::from(to[0])), force * fx(f64::from(to[1]))])
+                        })
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let clock = std::time::Instant::now();
+            let done = if hold { w.step_with_loads(&loads) } else { w.step() };
+            spent += clock.elapsed().as_secs_f64();
+            if let Err(e) = done {
+                refused = format!("{e:?} at frame {f}, step {steps}, deepest then {:.2e} cell", probe::last_corner()[1]);
+                break 'run;
+            }
+            steps += 1;
+            if rule == "disc" {
+                let (s, c) = (probe::last(), probe::last_corner());
+                (rn, rt, rounds, faces) = (rn.max(s[0]), rt.max(s[1]), rounds.max(c[0]), faces.max(c[2]));
+                full += usize::from(c[0] >= 4.0);
+            }
+            let mut close = [f64::INFINITY; 2];
+            for p in w.particles() {
+                let x = [p.x[0].to_f64(), p.x[1].to_f64()];
+                let d = past(x) + radius;
+                deep32 = deep32.max(-f64::from(narrow::free_space([p.x[0].to_f32(), p.x[1].to_f32()]).0 + off) / cell);
+                for k in 0..2 {
+                    let r = (x[0] - corners[k][0]).hypot(x[1] - corners[k][1]) / cell;
+                    close[k] = close[k].min(r);
+                    if r < 2.0 {
+                        at_corner[k] = at_corner[k].max(d);
+                    }
+                }
+                if d > deep {
+                    (deep, when, place) = (d, f, x);
+                }
+            }
+            for k in 0..2 {
+                near[k] = near[k].min(close[k]);
+                under[k] += usize::from(close[k] < 1.0);
+            }
+        }
+        let s: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).collect();
+        went.push([s.iter().copied().fold(f64::MIN, f64::max), s.iter().sum::<f64>() / count as f64, s.iter().copied().fold(f64::MAX, f64::min)]);
+        if (f + 1) % 100 == 0 {
+            way.push(format!("{:.0}", went[f][1] * 1e3));
+        }
+    }
+    // a corner is passed from the frame the head reaches its place along the pipe to the frame the tail leaves it
+    let pass = |at: f64| {
+        let (a, b) = (went.iter().position(|s| s[0] >= at), went.iter().position(|s| s[2] >= at));
+        match (a, b) {
+            (Some(a), Some(b)) if b > a => format!("head frame {a}, tail frame {b}, mean speed between {:.4} m/s", (went[b][1] - went[a][1]) * 60.0 / (b - a) as f64),
+            (Some(a), _) => format!("head frame {a}, tail not past"),
+            _ => "not reached".to_string(),
+        }
+    };
+    let held = went.get(599).or(went.last()).copied().unwrap_or([0.0; 3]);
+    println!(
+        "PIPE {name} cell {} off {off_cells}: way at the end of the drive: head {:.1} mean {:.1} tail {:.1} mm; bend (330 mm): {}; lip (680 mm): {}",
+        cell * 1e3, held[0] * 1e3, held[1] * 1e3, held[2] * 1e3, pass(0.33), pass(0.68)
+    );
+    println!(
+        "PIPE {name} cell {} off {off_cells}: {count} particles, {steps} steps of {}, refused {}; deepest {deep:.3e} cell (frame {when}, {:.4} {:.4}); within 2 cells of the bend {:.3e}, of the lip {:.3e}; nearest centre to the bend {:.3} ({} steps under 1 cell), to the lip {:.3} ({} steps)",
+        cell * 1e3, frames * per_frame, if refused.is_empty() { "0" } else { &refused }, place[0], place[1], at_corner[0], at_corner[1], near[0], under[0], near[1], under[1]
+    );
+    println!(
+        "PIPE {name} cell {} off {off_cells}: r_n {rn:.2e} r_t {rt:.2e} m/s, rounds at most {rounds}, {full} steps with 4 or more, faces at most {faces}; {:.3} ms a step; mean way along the pipe every 100 frames, mm: {}; centre by the test's old f32 reading {deep32:?} bits {:#x}",
+        cell * 1e3, spent / steps.max(1) as f64 * 1e3, way.join(" "), deep32.to_bits()
+    );
+}
