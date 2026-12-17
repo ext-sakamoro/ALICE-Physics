@@ -723,9 +723,11 @@ fn pipe() {
     // QUIET=1: without the measures, and the time of every frame's steps
     probe::set_quiet(env("QUIET").is_some());
     let mut frame_ms: Vec<f64> = Vec::new();
+    let tap: Option<usize> = env("TAP").map(|v| (v.parse::<f64>().expect("TAP") * 60.0).round() as usize);
     'run: for f in 0..frames {
         let spent_before = spent;
-        let hold = (300..600).contains(&f);
+        // TAP (s): the drive on for that long, off for a second, then on to the end
+        let hold = (300..600).contains(&f) && tap.is_none_or(|q| f < 300 + q || f >= 360 + q);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
         probe::set_plain(f >= 300 && env("PLAIN").is_some());
         if f == 300 {
