@@ -562,6 +562,34 @@ fn pipe() {
             let mut done = if hold { w.step_with_loads(&loads) } else { w.step() };
             spent += clock.elapsed().as_secs_f64();
             if done.is_err() && env("TRACE").is_some() {
+                // is the closeness of two neighbours the material's own? the distance to the next particle in the row and in the column over the
+                // distance at the start, against the stretch of the same line by F (the mean of the two particles')
+                {
+                    let ps = w.particles();
+                    let rows = (0.10 / cell).round() as usize * 2;
+                    let h = cell / 2.0;
+                    let mut seen: Vec<(f64, f64, f64, usize, usize, f64)> = Vec::new();
+                    for k in 0..ps.len() {
+                        for (step, dir) in [(1usize, 1usize), (rows, 0)] {
+                            let j = k + step;
+                            if j >= ps.len() || (step == 1 && j % rows == 0) {
+                                continue;
+                            }
+                            let d = [0, 1].map(|r| ps[j].x[r].to_f64() - ps[k].x[r].to_f64());
+                            let f = [0, 1].map(|r| 0.5 * (ps[k].f[r][dir].to_f64() + ps[j].f[r][dir].to_f64()));
+                            let wall = past([ps[k].x[0].to_f64(), ps[k].x[1].to_f64()]);
+                            seen.push((d[0].hypot(d[1]) / h, f[0].hypot(f[1]), wall, k, j, (d[0] / h - f[0]).hypot(d[1] / h - f[1])));
+                        }
+                    }
+                    let near: Vec<_> = seen.iter().filter(|q| q.2 > -0.3).collect();
+                    let stat = |v: &[f64]| { let mut v = v.to_vec(); v.sort_by(f64::total_cmp); format!("least {:.3} median {:.3} most {:.3}", v[0], v[v.len() / 2], v[v.len() - 1]) };
+                    println!("PAIRS all {}: distance {}; F says {}; difference {}", seen.len(), stat(&seen.iter().map(|q| q.0).collect::<Vec<_>>()), stat(&seen.iter().map(|q| q.1).collect::<Vec<_>>()), stat(&seen.iter().map(|q| q.5).collect::<Vec<_>>()));
+                    println!("PAIRS on the wall {}: distance {}; F says {}; difference {}", near.len(), stat(&near.iter().map(|q| q.0).collect::<Vec<_>>()), stat(&near.iter().map(|q| q.1).collect::<Vec<_>>()), stat(&near.iter().map(|q| q.5).collect::<Vec<_>>()));
+                    for (a, b) in [(1847usize, 1850usize), (956, 957), (1799, 1877)] {
+                        let d = [0, 1].map(|r| ps[b].x[r].to_f64() - ps[a].x[r].to_f64());
+                        println!("PAIR {a} {b}: {:.4} mm apart now, columns {} {} rows {} {}; F {:?} and {:?}", d[0].hypot(d[1]) * 1e3, a / rows, b / rows, a % rows, b % rows, ps[a].f.map(|r| r.map(|q| (q.to_f64() * 1e3).round() / 1e3)), ps[b].f.map(|r| r.map(|q| (q.to_f64() * 1e3).round() / 1e3)));
+                    }
+                }
                 // every sweep of the refused step, with and without friction and the start from the last impulses, on copies of the state
                 for (label, warm, mu) in [("as it is", true, 0.03), ("no warm start", false, 0.03), ("no friction", true, 0.0)] {
                     let mut copy = w.clone();
