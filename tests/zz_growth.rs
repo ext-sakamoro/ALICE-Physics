@@ -187,9 +187,38 @@ fn growth() {
                 })
                 .into();
         }
-        Some(other) => panic!("PART={other}: x11 or nothing"),
+        // the solver started from the last step's impulses, with fewer sweeps; read as the 100-sweep runs are
+        Some("warm") => {
+            probe::set_warm(true);
+            let mut list = vec![];
+            for cell in [0.01, 0.005, 0.0025] {
+                for sweeps in [10.0, 30.0, 100.0] {
+                    for start in [0.0, 0.3, 0.6, 0.9] {
+                        list.push(Run {
+                            name: "warm 52Hz",
+                            cell,
+                            case: 0,
+                            mu: 0.5,
+                            part: 1.0,
+                            sweeps,
+                            visc: 0.0,
+                            give: 0.0,
+                            extra: 0.0,
+                            start,
+                            weight: 1e-3,
+                        });
+                    }
+                }
+            }
+            runs = list;
+        }
+        Some(other) => panic!("PART={other}: x11, warm or nothing"),
     }
-    println!("HARNESS list {} runs", runs.len());
+    // WARM=1: the same list with each step started from the last step's impulses
+    if std::env::var("WARM").is_ok_and(|v| v == "1") {
+        probe::set_warm(true);
+    }
+    println!("HARNESS list {} runs, warm {}", runs.len(), probe::warm());
     // what the verdict reads comes first, what is only printed comes last (the sort keeps the order within each)
     runs.sort_by_key(|r| match r.name {
         "52Hz" if r.sweeps >= 100.0 => 0,

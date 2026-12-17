@@ -25,7 +25,14 @@ fn set_rule(r: Rule) {
     } else {
         (1.0, 0.0)
     };
-    probe::set([5.0, 100.0, 1.0, back, 0.0, give]);
+    // SWEEPS (100 when unset) and WARM=1: the solver's own settings, for the whole run
+    let set = |key: &str, d: f64| {
+        std::env::var(key).map_or(d, |v| {
+            v.parse().unwrap_or_else(|e| panic!("{key}={v}: {e}"))
+        })
+    };
+    probe::set([5.0, set("SWEEPS", 100.0), 1.0, back, 0.0, give]);
+    probe::set_warm(set("WARM", 0.0) != 0.0);
     probe::set_extra(if r == Rule::PushesMore { 0.1 } else { 0.0 });
 }
 #[derive(Clone, Copy)]
@@ -289,7 +296,12 @@ fn slide(
 #[test]
 fn nohop() {
     let part = std::env::var("PART").expect("PART=mutants or PART=m5");
-    println!("NOHOP code {} part {part}", code());
+    println!(
+        "NOHOP code {} part {part} sweeps {} warm {}",
+        code(),
+        std::env::var("SWEEPS").unwrap_or("100".into()),
+        std::env::var("WARM").unwrap_or("0".into())
+    );
     let mut told: Told = vec![];
     let expected = match part.as_str() {
         "mutants" => {

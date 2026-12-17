@@ -362,6 +362,8 @@ pub struct Mpm2d {
     walls: Option<Walls>,
     /// `(e^k, e^(k/2), e^(−k/2))` of the yield, `k = τ_Y / μ`
     yield_bounds: Option<(Fix128, Fix128, Fix128)>,
+    /// prototype: each particle's contact impulses of the last step, normal and tangential
+    contact: Vec<V2>,
 }
 
 /// The walls on the grid: Coulomb's coefficient and, per node (`i * ny + j`), the field's
@@ -652,6 +654,7 @@ impl Mpm2d {
             material,
             particles: Vec::new(),
             walls: None,
+            contact: Vec::new(),
             yield_bounds,
         })
     }
@@ -706,6 +709,8 @@ impl Mpm2d {
             normals,
             distances,
         });
+        // impulses of other walls say nothing about these
+        self.contact = Vec::new();
         Ok(())
     }
 
@@ -770,6 +775,7 @@ impl Mpm2d {
     /// Removes the walls ([`Self::set_walls`]).
     pub fn clear_walls(&mut self) {
         self.walls = None;
+        self.contact = Vec::new();
     }
 
     /// Coulomb's coefficient of the walls, or `None` without walls
@@ -796,6 +802,12 @@ impl Mpm2d {
         &self.particles
     }
 
+    #[doc(hidden)]
+    #[allow(missing_docs)]
+    pub fn zz_move(&mut self, k: usize, x: V2, v: V2) { self.particles[k].x = x; self.particles[k].v = v; }
+    #[doc(hidden)]
+    #[allow(missing_docs)]
+    pub fn zz_contact(&self) -> &[V2] { &self.contact }
     #[doc(hidden)]
     #[allow(missing_docs)]
     pub fn zz_set(&mut self, k: usize, f: M2, c: M2) { self.particles[k].f = f; self.particles[k].c = c; }
@@ -1108,7 +1120,7 @@ impl Mpm2d {
                 gv[idx] = v;
             }
         }
-        if mode == 5 { if let Some(walls) = &self.walls { solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell); } }
+        let contact = match &self.walls { Some(walls) if mode == 5 => solve_contacts(&stencils, walls, &gm, &mut gv, ny, dt, cfg.cell, &self.contact), _ => Vec::new() };
         // grid to particle: velocity, affine velocity, position, deformation gradient
         let mut next = Vec::with_capacity(self.particles.len());
         for (k, ((p, st), &(branch, branch_ref))) in self
@@ -1177,6 +1189,7 @@ impl Mpm2d {
             probe::mom((a[0] - b[0]).abs().max((a[1] - b[1]).abs()));
         }
         self.particles = next;
+        self.contact = contact;
         Ok(fastest_sq.sqrt())
     }
 
@@ -1771,7 +1784,7 @@ fn particle_wall(st: &Stencil, walls: &Walls, ny: usize) -> (Fix128, V2) {
     if len == Fix128::ZERO { (d, n) } else { (d, [n[0] / len, n[1] / len]) }
 }
 /// prototype: particle non-penetration with Coulomb friction, impulses on the grid
-fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128) {
+fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [V2], ny: usize, dt: Fix128, cell: Fix128, before: &[V2]) -> Vec<V2> {
     struct C { k: [(usize, Fix128, Fix128); 9], n: V2, b: Fix128, kinv: Fix128, ln: Fix128, lt: Fix128, who: u64 }
     let give = if probe::give() > 0.0 { Fix128::from_f64(1.0 / (probe::give() * 1000.0 * (1.0e5f64 * 0.7 / (1.3 * 0.4) / 1000.0).sqrt() * cell.to_f64() / 2.0 * dt.to_f64())) } else { Fix128::ZERO };
     let shell = cell * Fix128::from_ratio(3, 2);
@@ -1789,12 +1802,16 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
             kk = kk + w * wm;
         } }
         let b = if d > Fix128::ZERO || probe::push() { -(d / dt) } else { Fix128::ZERO };
-        cs.push(C { k, n, b, kinv: Fix128::ONE / kk, ln: Fix128::ZERO, lt: Fix128::ZERO, who: who as u64 });
+        // where the last step left this particle's impulses; the tangent is the one turned left of n
+        let [ln, lt] = if probe::warm() { before.get(who).copied().unwrap_or([Fix128::ZERO; 2]) } else { [Fix128::ZERO; 2] };
+        let lt = lt.max(-(walls.friction * ln)).min(walls.friction * ln);
+        cs.push(C { k, n, b, kinv: Fix128::ONE / kk, ln, lt, who: who as u64 });
     }
     let vel = |c: &C, gv: &[V2]| { let mut v = [Fix128::ZERO; 2]; for &(i, w, _) in &c.k { v = [v[0] + w * gv[i][0], v[1] + w * gv[i][1]]; } v };
     let ke = |gv: &[V2]| gm.iter().zip(gv).map(|(m, v)| 0.5 * m.to_f64() * (v[0].to_f64().powi(2) + v[1].to_f64().powi(2))).sum::<f64>();
     let e0 = ke(gv);
     let p0 = (0..2).map(|r| gm.iter().zip(&*gv).map(|(m, v)| m.to_f64() * v[r].to_f64()).sum::<f64>()).collect::<Vec<_>>();
+    for c in &cs { if c.ln != Fix128::ZERO || c.lt != Fix128::ZERO { for &(i, _, wm) in &c.k { gv[i] = [gv[i][0] + wm * (c.ln * c.n[0] - c.lt * c.n[1]), gv[i][1] + wm * (c.ln * c.n[1] + c.lt * c.n[0])]; } } }
     let count = cs.len();
     let total = probe::iters();
     for it in 0..total + 5 {
@@ -1841,6 +1858,9 @@ fn solve_contacts(stencils: &[Stencil], walls: &Walls, gm: &[Fix128], gv: &mut [
     for r in 0..2 { let p1 = gm.iter().zip(&*gv).map(|(m, v)| m.to_f64() * v[r].to_f64()).sum::<f64>(); load = load.max((p1 - p0[r] - sum[r]).abs()); }
     let gain = ke(gv) - e0;
     probe::step([rn, rt, sl, gain, gain - slack, load, count as f64]);
+    let mut after = vec![[Fix128::ZERO; 2]; stencils.len()];
+    for c in &cs { after[c.who as usize] = [c.ln, c.lt]; }
+    after
 }
 #[doc(hidden)]
 #[allow(missing_docs)]
@@ -1853,6 +1873,10 @@ pub mod probe {
     thread_local! { static T: RefCell<u64> = const { RefCell::new(0) }; }
     thread_local! { static X: RefCell<f64> = const { RefCell::new(0.0) }; }
     pub fn set(k: [f64; 6]) { K.with(|c| *c.borrow_mut() = k); }
+    thread_local! { static W: RefCell<bool> = const { RefCell::new(false) }; }
+    /// start each step's contact from the last step's impulses
+    pub fn set_warm(x: bool) { W.with(|c| *c.borrow_mut() = x); }
+    pub fn warm() -> bool { W.with(|c| *c.borrow()) }
     /// a share of every solved normal impulse, given once more after the solve (0 = none)
     pub fn set_extra(x: f64) { X.with(|c| *c.borrow_mut() = x); }
     pub fn extra() -> f64 { X.with(|c| *c.borrow()) }
