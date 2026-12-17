@@ -723,6 +723,7 @@ fn pipe() {
     // QUIET=1: without the measures, and the time of every frame's steps
     probe::set_quiet(env("QUIET").is_some());
     let mut frame_ms: Vec<f64> = Vec::new();
+    let ramp = env("RAMP").is_some();
     let tap: Option<usize> = env("TAP").map(|v| (v.parse::<f64>().expect("TAP") * 60.0).round() as usize);
     'run: for f in 0..frames {
         let spent_before = spent;
@@ -733,6 +734,17 @@ fn pipe() {
         if f == 300 {
             probe::forget();
         }
+        // RAMP=2: the drive raised evenly over 2 s, kept for 1 s, lifted for half a second, then on in full
+        let (hold, share) = if ramp {
+            let since = f as i64 - 300;
+            if since == 180 || since == 210 {
+                let a: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0) * 1e3).collect();
+                println!("REST {name} cell {} off {off_cells}: {}: mean way {:.1} mm, head {:.1}, mean speed {:.4} m/s", cell * 1e3, if since == 180 { "after 1 s of the full drive, reached slowly" } else { "when the full drive comes on" }, a.iter().sum::<f64>() / a.len() as f64, a.iter().copied().fold(f64::MIN, f64::max), w.momentum().iter().map(|q| q.to_f64().powi(2)).sum::<f64>().sqrt() / w.mass().to_f64());
+            }
+            ((0..180).contains(&since) || since >= 210, if since < 120 { (since as f64 + 1.0).max(0.0) / 120.0 } else { 1.0 })
+        } else {
+            (hold, 1.0)
+        };
         for _ in 0..per_frame {
             let loads: Vec<(usize, V2)> = if hold {
                 w.particles()
@@ -741,7 +753,7 @@ fn pipe() {
                     .filter_map(|(i, p)| {
                         let x = [p.x[0].to_f32(), p.x[1].to_f32()];
                         (narrow::along(x).0 < length).then(|| {
-                            let (to, force) = (narrow::flow(x), p.mass * fx(20.0));
+                            let (to, force) = (narrow::flow(x), p.mass * fx(20.0 * share));
                             (i, [force * fx(f64::from(to[0])), force * fx(f64::from(to[1]))])
                         })
                     })
