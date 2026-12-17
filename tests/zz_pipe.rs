@@ -745,6 +745,9 @@ fn pipe() {
     let tap: Option<usize> = env("TAP").map(|v| (v.parse::<f64>().expect("TAP") * 60.0).round() as usize);
     'run: for f in 0..frames {
         let (spent_before, worked_before) = (spent, worked);
+        if env("PROFILE").is_some() && (f == 60 || f == 300) {
+            probe::set_clock(Some(thread_seconds));
+        }
         // TAP (s): the drive on for that long, off for a second, then on to the end
         let hold = (300..600).contains(&f) && tap.is_none_or(|q| f < 300 + q || f >= 360 + q);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
@@ -977,6 +980,10 @@ fn pipe() {
         let s: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).collect();
         frame_ms.push((spent - spent_before) * 1e3);
         frame_cpu.push((worked - worked_before) * 1e3);
+        if env("PROFILE").is_some() && (f == 299 || f == 359) {
+            let ((l, n), k) = (probe::laps(), if f == 299 { 240.0 } else { 60.0 });
+            println!("PROFILE {name} cell {} off {off_cells} {}: ms a frame: particles to grid {:.2}, grid {:.2}, contact points and the wall there {:.2}, sweeps {:.2}, arrivals {:.2}, rest of the contact {:.2}, grid to particles {:.2}; a frame: {:.1} rounds, {:.0} sweeps, {:.0} face solves, {:.0} wall reads on arrival", cell * 1e3, if f == 299 { "at rest" } else { "first second of the drive" }, l[0] / k * 1e3, l[1] / k * 1e3, l[2] / k * 1e3, l[3] / k * 1e3, l[4] / k * 1e3, l[6] / k * 1e3, l[7] / k * 1e3, n[0] as f64 / k, n[1] as f64 / k, n[2] as f64 / k, n[3] as f64 / k);
+        }
         went.push([s.iter().copied().fold(f64::MIN, f64::max), s.iter().sum::<f64>() / count as f64, s.iter().copied().fold(f64::MAX, f64::min)]);
         if (f + 1) % 100 == 0 {
             way.push(format!("{:.0}", went[f][1] * 1e3));

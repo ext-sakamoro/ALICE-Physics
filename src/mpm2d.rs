@@ -1037,6 +1037,7 @@ impl Mpm2d {
         // the weights of the body's unstrained shape, taken where each particle was born (a scratch setting)
         let born = probe::born();
         // every particle's stencil first: a step either runs whole or not at all
+        probe::lap(9);
         let mut stencils = Vec::with_capacity(self.particles.len());
         for (k, p) in self.particles.iter().enumerate() {
             let st =
@@ -1126,6 +1127,7 @@ impl Mpm2d {
                 }
             }
         }
+        probe::lap(0);
         // grid: momentum to velocity, gravity, the ground, the walls
         for i in 0..nx {
             for j in 0..ny {
@@ -1154,6 +1156,7 @@ impl Mpm2d {
                 gv[idx] = v;
             }
         }
+        probe::lap(1);
         let free = if probe::counting() { gv.clone() } else { Vec::new() };
         let (mut part, mut net) = ([0.0f64; 12], [0.0f64; 4]);
         let mut kinds: Vec<(bool, usize)> = Vec::new();
@@ -1163,6 +1166,7 @@ impl Mpm2d {
                 solve_corners(&self.particles, &cfg, &stencils, walls, field, &gm, &mut gv, ny, dt, cfg.cell, &self.contact)?
             }
             _ => Vec::new() };
+        probe::lap(6);
         let around: Vec<([f64; 2], bool, u32, bool)> = if probe::counting() {
             self.particles.iter().enumerate().filter_map(|(k, p)| {
                 let on = contact.get(k).is_some_and(|c| c[0] > Fix128::ZERO);
@@ -1277,6 +1281,7 @@ impl Mpm2d {
                 ..*p
             });
         }
+        probe::lap(7);
         // the CFL bound on the particles, before any is written
         let (fastest_sq, too_fast) = fastest_particle(&next, self.cfl_reach());
         if let Some(k) = too_fast {
@@ -2075,8 +2080,11 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
     // the mutants of solve_contacts: a face that gives way like a damper, impulses a share too large
     let give_way = if probe::give() > 0.0 { Fix128::from_f64(1.0 / (probe::give() * 1000.0 * (1.0e5f64 * 0.7 / (1.3 * 0.4) / 1000.0).sqrt() * cell.to_f64() / 2.0 * dt.to_f64())) } else { z };
     let (mut rounds, mut deepest) = (0, z);
+    probe::lap(2);
     loop {
         if !faces.is_empty() {
+            probe::tally(1, (total + 5) as u64);
+            probe::tally(2, ((total + 5) * faces.len()) as u64);
             for it in 0..total + 5 {
                 for q in 0..faces.len() {
                     let at = if it % 2 == 1 { faces.len() - 1 - q } else { q };
@@ -2111,6 +2119,9 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
                 }
             }
         }
+        probe::lap(3);
+        probe::tally(0, 1);
+        probe::tally(3, ps.len() as u64);
         // where does each disc end, and is that inside?
         let had = faces.len();
         deepest = z;
@@ -2174,6 +2185,7 @@ fn solve_corners(particles: &[MpmParticle2], cfg: &Mpm2dConfig, stencils: &[Sten
                 ps.push(p);
             }
         }
+        probe::lap(4);
         rounds += 1;
         if faces.len() == had || rounds > most { break; }
         for (i, c) in &faces[had..] { if c.ln != z || c.lt != z { give(&ps[*i], gv, [c.ln * c.n[0] - c.lt * c.n[1], c.ln * c.n[1] + c.lt * c.n[0]]); } }
@@ -2297,6 +2309,14 @@ pub mod probe {
     /// contact on the particles' own pieces: half their side at rest (m), and the wall's sharp corners
     pub fn set_side(x: Option<(super::Fix128, Vec<super::V2>)>) { SIDE.with(|c| *c.borrow_mut() = x); }
     pub fn side() -> Option<(super::Fix128, Vec<super::V2>)> { SIDE.with(|c| c.borrow().clone()) }
+    thread_local! { static CLOCK: RefCell<(Option<fn() -> f64>, f64, [f64; 10], [u64; 4])> = const { RefCell::new((None, 0.0, [0.0; 10], [0; 4])) }; }
+    /// time the parts of a step with this clock (s). 0 particles to grid, 1 grid, 2 contact: its points and the wall there, 3 its sweeps, 4 where
+    /// each point arrives, 6 the rest of the contact, 7 grid to particles, 9 outside
+    pub fn set_clock(x: Option<fn() -> f64>) { CLOCK.with(|c| *c.borrow_mut() = (x, x.map_or(0.0, |f| f()), [0.0; 10], [0; 4])); }
+    pub fn lap(i: usize) { CLOCK.with(|c| { let mut c = c.borrow_mut(); if let Some(f) = c.0 { let t = f(); let d = t - c.1; c.2[i] += d; c.1 = t; } }); }
+    /// 0 rounds, 1 sweeps, 2 faces swept, 3 wall reads on arrival
+    pub fn tally(i: usize, n: u64) { CLOCK.with(|c| c.borrow_mut().3[i] += n); }
+    pub fn laps() -> ([f64; 10], [u64; 4]) { CLOCK.with(|c| { let c = c.borrow(); (c.2, c.3) }) }
     thread_local! { static G: RefCell<bool> = const { RefCell::new(false) }; }
     pub fn set_plain(x: bool) { G.with(|c| *c.borrow_mut() = x); }
     pub fn plain() -> bool { G.with(|c| *c.borrow()) }
