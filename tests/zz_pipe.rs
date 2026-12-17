@@ -609,6 +609,22 @@ fn the_felt_field_is_a_distance() {
     }
     assert!(seen > 50_000 && differ > 1_000, "compared {seen}, of which {differ} differ");
 }
+/// the seconds this thread has had on a processor: other programs' load does not count
+fn thread_seconds() -> f64 {
+    #[repr(C)]
+    struct Spec {
+        s: i64,
+        ns: i64,
+    }
+    extern "C" {
+        fn clock_gettime(id: i32, t: *mut Spec) -> i32;
+    }
+    let mut t = Spec { s: 0, ns: 0 };
+    // SAFETY: the call writes one timespec (two 64-bit numbers on the 64-bit targets used here)
+    let rc = unsafe { clock_gettime(if cfg!(target_os = "macos") { 16 } else { 3 }, &raw mut t) };
+    assert_eq!(rc, 0, "clock_gettime");
+    t.s as f64 + t.ns as f64 * 1e-9
+}
 #[test]
 fn pipe() {
     let cell: f64 = env("CELL").expect("CELL").parse().expect("CELL");
@@ -723,10 +739,12 @@ fn pipe() {
     // QUIET=1: without the measures, and the time of every frame's steps
     probe::set_quiet(env("QUIET").is_some());
     let mut frame_ms: Vec<f64> = Vec::new();
+    let (mut frame_cpu, mut worked): (Vec<f64>, f64) = (Vec::new(), 0.0);
     let ramp = env("RAMP").is_some();
+    let lift = env("LIFT").map_or(30, |v| (v.parse::<f64>().expect("LIFT") * 60.0).round() as i64);
     let tap: Option<usize> = env("TAP").map(|v| (v.parse::<f64>().expect("TAP") * 60.0).round() as usize);
     'run: for f in 0..frames {
-        let spent_before = spent;
+        let (spent_before, worked_before) = (spent, worked);
         // TAP (s): the drive on for that long, off for a second, then on to the end
         let hold = (300..600).contains(&f) && tap.is_none_or(|q| f < 300 + q || f >= 360 + q);
         probe::set_own(if f >= 300 { own_share } else { 0.0 });
@@ -737,11 +755,11 @@ fn pipe() {
         // RAMP=2: the drive raised evenly over 2 s, kept for 1 s, lifted for half a second, then on in full
         let (hold, share) = if ramp {
             let since = f as i64 - 300;
-            if since == 180 || since == 210 {
+            if since == 180 || since == 180 + lift {
                 let a: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0) * 1e3).collect();
                 println!("REST {name} cell {} off {off_cells}: {}: mean way {:.1} mm, head {:.1}, mean speed {:.4} m/s", cell * 1e3, if since == 180 { "after 1 s of the full drive, reached slowly" } else { "when the full drive comes on" }, a.iter().sum::<f64>() / a.len() as f64, a.iter().copied().fold(f64::MIN, f64::max), w.momentum().iter().map(|q| q.to_f64().powi(2)).sum::<f64>().sqrt() / w.mass().to_f64());
             }
-            ((0..180).contains(&since) || since >= 210, if since < 120 { (since as f64 + 1.0).max(0.0) / 120.0 } else { 1.0 })
+            ((0..180).contains(&since) || since >= 180 + lift, if since < 120 { (since as f64 + 1.0).max(0.0) / 120.0 } else { 1.0 })
         } else {
             (hold, 1.0)
         };
@@ -762,9 +780,10 @@ fn pipe() {
                 Vec::new()
             };
             let before: Vec<V2> = if every > 0.0 { w.particles().iter().map(|p| p.x).collect() } else { Vec::new() };
-            let clock = std::time::Instant::now();
+            let (clock, work) = (std::time::Instant::now(), thread_seconds());
             let mut done = if hold { w.step_with_loads(&loads) } else { w.step() };
             spent += clock.elapsed().as_secs_f64();
+            worked += thread_seconds() - work;
             if done.is_err() && env("TRACE").is_some() {
                 // is the closeness of two neighbours the material's own? the distance to the next particle in the row and in the column over the
                 // distance at the start, against the stretch of the same line by F (the mean of the two particles')
@@ -957,6 +976,7 @@ fn pipe() {
         }
         let s: Vec<f64> = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0)).collect();
         frame_ms.push((spent - spent_before) * 1e3);
+        frame_cpu.push((worked - worked_before) * 1e3);
         went.push([s.iter().copied().fold(f64::MIN, f64::max), s.iter().sum::<f64>() / count as f64, s.iter().copied().fold(f64::MAX, f64::min)]);
         if (f + 1) % 100 == 0 {
             way.push(format!("{:.0}", went[f][1] * 1e3));
@@ -968,6 +988,14 @@ fn pipe() {
             v.sort_by(f64::total_cmp);
             let at = |q: f64| v[((v.len() as f64 * q) as usize).min(v.len() - 1)];
             println!("FRAME {name} cell {} off {off_cells} {what}: {} frames of {per_frame} steps, ms a frame mean {:.2} median {:.2} p95 {:.2} p99 {:.2} most {:.2}", cell * 1e3, v.len(), v.iter().sum::<f64>() / v.len() as f64, at(0.5), at(0.95), at(0.99), v[v.len() - 1]);
+        }
+    }
+    if env("QUIET").is_some() {
+        for (what, part) in [("at rest", &frame_cpu[60..300.min(frame_cpu.len())]), ("driven", &frame_cpu[300.min(frame_cpu.len() - 1)..600.min(frame_cpu.len())]), ("the worst 60 frames from the start of the drive", &frame_cpu[300.min(frame_cpu.len() - 1)..360.min(frame_cpu.len())])] {
+            let mut v = part.to_vec();
+            v.sort_by(f64::total_cmp);
+            let at = |q: f64| v[((v.len() as f64 * q) as usize).min(v.len() - 1)];
+            println!("CPUFRAME {name} cell {} off {off_cells} {what}: {} frames of {per_frame} steps, ms of this thread's own time a frame mean {:.2} median {:.2} p95 {:.2} p99 {:.2} most {:.2}", cell * 1e3, v.len(), v.iter().sum::<f64>() / v.len() as f64, at(0.5), at(0.95), at(0.99), v[v.len() - 1]);
         }
     }
     // a corner is passed from the frame the head reaches its place along the pipe to the frame the tail leaves it
