@@ -792,7 +792,7 @@ fn exposure() {
         "pulse" => 300 + (secs * 60.0) as usize,
         o => panic!("PLAN={o}"),
     };
-    let (mut most, mut energy, mut pushes) = (0.0f64, 0.0f64, 0);
+    let (mut most, mut energy, mut pushes, mut pieces) = (0.0f64, 0.0f64, 0, (1, 1));
     for f in 0..frames {
         let hold = match plan.as_str() {
             "once" => (300..600).contains(&f),
@@ -818,6 +818,28 @@ fn exposure() {
             } else {
                 w.step().expect("step");
             }
+        }
+        // in how many pieces: particles closer than `reach` cells hang together (3 cells: no grid node in common beyond that)
+        let split = |reach: f64| {
+            let x: Vec<[f64; 2]> = w.particles().iter().map(|p| [p.x[0].to_f64() / (reach * cell), p.x[1].to_f64() / (reach * cell)]).collect();
+            let (mut left, mut sizes) = ((0..x.len()).collect::<Vec<_>>(), Vec::new());
+            while let Some(a) = left.pop() {
+                let (mut open, mut size) = (vec![a], 1);
+                while let Some(a) = open.pop() {
+                    let (near, far): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&b| (x[a][0] - x[b][0]).abs() < 1.0 && (x[a][1] - x[b][1]).abs() < 1.0);
+                    (left, size) = (far, size + near.len());
+                    open.extend(near);
+                }
+                sizes.push(size);
+            }
+            sizes.sort_unstable();
+            sizes
+        };
+        let (one, three) = (split(1.0), split(3.0));
+        if (one.len(), three.len()) != pieces {
+            pieces = (one.len(), three.len());
+            let a = w.particles().iter().map(|p| f64::from(narrow::along([p.x[0].to_f32(), p.x[1].to_f32()]).0) * 1e3);
+            println!("PIECES {plan} cell {} off {off_cells} frame {f}: {one:?} apart by a cell, {three:?} apart by three; the body from {:.0} to {:.0} mm along the pipe, largest strain so far {most:.2}", cell * 1e3, a.clone().fold(f64::MAX, f64::min), a.fold(f64::MIN, f64::max));
         }
         most = most.max(strain(&w));
         energy = energy.max(w.elastic_energy().to_f64() / mass);
@@ -863,6 +885,12 @@ fn exposure() {
             (q[0] - b[0] - r[0]).hypot(q[1] - b[1] - r[1]) * 1e3
         })
         .collect();
+    if env("DUMP").is_some() {
+        for (p, q) in first.iter().zip(&now) {
+            let d = [q[0] - b[0], q[1] - b[1]];
+            println!("SHAPE {:.6} {:.6} {:.6} {:.6}", (p[0] - a[0]) * 1e3, (p[1] - a[1]) * 1e3, (c * d[0] + s * d[1]) / h * 1e3, (c * d[1] - s * d[0]) / h * 1e3);
+        }
+    }
     println!(
         "EXPOSE {plan} cell {} off {off_cells}: {frames} frames, {pushes} pushes, mean way {:.0} mm; largest strain in the run {most:.3}, largest elastic energy {energy:.4} J/kg; let go: strain at 0.5 1 1.5 2 s {}, energy {:.3e} J/kg ({:.2} %), shape off by at most {:.3} mm, rms {:.3} mm, turned {:.1} deg",
         cell * 1e3,
