@@ -453,19 +453,28 @@ impl Stencil {
         let mut base = [0usize; 2];
         let mut frac = [Fix128::ZERO; 2];
         let mut w = [[Fix128::ZERO; 3]; 2];
+        // both axes at once: each lane is the product the axis had on its own
+        let g = mul_two([x[0] - cfg.origin[0], x[1] - cfg.origin[1]], [inv_dx; 2]);
+        let (mut a, mut m, mut c) = ([Fix128::ZERO; 2], [Fix128::ZERO; 2], [Fix128::ZERO; 2]);
         for k in 0..2 {
-            let g = (x[k] - cfg.origin[k]) * inv_dx;
-            let b = (g - half).hi;
+            let b = (g[k] - half).hi;
             if b < 0 || (b as u64).checked_add(3)? > cfg.nodes[k] as u64 {
                 return None;
             }
             base[k] = b as usize;
-            let f = g - Fix128::from_int(b);
+            let f = g[k] - Fix128::from_int(b);
             frac[k] = f;
-            let a = Fix128::from_ratio(3, 2) - f;
-            let m = f - Fix128::ONE;
-            let c = f - half;
-            w[k] = [half * a * a, Fix128::from_ratio(3, 4) - m * m, half * c * c];
+            a[k] = Fix128::from_ratio(3, 2) - f;
+            m[k] = f - Fix128::ONE;
+            c[k] = f - half;
+        }
+        let (wa, mm, wc) = (
+            mul_two(mul_two([half; 2], a), a),
+            mul_two(m, m),
+            mul_two(mul_two([half; 2], c), c),
+        );
+        for k in 0..2 {
+            w[k] = [wa[k], Fix128::from_ratio(3, 4) - mm[k], wc[k]];
         }
         Some(Self { base, frac, w })
     }
@@ -489,7 +498,12 @@ impl Stencil {
         }
         let two = mul_two([w[0][0], w[0][1]], [w[1][2]; 2]);
         (out[2], out[5], out[8]) = (two[0], two[1], w[0][2] * w[1][2]);
-        (out, core::array::from_fn(|k| self.dpos(cfg, k, k)))
+        // dpos(k, k) for both axes at once
+        let along = core::array::from_fn(|k| {
+            let at = Fix128::from_int(k as i64);
+            mul_two([at - self.frac[0], at - self.frac[1]], [cfg.cell; 2])
+        });
+        (out, along)
     }
 }
 
@@ -511,6 +525,20 @@ fn mul(a: M2, b: M2) -> M2 {
         }
     }
     m
+}
+
+/// `mul(a, b)` with the products of a row taken two at a time: the same bits
+fn mul_paired(a: M2, b: M2) -> M2 {
+    core::array::from_fn(|i| {
+        let (x, y) = (mul_two([a[i][0]; 2], b[0]), mul_two([a[i][1]; 2], b[1]));
+        [x[0] + y[0], x[1] + y[1]]
+    })
+}
+
+/// `det(f)` with its two products taken at once: the same bits
+fn det_paired(f: M2) -> Fix128 {
+    let t = mul_two([f[0][0], f[0][1]], [f[1][1], f[1][0]]);
+    t[0] - t[1]
 }
 
 fn det(f: M2) -> Fix128 {
@@ -586,19 +614,22 @@ fn clamp_symmetric(
 /// The Kirchhoff stress `τ = P Fᵀ` of `model` (`J F⁻ᵀ` is the cofactor matrix of `F`).
 /// Neo-Hookean: `τ = μ (F Fᵀ − I) + λ ln J I`.
 fn kirchhoff(model: Mpm2dModel, f: M2, mu: Fix128, lambda: Fix128) -> M2 {
-    let j = det(f);
+    let j = det_paired(f);
     if model == Mpm2dModel::Fluid {
         let p = (lambda + mu) * (j - Fix128::ONE) * j;
         return [[p, Fix128::ZERO], [Fix128::ZERO, p]];
     }
     if model == Mpm2dModel::NeoHookean {
         let ft = [[f[0][0], f[1][0]], [f[0][1], f[1][1]]];
-        let b = mul(f, ft);
-        let l = lambda * j.ln();
-        return [
-            [mu * (b[0][0] - Fix128::ONE) + l, mu * b[0][1]],
-            [mu * b[1][0], mu * (b[1][1] - Fix128::ONE) + l],
-        ];
+        let b = mul_paired(f, ft);
+        // b = F Fᵀ: b[1][0] has the bits of b[0][1] (each product is the same pair, and a Fix128
+        // product is exactly commutative), so μ b[0][1] serves both
+        let (d, o) = (
+            mul_two([mu, lambda], [b[0][0] - Fix128::ONE, j.ln()]),
+            mul_two([mu; 2], [b[0][1], b[1][1] - Fix128::ONE]),
+        );
+        let l = d[1];
+        return [[d[0] + l, o[0]], [o[0], o[1] + l]];
     }
     let r = rotation(f);
     let cof = [[f[1][1], -f[1][0]], [-f[0][1], f[0][0]]];
@@ -1064,21 +1095,13 @@ impl Mpm2d {
             }
             // affine = −dt · area0 · 4/Δx² · τ + m C
             let s = -(dt * p.area0 * four_inv_dx2);
-            let aff = [
-                [
-                    s * tau[0][0] + p.mass * p.c[0][0],
-                    s * tau[0][1] + p.mass * p.c[0][1],
-                ],
-                [
-                    s * tau[1][0] + p.mass * p.c[1][0],
-                    s * tau[1][1] + p.mass * p.c[1][1],
-                ],
-            ];
+            let aff: M2 = core::array::from_fn(|i| {
+                let (st, mc) = (mul_two([s; 2], tau[i]), mul_two([p.mass; 2], p.c[i]));
+                [st[0] + mc[0], st[1] + mc[1]]
+            });
             // the particle's momentum and the impulse of its load over the step
-            let mv = [
-                p.mass * p.v[0] + dt * load[0],
-                p.mass * p.v[1] + dt * load[1],
-            ];
+            let (pm, pl) = (mul_two([p.mass; 2], p.v), mul_two([dt; 2], *load));
+            let mv = [pm[0] + pl[0], pm[1] + pl[1]];
             let (weight, along) = st.products(&cfg);
             let mass = nine(&weight, p.mass);
             // aff's columns times the offset along x (one for each a) and along y (one for each b)
@@ -1148,19 +1171,14 @@ impl Mpm2d {
                     ];
                 }
             }
-            let c = [
-                [four_inv_dx2 * b[0][0], four_inv_dx2 * b[0][1]],
-                [four_inv_dx2 * b[1][0], four_inv_dx2 * b[1][1]],
-            ];
+            let c: M2 = core::array::from_fn(|i| mul_two([four_inv_dx2; 2], b[i]));
             // F ← (I + dt C) F; an increment that inverts (det(I + dt C) ≤ 0) is refused here
             // as `Inverted`: every stored F has det F > 0 and det((I + dt C) F) = det(I + dt C)
             // det F, so the new F's determinant has the increment's sign
-            let g = [
-                [Fix128::ONE + dt * c[0][0], dt * c[0][1]],
-                [dt * c[1][0], Fix128::ONE + dt * c[1][1]],
-            ];
-            let mut f = mul(g, p.f);
-            if det(f) <= Fix128::ZERO {
+            let (g0, g1) = (mul_two([dt; 2], c[0]), mul_two([dt; 2], c[1]));
+            let g = [[Fix128::ONE + g0[0], g0[1]], [g1[0], Fix128::ONE + g1[1]]];
+            let mut f = mul_paired(g, p.f);
+            if det_paired(f) <= Fix128::ZERO {
                 return Err(Mpm2dError::Inverted { particle: k });
             }
             if self.material.model == Mpm2dModel::Fluid {
@@ -1170,7 +1188,10 @@ impl Mpm2d {
                 f = yield_clamp(f, bounds).ok_or(Mpm2dError::Inverted { particle: k })?;
             }
             next.push(MpmParticle2 {
-                x: [p.x[0] + dt * v[0], p.x[1] + dt * v[1]],
+                x: {
+                    let d = mul_two([dt; 2], v);
+                    [p.x[0] + d[0], p.x[1] + d[1]]
+                },
                 v,
                 c,
                 f,
