@@ -584,6 +584,24 @@ pub(crate) struct WaterBlockArgs {
 }
 
 /// The most particles one block of water may have.
+///
+/// Measured step time (`examples/water_block_step_time.rs`, release build, arm64 10
+/// core, default `SolverConfig`: 8 world substeps per step, so 8 water steps of `dt / 8`,
+/// each with the water's own 2 substeps of 10 iterations; spacing 0.1 m, a tank of 2
+/// boundary shells; median of 20 world steps of 1/60 s after 3 warm-up steps):
+///
+/// | particles | boundary particles | ms per world step | ms per water step |
+/// |---|---|---|---|
+/// | 256 | 928 | 475 | 59 |
+/// | 512 | 1568 | 970 | 121 |
+/// | 1024 | 1952 | 2172 | 271 |
+/// | 2048 | 3104 | 3779 - 4692 (two runs) | 472 - 587 |
+/// | 16384 | 11296 | 36229 | 4529 |
+///
+/// None of these is real time at 60 Hz (16.7 ms per step): the water is for scenes that
+/// step slower than real time, or small blocks. With 1 world substep instead of 8, 2048
+/// particles took 475 ms per world step (the water steps once per world substep). A
+/// wasm build is slower than these release figures (not measured).
 pub(crate) const WATER_MAX_PARTICLES: usize = 16_384;
 
 /// Water at rest density (kg/m³) for a block added through the bindings.
@@ -691,7 +709,7 @@ impl WaterSolid {
         let field = match self {
             Self::Sphere { r } => ClosureSdf::new(
                 move |x, y, z| z.mul_add(z, x.mul_add(x, y * y)).sqrt() - r,
-                |x, y, z| unit_or_up(x, y, z),
+                unit_or_up,
             ),
             Self::Cuboid { h } => ClosureSdf::new(
                 move |x, y, z| box_distance([x, y, z], h),
@@ -1111,6 +1129,37 @@ pub(crate) fn contact_events(world: &PhysicsWorld) -> Vec<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
+        let v = |c: [i64; 3]| {
+            Vec3Fix::new(
+                Fix128::from_ratio(c[0], 10),
+                Fix128::from_ratio(c[1], 10),
+                Fix128::from_ratio(c[2], 10),
+            )
+        };
+        WaterBlockArgs {
+            min: Vec3Fix::ZERO,
+            max: v(cells),
+            spacing: 0.1,
+            tank_min: Vec3Fix::ZERO,
+            tank_max: v([cells[0], cells[1] + 1, cells[2]]),
+        }
+    }
+
+    /// The cap is a count of particles: a block of exactly the cap is added, one more
+    /// particle is refused with nothing added.
+    #[test]
+    fn a_water_block_at_the_particle_cap_is_added_and_one_past_it_is_refused() {
+        assert_eq!(WATER_MAX_PARTICLES, 16_384);
+        let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
+        // 5 x 29 x 113 = 16385
+        assert_eq!(add_water_block(&mut w, &block_of([5, 29, 113])), None);
+        assert_eq!(w.participant_count(), 0);
+        // 16 x 32 x 32 = 16384
+        assert_eq!(add_water_block(&mut w, &block_of([16, 32, 32])), Some(0));
+        assert_eq!(fluid_particles(&w, 0).map(|p| p.len()), Some(16_384));
+    }
     use crate::solver::{PhysicsConfig, RigidBody};
 
     /// oracle: the range is the integer part's, both ends exact; inside it the value
