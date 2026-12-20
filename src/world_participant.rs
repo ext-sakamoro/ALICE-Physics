@@ -463,8 +463,9 @@ impl StepRule {
 pub enum ParticipantAccessError {
     /// No participant has that registration index.
     IndexOutOfRange,
-    /// The participant at that index is not of the requested type (or does not
-    /// offer [`Participant::as_any_mut`]).
+    /// The participant at that index is not of the requested type, or it was
+    /// registered as `Box<dyn Participant>` (only
+    /// [`crate::PhysicsWorld::add_participant_typed`] keeps the type).
     WrongKind,
     /// The world has a recorded fault; no participant is changed until it is
     /// cleared.
@@ -1500,14 +1501,58 @@ pub trait Participant: Send {
     /// Replace the state with `bytes`. Only called with a payload
     /// [`Self::check_state`] accepted.
     fn read_state(&mut self, bytes: &[u8]);
+}
 
-    /// This participant as [`core::any::Any`], for
-    /// [`crate::PhysicsWorld::with_participant_mut`] to reach a registered
-    /// participant by its concrete type. `None` (the default) keeps a
-    /// participant unreachable after registration; a type that overrides it
-    /// returns `Some(self)`.
-    fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+/// A registered participant as the world holds it. Crate-private, so no type
+/// outside the crate can carry a method of the same name: the world reaches a
+/// participant by its concrete type only when it was registered with
+/// [`crate::PhysicsWorld::add_participant_typed`].
+pub(crate) trait StoredParticipant: Send {
+    /// The participant.
+    fn participant(&self) -> &dyn Participant;
+    /// The participant, mutable.
+    fn participant_mut(&mut self) -> &mut dyn Participant;
+    /// The participant as [`core::any::Any`] when its type is known, `None`
+    /// for one registered as `Box<dyn Participant>`.
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any>;
+}
+
+impl StoredParticipant for Box<dyn Participant> {
+    fn participant(&self) -> &dyn Participant {
+        &**self
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        &mut **self
+    }
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
         None
+    }
+}
+
+/// A participant registered with its type.
+pub(crate) struct Typed<T>(pub(crate) T);
+
+impl<T: Participant + 'static> StoredParticipant for Typed<T> {
+    fn participant(&self) -> &dyn Participant {
+        &self.0
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        &mut self.0
+    }
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        Some(&mut self.0)
+    }
+}
+
+impl StoredParticipant for Box<dyn StoredParticipant> {
+    fn participant(&self) -> &dyn Participant {
+        (**self).participant()
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        (**self).participant_mut()
+    }
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        (**self).any_mut()
     }
 }
 
@@ -2010,7 +2055,18 @@ impl ParticipantPlan {
         participants: &[Box<dyn Participant>],
         board: &FieldBoard,
     ) -> Result<Self, RegisterError> {
-        let ports: Vec<Vec<Port>> = participants.iter().map(|p| p.ports().to_vec()).collect();
+        Self::for_stored(participants, board)
+    }
+
+    /// [`Self::new`] over the participants as the world holds them.
+    pub(crate) fn for_stored<P: StoredParticipant>(
+        participants: &[P],
+        board: &FieldBoard,
+    ) -> Result<Self, RegisterError> {
+        let ports: Vec<Vec<Port>> = participants
+            .iter()
+            .map(|p| p.participant().ports().to_vec())
+            .collect();
         let views: Vec<&[Port]> = ports.iter().map(Vec::as_slice).collect();
         check_field_ports(board, &views).map_err(RegisterError::Field)?;
         let order = execution_order(&views).map_err(RegisterError::Order)?;
@@ -2138,8 +2194,8 @@ pub fn run_substep_with_sdf_contacts(
     clippy::too_many_arguments,
     reason = "the arguments of run_substep_with_sdf_contacts plus the slot for the running participant"
 )]
-pub(crate) fn run_substep_tracked(
-    participants: &mut [Box<dyn Participant>],
+pub(crate) fn run_substep_tracked<P: StoredParticipant>(
+    participants: &mut [P],
     plan: &ParticipantPlan,
     frozen: &mut [bool],
     bodies: &[RigidBody],
@@ -2187,7 +2243,11 @@ pub(crate) fn run_substep_tracked(
         if frozen[i] {
             continue;
         }
-        let Some(covered) = participants[i].step_rule().covers(time.index, time.count) else {
+        let Some(covered) = participants[i]
+            .participant()
+            .step_rule()
+            .covers(time.index, time.count)
+        else {
             continue;
         };
         // a call covering several substeps advances by its share of the frame,
@@ -2216,7 +2276,7 @@ pub(crate) fn run_substep_tracked(
                     .with_body_stable_ids(world.stable_ids);
             }
             *running = Some(i);
-            let result = participants[i].substep(&mut ctx, h);
+            let result = participants[i].participant_mut().substep(&mut ctx, h);
             *running = None;
             result
         };
@@ -2231,7 +2291,7 @@ pub(crate) fn run_substep_tracked(
                 frozen[i] = true;
                 faults.push(WorldFault::Participant {
                     index: i,
-                    kind: participants[i].kind(),
+                    kind: participants[i].participant().kind(),
                     fault,
                 });
             }

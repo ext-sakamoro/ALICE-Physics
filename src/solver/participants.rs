@@ -57,7 +57,7 @@ use crate::math::Vec3Fix;
 use crate::world_participant::{
     run_substep_tracked, wakes_parked_body, ForceAccumulator, ObservationSink, Observed,
     Participant, ParticipantAccessError, ParticipantFault, ParticipantKind, ParticipantPlan,
-    StepRule, SubstepTime, WorldReads,
+    StepRule, StoredParticipant, SubstepTime, Typed, WorldReads,
 };
 use crate::world_participant::{
     FieldBoard, FieldError, FieldLayout, FieldMode, PortId, RegisterError, StepError, WorldFault,
@@ -108,7 +108,9 @@ fn checked_add_vec(a: Vec3Fix, b: Vec3Fix) -> Option<Vec3Fix> {
 /// The participant list behind the mutex, recovering it if a participant
 /// panicked while the lock was held.
 #[cfg(feature = "std")]
-fn list_mut(m: &mut std::sync::Mutex<Vec<Box<dyn Participant>>>) -> &mut Vec<Box<dyn Participant>> {
+fn list_mut(
+    m: &mut std::sync::Mutex<Vec<Box<dyn StoredParticipant>>>,
+) -> &mut Vec<Box<dyn StoredParticipant>> {
     m.get_mut()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -136,6 +138,31 @@ impl PhysicsWorld {
         &mut self,
         participant: Box<dyn Participant>,
     ) -> Result<usize, RegisterError> {
+        self.register(Box::new(participant))
+    }
+
+    /// [`Self::add_participant`] for a participant of a known type: the same
+    /// checks and the same registration index, and the participant stays
+    /// reachable as a `T` through [`Self::with_participant_mut`] (one added
+    /// with [`Self::add_participant`] is not). Participants added either way
+    /// share one registration order.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::add_participant`]; the world is unchanged.
+    #[cfg(feature = "std")]
+    pub fn add_participant_typed<T: Participant + 'static>(
+        &mut self,
+        participant: T,
+    ) -> Result<usize, RegisterError> {
+        self.register(Box::new(Typed(participant)))
+    }
+
+    /// The one registration path behind [`Self::add_participant`] and
+    /// [`Self::add_participant_typed`].
+    #[cfg(feature = "std")]
+    fn register(&mut self, stored: Box<dyn StoredParticipant>) -> Result<usize, RegisterError> {
+        let participant = stored.participant();
         if let StepRule::PerFrame(steps) = participant.step_rule() {
             if steps == 0 {
                 return Err(RegisterError::NonPositiveStep);
@@ -153,8 +180,8 @@ impl PhysicsWorld {
             }
         }
         let list = list_mut(&mut self.participants);
-        list.push(participant);
-        match ParticipantPlan::new(list, &self.fields) {
+        list.push(stored);
+        match ParticipantPlan::for_stored(list, &self.fields) {
             Ok(plan) => {
                 self.participant_plan = Some(plan);
                 Ok(list.len() - 1)
@@ -196,15 +223,16 @@ impl PhysicsWorld {
         let p = list
             .get_mut(index)
             .ok_or(ParticipantAccessError::IndexOutOfRange)?;
-        let kind = p.kind();
-        let before = (p.step_rule(), p.ports().to_vec(), p.semantics_id());
+        let seen = |p: &dyn Participant| (p.step_rule(), p.ports().to_vec(), p.semantics_id());
+        let kind = p.participant().kind();
+        let before = seen(p.participant());
         let t = p
-            .as_any_mut()
+            .any_mut()
             .and_then(|a| a.downcast_mut::<T>())
             .ok_or(ParticipantAccessError::WrongKind)?;
         let out = f(t);
-        let after = (p.step_rule(), p.ports().to_vec(), p.semantics_id());
-        let moved = p.kind() != kind || after != before;
+        let after = seen(p.participant());
+        let moved = p.participant().kind() != kind || after != before;
         if moved {
             self.record_fault(WorldFault::Participant {
                 index,
@@ -235,7 +263,10 @@ impl PhysicsWorld {
     )> {
         self.lock_participants()
             .iter()
-            .map(|p| (p.kind(), p.step_rule(), p.ports().to_vec()))
+            .map(|p| {
+                let p = p.participant();
+                (p.kind(), p.step_rule(), p.ports().to_vec())
+            })
             .collect()
     }
 
@@ -245,7 +276,7 @@ impl PhysicsWorld {
     pub(crate) fn participant_semantics_ids(&self) -> Vec<Option<[u8; 32]>> {
         self.lock_participants()
             .iter()
-            .map(|p| p.semantics_id())
+            .map(|p| p.participant().semantics_id())
             .collect()
     }
 
@@ -253,7 +284,10 @@ impl PhysicsWorld {
     #[cfg(feature = "std")]
     #[must_use]
     pub fn participant_kinds(&self) -> Vec<ParticipantKind> {
-        self.lock_participants().iter().map(|p| p.kind()).collect()
+        self.lock_participants()
+            .iter()
+            .map(|p| p.participant().kind())
+            .collect()
     }
 
     /// The state of participant `index` as its [`Participant::write_state`]
@@ -263,7 +297,7 @@ impl PhysicsWorld {
     #[must_use]
     pub fn participant_state(&self, index: usize) -> Option<Vec<u8>> {
         let list = self.lock_participants();
-        let p = list.get(index)?;
+        let p = list.get(index)?.participant();
         let mut out = Vec::new();
         p.write_state(&mut out);
         Some(out)
@@ -276,7 +310,7 @@ impl PhysicsWorld {
     #[must_use]
     pub fn observe_participant(&self, index: usize) -> Option<Observed<ObservationSink>> {
         let list = self.lock_participants();
-        let p = list.get(index)?;
+        let p = list.get(index)?.participant();
         if self.fault().is_some() {
             return Some(Observed::Undecided);
         }
@@ -286,7 +320,7 @@ impl PhysicsWorld {
     }
 
     #[cfg(feature = "std")]
-    fn lock_participants(&self) -> std::sync::MutexGuard<'_, Vec<Box<dyn Participant>>> {
+    fn lock_participants(&self) -> std::sync::MutexGuard<'_, Vec<Box<dyn StoredParticipant>>> {
         self.participants
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -296,6 +330,7 @@ impl PhysicsWorld {
     #[cfg(feature = "std")]
     pub(super) fn write_participants(&self, out: &mut Vec<(u32, Vec<u8>)>) {
         for p in self.lock_participants().iter() {
+            let p = p.participant();
             let mut payload = Vec::new();
             p.write_state(&mut payload);
             out.push((p.kind().get(), payload));
@@ -313,14 +348,14 @@ impl PhysicsWorld {
             let list = list_mut(&mut self.participants);
             let snapshot: Vec<ParticipantKind> =
                 stored.iter().map(|s| ParticipantKind::new(s.0)).collect();
-            let world: Vec<ParticipantKind> = list.iter().map(|p| p.kind()).collect();
+            let world: Vec<ParticipantKind> = list.iter().map(|p| p.participant().kind()).collect();
             if let Some(m) =
                 crate::world_participant::ParticipantMismatch::classify(&snapshot, &world)
             {
                 return Err(super::WorldSnapshotError::ParticipantMismatch(m));
             }
             for (index, (p, (_, payload))) in list.iter().zip(stored).enumerate() {
-                p.check_state(payload).map_err(|error| {
+                p.participant().check_state(payload).map_err(|error| {
                     super::WorldSnapshotError::ParticipantState { index, error }
                 })?;
             }
@@ -345,7 +380,7 @@ impl PhysicsWorld {
     pub(super) fn read_participants(&mut self, stored: &[(u32, Vec<u8>)]) {
         #[cfg(feature = "std")]
         for (p, (_, payload)) in list_mut(&mut self.participants).iter_mut().zip(stored) {
-            p.read_state(payload);
+            p.participant_mut().read_state(payload);
         }
         #[cfg(not(feature = "std"))]
         debug_assert!(stored.is_empty(), "checked by check_participants");
@@ -467,7 +502,8 @@ impl PhysicsWorld {
         {
             let list = list_mut(&mut self.participants);
             if !list.is_empty() {
-                let plan = ParticipantPlan::new(list, &board).map_err(DeclareFieldError::Ports)?;
+                let plan =
+                    ParticipantPlan::for_stored(list, &board).map_err(DeclareFieldError::Ports)?;
                 self.participant_plan = Some(plan);
             }
         }
@@ -661,7 +697,7 @@ impl PhysicsWorld {
             let list = self.lock_participants();
             if !list.is_empty() {
                 for (index, p) in list.iter().enumerate() {
-                    let rule = p.step_rule();
+                    let rule = p.participant().step_rule();
                     rule.steps_per_substep(h)
                         .map_err(|error| StepError::Rule { index, error })?;
                     if let StepRule::PerFrame(steps) = rule {
@@ -798,7 +834,7 @@ impl PhysicsWorld {
                     // the participant may have changed its own state before
                     // the panic: record it as panicked, and let the panic go on
                     if let Some(i) = running {
-                        let kind = list_mut(&mut self.participants)[i].kind();
+                        let kind = list_mut(&mut self.participants)[i].participant().kind();
                         frozen[i] = true;
                         self.record_fault(WorldFault::Participant {
                             index: i,
