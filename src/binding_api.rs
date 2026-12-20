@@ -747,10 +747,10 @@ impl WaterSolid {
             ),
             Self::Capsule { r, half } => ClosureSdf::new(
                 move |x, y, z| {
-                    let dy = y - y.clamp(-half, half);
+                    let dy = y - crate::det_math::clamp(y, -half, half);
                     z.mul_add(z, x.mul_add(x, dy * dy)).sqrt() - r
                 },
-                move |x, y, z| unit_or_up(x, y - y.clamp(-half, half), z),
+                move |x, y, z| unit_or_up(x, y - crate::det_math::clamp(y, -half, half), z),
             ),
         };
         SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY).ok()
@@ -772,9 +772,10 @@ fn unit_or_up(x: f32, y: f32, z: f32) -> (f32, f32, f32) {
 #[cfg(any(feature = "wasm", test))]
 fn box_distance(p: [f32; 3], h: [f32; 3]) -> f32 {
     let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
-    let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
+    use crate::det_math::{max, min};
+    let o = [max(q[0], 0.0), max(q[1], 0.0), max(q[2], 0.0)];
     let outside = o[2].mul_add(o[2], o[0].mul_add(o[0], o[1] * o[1])).sqrt();
-    outside + q[0].max(q[1].max(q[2])).min(0.0)
+    outside + min(max(q[0], max(q[1], q[2])), 0.0)
 }
 
 /// The outward normal of the box of half extents `h` at `p`: towards the nearest
@@ -784,7 +785,8 @@ fn box_normal(p: [f32; 3], h: [f32; 3]) -> (f32, f32, f32) {
     let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
     let s = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
     if q.iter().any(|v| *v > 0.0) {
-        let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
+        let max = crate::det_math::max;
+        let o = [max(q[0], 0.0), max(q[1], 0.0), max(q[2], 0.0)];
         return unit_or_up(o[0] * s(p[0]), o[1] * s(p[1]), o[2] * s(p[2]));
     }
     let axis = if q[0] >= q[1] && q[0] >= q[2] {
