@@ -987,6 +987,88 @@ impl WasmPhysicsWorld {
         )
     }
 
+    /// Add a block of water filling `[min, max]` (`[x, y, z]` each) on a lattice of
+    /// `spacing` metres, held by an open-topped tank around `[tank_min, tank_max]`: the
+    /// water sees its tank and the bodies coupled with `coupleWaterBody`, not the
+    /// world's static colliders. It falls under the world's gravity, at 1000 kg/m³. The
+    /// water is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same water added and coupled in the same order. Returns
+    /// its participant index, or `undefined` for a bad value (a spacing that is not
+    /// positive, a block not inside the tank, an empty block, or more than 16384
+    /// particles).
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addWaterBlock")]
+    pub fn add_water_block(
+        &mut self,
+        min: &[f64],
+        max: &[f64],
+        spacing: f64,
+        tank_min: &[f64],
+        tank_max: &[f64],
+    ) -> Option<u32> {
+        let args = binding_api::WaterBlockArgs {
+            min: binding_api::vec3_slice(min)?,
+            max: binding_api::vec3_slice(max)?,
+            spacing,
+            tank_min: binding_api::vec3_slice(tank_min)?,
+            tank_max: binding_api::vec3_slice(tank_max)?,
+        };
+        binding_api::add_water_block(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Couple body `body` to the water at participant `water` with the shape `kind` in
+    /// the body frame (0 sphere of radius `a`; 1 box of half extents `a b c`; 2 capsule
+    /// of radius `a` and half length `b` on the body's y axis): the water pushes the body
+    /// and is pushed by it. `false` when the body or the water does not exist, the shape
+    /// is bad, the body is already coupled, or the world has a fault; nothing changes then.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "coupleWaterBody")]
+    pub fn couple_water_body(
+        &mut self,
+        water: u32,
+        body: usize,
+        kind: u32,
+        a: f64,
+        b: f64,
+        c: f64,
+    ) -> bool {
+        binding_api::WaterSolid::new(kind, a, b, c).is_some_and(|s| {
+            binding_api::couple_water_body(&mut self.inner, water as usize, body, s).is_ok()
+        })
+    }
+
+    /// Stop coupling body `body` to the water at participant `water`. `false` when it was
+    /// not coupled or does not exist; nothing changes then.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "decoupleWaterBody")]
+    pub fn decouple_water_body(&mut self, water: u32, body: usize) -> bool {
+        binding_api::decouple_water_body(&mut self.inner, water as usize, body).is_ok()
+    }
+
+    /// The particles of the water at participant `index` as `[x, y, z, ...]` (one copy
+    /// per call, meant once per frame), or `undefined` when that participant is not
+    /// water.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "fluidPositions")]
+    pub fn fluid_positions(&self, index: u32) -> Option<Vec<f64>> {
+        let particles = binding_api::fluid_particles(&self.inner, index as usize)?;
+        Some(
+            particles
+                .iter()
+                .flat_map(|(p, _)| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
+                .collect(),
+        )
+    }
+
+    /// The number of particles of the water at participant `index`, or `undefined` when
+    /// that participant is not water.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "fluidParticleCount")]
+    pub fn fluid_particle_count(&self, index: u32) -> Option<u32> {
+        let particles = binding_api::fluid_particles(&self.inner, index as usize)?;
+        u32::try_from(particles.len()).ok()
+    }
+
     /// Drop a body's own collision radius (it falls back to the world default).
     #[wasm_bindgen(js_name = "clearCollisionRadius")]
     pub fn clear_collision_radius(&mut self, body_id: usize) -> bool {
