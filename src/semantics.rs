@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690
+//! 9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b
 //! ```
 //!
 //! # Entries
@@ -268,6 +268,10 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "law output: anomaly",
         hex32("ba0f9ef3fde0df57aa55af0ecd88608875d326ad8b9ae88dd98ca257954375e1"),
+    ),
+    (
+        "law output: binding_api",
+        hex32("f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4"),
     ),
     (
         "law output: convex_decompose",
@@ -1277,10 +1281,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690`.
+/// Hex: `9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("da946cdb680b00d073956d645caed2ca4f10f6fb78911475f890d107798be690");
+    hex32("9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
