@@ -587,20 +587,28 @@ pub(crate) struct WaterBlockArgs {
     pub(crate) tank_max: Vec3Fix,
 }
 
-/// The most particles one block of water may have.
+/// The most particles one block of water may have in all: the water's and its tank's
+/// boundary particles together (a tank is laid for the block, and its particles are
+/// stepped with the water's in every density iteration).
 ///
 /// Measured step time (`examples/water_block_step_time.rs`, release build, arm64 10
 /// core, default `SolverConfig`: 8 world substeps per step, so 8 water steps of `dt / 8`,
 /// each with the water's own 2 substeps of 10 iterations; spacing 0.1 m, a tank of 2
 /// boundary shells; median of 20 world steps of 1/60 s after 3 warm-up steps):
 ///
-/// | particles | boundary particles | ms per world step | ms per water step |
-/// |---|---|---|---|
-/// | 256 | 928 | 475 | 59 |
-/// | 512 | 1568 | 970 | 121 |
-/// | 1024 | 1952 | 2172 | 271 |
-/// | 2048 | 3104 | 3779 - 4692 (two runs) | 472 - 587 |
-/// | 16384 | 11296 | 36229 | 4529 |
+/// | particles | boundary particles | in all | ms per world step | ms per water step |
+/// |---|---|---|---|---|
+/// | 256 | 928 | 1184 | 475 | 59 |
+/// | 512 | 1568 | 2080 | 970 | 121 |
+/// | 1024 | 1952 | 2976 | 2172 | 271 |
+/// | 2048 | 3104 | 5152 | 3779 - 4692 (two runs) | 472 - 587 |
+/// | 8464 | 7858 | 16322 | 17276 (max 91980) | 2160 |
+/// | 16384 | 11296 | 27680 | 36229 | 4529 (over the cap) |
+///
+/// The 16322 row, the largest within the cap, is from a second run on the same machine
+/// while another build ran beside it (load average 16 to 34); that run gave 633, 979,
+/// 1820 and 4002 ms per world step for the four smaller sizes, so its figures are up to
+/// a third above the first run's.
 ///
 /// None of these is real time at 60 Hz (16.7 ms per step): the water is for scenes that
 /// step slower than real time, or small blocks. With 1 world substep instead of 8, 2048
@@ -620,7 +628,9 @@ const WATER_REST_DENSITY: i64 = 1000;
 /// `2 spacing` and rest density 1000 kg/m³. The water sees only its tank and the
 /// bodies coupled to it, not the world's static colliders. `None` for a bad value:
 /// a spacing that is not positive, a box with no lattice cell on some axis, a
-/// block not inside the tank, or more than [`WATER_MAX_PARTICLES`] particles.
+/// block not inside the tank, or more than [`WATER_MAX_PARTICLES`] particles in all,
+/// the water's and the tank's together. The count is taken before anything is laid
+/// ([`Fluid::box_boundary_count`]), so a refused block allocates nothing.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Option<usize> {
     let s = positive(a.spacing).filter(|v| *v > Fix128::ZERO)?;
@@ -628,7 +638,12 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
     if !inside(a.tank_min, a.min) || !inside(a.max, a.tank_max) || !inside(a.min, a.max) {
         return None;
     }
-    let cells = |lo: Fix128, hi: Fix128| usize::try_from(Fluid::lattice_cells(lo, hi, s)).ok();
+    // the cells are counted one step each: a side longer than the cap is refused at
+    // the cap, not counted to its end
+    let cap = i64::try_from(WATER_MAX_PARTICLES).ok()?;
+    let cells = |lo: Fix128, hi: Fix128| {
+        Fluid::lattice_cells_up_to(lo, hi, s, cap).and_then(|c| usize::try_from(c).ok())
+    };
     let (nx, ny, nz) = (
         cells(a.min.x, a.max.x)?,
         cells(a.min.y, a.max.y)?,
@@ -636,6 +651,10 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
     );
     let n = nx.checked_mul(ny)?.checked_mul(nz)?;
     if n == 0 || n > WATER_MAX_PARTICLES {
+        return None;
+    }
+    let walls = Fluid::box_boundary_count(a.tank_min, a.tank_max, s, 2, WATER_MAX_PARTICLES - n)?;
+    if walls == 0 {
         return None;
     }
     let half = s / Fix128::from_int(2);
@@ -659,9 +678,11 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
         ..FluidConfig::default()
     };
     let tank = Fluid::box_boundary(a.tank_min, a.tank_max, s, 2);
-    if tank.is_empty() {
-        return None;
-    }
+    debug_assert_eq!(
+        tank.len(),
+        walls,
+        "the count is the closed form of the laying"
+    );
     let fluid = Fluid::new(positions, config).with_boundary(tank);
     let resident = FluidParticipant::new(fluid).ok()?;
     w.add_participant_typed(resident).ok()
@@ -794,7 +815,7 @@ pub(crate) enum WaterCoupleError {
 
 /// Couple body `body` (its index now) to the water at participant `water`, with
 /// `solid` as its shape in the body frame. The body must exist; nothing changes
-/// on a refusal.
+/// on a refusal (a faulted world refuses as [`decouple_water_body`] does).
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn couple_water_body(
     w: &mut PhysicsWorld,
@@ -816,7 +837,10 @@ pub(crate) fn couple_water_body(
 }
 
 /// Stop coupling body `body` (its index now) to the water at participant
-/// `water`. Nothing changes on a refusal.
+/// `water`. Nothing changes on a refusal; while the world has a fault recorded the
+/// refusal is [`WaterCoupleError::Access`] with
+/// [`crate::world_participant::ParticipantAccessError::Faulted`], before the water is
+/// reached.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn decouple_water_body(
     w: &mut PhysicsWorld,
@@ -1147,6 +1171,12 @@ mod tests {
     use super::*;
 
     fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
+        block_in(cells, cells[1] + 1)
+    }
+
+    /// A block of `cells` lattice cells at 0.1 m from the origin, in a tank as wide and
+    /// deep as the block and `tank_y` cells tall
+    fn block_in(cells: [i64; 3], tank_y: i64) -> WaterBlockArgs {
         let v = |c: [i64; 3]| {
             Vec3Fix::new(
                 Fix128::from_ratio(c[0], 10),
@@ -1159,22 +1189,112 @@ mod tests {
             max: v(cells),
             spacing: 0.1,
             tank_min: Vec3Fix::ZERO,
-            tank_max: v([cells[0], cells[1] + 1, cells[2]]),
+            tank_max: v([cells[0], tank_y, cells[2]]),
         }
     }
 
-    /// The cap is a count of particles: a block of exactly the cap is added, one more
-    /// particle is refused with nothing added.
+    /// The cap counts the water and its tank together. The totals are the closed form
+    /// `n + (nx + 4)(ty + 2)(nz + 4) - nx ty nz` for a block of `nx ny nz` cells in a tank
+    /// `ty` cells tall (2 shells): 12 x 30 x 28 in a tank of 30 is 10080 + 6304 = 16384,
+    /// exactly the cap, and is added; 13 x 33 x 23 in a tank of 35 is 9867 + 6518 = 16385
+    /// and is refused with nothing added.
     #[test]
-    fn a_water_block_at_the_particle_cap_is_added_and_one_past_it_is_refused() {
+    fn a_water_block_at_the_total_cap_is_added_and_one_past_it_is_refused() {
         assert_eq!(WATER_MAX_PARTICLES, 16_384);
         let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
-        // 5 x 29 x 113 = 16385
-        assert_eq!(add_water_block(&mut w, &block_of([5, 29, 113])), None);
+        let over = block_in([13, 33, 23], 35);
+        let s = Fix128::from_f64(over.spacing);
+        assert_eq!(
+            Fluid::box_boundary(over.tank_min, over.tank_max, s, 2).len(),
+            6518,
+            "the closed form above"
+        );
+        assert_eq!(add_water_block(&mut w, &over), None);
         assert_eq!(w.participant_count(), 0);
-        // 16 x 32 x 32 = 16384
-        assert_eq!(add_water_block(&mut w, &block_of([16, 32, 32])), Some(0));
-        assert_eq!(fluid_particles(&w, 0).map(|p| p.len()), Some(16_384));
+        let at = block_in([12, 30, 28], 30);
+        assert_eq!(add_water_block(&mut w, &at), Some(0));
+        assert_eq!(fluid_particles(&w, 0).map(|p| p.len()), Some(10_080));
+        assert_eq!(
+            Fluid::box_boundary(at.tank_min, at.tank_max, s, 2).len(),
+            16_384 - 10_080
+        );
+    }
+
+    /// A tiny block in a tank of 100 x 5 x 100 m at spacing 0.01 m would lay about 2e8
+    /// boundary particles: the count stops at the cap on the first side (10000 cells), so the
+    /// block is refused before anything is laid or allocated.
+    #[test]
+    fn a_tank_far_past_the_cap_is_refused_before_it_is_laid() {
+        let a = WaterBlockArgs {
+            min: Vec3Fix::ZERO,
+            max: Vec3Fix::new(
+                Fix128::from_ratio(1, 50),
+                Fix128::from_ratio(1, 50),
+                Fix128::from_ratio(1, 50),
+            ),
+            spacing: 0.01,
+            tank_min: Vec3Fix::ZERO,
+            tank_max: Vec3Fix::new(
+                Fix128::from_int(100),
+                Fix128::from_int(5),
+                Fix128::from_int(100),
+            ),
+        };
+        let s = Fix128::from_f64(a.spacing);
+        assert_eq!(
+            Fluid::box_boundary_count(a.tank_min, a.tank_max, s, 2, WATER_MAX_PARTICLES),
+            None
+        );
+        let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
+        assert_eq!(add_water_block(&mut w, &a), None);
+        assert_eq!(w.participant_count(), 0);
+        // a side of more cells than any count can hold is refused by the same stop
+        let far = WaterBlockArgs {
+            tank_max: Vec3Fix::new(
+                Fix128::from_int(1 << 40),
+                Fix128::from_int(5),
+                Fix128::from_int(100),
+            ),
+            ..a
+        };
+        assert_eq!(add_water_block(&mut w, &far), None);
+        // and a block of that size in it: its own cells are counted up to the cap only
+        let huge = WaterBlockArgs {
+            max: Vec3Fix::new(Fix128::from_int(1 << 40), Fix128::ONE, Fix128::ONE),
+            ..far
+        };
+        assert_eq!(add_water_block(&mut w, &huge), None);
+        assert_eq!(w.participant_count(), 0);
+    }
+
+    /// A block that is not inside its tank on any one side is refused with nothing added.
+    #[test]
+    fn a_water_block_outside_its_tank_is_refused() {
+        let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
+        let tenth = Fix128::from_ratio(1, 10);
+        let inside = block_of([4, 4, 4]);
+        let shifts = [
+            (Vec3Fix::new(-tenth, Fix128::ZERO, Fix128::ZERO), true),
+            (Vec3Fix::new(Fix128::ZERO, -tenth, Fix128::ZERO), true),
+            (Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, -tenth), true),
+            (Vec3Fix::new(tenth, Fix128::ZERO, Fix128::ZERO), false),
+            (
+                Vec3Fix::new(Fix128::ZERO, Fix128::from_int(1), Fix128::ZERO),
+                false,
+            ),
+            (Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, tenth), false),
+        ];
+        for (d, low) in shifts {
+            // `low`: the block's lower corner leaves the tank; otherwise its upper one does
+            let a = WaterBlockArgs {
+                min: if low { inside.min + d } else { inside.min },
+                max: if low { inside.max } else { inside.max + d },
+                ..inside
+            };
+            assert_eq!(add_water_block(&mut w, &a), None, "{d:?} low {low}");
+        }
+        assert_eq!(w.participant_count(), 0);
+        assert_eq!(add_water_block(&mut w, &inside), Some(0));
     }
     /// oracle: the closed forms of the shapes (distance `|p| - r` for the ball, the box
     /// distance `|max(q, 0)| + min(max q, 0)` with `q = |p| - h`, the capsule's segment

@@ -1040,7 +1040,8 @@ impl WasmPhysicsWorld {
     }
 
     /// Stop coupling body `body` to the water at participant `water`. `false` when it was
-    /// not coupled or does not exist; nothing changes then.
+    /// not coupled or does not exist, or while the world has a fault recorded (the water
+    /// is not reached until the fault is cleared); nothing changes then.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "decoupleWaterBody")]
     pub fn decouple_water_body(&mut self, water: u32, body: usize) -> bool {
