@@ -514,3 +514,122 @@ test("a step that faults throws StepError and the next step is refused", () => {
   }
   assert.deepEqual(Array.from(w.stateDigest()), after);
 });
+
+// Water: a block on a lattice inside an open-topped tank
+const waterWorld = (gy) => WasmPhysicsWorld.withConfig(0, gy, 0, 8, 4);
+const centroidY = (p) => {
+  let s = 0;
+  for (let i = 1; i < p.length; i += 3) s += p[i];
+  return s / (p.length / 3);
+};
+
+// oracle: the forces inside the water sum to zero, so before it reaches the tank floor
+// its centroid falls freely, d = g t^2 / 2, within the time stepping's g * dt * t / 2
+// (semi-implicit Euler at the coarsest step); g = 20 so the fluid's own default gravity
+// would miss the band
+test("a block of water falls freely under the world's gravity until it reaches the tank floor", () => {
+  const w = waterWorld(-20);
+  const water = w.addWaterBlock([0, 1, 0], [0.4, 1.4, 0.4], 0.1, [-0.2, 0, -0.2], [0.6, 2, 0.6]);
+  assert.equal(water, 0);
+  assert.equal(w.fluidParticleCount(water), 64);
+  const y0 = centroidY(w.fluidPositions(water));
+  assert.ok(Math.abs(y0 - 1.2) < 1e-12, `the lattice is centred in the block: ${y0}`);
+  const frames = 10;
+  for (let i = 0; i < frames; i++) w.step(DT);
+  const t = frames * DT;
+  const drop = y0 - centroidY(w.fluidPositions(water));
+  const exact = 0.5 * 20 * t * t;
+  assert.ok(Math.abs(drop - exact) <= 0.5 * 20 * DT * t, `drop ${drop} vs ${exact}`);
+});
+
+// oracle: the tank holds the water: after it lands no particle passes the tank's walls,
+// the first shell of boundary particles half a spacing outside each face
+// (Fluid::box_boundary), and none rises above the tank's top
+test("the tank holds a block of water that lands in it", () => {
+  const w = waterWorld(-10);
+  const water = w.addWaterBlock([0, 0.3, 0], [0.4, 0.7, 0.4], 0.1, [-0.2, 0, -0.2], [0.6, 1.2, 0.6]);
+  for (let i = 0; i < 90; i++) w.step(DT);
+  const p = w.fluidPositions(water);
+  assert.equal(p.length, 64 * 3);
+  for (let i = 0; i < p.length; i += 3) {
+    assert.ok(p[i] > -0.25 && p[i] < 0.65 && p[i + 2] > -0.25 && p[i + 2] < 0.65, `particle ${i / 3} left the tank`);
+    assert.ok(p[i + 1] > -0.05 && p[i + 1] < 1.2, `particle ${i / 3} at y = ${p[i + 1]}`);
+  }
+});
+
+test("a block of water's arguments are checked and nothing is added on a refusal", () => {
+  const w = waterWorld(-10);
+  const lo = [0, 0, 0];
+  const hi = [0.4, 0.4, 0.4];
+  const tlo = [-0.2, 0, -0.2];
+  const thi = [0.6, 1, 0.6];
+  for (const s of [0, -0.1, NaN, Infinity]) {
+    assert.equal(w.addWaterBlock(lo, hi, s, tlo, thi), undefined, `spacing ${s}`);
+  }
+  assert.equal(w.addWaterBlock(hi, lo, 0.1, tlo, thi), undefined, "inside out");
+  assert.equal(w.addWaterBlock([-0.3, 0, 0], hi, 0.1, tlo, thi), undefined, "past the tank's side");
+  assert.equal(w.addWaterBlock(lo, [0.4, 1.1, 0.4], 0.1, tlo, thi), undefined, "above the tank");
+  assert.equal(w.addWaterBlock([0, 0, 0], [2.6, 2.6, 2.6], 0.1, [0, 0, 0], [3, 3, 3]), undefined, "26^3 particles, past the cap");
+  for (const v of [1e19, -1e19, Number.MAX_VALUE, NaN]) {
+    assert.equal(w.addWaterBlock([v, 0, 0], hi, 0.1, tlo, thi), undefined, `min ${v}`);
+    assert.equal(w.addWaterBlock(lo, hi, 0.1, tlo, [v, 1, 0.6]), undefined, `tank max ${v}`);
+  }
+  assert.equal(w.fluidPositions(0), undefined, "nothing was added");
+  assert.equal(w.addWaterBlock(lo, hi, 0.1, tlo, thi), 0);
+  const blob = w.snapshotWorld();
+  assert.throws(() => waterWorld(-10).restoreWorld(blob), "a world without the water refuses its snapshot");
+});
+
+function wetBall() {
+  const w = waterWorld(-10);
+  const ball = w.addDynamicBody(0.2, 0.25, 0.2, 1);
+  const water = w.addWaterBlock([0, 0, 0], [0.4, 0.4, 0.4], 0.1, [-0.2, 0, -0.2], [0.6, 1, 0.6]);
+  return { w, ball, water };
+}
+
+test("coupling a body to the water is part of the state and decoupling gives it back", () => {
+  const { w, ball, water } = wetBall();
+  const before = Array.from(w.stateDigest());
+  assert.equal(w.coupleWaterBody(water, ball, 0, 0.08, 0, 0), true);
+  assert.notDeepEqual(Array.from(w.stateDigest()), before);
+  assert.equal(w.coupleWaterBody(water, ball, 0, 0.08, 0, 0), false, "already coupled");
+  assert.equal(w.decoupleWaterBody(water, ball), true);
+  assert.deepEqual(Array.from(w.stateDigest()), before);
+  assert.equal(w.decoupleWaterBody(water, ball), false, "not coupled");
+});
+
+test("a coupling's arguments are checked and nothing changes on a refusal", () => {
+  const { w, ball, water } = wetBall();
+  const before = Array.from(w.stateDigest());
+  assert.equal(w.coupleWaterBody(water, 7, 0, 0.08, 0, 0), false, "no such body");
+  assert.equal(w.coupleWaterBody(water + 1, ball, 0, 0.08, 0, 0), false, "no such participant");
+  assert.equal(w.coupleWaterBody(water, ball, 3, 0.08, 0, 0), false, "no such shape");
+  assert.equal(w.coupleWaterBody(water, ball, 0, 0, 0, 0), false, "zero radius");
+  assert.equal(w.coupleWaterBody(water, ball, 1, 0.1, -0.1, 0.1), false, "negative half extent");
+  assert.equal(w.coupleWaterBody(water, ball, 2, 0.05, NaN, 0), false, "capsule length NaN");
+  assert.equal(w.coupleWaterBody(water, ball, 0, 1e39, 0, 0), false, "radius past f32");
+  assert.equal(w.decoupleWaterBody(water, 7), false, "no such body to decouple");
+  assert.deepEqual(Array.from(w.stateDigest()), before);
+  const rope = w.addRope([0, 2, 0], [1, 2, 0], 2, 1, 1, undefined, [0, 0, 0], undefined, [0, 0, 0]);
+  assert.equal(w.coupleWaterBody(rope, ball, 0, 0.08, 0, 0), false, "not water");
+  assert.equal(w.fluidPositions(rope), undefined, "a rope is not water");
+  // every shape couples
+  assert.equal(w.coupleWaterBody(water, ball, 1, 0.05, 0.05, 0.05), true, "box");
+  assert.equal(w.decoupleWaterBody(water, ball), true);
+  assert.equal(w.coupleWaterBody(water, ball, 2, 0.05, 0, 0), true, "capsule of no length");
+});
+
+test("water with a coupled body rewinds to the same bits through snapshotWorld", () => {
+  const { w, ball, water } = wetBall();
+  assert.equal(w.coupleWaterBody(water, ball, 0, 0.08, 0, 0), true);
+  for (let i = 0; i < 10; i++) w.step(DT);
+  const blob = w.snapshotWorld();
+  for (let i = 0; i < 10; i++) w.step(DT);
+  const end = Array.from(w.snapshotWorld());
+  w.restoreWorld(blob);
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.deepEqual(Array.from(w.snapshotWorld()), end);
+  // a world with the water but not the coupling refuses it
+  const plain = wetBall();
+  assert.throws(() => plain.w.restoreWorld(blob));
+});
