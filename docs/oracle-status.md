@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6925 |
+| 🟢 Not ignored (run by CI) | 6928 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7064** |
+| **Total** | **7067** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6925)
+## 🟢 Not ignored (6928)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -453,6 +453,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_wedge.rs` | 12 |
 | `indep_molecular_pair_potential.rs` | 12 |
 | `indep_orbit_kepler.rs` | 12 |
+| `participant_access.rs` | 12 |
 | `world_snapshot_cloth_rest.rs` | 12 |
 | `world_snapshot_v4.rs` | 12 |
 | `analytic_animation_blend_wiring.rs` | 11 |
@@ -509,13 +510,13 @@ Per-file counts (the test names are in `tests/`):
 | `fix128_vs_f64_coupling_hypotheses.rs` | 10 |
 | `indep_aero_atmosphere.rs` | 10 |
 | `mat3_inverse_range.rs` | 10 |
-| `participant_access.rs` | 10 |
 | `analytic_adaptive_dt.rs` | 9 |
 | `analytic_anisotropic_friction_wiring.rs` | 9 |
 | `analytic_character_state_wiring.rs` | 9 |
 | `analytic_contact_forces.rs` | 9 |
 | `analytic_event_sleeping_wiring.rs` | 9 |
 | `analytic_flip_scatter.rs` | 9 |
+| `analytic_fluid_box_boundary.rs` | 9 |
 | `analytic_laminate_failure_wiring.rs` | 9 |
 | `analytic_magnet_induced_dipole.rs` | 9 |
 | `analytic_magnet_world.rs` | 9 |
@@ -547,7 +548,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_cubic_fem.rs` | 8 |
 | `analytic_fillet_stress_wiring.rs` | 8 |
 | `analytic_fluid_block_wiring.rs` | 8 |
-| `analytic_fluid_box_boundary.rs` | 8 |
 | `analytic_fluid_solid_refusal.rs` | 8 |
 | `analytic_ik_physics_bridge_wiring.rs` | 8 |
 | `analytic_math_util_wiring.rs` | 8 |
