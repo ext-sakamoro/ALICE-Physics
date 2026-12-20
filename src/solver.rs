@@ -2052,6 +2052,12 @@ pub struct PhysicsWorld {
     /// ([`std::sync::Mutex::get_mut`], no locking).
     #[cfg(feature = "std")]
     participants: std::sync::Mutex<Vec<Box<dyn crate::world_participant::Participant>>>,
+    /// The last [`Self::state_digest`] input and its digest. A call whose snapshot
+    /// bytes equal these exactly returns the digest without hashing again; any
+    /// change that reaches the snapshot (through a method or a public field)
+    /// makes the bytes differ, so nothing has to invalidate it.
+    #[cfg(feature = "std")]
+    digest_memo: std::sync::Mutex<Option<(Vec<u8>, [u8; 32])>>,
     /// Run order and declared ports of `participants`, rebuilt whenever a
     /// participant or a field is added; `None` while no participant is
     /// registered.
@@ -2393,6 +2399,8 @@ impl PhysicsWorld {
             sdf_contact_scratch: Vec::new(),
             #[cfg(feature = "std")]
             participants: std::sync::Mutex::new(Vec::new()),
+            #[cfg(feature = "std")]
+            digest_memo: std::sync::Mutex::new(None),
             #[cfg(feature = "std")]
             participant_plan: None,
             fault: None,

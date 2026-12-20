@@ -2539,10 +2539,39 @@ impl PhysicsWorld {
     /// order, so the same scene added in another order has another digest.
     #[must_use]
     pub fn state_digest(&self) -> [u8; 32] {
+        let snapshot = self.snapshot_world();
+        #[cfg(feature = "std")]
+        {
+            // the same bytes hash to the same digest: an exact match with the last
+            // input returns its digest; a lock poisoned by a panic elsewhere only
+            // loses the memo, and the digest is computed again
+            if let Ok(memo) = self.digest_memo.lock() {
+                if let Some((bytes, digest)) = memo.as_ref() {
+                    if *bytes == snapshot {
+                        return *digest;
+                    }
+                }
+            }
+            let digest = Self::digest_of(&snapshot);
+            if let Ok(mut memo) = self.digest_memo.lock() {
+                *memo = Some((snapshot, digest));
+            }
+            digest
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            Self::digest_of(&snapshot)
+        }
+    }
+
+    /// `SHA-256(STATE_DIGEST_DOMAIN ‖ snapshot)`
+    fn digest_of(snapshot: &[u8]) -> [u8; 32] {
         use sha2::{Digest, Sha256};
+        #[cfg(all(test, feature = "std"))]
+        DIGEST_HASHES.with(|n| n.set(n.get() + 1));
         let mut h = Sha256::new();
         h.update(Self::STATE_DIGEST_DOMAIN);
-        h.update(self.snapshot_world());
+        h.update(snapshot);
         h.finalize().into()
     }
 
@@ -6116,3 +6145,60 @@ mod world_snapshot_v2_oracle;
 #[cfg(test)]
 #[path = "../../tests/world_snapshot_v4.rs"]
 mod world_snapshot_v4_oracle;
+
+#[cfg(all(test, feature = "std"))]
+std::thread_local! {
+    /// How many times this thread hashed a state digest (tests only)
+    static DIGEST_HASHES: core::cell::Cell<u64> = const { core::cell::Cell::new(0) };
+}
+
+#[cfg(all(test, feature = "std"))]
+mod digest_memo_tests {
+    use super::DIGEST_HASHES;
+    use crate::math::{Fix128, Vec3Fix};
+    use crate::solver::{PhysicsWorld, RigidBody, SolverConfig};
+
+    fn hashes() -> u64 {
+        DIGEST_HASHES.with(core::cell::Cell::get)
+    }
+
+    fn world() -> PhysicsWorld {
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_f32(0.0, 5.0, 0.0),
+            Fix128::ONE,
+        ));
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_f32(2.0, 5.0, 0.0),
+            Fix128::ONE,
+        ));
+        w
+    }
+
+    // A repeat call on an unchanged world hashes nothing; a change through a
+    // public field or a step hashes once, and gives a new digest
+    #[test]
+    fn repeat_digest_hashes_once() {
+        let mut w = world();
+        let h0 = hashes();
+        let a = w.state_digest();
+        assert_eq!(hashes() - h0, 1, "the first call hashes");
+        for _ in 0..3 {
+            assert_eq!(w.state_digest(), a);
+        }
+        assert_eq!(
+            hashes() - h0,
+            1,
+            "repeat calls on the same state must not hash"
+        );
+        w.bodies[0].position = Vec3Fix::from_f32(0.0, 6.0, 0.0);
+        let b = w.state_digest();
+        assert_ne!(a, b, "a public-field write must reach the digest");
+        assert_eq!(hashes() - h0, 2, "a changed state hashes again");
+        let _ = w.step(Fix128::from_ratio(1, 60));
+        let c = w.state_digest();
+        assert_ne!(b, c);
+        assert_eq!(w.state_digest(), c);
+        assert_eq!(hashes() - h0, 3);
+    }
+}
