@@ -526,7 +526,8 @@ fn what_is_not_a_second_form_code_is_refused() {
 // recorded from CI under PHYSICS_SEMANTICS_ID 12b69825… (x86_64 / arm64 Linux, the same on every job)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved; the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
-const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [35, 162, 4, 189];
+// re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [158, 252, 195, 197];
 
 #[test]
 fn the_generation_of_a_fixed_world_is_pinned() {
