@@ -60,14 +60,25 @@ def cargo_test(args: list[str], timeout: float | None = None) -> tuple[int, str]
 
 
 def run_bounded(cmd: list[str], timeout: float | None) -> tuple[int, str]:
-    """Run `cmd` in a process group of its own; stop the whole group past `timeout` s."""
+    """Run `cmd` in a process group of its own; stop the whole tree past `timeout` s.
+
+    POSIX: a new session, then SIGKILL to its process group. Windows has no process
+    groups to signal (`os.killpg` does not exist there): the run gets a new process group
+    and `taskkill /T /F` stops the run and every process it started."""
+    windows = os.name == "nt"
+    extra = ({"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if windows
+             else {"start_new_session": True})
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, start_new_session=True)
+                         text=True, **extra)
     try:
         out, _ = p.communicate(timeout=timeout)
         return p.returncode, out
     except subprocess.TimeoutExpired:
-        os.killpg(p.pid, signal.SIGKILL)
+        if windows:
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        else:
+            os.killpg(p.pid, signal.SIGKILL)
         out, _ = p.communicate()
         return TIMEOUT_RC, (out or "") + f"\nstopped at the time bound of {timeout} s\n"
 

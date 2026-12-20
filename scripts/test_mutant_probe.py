@@ -6,6 +6,8 @@ Author: Moroya Sakamoto
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -130,6 +132,8 @@ class ProbeTest(unittest.TestCase):
         code, why, _ = self.go((mp.TIMEOUT_RC, "Running\n"), base=True)
         self.assertEqual(code, mp.BASE_FAILED, why)
 
+    @unittest.skipUnless(os.name == "posix", "runs `sh` with a background job; the "
+                         "tree test below covers every OS")
     def test_the_runner_stops_a_run_at_its_bound_and_its_children_with_it(self):
         # a shell that starts a child which would outlive it: the pipe closes only when the
         # whole group is gone, so the call returning soon shows the child was stopped too
@@ -141,9 +145,52 @@ class ProbeTest(unittest.TestCase):
         rc, out = mp.run_bounded(["sh", "-c", "echo done"], 10)
         self.assertEqual((rc, out.strip()), (0, "done"))
 
+    def test_the_runner_stops_a_child_and_the_grandchild_it_started(self):
+        # a Python child starts a grandchild, writes both ids and sleeps; past the bound
+        # neither may still run, on any OS (Windows has no process group to signal)
+        with tempfile.TemporaryDirectory() as d:
+            ids = Path(d) / "ids"
+            child = (
+                "import os, subprocess, sys, time\n"
+                "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+                f"open({str(ids)!r}, 'w').write(f'{{os.getpid()}} {{g.pid}}')\n"
+                "time.sleep(60)\n"
+            )
+            start = time.monotonic()
+            rc, out = mp.run_bounded([sys.executable, "-c", child], 5)
+            self.assertEqual(rc, mp.TIMEOUT_RC, out)
+            self.assertLess(time.monotonic() - start, 30)
+            pids = [int(x) for x in ids.read_text(encoding="utf-8").split()]
+            self.assertEqual(len(pids), 2, pids)
+            deadline = time.monotonic() + 10
+            while any(alive(p) for p in pids) and time.monotonic() < deadline:
+                time.sleep(0.1)
+            self.assertEqual([p for p in pids if alive(p)], [], "left running after the bound")
+
     def test_counts_sum_every_result_line(self):
         self.assertEqual(mp.counts(OK3 + FAIL1), (2, 5, 1))
         self.assertEqual(mp.counts(""), (0, 0, 0))
+
+
+def alive(pid: int) -> bool:
+    """Whether process `pid` still runs (Windows: `tasklist`, POSIX: signal 0; a zombie
+    the caller has not reaped counts as gone)."""
+    if os.name == "nt":
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"],
+                             capture_output=True, text=True, check=False).stdout
+        return f'"{pid}"' in out
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    try:
+        st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True,
+                            text=True, check=False).stdout.strip()
+    except OSError:
+        return True
+    return bool(st) and not st.startswith("Z")
 
 
 if __name__ == "__main__":
