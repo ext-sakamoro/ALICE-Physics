@@ -5564,11 +5564,11 @@ impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::Step
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::StepMomentum
 pub struct alice_physics_core::fluid::Tank
 impl alice_physics_core::fluid::Tank
-pub fn alice_physics_core::fluid::Tank::max(&self) -> alice_physics_core::math::Vec3Fix
-pub fn alice_physics_core::fluid::Tank::min(&self) -> alice_physics_core::math::Vec3Fix
+pub fn alice_physics_core::fluid::Tank::lower(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Tank::new(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix) -> core::option::Option<Self>
 pub fn alice_physics_core::fluid::Tank::outside(&self, alice_physics_core::math::Vec3Fix) -> bool
 pub fn alice_physics_core::fluid::Tank::push_back(&self, alice_physics_core::math::Vec3Fix) -> alice_physics_core::math::Vec3Fix
+pub fn alice_physics_core::fluid::Tank::upper(&self) -> alice_physics_core::math::Vec3Fix
 impl core::clone::Clone for alice_physics_core::fluid::Tank
 pub fn alice_physics_core::fluid::Tank::clone(&self) -> Self
 impl core::cmp::PartialEq for alice_physics_core::fluid::Tank
