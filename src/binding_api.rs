@@ -1176,6 +1176,100 @@ mod tests {
         assert_eq!(add_water_block(&mut w, &block_of([16, 32, 32])), Some(0));
         assert_eq!(fluid_particles(&w, 0).map(|p| p.len()), Some(16_384));
     }
+    /// oracle: the closed forms of the shapes (distance `|p| - r` for the ball, the box
+    /// distance `|max(q, 0)| + min(max q, 0)` with `q = |p| - h`, the capsule's segment
+    /// distance), the bounding half extents, and the refusals of each size.
+    #[test]
+    fn water_solids_follow_their_closed_forms_and_refuse_bad_sizes() {
+        assert_eq!(
+            WaterSolid::new(0, 0.5, 0.0, 0.0),
+            Some(WaterSolid::Sphere { r: 0.5 })
+        );
+        assert_eq!(
+            WaterSolid::new(1, 0.1, 0.2, 0.3),
+            Some(WaterSolid::Cuboid { h: [0.1, 0.2, 0.3] })
+        );
+        assert_eq!(
+            WaterSolid::new(2, 0.1, 0.0, 0.0),
+            Some(WaterSolid::Capsule { r: 0.1, half: 0.0 })
+        );
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e300] {
+            assert_eq!(WaterSolid::new(0, bad, 0.0, 0.0), None, "{bad}");
+            assert_eq!(WaterSolid::new(1, 0.1, bad, 0.1), None, "{bad}");
+            assert_eq!(WaterSolid::new(2, bad, 0.1, 0.0), None, "{bad}");
+        }
+        assert_eq!(WaterSolid::new(2, 0.1, -0.1, 0.0), None);
+        assert_eq!(WaterSolid::new(3, 0.1, 0.1, 0.1), None);
+        assert_eq!(WaterSolid::Sphere { r: 0.5 }.bound(), [0.5; 3]);
+        assert_eq!(
+            WaterSolid::Cuboid { h: [0.1, 0.2, 0.3] }.bound(),
+            [0.1, 0.2, 0.3]
+        );
+        assert_eq!(
+            WaterSolid::Capsule { r: 0.1, half: 0.4 }.bound(),
+            [0.1, 0.5, 0.1]
+        );
+        let h = [0.1, 0.2, 0.3];
+        assert_eq!(box_distance([0.0; 3], h), -0.1);
+        assert_eq!(box_distance([0.4, 0.6, 0.3], h), 0.5);
+        assert_eq!(box_normal([0.09, 0.0, 0.0], h), (1.0, 0.0, 0.0));
+        assert_eq!(box_normal([0.0, -0.19, 0.0], h), (0.0, -1.0, 0.0));
+        assert_eq!(box_normal([0.0, 0.0, 0.5], h), (0.0, 0.0, 1.0));
+        assert_eq!(unit_or_up(0.0, 0.0, 0.0), (0.0, 1.0, 0.0));
+        assert_eq!(unit_or_up(0.0, 0.0, -2.0), (0.0, 0.0, -1.0));
+        for solid in [
+            WaterSolid::Sphere { r: 0.5 },
+            WaterSolid::Cuboid { h },
+            WaterSolid::Capsule { r: 0.1, half: 0.4 },
+        ] {
+            assert!(solid.collider().is_some(), "{solid:?}");
+        }
+    }
+
+    /// Coupling a body to water and back, and every refusal: a missing body, a
+    /// participant that is not water or is past the last, a body coupled twice, and a
+    /// decouple of a body that is not coupled; a refusal changes nothing.
+    #[test]
+    fn a_body_couples_to_water_once_and_decouples_once() {
+        let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
+        let body = w.add_body(crate::solver::RigidBody::new(Vec3Fix::ZERO, Fix128::ONE));
+        let ball = WaterSolid::Sphere { r: 0.05 };
+        assert_eq!(
+            couple_water_body(&mut w, 0, body, ball),
+            Err(WaterCoupleError::Access(
+                crate::world_participant::ParticipantAccessError::IndexOutOfRange
+            ))
+        );
+        let water = add_water_block(&mut w, &block_of([4, 4, 4])).expect("water");
+        assert_eq!(
+            couple_water_body(&mut w, water, body + 1, ball),
+            Err(WaterCoupleError::NoBody)
+        );
+        let before = w.state_digest();
+        assert_eq!(
+            decouple_water_body(&mut w, water, body),
+            Err(WaterCoupleError::NotCoupled)
+        );
+        assert_eq!(w.state_digest(), before);
+        assert_eq!(couple_water_body(&mut w, water, body, ball), Ok(()));
+        let coupled = w.state_digest();
+        assert_ne!(
+            coupled, before,
+            "the coupling is in the water's configuration"
+        );
+        assert_eq!(
+            couple_water_body(&mut w, water, body, ball),
+            Err(WaterCoupleError::Refused)
+        );
+        assert_eq!(w.state_digest(), coupled);
+        assert_eq!(decouple_water_body(&mut w, water, body), Ok(()));
+        assert_eq!(w.state_digest(), before);
+        assert_eq!(
+            decouple_water_body(&mut w, water, body + 1),
+            Err(WaterCoupleError::NoBody)
+        );
+    }
+
     use crate::solver::{PhysicsConfig, RigidBody};
 
     /// oracle: the range is the integer part's, both ends exact; inside it the value
