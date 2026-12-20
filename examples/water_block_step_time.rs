@@ -1,14 +1,14 @@
-//! Step time of a block of water as the bindings' `addWaterBlock` makes it, at 256 to
-//! 16384 particles: a lattice at 0.1 m in a tank that fits it, under the default solver
+//! Step time of a block of water as the bindings' `addWaterBlock` makes it, at 1184 to
+//! 16322 particles in all (water and tank; the bindings cap the total at 16384): a lattice at 0.1 m in a tank that fits it, under the default solver
 //! (8 world substeps per step, so 8 water steps of `dt / 8`, each with the water's own 2
 //! substeps of 10 iterations), timed over world steps of 1/60 s after 3 warm-up steps.
 //! Prints one line per size:
 //!
 //!   WATER|particles=<n>|boundary=<m>|median_ms=<t>|max_ms=<t>|per_water_step_ms=<t>|frames=<k>
 //!
-//! Run with `cargo run --release --example water_block_step_time [largest particle count]`.
-//! Without a count it runs the two smallest sizes (up to 512 particles, about half a minute):
-//! the larger ones take seconds per step, so pass 16384 for the full table.
+//! Run with `cargo run --release --example water_block_step_time [largest total count]`.
+//! Without a count it runs the two smallest sizes (up to 2080 particles in all, about half a
+//! minute): the larger ones take seconds per step, so pass 16384 for the full table.
 //!
 //! Author: Moroya Sakamoto
 
@@ -64,11 +64,14 @@ fn main() {
     let largest: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
-        .unwrap_or(512);
-    let sizes = [(8, 4, 8), (8, 8, 8), (16, 4, 16), (16, 8, 16), (32, 16, 32)];
-    for (nx, ny, nz) in sizes.into_iter().filter(|(x, y, z)| x * y * z <= largest) {
+        .unwrap_or(2080);
+    let sizes = [(8, 4, 8), (8, 8, 8), (16, 4, 16), (16, 8, 16), (23, 16, 23)];
+    for (nx, ny, nz) in sizes {
         let substeps = SolverConfig::default().substeps as f64;
         let (mut w, n, m) = world(nx, ny, nz, 0.1);
+        if n + m > largest {
+            continue;
+        }
         let dt = fx(1.0 / 60.0);
         for _ in 0..3 {
             w.step(dt).expect("step");

@@ -907,22 +907,68 @@ impl Fluid {
     /// or `hi < lo`.
     #[must_use]
     pub fn lattice_cells(lo: Fix128, hi: Fix128, spacing: Fix128) -> i64 {
+        Self::lattice_cells_up_to(lo, hi, spacing, i64::MAX).unwrap_or(i64::MAX)
+    }
+
+    /// [`Fluid::lattice_cells`], or `None` as soon as the count passes `limit`: the count
+    /// takes one step per cell, so a caller with a bound on the cells it can use stops it
+    /// there instead of counting a side of any length.
+    #[must_use]
+    pub fn lattice_cells_up_to(lo: Fix128, hi: Fix128, spacing: Fix128, limit: i64) -> Option<i64> {
         // `spacing <= 0` is the refusal (the count below would never stop); `hi < lo` is
         // only a fast path: no whole spacing fits and the remainder is negative, so the
         // count below is 0 as well
         if spacing <= Fix128::ZERO || hi < lo {
-            return 0;
+            return Some(0);
         }
         let mut k: i64 = 0;
         while lo + Fix128::from_int(k + 1) * spacing <= hi {
             k += 1;
+            // the cell past `k` may still be counted below (the remainder rounds up), so
+            // stop one past the limit
+            if k > limit {
+                return None;
+            }
         }
         let r = hi - (lo + Fix128::from_int(k) * spacing);
-        if r + r > spacing {
-            k + 1
-        } else {
-            k
+        let k = if r + r > spacing { k + 1 } else { k };
+        (k <= limit).then_some(k)
+    }
+
+    /// The number of particles [`Fluid::box_boundary`] lays for these arguments, from the
+    /// cell counts without laying any: `(nx + 2l)(ny + l)(nz + 2l) - nx ny nz` (the lattice
+    /// around the box from `-l` to `n + l` across, `-l` to `ny` up, less the box's own
+    /// cells). `None` when it passes `limit`: a side with more cells than `limit` is refused
+    /// before the product, since the floor's shell alone has more points than that side
+    /// has cells, and the product is taken with checked integers.
+    #[must_use]
+    pub fn box_boundary_count(
+        min: Vec3Fix,
+        max: Vec3Fix,
+        spacing: Fix128,
+        layers: usize,
+        limit: usize,
+    ) -> Option<usize> {
+        if spacing <= Fix128::ZERO || layers == 0 || min.x > max.x || min.y > max.y || min.z > max.z
+        {
+            return Some(0);
         }
+        let side = i64::try_from(limit).unwrap_or(i64::MAX);
+        let cells = |lo, hi| {
+            Self::lattice_cells_up_to(lo, hi, spacing, side).and_then(|c| usize::try_from(c).ok())
+        };
+        let (nx, ny, nz) = (
+            cells(min.x, max.x)?,
+            cells(min.y, max.y)?,
+            cells(min.z, max.z)?,
+        );
+        let l = layers;
+        let outer = nx
+            .checked_add(l.checked_mul(2)?)?
+            .checked_mul(ny.checked_add(l)?)?
+            .checked_mul(nz.checked_add(l.checked_mul(2)?)?)?;
+        let count = outer - nx * ny * nz;
+        (count <= limit).then_some(count)
     }
 
     /// Boundary particles for an open-topped box `[min, max]` filled on the lattice
