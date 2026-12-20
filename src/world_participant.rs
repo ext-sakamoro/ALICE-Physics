@@ -1514,6 +1514,7 @@ pub(crate) trait StoredParticipant: Send {
     fn participant_mut(&mut self) -> &mut dyn Participant;
     /// The participant as [`core::any::Any`] when its type is known, `None`
     /// for one registered as `Box<dyn Participant>`.
+    #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any>;
 }
 
@@ -1524,14 +1525,17 @@ impl StoredParticipant for Box<dyn Participant> {
     fn participant_mut(&mut self) -> &mut dyn Participant {
         &mut **self
     }
+    #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
         None
     }
 }
 
 /// A participant registered with its type.
+#[cfg(feature = "std")]
 pub(crate) struct Typed<T>(pub(crate) T);
 
+#[cfg(feature = "std")]
 impl<T: Participant + 'static> StoredParticipant for Typed<T> {
     fn participant(&self) -> &dyn Participant {
         &self.0
@@ -1551,6 +1555,7 @@ impl StoredParticipant for Box<dyn StoredParticipant> {
     fn participant_mut(&mut self) -> &mut dyn Participant {
         (**self).participant_mut()
     }
+    #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
         (**self).any_mut()
     }

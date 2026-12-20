@@ -10,7 +10,9 @@
 #[cfg(feature = "std")]
 use crate::buoyancy_zone::{BuoyancyZone, BuoyancyZoneParticipant, ZoneShape};
 use crate::electromagnetic::MagneticResponse;
+#[cfg(any(feature = "wasm", test))]
 use crate::fluid::{Fluid, FluidConfig};
+#[cfg(any(feature = "wasm", test))]
 use crate::fluid_participant::{FluidParticipant, FLUID_PARTICIPANT_KIND};
 use crate::force::{ForceField, ForceFieldInstance};
 use crate::heightfield::HeightField;
@@ -20,6 +22,7 @@ use crate::math::{Fix128, QuatFix, Vec3Fix};
 use crate::plane_collider::PlaneCollider;
 use crate::rope::Rope;
 use crate::rope_participant::{RopeAnchor, RopeParticipant, ROPE_PARTICIPANT_KIND};
+#[cfg(any(feature = "wasm", test))]
 use crate::sdf_collider::{ClosureSdf, SdfCollider};
 use crate::shape::Shape;
 use crate::shape_raycast::{RayFilter, RayTarget};
@@ -575,6 +578,7 @@ pub(crate) fn rope_particles(w: &PhysicsWorld, index: usize) -> Option<Vec<(Vec3
 
 /// The arguments of [`add_water_block`].
 #[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
 pub(crate) struct WaterBlockArgs {
     pub(crate) min: Vec3Fix,
     pub(crate) max: Vec3Fix,
@@ -602,9 +606,11 @@ pub(crate) struct WaterBlockArgs {
 /// step slower than real time, or small blocks. With 1 world substep instead of 8, 2048
 /// particles took 475 ms per world step (the water steps once per world substep). A
 /// wasm build is slower than these release figures (not measured).
+#[cfg(any(feature = "wasm", test))]
 pub(crate) const WATER_MAX_PARTICLES: usize = 16_384;
 
 /// Water at rest density (kg/m³) for a block added through the bindings.
+#[cfg(any(feature = "wasm", test))]
 const WATER_REST_DENSITY: i64 = 1000;
 
 /// Add a block of water as a resident of the world: particles on the lattice
@@ -615,6 +621,7 @@ const WATER_REST_DENSITY: i64 = 1000;
 /// bodies coupled to it, not the world's static colliders. `None` for a bad value:
 /// a spacing that is not positive, a box with no lattice cell on some axis, a
 /// block not inside the tank, or more than [`WATER_MAX_PARTICLES`] particles.
+#[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Option<usize> {
     let s = positive(a.spacing).filter(|v| *v > Fix128::ZERO)?;
     let inside = |lo: Vec3Fix, hi: Vec3Fix| lo.x <= hi.x && lo.y <= hi.y && lo.z <= hi.z;
@@ -663,6 +670,7 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
 /// The solid of a body coupled to water, in the body frame: the shapes the
 /// bindings couple, with sizes in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(any(feature = "wasm", test))]
 pub(crate) enum WaterSolid {
     /// A ball of radius `r` about the body centre.
     Sphere { r: f32 },
@@ -673,6 +681,7 @@ pub(crate) enum WaterSolid {
     Capsule { r: f32, half: f32 },
 }
 
+#[cfg(any(feature = "wasm", test))]
 impl WaterSolid {
     /// Shape `kind` (0 sphere `a`; 1 box of half extents `a b c`; 2 capsule of
     /// radius `a` and half length `b` on y) with sizes that are finite and
@@ -728,6 +737,7 @@ impl WaterSolid {
 }
 
 /// `(x, y, z)` normalised, or up when it is (nearly) zero.
+#[cfg(any(feature = "wasm", test))]
 fn unit_or_up(x: f32, y: f32, z: f32) -> (f32, f32, f32) {
     let len = z.mul_add(z, x.mul_add(x, y * y)).sqrt();
     if len < 1e-10 {
@@ -738,6 +748,7 @@ fn unit_or_up(x: f32, y: f32, z: f32) -> (f32, f32, f32) {
 }
 
 /// The signed distance from `p` to the box of half extents `h`.
+#[cfg(any(feature = "wasm", test))]
 fn box_distance(p: [f32; 3], h: [f32; 3]) -> f32 {
     let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
     let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
@@ -747,6 +758,7 @@ fn box_distance(p: [f32; 3], h: [f32; 3]) -> f32 {
 
 /// The outward normal of the box of half extents `h` at `p`: towards the nearest
 /// point outside, along the axis of the nearest face inside.
+#[cfg(any(feature = "wasm", test))]
 fn box_normal(p: [f32; 3], h: [f32; 3]) -> (f32, f32, f32) {
     let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
     let s = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
@@ -768,6 +780,7 @@ fn box_normal(p: [f32; 3], h: [f32; 3]) -> (f32, f32, f32) {
 
 /// Why [`couple_water_body`] or [`decouple_water_body`] refused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(any(feature = "wasm", test))]
 pub(crate) enum WaterCoupleError {
     /// No body has that index.
     NoBody,
@@ -782,6 +795,7 @@ pub(crate) enum WaterCoupleError {
 /// Couple body `body` (its index now) to the water at participant `water`, with
 /// `solid` as its shape in the body frame. The body must exist; nothing changes
 /// on a refusal.
+#[cfg(any(feature = "wasm", test))]
 pub(crate) fn couple_water_body(
     w: &mut PhysicsWorld,
     water: usize,
@@ -803,6 +817,7 @@ pub(crate) fn couple_water_body(
 
 /// Stop coupling body `body` (its index now) to the water at participant
 /// `water`. Nothing changes on a refusal.
+#[cfg(any(feature = "wasm", test))]
 pub(crate) fn decouple_water_body(
     w: &mut PhysicsWorld,
     water: usize,
@@ -821,6 +836,7 @@ pub(crate) fn decouple_water_body(
 
 /// The particles of the water at participant `index` as `(position, velocity)`,
 /// `None` when that participant is not water.
+#[cfg(any(feature = "wasm", test))]
 pub(crate) fn fluid_particles(w: &PhysicsWorld, index: usize) -> Option<Vec<(Vec3Fix, Vec3Fix)>> {
     if *w.participant_kinds().get(index)? != FLUID_PARTICIPANT_KIND {
         return None;
