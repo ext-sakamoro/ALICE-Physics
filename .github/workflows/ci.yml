@@ -515,6 +515,13 @@ jobs:
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         run: 'cargo test --no-fail-fast --lib --features "wasm" "wasm::"'
 
+      # the Law output golden of the binding's water-solid distances drives the
+      # binding's own world, so it builds only with the wasm feature
+      - name: Test (WebAssembly binding, Law output golden)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
+        shell: bash
+        run: scripts/run_tests.sh determinism_law_outputs=1 -- cargo test --no-fail-fast --features "wasm" --test determinism_law_outputs law_output_binding_api
+
       - name: Check (Python binding)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', features') }}
         run: cargo check --lib --features "python"

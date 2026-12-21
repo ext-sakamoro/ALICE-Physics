@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6928 |
+| 🟢 Not ignored (run by CI) | 6929 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7067** |
+| **Total** | **7068** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6928)
+## 🟢 Not ignored (6929)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -246,12 +246,12 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_static_collider.rs` | 27 |
 | `analytic_world_step_ccd.rs` | 27 |
 | `audit_force.rs` | 27 |
+| `determinism_law_outputs.rs` | 27 |
 | `engineering_oracles_misc.rs` | 27 |
 | `analytic_euler_fv.rs` | 26 |
 | `analytic_maxwell_wiring.rs` | 26 |
 | `analytic_particle_wiring.rs` | 26 |
 | `audit_collider.rs` | 26 |
-| `determinism_law_outputs.rs` | 26 |
 | `analytic_character_wiring.rs` | 25 |
 | `analytic_p2g.rs` | 25 |
 | `analytic_plastic_dissipation.rs` | 25 |
