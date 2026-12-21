@@ -568,6 +568,26 @@ class Cover(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn("does not select ['scripts/stub_guard.py']", problems[0])
 
+    def test_a_job_whose_if_is_false_on_a_ci_push_is_unmapped(self):
+        # a job of a landing workflow that runs only on the schedule: its step never runs on the ci/<id> push the
+        # landing waits for, so it maps to nothing (not to every push)
+        rows, problems = self.cover(ci=COVER_CI.replace("    if: github.event_name != 'schedule'\n",
+                                                        "    if: github.event_name == 'schedule'\n"))
+        self.assertTrue(any("job `lint` does not run on a ci/<id> push" in p for p in problems), problems)
+        self.assertFalse(any("\tlint" in r for r in rows), rows)
+
+    def test_a_landing_step_that_fails_its_own_mapping_is_not_saved_by_a_twin(self):
+        # the same command mapped in another landing workflow does not stand in for this one: a landing runs this
+        # workflow, so a change that skips its job skips the step here
+        ci = COVER_CI.replace("      - run: cargo clippy --all-targets\n",
+                              "      - run: cargo clippy --all-targets\n      - run: python3 scripts/stub_guard.py src/\n")
+        rows, problems = self.cover(ci=ci)
+        self.assertEqual(problems, [], "with the script selected both steps map")
+        self.assertEqual(sum(r.startswith("local\tci.yml:") and "\tevery-push\t" in r for r in rows), 3, rows)
+        rows, problems = self.cover(ci=ci, patterns=COVER_PATTERNS.replace("scripts/stub_guard.py\n", ""))
+        self.assertTrue(any(p.startswith("audit.yml:") and "scripts/stub_guard.py" in p for p in problems), problems)
+        self.assertFalse(any("\ttwin\t" in r and r.split("\t")[1].startswith("audit.yml:") for r in rows), rows)
+
     def test_an_input_of_the_lib_coverage_the_patterns_miss_is_unmapped(self):
         rows, problems = self.cover(patterns=COVER_PATTERNS.replace("Cargo.lock\n", ""))
         self.assertEqual(len(problems), 1, problems)
