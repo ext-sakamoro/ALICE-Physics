@@ -345,3 +345,120 @@ fn the_water_steps_to_the_same_bytes_registered_either_way() {
     assert!(!typed.1.is_empty() && typed.2.as_ref().is_some_and(|s| !s.is_empty()));
     assert_eq!(typed, boxed);
 }
+
+/// A participant that does nothing, whose kind, step rule and semantics identifier a
+/// closure can change
+struct Shifty {
+    kind: ParticipantKind,
+    rule: StepRule,
+    semantics: Option<[u8; 32]>,
+}
+
+impl Shifty {
+    fn new() -> Self {
+        Self {
+            kind: PROBE,
+            rule: StepRule::FollowSubstep,
+            semantics: Some([7; 32]),
+        }
+    }
+}
+
+impl Participant for Shifty {
+    fn kind(&self) -> ParticipantKind {
+        self.kind
+    }
+    fn step_rule(&self) -> StepRule {
+        self.rule
+    }
+    fn semantics_id(&self) -> Option<[u8; 32]> {
+        self.semantics
+    }
+    fn ports(&self) -> &[Port] {
+        &[]
+    }
+    fn substep(&mut self, _ctx: &mut SubstepCtx<'_>, _h: Fix128) -> Result<(), ParticipantFault> {
+        Ok(())
+    }
+    fn observe(&self, _out: &mut ObservationSink) {}
+    fn write_state(&self, _out: &mut Vec<u8>) {}
+    fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
+        if bytes.is_empty() {
+            Ok(())
+        } else {
+            Err(StateError::InvalidValue)
+        }
+    }
+    fn read_state(&mut self, _bytes: &[u8]) {}
+}
+
+/// A named change a closure makes to a [`Shifty`]
+type Change = (&'static str, fn(&mut Shifty));
+
+/// Each of kind, step rule and semantics identifier, changed alone, is caught: the world
+/// faults for that participant (under the kind it had) and refuses to step. Ports alone
+/// are the test above.
+#[test]
+fn a_change_of_step_rule_semantics_or_kind_faults_the_world() {
+    let changes: [Change; 4] = [
+        ("step rule", |s| s.rule = StepRule::Subcycle),
+        ("semantics id", |s| s.semantics = Some([8; 32])),
+        ("semantics id dropped", |s| s.semantics = None),
+        ("kind", |s| s.kind = RULED),
+    ];
+    for (what, change) in changes {
+        let mut w = world();
+        let i = w.add_participant_typed(Shifty::new()).expect("registered");
+        assert_eq!(
+            w.with_participant_mut::<Shifty, _>(i, |_| ()),
+            Ok(()),
+            "{what}"
+        );
+        assert_eq!(
+            w.with_participant_mut::<Shifty, _>(i, change),
+            Err(ParticipantAccessError::InvariantChanged),
+            "{what}"
+        );
+        assert_eq!(
+            w.fault(),
+            Some(WorldFault::Participant {
+                index: i,
+                kind: PROBE,
+                fault: ParticipantFault::InvalidState,
+            }),
+            "{what}"
+        );
+        assert!(
+            w.step(fx(1.0 / 60.0)).is_err(),
+            "{what}: the world refuses to step"
+        );
+    }
+}
+
+/// A closure that panics leaves the participant unchecked: the world records the panic
+/// as its fault when the panic leaves `with_participant_mut`, and refuses to step and to
+/// give access until the fault is cleared. A closure that returns faults nothing.
+#[test]
+fn a_panicking_closure_faults_the_world() {
+    let mut w = world();
+    let i = w.add_participant_typed(Shifty::new()).expect("registered");
+    let caught = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        w.with_participant_mut::<Shifty, _>(i, |s| {
+            s.rule = StepRule::Subcycle;
+            panic!("half way through a change");
+        })
+    }));
+    assert!(caught.is_err(), "the panic comes out to the caller");
+    assert_eq!(w.fault(), Some(WorldFault::Panicked));
+    assert!(w.step(fx(1.0 / 60.0)).is_err(), "the world refuses to step");
+    assert_eq!(
+        w.with_participant_mut::<Shifty, _>(i, |_| ()),
+        Err(ParticipantAccessError::Faulted)
+    );
+    // and the guard is disarmed on the way out of a call that returns
+    let mut ok = world();
+    let j = ok.add_participant_typed(Shifty::new()).expect("registered");
+    assert_eq!(ok.with_participant_mut::<Shifty, _>(j, |_| 3), Ok(3));
+    assert_eq!(ok.fault(), None);
+    assert!(ok.step(fx(1.0 / 60.0)).is_ok());
+}

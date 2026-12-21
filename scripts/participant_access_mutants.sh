@@ -58,4 +58,17 @@ probe A7_steps_above_substeps_not_refused "$P" the_typed_registration_refuses_wh
 # a registration goes in front instead of last: the shared order is lost
 probe A8_typed_registers_last_first "$P" boxed_and_typed_registrations_share_one_order \
     '        list.push(stored);' '        list.insert(0, stored);'
+# the check compares the ports only (step rule and semantics identifier not read)
+probe A9_ports_only "$P" a_change_of_step_rule_semantics_or_kind_faults_the_world \
+    '        let seen = |p: &dyn Participant| (p.step_rule(), p.ports().to_vec(), p.semantics_id());' \
+    '        let seen = |p: &dyn Participant| p.ports().to_vec();'
+# the kind is not compared
+probe A10_kind_not_compared "$P" a_change_of_step_rule_semantics_or_kind_faults_the_world \
+    '        let moved = p.participant().kind() != kind || after != before;' '        let moved = after != before;'
+# a closure that unwinds leaves the world unfaulted (the guard never armed)
+probe A11_guard_unarmed "$P" a_panicking_closure_faults_the_world \
+    '            armed: true,' '            armed: false,'
+# the guard stays armed after a closure that returns
+probe A12_guard_left_armed "$P" a_panicking_closure_faults_the_world \
+    '        guard.armed = false;' '        guard.armed = true;'
 exit $fail
