@@ -60,7 +60,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
-| `fluid` | binding | 0 / 0 / 34 / 15 / 0 | WebAssembly |
+| `fluid` | binding | 0 / 0 / 43 / 15 / 0 | WebAssembly |
 | `fluid_boundary_map` | binding | 0 / 0 / 19 / 3 / 0 | WebAssembly |
 | `fluid_participant` | binding | 0 / 0 / 10 / 8 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
