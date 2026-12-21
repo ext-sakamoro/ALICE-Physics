@@ -683,7 +683,11 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
         walls,
         "the count is the closed form of the laying"
     );
-    let fluid = Fluid::new(positions, config).with_boundary(tank);
+    // the boundary particles give the density support at the walls; the tank keeps the
+    // water in (`Fluid::with_tank`)
+    let fluid = Fluid::new(positions, config)
+        .with_boundary(tank)
+        .with_tank(a.tank_min, a.tank_max)?;
     let resident = FluidParticipant::new(fluid).ok()?;
     w.add_participant_typed(resident).ok()
 }

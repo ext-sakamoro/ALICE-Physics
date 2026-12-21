@@ -329,6 +329,17 @@ impl FluidParticipant {
         for &b in &self.coupled {
             core::hash::Hasher::write(&mut h, &b.to_le_bytes());
         }
+        // the tank is configuration: hashed only when set, after every other word, so the
+        // digest of water without a tank is the one it had before tanks existed, and a state
+        // of a tank world is refused by water without that tank (and the reverse)
+        if let Some(tank) = self.fluid.tank() {
+            core::hash::Hasher::write(&mut h, b"TANK");
+            for v in [tank.lower(), tank.upper()] {
+                for c in [v.x, v.y, v.z] {
+                    crate::buoyancy_zone::hash_fix(&mut h, c);
+                }
+            }
+        }
         core::hash::Hasher::finish(&h)
     }
 
@@ -359,6 +370,11 @@ impl Participant for FluidParticipant {
                 ctx.body_index_of(id)
                     .ok_or(ParticipantFault::InvalidState)?,
             );
+        }
+        // a centre outside the tank before the step was written there, refused before any write (the water's positions
+        // are reachable through `PhysicsWorld::with_participant_mut`): a fault, not a leak
+        if self.fluid.escaped() > 0 {
+            return Err(ParticipantFault::InvalidState);
         }
         // a solid whose field has walls the contact reads would cross: refused before
         // the body frames (the first write) are set
@@ -391,6 +407,11 @@ impl Participant for FluidParticipant {
                 return Err(ParticipantFault::OutOfRange)
             }
         };
+        // the step holds every centre in the tank by construction; one outside now means a
+        // stage bypassed it, recorded as a fault after the whole substep
+        if self.fluid.escaped() > 0 {
+            return Err(ParticipantFault::InvalidState);
+        }
         let after = sum_velocities(&self.fluid);
         let stages = self.fluid.step_momentum();
         let mut to_bodies = Vec3Fix::ZERO;
