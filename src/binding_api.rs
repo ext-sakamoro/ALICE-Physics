@@ -1172,6 +1172,122 @@ pub(crate) fn contact_events(world: &PhysicsWorld) -> Vec<f64> {
 mod tests {
     use super::*;
 
+    /// The coupled solids' distances and normals as they were written with `f32::max` /
+    /// `f32::min` / `f32::clamp`, the reference for the move to `det_math`
+    mod std_minmax {
+        pub fn unit_or_up(x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+            let len = z.mul_add(z, x.mul_add(x, y * y)).sqrt();
+            if len < 1e-10 {
+                (0.0, 1.0, 0.0)
+            } else {
+                (x / len, y / len, z / len)
+            }
+        }
+        pub fn box_distance(p: [f32; 3], h: [f32; 3]) -> f32 {
+            let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
+            let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
+            let outside = o[2].mul_add(o[2], o[0].mul_add(o[0], o[1] * o[1])).sqrt();
+            outside + q[0].max(q[1].max(q[2])).min(0.0)
+        }
+        pub fn box_normal(p: [f32; 3], h: [f32; 3]) -> (f32, f32, f32) {
+            let q = [p[0].abs() - h[0], p[1].abs() - h[1], p[2].abs() - h[2]];
+            let s = |v: f32| if v < 0.0 { -1.0 } else { 1.0 };
+            if q.iter().any(|v| *v > 0.0) {
+                let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
+                return unit_or_up(o[0] * s(p[0]), o[1] * s(p[1]), o[2] * s(p[2]));
+            }
+            super::box_normal(p, h)
+        }
+        pub fn capsule_distance(p: [f32; 3], r: f32, half: f32) -> f32 {
+            let dy = p[1] - p[1].clamp(-half, half);
+            p[2].mul_add(p[2], p[0].mul_add(p[0], dy * dy)).sqrt() - r
+        }
+        pub fn capsule_normal(p: [f32; 3], half: f32) -> (f32, f32, f32) {
+            unit_or_up(p[0], p[1] - p[1].clamp(-half, half), p[2])
+        }
+    }
+
+    /// The axis values of the parity grid: both zeros, each face of the solids below and
+    /// one ulp either side of it, points inside and outside
+    fn parity_axis() -> Vec<f32> {
+        let mut v = vec![-0.0f32, 0.0, 0.05, 0.37, 1.2];
+        for f in [0.1f32, 0.2, 0.25, 0.3, 0.35] {
+            v.extend([f, f.next_up(), f.next_down()]);
+        }
+        let neg: Vec<f32> = v.iter().map(|a| -a).collect();
+        v.extend(neg);
+        v
+    }
+
+    fn bits3(n: (f32, f32, f32)) -> [u32; 3] {
+        [n.0.to_bits(), n.1.to_bits(), n.2.to_bits()]
+    }
+
+    /// The move from `f32::max` / `min` / `clamp` to `det_math`'s keeps every distance and
+    /// normal of the coupled solids bit for bit, through the collider the binding builds,
+    /// at every point of a grid with both zeros and both sides of each face. The two
+    /// differ only on an equal pair of zeros of opposite sign (std's max / min leave the
+    /// sign to the target) and on a NaN payload. Neither reaches these forms:
+    /// `q = |p| - h` with `h > 0` is never `-0` (an exact `|p| - h` rounds to `+0`), so
+    /// `max(q, 0)` / `min(.., 0)` never see a mixed pair; `f32::clamp` is two
+    /// comparisons and returns `y` itself on a tie, as `min(max(y, lo), hi)` does for
+    /// `y = ±0` against the bounds `-0 / +0` of a capsule with `half = 0`; and the
+    /// points come from finite body positions
+    #[test]
+    fn the_solid_distances_are_bit_identical_to_the_std_min_max_forms() {
+        let axis = parity_axis();
+        let cube_h = [0.1f32, 0.2, 0.3];
+        let cube = WaterSolid::Cuboid { h: cube_h }.collider().expect("cuboid");
+        let caps = [(0.1f32, 0.25f32), (0.1, 0.0)];
+        let capsules: Vec<_> = caps
+            .iter()
+            .map(|&(r, half)| WaterSolid::Capsule { r, half }.collider().expect("capsule"))
+            .collect();
+        let mut compared = 0usize;
+        let mut zero_half_zero_y = 0usize;
+        for &x in &axis {
+            for &y in &axis {
+                for &z in &axis {
+                    let p = [x, y, z];
+                    assert_eq!(
+                        cube.field.distance(x, y, z).to_bits(),
+                        std_minmax::box_distance(p, cube_h).to_bits(),
+                        "box distance at {p:?}"
+                    );
+                    assert_eq!(
+                        bits3(cube.field.normal(x, y, z)),
+                        bits3(std_minmax::box_normal(p, cube_h)),
+                        "box normal at {p:?}"
+                    );
+                    for (c, &(r, half)) in capsules.iter().zip(&caps) {
+                        assert_eq!(
+                            c.field.distance(x, y, z).to_bits(),
+                            std_minmax::capsule_distance(p, r, half).to_bits(),
+                            "capsule ({r}, {half}) distance at {p:?}"
+                        );
+                        assert_eq!(
+                            bits3(c.field.normal(x, y, z)),
+                            bits3(std_minmax::capsule_normal(p, half)),
+                            "capsule ({r}, {half}) normal at {p:?}"
+                        );
+                        if half == 0.0 && y == 0.0 {
+                            zero_half_zero_y += 1;
+                        }
+                    }
+                    compared += 1;
+                }
+            }
+        }
+        let n = axis.len();
+        assert_eq!(compared, n * n * n, "compared every point");
+        assert!(compared > 0);
+        // the clamp's tie against the bounds -0 / +0 is reached, with both zeros of y
+        let zeros = axis.iter().filter(|v| **v == 0.0).count();
+        assert!(axis.iter().any(|v| v.to_bits() == (-0.0f32).to_bits()));
+        assert!(axis.iter().any(|v| v.to_bits() == 0.0f32.to_bits()));
+        assert_eq!(zero_half_zero_y, zeros * n * n, "y = ±0 at every (x, z)");
+    }
+
     fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
         block_in(cells, cells[1] + 1)
     }
