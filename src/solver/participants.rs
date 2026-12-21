@@ -115,6 +115,34 @@ fn list_mut(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// The world's fault slot while [`PhysicsWorld::with_participant_mut`] runs its closure:
+/// dropped while still armed (the closure unwound before the participant was checked),
+/// it records [`WorldFault::Panicked`].
+#[cfg(feature = "std")]
+struct UncheckedAccess<'a> {
+    fault: &'a mut Option<WorldFault>,
+    armed: bool,
+}
+
+#[cfg(feature = "std")]
+impl UncheckedAccess<'_> {
+    /// Record `fault` unless one is recorded (as `PhysicsWorld::record_fault`)
+    fn record(&mut self, fault: WorldFault) {
+        if self.fault.is_none() {
+            *self.fault = Some(fault);
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl Drop for UncheckedAccess<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            self.record(WorldFault::Panicked);
+        }
+    }
+}
+
 impl PhysicsWorld {
     // ── Registration ─────────────────────────────────────────────────────
 
@@ -201,7 +229,9 @@ impl PhysicsWorld {
     /// and law identifier and must not change while it is registered. If any
     /// of them changed, the world records [`WorldFault::Participant`] with
     /// [`ParticipantFault::InvalidState`] for that participant (steps are then
-    /// refused until [`Self::clear_fault`]); what `f` did is not undone.
+    /// refused until [`Self::clear_fault`]); what `f` did is not undone. If `f`
+    /// panics, the participant was not checked: the world records
+    /// [`WorldFault::Panicked`] as the panic leaves this call.
     ///
     /// # Errors
     ///
@@ -230,11 +260,19 @@ impl PhysicsWorld {
             .any_mut()
             .and_then(|a| a.downcast_mut::<T>())
             .ok_or(ParticipantAccessError::WrongKind)?;
+        // armed from here until the check after `f` has run: if `f` unwinds, the
+        // participant may be half changed and nothing checked it, so the world is
+        // faulted on the way out
+        let mut guard = UncheckedAccess {
+            fault: &mut self.fault,
+            armed: true,
+        };
         let out = f(t);
         let after = seen(p.participant());
         let moved = p.participant().kind() != kind || after != before;
+        guard.armed = false;
         if moved {
-            self.record_fault(WorldFault::Participant {
+            guard.record(WorldFault::Participant {
                 index,
                 kind,
                 fault: ParticipantFault::InvalidState,
