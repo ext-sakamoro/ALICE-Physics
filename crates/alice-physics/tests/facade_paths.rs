@@ -1828,6 +1828,7 @@ use alice_physics::world_participant::ObservationSink as _;
 use alice_physics::world_participant::Observed as _;
 use alice_physics::world_participant::OrderError as _;
 use alice_physics::world_participant::Participant as _;
+use alice_physics::world_participant::ParticipantAccessError as _;
 use alice_physics::world_participant::ParticipantFault as _;
 use alice_physics::world_participant::ParticipantKind as _;
 use alice_physics::world_participant::ParticipantMismatch as _;
@@ -2103,7 +2104,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2085 paths, checked at compile time
+    // 2086 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

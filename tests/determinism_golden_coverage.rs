@@ -126,6 +126,10 @@ const NOT_STEP: &[&str] = &[
     "add_joint_motor",
     "add_joint_motor_3d",
     "add_participant",
+    // the same registration as add_participant, keeping the participant's type; the step is
+    // pinned through the participants' own goldens (tests/participant_access.rs checks that
+    // both ways give the same state bytes)
+    "add_participant_typed",
     "add_pre_solve_hook",
     "add_sdf_collider",
     "add_shaped_body",
@@ -177,6 +181,10 @@ const NOT_STEP: &[&str] = &[
     "solve_joints_with_bridge",
     "take_gpu_solver_bridge",
     "wake_body",
+    // an input between steps: a closure changes a registered participant (the water's coupled
+    // bodies); it integrates no time, and its effect on the state is pinned by
+    // tests/participant_access.rs (digest moves with a coupling, back with the decoupling)
+    "with_participant_mut",
 ];
 
 /// A golden that pins a combination:

@@ -6,8 +6,9 @@
 //!
 //!   WATER|particles=<n>|boundary=<m>|median_ms=<t>|max_ms=<t>|per_water_step_ms=<t>|frames=<k>
 //!
-//! Run with `cargo run --release --example water_block_step_time [largest particle count]`
-//! (all sizes when no count is given).
+//! Run with `cargo run --release --example water_block_step_time [largest particle count]`.
+//! Without a count it runs the two smallest sizes (up to 512 particles, about half a minute):
+//! the larger ones take seconds per step, so pass 16384 for the full table.
 //!
 //! Author: Moroya Sakamoto
 
@@ -55,7 +56,7 @@ fn world(nx: usize, ny: usize, nz: usize, s: f64) -> (PhysicsWorld, usize, usize
     let m = tank.len();
     let n = pts.len();
     let water = FluidParticipant::new(Fluid::new(pts, cfg).with_boundary(tank)).expect("water");
-    w.add_participant(Box::new(water)).expect("registered");
+    w.add_participant_typed(water).expect("registered");
     (w, n, m)
 }
 
@@ -63,7 +64,7 @@ fn main() {
     let largest: usize = std::env::args()
         .nth(1)
         .and_then(|a| a.parse().ok())
-        .unwrap_or(usize::MAX);
+        .unwrap_or(512);
     let sizes = [(8, 4, 8), (8, 8, 8), (16, 4, 16), (16, 8, 16), (32, 16, 32)];
     for (nx, ny, nz) in sizes.into_iter().filter(|(x, y, z)| x * y * z <= largest) {
         let substeps = SolverConfig::default().substeps as f64;
