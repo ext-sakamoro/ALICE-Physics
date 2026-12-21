@@ -484,6 +484,9 @@ pub struct Fluid {
     /// Fixed boundary particles (Akinci et al. 2012): they add to the density and the
     /// constraint gradients of fluid particles near a wall but never move
     pub boundary: Vec<Vec3Fix>,
+    /// The tank as a wall ([`Fluid::with_tank`]): an open-top box the particles are kept
+    /// inside by a position constraint in every density iteration
+    tank: Option<Tank>,
     /// `S_ref`: the constraint-gradient sum on the rest lattice
     reference_gradient_sq: Fix128,
     /// Force the boundary particles exerted on the fluid in the last substep
@@ -574,6 +577,7 @@ impl Fluid {
             config,
             inv_rest_density,
             boundary: Vec::new(),
+            tank: None,
             reference_gradient_sq,
             boundary_force: Vec3Fix::ZERO,
             boundary_forces: Vec::new(),
@@ -887,6 +891,23 @@ impl Fluid {
         &self.boundary_forces
     }
 
+    /// Keep the water inside the open-top box `[min, max]` (the top face at `max.y` is
+    /// open): in every density iteration each predicted position outside the box is moved
+    /// back onto it (see [`Tank`]). The boundary particles stay as they are: they give the
+    /// density support at the walls, the tank stops passage. Refused (`None`) when a side
+    /// is not positive.
+    #[must_use]
+    pub fn with_tank(mut self, min: Vec3Fix, max: Vec3Fix) -> Option<Self> {
+        self.tank = Some(Tank::new(min, max)?);
+        Some(self)
+    }
+
+    /// The tank set by [`Fluid::with_tank`]
+    #[must_use]
+    pub fn tank(&self) -> Option<Tank> {
+        self.tank
+    }
+
     /// Replace the fixed boundary particles (see [`Fluid::box_boundary`])
     #[must_use]
     pub fn with_boundary(mut self, boundary: Vec<Vec3Fix>) -> Self {
@@ -1102,6 +1123,11 @@ impl Fluid {
     /// [`FluidStepRefusal::NonPositiveDt`] for `dt <= 0`, before anything is
     /// written: a step goes forward in time, and with a damping rate a negative
     /// `dt` would scale the velocities by `exp(+k |dt|)`, adding energy.
+    ///
+    /// With a tank ([`Fluid::with_tank`]) the step leaves every centre inside it. The
+    /// refusal does not report a centre outside the tank: a caller stepping the water on
+    /// its own reads [`Fluid::escaped`] after the step, which must be 0 (the world's
+    /// resident does, and faults otherwise).
     pub fn step(&mut self, dt: Fix128) -> Result<(), FluidStepRefusal> {
         if dt <= Fix128::ZERO {
             return Err(FluidStepRefusal::NonPositiveDt(dt));
@@ -1200,6 +1226,7 @@ impl Fluid {
             self.substep(substep_dt);
             let before = sum_of(&self.velocities);
             self.resolve_sdf_boundary(sdf_colliders, &mut reads);
+            self.hold_in_tank();
             self.step_momentum.colliders =
                 self.step_momentum.colliders + (sum_of(&self.velocities) - before);
         }
@@ -1397,6 +1424,7 @@ impl Fluid {
         // position at the start of the substep (see `Fluid::pair_angular`)
         let mut pair_arm = Vec3Fix::ZERO;
         let mut wall_corrections = vec![Vec3Fix::ZERO; self.boundary.len()];
+        let mut tank_correction = Vec3Fix::ZERO;
         let mut body_corrections = vec![Vec3Fix::ZERO; n_bodies];
         let mut particle_corrections = vec![Vec3Fix::ZERO; n * n_bodies];
         let mut body_samples = vec![(Fix128::ZERO, Vec3Fix::ZERO); n * n_bodies];
@@ -1560,6 +1588,18 @@ impl Fluid {
                 *p = *p + *c;
                 total_correction = total_correction + *c;
             }
+            // the tank wall: a predicted position outside is moved back onto the box, a hard
+            // constraint like a solid's surface in Macklin & Mueller 2013 (Algorithm 1, the
+            // collision response inside the solver loop); the move is the wall's push and
+            // counts with the other corrections
+            if let Some(tank) = self.tank {
+                for p in &mut self.predicted {
+                    let back = tank.push_back(*p);
+                    *p = *p + back;
+                    total_correction = total_correction + back;
+                    tank_correction = tank_correction + back;
+                }
+            }
         }
         let force_per_correction = if dt.is_zero() {
             Fix128::ZERO
@@ -1571,6 +1611,11 @@ impl Fluid {
             .into_iter()
             .map(|c| c * force_per_correction)
             .collect();
+        // the tank's push is a wall force like the boundary particles' (it has no particle
+        // of its own, so it goes to the wall impulse directly)
+        if self.tank.is_some() {
+            self.wall_impulse = self.wall_impulse + tank_correction * force_per_correction * dt;
+        }
         // the solids receive the reaction of the corrections they gave the fluid
         self.body_particle_forces = particle_corrections
             .into_iter()
@@ -1603,6 +1648,9 @@ impl Fluid {
         //     particle)
         #[cfg(feature = "std")]
         self.resolve_body_contacts(inv_dt);
+        // a solid's contact may push a centre through the tank wall: the tank holds it
+        // again, so no stage leaves a particle outside
+        self.hold_in_tank();
         mark = self.add_stage(mark, |m| &mut m.contacts);
         self.accumulate_impulses(dt);
 
@@ -1865,6 +1913,51 @@ impl Fluid {
         }
     }
 
+    /// Put every centre outside the tank back on it (the closest point, [`Tank`]) and remove
+    /// the velocity component that points out through the face it crossed (inelastic, as
+    /// a solid's contact); the momentum change is the wall's, added to the wall impulse.
+    /// Nothing runs without a tank.
+    fn hold_in_tank(&mut self) {
+        let Some(tank) = self.tank else {
+            return;
+        };
+        let m = self.config.particle_mass;
+        for i in 0..self.particle_count() {
+            let back = tank.push_back(self.positions[i]);
+            if back == Vec3Fix::ZERO {
+                continue;
+            }
+            let v = self.velocities[i];
+            // an axis pushed inward (`back` > 0 means the centre was below the lower face)
+            // keeps only a velocity pointing inward
+            let keep = |b: Fix128, c: Fix128| {
+                if (b > Fix128::ZERO && c < Fix128::ZERO) || (b < Fix128::ZERO && c > Fix128::ZERO)
+                {
+                    Fix128::ZERO
+                } else {
+                    c
+                }
+            };
+            let held = Vec3Fix::new(keep(back.x, v.x), keep(back.y, v.y), keep(back.z, v.z));
+            self.wall_impulse = self.wall_impulse + (held - v) * m;
+            self.positions[i] = self.positions[i] + back;
+            self.predicted[i] = self.positions[i];
+            self.velocities[i] = held;
+        }
+    }
+
+    /// The number of centres outside the tank now (0 without a tank). A step keeps every
+    /// centre inside by construction ([`Fluid::with_tank`]), so this reads 0 after a step;
+    /// a positive count means a position was written outside since (the `pub` positions)
+    /// or a stage bypassed the tank. [`Fluid::step`] does not report it: read it after a
+    /// step until the step's refusal carries it.
+    #[must_use]
+    pub fn escaped(&self) -> usize {
+        self.tank.map_or(0, |tank| {
+            self.positions.iter().filter(|p| tank.outside(**p)).count()
+        })
+    }
+
     /// Resolve SDF boundary collisions
     #[cfg(feature = "std")]
     fn resolve_sdf_boundary(
@@ -2075,6 +2168,79 @@ pub struct FluidBodyRefusal {
 impl core::fmt::Display for FluidBodyRefusal {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         write!(f, "fluid solid {}: {}", self.body, self.refusal)
+    }
+}
+
+/// An open-top box tank, `[min, max]` with no face at `max.y`.
+///
+/// MODEL. The interior's signed distance is `d(p) = |max(q, 0)| + min(max_a q_a, 0)` with
+/// the face excesses `q = (min.x - x, x - max.x, min.y - y, min.z - z, z - max.z)` paired
+/// per axis (at most one of each pair is positive); `d > 0` outside. Outside, `∇d =
+/// max(q, 0) / |max(q, 0)|` per axis, so `p - d ∇d` is `p` minus the positive excess on
+/// each axis: the closest point of the box, computed without the square root (exact in
+/// `Fix128`). Inside (`d <= 0`) nothing moves. The per-axis excess is the closest point
+/// only because the region is an axis-aligned box; another shape needs its own `d ∇d`.
+/// Applied after every stage that moves a centre (each density iteration, the solids'
+/// contacts, the colliders of [`Fluid::step_with_sdf`]), so a step leaves no centre
+/// outside. Validated by `tests/analytic_fluid_tank_containment.rs` and
+/// `tests/fluid_tank_wall.rs`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tank {
+    min: Vec3Fix,
+    max: Vec3Fix,
+}
+
+impl Tank {
+    /// `None` unless every side of `[min, max]` is positive
+    #[must_use]
+    pub fn new(min: Vec3Fix, max: Vec3Fix) -> Option<Self> {
+        if min.x < max.x && min.y < max.y && min.z < max.z {
+            Some(Self { min, max })
+        } else {
+            None
+        }
+    }
+
+    /// The lower corner
+    #[must_use]
+    pub fn min(&self) -> Vec3Fix {
+        self.min
+    }
+
+    /// The upper corner (its `y` is the rim of the open top)
+    #[must_use]
+    pub fn max(&self) -> Vec3Fix {
+        self.max
+    }
+
+    /// `-d(p) ∇d(p)` for a point outside, `0` inside: the move that puts `p` on the
+    /// closest point of the box
+    #[must_use]
+    pub fn push_back(&self, p: Vec3Fix) -> Vec3Fix {
+        let axis = |v: Fix128, lo: Fix128, hi: Option<Fix128>| {
+            if v < lo {
+                lo - v
+            } else if let Some(hi) = hi.filter(|&hi| v > hi) {
+                hi - v
+            } else {
+                Fix128::ZERO
+            }
+        };
+        Vec3Fix::new(
+            axis(p.x, self.min.x, Some(self.max.x)),
+            axis(p.y, self.min.y, None),
+            axis(p.z, self.min.z, Some(self.max.z)),
+        )
+    }
+
+    /// Whether `p` is outside the box (`d(p) > 0`)
+    #[must_use]
+    pub fn outside(&self, p: Vec3Fix) -> bool {
+        p.x < self.min.x
+            || p.x > self.max.x
+            || p.y < self.min.y
+            || p.z < self.min.z
+            || p.z > self.max.z
     }
 }
 
