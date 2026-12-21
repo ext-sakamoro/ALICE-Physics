@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -120,6 +121,25 @@ class ProbeTest(unittest.TestCase):
         with self.assertRaises(OSError):
             mp.probe(self.path, "r >= d", "r > d", [], False, boom)
         self.assertEqual(self.path.read_text(encoding="utf-8"), SRC)
+
+    def test_a_mutated_run_stopped_at_the_time_bound_is_killed_by_it(self):
+        code, why, _ = self.go((0, OK3), (mp.TIMEOUT_RC, "Running\n"), base=True)
+        self.assertEqual(code, mp.TIMED_OUT, why)
+
+    def test_a_base_run_stopped_at_the_time_bound_proves_nothing(self):
+        code, why, _ = self.go((mp.TIMEOUT_RC, "Running\n"), base=True)
+        self.assertEqual(code, mp.BASE_FAILED, why)
+
+    def test_the_runner_stops_a_run_at_its_bound_and_its_children_with_it(self):
+        # a shell that starts a child which would outlive it: the pipe closes only when the
+        # whole group is gone, so the call returning soon shows the child was stopped too
+        start = time.monotonic()
+        rc, out = mp.run_bounded(["sh", "-c", "sleep 30 & sleep 30"], 0.5)
+        self.assertEqual(rc, mp.TIMEOUT_RC)
+        self.assertIn("time bound", out)
+        self.assertLess(time.monotonic() - start, 10)
+        rc, out = mp.run_bounded(["sh", "-c", "echo done"], 10)
+        self.assertEqual((rc, out.strip()), (0, "done"))
 
     def test_counts_sum_every_result_line(self):
         self.assertEqual(mp.counts(OK3 + FAIL1), (2, 5, 1))
