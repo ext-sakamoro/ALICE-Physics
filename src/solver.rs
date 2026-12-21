@@ -2051,7 +2051,7 @@ pub struct PhysicsWorld {
     /// is only `Send`; every access during a step goes through `&mut self`
     /// ([`std::sync::Mutex::get_mut`], no locking).
     #[cfg(feature = "std")]
-    participants: std::sync::Mutex<Vec<Box<dyn crate::world_participant::Participant>>>,
+    participants: std::sync::Mutex<Vec<Box<dyn crate::world_participant::StoredParticipant>>>,
     /// Run order and declared ports of `participants`, rebuilt whenever a
     /// participant or a field is added; `None` while no participant is
     /// registered.

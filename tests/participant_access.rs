@@ -1,6 +1,9 @@
 //! Scoped mutable access to a registered participant
 //! (`PhysicsWorld::with_participant_mut`): the errors, the invariant check
 //! after the closure, and the water coupled to a body after it was registered.
+//! Also the two ways to register (`add_participant` with a box,
+//! `add_participant_typed` with the type): one order, the same checks, the
+//! same state bytes, and only a typed one is reachable by its type.
 
 use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_participant::FluidParticipant;
@@ -8,7 +11,7 @@ use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverConfig};
 use alice_physics_core::world_participant::{
     ObservationSink, Participant, ParticipantAccessError, ParticipantFault, ParticipantKind, Port,
-    PortId, StateError, SubstepCtx, WorldFault,
+    PortId, RegisterError, StateError, StepRule, SubstepCtx, WorldFault,
 };
 
 #[path = "support/fluid_cube_fixture.rs"]
@@ -42,9 +45,36 @@ impl Participant for Probe {
         }
     }
     fn read_state(&mut self, _bytes: &[u8]) {}
-    fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
-        Some(self)
+}
+
+/// A participant that does nothing under a given step rule
+struct Ruled(StepRule);
+
+const RULED: ParticipantKind = ParticipantKind::new(u32::from_be_bytes(*b"RULD"));
+
+impl Participant for Ruled {
+    fn kind(&self) -> ParticipantKind {
+        RULED
     }
+    fn step_rule(&self) -> StepRule {
+        self.0
+    }
+    fn ports(&self) -> &[Port] {
+        &[]
+    }
+    fn substep(&mut self, _ctx: &mut SubstepCtx<'_>, _h: Fix128) -> Result<(), ParticipantFault> {
+        Ok(())
+    }
+    fn observe(&self, _out: &mut ObservationSink) {}
+    fn write_state(&self, _out: &mut Vec<u8>) {}
+    fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
+        if bytes.is_empty() {
+            Ok(())
+        } else {
+            Err(StateError::InvalidValue)
+        }
+    }
+    fn read_state(&mut self, _bytes: &[u8]) {}
 }
 
 fn world() -> PhysicsWorld {
@@ -86,7 +116,7 @@ fn water() -> FluidParticipant {
 fn wet_world() -> (PhysicsWorld, usize) {
     let mut w = world();
     let body = w.add_body(RigidBody::new(Vec3Fix::ZERO, Fix128::ONE));
-    w.add_participant(Box::new(water())).expect("registered");
+    w.add_participant_typed(water()).expect("registered");
     (w, body)
 }
 
@@ -121,7 +151,7 @@ fn a_participant_of_another_type_is_the_wrong_kind() {
 fn a_participant_that_changes_its_ports_faults_the_world_and_later_access_is_refused() {
     let mut w = world();
     let i = w
-        .add_participant(Box::new(Probe { ports: Vec::new() }))
+        .add_participant_typed(Probe { ports: Vec::new() })
         .expect("registered");
     // unchanged: the closure's value comes back and no fault is recorded
     assert_eq!(
@@ -211,4 +241,107 @@ fn a_snapshot_does_not_cross_a_coupling_either_way() {
     // and each restores into its own kind of world
     assert!(w.restore_world(&coupled).is_ok());
     assert!(plain.restore_world(&uncoupled).is_ok());
+}
+
+#[test]
+fn a_participant_added_as_a_box_is_not_reachable_by_its_type() {
+    let mut w = world();
+    let i = w
+        .add_participant(Box::new(Probe { ports: Vec::new() }))
+        .expect("registered");
+    assert_eq!(
+        w.with_participant_mut::<Probe, _>(i, |_| ()),
+        Err(ParticipantAccessError::WrongKind)
+    );
+    assert_eq!(w.fault(), None, "a refused access records nothing");
+}
+
+#[test]
+fn boxed_and_typed_registrations_share_one_order() {
+    let mut w = world();
+    let probe = || Probe { ports: Vec::new() };
+    let ruled = || Ruled(StepRule::FollowSubstep);
+    let i0 = w.add_participant_typed(probe()).expect("0");
+    let i1 = w.add_participant(Box::new(ruled())).expect("1");
+    let i2 = w.add_participant(Box::new(probe())).expect("2");
+    let i3 = w.add_participant_typed(ruled()).expect("3");
+    assert_eq!([i0, i1, i2, i3], [0, 1, 2, 3]);
+    assert_eq!(w.participant_kinds(), vec![PROBE, RULED, PROBE, RULED]);
+    assert_eq!(w.with_participant_mut::<Probe, _>(0, |_| ()), Ok(()));
+    assert_eq!(
+        w.with_participant_mut::<Ruled, _>(1, |_| ()),
+        Err(ParticipantAccessError::WrongKind),
+        "boxed"
+    );
+    assert_eq!(
+        w.with_participant_mut::<Probe, _>(2, |_| ()),
+        Err(ParticipantAccessError::WrongKind),
+        "boxed"
+    );
+    assert_eq!(w.with_participant_mut::<Ruled, _>(3, |_| ()), Ok(()));
+    assert_eq!(
+        w.with_participant_mut::<Probe, _>(3, |_| ()),
+        Err(ParticipantAccessError::WrongKind),
+        "typed, another type"
+    );
+}
+
+#[test]
+fn the_typed_registration_refuses_what_the_boxed_one_refuses() {
+    // substeps 1 (`world`): a zero step, a fixed step of zero, more calls per
+    // frame than substeps
+    let refused = [
+        (StepRule::PerFrame(0), RegisterError::NonPositiveStep),
+        (
+            StepRule::Fixed(Fix128::ZERO),
+            RegisterError::NonPositiveStep,
+        ),
+        (
+            StepRule::PerFrame(2),
+            RegisterError::StepsPerFrameAboveSubsteps {
+                steps: 2,
+                substeps: 1,
+            },
+        ),
+    ];
+    for (rule, error) in refused {
+        let mut typed = world();
+        let mut boxed = world();
+        assert_eq!(
+            typed.add_participant_typed(Ruled(rule)),
+            Err(error.clone()),
+            "{rule:?}"
+        );
+        assert_eq!(
+            boxed.add_participant(Box::new(Ruled(rule))),
+            Err(error),
+            "{rule:?}"
+        );
+        assert_eq!(
+            typed.participant_count(),
+            0,
+            "{rule:?}: the world is unchanged"
+        );
+    }
+}
+
+#[test]
+fn the_water_steps_to_the_same_bytes_registered_either_way() {
+    // the way a participant is held must not move a byte of the state
+    let run = |typed: bool| {
+        let mut w = world();
+        w.add_body(RigidBody::new(Vec3Fix::ZERO, Fix128::ONE));
+        if typed {
+            w.add_participant_typed(water()).expect("registered");
+        } else {
+            w.add_participant(Box::new(water())).expect("registered");
+        }
+        for _ in 0..10 {
+            w.step(fx(1.0 / 60.0)).expect("step");
+        }
+        (w.state_digest(), w.snapshot_world(), w.participant_state(0))
+    };
+    let (typed, boxed) = (run(true), run(false));
+    assert!(!typed.1.is_empty() && typed.2.as_ref().is_some_and(|s| !s.is_empty()));
+    assert_eq!(typed, boxed);
 }
