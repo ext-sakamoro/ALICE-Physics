@@ -178,6 +178,65 @@ fn world() -> PhysicsWorld {
     })
 }
 
+/// The resident's tank wall over one world substep, read from its state (layout of
+/// `FluidParticipant::write_state`: version u32, digest u64, steps u64, eight ledger
+/// vectors (the third is the walls' impulse), then position and velocity per particle)
+#[test]
+fn the_tank_wall_inside_the_solver_loop_is_the_residents_wall_impulse() {
+    // one centre has no neighbour, so the density correction is zero: the only move of its
+    // prediction inside the solver loop is the tank wall's. With dt = 1/64 and v0 = -64 the
+    // prediction is y = 1/4 - 1 = -3/4, put back on the floor, so v = (0 - 1/4) / dt = -16
+    // and the walls' impulse is 3/4 * m / dt^2 * dt = 3/4 * 2 * 64 = 96 = m * (-16 + 64)
+    let q = Fix128::from_ratio(1, 4);
+    let h = Fix128::from_ratio(1, 2);
+    let cfg = FluidConfig {
+        substeps: 1,
+        gravity: Vec3Fix::ZERO,
+        viscosity: Fix128::ZERO,
+        vorticity_strength: Fix128::ZERO,
+        surface_tension: Fix128::ZERO,
+        particle_mass: Fix128::from_int(2),
+        ..FluidConfig::default()
+    };
+    let mut water = Fluid::new(vec![Vec3Fix::new(q, q, h)], cfg)
+        .with_tank(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1))
+        .expect("a unit box");
+    water.velocities = vec![Vec3Fix::from_int(0, -64, 0)];
+    let mut w = PhysicsWorld::new(SolverConfig {
+        substeps: 1,
+        gravity: Vec3Fix::ZERO,
+        ..SolverConfig::default()
+    });
+    w.add_participant_typed(FluidParticipant::new(water).expect("water"))
+        .expect("registered");
+    let stepped = w.step(Fix128::from_ratio(1, 64));
+    assert!(
+        stepped.is_ok(),
+        "the resident's step is refused: {stepped:?}"
+    );
+    let b = w.participant_state(0).expect("participant 0 has a state");
+    assert_eq!(b.len(), 20 + 8 * 48 + 96, "state length");
+    let fix_at = |at: usize| {
+        let hi = i64::from_le_bytes(b[at..at + 8].try_into().expect("8 bytes"));
+        let lo = u64::from_le_bytes(b[at + 8..at + 16].try_into().expect("8 bytes"));
+        Fix128::from_raw(hi, lo)
+    };
+    let vec_at = |at: usize| Vec3Fix::new(fix_at(at), fix_at(at + 16), fix_at(at + 32));
+    let walls = vec_at(20 + 48 * 2);
+    let base = 20 + 8 * 48;
+    assert_eq!(walls, Vec3Fix::from_int(0, 96, 0), "the ledger's walls");
+    assert_eq!(
+        vec_at(base),
+        Vec3Fix::new(q, Fix128::ZERO, h),
+        "on the floor"
+    );
+    assert_eq!(
+        vec_at(base + 48),
+        Vec3Fix::from_int(0, -16, 0),
+        "the step velocity"
+    );
+}
+
 fn tank_world() -> PhysicsWorld {
     let mut w = world();
     w.add_participant_typed(FluidParticipant::new(tank_water(block())).expect("water"))

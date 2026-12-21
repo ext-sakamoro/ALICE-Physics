@@ -134,7 +134,7 @@ pub struct FluidLedger {
     pub fluid: Vec3Fix,
     /// Gravity on the water
     pub gravity: Vec3Fix,
-    /// Impulse of the fixed boundary particles on the water
+    /// Impulse of the fixed boundary particles and the tank wall on the water
     pub walls: Vec3Fix,
     /// Impulse the water gave the coupled bodies (summed)
     pub to_bodies: Vec3Fix,
