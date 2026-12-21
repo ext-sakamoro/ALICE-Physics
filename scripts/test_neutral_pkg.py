@@ -434,6 +434,11 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return true;"
         if n.endswith("Count"):
             return "return this.ids;"
+        # the water exports: a coupling and a decoupling report whether they took, the particles an array
+        if n in ("coupleWaterBody", "decoupleWaterBody"):
+            return "return true;"
+        if n == "fluidPositions":
+            return "return new Float64Array([0.05, 0.05, 0.05]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyAxisLock", "holdBody", "moveHold", "releaseHold", "formBodies"):

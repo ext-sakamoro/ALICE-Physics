@@ -13,6 +13,10 @@ result only when the run compared something, so the exit code keeps the cases ap
   8  killed by another failure: with `--expect TEXT`, a test failed but the run's output
      does not carry TEXT (the test's own assertion message), so the kill is not the
      oracle's; never read as killed
+  9  killed by the time bound: with `--timeout S`, the mutated run did not finish within S
+     seconds (its whole process group is stopped); the mutation turned a bounded test into
+     one that does not end, which is how a removed loop bound shows. The bound is the
+     caller's: a few times the base run's time. A base run past the bound is exit 6
 
 With `--base`, the unmutated tree is run first with the same filter and must pass with at
 least one test (otherwise exit 4 or 6: a failing base proves nothing about the mutation).
@@ -30,6 +34,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import re
+import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -37,16 +43,33 @@ from typing import Callable
 
 KILLED, SURVIVED, UNVIABLE, NOTHING, BAD_MUTATION, BASE_FAILED, NOT_RESTORED = 0, 2, 3, 4, 5, 6, 7
 OTHER_FAILURE = 8
+TIMED_OUT = 9
+# the runner's exit code for a run stopped at the time bound (no process exits with it)
+TIMEOUT_RC = -1_000_000
 
 RESULT = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed;", re.MULTILINE)
 
 Runner = Callable[[list[str]], tuple[int, str]]
 
 
-def cargo_test(args: list[str]) -> tuple[int, str]:
-    """Run `cargo test <args>`; return the exit code and stdout + stderr."""
-    p = subprocess.run(["cargo", "test", *args], capture_output=True, text=True, check=False)
-    return p.returncode, p.stdout + p.stderr
+def cargo_test(args: list[str], timeout: float | None = None) -> tuple[int, str]:
+    """Run `cargo test <args>`; return the exit code and stdout + stderr. Past `timeout`
+    seconds the run's process group (cargo and the test binaries it started) is stopped and
+    the code is `TIMEOUT_RC`."""
+    return run_bounded(["cargo", "test", *args], timeout)
+
+
+def run_bounded(cmd: list[str], timeout: float | None) -> tuple[int, str]:
+    """Run `cmd` in a process group of its own; stop the whole group past `timeout` s."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                         text=True, start_new_session=True)
+    try:
+        out, _ = p.communicate(timeout=timeout)
+        return p.returncode, out
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL)
+        out, _ = p.communicate()
+        return TIMEOUT_RC, (out or "") + f"\nstopped at the time bound of {timeout} s\n"
 
 
 def counts(output: str) -> tuple[int, int, int]:
@@ -58,6 +81,8 @@ def counts(output: str) -> tuple[int, int, int]:
 def classify(rc: int, output: str, expect: str | None = None) -> tuple[int, str]:
     """The exit code and a one-line reading of one run of the mutated tree. With `expect`, a
     failure counts as a kill only when the output carries that text."""
+    if rc == TIMEOUT_RC:
+        return TIMED_OUT, "no end within the time bound"
     n, passed, failed = counts(output)
     if n == 0:
         if rc == 0:
@@ -92,6 +117,8 @@ def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runn
     if base:
         rc, out = run(args)
         code, why = classify(rc, out)
+        if code == TIMED_OUT:
+            return BASE_FAILED, f"base did not pass: {why}"
         if code == NOTHING:
             return NOTHING, f"base: {why}"
         if code != SURVIVED:
@@ -108,7 +135,7 @@ def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runn
 
 NAMES = {KILLED: "killed", SURVIVED: "survived", UNVIABLE: "unviable", NOTHING: "compared nothing",
          BAD_MUTATION: "bad mutation", BASE_FAILED: "base failed", NOT_RESTORED: "not restored",
-         OTHER_FAILURE: "killed by another failure"}
+         OTHER_FAILURE: "killed by another failure", TIMED_OUT: "killed by the time bound"}
 
 
 def main(argv: list[str]) -> int:
@@ -119,12 +146,20 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--base", action="store_true", help="run the unmutated tree first; it must pass")
     ap.add_argument("--expect", metavar="TEXT",
                     help="count a kill only if the output carries TEXT (the oracle's own message)")
+    ap.add_argument("--timeout", type=float, metavar="S",
+                    help="stop a run after S seconds; a mutated run stopped so is exit 9")
     ap.add_argument("cargo_args", nargs=argparse.REMAINDER, help="after --: the cargo test arguments")
     a = ap.parse_args(argv)
     args = a.cargo_args[1:] if a.cargo_args[:1] == ["--"] else a.cargo_args
     if a.expect is not None and not a.expect.strip():
         ap.error("--expect needs a non-empty text")
-    code, why = probe(a.file, a.old, a.new, args, a.base, expect=a.expect)
+    if a.timeout is not None and not a.timeout > 0:
+        ap.error("--timeout needs a positive number of seconds")
+    run: Runner = cargo_test
+    if a.timeout is not None:
+        bound = a.timeout
+        run = lambda args: cargo_test(args, bound)  # noqa: E731 (the runner takes the arguments only)
+    code, why = probe(a.file, a.old, a.new, args, a.base, run=run, expect=a.expect)
     print(f"PROBE|{NAMES[code]}|{why}")
     return code
 

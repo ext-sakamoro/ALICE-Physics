@@ -111,6 +111,27 @@ function run(a) {
   };
 }
 
+// a small block of water in its own world (a water step costs far more than a body step, so it
+// stays out of the long scenes): a ball coupled to it, a few steps, the particles read back and the
+// ball decoupled; every value compared
+function water(a) {
+  const w = a.world();
+  const out = {};
+  a.call(w, "setSubsteps", 1);
+  const ball = id(a.call(w, "addDynamicBody", 0.2, 0.25, 0.2, 1), "addDynamicBody");
+  const block = id(a.call(w, "addWaterBlock", f([0, 0, 0]), f([0.4, 0.4, 0.4]), 0.1, f([-0.2, 0, -0.2]), f([0.6, 1, 0.6])), "addWaterBlock");
+  out.ids = f([ball, block]);
+  out.count = val(a.call(w, "fluidParticleCount", block), "fluidParticleCount");
+  out.coupled = val(a.call(w, "coupleWaterBody", block, ball, 0, 0.08, 0, 0), "coupleWaterBody");
+  for (let i = 0; i < 3; i++) a.call(w, "step", 1 / 60);
+  out.positions = a.call(w, "fluidPositions", block);
+  if (!(out.positions instanceof Float64Array) || out.positions.length === 0) throw new Error("fluidPositions gave no particles");
+  out.digest = a.call(w, "stateDigest");
+  out.decoupled = val(a.call(w, "decoupleWaterBody", block, ball), "decoupleWaterBody");
+  out.after = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -286,8 +307,8 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  a = { ...run(origApi), ...Object.fromEntries(Object.entries(wide(origApi)).map(([k, v]) => [`wide.${k}`, v])) };
-  b = { ...run(neutralApi), ...Object.fromEntries(Object.entries(wide(neutralApi)).map(([k, v]) => [`wide.${k}`, v])) };
+  a = { ...run(origApi), ...Object.fromEntries(Object.entries(wide(origApi)).map(([k, v]) => [`wide.${k}`, v])), ...Object.fromEntries(Object.entries(water(origApi)).map(([k, v]) => [`water.${k}`, v])) };
+  b = { ...run(neutralApi), ...Object.fromEntries(Object.entries(wide(neutralApi)).map(([k, v]) => [`wide.${k}`, v])), ...Object.fromEntries(Object.entries(water(neutralApi)).map(([k, v]) => [`water.${k}`, v])) };
 } catch (e) {
   console.error(`neutral_equivalence: ${e.message}`);
   process.exit(2);
