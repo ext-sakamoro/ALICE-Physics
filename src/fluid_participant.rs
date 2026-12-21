@@ -334,7 +334,7 @@ impl FluidParticipant {
         // of a tank world is refused by water without that tank (and the reverse)
         if let Some(tank) = self.fluid.tank() {
             core::hash::Hasher::write(&mut h, b"TANK");
-            for v in [tank.min(), tank.max()] {
+            for v in [tank.lower(), tank.upper()] {
                 for c in [v.x, v.y, v.z] {
                     crate::buoyancy_zone::hash_fix(&mut h, c);
                 }
