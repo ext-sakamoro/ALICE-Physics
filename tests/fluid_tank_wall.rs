@@ -85,7 +85,14 @@ fn slab_signed(p: [f64; 3]) -> f64 {
     let q: Vec<f64> = (0..3)
         .map(|i| (f64::from(SLAB_LO[i]) - p[i]).max(p[i] - f64::from(SLAB_HI[i])))
         .collect();
-    let out = q.iter().map(|x| x.max(0.0).powi(2)).sum::<f64>().sqrt();
+    let out = q
+        .iter()
+        .map(|x| {
+            let y = x.max(0.0);
+            y * y
+        })
+        .sum::<f64>()
+        .sqrt();
     out + q.iter().copied().fold(f64::MIN, f64::max).min(0.0)
 }
 
