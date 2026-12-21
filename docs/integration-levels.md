@@ -12,10 +12,10 @@ only an example calls is *standalone*, usable from Rust but not wired into
 
 | Level | Meaning | Modules |
 |-------|---------|--------:|
-| step | runs when `PhysicsWorld` steps | 23 |
+| step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 4 |
-| standalone | a Rust API that only examples call | 138 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 8 |
+| standalone | a Rust API that only examples call | 133 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -33,16 +33,17 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `gpu_bridge` | step | 2 / 0 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
 | `heightfield` | step | 6 / 2 / 0 / 3 / 0 | C ABI, Python, WebAssembly |
 | `material` | step | 16 / 0 / 0 / 12 / 0 | C ABI, Python, WebAssembly |
-| `math` | step | 67 / 17 / 2 / 17 / 0 | C ABI, Python, WebAssembly |
+| `math` | step | 67 / 17 / 3 / 16 / 0 | C ABI, Python, WebAssembly |
 | `metric` | step | 5 / 3 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `motor` | step | 9 / 6 / 0 / 7 / 0 | C ABI, Python, WebAssembly |
 | `plane_collider` | step | 4 / 0 / 1 / 4 / 0 | C ABI, Python, WebAssembly |
+| `sdf_collider` | step | 29 / 6 / 3 / 27 / 0 | C ABI, Python, WebAssembly |
 | `sleeping` | step | 23 / 3 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
 | `static_collider` | step | 2 / 0 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `torus` | step | 3 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `trimesh` | step | 7 / 7 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `wedge` | step | 6 / 2 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `world_participant` | step | 47 / 22 / 10 / 24 / 0 | C ABI, Python, WebAssembly |
+| `world_participant` | step | 48 / 24 / 11 / 24 / 0 | C ABI, Python, WebAssembly |
 | `audio_physics` | world API | 0 / 9 / 0 / 7 / 0 | — |
 | `cloth` | world API (step 6 of 73 items) | 6 / 44 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
 | `contact_viz` | world API | 0 / 5 / 0 / 0 / 0 | — |
@@ -55,13 +56,17 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `sensors` | world API | 0 / 19 / 0 / 11 / 0 | — |
 | `shape` | world API (step 4 of 11 items) | 4 / 7 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `shape_raycast` | world API | 0 / 44 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
-| `solver` | world API (step 78 of 249 items) | 78 / 142 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
+| `solver` | world API (step 78 of 251 items) | 78 / 144 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
+| `fluid` | binding | 0 / 0 / 32 / 15 / 0 | WebAssembly |
+| `fluid_boundary_map` | binding | 0 / 0 / 19 / 3 / 0 | WebAssembly |
+| `fluid_participant` | binding | 0 / 0 / 10 / 8 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
 | `rope_participant` | binding | 0 / 0 / 6 / 1 / 0 | C ABI, Python, WebAssembly |
+| `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
 | `acoustic_wave` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `aeroelasticity` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `analytics_bridge` | standalone | 0 / 0 / 0 / 14 / 0 | — |
@@ -107,10 +112,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `filter` | standalone (step 3, binding 1 of 18 items) | 3 / 0 / 1 / 14 / 0 | C ABI, Python, WebAssembly |
 | `flow_viz` | standalone | 0 / 0 / 0 / 8 / 0 | — |
-| `fluid` | standalone | 0 / 0 / 0 / 47 / 0 | — |
-| `fluid_boundary_map` | standalone | 0 / 0 / 0 / 22 / 0 | — |
 | `fluid_netcode` | standalone | 0 / 0 / 0 / 10 / 0 | — |
-| `fluid_participant` | standalone | 0 / 0 / 0 / 16 / 0 | — |
 | `fracture` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `fsi_advanced` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `gpu_sdf` | standalone (step 2 of 25 items) | 2 / 0 / 0 / 23 / 0 | C ABI, Python, WebAssembly |
@@ -163,7 +165,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `scene_io` | standalone (step 1 of 11 items) | 1 / 0 / 0 / 10 / 0 | C ABI, Python, WebAssembly |
 | `sdf_adaptive` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `sdf_character` | standalone (world API 7 of 16 items) | 0 / 7 / 0 / 9 / 0 | — |
-| `sdf_collider` | standalone (step 29, world API 6 of 65 items) | 29 / 6 / 0 / 30 / 0 | C ABI, Python, WebAssembly |
 | `sdf_destruction` | standalone | 0 / 0 / 0 / 17 / 0 | — |
 | `sdf_fem_mesh` | standalone | 0 / 0 / 0 / 15 / 0 | — |
 | `sdf_force` | standalone | 0 / 0 / 0 / 10 / 0 | — |
@@ -178,7 +179,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `smoke_fire` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `smoke_plume` | standalone | 0 / 0 / 0 / 57 / 0 | — |
 | `soft_body_cut` | standalone | 0 / 0 / 0 / 4 / 0 | — |
-| `spatial` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `spherical_terrain` | standalone (step 1 of 10 items) | 1 / 0 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `structural_solver` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `support_volume` | standalone | 0 / 0 / 0 / 9 / 0 | — |
