@@ -3463,5 +3463,203 @@ mod damping_rate_tests {
 }
 
 #[cfg(test)]
+mod tank_tests {
+    //! The tank wall ([`Tank`], [`Fluid::with_tank`], [`Fluid::escaped`] and the hold after
+    //! a stage), with expected values from the box's closed form: inside or on a face
+    //! nothing moves, outside the move is the per-axis excess, the top is open. `Fix128`
+    //! has no NaN, so the error side is the face itself and one ulp past it.
+    use super::*;
+
+    fn r(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    /// the smallest positive `Fix128` (one ulp)
+    const ULP: Fix128 = Fix128::from_raw(0, 1);
+
+    fn unit_tank() -> Tank {
+        Tank::new(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1)).expect("every side is 1")
+    }
+
+    #[test]
+    fn a_tank_needs_every_side_positive_and_keeps_its_corners() {
+        let one = Vec3Fix::from_int(1, 1, 1);
+        for max in [
+            Vec3Fix::new(Fix128::ZERO, Fix128::ONE, Fix128::ONE),
+            Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ONE),
+            Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ZERO),
+            Vec3Fix::new(Fix128::ONE, -Fix128::ONE, Fix128::ONE),
+        ] {
+            assert_eq!(Tank::new(Vec3Fix::ZERO, max), None, "{max:?}");
+        }
+        let t = Tank::new(Vec3Fix::ZERO, one).expect("a unit box");
+        assert_eq!((t.lower(), t.upper()), (Vec3Fix::ZERO, one));
+        let tiny = Vec3Fix::new(ULP, ULP, ULP);
+        assert!(
+            Tank::new(Vec3Fix::ZERO, tiny).is_some(),
+            "one ulp is a positive side"
+        );
+    }
+
+    #[test]
+    fn a_point_inside_or_on_a_face_stays_and_one_ulp_past_a_face_comes_back_by_that_ulp() {
+        let t = unit_tank();
+        let h = r(1, 2);
+        // inside, on each closed face, on a corner: no move, not outside
+        for p in [
+            Vec3Fix::new(h, h, h),
+            Vec3Fix::new(Fix128::ZERO, h, h),
+            Vec3Fix::new(Fix128::ONE, h, h),
+            Vec3Fix::new(h, Fix128::ZERO, h),
+            Vec3Fix::new(h, h, Fix128::ZERO),
+            Vec3Fix::new(h, h, Fix128::ONE),
+            Vec3Fix::ZERO,
+        ] {
+            assert_eq!(t.push_back(p), Vec3Fix::ZERO, "{p:?}");
+            assert!(!t.outside(p), "{p:?}");
+        }
+        // one ulp past each closed face: outside, and the move is that ulp inward
+        let cases = [
+            (
+                Vec3Fix::new(-ULP, h, h),
+                Vec3Fix::new(ULP, Fix128::ZERO, Fix128::ZERO),
+            ),
+            (
+                Vec3Fix::new(Fix128::ONE + ULP, h, h),
+                Vec3Fix::new(-ULP, Fix128::ZERO, Fix128::ZERO),
+            ),
+            (
+                Vec3Fix::new(h, -ULP, h),
+                Vec3Fix::new(Fix128::ZERO, ULP, Fix128::ZERO),
+            ),
+            (
+                Vec3Fix::new(h, h, -ULP),
+                Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, ULP),
+            ),
+            (
+                Vec3Fix::new(h, h, Fix128::ONE + ULP),
+                Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, -ULP),
+            ),
+        ];
+        for (p, back) in cases {
+            assert!(t.outside(p), "{p:?}");
+            assert_eq!(t.push_back(p), back, "{p:?}");
+            assert!(!t.outside(p + back), "{p:?} lands on the face");
+        }
+        // the top is open: far above the rim is not outside and does not move
+        let above = Vec3Fix::new(h, Fix128::from_int(1000), h);
+        assert!(!t.outside(above));
+        assert_eq!(t.push_back(above), Vec3Fix::ZERO);
+        // past a corner on two axes: the closest point is the per-axis excess
+        let p = Vec3Fix::new(r(-3, 2), r(-1, 4), r(9, 4));
+        assert_eq!(t.push_back(p), Vec3Fix::new(r(3, 2), r(1, 4), r(-5, 4)));
+        assert_eq!(
+            p + t.push_back(p),
+            Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, Fix128::ONE)
+        );
+    }
+
+    #[test]
+    fn with_tank_is_refused_for_a_flat_box_and_escaped_counts_the_centres_outside() {
+        let pos = vec![Vec3Fix::new(r(1, 2), r(1, 2), r(1, 2))];
+        let plain = Fluid::new(pos.clone(), FluidConfig::default());
+        assert_eq!(plain.tank(), None);
+        let flat = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ONE);
+        assert!(Fluid::new(pos.clone(), FluidConfig::default())
+            .with_tank(Vec3Fix::ZERO, flat)
+            .is_none());
+        let mut fluid = plain
+            .with_tank(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1))
+            .expect("a unit box");
+        assert_eq!(fluid.tank(), Some(unit_tank()));
+        assert_eq!(fluid.escaped(), 0);
+        // written outside through the public positions: one ulp past the floor, far past
+        // a side, and above the open top (not outside)
+        fluid.positions = vec![
+            Vec3Fix::new(r(1, 2), -ULP, r(1, 2)),
+            Vec3Fix::new(Fix128::from_int(7), r(1, 2), r(1, 2)),
+            Vec3Fix::new(r(1, 2), Fix128::from_int(7), r(1, 2)),
+            Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO),
+        ];
+        assert_eq!(fluid.escaped(), 2);
+        // without a tank nothing is outside
+        let mut open = Fluid::new(pos, FluidConfig::default());
+        open.positions[0] = Vec3Fix::from_int(-7, -7, -7);
+        assert_eq!(open.escaped(), 0);
+    }
+
+    #[test]
+    fn holding_puts_a_centre_on_the_face_and_keeps_only_the_inward_velocity() {
+        let cfg = FluidConfig::default();
+        let m = cfg.particle_mass;
+        let mut fluid = Fluid::new(vec![Vec3Fix::ZERO; 2], cfg)
+            .with_tank(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1))
+            .expect("a unit box");
+        let h = r(1, 2);
+        // centre 0 below the floor moving down and sideways; centre 1 inside moving out
+        fluid.positions = vec![Vec3Fix::new(h, r(-1, 4), h), Vec3Fix::new(h, h, h)];
+        fluid.velocities = vec![Vec3Fix::from_int(3, -5, 2), Vec3Fix::from_int(0, -9, 0)];
+        fluid.hold_in_tank();
+        assert_eq!(fluid.positions[0], Vec3Fix::new(h, Fix128::ZERO, h));
+        assert_eq!(fluid.predicted[0], fluid.positions[0]);
+        // the outward (downward) component is removed, the tangential ones kept
+        assert_eq!(fluid.velocities[0], Vec3Fix::from_int(3, 0, 2));
+        // inside: untouched
+        assert_eq!(fluid.positions[1], Vec3Fix::new(h, h, h));
+        assert_eq!(fluid.velocities[1], Vec3Fix::from_int(0, -9, 0));
+        // the wall's impulse is the momentum it removed: (0, +5, 0) m
+        assert_eq!(fluid.wall_impulse(), Vec3Fix::from_int(0, 5, 0) * m);
+        assert_eq!(fluid.escaped(), 0);
+        // below the floor but moving inward: the inward velocity is kept
+        fluid.positions[0] = Vec3Fix::new(h, -ULP, h);
+        fluid.velocities[0] = Vec3Fix::from_int(0, 4, 0);
+        fluid.hold_in_tank();
+        assert_eq!(fluid.positions[0], Vec3Fix::new(h, Fix128::ZERO, h));
+        assert_eq!(fluid.velocities[0], Vec3Fix::from_int(0, 4, 0));
+    }
+
+    #[test]
+    fn a_step_leaves_a_centre_moving_through_the_floor_on_it_and_the_open_top_free() {
+        // no gravity, two centres 1/2 apart (more than h = 1/5, so no pair): centre 0 moves
+        // down by 1 in the step (from y = 1/2 it would end at -1/2), centre 1 up by 1
+        let cfg = FluidConfig {
+            gravity: Vec3Fix::ZERO,
+            ..FluidConfig::default()
+        };
+        let q = r(1, 4);
+        let h = r(1, 2);
+        let mut fluid = Fluid::new(
+            vec![Vec3Fix::new(q, h, h), Vec3Fix::new(r(3, 4), h, h)],
+            cfg,
+        )
+        .with_tank(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1))
+        .expect("a unit box");
+        fluid.velocities = vec![Vec3Fix::from_int(0, -60, 0), Vec3Fix::from_int(0, 60, 0)];
+        fluid.step(r(1, 60)).expect("a positive dt and no solids");
+        // the floor holds centre 0 on it; x and z do not move
+        assert_eq!(fluid.positions[0], Vec3Fix::new(q, Fix128::ZERO, h));
+        // the open top lets centre 1 rise past the rim
+        assert!(
+            fluid.positions[1].y > Fix128::ONE,
+            "{:?}",
+            fluid.positions[1]
+        );
+        assert_eq!(fluid.escaped(), 0);
+        // without the tank the same step leaves centre 0 below the floor
+        let mut free = Fluid::new(
+            vec![Vec3Fix::new(q, h, h), Vec3Fix::new(r(3, 4), h, h)],
+            cfg,
+        );
+        free.velocities = vec![Vec3Fix::from_int(0, -60, 0), Vec3Fix::from_int(0, 60, 0)];
+        free.step(r(1, 60)).expect("a positive dt and no solids");
+        assert!(
+            free.positions[0].y < Fix128::ZERO,
+            "{:?}",
+            free.positions[0]
+        );
+    }
+}
+
+#[cfg(test)]
 #[path = "../tests/lib/fluid_edge_oracles.rs"]
 mod edge_oracles;
