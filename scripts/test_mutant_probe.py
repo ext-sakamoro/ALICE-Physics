@@ -132,6 +132,41 @@ class ProbeTest(unittest.TestCase):
         code, why, _ = self.go((mp.TIMEOUT_RC, "Running\n"), base=True)
         self.assertEqual(code, mp.BASE_FAILED, why)
 
+    def main_with(self, *flags: str) -> tuple[int | None, list[float | None]]:
+        """mp.main on this file with `flags`, cargo replaced by a recorder of the bound
+        each run received; (main's code, or None if it stopped on an argument error)"""
+        bounds: list[float | None] = []
+
+        def recorder(args: list[str], timeout: float | None = None) -> tuple[int, str]:
+            bounds.append(timeout)
+            return 0, OK3
+        saved = mp.cargo_test
+        mp.cargo_test = recorder
+        try:
+            code = mp.main(["--file", str(self.path), "--from", "r >= d", "--to", "r > d", "--base",
+                            *flags, "--", "--lib", "x"])
+        except SystemExit:
+            code = None
+        finally:
+            mp.cargo_test = saved
+        self.assertEqual(self.path.read_text(encoding="utf-8"), SRC, "the source is restored")
+        return code, bounds
+
+    def test_the_time_bound_given_to_main_reaches_every_run(self):
+        code, bounds = self.main_with("--timeout", "2.5")
+        self.assertEqual(code, mp.SURVIVED)
+        self.assertEqual(bounds, [2.5, 2.5], "the base run and the mutated run each get the bound")
+        code, bounds = self.main_with()
+        self.assertEqual(code, mp.SURVIVED)
+        self.assertEqual(bounds, [None, None], "no bound is given without --timeout")
+
+    def test_a_time_bound_that_is_not_positive_is_refused_before_any_run(self):
+        for s in ("0", "-1", "nan"):
+            with self.subTest(timeout=s):
+                code, bounds = self.main_with("--timeout", s)
+                self.assertIsNone(code, "an argument error, not a probe result")
+                self.assertEqual(bounds, [], "nothing ran")
+
     @unittest.skipUnless(os.name == "posix", "runs `sh` with a background job; the "
                          "tree test below covers every OS")
     def test_the_runner_stops_a_run_at_its_bound_and_its_children_with_it(self):
