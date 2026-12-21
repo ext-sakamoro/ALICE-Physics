@@ -518,6 +518,16 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(self.run_pair(orig_module="export function neverFree() { return 1; }\n"), 2, self.last)
         self.assertIn("neverFree", self.last)
 
+    def test_the_water_exports_are_compared_and_required(self):
+        # a different value of the particles or of a coupling's report fails
+        self.assertEqual(self.run_pair(neutral={"fluidPositions": "return new Float64Array([9]);"}), 1, self.last)
+        self.assertEqual(self.run_pair(neutral={"coupleWaterBody": "return false;"}), 1, self.last)
+        # no particles on both sides compares nothing, and a missing water export stops
+        empty = {"fluidPositions": "return new Float64Array([]);"}
+        self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(drop="fluidPositions"), 2, self.last)
+        self.assertEqual(self.run_pair(drop="coupleWaterBody"), 2, self.last)
+
     def test_a_refused_add_or_an_empty_value_stops(self):
         self.assertEqual(self.run_pair(orig={"addHingeJoint": "return undefined;"},
                                        neutral={"addHingeJoint": "return undefined;"}), 2, self.last)
