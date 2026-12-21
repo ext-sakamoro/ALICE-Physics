@@ -602,7 +602,7 @@ pub(crate) struct WaterBlockArgs {
 /// | 512 | 1568 | 2080 | 970 | 121 |
 /// | 1024 | 1952 | 2976 | 2172 | 271 |
 /// | 2048 | 3104 | 5152 | 3779 - 4692 (two runs) | 472 - 587 |
-/// | 8464 | 7858 | 16322 | 17276 (max 91980) | 2160 |
+/// | 8464 | 7858 | 16322 | 17276 (max 91980), measured under load avg 16-34: an upper bound | 2160 (same) |
 /// | 16384 | 11296 | 27680 | 36229 | 4529 (over the cap) |
 ///
 /// The 16322 row, the largest within the cap, is from a second run on the same machine
