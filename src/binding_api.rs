@@ -1446,7 +1446,10 @@ mod tests {
 
     /// A tiny block in a tank of 100 x 5 x 100 m at spacing 0.01 m would lay about 2e8
     /// boundary particles: the count stops at the cap on the first side (10000 cells), so the
-    /// block is refused before anything is laid or allocated.
+    /// block is refused before anything is laid or allocated. A count without the per-side
+    /// stops steps once per cell (about 1e14 steps for the side of 2^40 m) and does not end,
+    /// so the refusals run on a thread and are waited for: past the bound the test fails with
+    /// its own message instead of running on.
     #[test]
     fn a_tank_far_past_the_cap_is_refused_before_it_is_laid() {
         let a = WaterBlockArgs {
@@ -1464,14 +1467,6 @@ mod tests {
                 Fix128::from_int(100),
             ),
         };
-        let s = Fix128::from_f64(a.spacing);
-        assert_eq!(
-            Fluid::box_boundary_count(a.tank_min, a.tank_max, s, 2, WATER_MAX_PARTICLES),
-            None
-        );
-        let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
-        assert_eq!(add_water_block(&mut w, &a), None);
-        assert_eq!(w.participant_count(), 0);
         // a side of more cells than any count can hold is refused by the same stop
         let far = WaterBlockArgs {
             tank_max: Vec3Fix::new(
@@ -1481,14 +1476,39 @@ mod tests {
             ),
             ..a
         };
-        assert_eq!(add_water_block(&mut w, &far), None);
         // and a block of that size in it: its own cells are counted up to the cap only
         let huge = WaterBlockArgs {
             max: Vec3Fix::new(Fix128::from_int(1 << 40), Fix128::ONE, Fix128::ONE),
             ..far
         };
-        assert_eq!(add_water_block(&mut w, &huge), None);
-        assert_eq!(w.participant_count(), 0);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let s = Fix128::from_f64(a.spacing);
+            let counted =
+                Fluid::box_boundary_count(a.tank_min, a.tank_max, s, 2, WATER_MAX_PARTICLES);
+            let mut w = PhysicsWorld::new(crate::solver::SolverConfig::default());
+            let first = add_water_block(&mut w, &a);
+            let first_count = w.participant_count();
+            let far_added = add_water_block(&mut w, &far);
+            let huge_added = add_water_block(&mut w, &huge);
+            let _ = tx.send((
+                counted,
+                first,
+                first_count,
+                far_added,
+                huge_added,
+                w.participant_count(),
+            ));
+        });
+        let (counted, first, first_count, far_added, huge_added, count) = rx
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("the tanks past the cap were not refused within 20 s");
+        assert_eq!(counted, None);
+        assert_eq!(first, None);
+        assert_eq!(first_count, 0);
+        assert_eq!(far_added, None);
+        assert_eq!(huge_added, None);
+        assert_eq!(count, 0);
     }
 
     /// A block that is not inside its tank on any one side is refused with nothing added.
