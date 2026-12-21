@@ -259,6 +259,7 @@ impl core::fmt::Debug for LandingTarget<'_> {
 
 /// A landing step refused, with nothing moved (the step runs on a working
 /// copy and keeps the system as it was).
+#[non_exhaustive]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum LandingRefusal {
     /// The target at `target` (its index in the slice) is a field or an SDF
@@ -280,6 +281,37 @@ pub enum LandingRefusal {
         /// The point it answered both ways about.
         point: Vec3Fix,
     },
+    /// A particle began its step inside the target at `target`, and the
+    /// projections that put such a particle on the surface did not get it
+    /// there: the start is further inside than `max_travel`, or a projection
+    /// did not bring it nearer the surface, or [`START_PROJECTIONS`] of them
+    /// did not bring it within the accepted distance.
+    StartUnsettled {
+        /// Index of the target in the slice passed to the step.
+        target: usize,
+        /// Where the particle began the step.
+        start: Vec3Fix,
+        /// Which of the three it was.
+        failure: SettleFailure,
+    },
+}
+
+/// Why a particle that began its step inside a target was not put on its
+/// surface ([`LandingRefusal::StartUnsettled`]).
+#[non_exhaustive]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettleFailure {
+    /// The start is further inside than `max_travel`: no surface within reach.
+    OutOfReach,
+    /// Projection `projection` (1-based) did not bring the point nearer the
+    /// surface than the one before it.
+    NotDecreasing {
+        /// The projection that failed to bring it nearer.
+        projection: u32,
+    },
+    /// [`START_PROJECTIONS`] projections did not bring it within the accepted
+    /// distance.
+    NotAccepted,
 }
 
 impl core::fmt::Display for LandingRefusal {
@@ -290,6 +322,29 @@ impl core::fmt::Display for LandingRefusal {
                 f,
                 "landing target {target} answered that {point:?} is occupied, then that it is free"
             ),
+            Self::StartUnsettled {
+                target,
+                start,
+                failure,
+            } => {
+                write!(
+                    f,
+                    "a particle began its step at {start:?} inside landing target {target}: "
+                )?;
+                match failure {
+                    SettleFailure::OutOfReach => {
+                        f.write_str("it is further inside than max_travel")
+                    }
+                    SettleFailure::NotDecreasing { projection } => write!(
+                        f,
+                        "projection {projection} did not bring it nearer the surface"
+                    ),
+                    SettleFailure::NotAccepted => write!(
+                        f,
+                        "{START_PROJECTIONS} projections did not bring it onto the surface"
+                    ),
+                }
+            }
         }
     }
 }
@@ -448,6 +503,34 @@ impl<'t, 'f> Checked<'t, 'f> {
         }
     }
 
+    /// The distance from the surface below which this target's field no longer says which way the surface is:
+    /// 8 f32 ulps of the largest coordinate the field is read at (the point for a field, its local coordinates times
+    /// the scale for a collider). The point is rounded to f32 before the field is read, half an ulp on each axis,
+    /// which moves a distance of slope 1 by up to `√3/2` ulp, and the field's own f32 arithmetic adds a few more.
+    /// Zero for a query, which gives no distance
+    fn read_floor(&self, point: Vec3Fix) -> Fix128 {
+        let largest = |x: f32, y: f32, z: f32| {
+            let abs = |v: f32| f32::from_bits(v.to_bits() & 0x7fff_ffff);
+            let (x, y, z) = (abs(x), abs(y), abs(z));
+            crate::det_math::max(crate::det_math::max(x, y), z)
+        };
+        let (m, scale) = match self.target {
+            LandingTarget::Field(_) => {
+                let (x, y, z) = point.to_f32();
+                (largest(x, y, z), 1.0)
+            }
+            #[cfg(feature = "std")]
+            LandingTarget::Collider(collider) => {
+                let (x, y, z) = collider.world_to_local(point);
+                (largest(x, y, z), collider.scale_f32)
+            }
+            LandingTarget::Query(_) => return Fix128::ZERO,
+        };
+        // the power of two at or below `m` (its exponent bits alone), times the f32 epsilon: one ulp of `m`
+        let ulp = f32::from_bits(m.to_bits() & 0x7f80_0000) * f32::EPSILON;
+        Fix128::from_f32(8.0 * ulp * scale)
+    }
+
     fn surface(&self, point: Vec3Fix, reach: Fix128) -> Option<(Vec3Fix, Vec3Fix)> {
         if !self.readable(reach) {
             return None;
@@ -495,7 +578,8 @@ pub struct LandingEvent {
     /// Outward surface normal at the landing position
     pub normal: Vec3Fix,
     /// Time from the start of the step to the crossing (to `max_travel / 2^`[`LANDING_BISECTIONS`]
-    /// of the path), in `(0, dt]`
+    /// of the path), in `(0, dt]`; `0` for a particle that began the step inside a field or collider target, which
+    /// is put on the surface nearest where it was
     pub time_in_step: Fix128,
 }
 
@@ -1210,42 +1294,111 @@ fn settle(
     let mut moved = (at.0 - point).length();
     let mut k = 1;
     while moved > tolerance && k < RUN_OFF_PROJECTIONS {
-        let next = target.surface(at.0, max_travel)?;
-        // a concave crease: the projection from one face lands on the other's plane and back, the error shrinking only
-        // by a fixed ratio each time (half of it at faces of 60°), so the cap could leave it inside the solid. Where
-        // the normal turns like a crease, not a curve, the point is put on both planes at once: from `q` on the first
-        // plane (normal n₁), with the second's normal n₂ and signed distance d₂ at `q`, the nearest point on both is
-        // `q + (c n₁ − n₂) d₂ / (1 − c²)`, `c = n₁·n₂` (exact for flat faces, one step)
-        let c = at.1.dot(next.1);
-        let turn = (at.1 - next.1).length();
-        let one_minus_c2 = Fix128::ONE - c * c;
-        let crease_turn = Fix128::from_ratio(1, 100);
-        // concave only: the point on the first plane lies inside the second face (`d₂ < 0`); outside a convex edge the
-        // field's normal turns about the edge, not between two planes, and the plain projection is right
-        let d2 = next.1.dot(at.0 - next.0);
-        let at_crease =
-            turn > crease_turn && one_minus_c2 > Fix128::from_ratio(1, 10_000) && d2.is_negative();
-        // taken only where it is nearer the surface than the plain projection (nearly parallel normals at a mild bend
-        // make `1 − c²` small and the step overshoot): each projection must bring the point closer, never past it
-        let next = if at_crease {
-            let both = at.0 + (at.1 * c - next.1) * (d2 / one_minus_c2);
-            let off = |p: Vec3Fix| {
-                target
-                    .surface(p, max_travel)
-                    .map(|s| ((s.0 - p).length(), s.1))
-            };
-            match (off(both), off(next.0)) {
-                (Some((d_both, n_both)), Some((d_plain, _))) if d_both < d_plain => (both, n_both),
-                _ => next,
-            }
-        } else {
-            next
-        };
+        let next = project_again(target, at, max_travel)?;
         moved = (next.0 - at.0).length();
         at = next;
         k += 1;
     }
     Some(at)
+}
+
+/// One more projection of `at` (a point already projected once, and the normal it was projected along) onto
+/// `target`, as [`settle`] repeats it: along the field's normal there, or onto both planes of a concave crease at
+/// once; `None` when the point is no longer within reach
+fn project_again(
+    target: &Checked<'_, '_>,
+    at: (Vec3Fix, Vec3Fix),
+    max_travel: Fix128,
+) -> Option<(Vec3Fix, Vec3Fix)> {
+    let next = target.surface(at.0, max_travel)?;
+    // a concave crease: the projection from one face lands on the other's plane and back, the error shrinking only
+    // by a fixed ratio each time (half of it at faces of 60°), so the cap could leave it inside the solid. Where
+    // the normal turns like a crease, not a curve, the point is put on both planes at once: from `q` on the first
+    // plane (normal n₁), with the second's normal n₂ and signed distance d₂ at `q`, the nearest point on both is
+    // `q + (c n₁ − n₂) d₂ / (1 − c²)`, `c = n₁·n₂` (exact for flat faces, one step)
+    let c = at.1.dot(next.1);
+    let turn = (at.1 - next.1).length();
+    let one_minus_c2 = Fix128::ONE - c * c;
+    let crease_turn = Fix128::from_ratio(1, 100);
+    // concave only: the point on the first plane lies inside the second face (`d₂ < 0`); outside a convex edge the
+    // field's normal turns about the edge, not between two planes, and the plain projection is right
+    let d2 = next.1.dot(at.0 - next.0);
+    let at_crease =
+        turn > crease_turn && one_minus_c2 > Fix128::from_ratio(1, 10_000) && d2.is_negative();
+    // taken only where it is nearer the surface than the plain projection (nearly parallel normals at a mild bend
+    // make `1 − c²` small and the step overshoot): each projection must bring the point closer, never past it
+    let next = if at_crease {
+        let both = at.0 + (at.1 * c - next.1) * (d2 / one_minus_c2);
+        let off = |p: Vec3Fix| {
+            target
+                .surface(p, max_travel)
+                .map(|s| ((s.0 - p).length(), s.1))
+        };
+        match (off(both), off(next.0)) {
+            (Some((d_both, n_both)), Some((d_plain, _))) if d_both < d_plain => (both, n_both),
+            _ => next,
+        }
+    } else {
+        next
+    };
+    Some(next)
+}
+
+/// Projections at most of a particle that begins its step inside a target, derived from the slowest a projection
+/// may close on the surface and still be accepted.
+///
+/// - worst ratio `r = 1/2`: each projection keeps at most this much of the distance read. A field that reads its
+///   distance at half the true one (Lipschitz ½, normal exact) keeps exactly ½; the mean normal of two or three faces,
+///   on an edge's or a corner's medial plane, keeps `1 − 1/√2 = 0.293` or `1 − 1/√3 = 0.423`, less
+///   (`tests/analytic_landing_occupied_start.rs::projection_on_a_medial_plane_closes_faster_than_halving`)
+/// - start `e0 = max_travel`: a start read further in than `max_travel` is out of reach and refused
+/// - accept bound `max_travel / 2^`[`LANDING_BISECTIONS`] (plus the field's reading floor, which only widens it)
+///
+/// `K = ceil(ln(e0 / accept) / ln(1 / r)) = ceil(ln 2^24 / ln 2) = 24`: after K projections the distance read is at
+/// most `r^K e0 = max_travel / 2^24`, after K − 1 it can still be twice that
+/// (`tests/analytic_landing_occupied_start.rs::the_slowest_field_within_reach_needs_every_projection` and
+/// `::a_field_slower_than_the_worst_ratio_is_refused`)
+pub const START_PROJECTIONS: u32 = LANDING_BISECTIONS;
+
+/// A particle that begins its step at `start` inside `target`, put on the surface: projected along the field's
+/// normal ([`project_again`] after the first) until its distance from the surface is within
+/// `max_travel / 2^`[`LANDING_BISECTIONS`] and the field's reading floor ([`Checked::read_floor`]). The distance is
+/// checked against that first and then against the one before: a projection that does not bring it nearer (the
+/// normal points across, not out, as it can by the medial plane of a field whose normal is not its gradient), or
+/// [`START_PROJECTIONS`] of them that do not bring it there, is a failure, never the last point reached
+fn settle_start(
+    target: &Checked<'_, '_>,
+    start: Vec3Fix,
+    max_travel: Fix128,
+) -> Result<(Vec3Fix, Vec3Fix), SettleFailure> {
+    let tolerance = max_travel / Fix128::from_int(1_i64 << LANDING_BISECTIONS);
+    let mut before = target
+        .distance(start, max_travel)
+        .ok_or(SettleFailure::OutOfReach)?
+        .abs();
+    let mut at = target
+        .surface(start, max_travel)
+        .ok_or(SettleFailure::OutOfReach)?;
+    for projection in 1..=START_PROJECTIONS {
+        let Some(d) = target.distance(at.0, max_travel) else {
+            return Err(SettleFailure::NotDecreasing { projection });
+        };
+        let d = d.abs();
+        if d <= tolerance + target.read_floor(at.0) {
+            return Ok(at);
+        }
+        if d >= before {
+            return Err(SettleFailure::NotDecreasing { projection });
+        }
+        if projection == START_PROJECTIONS {
+            return Err(SettleFailure::NotAccepted);
+        }
+        before = d;
+        at = project_again(target, at, max_travel).ok_or(SettleFailure::NotDecreasing {
+            projection: projection + 1,
+        })?;
+    }
+    Err(SettleFailure::NotAccepted)
 }
 
 /// A particle on `target` moved by `travel` along it: in pieces of at most `max_travel`, each along the surface where
@@ -1411,7 +1564,8 @@ fn outside_until(
 }
 
 /// First occupied sample on the segment `start → start + displacement`:
-/// `(target index, surface position, outward normal, time from step start)`.
+/// `(target index, surface position, outward normal, time from step start)`; time 0 and the surface nearest `start`
+/// when `start` is inside a field or collider target ([`settle_start`]).
 ///
 /// Samples are at `k/n` of the segment for `k = 1..=n`, `n = ceil(|displacement| /
 /// max_travel)`, so two consecutive samples are never more than `max_travel` apart.
@@ -1437,6 +1591,31 @@ fn first_landing(
         samples <= MAX_LANDING_SAMPLES,
         "step_with_landing: |v*dt| / max_travel = {samples} samples exceeds {MAX_LANDING_SAMPLES}"
     );
+    // a particle that begins the step inside a target with a surface to be put on is in contact already: it lands at
+    // once, put on the surface nearest where it is. Its path plays no part (a sample of it can lie up to `max_travel`
+    // further in, where the field's normal belongs to another face). A query gives no distance to follow, so a start
+    // inside one lands as any other drop does, at the first occupied sample
+    for ti in 0..targets.len() {
+        if matches!(targets[ti], LandingTarget::Query(_)) {
+            continue;
+        }
+        let target = Checked::new(targets, tokens, ti, refused);
+        if target.probe(start).is_some() {
+            return match settle_start(&target, start, max_travel) {
+                Ok((position, normal)) => Some((ti, position, normal, Fix128::ZERO)),
+                Err(failure) => {
+                    if refused.get().is_none() {
+                        refused.set(Some(LandingRefusal::StartUnsettled {
+                            target: ti,
+                            start,
+                            failure,
+                        }));
+                    }
+                    None
+                }
+            };
+        }
+    }
     let n = Fix128::from_int(samples as i64);
     let mut before = Fix128::ZERO;
     for k in 1..=samples {
