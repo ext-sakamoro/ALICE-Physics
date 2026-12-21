@@ -2203,13 +2203,13 @@ impl Tank {
 
     /// The lower corner
     #[must_use]
-    pub fn min(&self) -> Vec3Fix {
+    pub fn lower(&self) -> Vec3Fix {
         self.min
     }
 
     /// The upper corner (its `y` is the rim of the open top)
     #[must_use]
-    pub fn max(&self) -> Vec3Fix {
+    pub fn upper(&self) -> Vec3Fix {
         self.max
     }
 
