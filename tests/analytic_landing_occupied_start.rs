@@ -14,8 +14,8 @@
 
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::particle::{
-    LandingEvent, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff,
-    LANDING_BISECTIONS,
+    LandingEvent, LandingRefusal, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff,
+    SettleFailure, LANDING_BISECTIONS, START_PROJECTIONS,
 };
 use alice_physics_core::rng::DeterministicRng;
 use alice_physics_core::sdf_collider::ClosureSdf;
@@ -247,8 +247,15 @@ fn a_start_deeper_than_max_travel_is_refused() {
     let targets = [LandingTarget::Field(&exact)];
     let got = ps.step_with_landing(Fix128::from_ratio(1, 60), &mut rng, &targets, max_travel, 0);
     assert!(
-        got.is_err(),
-        "a start 30 mm inside with max_travel 20 mm is refused, got {got:?}"
+        matches!(
+            got,
+            Err(LandingRefusal::StartUnsettled {
+                target: 0,
+                failure: SettleFailure::OutOfReach,
+                ..
+            })
+        ),
+        "a start 30 mm inside with max_travel 20 mm is refused as out of reach, got {got:?}"
     );
 }
 
@@ -352,3 +359,148 @@ fn a_start_inside_a_query_target_lands_exactly_as_before() {
 }
 
 const QUERY_INSIDE: &str = "";
+
+fn land_once(field: &ClosureSdf, at: [f32; 3]) -> Result<Vec<LandingEvent>, LandingRefusal> {
+    let max_travel = Fix128::from_ratio(MAX_TRAVEL.0, MAX_TRAVEL.1);
+    let mut ps = one_drop(at, [0.0, -6.5, 0.0]);
+    let mut rng = DeterministicRng::new(1);
+    let targets = [LandingTarget::Field(field)];
+    ps.step_with_landing(Fix128::from_ratio(1, 60), &mut rng, &targets, max_travel, 0)
+}
+
+/// oracle: the number of projections, [`START_PROJECTIONS`], is what the slowest field a start must still be put on
+/// by needs. That field reads its distance at half the true one (Lipschitz ½, exact normal): each projection moves the
+/// point half its true depth, so the reading halves each time. A start read at just under `max_travel` (the deepest
+/// within reach, 2 `max_travel` deep in truth) needs the reading under `max_travel / 2^24`: 24 projections, and 23 are
+/// not enough. The level y = 0 is read near the origin (x = z = 0), where the f32 floor is far below that
+#[test]
+fn the_slowest_field_within_reach_needs_every_projection() {
+    assert_eq!(START_PROJECTIONS, 24, "the count the doc derives");
+    let half = ClosureSdf::new(|_, y, _| y * 0.5, |_, _, _| (0.0, 1.0, 0.0));
+    let max_travel = MAX_TRAVEL.0 as f32 / MAX_TRAVEL.1 as f32;
+    // read at 0.99 max_travel: 0.99 / 2^23 of max_travel is still above max_travel / 2^24, 0.99 / 2^24 is not
+    let at = [0.0, -2.0 * 0.99 * max_travel, 0.0];
+    let ev = land_once(&half, at).expect("the slowest field within reach is put on its surface");
+    assert_eq!(ev.len(), 1);
+    assert_eq!(ev[0].time_in_step, Fix128::ZERO);
+    let read = ev[0].position.y.to_f64() * 0.5;
+    let tolerance = f64::from(max_travel) / f64::from(1u32 << LANDING_BISECTIONS);
+    assert!(
+        read.abs() <= tolerance,
+        "read {read:e} from the surface after the projections, the tolerance is {tolerance:e}"
+    );
+    assert!(
+        read.abs() > tolerance / 2.2,
+        "read {read:e}: the last projection was needed (each halves the reading)"
+    );
+}
+
+/// oracle: a normal that does not point out of the surface (here it flips across, x one way then back) moves the
+/// point without bringing it nearer: the first such projection is refused, not repeated up to the cap
+#[test]
+fn a_projection_that_does_not_bring_the_start_nearer_is_refused() {
+    let across = ClosureSdf::new(
+        |_, y, _| y,
+        |x, _, _| (if x >= 0.0 { -1.0 } else { 1.0 }, 0.0, 0.0),
+    );
+    let got = land_once(&across, [0.001, -0.005, 0.0]);
+    assert!(
+        matches!(
+            got,
+            Err(LandingRefusal::StartUnsettled {
+                target: 0,
+                failure: SettleFailure::NotDecreasing { projection: 1 },
+                ..
+            })
+        ),
+        "the first projection that does not bring it nearer is refused, got {got:?}"
+    );
+}
+
+/// oracle: within the field's reading floor the distance no longer falls (this field reads whole steps of 1e-7 m,
+/// under 8 f32 ulps of the coordinates at x = 0.5): a start that close is put on the surface though the next reading
+/// is no smaller. The floor is checked before the fall, or such a start would be refused
+#[test]
+fn a_start_within_the_reading_floor_lands_though_the_reading_does_not_fall() {
+    // the reading rounds away from zero to a whole number of 1e-7 m
+    let stepped = ClosureSdf::new(
+        |_, y, _| {
+            let q = 1e-7_f32;
+            let k = (y.abs() / q).ceil().max(1.0);
+            if y < 0.0 {
+                -k * q
+            } else {
+                k * q
+            }
+        },
+        |_, _, _| (0.0, 1.0, 0.0),
+    );
+    let floor = 8.0 * f64::from(f32::EPSILON) * 0.5;
+    assert!(
+        1e-7 < floor,
+        "the reading's step is under the floor at x = 0.5"
+    );
+    let ev = land_once(&stepped, [0.5, -0.5e-7, 0.0]).expect("a start within the floor lands");
+    assert_eq!(ev.len(), 1);
+    assert_eq!(ev[0].time_in_step, Fix128::ZERO);
+}
+
+/// measurement: how fast projection along a field's normal closes on the surface where that normal is the mean of
+/// two or three faces (the 2 mm difference normal on an edge's and a corner's medial plane), replayed here in f64
+/// apart from the engine: each projection keeps `1 - 1/sqrt 2` (0.293) or `1 - 1/sqrt 3` (0.423) of the depth, less
+/// than the ½ that [`START_PROJECTIONS`] is counted for. Printed per projection
+#[test]
+fn projection_on_a_medial_plane_closes_faster_than_halving() {
+    let h = f64::from(H[0]);
+    let dist = |p: [f64; 3]| {
+        let q = [p[0].abs() - h, p[1].abs() - h, p[2].abs() - h];
+        let o = [q[0].max(0.0), q[1].max(0.0), q[2].max(0.0)];
+        (o[0] * o[0] + o[1] * o[1] + o[2] * o[2]).sqrt() + q[0].max(q[1]).max(q[2]).min(0.0)
+    };
+    let normal = |p: [f64; 3]| {
+        let e = 2e-3;
+        let g = [
+            dist([p[0] + e, p[1], p[2]]) - dist([p[0] - e, p[1], p[2]]),
+            dist([p[0], p[1] + e, p[2]]) - dist([p[0], p[1] - e, p[2]]),
+            dist([p[0], p[1], p[2] + e]) - dist([p[0], p[1], p[2] - e]),
+        ];
+        let l = (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]).sqrt();
+        [g[0] / l, g[1] / l, g[2] / l]
+    };
+    let mut compared = 0;
+    for (place, expect) in [
+        ("edge", 1.0 - 0.5f64.sqrt()),
+        ("corner", 1.0 - (1.0f64 / 3.0).sqrt()),
+    ] {
+        for depth in [0.003f64, 0.007, 0.019] {
+            let mut p = if place == "edge" {
+                [h - depth, h - depth, 0.0]
+            } else {
+                [h - depth, h - depth, h - depth]
+            };
+            let mut seq = vec![dist(p).abs()];
+            while seq.len() < 30 && seq[seq.len() - 1] > 1e-12 {
+                let d = dist(p);
+                let n = normal(p);
+                p = [p[0] - n[0] * d, p[1] - n[1] * d, p[2] - n[2] * d];
+                seq.push(dist(p).abs());
+            }
+            println!("{place} {depth} m: |d| per projection {seq:?}");
+            for w in seq.windows(2).take(6) {
+                if w[0] > 1e-9 {
+                    compared += 1;
+                    let r = w[1] / w[0];
+                    assert!(
+                        r < 0.5,
+                        "{place} {depth}: a projection kept {r} of the depth"
+                    );
+                    assert!(
+                        (r - expect).abs() < 0.02,
+                        "{place} {depth}: kept {r}, the mean normal keeps {expect}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(compared > 20, "{compared} projections compared");
+}
