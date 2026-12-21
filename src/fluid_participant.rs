@@ -483,10 +483,6 @@ impl Participant for FluidParticipant {
         Ok(())
     }
 
-    fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
-        Some(self)
-    }
-
     fn read_state(&mut self, bytes: &[u8]) {
         self.steps = u64_at(bytes, 12);
         let mut at = 20;

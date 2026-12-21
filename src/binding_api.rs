@@ -664,7 +664,7 @@ pub(crate) fn add_water_block(w: &mut PhysicsWorld, a: &WaterBlockArgs) -> Optio
     }
     let fluid = Fluid::new(positions, config).with_boundary(tank);
     let resident = FluidParticipant::new(fluid).ok()?;
-    w.add_participant(Box::new(resident)).ok()
+    w.add_participant_typed(resident).ok()
 }
 
 /// The solid of a body coupled to water, in the body frame: the shapes the
