@@ -35,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import time
+import tomllib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -150,7 +151,8 @@ def steps(text: str, name: str) -> list[dict]:
             if p and live(row) and indent(row) + (2 if key.startswith("- ") else 0) == depth:
                 attrs[p.group(1)] = unquote(p.group(2))
         found.append({"workflow": name, "line": k + 1, "cmd": cmd, "env": env,
-                      "shell": attrs.get("shell", "bash"), "cwd": attrs.get("working-directory", "")})
+                      "shell": attrs.get("shell", "bash"), "cwd": attrs.get("working-directory", ""),
+                      "job": lines[job].strip().rstrip(":"), "if": attrs.get("if", "")})
     return found
 
 
@@ -423,9 +425,211 @@ def check(root: Path, base: str | None = None) -> str:
     return f"{lines[0]}; {lines[1]} ({len(touched)} input(s) of the lib coverage changed: {touched[0]} ...)"
 
 
+# ── cover: the CI job that runs each local / slow step on a landing SHA (the public lane's check) ──
+EVIDENCE = ".github/ci-evidence.toml"
+CI_PUSH = ("push", "refs/heads/ci/x")   # the event and ref of a ci/<id> push, as a landing makes it
+PATH_TOKEN = re.compile(r"(?<![\w$./-])((?:scripts|src|tests|docs|benches|examples|python|web|fuzz|crates|\.github)/[\w./+-]*)")
+DECIDE = re.compile(r"changed_paths\.py\s+decide\b[\s\S]*?--patterns-file\s+(\S+)")
+NEEDS = re.compile(r"\bneeds\.([\w-]+)\.outputs\.([\w-]+)")
+FALLBACK = re.compile(r"^\$\{\{\s*steps\.([\w-]+)\.outputs\.[\w-]+\s*\|\|\s*'(true|false)'\s*\}\}$")
+NOT_READ = ("after-landing", "main-after-landing", "weekly")   # legs a landing does not wait for
+
+
+def _bare(expr) -> str:
+    s = str(expr).strip()
+    return s[3:-2].strip() if s.startswith("${{") and s.endswith("}}") else s
+
+
+def same_command(a: str, b: str) -> bool:
+    """two commands are one when they differ only in the interpreter name `python` / `python3` at
+    the start of a line (the rules read them as one: `^python3? scripts/...`)"""
+    norm = lambda s: re.sub(r"(?m)^python3? ", "python ", s)  # noqa: E731
+    return norm(a) == norm(b)
+
+
+def step_inputs(step: dict) -> list[str]:
+    """the repository paths a step's command names (a directory as itself, ending in /)"""
+    return sorted({m.group(1).rstrip(".") for m in PATH_TOKEN.finditer(step["cmd"])})
+
+
+def _selected(path: str, rules) -> bool:
+    import changed_paths as cp  # noqa: PLC0415
+    probe = path + "x.rs" if path.endswith("/") else path
+    return cp.selected(probe, rules)
+
+
+class Workflow:
+    """one workflow as a ci/<id> push sees it: its parsed jobs, the outputs its gate jobs give"""
+
+    def __init__(self, root: Path, name: str):
+        import changed_paths as cp  # noqa: PLC0415
+        self.name, self.root = name, root
+        self.data = cp.load_yaml((root / WORKFLOWS / name).read_text(encoding="utf-8"))
+        self.jobs = self.data.get("jobs") or {}
+
+    def ctx(self) -> dict:
+        import ci_triggers_check as ct  # noqa: PLC0415
+        return ct.event_ctx(*CI_PUSH)
+
+    def truth(self, expr, ctx: dict) -> bool:
+        import ci_triggers_check as ct  # noqa: PLC0415
+        return bool(ct.evaluate(_bare(expr), ctx, ct.FUNCTIONS))
+
+    def output(self, job: str, out: str) -> tuple[str, str | None]:
+        """(the value job `job` gives output `out` on a ci/<id> push, the patterns file it is decided by)
+        'gated' with the file when a changes job decides it from the change's paths; ReceiptError when
+        this cannot be read"""
+        j = self.jobs.get(job)
+        if not isinstance(j, dict):
+            raise ReceiptError(f"{self.name}: needs job `{job}`, which the file does not have")
+        for s in j.get("steps") or []:
+            m = DECIDE.search(str(s.get("run") or "")) if isinstance(s, dict) else None
+            if m:
+                return "gated", m.group(1)
+        expr = str((j.get("outputs") or {}).get(out, ""))
+        m = FALLBACK.match(expr.strip())
+        if not m:
+            raise ReceiptError(f"{self.name}: output `{job}.{out}` = {expr!r} is not read here (a changes job's "
+                               "decide, or `steps.<id>.outputs.<x> || '<literal>'`)")
+        sid, literal = m.groups()
+        step = next((s for s in j.get("steps") or [] if isinstance(s, dict) and s.get("id") == sid), None)
+        if step is None:
+            raise ReceiptError(f"{self.name}: output `{job}.{out}` reads step `{sid}`, which job `{job}` does not have")
+        if "if" in step and not self.truth(step["if"], self.ctx()):
+            return literal, None   # the step does not run on a ci/<id> push: the literal is the output
+        raise ReceiptError(f"{self.name}: output `{job}.{out}` is decided at run time on a ci/<id> push (step `{sid}`)")
+
+    def job_gate(self, job: str) -> tuple[bool, str | None]:
+        """(the job runs on a ci/<id> push, the patterns file that decides it, or None when every push runs it)"""
+        j = self.jobs.get(job)
+        if not isinstance(j, dict):
+            raise ReceiptError(f"{self.name}: no job `{job}`")
+        cond = j.get("if")
+        if cond is None:
+            return True, None
+        ctx, gate = self.ctx(), None
+        names = NEEDS.findall(str(cond))
+        for nj, out in names:
+            value, file = self.output(nj, out)
+            if file:
+                gate = file
+            ctx[f"needs.{nj}.outputs.{out}"] = value
+        if gate is None:
+            return self.truth(cond, ctx), None
+        on = {k: (v if v != "gated" else "true") for k, v in ctx.items()}
+        off = {k: (v if v != "gated" else "false") for k, v in ctx.items()}
+        if not self.truth(cond, on):
+            return False, gate
+        return True, (None if self.truth(cond, off) else gate)
+
+    def legs(self, job: str, evidence: dict) -> list[dict]:
+        """the matrix legs of `job` on a ci/<id> push a landing waits for (one empty leg without a matrix)"""
+        import ci_triggers_check as ct  # noqa: PLC0415
+        j = self.jobs[job]
+        matrix = (j.get("strategy") or {}).get("matrix") if isinstance(j.get("strategy"), dict) else None
+        if matrix is None:
+            return [{}]
+        if not isinstance(matrix, dict) or "include" in matrix or "exclude" in matrix:
+            raise ReceiptError(f"{self.name}: job `{job}`: a matrix this does not read (include / exclude / an expression)")
+        axes = {}
+        for key, v in matrix.items():
+            vals = ct.evaluate(_bare(v), self.ctx()) if isinstance(v, str) else v
+            if not isinstance(vals, list) or not vals:
+                raise ReceiptError(f"{self.name}: job `{job}`: matrix `{key}` is {vals!r} on a ci/<id> push")
+            axes[key] = [str(x) for x in vals]
+        unread = {(leg.get("matrix")) for leg in evidence.get("legs", [])
+                  if leg.get("workflow") == self.name and leg.get("job") == job and leg.get("class") in NOT_READ}
+        out = []
+        for combo in __import__("itertools").product(*axes.values()):
+            leg = {f"matrix.{k}": v for k, v in zip(axes, combo)}
+            if not unread.intersection(combo):
+                out.append(leg)
+        return out
+
+
+def cover(root: Path) -> tuple[list[str], list[str]]:
+    """(one row per local / slow step, the problems): each step must have a CI counterpart a landing's CI
+    receipt holds green on the landing SHA (scripts/land.py drops the local receipt on the public lane on
+    this check alone):
+      every-push   a job of a landing workflow (.github/ci-evidence.toml) that every ci/<id> push runs,
+                   the step's `if:` true on at least one leg the landing waits for;
+      path-gated   the same, but the job runs when the change touches the patterns file of its changes
+                   job: every path the command names (and, for a slow step, every input of the lib
+                   coverage) is selected by that file, so a change that skips the job leaves its inputs as
+                   main has them;
+      twin         a step of a workflow a landing does not run, whose command a mapped step runs too.
+    A step none of these maps, and no step at all, are problems (compared 0 is a failure, not a pass)."""
+    import changed_paths as cp  # noqa: PLC0415
+    import ci_triggers_check as ct  # noqa: PLC0415
+    evidence = tomllib.loads((root / EVIDENCE).read_text(encoding="utf-8"))
+    classes = evidence.get("workflows") or {}
+    rules = read_rules((root / RULES).read_text(encoding="utf-8"))
+    found = [s for s in sort_steps(workflow_steps(root), rules) if s["class"] in ("local", "slow")]
+    flows: dict[str, Workflow] = {}
+    rows, problems, mapped = [], [], {}
+    # the inputs of the lib coverage (needs_slow): src/, the lib's own manifest, lock and build script at the
+    # root (a manifest or lock of another crate under the tree does not build the lib), the ratchet and its
+    # baseline, every #[path] include, and every workflow that holds a slow step
+    includes, holders = slow_inputs(root) if any(s["class"] == "slow" for s in found) else (set(), set())
+    slow_probe = [*SLOW_PATHS, *SLOW_NAMES, *SLOW_FILES, *sorted(includes), *sorted(holders)]
+
+    def verdict(s: dict) -> str:
+        where = f"{s['workflow']}:{s['line']}"
+        if classes.get(s["workflow"]) != "landing":
+            raise ReceiptError(f"{where}: workflow class {classes.get(s['workflow'])!r}, not a landing workflow")
+        wf = flows.setdefault(s["workflow"], Workflow(root, s["workflow"]))
+        push = cp.triggers(wf.data).get("push")
+        branches = push.get("branches") if isinstance(push, dict) else None
+        if not isinstance(push, dict) or "ci/**" not in cp.name_list(branches or [], "push.branches"):
+            raise ReceiptError(f"{where}: {s['workflow']} is not pushed on ci/**")
+        if push.get("paths") is not None or push.get("paths-ignore") is not None:
+            raise ReceiptError(f"{where}: {s['workflow']} has a push paths filter this does not read")
+        runs, gate = wf.job_gate(s["job"])
+        if not runs:
+            raise ReceiptError(f"{where}: job `{s['job']}` does not run on a ci/<id> push")
+        legs = wf.legs(s["job"], evidence)
+        on = [leg for leg in legs if not s["if"] or wf.truth(s["if"], {**wf.ctx(), **leg})]
+        if not on:
+            raise ReceiptError(f"{where}: the step's `if:` holds on none of the {len(legs)} leg(s) a landing waits for")
+        leg = ", ".join(v for v in on[0].values()) or "-"
+        if gate is None:
+            return f"every-push\t{s['job']} ({leg}; {len(on)}/{len(legs)} legs)"
+        pats = cp.compile_patterns(cp.read_patterns(str(root / gate), []))
+        named = step_inputs(s)
+        if s["class"] == "slow":
+            named += slow_probe
+        if not named:
+            raise ReceiptError(f"{where}: path-gated by {gate}, and the command names no input to check against it")
+        outside = [p for p in named if not _selected(p, pats)]
+        if outside:
+            raise ReceiptError(f"{where}: path-gated by {gate}, which does not select {outside} (the step reads "
+                               "it, so a change to it would skip the job that runs the step)")
+        return f"path-gated\t{s['job']} by {gate} ({len(named)} input(s) selected)"
+
+    deferred = []
+    for s in found:
+        try:
+            v = verdict(s)
+            mapped[s["cmd"]] = f"{s['workflow']}:{s['line']}"
+            rows.append(f"{s['class']}\t{s['workflow']}:{s['line']}\t{v}")
+        except ReceiptError as e:
+            deferred.append((s, str(e)))
+        except (ct.ExprError, cp.FormError) as e:
+            problems.append(f"{s['workflow']}:{s['line']}: {e}")
+    for s, why in deferred:
+        twin = next((w for cmd, w in mapped.items() if same_command(cmd, s["cmd"])), None)
+        if twin and classes.get(s["workflow"]) != "landing":
+            rows.append(f"{s['class']}\t{s['workflow']}:{s['line']}\ttwin\t{twin} runs the same command")
+        else:
+            problems.append(why)
+    if not found:
+        problems.append("no local or slow step: nothing compared is an error, not a pass")
+    return rows, problems
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("what", choices=("steps", "run", "check"))
+    ap.add_argument("what", choices=("steps", "run", "check", "cover"))
     ap.add_argument("--only", help="run: a regex; only the matching steps are run and no receipt is written")
     ap.add_argument("--slow", action="store_true", help="run: the `slow` steps (the lib coverage ratchet, about "
                     "half an hour) in place of the local ones; their receipt is asked when the series changes src/")
@@ -447,6 +651,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"local_receipt: {len(ran) - red} of {len(ran)} steps green, "
                   + (f"receipt {path}" if path else "no receipt written (--only)"))
             return 1 if red or not ran else 0
+        elif args.what == "cover":
+            rows, problems = cover(ROOT)
+            for r in rows:
+                print(r)
+            kinds = [r.split("\t")[2] for r in rows]
+            print(f"local_receipt cover: {len(rows)} local/slow steps mapped to the CI a landing holds green "
+                  f"({kinds.count('every-push')} every push, {kinds.count('path-gated')} path-gated, "
+                  f"{kinds.count('twin')} twin), {len(problems)} unmapped")
+            if problems or not rows:
+                raise ReceiptError(f"{len(problems)} step(s) without a CI counterpart (the local receipt is still "
+                                   "asked until each has one):\n  " + "\n  ".join(problems or ["no step compared"]))
         else:
             print(check(ROOT, args.base))
     except ReceiptError as e:

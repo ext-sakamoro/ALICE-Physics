@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- CI: 公開 repo の取り込み (`scripts/land.py` の ci の経路) は手元の受領 (`scripts/local_receipt.py` の local と slow) を求めず、代わりに `scripts/local_receipt.py cover` を求める これまでは CI の受領で取り込むと表示しながら手元の受領も求めていた `cover` は手元で走らせる step のそれぞれについて、同じ command を取り込む SHA の上で走らせ CI の受領が green を求める job を示す (ci/** の push のたびに走る job、変更が patterns file に触れた時に走る job ならその step が名指す path と lib の coverage の入力がすべて patterns file に入っていること、取り込みが走らせない workflow の step なら同じ command を走らせる対応済みの step があること) 対応の無い step が 1 つでもあるか、比べた step が 0 なら取り込まない private な repo と `--direct` の取り込みは従来どおり手元の受領を求め、arm64 Mac の full preflight の受領も従来どおり求める 式の読み手 (`scripts/ci_triggers_check.py`) は呼び出し側が渡した時だけ `contains` / `startsWith` / `endsWith` を読む (matrix の検査は従来どおり読めない式を誤りとする)
 - **既知の不具合** mpm2d の壁: 静止の高さが一意でない 壁は壁の中の node の行を法線速度 0 に保つので、底の粒子はその行から 0〜0.5 Δx のどの高さでも支えられ、摩擦で減速する間に付いた傾きが戻らない (平らな壁に μ 0.5 で 0.5 m/s で投げた体の後端が前端より 0.887 mm 高いまま、斜面で 0.89〜1.3 mm) 試験 `tests/analytic_mpm2d_walls.rs::a_thrown_block_comes_to_rest_level` (known defect) 直すには壁の接触の規則を変える (次の major)
 - **既知の不具合** mpm2d: 体が格子の中を動いている間に狭い荷重が体の上を通ると、荷重が無くなった後もひずみの一部が弾性体に残る (正しい答えは 0) 陽解法の step で測った値で、陰解法と 3D は測っていない
   - 測定: 80 × 40 mm の自由な体 (セル 5 mm、セルごとに 2 × 2 粒子、fixed corotated、E 1e5 Pa、ν 0.3、密度 1000) の上下の面を向かい合う力 (奥行き 1 m あたり 8 N、ガウス分布) で押し、荷重を体に対して 0.2 m/s で 20 mm 動かしてから 0.1 秒で 0 にし、さらに 0.2 秒置く 粒子の速度は、荷重をかける間、0 にする間、その後の 0.2 秒は 40 1/s で減衰させ、荷重を動かす間は減衰させない 値は、残った Green ひずみの最大の成分を、動かす前の荷重の下での同じ量で割ったもの

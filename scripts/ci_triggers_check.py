@@ -130,10 +130,35 @@ def _tokens(s: str) -> list[str]:
     return out
 
 
-def evaluate(expr: str, ctx: dict[str, str]):
+def _gh_str(v) -> str:
+    """a value as GitHub's string functions read it (case is ignored by all three)"""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, str):
+        return v.lower()
+    raise ExprError(f"a string function given {v!r}")
+
+
+def _contains(hay, needle) -> bool:
+    if isinstance(hay, list):
+        return any(_gh_str(x) == _gh_str(needle) for x in hay)
+    return _gh_str(needle) in _gh_str(hay)
+
+
+# GitHub's string functions a step or job `if:` uses (case-insensitive, as GitHub documents them)
+FUNCTIONS = {
+    "contains": _contains,
+    "startsWith": lambda s, p: _gh_str(s).startswith(_gh_str(p)),
+    "endsWith": lambda s, p: _gh_str(s).endswith(_gh_str(p)),
+}
+
+
+def evaluate(expr: str, ctx: dict[str, str], functions: dict | None = None):
     """a GitHub expression of `&&`, `||`, `==`, `!=`, `!`, parentheses, string literals,
     `fromJSON(...)` and the context names in ctx (anything else is an error, so a matrix the
-    evaluator cannot read is reported instead of guessed)"""
+    evaluator cannot read is reported instead of guessed); `functions` (FUNCTIONS: contains,
+    startsWith, endsWith) are read only when a caller passes them (a matrix sweep does not)"""
+    functions = functions or {}
     toks = _tokens(expr)
     pos = 0
 
@@ -168,6 +193,16 @@ def evaluate(expr: str, ctx: dict[str, str]):
                 raise ExprError(f"fromJSON of {v!r}: {e}") from e
         if tok in ("true", "false"):
             return tok == "true"
+        if tok in functions and peek() == "(":
+            take("(")
+            args = [or_()]
+            while peek() == ",":
+                take(",")
+                args.append(or_())
+            take(")")
+            if len(args) != 2:
+                raise ExprError(f"{tok} takes 2 arguments, got {len(args)} in {expr!r}")
+            return functions[tok](*args)
         if tok in ctx:
             return ctx[tok]
         raise ExprError(f"unknown name {tok!r} in {expr!r}")

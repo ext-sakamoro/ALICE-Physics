@@ -1638,16 +1638,37 @@ class Lander:
         said = "\n".join(line for line in r.stderr.splitlines() if line.strip())
         return said or f"`{' '.join(cmd)}` failed (exit {r.returncode}) and said nothing"
 
+    def ci_cover_gap(self) -> str | None:
+        """a public repository's landing lands on the CI receipt, so the local receipt is not asked: in its place
+        every step the local receipt runs must have a CI counterpart that receipt holds green on the landing SHA
+        (`scripts/local_receipt.py cover`: a job every ci/** push runs, a path-gated job whose patterns select
+        every path the step names, or a twin of such a step). None when every step is mapped, else what it said
+        (a step without a counterpart, or no step compared, keeps the landing out)"""
+        cmd = [sys.executable, "scripts/local_receipt.py", "cover"]
+        self.log("$ " + " ".join(cmd))
+        r = subprocess.run(cmd, cwd=self.root, env=self.child_env(), capture_output=True, text=True)
+        out = r.stdout.splitlines()
+        if out:
+            self.log(out[-1])
+        if r.returncode == 0 and out and out[-1].startswith("local_receipt cover: ") and " 0 unmapped" in out[-1]:
+            self.record.append(out[-1])
+            return None
+        said = "\n".join(line for line in r.stderr.splitlines() if line.strip())
+        return said or f"`{' '.join(cmd)}` failed (exit {r.returncode}) and said nothing"
+
     def check_receipts(self, tree: str, others: list[str]) -> None:
         """the receipts a landing asks for that only a run of hours makes, asked together: the local receipt (and
-        the slow one), and for a public repository the full preflight made on an arm64 Mac. Each one that is
-        missing is named in the one refusal, so they can all be queued at once (2026-11-24: a landing learned of
-        three, one refusal at a time, hours apart)"""
+        the slow one) for a private repository or a direct landing; for a public repository on the ci lane, in its
+        place, the check that every one of those steps has a CI counterpart the CI receipt holds green
+        (ci_cover_gap: the build and the steps are the CI's there), and the full preflight made on an arm64 Mac.
+        Each one that is missing is named in the one refusal, so they can all be queued at once (2026-11-24: a
+        landing learned of three, one refusal at a time, hours apart)"""
         gaps = []
-        said = self.local_receipt_gap()
+        public_ci = self.direct_reason is None and self.is_public()
+        said = self.ci_cover_gap() if public_ci else self.local_receipt_gap()
         if said:
             gaps.append(said)
-        if self.direct_reason is None and self.is_public():
+        if public_ci:
             try:
                 self.check_macos_receipt(self.macos_receipt_trees(tree, others))
             except LandError as e:

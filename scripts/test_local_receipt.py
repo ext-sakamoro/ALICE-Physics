@@ -430,6 +430,198 @@ class Receipt(unittest.TestCase):
         self.assertEqual(len(self.run_all()), 4, "a ledger the landing writes may differ")
 
 
+COVER_EVIDENCE = """\
+[workflows]
+"ci.yml" = "landing"
+"audit.yml" = "landing"
+"nightly.yml" = "schedule-only"
+
+[[legs]]
+workflow = "ci.yml"
+job = "test"
+matrix = "macos-latest"
+class = "weekly"
+events = ["schedule"]
+"""
+
+COVER_CI = """\
+on:
+  push:
+    branches: [main, 'ci/**']
+  schedule:
+    - cron: '0 0 * * 0'
+jobs:
+  gate:
+    outputs:
+      run: ${{ steps.decide.outputs.run || 'true' }}
+    steps:
+      - id: decide
+        if: github.event_name == 'schedule'
+        run: python3 scripts/decide.py
+  lint:
+    if: github.event_name != 'schedule'
+    steps:
+      - run: cargo clippy --all-targets
+  test:
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
+    strategy:
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || '["ubuntu-latest, checks", "ubuntu-latest, default"]') }}
+    steps:
+      - name: readme
+        if: ${{ endsWith(matrix.os, ', checks') }}
+        run: python scripts/check_readme.py
+"""
+
+COVER_AUDIT = """\
+on:
+  push:
+    branches: [main, 'ci/**']
+jobs:
+  changes:
+    outputs:
+      run: ${{ steps.d.outputs.run }}
+    steps:
+      - id: d
+        run: python3 scripts/changed_paths.py decide --event x --patterns-file .github/paths/audit.txt
+  stubs:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    steps:
+      - run: python3 scripts/stub_guard.py src/
+  coverage:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    steps:
+      - run: cargo llvm-cov --lib
+"""
+
+COVER_NIGHTLY = """\
+on:
+  schedule:
+    - cron: '0 1 * * *'
+jobs:
+  ignored:
+    steps:
+      - run: python3 scripts/check_readme.py
+"""
+
+COVER_PATTERNS = """\
+src/**
+Cargo.toml
+Cargo.lock
+build.rs
+scripts/stub_guard.py
+scripts/line_coverage_ratchet.py
+scripts/line-coverage-baseline.txt
+.github/workflows/audit.yml
+"""
+
+COVER_RULES = """\
+# class<TAB>regex<TAB>reason
+ci\t\\$\\{\\{\treads an expression (a job output written as `run:`): only the CI has it
+ci\t^python3 scripts/(decide|changed_paths)\\.py\\b\treads the event: the CI's own decision
+local\t^cargo clippy\\b|^python3? scripts/(check_readme|stub_guard)\\.py\\b\ta lint or a checker: runs here
+slow\t^cargo llvm-cov\\b\tthe lib coverage: half an hour here
+"""
+
+
+def cover_repo(tmp: str, **over: str) -> Path:
+    """a repository of three workflows: every-push jobs (one behind a gate job whose output is fixed on a push, one
+    with a matrix whose macOS leg is weekly), a path-gated workflow with a slow step, and a schedule-only twin"""
+    root = repo(tmp, COVER_CI, over.get("rules", COVER_RULES))
+    files = {".github/workflows/ci.yml": over.get("ci", COVER_CI), ".github/workflows/audit.yml": over.get("audit", COVER_AUDIT),
+             ".github/workflows/nightly.yml": over.get("nightly", COVER_NIGHTLY),
+             ".github/paths/audit.txt": over.get("patterns", COVER_PATTERNS),
+             ".github/ci-evidence.toml": over.get("evidence", COVER_EVIDENCE)}
+    for rel, text in files.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text, encoding="utf-8")
+    (root / "src/lib.rs").write_text("pub fn one() -> u32 { 1 }\n", encoding="utf-8")
+    commit(root, "workflows")
+    return root
+
+
+class Cover(unittest.TestCase):
+    """the public lane's check: every local and slow step has a CI counterpart the CI receipt holds green"""
+
+    def cover(self, **over: str) -> tuple[list[str], list[str]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            return c.cover(cover_repo(tmp, **over))
+
+    def test_every_step_maps_to_a_job_every_push_runs_a_path_gated_job_or_a_twin(self):
+        rows, problems = self.cover()
+        self.assertEqual(problems, [])
+        kinds = {r.split("\t")[1]: r.split("\t")[2] for r in rows}
+        self.assertEqual(len(rows), 5, rows)
+        self.assertEqual(sorted(kinds.values()), ["every-push", "every-push", "path-gated", "path-gated", "twin"])
+        readme = next(r for r in rows if "test (" in r)
+        self.assertIn("1/2 legs", readme, "the step's if: holds on one of the two push legs (the macOS leg is weekly)")
+        self.assertTrue(any(r.startswith("slow\taudit.yml") and "path-gated" in r for r in rows))
+        self.assertTrue(any(r.startswith("local\tnightly.yml") and "twin\tci.yml:" in r for r in rows),
+                        "python and python3 name one interpreter")
+
+    def test_a_script_its_patterns_file_does_not_select_is_unmapped(self):
+        # the mutant of the ruling: remove one script from a patterns file -> red
+        rows, problems = self.cover(patterns=COVER_PATTERNS.replace("scripts/stub_guard.py\n", ""))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("does not select ['scripts/stub_guard.py']", problems[0])
+
+    def test_an_input_of_the_lib_coverage_the_patterns_miss_is_unmapped(self):
+        rows, problems = self.cover(patterns=COVER_PATTERNS.replace("Cargo.lock\n", ""))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("audit.yml", problems[0])
+        self.assertIn("'Cargo.lock'", problems[0])
+
+    def test_a_step_whose_if_holds_on_no_leg_a_landing_waits_for_is_unmapped(self):
+        _rows, problems = self.cover(ci=COVER_CI.replace("', checks'", "', nothing'"))
+        self.assertTrue(any("holds on none of the 2 leg(s)" in p for p in problems), problems)
+        # a twin of an unmapped step maps nothing either
+        self.assertTrue(any(p.startswith("nightly.yml") or "nightly.yml" in p for p in problems), problems)
+
+    def test_a_schedule_only_step_without_a_twin_is_unmapped(self):
+        _rows, problems = self.cover(nightly=COVER_NIGHTLY.replace("check_readme.py", "stub_guard.py tests/"))
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("'schedule-only', not a landing workflow", problems[0])
+
+    def test_a_workflow_not_pushed_on_ci_is_unmapped(self):
+        _rows, problems = self.cover(audit=COVER_AUDIT.replace("[main, 'ci/**']", "[main]"))
+        self.assertEqual(len(problems), 2, problems)
+        self.assertTrue(all("is not pushed on ci/**" in p for p in problems))
+
+    def test_a_gate_output_decided_at_run_time_on_a_push_is_unmapped(self):
+        _rows, problems = self.cover(ci=COVER_CI.replace("        if: github.event_name == 'schedule'\n", ""))
+        self.assertTrue(any("decided at run time" in p for p in problems), problems)
+
+    def test_a_matrix_this_does_not_read_is_unmapped(self):
+        ci = COVER_CI.replace("        os: ${{", "        include:\n          - os: x\n        os: ${{")
+        _rows, problems = self.cover(ci=ci)
+        self.assertTrue(any("a matrix this does not read" in p for p in problems), problems)
+
+    def test_no_local_or_slow_step_compared_is_a_failure(self):
+        rules = "ci\t\\$\\{\\{|^python3? scripts/\\w+\\.py\\b|^cargo \\b\tnothing runs here: the CI's own\n"
+        _rows, problems = self.cover(rules=rules)
+        self.assertEqual(problems, ["no local or slow step: nothing compared is an error, not a pass"])
+
+    def test_the_command_line_exits_0_only_with_every_step_mapped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = cover_repo(tmp)
+            for patterns, code in ((COVER_PATTERNS, 0), (COVER_PATTERNS.replace("src/**\n", ""), 1)):
+                (root / ".github/paths/audit.txt").write_text(patterns, encoding="utf-8")
+                out, err = io.StringIO(), io.StringIO()
+                with mock.patch.object(c, "ROOT", root), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    self.assertEqual(c.main(["cover"]), code, err.getvalue())
+                last = out.getvalue().splitlines()[-1]
+                self.assertRegex(last, r"^local_receipt cover: \d+ local/slow steps mapped .*, \d+ unmapped$")
+                self.assertEqual(last.endswith(" 0 unmapped"), code == 0)
+
+    def test_python_and_python3_at_the_start_of_a_line_are_one_command(self):
+        self.assertTrue(c.same_command("python scripts/a.py --list", "python3 scripts/a.py --list"))
+        self.assertFalse(c.same_command("python scripts/a.py --list", "python3 scripts/a.py"))
+        self.assertFalse(c.same_command("echo python scripts/a.py", "echo python3 scripts/a.py"))
+
+
 class ThisRepository(unittest.TestCase):
     def test_every_step_of_the_workflows_here_has_a_rule_and_every_rule_a_step(self):
         units = c.local_steps(c.ROOT)
@@ -453,6 +645,14 @@ class ThisRepository(unittest.TestCase):
         self.assertEqual(len(slow), 2, "the push's lib coverage and its ratchet, in this order")
         self.assertIn("cargo llvm-cov --lib --summary-only", slow[0])
         self.assertEqual(slow[1], "python3 scripts/line_coverage_ratchet.py --summary coverage-summary.txt")
+
+    def test_every_local_and_slow_step_here_has_a_ci_counterpart(self):
+        rows, problems = c.cover(c.ROOT)
+        self.assertEqual(problems, [], "a step without a CI counterpart: the public lane may not drop its receipt")
+        rules = c.read_rules((c.ROOT / c.RULES).read_text(encoding="utf-8"))
+        steps = [s for s in c.sort_steps(c.workflow_steps(c.ROOT), rules) if s["class"] in ("local", "slow")]
+        self.assertGreaterEqual(len(steps), 100)
+        self.assertEqual(len(rows), len(steps), "every local and slow step is compared, once")
 
 
 if __name__ == "__main__":

@@ -500,6 +500,10 @@ class FakeLander(land.Lander):
         self.calls.append("local_receipt")
         return getattr(self, "local_gap", None)
 
+    def ci_cover_gap(self):
+        self.calls.append("ci_cover")
+        return getattr(self, "cover_gap", None)
+
     def run_compile_check(self):
         self.calls.append("compile")
 
@@ -667,23 +671,25 @@ class MacosReceipt(Isolated):
     def test_every_missing_receipt_is_named_in_the_first_refusal(self):
         commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": self.CL}, "feat: b")
         before = self.r.origin_head()
-        local = ("local_receipt: 2 receipts are missing or not green:\n  - no receipt for the code of HEAD (abc)\n"
-                 "  - no slow receipt for the code of HEAD (abc)")
+        local = ("local_receipt: 2 step(s) without a CI counterpart (the local receipt is still asked until each has one):\n"
+                 "  - no receipt for the code of HEAD (abc)\n  - no slow receipt for the code of HEAD (abc)")
 
         class NoMac(PublicLander):
             def check_macos_receipt(self, trees):
                 self.calls.append("macos_receipt")
                 land.Lander.check_macos_receipt(self, trees)
         lander = NoMac(self.r.work, "T-1")
-        lander.local_gap = local
+        lander.cover_gap = local
         with self.assertRaises(land.LandError) as refused:
             lander.land()
         said = str(refused.exception)
         self.assertRegex(said, r"^2 of the receipts this landing asks for are missing or not green")
-        self.assertIn("  [1] local_receipt: 2 receipts are missing or not green:\n        - no receipt for the code", said)
+        self.assertIn("  [1] local_receipt: 2 step(s) without a CI counterpart (the local receipt is still asked until each "
+                      "has one):\n        - no receipt for the code", said)
         self.assertIn("      - no slow receipt for the code of HEAD", said)
         self.assertIn("  [2] no full preflight made on an arm64 Mac for this landing", said)
-        self.assertLess(lander.calls.index("local_receipt"), lander.calls.index("macos_receipt"))
+        self.assertLess(lander.calls.index("ci_cover"), lander.calls.index("macos_receipt"))
+        self.assertNotIn("local_receipt", lander.calls, "the public ci lane does not ask the local receipt")
         self.assertNotIn("cheap", lander.calls)
         self.assertEqual(self.r.origin_head(), before)
         # one missing: named alone, and the other was still asked
@@ -693,11 +699,11 @@ class MacosReceipt(Isolated):
             with self.subTest(local=bool(gap)):
                 (self.cc / "macos-receipts.txt").write_text("\n".join(listed))
                 lander = NoMac(self.r.work, "T-1")
-                lander.local_gap = gap
+                lander.cover_gap = gap
                 with self.assertRaisesRegex(land.LandError, want) as refused:
                     lander.land()
                 self.assertNotIn("[2]", str(refused.exception))
-                self.assertEqual(lander.calls.count("local_receipt"), 1)
+                self.assertEqual(lander.calls.count("ci_cover"), 1)
                 self.assertEqual(lander.calls.count("macos_receipt"), 1)
                 self.assertEqual(self.r.origin_head(), before)
 
@@ -729,6 +735,69 @@ class MacosReceipt(Isolated):
             lander.land()
         self.assertNotIn("preflight", lander.calls)
         self.assertEqual(self.r.origin_head(), before)
+
+    def test_a_public_landing_lands_on_the_ci_receipt_without_the_local_receipt(self):
+        # the public ci lane: the CI receipt and the mapping check, no local receipt (a missing one does not stop it)
+        commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": self.CL}, "feat: b")
+        lander = self.lander()
+        lander.local_gap = "local_receipt: no receipt for the code of HEAD (abc)"
+        sha = lander.land()
+        self.assertEqual(self.r.origin_head(), sha)
+        self.assertIn("ci_cover", lander.calls)
+        self.assertNotIn("local_receipt", lander.calls)
+        self.assertIn("macos_receipt", lander.calls, "the arm64 Mac receipt is still asked")
+        self.assertEqual(lander.receipted, [sha], "and the CI receipt of the landed SHA")
+
+    def test_a_public_landing_with_a_step_without_a_ci_counterpart_lands_nothing(self):
+        commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": self.CL}, "feat: b")
+        before = self.r.origin_head()
+        lander = self.lander()
+        lander.cover_gap = "local_receipt: 1 step(s) without a CI counterpart (the local receipt is still asked until each has one)"
+        with self.assertRaisesRegex(land.LandError, r"^1 of the receipts .*\n  \[1\] local_receipt: 1 step\(s\) without a CI"):
+            lander.land()
+        self.assertEqual(self.r.origin_head(), before)
+
+    def test_a_direct_landing_of_a_public_repository_still_asks_the_local_receipt(self):
+        lander = self.lander()
+        lander.direct_reason = "revert the red main"
+        lander.local_gap = "local_receipt: no receipt for the code of HEAD (abc)"
+        with self.assertRaisesRegex(land.LandError, r"\[1\] local_receipt: no receipt"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertEqual(lander.calls, ["local_receipt"])
+
+    def test_the_private_lane_asks_the_local_receipt_and_not_the_mapping(self):
+        lander = self.r.lander()
+        lander.local_gap = "local_receipt: no receipt for the code of HEAD (abc)"
+        with self.assertRaisesRegex(land.LandError, r"\[1\] local_receipt: no receipt"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertEqual(lander.calls, ["local_receipt"])
+
+    def test_the_mapping_is_asked_of_the_checkout_s_script_and_only_its_summary_with_0_unmapped_passes(self):
+        lander = self.lander()
+        script = lander.root / "scripts" / "local_receipt.py"
+        script.parent.mkdir(exist_ok=True)
+        logged = []
+        lander.log = logged.append
+        ok = "local_receipt cover: 144 local/slow steps mapped to the CI a landing holds green (132 every push, 11 path-gated, 1 twin), 0 unmapped"
+        cases = (
+            (f"print({ok!r})\nsys.exit(0)", None),
+            ("print('local_receipt: 1 step(s) without a CI counterpart', file=sys.stderr)\nsys.exit(1)",
+             r"^local_receipt: 1 step\(s\) without a CI counterpart$"),
+            ("sys.exit(0)", r"cover` failed \(exit 0\) and said nothing"),        # no summary: nothing compared
+            (f"print({ok.replace(' 0 unmapped', ' 3 unmapped')!r})\nsys.exit(0)", r"failed \(exit 0\)"),
+            ("sys.exit(3)", r"cover` failed \(exit 3\)"),
+        )
+        for body, want in cases:
+            with self.subTest(body=body):
+                script.write_text("import sys\n" + body + "\n", encoding="utf-8")
+                got = land.Lander.ci_cover_gap(lander)
+                if want is None:
+                    self.assertIsNone(got)
+                else:
+                    self.assertRegex(got, want)
+        self.assertIn(f"{sys.executable} scripts/local_receipt.py cover".split(" ", 1)[1], " ".join(logged))
+        script.unlink()
+        self.assertIsNotNone(land.Lander.ci_cover_gap(lander), "no script is not a pass")
 
     def test_a_private_landing_does_not_ask_for_it(self):
         commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": self.CL}, "feat: b")
