@@ -1288,6 +1288,57 @@ mod tests {
         assert_eq!(zero_half_zero_y, zeros * n * n, "y = ±0 at every (x, z)");
     }
 
+    /// A NaN coordinate, which the binding's entries cannot pass (they read finite body
+    /// and particle positions), gets the Law's answer: `max` / `min` with one NaN operand
+    /// give the other operand, and `clamp` of a NaN gives NaN. Expected values derived by
+    /// hand for the box of half extents (0.1, 0.2, 0.3): with `x` NaN, `q = (NaN, -0.2,
+    /// -0.3)`, every `max(q, 0)` is 0, the inside term is `min(max(NaN, -0.2), 0) = -0.2`,
+    /// so the distance is `0 + (-0.2)`; with `y` or `z` NaN the largest finite `q` is
+    /// `-0.1`. The normal with `x` NaN: no `q > 0`, the comparisons with NaN are false, so
+    /// the nearest face is y's, `(0, 1, 0)` for `y = +0`. The capsule with `y` NaN: the
+    /// clamp gives NaN, so the distance and every normal component are NaN (their sign is
+    /// not fixed by the Law, only that they are NaN)
+    #[test]
+    fn a_nan_coordinate_gets_the_law_max_min_clamp_answer() {
+        let nan = f32::NAN;
+        let cube = WaterSolid::Cuboid { h: [0.1, 0.2, 0.3] }
+            .collider()
+            .expect("cuboid");
+        let minus = |h: f32| (0.0f32 - h).to_bits();
+        let cases = [
+            ([nan, 0.0, 0.0], minus(0.2)),
+            ([0.0, nan, 0.0], minus(0.1)),
+            ([0.0, 0.0, nan], minus(0.1)),
+        ];
+        for (p, want) in cases {
+            assert_eq!(
+                cube.field.distance(p[0], p[1], p[2]).to_bits(),
+                want,
+                "box at {p:?}"
+            );
+        }
+        assert_eq!(
+            bits3(cube.field.normal(nan, 0.0, 0.0)),
+            bits3((0.0, 1.0, 0.0)),
+            "box normal with x NaN"
+        );
+        let mut compared = cases.len() + 1;
+        for (r, half) in [(0.1f32, 0.25f32), (0.1, 0.0)] {
+            let c = WaterSolid::Capsule { r, half }.collider().expect("capsule");
+            assert!(
+                c.field.distance(0.0, nan, 0.0).is_nan(),
+                "capsule ({r}, {half})"
+            );
+            let n = c.field.normal(0.5, nan, 0.0);
+            assert!(
+                n.0.is_nan() && n.1.is_nan() && n.2.is_nan(),
+                "capsule ({r}, {half}) normal {n:?}"
+            );
+            compared += 2;
+        }
+        assert_eq!(compared, 8);
+    }
+
     fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
         block_in(cells, cells[1] + 1)
     }
