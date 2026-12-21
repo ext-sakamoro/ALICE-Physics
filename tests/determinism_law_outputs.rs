@@ -32,7 +32,7 @@ use alice_physics_core::erosion::{ErosionConfig, ErosionModifier};
 use alice_physics_core::fracture::{Crack, FractureConfig, FractureModifier};
 use alice_physics_core::heatmap::{heatmap_to_rgba, Heatmap};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
-use alice_physics_core::particle::{LandingTarget, Particle, ParticleSystem};
+use alice_physics_core::particle::{LandingTarget, Particle, ParticleEmitter, ParticleSystem};
 use alice_physics_core::phase_change::{PhaseChangeConfig, PhaseChangeModifier};
 use alice_physics_core::pressure::{PressureConfig, PressureModifier};
 use alice_physics_core::privacy::PrivacyBudget;
@@ -382,6 +382,16 @@ fn law_output_particle_landing() {
         for depth in [Fix128::from_ratio(1, 100), Fix128::from_ratio(1, 200)] {
             let mut ps = ParticleSystem::new(4, Vec3Fix::ZERO);
             ps.damping = Fix128::ONE;
+            // the emitter a landed drop is respawned at; it emits nothing (rate 0)
+            ps.add_emitter(ParticleEmitter::new(
+                Vec3Fix::from_int(0, 0, 2000),
+                Vec3Fix::from_int(0, 0, -1),
+                Fix128::ZERO,
+                Fix128::ZERO,
+                Fix128::ZERO,
+                Fix128::from_int(1000),
+                Fix128::ONE,
+            ));
             ps.particles.push(Particle::new(
                 Vec3Fix::new(
                     Fix128::from_f32(x),

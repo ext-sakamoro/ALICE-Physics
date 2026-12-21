@@ -1013,6 +1013,21 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
         LandingTarget::Field(&*held.field),
     ];
     let as_collider = [LandingTarget::Query(&free), LandingTarget::Collider(&held)];
+    // the emitter's accumulator reaches its first particle within two steps (60/s times
+    // dt = 1/60 in Fix128 is a hair under 1): step on the free target until one is alive,
+    // so the field step below has a particle whose start it reads
+    let mut warm = 0;
+    while ps.alive_count() == 0 {
+        assert!(warm < 4, "the emitter makes a particle within 4 steps");
+        ps.step_with_landing(dt, &mut rng, &[LandingTarget::Query(&free)], travel, 0)
+            .expect("a free target never refuses");
+        warm += 1;
+    }
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        0,
+        "the free target reads no field"
+    );
     ps.step_with_landing(dt, &mut rng, &as_field, travel, 0)
         .expect("walls off: the field target reads");
     let by_field = reads.load(Ordering::SeqCst);
