@@ -1349,11 +1349,20 @@ fn project_again(
     Some(next)
 }
 
-/// Projections at most of a particle that begins its step inside a target. Each must bring it nearer the surface;
-/// the slowest that still does is a field that reads its distance at half the true one (Lipschitz ½), which halves
-/// the rest each time (where the normal is the mean of two or three faces, on an edge's or a corner's medial plane,
-/// it keeps `1 − 1/√2` or `1 − 1/√3` of it, less). From `max_travel` deep, the furthest a start within reach can be,
-/// this many halvings reach `max_travel / 2^`[`LANDING_BISECTIONS`]
+/// Projections at most of a particle that begins its step inside a target, derived from the slowest a projection
+/// may close on the surface and still be accepted.
+///
+/// - worst ratio `r = 1/2`: each projection keeps at most this much of the distance read. A field that reads its
+///   distance at half the true one (Lipschitz ½, normal exact) keeps exactly ½; the mean normal of two or three faces,
+///   on an edge's or a corner's medial plane, keeps `1 − 1/√2 = 0.293` or `1 − 1/√3 = 0.423`, less
+///   (`tests/analytic_landing_occupied_start.rs::projection_on_a_medial_plane_closes_faster_than_halving`)
+/// - start `e0 = max_travel`: a start read further in than `max_travel` is out of reach and refused
+/// - accept bound `max_travel / 2^`[`LANDING_BISECTIONS`] (plus the field's reading floor, which only widens it)
+///
+/// `K = ceil(ln(e0 / accept) / ln(1 / r)) = ceil(ln 2^24 / ln 2) = 24`: after K projections the distance read is at
+/// most `r^K e0 = max_travel / 2^24`, after K − 1 it can still be twice that
+/// (`tests/analytic_landing_occupied_start.rs::the_slowest_field_within_reach_needs_every_projection` and
+/// `::a_field_slower_than_the_worst_ratio_is_refused`)
 pub const START_PROJECTIONS: u32 = LANDING_BISECTIONS;
 
 /// A particle that begins its step at `start` inside `target`, put on the surface: projected along the field's

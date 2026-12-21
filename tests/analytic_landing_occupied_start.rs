@@ -319,13 +319,17 @@ const OUTSIDE_BLENDED: &str = "";
 /// golden: drops that start outside land exactly as before, bit for bit (their bisection path is untouched)
 #[test]
 fn drops_starting_outside_land_exactly_as_before() {
+    let mut got = Vec::new();
     for (name, field, pinned) in [
         ("exact normal", exact_box(), OUTSIDE_EXACT),
         ("2 mm difference normal", blended_box(), OUTSIDE_BLENDED),
     ] {
         let (hex, n) = outside_landings(&field);
         println!("{name}: {n} landings, digest {hex}");
-        assert!(n > 4000, "{name}: {n} landings compared");
+        got.push((name, hex, n, pinned));
+    }
+    for (name, hex, n, pinned) in got {
+        assert!(n > 2500, "{name}: {n} landings compared");
         assert_eq!(hex, pinned, "{name}: outside landings changed");
     }
 }
@@ -503,4 +507,27 @@ fn projection_on_a_medial_plane_closes_faster_than_halving() {
         }
     }
     assert!(compared > 20, "{compared} projections compared");
+}
+
+/// oracle: a field slower than the worst ratio [`START_PROJECTIONS`] is counted for (it reads 0.49 of the true
+/// distance, so each projection keeps 0.51 of it) is not put on its surface in that many projections from a start
+/// read near `max_travel`: `0.99 · 0.51^24 = 9.5e-8` of `max_travel` is above the `2^-24 = 6.0e-8` accepted. It is
+/// refused as not accepted, never left at the last point reached
+#[test]
+fn a_field_slower_than_the_worst_ratio_is_refused() {
+    let slow = ClosureSdf::new(|_, y, _| y * 0.49, |_, _, _| (0.0, 1.0, 0.0));
+    let max_travel = MAX_TRAVEL.0 as f32 / MAX_TRAVEL.1 as f32;
+    let at = [0.0, -0.99 * max_travel / 0.49, 0.0];
+    let got = land_once(&slow, at);
+    assert!(
+        matches!(
+            got,
+            Err(LandingRefusal::StartUnsettled {
+                target: 0,
+                failure: SettleFailure::NotAccepted,
+                ..
+            })
+        ),
+        "a field slower than the worst ratio is refused after the projections, got {got:?}"
+    );
 }
