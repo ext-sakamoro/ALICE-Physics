@@ -56,7 +56,7 @@ this file or listed twice, or when a linked example or test does not exist.
 
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
-| `solver` | `PhysicsWorld`, `RigidBody`, XPBD solver (default) or temporal Gauss-Seidel backend, constraint batching, rollback state |  | [`basic_physics`](../examples/basic_physics.rs) | world API (step 78 of 249 items) |
+| `solver` | `PhysicsWorld`, `RigidBody`, XPBD solver (default) or temporal Gauss-Seidel backend, constraint batching, rollback state |  | [`basic_physics`](../examples/basic_physics.rs) | world API (step 78 of 251 items) |
 | `shape` | solid shapes with mass properties, and bodies built from them |  | [`shaped_bodies`](../examples/shaped_bodies.rs) | world API (step 4 of 11 items) |
 | `static_collider` | immovable planes, height fields and triangle meshes for a `PhysicsWorld` |  | [`static_colliders`](../examples/static_colliders.rs) | step |
 | `mass_properties` | mass, centre of mass and inertia tensors for primitive shapes and convex hulls |  |  | world API |
@@ -95,7 +95,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `heightfield` | grid terrain with bilinear interpolation |  | [`static_colliders`](../examples/static_colliders.rs) | step |
 | `bvh` | linear BVH over Morton codes with stackless traversal |  | [`bvh_leaf_aabb_roundtrip`](../examples/bvh_leaf_aabb_roundtrip.rs) | step |
 | `dynamic_bvh` | incremental AABB tree (insert / remove / update in O(log n)) |  |  | step |
-| `spatial` | spatial hash grid |  |  | standalone |
+| `spatial` | spatial hash grid |  |  | binding |
 | `raycast` | ray and shape casts |  | [`spatial_raycast_queries`](../examples/spatial_raycast_queries.rs) | standalone (world API 4, binding 2 of 16 items) |
 | `shape_raycast` | world ray queries against the geometry bodies collide as: shapes, compound children, static colliders and SDF colliders (closest / all / any, layer filter, BVH culling) |  | [`shape_raycast_sensors`](../examples/shape_raycast_sensors.rs) | world API |
 | `world_shape_query` | world sphere / capsule casts and sphere / box overlaps against the same geometry as `shape_raycast` (closed-form Minkowski sums where they exist, GJK distance and conservative advancement otherwise) |  | [`world_shape_query`](../examples/world_shape_query.rs) | world API (step 2 of 16 items) |
@@ -127,10 +127,10 @@ this file or listed twice, or when a linked example or test does not exist.
 | `secondary_chain` | Secondary motion chains (hair, skirts, tails): pull, momentum, stiffness, gravity, angle limits, capsule colliders fitted to the rest |  | [`secondary_chain_hair`](../examples/secondary_chain_hair.rs) | standalone |
 | `cloth_fluid` | two-way cloth and fluid coupling |  |  | standalone |
 | `cloth_participant` | a cloth as a world participant, its steps placed per frame on the world's substeps |  | [`cloth_resident_cost`](../examples/cloth_resident_cost.rs) | standalone |
-| `fluid` | position-based fluids (PBF) |  | [`fluid_block_column`](../examples/fluid_block_column.rs) | standalone |
-| `fluid_boundary_map` | density maps of static SDF solids for PBF, and the split of the solids' push between two solids | std | [`fluid_sdf_body_frame_cost`](../examples/fluid_sdf_body_frame_cost.rs) | standalone |
+| `fluid` | position-based fluids (PBF) |  | [`fluid_block_column`](../examples/fluid_block_column.rs) | binding |
+| `fluid_boundary_map` | density maps of static SDF solids for PBF, and the split of the solids' push between two solids | std | [`fluid_sdf_body_frame_cost`](../examples/fluid_sdf_body_frame_cost.rs) | binding |
 | `fluid_netcode` | fluid state for netcode with delta compression | std | [`fluid_netcode_roundtrip`](../examples/fluid_netcode_roundtrip.rs) | standalone |
-| `fluid_participant` | PBF water as a world participant, coupled two ways to rigid bodies | std | [`fluid_resident_floating_box`](../examples/fluid_resident_floating_box.rs) | standalone |
+| `fluid_participant` | PBF water as a world participant, coupled two ways to rigid bodies | std | [`fluid_resident_floating_box`](../examples/fluid_resident_floating_box.rs) | binding |
 | `deformable` | FEM-XPBD tetrahedral deformable bodies |  | [`deformable_cube_impact`](../examples/deformable_cube_impact.rs) | standalone |
 | `soft_body_cut` | cutting deformables and cloth along a plane |  | [`soft_body_cutting`](../examples/soft_body_cutting.rs) | standalone |
 | `particle` | particle emitters with lifetime and force fields |  | [`particle_emitter_forces`](../examples/particle_emitter_forces.rs) | standalone |
@@ -163,7 +163,7 @@ this file or listed twice, or when a linked example or test does not exist.
 
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
-| `sdf_collider` | collision against signed distance fields |  | [`convex_decomposition`](../examples/convex_decomposition.rs) | standalone (step 29, world API 6 of 65 items) |
+| `sdf_collider` | collision against signed distance fields |  | [`convex_decomposition`](../examples/convex_decomposition.rs) | step |
 | `sdf_manifold` | multi-point contact manifolds from SDF surfaces |  | [`sdf_manifold_patch`](../examples/sdf_manifold_patch.rs) | standalone |
 | `sdf_ccd` | sphere-tracing continuous collision detection |  | [`sdf_ccd_sweep`](../examples/sdf_ccd_sweep.rs) | world API |
 | `sdf_force` | force fields driven by an SDF (attract, repel, contain, flow) |  | [`sdf_force_fields`](../examples/sdf_force_fields.rs) | standalone |

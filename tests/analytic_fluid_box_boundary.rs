@@ -460,3 +460,49 @@ fn lattice_cells_is_the_nearest_count_with_ties_down() {
         "inverted side"
     );
 }
+
+/// `Fluid::box_boundary_count` is the closed form of what `Fluid::box_boundary` lays: equal
+/// for every box of 1 to 6 cells a side (whole and not whole numbers of spacings), 1 to 3
+/// layers, and the empty cases; `None` past the limit, `Some` at it.
+#[test]
+fn the_boundary_count_is_the_closed_form_of_the_laying() {
+    let s = Fix128::from_ratio(1, 10);
+    let mut compared = 0usize;
+    for (nx, ny, nz) in [(1, 1, 1), (2, 3, 4), (6, 1, 5), (3, 6, 2), (5, 5, 5)] {
+        for extra in [0, 3] {
+            let side = |n: i64| Fix128::from_ratio(10 * n + extra, 100);
+            let max = Vec3Fix::new(side(nx), side(ny), side(nz));
+            for layers in 1..=3 {
+                let laid = Fluid::box_boundary(Vec3Fix::ZERO, max, s, layers).len();
+                assert_eq!(
+                    Fluid::box_boundary_count(Vec3Fix::ZERO, max, s, layers, usize::MAX),
+                    Some(laid),
+                    "{nx} {ny} {nz} +{extra} layers {layers}"
+                );
+                assert_eq!(
+                    Fluid::box_boundary_count(Vec3Fix::ZERO, max, s, layers, laid),
+                    Some(laid)
+                );
+                assert_eq!(
+                    Fluid::box_boundary_count(Vec3Fix::ZERO, max, s, layers, laid - 1),
+                    None
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert_eq!(compared, 30);
+    let one = Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ONE);
+    assert_eq!(
+        Fluid::box_boundary_count(Vec3Fix::ZERO, one, s, 0, 0),
+        Some(0)
+    );
+    assert_eq!(
+        Fluid::box_boundary_count(Vec3Fix::ZERO, one, Fix128::ZERO, 2, 0),
+        Some(0)
+    );
+    assert_eq!(
+        Fluid::box_boundary_count(one, Vec3Fix::ZERO, s, 2, 0),
+        Some(0)
+    );
+}

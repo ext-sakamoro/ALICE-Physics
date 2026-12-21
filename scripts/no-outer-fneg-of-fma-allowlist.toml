@@ -4,8 +4,8 @@
 # check finds in every scanned file / in the library code of src/ (items under #[test] or
 # a cfg that holds only under test are not library code). Both must equal what it finds:
 # update them in the commit that adds or removes a call.
-expected-fma-calls = 169
-expected-src-fma-calls = 67
+expected-fma-calls = 177
+expected-src-fma-calls = 75
 
 # [[allow]]: a finding by path, exact trimmed line text and count, with a reason.
 # Only tests/ and examples/ can carry one; src/ has no exception.

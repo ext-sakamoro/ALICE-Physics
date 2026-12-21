@@ -261,10 +261,39 @@ impl FluidParticipant {
         true
     }
 
+    /// The water's kernel radius (m): a coupled solid's density map must reach this far
+    /// past its surface
+    #[must_use]
+    pub fn kernel_radius(&self) -> Fix128 {
+        self.fluid.config.kernel_radius
+    }
+
     /// Stable ids of the coupled bodies
     #[must_use]
     pub fn coupled(&self) -> &[u64] {
         &self.coupled
+    }
+
+    /// The particles of a state written by [`Participant::write_state`] as `(position,
+    /// velocity)` pairs, or `None` when `state` is not a state of this version (a wrong
+    /// version, or a length that is not the header plus whole particles).
+    #[must_use]
+    pub fn particles(state: &[u8]) -> Option<Vec<(Vec3Fix, Vec3Fix)>> {
+        if state.len() < HEADER_LEN || u32_at(state, 0) != STATE_VERSION {
+            return None;
+        }
+        let body = state.len() - HEADER_LEN;
+        if body % PARTICLE_LEN != 0 {
+            return None;
+        }
+        Some(
+            (0..body / PARTICLE_LEN)
+                .map(|i| {
+                    let at = HEADER_LEN + i * PARTICLE_LEN;
+                    (vec_at(state, at), vec_at(state, at + 48))
+                })
+                .collect(),
+        )
     }
 
     fn config_digest(&self) -> u64 {
@@ -304,12 +333,15 @@ impl FluidParticipant {
     }
 
     fn state_len(&self) -> usize {
-        HEADER_LEN + self.fluid.particle_count() * 96
+        HEADER_LEN + self.fluid.particle_count() * PARTICLE_LEN
     }
 }
 
 /// version u32, digest u64, steps u64, the ledger's eight vectors (8 * 48 bytes)
 const HEADER_LEN: usize = 4 + 8 + 8 + 8 * 48;
+
+/// A particle in the state: position and velocity, 48 bytes each
+const PARTICLE_LEN: usize = 2 * 48;
 
 impl Participant for FluidParticipant {
     fn kind(&self) -> ParticipantKind {

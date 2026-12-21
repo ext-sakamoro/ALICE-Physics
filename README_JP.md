@@ -202,10 +202,10 @@ API の詳細は [docs.rs](https://docs.rs/alice-physics) を参照
 <!-- integration-levels: summary -->
 | 使われ方 | モジュール数 |
 |----------|-------------:|
-| step: `PhysicsWorld` の step で実行される | 23 |
+| step: `PhysicsWorld` の step で実行される | 24 |
 | world API: `PhysicsWorld` の他のメソッドから使われる | 15 |
-| binding: C ABI・Python・WebAssembly のバインディングから使われる | 4 |
-| standalone: 利用者が直接呼ぶ Rust API で、`PhysicsWorld` は呼ばない | 138 |
+| binding: C ABI・Python・WebAssembly のバインディングから使われる | 8 |
+| standalone: 利用者が直接呼ぶ Rust API で、`PhysicsWorld` は呼ばない | 133 |
 | unused: テスト以外に呼び出し元がない | 1 |
 
 ## 車両運動
