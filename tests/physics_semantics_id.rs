@@ -931,6 +931,7 @@ const SINCE: &[(&str, Since)] = &[
     ("law output: erosion", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: fracture", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: heatmap", Since::DetMath(DET_MATH_0_5_0)),
+    ("law output: particle landing", Since::FunctionPins),
     ("law output: phase_change", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: pressure", Since::DetMath(DET_MATH_0_5_0)),
     ("law output: privacy", Since::DetMath(DET_MATH_0_5_0)),
