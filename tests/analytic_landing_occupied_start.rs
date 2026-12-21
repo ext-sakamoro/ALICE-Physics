@@ -313,8 +313,8 @@ fn outside_landings(field: &ClosureSdf) -> (String, usize) {
 
 /// Recorded on the landing before starts inside were handled (every start here is outside, so none of them takes
 /// the new path)
-const OUTSIDE_EXACT: &str = "";
-const OUTSIDE_BLENDED: &str = "";
+const OUTSIDE_EXACT: &str = "4f858899cc93d6ab5f52866450b6a6b754afd8174a51441ced51d64a7c350b8d";
+const OUTSIDE_BLENDED: &str = "cfe86f18e8bbd49085becd02c44546e577ff8b9e3e44a4967cd295c21309e339";
 
 /// golden: drops that start outside land exactly as before, bit for bit (their bisection path is untouched)
 #[test]
@@ -362,7 +362,7 @@ fn a_start_inside_a_query_target_lands_exactly_as_before() {
     assert_eq!(hex, QUERY_INSIDE);
 }
 
-const QUERY_INSIDE: &str = "";
+const QUERY_INSIDE: &str = "54235687e3bf6bbf365318278f2bc1585bb4b909a43353ec8309886d0e853b1b";
 
 fn land_once(field: &ClosureSdf, at: [f32; 3]) -> Result<Vec<LandingEvent>, LandingRefusal> {
     let max_travel = Fix128::from_ratio(MAX_TRAVEL.0, MAX_TRAVEL.1);
