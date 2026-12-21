@@ -1207,12 +1207,63 @@ mod tests {
         }
     }
 
+    /// The next `f32` above `x` (`f32::next_up`, written with bits so the crate's minimum
+    /// Rust version builds the tests): NaN and `+inf` are kept, both zeros step to the
+    /// smallest positive subnormal, a positive value steps its bits up and a negative one
+    /// steps them down (towards zero)
+    fn next_up(x: f32) -> f32 {
+        if x.is_nan() || x == f32::INFINITY {
+            return x;
+        }
+        if x == 0.0 {
+            return f32::from_bits(1);
+        }
+        let b = x.to_bits();
+        f32::from_bits(if x > 0.0 { b + 1 } else { b - 1 })
+    }
+
+    /// The next `f32` below `x` (`f32::next_down`): the mirror of [`next_up`]
+    fn next_down(x: f32) -> f32 {
+        -next_up(-x)
+    }
+
+    /// Values derived by hand from the IEEE 754 single format: the ulp of 1.0 is
+    /// `EPSILON` above it and `EPSILON / 2` below it (the binade changes at 1.0), the
+    /// smallest subnormal is bits 1, and the step past `MAX` is `inf`
+    #[test]
+    fn the_bit_step_helpers_give_the_hand_derived_neighbours() {
+        let mut compared = 0;
+        let mut eq = |got: f32, want: f32| {
+            assert_eq!(got.to_bits(), want.to_bits(), "{got:e} vs {want:e}");
+            compared += 1;
+        };
+        let tiny = f32::from_bits(1);
+        eq(next_up(1.0), 1.0 + f32::EPSILON);
+        eq(next_down(1.0), 1.0 - f32::EPSILON / 2.0);
+        eq(next_up(-1.0), -1.0 + f32::EPSILON / 2.0);
+        eq(next_down(-1.0), -1.0 - f32::EPSILON);
+        eq(next_up(-0.0), tiny);
+        eq(next_up(0.0), tiny);
+        eq(next_down(0.0), -tiny);
+        eq(next_down(-0.0), -tiny);
+        eq(next_up(-tiny), -0.0);
+        eq(next_down(tiny), 0.0);
+        eq(next_up(f32::MAX), f32::INFINITY);
+        eq(next_down(f32::MIN), f32::NEG_INFINITY);
+        eq(next_up(f32::INFINITY), f32::INFINITY);
+        eq(next_down(f32::NEG_INFINITY), f32::NEG_INFINITY);
+        eq(next_up(f32::NEG_INFINITY), f32::MIN);
+        eq(next_down(f32::INFINITY), f32::MAX);
+        assert!(next_up(f32::NAN).is_nan() && next_down(f32::NAN).is_nan());
+        assert_eq!(compared, 16);
+    }
+
     /// The axis values of the parity grid: both zeros, each face of the solids below and
     /// one ulp either side of it, points inside and outside
     fn parity_axis() -> Vec<f32> {
         let mut v = vec![-0.0f32, 0.0, 0.05, 0.37, 1.2];
         for f in [0.1f32, 0.2, 0.25, 0.3, 0.35] {
-            v.extend([f, f.next_up(), f.next_down()]);
+            v.extend([f, next_up(f), next_down(f)]);
         }
         let neg: Vec<f32> = v.iter().map(|a| -a).collect();
         v.extend(neg);
