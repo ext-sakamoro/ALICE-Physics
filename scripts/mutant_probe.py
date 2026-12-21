@@ -128,8 +128,6 @@ def probe(path: Path, old: str, new: str, args: list[str], base: bool, run: Runn
     if base:
         rc, out = run(args)
         code, why = classify(rc, out)
-        if code == TIMED_OUT:
-            return BASE_FAILED, f"base did not pass: {why}"
         if code == NOTHING:
             return NOTHING, f"base: {why}"
         if code != SURVIVED:
