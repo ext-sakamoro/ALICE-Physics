@@ -1199,6 +1199,12 @@ pub use thermal::{HeatSource, ThermalConfig, ThermalModifier};
 pub use torus::Torus;
 pub use trimesh::{TriMesh, Triangle};
 pub use vehicle::{Vehicle, VehicleConfig};
+/// The world of the JavaScript binding, nameable from Rust so that native tests
+/// drive the same entries the binding exports. It exists for the JS binding and
+/// its native tests: off wasm32 every path that returns an error builds a
+/// `JsValue` and panics (a step that does not run normally included).
+#[cfg(feature = "wasm")]
+pub use wasm::WasmPhysicsWorld;
 pub use wedge::Wedge;
 
 /// Prelude module for convenient imports

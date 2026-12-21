@@ -521,6 +521,7 @@ scripts/run_tests.sh participant_panic_leaves_world_faulted=2,faulted_world_refu
 
 step "cargo test --lib (wasm module) + cargo check (python)"
 cargo test --lib --features "wasm" "wasm::"
+scripts/run_tests.sh determinism_law_outputs=1 -- cargo test --features "wasm" --test determinism_law_outputs law_output_binding_api
 cargo check --lib --features "python"
 
 step "WebAssembly binding from JavaScript (cargo rustc + wasm-bindgen CLI + node; CI job js-binding)"

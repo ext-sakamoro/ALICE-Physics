@@ -354,11 +354,13 @@ test("the jointed scene's digest and law id are the golden the native platforms 
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved
   // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved; the same value as GOLDEN_STATE_DIGEST in tests/state_digest.rs; the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
   // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
-  assert.equal(hex(w.stateDigest()), "bee1a9b7ea816978461ab73c836e2fc62f1f96dd77c0e3316001729e18edb967");
+  // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
+  assert.equal(hex(w.stateDigest()), "ba3aff58c0063cde073bfb05eee5d8c903afeb25d19aeebb1c1083134c52b227");
   // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…)
   // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (fd30df55… → 56842f24…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
   // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
-  assert.equal(hex(w.lawId()), "42445249962a998177582e5c32ea0ce6e3539f6e402275fa06331360e76ccdd4");
+  // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
+  assert.equal(hex(w.lawId()), "ea60ce7bd1f3d5a36d828b9c4452805793d96ff0b32a0e14a2e14a18cd1d8de8");
 });
 
 test("setRotation normalises, refuses the zero quaternion and a bad id, and is saved by snapshotWorld", () => {

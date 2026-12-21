@@ -161,6 +161,11 @@ const LAW_OUTPUT_PINS: &[(&str, &str, &str)] = &[
         "src/transient_thermal.rs",
     ),
     (
+        "law output: binding_api",
+        "law_output_binding_api",
+        "src/binding_api.rs",
+    ),
+    (
         "law output: tgs oriented 6dof hooks",
         "law_output_tgs_oriented_6dof_hooks",
         "src/solver_tgs_hooks_6dof_oriented.rs",
@@ -1098,6 +1103,90 @@ fn law_output_tgs_oriented_6dof_hooks() {
         r.vec3(body.velocity);
     }
     assert_eq!(r.hex(), TGS_ORIENTED_6DOF_HOOKS_GOLDEN);
+}
+
+/// The water-solid distances of the JavaScript binding, through its own
+/// entries: a box and two capsules (one with a zero-length segment), each a
+/// dynamic body coupled to a 5 x 5 x 5 block of water centred on it, on a
+/// spacing of 1/16 m, so every coordinate is a binary fraction and the grid
+/// puts particles at exact 0 and exactly on faces of the solid (counted from
+/// the grid below, not from the solver). NaN and a face +-1 ulp cannot be
+/// reached through these entries (they take no point); the lib test of the
+/// binding pins those inputs against the plain min / max forms.
+#[cfg(feature = "wasm")]
+#[test]
+fn law_output_binding_api() {
+    use alice_physics_core::WasmPhysicsWorld;
+    const BINDING_API_GOLDEN: &str =
+        "f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4";
+    const S: f64 = 0.0625;
+    // (kind, a, b, c) of `coupleWaterBody`, in multiples of S
+    let solids: [(u32, [i32; 3]); 3] = [(1, [1, 1, 2]), (2, [1, 1, 0]), (2, [1, 0, 0])];
+    let mut r = Record::default();
+    let (mut zeros, mut faces, mut compared) = (0usize, 0usize, 0usize);
+    for (kind, size) in solids {
+        // the grid the block makes: cell centres lo + (i + 1/2) s with lo = -2.5 s
+        for i in -2i32..=2 {
+            for j in -2i32..=2 {
+                for k in -2i32..=2 {
+                    let q = [i, j, k];
+                    if q.contains(&0) {
+                        zeros += 1;
+                    }
+                    let on_face = if kind == 1 {
+                        (0..3).any(|a| q[a].abs() == size[a])
+                            && (0..3).all(|a| q[a].abs() <= size[a])
+                    } else {
+                        // the capsule's side: |y| within the segment, radius out
+                        j.abs() <= size[1] && i * i + k * k == size[0] * size[0]
+                    };
+                    if on_face {
+                        faces += 1;
+                    }
+                }
+            }
+        }
+        let mut w = WasmPhysicsWorld::with_config(0.0, -9.81, 0.0, 1, 4);
+        let water = w
+            .add_water_block(
+                &[-2.5 * S, -2.5 * S, -2.5 * S],
+                &[2.5 * S, 2.5 * S, 2.5 * S],
+                S,
+                &[-0.5, -0.5, -0.5],
+                &[0.5, 0.5, 0.5],
+            )
+            .expect("the block is inside the tank");
+        let body = w.add_dynamic_body(0.0, 0.0, 0.0, 1.0);
+        let f = |n: i32| f64::from(n) * S;
+        assert!(
+            w.couple_water_body(water, body, kind, f(size[0]), f(size[1]), f(size[2])),
+            "solid {kind} {size:?} was not coupled"
+        );
+        assert_eq!(w.fluid_particle_count(water), Some(125));
+        for step in 1..=3 {
+            assert!(w.step(1.0 / 60.0).is_ok(), "step {step} did not run");
+            if step == 1 || step == 3 {
+                let p = w.fluid_positions(water).expect("water");
+                compared += p.len();
+                for v in p
+                    .iter()
+                    .chain(&w.get_positions())
+                    .chain(&w.get_velocities())
+                {
+                    r.u64(v.to_bits());
+                }
+            }
+        }
+    }
+    assert!(compared > 0, "no particle read (compared nothing)");
+    assert!(
+        zeros > 0 && faces > 0,
+        "the grid reaches no 0 or no face: {zeros} {faces}"
+    );
+    println!(
+        "binding_api: {compared} coordinates, {zeros} grid points with a 0, {faces} on a face"
+    );
+    assert_eq!(r.hex(), BINDING_API_GOLDEN);
 }
 
 // ── Coverage ────────────────────────────────────────────────────────────────
