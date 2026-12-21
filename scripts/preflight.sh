@@ -248,6 +248,7 @@ python3 scripts/test_mutants_nightly.py
 python3 scripts/test_mutants_exclude_check.py
 python3 scripts/test_mutants_equivalent.py
 python3 scripts/test_mutant_probe.py
+python3 scripts/test_water_cap_mutants.py
 python3 scripts/mutants_equivalent.py --check
 python3 scripts/test_mutants_in_diff_plan.py
 python3 scripts/test_mutants_select_groups.py
