@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6929 |
+| 🟢 Not ignored (run by CI) | 6941 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7068** |
+| **Total** | **7080** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6929)
+## 🟢 Not ignored (6941)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -508,6 +508,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_smoke_fire.rs` | 10 |
 | `coupling_channel_inventory.rs` | 10 |
 | `fix128_vs_f64_coupling_hypotheses.rs` | 10 |
+| `fluid_tank_wall.rs` | 10 |
 | `indep_aero_atmosphere.rs` | 10 |
 | `mat3_inverse_range.rs` | 10 |
 | `analytic_adaptive_dt.rs` | 9 |
@@ -764,6 +765,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_cfd_fractional_step_time_order.rs` | 2 |
 | `analytic_compliant_rest.rs` | 2 |
 | `analytic_fluid_dam_break.rs` | 2 |
+| `analytic_fluid_tank_containment.rs` | 2 |
 | `analytic_gjk_separation_distance.rs` | 2 |
 | `analytic_impulse_sign_exact.rs` | 2 |
 | `analytic_impulsive_burn_vis_viva.rs` | 2 |
