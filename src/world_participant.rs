@@ -456,6 +456,40 @@ impl StepRule {
     }
 }
 
+/// Why [`crate::PhysicsWorld::with_participant_mut`] did not run its closure, or
+/// what it found after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParticipantAccessError {
+    /// No participant has that registration index.
+    IndexOutOfRange,
+    /// The participant at that index is not of the requested type, or it was
+    /// registered as `Box<dyn Participant>` (only
+    /// [`crate::PhysicsWorld::add_participant_typed`] keeps the type).
+    WrongKind,
+    /// The world has a recorded fault; no participant is changed until it is
+    /// cleared.
+    Faulted,
+    /// The closure ran, and the participant's kind, step rule, ports or
+    /// semantics identifier changed: the world recorded
+    /// [`ParticipantFault::InvalidState`] for it, so steps are refused until the
+    /// fault is cleared.
+    InvariantChanged,
+}
+
+impl core::fmt::Display for ParticipantAccessError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::IndexOutOfRange => "no participant has that index",
+            Self::WrongKind => "the participant is not of the requested type",
+            Self::Faulted => "the world has a recorded fault",
+            Self::InvariantChanged => {
+                "the participant's kind, step rule, ports or semantics identifier changed"
+            }
+        })
+    }
+}
+
 /// Why a participant could not be registered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1469,6 +1503,64 @@ pub trait Participant: Send {
     fn read_state(&mut self, bytes: &[u8]);
 }
 
+/// A registered participant as the world holds it. Crate-private, so no type
+/// outside the crate can carry a method of the same name: the world reaches a
+/// participant by its concrete type only when it was registered with
+/// [`crate::PhysicsWorld::add_participant_typed`].
+pub(crate) trait StoredParticipant: Send {
+    /// The participant.
+    fn participant(&self) -> &dyn Participant;
+    /// The participant, mutable.
+    fn participant_mut(&mut self) -> &mut dyn Participant;
+    /// The participant as [`core::any::Any`] when its type is known, `None`
+    /// for one registered as `Box<dyn Participant>`.
+    #[cfg(feature = "std")]
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any>;
+}
+
+impl StoredParticipant for Box<dyn Participant> {
+    fn participant(&self) -> &dyn Participant {
+        &**self
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        &mut **self
+    }
+    #[cfg(feature = "std")]
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        None
+    }
+}
+
+/// A participant registered with its type.
+#[cfg(feature = "std")]
+pub(crate) struct Typed<T>(pub(crate) T);
+
+#[cfg(feature = "std")]
+impl<T: Participant + 'static> StoredParticipant for Typed<T> {
+    fn participant(&self) -> &dyn Participant {
+        &self.0
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        &mut self.0
+    }
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        Some(&mut self.0)
+    }
+}
+
+impl StoredParticipant for Box<dyn StoredParticipant> {
+    fn participant(&self) -> &dyn Participant {
+        (**self).participant()
+    }
+    fn participant_mut(&mut self) -> &mut dyn Participant {
+        (**self).participant_mut()
+    }
+    #[cfg(feature = "std")]
+    fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        (**self).any_mut()
+    }
+}
+
 // ============================================================================
 // Shared fields
 // ============================================================================
@@ -1968,7 +2060,18 @@ impl ParticipantPlan {
         participants: &[Box<dyn Participant>],
         board: &FieldBoard,
     ) -> Result<Self, RegisterError> {
-        let ports: Vec<Vec<Port>> = participants.iter().map(|p| p.ports().to_vec()).collect();
+        Self::for_stored(participants, board)
+    }
+
+    /// [`Self::new`] over the participants as the world holds them.
+    pub(crate) fn for_stored<P: StoredParticipant>(
+        participants: &[P],
+        board: &FieldBoard,
+    ) -> Result<Self, RegisterError> {
+        let ports: Vec<Vec<Port>> = participants
+            .iter()
+            .map(|p| p.participant().ports().to_vec())
+            .collect();
         let views: Vec<&[Port]> = ports.iter().map(Vec::as_slice).collect();
         check_field_ports(board, &views).map_err(RegisterError::Field)?;
         let order = execution_order(&views).map_err(RegisterError::Order)?;
@@ -2096,8 +2199,8 @@ pub fn run_substep_with_sdf_contacts(
     clippy::too_many_arguments,
     reason = "the arguments of run_substep_with_sdf_contacts plus the slot for the running participant"
 )]
-pub(crate) fn run_substep_tracked(
-    participants: &mut [Box<dyn Participant>],
+pub(crate) fn run_substep_tracked<P: StoredParticipant>(
+    participants: &mut [P],
     plan: &ParticipantPlan,
     frozen: &mut [bool],
     bodies: &[RigidBody],
@@ -2145,7 +2248,11 @@ pub(crate) fn run_substep_tracked(
         if frozen[i] {
             continue;
         }
-        let Some(covered) = participants[i].step_rule().covers(time.index, time.count) else {
+        let Some(covered) = participants[i]
+            .participant()
+            .step_rule()
+            .covers(time.index, time.count)
+        else {
             continue;
         };
         // a call covering several substeps advances by its share of the frame,
@@ -2174,7 +2281,7 @@ pub(crate) fn run_substep_tracked(
                     .with_body_stable_ids(world.stable_ids);
             }
             *running = Some(i);
-            let result = participants[i].substep(&mut ctx, h);
+            let result = participants[i].participant_mut().substep(&mut ctx, h);
             *running = None;
             result
         };
@@ -2189,7 +2296,7 @@ pub(crate) fn run_substep_tracked(
                 frozen[i] = true;
                 faults.push(WorldFault::Participant {
                     index: i,
-                    kind: participants[i].kind(),
+                    kind: participants[i].participant().kind(),
                     fault,
                 });
             }

@@ -25,6 +25,14 @@ src/anomaly.rs	z_score	std_dev < 1e-10	1	f64	predicate	an if condition: the resu
 src/binding_api.rs	non_negative	x >= 0.0	1	f64	predicate	an operand of && / ||: the result is part of a condition, no operand value is chosen by it
 src/binding_api.rs	positive	x > 0.0	1	f64	predicate	an operand of && / ||: the result is part of a condition, no operand value is chosen by it
 src/binding_api.rs	unit_quat	c > largest	1	f64	select	assign shape of the rewrite scan; reviewed in scripts/g2-rewrite-sites.tsv as equivalent: the operands are absolute values, so no -0 is chosen
+src/binding_api.rs	box_normal	q [0] >= q [1]	1	f32	select	argmax of the face distances q (which face of the box is nearest, inside): a selection of an axis, not a value; >= keeps the lower axis on a tie (a -0 / +0 tie too, since -0 >= +0), the axes are tried in the fixed order x, y, z; q is |p| - h of finite inputs (h checked finite at the solid's construction), so no NaN
+src/binding_api.rs	box_normal	q [0] >= q [2]	1	f32	select	the second comparison of the same argmax of q: x is chosen when it is not smaller than z either; a tie keeps the lower axis as above
+src/binding_api.rs	box_normal	q [1] >= q [2]	1	f32	select	the last comparison of the same argmax of q: y against z once x lost; a tie keeps y, the lower axis
+src/binding_api.rs	box_normal	v < 0.0	1	f32	predicate	the sign of a coordinate picks -1 or +1 for the normal's direction; no operand value is chosen by it (-0 reads as positive, the face on the + side)
+src/binding_api.rs	box_normal	v > 0.0	1	f32	predicate	the condition of any(): whether the point lies outside the box on some axis; a branch, no operand value is chosen by it
+src/binding_api.rs	new	v > 0.0	1	f32	predicate	an operand of && / ||: the size check of the coupled solid (finite and positive after the f32 conversion); no operand value is chosen by it
+src/binding_api.rs	new	x > 0.0	1	f64	predicate	an operand of && / ||: the size check of the coupled solid (finite and positive as given); no operand value is chosen by it
+src/binding_api.rs	unit_or_up	len < 1e-10	1	f32	predicate	an early exit: a (nearly) zero vector returns the fixed up direction instead of being divided by its length; no operand value is chosen by it
 src/character.rs	check_sdf_clear	dist < radius	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/character.rs	detect_ground	dist < reach	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/character.rs	resolve_sdf	dist < threshold	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
