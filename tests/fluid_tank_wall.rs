@@ -367,11 +367,15 @@ fn the_tank_keeps_the_hydrostatic_column() {
     }
 }
 
-/// The same slab as a collider of `Fluid::step_with_sdf`: its response puts the first column
-/// outside the tank, and the tank holds it after the colliders too
+/// A collider of `Fluid::step_with_sdf` is a container: a centre outside it goes back to its
+/// surface. A container that lies wholly past the tank's `-x` wall (`x <= -0.02`) takes every
+/// centre to `x = -0.02`, outside the tank, after each substep; the tank holds them after the
+/// colliders too, so each frame ends with every centre on the wall (`x = 0` exactly, the
+/// projection subtracts the excess) and none outside. Without the hold after the colliders all
+/// 256 end at `x = -0.02` (measured)
 #[test]
 fn a_collider_that_pushes_centres_through_the_wall_does_not_take_them_out() {
-    let slab = collider(|p| box_sdf(p, SLAB_LO, SLAB_HI));
+    let slab = collider(|p| box_sdf(p, [-0.4, -1.0, -1.0], [-0.02, 3.0, 2.0]));
     let mut fluid = tank_water(block());
     let mut read = 0usize;
     for frame in 0..10 {
@@ -383,6 +387,11 @@ fn a_collider_that_pushes_centres_through_the_wall_does_not_take_them_out() {
             outside(&fluid.positions),
             0,
             "frame {frame}: a centre left the tank"
+        );
+        let off_wall = fluid.positions.iter().filter(|p| !p.x.is_zero()).count();
+        assert_eq!(
+            off_wall, 0,
+            "frame {frame}: the collider took every centre to the wall"
         );
     }
     assert_eq!(read, 10 * 256, "compared every centre of every frame");
