@@ -56,8 +56,8 @@ use crate::math::Vec3Fix;
 #[cfg(feature = "std")]
 use crate::world_participant::{
     run_substep_tracked, wakes_parked_body, ForceAccumulator, ObservationSink, Observed,
-    Participant, ParticipantFault, ParticipantKind, ParticipantPlan, StepRule, SubstepTime,
-    WorldReads,
+    Participant, ParticipantAccessError, ParticipantFault, ParticipantKind, ParticipantPlan,
+    StepRule, SubstepTime, WorldReads,
 };
 use crate::world_participant::{
     FieldBoard, FieldError, FieldLayout, FieldMode, PortId, RegisterError, StepError, WorldFault,
@@ -164,6 +164,56 @@ impl PhysicsWorld {
                 Err(e)
             }
         }
+    }
+
+    /// Run `f` on the registered participant at `index` as its concrete type
+    /// `T`, and return what `f` returns.
+    ///
+    /// The participant's kind, step rule, ports and semantics identifier are
+    /// read before `f` and again after it: they fix the world's execution plan
+    /// and law identifier and must not change while it is registered. If any
+    /// of them changed, the world records [`WorldFault::Participant`] with
+    /// [`ParticipantFault::InvalidState`] for that participant (steps are then
+    /// refused until [`Self::clear_fault`]); what `f` did is not undone.
+    ///
+    /// # Errors
+    ///
+    /// [`ParticipantAccessError::Faulted`] while a fault is recorded (checked
+    /// first, nothing is touched); [`ParticipantAccessError::IndexOutOfRange`]
+    /// for an index past the last participant;
+    /// [`ParticipantAccessError::WrongKind`] when it is not a `T`;
+    /// [`ParticipantAccessError::InvariantChanged`] as above.
+    #[cfg(feature = "std")]
+    pub fn with_participant_mut<T: Participant + 'static, R>(
+        &mut self,
+        index: usize,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, ParticipantAccessError> {
+        if self.fault().is_some() {
+            return Err(ParticipantAccessError::Faulted);
+        }
+        let list = list_mut(&mut self.participants);
+        let p = list
+            .get_mut(index)
+            .ok_or(ParticipantAccessError::IndexOutOfRange)?;
+        let kind = p.kind();
+        let before = (p.step_rule(), p.ports().to_vec(), p.semantics_id());
+        let t = p
+            .as_any_mut()
+            .and_then(|a| a.downcast_mut::<T>())
+            .ok_or(ParticipantAccessError::WrongKind)?;
+        let out = f(t);
+        let after = (p.step_rule(), p.ports().to_vec(), p.semantics_id());
+        let moved = p.kind() != kind || after != before;
+        if moved {
+            self.record_fault(WorldFault::Participant {
+                index,
+                kind,
+                fault: ParticipantFault::InvalidState,
+            });
+            return Err(ParticipantAccessError::InvariantChanged);
+        }
+        Ok(out)
     }
 
     /// Number of registered participants.

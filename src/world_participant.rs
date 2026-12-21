@@ -456,6 +456,39 @@ impl StepRule {
     }
 }
 
+/// Why [`crate::PhysicsWorld::with_participant_mut`] did not run its closure, or
+/// what it found after it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ParticipantAccessError {
+    /// No participant has that registration index.
+    IndexOutOfRange,
+    /// The participant at that index is not of the requested type (or does not
+    /// offer [`Participant::as_any_mut`]).
+    WrongKind,
+    /// The world has a recorded fault; no participant is changed until it is
+    /// cleared.
+    Faulted,
+    /// The closure ran, and the participant's kind, step rule, ports or
+    /// semantics identifier changed: the world recorded
+    /// [`ParticipantFault::InvalidState`] for it, so steps are refused until the
+    /// fault is cleared.
+    InvariantChanged,
+}
+
+impl core::fmt::Display for ParticipantAccessError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            Self::IndexOutOfRange => "no participant has that index",
+            Self::WrongKind => "the participant is not of the requested type",
+            Self::Faulted => "the world has a recorded fault",
+            Self::InvariantChanged => {
+                "the participant's kind, step rule, ports or semantics identifier changed"
+            }
+        })
+    }
+}
+
 /// Why a participant could not be registered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1467,6 +1500,15 @@ pub trait Participant: Send {
     /// Replace the state with `bytes`. Only called with a payload
     /// [`Self::check_state`] accepted.
     fn read_state(&mut self, bytes: &[u8]);
+
+    /// This participant as [`core::any::Any`], for
+    /// [`crate::PhysicsWorld::with_participant_mut`] to reach a registered
+    /// participant by its concrete type. `None` (the default) keeps a
+    /// participant unreachable after registration; a type that overrides it
+    /// returns `Some(self)`.
+    fn as_any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        None
+    }
 }
 
 // ============================================================================
