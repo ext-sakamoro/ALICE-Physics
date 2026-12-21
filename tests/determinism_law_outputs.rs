@@ -32,9 +32,11 @@ use alice_physics_core::erosion::{ErosionConfig, ErosionModifier};
 use alice_physics_core::fracture::{Crack, FractureConfig, FractureModifier};
 use alice_physics_core::heatmap::{heatmap_to_rgba, Heatmap};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
+use alice_physics_core::particle::{LandingTarget, Particle, ParticleSystem};
 use alice_physics_core::phase_change::{PhaseChangeConfig, PhaseChangeModifier};
 use alice_physics_core::pressure::{PressureConfig, PressureModifier};
 use alice_physics_core::privacy::PrivacyBudget;
+use alice_physics_core::rng::DeterministicRng;
 use alice_physics_core::sdf_ccd::{ray_march_sdf, sphere_trace_sdf_field, SdfCcdConfig};
 use alice_physics_core::sdf_character::SdfCharacter;
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider, SdfField, SdfFrame, SdfUnion};
@@ -109,6 +111,11 @@ const LAW_OUTPUT_PINS: &[(&str, &str, &str)] = &[
         "law output: sdf_ccd",
         "law_output_sdf_ccd",
         "src/sdf_ccd.rs",
+    ),
+    (
+        "law output: particle landing",
+        "law_output_particle_landing",
+        "src/particle.rs",
     ),
     (
         "law output: sdf_collider",
@@ -347,6 +354,57 @@ fn law_output_shape() {
         }
     }
     assert_eq!(r.hex(), SHAPE_GOLDEN);
+}
+
+/// A drop whose step starts inside a landing target, settled on the surface at
+/// time 0 (`ParticleSystem::step_with_landing`), far from the origin: the plane
+/// z = 1000 read in f32 by a field whose distance grows 1.5 times as fast as
+/// its normal says, so each projection along the normal leaves a third of the
+/// last distance, of the other sign. The projections stop at the field's
+/// reading floor, 8 ulps of the largest coordinate read (`max` of the three,
+/// the Law max): here z = 1000, 8 · 2⁻¹⁴, well above the bisection's
+/// resolution, so the floor decides how many projections are made and where
+/// the drop is put. Starts 10 mm and 5 mm inside, and the same depths with x
+/// and y swapped.
+#[test]
+fn law_output_particle_landing() {
+    const PARTICLE_LANDING_GOLDEN: &str = "";
+    let plane = ClosureSdf::new(|_, _, z| 1.5 * (z - 1000.0), |_, _, _| (0.0, 0.0, 1.0));
+    let max_travel = Fix128::from_ratio(1, 50);
+    let mut r = Record::default();
+    let mut landed = 0u32;
+    for (x, y) in [(1.0f32, 2.0f32), (2.0, 1.0)] {
+        for depth in [Fix128::from_ratio(1, 100), Fix128::from_ratio(1, 200)] {
+            let mut ps = ParticleSystem::new(4, Vec3Fix::ZERO);
+            ps.damping = Fix128::ONE;
+            ps.particles.push(Particle::new(
+                Vec3Fix::new(
+                    Fix128::from_f32(x),
+                    Fix128::from_f32(y),
+                    Fix128::from_int(1000) - depth,
+                ),
+                Vec3Fix::from_f32(0.0, 0.0, -0.1),
+                Fix128::from_int(1000),
+                Fix128::ONE,
+            ));
+            let mut rng = DeterministicRng::new(1);
+            let targets = [LandingTarget::Field(&plane)];
+            let events = ps
+                .step_with_landing(Fix128::from_ratio(1, 60), &mut rng, &targets, max_travel, 0)
+                .expect("a start within max_travel of the plane lands");
+            for e in &events {
+                landed += 1;
+                r.u64(e.particle as u64);
+                r.u64(e.target as u64);
+                r.vec3(e.position);
+                r.vec3(e.normal);
+            }
+            r.vec3(ps.particles[0].position);
+            r.vec3(ps.particles[0].velocity);
+        }
+    }
+    assert_eq!(landed, 4, "each start lands at time 0");
+    assert_eq!(r.hex(), PARTICLE_LANDING_GOLDEN);
 }
 
 /// The running minimum and maximum of a sketch, on insert and on merge,
