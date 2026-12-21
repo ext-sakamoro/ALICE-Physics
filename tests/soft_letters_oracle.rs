@@ -610,7 +610,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c36520df… → 0de62760…)
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header and the cloth's rest lists appended to its section moved (0de62760… → 55fd7227…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
-const THROW_DIGEST_600: &str = "8b83d468a472069d51b2c9902cd8a9f74083608a3a61ed27c1dbe792f6ae0a96";
+// re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
+const THROW_DIGEST_600: &str = "abea56badf9214925ad4eaf97a4261b6cc94a6e2706d26e1192c398f20401671";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -772,7 +773,8 @@ const SOFT_LETTERS_WORLD_DIGEST_150: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (c7ae3746… → 16af9bea…)
     // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header and the cloth's rest lists appended to its section moved (16af9bea… → 1819b36f…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
     // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
-    "bbaee13bfecedf1a30b7fb7193f4a212f8d71abf2da7e38f48d0e084177f9d94";
+    // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
+    "38ccea13389d24fc05d536381adbf9d93dbb3e2a670e570a4f60d31da44d3359";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {
