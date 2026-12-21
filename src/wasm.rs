@@ -995,7 +995,9 @@ impl WasmPhysicsWorld {
     /// `restoreWorld` needs the same water added and coupled in the same order. Returns
     /// its participant index, or `undefined` for a bad value (a spacing that is not
     /// positive, a block not inside the tank, an empty block, or more than 16384
-    /// particles).
+    /// particles). Not real time: with the default 8 substeps a step of 1/60 s took
+    /// 475 ms at 256 particles and 36 s at 16384 in a native release build (wasm is
+    /// slower); keep blocks small.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addWaterBlock")]
     pub fn add_water_block(
