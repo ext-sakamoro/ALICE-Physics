@@ -1,10 +1,13 @@
-//! Step time of a block of water at the particle cap of the bindings' `addWaterBlock`
-//! (16384 particles): a 32 x 16 x 32 lattice at 0.1 m in a tank that fits it, under the
-//! default solver, timed over world steps of 1/60 s. Prints one line per size:
+//! Step time of a block of water as the bindings' `addWaterBlock` makes it, at 256 to
+//! 16384 particles: a lattice at 0.1 m in a tank that fits it, under the default solver
+//! (8 world substeps per step, so 8 water steps of `dt / 8`, each with the water's own 2
+//! substeps of 10 iterations), timed over world steps of 1/60 s after 3 warm-up steps.
+//! Prints one line per size:
 //!
-//!   WATER|particles=<n>|boundary=<m>|median_ms=<t>|max_ms=<t>|frames=<k>
+//!   WATER|particles=<n>|boundary=<m>|median_ms=<t>|max_ms=<t>|per_water_step_ms=<t>|frames=<k>
 //!
-//! Run with `cargo run --release --example water_block_step_time`.
+//! Run with `cargo run --release --example water_block_step_time [largest particle count]`
+//! (all sizes when no count is given).
 //!
 //! Author: Moroya Sakamoto
 
@@ -43,7 +46,11 @@ fn world(nx: usize, ny: usize, nz: usize, s: f64) -> (PhysicsWorld, usize, usize
         gravity: w.config.gravity,
         ..FluidConfig::default()
     };
-    let top = Vec3Fix::new(fx(nx as f64 * s), fx(ny as f64 * s * 2.0), fx(nz as f64 * s));
+    let top = Vec3Fix::new(
+        fx(nx as f64 * s),
+        fx(ny as f64 * s * 2.0),
+        fx(nz as f64 * s),
+    );
     let tank = Fluid::box_boundary(Vec3Fix::ZERO, top, sf, 2);
     let m = tank.len();
     let n = pts.len();
@@ -53,7 +60,13 @@ fn world(nx: usize, ny: usize, nz: usize, s: f64) -> (PhysicsWorld, usize, usize
 }
 
 fn main() {
-    for (nx, ny, nz) in [(16, 8, 16), (32, 16, 32)] {
+    let largest: usize = std::env::args()
+        .nth(1)
+        .and_then(|a| a.parse().ok())
+        .unwrap_or(usize::MAX);
+    let sizes = [(8, 4, 8), (8, 8, 8), (16, 4, 16), (16, 8, 16), (32, 16, 32)];
+    for (nx, ny, nz) in sizes.into_iter().filter(|(x, y, z)| x * y * z <= largest) {
+        let substeps = SolverConfig::default().substeps as f64;
         let (mut w, n, m) = world(nx, ny, nz, 0.1);
         let dt = fx(1.0 / 60.0);
         for _ in 0..3 {
@@ -72,9 +85,10 @@ fn main() {
             .collect();
         ms.sort_by(f64::total_cmp);
         println!(
-            "WATER|particles={n}|boundary={m}|median_ms={:.1}|max_ms={:.1}|frames={}",
+            "WATER|particles={n}|boundary={m}|median_ms={:.1}|max_ms={:.1}|per_water_step_ms={:.1}|frames={}",
             ms[ms.len() / 2],
             ms[ms.len() - 1],
+            ms[ms.len() / 2] / substeps,
             ms.len()
         );
     }
