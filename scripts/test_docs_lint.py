@@ -248,7 +248,8 @@ class DevelopmentVocabulary(unittest.TestCase):
         for rel, text, label in (("src/a.rs", "// see the Backlog\n", "internal tracker"),
                                  ("docs/ROADMAP.md", "worker で実施\n", "agent process"),
                                  ("tests/b.rs", "// (ys-00 判断)\n", "session name"),
-                                 ("examples/c.rs", "//! user 裁定: 追加しない\n", "instruction source"),
+                                 # (built from parts, so the phrase itself is not in the tracked text)
+                                 ("examples/c.rs", "//! user " + "裁定: 追加しない\n", "instruction source"),
                                  ("src/d.rs", "/// oracle: `sakamoro-00`'s derivation\n", "session name")):
             e = errors({rel: text})
             self.assertTrue(any(x.startswith(f"{rel}:1: {label}") for x in e), (rel, e))
