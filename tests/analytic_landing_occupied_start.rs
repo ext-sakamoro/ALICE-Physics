@@ -449,6 +449,64 @@ fn a_start_within_the_reading_floor_lands_though_the_reading_does_not_fall() {
     assert_eq!(ev[0].time_in_step, Fix128::ZERO);
 }
 
+/// oracle: the reading floor is 8 f32 ulps of the largest coordinate in magnitude, whichever axis it lies on and
+/// whatever its sign. A field that reads whole steps of `q = 1e-4` m is put on its surface from a start `q / 2` inside
+/// at x = 0.01, |z| = 1000: there the floor is `8 * 2^9 * 2^-23 = 2^-11` (4.9e-4 m, above `q`), so the first
+/// projection, to `y0 + q`, is accepted though the reading there is `q` again. Were the floor taken from x and y alone
+/// (0.01: `8 * 2^-7 * 2^-23 = 2^-27`, 7.5e-9 m, under `q`) the reading would not fall and the start would be refused.
+/// z = -1000 is the case that tells the coordinate's magnitude from its signed value; z = +1000 is its twin
+#[test]
+fn a_start_within_a_floor_set_by_a_large_z_lands_with_either_sign_of_z() {
+    let q = 1e-4_f32;
+    let stepped = ClosureSdf::new(
+        move |_, y, _| {
+            let k = (y.abs() / q).ceil().max(1.0);
+            if y < 0.0 {
+                -k * q
+            } else {
+                k * q
+            }
+        },
+        |_, _, _| (0.0, 1.0, 0.0),
+    );
+    let max_travel = f64::from(MAX_TRAVEL.0 as f32 / MAX_TRAVEL.1 as f32);
+    let tolerance = max_travel / f64::from(1u32 << LANDING_BISECTIONS);
+    let floor_at = |m: f64| 8.0 * m * f64::from(f32::EPSILON);
+    // the powers of two at or below |z| = 1000 and x = 0.01
+    let (large, small) = (512.0, 1.0 / 128.0);
+    assert!(
+        f64::from(q) <= tolerance + floor_at(large),
+        "q is within the floor set by |z|"
+    );
+    assert!(
+        f64::from(q) > tolerance + floor_at(small),
+        "q is above the floor set by x and y alone"
+    );
+    let y0 = -0.5e-4_f32;
+    for z in [-1000.0_f32, 1000.0] {
+        let start = [0.01, y0, z];
+        let ev = land_once(&stepped, start)
+            .unwrap_or_else(|e| panic!("a start within the floor set by z = {z} lands, got {e:?}"));
+        assert_eq!(ev.len(), 1, "z = {z}");
+        assert_eq!(ev[0].time_in_step, Fix128::ZERO, "z = {z}");
+        // one projection by the reading -q along +y: y0 + q, x and z unchanged
+        let expected_y = Fix128::from_f32(y0) + Fix128::from_f32(q);
+        assert_eq!(ev[0].position.x, Fix128::from_f32(start[0]), "z = {z}");
+        assert_eq!(ev[0].position.z, Fix128::from_f32(z), "z = {z}");
+        assert!(
+            (ev[0].position.y - expected_y).abs() <= Fix128::from_f64(1e-15),
+            "z = {z}: landed at y {:e}, expected {:e}",
+            ev[0].position.y.to_f64(),
+            expected_y.to_f64()
+        );
+        assert_eq!(
+            ev[0].normal,
+            Vec3Fix::from_f32(0.0, 1.0, 0.0).normalize(),
+            "z = {z}"
+        );
+    }
+}
+
 /// measurement: how fast projection along a field's normal closes on the surface where that normal is the mean of
 /// two or three faces (the 2 mm difference normal on an edge's and a corner's medial plane), replayed here in f64
 /// apart from the engine: each projection keeps `1 - 1/sqrt 2` (0.293) or `1 - 1/sqrt 3` (0.423) of the depth, less
