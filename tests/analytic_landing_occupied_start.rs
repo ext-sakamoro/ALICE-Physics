@@ -483,28 +483,50 @@ fn a_start_within_a_floor_set_by_a_large_z_lands_with_either_sign_of_z() {
         "q is above the floor set by x and y alone"
     );
     let y0 = -0.5e-4_f32;
-    for z in [-1000.0_f32, 1000.0] {
-        let start = [0.01, y0, z];
-        let ev = land_once(&stepped, start)
-            .unwrap_or_else(|e| panic!("a start within the floor set by z = {z} lands, got {e:?}"));
-        assert_eq!(ev.len(), 1, "z = {z}");
-        assert_eq!(ev[0].time_in_step, Fix128::ZERO, "z = {z}");
-        // one projection by the reading -q along +y: y0 + q, x and z unchanged
-        let expected_y = Fix128::from_f32(y0) + Fix128::from_f32(q);
-        assert_eq!(ev[0].position.x, Fix128::from_f32(start[0]), "z = {z}");
-        assert_eq!(ev[0].position.z, Fix128::from_f32(z), "z = {z}");
-        assert!(
-            (ev[0].position.y - expected_y).abs() <= Fix128::from_f64(1e-15),
-            "z = {z}: landed at y {:e}, expected {:e}",
-            ev[0].position.y.to_f64(),
-            expected_y.to_f64()
-        );
-        assert_eq!(
-            ev[0].normal,
-            Vec3Fix::from_f32(0.0, 1.0, 0.0).normalize(),
-            "z = {z}"
-        );
-    }
+    // every sign is landed and checked before one assert, so a failure names each sign that failed
+    let expected_y = Fix128::from_f32(y0) + Fix128::from_f32(q);
+    let failures: Vec<String> = [-1000.0_f32, 1000.0]
+        .into_iter()
+        .filter_map(|z| {
+            let start = [0.01, y0, z];
+            let ev = match land_once(&stepped, start) {
+                Ok(ev) => ev,
+                Err(e) => return Some(format!("z = {z}: refused, {e:?}")),
+            };
+            if ev.len() != 1 {
+                return Some(format!("z = {z}: {} landings, expected 1", ev.len()));
+            }
+            let e = &ev[0];
+            // one projection by the reading -q along +y: y0 + q, x and z unchanged
+            let mut wrong = Vec::new();
+            if e.time_in_step != Fix128::ZERO {
+                wrong.push(format!("time_in_step {:e}", e.time_in_step.to_f64()));
+            }
+            if e.position.x != Fix128::from_f32(start[0]) || e.position.z != Fix128::from_f32(z) {
+                wrong.push(format!(
+                    "x, z moved to {:e}, {:e}",
+                    e.position.x.to_f64(),
+                    e.position.z.to_f64()
+                ));
+            }
+            if (e.position.y - expected_y).abs() > Fix128::from_f64(1e-15) {
+                wrong.push(format!(
+                    "y {:e}, expected {:e}",
+                    e.position.y.to_f64(),
+                    expected_y.to_f64()
+                ));
+            }
+            if e.normal != Vec3Fix::from_f32(0.0, 1.0, 0.0).normalize() {
+                wrong.push(format!("normal {:?}", e.normal));
+            }
+            (!wrong.is_empty()).then(|| format!("z = {z}: {}", wrong.join("; ")))
+        })
+        .collect();
+    assert!(
+        failures.is_empty(),
+        "a start within the floor set by |z| lands at y0 + q for both signs of z; failed: {}",
+        failures.join(" | ")
+    );
 }
 
 /// measurement: how fast projection along a field's normal closes on the surface where that normal is the mean of
