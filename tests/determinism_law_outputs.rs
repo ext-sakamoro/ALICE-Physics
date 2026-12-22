@@ -373,7 +373,8 @@ fn law_output_shape() {
 /// and y swapped.
 #[test]
 fn law_output_particle_landing() {
-    const PARTICLE_LANDING_GOLDEN: &str = "";
+    const PARTICLE_LANDING_GOLDEN: &str =
+        "9fe1ed0a20871e1df410c0c47dbe3d6827d394c051de82e2d1f8466c4e4beff2";
     let plane = ClosureSdf::new(|_, _, z| 1.5 * (z - 1000.0), |_, _, _| (0.0, 0.0, 1.0));
     let max_travel = Fix128::from_ratio(1, 50);
     let mut r = Record::default();

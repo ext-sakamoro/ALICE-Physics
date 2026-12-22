@@ -291,7 +291,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     (
         "law output: particle landing",
-        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+        hex32("9fe1ed0a20871e1df410c0c47dbe3d6827d394c051de82e2d1f8466c4e4beff2"),
     ),
     (
         "law output: phase_change",
