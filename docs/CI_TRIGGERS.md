@@ -107,6 +107,13 @@ and the Python wheel (`python-binding.yml`), each run on its workflow's weekly s
   of the other weekly macOS legs (`scripts/facade_artifacts.py`, the wheel build and `python/tests/test_binding.py`), and fails, never skips, when a tool one
   of them needs is missing. It may come from either of the
   account's arm64 Macs (the machine that lands, or the remote receipt machine).
+  When the landing machine's gate configuration lists the repository as landing
+  without it (`scripts/land.py` `receipt_class`, read from that configuration, not from
+  this repository), a public landing on the `ci/**` lane does not ask for this receipt:
+  the weekly macOS legs carry the Mac, and a red or missing weekly result is shown and
+  fixed or reverted as above. A class that cannot be read, a configuration without the
+  weekly check, an origin that names no repository, or any answer other than that class
+  asks for the receipt. A private repository and a `--direct` landing never read it.
 - The Mac Intel leg is weekly only: no landing reads an x86_64 macOS result.
 
 The `test` matrix is computed from the event and the input: the schedule and a manual

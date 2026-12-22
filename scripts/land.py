@@ -757,6 +757,8 @@ NOT_ON_CI_CLASSES = ("schedule-only", "tag-only")
 MAX_DISPATCH = 2          # re-creations per workflow before the landing stops
 # what a landing asks for in place of the hosted macOS test legs, which run weekly (Landing.check_macos_receipt)
 MACOS_RECEIPT = {"mode": "full", "platform": "Darwin arm64", "min_compared": 1}
+# seconds scripts/receipt_class.py may take to name a repository's class (a table read; past it the class is full)
+RECEIPT_CLASS_TIMEOUT = 60
 NO_RUN_GRACE = 600        # seconds without a run for a workflow before it is re-created
 STARTED = ("in_progress", "completed")
 
@@ -1656,6 +1658,48 @@ class Lander:
         said = "\n".join(line for line in r.stderr.splitlines() if line.strip())
         return said or f"`{' '.join(cmd)}` failed (exit {r.returncode}) and said nothing"
 
+    def receipt_class(self) -> str:
+        """per-land or full: the class the hooks checkout's scripts/receipt_class.py gives this repository (per-land:
+        a landing takes the build, the row's gate and a verifier PASS; the Mac-only checks run once a week and do not
+        block a landing). Asked on the public ci lane only. Everything that is not a plain
+        `per-land` from the reader is full (fail closed): an origin that names no repository, a hooks checkout
+        without the reader or without scripts/weekly_full.py (the weekly surfacing this class relies on), a reader
+        that fails, runs too long or says anything else. The public repository holds no list of repositories: the
+        table is the hooks checkout's. Each answer goes into the landing record"""
+        def full(why: str) -> str:
+            line = f"receipt class: full ({why}): the arm64 Mac receipt is asked"
+            self.log(line)
+            self.record.append(line)
+            return "full"
+        slug = self.slug() or ""
+        m = re.fullmatch(r"[A-Za-z0-9_.-]+/([A-Za-z0-9_.-]+)", slug)
+        if not m:
+            return full(f"the origin names no repository ({slug!r})")
+        name = m.group(1)
+        try:
+            tool = hooks_tool("scripts/receipt_class.py")
+            hooks_tool("scripts/weekly_full.py")
+        except LandError as e:
+            return full(str(e))
+        try:
+            r = subprocess.run([sys.executable, "-I", str(tool), "class", name], cwd=self.root, capture_output=True,
+                               text=True, env=gate_env(), timeout=RECEIPT_CLASS_TIMEOUT)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            return full(f"scripts/receipt_class.py class {name}: {type(e).__name__}")
+        said = r.stdout.strip()
+        if r.returncode != 0:
+            err = (r.stderr.strip().splitlines() or [""])[-1]
+            return full(f"scripts/receipt_class.py class {name} failed (exit {r.returncode}) {err}".rstrip())
+        if said not in ("per-land", "full"):
+            return full(f"scripts/receipt_class.py class {name} said {said!r}" if said else
+                        f"scripts/receipt_class.py class {name} said nothing")
+        if said == "full":
+            return full(f"scripts/receipt_class.py: {name} is full")
+        line = f"receipt class: per-land ({name}, the hooks checkout's scripts/receipt_class.py)"
+        self.log(line)
+        self.record.append(line)
+        return "per-land"
+
     def check_receipts(self, tree: str, others: list[str]) -> None:
         """the receipts a landing asks for that only a run of hours makes, asked together: the local receipt (and
         the slow one) for a private repository or a direct landing; for a public repository on the ci lane, in its
@@ -1669,10 +1713,17 @@ class Lander:
         if said:
             gaps.append(said)
         if public_ci:
-            try:
-                self.check_macos_receipt(self.macos_receipt_trees(tree, others))
-            except LandError as e:
-                gaps.append(str(e))
+            if self.receipt_class() == "per-land":
+                line = ("macOS receipt: not asked (receipt class per-land, the hooks checkout's "
+                        "scripts/receipt_class.py: the weekly macOS legs carry the Mac, and scripts/weekly_full.py "
+                        "shows a red or missing one on the board)")
+                self.log(line)
+                self.record.append(line)
+            else:
+                try:
+                    self.check_macos_receipt(self.macos_receipt_trees(tree, others))
+                except LandError as e:
+                    gaps.append(str(e))
         if gaps:
             raise LandError(f"{len(gaps)} of the receipts this landing asks for {'is' if len(gaps) == 1 else 'are'} "
                             "missing or not green (every one is listed: make them all before the next attempt):\n"

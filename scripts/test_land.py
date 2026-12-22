@@ -900,6 +900,145 @@ class MacosReceipt(Isolated):
         self.assertEqual(hits, [], "a Rust file names a docs/ or .md path: narrow cannot_change_preflight")
 
 
+class ReceiptClass(Isolated):
+    """the public ci lane asks the hooks checkout's scripts/receipt_class.py for the repository's class: per-land
+    lands on the CI receipt without the arm64 Mac receipt (the weekly macOS legs carry the Mac, scripts/weekly_full.py
+    shows a red or missing one; the Mac-only checks run weekly and do not block a landing); anything else, and any class that
+    cannot be read, is full (the Mac receipt is asked, as before); the private and --direct lanes never read it"""
+    CL = PublicLanding.CL
+    SLUG = "someone/ALICE-Physics"
+
+    def stand_in(self, out: str = "per-land", rc: int = 0, weekly: bool = True, tool: bool = True) -> None:
+        scripts = self.cc / "scripts"
+        if tool:
+            (scripts / "receipt_class.py").write_text(
+                "import sys, pathlib\n"
+                "log = pathlib.Path(__file__).resolve().parent.parent / 'receipt-class.log'\n"
+                "with open(log, 'a', encoding='utf-8') as f:\n"
+                "    f.write(' '.join(sys.argv[1:]) + '\\n')\n"
+                f"sys.stdout.write({out!r})\n"
+                f"sys.exit({rc})\n", encoding="utf-8")
+        if weekly:
+            (scripts / "weekly_full.py").write_text("raise SystemExit(0)\n", encoding="utf-8")
+
+    def asked(self) -> list[str]:
+        log = self.cc / "receipt-class.log"
+        return log.read_text(encoding="utf-8").splitlines() if log.exists() else []
+
+    def public(self, slug: str | None = SLUG) -> PublicLander:
+        lander = PublicLander(self.r.work, "T-1")
+        if slug is not None:
+            lander.slug = lambda: slug
+        return lander
+
+    def test_per_land_skips_the_mac_receipt_and_keeps_the_ci_cover_check(self):
+        self.stand_in("per-land\n")
+        lander = self.public()
+        land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertIn("ci_cover", lander.calls)
+        self.assertNotIn("macos_receipt", lander.calls)
+        self.assertNotIn("local_receipt", lander.calls)
+        self.assertEqual(self.asked(), ["class ALICE-Physics"], "asked once, by the repository's name")
+        said = [r for r in lander.record if r.startswith("macOS receipt: not asked")]
+        self.assertEqual(len(said), 1, lander.record)
+        self.assertIn("per-land", said[0])
+        self.assertIn("weekly", said[0])
+
+    def test_per_land_still_refuses_a_missing_ci_counterpart(self):
+        self.stand_in("per-land\n")
+        lander = self.public()
+        lander.cover_gap = "local_receipt: 1 step(s) without a CI counterpart"
+        with self.assertRaisesRegex(land.LandError, r"^1 of the receipts .*\n  \[1\] local_receipt: 1 step"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertNotIn("macos_receipt", lander.calls)
+
+    def test_full_asks_the_mac_receipt(self):
+        self.stand_in("full\n")
+        lander = self.public()
+        land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertIn("macos_receipt", lander.calls)
+        self.assertEqual(self.asked(), ["class ALICE-Physics"])
+
+    def test_a_class_that_cannot_be_read_is_full_and_says_why(self):
+        cases = (
+            ("no reader", dict(tool=False), r"receipt_class\.py"),
+            ("no weekly surfacing", dict(weekly=False), r"weekly_full\.py"),
+            ("exit 1", dict(out="per-land\n", rc=1), r"exit 1"),
+            ("garbage", dict(out="banana\n"), r"banana"),
+            ("two lines", dict(out="per-land\nper-land\n"), r"per-land"),
+            ("nothing", dict(out=""), r"said nothing|''"),
+        )
+        for name, kw, why in cases:
+            with self.subTest(name):
+                for f in ("receipt_class.py", "weekly_full.py"):
+                    (self.cc / "scripts" / f).unlink(missing_ok=True)
+                self.stand_in(**kw)
+                lander = self.public()
+                land.Lander.check_receipts(lander, "a" * 40, [])
+                self.assertIn("macos_receipt", lander.calls, "fail closed: the Mac receipt is asked")
+                line = [r for r in lander.record if r.startswith("receipt class: full")]
+                self.assertEqual(len(line), 1, lander.record)
+                self.assertRegex(line[0], why)
+
+    def test_a_mac_receipt_is_still_refused_when_the_class_cannot_be_read(self):
+        self.stand_in(out="banana\n")
+        lander = self.public()
+
+        def real(trees):
+            lander.calls.append("macos_receipt")
+            land.Lander.check_macos_receipt(lander, trees)
+        lander.check_macos_receipt = real
+        with self.assertRaisesRegex(land.LandError, "no full preflight made on an arm64 Mac"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+
+    def test_an_origin_that_names_no_repository_is_full_and_the_reader_is_not_asked(self):
+        self.stand_in("per-land\n")
+        for slug in (None, "", "/tmp/somewhere/origin.git", "ALICE-Physics", "a/b/c"):
+            with self.subTest(slug=slug):
+                lander = self.public(slug=slug)
+                land.Lander.check_receipts(lander, "a" * 40, [])
+                self.assertIn("macos_receipt", lander.calls)
+                self.assertEqual(self.asked(), [])
+                self.assertTrue(any(r.startswith("receipt class: full") and "origin" in r for r in lander.record),
+                                lander.record)
+
+    def test_the_private_lane_never_reads_the_class(self):
+        self.stand_in("per-land\n")
+        lander = self.r.lander()
+        lander.slug = lambda: self.SLUG
+        lander.local_gap = "local_receipt: no receipt for the code of HEAD (abc)"
+        with self.assertRaisesRegex(land.LandError, r"\[1\] local_receipt: no receipt"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertEqual(lander.calls, ["local_receipt"])
+        self.assertEqual(self.asked(), [])
+
+    def test_the_direct_lane_never_reads_the_class(self):
+        self.stand_in("per-land\n")
+        lander = self.public()
+        lander.direct_reason = "revert the red main"
+        lander.local_gap = "local_receipt: no receipt for the code of HEAD (abc)"
+        with self.assertRaisesRegex(land.LandError, r"\[1\] local_receipt: no receipt"):
+            land.Lander.check_receipts(lander, "a" * 40, [])
+        self.assertEqual(lander.calls, ["local_receipt"])
+        self.assertEqual(self.asked(), [])
+
+    def test_a_per_land_public_landing_lands_on_the_ci_receipt_with_no_mac_receipt(self):
+        self.stand_in("per-land\n")
+        commit(self.r.work, {"src/b.rs": "x\n", "CHANGELOG.md": self.CL}, "feat: b")
+        (self.cc / "macos-receipts.txt").write_text("")
+
+        class NoMac(PublicLander):
+            def check_macos_receipt(self, trees):
+                self.calls.append("macos_receipt")
+                land.Lander.check_macos_receipt(self, trees)
+        lander = NoMac(self.r.work, "T-1")
+        lander.slug = lambda: self.SLUG
+        sha = lander.land()
+        self.assertEqual(self.r.origin_head(), sha)
+        self.assertNotIn("macos_receipt", lander.calls)
+        self.assertEqual(lander.receipted, [sha], "the CI receipt of the landed SHA is still taken")
+
+
 class AllRunsVerdict(unittest.TestCase):
     def run_(self, i, name, status, conclusion=None):
         return {"databaseId": i, "workflowName": name, "status": status, "conclusion": conclusion}
