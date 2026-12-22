@@ -508,7 +508,7 @@ mod semantics_decoder {
     /// The published identifier decodes to the hex its documentation shows.
     #[test]
     fn the_identifier_matches_its_documented_hex() {
-        let doc = "9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b";
+        let doc = "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1";
         assert_eq!(hex(&PHYSICS_SEMANTICS_ID), doc);
         assert_eq!(hex32(doc), PHYSICS_SEMANTICS_ID);
         // alice-det-math is folded per function (DET_MATH_PINS), not as a whole entry

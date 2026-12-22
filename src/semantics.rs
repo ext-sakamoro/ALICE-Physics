@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b
+//! b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1
 //! ```
 //!
 //! # Entries
@@ -1285,10 +1285,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b`.
+/// Hex: `b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b");
+    hex32("b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
