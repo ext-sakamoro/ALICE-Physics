@@ -114,7 +114,7 @@ Result: **4 matches**, all `alice_physics::math::Fix128` — protects `Fix128` c
 | **Iter 4** | CFD / fluid internals (P3) | `eulerian_grid` helper fns, `multiphase`, `interface_capture`, `turbulence` |
 | **Iter 5** | Structural internals (P4) | `beam_stress`, `plastic`, `buckling`, `fatigue`, `creep_longterm` |
 | **Iter 6** | I/O + serialization (P5) | `scene_io`, `collision_mesh_gen`, `debug_render`, `heatmap` |
-| **User decision required (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C from Iter 2 |
+| **Design decision open (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C from Iter 2 |
 | **v1.0-rc.1 design task** | `CachedContactPoint` field visibility | `#[non_exhaustive]` or accessor-based API |
 
 ## Roadmap wiring

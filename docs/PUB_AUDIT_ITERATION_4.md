@@ -161,7 +161,7 @@ Result: **0 matches** for internal modules, 2 example refs to `multiphase::Grid3
 | **Iter 5** | Structural internals (P4) | `beam_stress`, `plastic`, `buckling`, `fatigue`, `creep_longterm` |
 | **Iter 6** | I/O + serialization (P5) | `scene_io`, `collision_mesh_gen`, `debug_render`, `heatmap` |
 | **Iter 4b (optional)** | CFD cross-module helpers | `project_pressure`, `g2p_velocity`, `sample_*` (eulerian_grid), `trilinear_range/sample`, `initialize_level_set_sphere`, `curvature_at` (multiphase), `fast_sweeping_reinit` (interface_capture), `SMAGORINSKY_CS`/`smagorinsky_eddy_viscosity`/`strain_rate_magnitude` (turbulence) |
-| **User decision required (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C from Iter 2 |
+| **Design decision open (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C from Iter 2 |
 | **v1.0-rc.1 design task** | `CachedContactPoint` field visibility | `#[non_exhaustive]` or accessor-based API |
 
 ## Roadmap wiring

@@ -1393,7 +1393,7 @@ class Lander:
 
     def is_public(self) -> bool:
         """whether GitHub says the repository is public (read once; a failure stops the landing): a public
-        repository lands on the CI receipt of the exact SHA (2026-11-08 user decision A: its CI runs the build and the
+        repository lands on the CI receipt of the exact SHA (its CI runs the build and the
         tests, and main takes a commit only when every run the change fired there is green), a private one on the
         local preflight"""
         if self.public is None:

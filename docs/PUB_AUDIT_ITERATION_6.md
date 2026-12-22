@@ -67,7 +67,7 @@ The mechanical audit is now essentially complete. The remaining items require us
 
 **Iterations 1 – 6 complete**. The remaining Item B work is:
 
-- User decision on `solver_tgs*` A/B/C (necessary before v1.0)
+- Design decision on `solver_tgs*` A/B/C (necessary before v1.0)
 - v1.0-rc.1 design task for field-visibility items (`CachedContactPoint`, `DebugLine`/`DebugPoint`, `scene_io::PhysicsConfig`)
 - Optional Iter 4b for CFD cross-module helpers
 

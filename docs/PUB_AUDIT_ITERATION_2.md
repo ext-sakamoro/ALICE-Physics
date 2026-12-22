@@ -104,7 +104,7 @@ Iteration 1's methodology (3-question test: prelude / example / downstream) appl
 
 2. **Documented extension mechanisms with zero users** — the 3-question test flags them but doesn't tell us whether to (a) hide them, (b) commit to them, or (c) gate them. This is a strategic decision, not a mechanical one.
 
-Iteration 2 delivers (1) and surfaces (2) for explicit user decision.
+Iteration 2 delivers (1) and leaves (2) open: it needs a design decision.
 
 ## Downstream survey command (reproducible)
 
@@ -125,7 +125,7 @@ Result: **0 matches** for the P1 module-internal namespaces. `alice_physics::sol
 | **Iter 4** | CFD / fluid internals (P3) | `eulerian_grid` helper fns, `multiphase`, `interface_capture`, `turbulence` |
 | **Iter 5** | Structural internals (P4) | `beam_stress`, `plastic`, `buckling`, `fatigue`, `creep_longterm` |
 | **Iter 6** | I/O + serialization (P5) | `scene_io`, `collision_mesh_gen`, `debug_render`, `heatmap` |
-| **User decision required (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C above |
+| **Design decision open (before v1.0)** | `solver_tgs*` extension mechanism | Options A/B/C above |
 
 ## Roadmap wiring
 
