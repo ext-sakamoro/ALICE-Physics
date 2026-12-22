@@ -47,12 +47,6 @@ why = "test inputs for the documentation linter"
 
 [[public-text.allow]]
 path = "scripts/test_docs_lint.py"
-class = "instruction source"
-count = 1
-why = "test inputs for the documentation linter"
-
-[[public-text.allow]]
-path = "scripts/test_docs_lint.py"
 class = "internal note"
 count = 6
 why = "test inputs for the documentation linter"
