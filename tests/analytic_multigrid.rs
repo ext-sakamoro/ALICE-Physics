@@ -36,7 +36,7 @@
 //! Design memo for oracle 5: the function returns `()`, so there is no `Err`
 //! channel. The contract these tests pin is therefore "never panics; inputs
 //! it cannot solve (extent not a power of two, `dx == 0`, `cycles == 0`)
-//! return early leaving the grid bit-identical" (confirmed by the user). A
+//! return early leaving the grid bit-identical". A
 //! fully sealed box is the singular pure-Neumann problem; it is not
 //! special-cased (no mean-pressure pinning) so that it behaves like the
 //! existing Gauss-Seidel solver, and the test only pins "no panic, divergence

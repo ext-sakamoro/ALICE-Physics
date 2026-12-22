@@ -91,7 +91,7 @@ Iterations 1–3 progress on Item B:
 Pattern emerging: **most pub reductions come from module-internal helpers (const sentinels, private structs, helper fns) that leak into the surface only because the module itself is `pub`.** Prelude-exported types + their inherent methods are almost always intentionally public.
 
 The v1.0 Item B work is well-scoped and near-complete for the "surface leak" category. Remaining strategic decisions:
-- **`solver_tgs*`** (60+ items, Iter 2 deferred) — architectural decision A/B/C (user)
+- **`solver_tgs*`** (60+ items, Iter 2 deferred) — architectural decision A/B/C, open
 - **`CachedContactPoint` field visibility** (Iter 2/3 deferred) — v1.0-rc.1 `#[non_exhaustive]` treatment
 - **P3–P5 audit** (Iter 4–6) — CFD internals, structural internals, I/O
 

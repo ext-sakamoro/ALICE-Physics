@@ -52,7 +52,7 @@ Iteration 6 confirms that the P5 category is API-clean and needs no changes.
 
 ## Remaining deferred design decisions
 
-The mechanical audit is now essentially complete. The remaining items require user-level or v1.0-rc.1 design decisions rather than surveys:
+The mechanical audit is now essentially complete. The remaining items require v1.0-rc.1 design decisions rather than surveys:
 
 1. **`solver_tgs*` extension mechanism** (Iter 2 deferred) — 60+ items across 6 modules. Options:
    - **A**: Feature-gate under `tgs-hooks-extension` (default off) — preserves extension mechanism, opt-in users accept API instability.

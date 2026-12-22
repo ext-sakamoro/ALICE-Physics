@@ -7,7 +7,7 @@ prelude-exported field-visibility hedges.
 
 **Date**: 2026-09-13
 **Base**: alice-physics `f1bea34` (J-4 bridge restoration, v0.14.0-preview.8)
-**Method**: user-authorised recommendation execution (Options C + `#[non_exhaustive]`).
+**Method**: execution of the recommended option (Options C + `#[non_exhaustive]`).
 
 ## Executed decisions
 
@@ -77,7 +77,7 @@ The public API surface freeze has landed all mechanical audit work AND both defe
 - **Item E**: Determinism CI 6-environment matrix — estimated 2 weeks.
 - **Item H**: Ecosystem contract freeze (5-partner trait) — estimated 1 week.
 - **Item I**: Migration guide (0.x → 1.0) — estimated 3–5 days.
-- **Item J**: crates.io publish continuation (preview.9+, then v1.0-rc.1) — user-triggered.
+- **Item J**: crates.io publish continuation (preview.9+, then v1.0-rc.1) — not scheduled.
 
 Optional post-v1.0 work:
 - **Iter 4b**: CFD cross-module helpers pub(crate) (design call — should CFD numerical primitives be public composable API?).

@@ -92,7 +92,7 @@ The surface is fully documented (rustdoc extension-point language) but has **zer
 | **B. Keep `pub`, add rustdoc "unstable extension" caveat** | Zero code change, honest signalling | v1.0 stability freeze still applies unless we explicitly exempt |
 | **C. `pub(crate)` all items (remove extension mechanism)** | Cleanest v1.0 surface, easiest to re-add if demand emerges | Breaking change to any hypothetical current user (survey says 0) |
 
-**Decision deferred to user** — not a mechanical audit outcome; requires strategic call on whether ALICE-Physics commits to a generic TGS-hooks API in v1.0.
+**Decision left open** — not a mechanical audit outcome; requires strategic call on whether ALICE-Physics commits to a generic TGS-hooks API in v1.0.
 
 Applied strategy: leave all 60+ items as `pub` in this iteration; produce this findings doc so the choice is explicit at Iteration 3 planning time.
 
@@ -129,7 +129,7 @@ Result: **0 matches** for the P1 module-internal namespaces. `alice_physics::sol
 
 ## Roadmap wiring
 
-- v1.0 Item B progress: Iterations 1 + 2 complete, 5 iterations planned (Iter 3–6 + a user-decision cycle for `solver_tgs*`).
+- v1.0 Item B progress: Iterations 1 + 2 complete, 5 iterations planned (Iter 3–6 + a design-decision cycle for `solver_tgs*`).
 - Snapshot integrity: `docs/PUBLIC_API_SNAPSHOT.txt` regenerated on aarch64 (matches the CI runner platform).
 - CI enforcement: `.github/workflows/security-audit.yml` `public-api-diff` job continues to enforce diff-must-be-empty against this new baseline.
 
