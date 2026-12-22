@@ -6,6 +6,10 @@
 //! **Equations.** A grab takes the body's point nearest the touch within the hand's reach. A rigid hand
 //! ([`Hand::new`](crate::touch::Hand::new)) pins it where the hand is: it moves with the hand and nothing else moves it;
 //! a drag carries it; letting go returns it to the body as it was (its mass, or pinned if it was pinned before). A
+//! rigid hand that keeps its offset ([`Hand::keeping_offset`](crate::touch::Hand::keeping_offset)) pins the point where
+//! it was found, `x_0`, and holds it at `x = h + o` with `o = x_0 − h_0` from the grab to the release
+//! ([`Hand::apply`](crate::touch::Hand::apply)): the point goes exactly as far as the hand does, and a hand that does
+//! not move changes no position. A
 //! finite grip ([`Hand::with_grip`](crate::touch::Hand::with_grip)) leaves the point the body's and pulls it toward the
 //! hand by a spring `F = k_g (h − x)`, taken each step as the backward Euler impulse
 //! `J = k_g dt (h − x − dt v) / (1 + k_g w dt²)` (`w` the point's inverse mass) before the body's own step
@@ -20,7 +24,8 @@
 //! (Q64.64); touches travel on a grid of 2⁻¹⁶ m (15 µm), so a log is short and what is read back is what was played.
 //!
 //! **Conservation.** A hand is an external force: while it holds, the body's momentum changes by the grip's impulses
-//! (`Σ J`) and its energy by their work; a rigid hand moves a pinned point without regard to energy. Letting go adds
+//! (`Σ J`) and its energy by their work; a rigid hand, offset kept or not, moves a pinned point without regard to
+//! energy, and stops it where it takes it ([`Grabbable::drag`](crate::touch::Grabbable::drag)). Letting go adds
 //! or takes nothing. The grip has no damping of its own; the backward Euler step damps it numerically (it never adds
 //! energy), the body's own law does the rest.
 //!
@@ -33,7 +38,7 @@
 //! acts once per step before the body's step (a splitting whose rest is within O(dt²) of the continuous balance);
 //! positions are quantised to 2⁻¹⁶ m; the slip is all at once (no partial slip).
 //!
-//! **Validation.** `tests/analytic_touch.rs::a_finite_grip_holds_the_point_where_the_springs_balance::a_finite_grip_slips_where_its_pull_reaches_its_strength::the_grip_comes_to_the_continuous_balance_as_the_step_shrinks::a_light_point_under_a_stiff_grip_stays_where_the_springs_balance::a_letter_let_go_springs_back_by_its_tether::a_touch_out_of_reach_takes_nothing::letting_go_of_a_pinned_point_leaves_it_pinned::a_grip_of_no_strength_takes_nothing::touches_are_written_on_their_grid_and_read_back_exactly::the_digest_covers_what_the_hand_did`
+//! **Validation.** `tests/analytic_touch.rs::a_finite_grip_holds_the_point_where_the_springs_balance::a_finite_grip_slips_where_its_pull_reaches_its_strength::the_grip_comes_to_the_continuous_balance_as_the_step_shrinks::a_light_point_under_a_stiff_grip_stays_where_the_springs_balance::a_letter_let_go_springs_back_by_its_tether::a_touch_out_of_reach_takes_nothing::letting_go_of_a_pinned_point_leaves_it_pinned::a_grip_of_no_strength_takes_nothing::touches_are_written_on_their_grid_and_read_back_exactly::the_digest_covers_what_the_hand_did::a_still_touch_of_a_hand_that_keeps_its_offset_moves_nothing::a_hand_that_keeps_its_offset_moves_the_point_as_far_as_itself::the_offset_is_in_the_hands_state::the_hands_that_do_not_keep_an_offset_are_as_they_were`
 //!
 //! **Tiers.** L0 only.
 
@@ -295,6 +300,9 @@ pub struct Hand {
     held: Option<(u32, Grip)>,
     /// Where the hand is, while it holds with a finite grip
     at: Option<Vec3Fix>,
+    /// From the hand to the point held, for a rigid hand that keeps it (zero while it holds nothing); none for a hand
+    /// that brings the point to itself
+    offset: Option<Vec3Fix>,
 }
 
 impl Hand {
@@ -316,6 +324,18 @@ impl Hand {
             grip: None,
             held: None,
             at: None,
+            offset: None,
+        }
+    }
+
+    /// A rigid hand that takes a point at most `reach` from where it touches and leaves it where it is: while it
+    /// holds, the point stays as far from the hand, in the same direction, as when it was taken, so a drag moves it by
+    /// exactly the hand's own movement. [`Self::new`] brings the point to the hand instead
+    #[must_use]
+    pub fn keeping_offset(reach: Fix128) -> Self {
+        Self {
+            offset: Some(Vec3Fix::ZERO),
+            ..Self::new(reach)
         }
     }
 
@@ -328,6 +348,7 @@ impl Hand {
             grip: Some((stiffness, strength)),
             held: None,
             at: None,
+            offset: None,
         }
     }
 
@@ -348,6 +369,14 @@ impl Hand {
                 };
                 let taken = if self.grip.is_some() {
                     b.take(at, self.reach)
+                } else if self.offset.is_some() {
+                    // find the point, then hold it at the place it is in
+                    b.take(at, self.reach).and_then(|found| {
+                        let place = b.point_at(&found);
+                        b.release(found);
+                        self.offset = Some(place - at);
+                        b.grab(place, self.reach)
+                    })
                 } else {
                     b.grab(at, self.reach)
                 };
@@ -364,7 +393,8 @@ impl Hand {
                 Some((body, grip)) => {
                     self.at = Some(to);
                     if self.grip.is_none() {
-                        bodies[body as usize].drag(&grip, to);
+                        bodies[body as usize]
+                            .drag(&grip, to + self.offset.unwrap_or(Vec3Fix::ZERO));
                     }
                     true
                 }
@@ -401,6 +431,7 @@ impl Hand {
 
     fn let_go<B: Grabbable>(&mut self, bodies: &mut [B]) -> bool {
         self.at = None;
+        self.offset = self.offset.map(|_| Vec3Fix::ZERO);
         match self.held.take() {
             Some((body, grip)) => {
                 if let Some(b) = bodies.get_mut(body as usize) {
@@ -418,13 +449,16 @@ impl Hand {
         self.held.map(|(b, g)| (b, g.point))
     }
 
-    /// The hand's state as bytes, for a digest: what it holds and what the point was before
+    /// The hand's state as bytes, for a digest: what it holds and what the point was before, and the offset of a hand
+    /// that keeps one
     #[must_use]
     pub fn state_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&self.reach.hi.to_le_bytes());
         out.extend_from_slice(&self.reach.lo.to_le_bytes());
         match self.grip {
+            // a rigid hand that keeps its offset has a form of its own; the other two are written as they always were
+            None if self.offset.is_some() => out.push(2),
             None => out.push(0),
             Some((k, f)) => {
                 out.push(1);
@@ -434,7 +468,7 @@ impl Hand {
                 }
             }
         }
-        if let Some(h) = self.at {
+        for h in [self.at, self.offset].into_iter().flatten() {
             for x in [h.x, h.y, h.z] {
                 out.extend_from_slice(&x.hi.to_le_bytes());
                 out.extend_from_slice(&x.lo.to_le_bytes());
@@ -460,7 +494,7 @@ impl Hand {
 mod would_take_tests {
     use super::*;
 
-    /// `Hand::would_take` must answer exactly what the grab of `Hand::apply` does, for every grip: none (rigid),
+    /// `Hand::would_take` must answer exactly what the grab of `Hand::apply` does, for every grip: none (rigid, its offset kept or not),
     /// usable, and each way of being unusable (no stiffness, no strength, neither, negative), at a point within and
     /// out of reach. Oracle: the grab itself on a copy of the hand and the cloth, not a restated rule.
     #[test]
@@ -471,6 +505,7 @@ mod would_take_tests {
         let cloth = Cloth::new_grid(Vec3Fix::ZERO, one, one, 3, 3, Fix128::from_ratio(1, 100));
         let hands = [
             Hand::new(reach),
+            Hand::keeping_offset(reach),
             Hand::with_grip(reach, one, one),
             Hand::with_grip(reach, zero, one),
             Hand::with_grip(reach, one, zero),
@@ -496,7 +531,7 @@ mod would_take_tests {
                 }
             }
         }
-        // the scene must exercise both answers: 2 grips take at the near point, 12 do not
-        assert_eq!((compared, taken, refused), (14, 2, 12));
+        // the scene must exercise both answers: 3 hands take at the near point, 13 do not
+        assert_eq!((compared, taken, refused), (16, 3, 13));
     }
 }

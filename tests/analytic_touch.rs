@@ -8,6 +8,7 @@ use alice_physics_core::det_math::exp64;
 use alice_physics_core::input_log::{InputLog, LogInput};
 use alice_physics_core::touch::{Hand, Touch};
 use alice_physics_core::{Fix128, Vec3Fix};
+use sha2::{Digest, Sha256};
 
 /// Two particles 100 apart (the bond between them hardly moves when one is drawn aside), no gravity, no drag of
 /// their own, each held to its rest place by `k = m ω²`, `c = 2 ζ m ω` (ω = 2π rad/s here: period 1 s, ζ = 0.4)
@@ -469,4 +470,182 @@ fn a_light_point_under_a_stiff_grip_stays_where_the_springs_balance() {
     // never further than the hand: a stable spring does not overshoot past twice the pull
     assert!(largest <= 2.0 * d_grid, "{largest}");
     assert!((x - want).abs() < 1e-9, "{x} against {want}");
+}
+
+/// A rigid hand that takes hold of a point away from where it touches, and keeps that distance while it holds
+fn keeping() -> Hand {
+    Hand::keeping_offset(Fix128::from_ratio(1, 2))
+}
+
+// oracle: x' = x + (h' − h), the point goes as far as the hand does, so a hand that does not move moves nothing;
+// a cloth at rest and one touched off its points are the same bodies, bit for bit, at every step
+/// A touch away from every point, held still and let go, leaves the cloth as an untouched one
+#[test]
+fn a_still_touch_of_a_hand_that_keeps_its_offset_moves_nothing() {
+    let mut compared = 0;
+    for at in [v(0.25, 0.125, 0.0), v(-0.3, 0.0, 0.2), v(100.1, -0.4, 0.0)] {
+        let (mut held, mut free) = ([sheet()], [sheet()]);
+        let mut hand = keeping();
+        assert!(hand.apply(&mut held, &Touch::grab(0, at)), "in reach");
+        for step in 0..90 {
+            if step == 60 {
+                assert!(hand.apply(&mut held, &Touch::Release));
+            }
+            held[0].step(Fix128::from_f64(DT));
+            free[0].step(Fix128::from_f64(DT));
+            assert_eq!(held[0].positions, free[0].positions, "step {step}");
+            compared += 1;
+        }
+        // all that moves, and the mass and the pins given back (not the digest: it also lists every pin ever released
+        // by a touch, `Cloth::pin_released`, for this hand as for the others)
+        assert_eq!(held[0].prev_positions, free[0].prev_positions);
+        assert_eq!(held[0].velocities, free[0].velocities);
+        assert_eq!(held[0].inv_masses, free[0].inv_masses);
+        assert_eq!(held[0].pinned, free[0].pinned);
+        // the other rigid hand draws the point to the touch, so the scene does tell the two apart
+        let mut drawn = [sheet()];
+        assert!(Hand::new(Fix128::from_ratio(1, 2)).apply(&mut drawn, &Touch::grab(0, at)));
+        assert_ne!(drawn[0].positions, sheet().positions);
+    }
+    assert_eq!(compared, 270);
+}
+
+// oracle: x' = x + (h' − h), exact in fixed point
+/// A drag moves the point held by exactly the hand's own movement, from wherever the point was when it was taken
+/// (here displaced and moving), and nothing drifts over many drags
+#[test]
+fn a_hand_that_keeps_its_offset_moves_the_point_as_far_as_itself() {
+    let mut bodies = [sheet()];
+    let mut first = Hand::new(Fix128::from_ratio(1, 2));
+    first.apply(&mut bodies, &Touch::grab(0, v(0.0, 0.0, 0.0)));
+    first.apply(&mut bodies, &Touch::drag(v(0.2, 0.1, 0.0)));
+    first.apply(&mut bodies, &Touch::Release);
+    for _ in 0..7 {
+        bodies[0].step(Fix128::from_f64(DT));
+    }
+    let start = bodies[0].positions[0];
+    let Touch::Grab { at, .. } = Touch::grab(0, v(0.3, -0.1, 0.05)) else {
+        unreachable!()
+    };
+    assert_ne!(start, at);
+    let mut hand = keeping();
+    assert!(hand.apply(&mut bodies, &Touch::Grab { body: 0, at }));
+    assert_eq!(hand.held(), Some((0, 0)));
+    assert_eq!(bodies[0].positions[0], start, "taking hold moves nothing");
+    let mut moved = 0;
+    for i in 1..=100 {
+        let t = Touch::drag(v(0.3 + 0.013 * f64::from(i), -0.1, 0.007 * f64::from(i)));
+        let Touch::Drag { to } = t else {
+            unreachable!()
+        };
+        assert!(hand.apply(&mut bodies, &t));
+        assert_eq!(bodies[0].positions[0], start + (to - at));
+        bodies[0].step(Fix128::from_f64(DT));
+        assert_eq!(
+            bodies[0].positions[0],
+            start + (to - at),
+            "held through the step"
+        );
+        moved += 1;
+    }
+    assert_eq!(moved, 100);
+    // let go, the point is the body's again and springs back toward its rest place
+    let out = bodies[0].positions[0].x;
+    assert!(hand.apply(&mut bodies, &Touch::Release));
+    for _ in 0..10 {
+        bodies[0].step(Fix128::from_f64(DT));
+    }
+    assert!(bodies[0].positions[0].x < out);
+    // taken again somewhere else, the distance is the new one
+    let again = bodies[0].positions[0];
+    let Touch::Grab { at, .. } = Touch::grab(0, again + v(0.1, 0.1, 0.0)) else {
+        unreachable!()
+    };
+    assert!(hand.apply(&mut bodies, &Touch::Grab { body: 0, at }));
+    assert_eq!(bodies[0].positions[0], again);
+}
+
+/// Two hands that touch in different places but leave the bodies alike are different states: the distance is in the
+/// hand's bytes, and a hand that keeps it is not the one that does not
+#[test]
+fn the_offset_is_in_the_hands_state() {
+    let touch = |mut hand: Hand, at: Vec3Fix| {
+        let mut bodies = [sheet()];
+        assert!(hand.apply(&mut bodies, &Touch::Grab { body: 0, at }));
+        (hand, bodies[0].state_digest())
+    };
+    let (a, cloth_a) = touch(keeping(), v(0.25, 0.0, 0.0));
+    let (b, cloth_b) = touch(keeping(), v(0.0, 0.25, 0.0));
+    assert_eq!(cloth_a, cloth_b);
+    assert_ne!(a.state_bytes(), b.state_bytes());
+    // the hands brought to one place: only the distance they keep tells them apart
+    let mut bodies = [sheet()];
+    let (mut a, mut b) = (a, b);
+    a.apply(&mut bodies, &Touch::drag(v(0.5, 0.5, 0.0)));
+    b.apply(&mut bodies, &Touch::drag(v(0.5, 0.5, 0.0)));
+    assert_ne!(a.state_bytes(), b.state_bytes());
+    let (plain, _) = touch(Hand::new(Fix128::from_ratio(1, 2)), v(0.0, 0.0, 0.0));
+    let (kept, _) = touch(keeping(), v(0.0, 0.0, 0.0));
+    assert_ne!(plain.state_bytes(), kept.state_bytes());
+    // the bytes by hand: the reach, the form (0 rigid, 1 a finite grip, 2 rigid keeping its offset), the hand's place
+    // while it holds, the offset, then whether it holds (little endian, high word first)
+    let (one, zero) = ((1i64.to_le_bytes(), 0u64.to_le_bytes()), [0u8; 16]);
+    let fresh = [&one.0[..], &one.1, &[2], &zero, &zero, &zero, &[0]].concat();
+    let mut hand = Hand::keeping_offset(Fix128::ONE);
+    assert_eq!(hand.state_bytes(), fresh);
+    let mut bodies = [sheet()];
+    assert!(hand.apply(&mut bodies, &Touch::grab(0, v(0.25, 0.0, 0.0))));
+    let held = hand.state_bytes();
+    let quarter = [0i64.to_le_bytes(), (1u64 << 62).to_le_bytes()].concat();
+    let minus_quarter = [(-1i64).to_le_bytes(), (3u64 << 62).to_le_bytes()].concat();
+    assert_eq!(held[16], 2);
+    assert_eq!(held[17..33], quarter, "the hand's x");
+    assert_eq!(held[65..81], minus_quarter, "the point's x less the hand's");
+    // let go, nothing of the hold is left in the hand
+    assert!(hand.apply(&mut bodies, &Touch::Release));
+    assert_eq!(hand.state_bytes(), fresh);
+}
+
+// golden
+/// The hands that were there before one could keep its offset give the bytes and the motion they gave: a rigid hand
+/// and a finite grip, touching away from the point they take (values from the code before `Hand::keeping_offset`)
+#[test]
+fn the_hands_that_do_not_keep_an_offset_are_as_they_were() {
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let mut got = Vec::new();
+    for mut hand in [
+        Hand::new(Fix128::from_ratio(1, 2)),
+        Hand::with_grip(
+            Fix128::from_ratio(1, 2),
+            Fix128::from_int(40),
+            Fix128::from_int(100),
+        ),
+    ] {
+        let mut bodies = [sheet()];
+        let mut all = hand.state_bytes();
+        for step in 0..60 {
+            match step {
+                2 => assert!(hand.apply(&mut bodies, &Touch::grab(0, v(0.25, 0.125, 0.0)))),
+                5 => assert!(hand.apply(&mut bodies, &Touch::drag(v(0.5, 0.25, 0.125)))),
+                30 => assert!(hand.apply(&mut bodies, &Touch::Release)),
+                _ => {}
+            }
+            hand.pull(&mut bodies, Fix128::from_ratio(1, 60));
+            bodies[0].step(Fix128::from_ratio(1, 60));
+            all.extend_from_slice(&hand.state_bytes());
+            all.extend_from_slice(&bodies[0].state_digest());
+        }
+        got.push((all.len(), hex(&Sha256::digest(&all))));
+    }
+    let was = [
+        (
+            5202,
+            "4e9674ad7c7d14c97827354a0e28938e152cf6616e6471863ea24c6e47e968cd",
+        ),
+        (
+            7154,
+            "13066ede3a72030ab489c66d737ed468cd5b97ae5ec9f3e1799e177b9dc2638c",
+        ),
+    ];
+    assert_eq!(got, was.map(|(n, h)| (n, h.to_string())));
 }

@@ -119,4 +119,17 @@ fn main() {
         ),
         None => println!("the grip held the whole drag"),
     }
+    // a hand that keeps its offset: touched 0.05 beside the point, the point stays where it is, then moves as far as
+    // the hand does
+    let mut cloth = vec![sheet()];
+    let mut hand = Hand::keeping_offset(Fix128::from_ratio(1, 5));
+    let start = cloth[0].positions[2];
+    hand.apply(&mut cloth, &Touch::grab(0, p(0.55, 0.0)));
+    let touched = cloth[0].positions[2];
+    hand.apply(&mut cloth, &Touch::drag(p(0.55, 0.25)));
+    println!(
+        "a hand that keeps its offset: touched, the point moved {:.4}; the hand drawn 0.2500, the point moved {:.4}",
+        (touched - start).length().to_f64(),
+        (cloth[0].positions[2] - start).length().to_f64()
+    );
 }

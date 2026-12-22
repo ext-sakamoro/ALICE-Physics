@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6915 |
+| 🟢 Not ignored (run by CI) | 6919 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7054** |
+| **Total** | **7058** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6915)
+## 🟢 Not ignored (6919)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -360,6 +360,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_rope_participant.rs` | 16 |
 | `analytic_shape.rs` | 16 |
 | `analytic_structural_solver_wiring.rs` | 16 |
+| `analytic_touch.rs` | 16 |
 | `analytic_vehicle_wiring.rs` | 16 |
 | `analytic_world_views.rs` | 16 |
 | `armaly_backward_step.rs` | 16 |
@@ -440,7 +441,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_particle_landing.rs` | 12 |
 | `analytic_structural_fatigue_buckling_wiring.rs` | 12 |
 | `analytic_sweep_sphere_inside.rs` | 12 |
-| `analytic_touch.rs` | 12 |
 | `analytic_water_spray.rs` | 12 |
 | `audit_analytics_bridge.rs` | 12 |
 | `audit_buckling.rs` | 12 |
