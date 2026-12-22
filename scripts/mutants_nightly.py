@@ -393,7 +393,10 @@ def gaps(runs: list[dict]) -> tuple[list[dict], str]:
     """(the scheduled runs that ended without a record after the run tonight's base comes from, oldest first;
     the line of what was compared). Each is {id, created_at, conclusion, head, base}: `base` is tonight's base,
     so base..head are the lines that run was to test. With no base, every such run of the window, `base` None.
-    A run that has not ended is counted and not judged; a run read without its event is an error"""
+    A run that has not ended is counted and not judged; a run read without its event is an error. A run that
+    ended with no job (counted from the API's job list, not from the record) took nothing: it is counted and
+    is no gap, and its lines stay in the range the next night plans from the same base; a run without a
+    record read without its job list is an error"""
     sha, _, src = pick(runs)
     odd = [r.get("id") for r in runs if r.get("event") not in EVENTS]
     if odd:
@@ -403,10 +406,19 @@ def gaps(runs: list[dict]) -> tuple[list[dict], str]:
     later = sorted((r for r in runs if r["event"] == "schedule" and (since is None or r["created_at"] > since)),
                    key=lambda r: r["created_at"])
     running = [r for r in later if r.get("conclusion") is None]
+    ended = [r for r in later if r.get("conclusion") is not None and not r.get("record")]
+    # the jobs are listed from the API, apart from the record: a run that never got a runner (queued, then
+    # cancelled: run 49750008072 of 12-16, `jobs: []`) has no step that could write a record, and took nothing
+    unlisted = [r.get("id") for r in ended if not isinstance(r.get("jobs"), list)]
+    if unlisted:
+        raise RecordError(f"{len(unlisted)} run(s) without a record were read without their jobs (the first: run "
+                          f"{unlisted[0]}): whether they took anything is not known")
+    untaken = [r for r in ended if not r["jobs"]]
     found = [{"id": r["id"], "created_at": r["created_at"], "conclusion": r["conclusion"], "head": r["head_sha"], "base": sha}
-             for r in later if r.get("conclusion") is not None and not r.get("record")]
+             for r in ended if r["jobs"]]
     where = f"since run {src}" if sha else "in the window (no base)"
-    return found, f"compared: scheduled runs {where}: {len(later)}, not ended: {len(running)}, without a record: {len(found)}"
+    return found, (f"compared: scheduled runs {where}: {len(later)}, not ended: {len(running)}, "
+                   f"without a job: {len(untaken)}, without a record: {len(found)}")
 
 
 def gap_line(g: dict) -> str:

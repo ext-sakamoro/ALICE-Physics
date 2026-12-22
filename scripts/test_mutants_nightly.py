@@ -85,10 +85,16 @@ def aside(run_id: int, day: int, base: str, head: str, counts=None, carried=None
             "jobs": [], "record": rec, "record_error": None}
 
 
-def cancelled(run_id: int, day: int, head: str, conclusion: str | None = "cancelled", event: str = "schedule") -> dict:
-    """a run that left no record (`conclusion` None: it has not ended)"""
+# the job a run has once a runner took it: its plan, ended without writing a record
+PLAN_JOB = [{"name": "plan", "conclusion": "failure", "steps": [{"name": "plan", "conclusion": "failure"}]}]
+
+
+def cancelled(run_id: int, day: int, head: str, conclusion: str | None = "cancelled", event: str = "schedule",
+              jobs=None) -> dict:
+    """a run that left no record (`conclusion` None: it has not ended): a runner took its plan job (`jobs` [] for
+    a run that never got one: queued, then cancelled)"""
     return {"id": run_id, "event": event, "head_sha": head, "created_at": f"2026-11-{day:02d}T22:00:00Z", "conclusion": conclusion,
-            "jobs": [], "record": None, "record_error": None}
+            "jobs": PLAN_JOB if jobs is None else jobs, "record": None, "record_error": None}
 
 
 # the core of 11-15 and 11-22: 16 shards of 304 an axis, a baseline of 85 s build + 13 s test
@@ -493,13 +499,13 @@ class Gap(unittest.TestCase):
     def test_no_scheduled_run_after_the_base_is_no_gap_and_the_line_says_what_was_read(self):
         found, line = mn.gaps([night(1, 18, A, B), night(2, 19, B, C)])
         self.assertEqual(found, [])
-        self.assertEqual(line, "compared: scheduled runs since run 2: 0, not ended: 0, without a record: 0")
+        self.assertEqual(line, "compared: scheduled runs since run 2: 0, not ended: 0, without a job: 0, without a record: 0")
 
     def test_a_scheduled_run_without_a_record_after_the_base_is_named_with_its_range(self):
         found, line = mn.gaps([night(1, 18, A, B), cancelled(2, 19, C)])
         self.assertEqual([(g["id"], g["base"], g["head"], g["conclusion"], g["created_at"]) for g in found],
                          [(2, B, C, "cancelled", "2026-11-19T22:00:00Z")])
-        self.assertEqual(line, "compared: scheduled runs since run 1: 1, not ended: 0, without a record: 1")
+        self.assertEqual(line, "compared: scheduled runs since run 1: 1, not ended: 0, without a job: 0, without a record: 1")
         said = mn.gap_line(found[0])
         for part in ("run 2 ", "2026-11-19T22:00:00Z", "cancelled", f"{'b' * 12}..{'c' * 12}", "left no record"):
             self.assertIn(part, said)
@@ -512,7 +518,7 @@ class Gap(unittest.TestCase):
         killed = night(3, 20, C, D, steps=KILLED)   # (unmeasured: it does not move the base, but it left a record)
         found, line = mn.gaps([cancelled(1, 17, A), night(2, 18, A, B), killed])
         self.assertEqual(found, [])
-        self.assertEqual(line, "compared: scheduled runs since run 2: 1, not ended: 0, without a record: 0")
+        self.assertEqual(line, "compared: scheduled runs since run 2: 1, not ended: 0, without a job: 0, without a record: 0")
 
     def test_a_dispatch_without_a_record_is_not_a_night(self):
         # (a scoped dispatch plans nothing and writes no record)
@@ -521,7 +527,7 @@ class Gap(unittest.TestCase):
     def test_a_scheduled_run_that_has_not_ended_is_counted_and_not_judged(self):
         found, line = mn.gaps([night(1, 18, A, B), cancelled(2, 19, C, None)])
         self.assertEqual(found, [])
-        self.assertEqual(line, "compared: scheduled runs since run 1: 1, not ended: 1, without a record: 0")
+        self.assertEqual(line, "compared: scheduled runs since run 1: 1, not ended: 1, without a job: 0, without a record: 0")
 
     def test_the_base_may_be_a_range_set_aside_and_runs_after_it_are_judged(self):
         runs = [cancelled(1, 18, B), aside(2, 19, A, C), cancelled(3, 19, D)]
@@ -530,7 +536,7 @@ class Gap(unittest.TestCase):
     def test_without_a_base_every_scheduled_run_of_the_window_without_a_record_is_a_gap_with_no_range(self):
         found, line = mn.gaps([cancelled(1, 18, B), cancelled(2, 19, C, "failure")])
         self.assertEqual([(g["id"], g["base"]) for g in found], [(1, None), (2, None)])
-        self.assertEqual(line, "compared: scheduled runs in the window (no base): 2, not ended: 0, without a record: 2")
+        self.assertEqual(line, "compared: scheduled runs in the window (no base): 2, not ended: 0, without a job: 0, without a record: 2")
         self.assertIn("no record gives a base", mn.gap_line(found[0]))
         self.assertIn("b" * 12, mn.gap_line(found[0]))
 
@@ -543,6 +549,35 @@ class Gap(unittest.TestCase):
         other = cancelled(2, 19, C, event="pull_request")
         with self.assertRaises(mn.RecordError):
             mn.gaps([night(1, 18, A, B), other])
+
+    def test_a_run_with_no_job_took_nothing_is_no_gap_and_its_lines_stay_for_the_next_night(self):
+        # run 49750008072 (12-16): queued at 08:06Z, cancelled at 23:28Z, `jobs: []`; the four nights after it
+        # stopped on it as a run that left no record
+        never = cancelled(2, 19, C, jobs=[])
+        runs = [night(1, 18, A, B), never]
+        found, line = mn.gaps(runs)
+        self.assertEqual(found, [])
+        self.assertEqual(line, "compared: scheduled runs since run 1: 1, not ended: 0, without a job: 1, without a record: 0")
+        self.assertEqual(mn.pick_base(runs)[0], B, "the base stays, so tonight's range holds the lines run 2 was to test")
+        for conclusion in ("failure", "success", "skipped"):
+            self.assertEqual(mn.gaps([night(1, 18, A, B), cancelled(2, 19, C, conclusion, jobs=[])])[0], [])
+
+    def test_a_run_that_had_a_job_and_left_no_record_is_still_a_gap_beside_one_that_had_none(self):
+        runs = [night(1, 17, A, B), cancelled(2, 18, C, jobs=[]), cancelled(3, 19, D)]
+        found, line = mn.gaps(runs)
+        self.assertEqual([(g["id"], g["base"]) for g in found], [(3, B)])
+        self.assertEqual(line, "compared: scheduled runs since run 1: 2, not ended: 0, without a job: 1, without a record: 1")
+
+    def test_a_run_without_a_record_read_without_its_jobs_is_an_error_not_no_gap(self):
+        for jobs in ("missing", None):
+            run = cancelled(2, 19, C)
+            if jobs == "missing":
+                del run["jobs"]
+            else:
+                run["jobs"] = None
+            with self.assertRaises(mn.RecordError) as e:
+                mn.gaps([night(1, 18, A, B), run])
+            self.assertIn("run 2", str(e.exception))
 
     def test_an_unreadable_record_is_an_error_not_a_gap(self):
         bad = cancelled(2, 19, C)
@@ -1087,11 +1122,11 @@ class Cli(unittest.TestCase):
 
     def test_gaps_names_each_run_and_ends_with_its_own_exit_code(self):
         code, out, err = self.run_cli("gaps", "--runs", self.runs([night(1, 18, A, B), night(2, 19, B, C)]))
-        self.assertEqual((code, out, err), (0, "compared: scheduled runs since run 2: 0, not ended: 0, without a record: 0\n", ""))
+        self.assertEqual((code, out, err), (0, "compared: scheduled runs since run 2: 0, not ended: 0, without a job: 0, without a record: 0\n", ""))
         code, out, err = self.run_cli("gaps", "--runs", self.runs([night(1, 17, A, B), cancelled(2, 18, C), cancelled(3, 19, D, "failure")]))
         self.assertEqual(code, mn.GAP)
         self.assertNotIn(mn.GAP, (0, mn.OVER_CAP, mn.NO_BASE, mn.ERROR))
-        self.assertEqual(out, "compared: scheduled runs since run 1: 2, not ended: 0, without a record: 2\n")
+        self.assertEqual(out, "compared: scheduled runs since run 1: 2, not ended: 0, without a job: 0, without a record: 2\n")
         lines = err.splitlines()
         self.assertEqual(len(lines), 2, err)
         self.assertTrue(lines[0].startswith("error: run 2 ") and lines[1].startswith("error: run 3 "), err)
@@ -1106,7 +1141,7 @@ class Cli(unittest.TestCase):
                   {"id": 7, "event": "schedule", "head_sha": C, "created_at": "2026-11-20T22:00:00Z", "conclusion": None}]
         old = mn.list_runs, mn.gh_json, mn.read_record
         mn.list_runs = lambda repo, since, workflow: listed
-        mn.gh_json = lambda args: {"jobs": []}
+        mn.gh_json = lambda args: {"jobs": PLAN_JOB}
         mn.read_record = lambda repo, run_id: (None, None)
         try:
             from datetime import datetime, timezone
@@ -1115,6 +1150,26 @@ class Cli(unittest.TestCase):
             mn.list_runs, mn.gh_json, mn.read_record = old
         self.assertEqual([(r["id"], r["event"]) for r in runs], [(5, "schedule"), (6, "workflow_dispatch")])
         self.assertEqual([g["id"] for g in mn.gaps(runs)[0]], [5])
+
+    def test_fetch_counts_the_jobs_from_the_api_apart_from_the_record(self):
+        listed = [{"id": 5, "event": "schedule", "head_sha": A, "created_at": "2026-11-19T22:00:00Z", "conclusion": "cancelled"},
+                  {"id": 6, "event": "schedule", "head_sha": B, "created_at": "2026-11-20T22:00:00Z", "conclusion": "cancelled"}]
+        old = mn.list_runs, mn.gh_json, mn.read_record
+        mn.list_runs = lambda repo, since, workflow: listed
+        mn.gh_json = lambda args: {"jobs": PLAN_JOB if "/runs/6/" in args[0] else []}
+        mn.read_record = lambda repo, run_id: (None, None)
+        try:
+            from datetime import datetime, timezone
+            runs = mn.fetch("o/r", 7, datetime(2026, 11, 21, tzinfo=timezone.utc))
+        finally:
+            mn.list_runs, mn.gh_json, mn.read_record = old
+        self.assertEqual([(r["id"], len(r["jobs"])) for r in runs], [(5, 0), (6, 1)])
+        found, line = mn.gaps(runs)
+        self.assertEqual([g["id"] for g in found], [6])
+        self.assertIn("without a job: 1, without a record: 1", line)
+        code, out, err = self.run_cli("gaps", "--runs", self.runs([night(1, 18, A, B), cancelled(2, 19, C, jobs=[])]))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, "compared: scheduled runs since run 1: 1, not ended: 0, without a job: 1, without a record: 0\n")
 
     def test_an_oversize_night_writes_its_record_keeps_the_base_and_the_carried_ranges(self):
         # runs 46088855323 (11-28) and 46601716170 (12-01): 2080 and 1608 jobs, raised before the record was
