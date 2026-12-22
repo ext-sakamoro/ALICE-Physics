@@ -2171,7 +2171,9 @@ impl core::fmt::Display for FluidBodyRefusal {
     }
 }
 
-/// An open-top box tank, `[min, max]` with no face at `max.y`.
+/// An open-top box tank, `[min, max]` with no face at `max.y`: [`Tank::push_back`] and
+/// [`Tank::outside`] never read `max.y`, so the side walls have no upper end (a centre above
+/// `max.y` is still held by the `x` and `z` faces), and `max.y` is not a rim that stops anything.
 ///
 /// MODEL. The interior's signed distance is `d(p) = |max(q, 0)| + min(max_a q_a, 0)` with
 /// the face excesses `q = (min.x - x, x - max.x, min.y - y, min.z - z, z - max.z)` paired
@@ -2207,7 +2209,8 @@ impl Tank {
         self.min
     }
 
-    /// The upper corner (its `y` is the rim of the open top)
+    /// The upper corner (its `y` is never read by the wall: the top is open and the side
+    /// walls have no upper end)
     #[must_use]
     pub fn upper(&self) -> Vec3Fix {
         self.max
@@ -2302,9 +2305,10 @@ pub enum MovingBodyRefusal {
 pub struct StepMomentum {
     /// Gravity
     pub gravity: Vec3Fix,
-    /// Density constraints: fluid pairs, fixed boundary particles and density-map solids
+    /// Density constraints: fluid pairs, fixed boundary particles, density-map solids and
+    /// the tank wall's moves inside the solver loop
     pub constraints: Vec3Fix,
-    /// Contact with the density-map solids
+    /// Contact with the density-map solids, and the tank holding a centre after them
     pub contacts: Vec3Fix,
     /// XSPH viscosity
     pub viscosity: Vec3Fix,
@@ -3657,6 +3661,36 @@ mod tank_tests {
             "{:?}",
             free.positions[0]
         );
+    }
+
+    #[test]
+    fn the_wall_inside_the_solver_loop_sets_the_step_velocity_from_the_floor() {
+        // one centre has no neighbour, so the density correction is zero (the pair sum is
+        // empty and a centre's own kernel gradient is zero): the only move of `predicted`
+        // inside the loop is the tank wall's
+        let cfg = FluidConfig {
+            substeps: 1,
+            gravity: Vec3Fix::ZERO,
+            viscosity: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            surface_tension: Fix128::ZERO,
+            particle_mass: Fix128::from_int(2),
+            ..FluidConfig::default()
+        };
+        let q = r(1, 4);
+        let h = r(1, 2);
+        let mut fluid = Fluid::new(vec![Vec3Fix::new(q, q, h)], cfg)
+            .with_tank(Vec3Fix::ZERO, Vec3Fix::from_int(1, 1, 1))
+            .expect("a unit box");
+        fluid.velocities = vec![Vec3Fix::from_int(0, -64, 0)];
+        // dt = 1/64: the prediction is y = 1/4 - 1 = -3/4, put back on the floor (3/4 up)
+        // inside the loop, so v = (0 - 1/4) / dt = -16 = -p0.y / dt, and the wall's impulse
+        // is back * m / dt^2 * dt = 3/4 * 2 * 64 = 96 = m * (v_y - v0_y) = 2 * (-16 + 64)
+        assert_eq!(fluid.step(r(1, 64)), Ok(()));
+        assert_eq!(fluid.positions[0], Vec3Fix::new(q, Fix128::ZERO, h));
+        assert_eq!(fluid.velocities[0], Vec3Fix::from_int(0, -16, 0));
+        assert_eq!(fluid.wall_impulse(), Vec3Fix::from_int(0, 96, 0));
+        assert_eq!(fluid.escaped(), 0);
     }
 }
 

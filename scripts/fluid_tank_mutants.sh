@@ -10,7 +10,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$WORK/target}"
 
 # id | file | old | new | test that must fail
 MUTANTS=$(cat <<'M'
-T1|src/fluid.rs|            if let Some(tank) = self.tank {|            if let Some(tank) = self.tank.and(None) {|water_stays_in_the_tank_at_one_iteration
+T1|src/fluid.rs|            if let Some(tank) = self.tank {|            if let Some(tank) = self.tank.and(None) {|the_tank_wall_inside_the_solver_loop_is_the_residents_wall_impulse
 T2|src/fluid.rs|        self.hold_in_tank();\n        mark|        mark|a_solid_that_pushes_centres_through_the_wall_does_not_take_them_out
 T3|src/fluid.rs|            self.hold_in_tank();|            let _ = 0;|a_collider_that_pushes_centres_through_the_wall_does_not_take_them_out
 T4|src/fluid.rs|    pub fn escaped(&self) -> usize {|    pub fn escaped(&self) -> usize {\n        if self.tank.is_some() { return 0; }|escaped_counts_a_centre_written_outside_the_tank
