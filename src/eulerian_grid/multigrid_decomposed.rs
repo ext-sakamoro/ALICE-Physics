@@ -2167,10 +2167,46 @@ mod tests {
             why.contains("0 of 1 ranks reached the broker"),
             "the error says how many arrived: {why}"
         );
-        assert!(
-            kids[0].try_wait().expect("reap").is_some(),
-            "the broker kills the children it gives up on"
+        let status = kids[0]
+            .try_wait()
+            .expect("reap")
+            .expect("the broker reaps the children it gives up on");
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(9),
+            "the child was killed, not waited for until its own exit: {status}"
         );
+    }
+
+    /// A child already on its way out when another one's exit fails the broker
+    /// keeps its own exit status: it is waited for, not killed. Under
+    /// `-C instrument-coverage` the exit path is where a process writes its
+    /// profile, and one cut profile makes the whole coverage merge fail.
+    #[cfg(all(feature = "std", unix))]
+    #[test]
+    fn a_rank_that_is_leaving_when_the_broker_fails_is_not_cut_short() {
+        use std::process::{Command, Stdio};
+        let broker = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind the broker");
+        let mut kids: Vec<_> = ["exit 3", "sleep 0.3; exit 7"]
+            .iter()
+            .map(|script| {
+                Command::new("/bin/sh")
+                    .args(["-c", script])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("spawn a child that leaves on its own")
+            })
+            .collect();
+        let why = broker_announcements(&broker, &mut kids, std::time::Duration::from_secs(10))
+            .expect_err("no child dials");
+        assert!(why.contains("before it reached the broker"), "{why}");
+        let codes: Vec<_> = kids
+            .iter_mut()
+            .map(|kid| kid.try_wait().expect("reap").expect("reaped").code())
+            .collect();
+        assert_eq!(codes, [Some(3), Some(7)], "each child's own exit code");
     }
 
     /// The resident set is read from each OS's own `time` report, in bytes.
