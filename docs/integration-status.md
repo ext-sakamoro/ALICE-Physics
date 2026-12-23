@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3013 |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3014 |
 | live | reached without examples (crate-internal roots or a binding) | 1061 |
-| | **total** | **4105** |
+| | **total** | **4106** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -108,7 +108,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (3013)
+## L1 — example-only (3014)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -283,7 +283,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/thin_wall.rs`: `ThinRegion`, `ThinWallConfig`, `ThinWallConfig::for_nozzle`, `ThinWallReport`, `ThinWallReport::has_thin_walls`, `ThinWallReport::thin_fraction`, `analyze_thickness`, `analyze_thickness_grid`, `measure_thickness_at`, `sample_surface_points`
 - `src/torus.rs`: `Torus::surface_area`
 - `src/touch.rs`: `Grabbable`, `Grip`, `Hand`, `Hand::apply`, `Hand::held`, `Hand::new`, `Hand::pull`, `Hand::state_bytes`, `Hand::with_grip`, `Hand::would_take`, `Touch`, `Touch::drag`, `Touch::grab`
-- `src/touch_layers.rs`: `LayerError`, `LayeredPlayback`, `LayeredPlayback::advance`, `LayeredPlayback::bodies`, `LayeredPlayback::finish`, `LayeredPlayback::new`, `LayeredPlayback::step_now`, `LayeredPlayback::touch`, `PlaybackConfig`, `PlaybackConfig::new`, `Recording`, `TouchBodies`, `TouchBodies::active`, `TouchBodies::centre`, `TouchBodies::cloth`, `TouchBodies::digest`, `TouchBodies::input`, `TouchBodies::is_empty`, `TouchBodies::len`, `TouchBodies::new`, `TouchBodies::step`, `history_digest`, `mean`, `replay`, `replay_with`
+- `src/touch_layers.rs`: `LayerError`, `LayeredPlayback`, `LayeredPlayback::advance`, `LayeredPlayback::bodies`, `LayeredPlayback::finish`, `LayeredPlayback::new`, `LayeredPlayback::step_now`, `LayeredPlayback::touch`, `PlaybackConfig`, `PlaybackConfig::new`, `Recording`, `TouchBodies`, `TouchBodies::active`, `TouchBodies::centre`, `TouchBodies::cloth`, `TouchBodies::digest`, `TouchBodies::input`, `TouchBodies::is_empty`, `TouchBodies::len`, `TouchBodies::new`, `TouchBodies::step`, `history_digest`, `mean`, `observe_with`, `replay`, `replay_with`
 - `src/touch_limits.rs`: `TouchLimits`, `TouchLimits::new`, `Violation`, `check`, `within_limits`
 - `src/transient_thermal.rs`: `TemperatureDependence`, `TemperatureDependence::evaluate`, `ThermalMaterial`, `ThermalMaterial::aluminum_6061`, `ThermalMaterial::conductivity_at`, `ThermalMaterial::density_at`, `ThermalMaterial::diffusivity_at`, `ThermalMaterial::heat_capacity_at`, `ThermalMaterial::pla_polymer`, `ThermalMaterial::specific_heat_at`, `ThermalMaterial::steel_1018`, `ThermalMaterial::titanium_ti6al4v`, `crank_nicolson_step_1d`, `crank_nicolson_step_1d_nonlinear`, `stable_dt_1d`, `stable_dt_3d`, `transient_step_1d`, `transient_step_3d`
 - `src/trimesh.rs`: `TriMesh::closest_point`, `TriMesh::collide_aabb`, `TriMesh::collide_capsule`, `TriMesh::occluded`, `TriMesh::triangle_count`

@@ -345,6 +345,55 @@ fn a_higher_layer_takes_a_body_over_and_leaves_the_others_bit_equal() {
     }
 }
 
+/// Two layers under the top one act on one body at one step: the lowest drags it far at the step the one above grabs
+/// it. The higher layer's touch is given first, so the drag of that step is already dropped. Reference: the same
+/// touches given by hand, the lowest layer letting go at that step. Given in the other order, the drag moves the
+/// body first; the test shows that this playback is a different one.
+#[test]
+fn of_two_lower_layers_at_one_step_the_higher_is_given_first() {
+    const TAKEN: u64 = 30;
+    let lowest_until = |last: &[(u64, Touch)]| {
+        let mut entries = vec![(10, grab_at(0, -40, -40))];
+        for s in 11..TAKEN {
+            entries.push((s, Touch::drag(at(0, -40 - (s as i64 - 10), -40))));
+        }
+        entries.extend_from_slice(last);
+        log(&entries)
+    };
+    let jump = Touch::drag(at(0, -90, -40));
+    let lowest = lowest_until(&[(TAKEN, jump), (TAKEN + 20, Touch::Release)]);
+    let middle = log(&[
+        (TAKEN, grab_at(0, 0, 0)),
+        (TAKEN + 5, Touch::drag(at(0, 10, 0))),
+        (TAKEN + 30, Touch::Release),
+    ]);
+    let (_, real, _) = record(
+        1,
+        vec![lowest, middle.clone()],
+        config(STEPS, BUDGET),
+        |_| Vec::new(),
+    );
+    let higher_first = by_hand(
+        1,
+        &[lowest_until(&[(TAKEN, Touch::Release)]), middle.clone()],
+    );
+    let lower_first = by_hand(
+        1,
+        &[
+            lowest_until(&[(TAKEN, jump), (TAKEN, Touch::Release)]),
+            middle,
+        ],
+    );
+    assert_eq!(real.len() as u64, STEPS);
+    for (f, (a, b)) in real.iter().zip(&higher_first).enumerate() {
+        assert_eq!(a, b, "frame {f}");
+    }
+    assert_ne!(
+        higher_first[TAKEN as usize], lower_first[TAKEN as usize],
+        "the order of the two layers does not show in this scene"
+    );
+}
+
 /// A lower layer whose next grab falls on a body a higher layer has taken: the grab and its span are skipped, but
 /// the grab still lets go of the body the lower hand held (a grab always does), so that body springs back from that
 /// step. The reference is the lower layer edited by hand (a release in place of the skipped grab, the span dropped)
