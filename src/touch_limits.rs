@@ -11,7 +11,8 @@
 //! when the centre first moves `min_swing` from rest. The count in a window is the most reversals whose steps lie
 //! within `steps_per_second` of each other (`Swing::worst_window`); a body violates the rate when that count on any
 //! axis exceeds `max_reversals_per_second`, and the distance when `|c − c_rest|² > d_max²` at any step while it is
-//! active ([`check`](crate::touch_limits::check)). Weakening ([`within_limits`](crate::touch_limits::within_limits)): every drag `to` of the top layer becomes `a + s (to − a)`, `a`
+//! active ([`check`](crate::touch_limits::check), over the steps of [`crate::touch_layers::replay_with`] without
+//! their state digests: a check returns no recording). Weakening ([`within_limits`](crate::touch_limits::within_limits)): every drag `to` of the top layer becomes `a + s (to − a)`, `a`
 //! the grab point of its span (`scaled`), for `s` in 3/4, 1/2, 3/8, 1/4, 1/8, 1/16, 1/32, the first `s` at which the
 //! whole layered playback passes; the lower layers are never changed.
 //!
@@ -51,7 +52,7 @@ use crate::cloth::Cloth;
 use crate::input_log::InputLog;
 use crate::math::Fix128;
 use crate::touch::{Hand, Touch};
-use crate::touch_layers::{mean, replay_with, LayerError, PlaybackConfig};
+use crate::touch_layers::{mean, observe_with, LayerError, PlaybackConfig, TouchBodies};
 
 /// How a playback may move its bodies
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -172,42 +173,71 @@ pub fn check(
     config: PlaybackConfig,
     limits: &TouchLimits,
 ) -> Result<Vec<Violation>, LayerError> {
-    let rest: Vec<_> = cloths
-        .iter()
-        .map(|c| mean(c.rest_positions()).unwrap_or(crate::math::Vec3Fix::ZERO))
-        .collect();
-    let mut swings: Vec<[Swing; 3]> = rest
-        .iter()
-        .map(|r| [Swing::new(r.x), Swing::new(r.y), Swing::new(r.z)])
-        .collect();
-    let mut far = vec![false; cloths.len()];
-    let reach_squared = limits.max_displacement * limits.max_displacement;
-    replay_with(cloths, hand, layers, config, |step, bodies| {
-        for &b in bodies.active() {
-            let Some(c) = bodies.centre(b) else { continue };
-            swings[b][0].feed(step, c.x, limits.min_swing);
-            swings[b][1].feed(step, c.y, limits.min_swing);
-            swings[b][2].feed(step, c.z, limits.min_swing);
-            if beyond_reach(c - rest[b], reach_squared) {
-                far[b] = true;
-            }
-        }
+    let mut watch = Watch::new(cloths, limits);
+    observe_with(cloths, hand, layers, config, |step, bodies| {
+        watch.see(step, bodies);
     })?;
-    let mut out = Vec::new();
-    for (b, axes) in swings.iter().enumerate() {
-        let reversals = axes
+    Ok(watch.violations())
+}
+
+/// The centres of a playback's bodies against the limits, step by step
+struct Watch<'a> {
+    limits: &'a TouchLimits,
+    rest: Vec<crate::math::Vec3Fix>,
+    swings: Vec<[Swing; 3]>,
+    far: Vec<bool>,
+}
+
+impl<'a> Watch<'a> {
+    fn new(cloths: &[Cloth], limits: &'a TouchLimits) -> Self {
+        let rest: Vec<_> = cloths
             .iter()
-            .map(|s| s.worst_window(limits.steps_per_second))
-            .max()
-            .unwrap_or(0);
-        if reversals > limits.max_reversals_per_second {
-            out.push(Violation::TooFast { body: b, reversals });
-        }
-        if far[b] {
-            out.push(Violation::TooFar { body: b });
+            .map(|c| mean(c.rest_positions()).unwrap_or(crate::math::Vec3Fix::ZERO))
+            .collect();
+        Self {
+            limits,
+            swings: rest
+                .iter()
+                .map(|r| [Swing::new(r.x), Swing::new(r.y), Swing::new(r.z)])
+                .collect(),
+            far: vec![false; rest.len()],
+            rest,
         }
     }
-    Ok(out)
+
+    /// The bodies after `step`
+    fn see(&mut self, step: u64, bodies: &TouchBodies) {
+        let min_swing = self.limits.min_swing;
+        let reach_squared = self.limits.max_displacement * self.limits.max_displacement;
+        for &b in bodies.active() {
+            let Some(c) = bodies.centre(b) else { continue };
+            self.swings[b][0].feed(step, c.x, min_swing);
+            self.swings[b][1].feed(step, c.y, min_swing);
+            self.swings[b][2].feed(step, c.z, min_swing);
+            if beyond_reach(c - self.rest[b], reach_squared) {
+                self.far[b] = true;
+            }
+        }
+    }
+
+    /// What went beyond the limits, body by body
+    fn violations(&self) -> Vec<Violation> {
+        let mut out = Vec::new();
+        for (b, axes) in self.swings.iter().enumerate() {
+            let reversals = axes
+                .iter()
+                .map(|s| s.worst_window(self.limits.steps_per_second))
+                .max()
+                .unwrap_or(0);
+            if reversals > self.limits.max_reversals_per_second {
+                out.push(Violation::TooFast { body: b, reversals });
+            }
+            if self.far[b] {
+                out.push(Violation::TooFar { body: b });
+            }
+        }
+        out
+    }
 }
 
 /// `log` with every drag brought toward the point its span was grabbed at by `scale`
@@ -285,8 +315,11 @@ mod tests {
     //! is beyond. Oracle: the MODEL section's `≥ min_swing` and `|c − c_rest|² > d_max²`, with values chosen so
     //! every product is exact in `Fix128`.
 
-    use super::{beyond_reach, Swing};
+    use super::{beyond_reach, check, Swing, TouchLimits, Violation, Watch};
+    use crate::input_log::InputLog;
     use crate::math::{Fix128, Vec3Fix};
+    use crate::touch_layers::digest_free_tests::{config, hand, layers, sheets, BODIES};
+    use crate::touch_layers::replay_with;
 
     const ULP: Fix128 = Fix128::from_raw(0, 1);
 
@@ -325,5 +358,51 @@ mod tests {
         assert!(!beyond_reach(Vec3Fix::ZERO, Fix128::ZERO));
         // 2⁻³² squared is one ulp (2⁻⁶⁴), the least distance the square can tell from zero
         assert!(beyond_reach(at(Fix128::from_raw(0, 1 << 32)), Fix128::ZERO));
+    }
+
+    /// [`check`] steps the playback without its digests; the same watch over the playback with them finds the same
+    /// violations, over limits from none allowed to none reached, and on a log that touches nothing
+    #[test]
+    fn the_violations_are_those_of_the_playback_with_digests() {
+        let cloths = sheets();
+        let still = vec![InputLog::new(); 3];
+        let (mut with_violations, mut without_violations) = (0, 0);
+        let mut kinds = (0, 0);
+        for logs in [&layers(), &still] {
+            for turns in [0, 2, 4, 100] {
+                for reach in [0, 10, 20, 500] {
+                    let limits = TouchLimits::new(
+                        turns,
+                        Fix128::from_ratio(reach, 100),
+                        Fix128::from_ratio(1, 32),
+                        60,
+                    )
+                    .expect("limits");
+                    let mut watch = Watch::new(&cloths, &limits);
+                    replay_with(&cloths, &hand(), logs, config(), |s, b| watch.see(s, b))
+                        .expect("with digests");
+                    let expected = watch.violations();
+                    let found = check(&cloths, &hand(), logs, config(), &limits).expect("check");
+                    assert_eq!(found, expected, "turns {turns}, reach {reach} cm");
+                    for v in &found {
+                        match v {
+                            Violation::TooFast { .. } => kinds.0 += 1,
+                            Violation::TooFar { .. } => kinds.1 += 1,
+                        }
+                    }
+                    if found.is_empty() {
+                        without_violations += 1;
+                    } else {
+                        with_violations += 1;
+                    }
+                }
+            }
+        }
+        println!("scenes with / without a violation: {with_violations} / {without_violations}, too fast / too far: {kinds:?}");
+        // 16 limits on each log: the still log never violates; the moving one does unless both limits are out of reach
+        assert_eq!(with_violations + without_violations, 32);
+        assert!(without_violations > 16, "no moving scene passed");
+        assert!(with_violations > 0);
+        assert!(kinds.0 > 0 && kinds.1 >= BODIES, "{kinds:?}");
     }
 }
