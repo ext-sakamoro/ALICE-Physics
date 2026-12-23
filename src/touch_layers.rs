@@ -47,6 +47,7 @@
 //!
 //! **Validation.** `tests/analytic_touch_layers.rs::a_live_recording_and_its_replay_from_the_encoded_logs_agree_frame_for_frame`
 //! `::a_higher_layer_takes_a_body_over_and_leaves_the_others_bit_equal`
+//! `::of_two_lower_layers_at_one_step_the_higher_is_given_first`
 //! `::a_skipped_grab_still_lets_go_of_what_the_lower_hand_held`
 //! `::a_grab_past_the_budget_settles_the_earliest_free_body_exactly_to_rest`
 //! `::no_more_than_the_budget_ever_move`
@@ -491,6 +492,19 @@ impl LayeredPlayback {
     ///
     /// [`LayerError::TooLong`] at or after the last step.
     pub fn advance(&mut self) -> Result<[u8; 32], LayerError> {
+        self.step_layers()?;
+        let d = self.bodies.digest();
+        self.frames.push(d);
+        Ok(d)
+    }
+
+    /// The step [`Self::advance`] takes, without the state digest: no frame is recorded, so a playback stepped by
+    /// this has no history to [`Self::finish`] with.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::advance`].
+    fn step_layers(&mut self) -> Result<(), LayerError> {
         if self.step >= self.bodies.config.steps {
             return Err(LayerError::TooLong);
         }
@@ -505,9 +519,7 @@ impl LayeredPlayback {
         }
         self.bodies.step();
         self.step += 1;
-        let d = self.bodies.digest();
-        self.frames.push(d);
-        Ok(d)
+        Ok(())
     }
 
     /// Run on to the last step; what the playback went through and the bodies at the end
@@ -550,8 +562,48 @@ pub fn replay_with(
     hand: &Hand,
     layers: &[InputLog<Touch>],
     config: PlaybackConfig,
-    mut observe: impl FnMut(u64, &TouchBodies),
+    observe: impl FnMut(u64, &TouchBodies),
 ) -> Result<Recording, LayerError> {
+    let recorded = |p: &mut LayeredPlayback| p.advance().map(|_| ());
+    Ok(play(cloths, hand, layers, config, recorded, observe)?
+        .finish()
+        .0)
+}
+
+/// The bodies of [`replay_with`] at every step, without its digests: for an observer that reads the bodies and needs
+/// no recording.
+///
+/// # Errors
+///
+/// As [`replay`].
+pub(crate) fn observe_with(
+    cloths: &[Cloth],
+    hand: &Hand,
+    layers: &[InputLog<Touch>],
+    config: PlaybackConfig,
+    observe: impl FnMut(u64, &TouchBodies),
+) -> Result<(), LayerError> {
+    play(
+        cloths,
+        hand,
+        layers,
+        config,
+        LayeredPlayback::step_layers,
+        observe,
+    )
+    .map(|_| ())
+}
+
+/// `layers` played on `cloths` from the start to the last step: the top layer's touches of a step, one `advance`
+/// (which takes the step), then `observe(step, bodies)`.
+fn play(
+    cloths: &[Cloth],
+    hand: &Hand,
+    layers: &[InputLog<Touch>],
+    config: PlaybackConfig,
+    advance: impl Fn(&mut LayeredPlayback) -> Result<(), LayerError>,
+    mut observe: impl FnMut(u64, &TouchBodies),
+) -> Result<LayeredPlayback, LayerError> {
     let (top, lower) = match layers.split_last() {
         Some((top, lower)) => (top.entries(), lower.to_vec()),
         None => (&[][..], Vec::new()),
@@ -567,10 +619,10 @@ pub fn replay_with(
             p.touch(&top[next].1)?;
             next += 1;
         }
-        p.advance()?;
+        advance(&mut p)?;
         observe(step, p.bodies());
     }
-    Ok(p.finish().0)
+    Ok(p)
 }
 
 #[cfg(test)]
@@ -598,5 +650,231 @@ mod size_tests {
         let one = TouchBodies::new(vec![c], &hand, 1, config).expect("one body");
         assert!(!one.is_empty());
         assert_eq!(one.len(), 1);
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod digest_free_tests {
+    //! The playback without digests goes through the same bodies as the one with them: after every step the active
+    //! list, every hand's hold, every particle's place and velocity and the whole state digest are equal bit for bit.
+    //! Oracle: [`replay_with`]. Both share the step, so a change of the step itself is not seen here but in
+    //! `tests/analytic_touch_layers.rs`: a changed step of the bodies by the pinned history digest (a scene without
+    //! a lower layer), a changed rule or order of the lower layers by the references driven by hand, among them
+    //! `a_higher_layer_takes_a_body_over_and_leaves_the_others_bit_equal` and
+    //! `of_two_lower_layers_at_one_step_the_higher_is_given_first`.
+
+    use super::*;
+
+    pub(crate) const STEPS: u64 = 320;
+    pub(crate) const BODIES: usize = 6;
+    const SIDE: usize = 5;
+
+    fn rest_centre(i: usize) -> Vec3Fix {
+        let i = i64::try_from(i).expect("small");
+        Vec3Fix::new(
+            Fix128::from_ratio(6 * i, 5) + Fix128::from_ratio(1, 2),
+            Fix128::ZERO,
+            Fix128::from_ratio(1, 2),
+        )
+    }
+
+    /// Soft sheets of 5 × 5 particles of 10 g, tether period 0.5 s, ζ 0.42
+    pub(crate) fn sheets() -> Vec<Cloth> {
+        let mass = Fix128::from_ratio(1, 100);
+        let omega = Fix128::from_ratio(12_566, 1000);
+        let half = Fix128::from_ratio(1, 2);
+        (0..BODIES)
+            .map(|i| {
+                let origin = rest_centre(i) - Vec3Fix::new(half, Fix128::ZERO, half);
+                let mut c = Cloth::new_grid(origin, Fix128::ONE, Fix128::ONE, SIDE, SIDE, mass);
+                c.config.gravity = Vec3Fix::ZERO;
+                c.config.damping = Fix128::ONE;
+                c.config.iterations = 4;
+                c.config.substeps = 1;
+                c.set_rest_tether(
+                    mass * omega * omega,
+                    Fix128::from_ratio(84, 100) * mass * omega,
+                );
+                c
+            })
+            .collect()
+    }
+
+    pub(crate) fn hand() -> Hand {
+        Hand::new(Fix128::from_ratio(4, 10))
+    }
+
+    pub(crate) fn config() -> PlaybackConfig {
+        PlaybackConfig::new(
+            STEPS,
+            Fix128::from_ratio(1, 60),
+            3,
+            Fix128::from_ratio(1, 65_536),
+        )
+        .expect("config")
+    }
+
+    /// Spans `(body, from, to, dx)`: grabbed at the centre, drawn `dx` cm along x and back in turns of 12 steps,
+    /// released at `to`
+    fn spans(spans: &[(u32, u64, u64, i64)]) -> InputLog<Touch> {
+        let mut l = InputLog::new();
+        for &(b, from, to, dx) in spans {
+            let c = rest_centre(b as usize);
+            l.record(from, Touch::grab(b, c)).expect("in order");
+            for s in from + 1..to {
+                let k = i64::try_from((s - from) % 24).expect("small");
+                let tri = if k < 12 { k } else { 24 - k };
+                let x = Fix128::from_ratio(dx * tri, 1200);
+                l.record(
+                    s,
+                    Touch::drag(c + Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO)),
+                )
+                .expect("in order");
+            }
+            l.record(to, Touch::Release).expect("in order");
+        }
+        l
+    }
+
+    /// Three layers over six bodies with room for three moving: body 0 is taken over by the middle layer and body 1
+    /// by the top one while held, all three layers hold a body from step 45 to 47, a lower layer comes back to a body
+    /// it lost, and later grabs settle earlier bodies
+    pub(crate) fn layers() -> Vec<InputLog<Touch>> {
+        vec![
+            spans(&[(0, 2, 40, 40), (1, 45, 80, 30), (0, 90, 120, 50)]),
+            spans(&[(0, 20, 50, 60), (3, 55, 85, 35), (4, 95, 130, 45)]),
+            spans(&[(2, 5, 48, 25), (1, 60, 100, 55), (5, 105, 140, 80)]),
+        ]
+    }
+
+    #[derive(PartialEq, Debug)]
+    struct State {
+        step: u64,
+        active: Vec<usize>,
+        held: Vec<Option<usize>>,
+        hands: Vec<Vec<u8>>,
+        points: Vec<[(i64, u64); 9]>,
+        digest: [u8; 32],
+    }
+
+    fn state(step: u64, b: &TouchBodies) -> State {
+        let raw = |x: Fix128| (x.hi, x.lo);
+        State {
+            step,
+            active: b.active.clone(),
+            held: (0..b.hands.len()).map(|h| b.held_by(h)).collect(),
+            hands: b.hands.iter().map(Hand::state_bytes).collect(),
+            points: b
+                .cloths
+                .iter()
+                .flat_map(|c| c.positions.iter().zip(&c.prev_positions).zip(&c.velocities))
+                .map(|((p, q), v)| [p.x, p.y, p.z, q.x, q.y, q.z, v.x, v.y, v.z].map(raw))
+                .collect(),
+            digest: b.digest(),
+        }
+    }
+
+    #[test]
+    fn the_bodies_are_bit_equal_with_and_without_the_digests_after_every_step() {
+        let (cloths, layers) = (sheets(), layers());
+        let mut with = Vec::new();
+        let recording = replay_with(&cloths, &hand(), &layers, config(), |s, b| {
+            with.push(state(s, b));
+        })
+        .expect("with digests");
+        let mut without = Vec::new();
+        observe_with(&cloths, &hand(), &layers, config(), |s, b| {
+            without.push(state(s, b));
+        })
+        .expect("without digests");
+        assert_eq!(with.len(), without.len());
+        let mut compared = 0;
+        for (a, b) in with.iter().zip(&without) {
+            assert!(a == b, "the bodies differ after step {}", a.step);
+            compared += a.points.len();
+        }
+        let expected = usize::try_from(STEPS).expect("small") * BODIES * SIDE * SIDE;
+        assert_eq!(compared, expected, "particle states compared");
+        // what the recording holds is what was observed
+        let seen: Vec<_> = with.iter().map(|s| s.digest).collect();
+        assert_eq!(recording.frames, seen);
+        let steps: Vec<u64> = without.iter().map(|s| s.step).collect();
+        assert_eq!(steps, (0..STEPS).collect::<Vec<_>>());
+        shows_every_rule(&with);
+    }
+
+    /// The scene went through each rule of the playback (so an equality over it says something about each)
+    fn shows_every_rule(frames: &[State]) {
+        let held_at = |s: u64, layer: usize| frames[usize::try_from(s).expect("small")].held[layer];
+        // every body is held at some step, and all three layers hold something at once
+        for b in 0..BODIES {
+            assert!(frames.iter().any(|s| s.held.contains(&Some(b))), "body {b}");
+        }
+        let together = frames
+            .iter()
+            .filter(|s| s.held.iter().all(Option::is_some))
+            .count();
+        assert!(together > 0, "no step with all three hands holding");
+        // takeovers: the middle layer takes body 0 at step 20, the top one body 1 at step 60, both while held
+        assert_eq!((held_at(19, 0), held_at(20, 1)), (Some(0), Some(0)));
+        assert_eq!((held_at(59, 0), held_at(60, 2)), (Some(1), Some(1)));
+        assert_eq!((held_at(20, 0), held_at(60, 0)), (None, None));
+        // a skipped span: the lowest layer's second span on body 0 (steps 90 to 120) takes nothing
+        assert!((90..120).all(|s| held_at(s, 0).is_none()));
+        // an eviction: with the budget full, one body leaves the active list at the step another joins it; a body
+        // that settles by itself leaves with none joining
+        let (mut evicted, mut settled) = (0, 0);
+        for w in frames.windows(2) {
+            let left = w[0]
+                .active
+                .iter()
+                .filter(|b| !w[1].active.contains(b))
+                .count();
+            let joined = w[1]
+                .active
+                .iter()
+                .filter(|b| !w[0].active.contains(b))
+                .count();
+            if left > 0 && joined > 0 && w[0].active.len() == 3 {
+                evicted += left;
+            } else if joined == 0 {
+                settled += left;
+            }
+        }
+        println!("all three hands at {together} steps, evicted {evicted}, settled {settled}");
+        assert!(
+            evicted > 0 && settled > 0,
+            "evicted {evicted}, settled {settled}"
+        );
+    }
+
+    /// Both ways refuse the same scenes with the same error: a touch past the end (top and lower log), a top-layer
+    /// grab of no body, a template hand that holds something, a body without a rest shape
+    #[test]
+    fn the_same_scenes_are_refused_alike() {
+        let mut late = InputLog::new();
+        late.record(STEPS, Touch::Release).expect("in order");
+        let mut nobody = InputLog::new();
+        nobody
+            .record(3, Touch::grab(99, Vec3Fix::ZERO))
+            .expect("in order");
+        let mut holding = hand();
+        assert!(holding.apply(&mut sheets(), &Touch::grab(0, rest_centre(0))));
+        let mut bare = sheets();
+        bare[2].positions.pop();
+        let ok = InputLog::new;
+        let cases = [
+            (sheets(), hand(), vec![late.clone()], LayerError::TooLong),
+            (sheets(), hand(), vec![late, ok()], LayerError::TooLong),
+            (sheets(), hand(), vec![ok(), nobody], LayerError::NoSuchBody),
+            (sheets(), holding, vec![ok()], LayerError::HandHolds),
+            (bare, hand(), vec![ok()], LayerError::NoRestShape(2)),
+        ];
+        for (cloths, hand, logs, error) in cases {
+            let a = replay_with(&cloths, &hand, &logs, config(), |_, _| {}).map(|_| ());
+            let b = observe_with(&cloths, &hand, &logs, config(), |_, _| {});
+            assert_eq!(a, Err(error));
+            assert_eq!(b, Err(error));
+        }
     }
 }
