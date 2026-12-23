@@ -12,11 +12,17 @@
     reason = "step counts and body indices here are small (under 400), so the casts are exact"
 )]
 
+use std::fmt::Write as _;
+
 use alice_physics_core::cloth::Cloth;
 use alice_physics_core::input_log::InputLog;
 use alice_physics_core::touch::{Hand, Touch};
-use alice_physics_core::touch_layers::{replay, LayerError, PlaybackConfig};
-use alice_physics_core::touch_limits::{check, within_limits, TouchLimits, Violation};
+use alice_physics_core::touch_layers::{
+    history_digest, replay, replay_with, LayerError, LayeredPlayback, PlaybackConfig, TouchBodies,
+};
+use alice_physics_core::touch_limits::{
+    check, within_limits, LimitCounter, TouchLimits, Violation,
+};
 use alice_physics_core::{Fix128, Vec3Fix};
 
 const STEPS: u64 = 300;
@@ -469,6 +475,349 @@ fn limits_out_of_range_are_refused() {
         within_limits(&sheets(2), &hand(), &[], config(), &limits()),
         Ok(Some((InputLog::new(), Fix128::ONE)))
     );
+}
+
+/// The limits read off a whole playback at once: the centres of the active bodies at every step are kept, and the
+/// reversals of each axis are listed before any window is looked at. Written before the step-by-step counter existed
+/// (it was `check`); kept here as the reference the counter is held against
+mod reference {
+    use super::*;
+
+    /// The bodies that moved in a step, with their centres
+    pub type Frame = Vec<(usize, Vec3Fix)>;
+
+    pub fn frames(cs: &[Cloth], layers: &[InputLog<Touch>]) -> Vec<Frame> {
+        let mut out = Vec::new();
+        replay_with(cs, &hand(), layers, config(), |_, bodies| {
+            out.push(
+                bodies
+                    .active()
+                    .iter()
+                    .map(|&b| (b, bodies.centre(b).expect("a body")))
+                    .collect(),
+            );
+        })
+        .expect("replay");
+        out
+    }
+
+    fn mean(points: &[Vec3Fix]) -> Vec3Fix {
+        let sum = points.iter().fold(Vec3Fix::ZERO, |a, p| a + *p);
+        let n = Fix128::from_int(points.len() as i64);
+        Vec3Fix::new(sum.x / n, sum.y / n, sum.z / n)
+    }
+
+    fn turns(rest: Fix128, path: &[(u64, Fix128)], min_swing: Fix128) -> Vec<u64> {
+        let (mut extreme, mut rising, mut out) = (rest, None, Vec::new());
+        for &(step, x) in path {
+            match rising {
+                None => {
+                    if (x - extreme).abs() >= min_swing && x != extreme {
+                        rising = Some(x > extreme);
+                        extreme = x;
+                    }
+                }
+                Some(true) if x > extreme => extreme = x,
+                Some(false) if x < extreme => extreme = x,
+                Some(up) => {
+                    if (extreme - x).abs() >= min_swing && x != extreme {
+                        out.push(step);
+                        rising = Some(!up);
+                        extreme = x;
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// What the first `steps` frames did beyond `most` reversals in `window` steps, `reach` m and swings of `swing` m
+    pub fn violations(
+        cs: &[Cloth],
+        frames: &[Frame],
+        (most, reach, swing, window): (usize, Fix128, Fix128, u64),
+    ) -> Vec<Violation> {
+        let mut out = Vec::new();
+        for (body, c) in cs.iter().enumerate() {
+            let rest = mean(c.rest_positions());
+            let path: Vec<(u64, Vec3Fix)> = frames
+                .iter()
+                .enumerate()
+                .filter_map(|(s, f)| Some((s as u64, f.iter().find(|(b, _)| *b == body)?.1)))
+                .collect();
+            let axis = |of: fn(Vec3Fix) -> Fix128| {
+                let on: Vec<_> = path.iter().map(|&(s, p)| (s, of(p))).collect();
+                let turns = turns(of(rest), &on, swing);
+                turns
+                    .iter()
+                    .map(|&a| turns.iter().filter(|&&s| s >= a && s < a + window).count())
+                    .max()
+                    .unwrap_or(0)
+            };
+            let reversals = axis(|p| p.x).max(axis(|p| p.y)).max(axis(|p| p.z));
+            if reversals > most {
+                out.push(Violation::TooFast { body, reversals });
+            }
+            if path
+                .iter()
+                .any(|&(_, p)| (p - rest).dot(p - rest) > reach * reach)
+            {
+                out.push(Violation::TooFar { body });
+            }
+        }
+        out
+    }
+}
+
+/// The largest distance from rest a body's centre reaches in `frames`, squared
+fn farthest(cs: &[Cloth], frames: &[reference::Frame]) -> Fix128 {
+    let rest = |b: usize| -> Vec3Fix {
+        let r = cs[b].rest_positions();
+        let sum = r.iter().fold(Vec3Fix::ZERO, |a, p| a + *p);
+        let n = Fix128::from_int(r.len() as i64);
+        Vec3Fix::new(sum.x / n, sum.y / n, sum.z / n)
+    };
+    frames
+        .iter()
+        .flatten()
+        .map(|&(b, c)| (c - rest(b)).dot(c - rest(b)))
+        .max()
+        .expect("a body moved")
+}
+
+/// The playbacks the counter and the digests are compared on: nothing touched, shakes and pulls on either side of
+/// the limits, two layers on two bodies and on one
+fn scenes() -> Vec<(&'static str, Vec<InputLog<Touch>>)> {
+    vec![
+        ("no touch", vec![InputLog::new()]),
+        ("a shake", vec![shake(1, 0, STEPS, 16, 36)]),
+        ("a slower shake", vec![shake(1, 0, STEPS, 26, 36)]),
+        ("a jitter", vec![shake(1, 0, STEPS, 8, 2)]),
+        ("a shake let go", vec![shake(2, 10, 150, 12, 60)]),
+        ("a far pull", vec![pull(1, 0, 60, 90, 0, 120)]),
+        ("a short pull", vec![pull(0, 5, 20, 40, 10, 40)]),
+        (
+            "two layers",
+            vec![shake(3, 0, 200, 14, 40), pull(1, 20, 60, 120, 0, 90)],
+        ),
+        (
+            "two layers on one body",
+            vec![shake(1, 0, 100, 20, 40), shake(1, 120, 260, 14, 30)],
+        ),
+    ]
+}
+
+/// What the playback of each scene is identified by, recorded from the build before the step without a digest was
+/// split off: that split moves no bit of it. Every digest handed out step by step is the state's own, and the frames
+/// and the history are made of exactly these
+#[test]
+fn the_digests_of_every_scene_are_the_recorded_ones() {
+    let cs = sheets(6);
+    let recorded: &[(&str, &str)] = &[
+        (
+            "no touch",
+            "93ae7a8c55be7f20afc1df6f373c512c768c77c99be84238ad3453b5bb67d906",
+        ),
+        (
+            "a shake",
+            "d7f1b3eea728c001dce55eb2cf9c03f8b8cb23ed84edd5ce26dbcf4101a87fe9",
+        ),
+        (
+            "a slower shake",
+            "36c380973c0d905ef1fbe28980cdda6d8706df96261531523d15e37d7202b450",
+        ),
+        (
+            "a jitter",
+            "473b7913c6dd05a91532db7df85ca72444354af6863a0106ae2f836585126015",
+        ),
+        (
+            "a shake let go",
+            "8e6e1fcbdecc6cca0a45852a9b425608afddae1145cf641470905fdf5def0417",
+        ),
+        (
+            "a far pull",
+            "ec56d8a5ebb51d64b73161608afc0fb7411cff27b14e090e0ee40c4a2c3886e8",
+        ),
+        (
+            "a short pull",
+            "6a0b747e62d4907499128d8ee3a3d0f011cf7edc78cd5f7bb22a7f1191cebddb",
+        ),
+        (
+            "two layers",
+            "6b83868ad44ed8c6c00e174b0be877c67f40d9459daf3751344c15e53cbe78e1",
+        ),
+        (
+            "two layers on one body",
+            "7eba89980fd23b8d69fb72e19dab43f7ad47d356b910088438c86dacb5679487",
+        ),
+    ];
+    let scenes = scenes();
+    let mut found = Vec::new();
+    let mut steps = 0;
+    for (name, layers) in &scenes {
+        let (top, lower) = layers.split_last().expect("a layer");
+        let mut p =
+            LayeredPlayback::new(cs.clone(), &hand(), lower.to_vec(), config()).expect("playback");
+        let mut touches = top.entries().iter().peekable();
+        let mut frames = Vec::new();
+        while p.step_now() < STEPS {
+            while let Some((_, t)) = touches.next_if(|(s, _)| *s == p.step_now()) {
+                p.touch(t).expect("a touch in time");
+            }
+            let d = p.advance().expect("a step in time");
+            assert_eq!(d, p.bodies().digest(), "{name} step {}", p.step_now());
+            frames.push(d);
+            steps += 1;
+        }
+        assert_eq!(p.advance(), Err(LayerError::TooLong));
+        let (rec, _) = p.finish();
+        assert_eq!(rec.frames, frames, "{name}");
+        assert_eq!(rec.history, history_digest(&frames), "{name}");
+        let again = replay(&cs, &hand(), layers, config()).expect("replay");
+        assert_eq!((again.frames, again.history), (rec.frames, rec.history));
+        let hex = rec.history.iter().fold(String::new(), |mut h, b| {
+            let _ = write!(h, "{b:02x}");
+            h
+        });
+        println!("scene digest {name}: {hex}");
+        found.push((*name, hex));
+    }
+    assert_eq!(steps, scenes.len() as u64 * STEPS);
+    let found: Vec<(&str, &str)> = found.iter().map(|(n, h)| (*n, h.as_str())).collect();
+    assert_eq!(found, recorded);
+}
+
+/// A playback that cannot be run is refused by `check` as it is by `replay`: a grab of a body that does not exist, a
+/// touch at or after the last step, a body without a rest shape, a hand that already holds
+#[test]
+fn check_refuses_what_replay_refuses() {
+    let cs = sheets(2);
+    let with = |step: u64, touch: Touch| {
+        let mut l = InputLog::new();
+        l.record(step, touch).expect("in order");
+        l
+    };
+    let mut shapeless = sheets(2);
+    shapeless[1].positions.pop();
+    let mut holding = hand();
+    assert!(holding.apply(&mut sheets(2), &grab_at(0, 0, 0)));
+    let none = InputLog::new;
+    let cases: Vec<(&[Cloth], Hand, InputLog<Touch>, LayerError)> = vec![
+        (
+            &cs,
+            hand(),
+            with(0, Touch::grab(2, Vec3Fix::ZERO)),
+            LayerError::NoSuchBody,
+        ),
+        (
+            &cs,
+            hand(),
+            with(STEPS, Touch::Release),
+            LayerError::TooLong,
+        ),
+        (&shapeless, hand(), none(), LayerError::NoRestShape(1)),
+        (&cs, holding, none(), LayerError::HandHolds),
+    ];
+    for (bodies, hand, top, why) in cases {
+        let layers = [top];
+        assert_eq!(
+            replay(bodies, &hand, &layers, config()).map(|_| ()),
+            Err(why)
+        );
+        assert_eq!(check(bodies, &hand, &layers, config(), &limits()), Err(why));
+    }
+}
+
+/// On every scene and every set of limits, the counter's answer after each step, and `check`'s at the end, are the
+/// reference's bit for bit. The limits of each scene include the reversals it really makes and one fewer, and a reach
+/// just above and just below the farthest a centre goes, so both sides of each limit are compared; the test fails if
+/// either side is missing or nothing was compared
+#[test]
+fn the_counter_agrees_with_the_whole_playback_reference_at_every_step() {
+    let cs = sheets(6);
+    let scenes = scenes();
+    let ulp = Fix128::from_raw(0, 1);
+    let (mut compared, mut within, mut fast, mut far) = (0, 0, 0, 0);
+    for (name, layers) in &scenes {
+        let frames = reference::frames(&cs, layers);
+        assert_eq!(frames.len() as u64, STEPS, "{name}");
+        let most_turns = |swing: Fix128, window: u64| {
+            let at_none = (0, Fix128::from_int(100), swing, window);
+            reference::violations(&cs, &frames, at_none)
+                .iter()
+                .map(|v| match v {
+                    Violation::TooFast { reversals, .. } => *reversals,
+                    Violation::TooFar { .. } => 0,
+                })
+                .max()
+                .unwrap_or(0)
+        };
+        let reach = if frames.iter().all(Vec::is_empty) {
+            Fix128::ONE
+        } else {
+            farthest(&cs, &frames).sqrt()
+        };
+        // the root is rounded, so the two reaches stand 2^-30 m apart from it
+        let step = Fix128::from_raw(0, 1 << 34);
+        let mut sets = vec![(
+            6,
+            Fix128::from_ratio(6, 10),
+            Fix128::from_ratio(1, 32),
+            RATE,
+        )];
+        for swing in [Fix128::ZERO, ulp, Fix128::from_ratio(1, 32)] {
+            for window in [1, 7, RATE, 2 * RATE] {
+                let n = most_turns(swing, window);
+                sets.push((n, reach + step, swing, window));
+                sets.push((n.saturating_sub(1), reach - step, swing, window));
+            }
+        }
+        for set in sets {
+            let (most, reach, swing, window) = set;
+            let limits = TouchLimits::new(most, reach, swing, window).expect("limits");
+            let whole = reference::violations(&cs, &frames, set);
+            assert_eq!(
+                check(&cs, &hand(), layers, config(), &limits),
+                Ok(whole.clone()),
+                "{name} {set:?}"
+            );
+            let mut counter = LimitCounter::new(&cs, limits);
+            assert!(counter.is_within() && counter.violations().is_empty());
+            let mut seen = 0;
+            replay_with(&cs, &hand(), layers, config(), |_, bodies| {
+                seen += 1;
+                let still = counter.observe(bodies).expect("the same bodies");
+                let so_far = reference::violations(&cs, &frames[..seen], set);
+                assert_eq!(counter.violations(), so_far, "{name} {set:?} step {seen}");
+                assert_eq!(still, so_far.is_empty(), "{name} {set:?} step {seen}");
+                assert_eq!(still, counter.is_within());
+                compared += 1;
+            })
+            .expect("replay");
+            assert_eq!(counter.violations(), whole);
+            within += usize::from(whole.is_empty());
+            for v in whole {
+                match v {
+                    Violation::TooFast { .. } => fast += 1,
+                    Violation::TooFar { .. } => far += 1,
+                }
+            }
+        }
+    }
+    println!("{compared} steps compared; {within} runs within, {fast} too fast, {far} too far");
+    assert!(compared > 0 && within > 0 && fast > 0 && far > 0);
+}
+
+/// Bodies that are not the ones the counter was made for are refused, and nothing of them is counted
+#[test]
+fn a_counter_refuses_another_number_of_bodies() {
+    let three = TouchBodies::new(sheets(3), &hand(), 1, config()).expect("bodies");
+    let mut counter = LimitCounter::new(&sheets(2), limits());
+    assert_eq!(counter.observe(&three), Err(LayerError::NoSuchBody));
+    assert!(counter.is_within() && counter.violations().is_empty());
+    let mut none = LimitCounter::new(&[], limits());
+    let empty = TouchBodies::new(Vec::new(), &hand(), 1, config()).expect("bodies");
+    assert_eq!(none.observe(&empty), Ok(true));
 }
 
 /// Every grab in this file's scenes goes through [`grab_at`] (so its point is checked for a unique nearest

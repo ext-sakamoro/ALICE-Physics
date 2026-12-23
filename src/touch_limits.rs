@@ -9,9 +9,10 @@
 //! is counted when the centre, having moved one way, comes back at least `min_swing` from the last extreme
 //! (`Swing::feed`: hysteresis, so a jitter smaller than `min_swing` is not counted); the first direction is taken
 //! when the centre first moves `min_swing` from rest. The count in a window is the most reversals whose steps lie
-//! within `steps_per_second` of each other (`Swing::worst_window`); a body violates the rate when that count on any
+//! within `steps_per_second` of each other (`Swing::turn`); a body violates the rate when that count on any
 //! axis exceeds `max_reversals_per_second`, and the distance when `|c − c_rest|² > d_max²` at any step while it is
-//! active ([`check`](crate::touch_limits::check)). Weakening ([`within_limits`](crate::touch_limits::within_limits)): every drag `to` of the top layer becomes `a + s (to − a)`, `a`
+//! active. [`LimitCounter`](crate::touch_limits::LimitCounter) counts this step by step;
+//! [`check`](crate::touch_limits::check) is that counter over a whole playback. Weakening ([`within_limits`](crate::touch_limits::within_limits)): every drag `to` of the top layer becomes `a + s (to − a)`, `a`
 //! the grab point of its span (`scaled`), for `s` in 3/4, 1/2, 3/8, 1/4, 1/8, 1/16, 1/32, the first `s` at which the
 //! whole layered playback passes; the lower layers are never changed.
 //!
@@ -39,6 +40,7 @@
 //! `::a_jitter_under_the_swing_is_not_a_reversal`
 //! `::reversals_are_counted_in_any_one_second_window`
 //! `::limits_out_of_range_are_refused`
+//! `::the_counter_agrees_with_the_whole_playback_reference_at_every_step`
 //!
 //! **Tiers.** L0 only.
 
@@ -49,9 +51,9 @@ use alloc::vec::Vec;
 
 use crate::cloth::Cloth;
 use crate::input_log::InputLog;
-use crate::math::Fix128;
+use crate::math::{Fix128, Vec3Fix};
 use crate::touch::{Hand, Touch};
-use crate::touch_layers::{mean, replay_with, LayerError, PlaybackConfig};
+use crate::touch_layers::{mean, replay_with, LayerError, PlaybackConfig, TouchBodies};
 
 /// How a playback may move its bodies
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -105,11 +107,14 @@ pub enum Violation {
     },
 }
 
-/// One axis of one body's centre: the steps of its reversals
+/// One axis of one body's centre: the steps of its reversals, and the most of them within one window so far
 struct Swing {
     extreme: Fix128,
     rising: Option<bool>,
     reversals: Vec<u64>,
+    /// The earliest reversal within a window of the latest one (an index into `reversals`)
+    first: usize,
+    worst: usize,
 }
 
 impl Swing {
@@ -118,10 +123,12 @@ impl Swing {
             extreme: x,
             rising: None,
             reversals: Vec::new(),
+            first: 0,
+            worst: 0,
         }
     }
 
-    fn feed(&mut self, step: u64, x: Fix128, min_swing: Fix128) {
+    fn feed(&mut self, step: u64, x: Fix128, min_swing: Fix128, window: u64) {
         match self.rising {
             None => {
                 if (x - self.extreme).abs() >= min_swing && x != self.extreme {
@@ -133,7 +140,7 @@ impl Swing {
             Some(false) if x < self.extreme => self.extreme = x,
             Some(up) => {
                 if (self.extreme - x).abs() >= min_swing && x != self.extreme {
-                    self.reversals.push(step);
+                    self.turn(step, window);
                     self.rising = Some(!up);
                     self.extreme = x;
                 }
@@ -141,26 +148,136 @@ impl Swing {
         }
     }
 
-    fn worst_window(&self, steps_per_second: u64) -> usize {
-        let mut worst = 0;
-        let mut first = 0;
-        for (i, &s) in self.reversals.iter().enumerate() {
-            while s - self.reversals[first] >= steps_per_second {
-                first += 1;
-            }
-            worst = worst.max(i + 1 - first);
+    /// A reversal at `step` (steps ascend): the window that ends with it holds the most any window ending here can
+    fn turn(&mut self, step: u64, window: u64) {
+        self.reversals.push(step);
+        while step - self.reversals[self.first] >= window {
+            self.first += 1;
         }
-        worst
+        self.worst = self.worst.max(self.reversals.len() - self.first);
     }
 }
 
 /// Whether a centre `d` from rest is farther than the reach (`|d|² > d_max²`; exactly `d_max` is within)
-fn beyond_reach(d: crate::math::Vec3Fix, reach_squared: Fix128) -> bool {
+fn beyond_reach(d: Vec3Fix, reach_squared: Fix128) -> bool {
     d.dot(d) > reach_squared
 }
 
+/// The limits held against a playback one step at a time, by whoever runs it: [`observe`](LimitCounter::observe) the
+/// bodies after each step, and stop as soon as it says they went beyond. [`check`] is this counter run to the end of
+/// a playback.
+///
+/// ```
+/// use alice_physics_core::{cloth::Cloth, touch::{Hand, Touch}, Fix128, Vec3Fix};
+/// use alice_physics_core::touch_layers::{PlaybackConfig, TouchBodies};
+/// use alice_physics_core::touch_limits::{LimitCounter, TouchLimits, Violation};
+///
+/// let mut sheet = Cloth::new_grid(Vec3Fix::ZERO, Fix128::ONE, Fix128::ONE, 2, 2, Fix128::from_ratio(1, 100));
+/// sheet.set_rest_tether(Fix128::ONE, Fix128::ZERO);
+/// sheet.config.gravity = Vec3Fix::ZERO;
+/// let limits = TouchLimits::new(6, Fix128::from_ratio(1, 10), Fix128::from_ratio(1, 32), 60)?;
+/// let mut counter = LimitCounter::new(std::slice::from_ref(&sheet), limits);
+/// let config = PlaybackConfig::new(60, Fix128::from_ratio(1, 60), 1, Fix128::ZERO)?;
+/// let mut bodies = TouchBodies::new(vec![sheet], &Hand::new(Fix128::ONE), 1, config)?;
+/// bodies.input(0, &Touch::grab(0, Vec3Fix::ZERO));
+/// bodies.input(0, &Touch::drag(Vec3Fix::from_int(2, 0, 0)));
+/// bodies.step();
+/// assert!(!counter.observe(&bodies)?);
+/// assert_eq!(counter.violations(), [Violation::TooFar { body: 0 }]);
+/// # Ok::<(), alice_physics_core::touch_layers::LayerError>(())
+/// ```
+pub struct LimitCounter {
+    limits: TouchLimits,
+    reach_squared: Fix128,
+    rest: Vec<Vec3Fix>,
+    swings: Vec<[Swing; 3]>,
+    far: Vec<bool>,
+    step: u64,
+    within: bool,
+}
+
+impl LimitCounter {
+    /// A counter for a playback of `cloths` that has not begun: every body at rest, no step seen.
+    #[must_use]
+    pub fn new(cloths: &[Cloth], limits: TouchLimits) -> Self {
+        let rest: Vec<_> = cloths
+            .iter()
+            .map(|c| mean(c.rest_positions()).unwrap_or(Vec3Fix::ZERO))
+            .collect();
+        Self {
+            limits,
+            reach_squared: limits.max_displacement * limits.max_displacement,
+            swings: rest
+                .iter()
+                .map(|r| [Swing::new(r.x), Swing::new(r.y), Swing::new(r.z)])
+                .collect(),
+            far: vec![false; rest.len()],
+            rest,
+            step: 0,
+            within: true,
+        }
+    }
+
+    /// The bodies after the playback's next step (call it once for every step, in order). Whether everything seen so
+    /// far is within the limits: once `false`, it stays `false`.
+    ///
+    /// # Errors
+    ///
+    /// [`LayerError::NoSuchBody`] when `bodies` are not as many as the counter was made for (nothing is counted).
+    pub fn observe(&mut self, bodies: &TouchBodies) -> Result<bool, LayerError> {
+        if bodies.len() != self.rest.len() {
+            return Err(LayerError::NoSuchBody);
+        }
+        self.feed(bodies);
+        Ok(self.within)
+    }
+
+    fn feed(&mut self, bodies: &TouchBodies) {
+        let TouchLimits {
+            max_reversals_per_second: most,
+            min_swing,
+            steps_per_second: window,
+            ..
+        } = self.limits;
+        for &b in bodies.active() {
+            let Some(c) = bodies.centre(b) else { continue };
+            for (swing, x) in self.swings[b].iter_mut().zip([c.x, c.y, c.z]) {
+                swing.feed(self.step, x, min_swing, window);
+                self.within &= swing.worst <= most;
+            }
+            if beyond_reach(c - self.rest[b], self.reach_squared) {
+                self.far[b] = true;
+                self.within = false;
+            }
+        }
+        self.step += 1;
+    }
+
+    /// Whether everything seen so far is within the limits
+    #[must_use]
+    pub fn is_within(&self) -> bool {
+        self.within
+    }
+
+    /// Every way the steps seen so far go beyond the limits, body by body (empty when they are within them)
+    #[must_use]
+    pub fn violations(&self) -> Vec<Violation> {
+        let mut out = Vec::new();
+        for (body, (axes, far)) in self.swings.iter().zip(&self.far).enumerate() {
+            let reversals = axes.iter().map(|s| s.worst).max().unwrap_or(0);
+            if reversals > self.limits.max_reversals_per_second {
+                out.push(Violation::TooFast { body, reversals });
+            }
+            if *far {
+                out.push(Violation::TooFar { body });
+            }
+        }
+        out
+    }
+}
+
 /// Every way the layered playback of `layers` (lowest first, the top last) on `cloths` goes beyond `limits`, body
-/// by body (empty when it is within them).
+/// by body (empty when it is within them): a [`LimitCounter`] run over every step.
 ///
 /// # Errors
 ///
@@ -172,42 +289,11 @@ pub fn check(
     config: PlaybackConfig,
     limits: &TouchLimits,
 ) -> Result<Vec<Violation>, LayerError> {
-    let rest: Vec<_> = cloths
-        .iter()
-        .map(|c| mean(c.rest_positions()).unwrap_or(crate::math::Vec3Fix::ZERO))
-        .collect();
-    let mut swings: Vec<[Swing; 3]> = rest
-        .iter()
-        .map(|r| [Swing::new(r.x), Swing::new(r.y), Swing::new(r.z)])
-        .collect();
-    let mut far = vec![false; cloths.len()];
-    let reach_squared = limits.max_displacement * limits.max_displacement;
-    replay_with(cloths, hand, layers, config, |step, bodies| {
-        for &b in bodies.active() {
-            let Some(c) = bodies.centre(b) else { continue };
-            swings[b][0].feed(step, c.x, limits.min_swing);
-            swings[b][1].feed(step, c.y, limits.min_swing);
-            swings[b][2].feed(step, c.z, limits.min_swing);
-            if beyond_reach(c - rest[b], reach_squared) {
-                far[b] = true;
-            }
-        }
+    let mut counter = LimitCounter::new(cloths, *limits);
+    replay_with(cloths, hand, layers, config, |_, bodies| {
+        counter.feed(bodies);
     })?;
-    let mut out = Vec::new();
-    for (b, axes) in swings.iter().enumerate() {
-        let reversals = axes
-            .iter()
-            .map(|s| s.worst_window(limits.steps_per_second))
-            .max()
-            .unwrap_or(0);
-        if reversals > limits.max_reversals_per_second {
-            out.push(Violation::TooFast { body: b, reversals });
-        }
-        if far[b] {
-            out.push(Violation::TooFar { body: b });
-        }
-    }
-    Ok(out)
+    Ok(counter.violations())
 }
 
 /// `log` with every drag brought toward the point its span was grabbed at by `scale`
@@ -293,8 +379,8 @@ mod tests {
     /// The steps of the reversals of a centre going 0 → `up` → `up − back` with hysteresis `min_swing`
     fn reversals(up: Fix128, back: Fix128, min_swing: Fix128) -> Vec<u64> {
         let mut s = Swing::new(Fix128::ZERO);
-        s.feed(1, up, min_swing);
-        s.feed(2, up - back, min_swing);
+        s.feed(1, up, min_swing, 60);
+        s.feed(2, up - back, min_swing, 60);
         s.reversals
     }
 
@@ -307,10 +393,10 @@ mod tests {
         // the first direction: out by exactly m is taken (so the way back counts), by m − ulp is not
         assert_eq!(reversals(m - ULP, m, m), Vec::<u64>::new());
         let mut s = Swing::new(Fix128::ZERO);
-        s.feed(1, m, m);
+        s.feed(1, m, m, 60);
         assert_eq!(s.rising, Some(true));
         let mut s = Swing::new(Fix128::ZERO);
-        s.feed(1, m - ULP, m);
+        s.feed(1, m - ULP, m, 60);
         assert_eq!(s.rising, None);
     }
 
