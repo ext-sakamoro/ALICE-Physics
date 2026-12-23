@@ -1902,7 +1902,26 @@ mod tests {
         use std::io::Read;
         let ranks = kids.len();
         let fail = |kids: &mut [std::process::Child], why: String| {
+            // measurement only: PROOF_KILL_NOW puts the immediate kill back,
+            // PROOF_REAP_LOG receives the time of the reap and each child's end
+            if std::env::var_os("PROOF_KILL_NOW").is_some() {
+                for kid in kids.iter_mut() {
+                    let _ = kid.kill();
+                    let _ = kid.wait();
+                }
+            }
+            #[allow(clippy::disallowed_methods, reason = "measurement only")]
+            let from = std::time::Instant::now();
             crate::eulerian_grid::tests::reap_child_ranks(kids, BROKER_EXIT_LIMIT);
+            if let Some(path) = std::env::var_os("PROOF_REAP_LOG") {
+                use std::io::Write;
+                let mut log = std::fs::File::create(path).expect("create the reap log");
+                writeln!(log, "reap_us {}", from.elapsed().as_micros())
+                    .expect("write the reap log");
+                for kid in kids.iter_mut() {
+                    writeln!(log, "{} {:?}", kid.id(), kid.wait()).expect("write the reap log");
+                }
+            }
             Err(why)
         };
         broker
