@@ -456,7 +456,7 @@ fn a_step_needing_more_than_the_sample_cap_panics() {
 }
 
 #[test]
-fn zero_dt_is_a_no_op_and_a_resting_particle_inside_lands_at_the_end_of_the_step() {
+fn zero_dt_is_a_no_op_and_a_resting_particle_inside_lands_at_the_start_of_the_step() {
     let floor = floor_sdf();
     let mut ps = ParticleSystem::new(4, Vec3Fix::ZERO);
     ps.damping = Fix128::ONE;
@@ -478,12 +478,12 @@ fn zero_dt_is_a_no_op_and_a_resting_particle_inside_lands_at_the_end_of_the_step
     assert!(ev.is_empty());
     assert_eq!(ps.particles[0].position, inside);
 
-    // zero displacement still probes the single (end) sample
+    // a particle that begins the step inside lands at once (time 0), put on the surface nearest it
     let ev = ps
         .step_with_landing(Fix128::ONE, &mut rng, &targets, Fix128::ONE, 0)
         .expect("no landing target has walls");
     assert_eq!(ev.len(), 1);
-    assert_eq!(ev[0].time_in_step, Fix128::ONE);
+    assert_eq!(ev[0].time_in_step, Fix128::ZERO);
     assert!(
         ev[0].position.y.to_f64().abs() < 1e-6,
         "projected onto y = 0"
