@@ -10323,10 +10323,14 @@ pub fn alice_physics_core::pair_potential::Truncated<P>::force(&self, alice_phys
 pub fn alice_physics_core::pair_potential::Truncated<P>::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::lorentz_berthelot(&alice_physics_core::pair_potential::LennardJones, &alice_physics_core::pair_potential::LennardJones) -> alice_physics_core::pair_potential::LennardJones
 pub mod alice_physics_core::particle
-pub enum alice_physics_core::particle::LandingRefusal
+#[non_exhaustive] pub enum alice_physics_core::particle::LandingRefusal
 pub alice_physics_core::particle::LandingRefusal::ProbeChanged
 pub alice_physics_core::particle::LandingRefusal::ProbeChanged::point: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::particle::LandingRefusal::ProbeChanged::target: usize
+pub alice_physics_core::particle::LandingRefusal::StartUnsettled
+pub alice_physics_core::particle::LandingRefusal::StartUnsettled::failure: alice_physics_core::particle::SettleFailure
+pub alice_physics_core::particle::LandingRefusal::StartUnsettled::start: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::particle::LandingRefusal::StartUnsettled::target: usize
 pub alice_physics_core::particle::LandingRefusal::Walled
 pub alice_physics_core::particle::LandingRefusal::Walled::refusal: alice_physics_core::sdf_collider::WalledFieldRefusal
 pub alice_physics_core::particle::LandingRefusal::Walled::target: usize
@@ -10360,6 +10364,27 @@ impl<'a> core::marker::Unpin for alice_physics_core::particle::LandingTarget<'a>
 impl<'a> core::marker::UnsafeUnpin for alice_physics_core::particle::LandingTarget<'a>
 impl<'a> !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::particle::LandingTarget<'a>
 impl<'a> !core::panic::unwind_safe::UnwindSafe for alice_physics_core::particle::LandingTarget<'a>
+#[non_exhaustive] pub enum alice_physics_core::particle::SettleFailure
+pub alice_physics_core::particle::SettleFailure::NotAccepted
+pub alice_physics_core::particle::SettleFailure::NotDecreasing
+pub alice_physics_core::particle::SettleFailure::NotDecreasing::projection: u32
+pub alice_physics_core::particle::SettleFailure::OutOfReach
+impl core::clone::Clone for alice_physics_core::particle::SettleFailure
+pub fn alice_physics_core::particle::SettleFailure::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::particle::SettleFailure
+impl core::cmp::PartialEq for alice_physics_core::particle::SettleFailure
+pub fn alice_physics_core::particle::SettleFailure::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::particle::SettleFailure
+pub fn alice_physics_core::particle::SettleFailure::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::particle::SettleFailure
+impl core::marker::StructuralPartialEq for alice_physics_core::particle::SettleFailure
+impl core::marker::Freeze for alice_physics_core::particle::SettleFailure
+impl core::marker::Send for alice_physics_core::particle::SettleFailure
+impl core::marker::Sync for alice_physics_core::particle::SettleFailure
+impl core::marker::Unpin for alice_physics_core::particle::SettleFailure
+impl core::marker::UnsafeUnpin for alice_physics_core::particle::SettleFailure
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::particle::SettleFailure
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::particle::SettleFailure
 #[non_exhaustive] pub struct alice_physics_core::particle::LandingEvent
 pub alice_physics_core::particle::LandingEvent::normal: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::particle::LandingEvent::particle: usize
@@ -10485,6 +10510,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::particle::R
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::particle::RunOffEvents
 pub const alice_physics_core::particle::LANDING_BISECTIONS: u32
 pub const alice_physics_core::particle::RUN_OFF_PROJECTIONS: u32
+pub const alice_physics_core::particle::START_PROJECTIONS: u32
 pub mod alice_physics_core::phase_change
 #[repr(u8)] pub enum alice_physics_core::phase_change::Phase
 pub alice_physics_core::phase_change::Phase::Gas = 2

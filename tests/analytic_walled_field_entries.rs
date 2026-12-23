@@ -192,6 +192,21 @@ fn collider(walled: bool) -> SdfCollider {
     c
 }
 
+/// A collider over `Pieces` with its walls switchable, its field wrapped in
+/// [`CountsReads`]: the switch and the count of distance reads.
+fn counted_collider() -> (SdfCollider, Arc<AtomicBool>, Arc<AtomicU32>) {
+    let walls = Arc::new(AtomicBool::new(false));
+    let reads = Arc::new(AtomicU32::new(0));
+    let field = Pieces {
+        walls: Arc::clone(&walls),
+    };
+    let w = SingleModifiedSdf::new(Box::new(field), CountsReads(Arc::clone(&reads)))
+        .expect("a field without walls is accepted");
+    let c = SdfCollider::new_static(Box::new(w), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .expect("a field without walls is accepted");
+    (c, walls, reads)
+}
+
 // ---- construction ---------------------------------------------------------
 
 #[test]
@@ -947,10 +962,14 @@ fn ray_casts_and_a_lidar_scan_refuse_walls_declared_after_the_collider_was_added
     assert!(lidar.scan(&w).is_ok());
 }
 
+/// A particle system emitting at a corner of the unit cells, outside every
+/// piece (`√0.75 − PIECE` from the nearest centre), so a step with the walls off
+/// starts free and reads the field. (At a centre a start lies `PIECE` deep, more
+/// than the step's travel, and is refused as out of reach, before any wall.)
 fn emitting() -> ParticleSystem {
     let mut ps = ParticleSystem::new(8, Vec3Fix::from_int(0, -10, 0));
     ps.add_emitter(ParticleEmitter::new(
-        v(0.5, 0.5, 0.5),
+        v(0.0, 0.0, 0.0),
         Vec3Fix::from_int(0, -1, 0),
         Fix128::from_ratio(1, 2),
         Fix128::from_int(60),
@@ -984,9 +1003,7 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
         drag: Fix128::ONE,
         drip_cos: Fix128::ZERO,
     };
-    let (field, walls) = switchable();
-    let held = SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
-        .expect("a field without walls is accepted");
+    let (held, walls, reads) = counted_collider();
     let mut ps = emitting();
     let mut rng = DeterministicRng::new(1);
     // a target that is never occupied, first, so the refusal names index 1
@@ -996,11 +1013,33 @@ fn a_field_target_and_a_collider_target_over_one_walled_field_are_both_refused()
         LandingTarget::Field(&*held.field),
     ];
     let as_collider = [LandingTarget::Query(&free), LandingTarget::Collider(&held)];
+    // the emitter's accumulator reaches its first particle within two steps (60/s times
+    // dt = 1/60 in Fix128 is a hair under 1): step on the free target until one is alive,
+    // so the field step below has a particle whose start it reads
+    let mut warm = 0;
+    while ps.alive_count() == 0 {
+        assert!(warm < 4, "the emitter makes a particle within 4 steps");
+        ps.step_with_landing(dt, &mut rng, &[LandingTarget::Query(&free)], travel, 0)
+            .expect("a free target never refuses");
+        warm += 1;
+    }
+    assert_eq!(
+        reads.load(Ordering::SeqCst),
+        0,
+        "the free target reads no field"
+    );
     ps.step_with_landing(dt, &mut rng, &as_field, travel, 0)
         .expect("walls off: the field target reads");
+    let by_field = reads.load(Ordering::SeqCst);
     ps.step_with_landing(dt, &mut rng, &as_collider, travel, 0)
         .expect("walls off: the collider target reads");
     assert!(ps.alive_count() > 0, "the scene holds particles");
+    // the walls-off steps read the field (not refused before reading it)
+    assert!(by_field > 0, "walls off: the field target read the field");
+    assert!(
+        reads.load(Ordering::SeqCst) > by_field,
+        "walls off: the collider target read the field"
+    );
 
     walls.store(true, Ordering::SeqCst);
     let refused = LandingRefusal::Walled {
@@ -1042,12 +1081,16 @@ fn particle_landing_and_run_off_refuse_walls_declared_after_the_collider_was_bui
     // 60 per second over a step of 1/60 (rounded down in Fix128) adds 1 − a
     // few ulps to the emission accumulator, which keeps its fraction: the first
     // step emits none, the second (2 − a few ulps) emits 1
-    let off = collider(false);
+    let (off, _, reads) = counted_collider();
     for _ in 0..2 {
         ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&off)], travel, 0)
             .expect("walls off");
     }
     assert_eq!(ps.alive_count(), 1, "the second step emitted one particle");
+    assert!(
+        reads.load(Ordering::SeqCst) > 0,
+        "walls off: the step read the field"
+    );
     let before = particle_state(&ps);
     let got = ps.step_with_landing(dt, &mut rng, &[LandingTarget::Collider(&walled)], travel, 0);
     assert_eq!(
