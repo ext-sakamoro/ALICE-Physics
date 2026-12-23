@@ -1893,9 +1893,23 @@ mod tests {
         use std::io::Read;
         let ranks = kids.len();
         let fail = |kids: &mut [std::process::Child], why: String| {
+            // measurement only: PROOF_NO_KILL leaves the kill out, PROOF_REAP_LOG
+            // names a file that receives each child's pid and how it ended
+            let kill = std::env::var_os("PROOF_NO_KILL").is_none();
             for kid in kids.iter_mut() {
-                let _ = kid.kill();
-                let _ = kid.wait();
+                if kill {
+                    let _ = kid.kill();
+                }
+                let end = kid.wait();
+                if let Some(path) = std::env::var_os("PROOF_REAP_LOG") {
+                    use std::io::Write;
+                    let mut log = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(path)
+                        .expect("open the reap log");
+                    writeln!(log, "{} {end:?}", kid.id()).expect("write the reap log");
+                }
             }
             Err(why)
         };
