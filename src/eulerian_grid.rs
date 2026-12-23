@@ -6839,25 +6839,31 @@ mod tests {
             .expect("set a write timeout on a peer link");
     }
 
+    /// How long [`reap_child_ranks`] waits for ranks that hold peer links: past
+    /// the 30 s link timeouts of [`bound_peer_link`], so a rank that is blocked on
+    /// a peer runs into its own timeout and leaves by itself.
+    #[cfg(feature = "std")]
+    const PEER_RANK_EXIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(60);
+
     /// Reap child ranks without cutting short the exit of one that is already
     /// leaving.
     ///
-    /// Each child is waited for on its own first, with a deadline past the
-    /// 30 s link timeouts of [`bound_peer_link`], and only killed after that.
+    /// Each child is waited for on its own first, all of them together for at
+    /// most `limit`, and only killed after that.
     /// Killing at once cuts off a child that is still in its exit path: under
     /// `-C instrument-coverage` that is where it writes its profile, and a
     /// truncated profile makes the whole coverage merge fail. A child whose
     /// links to this process have been dropped gets an end of stream and
     /// leaves on its own well before the deadline.
     #[cfg(feature = "std")]
-    fn reap_child_ranks(kids: &mut [std::process::Child]) {
+    pub(super) fn reap_child_ranks(kids: &mut [std::process::Child], limit: std::time::Duration) {
         use std::time::{Duration, Instant};
 
         #[allow(
             clippy::disallowed_methods,
             reason = "timing harness: deadlines and per-cell timings of the solver tests, never part of a result"
         )]
-        let deadline = Instant::now() + Duration::from_secs(60);
+        let deadline = Instant::now() + limit;
         for kid in kids {
             loop {
                 #[allow(
@@ -6926,7 +6932,7 @@ mod tests {
     #[cfg(feature = "std")]
     impl Drop for SpawnedRanks {
         fn drop(&mut self) {
-            reap_child_ranks(&mut self.kids);
+            reap_child_ranks(&mut self.kids, PEER_RANK_EXIT_LIMIT);
         }
     }
 
@@ -9318,7 +9324,7 @@ mod tests {
     #[cfg(feature = "std")]
     impl Drop for SlabRanks {
         fn drop(&mut self) {
-            reap_child_ranks(&mut self.kids);
+            reap_child_ranks(&mut self.kids, PEER_RANK_EXIT_LIMIT);
         }
     }
 

@@ -1879,11 +1879,20 @@ mod tests {
         }
     }
 
+    /// How long a failed broker waits for its children to leave on their own
+    /// before it kills them. Measured on a 4-core Linux x86_64 machine with
+    /// coverage instrumentation, up to 4 runs at once: the longest wait was 149 ms
+    /// in 300 runs beside 4 busy processes (5 ms in 300 runs without them). 5 s is
+    /// over 30 times that, and still bounds the wait for a child that never leaves.
+    #[cfg(feature = "std")]
+    const BROKER_EXIT_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
     /// Wait for every child's announcement (`rank u16, port u16`) on `broker`,
     /// until `deadline`. A child that exits before it announces itself, or a
     /// deadline that passes first, is an `Err` naming the rank (with the stderr of
     /// the one that exited) instead of an accept that waits forever; the children
-    /// are then killed and reaped. `Ok` holds each rank's stream and port.
+    /// then get [`BROKER_EXIT_LIMIT`] to leave on their own, and one that is still
+    /// there is killed. `Ok` holds each rank's stream and port.
     #[cfg(feature = "std")]
     fn broker_announcements(
         broker: &std::net::TcpListener,
@@ -1893,10 +1902,7 @@ mod tests {
         use std::io::Read;
         let ranks = kids.len();
         let fail = |kids: &mut [std::process::Child], why: String| {
-            for kid in kids.iter_mut() {
-                let _ = kid.kill();
-                let _ = kid.wait();
-            }
+            crate::eulerian_grid::tests::reap_child_ranks(kids, BROKER_EXIT_LIMIT);
             Err(why)
         };
         broker
@@ -2167,10 +2173,46 @@ mod tests {
             why.contains("0 of 1 ranks reached the broker"),
             "the error says how many arrived: {why}"
         );
-        assert!(
-            kids[0].try_wait().expect("reap").is_some(),
-            "the broker kills the children it gives up on"
+        let status = kids[0]
+            .try_wait()
+            .expect("reap")
+            .expect("the broker reaps the children it gives up on");
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(9),
+            "the child was killed, not waited for until its own exit: {status}"
         );
+    }
+
+    /// A child already on its way out when another one's exit fails the broker
+    /// keeps its own exit status: it is waited for, not killed. Under
+    /// `-C instrument-coverage` the exit path is where a process writes its
+    /// profile, and one cut profile makes the whole coverage merge fail.
+    #[cfg(all(feature = "std", unix))]
+    #[test]
+    fn a_rank_that_is_leaving_when_the_broker_fails_is_not_cut_short() {
+        use std::process::{Command, Stdio};
+        let broker = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind the broker");
+        let mut kids: Vec<_> = ["exit 3", "sleep 0.3; exit 7"]
+            .iter()
+            .map(|script| {
+                Command::new("/bin/sh")
+                    .args(["-c", script])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::piped())
+                    .spawn()
+                    .expect("spawn a child that leaves on its own")
+            })
+            .collect();
+        let why = broker_announcements(&broker, &mut kids, std::time::Duration::from_secs(10))
+            .expect_err("no child dials");
+        assert!(why.contains("before it reached the broker"), "{why}");
+        let codes: Vec<_> = kids
+            .iter_mut()
+            .map(|kid| kid.try_wait().expect("reap").expect("reaped").code())
+            .collect();
+        assert_eq!(codes, [Some(3), Some(7)], "each child's own exit code");
     }
 
     /// The resident set is read from each OS's own `time` report, in bytes.
