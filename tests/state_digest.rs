@@ -253,7 +253,8 @@ const GOLDEN_STATE_DIGEST: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (922830e5… → f0c25464…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
     // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
-    "ba3aff58c0063cde073bfb05eee5d8c903afeb25d19aeebb1c1083134c52b227";
+    // re-pinned under PHYSICS_SEMANTICS_ID b79b260a… (the Law output pin particle landing added): the identifier in the header moved, nothing else
+    "5e70f9742d78f7a8822945639fe948da5472c1181753a07ad508d9985665913d";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
@@ -263,7 +264,8 @@ const GOLDEN_STATE_DIGEST: &str =
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (fd30df55… → 56842f24…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
-const GOLDEN_LAW_ID: &str = "ea60ce7bd1f3d5a36d828b9c4452805793d96ff0b32a0e14a2e14a18cd1d8de8";
+// re-pinned under PHYSICS_SEMANTICS_ID b79b260a… (the Law output pin particle landing added): the identifier in the header moved, nothing else
+const GOLDEN_LAW_ID: &str = "5ed26276355df4763f26f558454dc1503e4afa80b5c4fb26c243963c124be25c";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -280,7 +282,8 @@ const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (707a4493… → a20549ee…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
     // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
-    "a5463e66b47bfe95c1dc69eab242ade875e1c6100167d83fc8c6b94be25df0db";
+    // re-pinned under PHYSICS_SEMANTICS_ID b79b260a… (the Law output pin particle landing added): the identifier in the header moved, nothing else
+    "693985b7657b242cdb38f8ddc1a03fbba38b842d1500b74e28b012d4cde0294e";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

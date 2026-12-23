@@ -625,7 +625,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "9008e2030f97f2450d0eacd6cdf72610b73ed0ccc568504537c4febb7d4c8d0b"
+        "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"
     );
 }
 
@@ -670,7 +670,8 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (031dfa53… → 2b7bc715…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
-const DRIVE_XPBD: &str = "266e41ab742e719d0eabdaf569dc1861ce5a5b153959b48d54690331c59dfff0";
+// re-pinned under PHYSICS_SEMANTICS_ID b79b260a… (the Law output pin particle landing added): the identifier in the header moved, nothing else
+const DRIVE_XPBD: &str = "e9d0412d78744302b2e7e9dd45f703ab77908e816381dd20162a3d6c9514b65a";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -678,7 +679,8 @@ const DRIVE_XPBD: &str = "266e41ab742e719d0eabdaf569dc1861ce5a5b153959b48d546903
 // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (8f041ef0… → c5392540…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
-const DRIVE_TGS: &str = "65ff4b9946523cdf9463222bd80dc9ef3fe2b8ecf75f320d3b97ff3aa036c53e";
+// re-pinned under PHYSICS_SEMANTICS_ID b79b260a… (the Law output pin particle landing added): the identifier in the header moved, nothing else
+const DRIVE_TGS: &str = "184d50cec1b1b3edcd169ff7bf7fcbfdc01402bf50fb8759fa5b08a7e6a7b927";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every
