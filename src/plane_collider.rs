@@ -13,7 +13,8 @@
 //! # Representation
 //!
 //! The plane is represented in Hessian normal form: `dot(normal, p) = offset`.
-//! Points with `dot(normal, p) > offset` are on the positive (front) side.
+//! Points with `dot(normal, p) > offset` are on the positive (front) side;
+//! a point exactly on the plane counts as front.
 //!
 //! Author: Moroya Sakamoto
 
