@@ -7,8 +7,8 @@
 //! in each case every other side stays, under its new index.
 //!
 //! oracle: the sides expected are the signs of `n · x - d` of the scene, written here
-//! from the positions and the planes; they are read back from the documented layout of
-//! the rollback state (count `u32`, then body `u64`, collider `u64`, front `u8` per
+//! from the positions and the planes; they are read back from the end
+//! of the bytes `serialize_state` writes (count `u32`, then body `u64`, collider `u64`, front `u8` per
 //! entry, in front of the impulse count, which is 0 under the default backend).
 //!
 //! mutants: covers solver

@@ -8,7 +8,8 @@
 //!
 //! oracle: the lowest point of an ellipsoid with semi-axes `r` at centre height `c`,
 //! `c - sqrt(sum (r_i (R^T y)_i)^2)`, written here in `f64`. Without gravity and from
-//! rest, one step leaves it on the surface `y = 0`: not inside by more than the arithmetic of the surface.
+//! rest, one step leaves it on the surface `y = 0`: neither inside
+//! nor above it by more than the arithmetic of the surface.
 //!
 //! One push alone leaves the ellipsoid inside by the second order of the angle it was
 //! turned by. Each test asserts that angle is above `TURNED`, so that remainder (of the
@@ -107,7 +108,7 @@ fn a_turned_ellipsoid_is_out_of_a_plane_after_the_push() {
     let w = pushed_out(plane);
     let y = lowest(&w);
     println!("plane: lowest point {y:e}");
-    assert!(y >= -1e-9, "still {} inside the plane", -y);
+    assert!(y.abs() <= 1e-9, "{y:e} m off the plane");
 }
 
 /// The field is evaluated in `f32` (a relative step of 6e-8 at 1 m).
@@ -116,5 +117,5 @@ fn a_turned_ellipsoid_is_out_of_a_field_after_the_push() {
     let w = pushed_out(field);
     let y = lowest(&w);
     println!("field: lowest point {y:e}");
-    assert!(y >= -1e-5, "still {} inside the field", -y);
+    assert!(y.abs() <= 1e-5, "{y:e} m off the field's surface");
 }
