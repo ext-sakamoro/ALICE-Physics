@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6969 |
+| 🟢 Not ignored (run by CI) | 6993 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7108** |
+| **Total** | **7132** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6969)
+## 🟢 Not ignored (6993)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -263,6 +263,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_compound_wiring.rs` | 24 |
 | `analytic_physics2d_pairs.rs` | 24 |
 | `analytic_transient_thermal_wiring.rs` | 24 |
+| `physics_semantics_id.rs` | 24 |
 | `analytic_compound.rs` | 23 |
 | `analytic_convex_contact.rs` | 23 |
 | `analytic_kepler.rs` | 23 |
@@ -276,7 +277,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_sweeps.rs` | 22 |
 | `audit_thin_wall.rs` | 22 |
 | `determinism_semantic.rs` | 22 |
-| `physics_semantics_id.rs` | 22 |
 | `analytic_adaptive_refinement.rs` | 21 |
 | `analytic_buoyancy_zone_participant.rs` | 21 |
 | `analytic_corotational.rs` | 21 |
@@ -315,6 +315,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_cloth_fluid.rs` | 19 |
 | `audit_cone.rs` | 19 |
 | `audit_sim_modifier.rs` | 19 |
+| `determinism_golden.rs` | 19 |
 | `participant_crowd_md.rs` | 19 |
 | `analytic_ccd_wiring.rs` | 18 |
 | `analytic_filament_db_wiring.rs` | 18 |
@@ -331,10 +332,10 @@ Per-file counts (the test names are in `tests/`):
 | `audit_eulerian_grid.rs` | 18 |
 | `audit_hyperelastic.rs` | 18 |
 | `audit_rope.rs` | 18 |
-| `determinism_golden.rs` | 18 |
 | `determinism_golden_paths.rs` | 18 |
 | `analytic_acoustic_wave_wiring.rs` | 17 |
 | `analytic_anomaly_wiring.rs` | 17 |
+| `analytic_fluid_friction.rs` | 17 |
 | `analytic_gpu_sdf_wiring.rs` | 17 |
 | `analytic_interpolation_wiring.rs` | 17 |
 | `analytic_modal_wiring.rs` | 17 |
@@ -715,6 +716,7 @@ Per-file counts (the test names are in `tests/`):
 | `world_snapshot_history_independence.rs` | 4 |
 | `world_snapshot_main_v7.rs` | 4 |
 | `world_snapshot_xv_88cf6f85.rs` | 4 |
+| `world_snapshot_xv_b79b260a.rs` | 4 |
 | `world_snapshot_xv_e90000da.rs` | 4 |
 | `analytic_axial_support.rs` | 3 |
 | `analytic_body_attachments.rs` | 3 |
