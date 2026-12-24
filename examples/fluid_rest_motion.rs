@@ -10,8 +10,8 @@ use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use std::time::Instant;
 
 /// Windows left alone, and windows that start from rest after them
-const FREE: usize = 12;
-const FROM_REST: usize = 6;
+const FREE: usize = 6;
+const FROM_REST: usize = 2;
 
 #[derive(Clone, Copy)]
 struct Scene {
@@ -23,6 +23,7 @@ struct Scene {
     pull: i64,
     /// substeps per second
     rate: i64,
+    iterations: usize,
 }
 
 fn length(v: Vec3Fix) -> f64 {
@@ -40,6 +41,7 @@ fn run(scene: Scene) {
         rest_spacing: s,
         particle_mass: FluidConfig::lattice_mass(rho, h, s),
         substeps: 1,
+        iterations: scene.iterations,
         gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(-76, 10), Fix128::ZERO),
         surface_tension: Fix128::from_int(scene.kappa),
         ..FluidConfig::default()
@@ -112,9 +114,12 @@ fn run(scene: Scene) {
             .map(|p| p.y.to_f64())
             .fold(0.0, f64::max);
         println!(
-            "{:<22} {count:>4} {:>5.1} s {} moved/dt {fastest:.5} m/s  from start {:.4} mm  \
+            "{:<5} k {:>4} rate {:>4} it {:>2} {count:>4} {:>4.1} s {} moved/dt {fastest:.5} m/s  from start {:.4} mm  \
              velocity {speed:.5} m/s  top {top:.4} m  {:.0} s spent",
             scene.name,
+            scene.kappa,
+            scene.rate,
+            scene.iterations,
             (window + 1) as f64 * 0.5,
             if window >= FREE { "rest" } else { "free" },
             furthest * 1000.0,
@@ -124,25 +129,50 @@ fn run(scene: Scene) {
 }
 
 fn main() {
-    let scene = |name, cells, walls, kappa, pull, rate| Scene {
-        name,
-        cells,
-        walls,
+    let body = |kappa, rate, iterations| Scene {
+        name: "body",
+        cells: [6, 4, 6],
+        walls: false,
         kappa,
-        pull,
+        pull: 0,
         rate,
+        iterations,
     };
-    let scenes = [
-        scene("tank", [4, 8, 4], true, 0, 0, 120),
-        scene("tank k1000", [4, 8, 4], true, 1000, 0, 120),
-        scene("body k1000", [8, 5, 8], false, 1000, 0, 120),
-        scene("body k3300", [8, 5, 8], false, 3300, 0, 180),
-        scene("body k1000 pull 58", [8, 5, 8], false, 1000, 58, 120),
-        scene("body k3300 pull 58", [8, 5, 8], false, 3300, 58, 180),
-    ];
+    let tank = |rate, iterations| Scene {
+        name: "tank",
+        cells: [4, 8, 4],
+        walls: true,
+        kappa: 0,
+        pull: 0,
+        rate,
+        iterations,
+    };
+    let mut scenes = vec![tank(120, 10), tank(120, 40), tank(240, 10), tank(480, 10)];
+    for kappa in [0, 30, 100, 300, 1000] {
+        for rate in [120, 240, 480] {
+            scenes.push(body(kappa, rate, 10));
+        }
+    }
+    // the same kappa / rate^2, and the same scene with more iterations
+    for (kappa, rate, iterations) in [
+        (30, 120, 40),
+        (100, 120, 40),
+        (300, 120, 40),
+        (1000, 120, 40),
+        (1000, 960, 10),
+        (3300, 480, 10),
+        (3300, 960, 10),
+    ] {
+        scenes.push(body(kappa, rate, iterations));
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
     std::thread::scope(|t| {
-        for s in scenes {
-            t.spawn(move || run(s));
+        for _ in 0..4 {
+            t.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(scene) = scenes.get(i) else { break };
+                run(*scene);
+            });
         }
     });
 }

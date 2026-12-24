@@ -4,7 +4,7 @@ name: Fluid rest motion
 
 on:
   push:
-    branches: ['wip/20261225-fluid-rest-motion']
+    branches: ['wip/20261225-fluid-rest-sweep']
 
 permissions:
   contents: read
