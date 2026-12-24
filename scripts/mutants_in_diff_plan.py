@@ -483,7 +483,9 @@ def changed_lines(file_diff: str) -> list[int]:
         if m:
             line = int(m.group(1))
             continue
-        if line == 0 or raw.startswith(("+++", "---")):
+        if raw.startswith("diff --git "):
+            line = 0   # (the next file's `---` / `+++` header lines; inside a hunk `++ x` is an added line)
+        if line == 0:
             continue
         if raw.startswith("+"):
             out.append(line)
@@ -523,42 +525,139 @@ def unbuildable_lines(spans: list[Span], lines: list[int], on: set[str] | None =
 
 
 def neutralise(file_diff: str, lines: set[int]) -> str:
-    """The file's diff with the added lines at `lines` (new-file numbers) turned into
-    context lines, each hunk's old-side count raised to match: those lines are no
-    longer changed lines, so cargo-mutants makes no mutant there."""
+    """One file's diff with the added lines at `lines` (new-file numbers) turned into
+    context lines: they are no longer changed lines, so cargo-mutants makes no mutant
+    there. A context line stands in the old file too, so the old side is renumbered:
+
+      * the old-side count of a hunk grows by the lines neutralised in it;
+      * the old start of every hunk moves by the lines neutralised before it in the file;
+      * a hunk whose old side was empty (`-10,0`: inserted after line 10) names the line
+        before it; once it holds a line its start names that line, one further.
+
+    The new side is that of the input: no line is added to it or taken from it."""
     if not lines:
         return file_diff
     out: list[str] = []
-    hunk_at = -1
-    old_start = old_len = new_start = new_len = 0
-    added_ctx = 0
-    line = 0
+    at = -1  # the index in `out` of the header of the hunk being read
+    head: re.Match | None = None
+    here = before = line = 0  # lines neutralised in this hunk, and in the hunks before it
+
+    def close() -> None:
+        if head is None or not here + before:
+            return
+        count = 1 if head[2] is None else int(head[2])
+        start = int(head[1]) + before + (1 if count == 0 and here else 0)
+        count += here
+        out[at] = f"@@ -{start}{'' if count == 1 else f',{count}'} {head[3]}{out[at][head.end():]}"
+
     for raw in file_diff.splitlines(keepends=True):
-        m = re.match(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$", raw.rstrip("\n"))
+        m = re.match(r"@@ -(\d+)(?:,(\d+))? (\+(\d+)(?:,\d+)? @@)", raw)
         if m:
-            if hunk_at >= 0 and added_ctx:
-                out[hunk_at] = f"@@ -{old_start},{old_len + added_ctx} +{new_start},{new_len} @@{tail}\n"
-            old_start, new_start = int(m.group(1)), int(m.group(3))
-            old_len = int(m.group(2)) if m.group(2) is not None else 1
-            new_len = int(m.group(4)) if m.group(4) is not None else 1
-            tail = m.group(5)
-            hunk_at, added_ctx, line = len(out), 0, new_start
+            close()
+            before += here
+            here, head, at, line = 0, m, len(out), int(m[4])
             out.append(raw)
             continue
-        if hunk_at < 0 or raw.startswith(("+++", "---")):
+        if head is None:   # the file's own header lines
             out.append(raw)
             continue
         if raw.startswith("+"):
             if line in lines:
                 raw = " " + raw[1:]
-                added_ctx += 1
+                here += 1
             line += 1
         elif raw.startswith(" "):
             line += 1
         out.append(raw)
-    if hunk_at >= 0 and added_ctx:
-        out[hunk_at] = f"@@ -{old_start},{old_len + added_ctx} +{new_start},{new_len} @@{tail}\n"
+    close()
     return "".join(out)
+
+
+def check_hunks(diff: str) -> int:
+    """The number of hunks of a diff about to be written, each read by its own header and
+    not by what `neutralise` counted. ValueError names the file and the hunk when
+
+      * a hunk does not hold the lines its header says, on either side;
+      * a hunk starts before the end of the one before it;
+      * the untouched lines between two hunks (or before the first) are not equally many
+        in the old and in the new file;
+      * a file with a `+++` header holds no hunk (git writes that header only with one: a pure
+        rename, a mode change, a binary or an empty file has neither), or a diff that is not
+        empty names no file."""
+    rows = diff.split("\n")
+    path, hunks, i = "", 0, 0
+    files, bare = 0, ""  # files named, and the one whose `+++` header waits for its first hunk
+    old_end = new_end = 1  # the first line after the last hunk read, on each side
+    while i < len(rows):
+        row = rows[i]
+        i += 1
+        if row.startswith("diff --git "):
+            if bare:
+                break
+            path, old_end, new_end = row.split(" b/")[-1], 1, 1
+            files += 1
+            continue
+        if row.startswith("+++ "):
+            bare = path
+            continue
+        if not row.startswith("@@"):
+            continue
+        m = re.match(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@", row)
+        if not m:
+            raise ValueError(f"{path}: `{row[:60]}` is not a hunk header")
+        where = f"{path}: hunk `{m[0]}`"
+        old_n, new_n = (1 if m[k] is None else int(m[k]) for k in (2, 4))
+        # an empty side names the line before it
+        old, new = int(m[1]) + (old_n == 0), int(m[3]) + (new_n == 0)
+        if old < old_end or new < new_end:
+            raise ValueError(f"{where} starts before the end of the hunk before it (old {old_end}, new {new_end})")
+        if old - old_end != new - new_end:
+            raise ValueError(f"{where}: {old - old_end} untouched line(s) before it in the old file, "
+                             f"{new - new_end} in the new one")
+        old_end, new_end = old + old_n, new + new_n
+        while old_n > 0 or new_n > 0:
+            kind = rows[i][:1] if i < len(rows) else ""
+            if kind not in (" ", "+", "-", "\\"):
+                raise ValueError(f"{where} ends {old_n} old and {new_n} new line(s) early")
+            old_n -= kind in (" ", "-")
+            new_n -= kind in (" ", "+")
+            i += 1
+            if min(old_n, new_n) < 0:
+                break
+        if old_n or new_n or (i < len(rows) and rows[i][:1] in (" ", "+", "-")):
+            raise ValueError(f"{where} holds more lines than its header says")
+        hunks += 1
+        bare = ""
+    if bare:
+        raise ValueError(f"{bare}: a `+++` header and no hunk")
+    if diff and not files:
+        raise ValueError("the diff to write is not empty and names no file")
+    return hunks
+
+
+def text_files(diff: str) -> set[str]:
+    """The files of a diff that hold lines in the new tree, read from their `---` / `+++` header
+    pairs (a rename, a mode change, a binary file and a deleted file have no such pair)."""
+    return {p.rstrip("\t").replace("\\", "/")
+            for p in re.findall(r"^--- (?:a/.*|/dev/null)\n\+\+\+ b/(.+)$", diff, re.M)}
+
+
+def check_planned(given: str, planned: str, skipped: list[str]) -> str:
+    """What was checked of the diff about to be written, in one line. ValueError when its hunks do
+    not hold together (`check_hunks`), or when a changed `.rs` file outside tests/ is neither in it
+    nor named as skipped: an empty plan is right only when nothing in the range is left out unsaid."""
+    hunks = check_hunks(planned)
+    rust = {p for p in text_files(given) if p.endswith(".rs") and not p.startswith("tests/")}
+    lost = sorted(rust - text_files(planned) - set(skipped))
+    if lost:
+        raise ValueError(f"{len(lost)} changed file(s) are in neither the planned diff nor the skipped ones "
+                         f"(the first: {lost[0]})")
+    said = f"planned diff: {hunks} hunk(s) checked, {len(rust)} changed .rs file(s) outside tests/ accounted for"
+    if not hunks:
+        said += (": 0 mutants, every one of them is skipped" if rust else
+                 ": 0 mutants, no changed line of Rust code outside tests/ (renames, mode changes, binary, "
+                 "deleted, test or no files)")
+    return said
 
 
 def plan(diff: str, base_features: list[str], root: Path = ROOT) -> dict:
@@ -707,8 +806,16 @@ def main(argv: list[str] | None = None) -> int:
                          "head than the run's is planned by the run's script on that head's tree")
     args = ap.parse_args(argv)
     base = [f for f in args.features.split(",") if f.strip()]
-    p = plan(Path(args.diff).read_text(encoding="utf-8"), base, Path(args.root).resolve())
-    Path(args.out).write_text(p.pop("diff"), encoding="utf-8")
+    given = Path(args.diff).read_text(encoding="utf-8")
+    p = plan(given, base, Path(args.root).resolve())
+    planned = p.pop("diff")
+    try:
+        checked = check_planned(given, planned, p["skipped"])
+    except ValueError as e:
+        print(f"error: the planned diff of {args.diff} does not hold together: {e}", file=sys.stderr)
+        return 1
+    Path(args.out).write_text(planned, encoding="utf-8")
+    print(checked, file=sys.stderr)
     print(json.dumps(p))
     for f in p["skipped"]:
         print(f"note: {f} is not buildable on the host test run; not mutated", file=sys.stderr)
