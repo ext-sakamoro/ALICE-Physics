@@ -1,0 +1,41 @@
+# Temporary, on this branch only: writes two stored states with the build of one commit. Not a gate and not for main.
+name: Stored states of 8.0.0
+
+on:
+  push:
+    branches: ['wip/20261225-stored-states-8-0-0']
+
+permissions:
+  contents: read
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ENGINE: a4bceea77887e0bee9899f8f49f3f1292f306d63
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: a4bceea77887e0bee9899f8f49f3f1292f306d63
+          path: engine
+      - name: Write
+        run: |
+          set -euo pipefail
+          cd engine
+          test "$(git rev-parse HEAD)" = "$ENGINE"
+          test -z "$(git status --porcelain)"
+          mkdir examples/xv_write
+          cp ../xv/main.rs ../xv/xv_b79b260a_scene.rs examples/xv_write/
+          cargo run --locked --release --no-default-features --features std --example xv_write
+          git status --porcelain --untracked-files=all
+          git rev-parse HEAD
+          rustc --version
+          wc -c a.bin b.bin
+          sha256sum a.bin b.bin examples/xv_write/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: states
+          path: engine/*.bin
+          if-no-files-found: error
