@@ -338,11 +338,19 @@ fn run(scene: Scene) {
             );
         }
         let [shift, turn, most, rms] = rigid(&start, &fluid.positions);
+        let extent = |axis: &dyn Fn(&Vec3Fix) -> Fix128| {
+            let along = fluid.positions.iter().map(|p| axis(p).to_f64());
+            along.clone().fold(f64::MIN, f64::max) - along.fold(f64::MAX, f64::min)
+        };
         println!(
-            "BODY {label} shift_mm {:.4} turn_rad {turn:.6} left_max_mm {:.4} left_rms_mm {:.4}",
+            "BODY {label} shift_mm {:.4} turn_rad {turn:.6} left_max_mm {:.4} left_rms_mm {:.4} \
+             wide_x {:.4} high {:.4} wide_z {:.4}",
             shift * 1000.0,
             most * 1000.0,
-            rms * 1000.0
+            rms * 1000.0,
+            extent(&|p| p.x),
+            extent(&|p| p.y),
+            extent(&|p| p.z)
         );
     }
 }
@@ -365,42 +373,28 @@ fn scenes() -> Vec<Scene> {
     };
     let sizes = [([14, 7, 11], 325), ([10, 5, 10], 420), ([10, 5, 5], 530)];
     let mut out = Vec::new();
-    for (cells, spacing) in sizes {
-        for iterations in [2, 4] {
-            for substeps in [1, 2] {
-                out.push(pulled(cells, spacing, iterations, substeps));
-            }
+    // does the creep at two substeps go away as the solver converges
+    for (cells, spacing) in [sizes[1], sizes[2]] {
+        for iterations in [20, 40] {
+            out.push(pulled(cells, spacing, iterations, 2));
         }
-        out.push(pulled(cells, spacing, 10, 2));
     }
-    // where a growing motion at one substep comes from: one thing changed at a time
+    // 60 s: at the limit of the growing turn, and above it
+    let long = |base: Scene, viscosity| Scene {
+        name: "long",
+        viscosity,
+        windows: [120, 0],
+        ..base
+    };
+    out.push(long(pulled(sizes[0].0, sizes[0].1, 4, 2), 3));
+    out.push(long(pulled(sizes[0].0, sizes[0].1, 4, 1), 10));
+    out.push(long(pulled(sizes[2].0, sizes[2].1, 4, 1), 10));
+    // the free body whose turn did not grow, now with its shape
     for (cells, spacing) in [sizes[0], sizes[2]] {
-        let base = pulled(cells, spacing, 2, 1);
-        out.push(Scene {
-            name: "inviscid",
-            viscosity: 0,
-            ..base
-        });
         out.push(Scene {
             name: "afloat",
             ground: false,
-            ..base
-        });
-        out.push(Scene {
-            name: "unconfined",
-            confined: false,
-            ..base
-        });
-        out.push(Scene {
-            name: "halved",
-            rate: 120,
-            ..base
-        });
-        out.push(Scene {
-            name: "unpulled",
-            pull: 0,
-            windows: [10, 0],
-            ..base
+            ..pulled(cells, spacing, 2, 1)
         });
     }
     out
