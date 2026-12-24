@@ -1,0 +1,281 @@
+{
+ "features": [
+  "mpm2d"
+ ],
+ "tests": [
+  "analytic_assign",
+  "analytic_buoyancy_zone_participant",
+  "analytic_ccd_adaptive_substeps_wiring",
+  "analytic_ccd_wiring",
+  "analytic_cloth_area_constraint",
+  "analytic_cloth_crossings_wiring",
+  "analytic_cloth_rest_tether",
+  "analytic_coordinate_range",
+  "analytic_coupling_medium",
+  "analytic_deformable_integrators",
+  "analytic_deformable_static_sag",
+  "analytic_deformable_wiring",
+  "analytic_dynamic_fem",
+  "analytic_dynamic_fem_corotational",
+  "analytic_holds",
+  "analytic_linear_solver",
+  "analytic_math_ln",
+  "analytic_math_util_wiring",
+  "analytic_math_wiring",
+  "analytic_mpm2d",
+  "analytic_mpm2d_implicit",
+  "analytic_mpm2d_mass",
+  "analytic_mpm2d_walls",
+  "analytic_nbody_participant",
+  "analytic_rope_participant",
+  "analytic_rotor",
+  "analytic_sdf_body_collider",
+  "analytic_sdf_ccd_borrowed_field",
+  "analytic_sdf_ccd_wiring",
+  "analytic_sdf_contact_record",
+  "analytic_self_contact",
+  "analytic_sleep_by_time",
+  "analytic_sleep_skip_contact_memory",
+  "analytic_solver_tgs_dispatch_wiring",
+  "analytic_state_rollback_contact_memory",
+  "analytic_static_plane_rollback",
+  "analytic_static_plane_side",
+  "analytic_structural_solver_wiring",
+  "analytic_thick_chain",
+  "analytic_thick_chain_anchor",
+  "analytic_thick_chain_bend",
+  "analytic_thick_chain_bend_statics",
+  "analytic_thick_chain_bend_step",
+  "analytic_thick_chain_entry",
+  "analytic_thick_chain_neo_hookean",
+  "analytic_thick_chain_pocket",
+  "analytic_thick_chain_restore",
+  "analytic_thick_chain_shares",
+  "analytic_thick_chain_wall_corner",
+  "analytic_touch",
+  "analytic_touch_layers",
+  "analytic_touch_limits",
+  "analytic_touch_release_settle",
+  "analytic_transient_fem_participant",
+  "analytic_vehicle_dynamics",
+  "analytic_vehicle_participant",
+  "analytic_vehicle_scenario",
+  "analytic_vehicle_wiring",
+  "analytic_wind_zone_participant",
+  "analytic_world_step_ccd",
+  "analytic_world_sweeps",
+  "audit_c_cfd_solver",
+  "audit_c_math",
+  "audit_ccd",
+  "audit_cfd_solver",
+  "audit_cfd_solver_rans",
+  "audit_cloth_fluid",
+  "audit_dynamic_fem",
+  "audit_math",
+  "audit_print_pipeline_solver",
+  "audit_solver",
+  "audit_solver_bridge_modifier",
+  "cloth_body_contact",
+  "cloth_fluid_sub_iteration",
+  "cloth_resident_compare",
+  "cloth_sleep_oracle",
+  "cloth_state_digest",
+  "default_configs",
+  "determinism_cloth_step_digest",
+  "determinism_golden",
+  "determinism_golden_coverage",
+  "determinism_golden_paths",
+  "determinism_semantic",
+  "determinism_static_plane",
+  "fix128_bit_identity",
+  "fix128_div_int",
+  "indep_contact_restitution_friction",
+  "indep_linear_solver_krylov",
+  "indep_medium_conservation",
+  "indep_world_try_step_faults",
+  "indep_world_try_step_noop",
+  "indep_world_try_step_snapshot",
+  "integration_physics",
+  "law_id_world",
+  "mat3_inverse_range",
+  "overflow_flag_previous_bits",
+  "participant_sdf_modifiers",
+  "participant_semantics_id",
+  "physics_semantics_id",
+  "sleep_skip",
+  "sleep_skip_park_guards",
+  "soft_letters_oracle",
+  "spatial_hash_range",
+  "state_digest",
+  "vehicle_dynamics_degenerate",
+  "vehicle_update_bits",
+  "wm01_flag_survives_rollback",
+  "world_ccd_off_bit_identity",
+  "world_snapshot_previous_semantics"
+ ],
+ "skip": [
+  "a_cloth_at_rest_with_pairs_inside_the_contact_distance_is_a_fixed_point",
+  "a_contact_beyond_the_halving_budget_is_skipped",
+  "a_contact_within_the_halving_budget_is_resolved",
+  "a_crumpled_cloth_does_not_pass_through_itself",
+  "a_mesh_far_layer_touching_at_rest_keeps_its_contact_despite_a_long_edge_elsewhere",
+  "a_thickness_far_above_the_local_edge_length_still_ends_every_frame_without_crossing",
+  "self_contact_leaves_no_free_edge_pair_inside_the_thickness_over_the_ensemble",
+  "self_contact_leaves_no_free_edge_pair_inside_the_thickness_over_the_wide_ensemble",
+  "self_contact_never_passes_through_itself_where_no_self_contact_does_over_an_ensemble",
+  "the_frame_end_separation_holds_the_free_pairs_at_the_recorded_count",
+  "the_full_step_keeps_the_edge_edge_violations_at_the_recorded_baseline",
+  "the_particle_pair_minimum_is_attained_by_two_pinned_vertices"
+ ],
+ "groups": {
+  "timeouts": [
+   {
+    "name": "src/assign.rs:184:19: replace == with != in hungarian",
+    "was": "Timeout",
+    "shard": 3
+   },
+   {
+    "name": "src/math.rs:610:5: replace div_shifted_wide -> Option<u128> with None",
+    "was": "Timeout",
+    "shard": 4
+   },
+   {
+    "name": "src/math.rs:610:5: replace div_shifted_wide -> Option<u128> with Some(0)",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:610:5: replace div_shifted_wide -> Option<u128> with Some(1)",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:614:20: replace != with == in div_shifted_wide",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:614:40: replace != with == in div_shifted_wide",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:630:5: replace signed_quotient_saturating -> Fix128 with Default::default()",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:630:22: replace << with >> in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:632:20: replace match guard q < edge || (q == edge && neg) with false in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:632:29: replace || with && in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:632:22: replace < with == in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:632:22: replace < with > in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 5
+   },
+   {
+    "name": "src/math.rs:634:24: replace >> with << in signed_quotient_saturating",
+    "was": "Timeout",
+    "shard": 6
+   },
+   {
+    "name": "src/math.rs:726:32: replace << with >> in WordDivisor::div_shifted_wide",
+    "was": "Timeout",
+    "shard": 6
+   },
+   {
+    "name": "src/math.rs:1024:9: replace Fix128::checked_div -> Option<Self> with Some(Default::default())",
+    "was": "Timeout",
+    "shard": 6
+   },
+   {
+    "name": "src/math.rs:1027:38: replace != with == in Fix128::checked_div",
+    "was": "Timeout",
+    "shard": 6
+   },
+   {
+    "name": "src/math.rs:1032:38: replace << with >> in Fix128::checked_div",
+    "was": "Timeout",
+    "shard": 7
+   },
+   {
+    "name": "src/math.rs:1041:20: replace >> with << in Fix128::checked_div",
+    "was": "Timeout",
+    "shard": 7
+   },
+   {
+    "name": "src/math.rs:1087:9: replace <impl Div for Fix128>::div -> Self with Default::default()",
+    "was": "Timeout",
+    "shard": 7
+   }
+  ],
+  "controls": [
+   {
+    "name": "src/solver.rs:10237:71: replace > with < in PhysicsWorld::read_step_memory",
+    "was": "CaughtMutant",
+    "shard": 14
+   },
+   {
+    "name": "src/math.rs:242:12: delete ! in Fix128::div_int",
+    "was": "CaughtMutant",
+    "shard": 4
+   },
+   {
+    "name": "src/assign.rs:267:22: replace <= with > in alternating_path",
+    "was": "CaughtMutant",
+    "shard": 4
+   },
+   {
+    "name": "src/ccd.rs:586:46: delete - in aabb_plane_toi",
+    "was": "CaughtMutant",
+    "shard": 0
+   },
+   {
+    "name": "src/body_collider.rs:1193:33: delete ! in plane_piece_contact",
+    "was": "CaughtMutant",
+    "shard": 1
+   },
+   {
+    "name": "src/solver.rs:9890:23: replace < with <= in PhysicsWorld::state_version",
+    "was": "MissedMutant",
+    "shard": 13
+   },
+   {
+    "name": "src/math.rs:1033:45: replace | with ^ in Fix128::checked_div",
+    "was": "MissedMutant",
+    "shard": 7
+   },
+   {
+    "name": "src/assign.rs:155:47: replace < with <= in hungarian",
+    "was": "MissedMutant",
+    "shard": 3
+   },
+   {
+    "name": "src/ccd.rs:587:51: delete - in aabb_plane_toi",
+    "was": "MissedMutant",
+    "shard": 0
+   },
+   {
+    "name": "src/body_collider.rs:1193:70: replace < with <= in plane_piece_contact",
+    "was": "MissedMutant",
+    "shard": 1
+   }
+  ]
+ }
+}

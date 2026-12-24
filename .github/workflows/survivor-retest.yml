@@ -1,0 +1,57 @@
+# Temporary measurement, on this branch only: one mutant that survived the selected tests, against every
+# other test target and the doctests, with the features of the second axis, for the real minutes. Not a gate and not for main.
+name: Survivor retest
+
+on:
+  push:
+    branches: ['wip/20261225-survivor-retest-features']
+
+permissions:
+  contents: read
+
+env:
+  UNDER_TEST: f2ea864dfc2fed69fa11a9ab20dbc54d30dd78ab
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  retest:
+    name: One survivor, every remaining target, second axis
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.154
+      - name: Only the measurement differs from the commit under test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~1)" = "$UNDER_TEST"
+          test "$(git diff --name-only "$UNDER_TEST" HEAD | sort | tr '\n' ' ')" = ".github/workflows/survivor-retest.yml early-stop/check.py early-stop/plan.json early-stop/retest.py "
+          rustc -V
+          cargo nextest --version
+          cargo mutants --version
+          df -h "$RUNNER_TEMP"
+      - name: Every remaining target
+        run: |
+          ulimit -v 6291456
+          python3 -u early-stop/retest.py targets run "$RUNNER_TEMP/out"
+      - name: Doctests
+        run: |
+          ulimit -v 6291456
+          python3 -u early-stop/retest.py doc "$RUNNER_TEMP/out"
+      - name: Disk left
+        if: always()
+        run: df -h "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: survivor-retest-features
+          path: ${{ runner.temp }}/out
+          retention-days: 14
