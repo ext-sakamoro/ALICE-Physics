@@ -1542,6 +1542,31 @@ mod tests {
         Fix128 { hi: 0, lo: 1 << 58 }
     }
 
+    /// "A point exactly on the plane counts as front" (`plane_collider`): a cube whose
+    /// centre is on the plane is met from the side the normal points to, its lowest
+    /// face the half size 1/2 deep along `+n`, whichever way the plane faces.
+    #[test]
+    fn a_cube_centred_on_a_plane_is_met_from_the_front() {
+        use crate::plane_collider::PlaneCollider;
+        let (position, rotation) = at_y(Fix128::ONE);
+        let mut compared = 0;
+        for (normal, offset) in [
+            (Vec3Fix::UNIT_Y, Fix128::ONE),
+            (-Vec3Fix::UNIT_Y, -Fix128::ONE),
+        ] {
+            let plane = StaticCollider::Plane(PlaneCollider::new(normal, offset));
+            let points =
+                cube(Fix128::ONE.half()).static_manifold(position, rotation, &plane, Fix128::ZERO);
+            assert_eq!(points.len(), 4);
+            for (c, _) in points {
+                assert_eq!(c.normal, normal);
+                assert_eq!(c.depth, Fix128::ONE.half());
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 8);
+    }
+
     /// A cube of half size 1/2 sunk 1/64 into the top face of a wider cube
     /// (half size 1): four points, the top cube's bottom corners, each 1/64
     /// deep along the vertical.

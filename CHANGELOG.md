@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- 試験: 夜間の変異試験が見逃した変異を捕まえる試験を足す 平面の表裏の記録 (体の削除・平面の削除・外から動かした体・状態の読み戻し)、体を回した押し出しの後の測り直し (平面と場)、原点を通らない平面に裏から当たる箱の時刻、接触の境目 (深さ 0) を、場面の符号と閉形式から求めた値と比べる 振る舞いを変えない変異 4 件は `scripts/mutants-equivalent.txt` に理由と試験を書く
 - 文書: `plane_collider` に、平面のちょうど上の点は表側と数えると書く (実装は変わらない)
 - `touch_limits::check` (と、それを段ごとに呼ぶ `within_limits`) は、step ごとの状態の digest を計算しない これまでは再生の全 frame で全部の体の SHA-256 を計算し、結果を捨てていた 1 step の進め方は 1 つで、`LayeredPlayback::advance` はその後に digest を足し、`check` は足さない 返す違反・弱めた記録・倍率、`replay` / `replay_with` / `advance` の digest と history digest、`PHYSICS_SEMANTICS_ID` は変わらない 公開の項目も変わらない 試験: 3 層 6 体の再生で、digest の有無の 2 通りの全 step の位置・前の位置・速度・手・動いている体の一覧が bit で一致する (`touch_layers` の lib の試験)、2 通りの違反が 32 場面で一致する (`touch_limits` の lib の試験)、同じ step で 1 つの体に触れる下の 2 層は上の層が先 (`tests/analytic_touch_layers.rs::of_two_lower_layers_at_one_step_the_higher_is_given_first`)
 - 試験: 圧力の分散計算の試験で、子の process の 1 つが先に終わった時、残りの子をすぐ kill せず、自分で終わるのを最大 5 秒待つ (それでも残る子は kill する) 終了の途中で kill された子は coverage の profile を途中までしか書かず、その 1 つで `llvm-profdata` の merge 全体が失敗する 測定 (Linux x86_64、同じ binary): kill すると 600 回中 55 回で切れた profile が残り、kill しないと 600 回中 0 回 試験 `a_rank_that_is_leaving_when_the_broker_fails_is_not_cut_short` 製品の code は変わらない

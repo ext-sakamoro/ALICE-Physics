@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6955 |
+| 🟢 Not ignored (run by CI) | 6966 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7094** |
+| **Total** | **7105** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6955)
+## 🟢 Not ignored (6966)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -316,6 +316,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_cone.rs` | 19 |
 | `audit_sim_modifier.rs` | 19 |
 | `participant_crowd_md.rs` | 19 |
+| `analytic_ccd_wiring.rs` | 18 |
 | `analytic_filament_db_wiring.rs` | 18 |
 | `analytic_flip.rs` | 18 |
 | `analytic_hyperelastic_wiring.rs` | 18 |
@@ -334,7 +335,6 @@ Per-file counts (the test names are in `tests/`):
 | `determinism_golden_paths.rs` | 18 |
 | `analytic_acoustic_wave_wiring.rs` | 17 |
 | `analytic_anomaly_wiring.rs` | 17 |
-| `analytic_ccd_wiring.rs` | 17 |
 | `analytic_gpu_sdf_wiring.rs` | 17 |
 | `analytic_interpolation_wiring.rs` | 17 |
 | `analytic_modal_wiring.rs` | 17 |
@@ -595,6 +595,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_particle_run_off_crotch.rs` | 7 |
 | `analytic_physics2d_joints.rs` | 7 |
 | `analytic_piezoelectric_wiring.rs` | 7 |
+| `analytic_plane_side_entries.rs` | 7 |
 | `analytic_rng_wiring.rs` | 7 |
 | `analytic_sdf_dynamic_collider_world.rs` | 7 |
 | `analytic_sketch_generic.rs` | 7 |
@@ -772,6 +773,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_impulsive_burn_vis_viva.rs` | 2 |
 | `analytic_mesh_grazing_cast.rs` | 2 |
 | `analytic_pair_pre_projection.rs` | 2 |
+| `analytic_push_out_turned_body.rs` | 2 |
 | `analytic_restitution_stack_and_cradle.rs` | 2 |
 | `analytic_rocking_block.rs` | 2 |
 | `analytic_rotation_integration.rs` | 2 |
@@ -821,6 +823,7 @@ Per-file counts (the test names are in `tests/`):
 | `c_world_fault_codes.rs` | 1 |
 | `determinism_cloth_step_digest.rs` | 1 |
 | `determinism_sdf_collider.rs` | 1 |
+| `fix128_checked_div.rs` | 1 |
 | `law_check_cast.rs` | 1 |
 | `netcode_rollback_full_state.rs` | 1 |
 | `ray_query_previous_bits.rs` | 1 |

@@ -132,6 +132,11 @@ fn rounding_and_saturation_are_those_of_the_division() {
     assert_eq!(bits(min.div_int(1)), bits(min));
     assert_eq!(bits(min.div_int(-1)), bits(raw(i128::MAX)));
     assert_eq!(bits(min.div_int(2)), bits(raw(i128::MIN / 2)));
+    // the largest quotient in the range is not a saturated one: MAX / 1 = MAX and
+    // −MAX / −1 = MAX, the two words of 2¹²⁷ − 1 ulp
+    let max = raw(i128::MAX);
+    assert_eq!(bits(max.div_int(1)), bits(max));
+    assert_eq!(bits(raw(-i128::MAX).div_int(-1)), bits(max));
     // a zero divisor returns zero, as `/` does
     assert_eq!(bits(Fix128::ONE.div_int(0)), bits(Fix128::ZERO));
 }

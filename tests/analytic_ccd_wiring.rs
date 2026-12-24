@@ -488,6 +488,27 @@ fn aabb_plane_toi_support_vertex_follows_normal_sign() {
     assert!(aabb_plane_toi(&aabb1, Vec3Fix::ZERO, v3i(0, 1, 0), fi(-10)).is_none());
 }
 
+/// A box behind a plane that does not pass through the origin meets it from behind.
+#[test]
+fn aabb_plane_toi_from_behind_a_plane_with_an_offset() {
+    // AABB [-1,-1,-1]..[1,1,1] and the plane y=3 (normal (0,1,0)): the centre is behind.
+    // The gap of its top face is 3-1=2, the speed towards the plane 8: t=2/8=1/4, met
+    // from below (normal (0,-1,0)) at y=1+8/4=3.
+    let bx = AABB::new(v3i(-1, -1, -1), v3i(1, 1, 1));
+    let hit = aabb_plane_toi(&bx, v3i(0, 8, 0), v3i(0, 1, 0), fi(3)).expect("must hit");
+    assert_eq!(hit.t, r(1, 4));
+    assert_eq!(hit.point.y, fi(3));
+    assert_eq!(hit.normal, v3i(0, -1, 0));
+    // The plane y=-3 given with the normal (0,-1,0), offset 3: the centre is behind again.
+    // The gap of the bottom face is 2, the speed 4: t=1/2, met from above at y=-3.
+    let hit = aabb_plane_toi(&bx, v3i(0, -4, 0), v3i(0, -1, 0), fi(3)).expect("must hit");
+    assert_eq!(hit.t, r(1, 2));
+    assert_eq!(hit.point.y, fi(-3));
+    assert_eq!(hit.normal, v3i(0, 1, 0));
+    // Moving away from the plane on its own side: no hit.
+    assert!(aabb_plane_toi(&bx, v3i(0, -8, 0), v3i(0, 1, 0), fi(3)).is_none());
+}
+
 #[test]
 fn aabb_plane_toi_degenerate_inputs() {
     // Zero-size AABB (a degenerate point) reduces to point-vs-plane:
