@@ -190,7 +190,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     // push, the shift of the positions and the contact after it
     (
         "fluid friction",
-        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+        hex32("e8248d7f1ffd0362c6f50b020eeb61a389bb3793df3c7f6b40dd3ce53828f61f"),
     ),
     // the cloth's damping as a rate (a 120 Hz step keeps the square root of the 60 Hz retention)
     (

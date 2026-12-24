@@ -376,7 +376,7 @@ fn a_sliding_layer_is_slowed_by_mu_times_the_whole_normal_push() {
                 "step {k}: a particle stopped, the scene is too long"
             );
             if f.y < Fix128::ZERO {
-                straightest = straightest.min(x / x.hypot(z));
+                straightest = straightest.min(x / (x * x + z * z).sqrt());
             }
         }
         let most = coefficient * push;
@@ -468,10 +468,11 @@ fn a_free_body_sliding_on_level_ground_loses_exactly_the_friction_impulse() {
 #[test]
 fn a_body_on_gentle_and_steep_slopes_stays_inside_the_bound() {
     for degrees in [0.6_f64, 3.0, 10.0] {
-        let t = degrees.to_radians();
-        let n = [-(t.sin() as f32), t.cos() as f32, 0.0];
+        let t = fix(degrees.to_radians());
+        let (sin, cos) = (t.sin().to_f64(), t.cos().to_f64());
+        let n = [-(sin as f32), cos as f32, 0.0];
         // lifted so that no centre starts inside the slope
-        let corner = vec3(0.0, 0.5 * t.tan() + 0.01, 0.0);
+        let corner = vec3(0.0, 0.5 * sin / cos + 0.01, 0.0);
         let mut fluid = with_solid(
             block([5, 3, 5], corner, Vec3Fix::ZERO, bare()),
             half_space(n),
@@ -678,10 +679,19 @@ fn a_solid_refused_during_the_step_gives_no_friction_and_the_other_still_does() 
         (kept - 1.0).abs() < ROUNDING,
         "a refused solid slowed it to {kept} m/s"
     );
-    let slowed = 1.0 - fluid.velocities[1].z.to_f64();
+    // pushed on by g dt along x, the point slides along z and, falling by g dt, along -y:
+    // friction takes mu g dt off along that direction
+    let fall = -G / 120.0;
+    let slip = (1.0 + fall * fall).sqrt();
+    let left = 1.0 - 0.5 * G / 120.0 / slip;
+    let v = fluid.velocities[1];
     assert!(
-        (slowed - 0.5 * G / 120.0).abs() < ROUNDING,
-        "the wall slowed its point by {slowed} m/s"
+        length(v - vec3(0.0, fall * left, left)) < ROUNDING,
+        "the wall left its point {} {} {} m/s, expected 0 {} {left}",
+        v.x.to_f64(),
+        v.y.to_f64(),
+        v.z.to_f64(),
+        fall * left
     );
 }
 

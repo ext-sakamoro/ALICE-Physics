@@ -67,8 +67,8 @@ fn main() {
 
     println!("degrees  spacing_m  step_s  bottom_m_per_s  above_m_per_s  outside");
     for degrees in [0.6_f64, 3.0, 10.0] {
-        let angle = degrees.to_radians();
-        let gravity = Vec3Fix::new(fix(-G * angle.sin()), fix(-G * angle.cos()), Fix128::ZERO);
+        let angle = fix(degrees.to_radians());
+        let gravity = Vec3Fix::new(fix(-G) * angle.sin(), fix(-G) * angle.cos(), Fix128::ZERO);
         for spacing in [0.05_f64, 0.04] {
             for rate in [60_i64, 120] {
                 let sized = FluidConfig {

@@ -972,7 +972,7 @@ fn determinism_fluid_pbf() {
 /// `mu` = 1/2, 30 frames; positions, velocities, and the friction and total impulse on the
 /// solid of every frame.
 const GOLDEN_FLUID_FRICTION: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+    "e8248d7f1ffd0362c6f50b020eeb61a389bb3793df3c7f6b40dd3ce53828f61f";
 
 #[test]
 fn determinism_fluid_friction() {
