@@ -5,7 +5,8 @@
 //! degrees with `mu` = 0.5, well above the tangent of each slope: friction holds the layer the
 //! solid pushes on, and what lies above flows over it, because a liquid has no yield stress.
 //! For each slope, two spacings and two step widths, it prints the mean downhill speed of the
-//! particles within one spacing of the ground and of those above, both over the last second.
+//! particles within one spacing of the ground and of those above, both over the last second,
+//! and how many particles ended beyond the density map (the row holds only with 0).
 //!
 //! ```bash
 //! cargo run --release --example fluid_friction_slope --features std
@@ -24,24 +25,21 @@ fn fix(x: f64) -> Fix128 {
     Fix128::from_f64(x)
 }
 
-/// The solid below the plane through the origin, tilted by `angle` (rad) about z
-fn slope(angle: f64) -> SdfCollider {
-    let (nx, ny) = (-(angle.sin() as f32), angle.cos() as f32);
-    SdfCollider::new_static(
-        Box::new(ClosureSdf::new(
-            move |x, y, _| nx * x + ny * y,
-            move |_, _, _| (nx, ny, 0.0),
-        )),
+/// Fluid on the solid below `y = 0`. A slope of angle `a` is this floor under gravity turned by
+/// `a`: `g (-sin a, -cos a)`, downhill along -x. The density map then needs a flat box only.
+fn on_floor(points: Vec<Vec3Fix>, config: FluidConfig) -> Fluid {
+    let floor = SdfCollider::new_static(
+        Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
         Vec3Fix::ZERO,
         QuatFix::IDENTITY,
     )
-    .expect("a field without walls")
-}
-
-fn on_slope(points: Vec<Vec3Fix>, config: FluidConfig, angle: f64) -> Fluid {
-    let far = |x: f64| Vec3Fix::new(fix(x), fix(x), fix(x));
+    .expect("a field without walls");
     let mut fluid = Fluid::new(points, config)
-        .with_sdf_body(slope(angle), far(-1.5), far(1.5))
+        .with_sdf_body(
+            floor,
+            Vec3Fix::new(fix(-2.0), fix(-0.1), fix(-0.8)),
+            Vec3Fix::new(fix(1.2), fix(0.2), fix(1.2)),
+        )
         .expect("the field has no walls");
     let mu = FrictionCoefficient::new(fix(MU)).expect("not negative");
     assert!(fluid.set_body_friction(0, mu));
@@ -54,7 +52,7 @@ fn main() {
         ..FluidConfig::default()
     };
 
-    let mut point = on_slope(vec![Vec3Fix::ZERO], config, 0.0);
+    let mut point = on_floor(vec![Vec3Fix::ZERO], config);
     point.velocities[0] = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO);
     for _ in 0..60 {
         point
@@ -67,15 +65,14 @@ fn main() {
         1.0 / (2.0 * MU * G)
     );
 
-    println!("degrees  spacing_m  step_s  bottom_m_per_s  above_m_per_s");
+    println!("degrees  spacing_m  step_s  bottom_m_per_s  above_m_per_s  outside");
     for degrees in [0.6_f64, 3.0, 10.0] {
         let angle = degrees.to_radians();
-        // unit vectors down the slope and away from it
-        let down = [-angle.cos(), -angle.sin()];
-        let out = [-angle.sin(), angle.cos()];
+        let gravity = Vec3Fix::new(fix(-G * angle.sin()), fix(-G * angle.cos()), Fix128::ZERO);
         for spacing in [0.05_f64, 0.04] {
             for rate in [60_i64, 120] {
                 let sized = FluidConfig {
+                    gravity,
                     rest_spacing: fix(spacing),
                     kernel_radius: fix(2.0 * spacing),
                     particle_mass: FluidConfig::lattice_mass(
@@ -85,23 +82,20 @@ fn main() {
                     ),
                     ..config
                 };
-                // 0.4 x 0.2 x 0.4 m, its lattice parallel to the slope
+                // 0.4 x 0.2 x 0.4 m
                 let cells = |length: f64| (length / spacing).round() as i32;
                 let at = |k: i32| (f64::from(k) + 0.5) * spacing;
                 let mut points = Vec::new();
                 for a in 0..cells(0.4) {
                     for b in 0..cells(0.2) {
                         for c in 0..cells(0.4) {
-                            points.push(Vec3Fix::new(
-                                fix(down[0] * at(a) + out[0] * at(b)),
-                                fix(down[1] * at(a) + out[1] * at(b)),
-                                fix(at(c)),
-                            ));
+                            points.push(Vec3Fix::new(fix(at(a)), fix(at(b)), fix(at(c))));
                         }
                     }
                 }
-                let mut fluid = on_slope(points, sized, angle);
+                let mut fluid = on_floor(points, sized);
                 let (mut sums, mut counts) = ([0.0_f64; 2], [0_usize; 2]);
+                let mut outside = 0;
                 for step in 0..3 * rate {
                     let before = fluid.positions.clone();
                     fluid
@@ -111,16 +105,21 @@ fn main() {
                         continue;
                     }
                     for (p, q) in fluid.positions.iter().zip(&before) {
-                        let (x, y) = (p.x.to_f64(), p.y.to_f64());
-                        let above = usize::from(out[0] * x + out[1] * y > spacing);
-                        let moved = down[0] * (x - q.x.to_f64()) + down[1] * (y - q.y.to_f64());
+                        let above = usize::from(p.y.to_f64() > spacing);
+                        let moved = q.x.to_f64() - p.x.to_f64();
                         sums[above] += moved * rate as f64;
                         counts[above] += 1;
                     }
                 }
+                // beyond the map the solid no longer adds to the density
+                for p in &fluid.positions {
+                    let (x, z) = (p.x.to_f64(), p.z.to_f64());
+                    let inside = (-2.0..=1.2).contains(&x) && (-0.8..=1.2).contains(&z);
+                    outside += usize::from(!inside);
+                }
                 let mean = |k: usize| sums[k] / counts[k].max(1) as f64;
                 println!(
-                    "{degrees:7.1}  {spacing:9.3}  {:.4}  {:14.4}  {:13.4}",
+                    "{degrees:7.1}  {spacing:9.3}  {:.4}  {:14.4}  {:13.4}  {outside:7}",
                     1.0 / rate as f64,
                     mean(0),
                     mean(1)

@@ -71,7 +71,8 @@ fn floor() -> SdfCollider {
     half_space([0.0, 1.0, 0.0])
 }
 
-/// The box a solid's density map covers: every scene that touches its solid does so inside it.
+/// The box a solid's density map covers: the blocks meet their solids inside it (a
+/// single point outside it is held by the contact alone, which reads the field itself).
 /// Building the map costs in proportion to the solid part of the box, so it is kept small.
 fn around() -> (Vec3Fix, Vec3Fix) {
     (vec3(-0.9, -0.3, -0.6), vec3(1.6, 0.7, 1.3))

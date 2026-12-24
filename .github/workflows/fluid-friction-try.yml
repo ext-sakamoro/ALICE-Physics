@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  try:
+  tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
       - name: Toolchain
@@ -19,20 +19,27 @@ jobs:
           rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
           rustup default stable
       - name: Format
-        if: always()
+        if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
       - name: Friction
-        if: always()
-        run: cargo test --locked --profile ci-test --test analytic_fluid_friction -- --test-threads=4
+        if: ${{ !cancelled() }}
+        run: timeout 900 cargo test --locked --profile ci-test --test analytic_fluid_friction -- --test-threads=4
       - name: Bits without friction
-        if: always()
-        run: cargo test --locked --profile ci-test --test fluid_previous_bits
+        if: ${{ !cancelled() }}
+        run: timeout 600 cargo test --locked --profile ci-test --test fluid_previous_bits
       - name: Golden and identifier
-        if: always()
-        run: cargo test --locked --profile ci-test --no-fail-fast --test determinism_golden --test determinism_golden_coverage --test physics_semantics_id
-      - name: Slopes
-        if: always()
-        run: cargo run --locked --release --example fluid_friction_slope --features std
+        if: ${{ !cancelled() }}
+        run: timeout 600 cargo test --locked --profile ci-test --no-fail-fast --test determinism_golden --test determinism_golden_coverage --test physics_semantics_id
       - name: Clippy
-        if: always()
-        run: cargo clippy --locked --all-targets -- -D warnings
+        if: ${{ !cancelled() }}
+        run: timeout 600 cargo clippy --locked --all-targets -- -D warnings
+  slopes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Slopes
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          timeout 1800 cargo run --locked --release --example fluid_friction_slope --features std
