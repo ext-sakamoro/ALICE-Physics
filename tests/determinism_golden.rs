@@ -998,8 +998,8 @@ fn determinism_fluid_friction() {
     )
     .with_sdf_body(
         slope,
-        Vec3Fix::new(-n(20), -n(15), -n(10)),
-        Vec3Fix::new(n(10), n(10), n(13)),
+        Vec3Fix::new(-n(14), -n(11), -n(3)),
+        Vec3Fix::new(n(3), n(6), n(10)),
     )
     .expect("the field has no walls");
     let mu = FrictionCoefficient::new(Fix128::from_ratio(1, 2)).expect("not negative");

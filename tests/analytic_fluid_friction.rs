@@ -71,9 +71,10 @@ fn floor() -> SdfCollider {
     half_space([0.0, 1.0, 0.0])
 }
 
-/// The box a solid's density map covers: every scene lies well inside it
+/// The box a solid's density map covers: every scene that touches its solid does so inside it.
+/// Building the map costs in proportion to the solid part of the box, so it is kept small.
 fn around() -> (Vec3Fix, Vec3Fix) {
-    (vec3(-2.0, -2.0, -2.0), vec3(3.0, 3.0, 3.0))
+    (vec3(-0.9, -0.3, -0.6), vec3(1.6, 0.7, 1.3))
 }
 
 fn with_solid(fluid: Fluid, field: SdfCollider) -> Fluid {
@@ -232,6 +233,100 @@ fn a_moving_floor_takes_a_point_along_and_not_faster() {
             "step {k}: {got} m/s, expected {expected} m/s"
         );
     }
+}
+
+/// A step of three substeps reports the friction of all three, not of the last one
+#[test]
+fn a_step_of_three_substeps_sums_the_friction_of_all() {
+    let (dt, step, coefficient) = (Fix128::from_ratio(1, 60), 1.0 / 60.0, 0.5);
+    let config = FluidConfig {
+        substeps: 3,
+        ..bare()
+    };
+    let mut fluid = with_solid(point(vec3(1.0, 0.0, 0.0), config), floor());
+    assert!(fluid.set_body_friction(0, mu(coefficient)));
+    let weight = config.particle_mass.to_f64() * G * step;
+    let mut x = 0.0;
+    for k in 1..=5 {
+        let speed = fluid.velocities[0].x.to_f64();
+        fluid.step(dt).expect("no walls");
+        let friction = fluid.body_friction_impulses()[0];
+        let whole = fluid.body_impulses()[0];
+        // each substep slows first and moves by the new speed: 1 + 2 + 3 parts of a h^2
+        let h = step / 3.0;
+        x += speed * step - 6.0 * coefficient * G * h * h;
+        for (what, got, expected) in [
+            ("push", friction.push, weight),
+            ("friction", friction.impulse.x, coefficient * weight),
+            ("impulse along", whole.x, coefficient * weight),
+            ("impulse down", whole.y, -weight),
+            (
+                "speed",
+                fluid.velocities[0].x,
+                speed - coefficient * G * step,
+            ),
+            ("way", fluid.positions[0].x, x),
+        ] {
+            let got = got.to_f64();
+            assert!(
+                (got - expected).abs() < ROUNDING,
+                "step {k}, {what}: {got}, expected {expected}"
+            );
+        }
+    }
+}
+
+/// A floor turning about a point away from the world origin drags a resting point along
+/// `omega x r`, and the torque it takes is about its own centre
+#[test]
+fn a_turntable_drags_along_omega_cross_r_and_takes_the_torque_about_its_centre() {
+    let dt = Fix128::from_ratio(1, 120);
+    let (coefficient, r) = (0.5, 0.4);
+    let centre = vec3(0.5, 0.0, 0.25);
+    let (lo, hi) = around();
+    let scene = |friction: f64| {
+        let mut fluid = point(Vec3Fix::ZERO, bare());
+        fluid.positions[0] = centre + vec3(r, 0.0, 0.0);
+        let mut fluid = fluid
+            .with_body_in_frame(floor(), lo, hi)
+            .expect("no walls, no pose");
+        assert!(fluid.set_body_friction(0, mu(friction)));
+        assert!(fluid.set_body_frame(
+            0,
+            BodyFrame {
+                position: centre,
+                angular_velocity: vec3(0.0, 3.0, 0.0),
+                ..BodyFrame::AT_ORIGIN
+            },
+        ));
+        fluid.step(dt).expect("no walls");
+        fluid
+    };
+    let (rough, smooth) = (scene(coefficient), scene(0.0));
+    // omega x r = (0, 3, 0) x (r, 0, 0) points along -z
+    let dv = coefficient * G / 120.0;
+    let v = rough.velocities[0];
+    assert!(
+        length(v - vec3(0.0, 0.0, -dv)) < ROUNDING,
+        "{} {} {} m/s, expected -{dv} along z",
+        v.x.to_f64(),
+        v.y.to_f64(),
+        v.z.to_f64()
+    );
+    let given = rough.config.particle_mass.to_f64() * dv;
+    let on_solid = rough.body_friction_impulses()[0].impulse;
+    assert!(length(on_solid - vec3(0.0, 0.0, given)) < ROUNDING);
+    // both runs meet the same push before the friction, so the rest is the friction's torque:
+    // (r, 0, 0) x (0, 0, given)
+    let torque = rough.body_angular_impulses()[0] - smooth.body_angular_impulses()[0];
+    assert!(
+        length(torque - vec3(0.0, -r * given, 0.0)) < ROUNDING,
+        "{} {} {} N m s, expected {} about y",
+        torque.x.to_f64(),
+        torque.y.to_f64(),
+        torque.z.to_f64(),
+        -r * given
+    );
 }
 
 /// Every pushed particle keeps sliding, so the friction is `mu` times the whole normal push,
@@ -447,7 +542,9 @@ fn a_point_racing_round_a_hollow_ball_is_never_left_inside_the_wall() {
     ));
     let mut fluid = point(vec3(5.0, 0.0, 0.0), bare());
     fluid.positions[0] = vec3(0.0, -0.5, 0.0);
-    let mut fluid = with_solid(fluid, hollow);
+    let mut fluid = fluid
+        .with_sdf_body(hollow, vec3(-0.6, -0.6, -0.2), vec3(0.6, 0.6, 0.2))
+        .expect("the field has no walls");
     assert!(fluid.set_body_friction(0, mu(1.0)));
     let dt = Fix128::from_ratio(1, 120);
     let mut largest_step_out = 0.0_f64;

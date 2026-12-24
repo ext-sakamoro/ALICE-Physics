@@ -40,6 +40,8 @@ LAYER=a_sliding_layer_is_slowed_by_mu_times_the_whole_normal_push
 LEDGER=momentum_and_angular_momentum_close_with_the_solids
 HOLLOW=a_point_racing_round_a_hollow_ball_is_never_left_inside_the_wall
 DEGENERATE=degenerate_coefficients_and_solids
+SUBSTEPS=a_step_of_three_substeps_sums_the_friction_of_all
+TURNTABLE=a_turntable_drags_along_omega_cross_r_and_takes_the_torque_about_its_centre
 
 # the normal push from the contact alone, and from the density map alone
 probe N1_contact_only "$F" "$LAYER" '            self.resolve_body_contacts(inv_dt);
@@ -77,6 +79,12 @@ probe L3_boundary_force_left_out "$F" "$LEDGER" '            self.boundary_force
         }
         moved'
 probe L4_jump_left_out "$F" "$LEDGER" '                self.contact_jump = self.contact_jump + shift.cross(v) * m;' ''
+# only the last substep reported, a turning solid read as a shifting one, the torque about the
+# world origin
+probe S1_last_substep_only "$F" "$SUBSTEPS" '        let speed_per_force = dt / m;' '        self.body_frictions.fill(BodyFriction::ZERO);
+        let speed_per_force = dt / m;'
+probe R1_rotation_left_out src/fluid_boundary_map.rs "$TURNTABLE" '.map_or(Vec3Fix::ZERO, |f| f.point_velocity(p))' '.map_or(Vec3Fix::ZERO, |f| f.velocity + p - p)'
+probe L5_torque_about_the_world_origin "$F" "$TURNTABLE" '                    *l = *l - (x - origin).cross(given);' '                    *l = *l - (x - origin + origin).cross(given);'
 # the impulses summed before the friction instead of after it
 probe W1_credited_after_the_sum "$F" "$LEDGER" '            if self.apply_body_friction(dt, inv_dt) {
                 self.resolve_body_contacts(inv_dt);
