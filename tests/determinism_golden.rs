@@ -968,6 +968,72 @@ fn determinism_fluid_pbf() {
     assert_golden("fluid_pbf", sha256_bytes(&bytes), GOLDEN_FLUID_PBF);
 }
 
+/// **PBF fluid with friction at a solid**: a 4 x 3 x 4 block thrown along a 3-4-5 slope with
+/// `mu` = 1/2, 30 frames; positions, velocities, and the friction and total impulse on the
+/// solid of every frame.
+const GOLDEN_FLUID_FRICTION: &str =
+    "e8248d7f1ffd0362c6f50b020eeb61a389bb3793df3c7f6b40dd3ce53828f61f";
+
+#[test]
+fn determinism_fluid_friction() {
+    use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient};
+    let config = FluidConfig::default();
+    let s = config.rest_spacing;
+    let n = |k: i64| Fix128::from_int(k) * s;
+    let slope = SdfCollider::new_static(
+        Box::new(ClosureSdf::new(
+            |x, y, _| -0.6 * x + 0.8 * y,
+            |_, _, _| (-0.6, 0.8, 0.0),
+        )),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("a field without walls or with positive clearance");
+    // the lowest corner stands on the slope
+    let mut fluid = Fluid::new_block(
+        Vec3Fix::new(-n(3), Fix128::ZERO, Fix128::ZERO),
+        Vec3Fix::new(Fix128::ZERO, n(2), n(3)),
+        s,
+        config,
+    )
+    .with_sdf_body(
+        slope,
+        Vec3Fix::new(-n(14), -n(11), -n(3)),
+        Vec3Fix::new(n(3), n(6), n(10)),
+    )
+    .expect("the field has no walls");
+    let mu = FrictionCoefficient::new(Fix128::from_ratio(1, 2)).expect("not negative");
+    assert!(fluid.set_body_friction(0, mu));
+    fluid
+        .velocities
+        .fill(Vec3Fix::new(-Fix128::ONE, Fix128::ZERO, Fix128::ONE));
+    let mut bytes = Vec::new();
+    let mut rubbed = false;
+    for _ in 0..30 {
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
+        let friction = fluid.body_friction_impulses()[0];
+        rubbed |= friction.impulse != Vec3Fix::ZERO;
+        write_vec3(&mut bytes, friction.impulse);
+        write_vec3(
+            &mut bytes,
+            Vec3Fix::new(friction.push, Fix128::ZERO, Fix128::ZERO),
+        );
+        write_vec3(&mut bytes, fluid.body_impulses()[0]);
+    }
+    assert!(rubbed, "the slope never rubbed");
+    for (p, v) in fluid.positions.iter().zip(&fluid.velocities) {
+        write_vec3(&mut bytes, *p);
+        write_vec3(&mut bytes, *v);
+    }
+    assert_golden(
+        "fluid_friction",
+        sha256_bytes(&bytes),
+        GOLDEN_FLUID_FRICTION,
+    );
+}
+
 /// **Scenario 7**: dynamic body glancing past a static SDF sphere with
 /// speculative CCD enabled, 90 steps. Exercises the SDF collision path
 /// with continuous collision detection.
