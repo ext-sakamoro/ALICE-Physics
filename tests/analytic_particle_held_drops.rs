@@ -493,7 +493,8 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
         // the shape shrinks under a drop: with a motion the limit is read in every step
         let mut s = scene();
         assert!(s.hang(&plate, from_field(), mass(7.0), [0.0; 3]).is_empty());
-        let stay = moved(&|p| Some(p));
+        let same = |p: V| Some(p);
+        let stay = moved(&same);
         let shrinks = HeldTarget {
             holding: Holding::Field,
             motion: Some(&stay),

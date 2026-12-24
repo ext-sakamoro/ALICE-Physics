@@ -227,15 +227,6 @@ struct Arrival {
     carried: Vec3Fix,
 }
 
-/// Where a parcel stands after the carry of its target
-#[derive(Clone, Copy)]
-enum Start {
-    /// Free, or on a target with this velocity of its place
-    As(Option<(SurfaceRecord, Vec3Fix)>),
-    /// Set free or taken out in this step: it does not move any more
-    Done,
-}
-
 fn by_place(a: Vec3Fix, b: Vec3Fix) -> Ordering {
     (a.x, a.y, a.z).cmp(&(b.x, b.y, b.z))
 }
@@ -408,7 +399,8 @@ impl Step<'_> {
         particle.velocity = carried;
     }
 
-    /// Carry a parcel along with its target ([`HeldTarget::motion`])
+    /// Carry a parcel along with its target ([`HeldTarget::motion`]): the velocity of its place, `None` when it was set
+    /// free or taken out and does not move any more in this step
     fn carry(
         &self,
         target: &Checked<'_, '_>,
@@ -417,15 +409,15 @@ impl Step<'_> {
         particle: &mut Particle,
         index: usize,
         events: &mut HeldEvents,
-    ) -> Start {
+    ) -> Option<Vec3Fix> {
         let Some(motion) = motion else {
-            return Start::As(Some((record, Vec3Fix::ZERO)));
+            return Some(Vec3Fix::ZERO);
         };
         let before = particle.position;
         let Carried::To(after) = motion(before) else {
             particle.velocity = particle.velocity + record.carried;
             events.set_free.push(index);
-            return Start::Done;
+            return None;
         };
         let carried = (after - before) / self.dt;
         let speed = particle.velocity.length();
@@ -453,14 +445,14 @@ impl Step<'_> {
             if d > bound {
                 particle.velocity = particle.velocity + carried;
                 events.set_free.push(index);
-                return Start::Done;
+                return None;
             }
             if d < -bound {
                 enclose(particle, index, events);
-                return Start::Done;
+                return None;
             }
         }
-        Start::As(Some((record, carried)))
+        Some(carried)
     }
 }
 
@@ -625,16 +617,15 @@ impl ParticleSystem {
             if !particle.alive {
                 continue;
             }
-            let start = match record {
+            let on = match record {
                 Some(r) => {
                     let (t, motion) = (&targets[r.target], held[r.target].motion);
-                    step.carry(t, motion, r, particle, index, &mut events)
+                    match step.carry(t, motion, r, particle, index, &mut events) {
+                        Some(carried) => Some((r, carried)),
+                        None => continue,
+                    }
                 }
-                None => Start::As(None),
-            };
-            let on = match start {
-                Start::Done => continue,
-                Start::As(on) => on,
+                None => None,
             };
             // the target it is still on, and the velocity of its place
             let mut still_on = None;
