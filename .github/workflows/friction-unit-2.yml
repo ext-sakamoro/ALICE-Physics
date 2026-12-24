@@ -1,0 +1,25 @@
+# Temporary, on this branch only: the unit tests of friction and one mutation that should change nothing. Not for main.
+name: Friction unit tests 2
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-friction-unit-2']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --locked --profile ci-test --lib fluid::friction_tests
+      - name: Lints
+        if: ${{ !cancelled() }}
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: Removing the return for a mass of 0 (expected to survive)
+        if: ${{ !cancelled() }}
+        run: bash scripts/mass_mut.sh || true
