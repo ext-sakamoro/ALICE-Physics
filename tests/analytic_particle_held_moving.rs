@@ -133,7 +133,9 @@ fn on_an_evenly_moving_box_everything_happens_as_at_rest() {
         let mut s = Scene::new(rule(60.0, 0.018));
         for k in 0..60 {
             let (i, j) = (f64::from(k % 10), f64::from(k / 10));
-            let p = mul(&m, [0.011 * (i - 4.4), 0.0103, 0.009 * (j - 2.4)]);
+            // no two of them are equally far from a third: the last bit of a place decides nothing
+            let uneven = 1e-4 * f64::from(k * k * 3 % 17);
+            let p = mul(&m, [0.011 * (i - 4.4) + uneven, 0.0103, 0.009 * (j - 2.4)]);
             s.put(Fix128::from_f64(2.3e-5), p, mul(&m, [0.0, -0.1, 0.0]));
         }
         let landed = s.step(&at(0.0).field(), from_field()).landed.len();
@@ -390,7 +392,7 @@ fn setting_back_a_stored_copy_repeats_every_step() {
         Fix128::from_int(137),
         Fix128::ONE,
         Fix128::from_ratio(3, 2),
-        Fix128::from_f64(1.7e-5),
+        Fix128::from_f64(4e-5),
     ));
     let (mut falls, mut lost) = (0, 0);
     for n in 0..120 {

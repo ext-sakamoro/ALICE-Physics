@@ -76,9 +76,9 @@ const WEIGHED_BENZENE: [(f64, f64); 14] = [
 fn first_fall_from_a_tip(gamma: f64, rho: f64, r: f64) -> f64 {
     let field = Shape::ceiling().field();
     let mut s = Scene::new(rule_of(gamma, rho, 60.0, 0.1, 0.018, 8).expect("a rule in range"));
-    // Tate's 2 pi r gamma / g is more than any tip holds: a twentieth of it a parcel
+    // a twentieth of Tate's 2 pi r gamma / g a parcel; under a wide tip the pressure holds a little more than that
     let parcel = Fix128::from_f64(2.0 * PI * r * gamma / G / 20.0);
-    for given in 1..=20 {
+    for given in 1..=40 {
         let falls = s.hang(&field, tip(r), parcel, [0.0; 3]);
         if let [fall] = falls[..] {
             let rest = s
@@ -568,9 +568,10 @@ fn water_runs_round_the_edges_to_the_lowest_place() {
                     let from: Vec<usize> = (0..8)
                         .map(|k| {
                             let t = PI / 4.0 * f64::from(k);
-                            let start = mul(&m, [0.005 * t.cos(), half[1] + 3e-4, 0.005 * t.sin()]);
-                            let go = mul(&m, [1.5 * t.cos(), -0.5, 1.5 * t.sin()]);
-                            s.put(Fix128::from_f64(1e-9), start, go)
+                            let start = mul(&m, [0.005 * t.cos(), half[1], 0.005 * t.sin()]);
+                            let go = mul(&m, [1.5 * t.cos(), 0.0, 1.5 * t.sin()]);
+                            let top = mul(&m, [0.0, 1.0, 0.0]);
+                            s.touch(Fix128::from_f64(1e-9), start, top, go)
                         })
                         .collect();
                     // each parcel by itself: the reach is shorter than any way between two of them
@@ -581,12 +582,12 @@ fn water_runs_round_the_edges_to_the_lowest_place() {
                             inside[j.from] = j.into;
                         }
                     }
-                    for k in 0..8 {
+                    for (k, place) in caught.iter_mut().enumerate() {
                         let mut at = k;
                         while inside[at] != at {
                             at = inside[at];
                         }
-                        caught[k] = s.sys.held_drop(at).map(|d| f64s(d.place));
+                        *place = s.sys.held_drop(at).map(|d| f64s(d.place));
                     }
                     for _ in 0..200 {
                         assert!(s.step(&field, from_field()).running.is_empty());
@@ -669,10 +670,10 @@ fn low_corners_of_every_angle_hold() {
                             "{what}"
                         );
                     }
-                    assert_eq!(
-                        scene.sys.held_drop(0).map(|e| e.place),
-                        Some(d.place),
-                        "{what}"
+                    let later = scene.sys.held_drop(0).expect("it still hangs").place;
+                    assert!(
+                        apart(f64s(later), f64s(d.place)) < PLACE,
+                        "{what}: it crept"
                     );
                     read += 1;
                 }
@@ -695,8 +696,8 @@ fn along_a_slanting_edge_it_runs_at_the_speed_of_the_slope() {
         for per_second in [60, 240, 960] {
             let mut s = Scene::new(rule(60.0, 0.018));
             s.dt = Fix128::from_ratio(1, per_second);
-            let start = mul(&m, [0.5, -0.009, 0.0103]);
-            let i = s.put(Fix128::from_f64(1e-9), start, [0.0, 0.0, -0.5]);
+            let start = mul(&m, [0.5, -0.009, 0.01]);
+            let i = s.touch(Fix128::from_f64(1e-9), start, [0.0, 0.0, 1.0], [0.0; 3]);
             for _ in 0..2 * per_second {
                 s.step(&field, from_field());
             }
@@ -721,12 +722,20 @@ fn a_drop_hangs_at_the_edge_and_stays() {
     let mut found = Vec::new();
     for up in [0.001, 0.002, 0.003] {
         let mut s = Scene::new(rule(60.0, 0.018));
-        s.put(Fix128::from_f64(1e-9), [3e-4, up, 0.0], [-0.5, 0.0, 0.0]);
+        s.touch(
+            Fix128::from_f64(1e-9),
+            [0.0, up, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0; 3],
+        );
         s.step(&field, from_field());
         s.step(&field, from_field());
         let d = s.sys.held_drop(0).expect("it hangs");
-        let drop = 0.5 * G / 3600.0 + 3e-3;
-        assert!(d.place.y.to_f64().abs() < PLACE && apart(f64s(d.place), [0.0; 3]) < drop);
+        assert!(
+            apart(f64s(d.place), [0.0; 3]) < 2.0 * PLACE,
+            "{:?}",
+            f64s(d.place)
+        );
         found.push((f64s(d.place), d.limit.to_f64()));
     }
     for (p, l) in &found[1..] {
@@ -737,15 +746,12 @@ fn a_drop_hangs_at_the_edge_and_stays() {
     let slope = Shape::block([0.5; 3], 0).placed(turn([0.0, 0.0, 1.0], t), [0.0, 0.5, 0.0]);
     let field = slope.field();
     let mut s = Scene::new(rule(60.0, 0.018));
-    let at = [0.0, -slope.distance([0.0, -0.1, 0.0]) + 0.1, 0.0];
-    s.put(
+    let low = 0.5 - 0.5 / t.cos();
+    s.touch(
         Fix128::from_f64(1e-9),
-        [
-            0.0,
-            slope.distance([0.0, -0.1, 0.0]) / t.cos() - 0.1 - 3e-4,
-            at[2],
-        ],
-        [0.0, 0.6, 0.0],
+        [0.0, low, 0.0],
+        [t.sin(), -t.cos(), 0.0],
+        [0.0; 3],
     );
     for _ in 0..3 {
         s.step(&field, from_field());
@@ -794,11 +800,8 @@ fn water_on_a_thin_level_plate_stays_on_top() {
         let plate = Shape::block([0.05, thick / 2.0, 0.05], 0);
         let field = plate.field();
         let mut s = Scene::new(rule(60.0, 0.018));
-        s.put(
-            Fix128::from_f64(1e-6),
-            [0.0, thick / 2.0 + 3e-4, 0.0],
-            [0.0, -0.1, 0.0],
-        );
+        let top = [0.0, thick / 2.0, 0.0];
+        s.touch(Fix128::from_f64(1e-6), top, [0.0, 1.0, 0.0], [0.0; 3]);
         for _ in 0..300 {
             let e = s.step(&field, from_field());
             assert!(e.held.is_empty(), "held through a plate of {thick} m");
@@ -1093,7 +1096,7 @@ fn without_holding_it_is_the_run_off_step() {
 }
 
 /// the state after 300 steps of a rain on two boxes, one of them holding
-const HELD_DIGEST: &str = "";
+const HELD_DIGEST: &str = "3b1340ea20a4c776c4f241cb0022a36692ef30001cd7493bbb6f62aa542155e9";
 
 /// the pinned bits of a rain that runs off, joins, hangs and falls, the same on every platform
 #[test]

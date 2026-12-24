@@ -261,40 +261,50 @@ fn slope(y: [f64; 4], k: f64) -> [f64; 4] {
     [p.cos(), p.sin(), 2.0 * k - z - round, PI * x * x * p.sin()]
 }
 
-/// the largest volume over all profiles at the first two places where `g` changes its sign
+/// the largest volume over all profiles at the first two places where `g` changes its sign. On a tip the largest is where
+/// two of those places meet, and near it the volume goes with the root of the distance in `k`: the search narrows down
 fn largest(g: impl Fn([f64; 4]) -> f64) -> f64 {
-    let at = |k: f64| {
-        let h = (0.02_f64).min(0.03 / k);
+    let at = |k: f64, step: f64| {
+        let h = step.min(0.03 / k);
         let (mut y, mut best, mut seen) = ([0.0; 4], 0.0_f64, 0);
-        for step in 0..(9.0 / h) as usize {
+        for n in 0..(9.0 / h) as usize {
             let go = |a: [f64; 4], b: [f64; 4], s: f64| [0, 1, 2, 3].map(|i| a[i] + s * b[i]);
             let a = slope(y, k);
             let b = slope(go(y, a, h / 2.0), k);
             let c = slope(go(y, b, h / 2.0), k);
             let d = slope(go(y, c, h), k);
-            let n = [0, 1, 2, 3].map(|i| y[i] + h / 6.0 * (a[i] + 2.0 * b[i] + 2.0 * c[i] + d[i]));
-            let (u, w) = (g(y), g(n));
-            if step > 2 && u * w < 0.0 {
-                best = best.max(y[3] + u / (u - w) * (n[3] - y[3]));
+            let next =
+                [0, 1, 2, 3].map(|i| y[i] + h / 6.0 * (a[i] + 2.0 * b[i] + 2.0 * c[i] + d[i]));
+            let (u, w) = (g(y), g(next));
+            if n > 2 && u * w < 0.0 {
+                best = best.max(y[3] + u / (u - w) * (next[3] - y[3]));
                 seen += 1;
             }
-            y = n;
+            y = next;
             if seen == 2 || y[0] < 1e-4 || y[2] < -0.3 || y[2] > PI + 0.3 {
                 break;
             }
         }
         best
     };
-    let (mut best, mut near) = (0.0, 0.0);
-    for i in 1..800 {
-        let k = 0.004 * f64::from(i);
-        let v = at(k);
-        if v > best {
-            (best, near) = (v, k);
+    let (mut near, mut width, mut best) = (1.602, 1.6, 0.0);
+    for (parts, step) in [
+        (400, 0.02),
+        (20, 0.004),
+        (20, 0.002),
+        (20, 0.001),
+        (20, 0.0005),
+    ] {
+        let from = near;
+        best = 0.0;
+        for i in -parts..=parts {
+            let k = from + width * f64::from(i) / f64::from(parts);
+            let v = if k > 0.0 { at(k, step) } else { 0.0 };
+            if v > best {
+                (best, near) = (v, k);
+            }
         }
-    }
-    for i in -40..=40 {
-        best = at(near + 0.0001 * f64::from(i)).max(best);
+        width *= 3.0 / f64::from(parts);
     }
     best
 }
@@ -394,9 +404,17 @@ impl Scene {
         self.sys.particles.len() - 1
     }
 
-    /// a parcel just below `at`, thrown up against it: it lands there in the next step
+    /// a parcel that lands at `at` in the next step, on a face of this outward normal: from 0.03 mm outside to 0.12 mm
+    /// inside, short enough for the thinnest solid used here, with the velocity `along` the face beside it
+    pub fn touch(&mut self, mass: Fix128, at: V, normal: V, along: V) -> usize {
+        let dt = self.dt.to_f64();
+        let v = add([0.0, G * dt, 0.0], normal, -1.5e-4 / dt);
+        self.put(mass, add(at, normal, 3e-5), add(v, along, 1.0))
+    }
+
+    /// a parcel that lands on an underside at `at` in the next step
     pub fn feed(&mut self, mass: Fix128, at: V) -> usize {
-        self.put(mass, add(at, [0.0, -3e-4, 0.0], 1.0), [0.0, 0.6, 0.0])
+        self.touch(mass, at, [0.0, -1.0, 0.0], [0.0; 3])
     }
 
     pub fn try_step(
