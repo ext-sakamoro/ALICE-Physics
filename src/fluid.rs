@@ -41,9 +41,33 @@
 //! conserved: XSPH dissipates it at the rate of the added viscosity below, and vorticity
 //! confinement adds energy (its `N x omega` push is balanced by no potential).
 //!
+//! Angular momentum is not conserved by the pairs: a push is central at the predicted
+//! positions, while the velocity counts from the start of the substep
+//! ([`Fluid::pair_angular`] reports the change). A body held together by an outside pull
+//! `a = -k r` towards an axis, applied once per step, therefore gains spin about that axis
+//! at the rate `k dt / substeps` (1/s), and the viscosity takes `c L substeps / dt` of it,
+//! `L = sum_pairs (m / rho_0) W_ij d_ij^2 / sum_i r_i^2` with `d_ij` the pair's and `r_i` the
+//! particle's distance across the axis; `L` falls as `(h / radius)^2`. A turn that is there
+//! grows while `k dt / substeps > c L substeps / dt`, and levels off only when it has taken
+//! up much of the pull (1,078 particles, `c = 1`: 4.8 rad/s after about 35 s). Measured with `k = 58`
+//! 1/s^2, `dt = 1/60` s, `c = 0.3`, 1 substep, on a level frictionless floor, growth in 1/s
+//! (computed / measured, one run each): 1,078 particles 0.74 / 0.76, 250 particles 0.44 /
+//! 0.43-0.47; without viscosity 0.97 / 0.83-0.89. The `c` at which the computed growth is 0,
+//! at 1 / 2 substeps: 1.27 / 0.32 for 1,078, 0.75 / 0.19 for 500, 0.55 / 0.14 for 250
+//! particles, so more particles in a body of the same size need more substeps or viscosity.
+//! Over 60 s, computed / measured: 1,078 particles with 2 substeps and `c = 0.3` 0.03 / 0.05,
+//! with 1 substep and `c = 1` 0.21 / 0.24; 250 particles with 1 substep and `c = 1` do not
+//! grow. So 2 substeps with `c = 0.3` are not enough for 1,078 particles: the turn grows
+//! slowly, e-fold in about 20 s.
+//!
 //! **Approximations.** Departures from the paper, each measured on a 4x8x4 column at
 //! `h = 2 s` with the default iteration and substep counts:
 //!
+//! - cohesion has no known range that holds a body together at rest: none of 19 settings with
+//!   144 particles and 10 or 40 iterations (`kappa` 30 to 3300 m/s^2, `dt` 1/120 to 1/960 s,
+//!   4 s each, so a slower settling is not excluded) came to rest in one piece. At `dt =
+//!   1/120` s, 30 and 100 lie flat and slide, 300 stays in motion at 2-3 m/s and 1000 flies
+//!   apart
 //! - lattice-calibrated mass: the default `particle_mass` makes the rest lattice
 //!   exactly `rho_0` (`m s^3 = rho_0 s^3` gives `1.010 rho_0` at `h = 2 s`, and that 1 %
 //!   pushes a free block upward without bound); see [`FluidConfig::lattice_mass`]
@@ -80,6 +104,30 @@
 //!   restitution 0.5 on the solids too, the bounce during settling changes the packing and
 //!   the cube two kernel radii above the floor reads `F_y / (rho_0 g V)` = 0.924; inelastic,
 //!   0.995.
+//! - friction at the solids ([`Fluid::set_body_friction`], off by default): after the contact,
+//!   a particle that solid `k` pushed in this substep loses speed along the surface,
+//!   `v_t' = v_t max(0, 1 - mu N / |v_t|)`. `v_t` is the velocity relative to the solid's
+//!   point, less its part along the outward normal `n` of the solid's SDF. `N = max(0, w . n)`
+//!   (m/s) with `w` the whole velocity change the solid gave the particle in the substep, by
+//!   the density map and by the contact: under a layer of fluid the map carries a share of the
+//!   load that depends on depth and spacing, and a bound from the contact alone would miss it.
+//!   The position moves by `(v_t' - v_t) dt`, so a particle held on a slope does not creep. A
+//!   point on level ground stops after `v^2 / (2 mu g)`, short of it by at most `v dt / 2`.
+//!   One coefficient serves sticking and sliding. Two solids at one particle act in the order
+//!   they were added, each with its own `N`, so the result can depend on that order where both
+//!   slide. A solid refused during the step gives none for the rest of it. The tank, the fixed
+//!   boundary particles and the containers of [`Fluid::step_with_sdf`] give none, and a fluid
+//!   in a `PhysicsWorld` cannot be given any.
+//! - friction holds only the layer a solid pushes on (within `h` of it). A liquid has no yield
+//!   stress: what lies above flows over that layer, slowed by the viscosity term alone, so a
+//!   heap on a slope still flows down whatever the coefficient.
+//!   Measured (`examples/fluid_friction_slope.rs` with `all`: 0.4 x 0.2 x 0.4 m, 256 particles
+//!   at `s` = 0.05 and 500 at 0.04, coefficient 0.5, `c = 0.3`, 2 substeps, 10 iterations,
+//!   `dt` = 1/60 and 1/120, one run per row),
+//!   mean downhill speed 2 to 3 s after the start, within one spacing of the floor / above
+//!   it: 0.6 degrees at most 0.0006 / 0.0033 m/s, no steady direction; 3 degrees at most
+//!   0.001 / 0.004 to 0.013 m/s; 10 degrees 0.001 to 0.014 / 0.08 to 0.12 m/s. So on 3 degrees
+//!   and more a body keeps flowing.
 //! - Newton 3 between the fluid and the solids holds to rounding: the neighbour grid is
 //!   rebuilt on the predicted positions at the start of every constraint iteration, so every
 //!   pair is found from both sides, and its two pushes are exact negatives (the `Fix128`
@@ -171,6 +219,10 @@
 //! through the seam stays uniform and inside the period; periods of one spacing, `h` and
 //! `1.5 h` give the density of the large box bit for bit (the same infinite lattice).
 //!
+//! Friction: `tests/analytic_fluid_friction.rs::a_point_on_level_ground_stops_after_the_coulomb_distance::a_point_on_a_slope_above_the_friction_angle_slides_at_the_closed_form::a_moving_floor_takes_a_point_along_and_not_faster::a_sliding_layer_is_slowed_by_mu_times_the_whole_normal_push::momentum_and_angular_momentum_close_with_the_solids`:
+//! the stopping distance `v^2 / (2 mu g)`, the slide `g (sin t - mu cos t)`, a moving floor's
+//! speed after `v / (mu g)`, `mu` times the weight on a sliding layer, and both ledgers.
+//!
 //! **Tiers.** L0 only.
 //!
 //! **Known defects.** `tests/analytic_fluid_pbf_density.rs::submerged_cube_feels_the_archimedes_force`:
@@ -244,6 +296,68 @@ impl DampingRate {
         }
         (-(self.0 * dt)).exp()
     }
+}
+
+/// A Coulomb friction coefficient, zero or above (no unit). A negative one would push a
+/// particle along its slip, so it cannot be built, and no step has to check for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrictionCoefficient(Fix128);
+
+/// The negative coefficient [`FrictionCoefficient::new`] refused
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NegativeFriction(pub Fix128);
+
+impl core::fmt::Display for NegativeFriction {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "a friction coefficient of {} is negative",
+            self.0.to_f64()
+        )
+    }
+}
+
+impl core::error::Error for NegativeFriction {}
+
+impl FrictionCoefficient {
+    /// No friction
+    pub const NONE: Self = Self(Fix128::ZERO);
+
+    /// The coefficient `mu`
+    ///
+    /// # Errors
+    ///
+    /// [`NegativeFriction`] below zero (a `Fix128` is always finite).
+    pub fn new(mu: Fix128) -> Result<Self, NegativeFriction> {
+        if mu < Fix128::ZERO {
+            return Err(NegativeFriction(mu));
+        }
+        Ok(Self(mu))
+    }
+
+    /// The coefficient
+    #[must_use]
+    pub const fn value(self) -> Fix128 {
+        self.0
+    }
+}
+
+/// What friction did at one solid over a step ([`Fluid::body_friction_impulses`])
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyFriction {
+    /// The friction impulse on the solid (N s); the fluid got its negative
+    pub impulse: Vec3Fix,
+    /// The normal push the friction was bounded by, `sum m N` over the particles and
+    /// substeps (N s): the length of `impulse` is at most the coefficient times this
+    pub push: Fix128,
+}
+
+impl BodyFriction {
+    /// No friction and no push
+    pub const ZERO: Self = Self {
+        impulse: Vec3Fix::ZERO,
+        push: Fix128::ZERO,
+    };
 }
 
 /// Fluid simulation configuration
@@ -507,6 +621,8 @@ pub struct Fluid {
     /// Per solid: the angular impulse the fluid gave it over the last step (about its
     /// body origin)
     body_angular_impulses: Vec<Vec3Fix>,
+    /// Per solid: the friction of the last step
+    body_frictions: Vec<BodyFriction>,
     /// The impulse the fixed boundary particles gave the fluid over the last step
     wall_impulse: Vec3Fix,
     /// What each stage of the last step changed in `sum_i v_i`
@@ -587,6 +703,7 @@ impl Fluid {
             body_particle_forces: Vec::new(),
             body_impulses: Vec::new(),
             body_angular_impulses: Vec::new(),
+            body_frictions: Vec::new(),
             wall_impulse: Vec3Fix::ZERO,
             step_momentum: StepMomentum::ZERO,
             contact_jump: Vec3Fix::ZERO,
@@ -729,7 +846,27 @@ impl Fluid {
         self.body_particle_forces.clear();
         self.body_impulses.clear();
         self.body_angular_impulses.clear();
+        self.body_frictions.clear();
         true
+    }
+
+    /// Set the Coulomb friction between the fluid and solid `k`
+    /// ([`FrictionCoefficient::NONE`] for a solid just added); `false` (nothing changed) for
+    /// `k` out of range. The coefficient stays with its solid when another one is removed.
+    /// See "friction at the solids" in the module MODEL for the law and its limits.
+    #[cfg(feature = "std")]
+    pub fn set_body_friction(&mut self, k: usize, friction: FrictionCoefficient) -> bool {
+        self.bodies.get_mut(k).is_some_and(|b| {
+            b.set_friction(friction);
+            true
+        })
+    }
+
+    /// The friction of solid `k`; `None` for `k` out of range
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn body_friction(&self, k: usize) -> Option<FrictionCoefficient> {
+        self.bodies.get(k).map(|b| b.friction())
     }
 
     /// Set the pose and velocity of solid `k` added with [`Fluid::with_body_in_frame`];
@@ -763,6 +900,14 @@ impl Fluid {
     #[must_use]
     pub fn body_angular_impulses(&self) -> &[Vec3Fix] {
         &self.body_angular_impulses
+    }
+
+    /// Per solid: the friction impulse on it over the last step and the normal push that
+    /// bounded it, both zero for a solid with [`FrictionCoefficient::NONE`]. The impulse is
+    /// part of [`Fluid::body_impulses`]. Empty before the first step.
+    #[must_use]
+    pub fn body_friction_impulses(&self) -> &[BodyFriction] {
+        &self.body_frictions
     }
 
     /// Impulse (N s) the fixed boundary particles gave the fluid over the last step: the
@@ -1244,6 +1389,8 @@ impl Fluid {
         self.body_impulses.resize(n_bodies, Vec3Fix::ZERO);
         self.body_angular_impulses.clear();
         self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
+        self.body_frictions.clear();
+        self.body_frictions.resize(n_bodies, BodyFriction::ZERO);
         self.wall_impulse = Vec3Fix::ZERO;
         self.step_momentum = StepMomentum::ZERO;
         self.contact_jump = Vec3Fix::ZERO;
@@ -1647,7 +1794,14 @@ impl Fluid {
         //     momentum change is the solid's reaction (Newton 3, credited per solid and per
         //     particle)
         #[cfg(feature = "std")]
-        self.resolve_body_contacts(inv_dt);
+        {
+            self.resolve_body_contacts(inv_dt);
+            // 4c. Friction, bounded by the whole push of the density map and the contact. Its
+            //     shift may leave a hollow surface: the contact puts such a centre back
+            if self.apply_body_friction(dt, inv_dt) {
+                self.resolve_body_contacts(inv_dt);
+            }
+        }
         // a solid's contact may push a centre through the tank wall: the tank holds it
         // again, so no stage leaves a particle outside
         self.hold_in_tank();
@@ -2043,6 +2197,80 @@ impl Fluid {
         self.contact_left_inside = left;
     }
 
+    /// Coulomb friction at the solids (module MODEL, "friction at the solids"): each particle
+    /// a solid pushed in this substep loses up to `mu N` of its speed along that solid's
+    /// surface, and its position moves by the same change times `dt`. Solids in index order.
+    /// Returns whether any particle was changed.
+    #[cfg(feature = "std")]
+    fn apply_body_friction(&mut self, dt: Fix128, inv_dt: Fix128) -> bool {
+        let m = self.config.particle_mass;
+        if m.is_zero() {
+            return false;
+        }
+        let n_bodies = self.bodies.len();
+        let speed_per_force = dt / m;
+        let mut moved = false;
+        for k in 0..n_bodies {
+            let mu = self.bodies[k].friction().value();
+            if mu.is_zero() {
+                continue;
+            }
+            let origin = self.body_origin(k);
+            let mut on_fluid = Vec3Fix::ZERO;
+            for i in 0..self.particle_count() {
+                let slot = i * n_bodies + k;
+                let Some(&on_solid) = self.body_particle_forces.get(slot) else {
+                    break;
+                };
+                if on_solid == Vec3Fix::ZERO {
+                    continue;
+                }
+                let x = self.positions[i];
+                // a solid refused at a read has no normal for the rest of the step
+                let Some(n) = self.checked_body_normal(k, x) else {
+                    break;
+                };
+                let push = -(on_solid.dot(n) * speed_per_force);
+                if push <= Fix128::ZERO {
+                    continue;
+                }
+                self.body_frictions[k].push = self.body_frictions[k].push + push * m;
+                let slip = self.velocities[i] - self.bodies[k].surface_velocity(x);
+                let along = slip - n * slip.dot(n);
+                let speed = along.length();
+                if speed.is_zero() {
+                    continue;
+                }
+                let bound = mu * push;
+                let dv = if bound >= speed {
+                    -along
+                } else {
+                    -(along * (bound / speed))
+                };
+                let shift = dv * dt;
+                let v = self.velocities[i] + dv;
+                let given = dv * m;
+                let force = given * inv_dt;
+                on_fluid = on_fluid + force;
+                self.body_particle_forces[slot] = on_solid - force;
+                self.body_frictions[k].impulse = self.body_frictions[k].impulse - given;
+                if let Some(l) = self.body_angular_impulses.get_mut(k) {
+                    *l = *l - (x - origin).cross(given);
+                }
+                self.contact_jump = self.contact_jump + shift.cross(v) * m;
+                self.positions[i] = x + shift;
+                self.predicted[i] = self.positions[i];
+                self.velocities[i] = v;
+                moved = true;
+            }
+            self.boundary_force = self.boundary_force + on_fluid;
+            if let Some(f) = self.body_forces.get_mut(k) {
+                *f = *f - on_fluid;
+            }
+        }
+        moved
+    }
+
     /// [`body_contact`] of solid `k` and particle `i` through the solid's token:
     /// `None` for a solid refused earlier in the step, and for one refused at
     /// this read (the refusal is kept, the first only, and the token dropped,
@@ -2298,7 +2526,7 @@ pub enum MovingBodyRefusal {
 ///
 /// `gravity` is `n g dt` per substep. `constraints` carries the fluid pairs (pairwise,
 /// conserving up to rounding), the fixed boundary particles and the density-map solids;
-/// `contacts` the solids' contact reaction. `viscosity` (XSPH) and `cohesion` are pairwise
+/// `contacts` the solids' contact reaction and friction. `viscosity` (XSPH) and `cohesion` are pairwise
 /// and conserve up to rounding. `vorticity` (confinement is not pairwise) and `damping`
 /// (frame damping) are not conservative: a momentum ledger carries them as terms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2308,7 +2536,8 @@ pub struct StepMomentum {
     /// Density constraints: fluid pairs, fixed boundary particles, density-map solids and
     /// the tank wall's moves inside the solver loop
     pub constraints: Vec3Fix,
-    /// Contact with the density-map solids, and the tank holding a centre after them
+    /// Contact and friction with the density-map solids, and the tank holding a centre after
+    /// them
     pub contacts: Vec3Fix,
     /// XSPH viscosity
     pub viscosity: Vec3Fix,
@@ -3373,6 +3602,249 @@ mod grid_tests {
             largest <= 8,
             "images have their own cells: largest {largest}"
         );
+    }
+}
+
+/// One step of friction against numbers worked out by hand (contract:
+/// `Fluid::set_body_friction`, `Fluid::body_friction_impulses`, MODEL "friction at the
+/// solids"; the scenes over time are in `tests/analytic_fluid_friction.rs`).
+///
+/// One substep of `dt` = 1/128 s, `g` = 8 m/s^2, `m` = 1/8 kg, coefficient 1/2, level ground:
+/// the ground takes the whole fall `g dt` = 1/16 m/s, so friction may take 1/32 m/s. Every
+/// number is a binary fraction. The point is far from the box of the density map, so the
+/// contact alone holds it.
+#[cfg(all(test, feature = "std"))]
+mod friction_tests {
+    use super::*;
+    use crate::fluid_boundary_map::BodyFrame;
+    use crate::math::QuatFix;
+    use crate::sdf_collider::{ClosureSdf, SdfCollider};
+
+    fn over(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    fn along_x(x: Fix128) -> Vec3Fix {
+        Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO)
+    }
+
+    /// Equal up to 16 units in the last place: the square root and the division in the
+    /// friction may each round, everything else is exact here
+    fn assert_near(what: &str, got: Vec3Fix, want: Vec3Fix) {
+        let allowed = Fix128::from_raw(0, 16);
+        let off = got - want;
+        for part in [off.x, off.y, off.z] {
+            assert!(
+                part <= allowed && -part <= allowed,
+                "{what}: {got:?}, expected {want:?}"
+            );
+        }
+    }
+
+    fn ground() -> SdfCollider {
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls")
+    }
+
+    /// Particle 0 at `start` with `velocity`; particle 1 one metre above it, in the air, with
+    /// 1 m/s along x
+    fn scene(start: Vec3Fix, velocity: Vec3Fix) -> Fluid {
+        let config = FluidConfig {
+            substeps: 1,
+            gravity: Vec3Fix::from_int(0, -8, 0),
+            particle_mass: over(1, 8),
+            viscosity: Fix128::ZERO,
+            surface_tension: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            ..FluidConfig::default()
+        };
+        let mut fluid = Fluid::new(vec![start, start + Vec3Fix::from_int(0, 1, 0)], config);
+        fluid.velocities[0] = velocity;
+        fluid.velocities[1] = along_x(Fix128::ONE);
+        fluid
+    }
+
+    fn corners() -> (Vec3Fix, Vec3Fix) {
+        let q = over(1, 4);
+        (Vec3Fix::new(-q, -q, -q), Vec3Fix::new(q, q, q))
+    }
+
+    fn half() -> FrictionCoefficient {
+        FrictionCoefficient::new(over(1, 2)).expect("not negative")
+    }
+
+    /// One step on static ground with coefficient 1/2, from (1, 0, 2)
+    fn slid(speed: Fix128) -> Fluid {
+        let (lo, hi) = corners();
+        let mut fluid = scene(Vec3Fix::from_int(1, 0, 2), along_x(speed))
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        assert!(fluid.set_body_friction(0, half()));
+        fluid.step(over(1, 128)).expect("no walls");
+        // the particle in the air fell and lost nothing
+        assert_near(
+            "in the air",
+            fluid.velocities[1],
+            Vec3Fix::new(Fix128::ONE, over(-1, 16), Fix128::ZERO),
+        );
+        fluid
+    }
+
+    #[test]
+    fn a_negative_coefficient_is_refused_by_value_and_a_solid_keeps_its_own() {
+        let negative = over(-1, 2);
+        assert_eq!(
+            FrictionCoefficient::new(negative),
+            Err(NegativeFriction(negative))
+        );
+        assert_eq!(
+            NegativeFriction(negative).to_string(),
+            "a friction coefficient of -0.5 is negative"
+        );
+        assert_eq!(
+            FrictionCoefficient::new(Fix128::ZERO),
+            Ok(FrictionCoefficient::NONE)
+        );
+        assert_eq!(half().value(), over(1, 2));
+
+        let (lo, hi) = corners();
+        let mut fluid = scene(Vec3Fix::ZERO, Vec3Fix::ZERO)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        assert_eq!(fluid.body_friction(0), Some(FrictionCoefficient::NONE));
+        assert!(!fluid.set_body_friction(1, half()));
+        assert_eq!(fluid.body_friction(0), Some(FrictionCoefficient::NONE));
+        assert!(fluid.set_body_friction(0, half()));
+        assert_eq!(fluid.body_friction(0), Some(half()));
+        assert_eq!(fluid.body_friction(1), None);
+    }
+
+    /// oracle (by hand): 1 m/s becomes 31/32, the ground gets the lost `m v` and `m g dt`
+    #[test]
+    fn a_sliding_point_loses_mu_g_dt_and_the_ground_receives_it() {
+        let fluid = slid(Fix128::ONE);
+        assert_near("velocity", fluid.velocities[0], along_x(over(31, 32)));
+        assert_near(
+            "position",
+            fluid.positions[0],
+            Vec3Fix::from_int(1, 0, 2) + along_x(over(31, 32 * 128)),
+        );
+        let friction = fluid.body_friction_impulses()[0];
+        assert_near("impulse", friction.impulse, along_x(over(1, 256)));
+        assert_near("push", along_x(friction.push), along_x(over(1, 128)));
+        assert_near(
+            "whole impulse",
+            fluid.body_impulses()[0],
+            Vec3Fix::new(over(1, 256), over(-1, 128), Fix128::ZERO),
+        );
+        // x cross impulse, at x = (1 + 1/128, _, 2) where the contact found the point
+        assert_near(
+            "angular impulse",
+            fluid.body_angular_impulses()[0],
+            Vec3Fix::new(over(2, 128), over(2, 256), over(-129, 128 * 128)),
+        );
+    }
+
+    /// oracle (by hand): 1/64 m/s is less than the 1/32 friction may take, so the point stops
+    /// where it began and the ground gets its whole `m v`, not the bound
+    #[test]
+    fn a_point_slower_than_the_bound_stops_and_does_not_turn_round() {
+        let fluid = slid(over(1, 64));
+        assert_near("velocity", fluid.velocities[0], Vec3Fix::ZERO);
+        assert_near("position", fluid.positions[0], Vec3Fix::from_int(1, 0, 2));
+        let friction = fluid.body_friction_impulses()[0];
+        assert_near("impulse", friction.impulse, along_x(over(1, 512)));
+        assert_near("push", along_x(friction.push), along_x(over(1, 128)));
+
+        // at rest there is nothing to take, and the push is still reported
+        let still = slid(Fix128::ZERO);
+        assert_near("at rest", still.velocities[0], Vec3Fix::ZERO);
+        let friction = still.body_friction_impulses()[0];
+        assert_eq!(friction.impulse, Vec3Fix::ZERO);
+        assert_near(
+            "push at rest",
+            along_x(friction.push),
+            along_x(over(1, 128)),
+        );
+    }
+
+    /// Ground in a body frame, moving along x at 1 m/s
+    fn on_a_belt(start: Vec3Fix, velocity: Vec3Fix) -> Fluid {
+        let (lo, hi) = corners();
+        let mut fluid = scene(start, velocity)
+            .with_body_in_frame(ground(), lo, hi)
+            .expect("no walls, no pose");
+        assert!(fluid.set_body_friction(0, half()));
+        assert!(fluid.set_body_frame(
+            0,
+            BodyFrame {
+                velocity: along_x(Fix128::ONE),
+                ..BodyFrame::AT_ORIGIN
+            },
+        ));
+        fluid.step(over(1, 128)).expect("no walls");
+        fluid
+    }
+
+    /// oracle (by hand): the slip is against the moving surface, so a point at rest gains 1/32
+    #[test]
+    fn a_moving_solid_drags_a_point_at_rest_along() {
+        let fluid = on_a_belt(Vec3Fix::from_int(1, 0, 2), Vec3Fix::ZERO);
+        assert_near("velocity", fluid.velocities[0], along_x(over(1, 32)));
+        assert_near(
+            "impulse",
+            fluid.body_friction_impulses()[0].impulse,
+            along_x(over(-1, 256)),
+        );
+    }
+
+    /// A centre inside a moving solid on its way out loses its outward velocity: the solid
+    /// pulled it, and a pull bounds no friction. The 1/2 m/s against the surface stays.
+    #[test]
+    fn a_solid_that_pulls_gives_no_friction() {
+        let start = Vec3Fix::new(Fix128::ONE, over(-1, 4), Fix128::from_int(2));
+        let out = Vec3Fix::new(over(1, 2), Fix128::ONE, Fix128::ZERO);
+        let fluid = on_a_belt(start, out);
+        // the scene does what it claims: the solid took the way out, 1 - 1/16 m/s
+        assert_near(
+            "whole impulse",
+            fluid.body_impulses()[0],
+            Vec3Fix::new(Fix128::ZERO, over(15, 128), Fix128::ZERO),
+        );
+        assert_near("velocity", fluid.velocities[0], along_x(over(1, 2)));
+        let friction = fluid.body_friction_impulses()[0];
+        assert_eq!(friction.impulse, Vec3Fix::ZERO);
+        assert_eq!(friction.push, Fix128::ZERO);
+    }
+
+    /// `particle_mass` is a public number and may be 0: such a point pushes no solid, so there
+    /// is nothing to rub with and it keeps its speed. The ground still holds it.
+    #[test]
+    fn a_point_without_mass_is_held_but_not_rubbed() {
+        let (lo, hi) = corners();
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let config = FluidConfig {
+            particle_mass: Fix128::ZERO,
+            ..scene(start, Vec3Fix::ZERO).config
+        };
+        let mut fluid = Fluid::new(vec![start], config)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        fluid.velocities[0] = along_x(Fix128::ONE);
+        assert!(fluid.set_body_friction(0, half()));
+        fluid.step(over(1, 128)).expect("no walls");
+        assert_near("velocity", fluid.velocities[0], along_x(Fix128::ONE));
+        assert_near(
+            "position",
+            fluid.positions[0],
+            start + along_x(over(1, 128)),
+        );
+        assert_eq!(fluid.body_friction_impulses(), [BodyFriction::ZERO]);
+        assert_eq!(fluid.body_impulses(), [Vec3Fix::ZERO]);
     }
 }
 

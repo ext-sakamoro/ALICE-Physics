@@ -311,6 +311,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "fluid friction",
+        "determinism_golden.rs",
+        "determinism_fluid_friction",
+        "",
+    ),
+    (
         "mpm2d walls",
         "determinism_golden.rs",
         "determinism_mpm2d_walls",
@@ -457,6 +463,8 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     ("cloth fold", &["move_grab(", "release_grab("], 1),
     // the particle fluid with boundary particles and SDF solids as density maps
     ("fluid pbf", &["box_boundary(", "with_sdf_body("], 1),
+    // the particle fluid rubbing on an SDF solid
+    ("fluid friction", &["set_body_friction("], 1),
     // the 2D material point method with walls: the walls' rule at the nodes in and near them
     ("mpm2d walls", &["set_walls("], 1),
     // a cloth stepped at a width other than 1/60 s: the damping as a rate
