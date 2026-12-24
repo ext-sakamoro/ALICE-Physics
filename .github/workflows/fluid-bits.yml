@@ -1,0 +1,34 @@
+# Temporary, on this branch only: prints the digests of tests/fluid_previous_bits.rs at the commit below, to record
+# them. Not a gate and not for main.
+name: Fluid bits
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-previous-bits']
+
+permissions:
+  contents: read
+
+jobs:
+  digests:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Only the test differs from the commit under test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~1)" = a4bceea77887e0bee9899f8f49f3f1292f306d63
+          test "$(git diff --name-only HEAD~1 HEAD | sort | tr '\n' ' ')" = ".github/workflows/fluid-bits.yml tests/fluid_previous_bits.rs "
+      - name: Digests (the test fails until they are recorded)
+        run: |
+          set -uo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo test --profile ci-test --test fluid_previous_bits -- --test-threads=1 2>&1 | tee /tmp/out.log
+          test "$(grep -cE '^ +left: "[0-9a-f]{64}"' /tmp/out.log)" = 3
