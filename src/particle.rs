@@ -75,7 +75,8 @@
 //! uses fused multiply-add on one machine and not on another can differ in its last bit).
 //! [`ParticleSystem::state_digest`] fixes everything the next step depends on.
 //!
-//! **Conservation.** Mass per particle is constant: particles are neither split nor merged.
+//! **Conservation.** Mass per particle is constant: particles are neither split nor merged, except by
+//! [`ParticleSystem::step_with_held_drops`], whose own MODEL section keeps the sum exactly.
 //! Energy is not conserved: drag dissipates it, and the landing discards the normal
 //! velocity (a perfectly inelastic impact). Momentum is not conserved: the surface is an
 //! external constraint.
@@ -134,6 +135,7 @@
 
 mod held;
 
+use held::HeldState;
 pub use held::{HeldDrop, HeldEvents, HeldFall, HeldJoin, HeldLoss, HeldTarget};
 
 use crate::force::{field_force_at, ForceField};
@@ -612,6 +614,10 @@ struct SurfaceRecord {
     target: usize,
     age: Fix128,
     position: Vec3Fix,
+    /// The velocity of the place on a target that moves ([`ParticleSystem::step_with_held_drops`]), else 0
+    carried: Vec3Fix,
+    /// What holds a drop that hangs, `None` for one that runs
+    held: Option<HeldState>,
 }
 
 /// A particle system managing particles and emitters.
@@ -993,50 +999,12 @@ impl ParticleSystem {
             let mut still_on = None;
             if let Some(t) = on {
                 let target = Checked::new(targets, tokens, t, &refused);
-                let surface = target.surface(particle.position, max_travel);
-                let normal = surface.map_or(down, |(_, n)| n);
-                let pull = gravity - normal * gravity.dot(normal);
-                let along = particle.velocity - normal * particle.velocity.dot(normal);
-                particle.velocity = (along + pull * dt) * slowing;
-                let travel = particle.velocity * dt;
-                let moved = particle.position + travel;
-                // it leaves the surface when the step's straight move ends further than `max_travel` outside it (it ran
-                // past an edge); otherwise it slides along the surface and drips where the normal tips past `drip_cos`.
-                // A straight move that ends deep inside (into a second face of a crotch) is no edge: it slides, and the
-                // crease holds it
-                let past_edge = match target.distance(moved, max_travel) {
-                    Some(d) => d > max_travel,
-                    None => target.surface(moved, max_travel).is_none(),
-                };
-                let slid = if past_edge {
-                    None
+                if run_down(
+                    particle, &target, max_travel, run_off, gravity, down, slowing, dt,
+                ) {
+                    still_on = Some(t);
                 } else {
-                    slide(
-                        &target,
-                        particle.position,
-                        travel,
-                        max_travel,
-                        Hold {
-                            velocity: particle.velocity,
-                            gravity,
-                            dt,
-                        },
-                    )
-                };
-                match slid {
-                    Some((position, n, line)) if n.dot(down) < run_off.drip_cos => {
-                        particle.position = position;
-                        // held by two faces at a crease, it keeps only the velocity along the line where they meet
-                        // (each face takes the part into it, as a single face does on landing)
-                        if let Some(l) = line {
-                            particle.velocity = l * particle.velocity.dot(l);
-                        }
-                        still_on = Some(t);
-                    }
-                    _ => {
-                        particle.position = moved;
-                        events.dripped.push(index);
-                    }
+                    events.dripped.push(index);
                 }
             } else {
                 particle.velocity = (particle.velocity + gravity * dt) * damping;
@@ -1082,6 +1050,8 @@ impl ParticleSystem {
                 target,
                 age: particle.age,
                 position: particle.position,
+                carried: Vec3Fix::ZERO,
+                held: None,
             });
         }
         if let Some(r) = refused.get() {
@@ -1129,9 +1099,14 @@ impl ParticleSystem {
     /// The target particle `index` is running down, `None` when it is free.
     #[must_use]
     pub fn particle_on_surface(&self, index: usize) -> Option<usize> {
+        self.record(index).map(|r| r.target)
+    }
+
+    /// The surface record of particle `index` while it counts: the particle lives, at the age and place it had then
+    fn record(&self, index: usize) -> Option<SurfaceRecord> {
         let record = self.on_surface.get(index).copied().flatten()?;
         let p = self.particles.get(index)?;
-        (p.alive && p.age == record.age && p.position == record.position).then_some(record.target)
+        (p.alive && p.age == record.age && p.position == record.position).then_some(record)
     }
 
     /// SHA-256 of everything that decides the next step: gravity, damping, the cap, every
@@ -1183,6 +1158,23 @@ impl ParticleSystem {
             h.update([u8::from(p.alive)]);
             let on = self.particle_on_surface(i).map_or(u64::MAX, |t| t as u64);
             h.update(on.to_le_bytes());
+        }
+        // only for a system that holds or carries drops, so that the digest of every other one is what it was
+        for i in 0..self.particles.len() {
+            let Some(r) = self.record(i) else { continue };
+            if r.held.is_none() && r.carried == Vec3Fix::ZERO {
+                continue;
+            }
+            h.update(b"held-drop/v1");
+            h.update((i as u64).to_le_bytes());
+            vec(&mut h, r.carried);
+            if let Some(held) = r.held {
+                h.update([held.basis as u8 + 1]);
+                fix(&mut h, held.limit);
+                vec(&mut h, held.normal);
+            } else {
+                h.update([0]);
+            }
         }
         h.finalize().into()
     }
@@ -1280,6 +1272,68 @@ const MAX_LANDING_SAMPLES: usize = 1 << 20;
 /// `max_travel` of 0.02), below the f32 resolution the fields are read at, so the landing point no
 /// longer depends on how far past the surface the sample fell nor on the field's normal there
 pub const LANDING_BISECTIONS: u32 = 24;
+
+/// One step of a particle on `target` that runs off ([`ParticleSystem::step_with_run_off`]): `false` when it left
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the step's constants, computed once by the caller for all particles"
+)]
+fn run_down(
+    particle: &mut Particle,
+    target: &Checked<'_, '_>,
+    max_travel: Fix128,
+    run_off: RunOff,
+    gravity: Vec3Fix,
+    down: Vec3Fix,
+    slowing: Fix128,
+    dt: Fix128,
+) -> bool {
+    let surface = target.surface(particle.position, max_travel);
+    let normal = surface.map_or(down, |(_, n)| n);
+    let pull = gravity - normal * gravity.dot(normal);
+    let along = particle.velocity - normal * particle.velocity.dot(normal);
+    particle.velocity = (along + pull * dt) * slowing;
+    let travel = particle.velocity * dt;
+    let moved = particle.position + travel;
+    // it leaves the surface when the step's straight move ends further than `max_travel` outside it (it ran
+    // past an edge); otherwise it slides along the surface and drips where the normal tips past `drip_cos`.
+    // A straight move that ends deep inside (into a second face of a crotch) is no edge: it slides, and the
+    // crease holds it
+    let past_edge = match target.distance(moved, max_travel) {
+        Some(d) => d > max_travel,
+        None => target.surface(moved, max_travel).is_none(),
+    };
+    let slid = if past_edge {
+        None
+    } else {
+        slide(
+            target,
+            particle.position,
+            travel,
+            max_travel,
+            Hold {
+                velocity: particle.velocity,
+                gravity,
+                dt,
+            },
+        )
+    };
+    match slid {
+        Some((position, n, line)) if n.dot(down) < run_off.drip_cos => {
+            particle.position = position;
+            // held by two faces at a crease, it keeps only the velocity along the line where they meet
+            // (each face takes the part into it, as a single face does on landing)
+            if let Some(l) = line {
+                particle.velocity = l * particle.velocity.dot(l);
+            }
+            true
+        }
+        _ => {
+            particle.position = moved;
+            false
+        }
+    }
+}
 
 /// Projections of a sliding particle back onto the surface after each piece of its move: repeated while the last one
 /// moved it more than `max_travel / 2^LANDING_BISECTIONS`, at most this many times

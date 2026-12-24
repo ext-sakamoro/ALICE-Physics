@@ -490,17 +490,16 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
             .hang(&plate, tip(2.0 * a), mass(10.0), [0.0; 3])
             .is_empty());
         whole(&mut s, &plate, tip(0.8 * a), 0, mass(10.0), 2);
-        // the shape shrinks under a drop
+        // the shape shrinks under a drop: with a motion the limit is read in every step
         let mut s = scene();
         assert!(s.hang(&plate, from_field(), mass(7.0), [0.0; 3]).is_empty());
-        whole(
-            &mut s,
-            &Shape::bar(0.3 * a).field(),
-            from_field(),
-            0,
-            mass(7.0),
-            2,
-        );
+        let stay = moved(&|p| Some(p));
+        let shrinks = HeldTarget {
+            holding: Holding::Field,
+            motion: Some(&stay),
+        };
+        let bar = Shape::bar(0.3 * a).field();
+        whole(&mut s, &bar, shrinks, 0, mass(7.0), 2);
         // the soffit tilts, the drop runs again and is caught at the low edge, where the limit is lower
         let mut s = scene();
         let block = Shape::block([0.02, 0.01, 0.5], 0);

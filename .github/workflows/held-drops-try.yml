@@ -20,4 +20,5 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
           rustup default stable
           cargo fmt --all -- --check | head -200
+          cargo clippy --profile ci-test --lib --test analytic_particle_held_drops --test analytic_particle_held_moving -- -D warnings || true
           cargo test --profile ci-test --no-fail-fast --test analytic_particle_held_drops --test analytic_particle_held_moving --test analytic_particle_run_off
