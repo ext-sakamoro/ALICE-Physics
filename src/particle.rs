@@ -132,6 +132,10 @@
 //!
 //! **Tiers.** L0 only.
 
+mod held;
+
+pub use held::{HeldDrop, HeldEvents, HeldFall, HeldJoin, HeldLoss, HeldTarget};
+
 use crate::force::{field_force_at, ForceField};
 use crate::math::{Fix128, Vec3Fix};
 use crate::rng::DeterministicRng;

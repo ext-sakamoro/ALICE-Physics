@@ -1,0 +1,23 @@
+# Temporary, on this branch only: builds and runs the tests of the hanging drops. Not a gate and not for main.
+name: Hanging drops
+
+on:
+  push:
+    branches: ['wip/20261225-held-drops']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        run: |
+          set -uo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+          rustup default stable
+          cargo fmt --all -- --check | head -200
+          cargo test --profile ci-test --no-fail-fast --test analytic_particle_held_drops --test analytic_particle_held_moving --test analytic_particle_run_off

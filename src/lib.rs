@@ -832,6 +832,7 @@ pub mod fracture;
 pub mod fsi_advanced;
 #[cfg(feature = "std")]
 pub mod gpu_sdf;
+pub mod hanging_drop;
 pub mod heatmap;
 pub mod heightfield;
 pub mod hyperelastic;
