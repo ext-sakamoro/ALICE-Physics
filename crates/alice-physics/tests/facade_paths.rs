@@ -477,14 +477,17 @@ use alice_physics::flow_viz::FlowArrow as _;
 use alice_physics::flow_viz::FlowVizConfig as _;
 use alice_physics::flow_viz::Streamlines as _;
 use alice_physics::fluid as _;
+use alice_physics::fluid::BodyFriction as _;
 use alice_physics::fluid::DampingRate as _;
 use alice_physics::fluid::Fluid as _;
 use alice_physics::fluid::FluidBodyRefusal as _;
 use alice_physics::fluid::FluidConfig as _;
 use alice_physics::fluid::FluidSdfStepRefusal as _;
 use alice_physics::fluid::FluidStepRefusal as _;
+use alice_physics::fluid::FrictionCoefficient as _;
 use alice_physics::fluid::MovingBodyRefusal as _;
 use alice_physics::fluid::NegativeDampingRate as _;
+use alice_physics::fluid::NegativeFriction as _;
 use alice_physics::fluid::PeriodicAxis as _;
 use alice_physics::fluid::StepMomentum as _;
 use alice_physics::fluid::Tank as _;
@@ -2107,7 +2110,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2089 paths, checked at compile time
+    // 2092 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

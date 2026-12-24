@@ -6,8 +6,8 @@
 //! clamp moved Law output bits, so this build is not shown to reproduce data
 //! stamped with an identifier of an earlier generation, and the two 3.x
 //! fixtures below are refused naming both identifiers, the target unchanged.
-//! (The list is empty: the one later identifier it held, `88cf6f85…`, left it
-//! when the stepping changed; see `tests/world_snapshot_xv_88cf6f85.rs`.)
+//! (The list holds the identifier of 8.0.0, `b79b260a…`; see
+//! `tests/world_snapshot_xv_b79b260a.rs`.)
 //! An earlier identifier comes back only with a cross-version oracle (a
 //! snapshot written by that release, restored and stepped here, bit-equal to
 //! that release's own steps).

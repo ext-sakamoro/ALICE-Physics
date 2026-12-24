@@ -5367,6 +5367,27 @@ impl core::marker::Unpin for alice_physics_core::fluid::MovingBodyRefusal
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::MovingBodyRefusal
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::MovingBodyRefusal
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::MovingBodyRefusal
+pub struct alice_physics_core::fluid::BodyFriction
+pub alice_physics_core::fluid::BodyFriction::impulse: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::fluid::BodyFriction::push: alice_physics_core::math::Fix128
+impl alice_physics_core::fluid::BodyFriction
+pub const alice_physics_core::fluid::BodyFriction::ZERO: Self
+impl core::clone::Clone for alice_physics_core::fluid::BodyFriction
+pub fn alice_physics_core::fluid::BodyFriction::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::BodyFriction
+impl core::cmp::PartialEq for alice_physics_core::fluid::BodyFriction
+pub fn alice_physics_core::fluid::BodyFriction::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::BodyFriction
+pub fn alice_physics_core::fluid::BodyFriction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::BodyFriction
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::BodyFriction
+impl core::marker::Freeze for alice_physics_core::fluid::BodyFriction
+impl core::marker::Send for alice_physics_core::fluid::BodyFriction
+impl core::marker::Sync for alice_physics_core::fluid::BodyFriction
+impl core::marker::Unpin for alice_physics_core::fluid::BodyFriction
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::BodyFriction
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::BodyFriction
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::BodyFriction
 pub struct alice_physics_core::fluid::DampingRate(_)
 impl alice_physics_core::fluid::DampingRate
 pub const alice_physics_core::fluid::DampingRate::NONE: Self
@@ -5402,6 +5423,8 @@ pub fn alice_physics_core::fluid::Fluid::add_body_in_frame(&mut self, alice_phys
 pub fn alice_physics_core::fluid::Fluid::body_angular_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::body_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
+pub fn alice_physics_core::fluid::Fluid::body_friction(&self, usize) -> core::option::Option<alice_physics_core::fluid::FrictionCoefficient>
+pub fn alice_physics_core::fluid::Fluid::body_friction_impulses(&self) -> &[alice_physics_core::fluid::BodyFriction]
 pub fn alice_physics_core::fluid::Fluid::body_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_particle_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::boundary_force(&self) -> alice_physics_core::math::Vec3Fix
@@ -5420,6 +5443,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
@@ -5494,6 +5518,29 @@ impl core::marker::Unpin for alice_physics_core::fluid::FluidConfig
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FluidConfig
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FluidConfig
+pub struct alice_physics_core::fluid::FrictionCoefficient(_)
+impl alice_physics_core::fluid::FrictionCoefficient
+pub const alice_physics_core::fluid::FrictionCoefficient::NONE: Self
+pub fn alice_physics_core::fluid::FrictionCoefficient::new(alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid::NegativeFriction>
+pub const fn alice_physics_core::fluid::FrictionCoefficient::value(self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::fluid::FrictionCoefficient
+pub fn alice_physics_core::fluid::FrictionCoefficient::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::FrictionCoefficient
+impl core::cmp::PartialEq for alice_physics_core::fluid::FrictionCoefficient
+pub fn alice_physics_core::fluid::FrictionCoefficient::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::fluid::FrictionCoefficient
+pub fn alice_physics_core::fluid::FrictionCoefficient::default() -> Self
+impl core::fmt::Debug for alice_physics_core::fluid::FrictionCoefficient
+pub fn alice_physics_core::fluid::FrictionCoefficient::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::Freeze for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::Send for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::Sync for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::Unpin for alice_physics_core::fluid::FrictionCoefficient
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FrictionCoefficient
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FrictionCoefficient
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FrictionCoefficient
 pub struct alice_physics_core::fluid::NegativeDampingRate(pub alice_physics_core::math::Fix128)
 impl core::clone::Clone for alice_physics_core::fluid::NegativeDampingRate
 pub fn alice_physics_core::fluid::NegativeDampingRate::clone(&self) -> Self
@@ -5514,6 +5561,26 @@ impl core::marker::Unpin for alice_physics_core::fluid::NegativeDampingRate
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeDampingRate
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeDampingRate
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeDampingRate
+pub struct alice_physics_core::fluid::NegativeFriction(pub alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::NegativeFriction
+pub fn alice_physics_core::fluid::NegativeFriction::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::NegativeFriction
+impl core::cmp::PartialEq for alice_physics_core::fluid::NegativeFriction
+pub fn alice_physics_core::fluid::NegativeFriction::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::fluid::NegativeFriction
+impl core::fmt::Debug for alice_physics_core::fluid::NegativeFriction
+pub fn alice_physics_core::fluid::NegativeFriction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::NegativeFriction
+pub fn alice_physics_core::fluid::NegativeFriction::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::NegativeFriction
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::NegativeFriction
+impl core::marker::Freeze for alice_physics_core::fluid::NegativeFriction
+impl core::marker::Send for alice_physics_core::fluid::NegativeFriction
+impl core::marker::Sync for alice_physics_core::fluid::NegativeFriction
+impl core::marker::Unpin for alice_physics_core::fluid::NegativeFriction
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeFriction
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeFriction
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeFriction
 pub struct alice_physics_core::fluid::PeriodicAxis
 impl alice_physics_core::fluid::PeriodicAxis
 pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
@@ -13710,6 +13777,8 @@ pub fn alice_physics_core::fluid::Fluid::add_body_in_frame(&mut self, alice_phys
 pub fn alice_physics_core::fluid::Fluid::body_angular_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::body_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
+pub fn alice_physics_core::fluid::Fluid::body_friction(&self, usize) -> core::option::Option<alice_physics_core::fluid::FrictionCoefficient>
+pub fn alice_physics_core::fluid::Fluid::body_friction_impulses(&self) -> &[alice_physics_core::fluid::BodyFriction]
 pub fn alice_physics_core::fluid::Fluid::body_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_particle_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::boundary_force(&self) -> alice_physics_core::math::Vec3Fix
@@ -13728,6 +13797,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
@@ -27334,6 +27404,8 @@ pub fn alice_physics_core::fluid::Fluid::add_body_in_frame(&mut self, alice_phys
 pub fn alice_physics_core::fluid::Fluid::body_angular_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::body_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
+pub fn alice_physics_core::fluid::Fluid::body_friction(&self, usize) -> core::option::Option<alice_physics_core::fluid::FrictionCoefficient>
+pub fn alice_physics_core::fluid::Fluid::body_friction_impulses(&self) -> &[alice_physics_core::fluid::BodyFriction]
 pub fn alice_physics_core::fluid::Fluid::body_impulses(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::body_particle_forces(&self) -> &[alice_physics_core::math::Vec3Fix]
 pub fn alice_physics_core::fluid::Fluid::boundary_force(&self) -> alice_physics_core::math::Vec3Fix
@@ -27352,6 +27424,7 @@ pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_co
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
