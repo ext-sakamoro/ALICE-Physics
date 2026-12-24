@@ -21,15 +21,19 @@ jobs:
       - name: Format
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
-      - name: Friction
+      - name: Stored states of 8.0.0
         if: ${{ !cancelled() }}
-        run: timeout 900 cargo test --locked --profile ci-test --test analytic_fluid_friction -- --test-threads=4
-      - name: Bits without friction
+        run: timeout 900 cargo test --locked --profile ci-test --no-fail-fast --test world_snapshot_xv_b79b260a --test world_snapshot_previous_semantics --test physics_semantics_id
+      - name: Digests that carry the identifier
         if: ${{ !cancelled() }}
-        run: timeout 600 cargo test --locked --profile ci-test --test fluid_previous_bits
-      - name: Golden and identifier
+        run: >-
+          timeout 1500 cargo test --locked --profile ci-test --no-fail-fast
+          --test analytic_buoyancy_zone_participant --test analytic_nbody_participant --test analytic_rope_participant
+          --test analytic_vehicle_participant --test analytic_wind_zone_participant --test input_log
+          --test participant_semantics_id --test soft_letters_oracle --test state_digest
+      - name: Friction, golden, bits without friction
         if: ${{ !cancelled() }}
-        run: timeout 600 cargo test --locked --profile ci-test --no-fail-fast --test determinism_golden --test determinism_golden_coverage --test physics_semantics_id
+        run: timeout 900 cargo test --locked --profile ci-test --no-fail-fast --test analytic_fluid_friction --test fluid_previous_bits --test determinism_golden --test determinism_golden_coverage
       - name: Clippy
         if: ${{ !cancelled() }}
         run: timeout 600 cargo clippy --locked --all-targets -- -D warnings

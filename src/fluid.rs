@@ -121,6 +121,13 @@
 //! - friction holds only the layer a solid pushes on (within `h` of it). A liquid has no yield
 //!   stress: what lies above flows over that layer, slowed by the viscosity term alone, so a
 //!   heap on a slope still flows down whatever the coefficient.
+//!   Measured (`examples/fluid_friction_slope.rs`: 0.4 x 0.2 x 0.4 m, 256 particles
+//!   at `s` = 0.05 and 500 at 0.04, coefficient 0.5, `c = 0.3`, 2 substeps, 10 iterations,
+//!   `dt` = 1/60 and 1/120, one run per row),
+//!   mean downhill speed 2 to 3 s after the start, within one spacing of the floor / above
+//!   it: 0.6 degrees at most 0.0006 / 0.0033 m/s, no steady direction; 3 degrees at most
+//!   0.001 / 0.004 to 0.013 m/s; 10 degrees 0.001 to 0.014 / 0.08 to 0.12 m/s. So on 3 degrees
+//!   and more a body keeps flowing.
 //! - Newton 3 between the fluid and the solids holds to rounding: the neighbour grid is
 //!   rebuilt on the predicted positions at the start of every constraint iteration, so every
 //!   pair is found from both sides, and its two pushes are exact negatives (the `Fix128`

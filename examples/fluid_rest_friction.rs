@@ -13,6 +13,8 @@
 //!
 //! `PAIR` rows: `K6`, the median shift of 6 windows that start with a reset less the median of
 //! the same windows without one, for the pull written once per step and spread over the substeps.
+//! The rows without friction (`decides 1`) answer whether the way the pull is written causes the
+//! push; the same rows with friction stand beside them and decide nothing.
 //!
 //! Author: Moroya Sakamoto
 
@@ -21,7 +23,6 @@ use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
 
 /// steps per second
 const RATE: i64 = 60;
@@ -200,8 +201,9 @@ fn control(scene: Scene) {
     }
     assert_ne!(start, whole.positions, "nothing moved");
     println!(
-        "CONTROL n {} equal bits over {} steps",
+        "CONTROL n {} mu {:.1} equal bits over {} steps",
         start.len(),
+        scene.friction as f64 / 10.0,
         2 * RATE
     );
 }
@@ -223,7 +225,6 @@ fn run(scene: &Scene) -> Vec<f64> {
     let count = fluid.particle_count();
     let rho = fluid.config.rest_density.to_f64();
     let spacing = fluid.config.rest_spacing.to_f64();
-    let clock = Instant::now();
     let mut shifts = Vec::new();
     let mut last_fastest = usize::MAX;
     for window in 0..scene.windows {
@@ -267,7 +268,7 @@ fn run(scene: &Scene) -> Vec<f64> {
         println!(
             "WIN {} n {count} mu {:.1} visc {:.1} conf {} pull {} spread {} sub {} it {} {:?} t {:.1} \
              reset {} u_step {u_step:.5} u_sub {u_sub:.5} shift_mm {shift:.4} watch {} fastest \
-             {fastest} same {} at {} rho_there {dense:.4} rho_mean {mean:.4} spent {:.0}",
+             {fastest} same {} at {} rho_there {dense:.4} rho_mean {mean:.4}",
             scene.name,
             scene.friction as f64 / 10.0,
             scene.viscosity as f64 / 10.0,
@@ -281,8 +282,7 @@ fn run(scene: &Scene) -> Vec<f64> {
             u8::from(reset),
             u8::from(u_sub <= 0.02 && shift <= 1.0),
             u8::from(fastest == last_fastest),
-            PARTS[part[fastest]],
-            clock.elapsed().as_secs_f64()
+            PARTS[part[fastest]]
         );
         last_fastest = fastest;
         shifts.push(shift);
@@ -349,19 +349,23 @@ fn long_rows() -> Vec<Scene> {
     out
 }
 
-/// for each of two sizes and each way to write the pull: no reset, one, six in a row
+/// for no friction and then 0.5, each of two sizes and each way to write the pull: no reset, one,
+/// six in a row
 fn pair_rows() -> Vec<Scene> {
     let mut out = Vec::new();
-    for size in [SIZES[0], SIZES[2]] {
-        for spread in [false, true] {
-            for resets in [Resets::Never, Resets::Once(SETTLED), Resets::Six(SETTLED)] {
-                out.push(Scene {
-                    name: "pair",
-                    spread,
-                    windows: SETTLED + 6,
-                    resets,
-                    ..long(size)
-                });
+    for friction in [0, 5] {
+        for size in [SIZES[0], SIZES[2]] {
+            for spread in [false, true] {
+                for resets in [Resets::Never, Resets::Once(SETTLED), Resets::Six(SETTLED)] {
+                    out.push(Scene {
+                        name: "pair",
+                        friction,
+                        spread,
+                        windows: SETTLED + 6,
+                        resets,
+                        ..long(size)
+                    });
+                }
             }
         }
     }
@@ -371,10 +375,13 @@ fn pair_rows() -> Vec<Scene> {
 fn main() {
     let pairs = pair_rows();
     for size in [SIZES[0], SIZES[2]] {
-        control(Scene {
-            name: "pair",
-            ..long(size)
-        });
+        for friction in [0, 5] {
+            control(Scene {
+                name: "pair",
+                friction,
+                ..long(size)
+            });
+        }
     }
     let mut scenes = pairs.clone();
     scenes.extend(long_rows());
@@ -409,9 +416,11 @@ fn main() {
         );
         let largest = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
         println!(
-            "PAIR n {} spread {} K6 {:.4} six {:.4} never {:.4} | decide nothing: K1 {:.4} \
+            "PAIR n {} mu {:.1} decides {} spread {} K6 {:.4} six {:.4} never {:.4} | decide nothing: K1 {:.4} \
              largest_six {:.4} largest_never {:.4}",
             scene.cells.iter().product::<i64>(),
+            scene.friction as f64 / 10.0,
+            u8::from(scene.friction == 0),
             u8::from(scene.spread),
             median(&six[SETTLED..]) - median(&never[SETTLED..]),
             median(&six[SETTLED..]),

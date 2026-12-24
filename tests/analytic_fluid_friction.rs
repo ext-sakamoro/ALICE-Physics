@@ -679,8 +679,10 @@ fn a_solid_refused_during_the_step_gives_no_friction_and_the_other_still_does() 
         (kept - 1.0).abs() < ROUNDING,
         "a refused solid slowed it to {kept} m/s"
     );
-    // pushed on by g dt along x, the point slides along z and, falling by g dt, along -y:
-    // friction takes mu g dt off along that direction
+    // The wall x = -1 with h = dt = 1/120 s. Gravity gives the point v = (-g h, -g h, 1); the
+    // contact takes the normal part, so N = g h along x and the slip is v_t = (0, -g h, 1).
+    // Coulomb: v_t' = v_t (1 - mu N / |v_t|), |v_t| = sqrt(1 + (g h)^2). Along z alone the loss
+    // is mu g h / |v_t|, a little less than mu g h.
     let fall = -G / 120.0;
     let slip = (1.0 + fall * fall).sqrt();
     let left = 1.0 - 0.5 * G / 120.0 / slip;

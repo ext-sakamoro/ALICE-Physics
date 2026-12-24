@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1
+//! bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089
 //! ```
 //!
 //! # Entries
@@ -1291,10 +1291,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1`.
+/// Hex: `bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1");
+    hex32("bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1306,13 +1306,15 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///
 /// An earlier identifier is listed only when a cross-version oracle covers it
 /// (a snapshot written by that release, restored and stepped here, bit-equal
-/// to that release's own steps). It lists none, and says why each earlier
-/// identifier is not listed:
+/// to that release's own steps). It lists one:
 ///
-/// * `e90000da…`, the identifier with `alice-det-math` 0.5.2 at 2d01c63f
-///   folded as a whole, is listed: folding the functions one by one moved no
-///   pin, and `tests/world_snapshot_xv_e90000da.rs` restores a snapshot that
-///   build wrote and steps it here to that build's own bits.
+/// * `b79b260a…`, the identifier of 8.0.0, before the fluid friction was
+///   pinned: the friction is off by default and moved no other pin, and
+///   `tests/world_snapshot_xv_b79b260a.rs` restores a world that build wrote
+///   and steps it here to that build's own bits.
+///
+/// Why each older identifier is not listed:
+///
 /// * `88cf6f85…` (main `b672ff2e`, before the secondary chain was pinned) was
 ///   listed while pinning the chain had moved no other pin and
 ///   `tests/world_snapshot_xv_88cf6f85.rs` stepped a snapshot of that build
@@ -1350,4 +1352,6 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 /// * `0cbaea9d…`, the identifier before the mpm2d walls pin and the particle fluid's damping as a
 ///   rate per second, is not listed: a world holding a fluid at the default settings is not damped
 ///   now, and an mpm2d body near a wall steps by the node's distance to it.
-pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];
+pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[hex32(
+    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
+)];

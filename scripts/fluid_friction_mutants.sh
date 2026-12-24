@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One mutation of the friction between the particle fluid and its solids (src/fluid.rs), each
 # run through scripts/mutant_probe.py against the test of tests/analytic_fluid_friction.rs it
-# must turn red (filter = the exact test name, with a base run first). Prints one line per
+# must turn red, and of the entry for the stored states of 8.0.0 (src/semantics.rs), against
+# tests/world_snapshot_xv_b79b260a.rs and tests/physics_semantics_id.rs (filter = the exact test name, with a base run first). Prints one line per
 # mutation, `MUT|<name>|<test>|exit=<code>|<verdict>|<probe line>`, and exits 0 only when every
 # one is KILLED. Run from the repository root on a clean tree:
 #
@@ -10,7 +11,7 @@
 # Author: Moroya Sakamoto
 set -u
 cd "$(dirname "$0")/.." || exit 9
-if [ -n "$(git status --porcelain -- src/fluid.rs src/fluid_boundary_map.rs tests/analytic_fluid_friction.rs)" ]; then
+if [ -n "$(git status --porcelain -- src/fluid.rs src/fluid_boundary_map.rs src/semantics.rs tests/analytic_fluid_friction.rs tests/world_snapshot_xv_b79b260a.rs tests/physics_semantics_id.rs)" ]; then
     echo "refusing: a file this script mutates or runs has uncommitted changes" >&2
     exit 9
 fi
@@ -26,11 +27,12 @@ probe() { # name file test from to [the oracle's own panic text, which the kill 
     local expect=()
     [ -n "${6:-}" ] && expect=(--expect "$6")
     python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base ${expect[@]+"${expect[@]}"} \
-        -- --locked --profile ci-test --test "analytic_fluid_friction" "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
+        -- --locked --profile ci-test --test "$SUITE" "$3" -- --exact > "/tmp/mut-$1.log" 2>&1
     local rc=$?
-    echo "MUT|$1|analytic_fluid_friction::$3|exit=$rc|$(verdict "$rc")|$(cat "/tmp/mut-$1.log")"
+    echo "MUT|$1|$SUITE::$3|exit=$rc|$(verdict "$rc")|$(cat "/tmp/mut-$1.log")"
     [ "$rc" = 0 ] || fail=1
 }
+SUITE=analytic_fluid_friction
 F=src/fluid.rs
 STOPS=a_point_on_level_ground_stops_after_the_coulomb_distance
 SLOPE=a_point_on_a_slope_above_the_friction_angle_slides_at_the_closed_form
@@ -98,5 +100,22 @@ probe W1_credited_after_the_sum "$F" "$LEDGER" '            if self.apply_body_f
         }'
 probe W2_call_removed "$F" "$STOPS" '            if self.apply_body_friction(dt, inv_dt) {' '            if dt < Fix128::ZERO && self.apply_body_friction(dt, inv_dt) {'
 probe W3_no_contact_after "$F" "$HOLLOW" '            if self.apply_body_friction(dt, inv_dt) {' '            if self.apply_body_friction(dt, inv_dt) && dt < Fix128::ZERO {'
+
+# the stored states of 8.0.0: the entry changed in its last digit, and the contact of the fluid
+# left out of a step (the comparison reaches what the friction changed)
+SUITE=world_snapshot_xv_b79b260a
+BITS=a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to
+probe E1_entry_removed src/semantics.rs "$BITS" '    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
+)];' '    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb0",
+)];'
+probe E2_contact_left_out "$F" "$BITS" '            self.resolve_body_contacts(inv_dt);
+            // 4c.' '            // 4c.'
+# the row that names the oracle: an invented test, a row for another identifier
+SUITE=physics_semantics_id
+ROWS=every_accepted_earlier_identifier_names_a_test_that_exists
+probe E3_invented_test tests/physics_semantics_id.rs "$ROWS" '::a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to",' '::a_state_of_8_0_0_that_nobody_wrote",'
+probe E4_row_missing tests/physics_semantics_id.rs "$ROWS" '&[(
+    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",' '&[(
+    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb0",'
 
 exit "$fail"

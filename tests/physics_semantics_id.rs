@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1";
+const PINNED_ID_HEX: &str = "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -1197,16 +1197,123 @@ fn the_rows_are_earlier_generations_and_stay() {
 }
 
 /// The earlier identifiers a cross-version oracle covers: `(identifier, the test that restores a
-/// snapshot written by that release and steps it to the release's own bits). `e90000da…`
-/// (alice-det-math 0.5.2 at 2d01c63f folded as a whole) is covered by
-/// `tests/world_snapshot_xv_e90000da.rs`. `88cf6f85…` (the identifier before the secondary chain was pinned) was covered by
-/// `tests/world_snapshot_xv_88cf6f85.rs` until the stepping changed (shaped bodies against static
-/// colliders, static overlap pushed out without velocity, damping as a rate per second); that file
-/// now checks its snapshots are refused
+/// snapshot written by that release and steps it to the release's own bits)`, one row for each
+/// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it (`e90000da…`
+/// and `88cf6f85…` had rows while they were listed; their files check a refusal now)
 const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[(
-    "e90000da9e7073b2c82c1851e78a9c08d1640298bb3dc4e11ea91fb0b8ad01d6",
-    "tests/world_snapshot_xv_e90000da.rs::a_restored_and_stepped_here_is_b_to_the_bit",
+    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
+    "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to",
 )];
+
+/// Why `test` (`<file>::<fn>`) is not a test that runs: `source` gives the text of a file, `None`
+/// when there is none
+fn not_a_running_test(test: &str, source: impl Fn(&str) -> Option<String>) -> Option<String> {
+    let Some((file, name)) = test.split_once("::") else {
+        return Some(format!("{test:?} is not <file>::<fn>"));
+    };
+    let Some(text) = source(file) else {
+        return Some(format!("{file} does not exist"));
+    };
+    let code = blank_literals(&text);
+    let Some(at) = code.find(&format!("\nfn {name}(")) else {
+        return Some(format!("{file} has no fn {name}"));
+    };
+    // the lines above the function, up to the end of the item before it
+    let above = code[..at].rsplit(['}', ';']).next().unwrap_or("");
+    if !above.contains("#[test]") {
+        return Some(format!("{test} is not a #[test]"));
+    }
+    (above.contains("ignore") || above.contains("cfg"))
+        .then(|| format!("{test} is ignored or behind a cfg"))
+}
+
+/// What is wrong between the listed earlier identifiers and the rows that name their oracles
+fn oracle_problems(
+    listed: &[[u8; 32]],
+    rows: &[(&str, &str)],
+    source: impl Fn(&str) -> Option<String>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    if listed.is_empty() && rows.is_empty() {
+        out.push("nothing to compare: no earlier identifier and no row".to_string());
+    }
+    for id in listed {
+        let n = rows.iter().filter(|(h, _)| unhex32(h) == *id).count();
+        if n != 1 {
+            out.push(format!("{} is listed and has {n} rows", hex(id)));
+        }
+    }
+    for (h, test) in rows {
+        if !listed.contains(&unhex32(h)) {
+            out.push(format!("{h} has a row and is not listed"));
+        }
+        out.extend(not_a_running_test(test, &source));
+    }
+    out
+}
+
+/// Every earlier identifier this build accepts has a row, and the row names a test that exists
+#[test]
+fn every_accepted_earlier_identifier_names_a_test_that_exists() {
+    let on_disk = |file: &str| std::fs::read_to_string(root().join(file)).ok();
+    assert_eq!(
+        oracle_problems(
+            PREVIOUS_PHYSICS_SEMANTICS_IDS,
+            COVERED_BY_A_CROSS_VERSION_ORACLE,
+            on_disk
+        ),
+        Vec::<String>::new()
+    );
+
+    // the check itself: an invented name, a row missing, a row left over, a test that does not
+    // run, and nothing to compare are each reported
+    let (id, other) = ([7u8; 32], [8u8; 32]);
+    let (h, o) = (hex(&id), hex(&other));
+    let text = "\n#[test]\nfn runs() {}\n\n#[test]\n#[ignore = \"x\"]\nfn ignored() {}\n\nfn plain() {}\n\n// fn said() {}\n";
+    let file = |f: &str| (f == "tests/t.rs").then(|| text.to_string());
+    let count =
+        |listed: &[[u8; 32]], rows: &[(&str, &str)]| oracle_problems(listed, rows, file).len();
+    assert_eq!(count(&[id], &[(&h, "tests/t.rs::runs")]), 0);
+    for bad in [
+        "tests/t.rs::invented",
+        "tests/none.rs::runs",
+        "tests/t.rs::ignored",
+        "tests/t.rs::plain",
+        "tests/t.rs::said",
+        "runs",
+    ] {
+        assert_eq!(count(&[id], &[(&h, bad)]), 1, "{bad}");
+    }
+    assert_eq!(count(&[id], &[]), 1, "a row is missing");
+    assert_eq!(
+        count(&[id, other], &[(&h, "tests/t.rs::runs")]),
+        1,
+        "a row is missing for one of two"
+    );
+    assert_eq!(
+        count(&[id], &[(&h, "tests/t.rs::runs"), (&o, "tests/t.rs::runs")]),
+        1,
+        "a row is left over"
+    );
+    assert_eq!(count(&[], &[]), 1, "nothing compared");
+}
+
+/// The fluid friction is the only pin between 8.0.0 and this build: the entries without it fold to
+/// the identifier 8.0.0 stamped, so every other pinned path steps to the bits it had there
+#[test]
+fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
+    let all = all_entries();
+    let before: Vec<_> = all
+        .iter()
+        .filter(|(n, _)| n != "fluid friction")
+        .cloned()
+        .collect();
+    assert_eq!(before.len() + 1, all.len());
+    assert_eq!(
+        hex(&fold_all(&before).expect("folds")),
+        "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"
+    );
+}
 
 /// Stepping paths pinned after the 3.x releases (their folds did not hold them), left out of the
 /// fold that reproduces the identifiers 3.x stamped, as the peer and Law output entries are
