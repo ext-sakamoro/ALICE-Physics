@@ -684,9 +684,6 @@ fn main() {
     if args.first().is_some_and(|a| a == "check") {
         return;
     }
-    let built = SystemTime::now();
-    let first = build(REACH);
-    println!("BUILD spent_s {:.1}", seconds(built));
     let mut jobs: Vec<(char, i64, u64)> = Vec::new();
     match args.first().map(String::as_str) {
         Some("one") => jobs.push(('w', 12, 1)),
@@ -710,6 +707,21 @@ fn main() {
         "nothing to run: one, all, slow MU.. or long MU"
     );
     println!("JOBS {}", jobs.len());
+    // the timed start holds as many maps as the full run, so that its peak is the full run's
+    let threads = if jobs.len() == 1 && jobs[0].0 == 'w' {
+        4
+    } else {
+        jobs.len().min(4)
+    };
+    let fluids: Vec<Fluid> = (0..threads)
+        .map(|_| {
+            // one after the other: a map needs almost twice its size while it is built
+            let built = SystemTime::now();
+            let fluid = build(REACH);
+            println!("BUILD spent_s {:.1}", seconds(built));
+            fluid
+        })
+        .collect();
     let (next, jobs) = (AtomicUsize::new(0), &jobs);
     let work = |mut fluid: Fluid| {
         while let Some(&(kind, mu, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
@@ -722,10 +734,7 @@ fn main() {
     };
     std::thread::scope(|t| {
         let work = &work;
-        t.spawn(move || work(first));
-        for _ in 1..jobs.len().min(4) {
-            // one after the other: a map needs almost twice its size while it is built
-            let fluid = build(REACH);
+        for fluid in fluids {
             t.spawn(move || work(fluid));
         }
     });
