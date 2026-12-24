@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import re
 import sys
 import tempfile
@@ -258,12 +260,158 @@ pub fn detect(x: u8) -> u8 {
         self.assertEqual(p["not_exercised"][0]["lines"], 1)
         self.assertEqual(mp.changed_lines(p["diff"]), [])
 
-    def test_neutralise_keeps_other_hunks_and_numbers(self):
-        d = "@@ -1,2 +1,3 @@\n a\n+b\n+c\n@@ -10 +11 @@\n-x\n+y\n"
-        out = mp.neutralise(d, {2})
-        self.assertEqual(mp.changed_lines(out), [3, 11])
-        self.assertTrue(out.startswith("@@ -1,3 +1,3 @@\n a\n b\n+c\n@@ -10 +11 @@"), out)
+    # The rule of the old side: a neutralised line stands in the old file too, so the count of its
+    # hunk grows by one and every later hunk of the file starts one line further down.
+    FILE = "diff --git a/src/{0}.rs b/src/{0}.rs\n--- a/src/{0}.rs\n+++ b/src/{0}.rs\n"
+
+    def renumbered(self, body: str, lines: set[int], name: str = "a") -> list[str]:
+        """The hunk headers after `neutralise`; the diff holds together before and after it."""
+        d = self.FILE.format(name) + body
+        n = mp.check_hunks(d)
+        out = mp.neutralise(d, lines)
+        self.assertEqual(mp.check_hunks(out), n)
+        self.assertEqual(mp.changed_lines(out), [x for x in mp.changed_lines(d) if x not in lines])
+        return [r for r in out.split("\n") if r.startswith("@@")]
+
+    def test_neutralise_keeps_other_hunks_and_moves_their_old_start(self):
+        d = "@@ -1 +1,3 @@\n a\n+b\n+c\n@@ -10 +12 @@ fn x\n-x\n+y\n"
+        # old start 10 = line 10 of the old file, now with `b` before it: 10 + 1
+        self.assertEqual(self.renumbered(d, {2}), ["@@ -1,2 +1,3 @@", "@@ -11 +12 @@ fn x"])
         self.assertEqual(mp.neutralise(d, set()), d)
+
+    def test_every_later_hunk_moves_by_the_sum_of_the_lines_before_it(self):
+        d = ("@@ -1,2 +1,5 @@\n a\n+b\n+c\n+d\n e\n@@ -4 +7,2 @@\n f\n+g\n@@ -6 +10 @@\n-h\n+i\n"
+             "@@ -9 +13 @@\n-j\n+k\n")
+        # 3 lines in the first hunk (more than the 1 untouched line up to the second), 1 in the second
+        self.assertEqual(self.renumbered(d, {2, 3, 4, 8}),
+                         ["@@ -1,5 +1,5 @@", "@@ -7,2 +7,2 @@", "@@ -10 +10 @@", "@@ -13 +13 @@"])
+
+    def test_a_hunk_with_an_empty_old_side_starts_at_its_first_line_once_it_has_one(self):
+        # `-10,0`: inserted after old line 10; the first line it then holds is old line 11
+        d = "@@ -10,0 +11,2 @@\n+a\n+b\n@@ -20 +22 @@\n-x\n+y\n"
+        self.assertEqual(self.renumbered(d, {11}), ["@@ -11 +11,2 @@", "@@ -21 +22 @@"])
+        self.assertEqual(self.renumbered(d, {12}), ["@@ -11 +11,2 @@", "@@ -21 +22 @@"])
+        self.assertEqual(self.renumbered(d, {11, 12}), ["@@ -11,2 +11,2 @@", "@@ -22 +22 @@"])
+        # a new file: its old side is line 0
+        self.assertEqual(self.renumbered("@@ -0,0 +1,3 @@\n+a\n+b\n+c\n", {1, 2}), ["@@ -1,2 +1,3 @@"])
+
+    def test_an_empty_old_side_after_a_neutralised_hunk(self):
+        d = "@@ -1 +1,3 @@\n a\n+b\n+c\n@@ -10,0 +13,2 @@\n+d\n+e\n"
+        # 2 lines before it: it still inserts after a line, now old line 12
+        self.assertEqual(self.renumbered(d, {2, 3}), ["@@ -1,3 +1,3 @@", "@@ -12,0 +13,2 @@"])
+        # and with a line of its own: old line 10 + 2 before + 1
+        self.assertEqual(self.renumbered(d, {2, 3, 13}), ["@@ -1,3 +1,3 @@", "@@ -13 +13,2 @@"])
+
+    def test_the_new_side_is_never_renumbered(self):
+        # the second hunk only deletes: its new side is empty and stays `+11,0`
+        d = "@@ -1 +1,3 @@\n a\n+b\n+c\n@@ -10,2 +11,0 @@\n-x\n-y\n@@ -20 +20 @@\n-p\n+q\n"
+        self.assertEqual(self.renumbered(d, {2, 3}), ["@@ -1,3 +1,3 @@", "@@ -12,2 +11,0 @@", "@@ -22 +20 @@"])
+
+    def test_the_sum_starts_again_in_the_next_file(self):
+        gated = '#[cfg(feature = "wasm")]\nfn a() {\n    1;\n    2;\n}\n'
+        d = ""
+        for name in ("one", "two"):
+            (self.root / f"src/{name}.rs").write_text(gated + "fn b() {}\n" * 6, encoding="utf-8")
+            d += self.FILE.format(name) + "@@ -2 +2,3 @@\n fn a() {\n+    1;\n+    2;\n@@ -6 +8 @@\n-x\n+fn b() {}\n"
+        self.assertEqual(mp.check_hunks(d), 4)
+        out = mp.plan(d, [], self.root)["diff"]
+        self.assertEqual(mp.check_hunks(out), 4)
+        self.assertEqual([r for r in out.split("\n") if r.startswith("@@")], ["@@ -2,3 +2,3 @@", "@@ -8 +8 @@"] * 2)
+
+    def test_check_hunks_names_the_file_and_the_hunk(self):
+        f = self.FILE.format("a")
+        first = "@@ -1,2 +1,3 @@\n a\n+b\n c\n"
+        self.assertEqual(mp.check_hunks(f + first + "@@ -5 +6 @@\n-x\n+y\n\\ No newline at end of file\n"), 2)
+        self.assertEqual(mp.check_hunks(""), 0)
+        # a removed line that reads `-- x` and an added one that reads `++ x` are lines of the hunk
+        self.assertEqual(mp.check_hunks(f + "@@ -1 +1 @@\n--- x\n+++ x\n"), 1)
+        for body, said in [
+            (first + "@@ -2 +4 @@\n-x\n+y\n", "starts before the end"),
+            (first + "@@ -5 +5 @@\n-x\n+y\n", "untouched line"),
+            (first + "@@ -10,0 +11 @@\n+y\n@@ -20 +20 @@\n-x\n+y\n", "untouched line"),
+            ("@@ -2 +3 @@\n-x\n+y\n", "untouched line"),
+            ("@@ -1,2 +1 @@\n-x\n+y\n", "early"),
+            ("@@ -1 +1 @@\n-x\n+y\n+z\n", "more lines"),
+            ("@@ -1 +1,2 @@\n-x\n-y\n+z\n", "more lines"),
+            ("@@ nonsense\n", "not a hunk header"),
+        ]:
+            with self.subTest(said=said, body=body), self.assertRaisesRegex(ValueError, "src/a.rs.*" + said):
+                mp.check_hunks(f + body)
+
+    def test_check_hunks_wants_a_hunk_of_every_file_with_a_text_header(self):
+        rename = ("diff --git a/src/foo.rs b/src/foo/mod.rs\nsimilarity index 100%\n"
+                  "rename from src/foo.rs\nrename to src/foo/mod.rs\n")
+        mode = "diff --git a/src/m.rs b/src/m.rs\nold mode 100644\nnew mode 100755\n"
+        binary = "diff --git a/src/t.bin b/src/t.bin\nindex 1..2 100644\nBinary files a/src/t.bin and b/src/t.bin differ\n"
+        good = self.FILE.format("a") + "@@ -1 +1 @@\n-x\n+y\n"
+        self.assertEqual(mp.check_hunks(rename), 0)
+        self.assertEqual(mp.check_hunks(rename + mode + good + binary), 1)
+        for d in (self.FILE.format("lost"), good + self.FILE.format("lost"), self.FILE.format("lost") + good,
+                  good + self.FILE.format("lost") + rename):
+            with self.subTest(d=d), self.assertRaisesRegex(ValueError, "src/lost.rs: a `\\+\\+\\+` header and no hunk"):
+                mp.check_hunks(d)
+        with self.assertRaisesRegex(ValueError, "names no file"):
+            mp.check_hunks("some text\n")
+
+    def run_main(self, diff: str) -> tuple[int, str, str | None]:
+        """(exit code, stderr, the planned diff written or None)"""
+        change, out = self.root / "change.diff", self.root / "planned.diff"
+        change.write_text(diff, encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            rc = mp.main([str(change), "--out", str(out), "--root", str(self.root)])
+        return rc, err.getvalue(), out.read_text(encoding="utf-8") if out.exists() else None
+
+    def test_a_range_of_renames_and_mode_changes_plans_nothing_and_says_so(self):
+        rc, err, out = self.run_main(
+            "diff --git a/src/foo.rs b/src/foo/mod.rs\nsimilarity index 100%\nrename from src/foo.rs\n"
+            "rename to src/foo/mod.rs\ndiff --git a/src/math.rs b/src/math.rs\nold mode 100644\nnew mode 100755\n"
+            "diff --git a/src/gone.rs b/src/gone.rs\ndeleted file mode 100644\n--- a/src/gone.rs\n+++ /dev/null\n"
+            "@@ -1 +0,0 @@\n-x\n")
+        self.assertEqual((rc, out), (0, ""))
+        self.assertIn("0 hunk(s) checked, 0 changed .rs file(s)", err)
+        self.assertIn("0 mutants, no changed line of Rust code outside tests/", err)
+
+    def test_an_empty_plan_is_right_only_when_every_changed_file_is_named_as_skipped(self):
+        rc, err, out = self.run_main(diff_of("src/python.rs", "tests/audit_math.rs"))
+        self.assertEqual((rc, out), (0, ""))
+        self.assertIn("1 changed .rs file(s) outside tests/ accounted for: 0 mutants, every one of them is skipped", err)
+        given = diff_of("src/python.rs", "src/math.rs")
+        with self.assertRaisesRegex(ValueError, "1 changed file.*src/math.rs"):
+            mp.check_planned(given, "", ["src/python.rs"])
+        # also when the planned diff is not empty
+        with self.assertRaisesRegex(ValueError, "1 changed file.*src/python.rs"):
+            mp.check_planned(given, diff_of("src/math.rs"), [])
+        self.assertNotIn("0 mutants", mp.check_planned(given, diff_of("src/math.rs"), ["src/python.rs"]))
+
+    def test_main_refuses_an_empty_plan_of_changed_code(self):
+        old = mp.plan
+        mp.plan = lambda *a: {**old(*a), "diff": ""}
+        try:
+            rc, err, out = self.run_main(diff_of("src/math.rs"))
+        finally:
+            mp.plan = old
+        self.assertEqual((rc, out), (1, None))
+        self.assertIn("src/math.rs", err)
+
+    def test_an_added_line_that_reads_like_a_header_is_counted(self):
+        # line 2 of the new file is `++ x`; the lines after it keep their numbers
+        d = self.FILE.format("a") + "@@ -1,2 +1,5 @@\n a\n+++ x\n+b\n+c\n d\n"
+        self.assertEqual(mp.changed_lines(d), [2, 3, 4])
+        self.assertEqual(mp.changed_lines(d + self.FILE.format("b") + "@@ -5 +5 @@\n-x\n+y\n"), [2, 3, 4, 5])
+        out = mp.neutralise(d, {3})
+        self.assertIn("\n@@ -1,3 +1,5 @@\n a\n+++ x\n b\n+c\n d\n", out)
+        self.assertEqual(self.renumbered("@@ -1,2 +1,5 @@\n a\n+++ x\n+b\n+c\n d\n", {2}), ["@@ -1,3 +1,5 @@"])
+
+    def test_main_refuses_a_planned_diff_that_does_not_hold_together(self):
+        (self.root / "src/geom.rs").write_text(self.WASM_FN, encoding="utf-8")
+        change, out = self.root / "change.diff", self.root / "planned.diff"
+        change.write_text(self.FILE.format("geom") + "@@ -2 +2 @@\n-x\n+    1\n@@ -2 +3 @@\n-x\n+}\n", encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(mp.main([str(change), "--out", str(out), "--root", str(self.root)]), 1)
+        self.assertIn("src/geom.rs: hunk `@@ -2 +3 @@` starts before the end", err.getvalue())
+        self.assertFalse(out.exists())
 
     def test_changed_lines_are_counted_in_the_new_file(self):
         d = "@@ -1,3 +5,4 @@\n ctx\n-gone\n+new1\n+new2\n ctx\n@@ -20 +30 @@\n-x\n+y\n"
