@@ -11,7 +11,7 @@ use alice_physics_core::{PhysicsConfig, PhysicsWorld, RigidBody};
 
 /// Steps before the first stored state, and from it to the second
 pub const BEFORE: usize = 6;
-pub const AFTER: usize = 40;
+pub const AFTER: usize = 60;
 /// Particles of the fluid: 4 x 3 x 4
 pub const PARTICLES: usize = 48;
 
