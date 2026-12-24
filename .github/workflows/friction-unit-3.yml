@@ -1,0 +1,62 @@
+# Temporary, on this branch only: the unit tests of friction, two mutations, the generated files. Not for main.
+name: Friction unit tests 3
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-friction-unit-3']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: cargo test --locked --profile ci-test --lib fluid::friction_tests
+      - name: Lints
+        if: ${{ !cancelled() }}
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: Mutations
+        if: ${{ !cancelled() }}
+        run: bash scripts/above_mut.sh
+  generated:
+    needs: tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: |
+          rustup show active-toolchain
+          rustup component add rust-analyzer
+          cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+          cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write
+        run: python3 scripts/ledgers.py --write
+      - name: Difference
+        run: |
+          git diff --stat
+          echo "PATCH-BEGIN"
+          git diff --binary | base64
+          echo "PATCH-END"
+      - name: The checks that read them
+        run: |
+          set -euo pipefail
+          python3 scripts/scip_reach.py --check-baseline
+          python3 scripts/integration_levels.py --check
+          python3 scripts/audit_refs.py --check
+          python3 scripts/scip_inputs_check.py --scip target/scip
+      - name: Everything is current
+        run: git diff --exit-code --stat
