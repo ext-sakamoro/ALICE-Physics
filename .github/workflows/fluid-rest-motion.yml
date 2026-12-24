@@ -1,0 +1,23 @@
+# Temporary, on this branch only: prints how far settled fluid particles move (examples/fluid_rest_motion.rs). Not a
+# gate and not for main.
+name: Fluid rest motion
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-rest-motion']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Measure
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo run --release --example fluid_rest_motion
