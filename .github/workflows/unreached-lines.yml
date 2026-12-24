@@ -1,0 +1,33 @@
+# Temporary, on this branch only: lists the lines of the fluid modules that no test reaches. Not a gate and not for main.
+name: Unreached lines
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-unreached-lines']
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Unit tests only
+        run: |
+          set -euo pipefail
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --no-report --lib
+          cargo llvm-cov report --show-missing-lines > unit.txt
+          grep -E "/(fluid|fluid_boundary_map|fluid_participant)\.rs: |^(fluid|fluid_boundary_map|fluid_participant)\.rs " unit.txt | sed 's/^/UNIT /'
+      - name: With the integration tests of the fluid
+        run: |
+          set -euo pipefail
+          cargo llvm-cov --no-report --test '*fluid*' --test 'world_snapshot_xv_b79b260a' --test 'determinism_golden*'
+          cargo llvm-cov report --show-missing-lines > all.txt
+          grep -E "/(fluid|fluid_boundary_map|fluid_participant)\.rs: |^(fluid|fluid_boundary_map|fluid_participant)\.rs " all.txt | sed 's/^/ALL /'
