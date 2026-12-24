@@ -451,6 +451,28 @@ fn the_bits_of_each_drop_name_its_parcels() {
     assert_eq!(all, (1 << 50) - 1);
 }
 
+/// steps until the end of `steps`: particle `i` falls once, whole, with the mass `m`
+fn falls_whole(
+    s: &mut Scene,
+    field: &ClosureSdf,
+    held: HeldTarget<'_>,
+    i: usize,
+    m: Fix128,
+    steps: usize,
+) {
+    let mut falls = Vec::new();
+    for _ in 0..steps {
+        falls.extend(s.step(field, held).fallen);
+    }
+    assert_eq!(falls.len(), 1, "one fall");
+    assert_eq!(
+        (falls[0].particle, falls[0].mass, falls[0].rest),
+        (i, m, None)
+    );
+    assert!(s.sys.held_drop(i).is_none() && s.hanging().is_empty());
+    assert_eq!(s.sys.particles[i].mass, m);
+}
+
 /// oracle: four ways above the limit with no parcel to stay: the whole drop falls, once, with its exact mass and no
 /// rest named, also when every slot is taken
 #[test]
@@ -459,19 +481,6 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
     let unit = RHO * a.powi(3);
     let mass = |x: f64| Fix128::from_f64(x * unit);
     let plate = Shape::ceiling().field();
-    let whole = |s: &mut Scene, field: &ClosureSdf, held, i: usize, m: Fix128, steps: usize| {
-        let mut falls = Vec::new();
-        for _ in 0..steps {
-            falls.extend(s.step(field, held).fallen);
-        }
-        assert_eq!(falls.len(), 1, "one fall");
-        assert_eq!(
-            (falls[0].particle, falls[0].mass, falls[0].rest),
-            (i, m, None)
-        );
-        assert!(s.sys.held_drop(i).is_none() && s.hanging().is_empty());
-        assert_eq!(s.sys.particles[i].mass, m);
-    };
     for full in [false, true] {
         let scene = || {
             let mut s = Scene::new(rule(60.0, 0.018));
@@ -483,13 +492,13 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
         // a lone parcel heavier than the limit at an empty place
         let mut s = scene();
         let i = s.feed(mass(10.0), [0.0; 3]);
-        whole(&mut s, &plate, from_field(), i, mass(10.0), 3);
+        falls_whole(&mut s, &plate, from_field(), i, mass(10.0), 3);
         // the declared tip shrinks under a drop
         let mut s = scene();
         assert!(s
             .hang(&plate, tip(2.0 * a), mass(10.0), [0.0; 3])
             .is_empty());
-        whole(&mut s, &plate, tip(0.8 * a), 0, mass(10.0), 2);
+        falls_whole(&mut s, &plate, tip(0.8 * a), 0, mass(10.0), 2);
         // the shape shrinks under a drop: with a motion the limit is read in every step
         let mut s = scene();
         assert!(s.hang(&plate, from_field(), mass(7.0), [0.0; 3]).is_empty());
@@ -500,7 +509,7 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
             motion: Some(&stay),
         };
         let bar = Shape::bar(0.3 * a).field();
-        whole(&mut s, &bar, shrinks, 0, mass(7.0), 2);
+        falls_whole(&mut s, &bar, shrinks, 0, mass(7.0), 2);
         // the soffit tilts, the drop runs again and is caught at the low edge, where the limit is lower
         let mut s = scene();
         let block = Shape::block([0.02, 0.01, 0.5], 0);
@@ -509,7 +518,7 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
         assert!(s
             .hang(&level.field(), from_field(), mass(7.0), [0.0; 3])
             .is_empty());
-        whole(&mut s, &tilted.field(), from_field(), 0, mass(7.0), 120);
+        falls_whole(&mut s, &tilted.field(), from_field(), 0, mass(7.0), 120);
         // a parcel of several limits joins: one fall, then the rest, still above the limit, whole
         let mut s = scene();
         assert!(s.hang(&plate, from_field(), mass(1.0), [0.0; 3]).is_empty());
@@ -517,7 +526,7 @@ fn above_the_limit_with_no_parcel_to_stay_the_whole_drop_falls() {
         assert_eq!(falls.len(), 1);
         assert_eq!((falls[0].particle, falls[0].rest), (0, Some(1)));
         let rest = mass(1.0) + mass(20.0) - falls[0].mass;
-        whole(&mut s, &plate, from_field(), 1, rest, 2);
+        falls_whole(&mut s, &plate, from_field(), 1, rest, 2);
     }
 }
 

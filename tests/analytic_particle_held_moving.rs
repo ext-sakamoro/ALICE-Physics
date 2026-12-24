@@ -291,20 +291,17 @@ fn a_torn_bar_keeps_both_sides_and_frees_the_middle() {
         assert_eq!(e.set_free, [2, 3]);
         assert_eq!(s.hanging(), [0, 1, 4, 5]);
         let u = [60.0 * dx, 0.0, 0.0];
-        for i in 0..6 {
+        for (i, &was) in before.iter().enumerate() {
             let p = &s.sys.particles[i];
             if i == 2 || i == 3 {
-                assert!(
-                    apart(f64s(p.position), before[i]) < PLACE,
-                    "{i} is where it was"
-                );
+                assert!(apart(f64s(p.position), was) < PLACE, "{i} is where it was");
                 assert!(
                     apart(f64s(p.velocity), u) < 1e-9,
                     "{i} has the velocity before"
                 );
             } else {
-                let go = 0.01_f64.copysign(before[i][0] - c);
-                let off = apart(place(&s, i), add(before[i], [go, 0.0, 0.0], 1.0));
+                let go = 0.01_f64.copysign(was[0] - c);
+                let off = apart(place(&s, i), add(was, [go, 0.0, 0.0], 1.0));
                 assert!(off < drift(0.2, 1), "{i} is {off} m off");
             }
         }
