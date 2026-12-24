@@ -30,7 +30,7 @@ jobs:
           timeout 900 cargo clippy --locked --all-targets -- -D warnings
       - name: Digests under the new identifier
         if: ${{ !cancelled() }}
-        run: timeout 1500 cargo test --locked --profile ci-test --no-fail-fast $PINNED --test world_snapshot_xv_b79b260a
+        run: timeout 1500 cargo test --locked --profile ci-test --no-fail-fast ${{ env.PINNED }} --test world_snapshot_xv_b79b260a
       - name: The earlier digests with the identifier set back
         if: ${{ !cancelled() }}
         run: |
@@ -41,4 +41,4 @@ jobs:
           grep -c "hex32(\"$new\")" src/semantics.rs
           sed -i "s/$new/$old/" src/semantics.rs tests/analytic_vehicle_participant.rs
           git diff --stat
-          CARGO_TARGET_DIR=../target timeout 1500 cargo test --locked --profile ci-test --no-fail-fast $PINNED
+          CARGO_TARGET_DIR=../target timeout 1500 cargo test --locked --profile ci-test --no-fail-fast ${{ env.PINNED }}
