@@ -528,7 +528,7 @@ fn what_is_not_a_second_form_code_is_refused() {
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [178, 210, 6, 105];
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [31, 233, 216, 101];
 
 #[test]
 fn the_generation_of_a_fixed_world_is_pinned() {

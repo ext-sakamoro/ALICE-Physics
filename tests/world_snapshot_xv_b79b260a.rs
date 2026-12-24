@@ -48,13 +48,14 @@
 use alice_physics_core::fluid_participant::FluidParticipant;
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::{
-    LawCheck, LegacyPolicy, PhysicsWorld, PHYSICS_SEMANTICS_ID, PREVIOUS_PHYSICS_SEMANTICS_IDS,
+    LawCheck, LegacyPolicy, PhysicsConfig, PhysicsWorld, PHYSICS_SEMANTICS_ID,
+    PREVIOUS_PHYSICS_SEMANTICS_IDS,
 };
 use sha2::{Digest, Sha256};
 
 #[path = "support/xv_b79b260a_scene.rs"]
 mod scene;
-use scene::{dt, scene, AFTER, PARTICLES};
+use scene::{dt, scene, AFTER, BEFORE, PARTICLES};
 
 const A: &[u8] = include_bytes!("fixtures/world_snapshot_xv_b79b260a_a.bin");
 const B: &[u8] = include_bytes!("fixtures/world_snapshot_xv_b79b260a_b.bin");
@@ -162,6 +163,9 @@ fn the_fluid_in_the_first_state_moves_and_touches_nothing() {
     let fluid = fluid_of(&restored(A));
     let particles = FluidParticipant::particles(&fluid).expect("a state of the fluid");
     assert_eq!(particles.len(), PARTICLES);
+    // the fluid took one step per substep of the world
+    let taken = u64::from_le_bytes(fluid[12..20].try_into().expect("8 bytes"));
+    assert_eq!(taken, (BEFORE * PhysicsConfig::default().substeps) as u64);
     assert!(particles.iter().all(|(_, v)| v.y < Fix128::ZERO));
     assert_eq!(to_bodies(&fluid), Vec3Fix::ZERO);
 }

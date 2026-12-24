@@ -1,4 +1,4 @@
-# Temporary, on this branch only: first compile and first runs of the fluid friction. Not a gate and not for main.
+# Temporary, on this branch only. Not a gate and not for main.
 name: Fluid friction try
 
 on:
@@ -11,39 +11,34 @@ permissions:
 jobs:
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - name: Toolchain
-        run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt --no-self-update
-          rustup default stable
-      - name: Format
-        if: ${{ !cancelled() }}
-        run: cargo fmt --all -- --check
-      - name: Stored states of 8.0.0
-        if: ${{ !cancelled() }}
-        run: timeout 900 cargo test --locked --profile ci-test --no-fail-fast --test world_snapshot_xv_b79b260a --test world_snapshot_previous_semantics --test physics_semantics_id
-      - name: Digests that carry the identifier
-        if: ${{ !cancelled() }}
-        run: >-
-          timeout 1500 cargo test --locked --profile ci-test --no-fail-fast
-          --test analytic_buoyancy_zone_participant --test analytic_nbody_participant --test analytic_rope_participant
-          --test analytic_vehicle_participant --test analytic_wind_zone_participant --test input_log
-          --test participant_semantics_id --test soft_letters_oracle --test state_digest
-      - name: Friction, golden, bits without friction
-        if: ${{ !cancelled() }}
-        run: timeout 900 cargo test --locked --profile ci-test --no-fail-fast --test analytic_fluid_friction --test fluid_previous_bits --test determinism_golden --test determinism_golden_coverage
-      - name: Clippy
-        if: ${{ !cancelled() }}
-        run: timeout 600 cargo clippy --locked --all-targets -- -D warnings
-  mutants:
-    runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      PINNED: >-
+        --test analytic_buoyancy_zone_participant --test analytic_nbody_participant --test analytic_rope_participant
+        --test analytic_vehicle_participant --test analytic_wind_zone_participant --test input_log
+        --test participant_semantics_id --test soft_letters_oracle --test state_digest
     steps:
       - uses: actions/checkout@v5
-      - name: Mutants
+      - uses: actions/checkout@v5
+        with:
+          ref: df9dd7c09fe4ff9c3b3fa6c04c0bf55b05fd8dca
+          path: before
+      - name: Clippy
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
           rustup default stable
-          bash scripts/fluid_friction_mutants.sh
+          timeout 900 cargo clippy --locked --all-targets -- -D warnings
+      - name: Digests under the new identifier
+        if: ${{ !cancelled() }}
+        run: timeout 1500 cargo test --locked --profile ci-test --no-fail-fast $PINNED --test world_snapshot_xv_b79b260a
+      - name: The earlier digests with the identifier set back
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cd before
+          new=bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089
+          old=b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1
+          grep -c "hex32(\"$new\")" src/semantics.rs
+          sed -i "s/$new/$old/" src/semantics.rs tests/analytic_vehicle_participant.rs
+          git diff --stat
+          CARGO_TARGET_DIR=../target timeout 1500 cargo test --locked --profile ci-test --no-fail-fast $PINNED

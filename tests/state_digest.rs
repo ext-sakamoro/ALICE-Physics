@@ -254,7 +254,7 @@ const GOLDEN_STATE_DIGEST: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-    "5e70f9742d78f7a8822945639fe948da5472c1181753a07ad508d9985665913d";
+    "f141eff0918f7fa4d1752ea7a13ddd177eead257ba3a6032eceb2bbef6d175e8";
 // the law_id moved with the identifier only (f32dabf3… gives 6abdea57… for the same world)
 // re-pinned under PHYSICS_SEMANTICS_ID 0d77da7f… (the Fix128 transcendental functions computed wide and rounded once: the pins they reach re-recorded): moved with the identifier only
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
@@ -265,7 +265,7 @@ const GOLDEN_STATE_DIGEST: &str =
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-const GOLDEN_LAW_ID: &str = "5ed26276355df4763f26f558454dc1503e4afa80b5c4fb26c243963c124be25c";
+const GOLDEN_LAW_ID: &str = "258f0ef1a93c6151f5231af34b991728d95a1a0542cfc8858839feb6a74d69a3";
 
 /// The digest of `binding_scene` under the first definition of the digest, whose domain was the
 /// text `alice-physics/state-digest/v1` preceded by its length as a big-endian `u64` (never
@@ -283,7 +283,7 @@ const GOLDEN_STATE_DIGEST_TEXT_DOMAIN: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-    "693985b7657b242cdb38f8ddc1a03fbba38b842d1500b74e28b012d4cde0294e";
+    "c17cdcffc61efadd494406fe5bcaa6b6a912d63ce37fa598a42c726d9c03e555";
 
 #[test]
 fn the_domain_move_is_the_only_change_from_the_text_domain_golden() {

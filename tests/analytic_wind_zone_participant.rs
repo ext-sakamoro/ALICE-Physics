@@ -565,7 +565,7 @@ fn gust_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-const GUST_XPBD: &str = "1c7af159925c0ce1ca1a41f04641478b8dbab12c0b87ffcf6ed907b74f74d6ec";
+const GUST_XPBD: &str = "654e20342aa742e3665ede7b4749f5d5e072f01dfba42faff7a20328993da11e";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -574,7 +574,7 @@ const GUST_XPBD: &str = "1c7af159925c0ce1ca1a41f04641478b8dbab12c0b87ffcf6ed907b
 // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-const GUST_TGS: &str = "7f0b0824bc2ae2fa290635264e4eb201c5304ccf2e7c2bcbe5d0f13d78320431";
+const GUST_TGS: &str = "372862fe52b2d7f6f897baec1bb2ce6ab827342135894494c250eddf62db043d";
 
 /// golden (determinism): the world snapshot and the payload of the gust scene
 /// after 256 frames, for each backend. CI runs this on every operating system

@@ -1,7 +1,8 @@
 //! Friction between the PBF fluid and a solid (`Fluid::set_body_friction`).
 //!
 //! First a single particle sliding on level ground, against the closed form
-//! `v^2 / (2 mu g)`. Then a block of fluid several layers high on slopes of 0.6, 3 and 10
+//! `v^2 / (2 mu g)`, and the friction impulse the ground received, against the momentum `m v` the
+//! particle lost. Then a block of fluid several layers high on slopes of 0.6, 3 and 10
 //! degrees with `mu` = 0.5, well above the tangent of each slope: friction holds the layer the
 //! solid pushes on, and what lies above flows over it, because a liquid has no yield stress.
 //! For each slope, two spacings and two step widths, it prints the mean downhill speed of the
@@ -54,15 +55,25 @@ fn main() {
 
     let mut point = on_floor(vec![Vec3Fix::ZERO], config);
     point.velocities[0] = Vec3Fix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO);
+    let (mut dragged, mut pushed) = (0.0, 0.0);
     for _ in 0..60 {
         point
             .step(Fix128::from_ratio(1, 60))
             .expect("the field has no walls");
+        let ground = point.body_friction_impulses()[0];
+        dragged += ground.impulse.x.to_f64();
+        pushed += ground.push.to_f64();
     }
+    let mu = point.body_friction(0).expect("one solid").value().to_f64();
     println!(
         "one particle at 1 m/s: stopped after {:.4} m, v^2 / (2 mu g) = {:.4} m",
         point.positions[0].x.to_f64(),
-        1.0 / (2.0 * MU * G)
+        1.0 / (2.0 * mu * G)
+    );
+    println!(
+        "the ground received {dragged:.4} N s, m v = {:.4} N s (at most mu x push = {:.4} N s)",
+        config.particle_mass.to_f64(),
+        mu * pushed
     );
 
     println!("degrees  spacing_m  step_s  bottom_m_per_s  above_m_per_s  outside");
