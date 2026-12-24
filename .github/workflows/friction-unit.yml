@@ -1,0 +1,77 @@
+# Temporary, on this branch only: the new unit tests, their mutations, the coverage limit and the generated files. Not for main.
+name: Friction unit tests
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-friction-unit']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview, clippy, rustfmt
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: New tests
+        run: cargo test --locked --profile ci-test --lib fluid::friction_tests
+      - name: Lints
+        if: ${{ !cancelled() }}
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets -- -D warnings
+      - name: Mutations
+        if: ${{ !cancelled() }}
+        run: bash scripts/lib_mut.sh
+      - name: Coverage limit
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo llvm-cov --lib --summary-only 2>&1 | tee coverage-summary.txt | grep -E "^(fluid|TOTAL)"
+          python3 scripts/line_coverage_ratchet.py --summary coverage-summary.txt
+      - name: Lines still not reached
+        if: ${{ !cancelled() }}
+        run: cargo llvm-cov report --show-missing-lines | grep -E "/(fluid|fluid_boundary_map)\.rs:"
+  generated:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: |
+          rustup show active-toolchain
+          rustup component add rust-analyzer
+          cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+          cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write
+        run: python3 scripts/ledgers.py --write
+      - name: Difference
+        run: |
+          git diff --stat
+          echo "PATCH-BEGIN"
+          git diff --binary | base64
+          echo "PATCH-END"
+      - name: The checks that read them
+        run: |
+          set -euo pipefail
+          python3 scripts/scip_reach.py --check-baseline
+          python3 scripts/integration_levels.py --check
+          python3 scripts/audit_refs.py --check
+          python3 scripts/scip_inputs_check.py --scip target/scip
+      - name: Everything is current
+        run: |
+          git -c user.name=x -c user.email=x@localhost commit -qam "generated files"
+          python3 scripts/ledgers.py --check
