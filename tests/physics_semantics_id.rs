@@ -904,6 +904,7 @@ const SINCE: &[(&str, Since)] = &[
     ("cloth", Since::DetMath(DET_MATH_0_5_0)),
     ("cloth fold", Since::FunctionPins),
     ("fluid pbf", Since::FunctionPins),
+    ("fluid friction", Since::FunctionPins),
     ("cloth damping rate", Since::FunctionPins),
     ("cloth resident", Since::FunctionPins),
     ("cloth body contact", Since::FunctionPins),

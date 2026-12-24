@@ -186,6 +186,12 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
         "fluid pbf",
         hex32("79b95b04ef0310aba333b42305fd16932cdf805283b2ed14e3c6f219367ce61c"),
     ),
+    // friction between the particle fluid and an SDF solid: the bound from the whole normal
+    // push, the shift of the positions and the contact after it
+    (
+        "fluid friction",
+        hex32("0000000000000000000000000000000000000000000000000000000000000000"),
+    ),
     // the cloth's damping as a rate (a 120 Hz step keeps the square root of the 60 Hz retention)
     (
         "cloth damping rate",

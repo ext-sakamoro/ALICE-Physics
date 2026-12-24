@@ -118,6 +118,7 @@
 //!
 //! Author: Moroya Sakamoto
 
+use crate::fluid::FrictionCoefficient;
 use crate::math::{Fix128, QuatFix, Vec3Fix};
 use crate::sdf_collider::{SdfCollider, WalledFieldRefusal};
 
@@ -416,6 +417,7 @@ pub struct FluidBody {
     sdf: SdfCollider,
     map: BoundaryMap,
     frame: Option<BodyFrame>,
+    friction: FrictionCoefficient,
 }
 
 impl FluidBody {
@@ -426,6 +428,7 @@ impl FluidBody {
             sdf,
             map,
             frame: None,
+            friction: FrictionCoefficient::NONE,
         }
     }
 
@@ -436,7 +439,25 @@ impl FluidBody {
             sdf,
             map,
             frame: Some(frame),
+            friction: FrictionCoefficient::NONE,
         }
+    }
+
+    /// The friction of this solid's surface ([`crate::fluid::Fluid::set_body_friction`])
+    pub(crate) fn friction(&self) -> FrictionCoefficient {
+        self.friction
+    }
+
+    /// Set the friction of this solid's surface
+    pub(crate) fn set_friction(&mut self, friction: FrictionCoefficient) {
+        self.friction = friction;
+    }
+
+    /// The velocity of the solid's surface at world point `p` (zero for a static solid)
+    pub(crate) fn surface_velocity(&self, p: Vec3Fix) -> Vec3Fix {
+        self.frame
+            .as_ref()
+            .map_or(Vec3Fix::ZERO, |f| f.point_velocity(p))
     }
 
     /// The body frame of a moving solid, `None` for a static one
