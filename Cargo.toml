@@ -777,6 +777,8 @@ strip = true
 # otherwise), and the other test steps (the count-gated goldens among them) stay at
 # opt-level 0, so every committed golden is compared at both levels. The coverage run
 # keeps the test profile: optimisation would move line attribution
+# opt-level and debug are repeated for `cargo test` in the step "Identifier moves (against the
+# published release)" of .github/workflows/ci.yml and in scripts/preflight.sh: change all three
 [profile.ci-test]
 inherits = "test"
 opt-level = 2

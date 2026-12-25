@@ -139,7 +139,8 @@ step "identifier moves (G9, against the published release)"
 CARGO_TERM_COLOR=always python3 scripts/test_id_move_check.py
 CARGO_TERM_COLOR=always python3 scripts/test_lock_sources_check.py
 CARGO_TERM_COLOR=always python3 scripts/lock_sources_check.py
-python3 scripts/id_move_check.py
+# the two settings of profile ci-test (Cargo.toml), as in ci.yml: change all three
+CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=line-tables-only python3 scripts/id_move_check.py
 
 step "browser package without names (scripts)"
 python3 scripts/test_neutral_pkg.py

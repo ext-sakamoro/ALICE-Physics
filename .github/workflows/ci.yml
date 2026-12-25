@@ -1120,7 +1120,13 @@ jobs:
         with:
           path: ~/.cargo/registry/cache/*/${{ steps.id-base.outputs.crate }}.crate
           key: id-move-${{ steps.id-base.outputs.crate }}
+      # the named previous-tests are built with `cargo test`; this gives its profile the settings of
+      # `ci-test` (the same two values as in Cargo.toml: change both), so a test that steps a stored world takes seconds, not minutes.
+      # Debug assertions and overflow checks stay on: neither is set here
       - name: Identifier moves (against the published release)
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "2"
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
         run: python3 scripts/id_move_check.py
 
   # The declared `rust-version` is compiled with exactly that toolchain from the
