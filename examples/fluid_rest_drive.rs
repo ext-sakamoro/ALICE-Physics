@@ -2296,10 +2296,12 @@ fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&s
     }
     let at = run.rows.len();
     let mut draw = Draw(seed ^ 0x9A11_0F0D_2B17);
+    // the first touch comes 1 to 3 steps after the top, the middle still about 0.29 m up: 0.70 m
+    // asks for 18 m/s2 upward there, over the cap of 15
     let m = run.middle;
     let goal = [
         m[0] + 0.6 * draw.signed().signum(),
-        0.6,
+        0.7,
         m[2] + 0.6 * draw.signed().signum(),
     ];
     for _ in 0..2 * RATE {

@@ -13,9 +13,9 @@ jobs:
   measure:
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 1
       matrix:
-        list: [five, touch, held]
+        list: [held, five, touch]
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
