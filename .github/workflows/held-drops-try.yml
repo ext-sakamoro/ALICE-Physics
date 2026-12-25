@@ -9,16 +9,25 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  mutants:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1]
     steps:
       - uses: actions/checkout@v5
-      - name: Test
+      - name: Cost and mutants
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          set -uo pipefail
-          rustup toolchain install stable --profile minimal --no-self-update --component clippy,rustfmt
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update --component clippy
           rustup default stable
-          cargo fmt --all -- --check | head -200
-          cargo clippy --profile ci-test --lib --test analytic_particle_held_drops --test analytic_particle_held_moving -- -D warnings || true
-          cargo test --profile ci-test --no-fail-fast --test analytic_particle_held_drops --test analytic_particle_held_moving --test analytic_particle_run_off
+          if [ "$SHARD" = 0 ]; then
+            cargo clippy --profile ci-test --lib --test analytic_particle_held_drops --test analytic_particle_held_moving -- -D warnings || echo "CLIPPY RED"
+            cargo run --release --example held_drops_cost
+          fi
+          python3 scripts/held_drops_mutants.py run "$SHARD" 2
