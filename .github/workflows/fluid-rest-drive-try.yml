@@ -4,10 +4,8 @@ name: Fluid body on a floor
 on:
   push:
     branches:
-      - wip/20261226-fluid-run2-whole
-      - wip/20261226-fluid-run2-whole-build
-      - wip/20261226-fluid-run2-whole-small
-      - wip/20261226-fluid-run2-whole-drag
+      - wip/20261226-fluid-run2-low
+      - wip/20261226-fluid-run2-low-small
 
 permissions:
   contents: read
@@ -19,9 +17,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        # the first branch only builds and asks for the known answers; the small run also has a list
-        # that was run before, to see that its bytes stay
-        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["check"]' || endsWith(github.ref_name, '-small') && '["held-55", "whole-55", "drag-flat", "pump 60 0 4830"]' || endsWith(github.ref_name, '-drag') && '["drag-flat"]' || '["whole-60", "whole-55", "whole-50"]') }}
+        list: ["low"]
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -56,7 +52,7 @@ jobs:
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
           case "$LIST" in
-            still | drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            still | low | drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt

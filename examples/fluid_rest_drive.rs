@@ -2810,6 +2810,104 @@ fn still(
         run.end(&name, true)
     );
 }
+/// the goal of [`low`] in its step `k`, counted from 1 when it begins to move: how far along the level
+/// way, and its height (m). 'L' goes level at `high`; 'D' goes level at 0.60 m for 1 s and then down
+/// to the floor as well, with 3 m/s in all, while its level part goes on
+fn low_goal(kind: char, high: f64, v: f64, k: usize) -> [f64; 2] {
+    let way = v * k as f64 * DT;
+    if kind == 'L' {
+        return [way, high];
+    }
+    let down = (9.0 - v * v).sqrt() * k.saturating_sub(RATE) as f64 * DT;
+    [way, (0.6 - down).max(0.0)]
+}
+/// all cases of [`low`]: kind, height (m) of the goal ('L') or of the middle at the letting go ('D'),
+/// level speed of the goal (m/s)
+fn low_cases() -> Vec<(char, f64, f64)> {
+    let mut cases = Vec::new();
+    for (kind, heights, speeds) in [
+        ('L', [0.26, 0.32, 0.37], [1.0, 2.0, 3.0]),
+        ('D', [0.09, 0.15, 0.20], [1.0, 2.0, 2.6]),
+    ] {
+        for high in heights {
+            cases.extend(speeds.map(|v| (kind, high, v)));
+        }
+    }
+    cases
+}
+/// time (s) in which a middle at the height `m` with the upward speed `u` falls to 0.085 m
+fn fall_time(m: f64, u: f64) -> f64 {
+    (u + (u * u + 2.0 * G * (m - 0.085).max(0.0)).sqrt()) / G
+}
+/// a body let go low and fast, and no pull after it: 2 s under the hand at one place, then 'L' level
+/// for 1 s, 'D' until the middle is at or under `high` in the state before a step (at the latest 2 s
+/// after the goal began to go down), always along one world axis
+fn low(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    (band, heights): (&str, [f64; 2]),
+    (kind, high, v): (char, f64, f64),
+) {
+    let arm = format!(
+        "low-{kind}-h{:03.0}-v{:02.0}-{band}",
+        high * 1000.0,
+        v * 10.0
+    );
+    let name = format!("{arm}-{seed:03}");
+    let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 0 });
+    (run.watch.band, run.watch.flat) = (Some(heights), true);
+    let mut draw = Draw(seed ^ 0x10_3FA5_71DE);
+    let sign = draw.signed().signum();
+    let dir = if draw.signed() < 0.0 {
+        [sign, 0.0]
+    } else {
+        [0.0, sign]
+    };
+    let m = run.middle;
+    let begin = 2 * RATE;
+    let reached = loop {
+        let t = run.rows.len();
+        if kind == 'D' && t >= begin + RATE && run.middle[1] <= high {
+            break true;
+        }
+        if t == begin + if kind == 'L' { RATE } else { 3 * RATE } {
+            break kind == 'L';
+        }
+        let up = if kind == 'L' { high } else { 0.6 };
+        let [way, y] = if t < begin {
+            [0.0, up]
+        } else {
+            low_goal(kind, high, v, t + 1 - begin)
+        };
+        run.step(fluid, Some([m[0] + way * dir[0], y, m[2] + way * dir[1]]));
+    };
+    let (gone, from, u, on_floor) = (run.rows.len(), run.middle, run.speed, run.floor);
+    let v0 = u[0].hypot(u[2]);
+    let still = run.leave(fluid);
+    let last = still.map_or(run.rows.len(), |t| gone + t + 1);
+    // the level way along the direction the middle had when it was let go
+    let along = |r: &[f64; ROW]| ((r[5] - from[0]) * u[0] + (r[7] - from[2]) * u[2]) / v0;
+    let after = &run.rows[gone..last];
+    let far = after.iter().map(along).fold(0.0, f64::max);
+    let end = along(&run.rows[last - 1]);
+    let fall = fall_time(from[1], u[1]);
+    println!(
+        "RUN {arm} {seed:03} goal_x {:?} goal_y {:?} goal_z {:?} dir_x {:?} dir_z {:?} reached {reached} \
+         on_floor {on_floor} asked_m_per_s {v} v0_m_per_s {v0:.4} up_m_per_s {:.4} fall_s {fall:.5} \
+         way_cm {:.3} largest_way_cm {:.3} slide_s {:.5} rest {still:?} {}",
+        m[0],
+        m[1],
+        m[2],
+        dir[0],
+        dir[1],
+        u[1],
+        end * 100.0,
+        far * 100.0,
+        (far - v0 * fall) / v0,
+        run.end(&name, true)
+    );
+}
 /// all cases of [`drag`]: kind, height of the goal (m), steps
 fn drag_cases() -> Vec<(char, f64, usize)> {
     let mut cases = Vec::new();
@@ -3010,6 +3108,32 @@ fn known_values() {
             "{kind} {k}: {got:?}, not {wanted:?}"
         );
     }
+    // 3 m/s in all: 1.8 level leave 2.4 down, 4 cm a step; 0.6 m are gone in 15
+    let goals = [
+        ('L', 1, [0.03, 0.26]),
+        ('L', 60, [1.8, 0.26]),
+        ('D', 60, [1.8, 0.6]),
+        ('D', 61, [1.83, 0.56]),
+        ('D', 74, [2.22, 0.04]),
+        ('D', 90, [2.7, 0.0]),
+    ];
+    for (kind, k, wanted) in goals {
+        let got = low_goal(kind, 0.26, 1.8, k);
+        println!("LOW GOAL {kind} {k} {got:?}");
+        assert!(
+            got.iter().zip(wanted).all(|(g, w)| (g - w).abs() < 1e-12),
+            "{kind} {k}: {got:?}, not {wanted:?}"
+        );
+    }
+    // 0.38 m above the lying height take sqrt(0.1) s; 1.52 m/s up come back after 0.4 s; at the lying
+    // height or under it a sinking body is there already
+    let falls =
+        [(0.465, 0.0), (0.085, 1.52), (0.085, -1.0), (0.05, 0.0)].map(|(m, u)| fall_time(m, u));
+    println!("FALL {falls:?}");
+    for (got, wanted) in falls.iter().zip([0.1_f64.sqrt(), 0.4, 0.0, 0.0]) {
+        assert!((got - wanted).abs() < 1e-12, "{got} s, not {wanted}");
+    }
+    assert!(low_cases().len() == 18, "not all cases");
     // six particles 10 apart in a row: 2 others within 10.6 at most, 1 at the ends; then five of
     // them within 4 of each other and one 60 behind, whose own row is lowest
     let row: Vec<Place> = (0..6_u8).map(|i| [f32::from(i) * 10.0, 5.0, 0.0]).collect();
@@ -3079,7 +3203,13 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
     // the lists from the pull along the floor on have the whole level damping
-    rest.whole = matches!(which, 'u' | 'r' | 'k');
+    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n');
+    if which == 'n' {
+        for case in low_cases() {
+            low(fluid, &rest, seed, BANDS[0], case);
+        }
+        return;
+    }
     if which == 'k' {
         // the held list of one goal with the first band alone
         let goal = cm as f64 / 100.0;
@@ -3241,14 +3371,15 @@ fn main() {
             }
         }
         Some(
-            list @ ("five" | "touch" | "still" | "drag-flat" | "whole-60" | "whole-55" | "whole-50"
-            | "held" | "held-60" | "held-55" | "held-50"),
+            list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "whole-60" | "whole-55"
+            | "whole-50" | "held" | "held-60" | "held-55" | "held-50"),
         ) => {
             known_values();
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
                 "still" => ('z', 8),
+                "low" => ('n', 10),
                 "drag-flat" => ('r', 100),
                 "whole-60" | "whole-55" | "whole-50" => ('k', 100),
                 "held-60" => ('g', 100),
@@ -3327,7 +3458,7 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' => {
+                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' => {
                     second(&mut fluid, kind, mu, seed)
                 }
                 _ => long(&mut fluid, mu, seed),

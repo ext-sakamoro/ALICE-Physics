@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
-# side and stands there, or of the hand in time with the body.
-# usage: arms_summary.py <drag-flat|still|pump> <log> <places>
+# side and stands there, of the body let go low and fast, or of the hand in time with the body.
+# usage: arms_summary.py <drag-flat|still|low|pump> <log> <places>
 import ast
 import math
 import pathlib
@@ -10,7 +10,7 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "still", "pump")
+assert job in ("drag-flat", "still", "low", "pump")
 job = job.partition("-")[0]
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
@@ -69,6 +69,12 @@ def drag_goal(arm, k, low):
     rested at the height `low`. Written from the wanted course, not from the program."""
     word, *more = arm.split("-")
     gone = 3 * k * DT
+    if word == "low":
+        # 2 s at one place, then level; "D" also down after another second, 3 m/s in all
+        moving, v = max(0, k - 120) * DT, int(more[2][1:]) / 10
+        if more[0] == "L":
+            return v * moving, int(more[1][1:]) / 1000
+        return v * moving, max(0.0, 0.6 - math.sqrt(9 - v * v) * max(0, k - 180) * DT)
     if word == "still":
         return min(1.0, gone), int(more[1][1:]) / 1000
     if word == "drag":
@@ -92,6 +98,11 @@ assert [round(triangle(k), 9) for k in (1, 18, 27, 36, 54, 90)] == [0.05, 0.9, 0
 assert down(0.11) == 33 and drag_goal("under-t03-B", 33, 0.11) == (0, -1.5)
 assert abs(drag_goal("under-t03-B", 34, 0.11)[0] - 0.05) < 1e-12
 assert abs(drag_goal("lift-B", 61, 0.11)[1] + 1.45) < 1e-12 and drag_goal("lift-B", 200, 0.11)[1] == 0.6
+
+assert drag_goal("low-L-h260-v20-A", 120, 0.1) == (0, 0.26) and drag_goal("low-D-h090-v26-A", 120, 0.1) == (0, 0.6)
+assert abs(drag_goal("low-L-h260-v20-A", 180, 0.1)[0] - 2) < 1e-12 and drag_goal("low-D-h090-v26-A", 180, 0.1)[1] == 0.6
+# 1.0 level and 2.8284 down: 0.6 - 0.4714 after 10 steps, 11 / 6 m along after 70
+assert all(abs(a - b) < 1e-4 for a, b in zip(drag_goal("low-D-h090-v10-A", 190, 0.1), (70 / 60, 0.1286)))
 
 
 class Start:
@@ -145,6 +156,10 @@ CASES += ["drag-R-h085-t15", "under-t03", "under-t06", "under-t10", "press", "li
 assert len(CASES) == 24
 if job == "drag":
     wanted = {f"{c}-A": 100 for c in CASES}
+elif job == "low":
+    LOW = [f"low-{k}-h{h}-v{v}-A" for k, hs, vs in (("L", ("260", "320", "370"), ("10", "20", "30")), ("D", ("090", "150", "200"), ("10", "20", "26"))) for h in hs for v in vs]
+    assert len(set(LOW)) == 18
+    wanted = dict.fromkeys(LOW, 10)
 elif job == "still":
     wanted = dict.fromkeys(("still-n-h300-A", "still-n-h300-B", "still-f-h300-B", "still-n-h000-B"), 8)
 else:
@@ -176,7 +191,7 @@ for arm, starts in arms.items():
     print(f"PULL WORKED OUT {arm} {sum(s.go - 1 for s in starts)} steps, largest difference {differ:.2e} m/s2")
     if not differ < 1e-9:
         red.append(f"{arm}: another pull than the rule's")
-    if job == "still":
+    if job in ("still", "low"):
         continue
     kept = True
     for name in ("pull", "fall"):
@@ -308,6 +323,104 @@ elif job == "still":
             each = sorted(a / b for a, b in kept)
             print(f"LOSS {arm} {where}, middle {low} to {low + 3} cm: {sum(a for a, _ in kept) / sum(b for _, b in kept):.2f} 1/s, middle half of the steps {each[len(each) // 4]:.2f} to {each[len(each) * 3 // 4]:.2f}, {len(kept)} steps")
         print(f"CASE {arm} mean over the starts every 0.5 s (distance cm, level m/s):", *(f"({sum(abs(a) for a, _ in c) / len(c):.1f}, {sum(b for _, b in c) / len(c):.2f})" for c in curve))
+elif job == "low":
+    # the states at rest in the lists run before: the sum over the bits where it was printed, and for
+    # all ten the lowest mean height and the height of the middle
+    KNOWN = {
+        "001": "75687164403dcbd3",
+        "002": "aa560caaec1e65a9",
+        "003": "84dbb8a2053de289",
+        "004": "897ab314afbca18a",
+        "005": "0687c2dea543b3f1",
+        "006": "abf608f6157d6a1e",
+        "007": "58677297190173f0",
+        "008": "66a7e6a625b11db6",
+    }
+    RESTING = {
+        "001": "z_cm 0.0000 middle_cm 8.553",
+        "002": "z_cm 0.0001 middle_cm 8.538",
+        "003": "z_cm 0.0000 middle_cm 8.615",
+        "004": "z_cm 0.0000 middle_cm 8.616",
+        "005": "z_cm 0.0000 middle_cm 8.590",
+        "006": "z_cm 0.0134 middle_cm 8.610",
+        "007": "z_cm 0.0000 middle_cm 8.585",
+        "008": "z_cm 0.0000 middle_cm 8.625",
+        "009": "z_cm 0.0000 middle_cm 8.570",
+        "010": "z_cm 0.0000 middle_cm 8.565",
+    }
+    resting = {line.split()[1]: line.partition(" s [")[0].split(" ", 2)[2] for line in text if line.startswith("REST ")}
+    if not resting or any(resting[seed] != RESTING[seed] for seed in resting):
+        red.append("another state at rest than in the lists run before")
+    print("RECKONED slide: the largest level way of the middle after the letting go, along its direction then, less v0 times the fall time, over v0")
+    print("RECKONED loss of a step: change of the level speed not made by the pull, along the speed before it, over that speed; a class has the sum of loss v v over the sum of v v; on the floor before and after the step")
+    everything, covered, losses = [], [], {}
+
+    def three(word, values, form=".3f"):
+        values = sorted(values)
+        return f"{word} {values[0]:{form}} {middle_of(values):{form}} {values[-1]:{form}}"
+
+    for arm in LOW:
+        kept = []
+        for s in arms.get(arm, []):
+            r, go = s.rows, s.go
+            if s.seed in KNOWN and KNOWN[s.seed] != re.search(r" from ([0-9a-f]{16})", s.line)[1]:
+                red.append(f"{arm} {s.seed}: another state at rest")
+            # the step of the letting go, from the rows and the wanted course
+            high = int(arm.split("-")[2][1:]) / 1000
+            level = arm.startswith("low-L")
+            right = 180 if level else next((t for t in range(180, 300) if r[t - 1][6] <= high), 300)
+            reached = level or r[go - 1][6] <= high
+            if go != right or f" reached {str(reached).lower()} " not in s.line:
+                red.append(f"{arm} {s.seed}: let go at {go}, not {right}")
+            slow = [s.floor[t] and math.hypot(*r[t][8:11]) < 0.10 for t in range(len(r))]
+            rest = next((t for t in range(go + 14, len(r)) if all(slow[t - 14 : t + 1])), None)
+            if value(s.line, "rest") != (None if rest is None else rest - go):
+                red.append(f"{arm} {s.seed}: at rest at {rest}")
+            last = len(r) - 1 if rest is None else rest
+            (x, h, z), (ux, uy, uz) = r[go - 1][5:8], r[go - 1][8:11]
+            v0 = math.hypot(ux, uz)
+            course = [((q[5] - x) * ux + (q[7] - z) * uz) / v0 for q in r[go : last + 1]]
+            fall = (uy + math.sqrt(uy * uy + 2 * G * max(0.0, h - 0.085))) / G
+            far = max(0.0, *course)
+            slide = (far - v0 * fall) / v0
+            for key, got, near in (("fall_s", fall, 6e-6), ("slide_s", slide, 6e-6), ("way_cm", course[-1] * 100, 6e-4), ("largest_way_cm", far * 100, 6e-4), ("v0_m_per_s", v0, 6e-5)):
+                if abs(value(s.line, key) - got) > near:
+                    red.append(f"{arm} {s.seed}: {key} {value(s.line, key)}, from the rows {got}")
+            touch = 0 if s.floor[go - 1] else next(t for t in range(go, len(r)) if s.floor[t]) - go + 1
+            for t in range(1, last + 1):
+                v = (r[t - 1][8], r[t - 1][10])
+                speed = math.hypot(*v)
+                if speed >= 0.3 and s.floor[t - 1] and s.floor[t]:
+                    lost = -sum(((b - a) / DT - p) * a for a, b, p in zip(v, (r[t][8], r[t][10]), (r[t][2], r[t][4])))
+                    how = "after the hand" if t >= go else "under the hand"
+                    fast = "0.3 to 1" if speed < 1 else "1 to 2" if speed <= 2 else "over 2"
+                    up = "under 10" if r[t - 1][6] < 0.10 else "10 to 15" if r[t - 1][6] <= 0.15 else "over 15"
+                    losses.setdefault((how, fast, up), []).append((lost, speed * speed))
+            tears = [[q for q in s.torn if (q[0] < go) == pulled] for pulled in (True, False)]
+            kept.append((slide, h, v0, uy, fall, far, course[-1], touch, last - go + 1))
+            covered.append(v0 > 2 and h < 0.10)
+            everything.append((slide, arm, s.seed, h, v0))
+            print(
+                f"LOW {arm} {s.seed} let_go {go} reached {reached} height_cm {h * 100:.2f} v0 {v0:.3f} up {uy:+.3f} m/s on_floor {s.floor[go - 1]} fall_s {fall:.4f}"
+                f" fall_way_cm {v0 * fall * 100:.1f} way_cm {course[-1] * 100:.1f} largest_way_cm {far * 100:.1f} slide_s {slide:.4f} touch {touch} end {last - go + 1} rest {rest is not None}"
+                f" torn_pull {len(tears[0])} most_apart {max((q[2] for q in tears[0]), default=0)} torn_after {len(tears[1])} most_apart {max((q[2] for q in tears[1]), default=0)} cut {int(value(s.line, 'cut'))}"
+            )
+            if value(s.line, "differ") > 1e-12:
+                red.append(f"{arm} {s.seed}: off the floor the speed is not from the pull and gravity alone")
+        if kept:
+            c = list(zip(*kept))
+            print(
+                f"CELL {arm} {len(kept)} starts, smallest, middle, largest: {three('slide_s', c[0], '.4f')}; {three('height_cm', [v * 100 for v in c[1]], '.2f')}; {three('v0', c[2])}; {three('up', c[3])};"
+                f" {three('fall_s', c[4], '.4f')}; {three('largest_way_cm', [v * 100 for v in c[5]], '.1f')}; {three('way_cm', [v * 100 for v in c[6]], '.1f')}; {three('touch', c[7], '.0f')}; {three('end', c[8], '.0f')}"
+            )
+    for (how, fast, up), kept in sorted(losses.items()):
+        each = sorted(a / b for a, b in kept)
+        print(f"LOSS {how}, {fast} m/s, middle {up} cm: {sum(a for a, _ in kept) / sum(b for _, b in kept):.2f} 1/s, middle half of the steps {each[len(each) // 4]:.2f} to {each[len(each) * 3 // 4]:.2f}, {len(kept)} steps")
+    for slide, arm, seed, h, v0 in sorted(everything, reverse=True)[:5]:
+        print(f"LARGEST SLIDE {slide:.4f} s in {arm} {seed}, let go at {h * 100:.2f} cm with {v0:.3f} m/s")
+    print(f"COVERED let go over 2 m/s and under 10 cm: {sum(covered)} starts")
+    if not any(covered):
+        red.append("no start was let go over 2 m/s and under 10 cm: the case asked about is not covered")
 else:
     plain = {line.split()[2]: line for line in runs if line.startswith(f"RUN held-a{band} ")}
     highest = lambda s: max(r[6] for r in s.rows[: s.land])
