@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-rest-drive']
+    branches: ['wip/20261225-fluid-stage-sums']
 
 permissions:
   contents: read
@@ -20,8 +20,12 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
           cargo build --release --example fluid_rest_drive
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all
-          du -sh places
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive sums
+          sed -i 's|^        // 5. Apply viscosity (XSPH)$|        self.rebuild_grid();\n&|' src/fluid.rs
+          test "$(git diff --numstat src/fluid.rs | cut -f1)" = 1
+          cargo build --release --example fluid_rest_drive
+          echo "GRID REBUILT BEFORE THE VISCOSITY"
+          ./target/release/examples/fluid_rest_drive sums
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:

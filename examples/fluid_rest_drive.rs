@@ -216,6 +216,8 @@ struct Slide {
     before: [f64; 2],
     given: [f64; 2],
     gap: f64,
+    /// largest level change of the sum by the viscosity and by the cohesion in a step, and the steps with one (m/s)
+    stages: [(f64, usize); 2],
     side: f64,
     path: Vec<Moment>,
 }
@@ -255,6 +257,7 @@ impl Slide {
             before: heights(fluid),
             given: [0.0; 2],
             gap: 0.0,
+            stages: [(0.0, 0); 2],
             side: 0.0,
             path: Vec::new(),
         }
@@ -271,6 +274,13 @@ impl Slide {
             .gap
             .max((u[0] - self.start[0] + self.given[0] / mass).abs())
             .max((u[2] - self.start[2] + self.given[1] / mass).abs());
+        let sums = fluid.step_momentum();
+        for (slot, s) in self.stages.iter_mut().zip([sums.viscosity, sums.cohesion]) {
+            let s = f64s(s);
+            let change = s[0].abs().max(s[2].abs()) / COUNT as f64;
+            slot.0 = slot.0.max(change);
+            slot.1 += usize::from(change > 1e-14);
+        }
         let [a, b] = self.given;
         self.side = self.side.max((a * a + b * b).sqrt() / mass);
         self.path.push(Moment {
@@ -285,6 +295,15 @@ impl Slide {
     /// prints the row; returns whether the mean had stopped by 5 s
     fn end(self, mu: i64, speed: f64, tag: &str) -> bool {
         let path = &self.path;
+        println!(
+            "STAGES {tag} steps {} viscosity {:.3e} in {} cohesion {:.3e} in {} gap {:.3e}",
+            path.len(),
+            self.stages[0].0,
+            self.stages[0].1,
+            self.stages[1].0,
+            self.stages[1].1,
+            self.gap
+        );
         let first = (self.start[0] * self.start[0] + self.start[2] * self.start[2]).sqrt();
         let stop = (0..path.len()).find(|&t| {
             t + RATE <= path.len() && path[t..t + RATE].iter().all(|p| p.level < 0.05 * first)
@@ -687,6 +706,7 @@ fn main() {
     let mut jobs: Vec<(char, i64, u64)> = Vec::new();
     match args.first().map(String::as_str) {
         Some("one") => jobs.push(('w', 12, 1)),
+        Some("sums") => jobs.extend([(20, 9), (20, 6), (5, 7)].map(|(mu, seed)| ('w', mu, seed))),
         Some("all") => {
             for seed in 1..=10 {
                 for mu in [0, 5, 10, 12, 16, 20] {
