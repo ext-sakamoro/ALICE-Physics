@@ -1,7 +1,7 @@
 //! Steps one block of fluid and prints a digest: the cost of a step is read from outside.
-//! `fluid_grid_cost <particles> <spacing in tenths of the rest spacing> <iterations> <steps>`
+//! `fluid_grid_cost <particles> <spacing in tenths of the rest spacing> <iterations> <periodic axes> <steps>`
 
-use alice_physics_core::fluid::{Fluid, FluidConfig};
+use alice_physics_core::fluid::{Fluid, FluidConfig, PeriodicAxis};
 use alice_physics_core::math::{Fix128, Vec3Fix};
 
 fn main() {
@@ -9,13 +9,13 @@ fn main() {
         .skip(1)
         .map(|v| v.parse().expect("a whole number"))
         .collect();
-    let [count, wide, iterations, steps] = a[..] else {
-        panic!("four numbers")
+    let [count, wide, iterations, axes, steps] = a[..] else {
+        panic!("five numbers")
     };
     let s = Fix128::from_ratio(53, 1000);
     let h = s + s;
     let rho = Fix128::from_int(1000);
-    let config = FluidConfig {
+    let mut config = FluidConfig {
         kernel_radius: h,
         rest_spacing: s,
         particle_mass: FluidConfig::lattice_mass(rho, h, s),
@@ -32,9 +32,18 @@ fn main() {
         side += 1;
     }
     let gap = s * Fix128::from_ratio(wide, 10);
+    // the block fills the range of each periodic axis
+    let half = gap * Fix128::from_ratio(side, 2);
+    for slot in config
+        .periodic
+        .iter_mut()
+        .take(usize::try_from(axes).expect("not negative"))
+    {
+        *slot = PeriodicAxis::new(-half, half);
+    }
     let places: Vec<Vec3Fix> = (0..count)
         .map(|i| {
-            let at = |k: i64| gap * Fix128::from_int(k - side / 2);
+            let at = |k: i64| gap * Fix128::from_ratio(2 * k + 1 - side, 2);
             Vec3Fix::new(at(i % side), at(i / side % side), at(i / side / side))
         })
         .collect();

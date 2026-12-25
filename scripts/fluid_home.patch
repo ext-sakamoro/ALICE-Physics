@@ -1,0 +1,138 @@
+diff --git a/src/fluid.rs b/src/fluid.rs
+index 6d4e389e..53472f76 100644
+--- a/src/fluid.rs
++++ b/src/fluid.rs
+@@ -1591,14 +1591,14 @@ impl Fluid {
+             pairs.clear();
+             for i in 0..n {
+                 pair_start[i] = pairs.len();
+-                self.grid
+-                    .query_neighbors_into(self.predicted[i], &mut neighbors_buf);
++                let at = self.home(self.predicted[i]);
++                self.grid.query_neighbors_into(at, &mut neighbors_buf);
+                 let mut density = Fix128::ZERO;
+                 let mut sum_grad_sq = Fix128::ZERO;
+                 let mut grad_i = Vec3Fix::ZERO;
+ 
+                 for &j in &neighbors_buf {
+-                    let delta = self.predicted[i] - self.predicted_point(j);
++                    let delta = at - self.predicted_point(j);
+                     let r_sq = delta.length_squared();
+                     if r_sq >= h_sq {
+                         continue; // poly6 is exactly 0 here and the gradient is skipped
+@@ -1606,7 +1606,7 @@ impl Fluid {
+ 
+                     density = density + self.config.particle_mass * poly6(r_sq, h);
+ 
+-                    if j != i && !r_sq.is_zero() {
++                    if !r_sq.is_zero() {
+                         let r = r_sq.sqrt();
+                         let dir = delta / r;
+                         let sg = spiky_grad(r, h);
+@@ -1850,6 +1850,25 @@ impl Fluid {
+         }
+     }
+ 
++    /// `p` brought into the range of every periodic axis by whole periods: from there every
++    /// neighbour has a copy in the grid
++    #[inline]
++    fn home(&self, mut p: Vec3Fix) -> Vec3Fix {
++        for (axis, range) in self.config.periodic.iter().enumerate() {
++            let Some(range) = *range else { continue };
++            let l = range.hi - range.lo;
++            let mut c = axis_of(p, axis);
++            while c < range.lo {
++                c = c + l;
++            }
++            while c >= range.hi {
++                c = c - l;
++            }
++            set_axis(&mut p, axis, c);
++        }
++        p
++    }
++
+     /// The fluid or boundary entry a grid entry stands for (itself unless it is an image)
+     #[inline]
+     fn entry_base(&self, j: usize) -> usize {
+@@ -1939,16 +1958,16 @@ impl Fluid {
+         let mut neighbors_buf = Vec::new();
+ 
+         for i in 0..n {
+-            self.grid
+-                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
++            let at = self.home(self.positions[i]);
++            self.grid.query_neighbors_into(at, &mut neighbors_buf);
+             let mut sum = Vec3Fix::ZERO;
+ 
+             for &j in &neighbors_buf {
+                 let b = self.entry_base(j);
+-                if i == j || b >= n {
++                if b >= n {
+                     continue;
+                 }
+-                let delta = self.positions[i] - self.fluid_point(j);
++                let delta = at - self.fluid_point(j);
+                 let r_sq = delta.length_squared();
+                 let w = poly6(r_sq, h);
+                 sum = sum + (velocities_copy[b] - velocities_copy[i]) * w;
+@@ -1975,15 +1994,15 @@ impl Fluid {
+         let mut neighbors_buf = Vec::new();
+ 
+         for i in 0..n {
+-            self.grid
+-                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
++            let at = self.home(self.positions[i]);
++            self.grid.query_neighbors_into(at, &mut neighbors_buf);
+             let mut force = Vec3Fix::ZERO;
+ 
+             for &j in &neighbors_buf {
+-                if i == j || self.entry_base(j) >= n {
++                if self.entry_base(j) >= n {
+                     continue;
+                 }
+-                let delta = self.fluid_point(j) - self.positions[i];
++                let delta = self.fluid_point(j) - at;
+                 let r_sq = delta.length_squared();
+                 if r_sq.is_zero() || r_sq >= h_sq {
+                     continue;
+@@ -2016,15 +2035,15 @@ impl Fluid {
+         // Compute per-particle curl of velocity
+         let mut curls: Vec<Vec3Fix> = vec![Vec3Fix::ZERO; n];
+         for (i, curl_out) in curls.iter_mut().enumerate() {
+-            self.grid
+-                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
++            let at = self.home(self.positions[i]);
++            self.grid.query_neighbors_into(at, &mut neighbors_buf);
+             let mut curl = Vec3Fix::ZERO;
+             for &j in &neighbors_buf {
+                 let b = self.entry_base(j);
+-                if i == j || b >= n {
++                if b >= n {
+                     continue;
+                 }
+-                let delta = self.fluid_point(j) - self.positions[i];
++                let delta = self.fluid_point(j) - at;
+                 let r_sq = delta.length_squared();
+                 if r_sq.is_zero() || r_sq >= h_sq {
+                     continue;
+@@ -2041,15 +2060,15 @@ impl Fluid {
+         // Apply confinement force: f = epsilon * (N x omega)
+         // where N = normalize(gradient of |omega|)
+         for i in 0..n {
+-            self.grid
+-                .query_neighbors_into(self.positions[i], &mut neighbors_buf);
++            let at = self.home(self.positions[i]);
++            self.grid.query_neighbors_into(at, &mut neighbors_buf);
+             let mut grad_mag_curl = Vec3Fix::ZERO;
+             for &j in &neighbors_buf {
+                 let b = self.entry_base(j);
+-                if i == j || b >= n {
++                if b >= n {
+                     continue;
+                 }
+-                let delta = self.fluid_point(j) - self.positions[i];
++                let delta = self.fluid_point(j) - at;
+                 let r_sq = delta.length_squared();
+                 if r_sq.is_zero() || r_sq >= h_sq {
+                     continue;
