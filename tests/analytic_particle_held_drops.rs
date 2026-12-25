@@ -16,11 +16,12 @@ mod support;
 use alice_physics_core::hanging_drop::{HoldRefusal, Holding, LimitBasis};
 use alice_physics_core::math::Fix128;
 use alice_physics_core::particle::{
-    HeldTarget, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff,
+    HeldTarget, LandingRefusal, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff,
 };
 use alice_physics_core::rng::DeterministicRng;
-use alice_physics_core::sdf_collider::ClosureSdf;
+use alice_physics_core::sdf_collider::{ClosureSdf, SdfField};
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use support::*;
 
 /// radius (cm) and Harkins and Brown's factor f of the drops they weighed with `r / a` from 0.30 to 1.80, water
@@ -466,7 +467,12 @@ fn falls_whole(
 ) {
     let mut falls = Vec::new();
     for _ in 0..steps {
-        falls.extend(s.step(field, held).fallen);
+        let e = s.step(field, held);
+        for f in &e.fallen {
+            let age = s.sys.particles[f.particle].age;
+            assert_eq!(age, Fix128::ZERO, "a drop's life begins with its fall");
+        }
+        falls.extend(e.fallen);
     }
     assert_eq!(falls.len(), 1, "one fall");
     assert_eq!(
@@ -850,7 +856,19 @@ fn drops_join_only_along_the_solid() {
     cases.push((legs, [-0.0052, 0.0, 0.0], [0.0052, 0.0, 0.0], false));
     let one = bar([0.03, 0.02], [0.0, 0.02]);
     cases.push((one.clone(), [-0.0052, 0.0, 0.0], [0.0052, 0.0, 0.0], true));
-    cases.push((one, [-0.0096, 0.0, 0.0], [0.0096, 0.0, 0.0], true));
+    cases.push((one.clone(), [-0.0096, 0.0, 0.0], [0.0096, 0.0, 0.0], true));
+    // a slot of 2.4 mm, wider than half a foot: in the middle of the way, and at a quarter of it
+    for middle in [0.0, -0.00195] {
+        let half = 0.01;
+        let slot = Shape::union(vec![
+            bar([half, 0.02], [middle - 0.0012 - half, 0.02]),
+            bar([half, 0.02], [middle + 0.0012 + half, 0.02]),
+        ]);
+        cases.push((slot, [-0.0039, 0.0, 0.0], [0.0039, 0.0, 0.0], false));
+    }
+    // a step of 0.8 mm on a way of 4 mm: steeper than the 0.1 a drop hangs under, though the solid is never far
+    let stair = Shape::union(vec![one, bar([0.015, 0.01], [-0.015, 0.0092])]);
+    cases.push((stair, [-0.002, -0.0008, 0.0], [0.002, 0.0, 0.0], false));
     for (k, (shape, a, b, join)) in cases.into_iter().enumerate() {
         let field = shape.field();
         let mut s = Scene::new(rule(60.0, 0.025));
@@ -1238,4 +1256,251 @@ fn beyond_the_allowed_number_a_parcel_drips() {
         }
     }
     assert_eq!((s.hanging(), dripped), (vec![0, 1], 1));
+}
+
+/// oracle: within the reach means nearer than the reach: a parcel exactly that far away hangs by itself, one 2^-30 m
+/// nearer joins
+#[test]
+fn a_parcel_exactly_at_the_reach_hangs_by_itself() {
+    let field = Shape::ceiling().field();
+    let reach = 1.0 / 128.0;
+    for (x, drops) in [(reach, 2), (reach - 1.0 / f64::from(1 << 30), 1)] {
+        let mut s = Scene::new(rule(60.0, reach));
+        for at in [0.0, x] {
+            s.hang(&field, from_field(), from_raw(1 << 40), [at, 0.0, 0.0]);
+        }
+        assert_eq!(s.hanging().len(), drops, "{x} m apart");
+    }
+}
+
+/// oracle: between two drops within its reach a parcel goes to the nearer one, on whichever side that is
+#[test]
+fn a_parcel_joins_the_nearest_drop() {
+    let field = Shape::ceiling().field();
+    for (x, nearer) in [(0.001, 1), (-0.001, 0)] {
+        let mut s = Scene::new(rule(60.0, 0.008));
+        for at in [-0.005, 0.005] {
+            s.hang(&field, from_field(), from_raw(1 << 40), [at, 0.0, 0.0]);
+        }
+        s.hang(&field, from_field(), from_raw(1), [x, 0.0, 0.0]);
+        let masses = [0, 1].map(|i| raw(s.sys.held_drop(i).expect("hangs").mass));
+        let mut want = [1_i128 << 40; 2];
+        want[nearer] += 1;
+        assert_eq!(masses, want, "a parcel at {x} m");
+    }
+}
+
+/// oracle: of two parcels that arrive at one place in one step the lighter one is the drop, whatever their slots and
+/// their ages left
+#[test]
+fn of_two_at_one_place_the_lighter_becomes_the_drop() {
+    let field = Shape::ceiling().field();
+    for lighter in [0, 1] {
+        for long in [0, 1] {
+            let mut s = Scene::new(rule(60.0, 0.008));
+            for i in 0..2 {
+                s.feed(from_raw(if i == lighter { 1 } else { 2 }), [0.0; 3]);
+                s.sys.particles[i].lifetime = Fix128::from_int(if i == long { 200 } else { 100 });
+            }
+            for _ in 0..3 {
+                s.step(&field, from_field());
+            }
+            assert_eq!(s.hanging(), [lighter]);
+            assert_eq!(raw(s.sys.held_drop(lighter).expect("hangs").mass), 3);
+        }
+    }
+}
+
+/// oracle: a parcel whose life ends in the step in which it would begin to hang or join is reported as expired, once,
+/// and neither hangs nor gives its mass to a drop
+#[test]
+fn a_parcel_that_dies_on_its_way_does_not_arrive() {
+    let field = Shape::ceiling().field();
+    let (m, big) = (from_raw(1 << 20), from_raw(1 << 40));
+    for beside_a_drop in [false, true] {
+        let arrives = |lifetime: Option<Fix128>| {
+            let mut s = Scene::new(rule(60.0, 0.008));
+            if beside_a_drop {
+                s.hang(&field, from_field(), big, [0.0; 3]);
+            }
+            let i = s.feed(m, [0.001, 0.0, 0.0]);
+            if let Some(l) = lifetime {
+                s.sys.particles[i].lifetime = l;
+            }
+            let e = [(); 2].map(|()| s.step(&field, from_field()));
+            (s, i, e)
+        };
+        // left alone it lands in the first step and arrives in the second
+        let (s, i, [first, second]) = arrives(None);
+        assert_eq!((first.landed.len(), first.expired.len()), (1, 0));
+        let came = second.held.contains(&i) || second.joined.iter().any(|j| j.from == i);
+        assert!(came, "it arrives in its second step");
+        let (one, two) = (s.dt, s.dt + s.dt);
+        let (s, i, [first, second]) = arrives(Some(one + (two - one).half()));
+        assert_eq!((first.landed.len(), first.expired.len()), (1, 0));
+        assert_eq!(second.expired.len(), 1);
+        assert_eq!((second.expired[0].particle, second.expired[0].mass), (i, m));
+        assert!(second.held.is_empty() && second.joined.is_empty());
+        assert!(!s.sys.particles[i].alive && s.sys.held_drop(i).is_none());
+        let left = if beside_a_drop { raw(big) } else { 0 };
+        assert_eq!(s.mass(), left);
+    }
+}
+
+/// oracle: beside a target that holds from its field, a declared tip keeps its own limit: the same mass and basis as
+/// when the tip is the only target
+#[test]
+fn each_target_holds_in_its_own_way() {
+    let r = 0.8 * capillary(GAMMA, RHO);
+    let m = Fix128::from_f64(1e-9);
+    let plate = Shape::ceiling();
+    let mut alone = Scene::new(rule(60.0, 0.008));
+    alone.hang(&plate.field(), tip(r), m, [0.0; 3]);
+    let alone = alone.sys.held_drop(0).expect("hangs");
+    let far = plate
+        .placed(turn([0.0, 1.0, 0.0], 0.0), [0.0, 5.0, 0.0])
+        .field();
+    let near = plate.field();
+    let mut s = Scene::new(rule(60.0, 0.008));
+    s.feed(m, [0.0; 3]);
+    let run_off = RunOff {
+        drag: Fix128::from_int(30),
+        drip_cos: Fix128::from_ratio(1, 2),
+    };
+    for _ in 0..3 {
+        // the plate 5 m up lies over the tip's: a parcel is inside the near one only
+        let (dt, travel) = (s.dt, Fix128::from_f64(TRAVEL));
+        s.sys
+            .step_with_held_drops(
+                dt,
+                &mut s.rng,
+                &[LandingTarget::Field(&far), LandingTarget::Field(&near)],
+                &[from_field(), tip(r)],
+                travel,
+                run_off,
+                &s.rule,
+            )
+            .expect("nothing is refused");
+    }
+    let d = s.sys.held_drop(0).expect("hangs");
+    assert_eq!((d.target, d.limit_basis), (1, LimitBasis::Tip));
+    assert_eq!(d.limit, alone.limit);
+}
+
+/// a field whose pieces come too near its surface to be read to any depth, from its read number `last` on
+struct Closing {
+    field: ClosureSdf,
+    asked: AtomicUsize,
+    last: usize,
+}
+
+impl SdfField for Closing {
+    fn distance(&self, x: f32, y: f32, z: f32) -> f32 {
+        self.field.distance(x, y, z)
+    }
+
+    fn normal(&self, x: f32, y: f32, z: f32) -> (f32, f32, f32) {
+        self.field.normal(x, y, z)
+    }
+
+    fn walled(&self) -> bool {
+        true
+    }
+
+    fn wall_clearance(&self) -> f32 {
+        if self.asked.fetch_add(1, Ordering::Relaxed) < self.last {
+            1.0
+        } else {
+            0.0
+        }
+    }
+}
+
+/// oracle: a field that cannot be trusted any more from its n-th question on: for every n within the step the step is
+/// refused, whether a drop hangs, a parcel runs, one lands, one joins or one drips, and not a bit has changed; for every
+/// n beyond it the step is the one of the field that stays readable
+#[test]
+fn a_field_that_stops_being_readable_refuses_the_step_at_every_read() {
+    let block = Shape::block([0.03, 0.01, 0.5], 0);
+    let of = |last| Closing {
+        field: block.field(),
+        asked: AtomicUsize::new(0),
+        last,
+    };
+    let m = Fix128::from_f64(1e-6);
+    let stay = |p: V| Some(p);
+    let stay = moved(&stay);
+    let still = HeldTarget {
+        holding: Holding::Field,
+        motion: Some(&stay),
+    };
+    for held in [from_field(), still, HeldTarget::default()] {
+        let run = |s: &mut Scene, field: &Closing| {
+            let run_off = RunOff {
+                drag: Fix128::from_int(30),
+                drip_cos: Fix128::from_ratio(1, 2),
+            };
+            s.sys.step_with_held_drops(
+                s.dt,
+                &mut s.rng,
+                &[LandingTarget::Field(field)],
+                &[held],
+                Fix128::from_f64(TRAVEL),
+                run_off,
+                &s.rule,
+            )
+        };
+        let mut s = Scene::new(rule(60.0, 0.008));
+        let holds = held.holding == Holding::Field;
+        if holds {
+            // two that hang
+            for x in [-0.02, 0.0] {
+                s.hang(&block.field(), held, m, [x, -0.01, 0.0]);
+            }
+            // one that joins the first in the step under test, one that begins to hang
+            for x in [-0.019, 0.02] {
+                s.feed(m, [x, -0.01, 0.0]);
+            }
+        }
+        // one that runs on top, or begins to
+        s.touch(m, [0.0, 0.01, 0.0], [0.0, 1.0, 0.0], [0.1, 0.0, 0.0]);
+        s.step(&block.field(), held);
+        // and one that lands
+        s.touch(m, [0.01, 0.01, 0.0], [0.0, 1.0, 0.0], [0.0; 3]);
+        let before = s.sys.state_digest(&s.rng);
+        let hung = s.hanging();
+        let whole = of(usize::MAX);
+        let (sys, rng) = (s.sys.clone(), s.rng.clone());
+        let want = run(&mut s, &whole).expect("a readable field");
+        let after = s.sys.state_digest(&s.rng);
+        assert_eq!(want.landed.len(), 1);
+        if holds {
+            assert_eq!((want.held.len(), want.joined.len()), (1, 1));
+        }
+        let asked = whole.asked.load(Ordering::Relaxed);
+        assert!(asked > 8, "{asked} questions");
+        let set_back = |s: &mut Scene| {
+            s.sys.clone_from(&sys);
+            s.rng = rng.clone();
+        };
+        for last in 0..asked {
+            set_back(&mut s);
+            let got = run(&mut s, &of(last));
+            assert!(
+                matches!(
+                    got,
+                    Err(HoldRefusal::Landing(LandingRefusal::Walled {
+                        target: 0,
+                        ..
+                    }))
+                ),
+                "refused from question {last} of {asked} on: {got:?}"
+            );
+            assert_eq!(s.sys.state_digest(&s.rng), before, "question {last}");
+            assert_eq!(s.hanging(), hung, "question {last}");
+        }
+        set_back(&mut s);
+        assert_eq!(run(&mut s, &of(asked)), Ok(want));
+        assert_eq!(s.sys.state_digest(&s.rng), after);
+    }
 }

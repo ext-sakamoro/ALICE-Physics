@@ -235,6 +235,12 @@ fn a_wrong_motion_is_mended_up_to_the_drops_radius() {
                 let y = s.sys.particles[0].position.y.to_f64();
                 assert!((y - dy).abs() < PLACE, "{name}: free at {y}");
                 assert_eq!(s.sys.particles[0].mass, mass);
+                // it was at rest on a surface that moved by `dy` in this step
+                let v = f64s(s.sys.particles[0].velocity);
+                assert!(
+                    apart(v, [0.0, 60.0 * dy, 0.0]) < 60.0 * PLACE,
+                    "{name}: {v:?}"
+                );
             }
         }
     }
@@ -427,4 +433,124 @@ fn setting_back_a_stored_copy_repeats_every_step() {
     fresh.rng = rng.clone();
     assert!(run(&mut fresh) == first, "set into a fresh system");
     assert_eq!(stored.state_digest(&rng), kept, "the copy changed");
+}
+
+/// oracle: a parcel that glides without drag over a level plate turning about the vertical goes straight on the plate:
+/// at the place and with the velocity it had there, turned with it
+#[test]
+fn on_a_turning_plate_a_parcel_goes_straight_on_the_plate() {
+    let block = Shape::block([0.08, 0.01, 0.08], 0);
+    for held in [Holding::Field, Holding::Drips] {
+        let mut s = Scene::new(rule(60.0, 0.018));
+        s.drag = 0.0;
+        let up = [0.0, 1.0, 0.0];
+        s.touch(
+            Fix128::from_f64(1e-6),
+            [-0.01, 0.01, 0.02],
+            up,
+            [0.05, 0.0, 0.0],
+        );
+        assert_eq!(s.step(&block.field(), from_field()).landed.len(), 1);
+        let (p, v) = (
+            f64s(s.sys.particles[0].position),
+            f64s(s.sys.particles[0].velocity),
+        );
+        assert!(apart(v, [0.05, 0.0, 0.0]) < 1e-9);
+        let pose = |n: u32| turn(up, f64::from(n) / 60.0);
+        for n in 0..30 {
+            let to = between(pose(n), STILL, pose(n + 1), STILL);
+            let to = moved(&to);
+            let target = HeldTarget {
+                holding: held,
+                motion: Some(&to),
+            };
+            s.step(&block.placed(pose(n + 1), STILL).field(), target);
+            let straight = add(p, v, f64::from(n + 1) / 60.0);
+            let off = apart(
+                f64s(s.sys.particles[0].position),
+                mul(&pose(n + 1), straight),
+            );
+            assert!(off < drift(0.1, n + 2), "{held:?}, step {n}: {off} m");
+        }
+    }
+}
+
+/// oracle: where the surface ends under a parcel, over an edge it drips from or where the field has nothing more to
+/// read, the parcel leaves a target moving at 3 m/s in the same step as one at rest, and 3 m/s faster
+#[test]
+fn what_leaves_a_moving_target_takes_its_speed_along() {
+    let up = [0.0, 1.0, 0.0];
+    // a level top whose field ends at x = 0.01
+    let ends = Shape::new(move |p| (if p[0] > 0.01 { 1000.0 } else { p[1] }, up));
+    let block = Shape::block([0.01, 0.01, 0.5], 0).placed(level(), [0.0, -0.01, 0.0]);
+    let step = 3.0 / 60.0;
+    for (name, shape, holding) in [
+        ("the end of a field, held", &ends, Holding::Field),
+        ("the end of a field", &ends, Holding::Drips),
+        ("an edge", &block, Holding::Drips),
+    ] {
+        let start = || {
+            let mut s = Scene::new(rule(60.0, 0.018));
+            s.drag = 0.0;
+            s.touch(Fix128::from_f64(1e-6), STILL, up, [0.2, 0.0, 0.0]);
+            assert_eq!(s.step(&shape.field(), from_field()).landed.len(), 1);
+            s
+        };
+        let (mut rest, mut fast) = (start(), start());
+        let ahead = |p: V| Some([p[0] + step, p[1], p[2]]);
+        let ahead = moved(&ahead);
+        let mut left = 0;
+        for n in 1..=12 {
+            let x = step * f64::from(n);
+            let still = HeldTarget {
+                holding,
+                motion: None,
+            };
+            let moves = HeldTarget {
+                holding,
+                motion: Some(&ahead),
+            };
+            let a = rest.step(&shape.field(), still);
+            let b = fast.step(&shape.placed(level(), [x, 0.0, 0.0]).field(), moves);
+            assert_eq!(a, b, "{name}, step {n}");
+            left += a.dripped.len();
+            if left > 0 {
+                let [v, w] = [&rest, &fast].map(|s| f64s(s.sys.particles[0].velocity));
+                let off = apart(add(v, [3.0, 0.0, 0.0], 1.0), w);
+                assert!(off < 1e-9, "{name}: {v:?} at rest, {w:?} moving");
+                break;
+            }
+        }
+        assert_eq!(left, 1, "{name}: it never left");
+    }
+}
+
+/// oracle: a parcel that lands at `p` on a plate turning by `t` a step about the vertical has the velocity
+/// `-(p - R^-1 p) / dt` on it. The step has the motion forward only and takes the way back as `2 p - R p`, which is wrong
+/// by `t^3 |p| / dt` and higher terms; the velocity of the place ahead would be wrong by `t^2 |p| / dt`
+#[test]
+fn landing_on_a_turning_plate_takes_off_the_speed_of_the_place() {
+    let up = [0.0, 1.0, 0.0];
+    let block = Shape::block([0.2, 0.01, 0.2], 0);
+    let t: f64 = 0.1;
+    let (from, to) = (level(), turn(up, t));
+    let mut s = Scene::new(rule(60.0, 0.018));
+    s.touch(Fix128::from_f64(1e-6), [0.1, 0.01, 0.0], up, STILL);
+    let e = carry(
+        &mut s,
+        &block.placed(to, STILL),
+        &between(from, STILL, to, STILL),
+    );
+    assert_eq!(e.landed.len(), 1);
+    let p = f64s(s.sys.particles[0].position);
+    let place = mul(&transpose(&to), p).map(|x| -60.0 * x);
+    let want = add(place, p, 60.0).map(|x| -x);
+    let v = f64s(s.sys.particles[0].velocity);
+    let off = apart(v, want);
+    let far = 60.0 * 0.1;
+    assert!(
+        off < 1.2 * t.powi(3) * far,
+        "{off} m/s off, {v:?} for {want:?}"
+    );
+    assert!(norm(want) > 0.9 * t * far);
 }

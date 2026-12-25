@@ -10,6 +10,7 @@ H, D, P = "src/hanging_drop.rs", "src/particle/held.rs", "src/particle.rs"
 JOIN = "mass > drop.state.limit && !drop.fell"
 WHOLE = "if particle.mass > drop.state.limit && !drop.joined {"
 M = [
+    ("alone_above_the_limit_split", [(D, "                particle.age = Fix128::ZERO;\n                events.fallen.push(HeldFall {\n                    particle: drop.particle,\n                    mass: particle.mass,", "                particle.age = Fix128::ZERO;\n                particle.mass = HoldRule::falls(scale, drop.state.limit);\n                events.fallen.push(HeldFall {\n                    particle: drop.particle,\n                    mass: particle.mass,")]),
     ("share_one", [(H, "* r * share / hangs", "* r / hangs")]),
     ("length_without_root_two", [(H, "let root = Fix128::from_int(2).sqrt();", "let root = Fix128::ONE;")]),
     ("pi_for_two_pi", [(H, "Fix128::TWO_PI * r", "Fix128::PI * r")]),
