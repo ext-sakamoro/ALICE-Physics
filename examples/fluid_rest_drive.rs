@@ -2653,7 +2653,7 @@ fn main() {
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
-                _ => ('p', 30),
+                _ => ('p', 100),
             };
             let all: Vec<i64> = (1..=starts).collect();
             for &seed in if tenths.is_empty() { &all } else { &tenths } {

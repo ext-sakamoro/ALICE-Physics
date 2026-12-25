@@ -4,6 +4,7 @@
 import math
 import pathlib
 import re
+import struct
 import sys
 
 job, log, places, single = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
@@ -27,30 +28,95 @@ def middle(values):
     return values[half] if len(values) % 2 else (values[half - 1] + values[half]) / 2
 
 
-def apart(torn, sizes, begin, end):
-    """Tears before the pull, in it and in the fall after it, as (step, pieces, outside), and the
-    mark: in pieces at the last step of the pull. The tears of such a start after the end do not
-    count as tears of the fall."""
-    assert len(torn) == len(sizes) and begin < end, (torn, sizes, begin, end)
-    rows = [(t, *s) for t, s in zip(torn, sizes)]
-    mark = any(t == end - 1 for t in torn)
+def landing(floor, end):
+    """The first step of the fall. `end` is the first step without the hand. A body off the floor at
+    the last step of the pull falls from the first step on the floor on; one on the floor from `end`."""
+    if floor[end - 1]:
+        return end
+    return next((t for t in range(end, len(floor)) if floor[t]), None)
+
+
+def flattest(up, land):
+    """The first step after the landing at which the middle no longer sinks, after it has sunk."""
+    sank = False
+    for t in range(land, len(up)):
+        if up[t] < 0:
+            sank = True
+        elif sank:
+            return t
+    return None
+
+
+def apart(rows, begin, land):
+    """Tears as (step, pieces, outside): before the pull, in it (the flight after the hand is its
+    own), in the fall. The unbroken row of torn steps over the landing step stays with the pull."""
+    steps = {r[0] for r in rows}
+    over = land
+    if land - 1 in steps:
+        while over in steps:
+            over += 1
     return (
         [r for r in rows if r[0] < begin],
-        [r for r in rows if begin <= r[0] < end],
-        [] if mark else [r for r in rows if r[0] >= end],
-        mark,
+        [r for r in rows if begin <= r[0] < over],
+        [r for r in rows if r[0] >= over],
+        over > land,
     )
 
 
-assert apart([9, 10, 159, 160, 185], [(2, 1)] * 5, 10, 160) == ([(9, 2, 1)], [(10, 2, 1), (159, 2, 1)], [], True)
-assert apart([12, 160, 185], [(2, 1), (3, 4), (2, 1)], 10, 160) == ([], [(12, 2, 1)], [(160, 3, 4), (185, 2, 1)], False)
+def fall_within(falls, last):
+    """At most 1 torn start of 100, in it at most 2 particles apart for at most 3 steps in all, and
+    whole again at the last step."""
+    torn = [f for f in falls if f]
+    return len(torn) * 100 <= len(falls) and all(
+        len(f) <= 3 and max(r[2] for r in f) <= 2 and f[-1][0] < last for f in torn
+    )
 
 
-def tears(line):
-    torn = [int(n) for n in re.findall(r"\d+", re.search(r"torn_steps \[(.*?)\] ", line)[1])]
-    sizes = [(int(a), int(b)) for a, b in re.findall(r"\((\d+), (\d+)\)", re.search(r"torn_sizes \[(.*?)\] let_go", line)[1])]
-    begin = 0 if line.startswith("RUN held") else int(value(line, "at"))
-    return apart(torn, sizes, begin, int(value(line, "let_go")))
+OFF, ON = [False] * 4, [True] * 3
+# off the floor at the end of the pull (step 3), on it from step 6 on; and on it at the release
+assert landing([False] * 6 + ON, 4) == 6 and landing([False] * 3 + [True] * 3, 4) == 4
+assert landing([False, True, False, False, False, True], 3) == 5 and landing(OFF * 2, 4) is None
+assert flattest([1.0, 0.3, 0.1, -0.5, -0.1, 0.0, 0.2], 1) == 5 and flattest([0.1, 0.2], 0) is None
+
+
+def made(*steps):
+    return [(t, 2, 1) for t in steps]
+
+
+# in the flight: the pull's; on the landing step: the fall's; before the pull by itself
+assert apart(made(1, 2, 5, 6, 8), 2, 6) == (made(1), made(2, 5, 6), made(8), True)
+assert apart(made(4), 2, 6) == ([], made(4), [], False)
+assert apart(made(6, 7), 2, 6) == ([], [], made(6, 7), False)
+assert apart(made(5, 6, 7, 9, 10), 2, 6) == ([], made(5, 6, 7), made(9, 10), True)
+WHOLE = [[]] * 99
+assert fall_within([*WHOLE, []], 50) and fall_within([*WHOLE, made(5, 8, 9)], 50)
+assert not fall_within([*WHOLE, made(5, 6, 8, 9)], 50) and not fall_within([*WHOLE, made(49, 50)], 50)
+assert fall_within([*WHOLE, [(5, 3, 2)]], 50) and not fall_within([*WHOLE, [(5, 2, 3)]], 50)
+assert not fall_within([*WHOLE[:98], made(5), made(6)], 50) and not fall_within([[], made(5)], 50)
+
+
+class Case:
+    """One start of the held list, its steps read from the kept lines."""
+
+    def __init__(self, line):
+        arm, self.seed = line.split()[1:3]
+        raw = (places / f"{arm}-{self.seed}.f64").read_bytes()
+        rows = list(struct.iter_unpack("<14d", raw))
+        assert len(rows) == int(value(line, "compared")), line
+        floor, reach = [r[11] == 1.0 for r in rows], [r[13] * 100 for r in rows]
+        torn = [int(n) for n in re.findall(r"\d+", re.search(r"torn_steps \[(.*?)\] ", line)[1])]
+        sizes = [(int(a), int(b)) for a, b in re.findall(r"\((\d+), (\d+)\)", re.search(r"torn_sizes \[(.*?)\] let_go", line)[1])]
+        assert torn == [t for t, r in enumerate(rows) if r[12] == 1.0] and len(torn) == len(sizes), line
+        begin = 0 if arm.startswith("held") else int(value(line, "at"))
+        self.go, self.last = int(value(line, "let_go")), len(rows) - 1
+        self.height = value(line, "go_cm")
+        self.land = landing(floor, self.go)
+        assert begin < self.go and self.land is not None, line
+        self.flat = flattest([r[9] for r in rows], self.land)
+        self.before, self.pull, self.fall, self.over = apart(
+            [(t, *s) for t, s in zip(torn, sizes)], begin, self.land
+        )
+        self.reach = max(reach[begin : self.land]), max(reach[self.land :])
 
 
 arms = {}
@@ -63,7 +129,7 @@ wanted = {
         [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ("", "-60")]
         + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
         + ["held-dB", "held-eB", "held-fB"],
-        30,
+        100,
     ),
 }[job]
 if {a: len(v) for a, v in arms.items()} != wanted:
@@ -72,7 +138,7 @@ if {a: len(v) for a, v in arms.items()} != wanted:
 for arm, lines in arms.items():
     torn = [line.split()[2] for line in lines if value(line, "most") > 1]
     reach = max(value(line, "reach_cm") for line in lines)
-    word = "torn, see the lines of the pull and of the fall" if torn and job == "held" else "RED" if torn else "held" if reach <= 10.1 else "held, with less than 0.5 cm to spare"
+    word = "see its lines of the pull and of the fall" if job == "held" else "RED" if torn else "held" if reach <= 10.1 else "held, with less than 0.5 cm to spare"
     print(
         f"PIECES {arm} runs {len(lines)} torn {len(torn)} {torn} reach_cm {reach:.2f}"
         f" steps {sum(int(value(line, 'compared')) for line in lines)}"
@@ -187,6 +253,7 @@ if job == "touch":
                     print(f"BAND {name} RED: damping {share:.4f} in {arm}")
 
 if job == "held":
+    held = {arm: [Case(line) for line in lines] for arm, lines in arms.items()}
     own = {"a": 7.0, "b": 7.0, "d": 1.0, "e": 8.5}
     site = {"a": ("last_0.5_s_cm", 2.0), "b": ("last_0.5_s_cm", 2.0), "d": ("swing_cm", 1.0), "e": ("last_1.0_s_cm", 2.0)}
     for arm, lines in arms.items():
@@ -200,29 +267,39 @@ if job == "held":
             f" not_at_rest_in_5_s {sum(value(x, 'rest') is None for x in lines)}"
         )
         kind = arm[5]
-        cases = {x.split()[2]: tears(x) for x in lines}
-        before = [s for s, c in cases.items() if c[0]]
-        pulled = {s: c[1] for s, c in cases.items() if c[1]}
-        fell = {s: c[2] for s, c in cases.items() if c[2]}
+        cases = held[arm]
+        before = [c.seed for c in cases if c.before]
         if before:
             red.append(f"{arm}: in pieces before the pull in {before}")
-        print(
-            f"PULL TEARS {arm} torn {len(pulled)} of {len(lines)} {pulled}"
-            f" in pieces at its end {[s for s, c in cases.items() if c[3]]}"
-        )
-        if kind != "f":
-            heights = [value(x, "go_cm") for x in lines]
-            rows = [r for c in fell.values() for r in c]
+        for k, (name, tears) in enumerate((("PULL", [c.pull for c in cases]), ("FALL", [c.fall for c in cases]))):
+            rows = [r for tear in tears for r in tear]
+            reach = [c.reach[k] for c in cases]
             print(
-                f"FALL TEARS {arm} let go from {min(heights):.1f} to {max(heights):.1f} cm: torn {len(fell)} of {len(lines)}"
-                f" steps {len(rows)} most_pieces {max((r[1] for r in rows), default=1)}"
-                f" most_apart {max((r[2] for r in rows), default=0)}"
-                f" steps after the end {[(s, [r[0] - int(value(x, 'let_go')) for r in fell[s]]) for x in lines if (s := x.split()[2]) in fell]}"
+                f"{name} {arm} let go from {min(c.height for c in cases):.1f} to {max(c.height for c in cases):.1f} cm:"
+                f" torn {sum(map(bool, tears))} of {len(cases)} steps {len(rows)}"
+                f" most_pieces {max((r[1] for r in rows), default=1)} most_apart {max((r[2] for r in rows), default=0)}"
+                f" reach_cm {max(reach):.2f} starts_from_10.1_cm_on {sum(x >= 10.1 for x in reach)}"
+            )
+            for c, tear in zip(cases, tears):
+                if tear:
+                    print(
+                        f"TEAR {name} {arm} {c.seed} (step, pieces, apart) {tear} let_go {c.go} landing {c.land}"
+                        f" flattest {c.flat} last {c.last}" + (" over the landing step" if c.over and name == "PULL" else "")
+                    )
+        if arm.endswith("-60") or kind in "abd" and arm.startswith("held"):
+            word = "within the limit" if fall_within([c.fall for c in cases], cases[0].last) else "OVER THE LIMIT"
+            print(f"FALL LIMIT {arm} goal 0.60 m: {word} (1 start of 100, 2 particles, 3 steps in all)")
+        if arm.startswith(("land", "flat")):
+            plain = {c.seed: c for c in held["held-aA"]}
+            pairs = [(c.seed, c.reach[1], plain[c.seed].reach[1]) for c in cases if c.seed in plain]
+            print(
+                f"FALL BESIDE held-aA {arm} reaches further in {sum(a > b for _, a, b in pairs)} of {len(pairs)}, cm "
+                + " ".join(f"{s}:{a:.2f}/{b:.2f}" for s, a, b in pairs)
             )
         if arm.startswith(("land", "flat")):
-            print(f"PULL {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
+            print(f"PULL BEGINS {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
             if not arm.endswith("-60"):
-                torn = [sum(bool(tears(x)[1]) for x in arms.get(a, [])) for a in (arm, f"{arm}-60")]
+                torn = [sum(bool(c.pull) for c in held.get(a, [])) for a in (arm, f"{arm}-60")]
                 print(
                     f"GOAL {arm} pull torn at 0.70 m in {torn[0]}, at 0.60 m in {torn[1]}: "
                     + (
@@ -230,12 +307,12 @@ if job == "held":
                         if torn[1]
                         else "the goal is 0.60 m or lower"
                         if torn[0]
-                        else "held at both"
+                        else "the pull tears at neither"
                     )
                 )
             continue
         if kind == "f":
-            print(f"LIMIT {arm} s 0: {'held' if most('s_whole') == 0 else 'RED for the band'}")
+            print(f"LIMIT {arm} s 0: {'kept' if most('s_whole') == 0 else 'RED for the band'}")
         if kind not in own:
             continue
         halves = 0
@@ -253,8 +330,8 @@ if job == "held":
         )
     pairs = {x.split()[2]: x for x in arms.get("held-aA", [])}
     larger = sum(value(x, "swing_cm") > value(pairs[x.split()[2]], "swing_cm") for x in arms.get("held-c0", []))
-    print(f"DAMPING without it the swing is larger in {larger} of 30")
-    if larger != 30:
+    print(f"DAMPING without it the swing is larger in {larger} of {len(pairs)}")
+    if larger != 100:
         red.append("the damping is not seen")
 
 for line in text:
