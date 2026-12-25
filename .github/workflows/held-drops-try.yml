@@ -1,26 +1,33 @@
-# Temporary, on this branch only: builds and runs the tests of the hanging drops. Not a gate and not for main.
+# Temporary, on this branch only: the pins with the identifier's header, before and after its move. Not a gate and not for main.
 name: Hanging drops
 
 on:
   push:
-    branches: ['wip/20261225-held-drops']
+    branches: ['wip/20261225-held-drops-pins']
 
 permissions:
   contents: read
 
 jobs:
-  mutants:
+  pins:
     runs-on: ubuntu-latest
-    timeout-minutes: 350
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
-      - name: Tests and the mutants left
+        with:
+          fetch-depth: 2
+      - name: Before and after
         run: |
           set -euo pipefail
-          rustup toolchain install stable --profile minimal --no-self-update --component clippy
+          rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
-          cargo test --profile ci-test --no-fail-fast --lib -- held hanging_drop || echo "LIB RED"
-          cargo test --profile ci-test --no-fail-fast --test analytic_particle_held_drops --test analytic_particle_held_moving || echo "TESTS RED"
-          cargo run --release --example particle_rain_held_drops || echo "EXAMPLE RED"
-          cargo clippy --profile ci-test --lib --tests --example particle_rain_held_drops -- -D warnings || echo "CLIPPY RED"
-          python3 scripts/held_drops_mutants.py run 0 1 target_zero_for_all refusal_in_the_pass_ignored refusal_in_the_drops_ignored
+          tip=$(git rev-parse HEAD)
+          cp scripts/header_pins_try.py /tmp/pins.py
+          git checkout -q HEAD~1
+          python3 /tmp/pins.py check
+          git checkout -q "$tip"
+          python3 /tmp/pins.py move || echo "PINS RED"
+          echo "PATCH-BEGIN"
+          git diff --binary | base64
+          echo "PATCH-END"
+          cargo test --profile ci-test --no-fail-fast --test physics_semantics_id --test determinism_golden --test determinism_golden_coverage --test world_snapshot_previous_semantics --test world_snapshot_xv_b79b260a || echo "SEMANTICS RED"

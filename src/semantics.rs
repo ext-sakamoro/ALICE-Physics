@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089
+//! 40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5
 //! ```
 //!
 //! # Entries
@@ -191,6 +191,11 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "fluid friction",
         hex32("e8248d7f1ffd0362c6f50b020eeb61a389bb3793df3c7f6b40dd3ce53828f61f"),
+    ),
+    // drops that hang under an edge: running round it, joining, the limit and what falls
+    (
+        "held drops",
+        hex32("3b1340ea20a4c776c4f241cb0022a36692ef30001cd7493bbb6f62aa542155e9"),
     ),
     // the cloth's damping as a rate (a 120 Hz step keeps the square root of the 60 Hz retention)
     (
@@ -1291,10 +1296,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089`.
+/// Hex: `40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089");
+    hex32("40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1306,12 +1311,15 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///
 /// An earlier identifier is listed only when a cross-version oracle covers it
 /// (a snapshot written by that release, restored and stepped here, bit-equal
-/// to that release's own steps). It lists one:
+/// to that release's own steps). It lists two:
 ///
 /// * `b79b260a…`, the identifier of 8.0.0, before the fluid friction was
 ///   pinned: the friction is off by default and moved no other pin, and
 ///   `tests/world_snapshot_xv_b79b260a.rs` restores a world that build wrote
 ///   and steps it here to that build's own bits.
+/// * `bdb72ddc…`, the identifier of 8.1.0, before the hanging drops were
+///   pinned: they are a new step of the particle system and moved no other
+///   pin, and the same file restores and steps a world that build wrote.
 ///
 /// Why each older identifier is not listed:
 ///
@@ -1352,6 +1360,7 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 /// * `0cbaea9d…`, the identifier before the mpm2d walls pin and the particle fluid's damping as a
 ///   rate per second, is not listed: a world holding a fluid at the default settings is not damped
 ///   now, and an mpm2d body near a wall steps by the node's distance to it.
-pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[hex32(
-    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
-)];
+pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[
+    hex32("b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"),
+    hex32("bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089"),
+];

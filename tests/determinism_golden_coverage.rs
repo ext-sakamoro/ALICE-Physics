@@ -317,6 +317,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "held drops",
+        "analytic_particle_held_drops.rs",
+        "held_rain_digest_is_pinned",
+        "",
+    ),
+    (
         "mpm2d walls",
         "determinism_golden.rs",
         "determinism_mpm2d_walls",
@@ -465,6 +471,8 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     ("fluid pbf", &["box_boundary(", "with_sdf_body("], 1),
     // the particle fluid rubbing on an SDF solid
     ("fluid friction", &["set_body_friction("], 1),
+    // rain on a box that holds: running round its edges, joining, the limit and the falls
+    ("held drops", &["from_field(", "add_emitter("], 1),
     // the 2D material point method with walls: the walls' rule at the nodes in and near them
     ("mpm2d walls", &["set_walls("], 1),
     // a cloth stepped at a width other than 1/60 s: the damping as a rate
