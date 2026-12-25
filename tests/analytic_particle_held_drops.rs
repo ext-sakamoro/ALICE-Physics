@@ -915,9 +915,10 @@ fn drops_join_only_along_the_solid() {
         ]);
         cases.push((slot, [-0.0039, 0.0, 0.0], [0.0039, 0.0, 0.0], false));
     }
-    // a step of 0.8 mm on a way of 4 mm: steeper than the 0.1 a drop hangs under, though the solid is never far
+    // a step of 0.8 mm on a way of 4 mm: steeper than the 0.1 a drop hangs under, though the solid is never far; the
+    // upper place is far enough from the step that the point below it is nearer to its own face
     let stair = Shape::union(vec![one, bar([0.015, 0.01], [-0.015, 0.0092])]);
-    cases.push((stair, [-0.002, -0.0008, 0.0], [0.002, 0.0, 0.0], false));
+    cases.push((stair, [-0.0008, -0.0008, 0.0], [0.0032, 0.0, 0.0], false));
     for (k, (shape, a, b, join)) in cases.into_iter().enumerate() {
         let field = shape.field();
         let mut s = Scene::new(rule(60.0, 0.025));

@@ -51,6 +51,8 @@ fn main() {
     let gravity = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(-981, 100), Fix128::ZERO);
     let mut rain = ParticleSystem::new(4096, gravity);
     let mut rng = DeterministicRng::new(7);
+    // the longest way between two looks for a landing: shorter than the bar is thick
+    let max_travel = Fix128::from_ratio(1, 200);
     let parcel = Fix128::from_ratio(1, 100_000); // 10 mg
     let (mut joined, mut fallen) = (0, 0);
     for step in 0..1200_i64 {
@@ -69,7 +71,7 @@ fn main() {
                 &mut rng,
                 &targets,
                 &held,
-                Fix128::from_ratio(1, 100),
+                max_travel,
                 run_off,
                 &rule,
             )

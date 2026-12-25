@@ -1007,7 +1007,7 @@ mod tests {
         ClosureSdf::new(
             move |x, y, z| {
                 let q = q([x, y, z]);
-                let out: f32 = q.iter().map(|c| c.max(0.0).powi(2)).sum();
+                let out: f32 = q.iter().map(|c| c.max(0.0)).map(|c| c * c).sum();
                 out.sqrt() + q[0].max(q[1]).max(q[2]).min(0.0)
             },
             move |px, y, z| {
@@ -1123,7 +1123,9 @@ mod tests {
         let mut copy = None;
         for t in 0..900_i64 {
             if t % 3 == 0 && t < 600 {
-                let i = rain.add(t % 30 - 15, (t * 7) % 30 - 15, 300 - (t % 5) * 150, 10_000);
+                // 7 mm from the edge at 300 mm/s: it runs over one side or the other
+                let side = 1 - t % 2 * 2;
+                let i = rain.add(side * 13, (t * 7) % 30 - 15, side * 300, 10_000);
                 given = given + rain.sys.particles[i].mass;
             }
             let e = rain.step(&field, FIELD);
@@ -1178,13 +1180,13 @@ mod tests {
         let still = slab(0.0);
         let mut rain = Rain::new();
         for k in 0..4 {
-            rain.add(-15 + 10 * k, 0, 700, 10_000);
+            rain.add(13, -15 + 10 * k, 300, 10_000);
         }
         for _ in 0..600 {
             rain.step(&still, FIELD);
         }
         let hanging = rain.hanging();
-        assert!(!hanging.is_empty());
+        assert_eq!(hanging.len(), 4, "10 mm apart, the reach is 8 mm");
         let before: Vec<Vec3Fix> = hanging
             .iter()
             .map(|&i| rain.sys.particles[i].position)
@@ -1206,13 +1208,14 @@ mod tests {
         }
         assert!(format!("{held:?}").contains("moves: true"));
 
-        // 4 mm up is inside the slab, farther than the drop is wide
+        // the drops hang at an edge: 4 mm up and 4 mm in is inside the slab, farther than a drop is wide
         let mut wrong = Rain {
             sys: rain.sys.clone(),
             rng: rain.rng.clone(),
         };
-        let up = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(4, 1000), Fix128::ZERO);
-        let into = |p: Vec3Fix| Carried::To(p + up);
+        let deep = Fix128::from_ratio(4, 1000);
+        let inward = Vec3Fix::new(-deep, deep, Fix128::ZERO);
+        let into = |p: Vec3Fix| Carried::To(p + inward);
         let total = wrong.alive();
         let e = wrong.step(
             &slab(1.0 / 1024.0),
@@ -1244,7 +1247,7 @@ mod tests {
         let field = slab(0.0);
         let mut rain = Rain::new();
         let old = rain.add(0, 0, 0, 1);
-        rain.add(15, 0, 900, 10_000);
+        rain.add(13, 0, 300, 10_000);
         let (mut dripped, mut expired) = (0, Vec::new());
         for _ in 0..300 {
             let e = rain.step(&field, HeldTarget::default());
@@ -1262,7 +1265,7 @@ mod tests {
     fn a_tip_and_the_allowed_number() {
         let field = slab(0.0);
         let mut rain = Rain::new();
-        rain.add(15, 0, 900, 10_000);
+        rain.add(13, 0, 300, 10_000);
         for _ in 0..300 {
             rain.step(&field, FIELD);
         }
@@ -1279,7 +1282,7 @@ mod tests {
         assert_eq!((e.fallen.len(), e.fallen[0].rest), (1, None));
 
         let mut none = Rain::new();
-        none.add(15, 0, 900, 10_000);
+        none.add(13, 0, 300, 10_000);
         let rule = HoldRule::new(
             Fix128::from_ratio(728, 10_000),
             Fix128::from_int(998),
