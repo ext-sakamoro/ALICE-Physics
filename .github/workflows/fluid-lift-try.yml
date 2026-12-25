@@ -1,0 +1,42 @@
+# Temporary, on this branch only: how wide a gathered body of fluid gets after it is let go. Not a gate and not for main.
+name: Fluid body let go from four heights
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-lift-heights', 'wip/20261225-fluid-lift-heights-build']
+
+permissions:
+  contents: read
+
+jobs:
+  raise:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_rest_drive
+      - name: Runs
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF_NAME" in
+            *-build) starts=(1 5) ;;
+            *) mapfile -t starts < <(seq 1 20) ;;
+          esac
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh raise "${starts[@]}" > rows.txt || { cat rows.txt; exit 1; }
+          cat rows.txt
+          python3 scripts/raise_summary.py rows.txt places "${#starts[@]}" | tee summary.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: places-raise
+          path: |
+            places
+            rows.txt
+            summary.txt
+          if-no-files-found: error
+          retention-days: 30
