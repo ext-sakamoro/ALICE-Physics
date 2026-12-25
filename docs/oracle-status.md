@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6954 |
+| 🟢 Not ignored (run by CI) | 6955 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7093** |
+| **Total** | **7094** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6954)
+## 🟢 Not ignored (6955)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -786,6 +786,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_c_fatigue.rs` | 2 |
 | `audit_neural_alloc.rs` | 2 |
 | `cfd_parallel_determinism.rs` | 2 |
+| `determinism_cloth_step_digest.rs` | 2 |
 | `determinism_static_plane.rs` | 2 |
 | `fix128_one_product_definition.rs` | 2 |
 | `float_environment.rs` | 2 |
@@ -819,7 +820,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_query_near_contact.rs` | 1 |
 | `audit_c_plastic.rs` | 1 |
 | `c_world_fault_codes.rs` | 1 |
-| `determinism_cloth_step_digest.rs` | 1 |
 | `determinism_sdf_collider.rs` | 1 |
 | `law_check_cast.rs` | 1 |
 | `netcode_rollback_full_state.rs` | 1 |

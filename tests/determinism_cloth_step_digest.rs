@@ -2,6 +2,8 @@
 //!
 //! `EXPECTED_*` were recorded before the rest tether existed (main at `87b98703`). A cloth
 //! that never enables the tether must keep producing the same states.
+//!
+//! `EXPECTED_TETHER` pins the cloth with the tether on, in the three damping regimes.
 
 use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::Cloth;
@@ -80,4 +82,49 @@ fn cloth_step_digest_is_unchanged() {
             "Cloth::step moved (self_collision {self_collision}): {d:#018x}"
         );
     }
+}
+
+/// Every bit of every position and velocity, and nothing else: no identifier of the
+/// semantics is in it, so another law's new number does not move the pin.
+fn place_digest(c: &Cloth) -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325_u64;
+    for v in c.positions.iter().chain(&c.velocities) {
+        for f in [v.x, v.y, v.z] {
+            mix(&mut h, f);
+        }
+    }
+    h
+}
+
+/// `(stiffness, damping, digest)`. A particle weighs 1/10 and a substep is 1/240 s, so
+/// `q = (ω² − γ²/4) h²` is 0.69 (underdamped), 0.0013 (near critical) and −0.69 (overdamped):
+/// one row for each way the step is worked out.
+///
+/// Recorded on `a4bceea7`, where the step was still a private function of the cloth.
+const EXPECTED_TETHER: [(i64, i64, u64); 3] = [
+    (4000, 4, 0x5e2b_bf50_cc4b_1000),
+    (10, 1, 0xd441_9a7c_6bdf_b90a),
+    (10, 40, 0xc0cf_8170_e6f2_db2d),
+];
+
+/// oracle: the same cloth, pulled to its rest shape, keeps the states it had on `a4bceea7`.
+#[test]
+fn a_tethered_cloth_keeps_its_states() {
+    let mut seen = Vec::new();
+    for (stiffness, damping, _) in EXPECTED_TETHER {
+        let mut c = curtain(false);
+        assert_eq!(
+            c.config.substeps, 4,
+            "the substep the regimes are named for"
+        );
+        c.set_rest_tether(Fix128::from_int(stiffness), Fix128::from_int(damping));
+        let start = c.positions.clone();
+        for _ in 0..60 {
+            c.step(Fix128::from_ratio(1, 60));
+        }
+        assert_ne!(c.positions, start, "nothing moved");
+        seen.push((stiffness, damping, place_digest(&c)));
+        println!("tether {stiffness} {damping}: {:#018x}", place_digest(&c));
+    }
+    assert_eq!(seen, EXPECTED_TETHER);
 }

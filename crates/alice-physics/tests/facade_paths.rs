@@ -295,6 +295,9 @@ use alice_physics::cut_deformable as _;
 use alice_physics::cylinder as _;
 use alice_physics::cylinder::Cylinder as _;
 use alice_physics::cylinder_mass_properties as _;
+use alice_physics::damped_spring as _;
+use alice_physics::damped_spring::DampedSpringError as _;
+use alice_physics::damped_spring::DampedSpringStep as _;
 use alice_physics::damping_rayleigh as _;
 use alice_physics::damping_rayleigh::hz_to_omega as _;
 use alice_physics::damping_rayleigh::omega_to_hz as _;
@@ -2107,7 +2110,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2089 paths, checked at compile time
+    // 2092 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

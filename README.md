@@ -251,7 +251,7 @@ items are actually called from; calls from `examples/` do not count. CI measures
 | How a module is used | Modules |
 |----------------------|--------:|
 | step: runs when `PhysicsWorld` steps | 24 |
-| world API: used through another `PhysicsWorld` method | 15 |
+| world API: used through another `PhysicsWorld` method | 16 |
 | binding: reached from the C ABI, Python or WebAssembly bindings | 8 |
 | standalone: a Rust API you call yourself; `PhysicsWorld` does not call it | 133 |
 | unused: no caller outside tests | 1 |
