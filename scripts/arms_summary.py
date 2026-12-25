@@ -2,7 +2,7 @@
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
 # side and stands there, of the body let go low and fast, of the hand in time with the body, of the
 # body slowed along its way, or of the falls from several heights.
-# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press> <log> <places>
+# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50> <log> <places>
 import array
 import ast
 import math
@@ -12,8 +12,10 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press")
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50")
 job, _, part = job.partition("-")
+# the lists with a hand in time with the body
+HANDS = ("pump", "swing", "mix")
 # the band of a drag: "W" is the damping whole at every height, up and down too
 OWN = "W" if part == "both" else "A"
 text = log.read_text(encoding="utf-8").splitlines()
@@ -164,7 +166,7 @@ class Start:
         if not any(rows[self.go - 1][2:5]):
             # the last pull is 0 only where the limit of the height has taken an upward pull away whole
             r = rows[self.go - 2]
-            assert job in ("pump", "swing") and value(line, "roof_m") > 0, line
+            assert job in HANDS and value(line, "roof_m") > 0, line
             assert r[6] < value(line, "goal_m") and top_of(r[6], r[9]) >= value(line, "roof_m"), line
         if let_go is not None:
             self.land = landing(self.floor, self.go)
@@ -173,7 +175,7 @@ class Start:
 
     def goal(self, t):
         x, z = value(self.line, "goal_x"), value(self.line, "goal_z")
-        if job not in ("pump", "swing"):
+        if job not in HANDS:
             if job == "press" and self.arm.startswith("press"):
                 # it stays where it was before the middle came down to 0.09 m
                 stop = next((k for k in range(180, self.go) if self.rows[k - 1][6] <= 0.09), self.go)
@@ -221,7 +223,7 @@ class Start:
     def differ(self):
         """The largest difference of a kept pull from the one worked out from the row before, and of
         the kept share from the height in it."""
-        roof = value(self.line, "roof_m") if job in ("pump", "swing") else None
+        roof = value(self.line, "roof_m") if job in HANDS else None
         soft, most = {}, 0.0
         if self.arm.startswith(("soft", "press-15")):
             raw = array.array("f", (places / f"{self.arm}-{self.seed}.f32").read_bytes())
@@ -239,7 +241,8 @@ class Start:
                 share = smooth(r[0], *BANDS[self.arm[-1]])
             if self.arm.startswith("nodown") and not self.floor[t - 1]:
                 wanted[1] = max(0.0, wanted[1])
-            if "-free-" in self.arm and any(180 <= k < t <= k + 19 for k in self.first_steps()):
+            # the pressing hand is spared from the way down on, the hand in time with the body always
+            if "-free-" in self.arm and any((job in HANDS or k >= 180) and k < t <= k + 19 for k in self.first_steps()):
                 wanted[1] = max(0.0, wanted[1])
             if t in soft:
                 wanted[1] = max(wanted[1], soft[t])
@@ -266,6 +269,8 @@ elif job == "still":
 elif job == "swing":
     SWING = ["pump-A", "pump-W", "nodown-A", "free-A", "free-W", "jump-A", *(["soft-v15-A", "soft-v18-A"] if part == "60" else [])]
     wanted = dict.fromkeys(SWING, 5)
+elif job == "mix":
+    wanted = dict.fromkeys(["soft-v15-W", "soft-v15-free-A", "pump-free-A", "soft-v15-A"], 5)
 elif job == "press":
     PRESS = ["press-0-A", "press-15-A", "press-0-free-A", "press-15-free-A"]
     wanted = dict.fromkeys(["low-D-h090-v10-A", *PRESS], 10)
@@ -668,14 +673,15 @@ elif job == "brake":
                 print(f"LIMIT {arm} torn {word}: {sum(bool(f) for f, _ in part_of)} starts, {len(rows)} steps, most apart {max((q[2] for q in rows), default=0)}: {'kept' if fall_within(part_of) else 'MISSED'}")
         print(f"ALSO {arm} {'; '.join(spans(k, (value(x, k) for x in lines), '.3f') for k in ('least_m_per_s', 'after_cm', 'ahead_cm', 'reach_cm'))}; cut {sum(int(value(x, 'cut')) for x in lines)}; not at rest in 5 s {sum(value(x, 'rest') is None for x in lines)}")
 else:
-    AWAY, SOON = 8, 20
+    # the touch step and the 19 after it
+    AWAY, SOON = 8, 19
     plain = {(line.split()[1][-1], line.split()[2]): line for line in runs if line.startswith("RUN held-a")}
     classes = {}
     for arm, starts in arms.items():
         band = arm[-1]
-        roof = value(arms[f"pump-{band}"][0].line, "roof_m")
-        ended = []
-        if job == "swing":
+        roof = next(value(s.line, "roof_m") for a in arms if a[-1] == band and not a.startswith("free") for s in arms[a])
+        ended, behind, pressed = [], [], []
+        if job in ("swing", "mix"):
             of = [max(r[6] for r in struct.iter_unpack("<14d", (places / f"held-a{b}-{seed}.f64").read_bytes())) for b, seed in plain if b == band]
             if len(of) != len(starts) or abs(max(of) - 0.004 - roof) > 1e-12:
                 red.append(f"{arm}: the limit of the height {roof} is not from the {len(of)} arms a")
@@ -716,6 +722,8 @@ else:
                 f" faded {len(fades)} let_go {s.go} turned {turned}{'' if lifts >= 5 else ': under 5 lifts, says nothing about swinging'}"
             )
             steps = {q[0] for q in s.torn}
+            behind += [math.dist(s.goal(t), r[t][5:8]) * 100 for t in range(s.go)]
+            pressed += [min((r[k][3] for k in range(t + 1, min(t + SOON + 1, s.go))), default=0.0) for t in lands if t < s.go]
             told = []
             for t in lands:
                 speed, tear = -r[t - 1][9], any(k in steps for k in range(t, t + SOON + 1))
@@ -726,7 +734,7 @@ else:
                     began = next((k for k in range(t, 0, -1) if k not in s.soft), 0) + 1
                     height = (r[t - 1][6] - s.lowest[t - 1]) * 100
                     print(f"SOFT {arm} {s.seed} touch {t} {'held' if t < s.go else 'let go'} speed {speed:.3f} aim {aim} {'kept' if speed <= aim + 0.20 else 'MISSED'}; on for {t + 1 - began} steps, asked at most {max((s.soft[k] for k in range(began, t + 1)), default=0):.1f}; middle over the lowest particle {height:.1f} cm")
-            print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn within {SOON} steps) {' '.join(told)}")
+            print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn in the {SOON + 1} steps from it on) {' '.join(told)}")
             signs = [t for t in range(1, len(r)) if (r[t][9] > 0) != (r[t - 1][9] > 0)]
             for t in sorted(k for k in steps if k - 1 not in steps):
                 q = r[t - 1] if t else r[0]
@@ -739,6 +747,13 @@ else:
             ended.append((top, lifts))
         top = max(e[0] for e in ended)
         print(f"HEIGHT {arm} highest_cm {top * 100:.2f}, held without the rule it was {(roof + 0.004) * 100:.2f}, starts torn {sum(bool(s.torn) for s in starts)} of {len(starts)}, lifts {min(e[1] for e in ended)} to {max(e[1] for e in ended)}")
+        behind.sort()
+        half = len(behind) // 2
+        middle = behind[half] if len(behind) % 2 else (behind[half - 1] + behind[half]) / 2
+        print(f"BEHIND {arm} middle to goal while held, {len(behind)} steps: largest {behind[-1]:.2f} cm, median {middle:.2f} cm")
+        print(f"PRESSED {arm} landings while held with a pull down in the {SOON} steps after the touch: {sum(q < 0 for q in pressed)} of {len(pressed)}, the lowest pull {min(pressed, default=0.0):+.2f} m/s2")
+        if "-free-" in arm and min(pressed, default=0.0) < 0:
+            red.append(f"{arm}: pulls down after a touch")
         if arm.startswith("free"):
             low = sum(e[0] <= roof for e in ended)
             print(f"CONTROL {arm} stays under the limit in {low} of {len(ended)} starts")
@@ -750,6 +765,8 @@ else:
         for how in ("held", "let go"):
             torn = [x for (a, h, _), kept in classes.items() if (a, h) == (arm, how) for x in kept]
             print(f"LANDED {arm} {how}: torn {sum(torn)} of {len(torn)} landings")
+        torn = sum(x for (a, _, _), kept in classes.items() if a == arm for x in kept)
+        print(f"PASS LINE {arm}: {torn} torn landings, {'0, goes on' if torn == 0 else 'does not pass'}")
     for (arm, how, tenth), torn in sorted(classes.items()):
         print(f"CLASS {arm} {how} {tenth / 10:.1f} m/s: torn {sum(torn)} of {len(torn)} landings")
 
