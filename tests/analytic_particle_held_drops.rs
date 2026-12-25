@@ -633,7 +633,7 @@ fn low_corners_of_every_angle_hold() {
         ];
         shapes.push((format!("lean {lean}"), p));
     }
-    let (mut read, mut judged, mut lost) = (0, 0, 0);
+    let (mut read, mut judged) = (0, 0);
     for (name, corners) in &shapes {
         for tilt in [0.0_f64, 2.0, 5.0, 10.0, 20.0] {
             for pick in [0, 1] {
@@ -645,8 +645,9 @@ fn low_corners_of_every_angle_hold() {
                 let low = p.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
                 let field = Shape::prism(p.clone(), pick).field();
                 for side in [1, 3] {
-                    // caught at a corner beside the lowest one
-                    let at = p[side];
+                    // caught beside a corner, a hundredth of the way to the lowest one: on the corner of a level top it would
+                    // rightly stay
+                    let at = [0, 1].map(|k| p[side][k] + 0.01 * (p[0][k] - p[side][k]));
                     let middle = [0.0, f64::midpoint(p[0][1], p[2][1])];
                     let out = [at[0] - middle[0], at[1] - middle[1]];
                     let l = out[0].hypot(out[1]);
@@ -654,27 +655,11 @@ fn low_corners_of_every_angle_hold() {
                     let mut scene = Scene::new(rule(60.0, 0.018));
                     scene.touch(Fix128::from_f64(1e-9), [at[0], at[1], 0.0], u, [0.0; 3]);
                     let what = format!("{name} tilt {tilt} pick {pick} side {side}");
-                    let mut trace = Vec::new();
-                    for n in 0..720 {
-                        let e = scene.step(&field, from_field());
-                        if n < 6 || n % 120 == 0 {
-                            let q = &scene.sys.particles[0];
-                            trace.push((
-                                n,
-                                f64s(q.position),
-                                f64s(q.velocity),
-                                e.running,
-                                e.held,
-                                e.dripped,
-                            ));
-                        }
+                    for _ in 0..720 {
+                        scene.step(&field, from_field());
                     }
-                    let Some(d) = scene.sys.held_drop(0) else {
-                        println!("NOT HELD {what} from {at:?}");
-                        trace.iter().for_each(|t| println!("  {t:?}"));
-                        lost += 1;
-                        continue;
-                    };
+                    let d = scene.sys.held_drop(0);
+                    let d = d.unwrap_or_else(|| panic!("{what}: not held"));
                     // on an underside flatter than the held slope (0.1) it may hang anywhere
                     let lowest = (0..4)
                         .min_by(|&a, &b| p[a][1].total_cmp(&p[b][1]))
@@ -705,7 +690,7 @@ fn low_corners_of_every_angle_hold() {
             }
         }
     }
-    assert_eq!((read, lost), (shapes.len() * 5 * 2 * 2, 0));
+    assert_eq!(read, shapes.len() * 5 * 2 * 2);
     assert!(judged > read / 2, "{judged} of {read} places compared");
 }
 
