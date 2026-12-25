@@ -2476,6 +2476,98 @@ fn held(
     );
 }
 
+/// the largest level width between two particles, the farthest one from the middle and the farthest
+/// one from `place`, each with the first step at which it is reached; level distances alone
+fn spread(pictures: &[Vec<[f32; 3]>], place: [f64; 2]) -> [(f64, usize); 3] {
+    let mut most = [(f64::MIN, 0); 3];
+    let far = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    for (step, picture) in pictures.iter().enumerate() {
+        let at: Vec<[f64; 2]> = picture
+            .iter()
+            .map(|p| [f64::from(p[0]), f64::from(p[2])])
+            .collect();
+        let sum = at.iter().fold([0.0; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        let middle = sum.map(|s| s / at.len() as f64);
+        let mut now = [0.0_f64; 3];
+        for (i, &a) in at.iter().enumerate() {
+            for &b in &at[..i] {
+                now[0] = now[0].max(far(a, b));
+            }
+            now[1] = now[1].max(far(a, middle));
+            now[2] = now[2].max(far(a, place));
+        }
+        for (most, now) in most.iter_mut().zip(now) {
+            if now > most.0 {
+                *most = (now, step);
+            }
+        }
+    }
+    most
+}
+fn known_spread() {
+    // three particles, the heights without meaning; then the first one 3 further out along x
+    let one = vec![[0.0, 9.0, 0.0], [3.0, 0.0, 0.0], [0.0, -5.0, 4.0_f32]];
+    let mut two = one.clone();
+    two[1][0] = 6.0;
+    let got = spread(&[one.clone(), two, one], [0.0, -2.0]);
+    // widths 5 and sqrt(52); middles (1, 4/3) and (2, 4/3), farthest sqrt(4 + 16/9) and
+    // sqrt(16 + 16/9); from (0, -2): 6 to the third one and sqrt(40) to the second
+    let wanted = [52.0_f64.sqrt(), (160.0_f64 / 9.0).sqrt(), 40.0_f64.sqrt()];
+    println!("SPREAD {got:?} wanted {wanted:?} at step 1");
+    assert!(
+        got.iter()
+            .zip(wanted)
+            .all(|(g, w)| (g.0 - w).abs() < 1e-12 && g.1 == 1),
+        "not the level widths"
+    );
+}
+
+/// the pull of arm a, but the hand lets go at the top: after the first step at which the middle,
+/// having risen, no longer moves up. Compared with arm a in the same band up to there
+fn let_go_at_the_top(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    (band, heights): (&str, [f64; 2]),
+    up: f64,
+) {
+    let name = format!("held-g{band}-{seed:03}");
+    let mut run = Run::new(fluid, rest, if seed <= 20 { usize::MAX } else { 60 });
+    run.watch.band = Some(heights);
+    let m = run.middle;
+    let (mut rose, mut highest) = (false, (m[1], 0));
+    loop {
+        run.step(fluid, Some([m[0], up, m[2]]));
+        if run.middle[1] > highest.0 {
+            highest = (run.middle[1], run.rows.len() - 1);
+        }
+        if rose && run.speed[1] <= 0.0 {
+            break;
+        }
+        rose |= run.speed[1] > 0.0;
+        assert!(run.rows.len() < 2 * RATE, "the middle never stopped rising");
+    }
+    let (gone, from) = (run.rows.len(), run.middle);
+    let still = run.leave(fluid);
+    // the picture after the last step of the pull is the moment of the release, step 0
+    let last = still.map_or(run.rows.len(), |t| gone + t + 1);
+    let place = [from[0] * 100.0, from[2] * 100.0];
+    let [width, middle, out] = spread(&run.seen[gone - 1..last], place);
+    println!(
+        "RUN held-g{band} {seed:03} goal_m {up} top_step {} top_cm {:.3} rest {still:?} width_cm {:.3} {} \
+         from_middle_cm {:.3} {} from_release_cm {:.3} {} {}",
+        highest.1,
+        highest.0 * 100.0,
+        width.0,
+        width.1,
+        middle.0,
+        middle.1,
+        out.0,
+        out.1,
+        run.end(&name, true)
+    );
+}
+
 /// where the crate leaves a particle that was put 1 cm inside the floor (m)
 fn contact_height() -> f64 {
     let mut fluid = build(1.0, true);
@@ -2496,6 +2588,7 @@ fn contact_height() -> f64 {
 
 /// what must hold before a run of the second list counts
 fn known_values() {
+    known_spread();
     let y = contact_height();
     let push = [0.0, 0.0325, 0.065, 0.0975, 0.1299, 0.1301].map(|off| {
         let mut one = Fluid::new(
@@ -2585,10 +2678,21 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         }
     } else {
         let goal = cm as f64 / 100.0;
+        // 0.70 m was read once, beside 0.60; a lower goal stands alone
+        let goals = if cm == 60 { vec![0.7, 0.6] } else { vec![goal] };
+        if which == 'g' || cm != 60 {
+            held(fluid, &rest, seed, 'a', Some(BANDS[1]), goal);
+            for band in BANDS {
+                let_go_at_the_top(fluid, &rest, seed, band, goal);
+            }
+        }
+        if which == 'g' {
+            held(fluid, &rest, seed, 'a', Some(BANDS[0]), goal);
+            return;
+        }
         for flat in [false, true] {
             for band in BANDS {
-                // 0.70 m was read once, beside 0.60; a lower goal stands alone
-                for &up in if cm == 60 { &[0.7, 0.6][..] } else { &[goal] } {
+                for &up in &goals {
                     landing_pull(fluid, &rest, seed, band, flat, up);
                 }
             }
@@ -2665,11 +2769,12 @@ fn main() {
                 jobs.push(('h', up, seed as u64));
             }
         }
-        Some(list @ ("five" | "touch" | "held" | "held-55" | "held-50")) => {
+        Some(list @ ("five" | "touch" | "held" | "held-60" | "held-55" | "held-50")) => {
             known_values();
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
+                "held-60" => ('g', 100),
                 _ => ('p', 100),
             };
             let cm = match list {
@@ -2724,7 +2829,7 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' => second(&mut fluid, kind, mu, seed),
+                '5' | 't' | 'p' | 'g' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {

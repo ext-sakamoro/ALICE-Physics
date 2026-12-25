@@ -15,7 +15,8 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: [held-55, held-50]
+        # the small run also has the list that was run before, to see that its bytes stay
+        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["held", "held-60", "held-55", "held-50"]' || '["held-60", "held-55", "held-50"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

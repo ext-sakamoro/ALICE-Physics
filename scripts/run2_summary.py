@@ -11,6 +11,8 @@ job, log, places, single = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
 # "held" is the goal 0.60 m beside 0.70; "held-55" and "held-50" have the lower goal alone
 job, _, lower = job.partition("-")
 goal = lower or "60"
+# "held-60": only the hand that lets go at the top, and arm a to compare it with
+top = lower == "60"
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
 red = []
@@ -125,16 +127,47 @@ class Case:
         self.reach = max(reach[begin : self.land]), max(reach[self.land :])
 
 
+def release(up):
+    """The first step without the hand: the one after the middle, having risen, no longer moves up."""
+    rose = next(t for t, u in enumerate(up) if u > 0)
+    return next(t for t in range(rose, len(up)) if up[t] <= 0) + 1
+
+
+assert release([0.0, -0.1, 0.2, 0.5, 0.1, 0.0, -0.3]) == 6 and release([0.4, -0.1, 0.3]) == 2
+
+
+def at_the_top(arm, lines):
+    """The release against the kept lines, and every line up to it against arm a of the same band."""
+    size, same, wrong = 14 * 8, 0, []
+    for line in lines:
+        seed, go = line.split()[2], int(value(line, "let_go"))
+        mine, other = ((places / f"held-{w}{arm[-1]}-{seed}.f64").read_bytes() for w in "ga")
+        rows = list(struct.iter_unpack("<14d", mine))
+        height = [r[6] * 100 for r in rows]
+        if release([r[9] for r in rows]) != go or max(range(go), key=height.__getitem__) != value(line, "top_step"):
+            wrong.append(seed)
+        same += len(other) > go * size and mine[: go * size] == other[: go * size]
+        assert mine[: (go + 1) * size] != other[: (go + 1) * size], (arm, seed)
+    print(f"TOP {arm} lines up to the release as in held-a{arm[-1]}: {same} of {len(lines)}; release not at the top {wrong}")
+    if same != len(lines) or wrong:
+        red.append(f"{arm}: the release")
+    for key, word in (("let_go", "first step without the hand"), ("go_cm", "middle then"), ("top_cm", "highest middle"), ("width_cm", "width"), ("from_middle_cm", "farthest from the middle of the step"), ("from_release_cm", "farthest from the place of the release")):
+        of = [value(x, key) for x in lines]
+        print(f"TOP {arm} {word}: {min(of):.2f} mean {sum(of) / len(of):.2f} largest {max(of):.2f} in {lines[of.index(max(of))].split()[2]}")
+    print(f"TOP {arm} not at rest in 5 s {sum(value(x, 'rest') is None for x in lines)}")
+
+
 arms = {}
 for line in runs:
     arms.setdefault(line.split()[1], []).append(line)
 wanted = {
     "five": {"five-W": 100, "five-F": 100},
     "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
-    "held": dict.fromkeys(
+    "held": dict.fromkeys(["held-aA", "held-aB", "held-gA", "held-gB"], 100) if top else dict.fromkeys(
         [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ([f"-{goal}"] if lower else ["", "-60"])]
         + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
-        + ["held-dB", "held-eB", "held-fB"],
+        + ["held-dB", "held-eB", "held-fB"]
+        + (["held-aB", "held-gA", "held-gB"] if lower else []),
         100,
     ),
 }[job]
@@ -186,21 +219,23 @@ for arm in arms:
 print(f"FIRST HOP runs {compared} steps {steps} that differ from the single hop {differ}")
 if differ:
     red.append(f"{differ} first hops differ")
-if compared == 0:
+if compared == 0 and not top:
     red.append("no first hop was compared")
 
 # the flattest moment: found everywhere, and never the landing step, also where the middle still rises
 flats = [x for x in text if x.startswith(("FIVE ", "RUN flat", "RUN edge-F"))]
 between = [value(x, "between") for x in flats]
 rising = sorted({x.split()[2] for x in flats if value(x, "up_then") >= 0 and (x[0] == "R" or " hop 1 " in x)})
-if not between or None in between or min(between) < 1:
+if top:
+    assert not flats
+elif not between or None in between or min(between) < 1:
     red.append(f"the flattest moment: {between.count(None)} of {len(between)} not found, least steps {between[:1]}")
 else:
     print(f"FLATTEST rows {len(between)} steps after the landing {min(between):.0f} to {max(between):.0f}; middle still rising at the landing in starts {rising}")
 rows = [(value(x, "false_row"), " ".join(x.split()[1:5])) for x in flats]
 if rows:
     print(f"FALSE START longest row of slow steps on the floor before the flattest moment {max(rows)[0]:.0f} in {max(rows)[1]}, of {len(rows)} hops; the next hop comes after 15")
-if not rising:
+if not rising and not top:
     red.append("no start lands before its top: the definition is not tried")
 
 if job == "five":
@@ -264,15 +299,18 @@ if job == "held":
     site = {"a": ("last_0.5_s_cm", 2.0), "b": ("last_0.5_s_cm", 2.0), "d": ("swing_cm", 1.0), "e": ("last_1.0_s_cm", 2.0)}
     for arm, lines in arms.items():
         most = lambda key: max(value(x, key) for x in lines)
-        print(
-            f"HOLD {arm} swing_cm {most('swing_cm'):.2f} last_1.0 {most('last_1.0_s_cm'):.2f}"
-            f" last_0.5 {most('last_0.5_s_cm'):.2f} change_up {most('change_up'):.3f}"
-            f" change_level {most('change_level'):.3f} back_up {most('back_up'):.0f} back_level {most('back_level'):.0f}"
-            f" whole_up {most('whole_up'):.3f} whole_level {most('whole_level'):.3f} s_whole {most('s_whole'):.3f}"
-            f" s_turns {most('s_turns'):.0f} on_floor_most {most('on_floor'):.0f} highest_cm {most('highest_cm'):.1f}"
-            f" not_at_rest_in_5_s {sum(value(x, 'rest') is None for x in lines)}"
-        )
         kind = arm[5]
+        if kind == "g":
+            at_the_top(arm, lines)
+        else:
+            print(
+                f"HOLD {arm} swing_cm {most('swing_cm'):.2f} last_1.0 {most('last_1.0_s_cm'):.2f}"
+                f" last_0.5 {most('last_0.5_s_cm'):.2f} change_up {most('change_up'):.3f}"
+                f" change_level {most('change_level'):.3f} back_up {most('back_up'):.0f} back_level {most('back_level'):.0f}"
+                f" whole_up {most('whole_up'):.3f} whole_level {most('whole_level'):.3f} s_whole {most('s_whole'):.3f}"
+                f" s_turns {most('s_turns'):.0f} on_floor_most {most('on_floor'):.0f} highest_cm {most('highest_cm'):.1f}"
+                f" not_at_rest_in_5_s {sum(value(x, 'rest') is None for x in lines)}"
+            )
         cases = held[arm]
         before = [c.seed for c in cases if c.before]
         if before:
@@ -292,7 +330,7 @@ if job == "held":
                         f"TEAR {name} {arm} {c.seed} (step, pieces, apart) {tear} let_go {c.go} landing {c.land}"
                         f" flattest {c.flat} last {c.last}" + (" over the landing step" if c.over and name == "PULL" else "")
                     )
-        if arm.endswith(f"-{goal}") or kind in "abd" and arm.startswith("held"):
+        if arm.endswith(f"-{goal}") or kind in "abdg" and arm.startswith("held"):
             word = "within the limit" if fall_within([(c.fall, c.last) for c in cases]) else "OVER THE LIMIT"
             print(f"FALL LIMIT {arm} goal 0.{goal} m: {word} (1 start of 100, 2 particles, 3 steps in all)")
         if arm.startswith(("land", "flat")):
@@ -340,7 +378,7 @@ if job == "held":
     pairs = {x.split()[2]: x for x in arms.get("held-aA", [])}
     larger = sum(value(x, "swing_cm") > value(pairs[x.split()[2]], "swing_cm") for x in arms.get("held-c0", []))
     print(f"DAMPING without it the swing is larger in {larger} of {len(pairs)}")
-    if larger != 100:
+    if larger != 100 and not top:
         red.append("the damping is not seen")
 
 for line in text:
