@@ -223,6 +223,9 @@ impl HoldRule {
     /// (18.1 mm for water), whose mean spacing is the fastest growing wave of a film under a plate, and `2 f(θ) a`,
     /// where two feet touch (8 mm for water at 60°).
     ///
+    /// `max_held` counts the drops of all targets together: while that many hang, a parcel that would begin a new one
+    /// drips off instead.
+    ///
     /// # Errors
     ///
     /// The value that is out of range.
@@ -283,7 +286,7 @@ impl HoldRule {
         self.reach
     }
 
-    /// The number of drops held at most.
+    /// The number of drops held at most, over all targets together.
     #[must_use]
     pub const fn max_held(&self) -> usize {
         self.max_held
@@ -464,10 +467,15 @@ mod tests {
             HoldRefusal::HeldSlope,
             HoldRefusal::Reach,
             HoldRefusal::Gravity,
+            HoldRefusal::MaxTravel,
             HoldRefusal::Targets,
             HoldRefusal::Tip(3),
             HoldRefusal::Query(3),
             HoldRefusal::Foot,
+            HoldRefusal::Landing(crate::particle::LandingRefusal::ProbeChanged {
+                target: 3,
+                point: Vec3Fix::ZERO,
+            }),
         ];
         let mut said: Vec<_> = all.iter().map(|r| format!("{r}")).collect();
         said.sort();
