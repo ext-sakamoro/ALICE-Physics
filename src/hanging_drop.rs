@@ -406,3 +406,69 @@ pub(crate) fn read_underside(
     };
     Some((Some(r), basis))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rule(cosine: Fix128) -> Result<HoldRule, HoldRefusal> {
+        let (one, part) = (Fix128::ONE, Fix128::from_ratio(1, 5));
+        HoldRule::new(one, one, cosine, part, one, 8)
+    }
+
+    /// At 90 degrees the rule has the last entries of both tables; a unit liquid under unit gravity has unit scales.
+    #[test]
+    fn the_last_entries_belong_to_ninety_degrees() {
+        let r = rule(Fix128::ZERO).expect("90 degrees");
+        let near = |a: Fix128, b: i64| {
+            let off = (a - Fix128::from_ratio(b, 10_000)).abs();
+            assert!(off < Fix128::from_ratio(1, 1_000_000), "{b}");
+        };
+        near(r.plate, 34_110);
+        near(r.foot, 8_423);
+        let s = r.scale(Vec3Fix::UNIT_X).expect("a gravity");
+        near(s.length, 10_000);
+        near(s.mass, 10_000);
+        assert!(r.scale(Vec3Fix::ZERO).is_none());
+        assert_eq!(r.round_limit(s, None), r.plate * s.mass);
+        // the round form goes over into the plate's without a step at a radius of one length
+        let at = |n: i64| r.round_limit(s, Some(Fix128::from_ratio(n, 1 << 22)));
+        let (below, one, above) = (at((1 << 22) - 8), at(1 << 22), at((1 << 22) + 8));
+        assert!(below < one && one < above);
+        assert_eq!(
+            (r.held_slope(), r.reach(), r.max_held()),
+            (Fix128::from_ratio(1, 5), Fix128::ONE, 8)
+        );
+    }
+
+    /// A tip outside the weighed range has no limit, and every refusal says something of its own.
+    #[test]
+    fn what_is_out_of_range_is_named() {
+        let s = rule(Fix128::ZERO)
+            .expect("90 degrees")
+            .scale(Vec3Fix::UNIT_X)
+            .expect("a gravity");
+        for (r, has) in [((42, 100), false), ((43, 100), true), ((255, 100), false)] {
+            let limit = HoldRule::tip_limit(s, Fix128::from_ratio(r.0, r.1));
+            assert_eq!(limit.is_some(), has, "{r:?}");
+        }
+        assert_eq!(rule(Fix128::ONE), Err(HoldRefusal::ContactAngle));
+        assert_eq!(rule(Fix128::NEG_ONE), Err(HoldRefusal::ContactAngle));
+        let all = [
+            HoldRefusal::SurfaceTension,
+            HoldRefusal::Density,
+            HoldRefusal::ContactAngle,
+            HoldRefusal::HeldSlope,
+            HoldRefusal::Reach,
+            HoldRefusal::Gravity,
+            HoldRefusal::Targets,
+            HoldRefusal::Tip(3),
+            HoldRefusal::Query(3),
+            HoldRefusal::Foot,
+        ];
+        let mut said: Vec<_> = all.iter().map(|r| format!("{r}")).collect();
+        said.sort();
+        said.dedup();
+        assert_eq!(said.len(), all.len());
+    }
+}

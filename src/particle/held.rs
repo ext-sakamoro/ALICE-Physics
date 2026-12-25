@@ -991,3 +991,342 @@ impl Clone for ParticleSystem {
         self.on_surface.clone_from(on_surface);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sdf_collider::ClosureSdf;
+
+    /// a box of 40 x 10 x 40 mm with its middle at `x`, the normal from the largest of its excesses
+    fn slab(x: f32) -> ClosureSdf {
+        const HALF: [f32; 3] = [0.02, 0.005, 0.02];
+        let q = move |p: [f32; 3]| {
+            let p = [p[0] - x, p[1], p[2]];
+            core::array::from_fn::<f32, 3, _>(|a| p[a].abs() - HALF[a])
+        };
+        ClosureSdf::new(
+            move |x, y, z| {
+                let q = q([x, y, z]);
+                let out: f32 = q.iter().map(|c| c.max(0.0).powi(2)).sum();
+                out.sqrt() + q[0].max(q[1]).max(q[2]).min(0.0)
+            },
+            move |px, y, z| {
+                let q = q([px, y, z]);
+                let side = [px - x, y, z].map(f32::signum);
+                let out = q.map(|c| c.max(0.0));
+                let l = out.iter().map(|c| c * c).sum::<f32>().sqrt();
+                if l > 0.0 {
+                    return (
+                        side[0] * out[0] / l,
+                        side[1] * out[1] / l,
+                        side[2] * out[2] / l,
+                    );
+                }
+                let most = if q[1] >= q[0] && q[1] >= q[2] {
+                    1
+                } else if q[0] >= q[2] {
+                    0
+                } else {
+                    2
+                };
+                let mut n = [0.0; 3];
+                n[most] = side[most];
+                (n[0], n[1], n[2])
+            },
+        )
+    }
+
+    fn water() -> HoldRule {
+        HoldRule::new(
+            Fix128::from_ratio(728, 10_000),
+            Fix128::from_int(998),
+            Fix128::from_ratio(1, 2),
+            Fix128::from_ratio(1, 5),
+            Fix128::from_ratio(8, 1000),
+            64,
+        )
+        .expect("water at 60 degrees")
+    }
+
+    struct Rain {
+        sys: ParticleSystem,
+        rng: DeterministicRng,
+    }
+
+    impl Rain {
+        fn new() -> Self {
+            let g = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(-981, 100), Fix128::ZERO);
+            Self {
+                sys: ParticleSystem::new(4096, g),
+                rng: DeterministicRng::new(3),
+            }
+        }
+
+        /// a drop of 20 mg, 1 mm above the slab at `x`, `z` (mm), moving sideways at `v` (mm/s)
+        fn add(&mut self, x: i64, z: i64, v: i64, lifetime: i64) -> usize {
+            let mm = |a: i64| Fix128::from_ratio(a, 1000);
+            self.sys.particles.push(Particle::new(
+                Vec3Fix::new(mm(x), mm(6), mm(z)),
+                Vec3Fix::new(mm(v), Fix128::ZERO, mm(v / 3)),
+                Fix128::from_ratio(lifetime, 10),
+                Fix128::from_ratio(2, 100_000),
+            ));
+            self.sys.particles.len() - 1
+        }
+
+        fn step(&mut self, field: &ClosureSdf, held: HeldTarget<'_>) -> HeldEvents {
+            self.try_step(&[LandingTarget::Field(field)], &[held], &water())
+                .expect("nothing is refused")
+        }
+
+        fn try_step(
+            &mut self,
+            targets: &[LandingTarget<'_>],
+            held: &[HeldTarget<'_>],
+            rule: &HoldRule,
+        ) -> Result<HeldEvents, HoldRefusal> {
+            let run_off = RunOff {
+                drag: Fix128::from_int(30),
+                drip_cos: Fix128::from_ratio(1, 2),
+            };
+            let (dt, travel) = (Fix128::from_ratio(1, 60), Fix128::from_ratio(1, 100));
+            self.sys
+                .step_with_held_drops(dt, &mut self.rng, targets, held, travel, run_off, rule)
+        }
+
+        fn alive(&self) -> Fix128 {
+            let alive = self.sys.particles.iter().filter(|p| p.alive);
+            alive.fold(Fix128::ZERO, |a, p| a + p.mass)
+        }
+
+        fn hanging(&self) -> Vec<usize> {
+            (0..self.sys.particles.len())
+                .filter(|&i| self.sys.held_drop(i).is_some())
+                .collect()
+        }
+    }
+
+    const FIELD: HeldTarget<'static> = HeldTarget {
+        holding: Holding::Field,
+        motion: None,
+    };
+
+    /// Rain on a level slab: it runs over the edges, hangs below, grows and falls; no bit of its mass is lost, and a
+    /// copy taken half way goes on with the same bits.
+    #[test]
+    fn rain_on_a_slab_hangs_below_it_and_falls() {
+        let field = slab(0.0);
+        let mut rain = Rain::new();
+        let mut given = Fix128::ZERO;
+        let mut gone = Fix128::ZERO;
+        let mut seen = [0_usize; 5];
+        let mut copy = None;
+        for t in 0..900_i64 {
+            if t % 3 == 0 && t < 600 {
+                let i = rain.add(t % 30 - 15, (t * 7) % 30 - 15, 300 - (t % 5) * 150, 10_000);
+                given = given + rain.sys.particles[i].mass;
+            }
+            let e = rain.step(&field, FIELD);
+            for f in &e.fallen {
+                assert_eq!(rain.sys.particles[f.particle].mass, f.mass);
+                assert!(rain.sys.held_drop(f.particle).is_none());
+            }
+            for (n, k) in seen.iter_mut().zip([
+                e.landed.len(),
+                e.held.len(),
+                e.joined.len(),
+                e.fallen.len(),
+                e.expired.len(),
+            ]) {
+                *n += k;
+            }
+            gone = e.expired.iter().fold(gone, |a, l| a + l.mass);
+            assert_eq!(rain.alive() + gone, given, "step {t}");
+            if t == 700 {
+                copy = Some((rain.sys.clone(), rain.rng.clone()));
+            }
+        }
+        let [landed, held, joined, fallen, _] = seen;
+        assert!(
+            landed >= 200 && held > 0 && joined > 0 && fallen > 0,
+            "{seen:?}"
+        );
+        for i in rain.hanging() {
+            let d = rain.sys.held_drop(i).expect("it hangs");
+            assert!(d.mass <= d.limit && d.normal.y < Fix128::ZERO);
+            assert_eq!(
+                (d.target, d.mass),
+                (0, rain.sys.particles[i].mass),
+                "drop {i}"
+            );
+        }
+        let (sys, rng) = copy.expect("a copy was taken");
+        let mut again = Rain { sys, rng };
+        for _ in 701..900 {
+            again.step(&field, FIELD);
+        }
+        assert_eq!(
+            again.sys.state_digest(&again.rng),
+            rain.sys.state_digest(&rain.rng)
+        );
+    }
+
+    /// A slab that moves takes its drops along; where its surface is gone they are free, and where the motion is wrong
+    /// they are taken out with their mass in the report.
+    #[test]
+    fn a_moving_slab_takes_its_drops_along() {
+        let still = slab(0.0);
+        let mut rain = Rain::new();
+        for k in 0..4 {
+            rain.add(-15 + 10 * k, 0, 700, 10_000);
+        }
+        for _ in 0..600 {
+            rain.step(&still, FIELD);
+        }
+        let hanging = rain.hanging();
+        assert!(!hanging.is_empty());
+        let before: Vec<Vec3Fix> = hanging
+            .iter()
+            .map(|&i| rain.sys.particles[i].position)
+            .collect();
+        let along = Vec3Fix::new(Fix128::from_ratio(1, 1024), Fix128::ZERO, Fix128::ZERO);
+        let motion = |p: Vec3Fix| Carried::To(p + along);
+        let held = HeldTarget {
+            holding: Holding::Field,
+            motion: Some(&motion),
+        };
+        rain.step(&slab(1.0 / 1024.0), held);
+        assert_eq!(rain.hanging(), hanging);
+        // the place is settled on the field again, within the landing's tolerance
+        let near = Fix128::from_ratio(1, 1_000_000);
+        for (&i, b) in hanging.iter().zip(&before) {
+            assert!((rain.sys.particles[i].position - *b - along).length() < near);
+            let v = rain.sys.room_velocity(i).expect("it lives");
+            assert!((v - along * Fix128::from_int(60)).length() < near);
+        }
+        assert!(format!("{held:?}").contains("moves: true"));
+
+        // 4 mm up is inside the slab, farther than the drop is wide
+        let mut wrong = Rain {
+            sys: rain.sys.clone(),
+            rng: rain.rng.clone(),
+        };
+        let up = Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(4, 1000), Fix128::ZERO);
+        let into = |p: Vec3Fix| Carried::To(p + up);
+        let total = wrong.alive();
+        let e = wrong.step(
+            &slab(1.0 / 1024.0),
+            HeldTarget {
+                holding: Holding::Field,
+                motion: Some(&into),
+            },
+        );
+        let out: Vec<usize> = e.enclosed.iter().map(|l| l.particle).collect();
+        assert_eq!(out, hanging);
+        let lost = e.enclosed.iter().fold(Fix128::ZERO, |a, l| a + l.mass);
+        assert_eq!(wrong.alive() + lost, total);
+
+        let torn = |_: Vec3Fix| Carried::Gone;
+        let e = rain.step(
+            &slab(1.0 / 1024.0),
+            HeldTarget {
+                holding: Holding::Field,
+                motion: Some(&torn),
+            },
+        );
+        assert_eq!(e.set_free, hanging);
+        assert!(rain.hanging().is_empty());
+    }
+
+    /// Without holding the drops of an old age die, and one on a dripping target runs and drips.
+    #[test]
+    fn a_dripping_slab_holds_nothing_and_age_is_reported() {
+        let field = slab(0.0);
+        let mut rain = Rain::new();
+        let old = rain.add(0, 0, 0, 1);
+        rain.add(15, 0, 900, 10_000);
+        let (mut dripped, mut expired) = (0, Vec::new());
+        for _ in 0..300 {
+            let e = rain.step(&field, HeldTarget::default());
+            assert!(e.held.is_empty() && e.fallen.is_empty());
+            dripped += e.dripped.len();
+            expired.extend(e.expired.iter().map(|l| l.particle));
+        }
+        assert_eq!((dripped, expired), (1, vec![old]));
+        assert!(rain.sys.room_velocity(old).is_none());
+    }
+
+    /// A drop on a declared tip that is over the limit with nothing to join it falls whole; past the allowed number a
+    /// parcel drips.
+    #[test]
+    fn a_tip_and_the_allowed_number() {
+        let field = slab(0.0);
+        let mut rain = Rain::new();
+        rain.add(15, 0, 900, 10_000);
+        for _ in 0..300 {
+            rain.step(&field, FIELD);
+        }
+        let i = rain.hanging()[0];
+        let tip = HeldTarget {
+            holding: Holding::Tip(Fix128::from_ratio(2, 1000)),
+            motion: None,
+        };
+        rain.step(&field, tip);
+        let drop = rain.sys.held_drop(i).expect("20 mg hang on a tip of 2 mm");
+        assert_eq!(drop.limit_basis, LimitBasis::Tip);
+        rain.sys.particles[i].mass = drop.limit + drop.limit;
+        let e = rain.step(&field, tip);
+        assert_eq!((e.fallen.len(), e.fallen[0].rest), (1, None));
+
+        let mut none = Rain::new();
+        none.add(15, 0, 900, 10_000);
+        let rule = HoldRule::new(
+            Fix128::from_ratio(728, 10_000),
+            Fix128::from_int(998),
+            Fix128::from_ratio(1, 2),
+            Fix128::from_ratio(1, 5),
+            Fix128::from_ratio(8, 1000),
+            0,
+        )
+        .expect("a rule that holds no drop");
+        let mut dripped = 0;
+        for _ in 0..300 {
+            let e = none
+                .try_step(&[LandingTarget::Field(&field)], &[FIELD], &rule)
+                .expect("nothing is refused");
+            assert!(e.held.is_empty());
+            dripped += e.dripped.len();
+        }
+        assert_eq!(dripped, 1);
+    }
+
+    /// Every refusal of a step names its reason and moves nothing.
+    #[test]
+    fn a_refused_step_moves_nothing() {
+        let field = slab(0.0);
+        let mut rain = Rain::new();
+        rain.add(0, 0, 0, 10);
+        let before = rain.sys.state_digest(&rain.rng);
+        let targets = [LandingTarget::Field(&field)];
+        let tip = HeldTarget {
+            holding: Holding::Tip(Fix128::ONE),
+            motion: None,
+        };
+        let cases = [
+            (rain.try_step(&targets, &[], &water()), HoldRefusal::Targets),
+            (
+                rain.try_step(&targets, &[tip], &water()),
+                HoldRefusal::Tip(0),
+            ),
+        ];
+        for (got, want) in cases {
+            assert_eq!(got, Err(want));
+        }
+        assert_eq!(rain.sys.state_digest(&rain.rng), before);
+        rain.sys.gravity = Vec3Fix::ZERO;
+        assert_eq!(
+            rain.try_step(&targets, &[FIELD], &water()),
+            Err(HoldRefusal::Gravity)
+        );
+    }
+}
