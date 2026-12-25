@@ -651,7 +651,8 @@ fn splash_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const SPLASH_XPBD: &str = "4377c30931a07b1eab0822cbed450ad96c9a82a419d251479c043edbc743b2bb";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const SPLASH_XPBD: &str = "0b05e80f167ea1a814698eb5749bc7c0a31a6dc9b7a3a015530f8f38b16de845";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -661,7 +662,8 @@ const SPLASH_XPBD: &str = "4377c30931a07b1eab0822cbed450ad96c9a82a419d251479c043
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const SPLASH_TGS: &str = "b750bd19a9e4a9a803f324c278ffad1f1d95737232e46edbd0427ca3db626361";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const SPLASH_TGS: &str = "de2b7d1d4c2c39f4afebaaf0209d628ead50bea5a6d251cedc88033039b2a16c";
 
 /// golden (determinism): the world snapshot and the payload of the splash scene
 /// after 256 frames, for each backend. CI runs this on every operating system

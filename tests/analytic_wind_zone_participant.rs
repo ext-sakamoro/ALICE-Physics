@@ -566,7 +566,8 @@ fn gust_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const GUST_XPBD: &str = "f5c3b6e03db69131be68127a28fb437303936ef7fc7ec63e25da498277016c95";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const GUST_XPBD: &str = "67fcfba8ecf1fe75bc056a63c11042ef7aa78ae9fca7f962e9997769ad43b7d0";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -576,7 +577,8 @@ const GUST_XPBD: &str = "f5c3b6e03db69131be68127a28fb437303936ef7fc7ec63e25da498
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const GUST_TGS: &str = "ab27444680c1b6e8f6407230fa4c661e792486d3e796c00e99366811a1d969eb";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const GUST_TGS: &str = "f2a779065e563c12d1eedc4477b1dc81b91d6bf3367d632c1862f90dcb6eda09";
 
 /// golden (determinism): the world snapshot and the payload of the gust scene
 /// after 256 frames, for each backend. CI runs this on every operating system

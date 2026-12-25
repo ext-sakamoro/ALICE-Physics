@@ -87,14 +87,14 @@ dependencies = [
 
 [[package]]
 name = "alice-physics"
-version = "8.2.0"
+version = "9.0.0"
 dependencies = [
  "alice-physics-core",
 ]
 
 [[package]]
 name = "alice-physics-core"
-version = "8.2.0"
+version = "9.0.0"
 dependencies = [
  "alice-analytics",
  "alice-crypto",
