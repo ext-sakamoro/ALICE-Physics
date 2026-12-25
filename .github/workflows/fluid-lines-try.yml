@@ -1,0 +1,39 @@
+name: Fluid lines without a test
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-lines']
+
+permissions:
+  contents: read
+
+jobs:
+  lines:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: The unit tests, then the tests of the resistance alone
+        run: |
+          set -euo pipefail
+          cargo llvm-cov --lib --no-report
+          cargo llvm-cov report --show-missing-lines > unit.txt
+          cargo llvm-cov report --lcov --output-path unit.info
+          cargo llvm-cov clean --workspace
+          cargo llvm-cov --test analytic_fluid_ground_resistance --no-report
+          cargo llvm-cov report --show-missing-lines > oracle.txt
+          cargo llvm-cov report --lcov --output-path oracle.info
+          grep -n 'fluid.rs' unit.txt oracle.txt
+      - uses: actions/upload-artifact@v6
+        with:
+          name: lines
+          path: |
+            unit.txt
+            unit.info
+            oracle.txt
+            oracle.info
+          retention-days: 14
