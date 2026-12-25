@@ -6,8 +6,13 @@
 //! velocities once per step. `CONTROL` first shows that a fluid used again for another start gives
 //! the same bits as a new one, otherwise the run stops.
 //!
-//! Arguments: `check` (only the comparison above), `one` (one start, timed), `all` (6 coefficients, 10 starts), `slow MU..` (slides at
-//! 1 and 2 m/s), `long MU` (600 s). MU in tenths. Places are written to `places/` as `f32`
+//! A ground resistance is written into the velocities as well: every particle loses the same share
+//! of the mean level speed, `rate * dt * push of the floor / weight` (that ratio at most 1), the push being the
+//! last step's. It takes nothing from the motion about the mean and nothing in the air.
+//!
+//! Arguments: `check` (only the comparison above), `one` (one start, timed), `all [ARM..]`
+//! (10 starts), `air` (thrown from above the floor), `slow MU..` (slides at 1 and 2 m/s),
+//! `long ARM..` (600 s, 10 starts). MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
 //! x, y, z in cm, y up, floor at 0.
 //!
 //! Author: Moroya Sakamoto
@@ -206,6 +211,21 @@ struct Watch {
     steps: usize,
     hash: u64,
     slide: Option<Slide>,
+    /// rate of the ground resistance (1/s)
+    rate: Fix128,
+    /// the floor's upward push of the step before (N s)
+    load: Fix128,
+    /// smallest and largest share of the mean level speed taken in one step
+    shares: [f64; 2],
+}
+impl Watch {
+    /// `half_rate`: the rate in halves of 1/s
+    fn new(half_rate: i64) -> Self {
+        Self {
+            rate: Fix128::from_ratio(half_rate, 2),
+            ..Self::default()
+        }
+    }
 }
 
 /// a slide, from the fling on, whatever is read meanwhile
@@ -353,12 +373,43 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         }
         fix(a)
     });
+    // the ground resistance: every particle loses the same share of the mean level speed; the share
+    // is rate * dt * (push of the floor / weight, at most 1), the push being the last step's
+    let count = Fix128::from_int(n as i64);
+    let mass = fluid.config.particle_mass * count;
+    let weight = mass * -fluid.config.gravity.y;
+    let dt_weight = weight * dt;
+    let pressed = if watch.load < dt_weight {
+        watch.load
+    } else {
+        dt_weight
+    };
+    let share = watch.rate * pressed / weight;
+    let all = fluid.velocities.iter().fold(Vec3Fix::ZERO, |a, v| a + *v);
+    let taken = Vec3Fix::new(all.x, Fix128::ZERO, all.z) * (share / count);
+    let s = share.to_f64();
+    assert!((0.0..=1.0).contains(&s), "a share of {s}");
+    watch.shares = [watch.shares[0].min(s), watch.shares[1].max(s)];
+    if let Some(slide) = watch.slide.as_mut() {
+        // given to the ground, beside the floor's own push
+        slide.given[0] += (taken.x * mass).to_f64();
+        slide.given[1] += (taken.z * mass).to_f64();
+    }
+    for v in &mut fluid.velocities {
+        *v = *v - taken;
+    }
     for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
         v.x = v.x + (middle.x - p.x) * gain + by_hand.x;
         v.y = v.y + (middle.y - p.y) * upright + by_hand.y;
         v.z = v.z + (middle.z - p.z) * gain + by_hand.z;
     }
     fluid.step(dt).expect("the solid has no walls");
+    let push = -fluid.body_impulses()[0].y;
+    watch.load = if push > Fix128::ZERO {
+        push
+    } else {
+        Fix128::ZERO
+    };
     watch.steps += 1;
     let side = Fix128::from_f64(HALF + REACH);
     for p in &fluid.positions {
@@ -497,13 +548,14 @@ fn alone(fluid: &mut Fluid, count: usize, tag: &str, every: Option<&str>, watch:
 }
 
 /// the three touches, each from the same state; pictures from letting go to 3 s after
-fn touches(fluid: &mut Fluid, rest: &State, tag: &str, watch: &mut Watch) {
+fn touches(fluid: &mut Fluid, rest: &State, load: Fix128, tag: &str, watch: &mut Watch) {
     for (name, by, held) in [
         ("pull", [0.18, 0.24, 0.0], 30),
         ("fling", [0.32, 0.24, 0.0], 9),
         ("poke", [0.0; 3], 0),
     ] {
         set(fluid, rest);
+        watch.load = load;
         let (c0, u0) = (mean(&fluid.positions), mean(&fluid.velocities));
         let mut hit = 0;
         for i in 1..=held {
@@ -557,24 +609,27 @@ fn settle(fluid: &mut Fluid, mu: i64, begin: &Start, watch: &mut Watch) -> State
             speeds: vec![Vec3Fix::ZERO; COUNT],
         },
     );
+    watch.load = Fix128::ZERO;
     for _ in 0..10 * RATE {
         step(fluid, None, watch);
     }
     get(fluid)
 }
 
-fn whole(fluid: &mut Fluid, mu: i64, seed: u64) {
+fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
+    let (mu, half_rate) = (arm / 100, arm % 100);
     let began = SystemTime::now();
-    let tag = format!("{mu:02}-{seed:02}");
+    let tag = format!("{arm:04}-{seed:02}");
     let begin = start(seed);
-    let mut watch = Watch::default();
+    let mut watch = Watch::new(half_rate);
     let rest = settle(fluid, mu, &begin, &mut watch);
+    let rest_load = watch.load;
     alone(fluid, 60, &tag, Some("none"), &mut watch);
     watch.slide = Some(Slide::fling(fluid, 3.0, begin.fling));
-    for _ in 0..if mu == 0 { RATE } else { 5 * RATE } {
+    for _ in 0..if arm == 0 { RATE } else { 5 * RATE } {
         step(fluid, None, &mut watch);
     }
-    if mu > 0 {
+    if arm > 0 {
         alone(fluid, 20, &format!("{tag}-after"), None, &mut watch);
     }
     let slide = watch.slide.take().expect("a slide was begun");
@@ -582,12 +637,14 @@ fn whole(fluid: &mut Fluid, mu: i64, seed: u64) {
         "STOPPED {tag} by_5_s {}",
         u8::from(slide.end(mu, 3.0, &tag))
     );
-    touches(fluid, &rest, &tag, &mut watch);
+    touches(fluid, &rest, rest_load, &tag, &mut watch);
     println!(
-        "ROW {tag} steps {} beyond_map {} digest {:016x} spent_s {:.1}",
+        "ROW {tag} steps {} beyond_map {} digest {:016x} share {:.5} to {:.5} spent_s {:.1}",
         watch.steps,
         watch.beyond,
         watch.hash,
+        watch.shares[0],
+        watch.shares[1],
         seconds(began)
     );
 }
@@ -611,10 +668,10 @@ fn slow(fluid: &mut Fluid, mu: i64, seed: u64) {
     }
 }
 
-fn long(fluid: &mut Fluid, mu: i64) {
-    let tag = format!("{mu:02}-long");
-    let mut watch = Watch::default();
-    settle(fluid, mu, &start(1), &mut watch);
+fn long(fluid: &mut Fluid, arm: i64, seed: u64) {
+    let tag = format!("{arm:04}-{seed:02}-long");
+    let mut watch = Watch::new(arm % 100);
+    settle(fluid, arm / 100, &start(seed), &mut watch);
     let origin = mean(&fluid.positions);
     let mut out = Places::new(&tag);
     for minute in 1..=10 {
@@ -647,6 +704,54 @@ fn long(fluid: &mut Fluid, mu: i64) {
         watch.beyond,
         watch.hash,
         out.end()
+    );
+}
+
+/// wrong side: thrown at 3 m/s from half a metre above the floor, with the resistance and without.
+/// The bits agree up to the step after the first push of the floor, and differ after it
+fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
+    let begin = start(seed);
+    let mut paths: Vec<(Vec<u64>, usize)> = Vec::new();
+    for rate in [0, half_rate] {
+        let mut watch = Watch::new(rate);
+        settle(fluid, 0, &begin, &mut watch);
+        let up = fix([0.0, 0.5, 0.0]);
+        for p in &mut fluid.positions {
+            *p = *p + up;
+        }
+        for v in &mut fluid.velocities {
+            *v = fix([3.0 * begin.fling[0], 0.0, 3.0 * begin.fling[1]]);
+        }
+        watch.load = Fix128::ZERO;
+        watch.hash = 0;
+        let (mut hashes, mut pushed, mut speeds) = (Vec::new(), usize::MAX, Vec::new());
+        for t in 0..RATE {
+            step(fluid, None, &mut watch);
+            hashes.push(watch.hash);
+            let u = mean(&fluid.velocities);
+            speeds.push((u[0] * u[0] + u[2] * u[2]).sqrt());
+            if !watch.load.is_zero() {
+                pushed = pushed.min(t);
+            }
+        }
+        let at = |after: usize| speeds.get(pushed.saturating_add(after)).copied();
+        println!(
+            "AIR {seed:02} half_rate {rate} level_speed first {:.4} at_first_push {:?} after_0.1_s \
+             {:?} after_0.5_s {:?} share_at_most {:.4}",
+            speeds[0],
+            at(0),
+            at(6),
+            at(30),
+            watch.shares[1]
+        );
+        paths.push((hashes, pushed));
+    }
+    let differ = (0..RATE).find(|&t| paths[0].0[t] != paths[1].0[t]);
+    println!(
+        "AIR {seed:02} first_push {} {} first_difference {differ:?} right {}",
+        paths[0].1,
+        paths[1].1,
+        u8::from(paths[0].1 < RATE && paths[0].1 == paths[1].1 && differ == Some(paths[0].1 + 1))
     );
 }
 
@@ -686,11 +791,12 @@ fn main() {
     }
     let mut jobs: Vec<(char, i64, u64)> = Vec::new();
     match args.first().map(String::as_str) {
-        Some("one") => jobs.push(('w', 12, 1)),
+        Some("one") => jobs.push(('w', 1200, 1)),
+        Some("air") => jobs.extend((1..=10).map(|seed| ('a', 20, seed))),
         Some("all") => {
             for seed in 1..=10 {
                 for &mu in if tenths.is_empty() {
-                    &[0, 5, 10, 12, 16, 20][..]
+                    &[0, 15, 20, 515][..]
                 } else {
                     &tenths
                 } {
@@ -703,12 +809,16 @@ fn main() {
                 jobs.extend((1..=10).map(|seed| ('s', mu, seed)));
             }
         }
-        Some("long") => jobs.extend(tenths.iter().map(|&mu| ('l', mu, 1))),
+        Some("long") => {
+            for &mu in &tenths {
+                jobs.extend((1..=10).map(|seed| ('l', mu, seed)));
+            }
+        }
         _ => {}
     }
     assert!(
         !jobs.is_empty(),
-        "nothing to run: one, all, slow MU.. or long MU"
+        "nothing to run: one, all, air, slow MU.. or long ARM.."
     );
     println!("JOBS {}", jobs.len());
     // the timed start holds as many maps as the full run, so that its peak is the full run's
@@ -732,7 +842,8 @@ fn main() {
             match kind {
                 'w' => whole(&mut fluid, mu, seed),
                 's' => slow(&mut fluid, mu, seed),
-                _ => long(&mut fluid, mu),
+                'a' => air(&mut fluid, mu, seed),
+                _ => long(&mut fluid, mu, seed),
             }
         }
     };

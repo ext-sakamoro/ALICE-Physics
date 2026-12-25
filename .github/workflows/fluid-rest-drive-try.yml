@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-rest-drive']
+    branches: ['wip/20261225-fluid-ground-resistance']
 
 permissions:
   contents: read
@@ -20,7 +20,8 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
           cargo build --release --example fluid_rest_drive
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all 30 40 60 1000
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all 0 15 20 515
+          ./target/release/examples/fluid_rest_drive air
           du -sh places
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
