@@ -23,4 +23,4 @@ jobs:
           cargo test --profile ci-test --no-fail-fast --test analytic_particle_held_drops --test analytic_particle_held_moving || echo "TESTS RED"
           cargo run --release --example particle_rain_held_drops || echo "EXAMPLE RED"
           cargo clippy --profile ci-test --lib --tests --example particle_rain_held_drops -- -D warnings || echo "CLIPPY RED"
-          python3 scripts/held_drops_mutants.py run 0 1 alone_above_the_limit_split line_middle_left_out records_not_in_the_working_copy target_zero_for_all direction_not_turned run_off_leaves_the_speed_behind off_the_surface_leaves_the_speed_behind refusal_in_the_drops_ignored age_kept_when_all_falls not_sorted_by_mass nearest_not_sought reach_closed level_test_left_out line_read_in_the_middle_only drip_leaves_the_speed_behind refusal_in_the_pass_ignored landing_place_speed_forward expired_on_the_way_still_arrives
+          python3 scripts/held_drops_mutants.py run 0 1 target_zero_for_all refusal_in_the_pass_ignored refusal_in_the_drops_ignored

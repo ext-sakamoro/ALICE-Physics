@@ -1180,13 +1180,14 @@ mod tests {
         let still = slab(0.0);
         let mut rain = Rain::new();
         for k in 0..4 {
-            rain.add(13, -15 + 10 * k, 300, 10_000);
+            // each over 5 mm from a corner of the slab, where less can hang
+            rain.add(13, -16 + 9 * k, 300, 10_000);
         }
         for _ in 0..600 {
             rain.step(&still, FIELD);
         }
         let hanging = rain.hanging();
-        assert_eq!(hanging.len(), 4, "10 mm apart, the reach is 8 mm");
+        assert_eq!(hanging.len(), 4, "9 mm apart, the reach is 8 mm");
         let before: Vec<Vec3Fix> = hanging
             .iter()
             .map(|&i| rain.sys.particles[i].position)
@@ -1247,7 +1248,8 @@ mod tests {
         let field = slab(0.0);
         let mut rain = Rain::new();
         let old = rain.add(0, 0, 0, 1);
-        rain.add(13, 0, 300, 10_000);
+        // at 2 m/s its step ends over 10 mm beyond the edge: slower, it would be put back on the edge and stop there
+        rain.add(-3, 0, 2000, 10_000);
         let (mut dripped, mut expired) = (0, Vec::new());
         for _ in 0..300 {
             let e = rain.step(&field, HeldTarget::default());

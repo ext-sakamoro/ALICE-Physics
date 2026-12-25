@@ -1417,6 +1417,7 @@ fn each_target_holds_in_its_own_way() {
         drag: Fix128::from_int(30),
         drip_cos: Fix128::from_ratio(1, 2),
     };
+    let mut hung = 0;
     for _ in 0..3 {
         // the plate 5 m up lies over the tip's: a parcel is inside the near one only
         let (dt, travel) = (s.dt, Fix128::from_f64(TRAVEL));
@@ -1431,10 +1432,14 @@ fn each_target_holds_in_its_own_way() {
                 &s.rule,
             )
             .expect("nothing is refused");
+        // from the step on in which it begins to hang, not only after a tip has been read again
+        if let Some(d) = s.sys.held_drop(0) {
+            assert_eq!((d.target, d.limit_basis), (1, LimitBasis::Tip));
+            assert_eq!(d.limit, alone.limit);
+            hung += 1;
+        }
     }
-    let d = s.sys.held_drop(0).expect("hangs");
-    assert_eq!((d.target, d.limit_basis), (1, LimitBasis::Tip));
-    assert_eq!(d.limit, alone.limit);
+    assert!(hung > 1, "it hung in {hung} of the 3 steps");
 }
 
 /// a field whose pieces come too near its surface to be read to any depth, from its read number `last` on
@@ -1484,7 +1489,13 @@ fn a_field_that_stops_being_readable_refuses_the_step_at_every_read() {
         holding: Holding::Field,
         motion: Some(&stay),
     };
-    for held in [from_field(), still, HeldTarget::default()] {
+    // without a landing the parcel that runs is the last one read, and no later one meets the refusal for it
+    for (held, lands) in [
+        (from_field(), true),
+        (still, true),
+        (HeldTarget::default(), true),
+        (HeldTarget::default(), false),
+    ] {
         let run = |s: &mut Scene, field: &Closing| {
             let run_off = RunOff {
                 drag: Fix128::from_int(30),
@@ -1516,19 +1527,21 @@ fn a_field_that_stops_being_readable_refuses_the_step_at_every_read() {
         s.touch(m, [0.0, 0.01, 0.0], [0.0, 1.0, 0.0], [0.1, 0.0, 0.0]);
         s.step(&block.field(), held);
         // and one that lands
-        s.touch(m, [0.01, 0.01, 0.0], [0.0, 1.0, 0.0], [0.0; 3]);
+        if lands {
+            s.touch(m, [0.01, 0.01, 0.0], [0.0, 1.0, 0.0], [0.0; 3]);
+        }
         let before = s.sys.state_digest(&s.rng);
         let hung = s.hanging();
         let whole = of(usize::MAX);
         let (sys, rng) = (s.sys.clone(), s.rng.clone());
         let want = run(&mut s, &whole).expect("a readable field");
         let after = s.sys.state_digest(&s.rng);
-        assert_eq!(want.landed.len(), 1);
+        assert_eq!(want.landed.len(), usize::from(lands));
         if holds {
             assert_eq!((want.held.len(), want.joined.len()), (1, 1));
         }
         let asked = whole.asked.load(Ordering::Relaxed);
-        assert!(asked > 8, "{asked} questions");
+        assert!(asked > if lands { 8 } else { 2 }, "{asked} questions");
         let set_back = |s: &mut Scene| {
             s.sys.clone_from(&sys);
             s.rng = rng.clone();
