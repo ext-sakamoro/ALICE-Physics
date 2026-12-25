@@ -688,6 +688,8 @@ struct Pieces {
     steps: usize,
     most: usize,
     torn: Vec<usize>,
+    /// torn steps before the pokes, during them and after the hop (a throw: all in the first)
+    parts: [usize; 3],
     outside: usize,
     longest: f64,
     longest_at: usize,
@@ -695,7 +697,7 @@ struct Pieces {
     half: usize,
 }
 impl Pieces {
-    fn add(&mut self, places: &[Vec3Fix]) {
+    fn add(&mut self, places: &[Vec3Fix], part: usize) {
         let at: Vec<V> = places.iter().map(|p| f64s(*p)).collect();
         let (longest, pieces) = tree(&at, 2.0 * SPACING);
         let sizes = joined(&at, 2.0 * SPACING);
@@ -705,6 +707,7 @@ impl Pieces {
         self.most = self.most.max(pieces);
         if pieces > 1 {
             self.torn.push(self.steps);
+            self.parts[part] += 1;
             self.outside = self.outside.max(at.len() - sizes[sizes.len() - 1]);
         }
         if longest > self.longest {
@@ -765,7 +768,9 @@ fn case(
     let mut watch = Watch::new(half_rate);
     set(fluid, rest, &mut watch);
     watch.limit = Some(Fix128::from_ratio(42, 10));
-    let mut draw = Draw(seed ^ 0x5EED_0F_70C4);
+    // the same draws at every speed, with and without the resistance
+    let draws = seed ^ 0x5EED_0F70_C400;
+    let mut draw = Draw(draws);
     let signs = [draw.signed().signum(), draw.signed().signum()];
     let sequence = matches!(case, Case::Line | Case::Turning);
     let by = match case {
@@ -813,7 +818,12 @@ fn case(
             let shift = fix(shift);
             fluid.positions.iter_mut().for_each(|p| *p = *p + shift);
         }
-        pieces.add(&fluid.positions);
+        let part = match case {
+            Case::Along | Case::Across => 0,
+            Case::Hop => 2,
+            _ => usize::from(t >= 6) + usize::from(t >= 126),
+        };
+        pieces.add(&fluid.positions, part);
         if let Some(out) = out.as_mut() {
             out.add(fluid);
         }
@@ -822,12 +832,13 @@ fn case(
     assert!(!sequence || pokes == 16, "{pokes} pokes");
     let end = mean(&fluid.positions);
     println!(
-        "PIECES {name} steps {} most {} torn_steps {} first {:?} last {:?} outside {} \
+        "PIECES {name} draw {draws:016x} steps {} most {} torn_steps {} by_part {:?} first {:?} last {:?} outside {} \
          longest_cm {:.2} at {} disagree {} with_half_reach {} cut {} way_m {:.2} {:.2} \
          highest_middle_m {highest:.3} hits {hits:?} pictures {}",
         pieces.steps,
         pieces.most,
         pieces.torn.len(),
+        pieces.parts,
         pieces.torn.first(),
         pieces.torn.last(),
         pieces.outside,
@@ -860,6 +871,7 @@ fn violent(fluid: &mut Fluid, seed: u64) {
     let top = (0..at.len())
         .max_by(|&a, &b| at[a][1].total_cmp(&at[b][1]))
         .expect("particles");
+    // 0.2 m outside the outermost: every other particle is lower than it was
     at[top][1] += 0.2;
     let lost = (tree(&at, 2.0 * SPACING).1, joined(&at, 2.0 * SPACING));
     println!("COUNT {seed:02} at_rest {whole:?} one_taken_away {lost:?}");
