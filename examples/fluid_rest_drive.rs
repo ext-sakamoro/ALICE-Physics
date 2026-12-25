@@ -3567,7 +3567,14 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     }
     if which == 'x' {
         for band in [BANDS[0], EVERYWHERE] {
-            let top = held(fluid, &rest, seed, 'a', Some(band), cm as f64 / 100.0);
+            let top = held(
+                fluid,
+                &rest,
+                seed,
+                'a',
+                Some(band),
+                (cm % 1000) as f64 / 100.0,
+            );
             TOPS.lock()
                 .expect("no thread ended in it")
                 .push((band.0, top));
@@ -3575,14 +3582,20 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         return;
     }
     if which == 'W' {
-        // the soft landing and the damping whole up and down, alone
+        // one of the arms with the helps together, alone
+        let (band, kind) = [
+            (EVERYWHERE, '5'),
+            (BANDS[0], '6'),
+            (BANDS[0], '4'),
+            (BANDS[0], '5'),
+        ][(cm / 1000) as usize];
         let tops = TOPS.lock().expect("no thread ended in it");
-        let of = tops.iter().filter(|t| t.0 == EVERYWHERE.0).map(|t| t.1);
+        let of = tops.iter().filter(|t| t.0 == band.0).map(|t| t.1);
         let roof = of.fold(f64::MIN, f64::max) - 0.004;
         drop(tops);
         assert!(roof > 0.2, "no arm a with this damping");
-        let up = cm as f64 / 100.0;
-        pump(fluid, &rest, seed, EVERYWHERE, up, ('5', Some(roof)));
+        let up = (cm % 1000) as f64 / 100.0;
+        pump(fluid, &rest, seed, band, up, (kind, Some(roof)));
         return;
     }
     if matches!(which, 'y' | 'o') {
@@ -3755,8 +3768,9 @@ fn main() {
             list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "drag-both" | "brake"
             | "whole-60" | "whole-55" | "whole-50" | "both-60" | "both-55" | "both-50"
             | "swing-60" | "swing-55" | "swing-50" | "fall" | "press" | "mix-60" | "mix-55"
-            | "mix-50" | "mixW-60" | "mixW-55" | "mixW-50" | "held" | "held-60" | "held-55"
-            | "held-50"),
+            | "mix-50" | "mixa-60" | "mixa-55" | "mixa-50" | "mixb-60" | "mixb-55"
+            | "mixb-50" | "mixc-60" | "mixc-55" | "mixc-50" | "mixd-60" | "mixd-55"
+            | "mixd-50" | "held" | "held-60" | "held-55" | "held-50"),
         ) => {
             known_values();
             let (which, starts) = match list {
@@ -3771,8 +3785,8 @@ fn main() {
                 "held-60" => ("g", 100),
                 // the arms a first, the limit of the height comes from them
                 _ if list.starts_with("swing") => ("xy", 5),
-                _ if list.starts_with("mixW") => ("xW", 100),
-                _ if list.starts_with("mix") => ("xo", 5),
+                _ if list.starts_with("mix-") => ("xo", 5),
+                _ if list.starts_with("mix") => ("xW", 100),
                 _ if list.starts_with("whole") || list.starts_with("both") => ("k", 100),
                 _ => ("p", 100),
             };
@@ -3780,7 +3794,11 @@ fn main() {
                 Some((_, "55")) => 55,
                 Some((_, "50")) => 50,
                 _ => 60,
-            } + if list.contains("both") { 1000 } else { 0 };
+            } + match list.as_bytes() {
+                _ if list.contains("both") => 1000,
+                [b'm', b'i', b'x', arm @ b'b'..=b'd', ..] => 1000 * i64::from(arm - b'a'),
+                _ => 0,
+            };
             let goals = if list == "fall" {
                 vec![62, 64, 66, 68]
             } else {

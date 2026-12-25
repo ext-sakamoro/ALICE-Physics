@@ -2,7 +2,7 @@
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
 # side and stands there, of the body let go low and fast, of the hand in time with the body, of the
 # body slowed along its way, or of the falls from several heights.
-# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mixW-60|mixW-55|mixW-50> <log> <places>
+# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mix(a|b|c|d)-(60|55|50)> <log> <places>
 import array
 import ast
 import math
@@ -12,10 +12,13 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "mixW-60", "mixW-55", "mixW-50")
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50") or re.fullmatch(r"mix[a-d]-(60|55|50)", job)
 job, _, part = job.partition("-")
+# one arm of the helps together alone, 100 starts
+ALONE = {"mixa": "soft-v15-W", "mixb": "soft-v15-free-A", "mixc": "pump-free-A", "mixd": "soft-v15-A"}.get(job)
+job = "alone" if ALONE else job
 # the lists with a hand in time with the body
-HANDS = ("pump", "swing", "mix", "mixW")
+HANDS = ("pump", "swing", "mix", "alone")
 # the band of a drag: "W" is the damping whole at every height, up and down too
 OWN = "W" if part == "both" else "A"
 text = log.read_text(encoding="utf-8").splitlines()
@@ -271,8 +274,8 @@ elif job == "swing":
     wanted = dict.fromkeys(SWING, 5)
 elif job == "mix":
     wanted = dict.fromkeys(["soft-v15-W", "soft-v15-free-A", "pump-free-A", "soft-v15-A"], 5)
-elif job == "mixW":
-    wanted = {"soft-v15-W": 100}
+elif job == "alone":
+    wanted = {ALONE: 100}
 elif job == "press":
     PRESS = ["press-0-A", "press-15-A", "press-0-free-A", "press-15-free-A"]
     wanted = dict.fromkeys(["low-D-h090-v10-A", *PRESS], 10)
@@ -688,7 +691,7 @@ else:
         band = arm[-1]
         roof = next(value(s.line, "roof_m") for a in arms if a[-1] == band and not a.startswith("free") for s in arms[a])
         ended, behind, pressed = [], [], []
-        if job in ("swing", "mix", "mixW"):
+        if job in ("swing", "mix", "alone"):
             of = [max(r[6] for r in struct.iter_unpack("<14d", (places / f"held-a{b}-{seed}.f64").read_bytes())) for b, seed in plain if b == band]
             if len(of) != len(starts) or abs(max(of) - 0.004 - roof) > 1e-12:
                 red.append(f"{arm}: the limit of the height {roof} is not from the {len(of)} arms a")
@@ -773,7 +776,7 @@ else:
             torn = [x for (a, h, _), kept in classes.items() if (a, h) == (arm, how) for x in kept]
             print(f"LANDED {arm} {how}: torn {sum(torn)} of {len(torn)} landings")
         torn = sum(x for (a, _, _), kept in classes.items() if a == arm for x in kept)
-        if job == "mixW":
+        if job == "alone":
             hurt = sum(bool(s.torn) for s in arms[arm])
             print(f"PASS LINE {arm}: {hurt} torn starts of {len(arms[arm])}, {torn} torn landings, {'passes' if hurt <= 1 else 'does not pass'}")
         else:
