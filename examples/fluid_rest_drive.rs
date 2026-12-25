@@ -13,7 +13,8 @@
 //! Arguments: `check` (only the comparison above), `one` (one start, timed), `all [ARM..]`
 //! (10 starts), `air` (thrown from above the floor), `slow MU..` (slides at 1 and 2 m/s),
 //! `long ARM..` (600 s, 10 starts), `probe SEED..` (on both grids: where a slightly changed
-//! settling leaves the unchanged one). A particle beyond the floor's map ends its run with a `RED` line and
+//! settling leaves the unchanged one), `moved [SEED..]` (the touches after a settling from which one
+//! particle was moved by 1e-14 m, ten particles for each start, and without a move). A particle beyond the floor's map ends its run with a `RED` line and
 //! the program with an error after the other runs. `fresh` before any of them: the grid is built again before the
 //! viscosity reads it. MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
 //! x, y, z in cm, y up, floor at 0.
@@ -1210,6 +1211,96 @@ fn probe(fluid: &mut Fluid, seed: u64) {
     }
 }
 
+/// the three touches after a settling at friction 0 without the resistance; `which` is 0 for the
+/// unchanged settling, `k` for particle 25 (k - 1) moved by 1e-14 m along x at its beginning
+fn moved(fluid: &mut Fluid, which: i64, seed: u64) {
+    let began = SystemTime::now();
+    let mut begin = start(seed);
+    let tag = if which == 0 {
+        format!("moved-{seed:02}-none")
+    } else {
+        let i = 25 * (which as usize - 1);
+        begin.places[i].x = begin.places[i].x + Fix128::from_f64(1e-14);
+        format!("moved-{seed:02}-{i:03}")
+    };
+    let mut watch = Watch::default();
+    let rest = settle(fluid, 0, &begin, &mut watch);
+    let mut out = Places::new(&format!("{tag}-settled"));
+    out.add(fluid);
+    out.end();
+    let mut bits = 0xCBF2_9CE4_8422_2325_u64;
+    for v in rest.places.iter().chain(&rest.speeds) {
+        for c in [v.x, v.y, v.z] {
+            bits =
+                (bits ^ c.lo ^ (c.hi as u64).rotate_left(32)).wrapping_mul(0x0000_0100_0000_01B3);
+        }
+    }
+    touches(fluid, &rest, &tag, false, &mut watch);
+    println!(
+        "ROW {tag} steps {} beyond_map {} settled {bits:016x} digest {:016x} spent_s {:.1}",
+        watch.steps,
+        watch.beyond,
+        watch.hash,
+        seconds(began)
+    );
+}
+
+/// the count of missed pairs on a pair it must count: two particles across a cell border, one of
+/// them put back by a wall after the last build of the grid. The old grid misses it from one side,
+/// the fresh one from none
+fn counter() {
+    let dt = Fix128::from_ratio(1, 64);
+    let h = Fix128::from_ratio(1, 5);
+    let run = |fresh: bool| {
+        let ends = [fix([-0.05, 0.1, 0.1]), fix([0.25, 0.1, 0.1])];
+        let speeds = [fix([-1.0, 1.0, 0.5]), fix([0.0, -1.0, 0.3])];
+        let config = FluidConfig {
+            kernel_radius: h,
+            iterations: 1,
+            substeps: 1,
+            gravity: Vec3Fix::ZERO,
+            viscosity: Fix128::ONE,
+            surface_tension: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            ..FluidConfig::default()
+        };
+        let wall = SdfCollider::new_static(
+            Box::new(ClosureSdf::new(
+                |x, _, _| x - 0.1,
+                |_, _, _| (1.0, 0.0, 0.0),
+            )),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls");
+        let places = [0, 1].map(|i| ends[i] - speeds[i] * dt);
+        // the map of the density stands far away: the contact alone holds the particle
+        let mut fluid = Fluid::new(places.to_vec(), config)
+            .with_sdf_body(wall, fix([20.0; 3]), fix([20.1; 3]))
+            .expect("a field without walls");
+        fluid.velocities.copy_from_slice(&speeds);
+        fluid.fresh_grid = fresh;
+        fluid.seen = Some(Seen::default());
+        fluid.step(dt).expect("a field without walls");
+        Moved {
+            places: fluid.positions.clone(),
+            speeds: fluid.velocities.clone(),
+            seen: fluid.seen.take().expect("the step was recorded"),
+        }
+    };
+    let (old, new) = (run(false), run(true));
+    let lost = |m: &Moved| only(&within(&m.places, h), &m.seen.viscosity).len();
+    let [by_old, by_new] = missed_in_one(h, &old, &new);
+    println!(
+        "COUNTER pairs {} old missed {} fresh missed {} in one only {by_old:?} {by_new:?}",
+        within(&old.places, h).len(),
+        lost(&old),
+        lost(&new)
+    );
+    assert_eq!((lost(&old), lost(&new)), (1, 0), "the count is blind");
+    assert_eq!((by_old.len(), by_new.len()), (1, 0), "the count is blind");
+}
+
 /// a fluid used before gives the bits of a new one, with friction and with the ground resistance; and
 /// another coefficient, another rate or the push of a run before give others
 fn control(fresh: bool) {
@@ -1269,6 +1360,7 @@ fn main() {
         .skip(1)
         .map(|a| a.parse().expect("tenths"))
         .collect();
+    counter();
     control(fresh);
     if args.first().is_some_and(|a| a == "check") {
         return;
@@ -1298,6 +1390,12 @@ fn main() {
                 jobs.extend((1..=10).map(|seed| ('l', mu, seed)));
             }
         }
+        Some("moved") => {
+            let all: Vec<i64> = (1..=10).collect();
+            for &seed in if tenths.is_empty() { &all } else { &tenths } {
+                jobs.extend((0..=10).map(|which| ('m', which, seed as u64)));
+            }
+        }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('p', 0, s as u64))),
         _ => {}
     }
@@ -1312,7 +1410,7 @@ fn main() {
     }
     assert!(
         !jobs.is_empty(),
-        "nothing to run: one, all, air, slow MU.. or long ARM.."
+        "nothing to run: one, all, air, moved, slow MU.. or long ARM.."
     );
     println!("JOBS {}", jobs.len());
     // the timed start holds as many maps as the full run, so that its peak is the full run's
@@ -1337,6 +1435,7 @@ fn main() {
                 'w' => whole(&mut fluid, mu, seed),
                 's' => slow(&mut fluid, mu, seed),
                 'a' => air(&mut fluid, mu, seed),
+                'm' => moved(&mut fluid, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
