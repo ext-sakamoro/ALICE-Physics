@@ -1,0 +1,43 @@
+# Temporary, on this branch only: the cost of the two repairs with the viscosity alone. Not a gate and not for main.
+name: Fluid pair cost
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-pair-cost-2']
+
+permissions:
+  contents: read
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+      - name: Cost
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q > /dev/null || true
+          sudo apt-get install -y -q valgrind > /dev/null
+          for v in "today 99f70e4bef2909eb17622d31ff35e006d79c3161" "both 22abaf2863ceede4c769339211d58c7f85ebaf06"; do
+            read -r name sha <<< "$v"
+            git checkout -q "$sha" -- src
+            cargo build --release --example fluid_grid_cost
+            cp target/release/examples/fluid_grid_cost "/tmp/$name"
+          done
+          sha256sum /tmp/today /tmp/both
+          for scene in "250 10" "2000 10" "250 40"; do
+            for it in 1 4 10; do
+              for axes in 0 1 3; do
+                for b in today both; do
+                  read -r -a a <<< "$scene $it $axes 0 0"
+                  for steps in 5 25; do
+                    valgrind --tool=callgrind --callgrind-out-file=/dev/null "/tmp/$b" "${a[@]}" "$steps" > /tmp/o 2> /tmp/e
+                    echo "COUNT ${a[*]} $b $steps $(grep -oE 'Collected : [0-9]+' /tmp/e | grep -oE '[0-9]+') $(cat /tmp/o)"
+                  done
+                done
+              done
+            done
+          done
