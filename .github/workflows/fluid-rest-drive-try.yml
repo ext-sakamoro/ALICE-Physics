@@ -31,7 +31,7 @@ jobs:
           test "$(grep -c '^COUNT ' hops.txt)" = 100
           test "$(grep -c '^HOP main .* pictures 120$' hops.txt)" = 200
           test "$(grep -c '^HOP speed' hops.txt)" = 600
-          test "$(ls places | wc -l)" = 200
+          test "$(find places -name 'hop-*.f32' | wc -l)" = 200
           for state in R P; do
             awk -v s=$state '$1 == "HOP" && $2 == "main" && $4 == s {
               for (i = 5; i < NF; i++) { if ($i == "lift_m") l = $(i + 1); if ($i == "reach_cm") r = $(i + 1); if ($i == "most") m = $(i + 1) }
