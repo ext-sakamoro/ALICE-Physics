@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-run2-lower', 'wip/20261225-fluid-run2-lower-build']
+    branches: ['wip/20261225-fluid-run2-arms', 'wip/20261225-fluid-run2-arms-build']
 
 permissions:
   contents: read
@@ -15,8 +15,9 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        # the small run also has the list that was run before, to see that its bytes stay
-        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["held", "held-60", "held-55", "held-50"]' || '["held-60", "held-55", "held-50"]') }}
+        # the small run also has the list that was run before, to see that its bytes stay, and the
+        # hand in time with the body at a goal that is not chosen yet
+        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["held-55", "drag", "pump 60 0 4830"]' || '["drag"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -45,15 +46,18 @@ jobs:
           STARTS: ${{ endsWith(github.ref_name, '-build') && '1 5' || '' }}
         run: |
           set -euo pipefail
-          # shellcheck disable=SC2086 # the starts are separate words
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" $STARTS > rows.txt
+          # shellcheck disable=SC2086 # the numbers are separate words
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
-          python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS"
+          case "$LIST" in
+            drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
+          esac
           cat summary.txt
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: places-${{ matrix.list }}
+          name: places-${{ strategy.job-index }}
           path: |
             places
             rows.txt

@@ -245,6 +245,11 @@ struct Watch {
     /// the hand's last share of damping, and its last acceleration (m/s^2)
     damped: f64,
     pull: V,
+    /// the height the middle may reach under the hand (m); none = no such limit. An upward pull fades
+    /// to nothing while the top the middle would reach by itself goes through the last 1 cm below it
+    roof: Option<f64>,
+    /// steps in which an upward pull was made smaller by it, and the first of them
+    faded: (usize, Option<usize>),
 }
 /// one line per step, after the line of the beginning: the floor's upward push (N s); the middle's
 /// speed x, y, z (m/s); the hand's change of it x, y, z; the change of it by viscosity and cohesion
@@ -424,13 +429,22 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
             .map_or(0.0, |band| set_in(low_mean(&fluid.positions), band));
         let mut a = [0.0; 3];
         for k in 0..3 {
-            let pull = ((goal[k] - m[k]) * 45.0 - s * 6.7 * u[k]).clamp(-15.0, 15.0);
+            let mut pull = ((goal[k] - m[k]) * 45.0 - s * 6.7 * u[k]).clamp(-15.0, 15.0);
+            let mut left = 1.0;
+            if let (1, Some(roof)) = (k, watch.roof.filter(|_| pull > 0.0)) {
+                left = under(roof, m[1], u[1]);
+                if left < 1.0 {
+                    watch.faded.0 += 1;
+                    watch.faded.1.get_or_insert(watch.steps);
+                }
+                pull *= left;
+            }
             a[k] = pull * DT;
             watch.pull[k] = pull;
             // without damping it is the hand of the slides, bit for bit
             let plain = ((goal[k] - m[k]) * 45.0).clamp(-15.0, 15.0) * DT;
             assert!(
-                s != 0.0 || a[k].to_bits() == plain.to_bits(),
+                s != 0.0 || left != 1.0 || a[k].to_bits() == plain.to_bits(),
                 "another hand"
             );
         }
@@ -1888,6 +1902,13 @@ fn set_in(z: f64, [low, high]: [f64; 2]) -> f64 {
     u * u * (3.0 - 2.0 * u)
 }
 
+/// what is left of an upward pull at the height `m` and the upward speed `u`: all of it up to 1 cm
+/// below `roof`, nothing from there on, by the top `m + u^2 / 2g` a body with this speed reaches
+fn under(roof: f64, m: f64, u: f64) -> f64 {
+    let rise = u.max(0.0);
+    1.0 - set_in(m + rise * rise / (2.0 * G), [roof - 0.01, roof])
+}
+
 const BANDS: [(&str, [f64; 2]); 2] = [("A", [0.018, 0.068]), ("B", [0.010, 0.040])];
 
 /// numbers in a line of a kept run: the mean height of the lowest particles, the damping's share, the
@@ -2514,6 +2535,13 @@ fn known_spread() {
     // sqrt(16 + 16/9); from (0, -2): 6 to the third one and sqrt(40) to the second
     let wanted = [52.0_f64.sqrt(), (160.0_f64 / 9.0).sqrt(), 40.0_f64.sqrt()];
     println!("SPREAD {got:?} wanted {wanted:?} at step 1");
+    // a path of 10 from (1, 2) along (0.6, 0.8): 13 along and 4 beside; 2 behind and 1 beside
+    let seen = [vec![[12.0, 7.0, 10.0_f32]], vec![[0.6, 0.0, -0.2]]];
+    let past = outside(&seen, [1.0, 2.0], [0.6, 0.8], 10.0);
+    println!("OUTSIDE {past:?}");
+    for (past, wanted) in past.iter().zip([3.0, 2.0, 4.0]) {
+        assert!((past - wanted).abs() < 1e-6, "{past} outside, not {wanted}");
+    }
     assert!(
         got.iter()
             .zip(wanted)
@@ -2568,6 +2596,149 @@ fn let_go_at_the_top(
     );
 }
 
+/// a hand in time with the body: the goal is `up` while the middle does not sink and the floor
+/// (height 0) while it does. After 10 s it goes on until the next turn off the floor: the first step
+/// that begins with the middle no longer moving up while the step before began with it rising has no
+/// pull any more. Without a turn in 3 s it lets go there. With `roof` under the limit of the height,
+/// without it the control
+fn pump(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    (band, heights): (&str, [f64; 2]),
+    up: f64,
+    roof: Option<f64>,
+) {
+    let arm = format!("{}-{band}", roof.map_or("free", |_| "pump"));
+    let name = format!("{arm}-{seed:03}");
+    let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
+    run.watch.band = Some(heights);
+    run.watch.roof = roof;
+    let m = run.middle;
+    let turned = loop {
+        // the first pull is that of arm a, whatever the sign of the last bit of speed at rest
+        let sinks = !run.rows.is_empty() && run.speed[1] < 0.0;
+        let before = run.speed[1];
+        run.step(fluid, Some([m[0], if sinks { 0.0 } else { up }, m[2]]));
+        let long = run.rows.len();
+        if long >= 10 * RATE && before > 0.0 && run.speed[1] <= 0.0 && !run.floor {
+            break true;
+        }
+        if long == 13 * RATE {
+            break false;
+        }
+    };
+    let faded = run.watch.faded;
+    let still = run.leave(fluid);
+    println!(
+        "RUN {arm} {seed:03} goal_m {up} roof_m {} goal_x {:?} goal_z {:?} turned {turned} faded {} first_faded {:?} \
+         rest {still:?} {}",
+        roof.unwrap_or(0.0),
+        m[0],
+        m[2],
+        faded.0,
+        faded.1,
+        run.end(&name, true)
+    );
+}
+
+/// the level pull with the body on the floor: the goal's height stays `high`; along a drawn level
+/// direction it is 1.5 m away at once ('J'), moves away at 3 m/s ('S'), or moves at 3 m/s and turns
+/// round every 0.3 s ('R'). Let go after `steps`
+fn drag(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    (band, heights): (&str, [f64; 2]),
+    kind: char,
+    high: f64,
+    steps: usize,
+) {
+    let arm = format!(
+        "drag-{kind}-h{:03.0}-t{:02}-{band}",
+        high * 1000.0,
+        steps * 10 / RATE
+    );
+    let name = format!("{arm}-{seed:03}");
+    let all = seed <= 10 && band == "A";
+    let mut run = Run::new(fluid, rest, if all { usize::MAX } else { 0 });
+    run.watch.band = Some(heights);
+    let [x, z] = Draw(seed ^ 0x64D2_A6D2_A611).direction::<2>();
+    let m = run.middle;
+    let (mut fastest, mut end) = (0.0_f64, 0.0_f64);
+    for t in 0..steps {
+        let way = goal_way(kind, t);
+        end = end.max(way);
+        run.step(fluid, Some([m[0] + way * x, high, m[2] + way * z]));
+        fastest = fastest.max(run.speed[0].hypot(run.speed[2]));
+    }
+    let (gone, from) = (run.rows.len(), run.middle);
+    let still = run.leave(fluid);
+    let last = still.map_or(run.rows.len(), |t| gone + t + 1);
+    let place = [from[0] * 100.0, from[2] * 100.0];
+    let [width, middle, out] = spread(&run.seen[gone - 1..last], place);
+    let whole = spread(&run.seen[..last], place)[1];
+    let past = outside(
+        &run.seen[..last],
+        [m[0], m[2]].map(|c| c * 100.0),
+        [x, z],
+        end * 100.0,
+    );
+    let (y, to) = (
+        run.rows.iter().map(|r| r[6]).fold(f64::MIN, f64::max),
+        &run.rows[last - 1],
+    );
+    println!(
+        "RUN {arm} {seed:03} goal_x {:?} goal_z {:?} dir_x {x:?} dir_z {z:?} fastest_m_per_s {fastest:.3} \
+         before_cm {:.2} after_cm {:.2} highest_cm {:.2} rest {still:?} width_cm {:.3} {} from_middle_cm {:.3} {} \
+         from_release_cm {:.3} {} whole_run_from_middle_cm {:.3} {} \
+         path_cm {:.1} beyond_cm {:.2} behind_cm {:.2} beside_cm {:.2} {}",
+        m[0],
+        m[2],
+        level(from, m) * 100.0,
+        level([to[5], to[6], to[7]], from) * 100.0,
+        y * 100.0,
+        width.0,
+        width.1,
+        middle.0,
+        middle.1,
+        out.0,
+        out.1,
+        whole.0,
+        whole.1,
+        end * 100.0,
+        past[0],
+        past[1],
+        past[2],
+        run.end(&name, true)
+    );
+}
+/// the farthest that a particle comes beyond the end of a level path, behind its beginning and to
+/// its side; the path is `long` from `from` on along `dir`
+fn outside(pictures: &[Vec<[f32; 3]>], from: [f64; 2], dir: [f64; 2], long: f64) -> [f64; 3] {
+    let mut most = [f64::MIN; 3];
+    for p in pictures.iter().flatten() {
+        let off = [f64::from(p[0]) - from[0], f64::from(p[2]) - from[1]];
+        let along = off[0] * dir[0] + off[1] * dir[1];
+        let side = (off[0] * dir[1] - off[1] * dir[0]).abs();
+        for (most, now) in most.iter_mut().zip([along - long, -along, side]) {
+            *most = most.max(now);
+        }
+    }
+    most
+}
+/// how far the goal of [`drag`] is from the place of the body at rest in step `t` (m)
+fn goal_way(kind: char, t: usize) -> f64 {
+    let turn = 3 * RATE / 10;
+    let steps = match kind {
+        'J' => return 1.5,
+        'S' => t + 1,
+        _ if (t + 1) / turn % 2 == 0 => (t + 1) % turn,
+        _ => turn - (t + 1) % turn,
+    };
+    steps as f64 * 3.0 * DT
+}
+
 /// where the crate leaves a particle that was put 1 cm inside the floor (m)
 fn contact_height() -> f64 {
     let mut fluid = build(1.0, true);
@@ -2618,6 +2789,35 @@ fn known_values() {
             assert!((s - wanted).abs() < 1e-12, "a share of {s}, not {wanted}");
         }
     }
+    // 1 cm and 0.5 cm below the roof, at it and above; 1.52 m/s rises 0.152 m by itself, a fall does not
+    let left = [
+        (0.47, 0.0),
+        (0.475, 0.0),
+        (0.48, 0.0),
+        (0.6, 0.0),
+        (0.323, 1.52),
+        (0.323, -1.52),
+    ]
+    .map(|(m, u)| under(0.48, m, u));
+    println!("ROOF left {left:?}");
+    for (left, wanted) in left.iter().zip([1.0, 0.5, 0.0, 0.0, 0.5, 1.0]) {
+        assert!((left - wanted).abs() < 1e-9, "{left} left, not {wanted}");
+    }
+    // 3 m/s for 0.3 s is 0.9 m; the turning goal is there after 18 steps and back after 36
+    let ways = [
+        ('S', 17),
+        ('S', 59),
+        ('R', 0),
+        ('R', 17),
+        ('R', 26),
+        ('R', 35),
+        ('R', 89),
+    ];
+    let ways = ways.map(|(kind, t)| goal_way(kind, t));
+    println!("WAYS {ways:?}");
+    for (way, wanted) in ways.iter().zip([0.9, 3.0, 0.05, 0.9, 0.45, 0.0, 0.9]) {
+        assert!((way - wanted).abs() < 1e-12, "{way} m, not {wanted}");
+    }
     // the tail touches at step 2 while the middle still rises, and it sinks from step 4 on
     let mut seen = Moments::default();
     let made = [
@@ -2664,6 +2864,32 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     // a wrong zero height is what this is for: a tenth of the height at which the lower band begins
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
+    if which == 'u' {
+        // goal (cm), band and roof (0.01 cm) in one number
+        let (band, up) = (
+            BANDS[usize::from(cm % 2000 >= 1000)],
+            (cm % 1000) as f64 / 100.0,
+        );
+        held(fluid, &rest, seed, 'a', Some(band), up);
+        pump(fluid, &rest, seed, band, up, Some((cm / 2000) as f64 / 1e4));
+        if seed <= 10 {
+            pump(fluid, &rest, seed, band, up, None);
+        }
+        return;
+    }
+    if which == 'r' {
+        for band in BANDS {
+            for kind in ['J', 'S'] {
+                for high in [0.0, 0.085, 0.17] {
+                    for steps in [3 * RATE / 10, 6 * RATE / 10, RATE] {
+                        drag(fluid, &rest, seed, band, kind, high, steps);
+                    }
+                }
+            }
+            drag(fluid, &rest, seed, band, 'R', 0.085, 3 * RATE / 2);
+        }
+        return;
+    }
     if which == '5' {
         for flat in [false, true] {
             five(fluid, &rest, seed, flat);
@@ -2769,11 +2995,12 @@ fn main() {
                 jobs.push(('h', up, seed as u64));
             }
         }
-        Some(list @ ("five" | "touch" | "held" | "held-60" | "held-55" | "held-50")) => {
+        Some(list @ ("five" | "touch" | "drag" | "held" | "held-60" | "held-55" | "held-50")) => {
             known_values();
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
+                "drag" => ('r', 100),
                 "held-60" => ('g', 100),
                 _ => ('p', 100),
             };
@@ -2785,6 +3012,22 @@ fn main() {
             let all: Vec<i64> = (1..=starts).collect();
             for &seed in if tenths.is_empty() { &all } else { &tenths } {
                 jobs.push((which, cm, seed as u64));
+            }
+        }
+        Some("pump") => {
+            known_values();
+            let [cm, band, roof, starts @ ..] = &tenths[..] else {
+                panic!(
+                    "pump: the goal (cm), the band (0 or 1), the roof (0.01 cm), then the starts"
+                );
+            };
+            assert!(
+                (30..=100).contains(cm) && (0..=1).contains(band) && (2000..=7000).contains(roof),
+                "pump: {tenths:?}"
+            );
+            let all: Vec<i64> = (1..=100).collect();
+            for &seed in if starts.is_empty() { &all[..] } else { starts } {
+                jobs.push(('u', cm + 1000 * band + 2000 * roof, seed as u64));
             }
         }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('q', 0, s as u64))),
@@ -2829,7 +3072,7 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' | 'g' => second(&mut fluid, kind, mu, seed),
+                '5' | 't' | 'p' | 'g' | 'u' | 'r' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
