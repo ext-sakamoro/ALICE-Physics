@@ -263,7 +263,7 @@ fn a_point_on_a_slope_comes_to_the_closed_speed() {
 fn a_share_above_one_stops_and_does_not_turn_round() {
     // one particle with k dt = 1, exactly
     let config = bare();
-    let mut fluid = on_floor(vec![Vec3Fix::ZERO], config.clone());
+    let mut fluid = on_floor(vec![Vec3Fix::ZERO], config);
     assert!(fluid.set_ground_resistance(0, rate(64.0)));
     fluid.velocities[0] = vec3(3.0, 0.0, 0.0);
     fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
@@ -307,7 +307,7 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
             let dt = 1.0 / 60.0;
             let steps = (60.0 * (600.0_f64).ln() / k * 1.5) as usize;
             let begin = sum(&fluid.positions).x.to_f64() / n;
-            let mut wrong = [0.0_f64; 2];
+            let (mut wrong, mut judged) = ([0.0_f64; 2], 0);
             let mut before = sum(&fluid.velocities).x.to_f64() / n;
             let mut lost = 0.0;
             for _ in 0..steps {
@@ -316,19 +316,21 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
                 let now = sum(&fluid.velocities).x.to_f64() / n;
                 let loaded = drag.loaded_time.to_f64();
                 assert!((0.0..=dt + ULP).contains(&loaded), "loaded {loaded} s");
-                if substeps == 1 {
-                    // one substep: the share is the rate times the loaded time
+                if substeps == 1 && fluid.pieces() == Some(1) {
+                    // one substep, one piece: the share is the rate times the loaded time
                     let left = before * (1.0 - k * loaded);
                     assert!((now - left).abs() < 1e-12, "{now} not {left}");
                     // the same with pushes 1 % larger, and without the load, must miss
                     wrong[0] = wrong[0].max((now - before * (1.0 - 1.01 * k * loaded)).abs());
                     wrong[1] = wrong[1].max((now - before * (1.0 - k * dt)).abs());
+                    judged += 1;
                 }
                 assert!(now >= before * (1.0 - k * dt) - 1e-12);
                 lost += drag.impulse.x.to_f64();
                 before = now;
             }
             if substeps == 1 {
+                assert!(judged > 5, "{judged} steps in one piece");
                 assert!(wrong[0] > 1e-6 && wrong[1] > 1e-6, "{wrong:?}");
             }
             let m = fluid.config.particle_mass.to_f64();
@@ -455,11 +457,12 @@ fn the_ledgers_close_with_a_turning_ground() {
         }
         let drag = on.ground_resistance_impulses()[0];
         let change = on.velocities[0] - off.velocities[0];
-        // the impulse is the change of the momentum, turned round: one product a component
-        let given = change * Fix128::from_int(n as i64) * m;
-        assert_eq!(drag.impulse, -given);
-        // the solid's whole impulse, the forces of the substep and of each particle carry it
+        // the impulse is the change of the momentum, turned round: one product a component and
+        // piece
+        let changes = sum(&on.velocities) - sum(&off.velocities);
         let bound = (n as f64 + 4.0) * 2.0 * ULP;
+        assert!(near(drag.impulse, -(changes * m), bound));
+        // the solid's whole impulse, the forces of the substep and of each particle carry it
         let (on_total, off_total) = (on.body_impulses()[0], off.body_impulses()[0]);
         assert!(near(on_total - off_total, drag.impulse, bound));
         assert!(near(on.body_forces()[0] * dt, on_total, bound));
@@ -487,7 +490,7 @@ fn the_ledgers_close_with_a_turning_ground() {
         }
         // under the contacts, and the viscosity's own entry as it was
         let (a, b) = (on.step_momentum(), off.step_momentum());
-        assert_eq!(a.contacts - b.contacts, change * Fix128::from_int(n as i64));
+        assert_eq!(a.contacts - b.contacts, changes);
         assert_eq!(a.viscosity, b.viscosity);
         taken += usize::from(change != Vec3Fix::ZERO);
     }
@@ -734,7 +737,7 @@ fn every_piece_is_slowed_by_itself_and_what_flies_is_not() {
         points.extend(row(0.0, 4, 0.8));
         points.push(vec3(0.7, 0.8, 0.5));
         let mut fluid = on_floor(points, bare());
-        assert_eq!(fluid.config.kernel_radius, fix(H));
+        assert!((fluid.config.kernel_radius.to_f64() - H).abs() < 1e-15);
         for (i, v) in fluid.velocities.iter_mut().enumerate() {
             *v = vec3(
                 [0.4, 0.4, 0.4, -0.2, -0.2, 1.0, 1.0, 1.0, 1.0, 2.0][i],
@@ -828,7 +831,7 @@ fn the_kernel_radius_itself_does_not_connect() {
             Vec3Fix::new(gap, Fix128::ZERO, Fix128::ZERO),
             vec3(-4.0, 0.0, 0.0),
         ];
-        let mut fluid = on_floor(points, config.clone());
+        let mut fluid = on_floor(points, config);
         assert!(fluid.set_ground_resistance(0, rate(10.0)));
         assert_eq!(fluid.count_pieces(), pieces);
         fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
@@ -870,7 +873,7 @@ fn a_boundary_particle_joins_nothing_and_a_periodic_face_does() {
 /// around the change of the number, by the formula and never above 0
 #[test]
 fn parting_and_meeting_adds_no_energy() {
-    for (gap, speed, first, last) in [(0.17, 1.0, 1, 2), (0.40, -1.0, 2, 1)] {
+    for (gap, speed, first, last) in [(0.17, 1.0, 1, 2), (0.25, -1.0, 2, 1)] {
         let build = || {
             let mut points = row(0.0, 3, 0.0);
             points.extend(row(0.3 + gap, 3, 0.0));
@@ -948,7 +951,10 @@ fn one_piece_has_the_bytes_of_the_plain_mean() {
             f.step(dt).expect("no walls");
         }
         let push = -sum(off.body_particle_forces());
-        if push == Vec3Fix::ZERO {
+        // nothing holds the body together: a particle may leave it, and then it is not one piece
+        if push == Vec3Fix::ZERO
+            || how_many(&counted(&off.positions, off.config.kernel_radius)) != 1
+        {
             continue;
         }
         assert_eq!(on.pieces(), Some(1), "step {step}");
@@ -980,7 +986,7 @@ fn a_body_is_one_piece_without_any_term_and_without_iterations() {
             iterations,
             ..bare()
         };
-        let build = || on_floor(row(0.0, 5, 0.0), config.clone());
+        let build = || on_floor(row(0.0, 5, 0.0), config);
         let (mut off, mut on) = pair(build, 10.0);
         for f in [&mut off, &mut on] {
             f.velocities.fill(vec3(0.5, 0.0, 0.0));

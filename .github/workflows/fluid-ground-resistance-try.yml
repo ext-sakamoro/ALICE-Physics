@@ -43,5 +43,5 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           git checkout -- src/fluid.rs
-          cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
           cargo test --release --test determinism_golden fluid || true
+          cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
