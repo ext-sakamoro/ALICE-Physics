@@ -795,8 +795,11 @@ const QUIET: [&str; 3] = [
 const STATE: &[u8] = include_bytes!("fixtures/fluid_pair_missed_250.bin");
 const STATE_SHA256: &str = "e0ceff997b831c584af9a4a1c8989a40010f9b20268144d9486424328ff566cc";
 
+/// Viscosity, cohesion and vorticity
+type Stages = [Fix128; 3];
+
 /// One step of the stored body with a viscosity, a cohesion and a vorticity
-fn stored_body_stepped([viscosity, cohesion, vorticity]: [Fix128; 3]) -> Fluid {
+fn stored_body_stepped([viscosity, cohesion, vorticity]: Stages) -> Fluid {
     let found: String = Sha256::digest(STATE)
         .iter()
         .map(|b| format!("{b:02x}"))

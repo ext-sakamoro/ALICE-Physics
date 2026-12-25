@@ -1,0 +1,62 @@
+# Temporary, on this branch only: the pins behind features on each commit, and every test step of the features job. Not a gate and not for main.
+name: Pins behind features
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-pair-other-pins']
+
+permissions:
+  contents: read
+
+jobs:
+  pins:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: The pin on each commit
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cp scripts/missed_pairs_try.py /tmp/missed.py
+          for c in 99f70e4bef2909eb17622d31ff35e006d79c3161 4bd75642b4a1f474fa261a626d700b342d3b4ac6 5f6db59284c74f82fd8216fdfca2ce86a4a21490 22abaf2863ceede4c769339211d58c7f85ebaf06; do
+            echo "COMMIT $c"
+            git checkout -q "$c" -- src tests
+            for shown in plain counted; do
+              [ $shown = plain ] || python3 /tmp/missed.py
+              cargo test --profile ci-test --features wasm --test determinism_law_outputs law_output_binding_api -- --nocapture > /tmp/out 2>&1 || true
+              echo "$shown"
+              grep -E "^PAIRS|^STATE|left:|right:|binding_api:|test result|^error" /tmp/out
+            done
+          done
+          git checkout -q HEAD -- src tests
+          git status --short
+      - name: Every test step of the features
+        run: |
+          t() { echo "STEP $*"; "$@" > /tmp/out 2>&1; rc=$?; grep -E "^test .*FAILED|panicked at|left:|right:|test result|^error|executed" /tmp/out | tail -60; echo "RC $rc: $*"; }
+          set +e
+          P=(cargo test --no-fail-fast --profile ci-test)
+          t "${P[@]}" --test determinism_golden_coverage --test physics_semantics_id --test analytic_fluid_pair_balance
+          t "${P[@]}" --features mpm2d
+          t "${P[@]}" --lib --features ffi
+          t "${P[@]}" --lib --features wasm
+          t "${P[@]}" --features wasm
+          t "${P[@]}" --test participant_panic_leaves_world_faulted --test faulted_world_refuses_changes --test panic_paths_fault_the_world --test c_world_fault_codes --features "ffi,gpu-solver-bridge"
+          t "${P[@]}" --lib --features "std,simd,parallel,ffi,gpu-solver-bridge"
+          t "${P[@]}" --lib --features privacy-crypto privacy
+          t "${P[@]}" --lib --features "neural,analytics"
+          t "${P[@]}" --test physics_semantics_id --features "parallel,gpu-solver-bridge"
+          t "${P[@]}" --test physics_semantics_id --features "analytics,neural"
+          t "${P[@]}" --test law_g7_boundaries --features "analytics,gpu-solver-bridge"
+          t "${P[@]}" -p alice-physics --features "std,simd,parallel,ffi,gpu-solver-bridge"
+          t python scripts/run_feature_gated_tests.py
+          t "${P[@]}" --lib --features simd
+          t "${P[@]}" --features parallel
+          t python3 scripts/determinism_release.py
+          true
