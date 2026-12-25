@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   tests:
-    if: ${{ !endsWith(github.ref_name, '-mutants') }}
+    if: ${{ !endsWith(github.ref_name, '-mutants') && !endsWith(github.ref_name, '-bits') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
