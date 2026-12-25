@@ -63,12 +63,12 @@ def apart(rows, begin, land):
     )
 
 
-def fall_within(falls, last):
+def fall_within(falls):
     """At most 1 torn start of 100, in it at most 2 particles apart for at most 3 steps in all, and
-    whole again at the last step."""
-    torn = [f for f in falls if f]
+    whole again at the last step. A start is its tears of the fall and its own last step."""
+    torn = [(f, last) for f, last in falls if f]
     return len(torn) * 100 <= len(falls) and all(
-        len(f) <= 3 and max(r[2] for r in f) <= 2 and f[-1][0] < last for f in torn
+        len(f) <= 3 and max(r[2] for r in f) <= 2 and f[-1][0] < last for f, last in torn
     )
 
 
@@ -88,11 +88,14 @@ assert apart(made(1, 2, 5, 6, 8), 2, 6) == (made(1), made(2, 5, 6), made(8), Tru
 assert apart(made(4), 2, 6) == ([], made(4), [], False)
 assert apart(made(6, 7), 2, 6) == ([], [], made(6, 7), False)
 assert apart(made(5, 6, 7, 9, 10), 2, 6) == ([], made(5, 6, 7), made(9, 10), True)
-WHOLE = [[]] * 99
-assert fall_within([*WHOLE, []], 50) and fall_within([*WHOLE, made(5, 8, 9)], 50)
-assert not fall_within([*WHOLE, made(5, 6, 8, 9)], 50) and not fall_within([*WHOLE, made(49, 50)], 50)
-assert fall_within([*WHOLE, [(5, 3, 2)]], 50) and not fall_within([*WHOLE, [(5, 2, 3)]], 50)
-assert not fall_within([*WHOLE[:98], made(5), made(6)], 50) and not fall_within([[], made(5)], 50)
+WHOLE = [([], 50)] * 99
+assert fall_within([*WHOLE, ([], 50)]) and fall_within([*WHOLE, (made(5, 8, 9), 50)])
+assert not fall_within([*WHOLE, (made(5, 6, 8, 9), 50)])
+assert fall_within([*WHOLE, ([(5, 3, 2)], 50)]) and not fall_within([*WHOLE, ([(5, 2, 3)], 50)])
+assert not fall_within([*WHOLE[:98], (made(5), 50), (made(6), 50)]) and not fall_within([([], 50), (made(5), 50)])
+# every start has its own last step: torn at 50 is whole again in 51 steps and is not in 50
+assert not fall_within([*WHOLE, (made(49, 50), 50)]) and fall_within([*WHOLE, (made(49, 50), 51)])
+assert not fall_within([*WHOLE, (made(50, 51), 51)])
 
 
 class Case:
@@ -287,7 +290,7 @@ if job == "held":
                         f" flattest {c.flat} last {c.last}" + (" over the landing step" if c.over and name == "PULL" else "")
                     )
         if arm.endswith("-60") or kind in "abd" and arm.startswith("held"):
-            word = "within the limit" if fall_within([c.fall for c in cases], cases[0].last) else "OVER THE LIMIT"
+            word = "within the limit" if fall_within([(c.fall, c.last) for c in cases]) else "OVER THE LIMIT"
             print(f"FALL LIMIT {arm} goal 0.60 m: {word} (1 start of 100, 2 particles, 3 steps in all)")
         if arm.startswith(("land", "flat")):
             plain = {c.seed: c for c in held["held-aA"]}
