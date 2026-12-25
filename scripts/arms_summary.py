@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
 # side and stands there, or of the hand in time with the body.
-# usage: arms_summary.py <drag|drag-flat|still|pump> <log> <places>
+# usage: arms_summary.py <drag-flat|still|pump> <log> <places>
 import ast
 import math
 import pathlib
@@ -10,8 +10,8 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag", "drag-flat", "still", "pump")
-job, _, flat_job = job.partition("-")
+assert job in ("drag-flat", "still", "pump")
+job = job.partition("-")[0]
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
 red = []
@@ -105,7 +105,7 @@ class Start:
         assert torn == [t for t, r in enumerate(rows) if r[12] == 1.0] and len(torn) == len(sizes), line
         self.torn = [(t, *s) for t, s in zip(torn, sizes)]
         self.floor = [r[11] == 1.0 for r in rows]
-        self.flat = " flat true " in line
+        self.flat = " level_damping true " in line
         self.last, let_go = len(rows) - 1, value(line, "let_go")
         self.go = len(rows) if let_go is None else int(let_go)
         assert any(rows[self.go - 1][2:5]) and not any(any(r[2:5]) for r in rows[self.go :]), line
@@ -144,9 +144,7 @@ CASES = [f"drag-{k}-h{h}-t{t}" for k in "JS" for h in ("000", "085", "170") for 
 CASES += ["drag-R-h085-t15", "under-t03", "under-t06", "under-t10", "press", "lift"]
 assert len(CASES) == 24
 if job == "drag":
-    # the other band stands beside in ten starts and wherever this one's share is not 0
-    wanted = {f"{c}-B": 100 for c in CASES}
-    wanted |= {a: len(s) for a, s in arms.items() if a[:-2] in CASES and a.endswith("-A") and len(s) >= 10}
+    wanted = {f"{c}-A": 100 for c in CASES}
 elif job == "still":
     wanted = dict.fromkeys(("still-n-h300-A", "still-n-h300-B", "still-f-h300-B", "still-n-h000-B"), 8)
 else:
@@ -157,7 +155,7 @@ else:
 if {a: len(s) for a, s in arms.items()} != wanted:
     red.append(f"runs {({a: len(s) for a, s in arms.items()})}, not {wanted}")
 for arm, starts in arms.items():
-    if any(s.flat != (bool(flat_job) or arm.startswith("still-f")) for s in starts):
+    if any(s.flat != (job != "still" or arm.startswith("still-f")) for s in starts):
         red.append(f"{arm}: the other damping")
 # all runs of a start begin with the same places and speeds, those of the other lists too
 begun = {}
@@ -217,18 +215,10 @@ if job == "drag":
             print(f"BESIDE {word} {spans(key, (value(x, key) for x in lines), '.3f')}")
     pictures, verdicts = [], {}
     for n, case in enumerate(CASES):
-        here = {s.seed: s for s in arms.get(f"{case}-B", [])}
-        other = {s.seed: s for s in arms.get(f"{case}-A", [])}
-        shares = {seed: max([0.0, *(smooth(r[0], *BANDS["B"]) for r in s.rows[: s.go])]) for seed, s in here.items()}
-        missing = [seed for seed, share in shares.items() if share != 0 and seed not in other]
-        unequal = [seed for seed, s in other.items() if shares.get(seed) == 0 and s.raw != here[seed].raw]
-        said = [seed for seed, s in here.items() if abs(float(re.search(r"would \[(.*?), (.*?)\]", s.line)[2]) - shares[seed]) > 1e-12]
-        if missing or unequal or said:
-            red.append(f"{case}: the other band is missing in {missing}, differs without a share in {unequal}, share printed wrong in {said}")
-        print(f"BANDS {case} share of B not 0 in {sum(map(bool, shares.values()))} of {len(here)}, of A {sum(max(r[0] for r in s.rows[: s.go]) > 0.018 for s in here.values())}, largest share of B {max(shares.values(), default=0):.4f}; same bytes in {sum(s.raw == here[seed].raw for seed, s in other.items())} of {len(other)} run with both")
-        # a start without a share is the same run with either band
-        for band, starts in {"B": here, "A": here | other}.items():
-            starts = list(starts.values())
+        starts = arms.get(f"{case}-A", [])
+        shares = [max([0.0, *(r[1] for r in s.rows[: s.go])]) for s in starts]
+        print(f"BAND {case} share of the damping up and down not 0 in {sum(map(bool, shares))} of {len(starts)}, largest {max(shares, default=0):.4f}")
+        for band in "A":
             lines = [s.line for s in starts]
             own = case.startswith(("under", "press", "lift"))
             word = "the page's stop at the floor" if own else "control" if case.startswith("drag-J") else "decides"
@@ -271,7 +261,7 @@ if job == "drag":
                 worst = max(starts, key=lambda s: value(s.line, key), default=None)
                 if worst and not worst.torn and value(worst.line, "pictures") <= worst.last:
                     pictures.append((n + 100 * worst.arm.endswith("A") + 1000 * worst.flat) * 1000 + int(worst.seed))
-    for band in "BA":
+    for band in "A":
         for word in ("decides", "the page's stop at the floor", "control"):
             missed = [c for (c, b), (w, good) in verdicts.items() if b == band and w == word and not good]
             print(f"VERDICT band {band} ({word}): {'every limit kept' if not missed else 'MISSED in ' + ', '.join(missed)}")

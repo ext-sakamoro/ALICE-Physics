@@ -3,7 +3,11 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261226-fluid-run2-still', 'wip/20261226-fluid-run2-still-small', 'wip/20261226-fluid-run2-still-build']
+    branches:
+      - wip/20261226-fluid-run2-whole
+      - wip/20261226-fluid-run2-whole-build
+      - wip/20261226-fluid-run2-whole-small
+      - wip/20261226-fluid-run2-whole-drag
 
 permissions:
   contents: read
@@ -17,7 +21,7 @@ jobs:
       matrix:
         # the first branch only builds and asks for the known answers; the small run also has a list
         # that was run before, to see that its bytes stay
-        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["check"]' || endsWith(github.ref_name, '-small') && '["still", "held-55", "drag", "pump 60 0 4830"]' || '["still"]') }}
+        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["check"]' || endsWith(github.ref_name, '-small') && '["held-55", "whole-55", "drag-flat", "pump 60 0 4830"]' || endsWith(github.ref_name, '-drag') && '["drag-flat"]' || '["whole-60", "whole-55", "whole-50"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

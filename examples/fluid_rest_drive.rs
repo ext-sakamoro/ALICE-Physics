@@ -209,17 +209,21 @@ struct State {
     speeds: Vec<Vec3Fix>,
     /// the floor's upward push of the step before (N s), 0 at a new start
     load: Fix128,
+    /// the hand of every run that begins from here damps the level speed whole at every height
+    whole: bool,
 }
 fn set(fluid: &mut Fluid, s: &State, watch: &mut Watch) {
     fluid.positions.clone_from(&s.places);
     fluid.velocities.clone_from(&s.speeds);
     watch.load = s.load;
+    watch.flat = s.whole;
 }
 fn get(fluid: &Fluid, watch: &Watch) -> State {
     State {
         places: fluid.positions.clone(),
         speeds: fluid.velocities.clone(),
         load: watch.load,
+        whole: false,
     }
 }
 
@@ -431,7 +435,12 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
             .map_or(0.0, |band| set_in(low_mean(&fluid.positions), band));
         let mut a = [0.0; 3];
         for k in 0..3 {
-            let s = if k != 1 && watch.flat { 1.0 } else { s };
+            // a hand without a band has no damping at all
+            let s = if k != 1 && watch.flat && watch.band.is_some() {
+                1.0
+            } else {
+                s
+            };
             let mut pull = ((goal[k] - m[k]) * 45.0 - s * 6.7 * u[k]).clamp(-15.0, 15.0);
             let mut left = 1.0;
             if let (1, Some(roof)) = (k, watch.roof.filter(|_| pull > 0.0)) {
@@ -1049,6 +1058,7 @@ fn settle(fluid: &mut Fluid, mu: i64, begin: &Start, watch: &mut Watch) -> State
             places: begin.places.clone(),
             speeds: vec![Vec3Fix::ZERO; COUNT],
             load: Fix128::ZERO,
+            whole: false,
         },
         watch,
     );
@@ -1256,6 +1266,7 @@ fn settling(
         places: begin.places.clone(),
         speeds: vec![Vec3Fix::ZERO; COUNT],
         load: Fix128::ZERO,
+        whole: false,
     };
     set(fluid, &first, &mut watch);
     if let Some(i) = change.moved {
@@ -1673,6 +1684,7 @@ fn control(fresh: bool) {
             places: begin.places,
             speeds: vec![speed; COUNT],
             load,
+            whole: false,
         };
         set(fluid, &first, &mut watch);
         watch.begin(fluid);
@@ -2075,7 +2087,7 @@ impl Run {
             "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {count} \
              free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3} \
              torn_sizes {:?} let_go {:?} go_cm {:.2} lowest_middle_cm {:.2} thin {} {} near_cm {:.3} {} \
-             lowest_cm {:.4} {} from {:016x}",
+             lowest_cm {:.4} {} level_damping {} from {:016x}",
             p.most,
             p.torn,
             p.outside,
@@ -2093,6 +2105,7 @@ impl Run {
             near.1,
             low.0,
             low.1,
+            self.watch.flat && self.watch.band.is_some(),
             self.from,
         )
     }
@@ -2670,8 +2683,7 @@ fn pump(
 
 /// the pull with the body on the floor, or under it; [`drag_goal`] says where the goal is. Its level
 /// way runs along a diagonal between the axes, so that the cap acts on both. Let go after `steps`,
-/// or (`steps` = 0) at the first turn of the middle off the floor after 1 s of pressing. Gives the
-/// largest share band B would have given under the pull
+/// or (`steps` = 0) at the first turn of the middle off the floor after 1 s of pressing
 fn drag(
     fluid: &mut Fluid,
     rest: &State,
@@ -2679,7 +2691,7 @@ fn drag(
     (band, heights): (&str, [f64; 2]),
     (kind, high, steps): (char, f64, usize),
     (flat, pictures): (bool, bool),
-) -> f64 {
+) {
     let arm = match kind {
         'U' => format!("under-t{:02}-{band}", steps * 10 / RATE),
         'P' => format!("press-{band}"),
@@ -2697,7 +2709,8 @@ fn drag(
     let dir = [draw.signed(), draw.signed()].map(|c| c.signum() * 0.5_f64.sqrt());
     let m = run.middle;
     let steps = steps + if kind == 'U' { down(m[1]) } else { 0 };
-    let (mut fastest, mut end, mut turned) = (0.0_f64, 0.0_f64, false);
+    let (mut fastest, mut end) = (0.0_f64, 0.0_f64);
+    let mut turned;
     loop {
         let [way, y] = drag_goal(kind, high, m[1], run.rows.len() + 1);
         end = end.max(way);
@@ -2769,7 +2782,6 @@ fn drag(
         thins[1].1 + gone,
         run.end(&name, true)
     );
-    hold[1]
 }
 /// the goal goes 1 m along the x axis at 3 m/s and stands there for 5 s; never let go. `flat`: with
 /// the whole level damping on the floor too
@@ -3051,7 +3063,7 @@ fn known_values() {
 /// the second list for one start: the hops in a row, the pokes, or the pulls towards a goal `cm`
 /// above the floor
 fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
-    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    let mut rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
     let share = BANDS.map(|(_, band)| set_in(low_mean(&rest.places), band));
     let picture = rest
@@ -3066,6 +3078,21 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     // a wrong zero height is what this is for: a tenth of the height at which the lower band begins
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
+    // the lists from the pull along the floor on have the whole level damping
+    rest.whole = matches!(which, 'u' | 'r' | 'k');
+    if which == 'k' {
+        // the held list of one goal with the first band alone
+        let goal = cm as f64 / 100.0;
+        for flat in [false, true] {
+            landing_pull(fluid, &rest, seed, BANDS[0], flat, goal);
+        }
+        for which in ['a', 'b', 'd', 'e', 'f'] {
+            held(fluid, &rest, seed, which, Some(BANDS[0]), goal);
+        }
+        held(fluid, &rest, seed, 'c', None, goal);
+        let_go_at_the_top(fluid, &rest, seed, BANDS[0], goal);
+        return;
+    }
     if which == 'u' {
         // goal (cm), band and roof (0.01 cm) in one number
         let (band, up) = (
@@ -3093,15 +3120,9 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     if which == 'r' {
         // the hops of list five and the plain pull along the floor stand beside, to compare with
         five(fluid, &rest, seed, false);
-        held(fluid, &rest, seed, 'f', Some(BANDS[1]), 0.6);
+        held(fluid, &rest, seed, 'f', Some(BANDS[0]), 0.6);
         for case in drag_cases() {
-            let set = (cm == 1, seed <= 10);
-            let share = drag(fluid, &rest, seed, BANDS[1], case, set);
-            // the other band is another run only where this one's share is not 0
-            if share != 0.0 || seed <= 10 {
-                let set = (cm == 1, seed <= 10 && share != 0.0);
-                drag(fluid, &rest, seed, BANDS[0], case, set);
-            }
+            drag(fluid, &rest, seed, BANDS[0], case, (true, seed <= 10));
         }
         return;
     }
@@ -3220,23 +3241,22 @@ fn main() {
             }
         }
         Some(
-            list @ ("five" | "touch" | "still" | "drag" | "drag-flat" | "held" | "held-60"
-            | "held-55" | "held-50"),
+            list @ ("five" | "touch" | "still" | "drag-flat" | "whole-60" | "whole-55" | "whole-50"
+            | "held" | "held-60" | "held-55" | "held-50"),
         ) => {
             known_values();
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
                 "still" => ('z', 8),
-                "drag" | "drag-flat" => ('r', 100),
+                "drag-flat" => ('r', 100),
+                "whole-60" | "whole-55" | "whole-50" => ('k', 100),
                 "held-60" => ('g', 100),
                 _ => ('p', 100),
             };
             let cm = match list {
-                "held-55" => 55,
-                "held-50" => 50,
-                "drag" => 0,
-                "drag-flat" => 1,
+                "held-55" | "whole-55" => 55,
+                "held-50" | "whole-50" => 50,
                 _ => 60,
             };
             let all: Vec<i64> = (1..=starts).collect();
@@ -3307,7 +3327,9 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' => second(&mut fluid, kind, mu, seed),
+                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' => {
+                    second(&mut fluid, kind, mu, seed)
+                }
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {

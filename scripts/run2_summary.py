@@ -10,9 +10,13 @@ import sys
 job, log, places, single = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
 # "held" is the goal 0.60 m beside 0.70; "held-55" and "held-50" have the lower goal alone
 job, _, lower = job.partition("-")
+# "whole-60", "whole-55", "whole-50": the held list of one goal, the first band alone, with the level
+# damping whole at every height
+whole = job == "whole"
+job = "held" if whole else job
 goal = lower or "60"
 # "held-60": only the hand that lets go at the top, and arm a to compare it with
-top = lower == "60"
+top = lower == "60" and not whole
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
 red = []
@@ -163,7 +167,9 @@ for line in runs:
 wanted = {
     "five": {"five-W": 100, "five-F": 100},
     "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
-    "held": dict.fromkeys(["held-aA", "held-aB", "held-gA", "held-gB"], 100) if top else dict.fromkeys(
+    "held": dict.fromkeys(
+        [f"land-A-{goal}", f"flat-A-{goal}", "held-c0", *(f"held-{w}A" for w in "abdefg")], 100
+    ) if whole else dict.fromkeys(["held-aA", "held-aB", "held-gA", "held-gB"], 100) if top else dict.fromkeys(
         [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ([f"-{goal}"] if lower else ["", "-60"])]
         + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
         + ["held-dB", "held-eB", "held-fB"]
@@ -173,6 +179,27 @@ wanted = {
 }[job]
 if {a: len(v) for a, v in arms.items()} != wanted:
     red.append(f"runs {({a: len(v) for a, v in arms.items()})}, not {wanted}")
+
+if whole:
+    # the setting as printed, and seen in the lines of the drag along the floor: with the goal still for
+    # the first 90 steps, pull + 45 x + 6.7 v does not change from step to step while no cap acts
+    for arm, lines in arms.items():
+        if any((" level_damping true " in x) != (arm != "held-c0") for x in lines):
+            red.append(f"{arm}: the setting of the level damping")
+    moved, seen = 0.0, 0
+    for line in arms.get("held-fA", []):
+        rows = list(struct.iter_unpack("<14d", (places / f"held-fA-{line.split()[2]}.f64").read_bytes()))
+        for axis in (0, 2):
+            sums = [
+                b[2 + axis] + 45 * a[5 + axis] + 6.7 * a[8 + axis]
+                for a, b in zip(rows[:89], rows[1:90])
+                if abs(b[2 + axis]) < 15 and abs(a[8 + axis]) > 0.05
+            ]
+            seen += len(sums)
+            moved = max([moved, *(abs(x - sums[0]) for x in sums)])
+    print(f"LEVEL DAMPING whole in {seen} rows of held-fA with 0.05 m/s and more, the sum moves by at most {moved:.2e} m/s2")
+    if seen == 0 or moved > 1e-9:
+        red.append("the level damping is not whole on the floor")
 
 for arm, lines in arms.items():
     torn = [line.split()[2] for line in lines if value(line, "most") > 1]
