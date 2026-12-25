@@ -123,6 +123,7 @@
 //! - [`rope_attach`]: Rope attachment to rigid bodies with compliance and break force
 //! - [`soft_body_cut`]: Plane-based cutting of deformable bodies and cloth
 //! - [`particle`]: General-purpose particle system with emitters and force fields
+//! - [`hanging_drop`]: How much of a liquid hangs under an edge, and how much of it falls
 //!
 //! ## 2D Physics
 //! - [`physics2d`]: Complete 2D engine (SAT collision, XPBD solver, joints)
@@ -832,6 +833,7 @@ pub mod fracture;
 pub mod fsi_advanced;
 #[cfg(feature = "std")]
 pub mod gpu_sdf;
+pub mod hanging_drop;
 pub mod heatmap;
 pub mod heightfield;
 pub mod hyperelastic;
@@ -1086,6 +1088,7 @@ pub use gpu_sdf::{
     batch_size, GpuDispatchConfig, GpuSdfBatch, GpuSdfInstancedBatch, GpuSdfMultiDispatch,
     GpuSdfQuery, GpuSdfResult,
 };
+pub use hanging_drop::{Carried, HoldRefusal, HoldRule, Holding, LimitBasis};
 pub use heatmap::{
     generate_stress_heatmap, generate_temperature_heatmap, heatmap_to_rgba, Heatmap, HeatmapConfig,
     SliceAxis,
@@ -1120,7 +1123,8 @@ pub use netcode::{
     SimulationSnapshot, WireError,
 };
 pub use particle::{
-    LandingEvent, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff, RunOffEvents,
+    HeldDrop, HeldEvents, HeldFall, HeldJoin, HeldLoss, HeldTarget, LandingEvent, LandingTarget,
+    Particle, ParticleEmitter, ParticleSystem, RunOff, RunOffEvents,
 };
 #[cfg(feature = "std")]
 pub use phase_change::{Phase, PhaseChangeConfig, PhaseChangeModifier};
@@ -1270,6 +1274,7 @@ pub mod prelude {
         batch_size, GpuDispatchConfig, GpuSdfBatch, GpuSdfInstancedBatch, GpuSdfMultiDispatch,
         GpuSdfQuery, GpuSdfResult,
     };
+    pub use crate::hanging_drop::{Carried, HoldRefusal, HoldRule, Holding, LimitBasis};
     pub use crate::heatmap::{
         generate_stress_heatmap, generate_temperature_heatmap, heatmap_to_rgba, Heatmap,
         HeatmapConfig, SliceAxis,
@@ -1306,8 +1311,8 @@ pub mod prelude {
         SimulationSnapshot,
     };
     pub use crate::particle::{
-        LandingEvent, LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff,
-        RunOffEvents,
+        HeldDrop, HeldEvents, HeldFall, HeldJoin, HeldLoss, HeldTarget, LandingEvent,
+        LandingTarget, Particle, ParticleEmitter, ParticleSystem, RunOff, RunOffEvents,
     };
     #[cfg(feature = "std")]
     pub use crate::phase_change::{Phase, PhaseChangeConfig, PhaseChangeModifier};

@@ -19,9 +19,14 @@ src/gpu_sdf.rs	execute_batch_cpu	2	checked	checked_reach*2	checked_reach right b
 src/mpm2d.rs	set_walls_from_sdf	2	checked	checked_reach*1,read*2	the token is read again before the normal and before the distance of each node
 src/particle.rs	distance	2	checked	readable*1	readable before the match; each arm makes one read
 src/particle.rs	probe	2	checked	readable*2	readable before the distance and before the normal of a field; a collider goes through collide_point_checked
-src/particle.rs	run_off_pass	1	other	-	the distance of the checked reader, whose own read is listed
+src/particle.rs	run_down	1	other	-	the distance of the checked reader, whose own read is listed
 src/particle.rs	settle_start	2	other	-	the distance of the checked reader at the start and after each projection, whose own read is listed
 src/particle.rs	surface	4	checked	readable*3	readable before the distance (one read per arm) and before the normal in each arm
+src/particle/held.rs	carry	1	other	-	the distance of the checked reader at the carried place, whose own read is listed
+src/particle/held.rs	connected	1	other	-	the distance of the checked reader at each piece of the way, whose own read is listed
+src/particle/held.rs	held_pass	1	other	-	the distance of the checked reader at each other target, whose own read is listed
+src/particle/held.rs	limit	1	other	-	the distance of the checked reader below the place, whose own read is listed
+src/particle/held.rs	run	1	other	-	the distance of the checked reader at the end of the straight move, whose own read is listed
 src/rope.rs	resolve_sdf_collisions	2	checked	readable*2	StepReads::readable before the distance and before the normal
 src/sdf_adaptive.rs	evaluate_and_cache	2	checked	checked_reach_of*2	checked_reach_of right before the point read and each offset read
 src/sdf_ccd.rs	ray_march_checked	3	checked	read_collider*4	the token before the loop, then before each distance, normal and step limit
