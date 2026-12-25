@@ -129,6 +129,9 @@
 //!   Under full load the way of a body thrown at `v` is `v dt (1 + (1 - s) + ...) = v / k` for
 //!   every `dt` with `k dt <= 1`. Down a slope of angle `a` without friction it creeps at
 //!   `g tan(a) / k`, less `g sin(a) dt`: the resistance holds nothing.
+//!   The way `v / k`, and that a substep takes at most the share `k dt`, hold for each connected
+//!   piece, not for the mean of parts that have come apart. A fluid without cohesion does come
+//!   apart on a floor without friction: its pressure also pushes sideways.
 //! - a piece is what pairs nearer than the kernel radius join, directly or through others; the
 //!   viscosity's pass finds them. Solids and boundary particles join nothing. A drop is a piece
 //!   of its own only from the kernel radius on: nearer than that it is slowed with the body it

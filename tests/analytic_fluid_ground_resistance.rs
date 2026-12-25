@@ -294,12 +294,20 @@ fn a_share_above_one_stops_and_does_not_turn_round() {
 
 // ---------------------------------------------------------------------------- a body
 
+/// The bound and the way hold for one connected piece, so the scene must stay one: no iterations,
+/// hence no push between the particles, and all of them at one height and speed over a level
+/// floor get the same sums, which keeps every distance to the last bit. A resistance worked out
+/// for each particle alone would pass here;
+/// `every_particle_of_a_body_gets_the_change_worked_out_from_its_push` is the one that tells
 #[test]
 fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
     for k in [2.0, 10.0] {
         for substeps in [1_usize, 2] {
-            let config = FluidConfig { substeps, ..bare() };
-            // one layer: nothing falls outward, so it stays one piece, which the claims need
+            let config = FluidConfig {
+                substeps,
+                iterations: 0,
+                ..bare()
+            };
             let points = block([4, 1, 4], [0.0; 3], &config);
             let n = points.len() as f64;
             let mut fluid = on_floor(points, config);
@@ -308,6 +316,10 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
             let dt = 1.0 / 60.0;
             let steps = (60.0 * (600.0_f64).ln() / k * 1.5) as usize;
             let begin = sum(&fluid.positions).x.to_f64() / n;
+            let apart = |f: &Fluid| -> Vec<Vec3Fix> {
+                f.positions.iter().map(|p| *p - f.positions[0]).collect()
+            };
+            let at_first = apart(&fluid);
             let mut wrong = [0.0_f64; 2];
             let mut before = sum(&fluid.velocities).x.to_f64() / n;
             let mut lost = 0.0;
@@ -319,6 +331,7 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
                 assert!((0.0..=dt + ULP).contains(&loaded), "loaded {loaded} s");
                 let names = counted(&fluid.positions, fluid.config.kernel_radius);
                 assert_eq!(how_many(&names), 1, "the layer came apart");
+                assert!(apart(&fluid) == at_first, "a distance changed");
                 if substeps == 1 {
                     // one substep, one piece: the share is the rate times the loaded time
                     let left = before * (1.0 - k * loaded);
