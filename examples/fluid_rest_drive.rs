@@ -12,8 +12,9 @@
 //!
 //! Arguments: `check` (only the comparison above), `one` (one start, timed), `all [ARM..]`
 //! (10 starts), `air` (thrown from above the floor), `slow MU..` (slides at 1 and 2 m/s),
-//! `long ARM..` (600 s, 10 starts), `probe SEED..` (on both grids: where a slightly changed pull
-//! leaves the unchanged one). `fresh` before any of them: the grid is built again before the
+//! `long ARM..` (600 s, 10 starts), `probe SEED..` (on both grids: where a slightly changed
+//! settling leaves the unchanged one). A particle beyond the floor's map ends its run with a `RED` line and
+//! the program with an error after the other runs. `fresh` before any of them: the grid is built again before the
 //! viscosity reads it. MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
 //! x, y, z in cm, y up, floor at 0.
 //!
@@ -22,8 +23,10 @@
 use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient, Seen};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
+use std::collections::BTreeSet;
 use std::fs::{create_dir_all, File};
 use std::io::{BufWriter, Write};
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::SystemTime;
 
@@ -473,11 +476,14 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         Fix128::ZERO
     };
     watch.steps += 1;
-    let side = Fix128::from_f64(HALF + REACH);
+    let beyond = over(&fluid.positions);
+    watch.beyond += beyond.len();
+    assert!(
+        beyond.is_empty(),
+        "step {}: particles {beyond:?} beyond the floor's map",
+        watch.steps
+    );
     for p in &fluid.positions {
-        if p.x < -side || p.x > side || p.z < -side || p.z > side {
-            watch.beyond += 1;
-        }
         for c in [p.x, p.y, p.z] {
             watch.hash = (watch.hash ^ c.lo ^ (c.hi as u64).rotate_left(32))
                 .wrapping_mul(0x0000_0100_0000_01B3);
@@ -610,20 +616,20 @@ fn alone(fluid: &mut Fluid, count: usize, tag: &str, every: Option<&str>, watch:
 }
 
 /// the three touches, each from the same state; pictures from letting go to 3 s after
-fn touches(fluid: &mut Fluid, rest: &State, tag: &str, side: Option<V>, watch: &mut Watch) {
+fn touches(fluid: &mut Fluid, rest: &State, tag: &str, side: bool, watch: &mut Watch) {
     for (name, by, held) in [
         ("pull", [0.18, 0.24, 0.0], 30),
         ("fling", [0.32, 0.24, 0.0], 9),
         ("poke", [0.0; 3], 0),
     ] {
-        if side.is_some() && name != "pull" {
+        if side && name != "pull" {
             continue;
         }
-        let file = side.map_or(name, |_| "side");
+        let file = if side { "side" } else { name };
         set(fluid, rest, watch);
-        if let Some(v) = side {
-            // the same pull on a body that moves sideways as a whole
-            let v = fix(v);
+        if side {
+            // the same pull on a body that moves across it as a whole
+            let v = fix([0.0, 0.0, 1.0]);
             for u in &mut fluid.velocities {
                 *u = *u + v;
             }
@@ -715,12 +721,11 @@ fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
         "STOPPED {tag} by_5_s {}",
         u8::from(slide.end(mu, 3.0, &tag))
     );
-    touches(fluid, &rest, &tag, None, &mut watch);
+    touches(fluid, &rest, &tag, false, &mut watch);
     let digest = watch.hash;
     if arm == 0 {
         // after the digest, which is compared with a run that does not have this
-        let v = [begin.fling[0], 0.0, begin.fling[1]];
-        touches(fluid, &rest, &tag, Some(v), &mut watch);
+        touches(fluid, &rest, &tag, true, &mut watch);
     }
     println!(
         "ROW {tag} steps {} beyond_map {} digest {:016x} share {:.5} to {:.5} spent_s {:.1}",
@@ -731,6 +736,21 @@ fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
         watch.shares[1],
         seconds(began)
     );
+    if mu == 0 && half_rate > 0 {
+        // the touches again, from the state settled without the resistance
+        let rest = settle(fluid, 0, &begin, &mut Watch::default());
+        let (mut watch, tag) = (Watch::new(half_rate), format!("{tag}-one"));
+        touches(fluid, &rest, &tag, false, &mut watch);
+        println!(
+            "ROW {tag} steps {} beyond_map {} digest {:016x} share {:.5} to {:.5} spent_s {:.1}",
+            watch.steps,
+            watch.beyond,
+            watch.hash,
+            watch.shares[0],
+            watch.shares[1],
+            seconds(began)
+        );
+    }
 }
 
 fn slow(fluid: &mut Fluid, mu: i64, seed: u64) {
@@ -843,45 +863,53 @@ fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
     );
 }
 
-/// a state of the pull and what its step read
+/// one step of the settling: the places after it and the lists it worked on
 struct Moved {
     places: Vec<Vec3Fix>,
     speeds: Vec<Vec3Fix>,
     seen: Seen,
 }
+const SETTLING: usize = 10 * RATE;
+/// a particle is off (m): far above what rounding makes of the nine other starts (4e-8)
+const OFF: f64 = 1e-6;
 
-/// the pull of [`touches`] from `rest`, with 1 m/s sideways or one particle moved by 1e-14 m;
-/// the hash of all its steps
-fn pull(
-    fluid: &mut Fluid,
-    rest: &State,
-    side: Option<V>,
+/// what one probe run changes: the rate in halves of 1/s, a particle moved by 1e-14 m along x at the
+/// start, the step from which the grid is built again
+#[derive(Clone, Copy, Default)]
+struct Change {
+    half_rate: i64,
     moved: Option<usize>,
+    fresh_from: Option<usize>,
+}
+
+/// the settling of [`settle`] at friction 0, step by step; returns the hash of all its steps
+fn settling(
+    fluid: &mut Fluid,
+    begin: &Start,
+    change: Change,
     record: bool,
     mut each: impl FnMut(usize, &mut Fluid),
 ) -> u64 {
-    let mut watch = Watch::default();
-    set(fluid, rest, &mut watch);
-    if let Some(v) = side {
-        let v = fix(v);
-        for u in &mut fluid.velocities {
-            *u = *u + v;
-        }
-    }
-    if let Some(i) = moved {
+    let grid = fluid.fresh_grid;
+    let mut watch = Watch::new(change.half_rate);
+    assert!(fluid.set_body_friction(0, FrictionCoefficient::new(Fix128::ZERO).expect("zero")));
+    let first = State {
+        places: begin.places.clone(),
+        speeds: vec![Vec3Fix::ZERO; COUNT],
+        load: Fix128::ZERO,
+    };
+    set(fluid, &first, &mut watch);
+    if let Some(i) = change.moved {
         fluid.positions[i].x = fluid.positions[i].x + Fix128::from_f64(1e-14);
     }
-    let c0 = mean(&fluid.positions);
-    for t in 0..30 + 3 * RATE {
-        let hand = (t < 30).then(|| {
-            let share = (t + 1) as f64 / 30.0;
-            [c0[0] + 0.18 * share, c0[1] + 0.24 * share, c0[2]]
-        });
+    for t in 0..SETTLING {
+        fluid.fresh_grid = grid || change.fresh_from.is_some_and(|from| t >= from);
         fluid.seen = record.then(Seen::default);
-        step(fluid, hand, &mut watch);
+        step(fluid, None, &mut watch);
         each(t, fluid);
     }
     fluid.seen = None;
+    fluid.fresh_grid = grid;
     watch.hash
 }
 
@@ -914,173 +942,271 @@ fn within(places: &[Vec3Fix], h: Fix128) -> Vec<[u32; 2]> {
     all
 }
 fn only<T: Ord + Copy>(a: &[T], b: &[T]) -> Vec<T> {
-    let b: std::collections::BTreeSet<T> = b.iter().copied().collect();
+    let b: BTreeSet<T> = b.iter().copied().collect();
     a.iter().copied().filter(|x| !b.contains(x)).collect()
 }
-fn gap(places: &[Vec3Fix], i: u32, j: u32, h: Fix128) -> f64 {
-    ((places[i as usize] - places[j as usize]).length() - h).to_f64()
+fn same<T: Ord + Copy>(a: &[T], b: &[T]) -> bool {
+    let sorted = |x: &[T]| {
+        let mut v = x.to_vec();
+        v.sort_unstable();
+        v
+    };
+    sorted(a) == sorted(b)
+}
+/// particles beyond the floor's map
+fn over(places: &[Vec3Fix]) -> Vec<u32> {
+    let side = Fix128::from_f64(HALF + REACH);
+    let out = |c: Fix128| c < -side || c > side;
+    (0..places.len() as u32)
+        .filter(|&i| out(places[i as usize].x) || out(places[i as usize].z))
+        .collect()
 }
 
-/// prints the pairs inside the radius in both runs that the viscosity found in one only
-fn missed(tag: &str, t: usize, h: Fix128, a: &Moved, b: &Moved) {
+/// pairs inside the radius in both runs that the viscosity found in one only: missed by a, by b
+fn missed_in_one(h: Fix128, a: &Moved, b: &Moved) -> [Vec<[u32; 2]>; 2] {
     let lost = |m: &Moved| only(&within(&m.places, h), &m.seen.viscosity);
-    for (who, lost, other) in [("a", lost(a), b), ("b", lost(b), a)] {
-        let found: std::collections::BTreeSet<_> = other.seen.viscosity.iter().collect();
-        for [i, j] in lost.iter().filter(|pair| found.contains(pair)) {
-            println!(
-                "MISSED {tag} step {t} by {who} only: {i} {j} distance less radius {:.3e} {:.3e}",
-                gap(&a.places, *i, *j, h),
-                gap(&b.places, *i, *j, h)
-            );
-        }
-    }
+    let found = |lost: Vec<[u32; 2]>, other: &Moved| {
+        let theirs: BTreeSet<[u32; 2]> = other.seen.viscosity.iter().copied().collect();
+        lost.into_iter().filter(|p| theirs.contains(p)).collect()
+    };
+    [found(lost(a), b), found(lost(b), a)]
 }
 
-/// prints how the lists of one step differ between the unchanged pull (a) and another (b)
-fn lists(tag: &str, t: usize, h: Fix128, a: &Moved, b: &Moved) {
+/// prints how the lists of one step differ between the run without a change (a) and another (b)
+fn lists(tag: &str, why: &str, t: usize, h: Fix128, a: &Moved, b: &Moved) {
+    let gap = |m: &Moved, i: u32, j: u32| {
+        ((m.places[i as usize] - m.places[j as usize]).length() - h).to_f64()
+    };
+    let (d, who) = apart(&a.places, &b.places);
     let (all_a, all_b) = (within(&a.places, h), within(&b.places, h));
-    let lost_a = only(&all_a, &a.seen.viscosity);
-    let lost_b = only(&all_b, &b.seen.viscosity);
+    let head = format!("{tag} step {t}");
     println!(
-        "LISTS {tag} step {t} pairs_within {} {} viscosity_found {} {} missed {} {} contacts {} {}",
+        "LISTS {head} at {why}: place {d:.3e} m particle {who} speed {:.3e} m/s pairs_within {} {} \
+         viscosity_found {} {} contacts {} {}",
+        apart(&a.speeds, &b.speeds).0,
         all_a.len(),
         all_b.len(),
         a.seen.viscosity.len(),
         b.seen.viscosity.len(),
-        lost_a.len(),
-        lost_b.len(),
         a.seen.contacts.len(),
         b.seen.contacts.len()
     );
     for (who, x, y) in [("a", &all_a, &all_b), ("b", &all_b, &all_a)] {
         for [i, j] in only(x, y) {
-            let (ga, gb) = (gap(&a.places, i, j, h), gap(&b.places, i, j, h));
-            println!("EDGE {tag} step {t} within in {who} only: {i} {j} distance less radius {ga:.3e} {gb:.3e}");
+            println!(
+                "EDGE {head} within in {who} only: {i} {j} distance less radius {:.3e} {:.3e}",
+                gap(a, i, j),
+                gap(b, i, j)
+            );
         }
     }
-    for (what, x, y) in [
-        ("active", &a.seen.active, &b.seen.active),
-        ("near", &a.seen.near, &b.seen.near),
-    ] {
-        println!(
-            "ITERATIONS {tag} step {t} {what} a only {:?} b only {:?}",
-            only(x, y),
-            only(y, x)
-        );
-    }
+    let (x, y) = (&a.seen, &b.seen);
     println!(
-        "ITERATIONS {tag} step {t} pairs a only {:?} b only {:?}",
-        only(&a.seen.pairs, &b.seen.pairs),
-        only(&b.seen.pairs, &a.seen.pairs)
+        "DIFFER {head} viscosity a only {:?} b only {:?}",
+        only(&x.viscosity, &y.viscosity),
+        only(&y.viscosity, &x.viscosity)
     );
     println!(
-        "CONTACTS {tag} step {t} a only {:?} b only {:?} same_order {}",
-        only(&a.seen.contacts, &b.seen.contacts),
-        only(&b.seen.contacts, &a.seen.contacts),
-        a.seen.contacts == b.seen.contacts
+        "DIFFER {head} iterations' pairs a only {:?} b only {:?}",
+        only(&x.pairs, &y.pairs),
+        only(&y.pairs, &x.pairs)
     );
-    let nearest = |places: &[Vec3Fix]| {
-        let mut least = f64::MAX;
-        for (i, p) in places.iter().enumerate() {
-            for q in &places[..i] {
-                least = least.min((*p - *q).length().to_f64());
-            }
-        }
-        least
-    };
     println!(
-        "NEAREST {tag} step {t} pair {:.6} {:.6} m",
-        nearest(&a.places),
-        nearest(&b.places)
+        "DIFFER {head} active a only {:?} b only {:?}",
+        only(&x.active, &y.active),
+        only(&y.active, &x.active)
+    );
+    println!(
+        "DIFFER {head} floor's reach a only {:?} b only {:?}",
+        only(&x.near, &y.near),
+        only(&y.near, &x.near)
+    );
+    println!(
+        "DIFFER {head} contacts a {:?} b {:?} over the map a {:?} b {:?}",
+        x.contacts,
+        y.contacts,
+        over(&a.places),
+        over(&b.places)
     );
 }
 
-/// start `seed` on one grid: where a pull with 1 m/s sideways, or with one particle moved by
-/// 1e-14 m, leaves the unchanged pull, and what the steps there worked on
-fn probe(fluid: &mut Fluid, seed: u64) {
-    let grid = if fluid.fresh_grid { "fresh" } else { "old" };
-    let begin = start(seed);
-    let rest = settle(fluid, 0, &begin, &mut Watch::default());
+/// one probe run against the unchanged one; returns the first step with a particle off, and the
+/// first with a pair missed in one run only
+fn compare(
+    fluid: &mut Fluid,
+    begin: &Start,
+    tag: &str,
+    change: Change,
+    base: &[Moved],
+) -> (Option<usize>, Option<usize>) {
     let h = fluid.config.kernel_radius;
-    let plain = pull(fluid, &rest, None, None, false, |_, _| {});
-    let mut base: Vec<Moved> = Vec::new();
-    let mut out = Places::new(&format!("probe-{grid}-{seed:02}-pull"));
-    let (mut read, mut missed) = (0, 0);
-    let recorded = pull(fluid, &rest, None, None, true, |t, f| {
-        if t >= 29 {
-            out.add(f);
-        }
-        let seen = f.seen.take().expect("the step was recorded");
-        let all = within(&f.positions, h);
-        read += all.len();
-        missed += only(&all, &seen.viscosity).len();
-        assert!(
-            only(&seen.viscosity, &all).is_empty(),
-            "found beyond the radius"
-        );
-        base.push(Moved {
+    let mut out = Places::new(&format!("probe-{tag}"));
+    let mut first: [Option<usize>; 6] = [None; 6];
+    let (mut off, mut lost, mut one_sided) = (None, 0, None);
+    let (mut before, mut most, mut last) = (None::<Moved>, 0.0_f64, 0.0);
+    settling(fluid, begin, change, true, |t, f| {
+        out.add(f);
+        let now = Moved {
             places: f.positions.clone(),
             speeds: f.velocities.clone(),
-            seen,
-        });
-    });
-    out.end();
-    assert_eq!(plain, recorded, "recording changes the bits");
-    assert!(read > 0, "no pair was read");
-    println!(
-        "PROBE {grid} {seed:02} steps {} pairs {read} missed {missed}",
-        base.len()
-    );
-    let v = [begin.fling[0], 0.0, begin.fling[1]];
-    let mut runs = vec![("side".to_string(), Some(v), None)];
-    runs.extend((0..10).map(|k| (format!("nudge{:03}", 25 * k), None, Some(25 * k))));
-    for (name, side, moved) in runs {
-        let tag = format!("{grid}-{seed:02}-{name}");
-        let mut out = Places::new(&format!("probe-{tag}"));
-        let (mut left, mut before, mut lost) = (None, None::<Moved>, 0);
-        let mut first_list = None;
-        let hash = pull(fluid, &rest, side, moved, true, |t, f| {
-            if t >= 29 {
-                out.add(f);
+            seen: f.seen.take().expect("the step was recorded"),
+        };
+        let a = &base[t];
+        lost += only(&within(&now.places, h), &now.seen.viscosity).len();
+        let (x, y) = (&a.seen, &now.seen);
+        let differ = [
+            !same(&x.pairs, &y.pairs),
+            !same(&x.active, &y.active),
+            !same(&x.near, &y.near),
+            !same(&x.contacts, &y.contacts),
+            !same(&x.viscosity, &y.viscosity),
+            over(&a.places) != over(&now.places),
+        ];
+        let any = first.iter().all(Option::is_none) && differ.contains(&true);
+        for (f, d) in first.iter_mut().zip(differ) {
+            *f = f.or(d.then_some(t));
+        }
+        let (d, _) = apart(&a.places, &now.places);
+        (most, last) = (most.max(d), d);
+        let begins = off.is_none() && d > OFF;
+        if off.is_none() {
+            let [by_a, by_b] = missed_in_one(h, a, &now);
+            if !by_a.is_empty() || !by_b.is_empty() {
+                one_sided = one_sided.or(Some(t));
+                println!("MISSED {tag} step {t} by a {by_a:?} by b {by_b:?} place {d:.3e} m");
             }
-            let now = Moved {
+            if differ[3] || differ[5] {
+                println!(
+                    "TOUCHING {tag} step {t} contacts {} map {} place {d:.3e} m",
+                    differ[3], differ[5]
+                );
+            }
+        }
+        if any {
+            lists(tag, "the first other list", t, h, a, &now);
+        }
+        if begins {
+            off = Some(t);
+            if let Some(b) = before.as_ref() {
+                lists(tag, "the step before", t - 1, h, &base[t - 1], b);
+            }
+            lists(tag, "the first particle off", t, h, a, &now);
+        }
+        if t % 60 == 59 || (d > 1e-9 && most <= 1e-3) {
+            println!("APART {tag} step {t} place {d:.3e} m");
+        }
+        before = Some(now);
+    });
+    println!(
+        "PARTED {tag} off {off:?} missed_in_one {one_sided:?} largest_m {most:.3e} last_m {last:.3e} \
+         missed {lost} pictures {}",
+        out.end()
+    );
+    println!(
+        "FIRST {tag} pairs {:?} active {:?} reach {:?} contacts {:?} viscosity {:?} map {:?}",
+        first[0], first[1], first[2], first[3], first[4], first[5]
+    );
+    (off, one_sided)
+}
+
+/// the settling of start `seed` on both grids: the resistance or 1e-14 m against no change, where
+/// the paths part and what the steps there worked on; then the old grid up to a step before the
+/// parting and the fresh one from there, for both runs
+fn probe(fluid: &mut Fluid, seed: u64) {
+    let begin = start(seed);
+    let h = fluid.config.kernel_radius;
+    let mut parted = Vec::new();
+    for fresh in [false, true] {
+        fluid.fresh_grid = fresh;
+        let grid = if fresh { "fresh" } else { "old" };
+        let plain = settling(fluid, &begin, Change::default(), false, |_, _| {});
+        let mut base: Vec<Moved> = Vec::new();
+        let mut out = Places::new(&format!("probe-{grid}-{seed:02}-0000"));
+        let (mut read, mut lost) = (0, 0);
+        let recorded = settling(fluid, &begin, Change::default(), true, |_, f| {
+            out.add(f);
+            let seen = f.seen.take().expect("the step was recorded");
+            let all = within(&f.positions, h);
+            read += all.len();
+            lost += only(&all, &seen.viscosity).len();
+            assert!(
+                only(&seen.viscosity, &all).is_empty(),
+                "found beyond the radius"
+            );
+            base.push(Moved {
                 places: f.positions.clone(),
                 speeds: f.velocities.clone(),
-                seen: f.seen.take().expect("the step was recorded"),
-            };
-            let a = &base[t];
-            lost += only(&within(&now.places, h), &now.seen.viscosity).len();
-            let sorted = |x: &Seen| {
-                let mut v = x.viscosity.clone();
-                v.sort_unstable();
-                v
-            };
-            if first_list.is_none() && sorted(&a.seen) != sorted(&now.seen) {
-                first_list = Some(t);
-            }
-            let (d, who) = apart(&a.places, &now.places);
-            let (u, _) = apart(&a.speeds, &now.speeds);
-            if t % 15 == 14 || (left.is_none() && d > 1e-9) {
-                println!("APART {tag} step {t} place {d:.3e} m particle {who} speed {u:.3e} m/s");
-            }
-            if left.is_none() {
-                missed(&tag, t, h, a, &now);
-            }
-            if left.is_none() && d > 1e-6 {
-                left = Some(t);
-                if let Some(b) = before.as_ref() {
-                    lists(&tag, t - 1, h, &base[t - 1], b);
-                }
-                lists(&tag, t, h, a, &now);
-            }
-            before = Some(now);
+                seen,
+            });
         });
+        assert_eq!(plain, recorded, "recording changes the bits");
         println!(
-            "LEFT {tag} step {left:?} first_other_viscosity_list {first_list:?} missed {lost} \
-             same_bits {} pictures {}",
-            u8::from(hash == plain),
+            "PROBE {grid}-{seed:02} steps {} pairs {read} missed {lost} pictures {}",
+            base.len(),
             out.end()
         );
+        let mut runs: Vec<(String, Change)> = Vec::new();
+        for half_rate in [15, 20] {
+            runs.push((
+                format!("{half_rate:04}"),
+                Change {
+                    half_rate,
+                    ..Change::default()
+                },
+            ));
+        }
+        for k in 0..10 {
+            runs.push((
+                format!("nudge{:03}", 25 * k),
+                Change {
+                    moved: Some(25 * k),
+                    ..Change::default()
+                },
+            ));
+        }
+        for (name, change) in runs {
+            let tag = format!("{grid}-{seed:02}-{name}");
+            let (off, one_sided) = compare(fluid, &begin, &tag, change, &base);
+            let nudges = parted
+                .iter()
+                .filter(|(_, c, _, _): &&(String, Change, usize, Option<usize>)| c.moved.is_some())
+                .count();
+            if let Some(off) = off.filter(|_| !fresh && (change.moved.is_none() || nudges == 0)) {
+                parted.push((tag, change, off, one_sided));
+            }
+        }
+    }
+    fluid.fresh_grid = false;
+    for (tag, change, off, one_sided) in parted {
+        let mut from = vec![("20", off.saturating_sub(20)), ("5", off.saturating_sub(5))];
+        from.push(("1", off.saturating_sub(1)));
+        from.extend(one_sided.map(|t| ("missed", t)));
+        for (name, from) in from {
+            let mut path: Vec<Vec<Vec3Fix>> = Vec::new();
+            let plain = Change {
+                fresh_from: Some(from),
+                ..Change::default()
+            };
+            settling(fluid, &begin, plain, false, |_, f| {
+                path.push(f.positions.clone())
+            });
+            let (mut most, mut last, mut first) = (0.0_f64, 0.0, None);
+            let other = Change {
+                fresh_from: Some(from),
+                ..change
+            };
+            settling(fluid, &begin, other, false, |t, f| {
+                let (d, _) = apart(&path[t], &f.positions);
+                (most, last) = (most.max(d), d);
+                if d > OFF {
+                    first = first.or(Some(t));
+                }
+            });
+            println!(
+                "DIRECT {tag} before {name} off_on_old {off} fresh_from {from} off {first:?} \
+                 largest_m {most:.3e} last_m {last:.3e}"
+            );
+        }
     }
 }
 
@@ -1179,10 +1305,7 @@ fn main() {
         assert!(!jobs.is_empty(), "probe needs a start");
         let mut fluid = build(REACH, false);
         for &(_, _, seed) in &jobs {
-            for fresh in [false, true] {
-                fluid.fresh_grid = fresh;
-                probe(&mut fluid, seed);
-            }
+            probe(&mut fluid, seed);
         }
         println!("DONE {}", jobs.len());
         return;
@@ -1207,14 +1330,19 @@ fn main() {
             fluid
         })
         .collect();
-    let (next, jobs) = (AtomicUsize::new(0), &jobs);
+    let (next, red, jobs) = (AtomicUsize::new(0), AtomicUsize::new(0), &jobs);
     let work = |mut fluid: Fluid| {
         while let Some(&(kind, mu, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
-            match kind {
+            let run = catch_unwind(AssertUnwindSafe(|| match kind {
                 'w' => whole(&mut fluid, mu, seed),
                 's' => slow(&mut fluid, mu, seed),
                 'a' => air(&mut fluid, mu, seed),
                 _ => long(&mut fluid, mu, seed),
+            }));
+            if let Err(why) = run {
+                let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
+                println!("RED {kind} {mu:04}-{seed:02} {text}");
+                red.fetch_add(1, Ordering::Relaxed);
             }
         }
     };
@@ -1224,5 +1352,7 @@ fn main() {
             t.spawn(move || work(fluid));
         }
     });
-    println!("DONE {}", jobs.len());
+    let red = red.load(Ordering::Relaxed);
+    println!("DONE {} red {red}", jobs.len());
+    assert!(red == 0, "{red} runs ended early");
 }
