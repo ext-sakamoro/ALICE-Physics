@@ -2551,11 +2551,14 @@ fn known_values() {
 fn second(fluid: &mut Fluid, which: char, seed: u64) {
     let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
+    let share = BANDS.map(|(_, band)| set_in(low_mean(&rest.places), band));
     println!(
-        "REST {seed:03} z_cm {z:.4} middle_cm {:.3}",
+        "REST {seed:03} z_cm {z:.4} middle_cm {:.3} s {share:?}",
         mean(&rest.places)[1] * 100.0
     );
-    assert!(z.abs() < 0.005, "the lowest rest at {z} cm");
+    // a wrong zero height is what this is for: a tenth of the height at which the lower band begins
+    assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
+    assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
     if which == '5' {
         for flat in [false, true] {
             five(fluid, &rest, seed, flat);

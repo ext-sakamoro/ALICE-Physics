@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-run2', 'wip/20261225-fluid-run2-build']
+    branches: ['wip/20261225-fluid-run2-rest']
 
 permissions:
   contents: read
@@ -38,28 +38,20 @@ jobs:
           set -euo pipefail
           gh run download 51756310755 --repo "$GITHUB_REPOSITORY" -n places -D single
           test "$(find single/places -name 'hop-R-*.f32' | wc -l)" = 100
-      - name: One start of the list
-        if: ${{ endsWith(github.ref_name, '-build') }}
+      - name: The four starts that did not begin
         env:
           LIST: ${{ matrix.list }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 1 5 | tee rows.txt
-          # the counts of runs are not met with two starts: read, not judged
-          python3 scripts/run2_summary.py "$LIST" rows.txt places single || true
-      - name: The list
-        if: ${{ !endsWith(github.ref_name, '-build') }}
-        env:
-          LIST: ${{ matrix.list }}
-        run: |
-          set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" > rows.txt
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 6 36 73 81 > rows.txt
           cat rows.txt
-          python3 scripts/run2_summary.py "$LIST" rows.txt places single | tee summary.txt
+          # the counts of runs are met only together with the other 96: read here, judged there
+          python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || true
+          cat summary.txt
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: places-${{ matrix.list }}
+          name: places-rest-${{ matrix.list }}
           path: |
             places
             rows.txt
