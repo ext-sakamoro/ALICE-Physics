@@ -1,24 +1,35 @@
 #!/usr/bin/env python3
 # Temporary: puts the landings of several settings of the body beside those of today's.
 # usage: cause_compare.py <summary of cause-today> <summary of another setting>...
-import re
 import sys
+
+ARMS = {"pump-A": "decides", "soft-v15-A": "beside"}
 
 
 def read(name):
-    """The setting's name and its landings while held: by hand and start, (speed, torn)."""
-    kept, names = {}, set()
+    """The setting's name, its landings while held by hand and start as (speed, torn), and why it
+    cannot be read, if so."""
+    kept, names, why, closed = {arm: {} for arm in ARMS}, set(), [], []
     for line in open(name, encoding="utf-8"):
-        if line.startswith("CAUSE "):
-            _, setting, arm, seed, _, _, how, _, speed, _, torn = line.split()[:11]
-            names.add(setting)
-            if how == "held":
-                kept.setdefault(arm, {}).setdefault(seed, []).append((float(speed), int(torn)))
-        if line.startswith("SUMMARY ") and line.strip() != "SUMMARY checks held":
-            print(f"NOT TO BE READ {name}: {line.strip()}")
-    assert len(names) == 1 and set(kept) == {"pump-A", "soft-v15-A"}, (name, names, set(kept))
-    assert all(len(starts) == 5 for starts in kept.values()), name
-    return names.pop(), kept
+        word, *rest = line.split() or [""]
+        if word == "CAUSE_START":
+            names.add(rest[0])
+            kept[rest[1]].setdefault(rest[2], [])
+            if len(kept[rest[1]][rest[2]]) != int(rest[4]):
+                why.append(f"{rest[1]} {rest[2]}: {rest[4]} landings said")
+        elif word == "CAUSE":
+            names.add(rest[0])
+            assert rest[3] == "touch" and rest[6] == "speed" and rest[8] == "torn", line
+            starts = kept[rest[1]].setdefault(rest[2], [])
+            if rest[5] == "held":
+                starts.append((float(rest[7]), int(rest[9])))
+        elif word == "SUMMARY":
+            closed.append(line.strip())
+    if closed != ["SUMMARY checks held"]:
+        why.append(f"{closed[0] if closed else 'the summary broke off'}")
+    if len(names) != 1:
+        why.append(f"settings {sorted(names)}")
+    return (names.pop() if len(names) == 1 else name), kept, why
 
 
 def middle(values):
@@ -27,32 +38,52 @@ def middle(values):
 
 
 def verdict(today, now):
-    """`today`, `now`: torn landings of each start. Falls: at most half, and fewer in 4 of 5 starts."""
-    a, b = sum(today), sum(now)
-    if a and 2 * b <= a and sum(y < x for x, y in zip(today, now, strict=True)) >= 4:
+    """`today`, `now`: (torn, landings) of each start. The share torn falls: at most half of today's
+    over all, and lower in 4 of 5 starts. Same: 3/4 to 5/4 of it. More: above that."""
+    (a, m), (b, n) = (map(sum, zip(*starts)) for starts in (today, now))
+    lower = sum(y * k < x * l for (x, k), (y, l) in zip(today, now, strict=True))
+    if 2 * b * m <= a * n and lower >= 4:
         return "falls"
-    return "same" if 3 * a <= 4 * b <= 5 * a else "neither"
+    if 4 * b * m > 5 * a * n:
+        return "more"
+    return "same" if 4 * b * m >= 3 * a * n else "neither"
 
 
-assert verdict([6, 6, 6, 5, 5], [3, 3, 3, 2, 3]) == "falls" and verdict([6, 6, 6, 5, 5], [3, 3, 3, 3, 3]) == "neither"
-assert verdict([4, 4, 0, 0, 0], [0, 0, 0, 0, 0]) == "neither" and verdict([4, 0, 0, 0, 0], [3, 0, 0, 0, 0]) == "same"
-assert verdict([4, 0, 0, 0, 0], [5, 0, 0, 0, 0]) == "same" and verdict([4, 0, 0, 0, 0], [6, 0, 0, 0, 0]) == "neither"
+def of(torn, landings=11):
+    return [(x, landings) for x in torn]
+
+
+assert verdict(of([6, 6, 6, 5, 5]), of([3, 3, 3, 2, 3])) == "falls"
+assert verdict(of([6, 6, 6, 5, 5]), of([3, 3, 3, 3, 3])) == "neither"
+assert verdict(of([4, 4, 0, 0, 0]), of([0, 0, 0, 0, 0])) == "neither"
+assert verdict(of([4, 0, 0, 0, 0]), of([3, 0, 0, 0, 0])) == verdict(of([4, 0, 0, 0, 0]), of([5, 0, 0, 0, 0])) == "same"
+assert verdict(of([4, 0, 0, 0, 0]), of([6, 0, 0, 0, 0])) == "more"
+# the same numbers in half as many landings are twice the share, in twice as many half of it
+assert verdict(of([4, 4, 4, 4, 4], 10), of([4, 4, 4, 4, 4], 5)) == "more"
+assert verdict(of([4, 4, 4, 4, 4], 10), of([4, 4, 4, 4, 4], 20)) == "falls"
 assert middle([3, 1, 2]) == 2 and middle([4, 1, 2, 3]) == 2.5
 
-(first, today), *others = [read(name) for name in sys.argv[1:]]
+(first, today, bad), *others = [read(name) for name in sys.argv[1:]]
 assert first == "today" and others, first
-for arm, word in (("pump-A", "decides"), ("soft-v15-A", "beside")):
-    was = [sum(x[1] for x in today[arm][seed]) for seed in sorted(today[arm])]
-    speed = middle([x[0] for starts in today[arm].values() for x in starts])
-    for name, kept in [(first, today), *others]:
-        assert sorted(kept[arm]) == sorted(today[arm])
-        now = [sum(x[1] for x in kept[arm][seed]) for seed in sorted(kept[arm])]
-        landings = [x for starts in kept[arm].values() for x in starts]
-        own = middle([x[0] for x in landings])
+for arm, word in ARMS.items():
+    for name, kept, why in [(first, today, bad), *others]:
+        why = [*why, *(f"today: {x}" for x in bad if name != first)]
+        for whose, starts in ((name, kept[arm]), (first, today[arm])):
+            if sorted(starts) != ["001", "002", "003", "004", "005"]:
+                why.append(f"{whose}: starts {sorted(starts)}")
+            why += [f"{whose} {seed}: no landing while held" for seed, x in sorted(starts.items()) if not x]
+        if why:
+            print(f"NO VERDICT {arm} ({word}) {name}: {'; '.join(dict.fromkeys(why))}")
+            continue
+        was, now = ([(sum(x[1] for x in starts[seed]), len(starts[seed])) for seed in sorted(starts)] for starts in (today[arm], kept[arm]))
+        landings, before = ([x for starts in of_all[arm].values() for x in starts] for of_all in (kept, today))
+        own, speed = (middle([x[0] for x in all_of]) for all_of in (landings, before))
+        said = verdict(was, now) if sum(x for x, _ in was) else "no verdict, today has no torn landing"
         fair = abs(own / speed - 1) <= 0.05
         print(
-            f"COMPARED {arm} ({word}) {name}: torn {sum(now)} of {len(landings)}, by start {now}, today {sum(was)}, by start {was}:"
-            f" {verdict(was, now)}; median speed {own:.3f}, today {speed:.3f} m/s: {'fair' if fair else 'NOT FAIR, only the classes below count'}"
+            f"COMPARED {arm} ({word}) {name}: torn {sum(x for x, _ in now)} of {len(landings)}, by start {' '.join(f'{x}/{n}' for x, n in now)};"
+            f" today {sum(x for x, _ in was)} of {len(before)}, by start {' '.join(f'{x}/{n}' for x, n in was)}: {said};"
+            f" median speed {own:.3f}, today {speed:.3f} m/s: {'fair' if fair else 'NOT FAIR, only the classes below count'}"
         )
         classes = {}
         for v, torn in landings:

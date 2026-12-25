@@ -35,9 +35,9 @@ exec(compile(ast.Module(found, []), "run2_summary.py", "exec"))
 BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0), "P": (0.018, 0.068), "Q": (0.018, 0.068)}
 # how far the damping up and down is moved from that of the band to the whole one
 PART = {"P": 1 / 3, "Q": 2 / 3}
-# how many steps stand for one of 1/60 s
+# how many steps stand for one of 1/60 s; the courses along the floor (DT) are never finer
 PARTS = {"dt120": 2, "dt240": 4}.get(part, 1) if job == "cause" else 1
-DT, G, FULL = 1 / 60 / PARTS, 7.6, 14 * 8
+DT, G, FULL = 1 / 60, 7.6, 14 * 8
 
 
 def touches(line):
@@ -785,20 +785,32 @@ else:
                 raw = array.array("f", (places / f"{arm}-{s.seed}.f32").read_bytes())
                 assert len(raw) == 750 * len(r), s.line
                 sizes = {q[0]: q[2] for q in s.torn}
-                for t in lands:
-                    # the step that ends at a full 1/60 s is the last of its parts
-                    window = range(t, min(t + SOON + 1, len(r)))
-                    full = [k for k in window if k in steps and (k + 1) % PARTS == 0]
-                    wide = []
-                    for k in range(t, min(t + 40 * PARTS, len(r))):
-                        x, z = r[k][5] * 100, r[k][7] * 100
-                        far = sorted(math.hypot(raw[n] - x, raw[n + 2] - z) for n in range(750 * k, 750 * (k + 1), 3))
-                        wide.append(far[237])
-                    print(
-                        f"CAUSE {part} {arm} {s.seed} touch {t} {'held' if t < s.go else 'let_go'} speed {-r[t - 1][9]:.4f} torn {int(bool(full))} torn_steps {len(full)}"
-                        f" torn_every_step {sum(k in steps for k in window)} most_apart {max((sizes[k] for k in window if k in steps), default=0)}"
-                        f" gap_cm {max(r[k][13] for k in window) * 100:.2f} half_width_cm {max(wide):.2f}"
-                    )
+                def cause(word, rows, parts, landings):
+                    """One line for every landing in `rows`, of which `parts` stand for 1/60 s and
+                    each stands for so many of the run's own steps."""
+                    own = PARTS // parts
+                    for t in landings:
+                        window = range(t, min(t + 20 * parts, len(rows)))
+                        off = [sizes[k * own + own - 1] for k in window if rows[k][12] == 1.0]
+                        wide = []
+                        for k in range(t, min(t + 40 * parts, len(rows))):
+                            x, z, at = rows[k][5] * 100, rows[k][7] * 100, 750 * (k * own + own - 1)
+                            wide.append(sorted(math.hypot(raw[n] - x, raw[n + 2] - z) for n in range(at, at + 750, 3))[237])
+                        print(
+                            f"{word} {part} {arm} {s.seed} touch {t} {'held' if t * own + own - 1 < s.go else 'let_go'} speed {-rows[t - 1][9]:.4f} torn {int(bool(off))}"
+                            f" torn_steps {len(off)} most_apart {max(off, default=0)} gap_cm {max(rows[k][13] for k in window) * 100:.2f} half_width_cm {max(wide):.2f}"
+                        )
+
+                # for the comparison only the rows that end at a full 1/60 s, counted as at 1/60 s
+                full = r[PARTS - 1 :: PARTS]
+                down = [q[11] == 1.0 for q in full]
+                touched = [t for t in range(8, len(full)) if down[t] and not any(down[t - 8 : t])]
+                cause("CAUSE", full, 1, touched)
+                print(f"CAUSE_START {part} {arm} {s.seed} held {sum((t + 1) * PARTS - 1 < s.go for t in touched)}")
+                if PARTS > 1:
+                    cause("FINER", r, PARTS, lands)
+                elif touched != lands:
+                    red.append(f"{arm} {s.seed}: the landings counted in two ways differ")
             print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn in the {SOON + 1} steps from it on) {' '.join(told)}")
             signs = [t for t in range(1, len(r)) if (r[t][9] > 0) != (r[t - 1][9] > 0)]
             for t in sorted(k for k in steps if k - 1 not in steps):
