@@ -1096,8 +1096,8 @@ fn a_refused_solid_slows_by_the_pushes_it_still_gives() {
     for piece in expected(&off, 10.0, 1.0 / 60.0, |_| [0.0; 3]) {
         for &i in &piece.members {
             let got = f64s(on.velocities[i] - off.velocities[i]);
-            for c in 0..3 {
-                assert!((got[c] - piece.change[c]).abs() < 1e-12);
+            for (got, wanted) in got.iter().zip(piece.change) {
+                assert!((got - wanted).abs() < 1e-12, "{got} not {wanted}");
             }
             slowed += usize::from(piece.share > 0.0);
         }

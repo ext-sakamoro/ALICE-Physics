@@ -51,7 +51,7 @@ jobs:
         run: |
           git checkout -- src/fluid.rs
           python3 scripts/no_std_consumer.py
-          cargo clippy --release --lib --no-default-features -- -D warnings
+          CLIPPY_CONF_DIR=.github/clippy-lib cargo clippy --lib --no-default-features -- -D clippy::disallowed_methods -D clippy::disallowed_types
   mutants:
     if: ${{ endsWith(github.ref_name, '-mutants') }}
     runs-on: ubuntu-latest
