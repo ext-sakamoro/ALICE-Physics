@@ -21,8 +21,10 @@ jobs:
           rustup default stable
           cargo build --release --example fluid_rest_drive
           ./target/release/examples/fluid_rest_drive check
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all 0 15 20 515
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive air
+          ./target/release/examples/fluid_rest_drive fresh check
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive probe 6
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh all 0 15 20 515 2000
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh air
           du -sh places
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}

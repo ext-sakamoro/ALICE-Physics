@@ -12,12 +12,14 @@
 //!
 //! Arguments: `check` (only the comparison above), `one` (one start, timed), `all [ARM..]`
 //! (10 starts), `air` (thrown from above the floor), `slow MU..` (slides at 1 and 2 m/s),
-//! `long ARM..` (600 s, 10 starts). MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
+//! `long ARM..` (600 s, 10 starts), `probe SEED..` (on both grids: where a slightly changed pull
+//! leaves the unchanged one). `fresh` before any of them: the grid is built again before the
+//! viscosity reads it. MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
 //! x, y, z in cm, y up, floor at 0.
 //!
 //! Author: Moroya Sakamoto
 
-use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient};
+use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient, Seen};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use std::fs::{create_dir_all, File};
@@ -157,7 +159,7 @@ fn seconds(since: SystemTime) -> f64 {
 }
 
 /// a fluid over the level floor; `reach` is how far its map goes beyond the block
-fn build(reach: f64) -> Fluid {
+fn build(reach: f64, fresh: bool) -> Fluid {
     let s = Fix128::from_ratio(53, 1000);
     let h = s + s;
     let rho = Fix128::from_int(1000);
@@ -179,13 +181,15 @@ fn build(reach: f64) -> Fluid {
     )
     .expect("a field without walls");
     let side = HALF + reach;
-    Fluid::new(start(1).places, config)
+    let mut fluid = Fluid::new(start(1).places, config)
         .with_sdf_body(
             floor,
             fix([-side, -3.0 * SPACING, -side]),
             fix([side, 4.0 * SPACING, side]),
         )
-        .expect("the field has no walls")
+        .expect("the field has no walls");
+    fluid.fresh_grid = fresh;
+    fluid
 }
 
 #[derive(Clone)]
@@ -792,9 +796,11 @@ fn long(fluid: &mut Fluid, arm: i64, seed: u64) {
 fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
     let begin = start(seed);
     let mut paths: Vec<(Vec<u64>, usize)> = Vec::new();
+    // settled once, without the resistance: both are thrown from the same bits
+    let rest = settle(fluid, 0, &begin, &mut Watch::default());
     for rate in [0, half_rate] {
         let mut watch = Watch::new(rate);
-        settle(fluid, 0, &begin, &mut watch);
+        set(fluid, &rest, &mut watch);
         let up = fix([0.0, 0.5, 0.0]);
         for p in &mut fluid.positions {
             *p = *p + up;
@@ -837,9 +843,250 @@ fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
     );
 }
 
+/// a state of the pull and what its step read
+struct Moved {
+    places: Vec<Vec3Fix>,
+    speeds: Vec<Vec3Fix>,
+    seen: Seen,
+}
+
+/// the pull of [`touches`] from `rest`, with 1 m/s sideways or one particle moved by 1e-14 m;
+/// the hash of all its steps
+fn pull(
+    fluid: &mut Fluid,
+    rest: &State,
+    side: Option<V>,
+    moved: Option<usize>,
+    record: bool,
+    mut each: impl FnMut(usize, &mut Fluid),
+) -> u64 {
+    let mut watch = Watch::default();
+    set(fluid, rest, &mut watch);
+    if let Some(v) = side {
+        let v = fix(v);
+        for u in &mut fluid.velocities {
+            *u = *u + v;
+        }
+    }
+    if let Some(i) = moved {
+        fluid.positions[i].x = fluid.positions[i].x + Fix128::from_f64(1e-14);
+    }
+    let c0 = mean(&fluid.positions);
+    for t in 0..30 + 3 * RATE {
+        let hand = (t < 30).then(|| {
+            let share = (t + 1) as f64 / 30.0;
+            [c0[0] + 0.18 * share, c0[1] + 0.24 * share, c0[2]]
+        });
+        fluid.seen = record.then(Seen::default);
+        step(fluid, hand, &mut watch);
+        each(t, fluid);
+    }
+    fluid.seen = None;
+    watch.hash
+}
+
+/// largest difference of one particle between two sets, each seen from its own mean
+fn apart(a: &[Vec3Fix], b: &[Vec3Fix]) -> (f64, usize) {
+    let part = Fix128::ONE / Fix128::from_int(a.len() as i64);
+    let middle = |s: &[Vec3Fix]| s.iter().fold(Vec3Fix::ZERO, |m, p| m + *p) * part;
+    let (ma, mb) = (middle(a), middle(b));
+    let mut most = (0.0_f64, 0);
+    for (i, (p, q)) in a.iter().zip(b).enumerate() {
+        let d = f64s((*p - ma) - (*q - mb));
+        let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if l > most.0 {
+            most = (l, i);
+        }
+    }
+    most
+}
+
+/// all ordered pairs inside the radius, counted without a grid
+fn within(places: &[Vec3Fix], h: Fix128) -> Vec<[u32; 2]> {
+    let mut all = Vec::new();
+    for (i, p) in places.iter().enumerate() {
+        for (j, q) in places.iter().enumerate() {
+            if i != j && (*p - *q).length_squared() < h * h {
+                all.push([i as u32, j as u32]);
+            }
+        }
+    }
+    all
+}
+fn only<T: Ord + Copy>(a: &[T], b: &[T]) -> Vec<T> {
+    let b: std::collections::BTreeSet<T> = b.iter().copied().collect();
+    a.iter().copied().filter(|x| !b.contains(x)).collect()
+}
+fn gap(places: &[Vec3Fix], i: u32, j: u32, h: Fix128) -> f64 {
+    ((places[i as usize] - places[j as usize]).length() - h).to_f64()
+}
+
+/// prints the pairs inside the radius in both runs that the viscosity found in one only
+fn missed(tag: &str, t: usize, h: Fix128, a: &Moved, b: &Moved) {
+    let lost = |m: &Moved| only(&within(&m.places, h), &m.seen.viscosity);
+    for (who, lost, other) in [("a", lost(a), b), ("b", lost(b), a)] {
+        let found: std::collections::BTreeSet<_> = other.seen.viscosity.iter().collect();
+        for [i, j] in lost.iter().filter(|pair| found.contains(pair)) {
+            println!(
+                "MISSED {tag} step {t} by {who} only: {i} {j} distance less radius {:.3e} {:.3e}",
+                gap(&a.places, *i, *j, h),
+                gap(&b.places, *i, *j, h)
+            );
+        }
+    }
+}
+
+/// prints how the lists of one step differ between the unchanged pull (a) and another (b)
+fn lists(tag: &str, t: usize, h: Fix128, a: &Moved, b: &Moved) {
+    let (all_a, all_b) = (within(&a.places, h), within(&b.places, h));
+    let lost_a = only(&all_a, &a.seen.viscosity);
+    let lost_b = only(&all_b, &b.seen.viscosity);
+    println!(
+        "LISTS {tag} step {t} pairs_within {} {} viscosity_found {} {} missed {} {} contacts {} {}",
+        all_a.len(),
+        all_b.len(),
+        a.seen.viscosity.len(),
+        b.seen.viscosity.len(),
+        lost_a.len(),
+        lost_b.len(),
+        a.seen.contacts.len(),
+        b.seen.contacts.len()
+    );
+    for (who, x, y) in [("a", &all_a, &all_b), ("b", &all_b, &all_a)] {
+        for [i, j] in only(x, y) {
+            let (ga, gb) = (gap(&a.places, i, j, h), gap(&b.places, i, j, h));
+            println!("EDGE {tag} step {t} within in {who} only: {i} {j} distance less radius {ga:.3e} {gb:.3e}");
+        }
+    }
+    for (what, x, y) in [
+        ("active", &a.seen.active, &b.seen.active),
+        ("near", &a.seen.near, &b.seen.near),
+    ] {
+        println!(
+            "ITERATIONS {tag} step {t} {what} a only {:?} b only {:?}",
+            only(x, y),
+            only(y, x)
+        );
+    }
+    println!(
+        "ITERATIONS {tag} step {t} pairs a only {:?} b only {:?}",
+        only(&a.seen.pairs, &b.seen.pairs),
+        only(&b.seen.pairs, &a.seen.pairs)
+    );
+    println!(
+        "CONTACTS {tag} step {t} a only {:?} b only {:?} same_order {}",
+        only(&a.seen.contacts, &b.seen.contacts),
+        only(&b.seen.contacts, &a.seen.contacts),
+        a.seen.contacts == b.seen.contacts
+    );
+    let nearest = |places: &[Vec3Fix]| {
+        let mut least = f64::MAX;
+        for (i, p) in places.iter().enumerate() {
+            for q in &places[..i] {
+                least = least.min((*p - *q).length().to_f64());
+            }
+        }
+        least
+    };
+    println!(
+        "NEAREST {tag} step {t} pair {:.6} {:.6} m",
+        nearest(&a.places),
+        nearest(&b.places)
+    );
+}
+
+/// start `seed` on one grid: where a pull with 1 m/s sideways, or with one particle moved by
+/// 1e-14 m, leaves the unchanged pull, and what the steps there worked on
+fn probe(fluid: &mut Fluid, seed: u64) {
+    let grid = if fluid.fresh_grid { "fresh" } else { "old" };
+    let begin = start(seed);
+    let rest = settle(fluid, 0, &begin, &mut Watch::default());
+    let h = fluid.config.kernel_radius;
+    let plain = pull(fluid, &rest, None, None, false, |_, _| {});
+    let mut base: Vec<Moved> = Vec::new();
+    let mut out = Places::new(&format!("probe-{grid}-{seed:02}-pull"));
+    let (mut read, mut missed) = (0, 0);
+    let recorded = pull(fluid, &rest, None, None, true, |t, f| {
+        if t >= 29 {
+            out.add(f);
+        }
+        let seen = f.seen.take().expect("the step was recorded");
+        let all = within(&f.positions, h);
+        read += all.len();
+        missed += only(&all, &seen.viscosity).len();
+        assert!(
+            only(&seen.viscosity, &all).is_empty(),
+            "found beyond the radius"
+        );
+        base.push(Moved {
+            places: f.positions.clone(),
+            speeds: f.velocities.clone(),
+            seen,
+        });
+    });
+    out.end();
+    assert_eq!(plain, recorded, "recording changes the bits");
+    assert!(read > 0, "no pair was read");
+    println!(
+        "PROBE {grid} {seed:02} steps {} pairs {read} missed {missed}",
+        base.len()
+    );
+    let v = [begin.fling[0], 0.0, begin.fling[1]];
+    let mut runs = vec![("side".to_string(), Some(v), None)];
+    runs.extend((0..10).map(|k| (format!("nudge{:03}", 25 * k), None, Some(25 * k))));
+    for (name, side, moved) in runs {
+        let tag = format!("{grid}-{seed:02}-{name}");
+        let mut out = Places::new(&format!("probe-{tag}"));
+        let (mut left, mut before, mut lost) = (None, None::<Moved>, 0);
+        let mut first_list = None;
+        let hash = pull(fluid, &rest, side, moved, true, |t, f| {
+            if t >= 29 {
+                out.add(f);
+            }
+            let now = Moved {
+                places: f.positions.clone(),
+                speeds: f.velocities.clone(),
+                seen: f.seen.take().expect("the step was recorded"),
+            };
+            let a = &base[t];
+            lost += only(&within(&now.places, h), &now.seen.viscosity).len();
+            let sorted = |x: &Seen| {
+                let mut v = x.viscosity.clone();
+                v.sort_unstable();
+                v
+            };
+            if first_list.is_none() && sorted(&a.seen) != sorted(&now.seen) {
+                first_list = Some(t);
+            }
+            let (d, who) = apart(&a.places, &now.places);
+            let (u, _) = apart(&a.speeds, &now.speeds);
+            if t % 15 == 14 || (left.is_none() && d > 1e-9) {
+                println!("APART {tag} step {t} place {d:.3e} m particle {who} speed {u:.3e} m/s");
+            }
+            if left.is_none() {
+                missed(&tag, t, h, a, &now);
+            }
+            if left.is_none() && d > 1e-6 {
+                left = Some(t);
+                if let Some(b) = before.as_ref() {
+                    lists(&tag, t - 1, h, &base[t - 1], b);
+                }
+                lists(&tag, t, h, a, &now);
+            }
+            before = Some(now);
+        });
+        println!(
+            "LEFT {tag} step {left:?} first_other_viscosity_list {first_list:?} missed {lost} \
+             same_bits {} pictures {}",
+            u8::from(hash == plain),
+            out.end()
+        );
+    }
+}
+
 /// a fluid used before gives the bits of a new one, with friction and with the ground resistance; and
 /// another coefficient, another rate or the push of a run before give others
-fn control() {
+fn control(fresh: bool) {
     let run = |fluid: &mut Fluid, arm: i64, seed: u64, load: Fix128| {
         let mut watch = Watch::new(arm % 100);
         let begin = start(seed);
@@ -862,13 +1109,13 @@ fn control() {
         (watch.hash, watch.load)
     };
     // the small map ends 1 m beyond the block; at friction 0 without resistance a body leaves it
-    let mut used = build(1.0);
+    let mut used = build(1.0, fresh);
     let none = Fix128::ZERO;
     let (_, left) = run(&mut used, 2000, 2, none);
     assert!(left > none, "the run before left no push");
     for arm in [500, 20] {
         let again = run(&mut used, arm, 1, none).0;
-        let fresh = run(&mut build(1.0), arm, 1, none).0;
+        let fresh = run(&mut build(1.0, fresh), arm, 1, none).0;
         assert_eq!(again, fresh, "{arm}: a used fluid differs from a new one");
         let other = run(&mut used, arm + if arm == 20 { 5 } else { 500 }, 1, none).0;
         assert_ne!(
@@ -885,13 +1132,18 @@ fn control() {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut args: Vec<String> = std::env::args().skip(1).collect();
+    let fresh = args.first().is_some_and(|a| a == "fresh");
+    if fresh {
+        args.remove(0);
+    }
+    println!("GRID {}", if fresh { "fresh" } else { "old" });
     let tenths: Vec<i64> = args
         .iter()
         .skip(1)
         .map(|a| a.parse().expect("tenths"))
         .collect();
-    control();
+    control(fresh);
     if args.first().is_some_and(|a| a == "check") {
         return;
     }
@@ -920,7 +1172,20 @@ fn main() {
                 jobs.extend((1..=10).map(|seed| ('l', mu, seed)));
             }
         }
+        Some("probe") => jobs.extend(tenths.iter().map(|&s| ('p', 0, s as u64))),
         _ => {}
+    }
+    if args.first().is_some_and(|a| a == "probe") {
+        assert!(!jobs.is_empty(), "probe needs a start");
+        let mut fluid = build(REACH, false);
+        for &(_, _, seed) in &jobs {
+            for fresh in [false, true] {
+                fluid.fresh_grid = fresh;
+                probe(&mut fluid, seed);
+            }
+        }
+        println!("DONE {}", jobs.len());
+        return;
     }
     assert!(
         !jobs.is_empty(),
@@ -937,7 +1202,7 @@ fn main() {
         .map(|_| {
             // one after the other: a map needs almost twice its size while it is built
             let built = SystemTime::now();
-            let fluid = build(REACH);
+            let fluid = build(REACH, fresh);
             println!("BUILD spent_s {:.1}", seconds(built));
             fluid
         })

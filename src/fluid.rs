@@ -649,6 +649,25 @@ pub struct Fluid {
     /// Largest `grid_dim` the grid grows to: `MAX_GRID_DIM`, or `INITIAL_GRID_DIM` to keep
     /// the initial grid (the reference of the sizing oracles)
     max_grid_dim: usize,
+    /// Trial: build the grid again before the viscosity reads it
+    pub fresh_grid: bool,
+    /// Trial: what the next step reads, when asked for
+    pub seen: Option<Seen>,
+}
+
+/// Trial: the lists one substep worked on. Pairs are ordered (`i` found `j`) and inside the radius
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Seen {
+    /// iteration, `i`, `j`: the density iterations' pairs
+    pub pairs: Vec<[u32; 3]>,
+    /// iteration, particle: the constraint was above zero
+    pub active: Vec<[u32; 2]>,
+    /// iteration, particle: the solid's map was not zero there
+    pub near: Vec<[u32; 2]>,
+    /// `i`, `j`: the pairs the viscosity found
+    pub viscosity: Vec<[u32; 2]>,
+    /// particles a solid's contact put back, in order
+    pub contacts: Vec<u32>,
 }
 
 /// Cells per axis of a new fluid's neighbour grid (cell side = kernel radius, centred on
@@ -716,6 +735,8 @@ impl Fluid {
             images: Vec::new(),
             grid_dim,
             max_grid_dim: MAX_GRID_DIM,
+            fresh_grid: false,
+            seen: None,
         }
     }
 
@@ -1581,7 +1602,8 @@ impl Fluid {
             // the steps after the constraints (viscosity, cohesion, vorticity) read the grid
             self.rebuild_grid();
         }
-        for _ in 0..self.config.iterations {
+        for iteration in 0..self.config.iterations {
+            let iteration = iteration as u32;
             // 2. Spatial grid on the predicted fluid positions and the boundary, rebuilt
             //    every iteration: the corrections move `predicted`, and a grid built on the
             //    positions of an earlier iteration finds a pair near a cell edge from one side
@@ -1614,6 +1636,9 @@ impl Fluid {
                         grad_i = grad_i + grad;
                         sum_grad_sq = sum_grad_sq + grad.length_squared();
                         pairs.push((j, r_sq, dir, sg));
+                        if let Some(s) = self.seen.as_mut() {
+                            s.pairs.push([iteration, i as u32, j as u32]);
+                        }
                     }
                 }
 
@@ -1624,6 +1649,9 @@ impl Fluid {
                         density = density + r_b;
                         grad_i = grad_i + g_b * self.inv_rest_density;
                         body_samples[i * n_bodies + k] = (r_b, g_b);
+                        if let Some(s) = self.seen.as_mut().filter(|_| !r_b.is_zero()) {
+                            s.near.push([iteration, i as u32]);
+                        }
                     }
                 }
 
@@ -1634,6 +1662,9 @@ impl Fluid {
                 let mut constraint = density * self.inv_rest_density - Fix128::ONE;
                 if constraint < Fix128::ZERO {
                     constraint = Fix128::ZERO;
+                }
+                if let Some(s) = self.seen.as_mut().filter(|_| !constraint.is_zero()) {
+                    s.active.push([iteration, i as u32]);
                 }
                 let denom = sum_grad_sq + self.config.epsilon * s_ref;
                 self.lambdas[i] = if sum_grad_sq.is_zero() || denom.is_zero() {
@@ -1808,6 +1839,9 @@ impl Fluid {
         mark = self.add_stage(mark, |m| &mut m.contacts);
         self.accumulate_impulses(dt);
 
+        if self.fresh_grid {
+            self.rebuild_grid();
+        }
         // 5. Apply viscosity (XSPH)
         self.apply_viscosity();
         mark = self.add_stage(mark, |m| &mut m.viscosity);
@@ -1950,6 +1984,9 @@ impl Fluid {
                 let delta = self.positions[i] - self.fluid_point(j);
                 let r_sq = delta.length_squared();
                 let w = poly6(r_sq, h);
+                if let Some(s) = self.seen.as_mut().filter(|_| r_sq < h * h) {
+                    s.viscosity.push([i as u32, j as u32]);
+                }
                 sum = sum + (velocities_copy[b] - velocities_copy[i]) * w;
             }
 
@@ -2154,6 +2191,9 @@ impl Fluid {
                 let mut on_fluid = Vec3Fix::ZERO;
                 for i in 0..self.particle_count() {
                     if let Some((p, v)) = self.checked_body_contact(k, i) {
+                        if let Some(s) = self.seen.as_mut() {
+                            s.contacts.push(i as u32);
+                        }
                         let dv = v - self.velocities[i];
                         let push = dv * (m * inv_dt);
                         on_fluid = on_fluid + push;
