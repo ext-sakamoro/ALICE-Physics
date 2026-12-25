@@ -575,7 +575,8 @@ fn three_body_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-const THREE_BODY_XPBD: &str = "01bfb72acca61d5d844f9b9b748ba16eeb0d6b1d0db67daf53df874129a6e3c1";
+// re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+const THREE_BODY_XPBD: &str = "01476545f29033774a7a72633cfcd256c0a771028d42ea1d3b7b1f9a00b86f33";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -586,7 +587,8 @@ const THREE_BODY_XPBD: &str = "01bfb72acca61d5d844f9b9b748ba16eeb0d6b1d0db67daf5
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-const THREE_BODY_TGS: &str = "fd87881c94408e026e02f5dd994267984db08d0fad069e320739775bff4a920b";
+// re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+const THREE_BODY_TGS: &str = "127e6f6001efdfedea4de81afbb93729ceccdcf1fa9c6deb0fb1b982200d58e4";
 
 /// golden (determinism): the world snapshot and the participant payload of
 /// the three-body scene after 256 frames, for each backend. CI runs this on

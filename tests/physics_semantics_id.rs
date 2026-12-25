@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658";
+const PINNED_ID_HEX: &str = "e91ee3f181616ab9dea506189c1b6972ffc89b150b38e0a6cf3a65c10ca52cb4";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -906,6 +906,7 @@ const SINCE: &[(&str, Since)] = &[
     ("fluid pbf", Since::FunctionPins),
     ("fluid friction", Since::FunctionPins),
     ("fluid pair balance", Since::FunctionPins),
+    ("fluid ground resistance", Since::FunctionPins),
     ("held drops", Since::FunctionPins),
     ("cloth damping rate", Since::FunctionPins),
     ("cloth resident", Since::FunctionPins),
@@ -1200,8 +1201,11 @@ fn the_rows_are_earlier_generations_and_stay() {
 
 /// The earlier identifiers a cross-version oracle covers: `(identifier, the test that restores a
 /// snapshot written by that release and steps it to the release's own bits)`, one row for each
-/// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it. None now
-const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[];
+/// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it.
+const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[(
+    "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658",
+    "tests/world_snapshot_xv_2529705a.rs::a_state_of_9_0_0_steps_here_to_the_bits_9_0_0_stepped_to",
+)];
 
 /// Identifiers that had a row above and left it: `(identifier, the test that restores a state
 /// under it and is refused)`
@@ -1335,22 +1339,23 @@ const MOVED_IN_9_0_0: (&str, &str) = (
     "f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4",
 );
 
-/// The entries without the pins added since, and with the one moved pin put back, fold to the
-/// identifiers 8.0.0, 8.1.0 and 8.2.0 stamped: every other pinned path steps to the bits it had
-/// there
-fn fold_without(left_out: &[&str]) -> String {
+/// The entries without the pins added since, and with the moved pins put back, fold to the
+/// identifiers 8.0.0, 8.1.0, 8.2.0 and 9.0.0 stamped: every other pinned path steps to the bits it
+/// had there
+fn fold_without(left_out: &[&str], put_back: &[(&str, &str)]) -> String {
     let all = all_entries();
     let mut before: Vec<_> = all
         .iter()
         .filter(|(n, _)| !left_out.contains(&n.as_str()))
         .cloned()
         .collect();
-    let (name, was) = MOVED_IN_9_0_0;
-    let moved: Vec<_> = before.iter_mut().filter(|(n, _)| n == name).collect();
-    assert_eq!(moved.len(), 1, "one entry is {name}");
-    for entry in moved {
-        assert_ne!(entry.1, unhex32(was), "{name} did not move");
-        entry.1 = unhex32(was);
+    for (name, was) in put_back {
+        let moved: Vec<_> = before.iter_mut().filter(|(n, _)| n == name).collect();
+        assert_eq!(moved.len(), 1, "one entry is {name}");
+        for entry in moved {
+            assert_ne!(entry.1, unhex32(was), "{name} did not move");
+            entry.1 = unhex32(was);
+        }
     }
     assert_eq!(before.len() + left_out.len(), all.len());
     hex(&fold_all(&before).expect("folds"))
@@ -1359,7 +1364,15 @@ fn fold_without(left_out: &[&str]) -> String {
 #[test]
 fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
     assert_eq!(
-        fold_without(&["fluid friction", "held drops", "fluid pair balance"]),
+        fold_without(
+            &[
+                "fluid friction",
+                "held drops",
+                "fluid pair balance",
+                "fluid ground resistance"
+            ],
+            &[MOVED_IN_9_0_0]
+        ),
         "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"
     );
 }
@@ -1367,7 +1380,14 @@ fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
 #[test]
 fn the_pins_without_the_held_drops_fold_to_the_identifier_of_8_1_0() {
     assert_eq!(
-        fold_without(&["held drops", "fluid pair balance"]),
+        fold_without(
+            &[
+                "held drops",
+                "fluid pair balance",
+                "fluid ground resistance"
+            ],
+            &[MOVED_IN_9_0_0]
+        ),
         "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089"
     );
 }
@@ -1375,8 +1395,19 @@ fn the_pins_without_the_held_drops_fold_to_the_identifier_of_8_1_0() {
 #[test]
 fn the_pins_without_the_fluid_pair_balance_fold_to_the_identifier_of_8_2_0() {
     assert_eq!(
-        fold_without(&["fluid pair balance"]),
+        fold_without(
+            &["fluid pair balance", "fluid ground resistance"],
+            &[MOVED_IN_9_0_0]
+        ),
         "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5"
+    );
+}
+
+#[test]
+fn the_pins_without_the_ground_resistance_fold_to_the_identifier_of_9_0_0() {
+    assert_eq!(
+        fold_without(&["fluid ground resistance"], &[]),
+        "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658"
     );
 }
 

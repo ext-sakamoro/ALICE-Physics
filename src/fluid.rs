@@ -118,6 +118,48 @@
 //!   slide. A solid refused during the step gives none for the rest of it. The tank, the fixed
 //!   boundary particles and the containers of [`Fluid::step_with_sdf`] give none, and a fluid
 //!   in a `PhysicsWorld` cannot be given any.
+//! - ground resistance at the solids ([`Fluid::set_ground_resistance`], off by default): once a
+//!   substep, after the viscosity, every connected piece of fluid is slowed as one body by each
+//!   solid that carries it. `P` is the push of the solid on the piece in the substep (N, density
+//!   map and contact, without friction, summed over the piece's particles), `p` its direction,
+//!   `W = M |g|` the piece's weight, `U` its mean velocity less the solid's velocity at the
+//!   piece's centre of mass, and `U_t = U - p (p . U)`. Every particle of the piece gets
+//!   `dv = -s U_t`, `s = min(1, k dt load)`, `load = min(1, |P| / W)`, with `k` (1/s) the value
+//!   of the solid. Places are not moved. Without a push, a weight or a `k` nothing happens.
+//!   It reads the pushes and not the solid's field, so a solid refused during the step slows the
+//!   fluid by every push it still gives: the contacts up to the refusal, and the density map to
+//!   the end of the step. The friction reads the field and gives none from the refusal on.
+//!   Under full load the way of a body thrown at `v` is `v dt (1 + (1 - s) + ...) = v / k` for
+//!   every `dt` with `k dt <= 1`. Down a slope of angle `a` without friction it creeps at
+//!   `g tan(a) / k`, less `g sin(a) dt`: the resistance holds nothing.
+//!   The way `v / k`, and that a substep takes at most the share `k dt`, hold for each connected
+//!   piece, not for the mean of parts that have come apart. A fluid without cohesion does come
+//!   apart on a floor without friction: its pressure also pushes sideways.
+//! - a piece is what pairs nearer than the kernel radius join, directly or through others; the
+//!   viscosity's pass finds them. Solids and boundary particles join nothing. A drop is a piece
+//!   of its own only from the kernel radius on: nearer than that it is slowed with the body it
+//!   left, also in the air. Two bodies that touch are one piece.
+//! - ground resistance is a reduced law: a drag along the ground proportional to the slip speed,
+//!   as in a Navier slip condition, written for the mean motion of a piece. A film of viscosity
+//!   `eta` and thickness `d` under a body of height `H` and density `rho` gives
+//!   `k = eta / (rho H d)`. Chosen, not derived: the drag is spread over all particles of the
+//!   piece, where a real one acts at the foot and shears the body; it grows with the load up to
+//!   the weight and not beyond; `k` is one number. It is not friction: no threshold, no sticking,
+//!   and a turning about the upright axis is not slowed. For a pool, a tank or a stream, one large
+//!   piece each, it is the wrong model: a wave would be slowed as a whole.
+//! - ground resistance and energy: seen from a solid with a given motion that does not turn, it
+//!   changes the energy of a piece by `-M s (2 - s) |U_t|^2 / 2`, never upwards, also in the
+//!   substep in which pieces part or meet. A solid of mass `S` that takes the reported impulse
+//!   and moves freely gains none only while `s (1 + M / S) <= 2`; the caller keeps that bound.
+//!   With several solids each takes its share after the one before, and the loads can add up to
+//!   more than the weight. The solid gets the momentum the piece loses, applied at the piece's
+//!   centre of mass. A piece across a periodic face has a centre between its two parts: the
+//!   angular impulse, and the velocity of a turning solid read there, then say nothing. The
+//!   tank, the fixed boundary particles and the containers of [`Fluid::step_with_sdf`] resist
+//!   nothing, and a fluid in a `PhysicsWorld` cannot be given any.
+//!   Cost, measured as time beside the same step without it, 4 iterations, one solid, 250, 1,000
+//!   and 2,000 particles, on x86_64 and in WebAssembly: a body in one piece +0.2 to +2.0 %, a
+//!   spray in which every particle is a piece of its own +4.8 to +6.3 %.
 //! - friction holds only the layer a solid pushes on (within `h` of it). A liquid has no yield
 //!   stress: what lies above flows over that layer, slowed by the viscosity term alone, so a
 //!   heap on a slope still flows down whatever the coefficient.
@@ -241,6 +283,11 @@
 //! Friction: `tests/analytic_fluid_friction.rs::a_point_on_level_ground_stops_after_the_coulomb_distance::a_point_on_a_slope_above_the_friction_angle_slides_at_the_closed_form::a_moving_floor_takes_a_point_along_and_not_faster::a_sliding_layer_is_slowed_by_mu_times_the_whole_normal_push::momentum_and_angular_momentum_close_with_the_solids`:
 //! the stopping distance `v^2 / (2 mu g)`, the slide `g (sin t - mu cos t)`, a moving floor's
 //! speed after `v / (mu g)`, `mu` times the weight on a sliding layer, and both ledgers.
+//!
+//! Ground resistance: `tests/analytic_fluid_ground_resistance.rs::a_point_loses_the_share_of_every_substep_and_goes_the_way_of_any_width::a_point_on_a_slope_comes_to_the_closed_speed::a_body_follows_its_pushes_and_never_goes_less_than_v_over_k::every_particle_of_a_body_gets_the_change_worked_out_from_its_push::every_piece_is_slowed_by_itself_and_what_flies_is_not::parting_and_meeting_adds_no_energy::the_ledgers_close_with_a_turning_ground`:
+//! the way `v / k` at three substep widths, the speed on a slope, the share worked out again from
+//! the pushes for one body and for several pieces, the energy around a parting and a meeting, and
+//! both ledgers.
 //!
 //! **Tiers.** L0 only.
 //!
@@ -377,6 +424,138 @@ impl BodyFriction {
         impulse: Vec3Fix::ZERO,
         push: Fix128::ZERO,
     };
+}
+
+/// The resistance of a solid to a piece of fluid sliding on it as a whole, in 1/s, zero or
+/// above: the share of the piece's mean speed along the solid that is lost per second while the
+/// solid carries the piece's weight. A negative one would drive the piece, so it cannot be
+/// built, and no step has to check for one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GroundResistance(Fix128);
+
+/// The negative rate [`GroundResistance::new`] refused
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NegativeGroundResistance(pub Fix128);
+
+impl core::fmt::Display for NegativeGroundResistance {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(
+            f,
+            "a ground resistance of {} per second is negative",
+            self.0.to_f64()
+        )
+    }
+}
+
+impl core::error::Error for NegativeGroundResistance {}
+
+impl GroundResistance {
+    /// No resistance
+    pub const NONE: Self = Self(Fix128::ZERO);
+
+    /// The rate `per_second` (1/s)
+    ///
+    /// # Errors
+    ///
+    /// [`NegativeGroundResistance`] below zero (a `Fix128` is always finite).
+    pub fn new(per_second: Fix128) -> Result<Self, NegativeGroundResistance> {
+        if per_second < Fix128::ZERO {
+            return Err(NegativeGroundResistance(per_second));
+        }
+        Ok(Self(per_second))
+    }
+
+    /// The rate in 1/s
+    #[must_use]
+    pub const fn value(self) -> Fix128 {
+        self.0
+    }
+
+    /// The share of the mean speed taken in a substep of `dt` under `load` (0 to 1):
+    /// `min(1, rate * dt * load)`, also where `rate * dt` is beyond the number range
+    #[cfg(feature = "std")]
+    fn share(self, dt: Fix128, load: Fix128) -> Fix128 {
+        match self.0.checked_mul(dt).and_then(|s| s.checked_mul(load)) {
+            Some(share) if share < Fix128::ONE => share,
+            _ => Fix128::ONE,
+        }
+    }
+}
+
+/// What the ground resistance did at one solid over a step
+/// ([`Fluid::ground_resistance_impulses`])
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GroundDrag {
+    /// Its impulse on the solid (N s); the fluid got the negative
+    pub impulse: Vec3Fix,
+    /// The time the solid carried the largest piece, each substep counted with the share of
+    /// the piece's weight it carried, at most 1 (s). Between pieces of one size the one with
+    /// the lowest particle number counts.
+    pub loaded_time: Fix128,
+}
+
+impl GroundDrag {
+    /// No impulse and no load
+    pub const ZERO: Self = Self {
+        impulse: Vec3Fix::ZERO,
+        loaded_time: Fix128::ZERO,
+    };
+}
+
+/// Connected pieces: every number points to a lower one of its piece, or to itself when it is
+/// the lowest, so what a piece is called does not depend on the order of the joining
+struct Pieces {
+    lower: Vec<usize>,
+}
+
+impl Pieces {
+    /// `n` particles, none joined
+    fn apart(n: usize) -> Self {
+        Self {
+            lower: (0..n).collect(),
+        }
+    }
+
+    /// The lowest number of the piece of `i`
+    fn lowest(&mut self, mut i: usize) -> usize {
+        while self.lower[i] != i {
+            self.lower[i] = self.lower[self.lower[i]];
+            i = self.lower[i];
+        }
+        i
+    }
+
+    /// `a` and `b` are in one piece
+    fn join(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.lowest(a), self.lowest(b));
+        self.lower[a.max(b)] = a.min(b);
+    }
+
+    fn count(&self) -> usize {
+        self.lower
+            .iter()
+            .enumerate()
+            .filter(|(i, l)| i == *l)
+            .count()
+    }
+
+    /// For each particle the place of its piece among the pieces, ordered by their lowest
+    /// particle, and the number of pieces
+    #[cfg(feature = "std")]
+    fn numbered(mut self) -> (Vec<usize>, usize) {
+        let mut count = 0;
+        let mut place = vec![0; self.lower.len()];
+        for i in 0..place.len() {
+            let lowest = self.lowest(i);
+            if lowest == i {
+                place[i] = count;
+                count += 1;
+            } else {
+                place[i] = place[lowest];
+            }
+        }
+        (place, count)
+    }
 }
 
 /// Fluid simulation configuration
@@ -643,6 +822,10 @@ pub struct Fluid {
     body_angular_impulses: Vec<Vec3Fix>,
     /// Per solid: the friction of the last step
     body_frictions: Vec<BodyFriction>,
+    /// Per solid: the ground resistance of the last step
+    ground_drags: Vec<GroundDrag>,
+    /// The largest number of connected pieces met in the last step, where they were counted
+    pieces: Option<usize>,
     /// The impulse the fixed boundary particles gave the fluid over the last step
     wall_impulse: Vec3Fix,
     /// What each stage of the last step changed in `sum_i v_i`
@@ -724,6 +907,8 @@ impl Fluid {
             body_impulses: Vec::new(),
             body_angular_impulses: Vec::new(),
             body_frictions: Vec::new(),
+            ground_drags: Vec::new(),
+            pieces: None,
             wall_impulse: Vec3Fix::ZERO,
             step_momentum: StepMomentum::ZERO,
             contact_jump: Vec3Fix::ZERO,
@@ -867,6 +1052,7 @@ impl Fluid {
         self.body_impulses.clear();
         self.body_angular_impulses.clear();
         self.body_frictions.clear();
+        self.ground_drags.clear();
         true
     }
 
@@ -887,6 +1073,33 @@ impl Fluid {
     #[must_use]
     pub fn body_friction(&self, k: usize) -> Option<FrictionCoefficient> {
         self.bodies.get(k).map(|b| b.friction())
+    }
+
+    /// Set the resistance of solid `k` to a piece of fluid sliding on it as a whole
+    /// ([`GroundResistance::NONE`] for a solid just added); `false` (nothing changed) for `k`
+    /// out of range. The value stays with its solid when another one is removed. See "ground
+    /// resistance" in the module MODEL for the law and its limits.
+    ///
+    /// - Each connected piece is slowed as one body. Two bodies that touch are one piece. A
+    ///   pool, a tank or a stream is one large piece and the wrong use: a wave in it is slowed
+    ///   as a whole.
+    /// - A drop is a piece of its own only from the kernel radius on. Nearer than that it is
+    ///   slowed with the body it left, also in the air.
+    /// - A caller who gives the impulse to a solid that moves freely (mass `S`, fluid `M`)
+    ///   gains no energy only while `rate * dt * (1 + M / S)` is at most 2, `dt` the substep.
+    #[cfg(feature = "std")]
+    pub fn set_ground_resistance(&mut self, k: usize, resistance: GroundResistance) -> bool {
+        self.bodies.get_mut(k).is_some_and(|b| {
+            b.set_resistance(resistance);
+            true
+        })
+    }
+
+    /// The ground resistance of solid `k`; `None` for `k` out of range
+    #[cfg(feature = "std")]
+    #[must_use]
+    pub fn ground_resistance(&self, k: usize) -> Option<GroundResistance> {
+        self.bodies.get(k).map(|b| b.resistance())
     }
 
     /// Set the pose and velocity of solid `k` added with [`Fluid::with_body_in_frame`];
@@ -928,6 +1141,74 @@ impl Fluid {
     #[must_use]
     pub fn body_friction_impulses(&self) -> &[BodyFriction] {
         &self.body_frictions
+    }
+
+    /// Per solid: what the ground resistance did over the last step, zero for a solid with
+    /// [`GroundResistance::NONE`]. The impulse is part of [`Fluid::body_impulses`]. Empty
+    /// before the first step.
+    #[must_use]
+    pub fn ground_resistance_impulses(&self) -> &[GroundDrag] {
+        &self.ground_drags
+    }
+
+    /// The largest number of connected pieces the ground resistance met in a substep of the
+    /// last step. `None` where it did not count: no solid with a resistance pushed on the
+    /// fluid, as in the air. `None` does not mean one piece; [`Fluid::count_pieces`] answers
+    /// at any time.
+    #[must_use]
+    pub fn pieces(&self) -> Option<usize> {
+        self.pieces
+    }
+
+    /// The number of connected pieces at the places as they stand, counted when asked: two
+    /// particles nearer than the kernel radius are connected, across a periodic face too, and
+    /// so are those joined through others. A single particle is a piece; solids and boundary
+    /// particles join nothing. 0 without particles.
+    #[must_use]
+    pub fn count_pieces(&self) -> usize {
+        let n = self.particle_count();
+        let h = self.config.kernel_radius;
+        let mut pieces = Pieces::apart(n);
+        if h <= Fix128::ZERO {
+            return n;
+        }
+        let h_sq = h * h;
+        // every particle inside the periodic ranges, and its copies within `h` outside them
+        let mut at: Vec<(Vec3Fix, usize)> = Vec::with_capacity(n);
+        for (i, p) in self.positions.iter().enumerate() {
+            let mut copies = vec![self.home(*p)];
+            for (axis, range) in self.config.periodic.iter().enumerate() {
+                let Some(range) = *range else { continue };
+                let l = range.hi - range.lo;
+                for c in 0..copies.len() {
+                    for step in [l, -l] {
+                        let mut copy = copies[c];
+                        loop {
+                            let x = axis_of(copy, axis) + step;
+                            if x <= range.lo - h || x >= range.hi + h {
+                                break;
+                            }
+                            set_axis(&mut copy, axis, x);
+                            copies.push(copy);
+                        }
+                    }
+                }
+            }
+            at.extend(copies.into_iter().map(|c| (c, i)));
+        }
+        at.sort_unstable_by_key(|(p, i)| (p.x, *i));
+        for (a, (p, i)) in at.iter().enumerate() {
+            for (q, j) in &at[a + 1..] {
+                let d = *q - *p;
+                if d.x >= h {
+                    break;
+                }
+                if d.y.abs() < h && d.z.abs() < h && d.length_squared() < h_sq {
+                    pieces.join(*i, *j);
+                }
+            }
+        }
+        pieces.count()
     }
 
     /// Impulse (N s) the fixed boundary particles gave the fluid over the last step: the
@@ -1411,6 +1692,9 @@ impl Fluid {
         self.body_angular_impulses.resize(n_bodies, Vec3Fix::ZERO);
         self.body_frictions.clear();
         self.body_frictions.resize(n_bodies, BodyFriction::ZERO);
+        self.ground_drags.clear();
+        self.ground_drags.resize(n_bodies, GroundDrag::ZERO);
+        self.pieces = None;
         self.wall_impulse = Vec3Fix::ZERO;
         self.step_momentum = StepMomentum::ZERO;
         self.contact_jump = Vec3Fix::ZERO;
@@ -1810,8 +2094,11 @@ impl Fluid {
         //     momentum change is the solid's reaction (Newton 3, credited per solid and per
         //     particle)
         #[cfg(feature = "std")]
+        let carried;
+        #[cfg(feature = "std")]
         {
             self.resolve_body_contacts(inv_dt);
+            carried = self.carried_by_resisting_solids();
             // 4c. Friction, bounded by the whole push of the density map and the contact. Its
             //     shift may leave a hollow surface: the contact puts such a centre back
             if self.apply_body_friction(dt, inv_dt) {
@@ -1822,7 +2109,10 @@ impl Fluid {
         // again, so no stage leaves a particle outside
         self.hold_in_tank();
         mark = self.add_stage(mark, |m| &mut m.contacts);
-        self.accumulate_impulses(dt);
+        #[cfg(feature = "std")]
+        let mut pieces = (!carried.is_empty()).then(|| Pieces::apart(n));
+        #[cfg(not(feature = "std"))]
+        let mut pieces = None;
 
         // the contact, the friction and the tank moved particles since the last build: the
         // stages below read a grid of the places they left (see MODEL, "the stages after the
@@ -1830,12 +2120,21 @@ impl Fluid {
         let read = !self.config.viscosity.is_zero()
             || !self.config.surface_tension.is_zero()
             || !self.config.vorticity_strength.is_zero();
-        if read || self.config.iterations == 0 {
+        if read || pieces.is_some() || self.config.iterations == 0 {
             self.rebuild_grid();
         }
-        // 5. Apply viscosity (XSPH)
-        self.apply_viscosity();
+        // 5. Apply viscosity (XSPH); the pairs it meets are the connected ones
+        self.apply_viscosity(pieces.as_mut());
         mark = self.add_stage(mark, |m| &mut m.viscosity);
+
+        // 5b. Ground resistance: the solids slow each connected piece as a whole. Its forces
+        //     belong to the solids' forces of this substep, so the impulses are summed after it
+        #[cfg(feature = "std")]
+        if let Some(pieces) = pieces {
+            self.apply_ground_resistance(dt, inv_dt, &carried, pieces);
+            mark = self.add_stage(mark, |m| &mut m.contacts);
+        }
+        self.accumulate_impulses(dt);
 
         // 6. Surface tension (cohesion acceleration toward neighbors)
         if !self.config.surface_tension.is_zero() {
@@ -1973,9 +2272,12 @@ impl Fluid {
 
     /// XSPH viscosity: `v_i += c * sum_j (m/rho_0) W_ij (v_j - v_i)` over fluid
     /// neighbours (paper eq. 17 with the SPH volume, so `c` is unit-free)
-    fn apply_viscosity(&mut self) {
+    ///
+    /// `pieces`, where given, gets every pair nearer than the kernel radius joined.
+    fn apply_viscosity(&mut self, mut pieces: Option<&mut Pieces>) {
         let n = self.particle_count();
         let h = self.config.kernel_radius;
+        let h_sq = h * h;
         let c = self.config.viscosity * self.particle_volume();
 
         let velocities_copy: Vec<Vec3Fix> = self.velocities.clone();
@@ -1993,6 +2295,12 @@ impl Fluid {
                 }
                 let delta = at - self.fluid_point(j);
                 let r_sq = delta.length_squared();
+                if let Some(pieces) = pieces.as_deref_mut() {
+                    // seen from both sides: the higher number joins
+                    if b < i && r_sq < h_sq {
+                        pieces.join(i, b);
+                    }
+                }
                 let w = poly6(r_sq, h);
                 sum = sum + (velocities_copy[b] - velocities_copy[i]) * w;
             }
@@ -2315,6 +2623,113 @@ impl Fluid {
         moved
     }
 
+    /// The solids with a ground resistance that pushed on the fluid in this substep, each with
+    /// the force every particle put on it (map and contact; called before the friction, so
+    /// without it)
+    #[cfg(feature = "std")]
+    fn carried_by_resisting_solids(&self) -> Vec<(usize, Vec<Vec3Fix>)> {
+        let n_bodies = self.bodies.len();
+        let mut carried = Vec::new();
+        for (k, body) in self.bodies.iter().enumerate() {
+            if body.resistance() == GroundResistance::NONE {
+                continue;
+            }
+            let forces: Vec<Vec3Fix> = self
+                .body_particle_forces
+                .iter()
+                .skip(k)
+                .step_by(n_bodies)
+                .copied()
+                .collect();
+            if forces.iter().any(|f| *f != Vec3Fix::ZERO) {
+                carried.push((k, forces));
+            }
+        }
+        carried
+    }
+
+    /// Ground resistance (module MODEL): every connected piece loses the share
+    /// `min(1, rate dt load)` of its mean velocity along each solid that carries it, all its
+    /// particles the same. Places do not move. Solids in index order.
+    #[cfg(feature = "std")]
+    fn apply_ground_resistance(
+        &mut self,
+        dt: Fix128,
+        inv_dt: Fix128,
+        carried: &[(usize, Vec<Vec3Fix>)],
+        pieces: Pieces,
+    ) {
+        struct Piece {
+            size: usize,
+            velocity: Vec3Fix,
+            place: Vec3Fix,
+        }
+        let (piece_of, count) = pieces.numbered();
+        self.pieces = Some(self.pieces.map_or(count, |most| most.max(count)));
+        let m = self.config.particle_mass;
+        let g = self.config.gravity.checked_length_scaled();
+        let n_bodies = self.bodies.len();
+        let mut sums: Vec<Piece> = (0..count)
+            .map(|_| Piece {
+                size: 0,
+                velocity: Vec3Fix::ZERO,
+                place: Vec3Fix::ZERO,
+            })
+            .collect();
+        for ((&piece, v), x) in piece_of.iter().zip(&self.velocities).zip(&self.positions) {
+            let sum = &mut sums[piece];
+            sum.size += 1;
+            sum.velocity = sum.velocity + *v;
+            sum.place = sum.place + *x;
+        }
+        // the first of the largest pieces
+        let largest = (0..count).rev().max_by_key(|&piece| sums[piece].size);
+        for (k, forces) in carried {
+            let k = *k;
+            let resistance = self.bodies[k].resistance();
+            let origin = self.body_origin(k);
+            let mut pushes = vec![Vec3Fix::ZERO; count];
+            for (&piece, on_solid) in piece_of.iter().zip(forces) {
+                pushes[piece] = pushes[piece] - *on_solid;
+            }
+            let mut changes = vec![Vec3Fix::ZERO; count];
+            let mut on_fluid = Vec3Fix::ZERO;
+            for (piece, sum) in sums.iter_mut().enumerate() {
+                let size = Fix128::from_int(sum.size as i64);
+                let weight = g.and_then(|g| (m * size).checked_mul(g));
+                let Some((normal, load)) = carried_share(pushes[piece], weight) else {
+                    continue;
+                };
+                if Some(piece) == largest {
+                    self.ground_drags[k].loaded_time = self.ground_drags[k].loaded_time + load * dt;
+                }
+                let middle = over(sum.place, size);
+                let slip = over(sum.velocity, size) - self.bodies[k].surface_velocity(middle);
+                let along = slip - normal * slip.dot(normal);
+                let change = -(along * resistance.share(dt, load));
+                let summed = change * size;
+                sum.velocity = sum.velocity + summed;
+                changes[piece] = change;
+                let given = summed * m;
+                on_fluid = on_fluid + given * inv_dt;
+                self.ground_drags[k].impulse = self.ground_drags[k].impulse - given;
+                self.body_angular_impulses[k] =
+                    self.body_angular_impulses[k] - (middle - origin).cross(given);
+            }
+            for (i, &piece) in piece_of.iter().enumerate() {
+                let change = changes[piece];
+                if change != Vec3Fix::ZERO {
+                    self.velocities[i] = self.velocities[i] + change;
+                    let slot = i * n_bodies + k;
+                    self.body_particle_forces[slot] =
+                        self.body_particle_forces[slot] - change * m * inv_dt;
+                }
+            }
+            self.boundary_force = self.boundary_force + on_fluid;
+            self.body_forces[k] = self.body_forces[k] - on_fluid;
+        }
+    }
+
     /// [`body_contact`] of solid `k` and particle `i` through the solid's token:
     /// `None` for a solid refused earlier in the step, and for one refused at
     /// this read (the refusal is kept, the first only, and the token dropped,
@@ -2340,6 +2755,37 @@ impl Fluid {
             _ => false,
         }
     }
+}
+
+/// `sum / count`, each component divided once. A division by one gives the same bits back, so a
+/// piece of one particle, of which a spray has many, is spared it
+#[cfg(feature = "std")]
+fn over(sum: Vec3Fix, count: Fix128) -> Vec3Fix {
+    if count == Fix128::ONE {
+        return sum;
+    }
+    Vec3Fix::new(sum.x / count, sum.y / count, sum.z / count)
+}
+
+/// The direction of `push` and the share of `weight` it carries, at most 1. `None` without a
+/// push or a weight; a weight beyond the number range (`None`) is one no push carries.
+/// The largest component is divided out first, so neither a small push loses its direction nor
+/// a large one its length in the squares.
+#[cfg(feature = "std")]
+fn carried_share(push: Vec3Fix, weight: Option<Fix128>) -> Option<(Vec3Fix, Fix128)> {
+    let weight = weight?;
+    let most = push.x.abs().max(push.y.abs()).max(push.z.abs());
+    if most.is_zero() || weight <= Fix128::ZERO {
+        return None;
+    }
+    let shape = over(push, most);
+    let length = shape.length();
+    let load = if most >= weight {
+        Fix128::ONE
+    } else {
+        (most / weight * length).min(Fix128::ONE)
+    };
+    Some((over(shape, length), load))
 }
 
 /// Component `axis` (0 x, 1 y, 2 z) of `p`
@@ -2570,7 +3016,8 @@ pub enum MovingBodyRefusal {
 ///
 /// `gravity` is `n g dt` per substep. `constraints` carries the fluid pairs (pairwise,
 /// conserving up to rounding), the fixed boundary particles and the density-map solids;
-/// `contacts` the solids' contact reaction and friction. `viscosity` (XSPH) and `cohesion` are pairwise
+/// `contacts` the solids' contact reaction, friction and
+/// ground resistance. `viscosity` (XSPH) and `cohesion` are pairwise
 /// and conserve up to rounding. `vorticity` (confinement is not pairwise) and `damping`
 /// (frame damping) are not conservative: a momentum ledger carries them as terms.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2580,8 +3027,8 @@ pub struct StepMomentum {
     /// Density constraints: fluid pairs, fixed boundary particles, density-map solids and
     /// the tank wall's moves inside the solver loop
     pub constraints: Vec3Fix,
-    /// Contact and friction with the density-map solids, and the tank holding a centre after
-    /// them
+    /// Contact, friction and ground resistance of the density-map solids, and the tank
+    /// holding a centre after the friction
     pub contacts: Vec3Fix,
     /// XSPH viscosity
     pub viscosity: Vec3Fix,
@@ -3907,6 +4354,340 @@ mod friction_tests {
         );
         assert_eq!(fluid.body_friction_impulses(), [BodyFriction::ZERO]);
         assert_eq!(fluid.body_impulses(), [Vec3Fix::ZERO]);
+    }
+}
+
+/// Ground resistance of one substep by hand (contract: `GroundResistance::new`,
+/// `Fluid::set_ground_resistance`, `Fluid::ground_resistance_impulses`, `Fluid::pieces`,
+/// `Fluid::count_pieces`, MODEL "ground resistance at the solids"; the scenes over time are in
+/// `tests/analytic_fluid_ground_resistance.rs`).
+///
+/// One substep of `dt` = 1/128 s, `g` = 8 m/s^2, `m` = 1/8 kg, level ground, `k` = 32 /s: the
+/// ground carries the whole weight, so a piece loses the share `k dt` = 1/4 of its mean speed.
+/// Every number is a binary fraction. The points are far from the box of the density map, so
+/// the contact alone holds them, and no iteration moves them against each other.
+#[cfg(all(test, feature = "std"))]
+mod ground_resistance_tests {
+    use super::*;
+    use crate::fluid_boundary_map::BodyFrame;
+    use crate::math::QuatFix;
+    use crate::sdf_collider::{ClosureSdf, SdfCollider};
+
+    fn q(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    fn at(x: Fix128, y: Fix128, z: Fix128) -> Vec3Fix {
+        Vec3Fix::new(x, y, z)
+    }
+
+    fn along_x(x: Fix128) -> Vec3Fix {
+        at(x, Fix128::ZERO, Fix128::ZERO)
+    }
+
+    fn rate(per_second: i64) -> GroundResistance {
+        GroundResistance::new(Fix128::from_int(per_second)).expect("not negative")
+    }
+
+    /// Equal up to 16 units in the last place: a square root and a few divisions may round
+    fn assert_near(what: &str, got: Vec3Fix, want: Vec3Fix) {
+        let allowed = Fix128::from_raw(0, 16);
+        let off = got - want;
+        for part in [off.x, off.y, off.z] {
+            assert!(
+                part <= allowed && -part <= allowed,
+                "{what}: {got:?}, expected {want:?}"
+            );
+        }
+    }
+
+    fn ground() -> SdfCollider {
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls")
+    }
+
+    fn quiet() -> FluidConfig {
+        FluidConfig {
+            substeps: 1,
+            iterations: 0,
+            kernel_radius: q(1, 4),
+            gravity: Vec3Fix::from_int(0, -8, 0),
+            particle_mass: q(1, 8),
+            viscosity: Fix128::ZERO,
+            surface_tension: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            ..FluidConfig::default()
+        }
+    }
+
+    fn corners() -> (Vec3Fix, Vec3Fix) {
+        let c = q(1, 4);
+        (at(-c, -c, -c), at(c, c, c))
+    }
+
+    /// `points` with their speeds along x, over ground of the rate `resistance`
+    fn on_ground(
+        points: &[(Vec3Fix, Fix128)],
+        config: FluidConfig,
+        resistance: GroundResistance,
+    ) -> Fluid {
+        let (lo, hi) = corners();
+        let mut fluid = Fluid::new(points.iter().map(|p| p.0).collect(), config)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        for (v, p) in fluid.velocities.iter_mut().zip(points) {
+            *v = along_x(p.1);
+        }
+        assert!(fluid.set_ground_resistance(0, resistance));
+        fluid
+    }
+
+    fn step(fluid: &mut Fluid) {
+        fluid.step(q(1, 128)).expect("no walls");
+    }
+
+    #[test]
+    fn a_negative_rate_is_refused_by_value_and_a_solid_keeps_its_own() {
+        let negative = q(-1, 2);
+        assert_eq!(
+            GroundResistance::new(negative),
+            Err(NegativeGroundResistance(negative))
+        );
+        assert_eq!(
+            NegativeGroundResistance(negative).to_string(),
+            "a ground resistance of -0.5 per second is negative"
+        );
+        assert_eq!(
+            GroundResistance::new(Fix128::ZERO),
+            Ok(GroundResistance::NONE)
+        );
+        assert_eq!(rate(32).value(), Fix128::from_int(32));
+
+        let (lo, hi) = corners();
+        let start = (Vec3Fix::from_int(1, 0, 2), Fix128::ONE);
+        let mut fluid = on_ground(&[start], quiet(), GroundResistance::NONE)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        assert!(!fluid.set_ground_resistance(2, rate(1)));
+        assert!(fluid.set_ground_resistance(1, rate(7)));
+        assert_eq!(fluid.ground_resistance(0), Some(GroundResistance::NONE));
+        assert_eq!(fluid.ground_resistance(1), Some(rate(7)));
+        assert_eq!(fluid.ground_resistance(2), None);
+        assert!(fluid.ground_resistance_impulses().is_empty());
+        step(&mut fluid);
+        assert_eq!(fluid.ground_resistance_impulses().len(), 2);
+        assert_eq!(fluid.ground_resistance_impulses()[0], GroundDrag::ZERO);
+        // the value goes with its solid, the report of the last step does not outlive the list
+        assert!(fluid.remove_body(0));
+        assert_eq!(fluid.ground_resistance(0), Some(rate(7)));
+        assert!(fluid.ground_resistance_impulses().is_empty());
+    }
+
+    /// oracle (by hand): 1 m/s becomes 3/4, the ground gets the lost `m v` = 1/32 and the fall
+    /// `m g dt` = 1/128. The place has moved with the 1 m/s it had. The point in the air falls
+    /// and loses nothing.
+    #[test]
+    fn a_sliding_point_loses_the_share_k_dt_and_the_ground_receives_it() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let points = [
+            (start, Fix128::ONE),
+            (start + Vec3Fix::from_int(0, 1, 0), Fix128::ONE),
+        ];
+        let mut fluid = on_ground(&points, quiet(), rate(32));
+        assert_eq!(fluid.pieces(), None);
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], along_x(q(3, 4)));
+        assert_near(
+            "in the air",
+            fluid.velocities[1],
+            at(Fix128::ONE, q(-1, 16), Fix128::ZERO),
+        );
+        assert_near("place", fluid.positions[0], start + along_x(q(1, 128)));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(1, 32)));
+        assert_near("time", along_x(drag.loaded_time), along_x(q(1, 128)));
+        assert_near(
+            "whole impulse",
+            fluid.body_impulses()[0],
+            at(q(1, 32), q(-1, 128), Fix128::ZERO),
+        );
+        // place cross impulse, at (129/128, 0, 2)
+        assert_near(
+            "angular impulse",
+            fluid.body_angular_impulses()[0],
+            at(q(2, 128), q(2, 32), q(-129, 128 * 128)),
+        );
+        // the change of the summed speeds: the held fall and the lost quarter
+        assert_near(
+            "stage",
+            fluid.step_momentum().contacts,
+            at(q(-1, 4), q(1, 16), Fix128::ZERO),
+        );
+        assert_eq!((fluid.pieces(), fluid.count_pieces()), (Some(2), 2));
+    }
+
+    /// oracle (by hand): two points 1/8 m apart with 1 and 0 m/s are one piece of 1/2 m/s. Both
+    /// lose 1/8 m/s, so the slower one is pushed back; a law for each point alone would leave
+    /// 3/4 and 0. A third point 1 m away with 1/2 m/s loses its own quarter, 1/8 m/s
+    #[test]
+    fn a_piece_loses_the_share_of_its_mean_speed_every_particle_the_same() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let points = [
+            (start, Fix128::ONE),
+            (start + along_x(q(1, 8)), Fix128::ZERO),
+            (start + along_x(Fix128::ONE), q(1, 2)),
+        ];
+        let mut fluid = on_ground(&points, quiet(), rate(32));
+        step(&mut fluid);
+        for (v, want) in fluid.velocities.iter().zip([q(7, 8), q(-1, 8), q(3, 8)]) {
+            assert_near("velocity", *v, along_x(want));
+        }
+        assert_eq!((fluid.pieces(), fluid.count_pieces()), (Some(2), 2));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(3, 64)));
+        assert_near("time", along_x(drag.loaded_time), along_x(q(1, 128)));
+    }
+
+    /// oracle (by hand): the slip is against the moving surface, so a point at rest on ground of
+    /// 1 m/s gains 1/4 m/s
+    #[test]
+    fn a_moving_solid_takes_a_point_at_rest_along() {
+        let (lo, hi) = corners();
+        let mut fluid = Fluid::new(vec![Vec3Fix::from_int(1, 0, 2)], quiet())
+            .with_body_in_frame(ground(), lo, hi)
+            .expect("no walls, no pose");
+        assert!(fluid.set_ground_resistance(0, rate(32)));
+        assert!(fluid.set_body_frame(
+            0,
+            BodyFrame {
+                velocity: along_x(Fix128::ONE),
+                ..BodyFrame::AT_ORIGIN
+            },
+        ));
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], along_x(q(1, 4)));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(-1, 32)));
+    }
+
+    /// The share is `min(1, k dt load)`: a point with `k dt` = 2 stops and does not turn round,
+    /// also with a rate whose product with the step leaves the number range
+    #[test]
+    fn a_share_ends_at_one() {
+        let dt = q(1, 128);
+        assert_eq!(rate(32).share(dt, Fix128::ONE), q(1, 4));
+        assert_eq!(rate(32).share(dt, q(1, 2)), q(1, 8));
+        assert_eq!(rate(128).share(dt, Fix128::ONE), Fix128::ONE);
+        assert_eq!(rate(256).share(dt, Fix128::ONE), Fix128::ONE);
+        assert_eq!(rate(i64::MAX).share(q(4, 1), Fix128::ONE), Fix128::ONE);
+        assert_eq!(GroundResistance::NONE.share(dt, Fix128::ONE), Fix128::ZERO);
+
+        let start = (Vec3Fix::from_int(1, 0, 2), Fix128::ONE);
+        let mut fluid = on_ground(&[start], quiet(), rate(256));
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], Vec3Fix::ZERO);
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(1, 8)));
+    }
+
+    /// Nothing pushes a point in the air, and one without mass or without gravity has no weight
+    /// to be carried: each keeps its speed along the ground, and no impulse is reported
+    #[test]
+    fn without_a_push_or_a_weight_nothing_is_taken() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let high = start + Vec3Fix::from_int(0, 1, 0);
+        let mut fluid = on_ground(&[(high, Fix128::ONE)], quiet(), rate(32));
+        step(&mut fluid);
+        assert_eq!(fluid.velocities[0].x, Fix128::ONE);
+        // nothing was carried, so nothing was counted
+        assert_eq!(fluid.pieces(), None);
+        assert_eq!(fluid.ground_resistance_impulses(), [GroundDrag::ZERO]);
+
+        let massless = FluidConfig {
+            particle_mass: Fix128::ZERO,
+            ..quiet()
+        };
+        let weightless = FluidConfig {
+            gravity: Vec3Fix::ZERO,
+            ..quiet()
+        };
+        for (config, counted) in [(massless, None), (weightless, Some(1))] {
+            let mut fluid = on_ground(&[(start, Fix128::ONE)], config, rate(32));
+            // falling onto the ground: with a mass that is a push, without gravity too
+            fluid.velocities[0].y = -Fix128::ONE;
+            step(&mut fluid);
+            assert_near("velocity", fluid.velocities[0], along_x(Fix128::ONE));
+            assert_eq!(fluid.pieces(), counted);
+            assert_eq!(fluid.ground_resistance_impulses(), [GroundDrag::ZERO]);
+        }
+    }
+
+    /// oracle (3, 4, 5): a push of (3, 4, 0) N is 5 N along (3/5, 4/5, 0), half a weight of 10 N
+    #[test]
+    fn the_load_is_the_length_of_the_push_beside_the_weight() {
+        let push = Vec3Fix::from_int(3, 4, 0);
+        let along = at(q(3, 5), q(4, 5), Fix128::ZERO);
+        let ten = Some(Fix128::from_int(10));
+        let (normal, load) = carried_share(push, ten).expect("a push and a weight");
+        assert_near("direction", normal, along);
+        assert_near("load", along_x(load), along_x(q(1, 2)));
+        // the length counts and not its largest part: 5 N carry a weight of 9/2 N whole
+        let (_, load) = carried_share(push, Some(q(9, 2))).expect("a push and a weight");
+        assert_eq!(load, Fix128::ONE);
+        // more than the weight carries it once
+        let (normal, load) = carried_share(push, Some(Fix128::ONE)).expect("a push and a weight");
+        assert_near("direction", normal, along);
+        assert_eq!(load, Fix128::ONE);
+
+        assert_eq!(carried_share(Vec3Fix::ZERO, ten), None);
+        assert_eq!(carried_share(push, Some(Fix128::ZERO)), None);
+        // a weight beyond the number range
+        assert_eq!(carried_share(push, None), None);
+    }
+
+    /// Kernel radius 1/4 m, all distances exact
+    #[test]
+    fn pieces_are_counted_by_the_distance_of_pairs_and_across_a_periodic_face() {
+        let count = |config: FluidConfig, points: &[Vec3Fix]| {
+            Fluid::new(points.to_vec(), config).count_pieces()
+        };
+        let x = |n: i64| along_x(q(n, 16));
+        assert_eq!(count(quiet(), &[]), 0);
+        // 3/16 apart each: the ends are 6/16 apart and joined through the middle one, whatever
+        // the order. The fourth is the radius itself away from the third, and is not
+        assert_eq!(count(quiet(), &[x(0), x(6), x(3)]), 1);
+        assert_eq!(count(quiet(), &[x(0), x(6), x(3), x(10)]), 2);
+        // 3/16 along two axes is more than 4/16 in all
+        let corner = at(q(3, 16), q(3, 16), Fix128::ZERO);
+        assert_eq!(count(quiet(), &[Vec3Fix::ZERO, corner]), 2);
+
+        // 1/16 and 15/16 are 2/16 apart across the face of a range from 0 to 1
+        let around = FluidConfig {
+            periodic: [
+                PeriodicAxis::new(Fix128::ZERO, Fix128::ONE),
+                None,
+                PeriodicAxis::new(Fix128::ZERO, Fix128::ONE),
+            ],
+            ..quiet()
+        };
+        assert_eq!(count(quiet(), &[x(1), x(15)]), 2);
+        assert_eq!(count(around, &[x(1), x(15)]), 1);
+        assert_eq!(count(around, &[x(4), x(12)]), 2);
+        // across the edge where both ranges end: 2/16 along each axis
+        let (low, high) = (q(1, 16), q(15, 16));
+        let ends = [at(low, Fix128::ZERO, low), at(high, Fix128::ZERO, high)];
+        assert_eq!(count(around, &ends), 1);
+        assert_eq!(count(quiet(), &ends), 2);
+
+        let no_radius = FluidConfig {
+            kernel_radius: Fix128::ZERO,
+            ..quiet()
+        };
+        assert_eq!(count(no_radius, &[x(0), x(0)]), 2);
     }
 }
 

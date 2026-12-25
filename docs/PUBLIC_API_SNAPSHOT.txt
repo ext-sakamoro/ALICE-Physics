@@ -5434,16 +5434,21 @@ pub fn alice_physics_core::fluid::Fluid::box_boundary_count(alice_physics_core::
 pub fn alice_physics_core::fluid::Fluid::check_solids_refusal(&self) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
 pub fn alice_physics_core::fluid::Fluid::contact_jump(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::contact_left_inside(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::count_pieces(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::escaped(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::ground_resistance(&self, usize) -> core::option::Option<alice_physics_core::fluid::GroundResistance>
+pub fn alice_physics_core::fluid::Fluid::ground_resistance_impulses(&self) -> &[alice_physics_core::fluid::GroundDrag]
 pub fn alice_physics_core::fluid::Fluid::lattice_cells(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> i64
 pub fn alice_physics_core::fluid::Fluid::lattice_cells_up_to(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, i64) -> core::option::Option<i64>
 pub fn alice_physics_core::fluid::Fluid::new(alloc::vec::Vec<alice_physics_core::math::Vec3Fix>, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::new_block(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::pieces(&self) -> core::option::Option<usize>
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_ground_resistance(&mut self, usize, alice_physics_core::fluid::GroundResistance) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
@@ -5541,6 +5546,50 @@ impl core::marker::Unpin for alice_physics_core::fluid::FrictionCoefficient
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::FrictionCoefficient
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::FrictionCoefficient
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::FrictionCoefficient
+pub struct alice_physics_core::fluid::GroundDrag
+pub alice_physics_core::fluid::GroundDrag::impulse: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::fluid::GroundDrag::loaded_time: alice_physics_core::math::Fix128
+impl alice_physics_core::fluid::GroundDrag
+pub const alice_physics_core::fluid::GroundDrag::ZERO: Self
+impl core::clone::Clone for alice_physics_core::fluid::GroundDrag
+pub fn alice_physics_core::fluid::GroundDrag::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::GroundDrag
+impl core::cmp::PartialEq for alice_physics_core::fluid::GroundDrag
+pub fn alice_physics_core::fluid::GroundDrag::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid::GroundDrag
+pub fn alice_physics_core::fluid::GroundDrag::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::GroundDrag
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::GroundDrag
+impl core::marker::Freeze for alice_physics_core::fluid::GroundDrag
+impl core::marker::Send for alice_physics_core::fluid::GroundDrag
+impl core::marker::Sync for alice_physics_core::fluid::GroundDrag
+impl core::marker::Unpin for alice_physics_core::fluid::GroundDrag
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::GroundDrag
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::GroundDrag
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::GroundDrag
+pub struct alice_physics_core::fluid::GroundResistance(_)
+impl alice_physics_core::fluid::GroundResistance
+pub const alice_physics_core::fluid::GroundResistance::NONE: Self
+pub fn alice_physics_core::fluid::GroundResistance::new(alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid::NegativeGroundResistance>
+pub const fn alice_physics_core::fluid::GroundResistance::value(self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::fluid::GroundResistance
+pub fn alice_physics_core::fluid::GroundResistance::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::GroundResistance
+impl core::cmp::PartialEq for alice_physics_core::fluid::GroundResistance
+pub fn alice_physics_core::fluid::GroundResistance::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::fluid::GroundResistance
+pub fn alice_physics_core::fluid::GroundResistance::default() -> Self
+impl core::fmt::Debug for alice_physics_core::fluid::GroundResistance
+pub fn alice_physics_core::fluid::GroundResistance::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::GroundResistance
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::GroundResistance
+impl core::marker::Freeze for alice_physics_core::fluid::GroundResistance
+impl core::marker::Send for alice_physics_core::fluid::GroundResistance
+impl core::marker::Sync for alice_physics_core::fluid::GroundResistance
+impl core::marker::Unpin for alice_physics_core::fluid::GroundResistance
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::GroundResistance
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::GroundResistance
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::GroundResistance
 pub struct alice_physics_core::fluid::NegativeDampingRate(pub alice_physics_core::math::Fix128)
 impl core::clone::Clone for alice_physics_core::fluid::NegativeDampingRate
 pub fn alice_physics_core::fluid::NegativeDampingRate::clone(&self) -> Self
@@ -5581,6 +5630,26 @@ impl core::marker::Unpin for alice_physics_core::fluid::NegativeFriction
 impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeFriction
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeFriction
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeFriction
+pub struct alice_physics_core::fluid::NegativeGroundResistance(pub alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::fluid::NegativeGroundResistance
+pub fn alice_physics_core::fluid::NegativeGroundResistance::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid::NegativeGroundResistance
+impl core::cmp::PartialEq for alice_physics_core::fluid::NegativeGroundResistance
+pub fn alice_physics_core::fluid::NegativeGroundResistance::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::fluid::NegativeGroundResistance
+impl core::fmt::Debug for alice_physics_core::fluid::NegativeGroundResistance
+pub fn alice_physics_core::fluid::NegativeGroundResistance::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid::NegativeGroundResistance
+pub fn alice_physics_core::fluid::NegativeGroundResistance::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::Freeze for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::Send for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::Sync for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::Unpin for alice_physics_core::fluid::NegativeGroundResistance
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid::NegativeGroundResistance
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid::NegativeGroundResistance
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid::NegativeGroundResistance
 pub struct alice_physics_core::fluid::PeriodicAxis
 impl alice_physics_core::fluid::PeriodicAxis
 pub fn alice_physics_core::fluid::PeriodicAxis::hi(&self) -> alice_physics_core::math::Fix128
@@ -14128,16 +14197,21 @@ pub fn alice_physics_core::fluid::Fluid::box_boundary_count(alice_physics_core::
 pub fn alice_physics_core::fluid::Fluid::check_solids_refusal(&self) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
 pub fn alice_physics_core::fluid::Fluid::contact_jump(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::contact_left_inside(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::count_pieces(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::escaped(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::ground_resistance(&self, usize) -> core::option::Option<alice_physics_core::fluid::GroundResistance>
+pub fn alice_physics_core::fluid::Fluid::ground_resistance_impulses(&self) -> &[alice_physics_core::fluid::GroundDrag]
 pub fn alice_physics_core::fluid::Fluid::lattice_cells(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> i64
 pub fn alice_physics_core::fluid::Fluid::lattice_cells_up_to(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, i64) -> core::option::Option<i64>
 pub fn alice_physics_core::fluid::Fluid::new(alloc::vec::Vec<alice_physics_core::math::Vec3Fix>, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::new_block(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::pieces(&self) -> core::option::Option<usize>
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_ground_resistance(&mut self, usize, alice_physics_core::fluid::GroundResistance) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>
@@ -28002,16 +28076,21 @@ pub fn alice_physics_core::fluid::Fluid::box_boundary_count(alice_physics_core::
 pub fn alice_physics_core::fluid::Fluid::check_solids_refusal(&self) -> core::result::Result<(), alice_physics_core::fluid::FluidBodyRefusal>
 pub fn alice_physics_core::fluid::Fluid::contact_jump(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::contact_left_inside(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::count_pieces(&self) -> usize
 pub fn alice_physics_core::fluid::Fluid::escaped(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::ground_resistance(&self, usize) -> core::option::Option<alice_physics_core::fluid::GroundResistance>
+pub fn alice_physics_core::fluid::Fluid::ground_resistance_impulses(&self) -> &[alice_physics_core::fluid::GroundDrag]
 pub fn alice_physics_core::fluid::Fluid::lattice_cells(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> i64
 pub fn alice_physics_core::fluid::Fluid::lattice_cells_up_to(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, i64) -> core::option::Option<i64>
 pub fn alice_physics_core::fluid::Fluid::new(alloc::vec::Vec<alice_physics_core::math::Vec3Fix>, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::new_block(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::fluid::FluidConfig) -> Self
 pub fn alice_physics_core::fluid::Fluid::pair_angular(&self) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fluid::Fluid::particle_count(&self) -> usize
+pub fn alice_physics_core::fluid::Fluid::pieces(&self) -> core::option::Option<usize>
 pub fn alice_physics_core::fluid::Fluid::remove_body(&mut self, usize) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_frame(&mut self, usize, alice_physics_core::fluid_boundary_map::BodyFrame) -> bool
 pub fn alice_physics_core::fluid::Fluid::set_body_friction(&mut self, usize, alice_physics_core::fluid::FrictionCoefficient) -> bool
+pub fn alice_physics_core::fluid::Fluid::set_ground_resistance(&mut self, usize, alice_physics_core::fluid::GroundResistance) -> bool
 pub fn alice_physics_core::fluid::Fluid::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid::FluidStepRefusal>
 pub fn alice_physics_core::fluid::Fluid::step_momentum(&self) -> alice_physics_core::fluid::StepMomentum
 pub fn alice_physics_core::fluid::Fluid::step_with_sdf(&mut self, alice_physics_core::math::Fix128, &[alice_physics_core::sdf_collider::SdfCollider]) -> core::result::Result<(), alice_physics_core::fluid::FluidSdfStepRefusal>

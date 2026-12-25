@@ -132,7 +132,8 @@ fn participants_without_an_identifier_keep_the_law_id() {
         // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
         // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
         // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-        "1d893fe348e8369ea03e5a365cec3317ce79ab182890b0f531acd399cbeed3ca",
+        // re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+        "655af458607c7e6058416145c7829eb3fe615e053a158e40f91dffecc9007849",
         "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order, then with the static plane and dynamic vehicle pins"
     );
 }

@@ -530,7 +530,8 @@ fn what_is_not_a_second_form_code_is_refused() {
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [96, 190, 187, 173];
+// re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+const GENERATION_OF_THE_TEST_WORLD: [u8; 4] = [103, 225, 68, 34];
 
 #[test]
 fn the_generation_of_a_fixed_world_is_pinned() {
