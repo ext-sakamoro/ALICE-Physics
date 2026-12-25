@@ -36,6 +36,14 @@ probe() { # name test from to [the panic text the kill must carry]
     [ "$rc" = 0 ] || fail=1
 }
 
+probe V9_each_particle_by_itself every_particle_of_a_body_gets_the_change_worked_out_from_its_push '                let change = changes[piece];
+' '                let alone = carried_share(-forces[i], g.and_then(|g| m.checked_mul(g)));
+                let change = alone.map_or(Vec3Fix::ZERO, |(normal, load)| {
+                    let slip = self.velocities[i] - self.bodies[k].surface_velocity(self.positions[i]);
+                    -((slip - normal * slip.dot(normal)) * resistance.share(dt, load))
+                });
+                let _ = changes[piece];
+'
 probe L1_load_not_bounded a_body_follows_its_pushes_and_never_goes_less_than_v_over_k '    let load = if most >= weight {
         Fix128::ONE
     } else {
@@ -123,14 +131,6 @@ probe P8_the_time_of_every_piece every_piece_is_slowed_by_itself_and_what_flies_
 probe P9_joined_to_the_higher the_order_of_the_particles_does_not_matter 'self.lower[a.max(b)] = a.min(b);' 'self.lower[a.min(b)] = a.max(b);'
 probe P10_no_copies_on_request a_boundary_particle_joins_nothing_and_a_periodic_face_does '                            copies.push(copy);' ''
 probe P11_every_pair_on_request the_count_on_request_follows_a_hop_and_changes_nothing 'd.y.abs() < h && d.z.abs() < h && d.length_squared() < h_sq' 'd.y.abs() < h && d.z.abs() < h'
-probe V9_each_particle_by_itself every_particle_of_a_body_gets_the_change_worked_out_from_its_push '                let change = changes[piece];
-' '                let alone = carried_share(-forces[i], g.and_then(|g| m.checked_mul(g)));
-                let change = alone.map_or(Vec3Fix::ZERO, |(normal, load)| {
-                    let slip = self.velocities[i] - self.bodies[k].surface_velocity(self.positions[i]);
-                    -((slip - normal * slip.dot(normal)) * resistance.share(dt, load))
-                });
-                let _ = changes[piece];
-'
 probe E1_share_three_times parting_and_meeting_adds_no_energy 'let change = -(along * resistance.share(dt, load));' 'let change = -(along * resistance.share(dt * Fix128::from_int(3), load));'
 probe E2_mean_by_the_inverse one_piece_has_the_bytes_of_the_plain_mean 'let slip = over(sum.velocity, size) - self' 'let slip = sum.velocity * (Fix128::ONE / size) - self'
 
