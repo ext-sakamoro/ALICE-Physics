@@ -7,6 +7,9 @@ on:
       - wip/20261226-fluid-run2-press
       - wip/20261226-fluid-run2-brake
       - wip/20261226-fluid-run2-mix
+      - wip/20261226-fluid-run2-helps-60
+      - wip/20261226-fluid-run2-helps-55
+      - wip/20261226-fluid-run2-helps-50
 
 permissions:
   contents: read
@@ -18,7 +21,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
+        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && format('["mixW-{0}"]', endsWith(github.ref_name, '-60') && '60' || endsWith(github.ref_name, '-55') && '55' || '50') || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:

@@ -3527,7 +3527,10 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
     // the lists from the pull along the floor on have the whole level damping
-    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'f' | 'i');
+    rest.whole = matches!(
+        which,
+        'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'W' | 'f' | 'i'
+    );
     if which == 'n' {
         for case in low_cases() {
             low(fluid, &rest, seed, BANDS[0], case);
@@ -3569,6 +3572,17 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
                 .expect("no thread ended in it")
                 .push((band.0, top));
         }
+        return;
+    }
+    if which == 'W' {
+        // the soft landing and the damping whole up and down, alone
+        let tops = TOPS.lock().expect("no thread ended in it");
+        let of = tops.iter().filter(|t| t.0 == EVERYWHERE.0).map(|t| t.1);
+        let roof = of.fold(f64::MIN, f64::max) - 0.004;
+        drop(tops);
+        assert!(roof > 0.2, "no arm a with this damping");
+        let up = cm as f64 / 100.0;
+        pump(fluid, &rest, seed, EVERYWHERE, up, ('5', Some(roof)));
         return;
     }
     if matches!(which, 'y' | 'o') {
@@ -3741,7 +3755,8 @@ fn main() {
             list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "drag-both" | "brake"
             | "whole-60" | "whole-55" | "whole-50" | "both-60" | "both-55" | "both-50"
             | "swing-60" | "swing-55" | "swing-50" | "fall" | "press" | "mix-60" | "mix-55"
-            | "mix-50" | "held" | "held-60" | "held-55" | "held-50"),
+            | "mix-50" | "mixW-60" | "mixW-55" | "mixW-50" | "held" | "held-60" | "held-55"
+            | "held-50"),
         ) => {
             known_values();
             let (which, starts) = match list {
@@ -3756,6 +3771,7 @@ fn main() {
                 "held-60" => ("g", 100),
                 // the arms a first, the limit of the height comes from them
                 _ if list.starts_with("swing") => ("xy", 5),
+                _ if list.starts_with("mixW") => ("xW", 100),
                 _ if list.starts_with("mix") => ("xo", 5),
                 _ if list.starts_with("whole") || list.starts_with("both") => ("k", 100),
                 _ => ("p", 100),
@@ -3836,7 +3852,7 @@ fn main() {
     let work = |mut fluid: Fluid| {
         while let Some(&(kind, mu, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
             // the limit of the height needs every arm a
-            while matches!(kind, 'y' | 'o') && OVER.load(Ordering::Acquire) < before {
+            while matches!(kind, 'y' | 'o' | 'W') && OVER.load(Ordering::Acquire) < before {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             let run = catch_unwind(AssertUnwindSafe(|| match kind {
@@ -3847,7 +3863,7 @@ fn main() {
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
                 '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
-                | 'f' | 'i' | 'o' => second(&mut fluid, kind, mu, seed),
+                | 'f' | 'i' | 'o' | 'W' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
