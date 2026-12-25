@@ -1,0 +1,38 @@
+# Temporary, on this branch only: what the ground resistance adds to a step of the fluid. Not a gate and not for main.
+name: Fluid ground resistance cost
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-resistance-cost']
+
+permissions:
+  contents: read
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add wasm32-wasip1
+          cargo build --release --example fluid_resistance_cost
+          cargo build --release --example fluid_resistance_cost --target wasm32-wasip1
+      - name: Cost
+        run: |
+          set -euo pipefail
+          for apart in 0 1; do
+            for size in "250 60" "1000 20" "2000 10"; do
+              read -r count steps <<< "$size"
+              for again in 1 2; do
+                echo "native $again $(./target/release/examples/fluid_resistance_cost "$count" "$apart" "$steps" 9)"
+                echo "wasm $again $(wasmtime run target/wasm32-wasip1/release/examples/fluid_resistance_cost.wasm "$count" "$apart" "$steps" 9)"
+              done
+            done
+          done | tee cost.txt
+          test "$(grep -c COST cost.txt)" = 24
