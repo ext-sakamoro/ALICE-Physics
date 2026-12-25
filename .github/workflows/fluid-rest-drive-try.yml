@@ -56,6 +56,8 @@ jobs:
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt
+          # a summary that broke off has no closing line; that is red in the small run too
+          tail -n 1 summary.txt | grep -q '^SUMMARY '
           # the worst starts of a pull along the floor once more, with all their pictures
           worst=$(sed -n 's/^PICTURES //p' summary.txt)
           if test -n "$worst"; then

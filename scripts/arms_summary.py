@@ -245,7 +245,7 @@ if job == "drag":
                 red.append(f"{case} {band}: fewer than 10 steps at the cap, the case does not test what it is for")
             for key in (
                 "fastest_m_per_s", "before_cm", "after_cm", "highest_pull_cm", "highest_after_cm", "off_floor_pull", "off_floor_after",
-                "width_cm", "from_middle_cm", "from_release_cm", "whole_run_from_middle_cm", "beyond_cm", "behind_cm", "beside_cm",
+                "width_cm", "from_middle_cm", "from_release_cm", "beyond_cm", "behind_cm", "beside_cm",
                 "reach_cm", "thin", "tail_pull_cm", "tail_after_cm", "far_behind_pull", "far_behind_after", "end_z_cm", *shape,
             ):  # fmt: skip
                 worst = max(starts, key=lambda s: value(s.line, key), default=None)
