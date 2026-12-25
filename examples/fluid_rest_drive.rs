@@ -19,8 +19,8 @@
 //! viscosity reads it. MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
 //! x, y, z in cm, y up, floor at 0. `violent [SEED..]`: throws of up to 4.2 m/s along one and two
 //! axes, a hop, and a throw followed by 16 pokes and a hop, with the count of connected pieces at
-//! every step (two particles nearer than the kernel radius are connected). `five [SEED..]`: five hops in a row. `touch [SEED..]`: pokes at the body's edge
-//! during a hop, a full pull at its landing, and a body held by the hand.
+//! every step (two particles nearer than the kernel radius are connected). `five [SEED..]`: five hops in a row. `touch [SEED..]`: pokes during a
+//! hop. `held [SEED..]`: a full pull at the landing of a hop, and a body held by the hand.
 //!
 //! Author: Moroya Sakamoto
 
@@ -1895,37 +1895,67 @@ const ROW: usize = 14;
 struct Run {
     watch: Watch,
     pieces: Pieces,
-    out: Option<Places>,
+    /// the places of every step (cm); which of them are written is known at the end
+    seen: Vec<Vec<[f32; 3]>>,
+    /// how many steps from the beginning are written whatever happens, or all
+    first: usize,
+    landings: Vec<usize>,
     rows: Vec<[f64; ROW]>,
     middle: V,
     speed: V,
     floor: bool,
     /// the largest share each band would have given, whether there was a hand or not
     shares: [f64; 2],
-    kept: usize,
+    /// steps off the floor from beginning to end without a cut speed: those without a push of the
+    /// floor, the largest difference of the middle's change of speed from (pull - gravity) dt in
+    /// them (m/s), those with a push from below, and the largest such push (weights)
+    free: (usize, f64, usize, f64),
 }
 impl Run {
-    fn new(fluid: &mut Fluid, rest: &State, keep: Option<String>) -> Self {
+    fn new(fluid: &mut Fluid, rest: &State, first: usize) -> Self {
         let mut watch = Watch::new(20);
         set(fluid, rest, &mut watch);
         watch.limit = Some(Fix128::from_ratio(42, 10));
         Self {
             watch,
             pieces: Pieces::default(),
-            out: keep.map(|name| Places::new(&name)),
+            seen: Vec::new(),
+            first,
+            landings: Vec::new(),
             rows: Vec::new(),
             middle: mean(&fluid.positions),
             speed: mean(&fluid.velocities),
             floor: ends(&fluid.positions)[0] < ON_FLOOR,
             shares: [0.0; 2],
-            kept: usize::MAX,
+            free: (0, 0.0, 0, 0.0),
         }
     }
     fn step(&mut self, fluid: &mut Fluid, hand: Option<V>) {
+        let (flew, cut) = (!self.floor, self.watch.cut);
+        let (push_before, u) = (self.watch.load, mean(&fluid.velocities));
         step(fluid, hand, &mut self.watch);
         self.middle = mean(&fluid.positions);
         self.speed = mean(&fluid.velocities);
         self.floor = ends(&fluid.positions)[0] < ON_FLOOR;
+        if flew && self.floor {
+            self.landings.push(self.rows.len());
+        }
+        if flew && !self.floor && cut == self.watch.cut {
+            // the density map pushes from the kernel radius on, a touch is not needed
+            let push = push_before.max(self.watch.load);
+            if push == Fix128::ZERO {
+                self.free.0 += 1;
+                for k in 0..3 {
+                    let g = if k == 1 { G } else { 0.0 };
+                    let wanted = (self.watch.pull[k] - g) * DT;
+                    self.free.1 = self.free.1.max((self.speed[k] - u[k] - wanted).abs());
+                }
+            } else {
+                let weight = fluid.config.particle_mass.to_f64() * COUNT as f64 * G * DT;
+                self.free.2 += 1;
+                self.free.3 = self.free.3.max(push.to_f64() / weight);
+            }
+        }
         let z = low_mean(&fluid.positions);
         for (share, (_, band)) in self.shares.iter_mut().zip(BANDS) {
             *share = share.max(set_in(z, band));
@@ -1954,11 +1984,9 @@ impl Run {
             f64::from(u8::from(torn)),
             now,
         ]);
-        if self.rows.len() <= self.kept {
-            if let Some(out) = self.out.as_mut() {
-                out.add(fluid);
-            }
-        }
+        let cm = |c: f64| (c * 100.0) as f32;
+        self.seen
+            .push(fluid.positions.iter().map(|p| f64s(*p).map(cm)).collect());
     }
     fn slow(&self) -> bool {
         let u = self.speed;
@@ -1977,21 +2005,44 @@ impl Run {
         }
         rest
     }
-    /// keeps the lines and gives what is printed of the pieces
-    fn end(self, name: Option<&str>) -> String {
-        if let Some(name) = name {
-            create_dir_all("places").expect("a directory for the lines");
-            let file = File::create(format!("places/{name}.f64")).expect("a file for the lines");
-            let mut out = BufWriter::new(file);
+    /// writes the places (all of a torn run; otherwise the first ones and those from 10 steps
+    /// before to 15 after every landing), and the lines if `lines`; gives what is printed
+    fn end(self, name: &str, lines: bool) -> String {
+        create_dir_all("places").expect("a directory for the places");
+        let file = |end: &str| {
+            BufWriter::new(File::create(format!("places/{name}.{end}")).expect("a file"))
+        };
+        let p = &self.pieces;
+        assert!(p.disagree == 0 && p.steps > 0, "the two counts differ");
+        let (mut out, mut steps, mut count) = (file("f32"), file("steps"), 0);
+        for (t, places) in self.seen.iter().enumerate() {
+            let near = |l: &usize| t + 10 >= *l && t <= l + 15;
+            if t < self.first || !p.torn.is_empty() || self.landings.iter().any(near) {
+                writeln!(steps, "{t}").expect("room for the steps");
+                for c in places.iter().flatten() {
+                    out.write_all(&c.to_le_bytes())
+                        .expect("room for the places");
+                }
+                count += 1;
+            }
+        }
+        out.flush().expect("room for the places");
+        steps.flush().expect("room for the steps");
+        if lines {
+            let mut out = file("f64");
             for c in self.rows.iter().flatten() {
                 out.write_all(&c.to_le_bytes()).expect("room for the lines");
             }
             out.flush().expect("room for the lines");
         }
-        let p = &self.pieces;
-        assert!(p.disagree == 0 && p.steps > 0, "the two counts differ");
+        let (free, off, pushed, most) = self.free;
+        assert!(
+            off < 1e-12,
+            "off the floor the speed is {off} m/s from the pull and gravity"
+        );
         format!(
-            "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {}",
+            "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {count} \
+             free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3}",
             p.most,
             p.torn,
             p.outside,
@@ -1999,7 +2050,6 @@ impl Run {
             p.longest_at,
             p.steps,
             self.watch.cut,
-            self.out.map_or(0, Places::end),
         )
     }
 }
@@ -2016,11 +2066,8 @@ const HOP_UP: f64 = 2.4;
 fn five(fluid: &mut Fluid, rest: &State, seed: u64, flat: bool) {
     let arm = if flat { "F" } else { "W" };
     let signs = hop_signs(seed);
-    let mut run = Run::new(fluid, rest, Some(format!("five-{arm}-{seed:03}")));
-    if seed > 10 {
-        // the first hop is compared with the single hop of the same start
-        run.kept = if flat { 0 } else { 120 };
-    }
+    // the first hop is compared with the single hop of the same start
+    let mut run = Run::new(fluid, rest, if seed <= 10 { usize::MAX } else { 120 });
     let (began, low) = (run.middle, run.middle[1]);
     for n in 1..=5 {
         let from = run.middle;
@@ -2081,7 +2128,7 @@ fn five(fluid: &mut Fluid, rest: &State, seed: u64, flat: bool) {
     let name = format!("five-{arm}-{seed:03}");
     println!(
         "RUN five-{arm} {seed:03} way_m {way:.4} {}",
-        run.end(Some(&name))
+        run.end(&name, seed <= 10)
     );
 }
 
@@ -2115,7 +2162,7 @@ fn edge_poke(fluid: &mut Fluid, seed: u64, through: bool) -> usize {
 /// a poke at the top of a hop, at its landing, or on the resting body
 fn poked_edge(fluid: &mut Fluid, rest: &State, seed: u64, when: char, through: bool) {
     let name = format!("edge-{when}{}-{seed:03}", if through { "m" } else { "e" });
-    let mut run = Run::new(fluid, rest, (seed <= 10).then(|| name.clone()));
+    let mut run = Run::new(fluid, rest, if seed <= 10 { usize::MAX } else { 60 });
     let mut at = 0;
     if when == 'S' {
         for _ in 0..RATE {
@@ -2142,7 +2189,7 @@ fn poked_edge(fluid: &mut Fluid, rest: &State, seed: u64, when: char, through: b
     println!(
         "RUN {} {seed:03} at {at} hit {hit} rest {still:?} shares {shares:?} {}",
         &name[..name.len() - 4],
-        run.end(Some(&name))
+        run.end(&name, seed <= 10)
     );
 }
 
@@ -2239,7 +2286,7 @@ fn held_line(rows: &[[f64; ROW]], from: usize, to: usize) -> String {
 /// the pull at full strength from the landing of a hop on
 fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&str, [f64; 2])) {
     let name = format!("land-{band}-{seed:03}");
-    let mut run = Run::new(fluid, rest, (seed <= 3).then(|| name.clone()));
+    let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
     run.watch.band = Some(heights);
     hop(fluid, hop_signs(seed), HOP_UP);
     let mut flown = false;
@@ -2271,7 +2318,7 @@ fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&s
     let still = run.leave(fluid);
     println!(
         "RUN land-{band} {seed:03} at {at} {line} rest {still:?} {}",
-        run.end(Some(&name))
+        run.end(&name, true)
     );
 }
 
@@ -2279,7 +2326,7 @@ fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&s
 fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&str, [f64; 2])>) {
     let tag = format!("held-{which}{}", band.map_or("0", |b| b.0));
     let name = format!("{tag}-{seed:03}");
-    let mut run = Run::new(fluid, rest, (seed <= 3).then(|| name.clone()));
+    let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
     run.watch.band = band.map(|b| b.1);
     let mut draw = Draw(seed ^ 0x4E1D_0A17_66C3);
     let [x, z] = draw.direction::<2>();
@@ -2326,7 +2373,7 @@ fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&
     let still = run.leave(fluid);
     println!(
         "RUN {tag} {seed:03} hold {steps} {line} would {hold:?} rest {still:?} {}",
-        run.end(Some(&name))
+        run.end(&name, true)
     );
 }
 
@@ -2384,7 +2431,7 @@ fn known_values() {
     assert!(low_mean(&heights) == 6.0, "not the lowest 13 of 250");
 }
 
-/// the second list for one start: `five` the hops in a row, `touch` the pokes and the pulls
+/// the second list for one start: the hops in a row, the pokes, or the pulls
 fn second(fluid: &mut Fluid, which: char, seed: u64) {
     let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
@@ -2399,12 +2446,13 @@ fn second(fluid: &mut Fluid, which: char, seed: u64) {
         }
         return;
     }
-    for through in [false, true] {
-        for when in ['T', 'L', 'S'] {
-            poked_edge(fluid, &rest, seed, when, through);
+    if which == 't' {
+        for through in [false, true] {
+            for when in ['T', 'L', 'S'] {
+                poked_edge(fluid, &rest, seed, when, through);
+            }
         }
-    }
-    if seed <= 30 {
+    } else {
         for band in BANDS {
             landing_pull(fluid, &rest, seed, band);
         }
@@ -2480,15 +2528,19 @@ fn main() {
                 jobs.push(('h', up, seed as u64));
             }
         }
-        Some(list @ ("five" | "touch")) => {
+        Some(list @ ("five" | "touch" | "held")) => {
             known_values();
-            let which = if list == "five" { '5' } else { 't' };
-            let all: Vec<i64> = (1..=100).collect();
+            let (which, starts) = match list {
+                "five" => ('5', 100),
+                "touch" => ('t', 100),
+                _ => ('p', 30),
+            };
+            let all: Vec<i64> = (1..=starts).collect();
             for &seed in if tenths.is_empty() { &all } else { &tenths } {
                 jobs.push((which, 0, seed as u64));
             }
         }
-        Some("probe") => jobs.extend(tenths.iter().map(|&s| ('p', 0, s as u64))),
+        Some("probe") => jobs.extend(tenths.iter().map(|&s| ('q', 0, s as u64))),
         _ => {}
     }
     if args.first().is_some_and(|a| a == "probe") {
@@ -2530,7 +2582,7 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' => second(&mut fluid, kind, seed),
+                '5' | 't' | 'p' => second(&mut fluid, kind, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
