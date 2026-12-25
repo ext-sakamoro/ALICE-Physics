@@ -32,13 +32,18 @@ for line in runs:
     arms.setdefault(line.split()[1], []).append(line)
 wanted = {
     "five": {"five-W": 100, "five-F": 100},
-    "touch": {f"edge-{w}{d}": 100 for w in "TLS" for d in "em"},
+    "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
     "held": dict.fromkeys(
-        ["land-A", "land-B", "held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
+        ["land-A", "land-B", "flat-A", "flat-B", "held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
         + ["held-dB", "held-eB", "held-fB"],
         30,
     ),
 }[job]
+# a start torn with the goal at 0.70 m runs again at 0.60 m
+for arm in [a for a in wanted if a.startswith(("land", "flat"))]:
+    torn = sum(value(line, "most") > 1 for line in arms.get(arm, []))
+    if torn:
+        wanted[f"{arm}-60"] = torn
 if {a: len(v) for a, v in arms.items()} != wanted:
     red.append(f"runs {({a: len(v) for a, v in arms.items()})}, not {wanted}")
 
@@ -66,7 +71,7 @@ if free == 0:
 # the first hop against the single hop of the same start
 compared = steps = differ = 0
 for arm in arms:
-    if not (arm.startswith(("five", "land")) or arm in ("edge-Te", "edge-Tm", "edge-Le", "edge-Lm")):
+    if not arm.startswith(("five", "land", "flat", "edge-T", "edge-L", "edge-F")):
         continue
     for line in arms[arm]:
         seed = line.split()[2]
@@ -89,6 +94,20 @@ if differ:
     red.append(f"{differ} first hops differ")
 if compared == 0:
     red.append("no first hop was compared")
+
+# the flattest moment: found everywhere, and never the landing step, also where the middle still rises
+flats = [x for x in text if x.startswith(("FIVE ", "RUN flat", "RUN edge-F"))]
+between = [value(x, "between") for x in flats]
+rising = sorted({x.split()[2] for x in flats if value(x, "up_then") >= 0 and (x[0] == "R" or " hop 1 " in x)})
+if not between or None in between or min(between) < 1:
+    red.append(f"the flattest moment: {between.count(None)} of {len(between)} not found, least steps {between[:1]}")
+else:
+    print(f"FLATTEST rows {len(between)} steps after the landing {min(between):.0f} to {max(between):.0f}; middle still rising at the landing in starts {rising}")
+rows = [(value(x, "false_row"), " ".join(x.split()[1:5])) for x in flats]
+if rows:
+    print(f"FALSE START longest row of slow steps on the floor before the flattest moment {max(rows)[0]:.0f} in {max(rows)[1]}, of {len(rows)} hops; the next hop comes after 15")
+if not rising:
+    red.append("no start lands before its top: the definition is not tried")
 
 if job == "five":
     alone = {}
@@ -120,18 +139,27 @@ if job == "five":
                 f" way_m middle {middle(way):.4f} largest {max(way):.4f}"
                 f" wait_steps {f'{min(came):.0f} {middle(came):.0f} {max(came):.0f}' if came else 'none'}"
                 f" not_in_5_s {len(rest) - len(came)}"
+                f" landing_to_flattest {min(value(x, 'between') or 0 for x in of):.0f} to {max(value(x, 'between') or 0 for x in of):.0f}"
+                f" top_then_cm {min(value(x, 'top_then_cm') for x in of):.2f} to {max(value(x, 'top_then_cm') for x in of):.2f}"
                 f" longest_short_spell {max(int(value(x, 'short_spell')) for x in of)}"
             )
         way = [value(x, "way_m") for x in arms[f"five-{arm}"]]
         print(f"AFTER FIVE {arm} way_m middle {middle(way):.4f} largest {max(way):.4f}")
 
 if job == "touch":
+    for line_of in "em":
+        at = {w: {x.split()[2]: value(x, "at") for x in arms.get(f"edge-{w}{line_of}", [])} for w in "TL"}
+        later = [at["L"][s] - at["T"][s] for s in at["T"]]
+        print(f"TOP AND LANDING line {line_of}: the same step in {later.count(0)} of {len(later)} starts, landing {min(later):+.0f} to {max(later):+.0f} steps from the top")
     for arm, lines in arms.items():
         hit = [value(x, "hit") for x in lines]
         rest = [value(x, "rest") for x in lines]
         shares = [max(float(re.search(r"shares \[([\d.e-]+), ([\d.e-]+)\]", x)[k]) for x in lines) for k in (1, 2)]
         print(f"POKE {arm} hit {min(hit):.0f} to {max(hit):.0f} not_at_rest_in_5_s {rest.count(None)} s_most A {shares[0]:.4f} B {shares[1]:.4f}")
-        if arm.startswith("edge-S"):
+        if not arm.startswith("edge-S"):
+            size = [[value(x, k) for x in lines] for k in ("at", "middle_cm", "top_cm")]
+            print(f"BODY {arm} at step {min(size[0]):.0f} to {max(size[0]):.0f} middle_cm {min(size[1]):.2f} to {max(size[1]):.2f} highest_cm {min(size[2]):.2f} to {max(size[2]):.2f}")
+        else:
             for name, share in zip("AB", shares):
                 if share > 0:
                     print(f"BAND {name} RED: damping {share:.4f} in {arm}")
@@ -150,7 +178,20 @@ if job == "held":
             f" not_at_rest_in_5_s {sum(value(x, 'rest') is None for x in lines)}"
         )
         kind = arm[5]
-        if arm.startswith("land"):
+        if arm.startswith(("land", "flat")):
+            print(f"PULL {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
+            if not arm.endswith("-60"):
+                torn = [sum(value(x, "most") > 1 for x in arms.get(a, [])) for a in (arm, f"{arm}-60")]
+                print(
+                    f"GOAL {arm} "
+                    + (
+                        "held at 0.70 m, which covers 0.60 m"
+                        if not torn[0]
+                        else f"torn at 0.70 m in {torn[0]}, held at 0.60 m: the goal stays at 0.60 m or lower"
+                        if not torn[1]
+                        else f"torn at 0.70 m in {torn[0]} and at 0.60 m in {torn[1]}: no full pull at this moment with this band"
+                    )
+                )
             continue
         if kind == "f":
             print(f"LIMIT {arm} s 0: {'held' if most('s_whole') == 0 else 'RED for the band'}")

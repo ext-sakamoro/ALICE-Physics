@@ -1989,8 +1989,7 @@ impl Run {
             .push(fluid.positions.iter().map(|p| f64s(*p).map(cm)).collect());
     }
     fn slow(&self) -> bool {
-        let u = self.speed;
-        self.floor && (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt() < 0.10
+        slow(self.floor, self.speed)
     }
     /// followed for 5 s without a hand: the step at which the 15th slow step in a row on the floor
     /// is reached
@@ -2050,6 +2049,53 @@ impl Run {
     }
 }
 
+/// on the floor with the middle slower than 0.10 m/s in total
+fn slow(floor: bool, u: V) -> bool {
+    floor && (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt() < 0.10
+}
+
+/// The moments of one hop, seen step by step. The landing step is the first one on the floor after
+/// one off it. The flattest moment is the first step after it at which the middle no longer sinks,
+/// after it has sunk since the landing: the tail can touch while the middle still rises
+#[derive(Default)]
+struct Moments {
+    flown: bool,
+    sank: bool,
+    landed: Option<usize>,
+    flattest: Option<usize>,
+    /// upward speed of the middle at the landing step (m/s)
+    up: f64,
+    /// the longest row of slow steps on the floor up to the flattest moment, and the present one
+    slow: usize,
+    row: usize,
+}
+impl Moments {
+    fn see(&mut self, t: usize, floor: bool, u: V) {
+        let up = u[1];
+        if self.flattest.is_none() {
+            self.row = if slow(floor, u) { self.row + 1 } else { 0 };
+            self.slow = self.slow.max(self.row);
+        }
+        self.flown |= !floor;
+        if self.landed.is_none() {
+            if !self.flown || !floor {
+                return;
+            }
+            self.landed = Some(t);
+            self.up = up;
+        }
+        if up < 0.0 {
+            self.sank = true;
+        } else if self.sank && self.flattest.is_none() {
+            self.flattest = Some(t);
+        }
+    }
+    /// steps from the landing to the flattest moment
+    fn between(&self) -> Option<usize> {
+        self.landed.zip(self.flattest).map(|(l, f)| f - l)
+    }
+}
+
 /// the level signs of a start's hops, the same as in the single hops
 fn hop_signs(seed: u64) -> [f64; 2] {
     let mut draw = Draw(seed ^ 0x5EED_0F70_C400);
@@ -2058,7 +2104,7 @@ fn hop_signs(seed: u64) -> [f64; 2] {
 const HOP_UP: f64 = 2.4;
 
 /// five hops in a row the same way: the next one after 15 slow steps on the floor, or (`flat`) at the
-/// first step from the landing on at which the middle no longer sinks
+/// flattest moment
 fn five(fluid: &mut Fluid, rest: &State, seed: u64, flat: bool) {
     let arm = if flat { "F" } else { "W" };
     let signs = hop_signs(seed);
@@ -2069,25 +2115,18 @@ fn five(fluid: &mut Fluid, rest: &State, seed: u64, flat: bool) {
         let from = run.middle;
         let first = run.rows.len();
         hop(fluid, signs, HOP_UP);
-        let (mut highest, mut flown) = (0.0_f64, false);
-        let (mut landed, mut flattest) = (None::<usize>, None::<usize>);
+        let (mut highest, mut seen) = (0.0_f64, Moments::default());
         let (mut row, mut short, mut waited) = (0, 0, None::<usize>);
         // the height of the highest particle from the landing on
         let mut tops = Vec::new();
         for t in 0..5 * RATE {
             run.step(fluid, None);
             highest = highest.max(run.middle[1]);
-            flown |= !run.floor;
-            if flown && run.floor && landed.is_none() {
-                landed = Some(t);
-            }
-            if landed.is_some() {
+            seen.see(t, run.floor, run.speed);
+            if seen.landed.is_some() {
                 tops.push(ends(&fluid.positions)[1]);
-                if run.speed[1] >= 0.0 && flattest.is_none() {
-                    flattest = Some(t);
-                }
             }
-            if landed.is_some() && run.slow() {
+            if seen.landed.is_some() && run.slow() {
                 row += 1;
             } else {
                 if row < 15 {
@@ -2098,25 +2137,29 @@ fn five(fluid: &mut Fluid, rest: &State, seed: u64, flat: bool) {
             if row == 15 && waited.is_none() {
                 waited = Some(t);
             }
-            if n < 5 && if flat { flattest } else { waited }.is_some() {
+            if n < 5 && if flat { seen.flattest } else { waited }.is_some() {
                 break;
             }
         }
         let now = run.middle;
         let top_at = |t: Option<usize>| {
-            landed
+            seen.landed
                 .zip(t)
                 .and_then(|(l, t)| tops.get(t - l))
                 .map_or(f64::NAN, |y| y * 100.0)
         };
         let least = tops.iter().take(15).copied().fold(f64::MAX, f64::min) * 100.0;
         println!(
-            "FIVE {arm} {seed:03} hop {n} first_step {first} lift_m {:.4} way_m {:.4} landed {landed:?} \
-             flattest {flattest:?} top_then_cm {:.2} top_least_cm {least:.2} rest {waited:?} steps {} \
+            "FIVE {arm} {seed:03} hop {n} first_step {first} lift_m {:.4} way_m {:.4} landed {:?} \
+             up_then {:.3} between {:?} false_row {} top_then_cm {:.2} top_least_cm {least:.2} rest {waited:?} steps {} \
              short_spell {short}",
             highest - low,
             level(now, from),
-            top_at(flattest),
+            seen.landed,
+            seen.up,
+            seen.between(),
+            seen.slow,
+            top_at(seen.flattest),
             run.rows.len() - first,
         );
     }
@@ -2155,11 +2198,11 @@ fn edge_poke(fluid: &mut Fluid, seed: u64, through: bool) -> usize {
     hit
 }
 
-/// a poke at the top of a hop, at its landing, or on the resting body
+/// a poke at the top of a hop, at its landing step, at its flattest moment, or on the resting body
 fn poked_edge(fluid: &mut Fluid, rest: &State, seed: u64, when: char, through: bool) {
     let name = format!("edge-{when}{}-{seed:03}", if through { "m" } else { "e" });
     let mut run = Run::new(fluid, rest, if seed <= 10 { usize::MAX } else { 60 });
-    let mut at = 0;
+    let (mut at, mut seen) = (0, Moments::default());
     if when == 'S' {
         for _ in 0..RATE {
             run.step(fluid, None);
@@ -2167,24 +2210,33 @@ fn poked_edge(fluid: &mut Fluid, rest: &State, seed: u64, when: char, through: b
         assert!(run.shares == [0.0; 2], "damping at rest: {:?}", run.shares);
     } else {
         hop(fluid, hop_signs(seed), HOP_UP);
-        let mut flown = false;
         loop {
             run.step(fluid, None);
+            seen.see(at, run.floor, run.speed);
             at += 1;
-            flown |= !run.floor;
-            if (when == 'T' && run.speed[1] <= 0.0) || (when == 'L' && flown && run.floor) {
+            let now = match when {
+                'T' => run.speed[1] <= 0.0,
+                'L' => seen.landed.is_some(),
+                _ => seen.flattest.is_some(),
+            };
+            if now {
                 break;
             }
-            assert!(at < 2 * RATE, "neither the top nor the landing came");
+            assert!(at < 2 * RATE, "the moment {when} did not come");
         }
     }
+    let (middle, top) = (run.middle[1] * 100.0, ends(&fluid.positions)[1] * 100.0);
     let hit = edge_poke(fluid, seed, through);
     run.shares = [0.0; 2];
     let still = run.leave(fluid);
     let shares = run.shares;
     println!(
-        "RUN {} {seed:03} at {at} hit {hit} rest {still:?} shares {shares:?} {}",
+        "RUN {} {seed:03} at {at} between {:?} false_row {} up_then {:.3} middle_cm {middle:.2} top_cm {top:.2} \
+         hit {hit} rest {still:?} shares {shares:?} {}",
         &name[..name.len() - 4],
+        seen.between(),
+        seen.slow,
+        seen.up,
         run.end(&name, seed <= 10)
     );
 }
@@ -2279,29 +2331,45 @@ fn held_line(rows: &[[f64; ROW]], from: usize, to: usize) -> String {
     )
 }
 
-/// the pull at full strength from the landing of a hop on
-fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&str, [f64; 2])) {
-    let name = format!("land-{band}-{seed:03}");
+/// the pull at full strength from the landing step of a hop on, or (`flat`) from its flattest
+/// moment, towards a goal `up` above the floor; gives whether the body came apart
+fn landing_pull(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    (band, heights): (&str, [f64; 2]),
+    flat: bool,
+    up: f64,
+) -> bool {
+    let arm = format!(
+        "{}-{band}{}",
+        if flat { "flat" } else { "land" },
+        if up == 0.6 { "-60" } else { "" }
+    );
+    let name = format!("{arm}-{seed:03}");
     let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
     run.watch.band = Some(heights);
     hop(fluid, hop_signs(seed), HOP_UP);
-    let mut flown = false;
+    let mut seen = Moments::default();
     loop {
         run.step(fluid, None);
-        flown |= !run.floor;
-        if flown && run.floor {
+        seen.see(run.rows.len() - 1, run.floor, run.speed);
+        if if flat { seen.flattest } else { seen.landed }.is_some() {
             break;
         }
-        assert!(run.rows.len() < 2 * RATE, "no landing came");
+        assert!(
+            run.rows.len() < 2 * RATE,
+            "the moment of the pull did not come"
+        );
     }
     let at = run.rows.len();
     let mut draw = Draw(seed ^ 0x9A11_0F0D_2B17);
-    // the first touch comes 1 to 3 steps after the top, the middle still about 0.29 m up: 0.70 m
-    // asks for 18 m/s2 upward there, over the cap of 15
+    // the first touch comes near the top, the middle still about 0.29 m up: 0.70 m asks for 18 m/s2
+    // upward there, over the cap of 15; 0.60 m, run again after a tear, for 14 to 15
     let m = run.middle;
     let goal = [
         m[0] + 0.6 * draw.signed().signum(),
-        0.7,
+        up,
         m[2] + 0.6 * draw.signed().signum(),
     ];
     for _ in 0..2 * RATE {
@@ -2309,15 +2377,23 @@ fn landing_pull(fluid: &mut Fluid, rest: &State, seed: u64, (band, heights): (&s
     }
     let first = run.rows[at];
     assert!(
-        first[2..5].iter().all(|a| a.abs() == 15.0),
+        up == 0.6 || first[2..5].iter().all(|a| a.abs() == 15.0),
         "the pull does not begin at full strength: {first:?}"
     );
     let line = held_line(&run.rows[at..], RATE / 2, 2 * RATE);
     let still = run.leave(fluid);
+    let torn = !run.pieces.torn.is_empty();
     println!(
-        "RUN land-{band} {seed:03} at {at} {line} rest {still:?} {}",
+        "RUN {arm} {seed:03} at {at} between {:?} false_row {} up_then {:.3} goal_m {up} first_up {:.2} \
+         middle_cm {:.2} {line} rest {still:?} {}",
+        seen.between(),
+        seen.slow,
+        seen.up,
+        first[3],
+        m[1] * 100.0,
         run.end(&name, true)
     );
+    torn
 }
 
 /// a body held by the hand and let go; the goal's height counts from the floor
@@ -2424,6 +2500,33 @@ fn known_values() {
             assert!((s - wanted).abs() < 1e-12, "a share of {s}, not {wanted}");
         }
     }
+    // the tail touches at step 2 while the middle still rises, and it sinks from step 4 on
+    let mut seen = Moments::default();
+    let made = [
+        (true, 1.0),
+        (false, 0.8),
+        (true, 0.3),
+        (true, 0.1),
+        (true, -0.5),
+        (true, -0.1),
+        (true, 0.0),
+        (true, 0.2),
+    ];
+    for (t, (floor, up)) in made.into_iter().enumerate() {
+        seen.see(t, floor, [0.0, up, 0.0]);
+    }
+    let before = made
+        .iter()
+        .enumerate()
+        .position(|(t, (_, up))| t >= 2 && *up >= 0.0);
+    println!(
+        "FLATTEST landed {:?} flattest {:?}, without the sinking {before:?}",
+        seen.landed, seen.flattest
+    );
+    assert!(
+        seen.landed == Some(2) && seen.flattest == Some(6) && before == Some(2) && seen.slow == 1,
+        "not the flattest moment"
+    );
     let heights: Vec<Vec3Fix> = (0..250)
         .map(|i| fix([0.0, f64::from((i * 7) % 250), 0.0]))
         .collect();
@@ -2447,13 +2550,17 @@ fn second(fluid: &mut Fluid, which: char, seed: u64) {
     }
     if which == 't' {
         for through in [false, true] {
-            for when in ['T', 'L', 'S'] {
+            for when in ['T', 'L', 'F', 'S'] {
                 poked_edge(fluid, &rest, seed, when, through);
             }
         }
     } else {
-        for band in BANDS {
-            landing_pull(fluid, &rest, seed, band);
+        for flat in [false, true] {
+            for band in BANDS {
+                if landing_pull(fluid, &rest, seed, band, flat, 0.7) {
+                    landing_pull(fluid, &rest, seed, band, flat, 0.6);
+                }
+            }
         }
         for which in ['a', 'b', 'd', 'e', 'f'] {
             held(fluid, &rest, seed, which, Some(BANDS[0]));

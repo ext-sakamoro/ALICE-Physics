@@ -44,7 +44,7 @@ jobs:
           LIST: ${{ matrix.list }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 1 2 | tee rows.txt
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 1 5 | tee rows.txt
           # the counts of runs are not met with two starts: read, not judged
           python3 scripts/run2_summary.py "$LIST" rows.txt places single || true
       - name: The list
