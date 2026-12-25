@@ -1,0 +1,51 @@
+# Temporary, on this branch only: the cost of one more grid build per substep. Not a gate and not for main.
+name: Fluid grid cost
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-grid-cost']
+
+permissions:
+  contents: read
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Cost
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q valgrind > /dev/null
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_grid_cost
+          cp target/release/examples/fluid_grid_cost /tmp/fresh
+          test "$(grep -c '^        self.rebuild_grid();$' src/fluid.rs)" = 1
+          sed -i '/^        self.rebuild_grid();$/d' src/fluid.rs
+          cargo build --release --example fluid_grid_cost
+          cp target/release/examples/fluid_grid_cost /tmp/today
+          for scene in "250 10" "2000 10" "250 40" "250 100"; do
+            for it in 1 4 10; do
+              for b in today fresh; do
+                read -r -a a <<< "$scene $it"
+                for steps in 5 25; do
+                  valgrind --tool=callgrind --callgrind-out-file=/dev/null "/tmp/$b" "${a[@]}" "$steps" > /tmp/o 2> /tmp/e
+                  echo "COUNT $scene $it $b $steps $(grep -oE 'Collected : [0-9]+' /tmp/e | grep -oE '[0-9]+') $(cat /tmp/o)"
+                done
+              done
+            done
+          done
+          for round in 1 2 3 4 5 6 7; do
+            for scene in "250 10" "2000 10" "250 40" "250 100"; do
+              for it in 1 4 10; do
+                for b in today fresh; do
+                  read -r -a a <<< "$scene $it"
+                  steps=$(( 400000 / a[0] / it ))
+                  s=$(date +%s%N); "/tmp/$b" "${a[@]}" "$steps" > /dev/null; e=$(date +%s%N)
+                  echo "TIME $round $scene $it $b $steps $(( (e - s) / steps ))"
+                done
+              done
+            done
+          done
