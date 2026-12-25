@@ -364,9 +364,14 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
+- 粒子の雨に、縁の下に留まる滴を足す `ParticleSystem::step_with_held_drops` は、着いた滴を縁を回って下側まで走らせ、水平な所で留め、届いた滴を加え、重さが限界を超えると一部を落とす 限界は接触角・表面張力・密度 (`hanging_drop::HoldRule`) と、その場所の形から決まる: 水平な平らな下面と、宣言した平らな先端 (`Holding::Tip`) は Young-Laplace の最大の滴、丸い下面は距離場から読む半径での公表式 落ちる割合は先端で量られた値 (Harkins と Brown 1919) で、他の形では仮定 鋭い縁の値は選んだもので `LimitBasis::ChosenEdge` と返す
+  - 質量は毎 step、着いた分 = 留まる分 + 落ちた分 + 報告して抜けた分 (`HeldEvents::expired` と `enclosed`) が bit で一致する 動く物は `HeldTarget::motion` で面の点の行き先を渡すと滴が一緒に動く 部屋での速度は `ParticleSystem::room_velocity`
+  - 既にある step の結果は変わらない 全ての物が `Holding::Drips` (既定) なら `step_with_run_off` と bit まで同じ
+  - 例 `examples/particle_rain_held_drops.rs` 試験 `tests/analytic_particle_held_drops.rs` と `tests/analytic_particle_held_moving.rs`
+  - semantics id moved: pin 'held drops' (`3b1340ea…`、`tests/analytic_particle_held_drops.rs::held_rain_digest_is_pinned`) を足したので `PHYSICS_SEMANTICS_ID` が `bdb72ddc…` → `40110118…` に動く (`40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5`) 他の pin は動かない `bdb72ddc…` (8.1.0) と `b79b260a…` (8.0.0) で保存した状態は読める それぞれの build が書いた状態を読んで進めると、その build が進めた結果と全 byte で一致する (`tests/world_snapshot_xv_b79b260a.rs`)
 - 粒子の流体 (`fluid::Fluid`) に、固定した SDF の物の面での Coulomb 摩擦を足す `Fluid::set_body_friction(k, FrictionCoefficient)` で物ごとに係数を決める 既定は摩擦なしで、これまでの結果は bit まで同じ (`tests/fluid_previous_bits.rs`) 滑る向きの力積は、物がその substep に粒子を押した力積の μ 倍まで (密度 map の押しと接触の両方) 物に返す力積は `Fluid::body_friction_impulses` で読む 水槽の面・境界粒子・`Fluid::step_with_sdf` の器には掛からない
   - semantics id moved: pin 'fluid friction' (`e8248d7f…`、`tests/determinism_golden.rs::determinism_fluid_friction`) を足したので `PHYSICS_SEMANTICS_ID` が `b79b260a…` → `bdb72ddc…` に動く (`bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089`) 既にある計算の結果は変わらない `b79b260a…` (8.0.0) で保存した状態は読める 8.0.0 の build が書いた状態を読んで進めると 8.0.0 が進めた結果と全 byte で一致する (`tests/world_snapshot_xv_b79b260a.rs`) 識別子を header に持つ digest 19 件を記録し直した (識別子を `b79b260a…` に戻した同じ tree は前の値を全部返す) 受け入れる前の識別子の一つ一つに、実在して走る試験の行があることを `tests/physics_semantics_id.rs` が検査する
-- 版を 8.1.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package)
+- 版を 8.2.0 にした (`alice-physics-core`、`alice-physics`、Unreal の plugin、web の package)
 - 文書: `fluid` の MODEL に、測った限界を 2 つ書く 外から引き寄せて押し縮めた体は、粘性が足りないと軸まわりの回転が増えていく (条件の式と表)、凝集の力は測った 19 通りのどれでも体を一かたまりで静止させない (各 4 秒)
 - 水の住人 (粒子流体 `FluidParticipant`) の WebAssembly の入口: `addWaterBlock(min, max, spacing, tankMin, tankMax)` (格子に並べた水の塊と、それを囲む上の開いた容器 `Fluid::box_boundary`、2 層) / `coupleWaterBody(water, body, kind, a, b, c)` (球 / 箱 / capsule を体の座標系で結合) / `decoupleWaterBody(water, body)` / `fluidPositions(index)` / `fluidParticleCount(index)` 水は world の重力で 1000 kg/m³、容器と結合した体だけを見る (world の静的な collider は見ない) 状態は `stateDigest` / `snapshotWorld` に入る
 - `WasmPhysicsWorld` を feature `wasm` で crate の root から再公開する (JavaScript の binding の world と同じ型) Rust の試験から binding の入口をそのまま呼ぶため wasm32 以外では、エラーを返す経路 (正しく進まなかった step を含む) は `JsValue` を作るところで panic する

@@ -130,7 +130,8 @@ fn participants_without_an_identifier_keep_the_law_id() {
         // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
         // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
         // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
-        "151d8aea75d59144f31ad0d526692c9f6713b655cd639cea11640e22664742e8",
+        // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
+        "20afaa719b006bb326b632f9517df16d838e437d8c35d278f9c9df5a02920d0f",
         "pinned from main 88f76d3b, then under the identifier with the alice-ml peer, then with the cloth fold pin, then with the TGS prepare order, then with the static plane and dynamic vehicle pins"
     );
 }
