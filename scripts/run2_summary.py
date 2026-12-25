@@ -8,6 +8,9 @@ import struct
 import sys
 
 job, log, places, single = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
+# "held" is the goal 0.60 m beside 0.70; "held-55" and "held-50" have the lower goal alone
+job, _, lower = job.partition("-")
+goal = lower or "60"
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
 red = []
@@ -129,7 +132,7 @@ wanted = {
     "five": {"five-W": 100, "five-F": 100},
     "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
     "held": dict.fromkeys(
-        [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ("", "-60")]
+        [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ([f"-{goal}"] if lower else ["", "-60"])]
         + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
         + ["held-dB", "held-eB", "held-fB"],
         100,
@@ -289,9 +292,9 @@ if job == "held":
                         f"TEAR {name} {arm} {c.seed} (step, pieces, apart) {tear} let_go {c.go} landing {c.land}"
                         f" flattest {c.flat} last {c.last}" + (" over the landing step" if c.over and name == "PULL" else "")
                     )
-        if arm.endswith("-60") or kind in "abd" and arm.startswith("held"):
+        if arm.endswith(f"-{goal}") or kind in "abd" and arm.startswith("held"):
             word = "within the limit" if fall_within([(c.fall, c.last) for c in cases]) else "OVER THE LIMIT"
-            print(f"FALL LIMIT {arm} goal 0.60 m: {word} (1 start of 100, 2 particles, 3 steps in all)")
+            print(f"FALL LIMIT {arm} goal 0.{goal} m: {word} (1 start of 100, 2 particles, 3 steps in all)")
         if arm.startswith(("land", "flat")):
             plain = {c.seed: c for c in held["held-aA"]}
             pairs = [(c.seed, c.reach[1], plain[c.seed].reach[1]) for c in cases if c.seed in plain]
@@ -301,7 +304,10 @@ if job == "held":
             )
         if arm.startswith(("land", "flat")):
             print(f"PULL BEGINS {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
-            if not arm.endswith("-60"):
+            if lower:
+                tears = "torn" if any(c.pull for c in cases) else "no tear"
+                print(f"PULL LIMIT {arm} goal 0.{goal} m: {tears}")
+            elif not arm.endswith("-60"):
                 torn = [sum(bool(c.pull) for c in held.get(a, [])) for a in (arm, f"{arm}-60")]
                 print(
                     f"GOAL {arm} pull torn at 0.70 m in {torn[0]}, at 0.60 m in {torn[1]}: "

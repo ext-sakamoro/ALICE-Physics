@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-run2-rest']
+    branches: ['wip/20261225-fluid-run2-lower', 'wip/20261225-fluid-run2-lower-build']
 
 permissions:
   contents: read
@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: [held, five, touch]
+        list: [held-55, held-50]
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -38,20 +38,21 @@ jobs:
           set -euo pipefail
           gh run download 51756310755 --repo "$GITHUB_REPOSITORY" -n places -D single
           test "$(find single/places -name 'hop-R-*.f32' | wc -l)" = 100
-      - name: The four starts that did not begin
+      - name: The list, on the other branch two starts of it
         env:
           LIST: ${{ matrix.list }}
+          STARTS: ${{ endsWith(github.ref_name, '-build') && '1 5' || '' }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 6 36 73 81 > rows.txt
+          # shellcheck disable=SC2086 # the starts are separate words
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" $STARTS > rows.txt
           cat rows.txt
-          # the counts of runs are met only together with the other 96: read here, judged there
-          python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || true
+          python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS"
           cat summary.txt
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: places-rest-${{ matrix.list }}
+          name: places-${{ matrix.list }}
           path: |
             places
             rows.txt

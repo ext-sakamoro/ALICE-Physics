@@ -2360,7 +2360,11 @@ fn landing_pull(
     let arm = format!(
         "{}-{band}{}",
         if flat { "flat" } else { "land" },
-        if up == 0.6 { "-60" } else { "" }
+        if up < 0.7 {
+            format!("-{:.0}", up * 100.0)
+        } else {
+            String::new()
+        }
     );
     let name = format!("{arm}-{seed:03}");
     let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
@@ -2393,7 +2397,7 @@ fn landing_pull(
     }
     let first = run.rows[at];
     assert!(
-        up == 0.6 || first[2..5].iter().all(|a| a.abs() == 15.0),
+        up < 0.7 || first[2..5].iter().all(|a| a.abs() == 15.0),
         "the pull does not begin at full strength: {first:?}"
     );
     let line = held_line(&run.rows[at..], RATE / 2, 2 * RATE);
@@ -2410,8 +2414,15 @@ fn landing_pull(
     );
 }
 
-/// a body held by the hand and let go; the goal's height counts from the floor
-fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&str, [f64; 2])>) {
+/// a body held by the hand and let go; the goal's height `up` counts from the floor
+fn held(
+    fluid: &mut Fluid,
+    rest: &State,
+    seed: u64,
+    which: char,
+    band: Option<(&str, [f64; 2])>,
+    up: f64,
+) {
     let tag = format!("held-{which}{}", band.map_or("0", |b| b.0));
     let name = format!("{tag}-{seed:03}");
     let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
@@ -2420,7 +2431,7 @@ fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&
     let [x, z] = draw.direction::<2>();
     let signs = [draw.signed().signum(), draw.signed().signum()];
     let m = run.middle;
-    let lift = ((0.6 - m[1]) / 0.1 * RATE as f64).ceil() as usize;
+    let lift = ((up - m[1]) / 0.1 * RATE as f64).ceil() as usize;
     // 0.4 m along both axes at 1 m/s
     let back = (0.32_f64.sqrt() * RATE as f64).ceil() as usize;
     let steps = match which {
@@ -2430,8 +2441,8 @@ fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&
         _ => 2 * RATE,
     };
     let goal = |t: usize| match which {
-        'b' if t >= steps - RATE / 10 => [m[0] + 0.4 * x, 0.6, m[2] + 0.4 * z],
-        'd' => [m[0], (m[1] + 0.1 * (t + 1) as f64 * DT).min(0.6), m[2]],
+        'b' if t >= steps - RATE / 10 => [m[0] + 0.4 * x, up, m[2] + 0.4 * z],
+        'd' => [m[0], (m[1] + 0.1 * (t + 1) as f64 * DT).min(up), m[2]],
         'e' => [m[0], 0.4, m[2]],
         'f' => {
             let away = if t < 3 * RATE / 2 {
@@ -2445,7 +2456,7 @@ fn held(fluid: &mut Fluid, rest: &State, seed: u64, which: char, band: Option<(&
                 m[2] + 0.4 * signs[1] * away,
             ]
         }
-        _ => [m[0], 0.6, m[2]],
+        _ => [m[0], up, m[2]],
     };
     for t in 0..steps {
         run.step(fluid, Some(goal(t)));
@@ -2547,8 +2558,9 @@ fn known_values() {
     assert!(low_mean(&heights) == 6.0, "not the lowest 13 of 250");
 }
 
-/// the second list for one start: the hops in a row, the pokes, or the pulls
-fn second(fluid: &mut Fluid, which: char, seed: u64) {
+/// the second list for one start: the hops in a row, the pokes, or the pulls towards a goal `cm`
+/// above the floor
+fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
     let share = BANDS.map(|(_, band)| set_in(low_mean(&rest.places), band));
@@ -2572,19 +2584,21 @@ fn second(fluid: &mut Fluid, which: char, seed: u64) {
             }
         }
     } else {
+        let goal = cm as f64 / 100.0;
         for flat in [false, true] {
             for band in BANDS {
-                for up in [0.7, 0.6] {
+                // 0.70 m was read once, beside 0.60; a lower goal stands alone
+                for &up in if cm == 60 { &[0.7, 0.6][..] } else { &[goal] } {
                     landing_pull(fluid, &rest, seed, band, flat, up);
                 }
             }
         }
         for which in ['a', 'b', 'd', 'e', 'f'] {
-            held(fluid, &rest, seed, which, Some(BANDS[0]));
+            held(fluid, &rest, seed, which, Some(BANDS[0]), goal);
         }
-        held(fluid, &rest, seed, 'c', None);
+        held(fluid, &rest, seed, 'c', None, goal);
         for which in ['d', 'e', 'f'] {
-            held(fluid, &rest, seed, which, Some(BANDS[1]));
+            held(fluid, &rest, seed, which, Some(BANDS[1]), goal);
         }
     }
 }
@@ -2651,16 +2665,21 @@ fn main() {
                 jobs.push(('h', up, seed as u64));
             }
         }
-        Some(list @ ("five" | "touch" | "held")) => {
+        Some(list @ ("five" | "touch" | "held" | "held-55" | "held-50")) => {
             known_values();
             let (which, starts) = match list {
                 "five" => ('5', 100),
                 "touch" => ('t', 100),
                 _ => ('p', 100),
             };
+            let cm = match list {
+                "held-55" => 55,
+                "held-50" => 50,
+                _ => 60,
+            };
             let all: Vec<i64> = (1..=starts).collect();
             for &seed in if tenths.is_empty() { &all } else { &tenths } {
-                jobs.push((which, 0, seed as u64));
+                jobs.push((which, cm, seed as u64));
             }
         }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('q', 0, s as u64))),
@@ -2705,7 +2724,7 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' => second(&mut fluid, kind, seed),
+                '5' | 't' | 'p' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
