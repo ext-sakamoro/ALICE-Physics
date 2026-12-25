@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089";
+const PINNED_ID_HEX: &str = "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -905,6 +905,7 @@ const SINCE: &[(&str, Since)] = &[
     ("cloth fold", Since::FunctionPins),
     ("fluid pbf", Since::FunctionPins),
     ("fluid friction", Since::FunctionPins),
+    ("held drops", Since::FunctionPins),
     ("cloth damping rate", Since::FunctionPins),
     ("cloth resident", Since::FunctionPins),
     ("cloth body contact", Since::FunctionPins),
@@ -1200,10 +1201,16 @@ fn the_rows_are_earlier_generations_and_stay() {
 /// snapshot written by that release and steps it to the release's own bits)`, one row for each
 /// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it (`e90000da…`
 /// and `88cf6f85…` had rows while they were listed; their files check a refusal now)
-const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[(
-    "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
-    "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to",
-)];
+const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[
+    (
+        "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
+        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to",
+    ),
+    (
+        "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089",
+        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_1_0_steps_here_to_the_bits_8_1_0_stepped_to",
+    ),
+];
 
 /// Why `test` (`<file>::<fn>`) is not a test that runs: `source` gives the text of a file, `None`
 /// when there is none
@@ -1298,20 +1305,33 @@ fn every_accepted_earlier_identifier_names_a_test_that_exists() {
     assert_eq!(count(&[], &[]), 1, "nothing compared");
 }
 
-/// The fluid friction is the only pin between 8.0.0 and this build: the entries without it fold to
-/// the identifier 8.0.0 stamped, so every other pinned path steps to the bits it had there
-#[test]
-fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
+/// The fluid friction and the held drops are the only pins between 8.0.0 and this build, the held
+/// drops the only one since 8.1.0: the entries without them fold to the identifiers those two
+/// stamped, so every other pinned path steps to the bits it had there
+fn fold_without(left_out: &[&str]) -> String {
     let all = all_entries();
     let before: Vec<_> = all
         .iter()
-        .filter(|(n, _)| n != "fluid friction")
+        .filter(|(n, _)| !left_out.contains(&n.as_str()))
         .cloned()
         .collect();
-    assert_eq!(before.len() + 1, all.len());
+    assert_eq!(before.len() + left_out.len(), all.len());
+    hex(&fold_all(&before).expect("folds"))
+}
+
+#[test]
+fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
     assert_eq!(
-        hex(&fold_all(&before).expect("folds")),
+        fold_without(&["fluid friction", "held drops"]),
         "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"
+    );
+}
+
+#[test]
+fn the_pins_without_the_held_drops_fold_to_the_identifier_of_8_1_0() {
+    assert_eq!(
+        fold_without(&["held drops"]),
+        "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089"
     );
 }
 

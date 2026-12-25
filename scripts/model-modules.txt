@@ -10,6 +10,7 @@ A	src/eulerian_grid/multigrid_decomposed.rs
 A	src/eulerian_grid/rank_threads.rs
 A	src/fluid.rs
 A	src/fluid_boundary_map.rs
+A	src/hanging_drop.rs
 A	src/fluid_participant.rs
 A	src/fsi_advanced.rs
 A	src/interface_capture.rs
@@ -45,6 +46,7 @@ C	src/mass_properties.rs
 C	src/motor.rs
 C	src/nbody.rs
 C	src/particle.rs
+C	src/particle/held.rs
 C	src/physics2d.rs
 C	src/rolling_contact.rs
 C	src/rope.rs
