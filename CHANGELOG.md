@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- CI: 識別子の移動の検査 (`scripts/id_move_check.py`) の step で、名指した試験を profile `ci-test` と同じ設定 (opt-level 2、行の情報だけの debug info) で build する これまでは opt-level 0 で走り、名指した試験 1 件で job の上限 25 分の半分を使っていた debug assertion と overflow の検査は入ったまま、比べる項目は変わらない
 - 試験: 粒子の流体の計算結果を bit で固定する試験 (`tests/fluid_previous_bits.rs`) を足す 既存の golden が通らない 3 つの経路 (水槽、流体の中を動く体、`Fluid::step_with_sdf`) で、毎 step の位置・速度・密度・力・運動量の収支の SHA-256 を 8.0.0 の値と比べる 値は x86_64 と arm64 で同じ
 - CI: 変異試験の計画 (`scripts/mutants_in_diff_plan.py`) は、その job で compile されない行を差分の文脈行に変える時、同じ file の後の hunk の旧側の開始行も、それまでに変えた行の数だけ進める これまでは開始行をそのままにしていたので hunk が重なり、2026-12-23 の夜間の計画が差分を読めずに止まった (範囲 1ec84752..7d9406d8) 書き出す前に、hunk の行数・順序・hunk の間の変わらない行の数が両側で合うかを、別の関数が header と本文から検査し、合わなければ file と hunk を挙げて失敗する `+++` の header があるのに hunk の無い file と、計画した差分にも対象外の一覧にも無い変更済みの `.rs` も失敗とする 名前の変更や mode だけの範囲は変異 0 件として通し、そう出力する `++ ` で始まる追加行も行番号に数える
 - 試験: 週次の変異試験が見逃した変異を捕まえる試験を足す 平面の表裏の記録 (体の削除・平面の削除・外から動かした体・状態の読み戻し)、体を回した押し出しの後の測り直し (平面と場)、原点を通らない平面に裏から当たる箱の時刻、接触の境目 (深さ 0) を、場面の符号と閉形式から求めた値と比べる 振る舞いを変えない変異 4 件は `scripts/mutants-equivalent.txt` に理由と試験を書く
