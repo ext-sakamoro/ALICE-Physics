@@ -123,7 +123,9 @@ probe P8_the_time_of_every_piece every_piece_is_slowed_by_itself_and_what_flies_
 probe P9_joined_to_the_higher the_order_of_the_particles_does_not_matter 'self.lower[a.max(b)] = a.min(b);' 'self.lower[a.min(b)] = a.max(b);'
 probe P10_no_copies_on_request a_boundary_particle_joins_nothing_and_a_periodic_face_does '                            copies.push(copy);' ''
 probe P11_every_pair_on_request the_count_on_request_follows_a_hop_and_changes_nothing 'd.y.abs() < h && d.z.abs() < h && d.length_squared() < h_sq' 'd.y.abs() < h && d.z.abs() < h'
+probe E1_share_three_times parting_and_meeting_adds_no_energy 'let change = -(along * resistance.share(dt, load));' 'let change = -(along * resistance.share(dt * Fix128::from_int(3), load));'
+probe E2_mean_by_the_inverse one_piece_has_the_bytes_of_the_plain_mean 'let slip = over(sum.velocity, size) - self' 'let slip = sum.velocity * (Fix128::ONE / size) - self'
 
 echo "MUTATIONS $count"
-[ "$count" = 37 ] || fail=1
+[ "$count" = 39 ] || fail=1
 exit "$fail"

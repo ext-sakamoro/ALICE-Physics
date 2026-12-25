@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   tests:
+    if: ${{ !endsWith(github.ref_name, '-mutants') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -45,3 +46,15 @@ jobs:
           git checkout -- src/fluid.rs
           cargo test --release --test determinism_golden fluid || true
           cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
+  mutants:
+    if: ${{ endsWith(github.ref_name, '-mutants') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+      - name: One mutation at a time
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          bash scripts/fluid_ground_resistance_mutants.sh
