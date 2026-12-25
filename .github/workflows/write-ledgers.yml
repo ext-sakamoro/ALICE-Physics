@@ -1,0 +1,49 @@
+# Temporary, on this branch only: writes every generated file and prints the difference. Not a gate and not for main.
+name: Write generated files
+
+on:
+  push:
+    branches: ['wip/20261225-held-drops-ledgers']
+
+permissions:
+  contents: read
+
+jobs:
+  write:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: |
+          rustup show active-toolchain
+          rustup component add rust-analyzer
+          cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+          cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write
+        run: python3 scripts/ledgers.py --write
+      - name: Difference
+        run: |
+          git diff --stat
+          echo "PATCH-BEGIN"
+          git diff --binary | base64
+          echo "PATCH-END"
+      - name: The checks that read them
+        run: |
+          set -euo pipefail
+          python3 scripts/scip_reach.py --check-baseline
+          python3 scripts/integration_levels.py --check
+          python3 scripts/audit_refs.py --check
+          python3 scripts/scip_inputs_check.py --scip target/scip
+      - name: Everything is current
+        run: |
+          git -c user.name=x -c user.email=x@localhost commit -qam "generated files"
+          python3 scripts/ledgers.py --check
