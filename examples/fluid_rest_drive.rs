@@ -1989,7 +1989,7 @@ impl Run {
             .push(fluid.positions.iter().map(|p| f64s(*p).map(cm)).collect());
     }
     fn slow(&self) -> bool {
-        slow(self.floor, self.speed)
+        barely_moves(self.floor, self.speed)
     }
     /// followed for 5 s without a hand: the step at which the 15th slow step in a row on the floor
     /// is reached
@@ -2050,7 +2050,7 @@ impl Run {
 }
 
 /// on the floor with the middle slower than 0.10 m/s in total
-fn slow(floor: bool, u: V) -> bool {
+fn barely_moves(floor: bool, u: V) -> bool {
     floor && (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt() < 0.10
 }
 
@@ -2073,7 +2073,11 @@ impl Moments {
     fn see(&mut self, t: usize, floor: bool, u: V) {
         let up = u[1];
         if self.flattest.is_none() {
-            self.row = if slow(floor, u) { self.row + 1 } else { 0 };
+            self.row = if barely_moves(floor, u) {
+                self.row + 1
+            } else {
+                0
+            };
             self.slow = self.slow.max(self.row);
         }
         self.flown |= !floor;
