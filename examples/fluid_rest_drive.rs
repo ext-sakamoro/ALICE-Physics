@@ -1668,9 +1668,8 @@ fn ends(places: &[Vec3Fix]) -> [f64; 2] {
     })
 }
 
-/// the body lies on the floor when its lowest particle is lower than this (m); at rest it is at
-/// 0.029
-const ON_FLOOR: f64 = 0.04;
+/// the body lies on the floor when its lowest particle is lower than this (m); at rest it is at 0
+const ON_FLOOR: f64 = 0.01;
 
 /// what one hop gave
 struct Hopped {
