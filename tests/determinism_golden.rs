@@ -1038,7 +1038,7 @@ fn determinism_fluid_friction() {
 /// resists with 10 a second, two particles beside it and one above; 30 frames; the places, the
 /// velocities, and every frame's drag, pieces and impulses on the solid.
 const GOLDEN_FLUID_GROUND_RESISTANCE: &str =
-    "0000000000000000000000000000000000000000000000000000000000000000";
+    "7b76120f3b1436426f878d37e494c437b8e169ccf6ea0ee1bdf855d78d37ec8f";
 
 #[test]
 fn determinism_fluid_ground_resistance() {

@@ -299,7 +299,8 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
     for k in [2.0, 10.0] {
         for substeps in [1_usize, 2] {
             let config = FluidConfig { substeps, ..bare() };
-            let points = block([4, 3, 4], [0.0; 3], &config);
+            // one layer: nothing falls outward, so it stays one piece, which the claims need
+            let points = block([4, 1, 4], [0.0; 3], &config);
             let n = points.len() as f64;
             let mut fluid = on_floor(points, config);
             assert!(fluid.set_ground_resistance(0, rate(k)));
@@ -307,7 +308,7 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
             let dt = 1.0 / 60.0;
             let steps = (60.0 * (600.0_f64).ln() / k * 1.5) as usize;
             let begin = sum(&fluid.positions).x.to_f64() / n;
-            let (mut wrong, mut judged) = ([0.0_f64; 2], 0);
+            let mut wrong = [0.0_f64; 2];
             let mut before = sum(&fluid.velocities).x.to_f64() / n;
             let mut lost = 0.0;
             for _ in 0..steps {
@@ -316,21 +317,21 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
                 let now = sum(&fluid.velocities).x.to_f64() / n;
                 let loaded = drag.loaded_time.to_f64();
                 assert!((0.0..=dt + ULP).contains(&loaded), "loaded {loaded} s");
-                if substeps == 1 && fluid.pieces() == Some(1) {
+                let names = counted(&fluid.positions, fluid.config.kernel_radius);
+                assert_eq!(how_many(&names), 1, "the layer came apart");
+                if substeps == 1 {
                     // one substep, one piece: the share is the rate times the loaded time
                     let left = before * (1.0 - k * loaded);
                     assert!((now - left).abs() < 1e-12, "{now} not {left}");
                     // the same with pushes 1 % larger, and without the load, must miss
                     wrong[0] = wrong[0].max((now - before * (1.0 - 1.01 * k * loaded)).abs());
                     wrong[1] = wrong[1].max((now - before * (1.0 - k * dt)).abs());
-                    judged += 1;
                 }
                 assert!(now >= before * (1.0 - k * dt) - 1e-12);
                 lost += drag.impulse.x.to_f64();
                 before = now;
             }
             if substeps == 1 {
-                assert!(judged > 5, "{judged} steps in one piece");
                 assert!(wrong[0] > 1e-6 && wrong[1] > 1e-6, "{wrong:?}");
             }
             let m = fluid.config.particle_mass.to_f64();
@@ -977,6 +978,28 @@ fn one_piece_has_the_bytes_of_the_plain_mean() {
         }
     }
     assert!(full > 0 && part > 0, "loads: {full} full, {part} in part");
+}
+
+/// nothing holds a block together here: its upper layers push the foot outward and it comes apart
+#[test]
+fn a_block_without_cohesion_comes_apart_and_is_counted_so() {
+    let config = bare();
+    let mut fluid = on_floor(block([4, 3, 4], [0.0; 3], &config), config);
+    assert!(fluid.set_ground_resistance(0, rate(10.0)));
+    fluid.velocities.fill(vec3(0.6, 0.0, 0.0));
+    assert_eq!(fluid.count_pieces(), 1);
+    let (mut most, mut stage) = (0, 0);
+    for _ in 0..60 {
+        fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+        let pieces = how_many(&counted(&fluid.positions, fluid.config.kernel_radius));
+        assert_eq!(fluid.count_pieces(), pieces);
+        if let Some(by_stage) = fluid.pieces() {
+            assert_eq!(by_stage, pieces);
+            stage = stage.max(by_stage);
+        }
+        most = most.max(pieces);
+    }
+    assert!(most > 1 && stage > 1, "{most} pieces, {stage} by the stage");
 }
 
 #[test]
