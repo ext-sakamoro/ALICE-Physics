@@ -153,6 +153,12 @@
 //!   damped water) saw it too (1.45e6 times the bound); the two
 //!   small scenes of the unit tests do not move a particle across a cell inside the
 //!   iterations and stay bit-identical either way.
+//! - the stages after the constraint find every pair from both sides too: the viscosity, the
+//!   cohesion and the vorticity read a grid built after the last thing that moves a particle
+//!   (constraint, contact, friction, tank). The pair terms of the viscosity and the cohesion
+//!   are exact negatives, so these two change the summed speed by one rounding a particle, at
+//!   most `n 2^-64` m/s a component; the vorticity finds every pair but promises no balance.
+//!   Checked against the sum over all pairs in `tests/analytic_fluid_pair_balance.rs`.
 //! - the side-wall load is not isotropic at the floor/wall junction and under the free
 //!   surface (measured 2026-11-18 on the 4x8x4 column after 900 frames): the x+ wall load
 //!   in 0.1 m bins, divided by the vertical load `rho_0 g (H - y)` on the same bin, is
@@ -1577,10 +1583,6 @@ impl Fluid {
         let mut body_samples = vec![(Fix128::ZERO, Vec3Fix::ZERO); n * n_bodies];
         let mut pair_start = vec![0usize; n + 1];
         let mut pairs: Vec<(usize, Fix128, Vec3Fix, Fix128)> = Vec::new();
-        if self.config.iterations == 0 {
-            // the steps after the constraints (viscosity, cohesion, vorticity) read the grid
-            self.rebuild_grid();
-        }
         for _ in 0..self.config.iterations {
             // 2. Spatial grid on the predicted fluid positions and the boundary, rebuilt
             //    every iteration: the corrections move `predicted`, and a grid built on the
@@ -1808,6 +1810,15 @@ impl Fluid {
         mark = self.add_stage(mark, |m| &mut m.contacts);
         self.accumulate_impulses(dt);
 
+        // the contact, the friction and the tank moved particles since the last build: the
+        // stages below read a grid of the places they left (see MODEL, "the stages after the
+        // constraint"). A stage at coefficient 0 changes nothing, whatever pairs it finds
+        let read = !self.config.viscosity.is_zero()
+            || !self.config.surface_tension.is_zero()
+            || !self.config.vorticity_strength.is_zero();
+        if read || self.config.iterations == 0 {
+            self.rebuild_grid();
+        }
         // 5. Apply viscosity (XSPH)
         self.apply_viscosity();
         mark = self.add_stage(mark, |m| &mut m.viscosity);
