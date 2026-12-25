@@ -856,28 +856,32 @@ fn the_order_of_the_particles_does_not_matter() {
 
 #[test]
 fn the_kernel_radius_itself_does_not_connect() {
-    // h = 1: ten steps of the last place below it the square is below 1 as well
-    let config = FluidConfig {
-        kernel_radius: Fix128::ONE,
-        rest_spacing: Fix128::from_ratio(1, 2),
-        gravity: vec3(0.0, -G, 0.0),
-        iterations: 0,
-        ..bare()
-    };
-    for (gap, pieces) in [(Fix128::ONE, 3), (Fix128::ONE - Fix128::from_raw(0, 10), 2)] {
-        // along x the count on request leaves its search before it compares a length
-        for along in [
-            Vec3Fix::new(gap, Fix128::ZERO, Fix128::ZERO),
-            Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, gap),
-        ] {
-            let points = vec![Vec3Fix::ZERO, along, vec3(-4.0, 0.0, 0.0)];
-            let mut fluid = on_floor(points, config);
-            assert!(fluid.set_ground_resistance(0, rate(10.0)));
-            assert_eq!(fluid.count_pieces(), pieces);
-            fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
-            assert_eq!(fluid.pieces(), Some(pieces));
-            assert_eq!(fluid.count_pieces(), pieces);
-        }
+    let (one, zero) = (Fix128::ONE, Fix128::ZERO);
+    // ten steps of the last place below the radius the square is below its square as well
+    let less = one - Fix128::from_raw(0, 10);
+    let (side, h) = (Fix128::from_ratio(3, 4), Fix128::from_ratio(5, 4));
+    for (radius, along, pieces) in [
+        (one, Vec3Fix::new(one, zero, zero), 3),
+        (one, Vec3Fix::new(less, zero, zero), 2),
+        // 3, 4 and 5 quarters, all without a rounding: along one axis the count on request
+        // leaves the pair out before it compares a length
+        (h, Vec3Fix::new(side, zero, one), 3),
+        (h, Vec3Fix::new(side, zero, less), 2),
+    ] {
+        let config = FluidConfig {
+            kernel_radius: radius,
+            rest_spacing: Fix128::from_ratio(1, 2),
+            gravity: vec3(0.0, -G, 0.0),
+            iterations: 0,
+            ..bare()
+        };
+        let points = vec![Vec3Fix::ZERO, along, vec3(-4.0, 0.0, 0.0)];
+        let mut fluid = on_floor(points, config);
+        assert!(fluid.set_ground_resistance(0, rate(10.0)));
+        assert_eq!(fluid.count_pieces(), pieces);
+        fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
+        assert_eq!(fluid.pieces(), Some(pieces));
+        assert_eq!(fluid.count_pieces(), pieces);
     }
 }
 
