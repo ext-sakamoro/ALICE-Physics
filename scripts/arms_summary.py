@@ -2,7 +2,7 @@
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
 # side and stands there, of the body let go low and fast, of the hand in time with the body, of the
 # body slowed along its way, or of the falls from several heights.
-# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mix(a|b|c|d)-(60|55|50)> <log> <places>
+# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mix(a|b|c|d)-(60|55|50)|part-55|part-50> <log> <places>
 import array
 import ast
 import math
@@ -12,13 +12,13 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50") or re.fullmatch(r"mix[a-d]-(60|55|50)", job)
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "part-55", "part-50") or re.fullmatch(r"mix[a-d]-(60|55|50)", job)
 job, _, part = job.partition("-")
 # one arm of the helps together alone, 100 starts
 ALONE = {"mixa": "soft-v15-W", "mixb": "soft-v15-free-A", "mixc": "pump-free-A", "mixd": "soft-v15-A"}.get(job)
 job = "alone" if ALONE else job
 # the lists with a hand in time with the body
-HANDS = ("pump", "swing", "mix", "alone")
+HANDS = ("pump", "swing", "mix", "alone", "part")
 # the band of a drag: "W" is the damping whole at every height, up and down too
 OWN = "W" if part == "both" else "A"
 text = log.read_text(encoding="utf-8").splitlines()
@@ -32,7 +32,9 @@ found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and nod
 assert [node.name for node in found] == list(names)
 exec(compile(ast.Module(found, []), "run2_summary.py", "exec"))
 
-BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0)}
+BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0), "P": (0.018, 0.068), "Q": (0.018, 0.068)}
+# how far the damping up and down is moved from that of the band to the whole one
+PART = {"P": 1 / 3, "Q": 2 / 3}
 DT, G, FULL = 1 / 60, 7.6, 14 * 8
 
 
@@ -68,10 +70,16 @@ def top_of(m, u):
     return m + max(u, 0.0) ** 2 / (2 * G)
 
 
+def damping(z, band):
+    """The share of the damping up and down for the lowest places at the mean height `z`."""
+    part = PART.get(band, 0.0)
+    return part + (1 - part) * smooth(z, *BANDS[band])
+
+
 def pull(goal, m, u, z, band, roof=None, flat=False):
     """The three parts of the pull, from the state at the start of the step. `flat`: the level
     damping is whole at every height."""
-    s = smooth(z, *BANDS[band])
+    s = damping(z, band)
     s = (1.0, s, 1.0) if flat else (s, s, s)
     a = [min(15.0, max(-15.0, 45 * (g - x) - k * 6.7 * v)) for g, x, v, k in zip(goal, m, u, s)]
     if roof is not None and a[1] > 0:
@@ -90,6 +98,10 @@ assert pull((0, 0.0, 0), (0, 0.2, 0), (0, 3.0, 0), 0.0, "B", 0.48)[1] == -9
 
 
 assert smooth(0.0, *BANDS["W"]) == 1 and pull((0, 0, 0), (0, 0, 0), (0, 1.0, 0), 0.0, "W") == [0, -6.7, 0]
+
+
+assert damping(0.0, "P") == 1 / 3 and damping(0.0, "Q") == 2 / 3 and damping(0.07, "P") == 1
+assert abs(damping(0.043, "Q") - 5 / 6) < 1e-12 and damping(0.03, "A") == smooth(0.03, 0.018, 0.068)
 
 
 def soft_need(low, sinks, v):
@@ -231,6 +243,8 @@ class Start:
         if self.arm.startswith(("soft", "press-15")):
             raw = array.array("f", (places / f"{self.arm}-{self.seed}.f32").read_bytes())
             assert len(raw) == 750 * len(self.rows), self.line
+            # the height under which 95 % of the particles are: the 238th of 250 from below
+            self.high95 = [sorted(raw[750 * t + 1 : 750 * (t + 1) : 3])[237] for t in range(len(self.rows))]
             self.lowest = [min(raw[750 * t + 1 : 750 * (t + 1) : 3]) / 100 for t in range(len(self.rows))]
             assert any(self.floor) and self.floor == [low < 0.01 for low in self.lowest], self.line
             soft = self.soft = self.softened()
@@ -241,7 +255,7 @@ class Start:
             wanted, share = [0.0] * 3, 0.0
             if t < self.go:
                 wanted = pull(self.goal(t), r[5:8], r[8:11], r[0], self.arm[-1], roof or None, self.flat)
-                share = smooth(r[0], *BANDS[self.arm[-1]])
+                share = damping(r[0], self.arm[-1])
             if self.arm.startswith("nodown") and not self.floor[t - 1]:
                 wanted[1] = max(0.0, wanted[1])
             # the pressing hand is spared from the way down on, the hand in time with the body always
@@ -274,6 +288,8 @@ elif job == "swing":
     wanted = dict.fromkeys(SWING, 5)
 elif job == "mix":
     wanted = dict.fromkeys(["soft-v15-W", "soft-v15-free-A", "pump-free-A", "soft-v15-A"], 5)
+elif job == "part":
+    wanted = {"soft-v15-P": 5, "soft-v15-Q": 5}
 elif job == "alone":
     wanted = {ALONE: 100}
 elif job == "press":
@@ -691,7 +707,7 @@ else:
         band = arm[-1]
         roof = next(value(s.line, "roof_m") for a in arms if a[-1] == band and not a.startswith("free") for s in arms[a])
         ended, behind, pressed = [], [], []
-        if job in ("swing", "mix", "alone"):
+        if job in ("swing", "mix", "alone", "part"):
             of = [max(r[6] for r in struct.iter_unpack("<14d", (places / f"held-a{b}-{seed}.f64").read_bytes())) for b, seed in plain if b == band]
             if len(of) != len(starts) or abs(max(of) - 0.004 - roof) > 1e-12:
                 red.append(f"{arm}: the limit of the height {roof} is not from the {len(of)} arms a")
@@ -744,6 +760,9 @@ else:
                     began = next((k for k in range(t, 0, -1) if k not in s.soft), 0) + 1
                     height = (r[t - 1][6] - s.lowest[t - 1]) * 100
                     print(f"SOFT {arm} {s.seed} touch {t} {'held' if t < s.go else 'let go'} speed {speed:.3f} aim {aim} {'kept' if speed <= aim + 0.20 else 'MISSED'}; on for {t + 1 - began} steps, asked at most {max((s.soft[k] for k in range(began, t + 1)), default=0):.1f}; middle over the lowest particle {height:.1f} cm")
+            if hasattr(s, "high95") and job in HANDS:
+                flat = [min(s.high95[t : t + 41]) for t in lands if t < s.go]
+                print(f"FLAT {arm} {s.seed} lowest height of the body (95 %) in the 40 steps after a landing while held, cm: {' '.join(f'{h:.1f}' for h in flat)}")
             print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn in the {SOON + 1} steps from it on) {' '.join(told)}")
             signs = [t for t in range(1, len(r)) if (r[t][9] > 0) != (r[t - 1][9] > 0)]
             for t in sorted(k for k in steps if k - 1 not in steps):

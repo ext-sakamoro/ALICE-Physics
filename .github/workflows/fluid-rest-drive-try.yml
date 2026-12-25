@@ -7,6 +7,7 @@ on:
       - wip/20261226-fluid-run2-press
       - wip/20261226-fluid-run2-brake
       - wip/20261226-fluid-run2-mix
+      - wip/20261226-fluid-run2-part
       - 'wip/20261226-fluid-run2-helps-mix*'
 
 permissions:
@@ -19,7 +20,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
+        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-part') && '["part-55", "part-50"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -55,7 +56,7 @@ jobs:
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
           case "$LIST" in
-            still | low | drag* | pump* | swing* | mix* | brake | fall | press) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            still | low | drag* | pump* | swing* | mix* | part* | brake | fall | press) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt
