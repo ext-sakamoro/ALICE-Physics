@@ -17,7 +17,9 @@
 //! particle was moved by 1e-14 m, ten particles for each start, and without a move). A particle beyond the floor's map ends its run with a `RED` line and
 //! the program with an error after the other runs. `fresh` before any of them: the grid is built again before the
 //! viscosity reads it. MU in tenths; ARM = 100 MU + twice the rate in 1/s. Places are written to `places/` as `f32`
-//! x, y, z in cm, y up, floor at 0.
+//! x, y, z in cm, y up, floor at 0. `violent [SEED..]`: throws of up to 4.2 m/s along one and two
+//! axes, a hop, and a throw followed by 16 pokes and a hop, with the count of connected pieces at
+//! every step (two particles nearer than the kernel radius are connected).
 //!
 //! Author: Moroya Sakamoto
 
@@ -230,6 +232,9 @@ struct Watch {
     /// smallest and largest share of the mean level speed taken in one step
     shares: [f64; 2],
     trace: Option<Vec<[f64; COLUMNS]>>,
+    /// largest speed of a particle along each axis (m/s), and how many values were cut to it
+    limit: Option<Fix128>,
+    cut: usize,
 }
 /// one line per step, after the line of the beginning: the floor's upward push (N s); the middle's
 /// speed x, y, z (m/s); the hand's change of it x, y, z; the change of it by viscosity and cohesion
@@ -440,6 +445,19 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         v.y = v.y + (middle.y - p.y) * upright + by_hand.y;
         v.z = v.z + (middle.z - p.z) * gain + by_hand.z;
     }
+    if let Some(limit) = watch.limit {
+        for v in &mut fluid.velocities {
+            for c in [&mut v.x, &mut v.y, &mut v.z] {
+                if *c > limit {
+                    *c = limit;
+                    watch.cut += 1;
+                } else if *c < -limit {
+                    *c = -limit;
+                    watch.cut += 1;
+                }
+            }
+        }
+    }
     fluid.step(dt).expect("the solid has no walls");
     let given = fluid.body_impulses()[0];
     let push = -given.y;
@@ -614,6 +632,288 @@ fn alone(fluid: &mut Fluid, count: usize, tag: &str, every: Option<&str>, watch:
         out.end(),
         close.map_or(0, Places::end),
     );
+}
+
+/// the longest edge of the shortest tree through all places: the reach needed to hold them
+/// together, and the number of pieces at the reach `h` counted from the tree
+fn tree(at: &[V], h: f64) -> (f64, usize) {
+    let mut far: Vec<f64> = vec![f64::MAX; at.len()];
+    let mut open: Vec<usize> = (1..at.len()).collect();
+    let (mut last, mut longest, mut pieces) = (0, 0.0_f64, 1);
+    while !open.is_empty() {
+        let (mut best, mut slot) = (f64::MAX, 0);
+        for (s, &i) in open.iter().enumerate() {
+            let d: f64 = (0..3)
+                .map(|k| (at[i][k] - at[last][k]) * (at[i][k] - at[last][k]))
+                .sum();
+            far[i] = far[i].min(d);
+            if far[i] < best {
+                (best, slot) = (far[i], s);
+            }
+        }
+        last = open.swap_remove(slot);
+        let edge = best.sqrt();
+        longest = longest.max(edge);
+        pieces += usize::from(edge >= h);
+    }
+    (longest, pieces)
+}
+
+/// the sizes of the pieces, by joining every pair nearer than `h`
+fn joined(at: &[V], h: f64) -> Vec<usize> {
+    let mut name: Vec<usize> = (0..at.len()).collect();
+    for i in 0..at.len() {
+        for j in 0..i {
+            let d: f64 = (0..3)
+                .map(|k| (at[i][k] - at[j][k]) * (at[i][k] - at[j][k]))
+                .sum();
+            if d.sqrt() < h && name[i] != name[j] {
+                let (keep, drop) = (name[i].min(name[j]), name[i].max(name[j]));
+                name.iter_mut()
+                    .filter(|n| **n == drop)
+                    .for_each(|n| *n = keep);
+            }
+        }
+    }
+    let mut sizes = vec![0; at.len()];
+    name.iter().for_each(|&n| sizes[n] += 1);
+    sizes.retain(|&s| s > 0);
+    sizes.sort_unstable();
+    sizes
+}
+
+/// what is seen of the pieces over the steps of one case
+#[derive(Default)]
+struct Pieces {
+    steps: usize,
+    most: usize,
+    torn: Vec<usize>,
+    outside: usize,
+    longest: f64,
+    longest_at: usize,
+    disagree: usize,
+    half: usize,
+}
+impl Pieces {
+    fn add(&mut self, places: &[Vec3Fix]) {
+        let at: Vec<V> = places.iter().map(|p| f64s(*p)).collect();
+        let (longest, pieces) = tree(&at, 2.0 * SPACING);
+        let sizes = joined(&at, 2.0 * SPACING);
+        if pieces != sizes.len() {
+            self.disagree += 1;
+        }
+        self.most = self.most.max(pieces);
+        if pieces > 1 {
+            self.torn.push(self.steps);
+            self.outside = self.outside.max(at.len() - sizes[sizes.len() - 1]);
+        }
+        if longest > self.longest {
+            (self.longest, self.longest_at) = (longest, self.steps);
+        }
+        self.half = self.half.max(tree(&at, SPACING).1);
+        self.steps += 1;
+    }
+}
+
+/// a poke along the direction `d` (length 1) on a line through `o`
+fn poke(fluid: &mut Fluid, o: V, d: V) -> usize {
+    let mut hit = 0;
+    for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
+        let p = f64s(*p);
+        let off = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+        let c = cross(off, d);
+        let e = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+        if e < 0.13 {
+            let f = 2.6 * (1.0 - e / 0.13);
+            *v = *v + fix([d[0] * f, d[1] * f + 0.15 * f, d[2] * f]);
+            hit += 1;
+        }
+    }
+    hit
+}
+
+fn hop(fluid: &mut Fluid, signs: [f64; 2]) {
+    for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
+        let f = 0.55 + 0.45 * (f64s(*p)[1] / 0.18).min(1.0);
+        *v = *v + fix([0.70 * f * signs[0], 3.3 * f, 0.45 * f * signs[1]]);
+    }
+}
+
+/// throws, a hop and a sequence of them with pokes, every one from the one settled state
+#[derive(Clone, Copy, PartialEq)]
+enum Case {
+    Along,
+    Across,
+    Hop,
+    Line,
+    Turning,
+}
+
+/// one case; the middle is brought back by whole 2 m when it is farther off than `back`
+#[allow(clippy::too_many_arguments)]
+fn case(
+    fluid: &mut Fluid,
+    rest: &State,
+    case: Case,
+    speed: f64,
+    half_rate: i64,
+    seed: u64,
+    back: f64,
+    name: &str,
+    keep: bool,
+) -> Vec<V> {
+    let mut watch = Watch::new(half_rate);
+    set(fluid, rest, &mut watch);
+    watch.limit = Some(Fix128::from_ratio(42, 10));
+    let mut draw = Draw(seed ^ 0x5EED_0F_70C4);
+    let signs = [draw.signed().signum(), draw.signed().signum()];
+    let sequence = matches!(case, Case::Line | Case::Turning);
+    let by = match case {
+        Case::Along => [speed, 0.0, 0.0],
+        Case::Hop => [0.0; 3],
+        _ => [speed, 0.0, speed],
+    };
+    let by = fix(by);
+    fluid.velocities.iter_mut().for_each(|v| *v = *v + by);
+    let mut pieces = Pieces::default();
+    let mut out = keep.then(|| Places::new(name));
+    let (mut moved, mut hits, mut pokes, mut last) = ([0i64; 2], Vec::new(), 0, 0);
+    let mut highest = 0.0_f64;
+    let mut t = 0;
+    while t < last + 3 * RATE {
+        let m = mean(&fluid.positions);
+        if sequence && pokes < 16 && t == 6 + 15 * pokes / 2 {
+            let (d, o) = if case == Case::Line {
+                ([0.0, 0.0, -1.0], m)
+            } else {
+                let [x, z] = draw.direction::<2>();
+                let (side, up) = (0.10 * draw.signed(), 0.10 * draw.signed());
+                ([x, 0.0, z], [m[0] - z * side, m[1] + up, m[2] + x * side])
+            };
+            hits.push(poke(fluid, o, d));
+            pokes += 1;
+            last = t;
+        }
+        if (case == Case::Hop && t == 0) || (sequence && t == 126) {
+            hop(fluid, signs);
+            last = t;
+        }
+        step(fluid, None, &mut watch);
+        let m = mean(&fluid.positions);
+        highest = highest.max(m[1]);
+        let mut shift = [0.0; 3];
+        for (k, axis) in [0, 2].into_iter().enumerate() {
+            if m[axis].abs() > back {
+                let turns = (m[axis] / 2.0).round();
+                shift[axis] = -2.0 * turns;
+                moved[k] += turns as i64;
+            }
+        }
+        if shift != [0.0; 3] {
+            let shift = fix(shift);
+            fluid.positions.iter_mut().for_each(|p| *p = *p + shift);
+        }
+        pieces.add(&fluid.positions);
+        if let Some(out) = out.as_mut() {
+            out.add(fluid);
+        }
+        t += 1;
+    }
+    assert!(!sequence || pokes == 16, "{pokes} pokes");
+    let end = mean(&fluid.positions);
+    println!(
+        "PIECES {name} steps {} most {} torn_steps {} first {:?} last {:?} outside {} \
+         longest_cm {:.2} at {} disagree {} with_half_reach {} cut {} way_m {:.2} {:.2} \
+         highest_middle_m {highest:.3} hits {hits:?} pictures {}",
+        pieces.steps,
+        pieces.most,
+        pieces.torn.len(),
+        pieces.torn.first(),
+        pieces.torn.last(),
+        pieces.outside,
+        pieces.longest * 100.0,
+        pieces.longest_at,
+        pieces.disagree,
+        pieces.half,
+        watch.cut,
+        end[0] + 2.0 * moved[0] as f64,
+        end[2] + 2.0 * moved[1] as f64,
+        out.map_or(0, Places::end),
+    );
+    fluid
+        .positions
+        .iter()
+        .map(|p| {
+            let p = f64s(*p);
+            [p[0] - end[0], p[1] - end[1], p[2] - end[2]]
+        })
+        .collect()
+}
+
+/// all cases of one start, with (`half_rate` 20) and without the ground resistance
+fn violent(fluid: &mut Fluid, seed: u64) {
+    let began = SystemTime::now();
+    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    // the counts themselves: one piece at rest, two when one particle is taken 0.2 m away
+    let mut at: Vec<V> = rest.places.iter().map(|p| f64s(*p)).collect();
+    let whole = (tree(&at, 2.0 * SPACING).1, joined(&at, 2.0 * SPACING));
+    let top = (0..at.len())
+        .max_by(|&a, &b| at[a][1].total_cmp(&at[b][1]))
+        .expect("particles");
+    at[top][1] += 0.2;
+    let lost = (tree(&at, 2.0 * SPACING).1, joined(&at, 2.0 * SPACING));
+    println!("COUNT {seed:02} at_rest {whole:?} one_taken_away {lost:?}");
+    assert!(whole == (1, vec![COUNT]) && lost == (2, vec![1, COUNT - 1]));
+    if seed == 1 {
+        // the way back changes nothing but the place: 2 m or 1 m off before it is taken
+        let far = case(
+            fluid,
+            &rest,
+            Case::Along,
+            3.0,
+            20,
+            seed,
+            9.0,
+            "back-never",
+            false,
+        );
+        let near = case(
+            fluid,
+            &rest,
+            Case::Along,
+            3.0,
+            20,
+            seed,
+            0.1,
+            "back-soon",
+            false,
+        );
+        let differ = far
+            .iter()
+            .zip(&near)
+            .flat_map(|(a, b)| (0..3).map(move |k| (a[k] - b[k]).abs()))
+            .fold(0.0, f64::max);
+        println!("BACK differ_mm {:.6}", differ * 1e3);
+        assert!(differ < 1e-5, "the way back changes the shape");
+    }
+    for half_rate in [20, 0] {
+        let mut run = |which: Case, text: &str, tenths: i64| {
+            let name = format!("{text}-{tenths:02}-{half_rate:02}-{seed:02}");
+            let speed = tenths as f64 / 10.0;
+            let keep = tenths == 42;
+            case(
+                fluid, &rest, which, speed, half_rate, seed, 2.0, &name, keep,
+            );
+        };
+        run(Case::Hop, "hop", 42);
+        for tenths in [42, 36, 30, 24, 18, 12, 6] {
+            run(Case::Along, "along", tenths);
+            run(Case::Across, "across", tenths);
+            run(Case::Line, "line", tenths);
+            run(Case::Turning, "turning", tenths);
+        }
+    }
+    println!("ROW {seed:02} spent_s {:.1}", seconds(began));
 }
 
 /// the three touches, each from the same state; pictures from letting go to 3 s after
@@ -1396,6 +1696,12 @@ fn main() {
                 jobs.extend((0..=10).map(|which| ('m', which, seed as u64)));
             }
         }
+        Some("violent") => {
+            let all: Vec<i64> = (1..=10).collect();
+            for &seed in if tenths.is_empty() { &all } else { &tenths } {
+                jobs.push(('v', 0, seed as u64));
+            }
+        }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('p', 0, s as u64))),
         _ => {}
     }
@@ -1436,6 +1742,7 @@ fn main() {
                 's' => slow(&mut fluid, mu, seed),
                 'a' => air(&mut fluid, mu, seed),
                 'm' => moved(&mut fluid, mu, seed),
+                'v' => violent(&mut fluid, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {

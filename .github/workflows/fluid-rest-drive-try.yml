@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-small-moves', 'wip/20261225-fluid-small-moves-build']
+    branches: ['wip/20261225-fluid-one-piece', 'wip/20261225-fluid-one-piece-build']
 
 permissions:
   contents: read
@@ -23,13 +23,13 @@ jobs:
           ./target/release/examples/fluid_rest_drive check
           ./target/release/examples/fluid_rest_drive fresh check
       - name: Measure
-        if: ${{ github.ref_name == 'wip/20261225-fluid-small-moves' }}
+        if: ${{ github.ref_name == 'wip/20261225-fluid-one-piece' }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh moved
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh violent
           du -sh places
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && github.ref_name == 'wip/20261225-fluid-small-moves' }}
+        if: ${{ !cancelled() && github.ref_name == 'wip/20261225-fluid-one-piece' }}
         with:
           name: places
           path: places
