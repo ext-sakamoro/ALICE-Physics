@@ -1,0 +1,47 @@
+# Temporary, on this branch only: new tests on the code before and after each repair, then their mutations. Not a gate and not for main.
+name: Fluid pair balance
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-pair-repair']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+      - name: Tests
+        run: |
+          set -euo pipefail
+          tip=$(git rev-parse HEAD)
+          for at in 1b2b0de9d8cfc37a9fb68f44ede0f8fa3e3e69f0 189c4c371d990cd55dc3f1c1a1eae2d3b639f454 0c032899f7c58c49c3c0f18057585edf3190e3d2; do
+            git checkout -q "$at"
+            echo "AT $at"
+            cargo test --profile ci-test --no-fail-fast --test analytic_fluid_pair_balance || echo "TESTS RED"
+          done
+          git checkout -q "$tip"
+          cargo clippy --lib --test analytic_fluid_pair_balance -- -D warnings || echo "CLIPPY RED"
+      - name: Mutations
+        run: bash scripts/fluid_pair_balance_mutants.sh || echo "MUTATIONS RED"
+      - name: Every other test that steps a fluid
+        run: |
+          set -euo pipefail
+          names=$(python3 - <<'PY'
+          import pathlib, tomllib
+          m = tomllib.loads(pathlib.Path("Cargo.toml").read_text())
+          asks = {t["name"] for t in m.get("test", []) if t.get("required-features")}
+          for f in sorted(pathlib.Path("tests").glob("*.rs")):
+              if "fluid" in f.read_text().lower() and f.stem not in asks:
+                  print(f.stem)
+          PY
+          )
+          args=()
+          for n in $names; do args+=(--test "$n"); done
+          echo "FILES ${#args[@]}"
+          cargo test --profile ci-test --no-fail-fast --lib "${args[@]}" || echo "OTHERS RED"
