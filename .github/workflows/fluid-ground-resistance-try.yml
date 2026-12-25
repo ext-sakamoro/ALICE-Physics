@@ -52,6 +52,29 @@ jobs:
           git checkout -- src/fluid.rs
           python3 scripts/no_std_consumer.py
           CLIPPY_CONF_DIR=.github/clippy-lib cargo clippy --lib --no-default-features -- -D clippy::disallowed_methods -D clippy::disallowed_types
+  bits:
+    if: ${{ !endsWith(github.ref_name, '-mutants') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: The same scenes with the division by one and without it
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo run --release --example fluid_resistance_bits -- without.bin
+          grep -c 'if count == Fix128::ONE {' src/fluid.rs
+          sed -i 's/if count == Fix128::ONE {/if count == Fix128::ZERO {/' src/fluid.rs
+          git diff --stat -- src/fluid.rs
+          cargo run --release --example fluid_resistance_bits -- with.bin
+          cmp with.bin without.bin
+          test -s with.bin
+          sha256sum with.bin without.bin
+          # the comparison sees one bit in the size of a piece
+          sed -i 's/if count == Fix128::ZERO {/if count >= Fix128::ONE {/' src/fluid.rs
+          cargo run --release --example fluid_resistance_bits -- wrong.bin
+          if cmp with.bin wrong.bin; then exit 1; fi
   mutants:
     if: ${{ endsWith(github.ref_name, '-mutants') }}
     runs-on: ubuntu-latest
