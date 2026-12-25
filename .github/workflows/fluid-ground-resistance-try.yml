@@ -1,0 +1,66 @@
+# Temporary, on this branch only: the tests of the ground resistance without its stage, then with it. Not a gate and not for main.
+name: Fluid ground resistance
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-ground-resistance-tests*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    if: ${{ !endsWith(github.ref_name, '-mutants') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
+          rustup default stable
+          cargo test --release --test analytic_fluid_ground_resistance --no-run
+      - name: With the stage
+        run: |
+          set -o pipefail
+          cargo test --release --test analytic_fluid_ground_resistance --no-fail-fast 2>&1 | tee with.txt
+      - name: The other fluid tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          cargo test --release --test analytic_fluid_friction --test analytic_fluid_pair_balance --test analytic_fluid_periodic
+      - name: Without the stage
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          grep -c 'carried = self.carried_by_resisting_solids();' src/fluid.rs
+          sed -i 's/carried = self.carried_by_resisting_solids();/carried = Vec::new();/' src/fluid.rs
+          git diff --stat -- src/fluid.rs
+          cargo test --release --test analytic_fluid_ground_resistance --no-run
+          cargo test --release --test analytic_fluid_ground_resistance --no-fail-fast 2>&1 | tee without.txt || true
+          grep -E '^test result' without.txt
+      - name: Lints
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -- src/fluid.rs
+          cargo test --release --test determinism_golden fluid || true
+          cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
+      - name: Without the standard library
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -- src/fluid.rs
+          python3 scripts/no_std_consumer.py
+          CLIPPY_CONF_DIR=.github/clippy-lib cargo clippy --lib --no-default-features -- -D clippy::disallowed_methods -D clippy::disallowed_types
+  mutants:
+    if: ${{ endsWith(github.ref_name, '-mutants') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v5
+      - name: One mutation at a time
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          bash scripts/fluid_ground_resistance_mutants.sh
