@@ -618,6 +618,55 @@ fn water_runs_round_the_edges_to_the_lowest_place() {
     assert_eq!(read, 2 * 3 * 2 * 3 * 8);
 }
 
+/// oracle: with a normal read by differences over 1 mm to either side a low corner still holds. A difference reads one
+/// face alone from `h (1 + cot(corner / 2))` along it on, where the foot of the other face's bisector passes the
+/// stencil, so the drop hangs within that of the corner. The walls lean outward and inward
+#[test]
+fn a_corner_holds_with_a_normal_read_by_differences() {
+    const H: f64 = 1e-3;
+    let mut judged = 0;
+    for corner in [60.0_f64, 90.0, 120.0] {
+        let half = (corner / 2.0).to_radians();
+        // the axis of the corner leans: at 60 degrees and a lean of 40 and 50 one wall faces up by 10 and 20 degrees
+        for lean in [0.0_f64, 10.0, 25.0, 40.0, 50.0] {
+            let side = |a: f64| {
+                let a = lean.to_radians() + a;
+                [0.02 * a.sin(), 0.02 * a.cos()]
+            };
+            let lowest_wall = (90.0 - corner / 2.0 - lean).to_radians();
+            // no wall may be an underside that holds by itself (the held slope is 0.1) or lie below the corner
+            if lowest_wall.sin() < 0.15 {
+                continue;
+            }
+            let (right, left) = (side(half), side(-half));
+            let top = [right[0] + left[0], right[1] + left[1]];
+            let field = Shape::prism(vec![[0.0, 0.0], right, top, left], 0).field_by_differences(H);
+            for (wall, out) in [(right, 1.0), (left, -1.0)] {
+                let n = [out * wall[1] / 0.02, -out * wall[0] / 0.02, 0.0];
+                let mut scene = Scene::new(rule(60.0, 0.018));
+                let at = [0.6 * wall[0], 0.6 * wall[1], 0.0];
+                scene.touch(Fix128::from_f64(1e-9), at, n, [0.0; 3]);
+                let what = format!("corner {corner} lean {lean} wall {out}");
+                for _ in 0..720 {
+                    scene.step(&field, from_field());
+                }
+                let d = scene.sys.held_drop(0);
+                let d = d.unwrap_or_else(|| panic!("{what}: not held"));
+                let off = norm(f64s(d.place));
+                let reads_both = H * (1.0 + 1.0 / half.tan());
+                assert!(off < reads_both, "{what}: {off} m from the corner");
+                for _ in 0..200 {
+                    let e = scene.step(&field, from_field());
+                    assert!(e.running.is_empty(), "{what}");
+                }
+                judged += 1;
+            }
+        }
+    }
+    // 60 degrees at every lean (the lowest wall at 10 degrees), 90 up to 25, 120 up to 10
+    assert_eq!(judged, 2 * (5 + 3 + 2));
+}
+
 /// oracle: a low corner of 60 to 135 degrees, tilted, holds what runs down either side, and holds it still 200 steps
 /// later; so does a foot narrower or wider than its top
 #[test]

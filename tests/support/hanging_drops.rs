@@ -120,6 +120,25 @@ impl Shape {
         )
     }
 
+    /// the same distance with the normal read from it by differences over `h` to either side
+    pub fn field_by_differences(&self, h: f64) -> ClosureSdf {
+        let (a, b) = (self.clone(), self.clone());
+        let at = |x: f32, y: f32, z: f32| [f64::from(x), f64::from(y), f64::from(z)];
+        ClosureSdf::new(
+            move |x, y, z| a.distance(at(x, y, z)) as f32,
+            move |x, y, z| {
+                let p = at(x, y, z);
+                let g = [0, 1, 2].map(|k| {
+                    let mut e = [0.0; 3];
+                    e[k] = 1.0;
+                    b.distance(add(p, e, h)) - b.distance(add(p, e, -h))
+                });
+                let n = g.map(|x| x / norm(g));
+                (n[0] as f32, n[1] as f32, n[2] as f32)
+            },
+        )
+    }
+
     /// the shape turned by `m` and moved by `c`
     pub fn placed(&self, m: M, c: V) -> Self {
         let (near, back) = (self.0.clone(), transpose(&m));
