@@ -160,7 +160,12 @@ class Start:
         self.last, let_go = len(rows) - 1, value(line, "let_go")
         self.go = len(rows) if let_go is None else int(let_go)
         after = [any(r[2:5]) for r in rows[self.go :]]
-        assert any(rows[self.go - 1][2:5]) and (self.arm.startswith("soft") or not any(after)), line
+        assert self.arm.startswith("soft") or not any(after), line
+        if not any(rows[self.go - 1][2:5]):
+            # the last pull is 0 only where the limit of the height has taken an upward pull away whole
+            r = rows[self.go - 2]
+            assert job in ("pump", "swing") and value(line, "roof_m") > 0, line
+            assert r[6] < value(line, "goal_m") and top_of(r[6], r[9]) >= value(line, "roof_m"), line
         if let_go is not None:
             self.land = landing(self.floor, self.go)
             assert self.land is not None, line
