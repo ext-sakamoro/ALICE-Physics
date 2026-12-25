@@ -187,12 +187,16 @@ struct Setting {
     passes: usize,
     /// the viscosity acts once per substep, so it is one over their number in 1/60 s
     thinner: i64,
+    /// the viscosity acts in the last step of every 1/60 s alone, with its whole strength
+    once: bool,
     /// the pull toward the middle (1/s^2)
     gather: i64,
     /// the bond between neighbours (m/s^2), none = the crate's own small one
     bond: Option<i64>,
 }
 static SETTING: OnceLock<Setting> = OnceLock::new();
+/// steps with the viscosity left out and with it, where it acts once per 1/60 s
+static SMOOTHED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
 fn setting(name: &str) -> Setting {
     let (substeps, passes, fine, gather, bond) = match name {
@@ -202,6 +206,8 @@ fn setting(name: &str) -> Setting {
         "pass8" => (1, 8, 1, 58, None),
         "pass16" => (1, 16, 1, 58, None),
         "dt120" => (1, 4, 2, 58, None),
+        // the step of dt120, the viscosity as today
+        "visc60-dt120" => (1, 4, 2, 58, None),
         "dt240" => (1, 4, 4, 58, None),
         "gather75" => (1, 4, 1, 75, None),
         "gather85" => (1, 4, 1, 85, None),
@@ -218,10 +224,12 @@ fn setting(name: &str) -> Setting {
         _ => panic!("no setting {name}"),
     };
     assert_eq!(fine, FINE, "{name}: built for another step");
+    let once = name == "visc60-dt120";
     Setting {
         substeps,
         passes,
-        thinner: (substeps * fine) as i64,
+        thinner: if once { 1 } else { (substeps * fine) as i64 },
+        once,
         gather,
         bond,
     }
@@ -610,6 +618,11 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
                 }
             }
         }
+    }
+    if SETTING.get().is_some_and(|set| set.once) {
+        let acts = (watch.steps + 1) % FINE == 0;
+        fluid.config.viscosity = if acts { Fix128::ONE } else { Fix128::ZERO };
+        SMOOTHED[usize::from(acts)].fetch_add(1, Ordering::Relaxed);
     }
     fluid.step(dt).expect("the solid has no walls");
     let given = fluid.body_impulses()[0];
@@ -4091,6 +4104,10 @@ fn main() {
             t.spawn(move || work(fluid));
         }
     });
+    if SETTING.get().is_some_and(|set| set.once) {
+        let [without, with] = [0, 1].map(|i| SMOOTHED[i].load(Ordering::Relaxed));
+        println!("SMOOTHED without {without} with {with}");
+    }
     let red = red.load(Ordering::Relaxed);
     println!("DONE {} red {red}", jobs.len());
     assert!(red == 0, "{red} runs ended early");

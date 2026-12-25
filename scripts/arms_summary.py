@@ -302,14 +302,19 @@ elif job == "cause":
         "gather85": (1, 4, 1.0, 85, 0.01), "gather85-sub2": (2, 4, 0.5, 85, 0.01), "gather85-dt120": (1, 4, 0.5, 85, 0.01),
         "gather75-sub2": (2, 4, 0.5, 75, 0.01), "gather95-sub2": (2, 4, 0.5, 95, 0.01),
         "gather75-dt120": (1, 4, 0.5, 75, 0.01), "gather95-dt120": (1, 4, 0.5, 95, 0.01),
+        "visc60-dt120": (1, 4, 1.0, 58, 0.01),  # the viscosity in every second step alone
         "bond10": (1, 4, 1.0, 58, 10.0), "bond30": (1, 4, 1.0, 58, 30.0),
     }  # fmt: skip
     said = [line for line in text if line.startswith("SETTING ")]
     got = [value(line, k) for line in said for k in ("steps_a_second", "substeps", "passes", "viscosity", "gather", "bond")]
     if len(said) != 1 or any(abs(a - b) > 1e-12 for a, b in zip(got, (60 * PARTS, *SETTINGS[part]), strict=True)):
         red.append(f"another setting: {said}")
+    # every run begins with a step without the viscosity, so at most one more of these per run
+    smoothed = [(value(line, "without"), value(line, "with")) for line in text if line.startswith("SMOOTHED ")]
+    if len(smoothed) != (part == "visc60-dt120") or any(b < 1e4 or not 0 <= a - b <= 100 for a, b in smoothed):
+        red.append(f"the viscosity in other steps: {smoothed}")
     for line in text:
-        if line.startswith(("SETTING ", "QUIET ", "REST ")):
+        if line.startswith(("SETTING ", "SMOOTHED ", "QUIET ", "REST ")):
             print(line)
 elif job == "alone":
     wanted = {ALONE: 100}
