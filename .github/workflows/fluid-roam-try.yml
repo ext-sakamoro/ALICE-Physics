@@ -12,8 +12,18 @@ jobs:
   roam:
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    # band B on other starts: on the floor both bands give the same law, the same starts the same files
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - { list: roam-A, from: 1, to: 40 }
+          - { list: roam-B, from: 41, to: 80 }
     env:
-      LIST: roam-A
+      LIST: ${{ matrix.list }}
+      FROM: ${{ matrix.from }}
+      TO: ${{ matrix.to }}
     steps:
       - uses: actions/checkout@v5
       - name: Build
@@ -30,19 +40,20 @@ jobs:
         if: ${{ endsWith(github.ref_name, '-build') }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" 1 5 | tee rows.txt
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" "$FROM" "$((FROM + 4))" | tee rows.txt
           python3 scripts/run3_summary.py rows.txt places 2 | tee summary.txt
       - name: The list
         if: ${{ !endsWith(github.ref_name, '-build') }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" > rows.txt
+          mapfile -t starts < <(seq "$FROM" "$TO")
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh "$LIST" "${starts[@]}" > rows.txt
           cat rows.txt
           python3 scripts/run3_summary.py rows.txt places 40 | tee summary.txt
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: places-roam
+          name: places-${{ matrix.list }}
           path: |
             places
             rows.txt
