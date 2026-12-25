@@ -20,7 +20,7 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
           cargo build --release --example fluid_rest_drive
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive all 30 40 60 1000
           du -sh places
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}

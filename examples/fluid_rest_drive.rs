@@ -689,7 +689,11 @@ fn main() {
         Some("one") => jobs.push(('w', 12, 1)),
         Some("all") => {
             for seed in 1..=10 {
-                for mu in [0, 5, 10, 12, 16, 20] {
+                for &mu in if tenths.is_empty() {
+                    &[0, 5, 10, 12, 16, 20][..]
+                } else {
+                    &tenths
+                } {
                     jobs.push(('w', mu, seed));
                 }
             }
