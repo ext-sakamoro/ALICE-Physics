@@ -1,0 +1,24 @@
+# Temporary, on this branch only: which tests move when the stages after the constraints read a fresh grid. Not a gate and not for main.
+name: Fluid with a fresh grid
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-fresh-grid']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        run: |
+          set -uo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          fluid=$(grep -lE 'Fluid|fluid' tests/*.rs | xargs -n1 basename | sed 's/[.]rs$//' | sed 's/^/--test /')
+          echo "FILES $(echo "$fluid" | wc -l)"
+          cargo test --profile ci-test --no-fail-fast --lib $fluid

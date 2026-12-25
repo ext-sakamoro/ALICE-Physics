@@ -1808,6 +1808,7 @@ impl Fluid {
         mark = self.add_stage(mark, |m| &mut m.contacts);
         self.accumulate_impulses(dt);
 
+        self.rebuild_grid();
         // 5. Apply viscosity (XSPH)
         self.apply_viscosity();
         mark = self.add_stage(mark, |m| &mut m.viscosity);
