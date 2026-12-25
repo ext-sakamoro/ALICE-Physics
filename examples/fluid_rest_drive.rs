@@ -2896,6 +2896,112 @@ fn raise(fluid: &mut Fluid, seed: u64, (band, heights): (&str, [f64; 2])) {
     }
 }
 
+/// how far the pictures reach from `from` along `dir`, against it and across it (level), each with
+/// the first picture at which it is reached
+fn along(pictures: &[Vec<[f32; 3]>], from: [f64; 2], dir: [f64; 2]) -> [(f64, usize); 3] {
+    let mut most = [(f64::MIN, 0); 3];
+    for (step, picture) in pictures.iter().enumerate() {
+        for p in picture {
+            let (x, z) = (f64::from(p[0]) - from[0], f64::from(p[2]) - from[1]);
+            let (ahead, side) = (x * dir[0] + z * dir[1], z * dir[0] - x * dir[1]);
+            for (most, now) in most.iter_mut().zip([ahead, -ahead, side.abs()]) {
+                if now > most.0 {
+                    *most = (now, step);
+                }
+            }
+        }
+    }
+    most
+}
+fn known_along() {
+    // along (0.6, 0.8) from (1, 1): (4, 5) is 5 ahead; (-2, -3) is 5 back; (5, -2) is 0 ahead, 5 aside
+    let one = vec![[1.0, 7.0, 1.0_f32], [4.0, 0.0, 5.0]];
+    let two = vec![[-2.0, 0.0, -3.0], [5.0, 3.0, -2.0_f32]];
+    let got = along(&[one, two], [1.0, 1.0], [0.6, 0.8]);
+    println!("ALONG {got:?}");
+    assert!(
+        got.iter()
+            .zip([0, 1, 1])
+            .all(|(g, at)| (g.0 - 5.0).abs() < 1e-12 && g.1 == at),
+        "not the ways along, against and across"
+    );
+}
+
+/// from rest, 2 s of the full pull towards 0.60 m, then let go with a level speed: `added` to every
+/// particle (m/s), or given by the hand, whose goal moves on level at 3.0 m/s until the middle does
+fn throw(fluid: &mut Fluid, seed: u64, (band, heights): (&str, [f64; 2])) {
+    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    let dir = Draw(seed ^ 0x7A20_0ED0_51DE).direction::<2>();
+    for (arm, added) in [("1.5", Some(1.5)), ("3.0", Some(3.0)), ("stretched", None)] {
+        let name = format!("throw-{arm}-{band}-{seed:03}");
+        let mut run = Run::new(fluid, &rest, usize::MAX);
+        run.watch.band = Some(heights);
+        let m = run.middle;
+        for _ in 0..2 * RATE {
+            run.step(fluid, Some([m[0], 0.6, m[2]]));
+        }
+        let held = run.rows.len();
+        let fast = |u: V| (u[0] * u[0] + u[2] * u[2]).sqrt();
+        let mut reached = true;
+        if let Some(speed) = added {
+            for v in &mut fluid.velocities {
+                *v = *v + fix([speed * dir[0], 0.0, speed * dir[1]]);
+            }
+        } else {
+            for n in 1..=3 * RATE / 2 {
+                let on = 3.0 * DT * n as f64;
+                run.step(fluid, Some([m[0] + on * dir[0], 0.6, m[2] + on * dir[1]]));
+                reached = fast(run.speed) >= 3.0;
+                if reached {
+                    break;
+                }
+            }
+        }
+        let gone = run.rows.len();
+        let (from, floor) = (run.middle, run.floor);
+        // the hand's part of the stretched throw
+        let pulled = &run.rows[held..gone];
+        let reach = pulled.iter().map(|r| r[13]).fold(0.0, f64::max);
+        let most = pulled
+            .iter()
+            .flat_map(|r| [r[2], r[3], r[4]])
+            .fold(0.0_f64, |a, b| a.max(b.abs()));
+        let still = run.leave(fluid);
+        let last = still.map_or(run.rows.len() - 1, |t| gone + t);
+        let touch = (gone..run.rows.len())
+            .find(|t| run.rows[*t][11] == 1.0)
+            .expect("it comes down within 5 s");
+        let at = |t: usize| [run.rows[t][5], run.rows[t][6], run.rows[t][7]];
+        let begin = at(touch);
+        let [ahead, behind, aside] = along(
+            &run.seen[touch..=last.max(touch)],
+            [begin[0] * 100.0, begin[2] * 100.0],
+            dir,
+        );
+        let r = run.rows[touch];
+        println!(
+            "THROW {arm} {band} {seed:03} dir {dir:?} held {held} gone {gone} reached {reached} floor_then {floor} \
+             gone_cm {:.2} pull_way_cm {:.2} pull_most {most:.2} pull_reach_cm {:.2} touch {touch} rest {still:?} \
+             speed_then {:.4} up_then {:.3} ahead_cm {:.3} {} behind_cm {:.3} {} aside_cm {:.3} {} slide_cm {:.3} \
+             flight_cm {:.2} {}",
+            from[1] * 100.0,
+            level(from, m) * 100.0,
+            reach * 100.0,
+            fast([r[8], r[9], r[10]]),
+            r[9],
+            ahead.0,
+            ahead.1,
+            behind.0,
+            behind.1,
+            aside.0,
+            aside.1,
+            level(at(last.max(touch)), begin) * 100.0,
+            level(begin, from) * 100.0,
+            run.end(&name, true)
+        );
+    }
+}
+
 fn second(fluid: &mut Fluid, which: char, seed: u64) {
     let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
@@ -3017,12 +3123,14 @@ fn main() {
                 jobs.push(('r', band, seed as u64));
             }
         }
-        Some("raise") => {
+        Some(list @ ("raise" | "throw")) => {
             known_values();
             known_spread();
+            known_along();
+            let kind = if list == "raise" { 'z' } else { 'y' };
             let all: Vec<i64> = (1..=20).collect();
             for &seed in if tenths.is_empty() { &all } else { &tenths } {
-                jobs.extend((0..2).map(|band| ('z', band, seed as u64)));
+                jobs.extend((0..2).map(|band| (kind, band, seed as u64)));
             }
         }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('q', 0, s as u64))),
@@ -3068,6 +3176,7 @@ fn main() {
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
                 '5' | 't' | 'p' => second(&mut fluid, kind, seed),
+                'y' => throw(&mut fluid, seed, BANDS[mu as usize]),
                 'z' => raise(&mut fluid, seed, BANDS[mu as usize]),
                 'r' => roam(&mut fluid, seed, BANDS[mu as usize]),
                 _ => long(&mut fluid, mu, seed),

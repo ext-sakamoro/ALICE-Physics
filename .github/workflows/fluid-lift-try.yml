@@ -1,9 +1,9 @@
 # Temporary, on this branch only: how wide a gathered body of fluid gets after it is let go. Not a gate and not for main.
-name: Fluid body let go from four heights
+name: Fluid body let go with a level speed
 
 on:
   push:
-    branches: ['wip/20261225-fluid-lift-heights', 'wip/20261225-fluid-lift-heights-build']
+    branches: ['wip/20261225-fluid-throws', 'wip/20261225-fluid-throws-build']
 
 permissions:
   contents: read
@@ -27,13 +27,13 @@ jobs:
             *-build) starts=(1 5) ;;
             *) mapfile -t starts < <(seq 1 20) ;;
           esac
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh raise "${starts[@]}" > rows.txt || { cat rows.txt; exit 1; }
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh throw "${starts[@]}" > rows.txt || { cat rows.txt; exit 1; }
           cat rows.txt
-          python3 scripts/raise_summary.py rows.txt places "${#starts[@]}" | tee summary.txt
+          python3 scripts/throw_summary.py rows.txt places "${#starts[@]}" | tee summary.txt
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: places-raise
+          name: places-throw
           path: |
             places
             rows.txt
