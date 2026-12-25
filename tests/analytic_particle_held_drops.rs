@@ -633,7 +633,7 @@ fn low_corners_of_every_angle_hold() {
         ];
         shapes.push((format!("lean {lean}"), p));
     }
-    let (mut read, mut judged) = (0, 0);
+    let (mut read, mut judged, mut lost) = (0, 0, 0);
     for (name, corners) in &shapes {
         for tilt in [0.0_f64, 2.0, 5.0, 10.0, 20.0] {
             for pick in [0, 1] {
@@ -653,12 +653,28 @@ fn low_corners_of_every_angle_hold() {
                     let u = [out[0] / l, out[1] / l, 0.0];
                     let mut scene = Scene::new(rule(60.0, 0.018));
                     scene.touch(Fix128::from_f64(1e-9), [at[0], at[1], 0.0], u, [0.0; 3]);
-                    for _ in 0..720 {
-                        scene.step(&field, from_field());
-                    }
                     let what = format!("{name} tilt {tilt} pick {pick} side {side}");
-                    let d = scene.sys.held_drop(0);
-                    let d = d.unwrap_or_else(|| panic!("{what}: not held"));
+                    let mut trace = Vec::new();
+                    for n in 0..720 {
+                        let e = scene.step(&field, from_field());
+                        if n < 6 || n % 120 == 0 {
+                            let q = &scene.sys.particles[0];
+                            trace.push((
+                                n,
+                                f64s(q.position),
+                                f64s(q.velocity),
+                                e.running,
+                                e.held,
+                                e.dripped,
+                            ));
+                        }
+                    }
+                    let Some(d) = scene.sys.held_drop(0) else {
+                        println!("NOT HELD {what} from {at:?}");
+                        trace.iter().for_each(|t| println!("  {t:?}"));
+                        lost += 1;
+                        continue;
+                    };
                     // on an underside flatter than the held slope (0.1) it may hang anywhere
                     let lowest = (0..4)
                         .min_by(|&a, &b| p[a][1].total_cmp(&p[b][1]))
@@ -689,7 +705,7 @@ fn low_corners_of_every_angle_hold() {
             }
         }
     }
-    assert_eq!(read, shapes.len() * 5 * 2 * 2);
+    assert_eq!((read, lost), (shapes.len() * 5 * 2 * 2, 0));
     assert!(judged > read / 2, "{judged} of {read} places compared");
 }
 
