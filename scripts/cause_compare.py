@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Temporary: puts the landings of several settings of the body beside those of today's.
-# usage: cause_compare.py <summary of cause-today> <summary of another setting>...
+# Temporary: puts the landings of several settings of the body beside those of today's body: with
+# today's step, or, for settings with a shorter step, with that same step. "today" is that first body.
+# usage: cause_compare.py <summary of cause-today, -sub2 or -dt120> <summary of another setting>...
 import sys
 
 ARMS = {"pump-A": "decides", "soft-v15-A": "beside"}
@@ -64,10 +65,15 @@ assert verdict(of([4, 4, 4, 4, 4], 10), of([4, 4, 4, 4, 4], 20)) == "falls"
 assert middle([3, 1, 2]) == 2 and middle([4, 1, 2, 3]) == 2.5
 
 (first, today, bad), *others = [read(name) for name in sys.argv[1:]]
-assert first == "today" and others, first
+STEPS = ("sub2", "sub4", "dt120", "dt240")
+assert first in ("today", *STEPS) and others, first
+for name, _, why in others:
+    # one body against another with another step tells nothing about either
+    if (first != "today" or "-" in name) and name.rpartition("-")[2] != first:
+        why.append(f"another step than {first}")
 for arm, word in ARMS.items():
     for name, kept, why in [(first, today, bad), *others]:
-        why = [*why, *(f"today: {x}" for x in bad if name != first)]
+        why = [*why, *(f"{first}: {x}" for x in bad if name != first)]
         for whose, starts in ((name, kept[arm]), (first, today[arm])):
             if sorted(starts) != ["001", "002", "003", "004", "005"]:
                 why.append(f"{whose}: starts {sorted(starts)}")
@@ -78,12 +84,12 @@ for arm, word in ARMS.items():
         was, now = ([(sum(x[1] for x in starts[seed]), len(starts[seed])) for seed in sorted(starts)] for starts in (today[arm], kept[arm]))
         landings, before = ([x for starts in of_all[arm].values() for x in starts] for of_all in (kept, today))
         own, speed = (middle([x[0] for x in all_of]) for all_of in (landings, before))
-        said = verdict(was, now) if sum(x for x, _ in was) else "no verdict, today has no torn landing"
+        said = verdict(was, now) if sum(x for x, _ in was) else f"no verdict, {first} has no torn landing"
         fair = abs(own / speed - 1) <= 0.05
         print(
             f"COMPARED {arm} ({word}) {name}: torn {sum(x for x, _ in now)} of {len(landings)}, by start {' '.join(f'{x}/{n}' for x, n in now)};"
-            f" today {sum(x for x, _ in was)} of {len(before)}, by start {' '.join(f'{x}/{n}' for x, n in was)}: {said};"
-            f" median speed {own:.3f}, today {speed:.3f} m/s: {'fair' if fair else 'NOT FAIR, only the classes below count'}"
+            f" {first} {sum(x for x, _ in was)} of {len(before)}, by start {' '.join(f'{x}/{n}' for x, n in was)}: {said};"
+            f" median speed {own:.3f}, {first} {speed:.3f} m/s: {'fair' if fair else 'NOT FAIR, only the classes below count'}"
         )
         classes = {}
         for v, torn in landings:

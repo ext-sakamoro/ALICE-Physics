@@ -12,7 +12,7 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "part-55", "part-50") or re.fullmatch(r"mix[a-d]-(60|55|50)|cause-[a-z0-9]+", job)
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "part-55", "part-50") or re.fullmatch(r"mix[a-d]-(60|55|50)|cause-[a-z0-9]+(-sub2|-dt120)?", job)
 job, _, part = job.partition("-")
 # one arm of the helps together alone, 100 starts
 ALONE = {"mixa": "soft-v15-W", "mixb": "soft-v15-free-A", "mixc": "pump-free-A", "mixd": "soft-v15-A"}.get(job)
@@ -36,7 +36,7 @@ BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0), "P": (0.01
 # how far the damping up and down is moved from that of the band to the whole one
 PART = {"P": 1 / 3, "Q": 2 / 3}
 # how many steps stand for one of 1/60 s; the courses along the floor (DT) are never finer
-PARTS = {"dt120": 2, "dt240": 4}.get(part, 1) if job == "cause" else 1
+PARTS = {"dt120": 2, "dt240": 4}.get(part.split("-")[-1], 1) if job == "cause" else 1
 DT, G, FULL = 1 / 60, 7.6, 14 * 8
 
 
@@ -299,6 +299,9 @@ elif job == "cause":
         "today": (1, 4, 1.0, 58, 0.01), "sub2": (2, 4, 0.5, 58, 0.01), "sub4": (4, 4, 0.25, 58, 0.01),
         "pass8": (1, 8, 1.0, 58, 0.01), "pass16": (1, 16, 1.0, 58, 0.01), "dt120": (1, 4, 0.5, 58, 0.01),
         "dt240": (1, 4, 0.25, 58, 0.01), "gather75": (1, 4, 1.0, 75, 0.01), "gather95": (1, 4, 1.0, 95, 0.01),
+        "gather85": (1, 4, 1.0, 85, 0.01),
+        "gather75-sub2": (2, 4, 0.5, 75, 0.01), "gather95-sub2": (2, 4, 0.5, 95, 0.01),
+        "gather75-dt120": (1, 4, 0.5, 75, 0.01), "gather95-dt120": (1, 4, 0.5, 95, 0.01),
         "bond10": (1, 4, 1.0, 58, 10.0), "bond30": (1, 4, 1.0, 58, 30.0),
     }  # fmt: skip
     said = [line for line in text if line.startswith("SETTING ")]

@@ -204,7 +204,13 @@ fn setting(name: &str) -> Setting {
         "dt120" => (1, 4, 2, 58, None),
         "dt240" => (1, 4, 4, 58, None),
         "gather75" => (1, 4, 1, 75, None),
+        "gather85" => (1, 4, 1, 85, None),
         "gather95" => (1, 4, 1, 95, None),
+        // the stronger pull once more with a shorter step
+        "gather75-sub2" => (2, 4, 1, 75, None),
+        "gather95-sub2" => (2, 4, 1, 95, None),
+        "gather75-dt120" => (1, 4, 2, 75, None),
+        "gather95-dt120" => (1, 4, 2, 95, None),
         "bond10" => (1, 4, 1, 58, Some(10)),
         "bond30" => (1, 4, 1, 58, Some(30)),
         _ => panic!("no setting {name}"),
