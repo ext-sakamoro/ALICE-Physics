@@ -645,18 +645,14 @@ fn low_corners_of_every_angle_hold() {
                 let low = p.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
                 let field = Shape::prism(p.clone(), pick).field();
                 for side in [1, 3] {
-                    // from a corner beside the lowest one, a hair outside it
+                    // caught at a corner beside the lowest one
                     let at = p[side];
                     let middle = [0.0, f64::midpoint(p[0][1], p[2][1])];
                     let out = [at[0] - middle[0], at[1] - middle[1]];
                     let l = out[0].hypot(out[1]);
                     let u = [out[0] / l, out[1] / l, 0.0];
                     let mut scene = Scene::new(rule(60.0, 0.018));
-                    scene.put(
-                        Fix128::from_f64(1e-9),
-                        add([at[0], at[1], 0.0], u, 3e-4),
-                        [-0.5 * u[0], -0.5 * u[1], 0.0],
-                    );
+                    scene.touch(Fix128::from_f64(1e-9), [at[0], at[1], 0.0], u, [0.0; 3]);
                     for _ in 0..720 {
                         scene.step(&field, from_field());
                     }
