@@ -46,6 +46,12 @@ jobs:
           git checkout -- src/fluid.rs
           cargo test --release --test determinism_golden fluid || true
           cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
+      - name: Without the standard library
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -- src/fluid.rs
+          python3 scripts/no_std_consumer.py
+          cargo clippy --release --lib --no-default-features -- -D warnings
   mutants:
     if: ${{ endsWith(github.ref_name, '-mutants') }}
     runs-on: ubuntu-latest

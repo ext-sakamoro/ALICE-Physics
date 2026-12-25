@@ -85,7 +85,7 @@ probe V5_whole_step_for_the_substep a_point_loses_the_share_of_every_substep_and
             );'
 probe V6_half_for_the_first every_particle_of_a_body_gets_the_change_worked_out_from_its_push '                    self.velocities[i] = self.velocities[i] + change;
                     let slot' '                    self.velocities[i] =
-                        self.velocities[i] + if i == 0 { change.half() } else { change };
+                        self.velocities[i] + if i == 0 { change * Fix128::from_ratio(1, 2) } else { change };
                     let slot'
 probe V7_places_moved every_particle_of_a_body_gets_the_change_worked_out_from_its_push '                    self.velocities[i] = self.velocities[i] + change;
                     let slot' '                    self.velocities[i] = self.velocities[i] + change;
@@ -126,14 +126,62 @@ probe P2_the_radius_connects_on_request the_kernel_radius_itself_does_not_connec
 probe P4_one_pair_not_joined the_order_of_the_particles_does_not_matter 'if b < i && r_sq < h_sq {' 'if b < i && b != 2 && r_sq < h_sq {'
 probe P5_no_build_without_a_reader a_body_is_one_piece_without_any_term_and_without_iterations 'if read || pieces.is_some() || self.config.iterations == 0 {' 'if read {'
 probe P6_the_last_substep_only a_step_reports_the_most_pieces_of_its_substeps 'Some(self.pieces.map_or(count, |most| most.max(count)));' 'Some(count);'
-probe P7_the_latest_of_the_largest the_order_of_the_particles_does_not_matter '(0..count).rev().max_by_key' '(0..count).max_by_key'
+probe P7_the_latest_of_the_largest of_two_largest_pieces_the_first_gives_the_loaded_time '(0..count).rev().max_by_key' '(0..count).max_by_key'
 probe P8_the_time_of_every_piece every_piece_is_slowed_by_itself_and_what_flies_is_not 'if Some(piece) == largest {' 'if largest.is_some() {'
 probe P9_joined_to_the_higher the_order_of_the_particles_does_not_matter 'self.lower[a.max(b)] = a.min(b);' 'self.lower[a.min(b)] = a.max(b);'
 probe P10_no_copies_on_request a_boundary_particle_joins_nothing_and_a_periodic_face_does '                            copies.push(copy);' ''
-probe P11_every_pair_on_request the_count_on_request_follows_a_hop_and_changes_nothing 'd.y.abs() < h && d.z.abs() < h && d.length_squared() < h_sq' 'd.y.abs() < h && d.z.abs() < h'
+probe P11_every_pair_on_request a_pair_across_a_diagonal_is_measured_by_its_length 'd.y.abs() < h && d.z.abs() < h && d.length_squared() < h_sq' 'd.y.abs() < h && d.z.abs() < h'
 probe E1_share_three_times parting_and_meeting_adds_no_energy 'let change = -(along * resistance.share(dt, load));' 'let change = -(along * resistance.share(dt * Fix128::from_int(3), load));'
 probe E2_mean_by_the_inverse one_piece_has_the_bytes_of_the_plain_mean 'let slip = over(sum.velocity, size) - self' 'let slip = sum.velocity * (Fix128::ONE / size) - self'
+probe E3_mean_of_all_pieces every_piece_is_slowed_by_itself_and_what_flies_is_not 'let slip = over(sum.velocity, size) - self' 'let slip = over(sum_of(&self.velocities), Fix128::from_int(piece_of.len() as i64)) - self'
+probe E4_mean_of_the_touching every_particle_of_a_body_gets_the_change_worked_out_from_its_push 'let slip = over(sum.velocity, size) - self' 'let slip = {
+                    let (mut all, mut number) = (Vec3Fix::ZERO, 0_i64);
+                    for (i, f) in forces.iter().enumerate() {
+                        if piece_of[i] == piece && *f != Vec3Fix::ZERO {
+                            all = all + self.velocities[i];
+                            number += 1;
+                        }
+                    }
+                    over(all, Fix128::from_int(number))
+                } - self'
+probe E5_shares_of_the_speed_before_either two_solids_that_both_carry_a_body_take_their_shares_one_after_the_other '                sum.velocity = sum.velocity + summed;
+' ''
+probe L10_load_of_the_substep_before a_body_follows_its_pushes_and_never_goes_less_than_v_over_k '            carried = self.carried_by_resisting_solids();
+' '            carried = {
+                std::thread_local! {
+                    static LAST: std::cell::RefCell<Vec<(usize, Vec<Vec3Fix>)>> =
+                        const { std::cell::RefCell::new(Vec::new()) };
+                }
+                let now = self.carried_by_resisting_solids();
+                LAST.with(|last| last.replace(now))
+            };
+'
+probe L11_nothing_from_a_refused_solid a_refused_solid_slows_by_the_pushes_it_still_gives '            if body.resistance() == GroundResistance::NONE {
+                continue;' '            if body.resistance() == GroundResistance::NONE || self.body_tokens[k].is_none() {
+                continue;'
+# from the contact to the viscosity, with the pairs taken at the places before the contact
+stage=$(sed -n '/^        let carried;$/,/^        self.apply_viscosity(pieces.as_mut());$/p' "$F")
+kept='        let places;
+        #[cfg(feature = "std")]
+        let carried;'
+early=${stage/"        let carried;"/"$kept"}
+kept='            places = self.positions.clone();
+            self.resolve_body_contacts(inv_dt);'
+early=${early/"            self.resolve_body_contacts(inv_dt);"/"$kept"}
+kept='        if let Some(pieces) = pieces.as_mut() {
+            let h = self.config.kernel_radius;
+            for i in 0..n {
+                for j in 0..i {
+                    if (places[i] - places[j]).length_squared() < h * h {
+                        pieces.join(i, j);
+                    }
+                }
+            }
+        }
+        self.apply_viscosity(None);'
+early=${early/"        self.apply_viscosity(pieces.as_mut());"/"$kept"}
+probe P12_pairs_before_the_contact the_pairs_are_those_after_the_contact "$stage" "$early"
 
 echo "MUTATIONS $count"
-[ "$count" = 40 ] || fail=1
+[ "$count" = 46 ] || fail=1
 exit "$fail"

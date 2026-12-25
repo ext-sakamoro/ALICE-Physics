@@ -1,7 +1,8 @@
 //! The ground resistance (`Fluid::set_ground_resistance`): the mean velocity of each connected
 //! piece of fluid along a solid that carries it falls by a share `k` a second.
 //!
-//! oracle: closed forms worked out here, never read from the stage. With the solid carrying the
+//! oracle: closed forms worked out here, never read from the stage. Loads come from the pushes the
+//! solid reports: on a level floor without friction their upright part is the floor's alone. With the solid carrying the
 //! whole weight a substep of width `dt` takes the share `s = k dt` of the mean speed after the
 //! places have moved, so the speed is `v (1 - k dt)^n` and the whole way `v dt (1 + (1 - s) +
 //! (1 - s)^2 + ...) = v / k` for every width. A body is replayed from the pushes and speeds the
@@ -20,7 +21,9 @@ use alice_physics_core::fluid::{
 };
 use alice_physics_core::fluid_boundary_map::BodyFrame;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
-use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
+use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider, SdfField};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 const G: f64 = 9.81;
 /// Kernel radius of the scenes of whole numbers (m)
@@ -142,6 +145,17 @@ struct Expected {
     members: Vec<usize>,
 }
 fn expected(off: &Fluid, k: f64, dt: f64, ground: impl Fn([f64; 3]) -> [f64; 3]) -> Vec<Expected> {
+    expected_after(off, 0, k, dt, ground, &vec![[0.0; 3]; off.particle_count()])
+}
+/// The same for solid `solid`, when the solids before it have changed the particles by `earlier`
+fn expected_after(
+    off: &Fluid,
+    solid: usize,
+    k: f64,
+    dt: f64,
+    ground: impl Fn([f64; 3]) -> [f64; 3],
+    earlier: &[[f64; 3]],
+) -> Vec<Expected> {
     let names = counted(&off.positions, off.config.kernel_radius);
     let solids = off.body_count();
     let m = off.config.particle_mass.to_f64();
@@ -156,11 +170,11 @@ fn expected(off: &Fluid, k: f64, dt: f64, ground: impl Fn([f64; 3]) -> [f64; 3])
         let n = members.len() as f64;
         let (mut push, mut u, mut x) = ([0.0; 3], [0.0; 3], [0.0; 3]);
         for &i in &members {
-            let f = f64s(off.body_particle_forces()[i * solids]);
+            let f = f64s(off.body_particle_forces()[i * solids + solid]);
             let (v, p) = (f64s(off.velocities[i]), f64s(off.positions[i]));
             for c in 0..3 {
                 push[c] -= f[c];
-                u[c] += v[c] / n;
+                u[c] += (v[c] + earlier[i][c]) / n;
                 x[c] += p[c] / n;
             }
         }
@@ -320,7 +334,9 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
                 f.positions.iter().map(|p| *p - f.positions[0]).collect()
             };
             let at_first = apart(&fluid);
-            let mut wrong = [0.0_f64; 2];
+            let weight = n * fluid.config.particle_mass.to_f64() * G;
+            let mut wrong = [0.0_f64; 3];
+            let mut load_before = 0.0;
             let mut before = sum(&fluid.velocities).x.to_f64() / n;
             let mut lost = 0.0;
             for _ in 0..steps {
@@ -334,18 +350,27 @@ fn a_body_follows_its_pushes_and_never_goes_less_than_v_over_k() {
                 assert!(apart(&fluid) == at_first, "a distance changed");
                 if substeps == 1 {
                     // one substep, one piece: the share is the rate times the loaded time
-                    let left = before * (1.0 - k * loaded);
+                    // that the floor's push gives
+                    let load = (fluid.body_forces()[0].y.to_f64().abs() / weight).min(1.0);
+                    assert!(
+                        (loaded - load * dt).abs() < 1e-12,
+                        "{loaded} s, load {load}"
+                    );
+                    let left = before * (1.0 - k * dt * load);
                     assert!((now - left).abs() < 1e-12, "{now} not {left}");
-                    // the same with pushes 1 % larger, and without the load, must miss
-                    wrong[0] = wrong[0].max((now - before * (1.0 - 1.01 * k * loaded)).abs());
+                    // the same with pushes 1 % larger, without the load, and with the load of the
+                    // substep before, must miss
+                    wrong[0] = wrong[0].max((now - before * (1.0 - 1.01 * k * dt * load)).abs());
                     wrong[1] = wrong[1].max((now - before * (1.0 - k * dt)).abs());
+                    wrong[2] = wrong[2].max((now - before * (1.0 - k * dt * load_before)).abs());
+                    load_before = load;
                 }
                 assert!(now >= before * (1.0 - k * dt) - 1e-12);
                 lost += drag.impulse.x.to_f64();
                 before = now;
             }
             if substeps == 1 {
-                assert!(wrong[0] > 1e-6 && wrong[1] > 1e-6, "{wrong:?}");
+                assert!(wrong.iter().all(|w| *w > 1e-6), "{wrong:?}");
             }
             let m = fluid.config.particle_mass.to_f64();
             assert!((lost - 0.6 * m * n + before * m * n).abs() < 1e-9);
@@ -840,18 +865,244 @@ fn the_kernel_radius_itself_does_not_connect() {
         ..bare()
     };
     for (gap, pieces) in [(Fix128::ONE, 3), (Fix128::ONE - Fix128::from_raw(0, 10), 2)] {
-        let points = vec![
-            Vec3Fix::ZERO,
+        // along x the count on request leaves its search before it compares a length
+        for along in [
             Vec3Fix::new(gap, Fix128::ZERO, Fix128::ZERO),
-            vec3(-4.0, 0.0, 0.0),
-        ];
-        let mut fluid = on_floor(points, config);
-        assert!(fluid.set_ground_resistance(0, rate(10.0)));
-        assert_eq!(fluid.count_pieces(), pieces);
-        fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
-        assert_eq!(fluid.pieces(), Some(pieces));
-        assert_eq!(fluid.count_pieces(), pieces);
+            Vec3Fix::new(Fix128::ZERO, Fix128::ZERO, gap),
+        ] {
+            let points = vec![Vec3Fix::ZERO, along, vec3(-4.0, 0.0, 0.0)];
+            let mut fluid = on_floor(points, config);
+            assert!(fluid.set_ground_resistance(0, rate(10.0)));
+            assert_eq!(fluid.count_pieces(), pieces);
+            fluid.step(Fix128::from_ratio(1, 64)).expect("no walls");
+            assert_eq!(fluid.pieces(), Some(pieces));
+            assert_eq!(fluid.count_pieces(), pieces);
+        }
     }
+}
+
+/// Nearer than the radius along each axis and farther off in all: two pieces
+#[test]
+fn a_pair_across_a_diagonal_is_measured_by_its_length() {
+    // 0.15 sqrt(2) = 0.212 m, 0.13 sqrt(2) = 0.184 m, the radius is 0.2 m
+    for (side, pieces) in [(0.15, 2), (0.13, 1)] {
+        for corner in [vec3(side, 0.0, side), vec3(0.0, side, side)] {
+            let config = FluidConfig {
+                iterations: 0,
+                ..bare()
+            };
+            let mut fluid = on_floor(vec![Vec3Fix::ZERO, corner], config);
+            assert!(fluid.set_ground_resistance(0, rate(10.0)));
+            assert_eq!(fluid.count_pieces(), pieces);
+            fluid.step(Fix128::from_ratio(1, 960)).expect("no walls");
+            assert_eq!(
+                (fluid.pieces(), fluid.count_pieces()),
+                (Some(pieces), pieces)
+            );
+        }
+    }
+}
+
+/// A point falls 0.05 m into the floor and is put back, the one above it falls as far: 0.22 m
+/// apart before the contact, 0.17 m after it
+#[test]
+fn the_pairs_are_those_after_the_contact() {
+    let config = FluidConfig {
+        iterations: 0,
+        ..bare()
+    };
+    let mut fluid = on_floor(vec![Vec3Fix::ZERO, vec3(0.0, 0.22, 0.0)], config);
+    assert!(fluid.set_ground_resistance(0, rate(10.0)));
+    fluid.velocities.fill(vec3(0.5, -3.0, 0.0));
+    assert_eq!(fluid.count_pieces(), 2);
+    fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+    assert_eq!(fluid.pieces(), Some(1));
+}
+
+/// Of two pieces of one size the one with the lowest particle number gives the loaded time
+#[test]
+fn of_two_largest_pieces_the_first_gives_the_loaded_time() {
+    for lying_first in [true, false] {
+        let (a, b) = if lying_first { (0.0, 0.5) } else { (0.5, 0.0) };
+        let mut points = row(0.0, 3, a);
+        points.extend(row(0.0, 3, b));
+        let mut fluid = on_floor(points, bare());
+        assert!(fluid.set_ground_resistance(0, rate(10.0)));
+        fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+        assert_eq!(fluid.pieces(), Some(2));
+        let loaded = fluid.ground_resistance_impulses()[0].loaded_time.to_f64();
+        // the lying one rests on its floor for the whole step, the other one flies
+        let wanted = if lying_first { 1.0 / 60.0 } else { 0.0 };
+        assert!(
+            (loaded - wanted).abs() < 1e-12,
+            "{loaded} s, not {wanted} s"
+        );
+    }
+}
+
+/// A row in a groove of two planes at 30 degrees, both pushing on every particle and both
+/// resisting: the second takes its share of the speed the first has left
+#[test]
+fn two_solids_that_both_carry_a_body_take_their_shares_one_after_the_other() {
+    let (rates, dt) = ([10.0, 25.0], 1.0 / 60.0);
+    let build = || {
+        let points = (0..4)
+            .map(|i| vec3(0.0, 0.0, 0.15 * f64::from(i)))
+            .collect();
+        let config = FluidConfig {
+            iterations: 0,
+            ..bare()
+        };
+        let mut fluid = Fluid::new(points, config);
+        for degrees in [30.0, -30.0] {
+            fluid = fluid
+                .with_sdf_body(slope(degrees), vec3(-0.9, -0.3, -0.9), vec3(0.9, 0.5, 1.5))
+                .expect("the field has no walls");
+        }
+        fluid.velocities.fill(vec3(0.0, 0.0, 0.6));
+        fluid
+    };
+    let (mut off, mut on) = (build(), build());
+    for (k, r) in rates.iter().enumerate() {
+        assert!(on.set_ground_resistance(k, rate(*r)));
+    }
+    let mut apart = 0.0_f64;
+    for step in 0..10 {
+        copy_state(&on, &mut off);
+        for f in [&mut off, &mut on] {
+            f.step(Fix128::from_ratio(1, 60)).expect("no walls");
+        }
+        let mut change = vec![[0.0; 3]; off.particle_count()];
+        let mut at_once = change.clone();
+        let none = change.clone();
+        for (k, r) in rates.iter().enumerate() {
+            let pieces = expected_after(&off, k, *r, dt, |_| [0.0; 3], &change);
+            assert_eq!(pieces.len(), 1);
+            assert!(
+                pieces[0].load > 0.1,
+                "step {step}: solid {k} carries nothing"
+            );
+            for c in &mut change {
+                for (c, d) in c.iter_mut().zip(pieces[0].change) {
+                    *c += d;
+                }
+            }
+            let part = pieces[0]
+                .change
+                .map(|c| -c * 4.0 * on.config.particle_mass.to_f64());
+            let drag = f64s(on.ground_resistance_impulses()[k].impulse);
+            for (a, b) in drag.iter().zip(part) {
+                assert!(
+                    (a - b).abs() < 1e-12,
+                    "step {step}, solid {k}: {drag:?} not {part:?}"
+                );
+            }
+            let alone = expected_after(&off, k, *r, dt, |_| [0.0; 3], &none);
+            for c in &mut at_once {
+                for (c, d) in c.iter_mut().zip(alone[0].change) {
+                    *c += d;
+                }
+            }
+        }
+        for i in 0..off.particle_count() {
+            let got = f64s(on.velocities[i] - off.velocities[i]);
+            for c in 0..3 {
+                assert!(
+                    (got[c] - change[i][c]).abs() < 1e-12,
+                    "step {step}: {got:?} not {:?}",
+                    change[i]
+                );
+            }
+            apart = apart.max((got[2] - at_once[i][2]).abs());
+        }
+    }
+    // both shares of the speed before either would be another answer
+    assert!(apart > 1e-3, "the order is not seen: {apart} m/s");
+}
+
+/// The floor `y = 0`, whose walls lose their clearance once its normal was read
+struct RefusedAfterOneContact(Arc<AtomicBool>);
+impl SdfField for RefusedAfterOneContact {
+    fn distance(&self, _x: f32, y: f32, _z: f32) -> f32 {
+        y
+    }
+    fn normal(&self, _x: f32, _y: f32, _z: f32) -> (f32, f32, f32) {
+        self.0.store(true, Ordering::SeqCst);
+        (0.0, 1.0, 0.0)
+    }
+    fn wall_clearance(&self) -> f32 {
+        if self.0.load(Ordering::SeqCst) {
+            0.0
+        } else {
+            f32::INFINITY
+        }
+    }
+}
+fn on_refused_floor(points: Vec<Vec3Fix>, config: FluidConfig) -> Fluid {
+    let read = Arc::new(AtomicBool::new(false));
+    let floor = SdfCollider::new_static(
+        Box::new(RefusedAfterOneContact(Arc::clone(&read))),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("clear before its first contact");
+    let fluid = Fluid::new(points, config)
+        .with_sdf_body(floor, vec3(-0.9, -0.3, -0.9), vec3(1.5, 0.5, 0.9))
+        .expect("clear before its first contact");
+    // the density map may have asked for normals while it was built
+    read.store(false, Ordering::SeqCst);
+    fluid
+}
+
+#[test]
+fn a_refused_solid_slows_by_the_pushes_it_still_gives() {
+    // a point, without the density map's push: the contact of the first of two substeps slows
+    // it, in the second it falls through and keeps its speed
+    let config = FluidConfig {
+        substeps: 2,
+        iterations: 0,
+        ..bare()
+    };
+    let mut point = on_refused_floor(vec![Vec3Fix::ZERO], config);
+    assert!(point.set_ground_resistance(0, rate(12.0)));
+    point.velocities[0] = vec3(1.0, 0.0, 0.0);
+    assert!(
+        point.step(Fix128::from_ratio(1, 60)).is_err(),
+        "never refused"
+    );
+    let v = f64s(point.velocities[0]);
+    assert!((v[0] - (1.0 - 12.0 / 120.0)).abs() < 1e-12, "left at {v:?}");
+    assert!((v[1] + G / 120.0).abs() < 1e-12, "held at {v:?}");
+
+    // a falling block: one particle has a contact, the density map pushes on the others too
+    let build = || {
+        let points = block([3, 2, 3], [0.0; 3], &bare());
+        let mut fluid = on_refused_floor(points, bare());
+        fluid.velocities.fill(vec3(0.6, -3.0, 0.0));
+        fluid
+    };
+    let (mut off, mut on) = pair(build, 10.0);
+    for f in [&mut off, &mut on] {
+        assert!(f.step(Fix128::from_ratio(1, 60)).is_err(), "never refused");
+    }
+    let pushed = |f: &Vec3Fix| *f != Vec3Fix::ZERO;
+    let pushes = off
+        .body_particle_forces()
+        .iter()
+        .filter(|f| pushed(f))
+        .count();
+    assert!(pushes > 1, "{pushes} particles pushed");
+    let mut slowed = 0;
+    for piece in expected(&off, 10.0, 1.0 / 60.0, |_| [0.0; 3]) {
+        for &i in &piece.members {
+            let got = f64s(on.velocities[i] - off.velocities[i]);
+            for c in 0..3 {
+                assert!((got[c] - piece.change[c]).abs() < 1e-12);
+            }
+            slowed += usize::from(piece.share > 0.0);
+        }
+    }
+    assert!(slowed > 1, "{slowed} particles slowed");
 }
 
 #[test]

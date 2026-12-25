@@ -126,6 +126,9 @@
 //!   piece's centre of mass, and `U_t = U - p (p . U)`. Every particle of the piece gets
 //!   `dv = -s U_t`, `s = min(1, k dt load)`, `load = min(1, |P| / W)`, with `k` (1/s) the value
 //!   of the solid. Places are not moved. Without a push, a weight or a `k` nothing happens.
+//!   It reads the pushes and not the solid's field, so a solid refused during the step slows the
+//!   fluid by every push it still gives: the contacts up to the refusal, and the density map to
+//!   the end of the step. The friction reads the field and gives none from the refusal on.
 //!   Under full load the way of a body thrown at `v` is `v dt (1 + (1 - s) + ...) = v / k` for
 //!   every `dt` with `k dt <= 1`. Down a slope of angle `a` without friction it creeps at
 //!   `g tan(a) / k`, less `g sin(a) dt`: the resistance holds nothing.
@@ -467,6 +470,7 @@ impl GroundResistance {
 
     /// The share of the mean speed taken in a substep of `dt` under `load` (0 to 1):
     /// `min(1, rate * dt * load)`, also where `rate * dt` is beyond the number range
+    #[cfg(feature = "std")]
     fn share(self, dt: Fix128, load: Fix128) -> Fix128 {
         match self.0.checked_mul(dt).and_then(|s| s.checked_mul(load)) {
             Some(share) if share < Fix128::ONE => share,
