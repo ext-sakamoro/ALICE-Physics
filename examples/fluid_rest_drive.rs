@@ -1660,11 +1660,23 @@ fn control(fresh: bool) {
     println!("CONTROL a used fluid gives the bits of a new one, and an old push would show");
 }
 
-/// one hop of `up` m/s, from rest or after a throw and 16 pokes, followed for 5 s
+/// heights of the lowest and of the highest particle of this step, whichever they are (m)
+fn ends(places: &[Vec3Fix]) -> [f64; 2] {
+    places.iter().fold([f64::MAX, f64::MIN], |[low, high], p| {
+        let y = f64s(*p)[1];
+        [low.min(y), high.max(y)]
+    })
+}
+
+/// the body lies on the floor when its lowest particle is lower than this (m)
+const ON_FLOOR: f64 = 0.01;
+
+/// what one hop gave
 struct Hopped {
     lift: f64,
     pieces: Pieces,
 }
+/// one hop of `up` m/s, from rest or after a throw and 16 pokes, followed for 5 s
 fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, text: &str) -> Hopped {
     let mut watch = Watch::new(20);
     set(fluid, rest, &mut watch);
@@ -1672,6 +1684,7 @@ fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, tex
     let mut draw = Draw(seed ^ 0x5EED_0F70_C400);
     let signs = [draw.signed().signum(), draw.signed().signum()];
     let low = mean(&fluid.positions)[1];
+    let rest_ends = ends(&fluid.positions);
     let mut pieces = Pieces::default();
     let mut before = 0;
     if poked {
@@ -1694,9 +1707,21 @@ fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, tex
         before = pieces.steps;
     }
     let still = rms_speed(fluid);
+    let middle_speed = |fluid: &Fluid| {
+        let u = mean(&fluid.velocities);
+        (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt()
+    };
+    let (began_speed, began_low) = (middle_speed(fluid), ends(&fluid.positions)[0]);
     hop(fluid, signs, up);
+    let mut out = (text == "main")
+        .then(|| Places::new(&format!("hop-{}-{seed:03}", if poked { "P" } else { "R" })));
     let mut highest = 0.0_f64;
-    for _ in 0..5 * RATE {
+    let mut rises = [f64::MIN; 2];
+    // steps on the floor with the middle slower than 0.10 m/s: first step and length of each spell
+    // after the body has left the floor, and the step at which 15 in a row are first reached
+    let (mut spells, mut run, mut flown, mut allowed) =
+        (Vec::<[usize; 2]>::new(), 0, false, None::<usize>);
+    for t in 0..5 * RATE {
         step(fluid, None, &mut watch);
         let m = mean(&fluid.positions);
         assert!(
@@ -1704,13 +1729,38 @@ fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, tex
             "the middle left at {m:?}"
         );
         highest = highest.max(m[1]);
+        let now = ends(&fluid.positions);
+        for k in 0..2 {
+            rises[k] = rises[k].max(now[k] - rest_ends[k]);
+        }
+        flown |= now[0] >= ON_FLOOR;
+        if flown && now[0] < ON_FLOOR && middle_speed(fluid) < 0.10 {
+            if run == 0 {
+                spells.push([t, 0]);
+            }
+            run += 1;
+            spells.last_mut().expect("begun")[1] = run;
+            if run == 15 && allowed.is_none() {
+                allowed = Some(t);
+            }
+        } else {
+            run = 0;
+        }
         pieces.add(&fluid.positions, 2);
+        if t < 120 {
+            if let Some(out) = out.as_mut() {
+                out.add(fluid);
+            }
+        }
     }
+    let pictures = out.map_or(0, Places::end);
     let lift = highest - low;
     println!(
         "HOP {text} {seed:03} {} up {up:.2} lift_m {lift:.4} most {} torn_before {} torn_after {} \
          torn_steps {:?} outside {} reach_cm {:.2} at {} disagree {} compared {} cut {} \
-         rms_before_mm {:.1} rms_end_mm {:.1}",
+         rms_before_mm {:.1} rms_end_mm {:.1} rise_lowest_m {:.4} rise_highest_m {:.4} \
+         began_speed {began_speed:.4} began_lowest_m {began_low:.4} rest_lowest_m {:.4} flown {flown} \
+         spells {spells:?} allowed {allowed:?} pictures {pictures}",
         if poked { "P" } else { "R" },
         pieces.most,
         pieces.parts[0],
@@ -1728,6 +1778,9 @@ fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, tex
         watch.cut,
         still * 1e3,
         rms_speed(fluid) * 1e3,
+        rises[0],
+        rises[1],
+        rest_ends[0],
     );
     assert!(
         pieces.disagree == 0 && pieces.steps > 0,

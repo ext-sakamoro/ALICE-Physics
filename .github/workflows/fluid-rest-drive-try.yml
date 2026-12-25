@@ -29,5 +29,22 @@ jobs:
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh hops | tee hops.txt
           test "$(grep -c '^KNOWN' hops.txt)" = 10
           test "$(grep -c '^COUNT ' hops.txt)" = 100
-          test "$(grep -c '^HOP main' hops.txt)" = 200
+          test "$(grep -c '^HOP main .* pictures 120$' hops.txt)" = 200
           test "$(grep -c '^HOP speed' hops.txt)" = 600
+          test "$(ls places | wc -l)" = 200
+          for state in R P; do
+            awk -v s=$state '$1 == "HOP" && $2 == "main" && $4 == s {
+              for (i = 5; i < NF; i++) { if ($i == "lift_m") l = $(i + 1); if ($i == "reach_cm") r = $(i + 1); if ($i == "most") m = $(i + 1) }
+              n++; if (l < 0.2) under++; if (m > 1) torn++; if (r > far) far = r
+              if (n == 1 || l < least) least = l; if (l > most) most = l
+            } END { print "MAIN", s, "runs", n, "torn", torn + 0, "under_0.2_m", under + 0, "lift_least", least, "lift_greatest", most, "reach_greatest_cm", far; exit n != 100 }' hops.txt
+          done
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() && github.ref_name == 'wip/20261225-fluid-hop' }}
+        with:
+          name: places
+          path: |
+            places
+            hops.txt
+          if-no-files-found: error
+          retention-days: 7
