@@ -21,3 +21,10 @@ jobs:
           rustup default stable
           cargo build --release --example fluid_rest_drive
           ./target/release/examples/fluid_rest_drive check
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: places
+          path: places
+          if-no-files-found: error
+          retention-days: 7

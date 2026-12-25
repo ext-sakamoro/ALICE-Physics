@@ -192,15 +192,19 @@ fn build(reach: f64) -> Fluid {
 struct State {
     places: Vec<Vec3Fix>,
     speeds: Vec<Vec3Fix>,
+    /// the floor's upward push of the step before (N s), 0 at a new start
+    load: Fix128,
 }
-fn set(fluid: &mut Fluid, s: &State) {
+fn set(fluid: &mut Fluid, s: &State, watch: &mut Watch) {
     fluid.positions.clone_from(&s.places);
     fluid.velocities.clone_from(&s.speeds);
+    watch.load = s.load;
 }
-fn get(fluid: &Fluid) -> State {
+fn get(fluid: &Fluid, watch: &Watch) -> State {
     State {
         places: fluid.positions.clone(),
         speeds: fluid.velocities.clone(),
+        load: watch.load,
     }
 }
 
@@ -217,7 +221,13 @@ struct Watch {
     load: Fix128,
     /// smallest and largest share of the mean level speed taken in one step
     shares: [f64; 2],
+    trace: Option<Vec<[f64; COLUMNS]>>,
 }
+/// one line per step, after the line of the beginning: the floor's upward push (N s); the middle's
+/// speed x, y, z (m/s); the hand's change of it x, y, z; the change of it by viscosity and cohesion
+/// x, y, z; the fluid's level push on the floor x, z (N s); turning about the upright axis (rad/s);
+/// height of the middle (m)
+const COLUMNS: usize = 14;
 impl Watch {
     /// `half_rate`: the rate in halves of 1/s
     fn new(half_rate: i64) -> Self {
@@ -225,6 +235,25 @@ impl Watch {
             rate: Fix128::from_ratio(half_rate, 2),
             ..Self::default()
         }
+    }
+    /// begins the lines of [`COLUMNS`] with what the first step reads
+    fn begin(&mut self, fluid: &Fluid) {
+        let u = mean(&fluid.velocities);
+        let mut line = [0.0; COLUMNS];
+        line[0] = self.load.to_f64();
+        line[1..4].copy_from_slice(&u);
+        line[13] = mean(&fluid.positions)[1];
+        self.trace = Some(vec![line]);
+    }
+    fn end(&mut self, name: &str) {
+        let lines = self.trace.take().expect("the lines were begun");
+        create_dir_all("places").expect("a directory for the lines");
+        let file = File::create(format!("places/{name}.f64")).expect("a file for the lines");
+        let mut out = BufWriter::new(file);
+        for c in lines.iter().flatten() {
+            out.write_all(&c.to_le_bytes()).expect("room for the lines");
+        }
+        out.flush().expect("room for the lines");
     }
 }
 
@@ -404,7 +433,36 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         v.z = v.z + (middle.z - p.z) * gain + by_hand.z;
     }
     fluid.step(dt).expect("the solid has no walls");
-    let push = -fluid.body_impulses()[0].y;
+    let given = fluid.body_impulses()[0];
+    let push = -given.y;
+    let turn = if watch.trace.is_some() {
+        turning(fluid)[1]
+    } else {
+        0.0
+    };
+    if let Some(lines) = watch.trace.as_mut() {
+        let stages = fluid.step_momentum();
+        let (u, h) = (mean(&fluid.velocities), f64s(by_hand));
+        let m = f64s((stages.viscosity + stages.cohesion) * (Fix128::ONE / count));
+        let (fx, fz) = (given.x.to_f64(), given.z.to_f64());
+        let y = mean(&fluid.positions)[1];
+        lines.push([
+            push.to_f64(),
+            u[0],
+            u[1],
+            u[2],
+            h[0],
+            h[1],
+            h[2],
+            m[0],
+            m[1],
+            m[2],
+            fx,
+            fz,
+            turn,
+            y,
+        ]);
+    }
     watch.load = if push > Fix128::ZERO {
         push
     } else {
@@ -513,7 +571,7 @@ fn alone(fluid: &mut Fluid, count: usize, tag: &str, every: Option<&str>, watch:
             break;
         }
         if t % RATE == 0 {
-            reached.push((get(fluid).places, vec![0.0_f64; COUNT]));
+            reached.push((fluid.positions.clone(), vec![0.0_f64; COUNT]));
         }
         step(fluid, None, watch);
         let (from, far) = reached.last_mut().expect("a second has begun");
@@ -548,14 +606,25 @@ fn alone(fluid: &mut Fluid, count: usize, tag: &str, every: Option<&str>, watch:
 }
 
 /// the three touches, each from the same state; pictures from letting go to 3 s after
-fn touches(fluid: &mut Fluid, rest: &State, load: Fix128, tag: &str, watch: &mut Watch) {
+fn touches(fluid: &mut Fluid, rest: &State, tag: &str, side: Option<V>, watch: &mut Watch) {
     for (name, by, held) in [
         ("pull", [0.18, 0.24, 0.0], 30),
         ("fling", [0.32, 0.24, 0.0], 9),
         ("poke", [0.0; 3], 0),
     ] {
-        set(fluid, rest);
-        watch.load = load;
+        if side.is_some() && name != "pull" {
+            continue;
+        }
+        let file = side.map_or(name, |_| "side");
+        set(fluid, rest, watch);
+        if let Some(v) = side {
+            // the same pull on a body that moves sideways as a whole
+            let v = fix(v);
+            for u in &mut fluid.velocities {
+                *u = *u + v;
+            }
+        }
+        watch.begin(fluid);
         let (c0, u0) = (mean(&fluid.positions), mean(&fluid.velocities));
         let mut hit = 0;
         for i in 1..=held {
@@ -577,16 +646,18 @@ fn touches(fluid: &mut Fluid, rest: &State, load: Fix128, tag: &str, watch: &mut
                     hit += 1;
                 }
             }
+            // the lines begin after the push, the pull's before its first step
+            watch.begin(fluid);
         }
         let (c, u) = (mean(&fluid.positions), mean(&fluid.velocities));
-        let mut out = Places::new(&format!("{tag}-{name}"));
+        let mut out = Places::new(&format!("{tag}-{file}"));
         out.add(fluid);
         for _ in 0..3 * RATE {
             step(fluid, None, watch);
             out.add(fluid);
         }
         println!(
-            "TOUCH {tag} {name} hit {hit} middle_gained {:.4} {:.4} {:.4} middle_moved {:.4} {:.4} \
+            "TOUCH {tag} {file} hit {hit} middle_gained {:.4} {:.4} {:.4} middle_moved {:.4} {:.4} \
              {:.4} pictures {}",
             u[0] - u0[0],
             u[1] - u0[1],
@@ -596,6 +667,7 @@ fn touches(fluid: &mut Fluid, rest: &State, load: Fix128, tag: &str, watch: &mut
             c[2] - c0[2],
             out.end(),
         );
+        watch.end(&format!("{tag}-{file}"));
     }
 }
 
@@ -607,13 +679,14 @@ fn settle(fluid: &mut Fluid, mu: i64, begin: &Start, watch: &mut Watch) -> State
         &State {
             places: begin.places.clone(),
             speeds: vec![Vec3Fix::ZERO; COUNT],
+            load: Fix128::ZERO,
         },
+        watch,
     );
-    watch.load = Fix128::ZERO;
     for _ in 0..10 * RATE {
         step(fluid, None, watch);
     }
-    get(fluid)
+    get(fluid, watch)
 }
 
 fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
@@ -623,12 +696,13 @@ fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
     let begin = start(seed);
     let mut watch = Watch::new(half_rate);
     let rest = settle(fluid, mu, &begin, &mut watch);
-    let rest_load = watch.load;
     alone(fluid, 60, &tag, Some("none"), &mut watch);
     watch.slide = Some(Slide::fling(fluid, 3.0, begin.fling));
+    watch.begin(fluid);
     for _ in 0..if arm == 0 { RATE } else { 5 * RATE } {
         step(fluid, None, &mut watch);
     }
+    watch.end(&format!("{tag}-slide"));
     if arm > 0 {
         alone(fluid, 20, &format!("{tag}-after"), None, &mut watch);
     }
@@ -637,12 +711,18 @@ fn whole(fluid: &mut Fluid, arm: i64, seed: u64) {
         "STOPPED {tag} by_5_s {}",
         u8::from(slide.end(mu, 3.0, &tag))
     );
-    touches(fluid, &rest, rest_load, &tag, &mut watch);
+    touches(fluid, &rest, &tag, None, &mut watch);
+    let digest = watch.hash;
+    if arm == 0 {
+        // after the digest, which is compared with a run that does not have this
+        let v = [begin.fling[0], 0.0, begin.fling[1]];
+        touches(fluid, &rest, &tag, Some(v), &mut watch);
+    }
     println!(
         "ROW {tag} steps {} beyond_map {} digest {:016x} share {:.5} to {:.5} spent_s {:.1}",
         watch.steps,
         watch.beyond,
-        watch.hash,
+        digest,
         watch.shares[0],
         watch.shares[1],
         seconds(began)
@@ -724,6 +804,7 @@ fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
         }
         watch.load = Fix128::ZERO;
         watch.hash = 0;
+        watch.begin(fluid);
         let (mut hashes, mut pushed, mut speeds) = (Vec::new(), usize::MAX, Vec::new());
         for t in 0..RATE {
             step(fluid, None, &mut watch);
@@ -734,6 +815,7 @@ fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
                 pushed = pushed.min(t);
             }
         }
+        watch.end(&format!("air-{seed:02}-{rate}"));
         let at = |after: usize| speeds.get(pushed.saturating_add(after)).copied();
         println!(
             "AIR {seed:02} half_rate {rate} level_speed first {:.4} at_first_push {:?} after_0.1_s \
@@ -755,27 +837,51 @@ fn air(fluid: &mut Fluid, half_rate: i64, seed: u64) {
     );
 }
 
-/// a fluid used before gives the bits of a new one, and another coefficient gives others
+/// a fluid used before gives the bits of a new one, with friction and with the ground resistance; and
+/// another coefficient, another rate or the push of a run before give others
 fn control() {
-    let run = |fluid: &mut Fluid, mu: i64, seed: u64| {
-        let mut watch = Watch::default();
+    let run = |fluid: &mut Fluid, arm: i64, seed: u64, load: Fix128| {
+        let mut watch = Watch::new(arm % 100);
         let begin = start(seed);
-        settle(fluid, mu, &begin, &mut watch);
-        Slide::fling(fluid, 3.0, begin.fling);
+        let friction = FrictionCoefficient::new(Fix128::from_ratio(arm / 100, 10));
+        assert!(fluid.set_body_friction(0, friction.expect("not negative")));
+        // thrown from the first step on: only a body that moves shows which push was read
+        let speed = fix([3.0 * begin.fling[0], 0.0, 3.0 * begin.fling[1]]);
+        let first = State {
+            places: begin.places,
+            speeds: vec![speed; COUNT],
+            load,
+        };
+        set(fluid, &first, &mut watch);
+        watch.begin(fluid);
         for _ in 0..RATE {
             step(fluid, None, &mut watch);
         }
-        assert_ne!(begin.places, fluid.positions, "nothing moved");
-        watch.hash
+        assert_ne!(first.places, fluid.positions, "nothing moved");
+        watch.end(&format!("check-{arm:04}"));
+        (watch.hash, watch.load)
     };
-    // the small map ends 1 m beyond the block: enough for all of them but the slide of friction 0
+    // the small map ends 1 m beyond the block; at friction 0 without resistance a body leaves it
     let mut used = build(1.0);
-    run(&mut used, 20, 2);
-    let again = run(&mut used, 5, 1);
-    let fresh = run(&mut build(1.0), 5, 1);
-    assert_eq!(again, fresh, "a used fluid differs from a new one");
-    assert_ne!(again, run(&mut used, 10, 1), "friction has no effect");
-    println!("CONTROL a used fluid gives the bits of a new one");
+    let none = Fix128::ZERO;
+    let (_, left) = run(&mut used, 2000, 2, none);
+    assert!(left > none, "the run before left no push");
+    for arm in [500, 20] {
+        let again = run(&mut used, arm, 1, none).0;
+        let fresh = run(&mut build(1.0), arm, 1, none).0;
+        assert_eq!(again, fresh, "{arm}: a used fluid differs from a new one");
+        let other = run(&mut used, arm + if arm == 20 { 5 } else { 500 }, 1, none).0;
+        assert_ne!(
+            again, other,
+            "{arm}: the coefficient or the rate has no effect"
+        );
+    }
+    let (right, _) = run(&mut used, 20, 1, none);
+    let (stale, _) = run(&mut used, 20, 1, left);
+    assert_ne!(right, stale, "the push of the run before is not seen");
+    let mass = used.config.particle_mass.to_f64() * COUNT as f64;
+    println!("MASS {mass:.17e}");
+    println!("CONTROL a used fluid gives the bits of a new one, and an old push would show");
 }
 
 fn main() {
