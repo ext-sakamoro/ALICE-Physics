@@ -378,7 +378,7 @@ fn setting_back_a_stored_copy_repeats_every_step() {
     let block = Shape::block([0.05, 0.01, 0.05], 0);
     let pose = |n: u32| {
         let t = f64::from(n) / 60.0;
-        (turn([1.0, 0.0, 0.3], 0.3 + 0.2 * t), [0.1 * t, 0.0, 0.0])
+        (turn([1.0, 0.0, 0.3], 0.3 + 0.2 * t), [0.01 * t, 0.0, 0.0])
     };
     let go = |s: &mut Scene, n: u32| {
         let ((m0, c0), (m1, c1)) = (pose(n), pose(n + 1));

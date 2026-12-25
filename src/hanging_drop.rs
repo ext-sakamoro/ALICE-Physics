@@ -35,6 +35,8 @@
 //! - The share that falls is measured on tips only and assumed elsewhere: that of the tip with the same limit, and of
 //!   the nearest tip (0.93 or 0.62) where no tip has it.
 //! - Where both radii are finite the limit is off by up to a quarter at 12.55 `a` and 5 % at 100 `a`.
+//! - The narrow side is sought from four directions. Where the foot reaches past a flat bar by a tenth of its radius only,
+//!   its direction is missed by up to 11° and the limit reads up to 3.5 % high.
 //! - A drop is a mass at a point: no neck, no satellites, no swinging, no evaporation.
 //!
 //! **Validation.** `tests/analytic_particle_held_drops.rs`: `what_falls_from_a_tip_is_what_was_weighed` (41 weighed

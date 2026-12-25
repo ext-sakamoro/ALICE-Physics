@@ -261,9 +261,9 @@ fn slope(y: [f64; 4], k: f64) -> [f64; 4] {
     [p.cos(), p.sin(), 2.0 * k - z - round, PI * x * x * p.sin()]
 }
 
-/// the largest volume over all profiles at the first two places where `g` changes its sign. On a tip the largest is where
-/// two of those places meet, and near it the volume goes with the root of the distance in `k`: the search narrows down
-fn largest(g: impl Fn([f64; 4]) -> f64) -> f64 {
+/// the largest volume over all profiles at the first `places` places where `g` changes its sign. On a tip the largest is
+/// where two of those places meet, and near it the volume goes with the root of the distance in `k`: the search narrows down
+fn largest(places: usize, g: impl Fn([f64; 4]) -> f64) -> f64 {
     let at = |k: f64, step: f64| {
         let h = step.min(0.03 / k);
         let (mut y, mut best, mut seen) = ([0.0; 4], 0.0_f64, 0);
@@ -281,7 +281,7 @@ fn largest(g: impl Fn([f64; 4]) -> f64) -> f64 {
                 seen += 1;
             }
             y = next;
-            if seen == 2 || y[0] < 1e-4 || y[2] < -0.3 || y[2] > PI + 0.3 {
+            if seen == places || y[0] < 1e-4 || y[2] < -0.3 || y[2] > PI + 0.3 {
                 break;
             }
         }
@@ -312,12 +312,13 @@ fn largest(g: impl Fn([f64; 4]) -> f64) -> f64 {
 /// the largest drop under a level plate at this contact angle (degrees), in capillary lengths cubed
 pub fn plate_limit(angle: f64) -> f64 {
     let t = angle.to_radians();
-    largest(move |y| y[2] - t)
+    largest(2, move |y| y[2] - t)
 }
 
-/// the largest drop on a level tip of radius `r` capillary lengths, in capillary lengths cubed
+/// the largest drop on a level tip of radius `r` capillary lengths, in capillary lengths cubed; on a thin tip its neck is
+/// narrower than the tip, so the third place where the profile has the tip's radius counts too
 pub fn tip_limit(r: f64) -> f64 {
-    largest(move |y| y[0] - r)
+    largest(3, move |y| y[0] - r)
 }
 
 /// the law of the cylinder paper, eq. (6), `r` in capillary lengths
