@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-run2-arms', 'wip/20261225-fluid-run2-arms-build']
+    branches: ['wip/20261226-fluid-run2-still', 'wip/20261226-fluid-run2-still-small', 'wip/20261226-fluid-run2-still-build']
 
 permissions:
   contents: read
@@ -15,9 +15,9 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        # the small run also has the list that was run before, to see that its bytes stay, and the
-        # hand in time with the body at a goal that is not chosen yet
-        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["held-55", "drag", "pump 60 0 4830"]' || '["drag"]') }}
+        # the first branch only builds and asks for the known answers; the small run also has a list
+        # that was run before, to see that its bytes stay
+        list: ${{ fromJSON(endsWith(github.ref_name, '-build') && '["check"]' || endsWith(github.ref_name, '-small') && '["still", "held-55", "drag", "pump 60 0 4830"]' || '["still"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -34,32 +34,43 @@ jobs:
           ./target/release/examples/fluid_rest_drive check
           ./target/release/examples/fluid_rest_drive fresh check
       - name: Fetch the single hops
+        if: matrix.list != 'check'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           gh run download 51756310755 --repo "$GITHUB_REPOSITORY" -n places -D single
           test "$(find single/places -name 'hop-R-*.f32' | wc -l)" = 100
-      - name: The list, on the other branch two starts of it
+      - name: The list, on the small branch two starts of it
+        if: matrix.list != 'check'
         env:
           LIST: ${{ matrix.list }}
-          STARTS: ${{ endsWith(github.ref_name, '-build') && '1 5' || '' }}
+          STARTS: ${{ endsWith(github.ref_name, '-small') && '1 5' || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086 # the numbers are separate words
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
           case "$LIST" in
-            drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            still | drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt
+          # the worst starts of a pull along the floor once more, with all their pictures
+          worst=$(sed -n 's/^PICTURES //p' summary.txt)
+          if test -n "$worst"; then
+            mkdir worst
+            # shellcheck disable=SC2086 # the numbers are separate words
+            (cd worst && ../target/release/examples/fluid_rest_drive fresh pictures $worst > rows.txt)
+            for f in worst/places/*.f64; do cmp "$f" "places/${f##*/}"; done
+          fi
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.list != 'check' }}
         with:
           name: places-${{ strategy.job-index }}
           path: |
             places
+            worst
             rows.txt
             summary.txt
           if-no-files-found: error
