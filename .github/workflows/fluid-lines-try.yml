@@ -2,7 +2,7 @@ name: Fluid lines without a test
 
 on:
   push:
-    branches: ['wip/20261226-fluid-lines-2']
+    branches: ['wip/20261226-fluid-lines-3']
 
 permissions:
   contents: read
@@ -10,36 +10,24 @@ permissions:
 jobs:
   lines:
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: llvm-tools-preview, clippy
+          components: llvm-tools-preview
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: The new unit tests alone
+      - name: The lines the tests of the resistance reach
         run: |
           set -euo pipefail
-          cargo test --locked --profile ci-test --lib ground_resistance_tests 2>&1 | tee new.txt
-          grep -q '^test result: ok. 8 passed; 0 failed' new.txt
-      - name: Clippy as the main workflow asks of the unit tests
-        run: cargo clippy --locked --lib --tests -- -D warnings
-      - name: The lines without a unit test
-        run: |
-          set -euo pipefail
-          cargo llvm-cov --lib --summary-only | tee coverage-summary.txt
-          python3 scripts/line_coverage_ratchet.py --summary coverage-summary.txt
-          cargo llvm-cov report --show-missing-lines > unit.txt
-          cargo llvm-cov report --lcov --output-path unit.info
-      - name: Some mutations against the unit tests alone
-        run: bash scripts/unit_mutants_try.sh 2>&1 | tee mutants.txt
+          cargo llvm-cov --locked --release --test analytic_fluid_ground_resistance --no-report
+          cargo llvm-cov report --release --show-missing-lines > oracle.txt
+          cargo llvm-cov report --release --lcov --output-path oracle.info
+          grep -n 'fluid.rs' oracle.txt
       - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() }}
         with:
-          name: lines-2
+          name: lines-3
           path: |
-            unit.txt
-            unit.info
-            coverage-summary.txt
-            mutants.txt
+            oracle.txt
+            oracle.info
           retention-days: 14
