@@ -357,14 +357,16 @@ test("the jointed scene's digest and law id are the golden the native platforms 
   // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
   // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
   // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-  assert.equal(hex(w.stateDigest()), "896e7867aea3759391585b2e82889524915d4b472c77a1eba68468a119701934");
+  // re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+  assert.equal(hex(w.stateDigest()), "4114b1c27157055756a58f3f0dda83bfc984669d18d3d47913f2f9ded3a59ba8");
   // re-pinned under PHYSICS_SEMANTICS_ID 12b69825… (the new pin sdf collider contacts): the identifier in the header moved (cfd5c515… → fd30df55…)
   // re-pinned under PHYSICS_SEMANTICS_ID 0cbaea9d… (942b47c5, the try_step entries removed) and world snapshot version 12 (ff017ecf, a cloth's constraint rest values): the identifier and the version in the header moved (fd30df55… → 56842f24…); the same tree with the identifier set back to 12b69825…, WORLD_SNAPSHOT_VERSION to 11 and no appended rest lists gives the previous pin bit for bit
   // re-pinned under PHYSICS_SEMANTICS_ID da946cdb… (the mpm2d walls pin added and the fluid pbf pin re-recorded): the identifier in the header moved, nothing else
   // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
   // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
   // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-  assert.equal(hex(w.lawId()), "70e5089774e2c152d4144f927e01d98336d438caaba98f518cf2b75d1ed30b07");
+  // re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+  assert.equal(hex(w.lawId()), "59f88317998b3a45afae90d91a6fc3b90d03390b7e81cfa147623d4429a7e4dd");
 });
 
 test("setRotation normalises, refuses the zero quaternion and a bad id, and is saved by snapshotWorld", () => {

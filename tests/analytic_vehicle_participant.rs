@@ -625,7 +625,7 @@ fn identity_names_the_resident_and_semantics_are_unmoved() {
         .collect();
     assert_eq!(
         hex,
-        "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5"
+        "0d5190c78f941eb697bce7d4be9688ee9256c358a72bc14cd7526e0d09862f09"
     );
 }
 
@@ -672,7 +672,8 @@ fn drive_digest(backend: SolverBackend) -> String {
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const DRIVE_XPBD: &str = "768fc00d4f1a8261a10ccb1adaaf457640c04bb0406d8fb7a5289f11aabfb706";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const DRIVE_XPBD: &str = "5ebfd9d94160bc3a4b2d40337c00d1979fa0f09e14f62b164aa1b7b13a96983c";
 // re-pinned under PHYSICS_SEMANTICS_ID 24736cec… (the new pin cloth self contact: the self-contact rest-shape filter and the halving-budget skip): the identifier in the header moved
 // re-pinned under PHYSICS_SEMANTICS_ID d81fe378… (the TGS contact prepare reads every contact's approach and bounce before any warm start)
 // re-pinned under PHYSICS_SEMANTICS_ID 9257a7b8… (the new pins static plane, dynamic vehicle and dynamic vehicle without aerodynamics): the identifier in the header moved; the same tree with the identifier set back to d81fe378… gives the previous pins bit for bit
@@ -682,7 +683,8 @@ const DRIVE_XPBD: &str = "768fc00d4f1a8261a10ccb1adaaf457640c04bb0406d8fb7a5289f
 // re-pinned under PHYSICS_SEMANTICS_ID 9008e203… (the Law output pin binding_api added; no stepped bit moved): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
-const DRIVE_TGS: &str = "aab30930c57c961e2bff48e91bd46ad5606673a0a962b379002bf62df0df571b";
+// re-pinned under PHYSICS_SEMANTICS_ID 0d5190c7… (the pin fluid pair balance added): the identifier in the header moved, nothing else
+const DRIVE_TGS: &str = "c9e37d69fef8bb9c21898c07c63ee88446d830f5a49abde60826fbedb82b6646";
 
 /// golden (determinism): settle, accelerate, turn, brake; the world and the
 /// participant payload after 240 frames, per backend (CI runs it on every
