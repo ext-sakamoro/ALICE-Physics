@@ -1330,3 +1330,38 @@ fn the_count_on_request_follows_a_hop_and_changes_nothing() {
         );
     }
 }
+
+/// what lets a piece of one particle be spared its divisions; the expected value is the number itself
+#[test]
+fn a_division_by_one_gives_every_bit_back() {
+    let edges = [
+        (0, 0),
+        (0, 1),
+        (0, u64::MAX),
+        (1, 0),
+        (i64::MAX, u64::MAX),
+        (i64::MIN, 0),
+        (i64::MIN, 1),
+        (-1, 0),
+        (-1, u64::MAX),
+    ];
+    let mut spread = 0x9E37_79B9_7F4A_7C15_u64;
+    let drawn = (0..4000).map(|_| {
+        let mut next = || {
+            spread ^= spread << 13;
+            spread ^= spread >> 7;
+            spread ^= spread << 17;
+            spread
+        };
+        // every size from the last bit up to the whole range, both signs
+        let (hi, lo) = (next() as i64, next());
+        (hi >> (next() % 64), lo)
+    });
+    let mut negative = 0;
+    for (hi, lo) in edges.into_iter().chain(drawn) {
+        let x = Fix128::from_raw(hi, lo);
+        assert_eq!(x / Fix128::ONE, x, "{hi} {lo}");
+        negative += usize::from(hi < 0);
+    }
+    assert!(negative > 1000, "{negative} below zero");
+}

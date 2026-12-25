@@ -3,7 +3,7 @@ name: Fluid ground resistance
 
 on:
   push:
-    branches: ['wip/20261225-fluid-ground-resistance-tests*']
+    branches: ['wip/20261225-fluid-ground-resistance-9b*']
 
 permissions:
   contents: read

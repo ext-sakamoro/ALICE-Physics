@@ -146,6 +146,7 @@ probe E4_mean_of_the_touching every_particle_of_a_body_gets_the_change_worked_ou
                 } - self'
 probe E5_shares_of_the_speed_before_either two_solids_that_both_carry_a_body_take_their_shares_one_after_the_other '                sum.velocity = sum.velocity + summed;
 ' ''
+probe E6_sum_where_the_mean_belongs one_piece_has_the_bytes_of_the_plain_mean '    if count == Fix128::ONE {' '    if count >= Fix128::ONE {'
 probe L10_load_of_the_substep_before a_body_follows_its_pushes_and_never_goes_less_than_v_over_k '            carried = self.carried_by_resisting_solids();
 ' '            carried = {
                 std::thread_local! {
@@ -183,5 +184,5 @@ early=${early/"        self.apply_viscosity(pieces.as_mut());"/"$kept"}
 probe P12_pairs_before_the_contact the_pairs_are_those_after_the_contact "$stage" "$early"
 
 echo "MUTATIONS $count"
-[ "$count" = 46 ] || fail=1
+[ "$count" = 47 ] || fail=1
 exit "$fail"
