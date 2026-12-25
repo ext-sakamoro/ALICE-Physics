@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
-# side and stands there, of the body let go low and fast, or of the hand in time with the body.
-# usage: arms_summary.py <drag-flat|still|low|pump> <log> <places>
+# side and stands there, of the body let go low and fast, of the hand in time with the body, of the
+# body slowed along its way, or of the falls from several heights.
+# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall> <log> <places>
+import array
 import ast
 import math
 import pathlib
@@ -10,8 +12,10 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "still", "low", "pump")
-job = job.partition("-")[0]
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall")
+job, _, part = job.partition("-")
+# the band of a drag: "W" is the damping whole at every height, up and down too
+OWN = "W" if part == "both" else "A"
 text = log.read_text(encoding="utf-8").splitlines()
 runs = [line for line in text if line.startswith("RUN ")]
 red = []
@@ -23,7 +27,7 @@ found = [node for node in tree.body if isinstance(node, ast.FunctionDef) and nod
 assert [node.name for node in found] == list(names)
 exec(compile(ast.Module(found, []), "run2_summary.py", "exec"))
 
-BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040)}
+BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0)}
 DT, G, FULL = 1 / 60, 7.6, 14 * 8
 
 
@@ -56,6 +60,18 @@ assert abs(pull((0, 0.6, 0), (0, 0.475, 0), (0, 0, 0), 0.0, "B", 0.48)[1] - 45 *
 # the cap comes before the fade; a pull down is never faded
 assert abs(pull((0, 5.0, 0), (0, 0.475, 0), (0, 0, 0), 0.0, "B", 0.48)[1] - 7.5) < 1e-9
 assert pull((0, 0.0, 0), (0, 0.2, 0), (0, 3.0, 0), 0.0, "B", 0.48)[1] == -9
+
+
+assert smooth(0.0, *BANDS["W"]) == 1 and pull((0, 0, 0), (0, 0, 0), (0, 1.0, 0), 0.0, "W") == [0, -6.7, 0]
+
+
+def soft_need(low, sinks, v):
+    """Upward acceleration for a touch at `v`, the lowest particle at `low`: from v^2 = w^2 - 2 (a - g) l."""
+    low = max(low, 0.005)
+    return G + (sinks * sinks - v * v) / 2 / low
+
+
+assert abs(soft_need(0.2, 2.2, 1.5) - 14.075) < 1e-12
 
 
 def triangle(k):
@@ -119,7 +135,8 @@ class Start:
         self.flat = " level_damping true " in line
         self.last, let_go = len(rows) - 1, value(line, "let_go")
         self.go = len(rows) if let_go is None else int(let_go)
-        assert any(rows[self.go - 1][2:5]) and not any(any(r[2:5]) for r in rows[self.go :]), line
+        after = [any(r[2:5]) for r in rows[self.go :]]
+        assert any(rows[self.go - 1][2:5]) and (self.arm.startswith("soft") or not any(after)), line
         if let_go is not None:
             self.land = landing(self.floor, self.go)
             assert self.land is not None, line
@@ -127,46 +144,96 @@ class Start:
 
     def goal(self, t):
         x, z = value(self.line, "goal_x"), value(self.line, "goal_z")
-        if job != "pump":
+        if job not in ("pump", "swing"):
             way, high = drag_goal(self.arm, t + 1, value(self.line, "goal_y"))
             return (x + way * value(self.line, "dir_x"), high, z + way * value(self.line, "dir_z"))
-        up = value(self.line, "goal_m") if t == 0 or self.rows[t - 1][9] >= 0 else 0.0
-        return (x, up, z)
+        return (x, self.goals()[t], z)
+
+    def goals(self):
+        """The height of the goal in every step of a hand in time with the body, worked out from the
+        rows: the page's goes 0.05 m a step and comes down only over a body that sinks off the floor."""
+        if not hasattr(self, "high"):
+            up, at, self.high = value(self.line, "goal_m"), 0.0, []
+            for t in range(self.go):
+                sinks = t > 0 and self.rows[t - 1][9] < 0
+                if self.arm.startswith("jump"):
+                    at = 0.0 if sinks else up
+                elif sinks and not self.floor[t - 1]:
+                    at = max(0.0, at - 0.05)
+                else:
+                    at = min(up, at + 0.05)
+                self.high.append(at)
+        return self.high
+
+    def softened(self):
+        """The steps of a soft landing and the acceleration asked for, from the rows and pictures."""
+        v, on, found = int(self.arm.split("-")[1][1:]) / 10, False, {}
+        for t in range(1, len(self.rows)):
+            sinks = -self.rows[t - 1][9]
+            if self.floor[t - 1] or sinks <= 0:
+                on = False
+                continue
+            need = soft_need(self.lowest[t - 1], sinks, v)
+            on = on or need >= 10
+            if on:
+                found[t] = min(15.0, max(0.0, need))
+        return found
 
     def differ(self):
         """The largest difference of a kept pull from the one worked out from the row before, and of
         the kept share from the height in it."""
-        roof = value(self.line, "roof_m") if self.arm.startswith("pump") else None
-        most = 0.0
-        for t in range(1, self.go):
+        roof = value(self.line, "roof_m") if job in ("pump", "swing") else None
+        soft, most = {}, 0.0
+        if self.arm.startswith("soft"):
+            raw = array.array("f", (places / f"{self.arm}-{self.seed}.f32").read_bytes())
+            assert len(raw) == 750 * len(self.rows), self.line
+            self.lowest = [min(raw[750 * t + 1 : 750 * (t + 1) : 3]) / 100 for t in range(len(self.rows))]
+            assert self.floor == [low < 0.01 for low in self.lowest], self.line
+            soft = self.soft = self.softened()
+            printed = next(x for x in text if x.startswith(f"SOFT {self.arm} {self.seed} "))
+            assert [int(n) for n in re.findall(r"\((\d+), ", printed)] == list(soft), self.line
+        for t in range(1, len(self.rows) if soft else self.go):
             r = self.rows[t - 1]
-            wanted = pull(self.goal(t), r[5:8], r[8:11], r[0], self.arm[-1], roof, self.flat)
-            share = smooth(r[0], *BANDS[self.arm[-1]])
+            wanted, share = [0.0] * 3, 0.0
+            if t < self.go:
+                wanted = pull(self.goal(t), r[5:8], r[8:11], r[0], self.arm[-1], roof or None, self.flat)
+                share = smooth(r[0], *BANDS[self.arm[-1]])
+            if self.arm.startswith("nodown") and not self.floor[t - 1]:
+                wanted[1] = max(0.0, wanted[1])
+            if t in soft:
+                wanted[1] = max(wanted[1], soft[t])
             most = max(most, abs(share - self.rows[t][1]), *(abs(a - b) for a, b in zip(wanted, self.rows[t][2:5])))
         return most
 
 
 arms = {}
 for line in runs:
-    if not line.startswith(("RUN held-", "RUN five-")):
+    if job != "brake" and not line.startswith(("RUN held-", "RUN five-")):
         start = Start(line)
         arms.setdefault(start.arm, []).append(start)
 CASES = [f"drag-{k}-h{h}-t{t}" for k in "JS" for h in ("000", "085", "170") for t in ("03", "06", "10")]
 CASES += ["drag-R-h085-t15", "under-t03", "under-t06", "under-t10", "press", "lift"]
 assert len(CASES) == 24
 if job == "drag":
-    wanted = {f"{c}-A": 100 for c in CASES}
+    wanted = {f"{c}-{OWN}": 100 for c in CASES}
 elif job == "low":
     LOW = [f"low-{k}-h{h}-v{v}-A" for k, hs, vs in (("L", ("260", "320", "370"), ("10", "20", "30")), ("D", ("090", "150", "200"), ("10", "20", "26"))) for h in hs for v in vs]
     assert len(set(LOW)) == 18
     wanted = dict.fromkeys(LOW, 10)
 elif job == "still":
     wanted = dict.fromkeys(("still-n-h300-A", "still-n-h300-B", "still-f-h300-B", "still-n-h000-B"), 8)
+elif job == "swing":
+    SWING = ["pump-A", "pump-W", "nodown-A", "free-A", "free-W", "jump-A", *(["soft-v15-A", "soft-v18-A"] if part == "60" else [])]
+    wanted = dict.fromkeys(SWING, 5)
+elif job == "fall":
+    wanted = {f"land-A-{cm}": 100 for cm in (62, 64, 66, 68)}
+elif job == "brake":
+    wanted = {}
 else:
     bands = {arm[-1] for arm in arms}
     assert len(bands) == 1, bands
     band = bands.pop()
-    wanted = {f"pump-{band}": 100, f"free-{band}": 10}
+    wanted = {f"pump-{band}": 100, f"free-{band}": 10, f"jump-{band}": 10}
 if {a: len(s) for a, s in arms.items()} != wanted:
     red.append(f"runs {({a: len(s) for a, s in arms.items()})}, not {wanted}")
 for arm, starts in arms.items():
@@ -176,7 +243,7 @@ for arm, starts in arms.items():
 begun = {}
 for line in runs:
     begun.setdefault(line.split()[2], set()).add(re.search(r" from ([0-9a-f]{16})", line)[1])
-if any(len(sums) != 1 for sums in begun.values()):
+if job != "brake" and any(len(sums) != 1 for sums in begun.values()):
     red.append(f"starts that begin in several ways: {[s for s, sums in begun.items() if len(sums) != 1]}")
 
 
@@ -186,10 +253,13 @@ def spans(word, values, form=".2f"):
 
 
 for arm, starts in arms.items():
+    if job == "fall":
+        continue
     differ = max(s.differ() for s in starts)
     lines = [s.line for s in starts]
     print(f"PULL WORKED OUT {arm} {sum(s.go - 1 for s in starts)} steps, largest difference {differ:.2e} m/s2")
-    if not differ < 1e-9:
+    # the places in the pictures are rounded to 32 bits, about 1e-8 m: 1e-3 m/s2 at 1 cm of height
+    if not differ < (1e-3 if arm.startswith("soft") else 1e-9):
         red.append(f"{arm}: another pull than the rule's")
     if job in ("still", "low"):
         continue
@@ -230,10 +300,10 @@ if job == "drag":
             print(f"BESIDE {word} {spans(key, (value(x, key) for x in lines), '.3f')}")
     pictures, verdicts = [], {}
     for n, case in enumerate(CASES):
-        starts = arms.get(f"{case}-A", [])
+        starts = arms.get(f"{case}-{OWN}", [])
         shares = [max([0.0, *(r[1] for r in s.rows[: s.go])]) for s in starts]
         print(f"BAND {case} share of the damping up and down not 0 in {sum(map(bool, shares))} of {len(starts)}, largest {max(shares, default=0):.4f}")
-        for band in "A":
+        for band in OWN:
             lines = [s.line for s in starts]
             own = case.startswith(("under", "press", "lift"))
             word = "the page's stop at the floor" if own else "control" if case.startswith("drag-J") else "decides"
@@ -279,8 +349,8 @@ if job == "drag":
             for key in ("thin", "reach_cm"):
                 worst = max(starts, key=lambda s: value(s.line, key), default=None)
                 if worst and not worst.torn and value(worst.line, "pictures") <= worst.last:
-                    pictures.append((n + 100 * worst.arm.endswith("A") + 1000 * worst.flat) * 1000 + int(worst.seed))
-    for band in "A":
+                    pictures.append((n + 100 * {"A": 1, "W": 2}[worst.arm[-1]] + 1000 * worst.flat) * 1000 + int(worst.seed))
+    for band in OWN:
         for word in ("decides", "the page's stop at the floor", "control"):
             missed = [c for (c, b), (w, good) in verdicts.items() if b == band and w == word and not good]
             print(f"VERDICT band {band} ({word}): {'every limit kept' if not missed else 'MISSED in ' + ', '.join(missed)}")
@@ -421,56 +491,188 @@ elif job == "low":
     print(f"COVERED let go over 2 m/s and under 10 cm: {sum(covered)} starts")
     if not any(covered):
         red.append("no start was let go over 2 m/s and under 10 cm: the case asked about is not covered")
+elif job == "fall":
+    holds = True
+    for arm in wanted:
+        starts, tears, speeds = arms.get(arm, []), [], []
+        for s in starts:
+            # the touch: the first step on the floor after the letting go off it
+            assert not s.floor[s.go - 1] and s.land > s.go, s.line
+            speeds.append(-s.rows[s.land - 1][9])
+            tears.append((s.fall, s.last))
+            if s.pull or s.fall:
+                print(f"TEAR {arm} {s.seed} (step, pieces, apart) pull {s.pull} fall {s.fall} let_go {s.go} touch {s.land} speed {speeds[-1]:.3f} last {s.last}")
+        if starts:
+            good = fall_within(tears)
+            holds &= good
+            rows = [r for tear, _ in tears for r in tear]
+            print(
+                f"FALL {arm} {spans('speed before the touch m/s', speeds, '.3f')}; {spans('middle at the letting go cm', (value(s.line, 'go_cm') for s in starts))};"
+                f" torn {sum(bool(f) for f, _ in tears)} of {len(starts)}, steps {len(rows)}, most apart {max((r[2] for r in rows), default=0)};"
+                f" torn in the pull {sum(bool(s.pull) for s in starts)}; {spans('reach_cm', (value(s.line, 'reach_cm') for s in starts))};"
+                f" this goal {'kept' if good else 'OVER THE LIMIT'}, it and all lower ones {'kept' if holds else 'not'}"
+            )
+elif job == "brake":
+    STEPS = 60
+    WORDS = [f"brake-{w}-v{v}" for w in ("floor", "air", "land") for v in (2, 3, 4)]
+    wanted = {**dict.fromkeys(WORDS, 100), **{f"weak-air-v{v}": 10 for v in (2, 3, 4)}}
+    kinds = {}
+    for line in runs:
+        kinds.setdefault(line.split()[1], []).append(line)
+    if {a: len(x) for a, x in kinds.items()} != wanted:
+        red.append(f"runs {({a: len(x) for a, x in kinds.items()})}, not {wanted}")
+    for arm in wanted:
+        ways, tears, limit = [], ([], []), {"way": [], "back": []}
+        most = 12.0 if arm.startswith("weak") else 15.0
+        lines = kinds.get(arm, [])
+        differ = 0.0
+        for line in lines:
+            seed, at = line.split()[2], int(value(line, "at"))
+            rows = list(struct.iter_unpack("<14d", (places / f"{arm}-{seed}.f64").read_bytes()))
+            assert len(rows) == int(value(line, "compared")) and value(line, "most") >= 1, line
+            floor = [r[11] == 1.0 for r in rows]
+            # the first step after which the body is on the floor, then the brake
+            if at != (floor.index(True) + 1 if "-land-" in arm else 0):
+                red.append(f"{arm} {seed}: slowed from step {at}")
+            x, z, u, w = (value(line, k) for k in ("from_x", "from_z", "speed_x", "speed_z"))
+            if at and (x, z, u, w) != (rows[at - 1][5], rows[at - 1][7], rows[at - 1][8], rows[at - 1][10]):
+                red.append(f"{arm} {seed}: another state before the brake")
+            v0 = math.hypot(u, w)
+            asked = int(arm[-1])
+            # at the start as given; before a landing only the drops' own unevenness changes it
+            if abs(v0 - asked) > (0.1 if at else 1e-6):
+                red.append(f"{arm} {seed}: {v0} m/s before the brake")
+            before = [(u, w), *((r[8], r[10]) for r in rows[at : at + STEPS])]
+            for t, r in enumerate(rows):
+                a = (0.0, 0.0)
+                if at <= t < at + STEPS:
+                    v = before[t - at]
+                    size = math.hypot(*v)
+                    a = tuple(-c / size * min(most, 60 * size) if size else 0.0 for c in v)
+                differ = max(differ, abs(r[2] - a[0]), abs(r[3]), abs(r[4] - a[1]))
+            slowed = rows[at : at + STEPS]
+            way = max(((r[5] - x) * u + (r[7] - z) * w) / v0 for r in slowed)
+            back = min((r[8] * u + r[10] * w) / v0 for r in slowed)
+            for key, got, near in (("way_cm", way * 100, 6e-5), ("least_m_per_s", back, 6e-6), ("allowed_cm", v0 * v0 / 0.3, 6e-5)):
+                if abs(value(line, key) - got) > near:
+                    red.append(f"{arm} {seed}: {key} {value(line, key)}, from the rows {got}")
+            torn = [int(n) for n in re.findall(r"\d+", re.search(r"torn_steps \[(.*?)\] ", line)[1])]
+            sizes = [(int(a), int(b)) for a, b in re.findall(r"\((\d+), (\d+)\)", re.search(r"torn_sizes \[(.*?)\] let_go", line)[1])]
+            assert torn == [t for t, r in enumerate(rows) if r[12] == 1.0] and len(torn) == len(sizes), line
+            found = [(t, *s) for t, s in zip(torn, sizes)]
+            if any(q[0] < at for q in found):
+                red.append(f"{arm} {seed}: torn before the brake")
+            for part_of, tear in zip(tears, ([q for q in found if q[0] < at + STEPS], [q for q in found if q[0] >= at + STEPS])):
+                part_of.append((tear, len(rows) - 1))
+            if found:
+                print(f"TEAR {arm} {seed} (step, pieces, apart) {found} brake from {at}, last {len(rows) - 1}")
+            ways.append((way * 100, way / (v0 * v0 / 30), v0, seed))
+            limit["way"].append(way <= v0 * v0 / 30)
+            limit["back"].append(back >= -0.05)
+            if value(line, "differ") > 1e-12:
+                red.append(f"{arm} {seed}: off the floor the speed is not from the brake and gravity alone")
+        if not lines:
+            continue
+        print(f"PULL WORKED OUT {arm} largest difference {differ:.2e} m/s2")
+        if not differ < 1e-9:
+            red.append(f"{arm}: another brake than the rule's")
+        share = max(ways, key=lambda x: x[1])
+        # a point slowed steadily by a comes v0^2 / (2 a) far
+        print(
+            f"WAY {arm} {len(lines)} starts, {spans('cm', (x[0] for x in ways))}; {spans('of u^2/30', (x[1] for x in ways), '.4f')} in {share[3]}; {spans('speed before it', (x[2] for x in ways), '.3f')};"
+            f" steady slowing that gives the way: least {min(x[2] ** 2 / 2 / (x[0] / 100) for x in ways):.2f} m/s2"
+        )
+        if arm.startswith("weak"):
+            if any(limit["way"]):
+                red.append(f"{arm}: the weaker brake keeps the way in {sum(limit['way'])} starts, the case is too weak")
+        else:
+            print(f"LIMIT {arm} way: {'kept' if all(limit['way']) else 'MISSED in ' + str(limit['way'].count(False))}")
+            print(f"LIMIT {arm} never back over 0.05 m/s: {'kept' if all(limit['back']) else 'MISSED in ' + str(limit['back'].count(False))}")
+            for word, part_of in zip(("under the brake", "after it"), tears):
+                rows = [q for tear, _ in part_of for q in tear]
+                print(f"LIMIT {arm} torn {word}: {sum(bool(f) for f, _ in part_of)} starts, {len(rows)} steps, most apart {max((q[2] for q in rows), default=0)}: {'kept' if fall_within(part_of) else 'MISSED'}")
+        print(f"ALSO {arm} {'; '.join(spans(k, (value(x, k) for x in lines), '.3f') for k in ('least_m_per_s', 'after_cm', 'ahead_cm', 'reach_cm'))}; cut {sum(int(value(x, 'cut')) for x in lines)}; not at rest in 5 s {sum(value(x, 'rest') is None for x in lines)}")
 else:
-    plain = {line.split()[2]: line for line in runs if line.startswith(f"RUN held-a{band} ")}
-    highest = lambda s: max(r[6] for r in s.rows[: s.land])
+    AWAY, SOON = 8, 20
+    plain = {(line.split()[1][-1], line.split()[2]): line for line in runs if line.startswith("RUN held-a")}
+    classes = {}
     for arm, starts in arms.items():
+        band = arm[-1]
         roof = value(arms[f"pump-{band}"][0].line, "roof_m")
         ended = []
+        if job == "swing":
+            of = [max(r[6] for r in struct.iter_unpack("<14d", (places / f"held-a{b}-{seed}.f64").read_bytes())) for b, seed in plain if b == band]
+            if len(of) != len(starts) or abs(max(of) - 0.004 - roof) > 1e-12:
+                red.append(f"{arm}: the limit of the height {roof} is not from the {len(of)} arms a")
         for s in starts:
-            up = [s.goal(t)[1] > 0 for t in range(s.go)]
-            lifts = sum(b and not a for a, b in zip(up, up[1:]))
-            lands = sum(b and not a for a, b in zip(s.floor[: s.go], s.floor[1 : s.go]))
-            over = max(top_of(r[6], r[9]) for r in s.rows[: s.go]) - roof
+            r, high = s.rows, s.goals()
+            own = value(s.line, "roof_m")
+            if own != (0 if arm.startswith("free") else roof):
+                red.append(f"{arm} {s.seed}: the limit {own}")
+            # a lift: from a landing or the beginning to the next time off the floor
+            lifts = sum(a and not b for a, b in zip([True, *s.floor[: s.go - 1]], s.floor[: s.go]))
+            lands = [t for t in range(AWAY, len(r)) if s.floor[t] and not any(s.floor[t - AWAY : t])]
+            over = max(top_of(q[6], q[9]) for q in r[: s.go]) - roof
             # the fade worked out from the rows, beside the program's own count of it
             fades = [
                 t
                 for t in range(1, s.go)
-                if arm.startswith("pump")
-                and s.rows[t][3] >= 0
-                and pull(s.goal(t), s.rows[t - 1][5:8], s.rows[t - 1][8:11], s.rows[t - 1][0], band)[1] > 0
-                and top_of(s.rows[t - 1][6], s.rows[t - 1][9]) > roof - 0.01
+                if own
+                and pull(s.goal(t), r[t - 1][5:8], r[t - 1][8:11], r[t - 1][0], band)[1] > 0
+                and top_of(r[t - 1][6], r[t - 1][9]) > own - 0.01
             ]
             first = value(s.line, "first_faded")
             if (len(fades), fades[0] if fades else None) != (value(s.line, "faded"), first):
                 red.append(f"{arm} {s.seed}: the fade {fades[:1]} {len(fades)}, printed {first} {value(s.line, 'faded')}")
-            leaves = next((t for t, g in enumerate(up) if not g), s.go)
-            until = min([leaves, *fades[:1]])
-            other = (places / f"held-a{band}-{s.seed}.f64").read_bytes()
-            equal = other[: until * FULL] == s.raw[: until * FULL] and other[: (until + 1) * FULL] != s.raw[: (until + 1) * FULL]
-            now, before = s.rows[s.go - 1], s.rows[s.go - 2]
+            if arm.startswith("jump"):
+                until = min([next((t for t, g in enumerate(high) if g == 0), s.go), *fades[:1]])
+                other = (places / f"held-a{band}-{s.seed}.f64").read_bytes()
+                if other[: until * FULL] != s.raw[: until * FULL] or other[: (until + 1) * FULL] == s.raw[: (until + 1) * FULL]:
+                    red.append(f"{arm} {s.seed}: not as arm a until step {until}")
+            now, before = r[s.go - 1], r[s.go - 2]
             turned = " turned true " in s.line
             right = s.go == 780 if not turned else 600 <= s.go and now[9] <= 0 < before[9] and not s.floor[s.go - 1]
-            early = any(
-                s.rows[t][9] <= 0 < s.rows[t - 1][9] and not s.floor[t] for t in range(599, s.go - 1)
-            )
+            early = any(r[t][9] <= 0 < r[t - 1][9] and not s.floor[t] for t in range(599, s.go - 1))
+            if not right or early or (band, s.seed) not in plain:
+                red.append(f"{arm} {s.seed}: the release {right and not early}")
+            top = max(q[6] for q in r[: s.land])
             print(
-                f"HAND {arm} {s.seed} highest_cm {highest(s) * 100:.2f} by_itself_over_the_roof_cm {over * 100:+.2f} lifts {lifts} landings {lands}"
-                f" faded {len(fades)} as_arm_a_until {until} {'(fade)' if [until] == fades[:1] else '(goal)'} let_go {s.go} turned {turned}"
+                f"HAND {arm} {s.seed} highest_cm {top * 100:.2f} by_itself_over_the_roof_cm {over * 100:+.2f} goal_cm {min(high[20:]) * 100:.0f} to {max(high) * 100:.0f} lifts {lifts} landings {len(lands)}"
+                f" faded {len(fades)} let_go {s.go} turned {turned}{'' if lifts >= 5 else ': under 5 lifts, says nothing about swinging'}"
             )
-            ended.append((highest(s), lifts, lands, len(fades)))
-            if not equal or not right or early or s.seed not in plain:
-                red.append(f"{arm} {s.seed}: as arm a {equal}, the release {right and not early}")
-            if min(lifts, lands) < 5 or arm.startswith("pump") and not fades:
-                red.append(f"{arm} {s.seed}: lifts {lifts} landings {lands} fades {len(fades)}")
+            steps = {q[0] for q in s.torn}
+            told = []
+            for t in lands:
+                speed, tear = -r[t - 1][9], any(k in steps for k in range(t, t + SOON + 1))
+                told.append(f"{t}:{speed:.2f}{'!' if tear else ''}")
+                classes.setdefault((arm, int(speed * 10 + 1e-9)), []).append(tear)
+                if arm.startswith("soft"):
+                    aim = int(arm.split("-")[1][1:]) / 10
+                    began = next((k for k in range(t, 0, -1) if k not in s.soft), 0) + 1
+                    height = (r[t - 1][6] - s.lowest[t - 1]) * 100
+                    print(f"SOFT {arm} {s.seed} touch {t} {'held' if t < s.go else 'let go'} speed {speed:.3f} aim {aim} {'kept' if speed <= aim + 0.20 else 'MISSED'}; on for {t + 1 - began} steps, asked at most {max((s.soft[k] for k in range(began, t + 1)), default=0):.1f}; middle over the lowest particle {height:.1f} cm")
+            print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn within {SOON} steps) {' '.join(told)}")
+            signs = [t for t in range(1, len(r)) if (r[t][9] > 0) != (r[t - 1][9] > 0)]
+            for t in sorted(k for k in steps if k - 1 not in steps):
+                q = r[t - 1] if t else r[0]
+                phase = "on the floor" if q[11] else "rising" if q[9] > 0 else "falling"
+                since = min((t - k for k in lands if k <= t), default=None)
+                last = min((t - k for k in signs if k < t), default=None)
+                following = min((k - t for k in signs if k >= t), default=None)
+                size = max(a for k, _, a in s.torn if k >= t and all(j in steps for j in range(t, k + 1)))
+                print(f"TORN {arm} {s.seed} from step {t} {phase}, {'held' if t < s.go else 'let go'}, middle {q[6] * 100:.1f} cm at {q[9]:+.2f} m/s, {since} steps after a landing, the middle turned {last} steps before and turns {following} steps after, most apart {size}")
+            ended.append((top, lifts))
         top = max(e[0] for e in ended)
-        print(f"HEIGHT {arm} highest_cm {top * 100:.2f}, without the rule it was {(roof + 0.004) * 100:.2f}")
+        print(f"HEIGHT {arm} highest_cm {top * 100:.2f}, held without the rule it was {(roof + 0.004) * 100:.2f}, starts torn {sum(bool(s.torn) for s in starts)} of {len(starts)}, lifts {min(e[1] for e in ended)} to {max(e[1] for e in ended)}")
         if arm.startswith("free"):
             low = sum(e[0] <= roof for e in ended)
-            if low:
+            print(f"CONTROL {arm} stays under the limit in {low} of {len(ended)} starts")
+            if low and job == "pump":
                 red.append(f"the control stays under the roof in {low} starts: the arm says nothing")
         else:
             print(f"LIMIT {arm} height: {'kept' if top <= roof + 0.004 else 'MISSED'}")
+    for (arm, tenth), torn in sorted(classes.items()):
+        print(f"CLASS {arm} {tenth / 10:.1f} m/s: torn {sum(torn)} of {len(torn)} landings")
 
 for line in text:
     if line.startswith("RED"):

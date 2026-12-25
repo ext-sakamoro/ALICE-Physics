@@ -12,7 +12,9 @@ job, log, places, single = sys.argv[1], *map(pathlib.Path, sys.argv[2:5])
 job, _, lower = job.partition("-")
 # "whole-60", "whole-55", "whole-50": the held list of one goal, the first band alone, with the level
 # damping whole at every height
-whole = job == "whole"
+# "both-60", "both-55", "both-50": the same with the damping whole up and down too, named "W"
+letter = "W" if job == "both" else "A"
+whole = job in ("whole", "both")
 job = "held" if whole else job
 goal = lower or "60"
 # "held-60": only the hand that lets go at the top, and arm a to compare it with
@@ -168,7 +170,7 @@ wanted = {
     "five": {"five-W": 100, "five-F": 100},
     "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
     "held": dict.fromkeys(
-        [f"land-A-{goal}", f"flat-A-{goal}", "held-c0", *(f"held-{w}A" for w in "abdefg")], 100
+        [f"land-{letter}-{goal}", f"flat-{letter}-{goal}", "held-c0", *(f"held-{w}{letter}" for w in "abdefg")], 100
     ) if whole else dict.fromkeys(["held-aA", "held-aB", "held-gA", "held-gB"], 100) if top else dict.fromkeys(
         [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ([f"-{goal}"] if lower else ["", "-60"])]
         + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
@@ -187,9 +189,9 @@ if whole:
         if any((" level_damping true " in x) != (arm != "held-c0") for x in lines):
             red.append(f"{arm}: the setting of the level damping")
     moved, seen = 0.0, 0
-    for line in arms.get("held-fA", []):
-        rows = list(struct.iter_unpack("<14d", (places / f"held-fA-{line.split()[2]}.f64").read_bytes()))
-        for axis in (0, 2):
+    for line in arms.get(f"held-f{letter}", []):
+        rows = list(struct.iter_unpack("<14d", (places / f"held-f{letter}-{line.split()[2]}.f64").read_bytes()))
+        for axis in (0, 1, 2) if letter == "W" else (0, 2):
             sums = [
                 b[2 + axis] + 45 * a[5 + axis] + 6.7 * a[8 + axis]
                 for a, b in zip(rows[:89], rows[1:90])
@@ -197,7 +199,7 @@ if whole:
             ]
             seen += len(sums)
             moved = max([moved, *(abs(x - sums[0]) for x in sums)])
-    print(f"LEVEL DAMPING whole in {seen} rows of held-fA with 0.05 m/s and more, the sum moves by at most {moved:.2e} m/s2")
+    print(f"LEVEL DAMPING whole in {seen} rows of held-f{letter} with 0.05 m/s and more, the sum moves by at most {moved:.2e} m/s2")
     if seen == 0 or moved > 1e-9:
         red.append("the level damping is not whole on the floor")
 
@@ -361,10 +363,10 @@ if job == "held":
             word = "within the limit" if fall_within([(c.fall, c.last) for c in cases]) else "OVER THE LIMIT"
             print(f"FALL LIMIT {arm} goal 0.{goal} m: {word} (1 start of 100, 2 particles, 3 steps in all)")
         if arm.startswith(("land", "flat")):
-            plain = {c.seed: c for c in held["held-aA"]}
+            plain = {c.seed: c for c in held[f"held-a{letter}"]}
             pairs = [(c.seed, c.reach[1], plain[c.seed].reach[1]) for c in cases if c.seed in plain]
             print(
-                f"FALL BESIDE held-aA {arm} reaches further in {sum(a > b for _, a, b in pairs)} of {len(pairs)}, cm "
+                f"FALL BESIDE held-a{letter} {arm} reaches further in {sum(a > b for _, a, b in pairs)} of {len(pairs)}, cm "
                 + " ".join(f"{s}:{a:.2f}/{b:.2f}" for s, a, b in pairs)
             )
         if arm.startswith(("land", "flat")):
@@ -385,7 +387,7 @@ if job == "held":
                     )
                 )
             continue
-        if kind == "f":
+        if kind == "f" and letter == "A":
             print(f"LIMIT {arm} s 0: {'kept' if most('s_whole') == 0 else 'RED for the band'}")
         if kind not in own:
             continue
@@ -402,7 +404,7 @@ if job == "held":
             f" reversals {max(most('back_up'), most('back_level')) <= 4} not_halved_in_a_turn {halves}"
             f" | site: {site[kind][0]} {most(site[kind][0]):.2f} of {site[kind][1]} {most(site[kind][0]) <= site[kind][1]}"
         )
-    pairs = {x.split()[2]: x for x in arms.get("held-aA", [])}
+    pairs = {x.split()[2]: x for x in arms.get(f"held-a{letter}", [])}
     larger = sum(value(x, "swing_cm") > value(pairs[x.split()[2]], "swing_cm") for x in arms.get("held-c0", []))
     print(f"DAMPING without it the swing is larger in {larger} of {len(pairs)}")
     if larger != 100 and not top:

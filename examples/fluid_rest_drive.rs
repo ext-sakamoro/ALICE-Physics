@@ -32,6 +32,7 @@ use std::fs::{create_dir_all, File};
 use std::io::{BufWriter, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 use std::time::SystemTime;
 
 type V = [f64; 3];
@@ -256,6 +257,16 @@ struct Watch {
     roof: Option<f64>,
     /// steps in which an upward pull was made smaller by it, and the first of them
     faded: (usize, Option<usize>),
+    /// the hand never pulls down while the body is off the floor
+    no_down: bool,
+    /// without a hand: every particle is slowed along the level speed of the middle by this much
+    /// (m/s^2), and by no more than stops the middle
+    brake: Option<f64>,
+    /// a soft landing, held or let go: the speed of the touch it aims at (m/s); whether it is on; and
+    /// the steps it acted in, each with the height of the lowest particle before it
+    soft: Option<f64>,
+    softened: bool,
+    soft_steps: Vec<(usize, f64)>,
 }
 /// one line per step, after the line of the beginning: the floor's upward push (N s); the middle's
 /// speed x, y, z (m/s); the hand's change of it x, y, z; the change of it by viscosity and cohesion
@@ -428,7 +439,7 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
     let middle = sum * (Fix128::ONE / Fix128::from_int(n as i64));
     let gain = Fix128::from_int(58) * dt;
     let upright = gain * Fix128::from_ratio(55, 100);
-    let by_hand = hand.map_or(Vec3Fix::ZERO, |goal| {
+    let mut by_hand = hand.map_or(Vec3Fix::ZERO, |goal| {
         let (m, u) = (f64s(middle), mean(&fluid.velocities));
         let s = watch
             .band
@@ -451,6 +462,9 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
                 }
                 pull *= left;
             }
+            if k == 1 && watch.no_down && pull < 0.0 && ends(&fluid.positions)[0] >= ON_FLOOR {
+                (pull, left) = (0.0, 0.0);
+            }
             a[k] = pull * DT;
             watch.pull[k] = pull;
             // without damping it is the hand of the slides, bit for bit
@@ -465,6 +479,26 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
     });
     if hand.is_none() {
         (watch.damped, watch.pull) = (0.0, [0.0; 3]);
+        if let Some(most) = watch.brake {
+            let u = mean(&fluid.velocities);
+            let [x, z] = braked([u[0], u[2]], most);
+            watch.pull = [x, 0.0, z];
+            by_hand = fix(watch.pull.map(|a| a * DT));
+        }
+    }
+    if let Some(v) = watch.soft {
+        let (low, sinks) = (ends(&fluid.positions)[0], -mean(&fluid.velocities)[1]);
+        if low >= ON_FLOOR && sinks > 0.0 {
+            let need = soft_need(low, sinks, v);
+            watch.softened |= need >= 10.0;
+            if watch.softened {
+                watch.pull[1] = watch.pull[1].max(need.clamp(0.0, 15.0));
+                by_hand = fix(watch.pull.map(|a| a * DT));
+                watch.soft_steps.push((watch.steps, low));
+            }
+        } else {
+            watch.softened = false;
+        }
     }
     // the ground resistance: every particle loses the same share of the mean level speed; the share
     // is rate * dt * (push of the floor / weight, at most 1), the push being the last step's
@@ -1924,6 +1958,25 @@ fn under(roof: f64, m: f64, u: f64) -> f64 {
     1.0 - set_in(m + rise * rise / (2.0 * G), [roof - 0.01, roof])
 }
 
+/// the acceleration that takes the level speed `v` away: along it, of the length `most`, and no longer
+/// than stops it in one step
+fn braked(v: [f64; 2], most: f64) -> [f64; 2] {
+    let speed = v[0].hypot(v[1]);
+    if speed == 0.0 {
+        return [0.0; 2];
+    }
+    v.map(|c| -c / speed * most.min(speed / DT))
+}
+
+/// the upward acceleration (m/s^2) that brings a body whose lowest particle is at `low` (m) and which
+/// sinks at `sinks` (m/s) to the floor with `v` (m/s), against gravity
+fn soft_need(low: f64, sinks: f64, v: f64) -> f64 {
+    let low = low.max(0.005);
+    (sinks * sinks + 2.0 * G * low - v * v) / (2.0 * low)
+}
+
+/// a band under the floor: the damping is whole at every height, up and down too
+const EVERYWHERE: (&str, [f64; 2]) = ("W", [-2.0, -1.0]);
 const BANDS: [(&str, [f64; 2]); 2] = [("A", [0.018, 0.068]), ("B", [0.010, 0.040])];
 
 /// numbers in a line of a kept run: the mean height of the lowest particles, the damping's share, the
@@ -2474,7 +2527,8 @@ fn landing_pull(
     );
 }
 
-/// a body held by the hand and let go; the goal's height `up` counts from the floor
+/// a body held by the hand and let go; the goal's height `up` counts from the floor. Gives the highest
+/// middle (m)
 fn held(
     fluid: &mut Fluid,
     rest: &State,
@@ -2482,7 +2536,7 @@ fn held(
     which: char,
     band: Option<(&str, [f64; 2])>,
     up: f64,
-) {
+) -> f64 {
     let tag = format!("held-{which}{}", band.map_or("0", |b| b.0));
     let name = format!("{tag}-{seed:03}");
     let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
@@ -2530,10 +2584,12 @@ fn held(
     let line = held_line(&run.rows, to - 3 * RATE / 2, to);
     let hold = run.shares;
     let still = run.leave(fluid);
+    let top = run.rows.iter().map(|r| r[6]).fold(f64::MIN, f64::max);
     println!(
         "RUN {tag} {seed:03} hold {steps} {line} would {hold:?} rest {still:?} {}",
         run.end(&name, true)
     );
+    top
 }
 
 /// the largest level width between two particles, the farthest one from the middle and the farthest
@@ -2635,30 +2691,64 @@ fn let_go_at_the_top(
     );
 }
 
-/// a hand in time with the body: the goal is `up` while the middle does not sink and the floor
-/// (height 0) while it does. After 10 s it goes on until the next turn off the floor: the first step
-/// that begins with the middle no longer moving up while the step before began with it rising has no
-/// pull any more. Without a turn in 3 s it lets go there. With `roof` under the limit of the height,
-/// without it the control
+/// where the goal of a hand in time with the body stands after this step, `goal` being its height
+/// before it. 'j': at once `up` while the middle does not sink and the floor (height 0) while it does.
+/// Otherwise the hand of the page, 0.05 m a step at most: it wants the floor only while the body is
+/// off it and sinks
+fn swing_goal(kind: char, up: f64, goal: f64, (floor, sinks): (bool, bool)) -> f64 {
+    let wanted = if sinks && (kind == 'j' || !floor) {
+        0.0
+    } else {
+        up
+    };
+    if kind == 'j' {
+        wanted
+    } else {
+        goal + (wanted - goal).clamp(-3.0 * DT, 3.0 * DT)
+    }
+}
+
+/// a hand in time with the body, see [`swing_goal`]; 'n' never pulls down off the floor, '5' and '8'
+/// land softly, at 1.5 and 1.8 m/s. After 10 s it goes on
+/// until the next turn off the floor: the first step that begins with the middle no longer
+/// moving up while the step before began with it rising has no pull any more. Without a turn in 3 s
+/// it lets go there. With `roof` under the limit of the height, without it the control
 fn pump(
     fluid: &mut Fluid,
     rest: &State,
     seed: u64,
     (band, heights): (&str, [f64; 2]),
     up: f64,
-    roof: Option<f64>,
+    (kind, roof): (char, Option<f64>),
 ) {
-    let arm = format!("{}-{band}", roof.map_or("free", |_| "pump"));
+    let word = match (kind, roof) {
+        ('j', _) => "jump",
+        ('n', _) => "nodown",
+        ('5', _) => "soft-v15",
+        ('8', _) => "soft-v18",
+        (_, None) => "free",
+        _ => "pump",
+    };
+    let arm = format!("{word}-{band}");
     let name = format!("{arm}-{seed:03}");
-    let mut run = Run::new(fluid, rest, if seed <= 3 { usize::MAX } else { 60 });
-    run.watch.band = Some(heights);
-    run.watch.roof = roof;
+    // the lowest particle of a soft landing is worked out again from the pictures
+    let all = seed == 1 || matches!(kind, '5' | '8');
+    let mut run = Run::new(fluid, rest, if all { usize::MAX } else { 60 });
+    (run.watch.band, run.watch.roof) = (Some(heights), roof);
+    run.watch.no_down = kind == 'n';
+    run.watch.soft = match kind {
+        '5' => Some(1.5),
+        '8' => Some(1.8),
+        _ => None,
+    };
     let m = run.middle;
+    let mut goal = 0.0;
     let turned = loop {
-        // the first pull is that of arm a, whatever the sign of the last bit of speed at rest
+        // the first pull is upward, whatever the sign of the last bit of speed at rest
         let sinks = !run.rows.is_empty() && run.speed[1] < 0.0;
         let before = run.speed[1];
-        run.step(fluid, Some([m[0], if sinks { 0.0 } else { up }, m[2]]));
+        goal = swing_goal(kind, up, goal, (run.floor, sinks));
+        run.step(fluid, Some([m[0], goal, m[2]]));
         let long = run.rows.len();
         if long >= 10 * RATE && before > 0.0 && run.speed[1] <= 0.0 && !run.floor {
             break true;
@@ -2669,6 +2759,9 @@ fn pump(
     };
     let faded = run.watch.faded;
     let still = run.leave(fluid);
+    if run.watch.soft.is_some() {
+        println!("SOFT {arm} {seed:03} {:?}", run.watch.soft_steps);
+    }
     println!(
         "RUN {arm} {seed:03} goal_m {up} roof_m {} goal_x {:?} goal_z {:?} turned {turned} faded {} first_faded {:?} \
          rest {still:?} {}",
@@ -2677,6 +2770,107 @@ fn pump(
         m[2],
         faded.0,
         faded.1,
+        run.end(&name, true)
+    );
+}
+
+/// the highest middle of every arm a of a list "swing": its band and the height (m)
+static TOPS: Mutex<Vec<(&str, f64)>> = Mutex::new(Vec::new());
+/// arms a that are over, ended early or not
+static OVER: AtomicUsize = AtomicUsize::new(0);
+
+/// the arms of the small trial with the page's hand, each limit of the height taken from the arms a
+/// of the same damping
+fn swings(fluid: &mut Fluid, rest: &State, seed: u64, up: f64) {
+    let highest = |(name, _): (&str, [f64; 2])| {
+        let tops = TOPS.lock().expect("no thread ended in it");
+        let of: Vec<f64> = tops.iter().filter(|t| t.0 == name).map(|t| t.1).collect();
+        assert!(!of.is_empty(), "no arm a with this damping");
+        Some(of.into_iter().fold(f64::MIN, f64::max) - 0.004)
+    };
+    let (own, all) = (BANDS[0], EVERYWHERE);
+    for (band, hand) in [
+        (own, ('p', highest(own))),
+        (all, ('p', highest(all))),
+        (own, ('n', highest(own))),
+        (own, ('p', None)),
+        (all, ('p', None)),
+        (own, ('j', highest(own))),
+    ] {
+        pump(fluid, rest, seed, band, up, hand);
+    }
+    if up == 0.6 {
+        for kind in ['5', '8'] {
+            pump(fluid, rest, seed, own, up, (kind, highest(own)));
+        }
+    }
+}
+
+/// a body that is slowed by `most` (m/s^2) along its level speed for 60 steps, and by nothing after
+/// it. Every particle begins with the level speed `v` in a direction drawn per start: 'F' on the
+/// floor; 'A' lifted until its middle is at 0.30 m; 'L' lifted as well, slowed from the step after the
+/// first one that ends on the floor
+fn brake(fluid: &mut Fluid, rest: &State, seed: u64, (kind, v, most): (char, i64, f64)) {
+    let word = match kind {
+        'F' => "floor",
+        'A' => "air",
+        _ => "land",
+    };
+    let arm = format!(
+        "{}-{word}-v{v}",
+        if most == 15.0 { "brake" } else { "weak" }
+    );
+    let name = format!("{arm}-{seed:03}");
+    let [x, z] = Draw(seed ^ 0xB2A6_E000_15A5).direction::<2>();
+    let mut from = rest.clone();
+    from.whole = false;
+    from.speeds.fill(fix([x * v as f64, 0.0, z * v as f64]));
+    if kind != 'F' {
+        let up = Fix128::from_ratio(3, 10) - fix(mean(&rest.places)).y;
+        for p in &mut from.places {
+            p.y = p.y + up;
+        }
+        from.load = Fix128::ZERO;
+    }
+    let first = if seed <= 10 { usize::MAX } else { 0 };
+    let mut run = Run::new(fluid, &from, first);
+    while kind == 'L' && !run.floor {
+        run.step(fluid, None);
+        assert!(run.rows.len() < RATE, "the body never came down");
+    }
+    let (at, m, u) = (run.rows.len(), run.middle, run.speed);
+    let v0 = u[0].hypot(u[2]);
+    let dir = [u[0] / v0, u[2] / v0];
+    run.watch.brake = Some(most);
+    for _ in 0..RATE {
+        run.step(fluid, None);
+    }
+    run.watch.brake = None;
+    let along = |r: &[f64; ROW]| (r[5] - m[0]) * dir[0] + (r[7] - m[2]) * dir[1];
+    let way = run.rows[at..].iter().map(along).fold(f64::MIN, f64::max);
+    let back = run.rows[at..]
+        .iter()
+        .map(|r| r[8] * dir[0] + r[10] * dir[1])
+        .fold(f64::MAX, f64::min);
+    let end = run.rows.len();
+    let still = run.leave(fluid);
+    let last = still.map_or(run.rows.len(), |t| end + t + 1);
+    let after = along(&run.rows[last - 1]) - along(&run.rows[end - 1]);
+    let ahead = tail(&run.seen[at..end], dir.map(|c| -c), false).0;
+    println!(
+        "RUN {arm} {seed:03} at {at} most {most} from_x {:?} from_z {:?} speed_x {:?} speed_z {:?} middle_cm {:.3} \
+         v0_m_per_s {v0:.5} way_cm {:.4} allowed_cm {:.4} least_m_per_s {back:.5} after_cm {:.4} \
+         ahead_cm {:.2} {} rest {still:?} {}",
+        m[0],
+        m[2],
+        u[0],
+        u[2],
+        m[1] * 100.0,
+        way * 100.0,
+        v0 * v0 / 30.0 * 100.0,
+        after * 100.0,
+        ahead.0,
+        ahead.1 + at,
         run.end(&name, true)
     );
 }
@@ -3134,6 +3328,37 @@ fn known_values() {
         assert!((got - wanted).abs() < 1e-12, "{got} s, not {wanted}");
     }
     assert!(low_cases().len() == 18, "not all cases");
+    // 1 m/s along (0.6, 0.8): the whole 15; 0.1 m/s is gone in one step with 6 m/s2
+    let slowed = [[0.6, 0.8], [0.06, 0.08], [0.0, 0.0]].map(|v| braked(v, 15.0));
+    println!("BRAKED {slowed:?}");
+    for (got, wanted) in slowed.iter().zip([[-9.0, -12.0], [-3.6, -4.8], [0.0, 0.0]]) {
+        assert!(
+            got.iter().zip(wanted).all(|(g, w)| (g - w).abs() < 1e-12),
+            "{got:?}, not {wanted:?}"
+        );
+    }
+    // 0.2 m to go at 2.2 m/s, 1.5 wanted: (4.84 + 3.04 - 2.25) / 0.4; and the least height
+    let need = [soft_need(0.2, 2.2, 1.5), soft_need(0.001, 1.0, 1.0)];
+    println!("SOFT NEED {need:?}");
+    assert!((need[0] - 14.075).abs() < 1e-12 && (need[1] - G).abs() < 1e-12);
+    // (on the floor, sinks): lying it rises; the way down begins only off the floor
+    let goals = [
+        ('p', 0.0, (true, true), 0.05),
+        ('p', 0.58, (false, false), 0.6),
+        ('p', 0.3, (false, true), 0.25),
+        ('p', 0.02, (false, true), 0.0),
+        ('j', 0.0, (true, true), 0.0),
+        ('j', 0.0, (false, false), 0.6),
+    ];
+    for (kind, goal, seen, wanted) in goals {
+        let got = swing_goal(kind, 0.6, goal, seen);
+        println!("SWING GOAL {kind} {goal} {seen:?} {got:?}");
+        assert!((got - wanted).abs() < 1e-12, "{got}, not {wanted}");
+    }
+    assert!(
+        set_in(0.0, EVERYWHERE.1) == 1.0,
+        "the damping is not whole on the floor"
+    );
     // six particles 10 apart in a row: 2 others within 10.6 at most, 1 at the ends; then five of
     // them within 4 of each other and one 60 behind, whose own row is lowest
     let row: Vec<Place> = (0..6_u8).map(|i| [f32::from(i) * 10.0, 5.0, 0.0]).collect();
@@ -3203,7 +3428,7 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
     // the lists from the pull along the floor on have the whole level damping
-    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n');
+    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'f');
     if which == 'n' {
         for case in low_cases() {
             low(fluid, &rest, seed, BANDS[0], case);
@@ -3211,28 +3436,61 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         return;
     }
     if which == 'k' {
-        // the held list of one goal with the first band alone
-        let goal = cm as f64 / 100.0;
+        // the held list of one goal with the first band alone, from 1000 on with the damping whole up
+        // and down too
+        let band = if cm >= 1000 { EVERYWHERE } else { BANDS[0] };
+        let goal = (cm % 1000) as f64 / 100.0;
         for flat in [false, true] {
-            landing_pull(fluid, &rest, seed, BANDS[0], flat, goal);
+            landing_pull(fluid, &rest, seed, band, flat, goal);
         }
         for which in ['a', 'b', 'd', 'e', 'f'] {
-            held(fluid, &rest, seed, which, Some(BANDS[0]), goal);
+            held(fluid, &rest, seed, which, Some(band), goal);
         }
         held(fluid, &rest, seed, 'c', None, goal);
-        let_go_at_the_top(fluid, &rest, seed, BANDS[0], goal);
+        let_go_at_the_top(fluid, &rest, seed, band, goal);
+        return;
+    }
+    if which == 'f' {
+        landing_pull(fluid, &rest, seed, BANDS[0], false, cm as f64 / 100.0);
+        return;
+    }
+    if which == 'x' {
+        for band in [BANDS[0], EVERYWHERE] {
+            let top = held(fluid, &rest, seed, 'a', Some(band), cm as f64 / 100.0);
+            TOPS.lock()
+                .expect("no thread ended in it")
+                .push((band.0, top));
+        }
+        return;
+    }
+    if which == 'y' {
+        swings(fluid, &rest, seed, cm as f64 / 100.0);
+        return;
+    }
+    if which == 'b' {
+        for v in [2, 3, 4] {
+            for kind in ['F', 'A', 'L'] {
+                brake(fluid, &rest, seed, (kind, v, 15.0));
+            }
+            if seed <= 10 {
+                brake(fluid, &rest, seed, ('A', v, 12.0));
+            }
+        }
         return;
     }
     if which == 'u' {
-        // goal (cm), band and roof (0.01 cm) in one number
+        // goal (cm), damping up and down (0: over the first band, 1: everywhere) and roof (0.01 cm) in
+        // one number
         let (band, up) = (
-            BANDS[usize::from(cm % 2000 >= 1000)],
+            [BANDS[0], EVERYWHERE][usize::from(cm % 2000 >= 1000)],
             (cm % 1000) as f64 / 100.0,
         );
+        let roof = Some((cm / 2000) as f64 / 1e4);
         held(fluid, &rest, seed, 'a', Some(band), up);
-        pump(fluid, &rest, seed, band, up, Some((cm / 2000) as f64 / 1e4));
+        pump(fluid, &rest, seed, band, up, ('p', roof));
         if seed <= 10 {
-            pump(fluid, &rest, seed, band, up, None);
+            pump(fluid, &rest, seed, band, up, ('p', None));
+            pump(fluid, &rest, seed, band, up, ('j', roof));
         }
         return;
     }
@@ -3249,18 +3507,19 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     }
     if which == 'r' {
         // the hops of list five and the plain pull along the floor stand beside, to compare with
+        let band = if cm >= 1000 { EVERYWHERE } else { BANDS[0] };
         five(fluid, &rest, seed, false);
-        held(fluid, &rest, seed, 'f', Some(BANDS[0]), 0.6);
+        held(fluid, &rest, seed, 'f', Some(band), 0.6);
         for case in drag_cases() {
-            drag(fluid, &rest, seed, BANDS[0], case, (true, seed <= 10));
+            drag(fluid, &rest, seed, band, case, (true, seed <= 10));
         }
         return;
     }
     if which == 'c' {
-        // one case with all its pictures: the case, 100 more for the first band, 1000 for the
-        // whole level damping
+        // one case with all its pictures: the case, 100 more for the first band and 200 for the damping
+        // whole up and down, 1000 for the whole level damping
         let (case, n) = (drag_cases(), cm as usize);
-        let band = BANDS[usize::from(n / 100 % 10 == 0)];
+        let band = [BANDS[1], BANDS[0], EVERYWHERE][n / 100 % 10];
         drag(fluid, &rest, seed, band, case[n % 100], (n >= 1000, true));
         return;
     }
@@ -3371,28 +3630,42 @@ fn main() {
             }
         }
         Some(
-            list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "whole-60" | "whole-55"
-            | "whole-50" | "held" | "held-60" | "held-55" | "held-50"),
+            list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "drag-both" | "brake"
+            | "whole-60" | "whole-55" | "whole-50" | "both-60" | "both-55" | "both-50"
+            | "swing-60" | "swing-55" | "swing-50" | "fall" | "held" | "held-60"
+            | "held-55" | "held-50"),
         ) => {
             known_values();
             let (which, starts) = match list {
-                "five" => ('5', 100),
-                "touch" => ('t', 100),
-                "still" => ('z', 8),
-                "low" => ('n', 10),
-                "drag-flat" => ('r', 100),
-                "whole-60" | "whole-55" | "whole-50" => ('k', 100),
-                "held-60" => ('g', 100),
-                _ => ('p', 100),
+                "five" => ("5", 100),
+                "touch" => ("t", 100),
+                "still" => ("z", 8),
+                "low" => ("n", 10),
+                "drag-flat" | "drag-both" => ("r", 100),
+                "brake" => ("b", 100),
+                "fall" => ("f", 100),
+                "held-60" => ("g", 100),
+                // the arms a first, the limit of the height comes from them
+                _ if list.starts_with("swing") => ("xy", 5),
+                _ if list.starts_with("whole") || list.starts_with("both") => ("k", 100),
+                _ => ("p", 100),
             };
-            let cm = match list {
-                "held-55" | "whole-55" => 55,
-                "held-50" | "whole-50" => 50,
+            let cm = match list.split_once('-') {
+                Some((_, "55")) => 55,
+                Some((_, "50")) => 50,
                 _ => 60,
+            } + if list.contains("both") { 1000 } else { 0 };
+            let goals = if list == "fall" {
+                vec![62, 64, 66, 68]
+            } else {
+                vec![cm]
             };
             let all: Vec<i64> = (1..=starts).collect();
-            for &seed in if tenths.is_empty() { &all } else { &tenths } {
-                jobs.push((which, cm, seed as u64));
+            let seeds = if tenths.is_empty() { &all } else { &tenths };
+            for kind in which.chars() {
+                for &cm in &goals {
+                    jobs.extend(seeds.iter().map(|&seed| (kind, cm, seed as u64)));
+                }
             }
         }
         Some("pictures") => {
@@ -3404,7 +3677,7 @@ fn main() {
             known_values();
             let [cm, band, roof, starts @ ..] = &tenths[..] else {
                 panic!(
-                    "pump: the goal (cm), the band (0 or 1), the roof (0.01 cm), then the starts"
+                    "pump: the goal (cm), damping up and down (0, 1), the roof (0.01 cm), the starts"
                 );
             };
             assert!(
@@ -3449,8 +3722,13 @@ fn main() {
         })
         .collect();
     let (next, red, jobs) = (AtomicUsize::new(0), AtomicUsize::new(0), &jobs);
+    let before = jobs.iter().filter(|j| j.0 == 'x').count();
     let work = |mut fluid: Fluid| {
         while let Some(&(kind, mu, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
+            // the limit of the height needs every arm a
+            while kind == 'y' && OVER.load(Ordering::Acquire) < before {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
             let run = catch_unwind(AssertUnwindSafe(|| match kind {
                 'w' => whole(&mut fluid, mu, seed),
                 's' => slow(&mut fluid, mu, seed),
@@ -3458,15 +3736,17 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
-                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' => {
-                    second(&mut fluid, kind, mu, seed)
-                }
+                '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
+                | 'f' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
                 let text = why.downcast_ref::<String>().cloned().unwrap_or_default();
                 println!("RED {kind} {mu:04}-{seed:02} {text}");
                 red.fetch_add(1, Ordering::Relaxed);
+            }
+            if kind == 'x' {
+                OVER.fetch_add(1, Ordering::Release);
             }
         }
     };

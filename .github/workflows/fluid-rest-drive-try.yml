@@ -4,8 +4,8 @@ name: Fluid body on a floor
 on:
   push:
     branches:
-      - wip/20261226-fluid-run2-low
-      - wip/20261226-fluid-run2-low-small
+      - wip/20261226-fluid-run2-swing-small
+      - wip/20261226-fluid-run2-fall
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: ["low"]
+        list: ${{ fromJSON(endsWith(github.ref_name, '-fall') && '["fall"]' || '["swing-60", "swing-55", "swing-50", "brake"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     steps:
@@ -41,18 +41,18 @@ jobs:
           set -euo pipefail
           gh run download 51756310755 --repo "$GITHUB_REPOSITORY" -n places -D single
           test "$(find single/places -name 'hop-R-*.f32' | wc -l)" = 100
-      - name: The list, on the small branch two starts of it
+      - name: The list, on the small branch five starts of it
         if: matrix.list != 'check'
         env:
           LIST: ${{ matrix.list }}
-          STARTS: ${{ endsWith(github.ref_name, '-small') && '1 5' || '' }}
+          STARTS: ${{ endsWith(github.ref_name, '-small') && !startsWith(matrix.list, 'swing') && '1 2 3 4 5' || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2086 # the numbers are separate words
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
           case "$LIST" in
-            still | low | drag* | pump*) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            still | low | drag* | pump* | swing* | brake | fall) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt
