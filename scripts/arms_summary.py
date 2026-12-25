@@ -720,7 +720,7 @@ else:
             for t in lands:
                 speed, tear = -r[t - 1][9], any(k in steps for k in range(t, t + SOON + 1))
                 told.append(f"{t}:{speed:.2f}{'!' if tear else ''}")
-                classes.setdefault((arm, int(speed * 10 + 1e-9)), []).append(tear)
+                classes.setdefault((arm, "held" if t < s.go else "let go", int(speed * 10 + 1e-9)), []).append(tear)
                 if arm.startswith("soft"):
                     aim = int(arm.split("-")[1][1:]) / 10
                     began = next((k for k in range(t, 0, -1) if k not in s.soft), 0) + 1
@@ -746,8 +746,12 @@ else:
                 red.append(f"the control stays under the roof in {low} starts: the arm says nothing")
         else:
             print(f"LIMIT {arm} height: {'kept' if top <= roof + 0.004 else 'MISSED'}")
-    for (arm, tenth), torn in sorted(classes.items()):
-        print(f"CLASS {arm} {tenth / 10:.1f} m/s: torn {sum(torn)} of {len(torn)} landings")
+    for arm in arms:
+        for how in ("held", "let go"):
+            torn = [x for (a, h, _), kept in classes.items() if (a, h) == (arm, how) for x in kept]
+            print(f"LANDED {arm} {how}: torn {sum(torn)} of {len(torn)} landings")
+    for (arm, how, tenth), torn in sorted(classes.items()):
+        print(f"CLASS {arm} {how} {tenth / 10:.1f} m/s: torn {sum(torn)} of {len(torn)} landings")
 
 for line in text:
     if line.startswith("RED"):
