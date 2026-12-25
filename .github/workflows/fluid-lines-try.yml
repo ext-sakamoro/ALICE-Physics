@@ -2,7 +2,7 @@ name: Fluid lines without a test
 
 on:
   push:
-    branches: ['wip/20261226-fluid-lines']
+    branches: ['wip/20261226-fluid-lines-2']
 
 permissions:
   contents: read
@@ -10,30 +10,36 @@ permissions:
 jobs:
   lines:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: llvm-tools-preview
+          components: llvm-tools-preview, clippy
       - uses: taiki-e/install-action@cargo-llvm-cov
-      - name: The unit tests, then the tests of the resistance alone
+      - name: The new unit tests alone
         run: |
           set -euo pipefail
-          cargo llvm-cov --lib --no-report
+          cargo test --locked --profile ci-test --lib ground_resistance_tests 2>&1 | tee new.txt
+          grep -q '^test result: ok. 8 passed; 0 failed' new.txt
+      - name: Clippy as the main workflow asks of the unit tests
+        run: cargo clippy --locked --lib --tests -- -D warnings
+      - name: The lines without a unit test
+        run: |
+          set -euo pipefail
+          cargo llvm-cov --lib --summary-only | tee coverage-summary.txt
+          python3 scripts/line_coverage_ratchet.py --summary coverage-summary.txt
           cargo llvm-cov report --show-missing-lines > unit.txt
           cargo llvm-cov report --lcov --output-path unit.info
-          cargo llvm-cov clean --workspace
-          cargo llvm-cov --test analytic_fluid_ground_resistance --no-report
-          cargo llvm-cov report --show-missing-lines > oracle.txt
-          cargo llvm-cov report --lcov --output-path oracle.info
-          grep -n 'fluid.rs' unit.txt oracle.txt
+      - name: Some mutations against the unit tests alone
+        run: bash scripts/unit_mutants_try.sh 2>&1 | tee mutants.txt
       - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
         with:
-          name: lines
+          name: lines-2
           path: |
             unit.txt
             unit.info
-            oracle.txt
-            oracle.info
+            coverage-summary.txt
+            mutants.txt
           retention-days: 14

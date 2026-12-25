@@ -4357,6 +4357,340 @@ mod friction_tests {
     }
 }
 
+/// Ground resistance of one substep by hand (contract: `GroundResistance::new`,
+/// `Fluid::set_ground_resistance`, `Fluid::ground_resistance_impulses`, `Fluid::pieces`,
+/// `Fluid::count_pieces`, MODEL "ground resistance at the solids"; the scenes over time are in
+/// `tests/analytic_fluid_ground_resistance.rs`).
+///
+/// One substep of `dt` = 1/128 s, `g` = 8 m/s^2, `m` = 1/8 kg, level ground, `k` = 32 /s: the
+/// ground carries the whole weight, so a piece loses the share `k dt` = 1/4 of its mean speed.
+/// Every number is a binary fraction. The points are far from the box of the density map, so
+/// the contact alone holds them, and no iteration moves them against each other.
+#[cfg(all(test, feature = "std"))]
+mod ground_resistance_tests {
+    use super::*;
+    use crate::fluid_boundary_map::BodyFrame;
+    use crate::math::QuatFix;
+    use crate::sdf_collider::{ClosureSdf, SdfCollider};
+
+    fn q(n: i64, d: i64) -> Fix128 {
+        Fix128::from_ratio(n, d)
+    }
+
+    fn at(x: Fix128, y: Fix128, z: Fix128) -> Vec3Fix {
+        Vec3Fix::new(x, y, z)
+    }
+
+    fn along_x(x: Fix128) -> Vec3Fix {
+        at(x, Fix128::ZERO, Fix128::ZERO)
+    }
+
+    fn rate(per_second: i64) -> GroundResistance {
+        GroundResistance::new(Fix128::from_int(per_second)).expect("not negative")
+    }
+
+    /// Equal up to 16 units in the last place: a square root and a few divisions may round
+    fn assert_near(what: &str, got: Vec3Fix, want: Vec3Fix) {
+        let allowed = Fix128::from_raw(0, 16);
+        let off = got - want;
+        for part in [off.x, off.y, off.z] {
+            assert!(
+                part <= allowed && -part <= allowed,
+                "{what}: {got:?}, expected {want:?}"
+            );
+        }
+    }
+
+    fn ground() -> SdfCollider {
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls")
+    }
+
+    fn quiet() -> FluidConfig {
+        FluidConfig {
+            substeps: 1,
+            iterations: 0,
+            kernel_radius: q(1, 4),
+            gravity: Vec3Fix::from_int(0, -8, 0),
+            particle_mass: q(1, 8),
+            viscosity: Fix128::ZERO,
+            surface_tension: Fix128::ZERO,
+            vorticity_strength: Fix128::ZERO,
+            ..FluidConfig::default()
+        }
+    }
+
+    fn corners() -> (Vec3Fix, Vec3Fix) {
+        let c = q(1, 4);
+        (at(-c, -c, -c), at(c, c, c))
+    }
+
+    /// `points` with their speeds along x, over ground of the rate `resistance`
+    fn on_ground(
+        points: &[(Vec3Fix, Fix128)],
+        config: FluidConfig,
+        resistance: GroundResistance,
+    ) -> Fluid {
+        let (lo, hi) = corners();
+        let mut fluid = Fluid::new(points.iter().map(|p| p.0).collect(), config)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        for (v, p) in fluid.velocities.iter_mut().zip(points) {
+            *v = along_x(p.1);
+        }
+        assert!(fluid.set_ground_resistance(0, resistance));
+        fluid
+    }
+
+    fn step(fluid: &mut Fluid) {
+        fluid.step(q(1, 128)).expect("no walls");
+    }
+
+    #[test]
+    fn a_negative_rate_is_refused_by_value_and_a_solid_keeps_its_own() {
+        let negative = q(-1, 2);
+        assert_eq!(
+            GroundResistance::new(negative),
+            Err(NegativeGroundResistance(negative))
+        );
+        assert_eq!(
+            NegativeGroundResistance(negative).to_string(),
+            "a ground resistance of -0.5 per second is negative"
+        );
+        assert_eq!(
+            GroundResistance::new(Fix128::ZERO),
+            Ok(GroundResistance::NONE)
+        );
+        assert_eq!(rate(32).value(), Fix128::from_int(32));
+
+        let (lo, hi) = corners();
+        let start = (Vec3Fix::from_int(1, 0, 2), Fix128::ONE);
+        let mut fluid = on_ground(&[start], quiet(), GroundResistance::NONE)
+            .with_sdf_body(ground(), lo, hi)
+            .expect("no walls");
+        assert!(!fluid.set_ground_resistance(2, rate(1)));
+        assert!(fluid.set_ground_resistance(1, rate(7)));
+        assert_eq!(fluid.ground_resistance(0), Some(GroundResistance::NONE));
+        assert_eq!(fluid.ground_resistance(1), Some(rate(7)));
+        assert_eq!(fluid.ground_resistance(2), None);
+        assert!(fluid.ground_resistance_impulses().is_empty());
+        step(&mut fluid);
+        assert_eq!(fluid.ground_resistance_impulses().len(), 2);
+        assert_eq!(fluid.ground_resistance_impulses()[0], GroundDrag::ZERO);
+        // the value goes with its solid, the report of the last step does not outlive the list
+        assert!(fluid.remove_body(0));
+        assert_eq!(fluid.ground_resistance(0), Some(rate(7)));
+        assert!(fluid.ground_resistance_impulses().is_empty());
+    }
+
+    /// oracle (by hand): 1 m/s becomes 3/4, the ground gets the lost `m v` = 1/32 and the fall
+    /// `m g dt` = 1/128. The place has moved with the 1 m/s it had. The point in the air falls
+    /// and loses nothing.
+    #[test]
+    fn a_sliding_point_loses_the_share_k_dt_and_the_ground_receives_it() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let points = [
+            (start, Fix128::ONE),
+            (start + Vec3Fix::from_int(0, 1, 0), Fix128::ONE),
+        ];
+        let mut fluid = on_ground(&points, quiet(), rate(32));
+        assert_eq!(fluid.pieces(), None);
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], along_x(q(3, 4)));
+        assert_near(
+            "in the air",
+            fluid.velocities[1],
+            at(Fix128::ONE, q(-1, 16), Fix128::ZERO),
+        );
+        assert_near("place", fluid.positions[0], start + along_x(q(1, 128)));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(1, 32)));
+        assert_near("time", along_x(drag.loaded_time), along_x(q(1, 128)));
+        assert_near(
+            "whole impulse",
+            fluid.body_impulses()[0],
+            at(q(1, 32), q(-1, 128), Fix128::ZERO),
+        );
+        // place cross impulse, at (129/128, 0, 2)
+        assert_near(
+            "angular impulse",
+            fluid.body_angular_impulses()[0],
+            at(q(2, 128), q(2, 32), q(-129, 128 * 128)),
+        );
+        // the change of the summed speeds: the held fall and the lost quarter
+        assert_near(
+            "stage",
+            fluid.step_momentum().contacts,
+            at(q(-1, 4), q(1, 16), Fix128::ZERO),
+        );
+        assert_eq!((fluid.pieces(), fluid.count_pieces()), (Some(2), 2));
+    }
+
+    /// oracle (by hand): two points 1/8 m apart with 1 and 0 m/s are one piece of 1/2 m/s. Both
+    /// lose 1/8 m/s, so the slower one is pushed back; a law for each point alone would leave
+    /// 3/4 and 0. A third point 1 m away with 1/2 m/s loses its own quarter, 1/8 m/s
+    #[test]
+    fn a_piece_loses_the_share_of_its_mean_speed_every_particle_the_same() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let points = [
+            (start, Fix128::ONE),
+            (start + along_x(q(1, 8)), Fix128::ZERO),
+            (start + along_x(Fix128::ONE), q(1, 2)),
+        ];
+        let mut fluid = on_ground(&points, quiet(), rate(32));
+        step(&mut fluid);
+        for (v, want) in fluid.velocities.iter().zip([q(7, 8), q(-1, 8), q(3, 8)]) {
+            assert_near("velocity", *v, along_x(want));
+        }
+        assert_eq!((fluid.pieces(), fluid.count_pieces()), (Some(2), 2));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(3, 64)));
+        assert_near("time", along_x(drag.loaded_time), along_x(q(1, 128)));
+    }
+
+    /// oracle (by hand): the slip is against the moving surface, so a point at rest on ground of
+    /// 1 m/s gains 1/4 m/s
+    #[test]
+    fn a_moving_solid_takes_a_point_at_rest_along() {
+        let (lo, hi) = corners();
+        let mut fluid = Fluid::new(vec![Vec3Fix::from_int(1, 0, 2)], quiet())
+            .with_body_in_frame(ground(), lo, hi)
+            .expect("no walls, no pose");
+        assert!(fluid.set_ground_resistance(0, rate(32)));
+        assert!(fluid.set_body_frame(
+            0,
+            BodyFrame {
+                velocity: along_x(Fix128::ONE),
+                ..BodyFrame::AT_ORIGIN
+            },
+        ));
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], along_x(q(1, 4)));
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(-1, 32)));
+    }
+
+    /// The share is `min(1, k dt load)`: a point with `k dt` = 2 stops and does not turn round,
+    /// also with a rate whose product with the step leaves the number range
+    #[test]
+    fn a_share_ends_at_one() {
+        let dt = q(1, 128);
+        assert_eq!(rate(32).share(dt, Fix128::ONE), q(1, 4));
+        assert_eq!(rate(32).share(dt, q(1, 2)), q(1, 8));
+        assert_eq!(rate(128).share(dt, Fix128::ONE), Fix128::ONE);
+        assert_eq!(rate(256).share(dt, Fix128::ONE), Fix128::ONE);
+        assert_eq!(rate(i64::MAX).share(q(4, 1), Fix128::ONE), Fix128::ONE);
+        assert_eq!(GroundResistance::NONE.share(dt, Fix128::ONE), Fix128::ZERO);
+
+        let start = (Vec3Fix::from_int(1, 0, 2), Fix128::ONE);
+        let mut fluid = on_ground(&[start], quiet(), rate(256));
+        step(&mut fluid);
+        assert_near("velocity", fluid.velocities[0], Vec3Fix::ZERO);
+        let drag = fluid.ground_resistance_impulses()[0];
+        assert_near("impulse", drag.impulse, along_x(q(1, 8)));
+    }
+
+    /// Nothing pushes a point in the air, and one without mass or without gravity has no weight
+    /// to be carried: each keeps its speed along the ground, and no impulse is reported
+    #[test]
+    fn without_a_push_or_a_weight_nothing_is_taken() {
+        let start = Vec3Fix::from_int(1, 0, 2);
+        let high = start + Vec3Fix::from_int(0, 1, 0);
+        let mut fluid = on_ground(&[(high, Fix128::ONE)], quiet(), rate(32));
+        step(&mut fluid);
+        assert_eq!(fluid.velocities[0].x, Fix128::ONE);
+        // nothing was carried, so nothing was counted
+        assert_eq!(fluid.pieces(), None);
+        assert_eq!(fluid.ground_resistance_impulses(), [GroundDrag::ZERO]);
+
+        let massless = FluidConfig {
+            particle_mass: Fix128::ZERO,
+            ..quiet()
+        };
+        let weightless = FluidConfig {
+            gravity: Vec3Fix::ZERO,
+            ..quiet()
+        };
+        for (config, counted) in [(massless, None), (weightless, Some(1))] {
+            let mut fluid = on_ground(&[(start, Fix128::ONE)], config, rate(32));
+            // falling onto the ground: with a mass that is a push, without gravity too
+            fluid.velocities[0].y = -Fix128::ONE;
+            step(&mut fluid);
+            assert_near("velocity", fluid.velocities[0], along_x(Fix128::ONE));
+            assert_eq!(fluid.pieces(), counted);
+            assert_eq!(fluid.ground_resistance_impulses(), [GroundDrag::ZERO]);
+        }
+    }
+
+    /// oracle (3, 4, 5): a push of (3, 4, 0) N is 5 N along (3/5, 4/5, 0), half a weight of 10 N
+    #[test]
+    fn the_load_is_the_length_of_the_push_beside_the_weight() {
+        let push = Vec3Fix::from_int(3, 4, 0);
+        let along = at(q(3, 5), q(4, 5), Fix128::ZERO);
+        let ten = Some(Fix128::from_int(10));
+        let (normal, load) = carried_share(push, ten).expect("a push and a weight");
+        assert_near("direction", normal, along);
+        assert_near("load", along_x(load), along_x(q(1, 2)));
+        // the length counts and not its largest part: 5 N carry a weight of 9/2 N whole
+        let (_, load) = carried_share(push, Some(q(9, 2))).expect("a push and a weight");
+        assert_eq!(load, Fix128::ONE);
+        // more than the weight carries it once
+        let (normal, load) = carried_share(push, Some(Fix128::ONE)).expect("a push and a weight");
+        assert_near("direction", normal, along);
+        assert_eq!(load, Fix128::ONE);
+
+        assert_eq!(carried_share(Vec3Fix::ZERO, ten), None);
+        assert_eq!(carried_share(push, Some(Fix128::ZERO)), None);
+        // a weight beyond the number range
+        assert_eq!(carried_share(push, None), None);
+    }
+
+    /// Kernel radius 1/4 m, all distances exact
+    #[test]
+    fn pieces_are_counted_by_the_distance_of_pairs_and_across_a_periodic_face() {
+        let count = |config: FluidConfig, points: &[Vec3Fix]| {
+            Fluid::new(points.to_vec(), config).count_pieces()
+        };
+        let x = |n: i64| along_x(q(n, 16));
+        assert_eq!(count(quiet(), &[]), 0);
+        // 3/16 apart each: the ends are 6/16 apart and joined through the middle one, whatever
+        // the order. The fourth is the radius itself away from the third, and is not
+        assert_eq!(count(quiet(), &[x(0), x(6), x(3)]), 1);
+        assert_eq!(count(quiet(), &[x(0), x(6), x(3), x(10)]), 2);
+        // 3/16 along two axes is more than 4/16 in all
+        let corner = at(q(3, 16), q(3, 16), Fix128::ZERO);
+        assert_eq!(count(quiet(), &[Vec3Fix::ZERO, corner]), 2);
+
+        // 1/16 and 15/16 are 2/16 apart across the face of a range from 0 to 1
+        let around = FluidConfig {
+            periodic: [
+                PeriodicAxis::new(Fix128::ZERO, Fix128::ONE),
+                None,
+                PeriodicAxis::new(Fix128::ZERO, Fix128::ONE),
+            ],
+            ..quiet()
+        };
+        assert_eq!(count(quiet(), &[x(1), x(15)]), 2);
+        assert_eq!(count(around, &[x(1), x(15)]), 1);
+        assert_eq!(count(around, &[x(4), x(12)]), 2);
+        // across the edge where both ranges end: 2/16 along each axis
+        let (low, high) = (q(1, 16), q(15, 16));
+        let ends = [at(low, Fix128::ZERO, low), at(high, Fix128::ZERO, high)];
+        assert_eq!(count(around, &ends), 1);
+        assert_eq!(count(quiet(), &ends), 2);
+
+        let no_radius = FluidConfig {
+            kernel_radius: Fix128::ZERO,
+            ..quiet()
+        };
+        assert_eq!(count(no_radius, &[x(0), x(0)]), 2);
+    }
+}
+
 /// The damping rate and the refusal of a step of no length (contract: `DampingRate::new`,
 /// `DampingRate::kept_over`, `step` and `step_with_sdf`'s # Errors, MODEL "frame damping").
 /// Scene: two particles 5 kernel radii apart with no gravity and no solid, so the damping
