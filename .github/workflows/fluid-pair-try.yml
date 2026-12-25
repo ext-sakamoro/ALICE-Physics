@@ -1,0 +1,44 @@
+# Temporary, on this branch only: the cost of the two repairs with cohesion and with vorticity, and the mutations again. Not a gate and not for main.
+name: Fluid pair cost
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-pair-cost']
+
+permissions:
+  contents: read
+
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+      - name: Mutations
+        run: bash scripts/fluid_pair_balance_mutants.sh || echo "MUTATIONS RED"
+      - name: Cost
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q valgrind > /dev/null
+          for v in "today e6911dc65af0f72d1cf390cc3a5fe4d1ebb13bd1" "fresh 189c4c371d990cd55dc3f1c1a1eae2d3b639f454" "both 045d059d2f0c4b6f45c0a0bd9ebdbb7355ede9f3"; do
+            read -r name sha <<< "$v"
+            git checkout -q "$sha" -- src
+            cargo build --release --example fluid_grid_cost
+            cp target/release/examples/fluid_grid_cost "/tmp/$name"
+          done
+          sha256sum /tmp/today /tmp/fresh /tmp/both
+          for scene in "250 10" "2000 10"; do
+            for axes in 0 1 3; do
+              for on in "0 0" "1 0" "0 1"; do
+                for b in today fresh both; do
+                  read -r -a a <<< "$scene 4 $axes $on"
+                  for steps in 5 25; do
+                    valgrind --tool=callgrind --callgrind-out-file=/dev/null "/tmp/$b" "${a[@]}" "$steps" > /tmp/o 2> /tmp/e
+                    echo "COUNT ${a[*]} $b $steps $(grep -oE 'Collected : [0-9]+' /tmp/e | grep -oE '[0-9]+') $(cat /tmp/o)"
+                  done
+                done
+              done
+            done
+          done
