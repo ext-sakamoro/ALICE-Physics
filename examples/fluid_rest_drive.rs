@@ -1974,11 +1974,14 @@ impl Run {
             *share = share.max(set_in(z, band));
         }
         let (so_far, longest) = (self.pieces.torn.len(), self.pieces.longest);
+        let longest_at = self.pieces.longest_at;
         // the reach of this step alone
         self.pieces.longest = 0.0;
         self.pieces.add(&fluid.positions, 0);
         let now = self.pieces.longest;
-        self.pieces.longest = longest.max(now);
+        if now <= longest {
+            (self.pieces.longest, self.pieces.longest_at) = (longest, longest_at);
+        }
         let torn = self.pieces.torn.len() > so_far;
         let (a, m, u) = (self.watch.pull, self.middle, self.speed);
         self.rows.push([
