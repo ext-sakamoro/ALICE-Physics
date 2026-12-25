@@ -1,0 +1,60 @@
+name: step time
+on:
+  push:
+    branches: ['wip/20261225-id-move-time']
+permissions:
+  contents: read
+jobs:
+  step:
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        case: [now, before, independent, absent, ignored, checks]
+    name: ${{ matrix.case }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - name: run
+        shell: bash
+        env:
+          CASE: ${{ matrix.case }}
+        run: |
+          T='tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_1_0_steps_here_to_the_bits_8_1_0_stepped_to'
+          want=0; say=''
+          if [ "$CASE" != before ]; then
+            export CARGO_PROFILE_TEST_OPT_LEVEL=2 CARGO_PROFILE_TEST_DEBUG=line-tables-only
+          fi
+          case "$CASE" in
+            independent)
+              old=$(grep -o 'fn a_state_of_8_0_0[a-z0-9_]*' tests/world_snapshot_xv_b79b260a.rs | head -1 | cut -c4-)
+              test -n "$old"
+              sed -i "s|^previous-tests = .*|previous-tests = [\"tests/world_snapshot_xv_b79b260a.rs::$old\"]|" scripts/id_move.toml
+              want=1; say='still passes with' ;;
+            absent)
+              sed -i "s|^previous-tests = .*|previous-tests = [\"${T}_not_there\"]|" scripts/id_move.toml
+              want=1; say='previous-tests' ;;
+            ignored)
+              sed -i 's|^fn a_state_of_8_1_0_steps_here|#[ignore = "shown"]\nfn a_state_of_8_1_0_steps_here|' tests/world_snapshot_xv_b79b260a.rs
+              want=1; say='(0 run)' ;;
+            checks)
+              scripts/run_tests.sh test_profile_checks=2 -- cargo test --no-fail-fast --test test_profile_checks
+              if CARGO_PROFILE_TEST_OVERFLOW_CHECKS=false cargo test --no-fail-fast --test test_profile_checks; then
+                echo 'green with the overflow checks off'; exit 1
+              fi
+              exit 0 ;;
+          esac
+          git diff
+          s=$(date +%s)
+          set +e
+          python3 scripts/id_move_check.py > out.txt 2>&1
+          rc=$?
+          set -e
+          cat out.txt
+          echo "case $CASE rc $rc wanted $want seconds $(( $(date +%s) - s ))"
+          test "$rc" -eq "$want"
+          grep -qF -- "$say" out.txt
