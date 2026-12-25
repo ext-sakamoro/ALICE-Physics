@@ -296,8 +296,9 @@ impl FluidParticipant {
         )
     }
 
-    // no friction coefficient is hashed: a fluid with solids of its own is refused and `couple` takes
-    // none, so every body here is without friction; a coefficient given to `couple` belongs in here
+    // no friction coefficient and no ground resistance is hashed: a fluid with solids of its own is
+    // refused and `couple` takes neither, so every body here is without them; one given to `couple`
+    // belongs in here
     fn config_digest(&self) -> u64 {
         let mut h = DetHasher::default();
         let c = &self.fluid.config;

@@ -614,7 +614,8 @@ fn digest_covers_cloths_and_snapshot_round_trips() {
 // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
 // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-const THROW_DIGEST_600: &str = "486d2de8bc44af88541f05e6008654c94214d3f5a486d754c11e4c89c42bb6f8";
+// re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+const THROW_DIGEST_600: &str = "ab7c9c47e3797cbbd96bb17d66a228c82f7362604dd1349f6e110aee9a1fa93e";
 
 /// oracle: the throw script's digest at frame 600 is the frozen value on every target.
 #[test]
@@ -780,7 +781,8 @@ const SOFT_LETTERS_WORLD_DIGEST_150: &str =
     // re-pinned under PHYSICS_SEMANTICS_ID bdb72ddc… (the pin fluid friction added): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 40110118… (the pin held drops added): the identifier in the header moved, nothing else
     // re-pinned under PHYSICS_SEMANTICS_ID 2529705a… (the pin fluid pair balance added, the pin law output: binding_api moved): the identifier in the header moved, nothing else
-    "37fd226ff3de3700e9f88f0400b1321bd88a2fed5657a41a19673fba8917f25a";
+    // re-pinned under PHYSICS_SEMANTICS_ID e91ee3f1… (the pin fluid ground resistance added): the identifier in the header moved, nothing else
+    "406690bd009a92e18c6f1edf11b884384ab7a8b5dd7ff066cadc162210eea91c";
 
 #[test]
 fn the_world_digest_of_the_throw_script_is_the_golden() {

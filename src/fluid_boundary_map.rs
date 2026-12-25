@@ -118,7 +118,7 @@
 //!
 //! Author: Moroya Sakamoto
 
-use crate::fluid::FrictionCoefficient;
+use crate::fluid::{FrictionCoefficient, GroundResistance};
 use crate::math::{Fix128, QuatFix, Vec3Fix};
 use crate::sdf_collider::{SdfCollider, WalledFieldRefusal};
 
@@ -418,6 +418,7 @@ pub struct FluidBody {
     map: BoundaryMap,
     frame: Option<BodyFrame>,
     friction: FrictionCoefficient,
+    resistance: GroundResistance,
 }
 
 impl FluidBody {
@@ -429,6 +430,7 @@ impl FluidBody {
             map,
             frame: None,
             friction: FrictionCoefficient::NONE,
+            resistance: GroundResistance::NONE,
         }
     }
 
@@ -440,6 +442,7 @@ impl FluidBody {
             map,
             frame: Some(frame),
             friction: FrictionCoefficient::NONE,
+            resistance: GroundResistance::NONE,
         }
     }
 
@@ -451,6 +454,17 @@ impl FluidBody {
     /// Set the friction of this solid's surface
     pub(crate) fn set_friction(&mut self, friction: FrictionCoefficient) {
         self.friction = friction;
+    }
+
+    /// The resistance of this solid to a piece of fluid as a whole
+    /// ([`crate::fluid::Fluid::set_ground_resistance`])
+    pub(crate) fn resistance(&self) -> GroundResistance {
+        self.resistance
+    }
+
+    /// Set the resistance of this solid
+    pub(crate) fn set_resistance(&mut self, resistance: GroundResistance) {
+        self.resistance = resistance;
     }
 
     /// The velocity of the solid's surface at world point `p` (zero for a static solid)

@@ -323,6 +323,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "fluid ground resistance",
+        "determinism_golden.rs",
+        "determinism_fluid_ground_resistance",
+        "",
+    ),
+    (
         "held drops",
         "analytic_particle_held_drops.rs",
         "held_rain_digest_is_pinned",
@@ -483,6 +489,8 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
         &["with_sdf_body(", "PeriodicAxis::new("],
         1,
     ),
+    // the particle fluid's pieces slowed along an SDF solid
+    ("fluid ground resistance", &["set_ground_resistance("], 1),
     // rain on a box that holds: running round its edges, joining, the limit and the falls
     ("held drops", &["from_field(", "add_emitter("], 1),
     // the 2D material point method with walls: the walls' rule at the nodes in and near them

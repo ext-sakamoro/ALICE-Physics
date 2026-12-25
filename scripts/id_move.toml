@@ -15,6 +15,8 @@ RR_MAX_EPSILON_WHOLE = "alice-crypto's dp::RR_MAX_EPSILON_WHOLE (a u64 bound on 
 [[id]]
 path = "alice_physics_core::semantics::PHYSICS_SEMANTICS_ID"
 previous = "alice_physics_core::semantics::PREVIOUS_PHYSICS_SEMANTICS_IDS"
+# the test of the version compared with, 9.0.0: it has to fail once that value is out of the list
+previous-tests = ["tests/world_snapshot_xv_2529705a.rs::a_state_of_9_0_0_steps_here_to_the_bits_9_0_0_stepped_to"]
 # the 3.1.0 value (79ca5297) is not kept: alice-det-math 0.5.2 changed the clamp, which moved Law
 # output bits, and no cross-version oracle covers a 3.1.0 snapshot yet; 4.0.0 is a major release
 

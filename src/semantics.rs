@@ -10,13 +10,13 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658
+//! e91ee3f181616ab9dea506189c1b6972ffc89b150b38e0a6cf3a65c10ca52cb4
 //! ```
 //!
 //! # Entries
 //!
 //! [`PHYSICS_SEMANTICS_PINS`] has one entry per row of the `PINS` table of
-//! `tests/determinism_golden_coverage.rs` (27 rows), named by the
+//! `tests/determinism_golden_coverage.rs`, named by the
 //! combination that row pins, with the SHA-256 golden of the test it names,
 //! plus one entry per Law output: the golden of
 //! `tests/determinism_law_outputs.rs` for each src file that calls the Law
@@ -197,6 +197,12 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     (
         "fluid pair balance",
         hex32("617b6cead7a5265f5a13136f5bd7f7c2789d5ad12fb4ba017d804b8c92a7d100"),
+    ),
+    // the resistance of an SDF solid to a piece of the particle fluid sliding on it: the pieces,
+    // the load and the share each piece loses as one body
+    (
+        "fluid ground resistance",
+        hex32("7b76120f3b1436426f878d37e494c437b8e169ccf6ea0ee1bdf855d78d37ec8f"),
     ),
     // drops that hang under an edge: running round it, joining, the limit and what falls
     (
@@ -1302,10 +1308,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658`.
+/// Hex: `e91ee3f181616ab9dea506189c1b6972ffc89b150b38e0a6cf3a65c10ca52cb4`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658");
+    hex32("e91ee3f181616ab9dea506189c1b6972ffc89b150b38e0a6cf3a65c10ca52cb4");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1317,7 +1323,12 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///
 /// An earlier identifier is listed only when a cross-version oracle covers it
 /// (a snapshot written by that release, restored and stepped here, bit-equal
-/// to that release's own steps). It lists none.
+/// to that release's own steps). It lists one:
+///
+/// * `2529705a…`, the identifier of 9.0.0, before the ground resistance of the particle fluid was
+///   pinned: it is off unless it is set and moved no other pin, and
+///   `tests/world_snapshot_xv_2529705a.rs` restores a world that build wrote and steps it here to
+///   that build's own bits.
 ///
 /// Why each older identifier is not listed:
 ///
@@ -1365,4 +1376,6 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 /// * `0cbaea9d…`, the identifier before the mpm2d walls pin and the particle fluid's damping as a
 ///   rate per second, is not listed: a world holding a fluid at the default settings is not damped
 ///   now, and an mpm2d body near a wall steps by the node's distance to it.
-pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];
+pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[hex32(
+    "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658",
+)];
