@@ -1,6 +1,22 @@
 //! Stored worlds of `b79b260a…` and `bdb72ddc…`, the stepping semantics identifiers of 8.0.0 and
-//! 8.1.0, restored and stepped by this build, give the bits those builds stepped to: a
-//! cross-version oracle, so both are in `PREVIOUS_PHYSICS_SEMANTICS_IDS`.
+//! 8.1.0, and a header with `40110118…`, the one of 8.2.0, are refused by this build.
+//!
+//! # Why
+//!
+//! The particle fluid of those builds could miss a pair of particles from one side: the
+//! viscosity, the cohesion and the vorticity read a neighbour grid built before the last thing
+//! that moved a particle, and a particle outside a periodic range looked for its neighbours from
+//! there (`tests/analytic_fluid_pair_balance.rs`). A world whose fluid meets such a step does not
+//! step here to the bits of those builds, so none of the three is in
+//! `PREVIOUS_PHYSICS_SEMANTICS_IDS`. The world of this file meets no such step: built and stepped
+//! here from its start it still gives the bits of both files, which is checked, so what is refused
+//! is the claim for every world and not this one.
+//!
+//! # History
+//!
+//! Up to `40110118…` this file was the cross-version oracle of the first two identifiers: the
+//! friction of 8.1.0 and the hanging drops of 8.2.0 had moved no other pin, and `a` restored and
+//! stepped there gave `b` byte for byte.
 //!
 //! # The writers
 //!
@@ -34,25 +50,15 @@
 //! Falling spheres that meet each other and a static one, a chain of three bodies held by two
 //! distance constraints, seven force fields (every kind older than magnets, four of them filtered
 //! to some bodies, one disabled), a damping rate, and a block of fluid that is falling in `a`,
-//! touches nothing yet, and meets a ball and a slab in the steps after the restore.
+//! touches nothing yet, and meets a ball and a slab in the steps from `a` to `b`.
 //!
-//! Not in the world, so not shown by this file: joints, cloths, magnets, static colliders and SDF
-//! colliders of the world itself, shaped bodies, participants other than the fluid, a parallel or
-//! temporal Gauss-Seidel solver. For those the claim rests on the pins alone: every pin of
-//! `b79b260a…` is unchanged here, which
-//! `tests/physics_semantics_id.rs::the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0`
-//! shows by folding them to that identifier, and
-//! `the_pins_without_the_held_drops_fold_to_the_identifier_of_8_1_0` the same for `bdb72ddc…`. The
-//! friction of 8.1.0 cannot be in a world: a fluid in a world has no body with a coefficient.
-//!
-//! oracle: `b`, the bytes the writing build wrote after its own steps, compared byte for byte with
-//! what this build writes after the same number of steps from `a`. The header fields that name the
-//! writing build (its identifier, its law identifier, the checksum over both) are compared apart.
+//! oracle: the bytes the writing builds wrote and the identifiers they printed, not anything this
+//! build derives from the files. The header fields that name the writing build (its identifier,
+//! its law identifier, the checksum over both) are compared apart from the state.
 
 use alice_physics_core::fluid_participant::FluidParticipant;
-use alice_physics_core::math::{Fix128, Vec3Fix};
 use alice_physics_core::{
-    LawCheck, LegacyPolicy, PhysicsConfig, PhysicsWorld, PHYSICS_SEMANTICS_ID,
+    LegacyPolicy, PhysicsConfig, WorldSnapshotError, PHYSICS_SEMANTICS_ID,
     PREVIOUS_PHYSICS_SEMANTICS_IDS,
 };
 use sha2::{Digest, Sha256};
@@ -97,6 +103,9 @@ const W_8_1_0: Writer = Writer {
 
 const WRITERS: [&Writer; 2] = [&W_8_0_0, &W_8_1_0];
 
+/// The identifier of 8.2.0, of which no stored world is kept
+const SEMANTICS_8_2_0: &str = "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5";
+
 /// The header of a stored world: identifier, law identifier, then the payload; a checksum last
 const SEMANTICS_AT: usize = 16;
 const LAW_AT: usize = 48;
@@ -130,44 +139,6 @@ fn state(blob: &[u8]) -> (&[u8], &[u8]) {
     )
 }
 
-/// The impulse the fluid gave the coupled bodies in the last substep: the fourth vector of the
-/// ledger after the 20 bytes of version, digest and step count
-fn to_bodies(fluid: &[u8]) -> Vec3Fix {
-    let c = |k: usize| {
-        let at = 20 + 48 * 3 + 16 * k;
-        Fix128::from_raw(
-            i64::from_le_bytes(fluid[at..at + 8].try_into().expect("8 bytes")),
-            u64::from_le_bytes(fluid[at + 8..at + 16].try_into().expect("8 bytes")),
-        )
-    };
-    Vec3Fix::new(c(0), c(1), c(2))
-}
-
-fn fluid_of(w: &PhysicsWorld) -> Vec<u8> {
-    w.participant_state(0).expect("the fluid is participant 0")
-}
-
-/// `blob` restored into a world of the same rules, checked against the rule this build would give it
-fn restored(blob: &[u8]) -> PhysicsWorld {
-    let mut w = scene();
-    let own = w.law_id(&PHYSICS_SEMANTICS_ID);
-    assert_eq!(
-        w.restore_world_checked(blob, Some(&own), LegacyPolicy::RequirePinned),
-        Ok(LawCheck::VerifiedUnderPrevious)
-    );
-    w
-}
-
-/// Steps the world on as the writer did; the number of steps in which the fluid pushed a body
-fn step_on(w: &mut PhysicsWorld) -> usize {
-    (0..AFTER)
-        .filter(|k| {
-            assert_eq!(w.step(dt()), Ok(()), "step {k}");
-            to_bodies(&fluid_of(w)) != Vec3Fix::ZERO
-        })
-        .count()
-}
-
 #[test]
 fn the_files_are_what_the_writers_wrote() {
     for w in WRITERS {
@@ -181,95 +152,115 @@ fn the_files_are_what_the_writers_wrote() {
         }
         let writer = id_at(w.a, SEMANTICS_AT);
         assert_ne!(writer, PHYSICS_SEMANTICS_ID);
-        assert!(PREVIOUS_PHYSICS_SEMANTICS_IDS.contains(&writer));
         // the rule of the scene under the writer's identifier is the one the writer stored
         assert_eq!(hex(&scene().law_id(&writer)), w.law);
     }
     assert_ne!(W_8_0_0.semantics, W_8_1_0.semantics);
 }
 
-/// In `a` every particle moves and none has touched a body: what the fluid does to a solid happens
-/// after the restore
+/// The world of the files, built and stepped here from its start, still gives the state of both
+/// files of both builds: it meets no step in which a pair was missed
 #[test]
-fn the_fluid_in_the_first_state_moves_and_touches_nothing() {
-    for w in WRITERS {
-        let fluid = fluid_of(&restored(w.a));
-        let particles = FluidParticipant::particles(&fluid).expect("a state of the fluid");
-        assert_eq!(particles.len(), PARTICLES);
-        // the fluid took one step per substep of the world
-        let taken = u64::from_le_bytes(fluid[12..20].try_into().expect("8 bytes"));
-        assert_eq!(taken, (BEFORE * PhysicsConfig::default().substeps) as u64);
-        assert!(particles.iter().all(|(_, v)| v.y < Fix128::ZERO));
-        assert_eq!(to_bodies(&fluid), Vec3Fix::ZERO);
+fn the_world_of_the_files_steps_here_to_the_bits_of_both() {
+    let mut w = scene();
+    let mut compared = 0;
+    for (steps, k) in [(BEFORE, 0), (AFTER, 1)] {
+        for step in 0..steps {
+            assert_eq!(w.step(dt()), Ok(()), "step {step}");
+        }
+        let here = w.snapshot_world();
+        for writer in WRITERS {
+            let theirs = [writer.a, writer.b][k];
+            assert_eq!(here.len(), theirs.len());
+            assert!(state(&here) == state(theirs), "file {k} of {}", writer.law);
+            compared += 1;
+        }
     }
-}
-
-#[test]
-fn a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to() {
-    steps_to_the_bits_of(&W_8_0_0);
-}
-
-#[test]
-fn a_state_of_8_1_0_steps_here_to_the_bits_8_1_0_stepped_to() {
-    steps_to_the_bits_of(&W_8_1_0);
-}
-
-fn steps_to_the_bits_of(from: &Writer) {
-    // without an expected rule the restore says the same: an earlier build, not this one
-    assert_eq!(
-        scene().restore_world_checked(from.a, None, LegacyPolicy::RequirePinned),
-        Ok(LawCheck::SemanticsPrevious)
-    );
-    let mut w = restored(from.a);
-    let pushed = step_on(&mut w);
-    assert!(pushed > 0, "the fluid never pushed a body");
-    let here = w.snapshot_world();
-
-    let ((head, payload), (their_head, their_payload)) = (state(&here), state(from.b));
-    assert_eq!(head, their_head);
-    assert_eq!(payload.len(), from.len[1] - PAYLOAD_AT - CHECKSUM);
-    let differing = payload
-        .iter()
-        .zip(their_payload)
-        .filter(|(a, b)| a != b)
-        .count();
-    assert_eq!((payload.len(), differing), (their_payload.len(), 0));
-    // the steps moved the world, so the comparison is not of a state with itself
-    assert_ne!(state(from.a).1, their_payload);
-
-    // the header fields that differ, each against its own value
-    assert_eq!(id_at(&here, SEMANTICS_AT), PHYSICS_SEMANTICS_ID);
-    assert_eq!(
-        id_at(&here, LAW_AT),
-        scene().law_id(&PHYSICS_SEMANTICS_ID),
-        "the rule of the scene under this build's identifier"
-    );
-    let end = here.len() - CHECKSUM;
-    assert_eq!(here[end..], checksum(&here[..end]));
-}
-
-/// One bit of one particle's position (2^-40 m) changed in `a` and the checksum made good: the
-/// state is accepted and does not step to `b`, so the comparison above sees a single bit
-#[test]
-fn one_bit_of_the_state_changed_does_not_step_to_the_same_bits() {
+    assert_eq!(compared, 4);
+    // the fluid is in it and has taken a step a substep of the world
+    let fluid = w.participant_state(0).expect("the fluid is participant 0");
+    let particles = FluidParticipant::particles(&fluid).expect("a state of the fluid");
+    assert_eq!(particles.len(), PARTICLES);
+    let taken = u64::from_le_bytes(fluid[12..20].try_into().expect("8 bytes"));
+    let substeps = PhysicsConfig::default().substeps;
+    assert_eq!(taken, ((BEFORE + AFTER) * substeps) as u64);
+    // the two files are different states
     for writer in WRITERS {
-        let fluid = fluid_of(&restored(writer.a));
-        let found: Vec<usize> = writer
-            .a
-            .windows(fluid.len())
-            .enumerate()
-            .filter(|(_, w)| *w == fluid.as_slice())
-            .map(|(at, _)| at)
-            .collect();
-        assert_eq!(found.len(), 1, "the fluid's state is in the file once");
-        let mut blob = writer.a.to_vec();
-        // the first particle's x, a high word of 8 bytes and a low word; bit 24 of the low word
-        blob[found[0] + 20 + 8 * 48 + 8 + 3] ^= 1;
-        let end = blob.len() - CHECKSUM;
-        let sum = checksum(&blob[..end]);
-        blob[end..].copy_from_slice(&sum);
-        let mut w = restored(&blob);
-        step_on(&mut w);
-        assert_ne!(state(&w.snapshot_world()).1, state(writer.b).1);
+        assert_ne!(state(writer.a), state(writer.b));
     }
+}
+
+/// `blob` with the identifier `id` in its header and the checksum made good
+fn under(blob: &[u8], id: &[u8; 32]) -> Vec<u8> {
+    let mut out = blob.to_vec();
+    out[SEMANTICS_AT..SEMANTICS_AT + 32].copy_from_slice(id);
+    let end = out.len() - CHECKSUM;
+    let sum = checksum(&out[..end]);
+    out[end..].copy_from_slice(&sum);
+    out
+}
+
+fn unhex(s: &str) -> [u8; 32] {
+    let mut out = [0u8; 32];
+    for (i, o) in out.iter_mut().enumerate() {
+        *o = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).expect("hex");
+    }
+    out
+}
+
+/// Every way of restoring `blob` refuses it, names the identifier it carries and this build's, and
+/// leaves the world as it was; the number of ways tried
+fn refused_every_way(blob: &[u8]) -> usize {
+    let want = || WorldSnapshotError::SemanticsMismatch {
+        stored: id_at(blob, SEMANTICS_AT),
+        expected: PHYSICS_SEMANTICS_ID,
+    };
+    let mut target = scene();
+    let before = target.snapshot_world();
+    assert_eq!(target.restore_world(blob), Err(want()));
+    assert_eq!(target.restore_world_legacy_damping(blob, dt()), Err(want()));
+    let mut ways = 2;
+    let own = target.law_id(&PHYSICS_SEMANTICS_ID);
+    let header = id_at(blob, LAW_AT);
+    for expected in [None, Some(own), Some(header)] {
+        for policy in [LegacyPolicy::AcceptUnpinned, LegacyPolicy::RequirePinned] {
+            assert_eq!(
+                target.restore_world_checked(blob, expected.as_ref(), policy),
+                Err(want()),
+                "expected {expected:?}, policy {policy:?}"
+            );
+            ways += 1;
+        }
+    }
+    assert_eq!(target.snapshot_world(), before);
+    ways
+}
+
+fn a_state_is_refused(writer: &Writer) {
+    assert!(!PREVIOUS_PHYSICS_SEMANTICS_IDS.contains(&unhex(writer.semantics)));
+    for blob in [writer.a, writer.b] {
+        assert_eq!(refused_every_way(blob), 8);
+    }
+}
+
+#[test]
+fn a_state_of_8_0_0_is_refused() {
+    a_state_is_refused(&W_8_0_0);
+}
+
+#[test]
+fn a_state_of_8_1_0_is_refused() {
+    a_state_is_refused(&W_8_1_0);
+}
+
+/// The identifier alone decides: the same bytes under this build's identifier restore
+#[test]
+fn a_state_under_the_identifier_of_8_2_0_is_refused() {
+    let id = unhex(SEMANTICS_8_2_0);
+    assert!(!PREVIOUS_PHYSICS_SEMANTICS_IDS.contains(&id));
+    assert_eq!(refused_every_way(&under(W_8_1_0.a, &id)), 8);
+    let ours = under(W_8_1_0.a, &PHYSICS_SEMANTICS_ID);
+    let mut w = scene();
+    assert_eq!(w.restore_world(&ours), Ok(()));
+    assert!(state(&w.snapshot_world()) == state(W_8_1_0.a));
 }

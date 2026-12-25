@@ -10,7 +10,7 @@
 //! # Hex form (earlier `alice-det-math` generations in [`PHYSICS_SEMANTICS_BY_DET_MATH`])
 //!
 //! ```text
-//! 40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5
+//! 2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658
 //! ```
 //!
 //! # Entries
@@ -192,6 +192,12 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
         "fluid friction",
         hex32("e8248d7f1ffd0362c6f50b020eeb61a389bb3793df3c7f6b40dd3ce53828f61f"),
     ),
+    // steps in which a neighbour grid built too early, or a search from outside a periodic
+    // range, misses a pair of the particle fluid: the viscosity, the cohesion, the vorticity
+    (
+        "fluid pair balance",
+        hex32("617b6cead7a5265f5a13136f5bd7f7c2789d5ad12fb4ba017d804b8c92a7d100"),
+    ),
     // drops that hang under an edge: running round it, joining, the limit and what falls
     (
         "held drops",
@@ -282,7 +288,7 @@ pub const PHYSICS_SEMANTICS_PINS: &[(&str, [u8; 32])] = &[
     ),
     (
         "law output: binding_api",
-        hex32("f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4"),
+        hex32("42152cf98be62c591fc923ec2d29ea5f9fa3fc9a7ab193c962a068f28c423b0a"),
     ),
     (
         "law output: convex_decompose",
@@ -1296,10 +1302,10 @@ pub const PHYSICS_PINS_BY_DET_MATH: &[([u8; 32], &str, [u8; 32])] = &[
 /// [`PHYSICS_SEMANTICS_PINS`] and, under `det-math <function>`,
 /// [`DET_MATH_PINS`], described in the [module documentation](self).
 ///
-/// Hex: `40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5`.
+/// Hex: `2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658`.
 /// The same value in every build, whatever cargo features are enabled.
 pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
-    hex32("40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5");
+    hex32("2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658");
 
 /// Earlier values of [`PHYSICS_SEMANTICS_ID`] under which every pinned path
 /// steps to the same bits as this build, newest first.
@@ -1311,18 +1317,17 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 ///
 /// An earlier identifier is listed only when a cross-version oracle covers it
 /// (a snapshot written by that release, restored and stepped here, bit-equal
-/// to that release's own steps). It lists two:
-///
-/// * `b79b260a…`, the identifier of 8.0.0, before the fluid friction was
-///   pinned: the friction is off by default and moved no other pin, and
-///   `tests/world_snapshot_xv_b79b260a.rs` restores a world that build wrote
-///   and steps it here to that build's own bits.
-/// * `bdb72ddc…`, the identifier of 8.1.0, before the hanging drops were
-///   pinned: they are a new step of the particle system and moved no other
-///   pin, and the same file restores and steps a world that build wrote.
+/// to that release's own steps). It lists none.
 ///
 /// Why each older identifier is not listed:
 ///
+/// * `40110118…`, `bdb72ddc…` and `b79b260a…`, the identifiers of 8.2.0, 8.1.0 and 8.0.0: the
+///   viscosity, the cohesion and the vorticity of the particle fluid read a neighbour grid built
+///   after the last thing that moves a particle now, and a particle outside a periodic range
+///   looks for its neighbours from its place inside it. A step in which those builds missed a
+///   pair (`tests/analytic_fluid_pair_balance.rs`) gives other bits here, so a stored world of
+///   theirs is refused (`tests/world_snapshot_xv_b79b260a.rs`). Until then the two older ones
+///   were listed: friction and hanging drops had moved no other pin.
 /// * `88cf6f85…` (main `b672ff2e`, before the secondary chain was pinned) was
 ///   listed while pinning the chain had moved no other pin and
 ///   `tests/world_snapshot_xv_88cf6f85.rs` stepped a snapshot of that build
@@ -1360,7 +1365,4 @@ pub const PHYSICS_SEMANTICS_ID: [u8; 32] =
 /// * `0cbaea9d…`, the identifier before the mpm2d walls pin and the particle fluid's damping as a
 ///   rate per second, is not listed: a world holding a fluid at the default settings is not damped
 ///   now, and an mpm2d body near a wall steps by the node's distance to it.
-pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[
-    hex32("b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"),
-    hex32("bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089"),
-];
+pub const PREVIOUS_PHYSICS_SEMANTICS_IDS: &[[u8; 32]] = &[];

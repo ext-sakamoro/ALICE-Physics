@@ -1187,7 +1187,7 @@ fn law_output_tgs_oriented_6dof_hooks() {
 fn law_output_binding_api() {
     use alice_physics_core::WasmPhysicsWorld;
     const BINDING_API_GOLDEN: &str =
-        "f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4";
+        "42152cf98be62c591fc923ec2d29ea5f9fa3fc9a7ab193c962a068f28c423b0a";
     const S: f64 = 0.0625;
     // (kind, a, b, c) of `coupleWaterBody`, in multiples of S
     let solids: [(u32, [i32; 3]); 3] = [(1, [1, 1, 2]), (2, [1, 1, 0]), (2, [1, 0, 0])];

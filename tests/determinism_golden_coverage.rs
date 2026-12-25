@@ -317,6 +317,12 @@ const PINS: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     (
+        "fluid pair balance",
+        "analytic_fluid_pair_balance.rs",
+        "steps_with_pairs_that_were_missed_are_pinned",
+        "",
+    ),
+    (
         "held drops",
         "analytic_particle_held_drops.rs",
         "held_rain_digest_is_pinned",
@@ -471,6 +477,12 @@ const FEATURES: &[(&str, &[&str], usize)] = &[
     ("fluid pbf", &["box_boundary(", "with_sdf_body("], 1),
     // the particle fluid rubbing on an SDF solid
     ("fluid friction", &["set_body_friction("], 1),
+    // the particle fluid's stages on pairs moved apart after the constraint and over a period
+    (
+        "fluid pair balance",
+        &["with_sdf_body(", "PeriodicAxis::new("],
+        1,
+    ),
     // rain on a box that holds: running round its edges, joining, the limit and the falls
     ("held drops", &["from_field(", "add_emitter("], 1),
     // the 2D material point method with walls: the walls' rule at the nodes in and near them

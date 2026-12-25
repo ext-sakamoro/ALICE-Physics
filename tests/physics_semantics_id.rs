@@ -53,7 +53,7 @@ use sha2::{Digest, Sha256};
 /// The identifier, pinned. A change here is a change of the stepping
 /// semantics (a golden moved, a gap was filled, a peer moved, or an
 /// alice-det-math function this crate calls changed).
-const PINNED_ID_HEX: &str = "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5";
+const PINNED_ID_HEX: &str = "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658";
 
 const DET_MATH: &str = "alice-det-math";
 
@@ -905,6 +905,7 @@ const SINCE: &[(&str, Since)] = &[
     ("cloth fold", Since::FunctionPins),
     ("fluid pbf", Since::FunctionPins),
     ("fluid friction", Since::FunctionPins),
+    ("fluid pair balance", Since::FunctionPins),
     ("held drops", Since::FunctionPins),
     ("cloth damping rate", Since::FunctionPins),
     ("cloth resident", Since::FunctionPins),
@@ -1199,16 +1200,27 @@ fn the_rows_are_earlier_generations_and_stay() {
 
 /// The earlier identifiers a cross-version oracle covers: `(identifier, the test that restores a
 /// snapshot written by that release and steps it to the release's own bits)`, one row for each
-/// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it (`e90000da…`
-/// and `88cf6f85…` had rows while they were listed; their files check a refusal now)
-const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[
+/// entry of `PREVIOUS_PHYSICS_SEMANTICS_IDS` and none for an identifier that left it. None now
+const COVERED_BY_A_CROSS_VERSION_ORACLE: &[(&str, &str)] = &[];
+
+/// Identifiers that had a row above and left it: `(identifier, the test that restores a state
+/// under it and is refused)`
+const LEFT_THE_LIST: &[(&str, &str)] = &[
+    (
+        "88cf6f85f1943db5d348d22275e4962602082837a0213c4ca3219d105e1fe7a6",
+        "tests/world_snapshot_xv_88cf6f85.rs::the_first_fixture_is_refused_every_way",
+    ),
     (
         "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1",
-        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_0_0_steps_here_to_the_bits_8_0_0_stepped_to",
+        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_0_0_is_refused",
     ),
     (
         "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089",
-        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_1_0_steps_here_to_the_bits_8_1_0_stepped_to",
+        "tests/world_snapshot_xv_b79b260a.rs::a_state_of_8_1_0_is_refused",
+    ),
+    (
+        "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5",
+        "tests/world_snapshot_xv_b79b260a.rs::a_state_under_the_identifier_of_8_2_0_is_refused",
     ),
 ];
 
@@ -1241,9 +1253,6 @@ fn oracle_problems(
     source: impl Fn(&str) -> Option<String>,
 ) -> Vec<String> {
     let mut out = Vec::new();
-    if listed.is_empty() && rows.is_empty() {
-        out.push("nothing to compare: no earlier identifier and no row".to_string());
-    }
     for id in listed {
         let n = rows.iter().filter(|(h, _)| unhex32(h) == *id).count();
         if n != 1 {
@@ -1259,7 +1268,8 @@ fn oracle_problems(
     out
 }
 
-/// Every earlier identifier this build accepts has a row, and the row names a test that exists
+/// Every earlier identifier this build accepts has a row, and the row names a test that exists.
+/// The list may hold none, so the identifiers that left it are looked at too
 #[test]
 fn every_accepted_earlier_identifier_names_a_test_that_exists() {
     let on_disk = |file: &str| std::fs::read_to_string(root().join(file)).ok();
@@ -1271,9 +1281,22 @@ fn every_accepted_earlier_identifier_names_a_test_that_exists() {
         ),
         Vec::<String>::new()
     );
+    let left: Vec<[u8; 32]> = LEFT_THE_LIST.iter().map(|(h, _)| unhex32(h)).collect();
+    assert_eq!(left.len(), 4);
+    assert_eq!(
+        oracle_problems(&left, LEFT_THE_LIST, on_disk),
+        Vec::<String>::new()
+    );
+    for id in left {
+        assert!(
+            !PREVIOUS_PHYSICS_SEMANTICS_IDS.contains(&id),
+            "{}",
+            hex(&id)
+        );
+    }
 
-    // the check itself: an invented name, a row missing, a row left over, a test that does not
-    // run, and nothing to compare are each reported
+    // the check itself: an invented name, a row missing, a row left over and a test that does not
+    // run are each reported
     let (id, other) = ([7u8; 32], [8u8; 32]);
     let (h, o) = (hex(&id), hex(&other));
     let text = "\n#[test]\nfn runs() {}\n\n#[test]\n#[ignore = \"x\"]\nfn ignored() {}\n\nfn plain() {}\n\n// fn said() {}\n";
@@ -1302,19 +1325,33 @@ fn every_accepted_earlier_identifier_names_a_test_that_exists() {
         1,
         "a row is left over"
     );
-    assert_eq!(count(&[], &[]), 1, "nothing compared");
+    assert_eq!(count(&[], &[]), 0, "a list without entries needs no row");
 }
 
-/// The fluid friction and the held drops are the only pins between 8.0.0 and this build, the held
-/// drops the only one since 8.1.0: the entries without them fold to the identifiers those two
-/// stamped, so every other pinned path steps to the bits it had there
+/// The pin that 9.0.0 moved, with its value in 8.0.0, 8.1.0 and 8.2.0: a solid in a block of
+/// water, where those builds missed pairs of particles
+const MOVED_IN_9_0_0: (&str, &str) = (
+    "law output: binding_api",
+    "f4fa6abc48f8652652a0d940c35c3d9580713d8fbe55d79a65d67aae97e25ae4",
+);
+
+/// The entries without the pins added since, and with the one moved pin put back, fold to the
+/// identifiers 8.0.0, 8.1.0 and 8.2.0 stamped: every other pinned path steps to the bits it had
+/// there
 fn fold_without(left_out: &[&str]) -> String {
     let all = all_entries();
-    let before: Vec<_> = all
+    let mut before: Vec<_> = all
         .iter()
         .filter(|(n, _)| !left_out.contains(&n.as_str()))
         .cloned()
         .collect();
+    let (name, was) = MOVED_IN_9_0_0;
+    let moved: Vec<_> = before.iter_mut().filter(|(n, _)| n == name).collect();
+    assert_eq!(moved.len(), 1, "one entry is {name}");
+    for entry in moved {
+        assert_ne!(entry.1, unhex32(was), "{name} did not move");
+        entry.1 = unhex32(was);
+    }
     assert_eq!(before.len() + left_out.len(), all.len());
     hex(&fold_all(&before).expect("folds"))
 }
@@ -1322,7 +1359,7 @@ fn fold_without(left_out: &[&str]) -> String {
 #[test]
 fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
     assert_eq!(
-        fold_without(&["fluid friction", "held drops"]),
+        fold_without(&["fluid friction", "held drops", "fluid pair balance"]),
         "b79b260a0c9a76918559f1c127659ac09c7d2f3d9624823b90ebfd45226dadb1"
     );
 }
@@ -1330,8 +1367,16 @@ fn the_pins_without_the_fluid_friction_fold_to_the_identifier_of_8_0_0() {
 #[test]
 fn the_pins_without_the_held_drops_fold_to_the_identifier_of_8_1_0() {
     assert_eq!(
-        fold_without(&["held drops"]),
+        fold_without(&["held drops", "fluid pair balance"]),
         "bdb72ddc774273be6501aed90203551c878972b8f558e7db7caf2a88ff948089"
+    );
+}
+
+#[test]
+fn the_pins_without_the_fluid_pair_balance_fold_to_the_identifier_of_8_2_0() {
+    assert_eq!(
+        fold_without(&["fluid pair balance"]),
+        "40110118b5361f4f7a49fb9c8b1b46df78282ee1a0bbd0b2ad059db0d1123cf5"
     );
 }
 
