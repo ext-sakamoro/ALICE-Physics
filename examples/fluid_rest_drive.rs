@@ -713,6 +713,8 @@ struct Pieces {
     steps: usize,
     most: usize,
     torn: Vec<usize>,
+    /// pieces, and particles outside the largest one, at each torn step
+    sizes: Vec<(usize, usize)>,
     /// torn steps before the pokes, during them and after the hop (a throw: all in the first)
     parts: [usize; 3],
     outside: usize,
@@ -733,7 +735,9 @@ impl Pieces {
         if pieces > 1 {
             self.torn.push(self.steps);
             self.parts[part] += 1;
-            self.outside = self.outside.max(at.len() - sizes[sizes.len() - 1]);
+            let outside = at.len() - sizes[sizes.len() - 1];
+            self.sizes.push((pieces, outside));
+            self.outside = self.outside.max(outside);
         }
         if longest > self.longest {
             (self.longest, self.longest_at) = (longest, self.steps);
@@ -1910,6 +1914,8 @@ struct Run {
     /// floor, the largest difference of the middle's change of speed from (pull - gravity) dt in
     /// them (m/s), those with a push from below, and the largest such push (weights)
     free: (usize, f64, usize, f64),
+    /// the first step without the hand, and the height of the middle before it (m)
+    gone: Option<(usize, f64)>,
 }
 impl Run {
     fn new(fluid: &mut Fluid, rest: &State, first: usize) -> Self {
@@ -1928,6 +1934,7 @@ impl Run {
             floor: ends(&fluid.positions)[0] < ON_FLOOR,
             shares: [0.0; 2],
             free: (0, 0.0, 0, 0.0),
+            gone: None,
         }
     }
     fn step(&mut self, fluid: &mut Fluid, hand: Option<V>) {
@@ -1994,6 +2001,7 @@ impl Run {
     /// followed for 5 s without a hand: the step at which the 15th slow step in a row on the floor
     /// is reached
     fn leave(&mut self, fluid: &mut Fluid) -> Option<usize> {
+        self.gone = Some((self.rows.len(), self.middle[1]));
         let (mut row, mut rest) = (0, None);
         for t in 0..5 * RATE {
             self.step(fluid, None);
@@ -2037,7 +2045,8 @@ impl Run {
         let (free, off, pushed, most) = self.free;
         format!(
             "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {count} \
-             free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3}",
+             free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3} \
+             torn_sizes {:?} let_go {:?} go_cm {:.2}",
             p.most,
             p.torn,
             p.outside,
@@ -2045,6 +2054,9 @@ impl Run {
             p.longest_at,
             p.steps,
             self.watch.cut,
+            p.sizes,
+            self.gone.map(|g| g.0),
+            self.gone.map_or(0.0, |g| g.1 * 100.0),
         )
     }
 }
@@ -2336,7 +2348,7 @@ fn held_line(rows: &[[f64; ROW]], from: usize, to: usize) -> String {
 }
 
 /// the pull at full strength from the landing step of a hop on, or (`flat`) from its flattest
-/// moment, towards a goal `up` above the floor; gives whether the body came apart
+/// moment, towards a goal `up` above the floor
 fn landing_pull(
     fluid: &mut Fluid,
     rest: &State,
@@ -2344,7 +2356,7 @@ fn landing_pull(
     (band, heights): (&str, [f64; 2]),
     flat: bool,
     up: f64,
-) -> bool {
+) {
     let arm = format!(
         "{}-{band}{}",
         if flat { "flat" } else { "land" },
@@ -2369,7 +2381,7 @@ fn landing_pull(
     let at = run.rows.len();
     let mut draw = Draw(seed ^ 0x9A11_0F0D_2B17);
     // the first touch comes near the top, the middle still about 0.29 m up: 0.70 m asks for 18 m/s2
-    // upward there, over the cap of 15; 0.60 m, run again after a tear, for 14 to 15
+    // upward there, over the cap of 15; 0.60 m for 14 to 15
     let m = run.middle;
     let goal = [
         m[0] + 0.6 * draw.signed().signum(),
@@ -2386,7 +2398,6 @@ fn landing_pull(
     );
     let line = held_line(&run.rows[at..], RATE / 2, 2 * RATE);
     let still = run.leave(fluid);
-    let torn = !run.pieces.torn.is_empty();
     println!(
         "RUN {arm} {seed:03} at {at} between {:?} false_row {} up_then {:.3} goal_m {up} first_up {:.2} \
          middle_cm {:.2} {line} rest {still:?} {}",
@@ -2397,7 +2408,6 @@ fn landing_pull(
         m[1] * 100.0,
         run.end(&name, true)
     );
-    torn
 }
 
 /// a body held by the hand and let go; the goal's height counts from the floor
@@ -2561,8 +2571,8 @@ fn second(fluid: &mut Fluid, which: char, seed: u64) {
     } else {
         for flat in [false, true] {
             for band in BANDS {
-                if landing_pull(fluid, &rest, seed, band, flat, 0.7) {
-                    landing_pull(fluid, &rest, seed, band, flat, 0.6);
+                for up in [0.7, 0.6] {
+                    landing_pull(fluid, &rest, seed, band, flat, up);
                 }
             }
         }

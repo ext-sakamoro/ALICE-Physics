@@ -27,6 +27,32 @@ def middle(values):
     return values[half] if len(values) % 2 else (values[half - 1] + values[half]) / 2
 
 
+def apart(torn, sizes, begin, end):
+    """Tears before the pull, in it and in the fall after it, as (step, pieces, outside), and the
+    mark: in pieces at the last step of the pull. The tears of such a start after the end do not
+    count as tears of the fall."""
+    assert len(torn) == len(sizes) and begin < end, (torn, sizes, begin, end)
+    rows = [(t, *s) for t, s in zip(torn, sizes)]
+    mark = any(t == end - 1 for t in torn)
+    return (
+        [r for r in rows if r[0] < begin],
+        [r for r in rows if begin <= r[0] < end],
+        [] if mark else [r for r in rows if r[0] >= end],
+        mark,
+    )
+
+
+assert apart([9, 10, 159, 160, 185], [(2, 1)] * 5, 10, 160) == ([(9, 2, 1)], [(10, 2, 1), (159, 2, 1)], [], True)
+assert apart([12, 160, 185], [(2, 1), (3, 4), (2, 1)], 10, 160) == ([], [(12, 2, 1)], [(160, 3, 4), (185, 2, 1)], False)
+
+
+def tears(line):
+    torn = [int(n) for n in re.findall(r"\d+", re.search(r"torn_steps \[(.*?)\] ", line)[1])]
+    sizes = [(int(a), int(b)) for a, b in re.findall(r"\((\d+), (\d+)\)", re.search(r"torn_sizes \[(.*?)\] let_go", line)[1])]
+    begin = 0 if line.startswith("RUN held") else int(value(line, "at"))
+    return apart(torn, sizes, begin, int(value(line, "let_go")))
+
+
 arms = {}
 for line in runs:
     arms.setdefault(line.split()[1], []).append(line)
@@ -34,23 +60,19 @@ wanted = {
     "five": {"five-W": 100, "five-F": 100},
     "touch": {f"edge-{w}{d}": 100 for w in "TLFS" for d in "em"},
     "held": dict.fromkeys(
-        ["land-A", "land-B", "flat-A", "flat-B", "held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
+        [f"{w}-{b}{g}" for w in ("land", "flat") for b in "AB" for g in ("", "-60")]
+        + ["held-aA", "held-bA", "held-c0", "held-dA", "held-eA", "held-fA"]
         + ["held-dB", "held-eB", "held-fB"],
         30,
     ),
 }[job]
-# a start torn with the goal at 0.70 m runs again at 0.60 m
-for arm in [a for a in wanted if a.startswith(("land", "flat"))]:
-    torn = sum(value(line, "most") > 1 for line in arms.get(arm, []))
-    if torn:
-        wanted[f"{arm}-60"] = torn
 if {a: len(v) for a, v in arms.items()} != wanted:
     red.append(f"runs {({a: len(v) for a, v in arms.items()})}, not {wanted}")
 
 for arm, lines in arms.items():
     torn = [line.split()[2] for line in lines if value(line, "most") > 1]
     reach = max(value(line, "reach_cm") for line in lines)
-    word = "RED" if torn else "held" if reach <= 10.1 else "held, with less than 0.5 cm to spare"
+    word = "torn, see the lines of the pull and of the fall" if torn and job == "held" else "RED" if torn else "held" if reach <= 10.1 else "held, with less than 0.5 cm to spare"
     print(
         f"PIECES {arm} runs {len(lines)} torn {len(torn)} {torn} reach_cm {reach:.2f}"
         f" steps {sum(int(value(line, 'compared')) for line in lines)}"
@@ -178,25 +200,37 @@ if job == "held":
             f" not_at_rest_in_5_s {sum(value(x, 'rest') is None for x in lines)}"
         )
         kind = arm[5]
+        cases = {x.split()[2]: tears(x) for x in lines}
+        before = [s for s, c in cases.items() if c[0]]
+        pulled = {s: c[1] for s, c in cases.items() if c[1]}
+        fell = {s: c[2] for s, c in cases.items() if c[2]}
+        if before:
+            red.append(f"{arm}: in pieces before the pull in {before}")
+        print(
+            f"PULL TEARS {arm} torn {len(pulled)} of {len(lines)} {pulled}"
+            f" in pieces at its end {[s for s, c in cases.items() if c[3]]}"
+        )
+        if kind != "f":
+            heights = [value(x, "go_cm") for x in lines]
+            rows = [r for c in fell.values() for r in c]
+            print(
+                f"FALL TEARS {arm} let go from {min(heights):.1f} to {max(heights):.1f} cm: torn {len(fell)} of {len(lines)}"
+                f" steps {len(rows)} most_pieces {max((r[1] for r in rows), default=1)}"
+                f" most_apart {max((r[2] for r in rows), default=0)}"
+                f" steps after the end {[(s, [r[0] - int(value(x, 'let_go')) for r in fell[s]]) for x in lines if (s := x.split()[2]) in fell]}"
+            )
         if arm.startswith(("land", "flat")):
             print(f"PULL {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
-            # the pull ends two seconds after it begins; a tear later than that comes with the fall
-            for x in lines:
-                steps = [int(n) for n in re.search(r"torn_steps \[([^]]*)\]", x)[1].split(",") if n.strip()]
-                if steps:
-                    end = int(value(x, "at")) + 120
-                    held = sum(n < end for n in steps)
-                    print(f"TEAR {arm} {x.split()[2]}: {held} steps in the pull, {len(steps) - held} after its end, the first {steps[0] - end:+d} steps from the end")
             if not arm.endswith("-60"):
-                torn = [sum(value(x, "most") > 1 for x in arms.get(a, [])) for a in (arm, f"{arm}-60")]
+                torn = [sum(bool(tears(x)[1]) for x in arms.get(a, [])) for a in (arm, f"{arm}-60")]
                 print(
-                    f"GOAL {arm} "
+                    f"GOAL {arm} pull torn at 0.70 m in {torn[0]}, at 0.60 m in {torn[1]}: "
                     + (
-                        "held at 0.70 m, which covers 0.60 m"
-                        if not torn[0]
-                        else f"torn at 0.70 m in {torn[0]}, held at 0.60 m: the goal stays at 0.60 m or lower"
-                        if not torn[1]
-                        else f"torn at 0.70 m in {torn[0]} and at 0.60 m in {torn[1]}: no full pull at this moment with this band"
+                        "no full pull at this moment with this band"
+                        if torn[1]
+                        else "the goal is 0.60 m or lower"
+                        if torn[0]
+                        else "held at both"
                     )
                 )
             continue
