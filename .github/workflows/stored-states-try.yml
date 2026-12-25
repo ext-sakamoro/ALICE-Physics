@@ -3,7 +3,7 @@ name: Stored states of 9.0.0
 
 on:
   push:
-    branches: ['wip/20261225-stored-states-9-0-0']
+    branches: ['wip/20261225-stored-states-9-0-0-r2']
 
 permissions:
   contents: read
@@ -13,12 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ENGINE: 22abaf2863ceede4c769339211d58c7f85ebaf06
+      ENGINE: 2937660a2ce18f8771eaada5769d6070e6155a1a
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          ref: 22abaf2863ceede4c769339211d58c7f85ebaf06
+          ref: 2937660a2ce18f8771eaada5769d6070e6155a1a
           path: engine
       - name: Write
         run: |
