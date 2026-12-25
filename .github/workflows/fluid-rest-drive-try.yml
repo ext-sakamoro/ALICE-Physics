@@ -11,7 +11,7 @@ on:
       - wip/20261226-fluid-run2-cause
       - wip/20261226-fluid-run2-cause-finer
       - wip/20261226-fluid-run2-cause-bond
-      - wip/20261226-fluid-run2-cause-pull
+      - wip/20261226-fluid-run2-cause-pull-85
       - 'wip/20261226-fluid-run2-helps-mix*'
 
 permissions:
@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-cause') && '["cause-today", "cause-sub2", "cause-sub4", "cause-pass8", "cause-pass16", "cause-dt120"]' || endsWith(github.ref_name, '-cause-finer') && '["cause-dt240"]' || endsWith(github.ref_name, '-cause-bond') && '["cause-gather75", "cause-gather95", "cause-bond10", "cause-bond30"]' || endsWith(github.ref_name, '-cause-pull') && '["cause-gather85", "cause-gather75-sub2", "cause-gather95-sub2", "cause-gather75-dt120", "cause-gather95-dt120"]' || endsWith(github.ref_name, '-part') && '["part-55", "part-50"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
+        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-cause') && '["cause-today", "cause-sub2", "cause-sub4", "cause-pass8", "cause-pass16", "cause-dt120"]' || endsWith(github.ref_name, '-cause-finer') && '["cause-dt240"]' || endsWith(github.ref_name, '-cause-bond') && '["cause-gather75", "cause-gather95", "cause-bond10", "cause-bond30"]' || endsWith(github.ref_name, '-cause-pull') && '["cause-gather85", "cause-gather75-sub2", "cause-gather95-sub2", "cause-gather75-dt120", "cause-gather95-dt120"]' || endsWith(github.ref_name, '-cause-pull-85') && '["cause-gather85-sub2", "cause-gather85-dt120"]' || endsWith(github.ref_name, '-part') && '["part-55", "part-50"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
