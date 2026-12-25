@@ -57,6 +57,9 @@ print(
     f" off the floor with a push from below {sum(int(value(line, 'pushed')) for line in runs)} steps,"
     f" at most {max(value(line, 'push_weights') for line in runs):.3f} weights"
 )
+breaks = [line.split()[1:3] for line in runs if value(line, "differ") > 1e-12]
+if breaks:
+    red.append(f"off the floor the speed is not from the pull and gravity alone in {len(breaks)} runs, first {breaks[0]}")
 if free == 0:
     red.append("no step without the floor was compared")
 

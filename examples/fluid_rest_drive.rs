@@ -2036,10 +2036,6 @@ impl Run {
             out.flush().expect("room for the lines");
         }
         let (free, off, pushed, most) = self.free;
-        assert!(
-            off < 1e-12,
-            "off the floor the speed is {off} m/s from the pull and gravity"
-        );
         format!(
             "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {count} \
              free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3}",
