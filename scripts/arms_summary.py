@@ -618,8 +618,10 @@ elif job == "brake":
                 red.append(f"{arm} {seed}: another state before the brake")
             v0 = math.hypot(u, w)
             asked = int(arm[-1])
-            # at the start as given; before a landing only the drops' own unevenness changes it
-            if abs(v0 - asked) > (0.1 if at else 1e-6):
+            # at the start as given; before a landing the drops' own unevenness changes it, and the
+            # largest speed per axis takes some away where it cuts
+            under = 0.2 if value(line, "cut") else 0.1
+            if not (asked - under <= v0 <= asked + 0.1 if at else abs(v0 - asked) <= 1e-6):
                 red.append(f"{arm} {seed}: {v0} m/s before the brake")
             before = [(u, w), *((r[8], r[10]) for r in rows[at : at + STEPS])]
             for t, r in enumerate(rows):
@@ -662,6 +664,9 @@ elif job == "brake":
             f"WAY {arm} {len(lines)} starts, {spans('cm', (x[0] for x in ways))}; {spans('of u^2/30', (x[1] for x in ways), '.4f')} in {share[3]}; {spans('speed before it', (x[2] for x in ways), '.3f')};"
             f" steady slowing that gives the way: least {min(x[2] ** 2 / 2 / (x[0] / 100) for x in ways):.2f} m/s2"
         )
+        if "-land-" in arm:
+            low = [x for x in ways if x[2] < int(arm[-1]) - 0.1]
+            print(f"BEFORE {arm} least {min(x[2] for x in ways):.3f} m/s, under the asked speed by more than 0.1 in {len(low)} starts {[x[3] for x in low]}")
         if arm.startswith("weak"):
             if any(limit["way"]):
                 red.append(f"{arm}: the weaker brake keeps the way in {sum(limit['way'])} starts, the case is too weak")
