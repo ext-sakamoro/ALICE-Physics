@@ -180,6 +180,13 @@ if job == "held":
         kind = arm[5]
         if arm.startswith(("land", "flat")):
             print(f"PULL {arm} first_up {min(value(x, 'first_up') for x in lines):.2f} to {max(value(x, 'first_up') for x in lines):.2f} middle_cm {min(value(x, 'middle_cm') for x in lines):.2f} to {max(value(x, 'middle_cm') for x in lines):.2f}")
+            # the pull ends two seconds after it begins; a tear later than that comes with the fall
+            for x in lines:
+                steps = [int(n) for n in re.search(r"torn_steps \[([^]]*)\]", x)[1].split(",") if n.strip()]
+                if steps:
+                    end = int(value(x, "at")) + 120
+                    held = sum(n < end for n in steps)
+                    print(f"TEAR {arm} {x.split()[2]}: {held} steps in the pull, {len(steps) - held} after its end, the first {steps[0] - end:+d} steps from the end")
             if not arm.endswith("-60"):
                 torn = [sum(value(x, "most") > 1 for x in arms.get(a, [])) for a in (arm, f"{arm}-60")]
                 print(
