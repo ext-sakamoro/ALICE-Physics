@@ -20,7 +20,8 @@
 //! x, y, z in cm, y up, floor at 0. `violent [SEED..]`: throws of up to 4.2 m/s along one and two
 //! axes, a hop, and a throw followed by 16 pokes and a hop, with the count of connected pieces at
 //! every step (two particles nearer than the kernel radius are connected). `five [SEED..]`: five hops in a row. `touch [SEED..]`: pokes during a
-//! hop. `held [SEED..]`: a full pull at the landing of a hop, and a body held by the hand.
+//! hop. `cause-NAME`: the hand in time with the body with another setting of the body, see `setting`.
+//! `held [SEED..]`: a full pull at the landing of a hop, and a body held by the hand.
 //!
 //! Author: Moroya Sakamoto
 
@@ -32,11 +33,16 @@ use std::fs::{create_dir_all, File};
 use std::io::{BufWriter, Write};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 type V = [f64; 3];
-const RATE: usize = 60;
+/// how many steps stand for one of 1/60 s: 1, or what `STEP_PARTS` was when this was built
+const FINE: usize = match option_env!("STEP_PARTS") {
+    Some(word) if !word.is_empty() => (word.as_bytes()[0] - b'0') as usize,
+    _ => 1,
+};
+const RATE: usize = 60 * FINE;
 const COUNT: usize = 250;
 const SPACING: f64 = 0.053;
 const G: f64 = 7.6;
@@ -175,12 +181,50 @@ fn level_floor() -> SdfCollider {
     .expect("a field without walls")
 }
 
+/// What the measurements of the cause change of the body
+struct Setting {
+    substeps: usize,
+    passes: usize,
+    /// the viscosity acts once per substep, so it is one over their number in 1/60 s
+    thinner: i64,
+    /// the pull toward the middle (1/s^2)
+    gather: i64,
+    /// the bond between neighbours (m/s^2), none = the crate's own small one
+    bond: Option<i64>,
+}
+static SETTING: OnceLock<Setting> = OnceLock::new();
+
+fn setting(name: &str) -> Setting {
+    let (substeps, passes, fine, gather, bond) = match name {
+        "today" => (1, 4, 1, 58, None),
+        "sub2" => (2, 4, 1, 58, None),
+        "sub4" => (4, 4, 1, 58, None),
+        "pass8" => (1, 8, 1, 58, None),
+        "pass16" => (1, 16, 1, 58, None),
+        "dt120" => (1, 4, 2, 58, None),
+        "dt240" => (1, 4, 4, 58, None),
+        "gather75" => (1, 4, 1, 75, None),
+        "gather95" => (1, 4, 1, 95, None),
+        "bond10" => (1, 4, 1, 58, Some(10)),
+        "bond30" => (1, 4, 1, 58, Some(30)),
+        _ => panic!("no setting {name}"),
+    };
+    assert_eq!(fine, FINE, "{name}: built for another step");
+    Setting {
+        substeps,
+        passes,
+        thinner: (substeps * fine) as i64,
+        gather,
+        bond,
+    }
+}
+
 /// a fluid over the level floor; `reach` is how far its map goes beyond the block
 fn build(reach: f64, fresh: bool) -> Fluid {
     let s = Fix128::from_ratio(53, 1000);
     let h = s + s;
     let rho = Fix128::from_int(1000);
-    let config = FluidConfig {
+    let mut config = FluidConfig {
         kernel_radius: h,
         rest_spacing: s,
         particle_mass: FluidConfig::lattice_mass(rho, h, s),
@@ -191,6 +235,13 @@ fn build(reach: f64, fresh: bool) -> Fluid {
         gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_ratio(-76, 10), Fix128::ZERO),
         ..FluidConfig::default()
     };
+    if let Some(set) = SETTING.get() {
+        (config.substeps, config.iterations) = (set.substeps, set.passes);
+        config.viscosity = Fix128::from_ratio(1, set.thinner);
+        if let Some(bond) = set.bond {
+            config.surface_tension = Fix128::from_int(bond);
+        }
+    }
     let floor = level_floor();
     let side = HALF + reach;
     let mut fluid = Fluid::new(start(1).places, config)
@@ -443,7 +494,7 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
     let n = fluid.positions.len();
     let sum = fluid.positions.iter().fold(Vec3Fix::ZERO, |a, p| a + *p);
     let middle = sum * (Fix128::ONE / Fix128::from_int(n as i64));
-    let gain = Fix128::from_int(58) * dt;
+    let gain = Fix128::from_int(SETTING.get().map_or(58, |set| set.gather)) * dt;
     let upright = gain * Fix128::from_ratio(55, 100);
     let mut by_hand = hand.map_or(Vec3Fix::ZERO, |goal| {
         let (m, u) = (f64s(middle), mean(&fluid.velocities));
@@ -2140,7 +2191,7 @@ impl Run {
         for t in 0..5 * RATE {
             self.step(fluid, None);
             row = if self.slow() { row + 1 } else { 0 };
-            if row == 15 && rest.is_none() {
+            if row == 15 * FINE && rest.is_none() {
                 rest = Some(t);
             }
         }
@@ -2811,6 +2862,46 @@ fn press(fluid: &mut Fluid, rest: &State, seed: u64, (soft, spared): (bool, bool
     );
 }
 
+/// the settled body left alone for 20 s: its shape at the beginning, the largest speeds of a particle and
+/// of the middle in the first 10 s, the turn about the upright through the middle, and the most pieces
+fn quiet(fluid: &mut Fluid, rest: &State, seed: u64) {
+    let mut watch = Watch::new(20);
+    set(fluid, rest, &mut watch);
+    let middle = mean(&fluid.positions);
+    let [low, top] = ends(&fluid.positions);
+    let mut wide: Vec<f64> = fluid
+        .positions
+        .iter()
+        .map(|p| level(f64s(*p), middle))
+        .collect();
+    wide.sort_by(f64::total_cmp);
+    let (mut fast, mut drift, mut pieces) = (0.0_f64, 0.0_f64, Pieces::default());
+    // the turn in each 5 s (degrees)
+    let mut turned = [0.0; 4];
+    for t in 0..20 * RATE {
+        step(fluid, None, &mut watch);
+        turned[t / (5 * RATE)] += (turning(fluid)[1] * DT).to_degrees();
+        pieces.add(&fluid.positions, 0);
+        if t < 10 * RATE {
+            for v in &fluid.velocities {
+                fast = fast.max(f64s(*v).iter().map(|c| c * c).sum::<f64>().sqrt());
+            }
+            let u = mean(&fluid.velocities);
+            drift = drift.max((u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt());
+        }
+    }
+    println!(
+        "QUIET {seed:03} middle_cm {:.2} top_cm {:.2} lowest_cm {:.4} half_width_cm {:.2} fastest_m_per_s {fast:.4} \
+         middle_m_per_s {drift:.5} turned_deg_each_5_s {turned:.2?} most_pieces {} torn_steps {}",
+        middle[1] * 100.0,
+        top * 100.0,
+        low * 100.0,
+        wide[237] * 100.0,
+        pieces.most,
+        pieces.torn.len()
+    );
+}
+
 /// a hand in time with the body, see [`swing_goal`]; 'n' never pulls down off the floor, '5' and '8'
 /// land softly, at 1.5 and 1.8 m/s. After 10 s it goes on
 /// until the next turn off the floor: the first step that begins with the middle no longer
@@ -2837,7 +2928,7 @@ fn pump(
     let arm = format!("{word}-{band}");
     let name = format!("{arm}-{seed:03}");
     // the lowest particle of a soft landing is worked out again from the pictures
-    let all = seed == 1 || matches!(kind, '5' | '6' | '8');
+    let all = seed == 1 || matches!(kind, '5' | '6' | '8') || SETTING.get().is_some();
     let mut run = Run::new(fluid, rest, if all { usize::MAX } else { 60 });
     (run.watch.band, run.watch.roof) = (Some(heights), roof);
     run.watch.part = part(band);
@@ -3540,12 +3631,15 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         shape(&[picture.collect()])
     );
     // a wrong zero height is what this is for: a tenth of the height at which the lower band begins
-    assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
-    assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
+    // (with another setting of the body it is only printed)
+    if SETTING.get().is_none() {
+        assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
+        assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
+    }
     // the lists from the pull along the floor on have the whole level damping
     rest.whole = matches!(
         which,
-        'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'W' | 'X' | 'Y' | 'f' | 'i'
+        'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'f' | 'i'
     );
     if which == 'n' {
         for case in low_cases() {
@@ -3581,11 +3675,11 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         landing_pull(fluid, &rest, seed, BANDS[0], false, cm as f64 / 100.0);
         return;
     }
-    if matches!(which, 'x' | 'X') {
-        let bands = if which == 'x' {
-            [BANDS[0], EVERYWHERE]
-        } else {
-            THIRDS
+    if matches!(which, 'x' | 'X' | 'H') {
+        let bands = match which {
+            'x' => vec![BANDS[0], EVERYWHERE],
+            'X' => THIRDS.to_vec(),
+            _ => vec![BANDS[0]],
         };
         for band in bands {
             let top = held(
@@ -3599,6 +3693,22 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
             TOPS.lock()
                 .expect("no thread ended in it")
                 .push((band.0, top));
+        }
+        return;
+    }
+    if which == 'Q' {
+        quiet(fluid, &rest, seed);
+        return;
+    }
+    if which == 'C' {
+        // the law as it is and the soft landing, both under the limit from this setting's own arms a
+        let tops = TOPS.lock().expect("no thread ended in it");
+        let roof = tops.iter().map(|t| t.1).fold(f64::MIN, f64::max) - 0.004;
+        drop(tops);
+        assert!(roof > 0.2, "no arm a");
+        for kind in ['p', '5'] {
+            let up = cm as f64 / 100.0;
+            pump(fluid, &rest, seed, BANDS[0], up, (kind, Some(roof)));
         }
         return;
     }
@@ -3853,6 +3963,20 @@ fn main() {
                 }
             }
         }
+        // one setting of the body, five starts
+        Some(list) if list.starts_with("cause-") => {
+            if FINE == 1 {
+                known_values();
+            }
+            let name = &list["cause-".len()..];
+            let set = setting(name);
+            let still = name == "today" || set.gather != 58 || set.bond.is_some();
+            assert!(SETTING.set(set).is_ok(), "one setting only");
+            assert!(tenths.is_empty(), "the starts are 1 to 5");
+            for kind in if still { "HCQ" } else { "HC" }.chars() {
+                jobs.extend((1..=5).map(|seed| (kind, 55, seed)));
+            }
+        }
         Some("pictures") => {
             known_values();
             // the case of `second` 'c' and the start in one number
@@ -3906,12 +4030,28 @@ fn main() {
             fluid
         })
         .collect();
+    if let Some(set) = SETTING.get() {
+        let c = &fluids[0].config;
+        println!(
+            "SETTING steps_a_second {RATE} substeps {} passes {} viscosity {} gather {} bond {}",
+            c.substeps,
+            c.iterations,
+            c.viscosity.to_f64(),
+            set.gather,
+            c.surface_tension.to_f64()
+        );
+    }
     let (next, red, jobs) = (AtomicUsize::new(0), AtomicUsize::new(0), &jobs);
-    let before = jobs.iter().filter(|j| matches!(j.0, 'x' | 'X')).count();
+    let before = jobs
+        .iter()
+        .filter(|j| matches!(j.0, 'x' | 'X' | 'H'))
+        .count();
     let work = |mut fluid: Fluid| {
         while let Some(&(kind, mu, seed)) = jobs.get(next.fetch_add(1, Ordering::Relaxed)) {
             // the limit of the height needs every arm a
-            while matches!(kind, 'y' | 'o' | 'W' | 'Y') && OVER.load(Ordering::Acquire) < before {
+            while matches!(kind, 'y' | 'o' | 'W' | 'Y' | 'C')
+                && OVER.load(Ordering::Acquire) < before
+            {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             let run = catch_unwind(AssertUnwindSafe(|| match kind {
@@ -3922,7 +4062,9 @@ fn main() {
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
                 '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
-                | 'f' | 'i' | 'o' | 'W' | 'X' | 'Y' => second(&mut fluid, kind, mu, seed),
+                | 'f' | 'i' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'Q' => {
+                    second(&mut fluid, kind, mu, seed)
+                }
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
@@ -3930,7 +4072,7 @@ fn main() {
                 println!("RED {kind} {mu:04}-{seed:02} {text}");
                 red.fetch_add(1, Ordering::Relaxed);
             }
-            if matches!(kind, 'x' | 'X') {
+            if matches!(kind, 'x' | 'X' | 'H') {
                 OVER.fetch_add(1, Ordering::Release);
             }
         }

@@ -8,6 +8,9 @@ on:
       - wip/20261226-fluid-run2-brake
       - wip/20261226-fluid-run2-mix
       - wip/20261226-fluid-run2-part
+      - wip/20261226-fluid-run2-cause
+      - wip/20261226-fluid-run2-cause-finer
+      - wip/20261226-fluid-run2-cause-bond
       - 'wip/20261226-fluid-run2-helps-mix*'
 
 permissions:
@@ -20,9 +23,11 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-part') && '["part-55", "part-50"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
+        list: ${{ fromJSON(endsWith(github.ref_name, '-press') && '["press"]' || contains(github.ref_name, '-helps-') && '["HELPS"]' || endsWith(github.ref_name, '-cause') && '["cause-today", "cause-sub2", "cause-sub4", "cause-pass8", "cause-pass16", "cause-dt120"]' || endsWith(github.ref_name, '-cause-finer') && '["cause-dt240"]' || endsWith(github.ref_name, '-cause-bond') && '["cause-gather75", "cause-gather95", "cause-bond10", "cause-bond30"]' || endsWith(github.ref_name, '-part') && '["part-55", "part-50"]' || endsWith(github.ref_name, '-mix') && '["mix-60", "mix-55", "mix-50"]' || '["brake"]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 340
+    env:
+      STEP_PARTS: ${{ matrix.list == 'cause-dt120' && '2' || matrix.list == 'cause-dt240' && '4' || '1' }}
     steps:
       - uses: actions/checkout@v5
       - name: Build
@@ -32,6 +37,7 @@ jobs:
           rustup default stable
           cargo build --release --example fluid_rest_drive
       - name: Known answers
+        if: env.STEP_PARTS == '1'
         run: |
           set -euo pipefail
           ./target/release/examples/fluid_rest_drive check
@@ -56,7 +62,7 @@ jobs:
           /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $LIST $STARTS > rows.txt
           cat rows.txt
           case "$LIST" in
-            still | low | drag* | pump* | swing* | mix* | part* | brake | fall | press) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
+            still | low | drag* | pump* | swing* | mix* | part* | cause* | brake | fall | press) python3 scripts/arms_summary.py "${LIST%% *}" rows.txt places > summary.txt || test -n "$STARTS" ;;
             *) python3 scripts/run2_summary.py "$LIST" rows.txt places single > summary.txt || test -n "$STARTS" ;;
           esac
           cat summary.txt
@@ -70,6 +76,25 @@ jobs:
             (cd worst && ../target/release/examples/fluid_rest_drive fresh pictures $worst > rows.txt)
             for f in worst/places/*.f64; do cmp "$f" "places/${f##*/}"; done
           fi
+      - name: The setting of today gives the bytes of the runs before
+        if: matrix.list == 'cause-today'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51817753526 --repo "$GITHUB_REPOSITORY" -n places-1 -D first
+          gh run download 51823172892 --repo "$GITHUB_REPOSITORY" -n places-1 -D second
+          compared=0
+          for n in 1 2 3 4 5; do
+            cmp "places/held-aA-00$n.f64" "first/places/held-aA-00$n.f64"
+            cmp "places/pump-A-00$n.f64" "first/places/pump-A-00$n.f64"
+            cmp "places/soft-v15-A-00$n.f64" "second/places/soft-v15-A-00$n.f64"
+            cmp "places/soft-v15-A-00$n.f32" "second/places/soft-v15-A-00$n.f32"
+            compared=$((compared + 4))
+          done
+          cmp places/pump-A-001.f32 first/places/pump-A-001.f32
+          test "$compared" = 20
+          echo "the same bytes in $((compared + 1)) files"
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() && matrix.list != 'check' }}
         with:

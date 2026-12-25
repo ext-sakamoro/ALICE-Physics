@@ -2,7 +2,7 @@
 # Temporary: reads the rows of the pulls along the floor and under it, of the goal that goes to the
 # side and stands there, of the body let go low and fast, of the hand in time with the body, of the
 # body slowed along its way, or of the falls from several heights.
-# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mix(a|b|c|d)-(60|55|50)|part-55|part-50> <log> <places>
+# usage: arms_summary.py <drag-flat|drag-both|still|low|swing-60|swing-55|swing-50|pump|brake|fall|press|mix-60|mix-55|mix-50|mix(a|b|c|d)-(60|55|50)|part-55|part-50|cause-NAME> <log> <places>
 import array
 import ast
 import math
@@ -12,13 +12,13 @@ import struct
 import sys
 
 job, log, places = sys.argv[1], *map(pathlib.Path, sys.argv[2:4])
-assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "part-55", "part-50") or re.fullmatch(r"mix[a-d]-(60|55|50)", job)
+assert job in ("drag-flat", "drag-both", "still", "low", "swing-60", "swing-55", "swing-50", "pump", "brake", "fall", "press", "mix-60", "mix-55", "mix-50", "part-55", "part-50") or re.fullmatch(r"mix[a-d]-(60|55|50)|cause-[a-z0-9]+", job)
 job, _, part = job.partition("-")
 # one arm of the helps together alone, 100 starts
 ALONE = {"mixa": "soft-v15-W", "mixb": "soft-v15-free-A", "mixc": "pump-free-A", "mixd": "soft-v15-A"}.get(job)
 job = "alone" if ALONE else job
 # the lists with a hand in time with the body
-HANDS = ("pump", "swing", "mix", "alone", "part")
+HANDS = ("pump", "swing", "mix", "alone", "part", "cause")
 # the band of a drag: "W" is the damping whole at every height, up and down too
 OWN = "W" if part == "both" else "A"
 text = log.read_text(encoding="utf-8").splitlines()
@@ -35,7 +35,9 @@ exec(compile(ast.Module(found, []), "run2_summary.py", "exec"))
 BANDS = {"A": (0.018, 0.068), "B": (0.010, 0.040), "W": (-2.0, -1.0), "P": (0.018, 0.068), "Q": (0.018, 0.068)}
 # how far the damping up and down is moved from that of the band to the whole one
 PART = {"P": 1 / 3, "Q": 2 / 3}
-DT, G, FULL = 1 / 60, 7.6, 14 * 8
+# how many steps stand for one of 1/60 s
+PARTS = {"dt120": 2, "dt240": 4}.get(part, 1) if job == "cause" else 1
+DT, G, FULL = 1 / 60 / PARTS, 7.6, 14 * 8
 
 
 def touches(line):
@@ -209,9 +211,9 @@ class Start:
                 if self.arm.startswith("jump"):
                     at = 0.0 if sinks else up
                 elif sinks and not self.floor[t - 1]:
-                    at = max(0.0, at - 0.05)
+                    at = max(0.0, at - 0.05 / PARTS)
                 else:
-                    at = min(up, at + 0.05)
+                    at = min(up, at + 0.05 / PARTS)
                 self.high.append(at)
         return self.high
 
@@ -290,6 +292,22 @@ elif job == "mix":
     wanted = dict.fromkeys(["soft-v15-W", "soft-v15-free-A", "pump-free-A", "soft-v15-A"], 5)
 elif job == "part":
     wanted = {"soft-v15-P": 5, "soft-v15-Q": 5}
+elif job == "cause":
+    wanted = {"pump-A": 5, "soft-v15-A": 5}
+    # substeps, passes, viscosity, pull toward the middle, bond between neighbours
+    SETTINGS = {
+        "today": (1, 4, 1.0, 58, 0.01), "sub2": (2, 4, 0.5, 58, 0.01), "sub4": (4, 4, 0.25, 58, 0.01),
+        "pass8": (1, 8, 1.0, 58, 0.01), "pass16": (1, 16, 1.0, 58, 0.01), "dt120": (1, 4, 0.5, 58, 0.01),
+        "dt240": (1, 4, 0.25, 58, 0.01), "gather75": (1, 4, 1.0, 75, 0.01), "gather95": (1, 4, 1.0, 95, 0.01),
+        "bond10": (1, 4, 1.0, 58, 10.0), "bond30": (1, 4, 1.0, 58, 30.0),
+    }  # fmt: skip
+    said = [line for line in text if line.startswith("SETTING ")]
+    got = [value(line, k) for line in said for k in ("steps_a_second", "substeps", "passes", "viscosity", "gather", "bond")]
+    if len(said) != 1 or any(abs(a - b) > 1e-12 for a, b in zip(got, (60 * PARTS, *SETTINGS[part]), strict=True)):
+        red.append(f"another setting: {said}")
+    for line in text:
+        if line.startswith(("SETTING ", "QUIET ", "REST ")):
+            print(line)
 elif job == "alone":
     wanted = {ALONE: 100}
 elif job == "press":
@@ -700,14 +718,14 @@ elif job == "brake":
         print(f"ALSO {arm} {'; '.join(spans(k, (value(x, k) for x in lines), '.3f') for k in ('least_m_per_s', 'after_cm', 'ahead_cm', 'reach_cm'))}; cut {sum(int(value(x, 'cut')) for x in lines)}; not at rest in 5 s {sum(value(x, 'rest') is None for x in lines)}")
 else:
     # the touch step and the 19 after it
-    AWAY, SOON = 8, 19
+    AWAY, SOON = 8 * PARTS, 20 * PARTS - 1
     plain = {(line.split()[1][-1], line.split()[2]): line for line in runs if line.startswith("RUN held-a")}
     classes = {}
     for arm, starts in arms.items():
         band = arm[-1]
         roof = next(value(s.line, "roof_m") for a in arms if a[-1] == band and not a.startswith("free") for s in arms[a])
         ended, behind, pressed = [], [], []
-        if job in ("swing", "mix", "alone", "part"):
+        if job in ("swing", "mix", "alone", "part", "cause"):
             of = [max(r[6] for r in struct.iter_unpack("<14d", (places / f"held-a{b}-{seed}.f64").read_bytes())) for b, seed in plain if b == band]
             if len(of) != len(starts) or abs(max(of) - 0.004 - roof) > 1e-12:
                 red.append(f"{arm}: the limit of the height {roof} is not from the {len(of)} arms a")
@@ -738,13 +756,13 @@ else:
                     red.append(f"{arm} {s.seed}: not as arm a until step {until}")
             now, before = r[s.go - 1], r[s.go - 2]
             turned = " turned true " in s.line
-            right = s.go == 780 if not turned else 600 <= s.go and now[9] <= 0 < before[9] and not s.floor[s.go - 1]
-            early = any(r[t][9] <= 0 < r[t - 1][9] and not s.floor[t] for t in range(599, s.go - 1))
+            right = s.go == 780 * PARTS if not turned else 600 * PARTS <= s.go and now[9] <= 0 < before[9] and not s.floor[s.go - 1]
+            early = any(r[t][9] <= 0 < r[t - 1][9] and not s.floor[t] for t in range(600 * PARTS - 1, s.go - 1))
             if not right or early or (band, s.seed) not in plain:
                 red.append(f"{arm} {s.seed}: the release {right and not early}")
             top = max(q[6] for q in r[: s.land])
             print(
-                f"HAND {arm} {s.seed} highest_cm {top * 100:.2f} by_itself_over_the_roof_cm {over * 100:+.2f} goal_cm {min(high[20:]) * 100:.0f} to {max(high) * 100:.0f} lifts {lifts} landings {len(lands)}"
+                f"HAND {arm} {s.seed} highest_cm {top * 100:.2f} by_itself_over_the_roof_cm {over * 100:+.2f} goal_cm {min(high[20 * PARTS :]) * 100:.0f} to {max(high) * 100:.0f} lifts {lifts} landings {len(lands)}"
                 f" faded {len(fades)} let_go {s.go} turned {turned}{'' if lifts >= 5 else ': under 5 lifts, says nothing about swinging'}"
             )
             steps = {q[0] for q in s.torn}
@@ -761,8 +779,26 @@ else:
                     height = (r[t - 1][6] - s.lowest[t - 1]) * 100
                     print(f"SOFT {arm} {s.seed} touch {t} {'held' if t < s.go else 'let go'} speed {speed:.3f} aim {aim} {'kept' if speed <= aim + 0.20 else 'MISSED'}; on for {t + 1 - began} steps, asked at most {max((s.soft[k] for k in range(began, t + 1)), default=0):.1f}; middle over the lowest particle {height:.1f} cm")
             if hasattr(s, "high95") and job in HANDS:
-                flat = [min(s.high95[t : t + 41]) for t in lands if t < s.go]
+                flat = [min(s.high95[t : t + 40 * PARTS + 1]) for t in lands if t < s.go]
                 print(f"FLAT {arm} {s.seed} lowest height of the body (95 %) in the 40 steps after a landing while held, cm: {' '.join(f'{h:.1f}' for h in flat)}")
+            if job == "cause":
+                raw = array.array("f", (places / f"{arm}-{s.seed}.f32").read_bytes())
+                assert len(raw) == 750 * len(r), s.line
+                sizes = {q[0]: q[2] for q in s.torn}
+                for t in lands:
+                    # the step that ends at a full 1/60 s is the last of its parts
+                    window = range(t, min(t + SOON + 1, len(r)))
+                    full = [k for k in window if k in steps and (k + 1) % PARTS == 0]
+                    wide = []
+                    for k in range(t, min(t + 40 * PARTS, len(r))):
+                        x, z = r[k][5] * 100, r[k][7] * 100
+                        far = sorted(math.hypot(raw[n] - x, raw[n + 2] - z) for n in range(750 * k, 750 * (k + 1), 3))
+                        wide.append(far[237])
+                    print(
+                        f"CAUSE {part} {arm} {s.seed} touch {t} {'held' if t < s.go else 'let_go'} speed {-r[t - 1][9]:.4f} torn {int(bool(full))} torn_steps {len(full)}"
+                        f" torn_every_step {sum(k in steps for k in window)} most_apart {max((sizes[k] for k in window if k in steps), default=0)}"
+                        f" gap_cm {max(r[k][13] for k in window) * 100:.2f} half_width_cm {max(wide):.2f}"
+                    )
             print(f"LANDINGS {arm} {s.seed} (step:speed before it, ! = torn in the {SOON + 1} steps from it on) {' '.join(told)}")
             signs = [t for t in range(1, len(r)) if (r[t][9] > 0) != (r[t - 1][9] > 0)]
             for t in sorted(k for k in steps if k - 1 not in steps):
