@@ -259,6 +259,10 @@ struct Watch {
     faded: (usize, Option<usize>),
     /// the hand never pulls down while the body is off the floor
     no_down: bool,
+    /// it does not either in this many steps that begin with the body on the floor, from a touch on
+    no_press: usize,
+    /// steps since the last touch, the step after it being 1; 0 before the first
+    since: usize,
     /// without a hand: every particle is slowed along the level speed of the middle by this much
     /// (m/s^2), and by no more than stops the middle
     brake: Option<f64>,
@@ -462,7 +466,9 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
                 }
                 pull *= left;
             }
-            if k == 1 && watch.no_down && pull < 0.0 && ends(&fluid.positions)[0] >= ON_FLOOR {
+            let spared = watch.no_down && ends(&fluid.positions)[0] >= ON_FLOOR
+                || (1..=watch.no_press).contains(&watch.since);
+            if k == 1 && spared && pull < 0.0 {
                 (pull, left) = (0.0, 0.0);
             }
             a[k] = pull * DT;
@@ -1984,6 +1990,19 @@ const BANDS: [(&str, [f64; 2]); 2] = [("A", [0.018, 0.068]), ("B", [0.010, 0.040
 /// pieces, the longest reach needed (m)
 const ROW: usize = 14;
 
+/// the speeds downward (m/s) of the middle, of the lowest particle, and the mean of the 12 lowest
+fn sinking(fluid: &Fluid) -> [f64; 3] {
+    let mut low: Vec<(f64, f64)> = fluid
+        .positions
+        .iter()
+        .zip(&fluid.velocities)
+        .map(|(p, v)| (f64s(*p)[1], -f64s(*v)[1]))
+        .collect();
+    low.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let twelve = low[..12].iter().map(|l| l.1).sum::<f64>() / 12.0;
+    [-mean(&fluid.velocities)[1], low[0].1, twelve]
+}
+
 /// one run of the second list, from the settled state
 struct Run {
     watch: Watch,
@@ -1993,6 +2012,8 @@ struct Run {
     /// how many steps from the beginning are written whatever happens, or all
     first: usize,
     landings: Vec<usize>,
+    /// the speeds downward before each of them, see [`sinking`]
+    touches: Vec<(usize, [f64; 3])>,
     rows: Vec<[f64; ROW]>,
     middle: V,
     speed: V,
@@ -2019,6 +2040,7 @@ impl Run {
             seen: Vec::new(),
             first,
             landings: Vec::new(),
+            touches: Vec::new(),
             rows: Vec::new(),
             middle: mean(&fluid.positions),
             speed: mean(&fluid.velocities),
@@ -2032,12 +2054,18 @@ impl Run {
     fn step(&mut self, fluid: &mut Fluid, hand: Option<V>) {
         let (flew, cut) = (!self.floor, self.watch.cut);
         let (push_before, u) = (self.watch.load, mean(&fluid.velocities));
+        let down = if flew { sinking(fluid) } else { [0.0; 3] };
         step(fluid, hand, &mut self.watch);
+        if self.watch.since > 0 {
+            self.watch.since += 1;
+        }
         self.middle = mean(&fluid.positions);
         self.speed = mean(&fluid.velocities);
         self.floor = ends(&fluid.positions)[0] < ON_FLOOR;
         if flew && self.floor {
             self.landings.push(self.rows.len());
+            self.touches.push((self.rows.len(), down));
+            self.watch.since = 1;
         }
         if flew && !self.floor && cut == self.watch.cut {
             // the density map pushes from the kernel radius on, a touch is not needed
@@ -2140,7 +2168,7 @@ impl Run {
             "most {} torn_steps {:?} outside {} reach_cm {:.2} at {} compared {} cut {} pictures {count} \
              free {free} differ {off:.2e} pushed {pushed} push_weights {most:.3} \
              torn_sizes {:?} let_go {:?} go_cm {:.2} lowest_middle_cm {:.2} thin {} {} near_cm {:.3} {} \
-             lowest_cm {:.4} {} level_damping {} from {:016x}",
+             lowest_cm {:.4} {} level_damping {} touches {:?} from {:016x}",
             p.most,
             p.torn,
             p.outside,
@@ -2159,6 +2187,7 @@ impl Run {
             low.0,
             low.1,
             self.watch.flat && self.watch.band.is_some(),
+            self.touches,
             self.from,
         )
     }
@@ -2706,6 +2735,65 @@ fn swing_goal(kind: char, up: f64, goal: f64, (floor, sinks): (bool, bool)) -> f
     } else {
         goal + (wanted - goal).clamp(-3.0 * DT, 3.0 * DT)
     }
+}
+
+/// a hand that pushes the body down: the course of the low case 'D' with 0.09 m and 1 m/s level. Its
+/// goal stays where it stood in the step before the middle was first at 0.09 m or lower; the hand holds
+/// on until 60 steps after the first touch on the way down
+fn press(fluid: &mut Fluid, rest: &State, seed: u64, (soft, spared): (bool, bool)) {
+    let arm = format!(
+        "press-{}{}-A",
+        if soft { "15" } else { "0" },
+        if spared { "-free" } else { "" }
+    );
+    let name = format!("{arm}-{seed:03}");
+    let mut run = Run::new(fluid, rest, usize::MAX);
+    run.watch.band = Some(BANDS[0].1);
+    run.watch.soft = soft.then_some(1.5);
+    let mut draw = Draw(seed ^ 0x10_3FA5_71DE);
+    let sign = draw.signed().signum();
+    let dir = if draw.signed() < 0.0 {
+        [sign, 0.0]
+    } else {
+        [0.0, sign]
+    };
+    let m = run.middle;
+    let (begin, down) = (2 * RATE, 3 * RATE);
+    let mut last = None;
+    let touch = loop {
+        let t = run.rows.len();
+        let touch = run.landings.iter().copied().find(|&l| l >= down);
+        if let Some(touch) = touch.filter(|&l| t == l + RATE + 1) {
+            break touch;
+        }
+        assert!(t < 6 * RATE, "the body did not come down");
+        if last.is_none() && t >= down && run.middle[1] <= 0.09 {
+            last = Some(t);
+        }
+        let [way, y] = if t < begin {
+            [0.0, 0.6]
+        } else {
+            low_goal('D', 0.09, 1.0, last.unwrap_or(t + 1) - begin)
+        };
+        // the touches of the way up do not count
+        run.watch.no_press = if spared && t >= down { 19 } else { 0 };
+        run.step(fluid, Some([m[0] + way * dir[0], y, m[2] + way * dir[1]]));
+    };
+    run.watch.no_press = 0;
+    let still = run.leave(fluid);
+    if soft {
+        println!("SOFT {arm} {seed:03} {:?}", run.watch.soft_steps);
+    }
+    println!(
+        "RUN {arm} {seed:03} goal_x {:?} goal_y {:?} goal_z {:?} dir_x {:?} dir_z {:?} touch {touch} \
+         stopped {last:?} rest {still:?} {}",
+        m[0],
+        m[1],
+        m[2],
+        dir[0],
+        dir[1],
+        run.end(&name, true)
+    );
 }
 
 /// a hand in time with the body, see [`swing_goal`]; 'n' never pulls down off the floor, '5' and '8'
@@ -3428,7 +3516,7 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     assert!(z.abs() < 0.1, "the lowest rest at {z} cm");
     assert!(share == [0.0; 2], "the damping is on at rest: {share:?}");
     // the lists from the pull along the floor on have the whole level damping
-    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'f');
+    rest.whole = matches!(which, 'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'f' | 'i');
     if which == 'n' {
         for case in low_cases() {
             low(fluid, &rest, seed, BANDS[0], case);
@@ -3448,6 +3536,15 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         }
         held(fluid, &rest, seed, 'c', None, goal);
         let_go_at_the_top(fluid, &rest, seed, band, goal);
+        return;
+    }
+    if which == 'i' {
+        low(fluid, &rest, seed, BANDS[0], ('D', 0.09, 1.0));
+        for spared in [false, true] {
+            for soft in [false, true] {
+                press(fluid, &rest, seed, (soft, spared));
+            }
+        }
         return;
     }
     if which == 'f' {
@@ -3632,7 +3729,7 @@ fn main() {
         Some(
             list @ ("five" | "touch" | "still" | "low" | "drag-flat" | "drag-both" | "brake"
             | "whole-60" | "whole-55" | "whole-50" | "both-60" | "both-55" | "both-50"
-            | "swing-60" | "swing-55" | "swing-50" | "fall" | "held" | "held-60"
+            | "swing-60" | "swing-55" | "swing-50" | "fall" | "press" | "held" | "held-60"
             | "held-55" | "held-50"),
         ) => {
             known_values();
@@ -3641,6 +3738,7 @@ fn main() {
                 "touch" => ("t", 100),
                 "still" => ("z", 8),
                 "low" => ("n", 10),
+                "press" => ("i", 10),
                 "drag-flat" | "drag-both" => ("r", 100),
                 "brake" => ("b", 100),
                 "fall" => ("f", 100),
@@ -3737,7 +3835,7 @@ fn main() {
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
                 '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
-                | 'f' => second(&mut fluid, kind, mu, seed),
+                | 'f' | 'i' => second(&mut fluid, kind, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {

@@ -203,6 +203,20 @@ if whole:
     if seen == 0 or moved > 1e-9:
         red.append("the level damping is not whole on the floor")
 
+# the speeds down before every touch: middle, lowest particle, mean of the 12 lowest
+for line in runs:
+    found = re.search(r" touches \[(.*?)\] from ", line)
+    if whole and found:
+        arm, seed = line.split()[1:3]
+        rows = list(struct.iter_unpack("<14d", (places / f"{arm}-{seed}.f64").read_bytes()))
+        told = []
+        for t, *speeds in re.findall(r"\((\d+), \[([-\d.e]+), ([-\d.e]+), ([-\d.e]+)\]\)", found[1]):
+            t, speeds = int(t), [float(s) for s in speeds]
+            if t and speeds[0] != -rows[t - 1][9]:
+                red.append(f"{arm} {seed}: another speed at the touch {t} than in the rows")
+            told.append(f"{t}:{'/'.join(f'{s:.2f}' for s in speeds)}/{sum(r[12] == 1.0 for r in rows[t : t + 20])}")
+        print(f"TOUCHES {arm} {seed} (step:middle/lowest/12 lowest/torn steps of the 20 from it on) {' '.join(told)}")
+
 for arm, lines in arms.items():
     torn = [line.split()[2] for line in lines if value(line, "most") > 1]
     reach = max(value(line, "reach_cm") for line in lines)
