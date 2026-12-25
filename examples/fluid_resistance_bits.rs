@@ -28,16 +28,19 @@ fn main() {
         (13, 0, 0),
         (13, 4, 1),
     ] {
+        // a spray lies in one layer, wider than the kernel reaches, and drifts apart slowly
+        let spray = gap > 10;
+        let (row, calm) = if spray { (16, 10) } else { (9, 1) };
         let gap = s * Fix128::from_ratio(gap, 5);
         let places: Vec<Vec3Fix> = (0..250_i64)
             .map(|i| {
                 let level = |k: i64| {
-                    gap * Fix128::from_ratio(2 * k - 8, 2) + s * Fix128::from_ratio(i % 7, 90)
+                    gap * Fix128::from_ratio(2 * k - row + 1, 2) + s * Fix128::from_ratio(i % 7, 90)
                 };
                 Vec3Fix::new(
-                    level(i % 9),
-                    s * Fix128::from_int(high) + gap * Fix128::from_int(i / 81),
-                    level(i / 9 % 9),
+                    level(i % row),
+                    s * Fix128::from_int(high) + gap * Fix128::from_int(i / (row * row)),
+                    level(i / row % row),
                 )
             })
             .collect();
@@ -62,8 +65,8 @@ fn main() {
         ));
         for (i, v) in fluid.velocities.iter_mut().enumerate() {
             let i = i as i64;
-            v.x = Fix128::from_ratio(i % 11 - 3 - turning * 9, 7);
-            v.z = Fix128::from_ratio(4 - i % 13, 9);
+            v.x = Fix128::from_ratio(i % 11 - 3 - turning * 9, 7 * calm);
+            v.z = Fix128::from_ratio(4 - i % 13, 9 * calm);
         }
         for _ in 0..60 {
             fluid
