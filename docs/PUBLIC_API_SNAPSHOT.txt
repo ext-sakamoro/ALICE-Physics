@@ -3484,6 +3484,51 @@ impl core::marker::Unpin for alice_physics_core::cylinder::Cylinder
 impl core::marker::UnsafeUnpin for alice_physics_core::cylinder::Cylinder
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::cylinder::Cylinder
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::cylinder::Cylinder
+pub mod alice_physics_core::damped_spring
+#[non_exhaustive] pub enum alice_physics_core::damped_spring::DampedSpringError
+pub alice_physics_core::damped_spring::DampedSpringError::NegativeDamping
+pub alice_physics_core::damped_spring::DampedSpringError::NegativeStiffness
+pub alice_physics_core::damped_spring::DampedSpringError::NegativeTime
+pub alice_physics_core::damped_spring::DampedSpringError::OutOfRange
+impl core::clone::Clone for alice_physics_core::damped_spring::DampedSpringError
+pub fn alice_physics_core::damped_spring::DampedSpringError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::damped_spring::DampedSpringError
+impl core::cmp::PartialEq for alice_physics_core::damped_spring::DampedSpringError
+pub fn alice_physics_core::damped_spring::DampedSpringError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::damped_spring::DampedSpringError
+impl core::fmt::Debug for alice_physics_core::damped_spring::DampedSpringError
+pub fn alice_physics_core::damped_spring::DampedSpringError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::damped_spring::DampedSpringError
+pub fn alice_physics_core::damped_spring::DampedSpringError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::StructuralPartialEq for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::Freeze for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::Send for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::Sync for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::Unpin for alice_physics_core::damped_spring::DampedSpringError
+impl core::marker::UnsafeUnpin for alice_physics_core::damped_spring::DampedSpringError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::damped_spring::DampedSpringError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::damped_spring::DampedSpringError
+pub struct alice_physics_core::damped_spring::DampedSpringStep
+impl alice_physics_core::damped_spring::DampedSpringStep
+pub fn alice_physics_core::damped_spring::DampedSpringStep::advance(&self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> (alice_physics_core::math::Fix128, alice_physics_core::math::Fix128)
+pub fn alice_physics_core::damped_spring::DampedSpringStep::try_new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::damped_spring::DampedSpringError>
+impl core::clone::Clone for alice_physics_core::damped_spring::DampedSpringStep
+pub fn alice_physics_core::damped_spring::DampedSpringStep::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::damped_spring::DampedSpringStep
+impl core::cmp::PartialEq for alice_physics_core::damped_spring::DampedSpringStep
+pub fn alice_physics_core::damped_spring::DampedSpringStep::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::damped_spring::DampedSpringStep
+pub fn alice_physics_core::damped_spring::DampedSpringStep::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::StructuralPartialEq for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::Freeze for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::Send for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::Sync for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::Unpin for alice_physics_core::damped_spring::DampedSpringStep
+impl core::marker::UnsafeUnpin for alice_physics_core::damped_spring::DampedSpringStep
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::damped_spring::DampedSpringStep
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::damped_spring::DampedSpringStep
 pub mod alice_physics_core::damping_rayleigh
 pub struct alice_physics_core::damping_rayleigh::RayleighCoefficients
 pub alice_physics_core::damping_rayleigh::RayleighCoefficients::alpha: alice_physics_core::math::Fix128

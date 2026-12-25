@@ -77,6 +77,7 @@ D	src/cloth.rs
 D	src/cloth_participant.rs
 D	src/creep_longterm.rs
 D	src/cubic_elastic_fem.rs
+D	src/damped_spring.rs
 D	src/damping_rayleigh.rs
 D	src/deformable.rs
 D	src/dynamic_fem.rs
