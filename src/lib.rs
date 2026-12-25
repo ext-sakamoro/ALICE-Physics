@@ -266,6 +266,7 @@ pub mod creep_longterm;
 pub mod crowd_force;
 pub mod cubic_elastic_fem;
 pub mod cylinder;
+pub mod damped_spring;
 pub mod damping_rayleigh;
 pub mod debug_render;
 pub mod deformable;

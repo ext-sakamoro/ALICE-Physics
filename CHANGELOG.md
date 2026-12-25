@@ -359,6 +359,7 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
+- 減衰するばねの厳密な 1 step `damped_spring::DampedSpringStep` (`try_new(ω², γ, h)` と `advance(e, v, a)`、`Fix128`、減衰比は 1 未満・1・1 より大きいの 3 つとも) 負の剛性・減衰・時間と、`Fix128` に収まらない step は `DampedSpringError` で断る 布の静止位置への引き戻し (`Cloth::set_rest_tether`) が内部で使っていた計算を移したもので、布の結果の bit と `PHYSICS_SEMANTICS_ID` は変わらない 例は `examples/damped_spring_step.rs`
 - 水の住人 (粒子流体 `FluidParticipant`) の WebAssembly の入口: `addWaterBlock(min, max, spacing, tankMin, tankMax)` (格子に並べた水の塊と、それを囲む上の開いた容器 `Fluid::box_boundary`、2 層) / `coupleWaterBody(water, body, kind, a, b, c)` (球 / 箱 / capsule を体の座標系で結合) / `decoupleWaterBody(water, body)` / `fluidPositions(index)` / `fluidParticleCount(index)` 水は world の重力で 1000 kg/m³、容器と結合した体だけを見る (world の静的な collider は見ない) 状態は `stateDigest` / `snapshotWorld` に入る
 - `WasmPhysicsWorld` を feature `wasm` で crate の root から再公開する (JavaScript の binding の world と同じ型) Rust の試験から binding の入口をそのまま呼ぶため wasm32 以外では、エラーを返す経路 (正しく進まなかった step を含む) は `JsValue` を作るところで panic する
   - 拒否 (何も足さない): 正でない間隔、容器の内に無い塊、空の塊、水と容器の境界粒子を合わせて 16384 を超える塊 (容器の粒子数は並べる前に閉形式 `Fluid::box_boundary_count` で数え、並べる前・確保する前に拒否する 1 辺の格子数も上限で数えるのを止める)、範囲外の値 結合は存在しない体・水でない participant・既に結合した体・不正な形を拒否し、何も変えない

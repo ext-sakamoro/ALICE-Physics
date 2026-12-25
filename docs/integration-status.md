@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3013 |
-| live | reached without examples (crate-internal roots or a binding) | 1061 |
-| | **total** | **4105** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3015 |
+| live | reached without examples (crate-internal roots or a binding) | 1064 |
+| | **total** | **4110** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -108,7 +108,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (3013)
+## L1 — example-only (3015)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -153,6 +153,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/crowd_force.rs`: `CROWD_OBS_COUNT`, `CROWD_OBS_MEAN_SPEED`, `CROWD_PARTICIPANT_KIND`, `CrowdForceError`, `CrowdParticipant`, `CrowdParticipant::model`, `CrowdParticipant::new`, `CrowdParticipant::pedestrians`, `CrowdParticipant::pedestrians_mut`, `CrowdParticipant::walls`, `CrowdStepError`, `InteractionParams`, `NeighborSearch`, `Pedestrian`, `SocialForce`, `SocialForce::anisotropy_weight`, `SocialForce::driving_force`, `SocialForce::new`, `SocialForce::pair_forces`, `SocialForce::step`, `SocialForce::total_forces`, `SocialForce::try_step`, `SocialForce::wall_force`, `WallSegment`
 - `src/cubic_elastic_fem.rs`: `AdaptiveCubicSolution`, `CubicMesh`, `CubicMesh::corner_count`, `CubicMesh::edge_node_count`, `CubicMesh::edge_nodes`, `CubicMesh::element_count`, `CubicMesh::element_nodes`, `CubicMesh::face_node`, `CubicMesh::face_node_count`, `CubicMesh::from_tet_mesh`, `CubicMesh::interior_node_positions_are_exact`, `CubicMesh::node_count`, `CubicMesh::node_position`, `reactions`, `shape_values`, `solve_adaptive_cubic`, `solve_cubic`, `solve_cubic_hyperelastic`
 - `src/cylinder.rs`: `Cylinder::surface_area`
+- `src/damped_spring.rs`: `DampedSpringError`, `DampedSpringStep::try_new`
 - `src/damping_rayleigh.rs`: `RayleighCoefficients`, `RayleighCoefficients::damping_ratio`, `RayleighCoefficients::fit_two_modes`, `hz_to_omega`, `omega_to_hz`
 - `src/debug_render.rs`: `DebugColor`, `DebugColor::BLUE`, `DebugColor::CYAN`, `DebugColor::GRAY`, `DebugColor::GREEN`, `DebugColor::MAGENTA`, `DebugColor::ORANGE`, `DebugColor::RED`, `DebugColor::WHITE`, `DebugColor::YELLOW`, `DebugColor::new`, `DebugDrawData`, `DebugDrawData::aabb`, `DebugDrawData::arrow`, `DebugDrawData::axes`, `DebugDrawData::clear`, `DebugDrawData::line`, `DebugDrawData::new`, `DebugDrawData::point`, `DebugDrawData::primitive_count`, `DebugDrawData::sphere`, `DebugDrawFlags`, `DebugLine`, `DebugLine::new`, `DebugPoint`, `DebugPoint::new`, `PhysicsWorld::debug_draw`, `debug_draw_world`
 - `src/deformable.rs`: `DeformableBody`, `DeformableBody::center_of_mass`, `DeformableBody::new`, `DeformableBody::new_cube`, `DeformableBody::particle_count`, `DeformableBody::resolve_rigid_body_collisions`, `DeformableBody::step`, `DeformableBody::step_with_sdf`, `DeformableConfig`, `Material`, `MaterialError`, `NeoHookeanLaw`, `NeoHookeanLaw::MAX_YOUNG_MODULUS`, `NeoHookeanLaw::POISSON_MARGIN`, `NeoHookeanLaw::lambda_energy`, `NeoHookeanLaw::lame`, `NeoHookeanLaw::new`
