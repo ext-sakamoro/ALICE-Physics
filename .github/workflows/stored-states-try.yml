@@ -1,9 +1,9 @@
 # Temporary, on this branch only: writes two stored states with the build of one commit. Not a gate and not for main.
-name: Stored states of 8.1.0
+name: Stored states of 9.0.0
 
 on:
   push:
-    branches: ['wip/20261225-stored-states-8-1-0']
+    branches: ['wip/20261225-stored-states-9-0-0']
 
 permissions:
   contents: read
@@ -13,12 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      ENGINE: e6911dc65af0f72d1cf390cc3a5fe4d1ebb13bd1
+      ENGINE: 22abaf2863ceede4c769339211d58c7f85ebaf06
     steps:
       - uses: actions/checkout@v5
       - uses: actions/checkout@v5
         with:
-          ref: e6911dc65af0f72d1cf390cc3a5fe4d1ebb13bd1
+          ref: 22abaf2863ceede4c769339211d58c7f85ebaf06
           path: engine
       - name: Write
         run: |
