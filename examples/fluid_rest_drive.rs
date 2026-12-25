@@ -735,10 +735,10 @@ fn poke(fluid: &mut Fluid, o: V, d: V) -> usize {
     hit
 }
 
-fn hop(fluid: &mut Fluid, signs: [f64; 2]) {
+fn hop(fluid: &mut Fluid, signs: [f64; 2], up: f64) {
     for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
         let f = 0.55 + 0.45 * (f64s(*p)[1] / 0.18).min(1.0);
-        *v = *v + fix([0.70 * f * signs[0], 3.3 * f, 0.45 * f * signs[1]]);
+        *v = *v + fix([0.70 * f * signs[0], up * f, 0.45 * f * signs[1]]);
     }
 }
 
@@ -800,7 +800,7 @@ fn case(
             last = t;
         }
         if (case == Case::Hop && t == 0) || (sequence && t == 126) {
-            hop(fluid, signs);
+            hop(fluid, signs, 3.3);
             last = t;
         }
         step(fluid, None, &mut watch);
@@ -1660,6 +1660,138 @@ fn control(fresh: bool) {
     println!("CONTROL a used fluid gives the bits of a new one, and an old push would show");
 }
 
+/// one hop of `up` m/s, from rest or after a throw and 16 pokes, followed for 5 s
+struct Hopped {
+    lift: f64,
+    pieces: Pieces,
+}
+fn one_hop(fluid: &mut Fluid, rest: &State, seed: u64, up: f64, poked: bool, text: &str) -> Hopped {
+    let mut watch = Watch::new(20);
+    set(fluid, rest, &mut watch);
+    watch.limit = Some(Fix128::from_ratio(42, 10));
+    let mut draw = Draw(seed ^ 0x5EED_0F70_C400);
+    let signs = [draw.signed().signum(), draw.signed().signum()];
+    let low = mean(&fluid.positions)[1];
+    let mut pieces = Pieces::default();
+    let mut before = 0;
+    if poked {
+        let by = fix([3.0, 0.0, 3.0]);
+        fluid.velocities.iter_mut().for_each(|v| *v = *v + by);
+        let mut pokes = 0;
+        for t in 0..126 {
+            if pokes < 16 && t == 6 + 15 * pokes / 2 {
+                let m = mean(&fluid.positions);
+                let [x, z] = draw.direction::<2>();
+                let (side, rise) = (0.10 * draw.signed(), 0.10 * draw.signed());
+                let o = [m[0] - z * side, m[1] + rise, m[2] + x * side];
+                poke(fluid, o, [x, 0.0, z]);
+                pokes += 1;
+            }
+            step(fluid, None, &mut watch);
+            pieces.add(&fluid.positions, 0);
+        }
+        assert!(pokes == 16, "{pokes} pokes");
+        before = pieces.steps;
+    }
+    let still = rms_speed(fluid);
+    hop(fluid, signs, up);
+    let mut highest = 0.0_f64;
+    for _ in 0..5 * RATE {
+        step(fluid, None, &mut watch);
+        let m = mean(&fluid.positions);
+        assert!(
+            m[0].abs() < 2.0 && m[2].abs() < 2.0,
+            "the middle left at {m:?}"
+        );
+        highest = highest.max(m[1]);
+        pieces.add(&fluid.positions, 2);
+    }
+    let lift = highest - low;
+    println!(
+        "HOP {text} {seed:03} {} up {up:.2} lift_m {lift:.4} most {} torn_before {} torn_after {} \
+         torn_steps {:?} outside {} reach_cm {:.2} at {} disagree {} compared {} cut {} \
+         rms_before_mm {:.1} rms_end_mm {:.1}",
+        if poked { "P" } else { "R" },
+        pieces.most,
+        pieces.parts[0],
+        pieces.parts[2],
+        pieces
+            .torn
+            .iter()
+            .map(|t| *t as i64 - before as i64)
+            .collect::<Vec<_>>(),
+        pieces.outside,
+        pieces.longest * 100.0,
+        pieces.longest_at as i64 - before as i64,
+        pieces.disagree,
+        pieces.steps,
+        watch.cut,
+        still * 1e3,
+        rms_speed(fluid) * 1e3,
+    );
+    assert!(
+        pieces.disagree == 0 && pieces.steps > 0,
+        "the two counts differ"
+    );
+    Hopped { lift, pieces }
+}
+
+/// the hop speed that lifts the middle by 0.2 m in starts 1 to 3; only the lift is looked at
+fn lift_speed(fluid: &mut Fluid) -> f64 {
+    let rests: Vec<State> = (1..=3)
+        .map(|seed| settle(fluid, 0, &start(seed), &mut Watch::default()))
+        .collect();
+    for twentieths in 40..=60 {
+        let up = f64::from(twentieths) / 20.0;
+        let least = rests
+            .iter()
+            .zip(1..)
+            .map(|(rest, seed)| one_hop(fluid, rest, seed, up, false, "lift").lift)
+            .fold(f64::MAX, f64::min);
+        if least >= 0.2 {
+            println!("LIFT up {up:.2} least_m {least:.4}");
+            return up;
+        }
+    }
+    panic!("no speed up to 3 m/s lifts by 0.2 m");
+}
+
+/// all hops of one start: the lift of 0.2 m, then for the first 30 the speeds from 1.6 to 3.4
+fn hops(fluid: &mut Fluid, lift_up: i64, seed: u64) {
+    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    let mut at: Vec<V> = rest.places.iter().map(|p| f64s(*p)).collect();
+    let top = (0..at.len())
+        .max_by(|&a, &b| at[a][1].total_cmp(&at[b][1]))
+        .expect("particles");
+    at[top][1] += 0.2;
+    let lost = tree(&at, 2.0 * SPACING).1;
+    println!("COUNT {seed:03} one_taken_away {lost}");
+    assert!(lost == 2 && joined(&at, 2.0 * SPACING) == vec![1, COUNT - 1]);
+    if seed <= 10 {
+        let mut known = one_hop(fluid, &rest, seed, 3.3, false, "known").pieces.torn;
+        // the run it is compared with ended after 3 s
+        known.retain(|t| *t < 3 * RATE);
+        let wanted: &[usize] = match seed {
+            1 => &[43, 44, 45],
+            9 => &[44, 45],
+            _ => &[],
+        };
+        assert!(
+            known == wanted,
+            "start {seed} tears in {known:?}, not {wanted:?}"
+        );
+        println!("KNOWN {seed:03} as before");
+    }
+    for poked in [false, true] {
+        one_hop(fluid, &rest, seed, lift_up as f64 / 100.0, poked, "main");
+        if seed <= 30 {
+            for tenths in (16..=34).step_by(2) {
+                one_hop(fluid, &rest, seed, f64::from(tenths) / 10.0, poked, "speed");
+            }
+        }
+    }
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let fresh = args.first().is_some_and(|a| a == "fresh");
@@ -1714,6 +1846,14 @@ fn main() {
                 jobs.push(('v', 0, seed as u64));
             }
         }
+        Some("hops") => {
+            let mut fluid = build(REACH, fresh);
+            let up = (lift_speed(&mut fluid) * 100.0).round() as i64;
+            let all: Vec<i64> = (1..=100).collect();
+            for &seed in if tenths.is_empty() { &all } else { &tenths } {
+                jobs.push(('h', up, seed as u64));
+            }
+        }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('p', 0, s as u64))),
         _ => {}
     }
@@ -1755,6 +1895,7 @@ fn main() {
                 'a' => air(&mut fluid, mu, seed),
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
+                'h' => hops(&mut fluid, mu, seed),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {

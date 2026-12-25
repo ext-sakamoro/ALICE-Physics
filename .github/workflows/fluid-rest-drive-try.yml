@@ -3,7 +3,7 @@ name: Fluid body on a floor
 
 on:
   push:
-    branches: ['wip/20261225-fluid-one-piece', 'wip/20261225-fluid-one-piece-build']
+    branches: ['wip/20261225-fluid-hop', 'wip/20261225-fluid-hop-build']
 
 permissions:
   contents: read
@@ -23,15 +23,11 @@ jobs:
           ./target/release/examples/fluid_rest_drive check
           ./target/release/examples/fluid_rest_drive fresh check
       - name: Measure
-        if: ${{ github.ref_name == 'wip/20261225-fluid-one-piece' }}
+        if: ${{ github.ref_name == 'wip/20261225-fluid-hop' }}
         run: |
           set -euo pipefail
-          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh violent
-          du -sh places
-      - uses: actions/upload-artifact@v6
-        if: ${{ !cancelled() && github.ref_name == 'wip/20261225-fluid-one-piece' }}
-        with:
-          name: places
-          path: places
-          if-no-files-found: error
-          retention-days: 7
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh hops | tee hops.txt
+          test "$(grep -c '^KNOWN' hops.txt)" = 10
+          test "$(grep -c '^COUNT ' hops.txt)" = 100
+          test "$(grep -c '^HOP main' hops.txt)" = 200
+          test "$(grep -c '^HOP speed' hops.txt)" = 600
