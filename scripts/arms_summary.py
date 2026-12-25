@@ -231,7 +231,11 @@ if job == "drag":
             print(f"CASE {case} band {band} ({word}): in the pull, after it{', at rest again' if own else ''}: {['kept' if g else 'MISSED' for g in good]}")
             caps = [[sum(abs(r[2 + k]) == 15.0 for r in s.rows[: s.go]) for s in starts] for k in range(3)]
             print(f"CASE {case} band {band} steps at the cap along x, up, z, in the middle of the starts {[middle_of(c) for c in caps]}, cut speeds in {sum(value(x, 'cut') > 0 for x in lines)} starts, {sum(int(value(x, 'cut')) for x in lines)} in all")
-            if case.startswith("drag-S") and case.endswith("t06") and min(middle_of(caps[0]), middle_of(caps[2])) < 10:
+            most = [max((abs(r[2 + k]) for s in starts for r in s.rows[: s.go]), default=0) for k in (0, 2)]
+            print(f"CASE {case} band {band} largest pull along x and z {most[0]:.2f} {most[1]:.2f} m/s2")
+            # a goal at 3 m/s above the floor asks for less than the cap; there the pull is only printed
+            asked = case == "drag-S-h000-t06" or case.startswith("drag-J") and case.endswith("t06")
+            if asked and min(middle_of(caps[0]), middle_of(caps[2])) < 10:
                 red.append(f"{case} {band}: fewer than 10 steps at the cap, the case does not test what it is for")
             for key in (
                 "fastest_m_per_s", "before_cm", "after_cm", "highest_pull_cm", "highest_after_cm", "off_floor_pull", "off_floor_after",
