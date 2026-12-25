@@ -2754,9 +2754,13 @@ impl Fluid {
     }
 }
 
-/// `sum / count`, each component divided once
+/// `sum / count`, each component divided once. A division by one gives the same bits back, so a
+/// piece of one particle, of which a spray has many, is spared it
 #[cfg(feature = "std")]
 fn over(sum: Vec3Fix, count: Fix128) -> Vec3Fix {
+    if count == Fix128::ONE {
+        return sum;
+    }
     Vec3Fix::new(sum.x / count, sum.y / count, sum.z / count)
 }
 

@@ -3,7 +3,7 @@ name: Fluid ground resistance cost
 
 on:
   push:
-    branches: ['wip/20261225-fluid-resistance-cost']
+    branches: ['wip/20261225-fluid-resistance-cost-2']
 
 permissions:
   contents: read
