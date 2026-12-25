@@ -1,0 +1,70 @@
+# Temporary, on this branch only: the new value of one pin, the move of the identifier and the values that carry it. Not a gate and not for main.
+name: Fluid resistance pins
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-resistance-move']
+
+permissions:
+  contents: read
+
+jobs:
+  move:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 8
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - name: The move
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+          mkdir /tmp/try && cp scripts/*_try.py /tmp/try/
+          # the same tree with the identifier before gives every value as it stands
+          cp src/semantics.rs src/law_id.rs tests/analytic_vehicle_participant.rs /tmp/try/
+          git show 2937660a2ce18f8771eaada5769d6070e6155a1a:src/semantics.rs > src/semantics.rs
+          git show 2937660a2ce18f8771eaada5769d6070e6155a1a:src/law_id.rs > src/law_id.rs
+          git show 2937660a2ce18f8771eaada5769d6070e6155a1a:tests/analytic_vehicle_participant.rs > tests/analytic_vehicle_participant.rs
+          python3 /tmp/try/header_pins_try.py check
+          cp /tmp/try/analytic_vehicle_participant.rs tests/
+          cp /tmp/try/semantics.rs /tmp/try/law_id.rs src/
+          touch src/semantics.rs src/law_id.rs
+          git diff --exit-code
+          git rm -q scripts/header_pins_try.py .github/workflows/resistance-move-try.yml
+          git reset -q --soft HEAD~1
+          git diff --cached --exit-code
+          python3 /tmp/try/header_pins_try.py move || echo "PINS RED"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - name: Generated files
+        run: |
+          set -euo pipefail
+          rustup component add rust-analyzer
+          cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+          cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+          python3 scripts/ledgers.py --write || echo "LEDGERS RED"
+          python3 scripts/facade_check.py --write || echo "FACADE RED"
+      - name: Difference
+        if: always()
+        run: |
+          git diff --stat
+          echo "PATCH-BEGIN"
+          git diff --binary | base64
+          echo "PATCH-END"
+      - name: The tests that read them
+        run: |
+          rustup default stable
+          cargo run --release --example fluid_ground_resistance_stop --features std || echo "EXAMPLE RED"
+          cargo test --profile ci-test --no-fail-fast --test analytic_fluid_pair_balance --test analytic_fluid_ground_resistance --test physics_semantics_id --test determinism_golden --test determinism_golden_coverage --test world_snapshot_previous_semantics --test world_snapshot_xv_2529705a --test world_snapshot_xv_b79b260a --test world_snapshot_xv_e90000da --test world_snapshot_xv_88cf6f85 --test fluid_previous_bits --test analytic_fluid_friction || echo "TESTS RED"
+          cargo test --profile ci-test --no-fail-fast --features wasm --test determinism_law_outputs --test determinism_golden_coverage --test physics_semantics_id || echo "WASM TESTS RED"
+          (cd crates/alice-physics && cargo test --no-fail-fast) || echo "FACADE TESTS RED"
+          cargo clippy --all-targets --features std -- -D warnings || echo "CLIPPY RED"
