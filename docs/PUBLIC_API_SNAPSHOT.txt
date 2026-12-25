@@ -6227,6 +6227,120 @@ impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gpu_sdf::GpuSd
 pub const alice_physics_core::gpu_sdf::SDF_EVAL_WGSL: &str
 pub const fn alice_physics_core::gpu_sdf::batch_size() -> usize
 pub fn alice_physics_core::gpu_sdf::execute_batch_cpu(&mut alice_physics_core::gpu_sdf::GpuSdfBatch, &dyn alice_physics_core::sdf_collider::SdfField, f32) -> core::result::Result<(), alice_physics_core::sdf_collider::WalledFieldRefusal>
+pub mod alice_physics_core::hanging_drop
+pub enum alice_physics_core::hanging_drop::Carried
+pub alice_physics_core::hanging_drop::Carried::Gone
+pub alice_physics_core::hanging_drop::Carried::To(alice_physics_core::math::Vec3Fix)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Carried
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Carried
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Carried
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Carried
+impl core::marker::Send for alice_physics_core::hanging_drop::Carried
+impl core::marker::Sync for alice_physics_core::hanging_drop::Carried
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Carried
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Carried
+#[non_exhaustive] pub enum alice_physics_core::hanging_drop::HoldRefusal
+pub alice_physics_core::hanging_drop::HoldRefusal::ContactAngle
+pub alice_physics_core::hanging_drop::HoldRefusal::Density
+pub alice_physics_core::hanging_drop::HoldRefusal::Foot
+pub alice_physics_core::hanging_drop::HoldRefusal::Gravity
+pub alice_physics_core::hanging_drop::HoldRefusal::HeldSlope
+pub alice_physics_core::hanging_drop::HoldRefusal::Landing(alice_physics_core::particle::LandingRefusal)
+pub alice_physics_core::hanging_drop::HoldRefusal::MaxTravel
+pub alice_physics_core::hanging_drop::HoldRefusal::Query(usize)
+pub alice_physics_core::hanging_drop::HoldRefusal::Reach
+pub alice_physics_core::hanging_drop::HoldRefusal::SurfaceTension
+pub alice_physics_core::hanging_drop::HoldRefusal::Targets
+pub alice_physics_core::hanging_drop::HoldRefusal::Tip(usize)
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::clone(&self) -> Self
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+#[non_exhaustive] pub enum alice_physics_core::hanging_drop::Holding
+pub alice_physics_core::hanging_drop::Holding::Drips
+pub alice_physics_core::hanging_drop::Holding::Field
+pub alice_physics_core::hanging_drop::Holding::Tip(alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Holding
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::default() -> Self
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Holding
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Holding
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Holding
+impl core::marker::Send for alice_physics_core::hanging_drop::Holding
+impl core::marker::Sync for alice_physics_core::hanging_drop::Holding
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Holding
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Holding
+#[non_exhaustive] pub enum alice_physics_core::hanging_drop::LimitBasis
+pub alice_physics_core::hanging_drop::LimitBasis::ChosenEdge
+pub alice_physics_core::hanging_drop::LimitBasis::Plate
+pub alice_physics_core::hanging_drop::LimitBasis::Round
+pub alice_physics_core::hanging_drop::LimitBasis::Tip
+impl core::clone::Clone for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::LimitBasis
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Freeze for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Send for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Sync for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Unpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::LimitBasis
+pub struct alice_physics_core::hanging_drop::HoldRule
+impl alice_physics_core::hanging_drop::HoldRule
+pub const fn alice_physics_core::hanging_drop::HoldRule::held_slope(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::hanging_drop::HoldRule::max_held(&self) -> usize
+pub fn alice_physics_core::hanging_drop::HoldRule::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, usize) -> core::result::Result<Self, alice_physics_core::hanging_drop::HoldRefusal>
+pub const fn alice_physics_core::hanging_drop::HoldRule::reach(&self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::HoldRule
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRule
 pub mod alice_physics_core::heatmap
 pub enum alice_physics_core::heatmap::SliceAxis
 pub alice_physics_core::heatmap::SliceAxis::X
@@ -10452,6 +10566,133 @@ impl core::marker::Unpin for alice_physics_core::particle::SettleFailure
 impl core::marker::UnsafeUnpin for alice_physics_core::particle::SettleFailure
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::particle::SettleFailure
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::particle::SettleFailure
+#[non_exhaustive] pub struct alice_physics_core::particle::HeldDrop
+pub alice_physics_core::particle::HeldDrop::limit: alice_physics_core::math::Fix128
+pub alice_physics_core::particle::HeldDrop::limit_basis: alice_physics_core::hanging_drop::LimitBasis
+pub alice_physics_core::particle::HeldDrop::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::particle::HeldDrop::normal: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::particle::HeldDrop::particle: usize
+pub alice_physics_core::particle::HeldDrop::place: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::particle::HeldDrop::target: usize
+impl core::clone::Clone for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldDrop
+impl core::cmp::PartialEq for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldDrop
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldDrop
+impl core::marker::Freeze for alice_physics_core::HeldDrop
+impl core::marker::Send for alice_physics_core::HeldDrop
+impl core::marker::Sync for alice_physics_core::HeldDrop
+impl core::marker::Unpin for alice_physics_core::HeldDrop
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldDrop
+#[non_exhaustive] pub struct alice_physics_core::particle::HeldEvents
+pub alice_physics_core::particle::HeldEvents::dripped: alloc::vec::Vec<usize>
+pub alice_physics_core::particle::HeldEvents::enclosed: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::particle::HeldEvents::expired: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::particle::HeldEvents::fallen: alloc::vec::Vec<alice_physics_core::HeldFall>
+pub alice_physics_core::particle::HeldEvents::held: alloc::vec::Vec<usize>
+pub alice_physics_core::particle::HeldEvents::joined: alloc::vec::Vec<alice_physics_core::HeldJoin>
+pub alice_physics_core::particle::HeldEvents::landed: alloc::vec::Vec<alice_physics_core::particle::LandingEvent>
+pub alice_physics_core::particle::HeldEvents::running: alloc::vec::Vec<usize>
+pub alice_physics_core::particle::HeldEvents::set_free: alloc::vec::Vec<usize>
+impl core::clone::Clone for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldEvents
+impl core::cmp::PartialEq for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::default() -> Self
+impl core::fmt::Debug for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldEvents
+impl core::marker::Freeze for alice_physics_core::HeldEvents
+impl core::marker::Send for alice_physics_core::HeldEvents
+impl core::marker::Sync for alice_physics_core::HeldEvents
+impl core::marker::Unpin for alice_physics_core::HeldEvents
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldEvents
+#[non_exhaustive] pub struct alice_physics_core::particle::HeldFall
+pub alice_physics_core::particle::HeldFall::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::particle::HeldFall::particle: usize
+pub alice_physics_core::particle::HeldFall::rest: core::option::Option<usize>
+impl core::clone::Clone for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldFall
+impl core::cmp::PartialEq for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldFall
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldFall
+impl core::marker::Freeze for alice_physics_core::HeldFall
+impl core::marker::Send for alice_physics_core::HeldFall
+impl core::marker::Sync for alice_physics_core::HeldFall
+impl core::marker::Unpin for alice_physics_core::HeldFall
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldFall
+#[non_exhaustive] pub struct alice_physics_core::particle::HeldJoin
+pub alice_physics_core::particle::HeldJoin::from: usize
+pub alice_physics_core::particle::HeldJoin::into: usize
+pub alice_physics_core::particle::HeldJoin::mass: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldJoin
+impl core::cmp::PartialEq for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldJoin
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldJoin
+impl core::marker::Freeze for alice_physics_core::HeldJoin
+impl core::marker::Send for alice_physics_core::HeldJoin
+impl core::marker::Sync for alice_physics_core::HeldJoin
+impl core::marker::Unpin for alice_physics_core::HeldJoin
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldJoin
+#[non_exhaustive] pub struct alice_physics_core::particle::HeldLoss
+pub alice_physics_core::particle::HeldLoss::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::particle::HeldLoss::particle: usize
+impl core::clone::Clone for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldLoss
+impl core::cmp::PartialEq for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldLoss
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldLoss
+impl core::marker::Freeze for alice_physics_core::HeldLoss
+impl core::marker::Send for alice_physics_core::HeldLoss
+impl core::marker::Sync for alice_physics_core::HeldLoss
+impl core::marker::Unpin for alice_physics_core::HeldLoss
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldLoss
+pub struct alice_physics_core::particle::HeldTarget<'a>
+pub alice_physics_core::particle::HeldTarget::holding: alice_physics_core::hanging_drop::Holding
+pub alice_physics_core::particle::HeldTarget::motion: core::option::Option<&'a dyn core::ops::function::Fn(alice_physics_core::math::Vec3Fix) -> alice_physics_core::hanging_drop::Carried>
+impl core::fmt::Debug for alice_physics_core::HeldTarget<'_>
+pub fn alice_physics_core::HeldTarget<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::clone::Clone for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::clone(&self) -> Self
+impl<'a> core::default::Default for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::default() -> Self
+impl<'a> core::marker::Copy for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Freeze for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Send for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Sync for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Unpin for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::UnsafeUnpin for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldTarget<'a>
 #[non_exhaustive] pub struct alice_physics_core::particle::LandingEvent
 pub alice_physics_core::particle::LandingEvent::normal: alice_physics_core::math::Vec3Fix
 pub alice_physics_core::particle::LandingEvent::particle: usize
@@ -10531,6 +10772,13 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::held_drop(&self, usize) -> core::option::Option<alice_physics_core::HeldDrop>
+pub fn alice_physics_core::particle::ParticleSystem::room_velocity(&self, usize) -> core::option::Option<alice_physics_core::math::Vec3Fix>
+pub fn alice_physics_core::particle::ParticleSystem::step_with_held_drops(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], &[alice_physics_core::HeldTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff, &alice_physics_core::hanging_drop::HoldRule) -> core::result::Result<alice_physics_core::HeldEvents, alice_physics_core::hanging_drop::HoldRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem
@@ -11407,6 +11655,25 @@ impl core::marker::Unpin for alice_physics_core::solver::BodyType
 impl core::marker::UnsafeUnpin for alice_physics_core::solver::BodyType
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::solver::BodyType
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::solver::BodyType
+pub enum alice_physics_core::prelude::Carried
+pub alice_physics_core::prelude::Carried::Gone
+pub alice_physics_core::prelude::Carried::To(alice_physics_core::math::Vec3Fix)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Carried
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Carried
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Carried
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Carried
+impl core::marker::Send for alice_physics_core::hanging_drop::Carried
+impl core::marker::Sync for alice_physics_core::hanging_drop::Carried
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Carried
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Carried
 pub enum alice_physics_core::prelude::CombineRule
 pub alice_physics_core::prelude::CombineRule::Average
 pub alice_physics_core::prelude::CombineRule::Max
@@ -11595,6 +11862,57 @@ impl core::marker::Unpin for alice_physics_core::thermal::HeatSource
 impl core::marker::UnsafeUnpin for alice_physics_core::thermal::HeatSource
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::thermal::HeatSource
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::thermal::HeatSource
+#[non_exhaustive] pub enum alice_physics_core::prelude::HoldRefusal
+pub alice_physics_core::prelude::HoldRefusal::ContactAngle
+pub alice_physics_core::prelude::HoldRefusal::Density
+pub alice_physics_core::prelude::HoldRefusal::Foot
+pub alice_physics_core::prelude::HoldRefusal::Gravity
+pub alice_physics_core::prelude::HoldRefusal::HeldSlope
+pub alice_physics_core::prelude::HoldRefusal::Landing(alice_physics_core::particle::LandingRefusal)
+pub alice_physics_core::prelude::HoldRefusal::Query(usize)
+pub alice_physics_core::prelude::HoldRefusal::Reach
+pub alice_physics_core::prelude::HoldRefusal::SurfaceTension
+pub alice_physics_core::prelude::HoldRefusal::Targets
+pub alice_physics_core::prelude::HoldRefusal::Tip(usize)
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::clone(&self) -> Self
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+#[non_exhaustive] pub enum alice_physics_core::prelude::Holding
+pub alice_physics_core::prelude::Holding::Drips
+pub alice_physics_core::prelude::Holding::Field
+pub alice_physics_core::prelude::Holding::Tip(alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Holding
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::default() -> Self
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Holding
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Holding
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Holding
+impl core::marker::Send for alice_physics_core::hanging_drop::Holding
+impl core::marker::Sync for alice_physics_core::hanging_drop::Holding
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Holding
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Holding
 pub enum alice_physics_core::prelude::Joint
 pub alice_physics_core::prelude::Joint::Ball(alice_physics_core::joint::BallJoint)
 pub alice_physics_core::prelude::Joint::ConeTwist(alice_physics_core::joint::ConeTwistJoint)
@@ -11702,6 +12020,27 @@ impl core::marker::Unpin for alice_physics_core::LegacyPolicy
 impl core::marker::UnsafeUnpin for alice_physics_core::LegacyPolicy
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::LegacyPolicy
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::LegacyPolicy
+#[non_exhaustive] pub enum alice_physics_core::prelude::LimitBasis
+pub alice_physics_core::prelude::LimitBasis::ChosenEdge
+pub alice_physics_core::prelude::LimitBasis::Plate
+pub alice_physics_core::prelude::LimitBasis::Round
+pub alice_physics_core::prelude::LimitBasis::Tip
+impl core::clone::Clone for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::LimitBasis
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Freeze for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Send for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Sync for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Unpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::LimitBasis
 pub enum alice_physics_core::prelude::MetricType
 pub alice_physics_core::prelude::MetricType::Counter
 pub alice_physics_core::prelude::MetricType::Gauge
@@ -14256,6 +14595,133 @@ impl core::marker::Unpin for alice_physics_core::heightfield::HeightField
 impl core::marker::UnsafeUnpin for alice_physics_core::heightfield::HeightField
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::heightfield::HeightField
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::heightfield::HeightField
+#[non_exhaustive] pub struct alice_physics_core::prelude::HeldDrop
+pub alice_physics_core::prelude::HeldDrop::limit: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::HeldDrop::limit_basis: alice_physics_core::hanging_drop::LimitBasis
+pub alice_physics_core::prelude::HeldDrop::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::HeldDrop::normal: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::prelude::HeldDrop::particle: usize
+pub alice_physics_core::prelude::HeldDrop::place: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::prelude::HeldDrop::target: usize
+impl core::clone::Clone for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldDrop
+impl core::cmp::PartialEq for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldDrop
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldDrop
+impl core::marker::Freeze for alice_physics_core::HeldDrop
+impl core::marker::Send for alice_physics_core::HeldDrop
+impl core::marker::Sync for alice_physics_core::HeldDrop
+impl core::marker::Unpin for alice_physics_core::HeldDrop
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldDrop
+#[non_exhaustive] pub struct alice_physics_core::prelude::HeldEvents
+pub alice_physics_core::prelude::HeldEvents::dripped: alloc::vec::Vec<usize>
+pub alice_physics_core::prelude::HeldEvents::enclosed: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::prelude::HeldEvents::expired: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::prelude::HeldEvents::fallen: alloc::vec::Vec<alice_physics_core::HeldFall>
+pub alice_physics_core::prelude::HeldEvents::held: alloc::vec::Vec<usize>
+pub alice_physics_core::prelude::HeldEvents::joined: alloc::vec::Vec<alice_physics_core::HeldJoin>
+pub alice_physics_core::prelude::HeldEvents::landed: alloc::vec::Vec<alice_physics_core::particle::LandingEvent>
+pub alice_physics_core::prelude::HeldEvents::running: alloc::vec::Vec<usize>
+pub alice_physics_core::prelude::HeldEvents::set_free: alloc::vec::Vec<usize>
+impl core::clone::Clone for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldEvents
+impl core::cmp::PartialEq for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::default() -> Self
+impl core::fmt::Debug for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldEvents
+impl core::marker::Freeze for alice_physics_core::HeldEvents
+impl core::marker::Send for alice_physics_core::HeldEvents
+impl core::marker::Sync for alice_physics_core::HeldEvents
+impl core::marker::Unpin for alice_physics_core::HeldEvents
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldEvents
+#[non_exhaustive] pub struct alice_physics_core::prelude::HeldFall
+pub alice_physics_core::prelude::HeldFall::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::HeldFall::particle: usize
+pub alice_physics_core::prelude::HeldFall::rest: core::option::Option<usize>
+impl core::clone::Clone for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldFall
+impl core::cmp::PartialEq for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldFall
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldFall
+impl core::marker::Freeze for alice_physics_core::HeldFall
+impl core::marker::Send for alice_physics_core::HeldFall
+impl core::marker::Sync for alice_physics_core::HeldFall
+impl core::marker::Unpin for alice_physics_core::HeldFall
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldFall
+#[non_exhaustive] pub struct alice_physics_core::prelude::HeldJoin
+pub alice_physics_core::prelude::HeldJoin::from: usize
+pub alice_physics_core::prelude::HeldJoin::into: usize
+pub alice_physics_core::prelude::HeldJoin::mass: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldJoin
+impl core::cmp::PartialEq for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldJoin
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldJoin
+impl core::marker::Freeze for alice_physics_core::HeldJoin
+impl core::marker::Send for alice_physics_core::HeldJoin
+impl core::marker::Sync for alice_physics_core::HeldJoin
+impl core::marker::Unpin for alice_physics_core::HeldJoin
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldJoin
+#[non_exhaustive] pub struct alice_physics_core::prelude::HeldLoss
+pub alice_physics_core::prelude::HeldLoss::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::prelude::HeldLoss::particle: usize
+impl core::clone::Clone for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldLoss
+impl core::cmp::PartialEq for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldLoss
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldLoss
+impl core::marker::Freeze for alice_physics_core::HeldLoss
+impl core::marker::Send for alice_physics_core::HeldLoss
+impl core::marker::Sync for alice_physics_core::HeldLoss
+impl core::marker::Unpin for alice_physics_core::HeldLoss
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldLoss
+pub struct alice_physics_core::prelude::HeldTarget<'a>
+pub alice_physics_core::prelude::HeldTarget::holding: alice_physics_core::hanging_drop::Holding
+pub alice_physics_core::prelude::HeldTarget::motion: core::option::Option<&'a dyn core::ops::function::Fn(alice_physics_core::math::Vec3Fix) -> alice_physics_core::hanging_drop::Carried>
+impl core::fmt::Debug for alice_physics_core::HeldTarget<'_>
+pub fn alice_physics_core::HeldTarget<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::clone::Clone for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::clone(&self) -> Self
+impl<'a> core::default::Default for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::default() -> Self
+impl<'a> core::marker::Copy for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Freeze for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Send for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Sync for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Unpin for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::UnsafeUnpin for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldTarget<'a>
 pub struct alice_physics_core::prelude::HingeJoint
 pub alice_physics_core::prelude::HingeJoint::angle_max: core::option::Option<alice_physics_core::math::Fix128>
 pub alice_physics_core::prelude::HingeJoint::angle_min: core::option::Option<alice_physics_core::math::Fix128>
@@ -14289,6 +14755,27 @@ impl core::marker::Unpin for alice_physics_core::joint::HingeJoint
 impl core::marker::UnsafeUnpin for alice_physics_core::joint::HingeJoint
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::joint::HingeJoint
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::joint::HingeJoint
+pub struct alice_physics_core::prelude::HoldRule
+impl alice_physics_core::hanging_drop::HoldRule
+pub const fn alice_physics_core::hanging_drop::HoldRule::held_slope(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::hanging_drop::HoldRule::max_held(&self) -> usize
+pub fn alice_physics_core::hanging_drop::HoldRule::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, usize) -> core::result::Result<Self, alice_physics_core::hanging_drop::HoldRefusal>
+pub const fn alice_physics_core::hanging_drop::HoldRule::reach(&self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::HoldRule
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRule
 pub struct alice_physics_core::prelude::InterpolationState
 pub alice_physics_core::prelude::InterpolationState::current: alice_physics_core::interpolation::WorldSnapshot
 pub alice_physics_core::prelude::InterpolationState::prev: alice_physics_core::interpolation::WorldSnapshot
@@ -14885,6 +15372,13 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::held_drop(&self, usize) -> core::option::Option<alice_physics_core::HeldDrop>
+pub fn alice_physics_core::particle::ParticleSystem::room_velocity(&self, usize) -> core::option::Option<alice_physics_core::math::Vec3Fix>
+pub fn alice_physics_core::particle::ParticleSystem::step_with_held_drops(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], &[alice_physics_core::HeldTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff, &alice_physics_core::hanging_drop::HoldRule) -> core::result::Result<alice_physics_core::HeldEvents, alice_physics_core::hanging_drop::HoldRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem
@@ -24789,6 +25283,25 @@ impl core::marker::Unpin for alice_physics_core::physics2d::BodyType2D
 impl core::marker::UnsafeUnpin for alice_physics_core::physics2d::BodyType2D
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::physics2d::BodyType2D
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::physics2d::BodyType2D
+pub enum alice_physics_core::Carried
+pub alice_physics_core::Carried::Gone
+pub alice_physics_core::Carried::To(alice_physics_core::math::Vec3Fix)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Carried
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Carried
+pub fn alice_physics_core::hanging_drop::Carried::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Carried
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Carried
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Carried
+impl core::marker::Send for alice_physics_core::hanging_drop::Carried
+impl core::marker::Sync for alice_physics_core::hanging_drop::Carried
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Carried
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Carried
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Carried
 pub enum alice_physics_core::CombineRule
 pub alice_physics_core::CombineRule::Average
 pub alice_physics_core::CombineRule::Max
@@ -24977,6 +25490,57 @@ impl core::marker::Unpin for alice_physics_core::thermal::HeatSource
 impl core::marker::UnsafeUnpin for alice_physics_core::thermal::HeatSource
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::thermal::HeatSource
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::thermal::HeatSource
+#[non_exhaustive] pub enum alice_physics_core::HoldRefusal
+pub alice_physics_core::HoldRefusal::ContactAngle
+pub alice_physics_core::HoldRefusal::Density
+pub alice_physics_core::HoldRefusal::Foot
+pub alice_physics_core::HoldRefusal::Gravity
+pub alice_physics_core::HoldRefusal::HeldSlope
+pub alice_physics_core::HoldRefusal::Landing(alice_physics_core::particle::LandingRefusal)
+pub alice_physics_core::HoldRefusal::Query(usize)
+pub alice_physics_core::HoldRefusal::Reach
+pub alice_physics_core::HoldRefusal::SurfaceTension
+pub alice_physics_core::HoldRefusal::Targets
+pub alice_physics_core::HoldRefusal::Tip(usize)
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::clone(&self) -> Self
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::hanging_drop::HoldRefusal
+pub fn alice_physics_core::hanging_drop::HoldRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRefusal
+#[non_exhaustive] pub enum alice_physics_core::Holding
+pub alice_physics_core::Holding::Drips
+pub alice_physics_core::Holding::Field
+pub alice_physics_core::Holding::Tip(alice_physics_core::math::Fix128)
+impl core::clone::Clone for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::Holding
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::default() -> Self
+impl core::fmt::Debug for alice_physics_core::hanging_drop::Holding
+pub fn alice_physics_core::hanging_drop::Holding::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::Holding
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::Holding
+impl core::marker::Freeze for alice_physics_core::hanging_drop::Holding
+impl core::marker::Send for alice_physics_core::hanging_drop::Holding
+impl core::marker::Sync for alice_physics_core::hanging_drop::Holding
+impl core::marker::Unpin for alice_physics_core::hanging_drop::Holding
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::Holding
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::Holding
 pub enum alice_physics_core::Joint
 pub alice_physics_core::Joint::Ball(alice_physics_core::joint::BallJoint)
 pub alice_physics_core::Joint::ConeTwist(alice_physics_core::joint::ConeTwistJoint)
@@ -25122,6 +25686,27 @@ impl core::marker::Unpin for alice_physics_core::LegacyPolicy
 impl core::marker::UnsafeUnpin for alice_physics_core::LegacyPolicy
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::LegacyPolicy
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::LegacyPolicy
+#[non_exhaustive] pub enum alice_physics_core::LimitBasis
+pub alice_physics_core::LimitBasis::ChosenEdge
+pub alice_physics_core::LimitBasis::Plate
+pub alice_physics_core::LimitBasis::Round
+pub alice_physics_core::LimitBasis::Tip
+impl core::clone::Clone for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::LimitBasis
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::LimitBasis
+pub fn alice_physics_core::hanging_drop::LimitBasis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Freeze for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Send for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Sync for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::Unpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::LimitBasis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::LimitBasis
 pub enum alice_physics_core::MetricType
 pub alice_physics_core::MetricType::Counter
 pub alice_physics_core::MetricType::Gauge
@@ -27926,6 +28511,133 @@ impl core::marker::Unpin for alice_physics_core::heightfield::HeightField
 impl core::marker::UnsafeUnpin for alice_physics_core::heightfield::HeightField
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::heightfield::HeightField
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::heightfield::HeightField
+#[non_exhaustive] pub struct alice_physics_core::HeldDrop
+pub alice_physics_core::HeldDrop::limit: alice_physics_core::math::Fix128
+pub alice_physics_core::HeldDrop::limit_basis: alice_physics_core::hanging_drop::LimitBasis
+pub alice_physics_core::HeldDrop::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::HeldDrop::normal: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::HeldDrop::particle: usize
+pub alice_physics_core::HeldDrop::place: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::HeldDrop::target: usize
+impl core::clone::Clone for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldDrop
+impl core::cmp::PartialEq for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldDrop
+pub fn alice_physics_core::HeldDrop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldDrop
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldDrop
+impl core::marker::Freeze for alice_physics_core::HeldDrop
+impl core::marker::Send for alice_physics_core::HeldDrop
+impl core::marker::Sync for alice_physics_core::HeldDrop
+impl core::marker::Unpin for alice_physics_core::HeldDrop
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldDrop
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldDrop
+#[non_exhaustive] pub struct alice_physics_core::HeldEvents
+pub alice_physics_core::HeldEvents::dripped: alloc::vec::Vec<usize>
+pub alice_physics_core::HeldEvents::enclosed: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::HeldEvents::expired: alloc::vec::Vec<alice_physics_core::HeldLoss>
+pub alice_physics_core::HeldEvents::fallen: alloc::vec::Vec<alice_physics_core::HeldFall>
+pub alice_physics_core::HeldEvents::held: alloc::vec::Vec<usize>
+pub alice_physics_core::HeldEvents::joined: alloc::vec::Vec<alice_physics_core::HeldJoin>
+pub alice_physics_core::HeldEvents::landed: alloc::vec::Vec<alice_physics_core::particle::LandingEvent>
+pub alice_physics_core::HeldEvents::running: alloc::vec::Vec<usize>
+pub alice_physics_core::HeldEvents::set_free: alloc::vec::Vec<usize>
+impl core::clone::Clone for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldEvents
+impl core::cmp::PartialEq for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::default() -> Self
+impl core::fmt::Debug for alice_physics_core::HeldEvents
+pub fn alice_physics_core::HeldEvents::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldEvents
+impl core::marker::Freeze for alice_physics_core::HeldEvents
+impl core::marker::Send for alice_physics_core::HeldEvents
+impl core::marker::Sync for alice_physics_core::HeldEvents
+impl core::marker::Unpin for alice_physics_core::HeldEvents
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldEvents
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldEvents
+#[non_exhaustive] pub struct alice_physics_core::HeldFall
+pub alice_physics_core::HeldFall::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::HeldFall::particle: usize
+pub alice_physics_core::HeldFall::rest: core::option::Option<usize>
+impl core::clone::Clone for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldFall
+impl core::cmp::PartialEq for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldFall
+pub fn alice_physics_core::HeldFall::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldFall
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldFall
+impl core::marker::Freeze for alice_physics_core::HeldFall
+impl core::marker::Send for alice_physics_core::HeldFall
+impl core::marker::Sync for alice_physics_core::HeldFall
+impl core::marker::Unpin for alice_physics_core::HeldFall
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldFall
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldFall
+#[non_exhaustive] pub struct alice_physics_core::HeldJoin
+pub alice_physics_core::HeldJoin::from: usize
+pub alice_physics_core::HeldJoin::into: usize
+pub alice_physics_core::HeldJoin::mass: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldJoin
+impl core::cmp::PartialEq for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldJoin
+pub fn alice_physics_core::HeldJoin::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldJoin
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldJoin
+impl core::marker::Freeze for alice_physics_core::HeldJoin
+impl core::marker::Send for alice_physics_core::HeldJoin
+impl core::marker::Sync for alice_physics_core::HeldJoin
+impl core::marker::Unpin for alice_physics_core::HeldJoin
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldJoin
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldJoin
+#[non_exhaustive] pub struct alice_physics_core::HeldLoss
+pub alice_physics_core::HeldLoss::mass: alice_physics_core::math::Fix128
+pub alice_physics_core::HeldLoss::particle: usize
+impl core::clone::Clone for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::HeldLoss
+impl core::cmp::PartialEq for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::HeldLoss
+pub fn alice_physics_core::HeldLoss::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::HeldLoss
+impl core::marker::StructuralPartialEq for alice_physics_core::HeldLoss
+impl core::marker::Freeze for alice_physics_core::HeldLoss
+impl core::marker::Send for alice_physics_core::HeldLoss
+impl core::marker::Sync for alice_physics_core::HeldLoss
+impl core::marker::Unpin for alice_physics_core::HeldLoss
+impl core::marker::UnsafeUnpin for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldLoss
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldLoss
+pub struct alice_physics_core::HeldTarget<'a>
+pub alice_physics_core::HeldTarget::holding: alice_physics_core::hanging_drop::Holding
+pub alice_physics_core::HeldTarget::motion: core::option::Option<&'a dyn core::ops::function::Fn(alice_physics_core::math::Vec3Fix) -> alice_physics_core::hanging_drop::Carried>
+impl core::fmt::Debug for alice_physics_core::HeldTarget<'_>
+pub fn alice_physics_core::HeldTarget<'_>::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a> core::clone::Clone for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::clone(&self) -> Self
+impl<'a> core::default::Default for alice_physics_core::HeldTarget<'a>
+pub fn alice_physics_core::HeldTarget<'a>::default() -> Self
+impl<'a> core::marker::Copy for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Freeze for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Send for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::marker::Sync for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::Unpin for alice_physics_core::HeldTarget<'a>
+impl<'a> core::marker::UnsafeUnpin for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::HeldTarget<'a>
+impl<'a> !core::panic::unwind_safe::UnwindSafe for alice_physics_core::HeldTarget<'a>
 pub struct alice_physics_core::HingeJoint
 pub alice_physics_core::HingeJoint::angle_max: core::option::Option<alice_physics_core::math::Fix128>
 pub alice_physics_core::HingeJoint::angle_min: core::option::Option<alice_physics_core::math::Fix128>
@@ -27959,6 +28671,27 @@ impl core::marker::Unpin for alice_physics_core::joint::HingeJoint
 impl core::marker::UnsafeUnpin for alice_physics_core::joint::HingeJoint
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::joint::HingeJoint
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::joint::HingeJoint
+pub struct alice_physics_core::HoldRule
+impl alice_physics_core::hanging_drop::HoldRule
+pub const fn alice_physics_core::hanging_drop::HoldRule::held_slope(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::hanging_drop::HoldRule::max_held(&self) -> usize
+pub fn alice_physics_core::hanging_drop::HoldRule::new(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, usize) -> core::result::Result<Self, alice_physics_core::hanging_drop::HoldRefusal>
+pub const fn alice_physics_core::hanging_drop::HoldRule::reach(&self) -> alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::hanging_drop::HoldRule
+impl core::cmp::PartialEq for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::hanging_drop::HoldRule
+pub fn alice_physics_core::hanging_drop::HoldRule::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Freeze for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Send for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Sync for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::Unpin for alice_physics_core::hanging_drop::HoldRule
+impl core::marker::UnsafeUnpin for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::hanging_drop::HoldRule
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::hanging_drop::HoldRule
 pub struct alice_physics_core::InterpolationState
 pub alice_physics_core::InterpolationState::current: alice_physics_core::interpolation::WorldSnapshot
 pub alice_physics_core::InterpolationState::prev: alice_physics_core::interpolation::WorldSnapshot
@@ -28579,6 +29312,13 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::held_drop(&self, usize) -> core::option::Option<alice_physics_core::HeldDrop>
+pub fn alice_physics_core::particle::ParticleSystem::room_velocity(&self, usize) -> core::option::Option<alice_physics_core::math::Vec3Fix>
+pub fn alice_physics_core::particle::ParticleSystem::step_with_held_drops(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], &[alice_physics_core::HeldTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff, &alice_physics_core::hanging_drop::HoldRule) -> core::result::Result<alice_physics_core::HeldEvents, alice_physics_core::hanging_drop::HoldRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem

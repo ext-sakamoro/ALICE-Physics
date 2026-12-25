@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 8 |
-| standalone | a Rust API that only examples call | 133 |
+| standalone | a Rust API that only examples call | 134 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -116,6 +116,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fracture` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `fsi_advanced` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `gpu_sdf` | standalone (step 2 of 25 items) | 2 / 0 / 0 / 23 / 0 | C ABI, Python, WebAssembly |
+| `hanging_drop` | standalone | 0 / 0 / 0 / 16 / 0 | — |
 | `hyperelastic` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `ik_physics_bridge` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `input_log` | standalone (binding 7 of 25 items) | 0 / 0 / 7 / 18 / 0 | WebAssembly |
@@ -142,7 +143,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `neural` | standalone | 0 / 0 / 0 / 26 / 0 | — |
 | `non_newtonian` | standalone | 0 / 0 / 0 / 14 / 0 | — |
 | `pair_potential` | standalone | 0 / 0 / 0 / 23 / 0 | — |
-| `particle` | standalone | 0 / 0 / 0 / 23 / 0 | — |
+| `particle` | standalone | 0 / 0 / 0 / 33 / 0 | — |
 | `phase_change` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `physics2d` | standalone (world API 1 of 60 items) | 0 / 1 / 0 / 59 / 0 | C ABI, Python, WebAssembly |
 | `piezoelectric` | standalone | 0 / 0 / 0 / 8 / 0 | — |

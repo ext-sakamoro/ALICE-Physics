@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6993 |
+| 🟢 Not ignored (run by CI) | 7041 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7132** |
+| **Total** | **7180** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6993)
+## 🟢 Not ignored (7041)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -233,6 +233,7 @@ Per-file counts (the test names are in `tests/`):
 | `engineering_oracles_solid.rs` | 34 |
 | `audit_query.rs` | 33 |
 | `secondary_chain_oracle.rs` | 33 |
+| `analytic_particle_held_drops.rs` | 32 |
 | `audit_raycast.rs` | 32 |
 | `analytic_world_character.rs` | 31 |
 | `audit_motor.rs` | 31 |
@@ -260,10 +261,10 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_smoke_plume.rs` | 25 |
 | `audit_character.rs` | 25 |
 | `audit_linear_elastic_fem.rs` | 25 |
+| `physics_semantics_id.rs` | 25 |
 | `analytic_compound_wiring.rs` | 24 |
 | `analytic_physics2d_pairs.rs` | 24 |
 | `analytic_transient_thermal_wiring.rs` | 24 |
-| `physics_semantics_id.rs` | 24 |
 | `analytic_compound.rs` | 23 |
 | `analytic_convex_contact.rs` | 23 |
 | `analytic_kepler.rs` | 23 |
@@ -387,6 +388,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_collision_mesh.rs` | 14 |
 | `analytic_convex_decompose.rs` | 14 |
 | `analytic_joint_motor_world.rs` | 14 |
+| `analytic_particle_held_moving.rs` | 14 |
 | `analytic_pressure_solvers.rs` | 14 |
 | `analytic_scene_io_wiring.rs` | 14 |
 | `analytic_sdf_destruction_wiring.rs` | 14 |
@@ -680,6 +682,7 @@ Per-file counts (the test names are in `tests/`):
 | `reduction_order_independence.rs` | 5 |
 | `trimesh_raycast_exact.rs` | 5 |
 | `world_snapshot_broadphase_kind_sensitivity.rs` | 5 |
+| `world_snapshot_xv_b79b260a.rs` | 5 |
 | `analytic_adaptive_refinement_high_order.rs` | 4 |
 | `analytic_broadphase_overflow_kinds.rs` | 4 |
 | `analytic_contact_friction_cap.rs` | 4 |
@@ -716,7 +719,6 @@ Per-file counts (the test names are in `tests/`):
 | `world_snapshot_history_independence.rs` | 4 |
 | `world_snapshot_main_v7.rs` | 4 |
 | `world_snapshot_xv_88cf6f85.rs` | 4 |
-| `world_snapshot_xv_b79b260a.rs` | 4 |
 | `world_snapshot_xv_e90000da.rs` | 4 |
 | `analytic_axial_support.rs` | 3 |
 | `analytic_body_attachments.rs` | 3 |

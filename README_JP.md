@@ -40,7 +40,7 @@ Rust 向けの決定論的物理エンジン
 ## インストール
 
 crates.io の最新の版は 3.1.0 で、`cargo add alice-physics` はこれを入れる
-この repository の `main` は 8.1.0 で、crates.io には公開されておらず、3.1.0 からの破壊的変更を含む
+この repository の `main` は 8.2.0 で、crates.io には公開されておらず、3.1.0 からの破壊的変更を含む
 ([CHANGELOG.md](CHANGELOG.md) の `[Unreleased]` に記載) この README の以降の説明は `main` のもの
 `main` を使うには commit を固定して repository に依存する:
 
@@ -205,7 +205,7 @@ API の詳細は [docs.rs](https://docs.rs/alice-physics) を参照
 | step: `PhysicsWorld` の step で実行される | 24 |
 | world API: `PhysicsWorld` の他のメソッドから使われる | 15 |
 | binding: C ABI・Python・WebAssembly のバインディングから使われる | 8 |
-| standalone: 利用者が直接呼ぶ Rust API で、`PhysicsWorld` は呼ばない | 133 |
+| standalone: 利用者が直接呼ぶ Rust API で、`PhysicsWorld` は呼ばない | 134 |
 | unused: テスト以外に呼び出し元がない | 1 |
 
 ## 車両運動

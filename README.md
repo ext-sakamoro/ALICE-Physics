@@ -45,7 +45,7 @@ arithmetic costs time, and scenes with thousands of interacting bodies at
 ## Installation
 
 The latest release on crates.io is 3.1.0, and `cargo add alice-physics` installs it.
-The `main` branch of this repository is 8.1.0, which is not published to crates.io and
+The `main` branch of this repository is 8.2.0, which is not published to crates.io and
 has breaking changes from 3.1.0 (listed under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md)).
 The rest of this README describes `main`. To build against `main`, depend on the
 repository at a fixed commit:
@@ -253,7 +253,7 @@ items are actually called from; calls from `examples/` do not count. CI measures
 | step: runs when `PhysicsWorld` steps | 24 |
 | world API: used through another `PhysicsWorld` method | 15 |
 | binding: reached from the C ABI, Python or WebAssembly bindings | 8 |
-| standalone: a Rust API you call yourself; `PhysicsWorld` does not call it | 133 |
+| standalone: a Rust API you call yourself; `PhysicsWorld` does not call it | 134 |
 | unused: no caller outside tests | 1 |
 
 ## Vehicle dynamics
