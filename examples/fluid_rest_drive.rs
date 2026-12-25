@@ -2413,7 +2413,8 @@ fn known_values() {
         );
     }
     println!("CONTACT height_cm {:.4}", y * 100.0);
-    assert!(y == 0.0, "a touching particle rests at {y} m");
+    // a step falls 2.1 mm into the floor, and the crate reads that depth as an f32: 1.2e-10 m
+    assert!(y.abs() < 1.2e-10, "a touching particle rests at {y} m");
     for (name, [low, high]) in BANDS {
         let s = [0.0, 0.25, 0.5, 1.0].map(|u| set_in(low + u * (high - low), [low, high]));
         println!("BAND {name} {low} {high} shares {s:?}");
