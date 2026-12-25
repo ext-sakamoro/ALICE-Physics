@@ -242,6 +242,8 @@ struct Watch {
     cut: usize,
     /// the hand's damping: the heights over which it sets in (m); none = the hand without it
     band: Option<[f64; 2]>,
+    /// the hand pulls along the level axes alone
+    level_hand: bool,
     /// the hand's last share of damping, and its last acceleration (m/s^2)
     damped: f64,
     pull: V,
@@ -424,6 +426,10 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
             .map_or(0.0, |band| set_in(low_mean(&fluid.positions), band));
         let mut a = [0.0; 3];
         for k in 0..3 {
+            if watch.level_hand && k == 1 {
+                watch.pull[k] = 0.0;
+                continue;
+            }
             let pull = ((goal[k] - m[k]) * 45.0 - s * 6.7 * u[k]).clamp(-15.0, 15.0);
             a[k] = pull * DT;
             watch.pull[k] = pull;
@@ -2012,6 +2018,30 @@ impl Run {
         }
         rest
     }
+    /// writes the lines of a long run and the places of the chosen steps
+    fn keep(&self, name: &str, steps: &[bool]) {
+        create_dir_all("places").expect("a directory for the places");
+        let file = |end: &str| {
+            BufWriter::new(File::create(format!("places/{name}.{end}")).expect("a file"))
+        };
+        assert!(self.pieces.disagree == 0, "the two counts differ");
+        let (mut out, mut list, mut lines) = (file("f32"), file("steps"), file("f64"));
+        for (t, places) in self.seen.iter().enumerate().filter(|(t, _)| steps[*t]) {
+            writeln!(list, "{t}").expect("room for the steps");
+            for c in places.iter().flatten() {
+                out.write_all(&c.to_le_bytes())
+                    .expect("room for the places");
+            }
+        }
+        for c in self.rows.iter().flatten() {
+            lines
+                .write_all(&c.to_le_bytes())
+                .expect("room for the lines");
+        }
+        for file in [&mut out, &mut list, &mut lines] {
+            file.flush().expect("room for the files");
+        }
+    }
     /// writes the places (all of a torn run; otherwise the first ones and those from 10 steps
     /// before to 15 after every landing), and the lines if `lines`; gives what is printed
     fn end(self, name: &str, lines: bool) -> String {
@@ -2548,6 +2578,242 @@ fn known_values() {
 }
 
 /// the second list for one start: the hops in a row, the pokes, or the pulls
+/// the drawing of the moves and the target of a crawl against counts by hand
+fn known_moves() {
+    // 0.10 m at 0.20 m/s: 30 steps, half way after 15
+    let crawl = Move {
+        hop: false,
+        dir: [1.0, 0.0],
+        way: 0.1,
+    };
+    assert!(
+        crawl.target_steps().abs_diff(30) <= 1 && (crawl.target(15) - 0.05).abs() < 1e-12,
+        "the target does not move at 0.20 m/s"
+    );
+    let mut draw = Draw(7);
+    let (mut hops, mut row, mut most, mut at) = (0, 0, 0, [2.0, 0.1, -3.0]);
+    let start = at;
+    let (mut short, mut long, mut out) = (f64::MAX, f64::MIN, 0.0_f64);
+    for _ in 0..20_000 {
+        let m = Move::draw(&mut draw, row, start, at);
+        if m.hop {
+            (hops, row) = (hops + 1, row + 1);
+            most = most.max(row);
+        } else {
+            row = 0;
+            (short, long) = (short.min(m.way), long.max(m.way));
+        }
+        assert!((m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] - 1.0).abs() < 1e-12);
+        at = [at[0] + m.dir[0] * m.way, 0.1, at[2] + m.dir[1] * m.way];
+        out = out
+            .max((at[0] - start[0]).abs())
+            .max((at[2] - start[2]).abs());
+    }
+    // hops in a row are cut at 3: 7 hops in 15 moves
+    println!("MOVES hops {hops} of 20000, in a row {most}, crawls {short:.4} to {long:.4} m, out {out:.4} m");
+    assert!(
+        (hops as f64 / 20_000.0 - 7.0 / 15.0).abs() < 0.02
+            && most == 3
+            && (0.05..0.0502).contains(&short)
+            && (0.2998..0.30).contains(&long)
+            && (1.45..=SQUARE + 1e-9).contains(&out),
+        "the moves are not drawn as written"
+    );
+}
+
+const ROAM_STEPS: usize = 300 * RATE;
+/// half the side of the square around the start in which every move ends (m)
+const SQUARE: f64 = 1.5;
+/// how far a hop is taken to go when its direction is drawn (m)
+const HOP_WAY: f64 = 0.33;
+const CRAWL_SPEED: f64 = 0.20;
+
+/// one drawn move from `from`: hop or crawl, its level direction and its length
+struct Move {
+    hop: bool,
+    dir: [f64; 2],
+    way: f64,
+}
+impl Move {
+    /// evenly a hop or a crawl, a fourth hop in a row is a crawl; direction and length are drawn
+    /// again while the end lies outside the square around `start`
+    fn draw(draw: &mut Draw, hops_before: usize, start: V, from: V) -> Self {
+        let hop = draw.unit() < 0.5 && hops_before < 3;
+        for _ in 0..10_000 {
+            let dir = draw.direction::<2>();
+            let way = if hop {
+                HOP_WAY
+            } else {
+                0.05 + 0.25 * draw.unit()
+            };
+            let to = [from[0] + dir[0] * way, from[2] + dir[1] * way];
+            if (to[0] - start[0]).abs() <= SQUARE && (to[1] - start[2]).abs() <= SQUARE {
+                return Self { hop, dir, way };
+            }
+        }
+        panic!("no move ends in the square from {from:?}");
+    }
+    /// how far the crawl's target is after `n` steps
+    fn target(&self, n: usize) -> f64 {
+        (CRAWL_SPEED * DT * n as f64).min(self.way)
+    }
+    /// the step at which the target stands at the goal
+    fn target_steps(&self) -> usize {
+        (1..)
+            .find(|n| self.target(*n) == self.way)
+            .expect("it moves")
+    }
+}
+
+/// the hop of [`hop`] in any level direction, 0.83 m/s where that one has 0.70 and 0.45
+fn leap(fluid: &mut Fluid, dir: [f64; 2], up: f64) {
+    for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
+        let f = 0.55 + 0.45 * (f64s(*p)[1] / 0.18).min(1.0);
+        *v = *v + fix([0.83 * f * dir[0], up * f, 0.83 * f * dir[1]]);
+    }
+}
+
+/// five minutes alone: hops and crawls with rests between. The next move begins at the first step at
+/// which the drawn rest since the end of the last one is over and 15 slow steps in a row lie behind
+fn roam(fluid: &mut Fluid, seed: u64, (band, heights): (&str, [f64; 2])) {
+    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    let mut run = Run::new(fluid, &rest, 0);
+    run.watch.band = Some(heights);
+    run.watch.level_hand = true;
+    let mut draw = Draw(seed ^ 0x0A3D_5EED_0F03);
+    let (began, clock) = (run.middle, SystemTime::now());
+    let (mut n, mut hops_before, mut end_before) = (0, 0, 0);
+    let (mut angle, mut fastest) = (0.0_f64, 0.0_f64);
+    let mut minutes = Vec::new();
+    // which steps of the places are kept
+    let mut keep = vec![false; ROAM_STEPS];
+    let (mut row, mut pause) = (0, 0);
+    let mut one = |run: &mut Run, fluid: &mut Fluid, hand: Option<V>, row: &mut usize| {
+        run.step(fluid, hand);
+        *row = if run.slow() { *row + 1 } else { 0 };
+        let w = turning(fluid)[1];
+        angle += w * DT;
+        fastest = fastest.max(w.abs());
+        if run.rows.len() % (60 * RATE) == 0 {
+            minutes.push((angle.to_degrees(), fastest));
+            (angle, fastest) = (0.0, 0.0);
+        }
+    };
+    loop {
+        // the rest: drawn, and 15 slow steps
+        while run.rows.len() < ROAM_STEPS && (row < 15 || run.rows.len() < end_before + pause) {
+            one(&mut run, fluid, None, &mut row);
+        }
+        if run.rows.len() >= ROAM_STEPS {
+            break;
+        }
+        n += 1;
+        let (first, from) = (run.rows.len(), run.middle);
+        let wait = first - end_before;
+        let what = Move::draw(&mut draw, hops_before, began, from);
+        pause = ((0.5 + 2.0 * draw.unit()) * RATE as f64).ceil() as usize;
+        hops_before = if what.hop { hops_before + 1 } else { 0 };
+        let at = |way: f64| {
+            [
+                from[0] + what.dir[0] * way,
+                0.0,
+                from[2] + what.dir[1] * way,
+            ]
+        };
+        let along =
+            |m: V| (m[0] - from[0]) * what.dir[0] + (m[2] - from[2]) * what.dir[1] - what.way;
+        // the rows before the move do not count for the next one
+        row = 0;
+        let (mut highest, mut lag, mut past, mut seen) =
+            (from[1], 0.0_f64, f64::MIN, Moments::default());
+        // the step the 3 s are counted from, the last step of the move, given up or not
+        let (mut since, mut end, mut given_up) = (first, None, None);
+        if what.hop {
+            leap(fluid, what.dir, HOP_UP);
+        } else {
+            since = first + what.target_steps();
+        }
+        let mut ready = None;
+        while run.rows.len() < ROAM_STEPS && ready.is_none() {
+            let steps = run.rows.len() - first;
+            let goal = (!what.hop && end.is_none()).then(|| at(what.target(steps + 1)));
+            one(&mut run, fluid, goal, &mut row);
+            let now = run.rows.len();
+            highest = highest.max(run.middle[1]);
+            past = past.max(along(run.middle));
+            if let Some(goal) = goal {
+                lag = lag.max(level(goal, run.middle));
+                let u = run.speed;
+                let speed = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+                let off = level(at(what.way), run.middle);
+                if off < 0.02 && speed < 0.10 {
+                    end = Some(now);
+                } else if now == since + 3 * RATE {
+                    given_up = Some((off, speed));
+                    end = Some(now);
+                }
+            } else if what.hop && end.is_none() {
+                seen.see(steps, run.floor, run.speed);
+                end = seen.flattest.map(|_| now);
+            }
+            if end.is_some() && row >= 15 {
+                ready = Some(now);
+            }
+        }
+        let now = run.rows.len();
+        println!(
+            "MOVE {seed:03} {n} {} first {first} since {since} end {end:?} ready {ready:?} wait {wait} \
+             pause {pause} way_cm {:.2} angle {:.1} lift_cm {:.3} level_cm {:.2} lag_cm {:.2} past_cm {:.2} \
+             given_up {given_up:?} off_cm {:.2} rest_cm {:.3} out_cm {:.1}",
+            if what.hop { "hop" } else { "crawl" },
+            what.way * 100.0,
+            what.dir[1].atan2(what.dir[0]).to_degrees(),
+            (highest - from[1]) * 100.0,
+            level(run.middle, from) * 100.0,
+            lag * 100.0,
+            past * 100.0,
+            level(at(what.way), run.middle) * 100.0,
+            run.middle[1] * 100.0,
+            (run.middle[0] - began[0])
+                .abs()
+                .max((run.middle[2] - began[2]).abs())
+                * 100.0,
+        );
+        end_before = end.unwrap_or(now);
+        if ready.is_none() {
+            break;
+        }
+    }
+    // the last move and its rest go on to the end of the five minutes above; all places of a move
+    // with a torn step are kept, from 30 steps before its first torn step to 60 after its last
+    for t in &run.pieces.torn {
+        for k in t.saturating_sub(30)..(t + 60).min(ROAM_STEPS) {
+            keep[k] = true;
+        }
+    }
+    let spent = seconds(clock);
+    let turned: Vec<String> = minutes
+        .iter()
+        .map(|(a, w)| format!("({a:.1}, {w:.3})"))
+        .collect();
+    let p = &run.pieces;
+    println!(
+        "ROAM {band} {seed:03} steps {} moves {n} turned_deg_and_fastest_per_s [{}] torn_steps {:?} \
+         torn_sizes {:?} reach_cm {:.2} at {} cut {} step_ms {:.2} free {} differ {:.2e}",
+        run.rows.len(),
+        turned.join(", "),
+        p.torn,
+        p.sizes,
+        p.longest * 100.0,
+        p.longest_at,
+        run.watch.cut,
+        spent * 1000.0 / run.rows.len() as f64,
+        run.free.0,
+        run.free.1,
+    );
+    run.keep(&format!("roam-{band}-{seed:03}"), &keep);
+}
+
 fn second(fluid: &mut Fluid, which: char, seed: u64) {
     let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
     let z = low_mean(&rest.places) * 100.0;
@@ -2660,6 +2926,15 @@ fn main() {
                 jobs.push((which, 0, seed as u64));
             }
         }
+        Some(list @ ("roam-A" | "roam-B")) => {
+            known_values();
+            known_moves();
+            let band = i64::from(list == "roam-B");
+            let all: Vec<i64> = (1..=40).collect();
+            for &seed in if tenths.is_empty() { &all } else { &tenths } {
+                jobs.push(('r', band, seed as u64));
+            }
+        }
         Some("probe") => jobs.extend(tenths.iter().map(|&s| ('q', 0, s as u64))),
         _ => {}
     }
@@ -2703,6 +2978,7 @@ fn main() {
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
                 '5' | 't' | 'p' => second(&mut fluid, kind, seed),
+                'r' => roam(&mut fluid, seed, BANDS[mu as usize]),
                 _ => long(&mut fluid, mu, seed),
             }));
             if let Err(why) = run {
