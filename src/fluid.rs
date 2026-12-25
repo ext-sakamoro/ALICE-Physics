@@ -118,6 +118,39 @@
 //!   slide. A solid refused during the step gives none for the rest of it. The tank, the fixed
 //!   boundary particles and the containers of [`Fluid::step_with_sdf`] give none, and a fluid
 //!   in a `PhysicsWorld` cannot be given any.
+//! - ground resistance at the solids ([`Fluid::set_ground_resistance`], off by default): once a
+//!   substep, after the viscosity, every connected piece of fluid is slowed as one body by each
+//!   solid that carries it. `P` is the push of the solid on the piece in the substep (N, density
+//!   map and contact, without friction, summed over the piece's particles), `p` its direction,
+//!   `W = M |g|` the piece's weight, `U` its mean velocity less the solid's velocity at the
+//!   piece's centre of mass, and `U_t = U - p (p . U)`. Every particle of the piece gets
+//!   `dv = -s U_t`, `s = min(1, k dt load)`, `load = min(1, |P| / W)`, with `k` (1/s) the value
+//!   of the solid. Places are not moved. Without a push, a weight or a `k` nothing happens.
+//!   Under full load the way of a body thrown at `v` is `v dt (1 + (1 - s) + ...) = v / k` for
+//!   every `dt` with `k dt <= 1`. Down a slope of angle `a` without friction it creeps at
+//!   `g tan(a) / k`, less `g sin(a) dt`: the resistance holds nothing.
+//! - a piece is what pairs nearer than the kernel radius join, directly or through others; the
+//!   viscosity's pass finds them. Solids and boundary particles join nothing. A drop is a piece
+//!   of its own only from the kernel radius on: nearer than that it is slowed with the body it
+//!   left, also in the air. Two bodies that touch are one piece.
+//! - ground resistance is a reduced law: a drag along the ground proportional to the slip speed,
+//!   as in a Navier slip condition, written for the mean motion of a piece. A film of viscosity
+//!   `eta` and thickness `d` under a body of height `H` and density `rho` gives
+//!   `k = eta / (rho H d)`. Chosen, not derived: the drag is spread over all particles of the
+//!   piece, where a real one acts at the foot and shears the body; it grows with the load up to
+//!   the weight and not beyond; `k` is one number. It is not friction: no threshold, no sticking,
+//!   and a turning about the upright axis is not slowed. For a pool, a tank or a stream, one large
+//!   piece each, it is the wrong model: a wave would be slowed as a whole.
+//! - ground resistance and energy: seen from a solid with a given motion that does not turn, it
+//!   changes the energy of a piece by `-M s (2 - s) |U_t|^2 / 2`, never upwards, also in the
+//!   substep in which pieces part or meet. A solid of mass `S` that takes the reported impulse
+//!   and moves freely gains none only while `s (1 + M / S) <= 2`; the caller keeps that bound.
+//!   With several solids each takes its share after the one before, and the loads can add up to
+//!   more than the weight. The solid gets the momentum the piece loses, applied at the piece's
+//!   centre of mass. A piece across a periodic face has a centre between its two parts: the
+//!   angular impulse, and the velocity of a turning solid read there, then say nothing. The
+//!   tank, the fixed boundary particles and the containers of [`Fluid::step_with_sdf`] resist
+//!   nothing, and a fluid in a `PhysicsWorld` cannot be given any.
 //! - friction holds only the layer a solid pushes on (within `h` of it). A liquid has no yield
 //!   stress: what lies above flows over that layer, slowed by the viscosity term alone, so a
 //!   heap on a slope still flows down whatever the coefficient.
@@ -241,6 +274,11 @@
 //! Friction: `tests/analytic_fluid_friction.rs::a_point_on_level_ground_stops_after_the_coulomb_distance::a_point_on_a_slope_above_the_friction_angle_slides_at_the_closed_form::a_moving_floor_takes_a_point_along_and_not_faster::a_sliding_layer_is_slowed_by_mu_times_the_whole_normal_push::momentum_and_angular_momentum_close_with_the_solids`:
 //! the stopping distance `v^2 / (2 mu g)`, the slide `g (sin t - mu cos t)`, a moving floor's
 //! speed after `v / (mu g)`, `mu` times the weight on a sliding layer, and both ledgers.
+//!
+//! Ground resistance: `tests/analytic_fluid_ground_resistance.rs::a_point_loses_the_share_of_every_substep_and_goes_the_way_of_any_width::a_point_on_a_slope_comes_to_the_closed_speed::a_body_follows_its_pushes_and_never_goes_less_than_v_over_k::every_particle_of_a_body_gets_the_change_worked_out_from_its_push::every_piece_is_slowed_by_itself_and_what_flies_is_not::parting_and_meeting_adds_no_energy::the_ledgers_close_with_a_turning_ground`:
+//! the way `v / k` at three substep widths, the speed on a slope, the share worked out again from
+//! the pushes for one body and for several pieces, the energy around a parting and a meeting, and
+//! both ledgers.
 //!
 //! **Tiers.** L0 only.
 //!

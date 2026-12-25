@@ -65,7 +65,7 @@ shifted() { # the build between the friction and the contact after it
     printf '%s' "${out/"$FRICTION"/"$SHIFTED"}"
 }
 CONTACT='self.resolve_body_contacts(inv_dt);
-            // 4c.'
+            carried = '
 FRICTION='if self.apply_body_friction(dt, inv_dt) {'
 # (built whether or not a friction shifted a particle, as the scenes without friction ask)
 SHIFTED='let shifted = self.apply_body_friction(dt, inv_dt);

@@ -1034,6 +1034,84 @@ fn determinism_fluid_friction() {
     );
 }
 
+/// **PBF fluid with a ground resistance**: a 4 x 3 x 4 block thrown along a 3-4-5 slope that
+/// resists with 10 a second, two particles beside it and one above; 30 frames; the places, the
+/// velocities, and every frame's drag, pieces and impulses on the solid.
+const GOLDEN_FLUID_GROUND_RESISTANCE: &str =
+    "0000000000000000000000000000000000000000000000000000000000000000";
+
+#[test]
+fn determinism_fluid_ground_resistance() {
+    use alice_physics_core::fluid::{Fluid, FluidConfig, GroundResistance};
+    let config = FluidConfig::default();
+    let s = config.rest_spacing;
+    let n = |k: i64| Fix128::from_int(k) * s;
+    let slope = SdfCollider::new_static(
+        Box::new(ClosureSdf::new(
+            |x, y, _| -0.6 * x + 0.8 * y,
+            |_, _, _| (-0.6, 0.8, 0.0),
+        )),
+        Vec3Fix::ZERO,
+        QuatFix::IDENTITY,
+    )
+    .expect("a field without walls or with positive clearance");
+    // the lowest corner stands on the slope
+    let mut points = Vec::new();
+    for x in -3..=0 {
+        for y in 0..3 {
+            for z in 0..4 {
+                points.push(Vec3Fix::new(n(x), n(y), n(z)));
+            }
+        }
+    }
+    points.push(Vec3Fix::new(-n(4), -n(3), n(8)));
+    points.push(Vec3Fix::new(-n(5), -n(3), n(8)));
+    points.push(Vec3Fix::new(Fix128::ZERO, n(9), Fix128::ZERO));
+    let mut fluid = Fluid::new(points, config)
+        .with_sdf_body(
+            slope,
+            Vec3Fix::new(-n(14), -n(11), -n(3)),
+            Vec3Fix::new(n(3), n(6), n(12)),
+        )
+        .expect("the field has no walls");
+    let ten = GroundResistance::new(Fix128::from_int(10)).expect("not negative");
+    assert!(fluid.set_ground_resistance(0, ten));
+    fluid
+        .velocities
+        .fill(Vec3Fix::new(-Fix128::ONE, Fix128::ZERO, Fix128::ONE));
+    let mut bytes = Vec::new();
+    let (mut slowed, mut most) = (false, 0);
+    for _ in 0..30 {
+        fluid
+            .step(Fix128::from_ratio(1, 60))
+            .expect("no solid of this fluid has walls");
+        let drag = fluid.ground_resistance_impulses()[0];
+        slowed |= drag.impulse != Vec3Fix::ZERO;
+        most = most.max(fluid.pieces().unwrap_or(0));
+        write_vec3(&mut bytes, drag.impulse);
+        write_vec3(
+            &mut bytes,
+            Vec3Fix::new(
+                drag.loaded_time,
+                Fix128::from_int(fluid.pieces().map_or(-1, |p| p as i64)),
+                Fix128::from_int(fluid.count_pieces() as i64),
+            ),
+        );
+        write_vec3(&mut bytes, fluid.body_impulses()[0]);
+        write_vec3(&mut bytes, fluid.body_angular_impulses()[0]);
+    }
+    assert!(slowed && most >= 3, "slowed: {slowed}, {most} pieces");
+    for (p, v) in fluid.positions.iter().zip(&fluid.velocities) {
+        write_vec3(&mut bytes, *p);
+        write_vec3(&mut bytes, *v);
+    }
+    assert_golden(
+        "fluid_ground_resistance",
+        sha256_bytes(&bytes),
+        GOLDEN_FLUID_GROUND_RESISTANCE,
+    );
+}
+
 /// **Scenario 7**: dynamic body glancing past a static SDF sphere with
 /// speculative CCD enabled, 90 steps. Exercises the SDF collision path
 /// with continuous collision detection.

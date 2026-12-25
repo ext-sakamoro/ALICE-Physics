@@ -432,14 +432,11 @@ fn turning(spin: f64, corner: [f64; 3]) -> Fluid {
         velocity: vec3(0.25, 0.0, 0.0),
         angular_velocity: vec3(0.0, spin, 0.0),
     };
-    Fluid::new(block([3, 2, 3], corner, &bare()), bare())
-        .with_body_in_frame(
-            slope(0.0),
-            vec3(-1.5, -0.3, -1.5),
-            vec3(1.5, 0.4, 1.5),
-            frame,
-        )
-        .expect("the field has no walls")
+    let mut fluid = Fluid::new(block([3, 2, 3], corner, &bare()), bare())
+        .with_body_in_frame(slope(0.0), vec3(-1.5, -0.3, -1.5), vec3(1.5, 0.4, 1.5))
+        .expect("the field has no walls");
+    assert!(fluid.set_body_frame(0, frame));
+    fluid
 }
 
 #[test]

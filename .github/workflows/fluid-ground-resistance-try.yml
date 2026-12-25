@@ -39,7 +39,9 @@ jobs:
           cargo test --release --test analytic_fluid_ground_resistance --no-run
           cargo test --release --test analytic_fluid_ground_resistance --no-fail-fast 2>&1 | tee without.txt || true
           grep -E '^test result' without.txt
-          git checkout -- src/fluid.rs
       - name: Lints
         if: ${{ !cancelled() }}
-        run: cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
+        run: |
+          git checkout -- src/fluid.rs
+          cargo clippy --release --lib --test analytic_fluid_ground_resistance -- -D warnings
+          cargo test --release --test determinism_golden fluid || true
