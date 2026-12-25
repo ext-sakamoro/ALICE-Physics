@@ -1,0 +1,38 @@
+# Temporary, on this branch only: shows new tests failing on the present code. Not a gate and not for main.
+name: Fluid pair balance
+
+on:
+  push:
+    branches: ['wip/20261225-fluid-pair-balance']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Tests
+        run: |
+          set -euo pipefail
+          cargo clippy --test analytic_fluid_pair_balance -- -D warnings || echo "CLIPPY RED"
+          cargo test --profile ci-test --no-fail-fast --test analytic_fluid_pair_balance -- --nocapture --test-threads 1 || echo "TESTS RED"
+  state:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: State
+        run: |
+          set -euo pipefail
+          cargo build --release --example pair_state
+          mkdir -p places
+          ./target/release/examples/pair_state
+          (cd places && sha256sum state-*.bin)
+          first=$(find places -name 'state-*.bin' | sort -V | head -1)
+          echo "FIRST $first"
+          echo "STATE-BEGIN"
+          base64 "$first"
+          echo "STATE-END"
