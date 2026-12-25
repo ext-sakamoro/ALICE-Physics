@@ -19,7 +19,4 @@ jobs:
           set -uo pipefail
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
-          fluid=()
-          for f in tests/*.rs; do grep -qE 'Fluid|fluid' "$f" && fluid+=(--test "$(basename "$f" .rs)"); done
-          echo "ARGUMENTS ${#fluid[@]}"
-          cargo test --profile ci-test --no-fail-fast --lib "${fluid[@]}"
+          cargo test --profile ci-test --no-fail-fast --lib --tests
