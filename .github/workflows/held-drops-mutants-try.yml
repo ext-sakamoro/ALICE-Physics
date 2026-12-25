@@ -1,0 +1,30 @@
+# Temporary, on this branch only: every hand-written mutant of the hanging drops. Not a gate and not for main.
+name: Held drops mutants
+
+on:
+  push:
+    branches: ['wip/20261225-held-drops-mutants']
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [0, 1]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Mutants
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          python3 scripts/held_drops_mutants.py list
+          python3 scripts/held_drops_mutants.py run "${{ matrix.shard }}" 2 | tee /tmp/out
+          git diff --exit-code
+          ! grep -E '^(SURVIVED|UNVIABLE)' /tmp/out
