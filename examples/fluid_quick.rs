@@ -161,6 +161,10 @@ macro_rules! quick {
                 change: V,
                 pub spent: [f64; PARTS.len()],
                 pub pairs: usize,
+                before: V,
+                /// ordered pairs in reach that the cells do not give, in this step
+                pub missed: usize,
+                pub bonds: usize,
             }
 
             struct Clock<const ON: bool>(Option<Instant>);
@@ -205,6 +209,9 @@ macro_rules! quick {
                         change: room(),
                         spent: [0.0; PARTS.len()],
                         pairs: 0,
+                        before: room(),
+                        missed: 0,
+                        bonds: 0,
                     }
                 }
 
@@ -289,10 +296,13 @@ macro_rules! quick {
                     m
                 }
 
-                pub fn step<const CLOCK: bool>(&mut self, law: &Law) {
+                /// `TODAY`: viscosity and cohesion take only the pairs the crate's step finds, through the cells
+                /// the particles had at the start of the last pass; without it every pair in reach
+                pub fn step<const CLOCK: bool, const TODAY: bool>(&mut self, law: &Law) {
                     let mut clock = Clock::<CLOCK>::new();
                     let mut spent = [0.0; PARTS.len()];
                     self.pairs = 0;
+                    self.missed = 0;
                     for i in 0..N {
                         self.v[1][i] += law.fall;
                     }
@@ -302,7 +312,13 @@ macro_rules! quick {
                         }
                     }
                     clock.part(&mut spent, 7);
-                    for _ in 0..4 {
+                    for pass in 0..4 {
+                        if TODAY && pass == 3 {
+                            for (b, p) in self.before.iter_mut().zip(&self.p) {
+                                b.copy_from_slice(p);
+                            }
+                        }
+
                         self.near(law);
                         clock.part(&mut spent, 0);
                         let m = self.filter(law);
@@ -416,12 +432,27 @@ macro_rules! quick {
                     for n in 0..m {
                         let (a, b) = (self.i[n] as usize, self.j[n] as usize);
                         let w = self.w[n] * law.viscosity;
+                        let (mut finds, mut found) = (true, true);
+                        if TODAY {
+                            let cell =
+                                |of: &V, i: usize| [0, 1, 2].map(|c| (of[c][i] / law.h).floor());
+                            let near =
+                                |a: [$t; 3], b: [$t; 3]| (0..3).all(|c| (a[c] - b[c]).abs() <= 1.0);
+                            finds = near(cell(&self.p, a), cell(&self.before, b));
+                            found = near(cell(&self.p, b), cell(&self.before, a));
+                            self.missed += usize::from(!finds) + usize::from(!found);
+                        }
                         for c in 0..3 {
                             let of = (self.v[c][b] - self.v[c][a]) * w - self.d[c][n] * self.k[n];
-                            self.change[c][a] += of;
-                            self.change[c][b] -= of;
+                            if finds {
+                                self.change[c][a] += of;
+                            }
+                            if found {
+                                self.change[c][b] -= of;
+                            }
                         }
                     }
+                    self.bonds = 2 * m;
                     for c in 0..3 {
                         for (v, d) in self.v[c].iter_mut().zip(&self.change[c]) {
                             *v += *d;
@@ -464,6 +495,16 @@ fn doubles(v: &[Vec3Fix]) -> Vec<[f64; 3]> {
     v.iter()
         .map(|p| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()])
         .collect()
+}
+/// what was done to the speeds between two steps (the scene's own settling, the hand)
+fn between(ended: &[Vec3Fix], begins: &[Vec3Fix]) -> Vec<[f64; 3]> {
+    doubles(
+        &ended
+            .iter()
+            .zip(begins)
+            .map(|(a, b)| *b - *a)
+            .collect::<Vec<_>>(),
+    )
 }
 fn fix(v: [f64; 3]) -> Vec3Fix {
     Vec3Fix::new(
@@ -571,7 +612,8 @@ impl Times {
 
 struct Both {
     laws: (wide::Law, narrow::Law),
-    wide: [wide::Body; 2],
+    wide: [wide::Body; 3],
+    missed: [usize; 3],
     narrow: [narrow::Body; 2],
     digest: [u64; 2],
 }
@@ -583,13 +625,17 @@ impl Both {
     /// one step of each, the first body without clocks, the second with
     fn step(&mut self, times: &mut Times) {
         let begin = Instant::now();
-        self.wide[0].step::<false>(&self.laws.0);
+        self.wide[0].step::<false, false>(&self.laws.0);
         times.wide.push(begin.elapsed().as_nanos() as f64 / 1e6);
         let begin = Instant::now();
-        self.narrow[0].step::<false>(&self.laws.1);
+        self.narrow[0].step::<false, false>(&self.laws.1);
         times.narrow.push(begin.elapsed().as_nanos() as f64 / 1e6);
-        self.wide[1].step::<true>(&self.laws.0);
-        self.narrow[1].step::<true>(&self.laws.1);
+        self.wide[1].step::<true, false>(&self.laws.0);
+        self.wide[2].step::<false, true>(&self.laws.0);
+        self.missed[0] += self.wide[2].missed;
+        self.missed[1] += self.wide[2].bonds;
+        self.missed[2] = self.missed[2].max(self.wide[2].missed);
+        self.narrow[1].step::<true, false>(&self.laws.1);
         for (sum, of) in times
             .parts
             .iter_mut()
@@ -684,7 +730,8 @@ fn main() {
     };
     let mut quick = Both {
         laws: (wide::Law::new(&scene), narrow::Law::new(&scene)),
-        wide: [wide::Body::new(), wide::Body::new()],
+        wide: [wide::Body::new(), wide::Body::new(), wide::Body::new()],
+        missed: [0; 3],
         narrow: [narrow::Body::new(), narrow::Body::new()],
         digest: [0xcbf2_9ce4_8422_2325; 2],
     };
@@ -705,8 +752,8 @@ fn main() {
     fluid.velocities.copy_from_slice(&states[0][N..]);
     quick.set(&doubles(&states[0][..N]), &doubles(&states[0][N..]));
     let (mut settling, mut rest) = (Times::default(), Times::default());
-    let mut shapes = [[0.0; 6]; 3];
-    let mut most_groups = [0.0_f64; 3];
+    let mut shapes = [[0.0; 6]; 4];
+    let mut most_groups = [0.0_f64; 4];
     let mut compared = 0;
     for n in 1..=2400usize {
         let times = if n > 600 { &mut rest } else { &mut settling };
@@ -719,6 +766,7 @@ fn main() {
             doubles(&fluid.positions),
             quick.wide[0].places(),
             quick.narrow[0].places(),
+            quick.wide[2].places(),
         ];
         if n < 600 {
             assert!(
@@ -726,15 +774,18 @@ fn main() {
                 "step {n}: the recorded settling"
             );
             compared += 1;
+            quick.pull(&between(&fluid.velocities, &states[n][N..]));
+            fluid.velocities.copy_from_slice(&states[n][N..]);
         }
         if [1, 2, 3, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 2400].contains(&n) {
             println!(
-                "APART settling step {n} double {:e} m single {:e} m",
+                "APART settling step {n} double_same_pairs {:e} m double {:e} m single {:e} m",
+                apart(&places[0], &places[3]),
                 apart(&places[0], &places[1]),
                 apart(&places[0], &places[2])
             );
         }
-        for k in 0..3 {
+        for k in 0..4 {
             let of = shape(&places[k], kernel, mass);
             most_groups[k] = most_groups[k].max(of[4]);
             if n > 1200 {
@@ -744,7 +795,7 @@ fn main() {
             }
         }
     }
-    for ((name, of), most) in ["fixed", "double", "single"]
+    for ((name, of), most) in ["fixed", "double", "single", "double_same_pairs"]
         .iter()
         .zip(&shapes)
         .zip(most_groups)
@@ -774,7 +825,7 @@ fn main() {
             .filter(|&k| low(&states[k]) < 0.01 && low(&states[k - 1]) >= 0.01 && sinks(&states[k]))
             .collect();
         let (mut on, mut off) = (Times::default(), Times::default());
-        let mut far = [[0.0_f64; 60]; 2];
+        let mut far = [[0.0_f64; 60]; 3];
         for (n, &k) in of[..of.len() - 1].iter().enumerate() {
             if n % 60 == 0 {
                 quick.set(&doubles(&states[k][..N]), &doubles(&states[k][N..]));
@@ -799,21 +850,18 @@ fn main() {
             let places = doubles(&fluid.positions);
             far[0][n % 60] = far[0][n % 60].max(apart(&places, &quick.wide[0].places()));
             far[1][n % 60] = far[1][n % 60].max(apart(&places, &quick.narrow[0].places()));
-            let dv: Vec<[f64; 3]> = states[k + 1][N..]
-                .iter()
-                .zip(&fluid.velocities)
-                .map(|(a, b)| *a - *b)
-                .map(|d| [d.x.to_f64(), d.y.to_f64(), d.z.to_f64()])
-                .collect();
-            quick.pull(&dv);
+            far[2][n % 60] = far[2][n % 60].max(apart(&places, &quick.wide[2].places()));
+            quick.pull(&between(&fluid.velocities, &states[k + 1][N..]));
         }
         for n in [1, 2, 3, 5, 10, 20, 30, 60] {
             println!(
-                "APART {landing} and {other} after {n} steps, the largest of all beginnings: double {:e} m single {:e} m",
+                "APART {landing} and {other} after {n} steps, the largest of all beginnings: double_same_pairs {:e} m double {:e} m single {:e} m",
+far[2][n - 1],
                 far[0][n - 1],
                 far[1][n - 1]
             );
         }
+        println!("PAIRS so far, viscosity and cohesion: {} of {} ordered pairs in reach not found through the cells, at most {} in a step", quick.missed[0], quick.missed[1], quick.missed[2]);
         groups.push((landing, on));
         groups.push((other, off));
     }
