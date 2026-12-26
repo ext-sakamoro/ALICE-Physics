@@ -1,0 +1,175 @@
+"""Puts one fault at a time into the type and prints which tests go red. Usage: type_faults.py <part> <parts>"""
+import pathlib
+import re
+import subprocess
+import sys
+
+SOURCE = pathlib.Path("src/fluid_f64.rs")
+A = {
+    "a": "momentum_changes_by_the_weight_and_by_what_the_floor_gave",
+    "b": "every_pair_within_the_kernel_is_used",
+    "e": "one_step_from_the_same_state_agrees_with_the_step_in_fixed_point",
+    "fall": "particles_apart_from_each_other_fall_freely",
+    "lattice": "the_rest_lattice_reads_the_rest_density",
+    "drop": "a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says",
+    "cube": "eight_particles_pressed_together_part_as_one_number_says",
+    "weight": "at_rest_the_floor_carries_the_weight",
+    "far": "a_step_far_beyond_all_usual_sizes_is_as_the_equations_say",
+    "deep": "deep_in_the_floor_the_density_stays",
+    "c": "the_ends_have_the_pinned_bits",
+}
+MADE = "a_body_made_beyond_the_limit_of_a_place_is_refused"
+TAKEN = "a_body_taken_over_beyond_the_limit_of_a_place_is_refused"
+LOADED = "a_stored_state_beyond_the_limit_of_a_place_is_refused"
+STOPPED = "a_body_that_the_floor_stops_out_of_all_numbers_is_refused"
+LIMIT = "a_place_is_taken_up_to_its_limit_and_refused_beyond"
+LEAVE = "a_step_that_would_leave_the_finite_numbers_is_refused"
+NAMES = "what_this_law_does_not_take_is_refused_by_name"
+NO_NUMBER = "a_floor_that_answers_no_number_is_refused"
+MORE = "a_fluid_with_more_than_a_level_floor_is_not_taken_over"
+DEPTH = "a_beginning_under_the_floor_is_taken_down_to_a_millionth_of_a_metre"
+CHANGE = "another_step_and_numbers_that_are_none_are_refused_and_change_nothing"
+STATE = "a_state_of_another_law_is_refused_by_name"
+OVER = "a_run_goes_over_from_the_law_in_fixed_point"
+COLUMN = "the_column_has_the_stored_nodes_of_the_map"
+NONE = "a_number_that_is_none_does_not_pass_a_step"
+
+CHECK = """        for (particle, place) in room.p.iter().enumerate() {
+            within(particle, place)?;
+        }
+"""
+ENTER_LOAD = "        enter(&x, &v, self.law.height)?;\n"
+ENTER_TAKE = "        enter(&x, &v, law.height)?;\n"
+ENTER_NEW = "        enter(places, speeds, law.height)?;\n"
+HEAD = "        let mut pairs = [0; PASSES + 1];\n"
+BONDS = "        pairs[PASSES] = room.bonds(law);\n"
+PAIR = "let k = own + self.lambda[j];"
+# name, [(old text, new text)], the tests that have to go red
+FAULTS = [
+    ("a new body without its check", [(ENTER_NEW, "")], [MADE]),
+    ("a body taken over without its check", [(ENTER_TAKE, "")], [TAKEN]),
+    ("a stored state without its check", [(ENTER_LOAD, "")], [LOADED, STATE]),
+    ("the check behind the floor's stop", [(CHECK, ""), (BONDS, CHECK + BONDS)], [STOPPED, LIMIT]),
+    ("the state written before the check", [(CHECK, "        self.x.copy_from_slice(&room.p);\n" + CHECK)], [LIMIT, LEAVE, NONE]),
+    ("the speeds written before the check", [(CHECK, "        self.v.copy_from_slice(&room.u);\n" + CHECK)], [LIMIT, LEAVE, NONE]),
+    ("no check of a step", [(CHECK, "")], [LIMIT, LEAVE, STOPPED, NONE]),
+    ("a density that is no number read as none", [("let over = if over < 0.0 { 0.0 } else { over };", "let over = if over > 0.0 { over } else { 0.0 };")], [NONE]),
+    ("depth not asked", [("if value > DEEPEST {", "if value > 1.0 {")], [DEPTH, STATE]),
+    ("the floor asked over the middle only", [("const ASIDE: i64 = 5;", "const ASIDE: i64 = 0;")], [NAMES]),
+    ("the normal not asked for a number", [("if !(a.is_finite() && b.is_finite() && c.is_finite()) {", "if false {")], [NO_NUMBER]),
+    ("friction not asked", [("if !solid.friction().value().is_zero() {", "if false {")], [MORE]),
+    ("a change of the speeds not asked", [("if !v.iter().zip(by).all(|(v, by)| (v + by).is_finite()) {", "if false {")], [CHANGE, LEAVE]),
+    ("a step of any length", [("if dt != Fix128::from_ratio(1, 60) {", "if dt.is_zero() {")], [CHANGE]),
+    ("the height left out of the floor", [("lowest: (height - step", "lowest: (Fix128::ZERO - step")], [OVER]),
+    ("the height left out of the stop", [("if p[1] < law.height {", "if p[1] < 0.0 {"), ("p[1] = law.height;", "p[1] = 0.0;")], [DEPTH]),
+    ("a pair's correction to one side only", [("                    let of = d[c] * k;\n                    a[c] += of;\n                    b[c] -= of;", "                    let of = d[c] * k;\n                    a[c] += of;\n                    b[c] -= if i == 0 { 0.0 } else { of };")], ["a", "e", "cube"]),
+    ("a pair's bond to one side only", [("- d[c] * *k;\n                    a[c] += of;\n                    b[c] -= of;", "- d[c] * *k;\n                    a[c] += of;\n                    b[c] -= if i == 0 { 0.0 } else { of };")], ["a", "e", "cube"]),
+    ("the floor's push not told", [("*given += floor;", "*given += floor * 0.999;")], ["a"]),
+    ("the list's limit doubled", [("margin * margin * 0.25 * 0.98", "margin * margin * 0.98")], ["b"]),
+    ("the list without its margin", [("reach_sq: (h + margin) * (h + margin)", "reach_sq: h * h")], ["b"]),
+    ("a pass missing", [("iter_mut().take(PASSES)", "iter_mut().take(PASSES - 1)")], ["e", "b", "drop"]),
+    ("one pass instead of four", [("iter_mut().take(PASSES)", "iter_mut().take(1)")], ["e", "b", "drop", "cube"]),
+    ("viscosity left out", [("(other[c] - own[c]) * w - d[c]", "(other[c] - own[c]) * w * 0.0 - d[c]")], ["e", "cube"]),
+    ("cohesion left out", [("- d[c] * *k;", "- d[c] * *k * 0.0;")], ["e", "cube"]),
+    ("density kernel a millionth larger", [("let w = 315.0 /", "let w = 315.000315 /")], ["lattice", "drop", "cube", "e"]),
+    ("slope a millionth larger", [("g: -45.0 /", "g: -45.000045 /")], ["e", "cube"]),
+    ("the neighbours' density for one of a pair only", [("b[3] += *w;", "b[3] += *w * 0.0;")], ["lattice", "cube", "e"]),
+    ("one multiplier of a pair", [(PAIR, "let k = own * 2.0;")], ["e"]),
+    ("the multiplier of the partner left out", [(PAIR, "let k = own;")], ["e", "cube"]),
+    ("multiplier a millionth larger", [("-over / (s + law.softening)", "-over * 1.000001 / (s + law.softening)")], ["drop", "cube", "e"]),
+    ("softening left out", [("-over / (s + law.softening)", "-over / s")], ["drop", "cube", "e"]),
+    ("weight a millionth larger", [("config.gravity.y.to_f64() * DT,", "config.gravity.y.to_f64() * DT * 1.000001,")], ["a", "fall", "e"]),
+    ("the contact leaves the speed", [("                u[1] = 0.0;\n", "")], ["e"]),
+    ("nothing below the lowest node", [("        let f = if f < 0.0 { 0.0 } else { f };\n", "        if f < 0.0 {\n            return [0.0; 2];\n        }\n")], ["far", "deep"]),
+    ("the lowest node left out", [("if f < 0.0 { 0.0 } else { f };\n", "if f < 1.0 { 1.0 } else { f };\n")], ["far"]),
+    ("the highest cell left out", [("if f >= (NODES - 1) as f64 {", "if f >= (NODES - 2) as f64 {")], ["e"]),
+    ("the column one node too high", [("map.node(0, k, 0)", "map.node(0, k + 1, 0)")], [COLUMN, "e"]),
+    ("the column from minus the kernel radius", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = height - Fix128::from_ratio(KERNEL, 1000);")], [COLUMN]),
+    ("a fused multiply-add in the pair loop", [("                    let of = d[c] * k;\n                    a[c] += of;", "                    let of = d[c] * k;\n                    a[c] = d[c].mul_add(k, a[c]);")], ["c"]),
+    ("two terms of the slope exchanged", [("(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])", "(g[2] * g[2] + g[1] * g[1] + g[0] * g[0])")], ["c"]),
+]
+OUTSIDE = (11 + 18, ["--test", "analytic_fluid_f64", "--test", "fluid_f64_state"])
+# the tests inside the module take the whole crate's tests to build, so only the faults they are meant for run them
+INSIDE = (2, ["--lib", "fluid_f64::"])
+
+
+def run(inside):
+    red, count, text = set(), 0, ""
+    groups = [OUTSIDE, INSIDE] if inside else [OUTSIDE]
+    for _, which in groups:
+        done = subprocess.run(["cargo", "test", "--release", "--no-fail-fast", *which],
+                              capture_output=True, text=True, encoding="utf-8")
+        out = done.stdout + done.stderr
+        text += out
+        for name, verdict in re.findall(r"^test (?:fluid_f64::tests::)?(\w+) \.\.\. (ok|FAILED)$", out, re.M):
+            count += 1
+            if verdict == "FAILED":
+                red.add(name)
+    asked = sum(n for n, _ in groups)
+    if count != asked:
+        print(text[-6000:])
+        sys.exit(f"{count} tests ran, not {asked}")
+    return red
+
+
+def pinned(text):
+    """The source with the ends' pins and the identifier filled in from its own run, where they are still zeros"""
+    zeros = '[("let go, 250", [0; 32]), ("thrown, 250", [0; 32])]'
+    if zeros not in text:
+        return text
+    out = subprocess.run(["cargo", "test", "--release", "--test", "analytic_fluid_f64", A["c"], "--", "--nocapture"],
+                         capture_output=True, text=True, encoding="utf-8")
+    out = out.stdout + out.stderr
+    found = re.findall(r"ENDS (.+) ([0-9a-f]{64})$", out, re.M)
+    folded = re.findall(r"IDENTIFIER ([0-9a-f]{64})$", out, re.M)
+    if [n for n, _ in found] != ["let go, 250", "thrown, 250"] or len(folded) != 1:
+        print(out[-6000:])
+        sys.exit("no ends to pin")
+    print("PINNED FOR THIS JOB", found, folded)
+    octets = lambda h: "[" + ", ".join("0x" + h[i:i + 2] for i in range(0, 64, 2)) + "]"
+    text = text.replace(zeros, "[" + ", ".join(f'("{n}", {octets(h)})' for n, h in found) + "]")
+    last = "pub const FLUID_F64_SEMANTICS_ID: [u8; 32] = [0; 32];"
+    assert text.count(last) == 1
+    return text.replace(last, last.replace("[0; 32]", octets(folded[0])))
+
+
+def replaced(text, changes, name):
+    for old, new in changes:
+        assert text.count(old) == 1, (name, old, text.count(old))
+        text = text.replace(old, new)
+    return text
+
+
+def main():
+    part, parts = int(sys.argv[1]), int(sys.argv[2])
+    text = SOURCE.read_text(encoding="utf-8")
+    if part >= 0:
+        text = pinned(text)
+        SOURCE.write_text(text, encoding="utf-8")
+    # every fault can be put in before any is tried
+    sources = [replaced(text, changes, name) for name, changes, _ in FAULTS]
+    if part < 0:
+        print(len(sources), "faults can be put in")
+        return
+    known = run(True)
+    print("WITHOUT A FAULT red:", sorted(known))
+    bad = ["without a fault"] if known else []
+    tried = 0
+    for n, ((name, _, wanted), source) in enumerate(zip(FAULTS, sources)):
+        if n % parts != part:
+            continue
+        SOURCE.write_text(source, encoding="utf-8")
+        red = run(bool({COLUMN, NONE} & set(wanted)))
+        SOURCE.write_text(text, encoding="utf-8")
+        tried += 1
+        missing = [w for w in wanted if A.get(w, w) not in red]
+        short = {v: k for k, v in A.items()}
+        print(f"FAULT {name}: red {sorted(short.get(r, r) for r in red)}, wanted {wanted}"
+              + (f", NOT RED {missing}" if missing else ""), flush=True)
+        if missing:
+            bad.append(name)
+    print("TRIED", tried, "of", len(FAULTS), "BAD:", bad)
+    sys.exit(1 if bad or tried == 0 else 0)
+
+
+main()
