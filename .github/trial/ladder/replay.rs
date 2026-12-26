@@ -45,7 +45,7 @@ fn told(case:&str,role:&str,r:&Trace,k:usize,of:&[usize]){
   let share=|g:&[usize],off:f64|(!g.is_empty()).then(||g.iter().map(|&i|w(i).min((s(i)-off).max(0.0))).sum::<f64>()/g.iter().map(|&i|w(i)).sum::<f64>());
   let (b,a,d):(Vec<f64>,Vec<f64>,Vec<f64>)=(met.iter().map(|&i|s(i)).collect(),met.iter().map(|&i|z(i)).collect(),met.iter().map(|&i|t.density[i]/REST).collect());
   println!("TAP case {case} {role} tap {} at step {}: middle at {:.4} m, going {:.3} m/s along the tap; lowest particle at {:.4} m; floor's load {:.3} of the weight; {} particles nearer than 0.13 m: speed along the tap before, mean {} largest {}, after, mean {} largest {}; density before, mean {} largest {}",k+1,t.step,m[1],-u[1],low(&t.x),t.load/(mass()*250.0*G*DT),met.len(),or_none(mean_of(&b)),or_none(most_of(&b)),or_none(mean_of(&a)),or_none(most_of(&a)),or_none(mean_of(&d)),or_none(most_of(&d)));
-  println!("R case {case} {role} tap {}: named particles {} of them, R {} R' {}; neighbours nearer to the finger {} of them, R {} R' {}",k+1,own.len(),or_none(share(&own,0.0)),or_none(share(&own,-u[1])),beside.len(),or_none(share(&beside,0.0)),or_none(share(&beside,-u[1])));
+  println!("R case {case} {role} tap {}: named particles {} of them, R {} R' {}; neighbours nearer to the finger {} of them, R {} R' {}; all under the tap {} of them, R {} R' {}",k+1,own.len(),or_none(share(&own,0.0)),or_none(share(&own,-u[1])),beside.len(),or_none(share(&beside,0.0)),or_none(share(&beside,-u[1])),met.len(),or_none(share(&met,0.0)),or_none(share(&met,-u[1])));
   for &i in of { println!("PARTICLE case {case} {role} tap {} number {i}: {:.4} m from the axis, {:.4} m over the middle, {:.4} m over the floor, speed along the tap {:.3} before and {:.3} after, tap gives {:.3}, density {:.3}",k+1,e[i],-along[i],t.x[i][1],s(i),z(i),w(i).max(0.0),t.density[i]/REST); }
   let end=r.taps.get(k+1).map_or(r.away.len(),|n|n.step); println!("AWAY case {case} {role} tap {}: after each step up to the next tap {:?}",k+1,r.away[t.step..end].iter().map(Vec::len).collect::<Vec<_>>());
 }
@@ -67,7 +67,8 @@ fn replay(all:&mut All,out:&str){
     let mut stays=None; for n in 1..20 { let start=(case.start-1+n)%20+1; let (cut,run,away)=again(all,case,start); println!("TRIED case {} start {start:02}: {cut}, at most {away} away",case.name); if away==0&&cut==acted {stays=Some((start,run));break;} }
     let (start,stays)=stays.expect("one stays whole"); println!("STAYS case {}: start {start:02}",case.name);
     let (rest,quiet)=at_rest(all,case.start,case.whole,case.clock,&format!("rest under the taps of case {}",case.name)); println!("REST case {}: start {:02}, at most {} away",case.name,case.start,rest.away);
-    for k in last.saturating_sub(2)..=last { for (role,run) in [("fails",&fails),("stays",&stays),("rest",&quiet)] { assert!(run.taps.len()==80&&run.taps[k].step==fails.taps[k].step); told(case.name,role,run,k,&of); kept(out,case.name,role,run,k); } }
+    // from two taps before the one that set the first off, to the last before the most are away
+    for k in set.saturating_sub(2)..=last { for (role,run) in [("fails",&fails),("stays",&stays),("rest",&quiet)] { assert!(run.taps.len()==80&&run.taps[k].step==fails.taps[k].step); told(case.name,role,run,k,&of); kept(out,case.name,role,run,k); } }
   }
 }
 /// a start that was never lifted: 80 taps from above, the first at once

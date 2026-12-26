@@ -17,21 +17,31 @@ if missing or len(want) != 5:
     bad.append(f"not the same runs: {missing}")
 if "pairs missed 0" not in lines:
     bad.append("pairs missed")
-heads = {k: sum(line.startswith(k + " ") for line in lines) for k in ("CASE", "EPISODE", "STAYS", "REST", "TAP", "R", "AWAY")}
-if heads != {"CASE": 5, "EPISODE": 5, "STAYS": 5, "REST": 5, "TAP": 45, "R": 45, "AWAY": 45}:
+heads = {k: sum(line.startswith(k + " ") for line in lines) for k in ("CASE", "EPISODE", "STAYS", "REST")}
+if heads != dict.fromkeys(heads, 5):
     bad.append(f"lines {heads}")
-named = {m[1]: [int(n) for n in m[2].split(", ")] for line in lines if (m := re.match(r"EPISODE case (\d): .* numbers \[(.*?)\]; any away", line))}
-if sum(line.startswith("PARTICLE ") for line in lines) != 9 * sum(map(len, named.values())):
+# the taps to be told of: from two before the one after which the first came away to the last before the most were
+named, tapped = {}, []
+for line in lines:
+    if m := re.match(r"EPISODE case (\d): first away after step \d+, \d+ steps after tap (\d+), .*; most away after step \d+, \d+ steps after tap (\d+), numbers \[(.*?)\]; any away", line):
+        named[m[1]] = [int(n) for n in m[4].split(", ")]
+        tapped += [(m[1], role, str(k)) for k in range(max(int(m[2]) - 2, 1), int(m[3]) + 1) for role in ("fails", "stays", "rest")]
+if len(named) != 5 or len({t[0] for t in tapped}) != 5:
+    bad.append(f"episodes {named} {tapped}")
+for head in ("TAP", "R", "AWAY"):
+    if sorted(m.groups() for line in lines if (m := re.match(head + r" case (\d) (\w+) tap (\d+)[ :]", line))) != sorted(tapped):
+        bad.append(f"{head}: not the taps of the episodes")
+if sorted(m.groups() for line in lines if (m := re.match(r"PARTICLE case (\d) (\w+) tap (\d+) number (\d+):", line))) != sorted((*of, str(n)) for of in tapped for n in named[of[0]]):
     bad.append("particles")
 
 
 def shares(path, of):
-    """R and R' of the two groups, from the kept state alone; the tap goes down through the middle"""
+    """R and R' of the three groups, from the kept state alone; the tap goes down through the middle"""
     d = struct.unpack("<2500d", path.read_bytes())
     x, v = ([d[o + 3 * i:o + 3 * i + 3] for i in range(250)] for o in (0, 750))
     m, fall = [sum(p[c] for p in x) / 250 for c in range(3)], -sum(p[1] for p in v) / 250
     e = [math.hypot(p[0] - m[0], p[2] - m[2]) for p in x]
-    groups = [[i for i in of if e[i] < 0.13], [i for i in range(250) if i not in of and e[i] < 0.13 and any(math.dist(x[i], x[j]) < 0.106 and x[i][1] > x[j][1] for j in of)]]
+    groups = [[i for i in of if e[i] < 0.13], [i for i in range(250) if i not in of and e[i] < 0.13 and any(math.dist(x[i], x[j]) < 0.106 and x[i][1] > x[j][1] for j in of)], [i for i in range(250) if e[i] < 0.13]]
     out = []
     for g in groups:
         w = {i: 2.6 * (1 - e[i] / 0.13) for i in g}
@@ -41,14 +51,14 @@ def shares(path, of):
 
 compared = 0
 for line in lines:
-    if m := re.match(r"R case (\d) (\w+) tap (\d+): named particles (\d+) of them, R (\S+) R' (\S+); neighbours nearer to the finger (\d+) of them, R (\S+) R' (\S+)$", line):
-        for (n, got), (k, told) in zip(shares(here / "replay" / f"case{m[1]}-{m[2]}-tap{m[3]}.f64", named[m[1]]), ((int(m[4]), m.groups()[4:6]), (int(m[7]), m.groups()[7:9]))):
+    if m := re.match(r"R case (\d) (\w+) tap (\d+): named particles (\d+) of them, R (\S+) R' (\S+); neighbours nearer to the finger (\d+) of them, R (\S+) R' (\S+); all under the tap (\d+) of them, R (\S+) R' (\S+)$", line):
+        for (n, got), (k, told) in zip(shares(here / "replay" / f"case{m[1]}-{m[2]}-tap{m[3]}.f64", named[m[1]]), ((int(m[4]), m.groups()[4:6]), (int(m[7]), m.groups()[7:9]), (int(m[10]), m.groups()[10:12]))):
             ok = n == k and all((a is None and b == "none") or (a is not None and b != "none" and abs(a - float(b)) <= 0.00051) for a, b in zip(got, told))
             compared += 1
             if not ok:
                 bad.append(f"{line} / from the file {n} {got}")
 print(f"SHARES compared with the kept files: {compared}")
-if compared != 90:
+if compared != 3 * len(tapped) or not compared:
     bad.append("shares not all compared")
 for line in lines:
     if line.startswith(("CASE ", "EPISODE ", "TRIED ", "STAYS ", "REST ", "TAP ", "R ", "AWAY ", "PARTICLE ")):
