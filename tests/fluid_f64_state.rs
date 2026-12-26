@@ -27,6 +27,7 @@ use alice_physics_core::fluid_f64::{
 };
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
+use ball::Ball;
 use reference::{Floor, Law, Settings, SPACING, V};
 
 const USUAL: Settings = Settings {
@@ -895,7 +896,11 @@ fn a_run_goes_over_from_the_law_in_fixed_point() {
                 .map(|k| {
                     let y = Fix128::ONE - spacings(2) + step * Fix128::from_int(k);
                     let (rho, grad) = map.sample(Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO));
-                    [rho.to_f64(), grad.y.to_f64()]
+                    // the crate's own numbers: only turning them into doubles rounds
+                    [rho, grad.y].map(|c| {
+                        let c = c.to_f64();
+                        Ball::around(c, c.abs() * ball::U + ball::GRID)
+                    })
                 })
                 .collect(),
         };

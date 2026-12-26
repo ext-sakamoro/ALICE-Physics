@@ -27,6 +27,13 @@ jobs:
           set -o pipefail
           cargo test --release --test analytic_fluid_f64 -- --nocapture --test-threads=4 2>&1 | tee oracles.txt | tail -170
           grep -q '^test result: ok. 11 passed' oracles.txt
+      - name: The bound before and after the floor's allowance was derived
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo test --release --test analytic_fluid_f64 the_bound_with -- --ignored --nocapture 2>&1 | tee allowance.txt
+          test "$(grep -c '^ALLOWANCE node' allowance.txt)" = 17
+          test "$(grep -c '^ALLOWANCE [ps]' allowance.txt)" = 2
       - name: The state
         if: ${{ !cancelled() }}
         run: |

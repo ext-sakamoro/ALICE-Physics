@@ -471,6 +471,55 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
     );
 }
 
+/// What the derived allowance of the floor's column makes of the bound between the two laws: at every node, and at the
+/// number whose bound grew most and the one whose bound is largest. A print beside the comparison above; it judges only
+/// that something was compared
+#[test]
+#[ignore = "a print, run by name"]
+fn the_bound_with_the_floors_allowance_by_hand_and_derived() {
+    let floor = Floor::new();
+    let hand = floor.by_hand();
+    for (k, (a, b)) in hand.rows.iter().zip(&floor.rows).enumerate() {
+        println!(
+            "ALLOWANCE node {}: density {:e} by hand {:e}, slope {:e} by hand {:e}",
+            k as i64 - reference::LOW,
+            b[0].r,
+            a[0].r,
+            b[1].r,
+            a[1].r
+        );
+    }
+    for (which, what) in ["places", "speeds"].iter().enumerate() {
+        let (mut most, mut grown, mut numbers) = ([0.0_f64; 2], (0.0_f64, String::new()), 0);
+        for run in runs() {
+            let mut body = start(&run, &USUAL);
+            for at in 0..run.steps {
+                let (x, v) = (body.places(), body.speeds());
+                step(&mut body);
+                let bound = |floor: &Floor| {
+                    let of = |law| reference::step(law, &x, &v, &USUAL, floor).expect("judged");
+                    between(&of(Law::Fixed), &of(Law::Doubles), which == 0)
+                };
+                let (before, after) = (bound(&hand), bound(&floor));
+                for (i, (before, after)) in before.iter().zip(&after).enumerate() {
+                    for (axis, (before, after)) in before.iter().zip(after).enumerate() {
+                        numbers += 1;
+                        most = [most[0].max(*before), most[1].max(*after)];
+                        if after / before > grown.0 {
+                            grown = (
+                                after / before,
+                                format!("{} step {at} particle {i} axis {axis}: {before:e} by hand, {after:e} derived", run.name),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        println!("ALLOWANCE {what}: {numbers} bounds, largest {:e} by hand and {:e} derived; grown most, {} times, at {}", most[0], most[1], grown.0, grown.1);
+        assert!(numbers > 0);
+    }
+}
+
 /// No size of a place in the floor, of a speed or of a push is too large: a step far beyond every one a body at play
 /// has is taken, uses every pair and stands within the bound of the equations
 #[test]

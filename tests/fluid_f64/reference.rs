@@ -142,8 +142,10 @@ pub fn lattice_squares() -> f64 {
 
 /// The floor's density and its slope upward at the heights `(k - LOW) * step`: the crate's map is worked out in fixed
 /// point and both steps read it
+#[derive(Clone)]
 pub struct Floor {
-    pub rows: Vec<[f64; 2]>,
+    /// density and slope, each with what the roundings of the crate's sum may make of it
+    pub rows: Vec<[Ball; 2]>,
 }
 
 /// nodes to a spacing, and how many of them the column stands below and above the floor: one kernel radius, which is
@@ -154,49 +156,83 @@ pub const HIGH: i64 = 2 * NODES;
 
 impl Floor {
     /// The integral of the kernel over the half space below 0, on the nodes of the map: the share of solid is 1
-    /// below, 1/2 at and 0 above the floor
+    /// below, 1/2 at and 0 above the floor.
+    ///
+    /// **The allowance.** Every operation of the crate's sum is done here in its order with numbers that carry their
+    /// roundings ([`Ball`]): the step (cut twice), the three squares, the root, the kernel's constant times each factor,
+    /// the cell's mass, the direction, and the sum over about 2,000 nodes. `ABS` stands for the grid of the map's fixed
+    /// point, `REL` and [`Sum::total`] for the roundings of this sum itself; every rounding is taken at its worst and
+    /// none against another. So a node's radius is what the crate's number can be off by. Until this was worked out one
+    /// number set by hand stood here for all nodes, 1e-13 of the sizes `REST` and `1.5 REST / KERNEL`: less than this
+    /// at the deep nodes, where most terms are added, and more from three nodes above the floor on.
+    ///
+    /// The nodes at exactly 8 steps are inside the crate's support, since its 8 steps are 7 units of 2^-64 shorter than
+    /// its radius. Their terms are products with 1e-18 squared or cubed and come out as 0 on its grid.
     pub fn new() -> Self {
         let step = SPACING / NODES as f64;
+        // the spacing and its quarter are cut on the grid, the f64 here is rounded once
+        let step = Ball::around(step, step * 2.0 * U + 2.0 * GRID);
+        let h = Ball::around(KERNEL, KERNEL * U + GRID);
         let k = 2 * NODES;
         let (w, g) = constants(Law::Fixed);
-        let dv = step * step * step * REST;
+        let dv = step.times(step).times(step).times(ball(REST));
         // the sums over one level of nodes, by how far it stands below the asking height
-        let level: Vec<[f64; 2]> = (-k..=k)
+        let level: Vec<[Ball; 2]> = (-k..=k)
             .map(|b| {
-                let mut sum = [0.0; 2];
+                let mut sum = [Sum::default(); 2];
                 for a in -k..=k {
                     for c in -k..=k {
                         let n = a * a + b * b + c * c;
                         if n >= k * k {
                             continue;
                         }
-                        let r = (n as f64).sqrt() * step;
-                        let d = KERNEL * KERNEL - r * r;
-                        sum[0] += w.v * d * d * d * dv;
-                        if n > 0 {
-                            let e = KERNEL - r;
-                            sum[1] -= g.v * e * e * (b as f64 * step / r) * dv;
+                        // whole steps are exact on the grid, their radius grows with them
+                        let off = [a, b, c].map(|m| {
+                            let m = m as f64;
+                            Ball::around(step.v * m, (step.r + step.v * U) * m.abs())
+                        });
+                        let [x, y, z] = off.map(|o| o.times(o));
+                        let squared = x.plus(y).plus(z);
+                        let d = h.times(h).less(squared);
+                        sum[0].add(w.times(d).times(d).times(d).times(dv));
+                        if let Some(r) = squared.root() {
+                            let e = h.less(r);
+                            let up = off[1].over(r).expect("a node beside the middle");
+                            sum[1].less(up.times(g.times(e).times(e).times(dv)));
                         }
                     }
                 }
-                sum
+                sum.map(Sum::total)
             })
             .collect();
         let rows = (-LOW..=HIGH)
             .map(|at| {
-                let mut row = [0.0; 2];
+                let mut row = [Sum::default(); 2];
                 for b in -k..=k {
                     let solid = match (at - b).signum() {
                         -1 => 1.0,
                         0 => 0.5,
-                        _ => 0.0,
+                        _ => continue,
                     };
                     for (to, of) in row.iter_mut().zip(level[(b + k) as usize]) {
-                        *to += solid * of;
+                        // half of a number is exact but for the last place of the grid
+                        to.add(Ball::around(solid * of.v, solid * of.r + GRID));
                     }
                 }
-                row
+                row.map(Sum::total)
             })
+            .collect();
+        Self { rows }
+    }
+
+    /// The same column with the allowance as it was set by hand, 1e-13 of two sizes at every node, to show what the
+    /// derived one changes
+    pub fn by_hand(&self) -> Self {
+        let size = [REST, 1.5 * REST / KERNEL];
+        let rows = self
+            .rows
+            .iter()
+            .map(|row| [0, 1].map(|c| Ball::around(row[c].v, size[c] * 1e-13)))
             .collect();
         Self { rows }
     }
@@ -213,18 +249,18 @@ impl Floor {
         if f - r >= last as f64 {
             return [Ball::ZERO; 2];
         }
-        let row = |k: usize| self.rows.get(k).copied().unwrap_or([0.0; 2]);
+        let row = |k: usize| self.rows.get(k).copied().unwrap_or([Ball::ZERO; 2]);
         let k = f as usize;
         let t = f - k as f64;
         [0, 1].map(|c| {
-            let v = row(k)[c] * (1.0 - t) + row(k + 1)[c] * t;
+            let v = row(k)[c]
+                .times(ball(1.0 - t))
+                .plus(row(k + 1)[c].times(ball(t)));
             // the steepest of the three pieces the height may stand on
             let steep = (k.max(1) - 1..=k + 1)
-                .map(|k| (row(k + 1)[c] - row(k)[c]).abs())
+                .map(|k| (row(k + 1)[c].v - row(k)[c].v).abs())
                 .fold(0.0, f64::max);
-            // far below the floor the slope is a sum of equal and opposite numbers, so its error is that of their sizes
-            let size = [REST, 1.5 * REST / KERNEL][c];
-            Ball::around(v, steep * r + size * 1e-13)
+            Ball::around(v.v, v.r + steep * r)
         })
     }
 }
