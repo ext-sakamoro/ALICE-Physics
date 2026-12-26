@@ -69,33 +69,20 @@ impl All{
 }
 fn dir(d:&str)->V{ match d{"down"=>[0.0,-1.0,0.0],"slanting"=>[1.0,-1.0,0.0],_=>[1.0,-1.0,1.0]} }
 /// after the release: nothing, or eight taps a second for 10 s through the middle, from above or from any side
-fn after(all:&mut All,h:&mut Hand,s:&str,taps:&str,seed:u64){
+fn after(all:&mut All,h:&mut Hand,s:&str,taps:&str,seed:u64,clock:usize){
+  let from=h.touches;
   if taps=="none" { let t=h.touches; for _ in 0..110{all.step(h,None,s);} let ok=h.touches>t; all.ran(s,h,ok); return; }
   let mut r=Rng((seed*977+taps.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();}
-  let mut done=0; for t in 0..660 { if done<80&&t==15*done/2 { let m=mean(&h.x); if taps=="above"{tap(h,m,[0.0,-1.0,0.0]);} else { let a=r.next()*std::f64::consts::TAU; let (z,x)=a.sin_cos(); let (side,up)=(0.2*r.next(),0.2*r.next()); tap(h,[m[0]-z*side,m[1]+up,m[2]+x*side],[x,0.0,z]); } done+=1; }
+  let mut done=0; for t in 0..660 { if done<80&&t==clock+15*done/2 { let m=mean(&h.x); if taps=="above"{tap(h,m,[0.0,-1.0,0.0]);} else { let a=r.next()*std::f64::consts::TAU; let (z,x)=a.sin_cos(); let (side,up)=(0.2*r.next(),0.2*r.next()); tap(h,[m[0]-z*side,m[1]+up,m[2]+x*side],[x,0.0,z]); } done+=1; }
    all.step(h,None,s); let m=mean(&h.x); for c in [0,2]{ if m[c].abs()>2.0{ let by=2.0*(m[c]/2.0).round(); for p in &mut h.x{p[c]-=by;} } } }
-  all.ran(s,h,true);
+  assert!(done==80); let ok=h.touches>from; all.ran(s,h,ok);
 }
 fn climb(all:&mut All,start:&dyn Fn(String)->Hand,seed:u64){
   for (hs,high) in [("0.43",0.43),("0.49",0.49)] {
     let mut held=start(format!("{seed:02}")); let m=mean(&held.x); for _ in 0..180{all.step(&mut held,Some([m[0],high+G/45.0,m[2]]),"held for the release");} assert!((mean(&held.x)[1]-high).abs()<0.01);
-    for k in 0..9 { let sp=2.6+0.2*k as f64; for d in ["down","slanting","both axes"] { let to=dir(d); for taps in ["none","above","any side"] {
+    for k in -4..3 { let sp=2.6+0.2*f64::from(k); for d in ["down","slanting","both axes"] { let to=dir(d); for (taps,clock) in std::iter::once(("none",0)).filter(|_|k<0).chain(["above","any side"].into_iter().flat_map(|taps|(0..8).map(move |c|(taps,c)))) {
       let mut h=held.copy(format!("{seed:02}")); let u=mean(&h.v); for v in &mut h.v{for c in 0..3{v[c]=(v[c]-u[c]+sp*to[c]).clamp(-CUT,CUT);}}
-      after(all,&mut h,&format!("ladder {hs} m, {d}, {sp:.1} m/s, taps {taps}"),taps,seed); } } } }
-  // the hand: up at 3.0 m/s to at most 0.60 m, `wait` steps later down at 3.0 m/s, before it `pumps` times to and fro over `period` steps
-  for slant in [false,true] { for (hs,high) in [("0.43",0.43),("0.49",0.49)] { let mut best=(0.0f64,None); 
-    for (pumps,period) in [(0,0),(1,10),(1,16),(1,22),(2,10),(2,16),(2,22),(3,14),(1,28),(2,28),(3,28),(4,28),(3,22),(3,34),(4,10)] { for wait in (6..60).step_by(3) {
-      let mut h=start(format!("{seed:02}")); let mut g=mean(&h.x); let w=if slant{std::f64::consts::FRAC_1_SQRT_2}else{1.0}; let mut n=0; let mut last=mean(&h.x)[1];
-      for _ in 0..pumps { for up in [true,false] { for _ in 0..period { g[1]=if up{(g[1]+3.0*DT).min(0.60)}else{g[1]-3.0*DT}; all.step(&mut h,Some(g),"hand, all ways"); } } }
-      loop { if n<wait{g[1]=(g[1]+3.0*DT).min(0.60);} else {g[1]-=3.0*w*DT; if slant{g[0]+=3.0*w*DT;}} all.step(&mut h,Some(g),"hand, all ways"); n+=1; let m=mean(&h.x)[1]; let u=mean(&h.v);
-        if n>wait&&last>=high&&m<high { if -u[1]>best.0 {best=(-u[1],Some((h.copy(format!("{seed:02} pumps {pumps} period {period} wait {wait}")),u)));} break; } last=m; if n>wait+40{break;} } } }
-    // the goal follows the body's own swing: up while the middle rises, down while it falls, not below `least`; let go on the `tops`-th way down
-    for least in [-0.5,0.0,0.2,0.35] { for tops in 1..=6 { let mut h=start(format!("{seed:02}")); let mut g=mean(&h.x); let w=if slant{std::f64::consts::FRAC_1_SQRT_2}else{1.0}; let (mut last,mut count,mut up)=(mean(&h.x)[1],0,true);
-      for _ in 0..600 { let u=mean(&h.v); if up&&u[1]< -0.02&&last>0.2{up=false;count+=1;} else if !up&&u[1]>0.02{up=true;} let fin=!up&&count==tops;
-        g[1]=if up{(g[1]+3.0*DT).min(0.60)}else if fin{g[1]-3.0*w*DT}else{(g[1]-3.0*DT).max(least)}; if fin&&slant{g[0]+=3.0*w*DT;}
-        all.step(&mut h,Some(g),"hand, all ways"); let m=mean(&h.x)[1]; let u=mean(&h.v);
-        if fin&&last>=high&&m<high { if -u[1]>best.0 {best=(-u[1],Some((h.copy(format!("{seed:02} following the swing least {least} tops {tops}")),u)));} break; } if count>tops{break;} last=m; } } }
-    if let (v,Some((h,u)))=best { println!("HAND {hs} m slant {slant} start {}: down {v:.3} m/s across {:.3}",h.name,u[0]); for taps in ["none","above","any side"] { let mut k=h.copy(h.name.clone()); k.input(); after(all,&mut k,&format!("hand {hs} m, slant {slant}, taps {taps}"),taps,seed); } } else {println!("HAND {hs} m slant {slant} start {seed:02}: never there");} } }
+      after(all,&mut h,&format!("ladder {hs} m, {d}, {sp:.1} m/s, taps {taps}, clock {clock}"),taps,seed,clock); } } } }
 }
 /// every sine and cosine the ladder uses, folded: the platform's library makes them, so two machines are compared by this
 fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:(f64,f64)|{ for c in [p.0,p.1]{ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } n+=1; };

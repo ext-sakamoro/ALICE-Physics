@@ -1,0 +1,720 @@
+band-1-4 BITS ladder 0.43 m, down, 2.6 m/s, taps above cb803c8ebfd0a560
+band-1-4 BITS ladder 0.43 m, down, 2.6 m/s, taps any side edbc03721dfbe6ab
+band-1-4 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above 1e465bf02cb181ad
+band-1-4 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 9cb329516d3c7f57
+band-1-4 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 98534d4a4494e6ac
+band-1-4 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 70c19772f772afcf
+band-1-4 BITS ladder 0.43 m, down, 2.8 m/s, taps above 26f28ee89252f3e1
+band-1-4 BITS ladder 0.43 m, down, 2.8 m/s, taps any side dd374a4c9243fd25
+band-1-4 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above ef73bb6d03751adf
+band-1-4 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side c85667faef7e80e1
+band-1-4 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 37269a879f0f9af8
+band-1-4 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 7fa8f320397b876f
+band-1-4 BITS ladder 0.43 m, down, 3.0 m/s, taps above d1c203f947ff68d3
+band-1-4 BITS ladder 0.43 m, down, 3.0 m/s, taps any side c43f6eed5ce5e7f0
+band-1-4 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 270788257414439b
+band-1-4 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 9101f52059f15178
+band-1-4 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above 18cac6c86a8e0802
+band-1-4 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 81e3b49d1afe7fa5
+band-1-4 BITS ladder 0.49 m, down, 2.6 m/s, taps above b63531c3a71c6703
+band-1-4 BITS ladder 0.49 m, down, 2.6 m/s, taps any side abea264412bb1f62
+band-1-4 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 23de1e69d977e984
+band-1-4 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 4017033a1c855edf
+band-1-4 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above 53bf5da0ad3c926e
+band-1-4 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side d6f11a5553219851
+band-1-4 BITS ladder 0.49 m, down, 2.8 m/s, taps above d8147a89711ece29
+band-1-4 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 496daac757a5b318
+band-1-4 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above ce7483c6cb99c2db
+band-1-4 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 9e6fb16d2b8d67cc
+band-1-4 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 6306aa4bd5793f43
+band-1-4 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side c615c5d123172400
+band-1-4 BITS ladder 0.49 m, down, 3.0 m/s, taps above 72c506d723455365
+band-1-4 BITS ladder 0.49 m, down, 3.0 m/s, taps any side f955d5f366404e12
+band-1-4 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 8f7e25e6ef1751c3
+band-1-4 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side 372e7873fc3c3b5b
+band-1-4 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above 273accf26d027cc1
+band-1-4 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 5ca7169e92d230ad
+band-1-4 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 1 most loose 3 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 1 most loose 3 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-1-4 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 BITS ladder 0.43 m, down, 2.6 m/s, taps above 8f4b56a2b1fa67e6
+band-13-16 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 90f6b9f378e22a94
+band-13-16 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above c127ec35d024b0a3
+band-13-16 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 42f689147e530f55
+band-13-16 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above a292d70ace452cb6
+band-13-16 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 4a865d2d9666fcf0
+band-13-16 BITS ladder 0.43 m, down, 2.8 m/s, taps above 63d38bc5121ce3dd
+band-13-16 BITS ladder 0.43 m, down, 2.8 m/s, taps any side cdd60bf4f10a31ad
+band-13-16 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above d2cf0ba892928513
+band-13-16 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 5870b286d9874dff
+band-13-16 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 91325fb3190285f3
+band-13-16 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 5ad7e8df64068905
+band-13-16 BITS ladder 0.43 m, down, 3.0 m/s, taps above ba7a1ed6986b4d5a
+band-13-16 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 281bf61e2f159044
+band-13-16 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 32fc104847a1bf82
+band-13-16 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 13090f036064f7c0
+band-13-16 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above a0b4e7778aa61f84
+band-13-16 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side bcc50b265bf4fc6a
+band-13-16 BITS ladder 0.49 m, down, 2.6 m/s, taps above dcca69e30ee682c7
+band-13-16 BITS ladder 0.49 m, down, 2.6 m/s, taps any side cfb9cad396d0f48e
+band-13-16 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above e01af6e723878658
+band-13-16 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 838fc425eedcab23
+band-13-16 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above fcb15bd552b6e5a8
+band-13-16 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side c998f17c5fdb3c56
+band-13-16 BITS ladder 0.49 m, down, 2.8 m/s, taps above a281d539600668a2
+band-13-16 BITS ladder 0.49 m, down, 2.8 m/s, taps any side a0c35f7a1a57a877
+band-13-16 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above 4ba6c77a06b53d9e
+band-13-16 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side eaa27c82e1e060ea
+band-13-16 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 1e9948c7159f358e
+band-13-16 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side a139fe1de180e1d5
+band-13-16 BITS ladder 0.49 m, down, 3.0 m/s, taps above d8d30f62bc21512d
+band-13-16 BITS ladder 0.49 m, down, 3.0 m/s, taps any side 66c8fccbf0a42e38
+band-13-16 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 2685a9fcc6ddfb37
+band-13-16 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side e78069c4fe312779
+band-13-16 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above 1b2a5906c50a4ab8
+band-13-16 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 263393d40596eb69
+band-13-16 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 1 most loose 4 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 1 most loose 4 loose at the end 0
+band-13-16 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 BITS ladder 0.43 m, down, 2.6 m/s, taps above f21731263cda2ef3
+band-17-20 BITS ladder 0.43 m, down, 2.6 m/s, taps any side da7b6e6efe84546c
+band-17-20 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above edb577c58bbd4349
+band-17-20 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 545f708aaad32ed6
+band-17-20 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 50af4e9037aa9a78
+band-17-20 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side b4082a00888fe28f
+band-17-20 BITS ladder 0.43 m, down, 2.8 m/s, taps above 260a122f2ff8669c
+band-17-20 BITS ladder 0.43 m, down, 2.8 m/s, taps any side e4f5f75afdf9f166
+band-17-20 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above 7efbbd06b4c46b8e
+band-17-20 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side f078abc95bfbba39
+band-17-20 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 184adacb0dbfa133
+band-17-20 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 04aa2a20d84ed432
+band-17-20 BITS ladder 0.43 m, down, 3.0 m/s, taps above 96bda450a495198f
+band-17-20 BITS ladder 0.43 m, down, 3.0 m/s, taps any side bebd46a94dff791a
+band-17-20 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above e54e02ece95a0359
+band-17-20 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 208294d80cdf5048
+band-17-20 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above 6017b198abc49fe1
+band-17-20 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 4edf58db677b3516
+band-17-20 BITS ladder 0.49 m, down, 2.6 m/s, taps above 65243559bf641f38
+band-17-20 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 275aa74f3a521ccb
+band-17-20 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 6a14ff69999c1f1c
+band-17-20 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 97c7c2a15d3523ae
+band-17-20 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above c5816fc7d2951ee7
+band-17-20 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side 1e6b6a82ae51a56a
+band-17-20 BITS ladder 0.49 m, down, 2.8 m/s, taps above d1108902ac230b93
+band-17-20 BITS ladder 0.49 m, down, 2.8 m/s, taps any side e55824f1231fabd9
+band-17-20 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above 0e17a3d1dc17a3fe
+band-17-20 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 5e2dba746dcaa8f2
+band-17-20 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 3ca3de3fcad18f39
+band-17-20 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 845dbcdfd21e9363
+band-17-20 BITS ladder 0.49 m, down, 3.0 m/s, taps above ef3805841eabcda4
+band-17-20 BITS ladder 0.49 m, down, 3.0 m/s, taps any side 7e75f031f35ddad0
+band-17-20 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above dc8fed95378a8827
+band-17-20 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side b037f2c9795360a9
+band-17-20 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above a8f5f7a2dad191b5
+band-17-20 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 627c13ebaad5f133
+band-17-20 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 3 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 BITS ladder 0.43 m, down, 2.6 m/s, taps above 21f0e143a3b90f38
+band-5-8 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 04d8c865945af671
+band-5-8 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above ac0afc9f892e39d3
+band-5-8 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side e0fa37ae296fe2ef
+band-5-8 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above d6fec42bcd4c2fe7
+band-5-8 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side a354b90d5b7ea6f9
+band-5-8 BITS ladder 0.43 m, down, 2.8 m/s, taps above d1dcdb8e36bc3630
+band-5-8 BITS ladder 0.43 m, down, 2.8 m/s, taps any side 573b8e0cffa7551e
+band-5-8 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above d4e73d52976e499d
+band-5-8 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 8be4cae833b77da5
+band-5-8 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 7d4d0f8231ca7048
+band-5-8 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 08069dbc4ca5a0d4
+band-5-8 BITS ladder 0.43 m, down, 3.0 m/s, taps above c1e0520d899a1603
+band-5-8 BITS ladder 0.43 m, down, 3.0 m/s, taps any side fd3ad4ee1792b013
+band-5-8 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 94b807d68937462d
+band-5-8 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 0517053df0c853de
+band-5-8 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above 8d4d319f7e3e8901
+band-5-8 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side f67f7f86bf69a857
+band-5-8 BITS ladder 0.49 m, down, 2.6 m/s, taps above c3b8323cb27be475
+band-5-8 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 5a167b16d0797d62
+band-5-8 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 5c4de60e62838621
+band-5-8 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 2647677b8722a0ad
+band-5-8 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above 3a65f7afcbe26fab
+band-5-8 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side 1949dc585c115664
+band-5-8 BITS ladder 0.49 m, down, 2.8 m/s, taps above 7d571a47dfbb2ad0
+band-5-8 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 629c068ee4306318
+band-5-8 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above 7bc49bb002071907
+band-5-8 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 7d7ac32731b7137a
+band-5-8 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 11c7b0cf481b1998
+band-5-8 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 1e4b9829d445c8b8
+band-5-8 BITS ladder 0.49 m, down, 3.0 m/s, taps above 4becce8f0abe5407
+band-5-8 BITS ladder 0.49 m, down, 3.0 m/s, taps any side a3bcbb8311e5460a
+band-5-8 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 491e026dc1095539
+band-5-8 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side 48ad7f1ecd41a326
+band-5-8 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above f8df04dcc2a6595e
+band-5-8 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 0a1b6ddab4191690
+band-5-8 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+band-5-8 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 BITS ladder 0.43 m, down, 2.6 m/s, taps above e97d30674ef41776
+band-9-12 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 8817c10412cee4ce
+band-9-12 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above 5369548f66579f0f
+band-9-12 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side c47c6c3fb2116d3a
+band-9-12 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 910c82af438cdafe
+band-9-12 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 7c8c749a7b2ef9a3
+band-9-12 BITS ladder 0.43 m, down, 2.8 m/s, taps above 33888b83c2c2a4e7
+band-9-12 BITS ladder 0.43 m, down, 2.8 m/s, taps any side 3401307d34a6a874
+band-9-12 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above 83eae8211398a7ec
+band-9-12 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 9eaa8c1c44072b14
+band-9-12 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 387592c4cb086a45
+band-9-12 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 1ec2ffdd56989c18
+band-9-12 BITS ladder 0.43 m, down, 3.0 m/s, taps above b6a83ac086dd6139
+band-9-12 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 37f920acdcbd6209
+band-9-12 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above e742fc1e7ed930ac
+band-9-12 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 1b73ab97182db1d2
+band-9-12 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above bdf885ddf76c4e30
+band-9-12 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 97c1635efc5ae260
+band-9-12 BITS ladder 0.49 m, down, 2.6 m/s, taps above f70dd103d19c6079
+band-9-12 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 38e994891fbd14c3
+band-9-12 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 29e54c0a21839495
+band-9-12 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 9ebf46e313172f7b
+band-9-12 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above cf746eaf64cac92d
+band-9-12 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side 6ade16efc8342fa5
+band-9-12 BITS ladder 0.49 m, down, 2.8 m/s, taps above 6e60d572a2abb01b
+band-9-12 BITS ladder 0.49 m, down, 2.8 m/s, taps any side fe6206fc0193fca0
+band-9-12 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above dbbcd2b7652d1d64
+band-9-12 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 0558bebad8495eb1
+band-9-12 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 8d3bee063960fdaa
+band-9-12 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side dc8b9a144f0c8e07
+band-9-12 BITS ladder 0.49 m, down, 3.0 m/s, taps above 65b7bb48007a3f6d
+band-9-12 BITS ladder 0.49 m, down, 3.0 m/s, taps any side c46b4c9ce5af9964
+band-9-12 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 6101a401e6763583
+band-9-12 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side ed59b1a8b4a55170
+band-9-12 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above efed154eb0775fb2
+band-9-12 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 803ab68778ddbf9f
+band-9-12 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 BITS ladder 0.43 m, down, 2.6 m/s, taps above 2f990182772061f1
+whole-1-4 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 95aa0078b080c9fa
+whole-1-4 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above 48da6bef7a46343e
+whole-1-4 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 1d31c2884de84af5
+whole-1-4 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above f83a05b4f888341b
+whole-1-4 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 168b5b655a870387
+whole-1-4 BITS ladder 0.43 m, down, 2.8 m/s, taps above b8680a509d5c5790
+whole-1-4 BITS ladder 0.43 m, down, 2.8 m/s, taps any side f19ff6ec0c048f6c
+whole-1-4 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above 0a96f613892ef580
+whole-1-4 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side f9f3fa89a317e9d5
+whole-1-4 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 4be96617aa4ac301
+whole-1-4 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 4075409bdab7b9be
+whole-1-4 BITS ladder 0.43 m, down, 3.0 m/s, taps above 43ded155dd60f734
+whole-1-4 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 0a50f8b94595f228
+whole-1-4 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 1d45f8b508179958
+whole-1-4 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 6c97fb97c842cc34
+whole-1-4 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above c5c598ef00db9c4d
+whole-1-4 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side e98c04d2428377dd
+whole-1-4 BITS ladder 0.49 m, down, 2.6 m/s, taps above 5bba5268ea0dcc08
+whole-1-4 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 502898691d5a95f0
+whole-1-4 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above f3e05f07ae2a1581
+whole-1-4 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 2840bb52e5c91a05
+whole-1-4 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above 2e7679f37881c64e
+whole-1-4 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side f6332cca32c2b1db
+whole-1-4 BITS ladder 0.49 m, down, 2.8 m/s, taps above 2f8dae133d4d2b2d
+whole-1-4 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 406dc406263c99f8
+whole-1-4 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above ae8c779396122215
+whole-1-4 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 16555c40585d49a8
+whole-1-4 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 274c0da37aaa7052
+whole-1-4 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side a5017e52761946bb
+whole-1-4 BITS ladder 0.49 m, down, 3.0 m/s, taps above 837ffbe068f178c1
+whole-1-4 BITS ladder 0.49 m, down, 3.0 m/s, taps any side 249ca3fe9e96d7c8
+whole-1-4 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 29ee6de45d5cc37a
+whole-1-4 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side 73088e1999d2d96e
+whole-1-4 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above d45edc52abe4ba2d
+whole-1-4 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side db327ac16eaf727f
+whole-1-4 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 1 most loose 3 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 BITS ladder 0.43 m, down, 2.6 m/s, taps above 894d3ae31d5d3ef5
+whole-13-16 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 01952683a374f6b3
+whole-13-16 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above f0416d3eca2d1edb
+whole-13-16 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side fae2df3c34f89b3f
+whole-13-16 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 5a062c6071113ef0
+whole-13-16 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 67c976affd592783
+whole-13-16 BITS ladder 0.43 m, down, 2.8 m/s, taps above 8051557468d8eea6
+whole-13-16 BITS ladder 0.43 m, down, 2.8 m/s, taps any side b80af6d6caf5bf81
+whole-13-16 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above 6f340b7ade17c902
+whole-13-16 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 15af391038ba7d0a
+whole-13-16 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above bb5e8a0aa8735f73
+whole-13-16 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 342b34e2770901aa
+whole-13-16 BITS ladder 0.43 m, down, 3.0 m/s, taps above 7edd4d3ca834ce60
+whole-13-16 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 84562ec33de6d495
+whole-13-16 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 8e8fc2f199c74712
+whole-13-16 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side cc34957ff03effdb
+whole-13-16 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above 7bd773dc2583f095
+whole-13-16 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side c21a0f60ca3c30e8
+whole-13-16 BITS ladder 0.49 m, down, 2.6 m/s, taps above 1e48ddda548eac01
+whole-13-16 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 04ee04d9cbb3e3dd
+whole-13-16 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 71a0d692dd2a690e
+whole-13-16 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 9495296c89e3b049
+whole-13-16 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above 4dd2c9ed2ea03bb8
+whole-13-16 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side 02118cdf0226affa
+whole-13-16 BITS ladder 0.49 m, down, 2.8 m/s, taps above 2f9afa1310eb6cdb
+whole-13-16 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 80fdd20f8f68aba2
+whole-13-16 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above 1cea249bf9e3a3c9
+whole-13-16 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 0365ccd0ef32dbbe
+whole-13-16 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above cd1c29623d533338
+whole-13-16 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 771c0189211ef6f7
+whole-13-16 BITS ladder 0.49 m, down, 3.0 m/s, taps above f6b914df6875b218
+whole-13-16 BITS ladder 0.49 m, down, 3.0 m/s, taps any side 620354163eaa9861
+whole-13-16 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 88370a9456483740
+whole-13-16 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side ed50a82e12b33afc
+whole-13-16 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above 03712333db7b735c
+whole-13-16 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side b6450956b9df81ab
+whole-13-16 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 BITS ladder 0.43 m, down, 2.6 m/s, taps above 7515e1f0a2e86fbe
+whole-17-20 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 86f7a3afb7a3431d
+whole-17-20 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above d96c276ee4325f73
+whole-17-20 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 77ad49d17ed83557
+whole-17-20 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 60a8f5a6b592e76c
+whole-17-20 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side a852acedbabfa788
+whole-17-20 BITS ladder 0.43 m, down, 2.8 m/s, taps above 332e0a26921ec2fb
+whole-17-20 BITS ladder 0.43 m, down, 2.8 m/s, taps any side 8c81a2fde1125b09
+whole-17-20 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above a76af8636552ff4f
+whole-17-20 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 022fca5940918d18
+whole-17-20 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 6710b7d0f8a6727d
+whole-17-20 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side d013539e52c5cc47
+whole-17-20 BITS ladder 0.43 m, down, 3.0 m/s, taps above 3460965af915f7d6
+whole-17-20 BITS ladder 0.43 m, down, 3.0 m/s, taps any side af0ef1cbee6bdbc2
+whole-17-20 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 620f85ec79b58ae4
+whole-17-20 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 13d8f8e39fc078d0
+whole-17-20 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above a6b3a5a30fb84fbe
+whole-17-20 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 0b5c62517c496311
+whole-17-20 BITS ladder 0.49 m, down, 2.6 m/s, taps above 606c5228b59308f5
+whole-17-20 BITS ladder 0.49 m, down, 2.6 m/s, taps any side c9df1f4e389555aa
+whole-17-20 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 046b43498e398630
+whole-17-20 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side b3ac92fcebe59b4e
+whole-17-20 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above cb0a08befcc2958f
+whole-17-20 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side c1b3fe5288a4b3c3
+whole-17-20 BITS ladder 0.49 m, down, 2.8 m/s, taps above f99aeea5d2fc18c5
+whole-17-20 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 74162b6c3c3d4dcb
+whole-17-20 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above a73c02483c0310bb
+whole-17-20 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side 1c5eea27af8e696a
+whole-17-20 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above c8141c469e3d9e0b
+whole-17-20 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 175f2229831749a0
+whole-17-20 BITS ladder 0.49 m, down, 3.0 m/s, taps above ea8d0608fe1c46de
+whole-17-20 BITS ladder 0.49 m, down, 3.0 m/s, taps any side 7a27bdb3892a3392
+whole-17-20 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above bfb89aaad1d2bcac
+whole-17-20 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side 19eee8ee8f741d9d
+whole-17-20 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above a2497e7df96f4f00
+whole-17-20 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 770631471f87cb46
+whole-17-20 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 1 most loose 3 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 1 most loose 4 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 BITS ladder 0.43 m, down, 2.6 m/s, taps above a7955842fd93e6ef
+whole-5-8 BITS ladder 0.43 m, down, 2.6 m/s, taps any side b02428eab395199d
+whole-5-8 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above a2938fe403c564b9
+whole-5-8 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side fcf8df1be89e8833
+whole-5-8 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 9f5ff19256a34b29
+whole-5-8 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 26ac1f4872fc3e34
+whole-5-8 BITS ladder 0.43 m, down, 2.8 m/s, taps above 67d18ab23744ee3e
+whole-5-8 BITS ladder 0.43 m, down, 2.8 m/s, taps any side b8abe4c12cd296ee
+whole-5-8 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above 884ea58df9138bc1
+whole-5-8 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side b928e0cfc6a24eeb
+whole-5-8 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above 9c2bc639607b984b
+whole-5-8 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 5da8cede864bcbdc
+whole-5-8 BITS ladder 0.43 m, down, 3.0 m/s, taps above 538e55abd93aced8
+whole-5-8 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 99b10a22e647a4ff
+whole-5-8 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above adda67cef878b2c8
+whole-5-8 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side 5dc2c67d8b8aa7d6
+whole-5-8 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above 1e99b9e0735322ae
+whole-5-8 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 9bc83ccacf230062
+whole-5-8 BITS ladder 0.49 m, down, 2.6 m/s, taps above a3b5f0c740be19ce
+whole-5-8 BITS ladder 0.49 m, down, 2.6 m/s, taps any side 185fb8d06e192156
+whole-5-8 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above a10d3192343f1081
+whole-5-8 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 8c93d068f3580a8c
+whole-5-8 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above ba86e7607af11e08
+whole-5-8 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side d753d8a4de0b18a0
+whole-5-8 BITS ladder 0.49 m, down, 2.8 m/s, taps above 13318b1fb7010d8f
+whole-5-8 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 081836002f90c432
+whole-5-8 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above 3d1e11babd06ba9d
+whole-5-8 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side b2f5f57ef4d7608a
+whole-5-8 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above b2df2cf82596cb30
+whole-5-8 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 2ca67e59ab157cd9
+whole-5-8 BITS ladder 0.49 m, down, 3.0 m/s, taps above 7de7882c29d10df7
+whole-5-8 BITS ladder 0.49 m, down, 3.0 m/s, taps any side f9dc126c3c29cb82
+whole-5-8 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 4ddd4f1321d2a2ba
+whole-5-8 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side c3ff329c4578abd5
+whole-5-8 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above 433ad02341b4a97c
+whole-5-8 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 1341003b56d0b11d
+whole-5-8 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 1 most loose 3 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 BITS ladder 0.43 m, down, 2.6 m/s, taps above fc1ebb4c7f0c68cc
+whole-9-12 BITS ladder 0.43 m, down, 2.6 m/s, taps any side 463ab0fb5b20968f
+whole-9-12 BITS ladder 0.43 m, slanting, 2.6 m/s, taps above e33023161ff312e2
+whole-9-12 BITS ladder 0.43 m, slanting, 2.6 m/s, taps any side 72238a375f29821b
+whole-9-12 BITS ladder 0.43 m, both axes, 2.6 m/s, taps above 00bcaf7837eddce5
+whole-9-12 BITS ladder 0.43 m, both axes, 2.6 m/s, taps any side 5b617090a8f71753
+whole-9-12 BITS ladder 0.43 m, down, 2.8 m/s, taps above 0ff0ce9a0a459284
+whole-9-12 BITS ladder 0.43 m, down, 2.8 m/s, taps any side 2838e1a1aea2a6cb
+whole-9-12 BITS ladder 0.43 m, slanting, 2.8 m/s, taps above dce6df1e8b8052c2
+whole-9-12 BITS ladder 0.43 m, slanting, 2.8 m/s, taps any side 2d1485b03d5c251a
+whole-9-12 BITS ladder 0.43 m, both axes, 2.8 m/s, taps above c847ba678837f549
+whole-9-12 BITS ladder 0.43 m, both axes, 2.8 m/s, taps any side 4beb2068de416dac
+whole-9-12 BITS ladder 0.43 m, down, 3.0 m/s, taps above 11dbad0bc8003fe7
+whole-9-12 BITS ladder 0.43 m, down, 3.0 m/s, taps any side 8b82100380209746
+whole-9-12 BITS ladder 0.43 m, slanting, 3.0 m/s, taps above 8560426d764dbbbf
+whole-9-12 BITS ladder 0.43 m, slanting, 3.0 m/s, taps any side cfb70107e6e79608
+whole-9-12 BITS ladder 0.43 m, both axes, 3.0 m/s, taps above c7f55805eb3fad9a
+whole-9-12 BITS ladder 0.43 m, both axes, 3.0 m/s, taps any side 812212450fa527b7
+whole-9-12 BITS ladder 0.49 m, down, 2.6 m/s, taps above ad9c0609fcb613b5
+whole-9-12 BITS ladder 0.49 m, down, 2.6 m/s, taps any side cdd4d2ac4955081e
+whole-9-12 BITS ladder 0.49 m, slanting, 2.6 m/s, taps above 30055ff3586c47f3
+whole-9-12 BITS ladder 0.49 m, slanting, 2.6 m/s, taps any side 52ac2b4eb8e25d53
+whole-9-12 BITS ladder 0.49 m, both axes, 2.6 m/s, taps above 68aaafa5818846fd
+whole-9-12 BITS ladder 0.49 m, both axes, 2.6 m/s, taps any side 2a59b6e13bfadaeb
+whole-9-12 BITS ladder 0.49 m, down, 2.8 m/s, taps above 930b7868c7ead424
+whole-9-12 BITS ladder 0.49 m, down, 2.8 m/s, taps any side 7de65d7daecd966c
+whole-9-12 BITS ladder 0.49 m, slanting, 2.8 m/s, taps above e640664b9ec03c52
+whole-9-12 BITS ladder 0.49 m, slanting, 2.8 m/s, taps any side b1993c980e1bef23
+whole-9-12 BITS ladder 0.49 m, both axes, 2.8 m/s, taps above 72c434e7079c4710
+whole-9-12 BITS ladder 0.49 m, both axes, 2.8 m/s, taps any side 33962d8e065231f6
+whole-9-12 BITS ladder 0.49 m, down, 3.0 m/s, taps above c0793b89e89fee15
+whole-9-12 BITS ladder 0.49 m, down, 3.0 m/s, taps any side d8bdb8fb4635dd19
+whole-9-12 BITS ladder 0.49 m, slanting, 3.0 m/s, taps above 17a55b2327dd7c61
+whole-9-12 BITS ladder 0.49 m, slanting, 3.0 m/s, taps any side 39b663cc97a3bd89
+whole-9-12 BITS ladder 0.49 m, both axes, 3.0 m/s, taps above 7e075aacbfbba1a9
+whole-9-12 BITS ladder 0.49 m, both axes, 3.0 m/s, taps any side 6b12af23a3c30001
+whole-9-12 LINE ladder 0.43 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 2.6 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 2.6 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 2.8 m/s, taps above: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 2 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 2.8 m/s, taps above: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 2.8 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, slanting, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 3.0 m/s, taps above: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, both axes, 3.0 m/s, taps any side: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
