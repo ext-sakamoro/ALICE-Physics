@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 8 |
-| standalone | a Rust API that only examples call | 134 |
+| standalone | a Rust API that only examples call | 135 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -60,8 +60,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
-| `fluid` | binding | 0 / 0 / 48 / 20 / 0 | WebAssembly |
-| `fluid_boundary_map` | binding | 0 / 0 / 21 / 4 / 0 | WebAssembly |
+| `fluid` | binding | 0 / 0 / 48 / 23 / 0 | WebAssembly |
+| `fluid_boundary_map` | binding | 0 / 0 / 21 / 5 / 0 | WebAssembly |
 | `fluid_participant` | binding | 0 / 0 / 10 / 8 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
@@ -112,6 +112,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `filter` | standalone (step 3, binding 1 of 18 items) | 3 / 0 / 1 / 14 / 0 | C ABI, Python, WebAssembly |
 | `flow_viz` | standalone | 0 / 0 / 0 / 8 / 0 | — |
+| `fluid_f64` | standalone | 0 / 0 / 0 / 19 / 0 | — |
 | `fluid_netcode` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `fracture` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `fsi_advanced` | standalone | 0 / 0 / 0 / 5 / 0 | — |
