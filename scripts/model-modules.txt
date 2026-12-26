@@ -10,6 +10,7 @@ A	src/eulerian_grid/multigrid_decomposed.rs
 A	src/eulerian_grid/rank_threads.rs
 A	src/fluid.rs
 A	src/fluid_boundary_map.rs
+A	src/fluid_f64.rs
 A	src/hanging_drop.rs
 A	src/fluid_participant.rs
 A	src/fsi_advanced.rs

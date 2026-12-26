@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7059 |
+| 🟢 Not ignored (run by CI) | 7090 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7198** |
+| **Total** | **7229** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7059)
+## 🟢 Not ignored (7090)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -299,6 +299,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_print_pipeline_solver.rs` | 20 |
 | `audit_sdf_destruction.rs` | 20 |
 | `audit_wave_ship.rs` | 20 |
+| `fluid_f64_state.rs` | 20 |
 | `analytic_compressible_wiring.rs` | 19 |
 | `analytic_debug_render_wiring.rs` | 19 |
 | `analytic_elastoplastic_fem.rs` | 19 |
@@ -464,6 +465,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_contact_viz_wiring.rs` | 11 |
 | `analytic_coupled_field.rs` | 11 |
 | `analytic_flow_viz_wiring.rs` | 11 |
+| `analytic_fluid_f64.rs` | 11 |
 | `analytic_joint_break_world.rs` | 11 |
 | `analytic_landing_occupied_start.rs` | 11 |
 | `analytic_mass_properties.rs` | 11 |
