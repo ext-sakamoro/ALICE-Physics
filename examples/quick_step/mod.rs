@@ -476,13 +476,26 @@ macro_rules! quick {
                     }
                     // the flat floor: a centre below it is put on it and loses its speed across it
                     let mut stopped = 0.0;
+                    // the largest speeds before a centre is stopped, with `CHECK`
+                    let mut before: P = [0.0; 3];
                     for ((p, x), v) in self.p.iter_mut().zip(&self.x).zip(&mut self.v) {
                         *v = [0, 1, 2].map(|c| (p[c] - x[c]) * law.per_dt);
+                        if CHECK {
+                            for (top, v) in before.iter_mut().zip(*v) {
+                                // a number that is none stays seen
+                                if !(v.abs() <= *top) {
+                                    *top = v.abs();
+                                }
+                            }
+                        }
                         if p[1] < 0.0 {
                             stopped -= v[1];
                             p[1] = 0.0;
                             v[1] = 0.0;
                         }
+                    }
+                    if CHECK {
+                        self.top(1, before);
                     }
                     self.given = given.map(|c| c * law.per_dt * law.mass);
                     self.given[1] += stopped * law.mass;

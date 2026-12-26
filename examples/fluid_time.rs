@@ -4,10 +4,14 @@
 //! Arguments: the pull toward the middle (1/s^2), 58 with a hard landing or 85 with a soft one; `fixed`, `double`,
 //! `single`, or `count` (the trial, every pair counted again in every pass, then the same with a wrong limit that the
 //! count must see); how many rounds. The first 10 s, in which the block comes to rest, are always stepped in doubles
-//! and not timed, so every way begins from the same state. Only the step is inside the clock.
+//! and not timed, so every way begins from the same state. Two clocks: `TIME`, only the step; `FRAME`, the step with
+//! what a page does around it in the same 1/60 s: the state read, the hand, the pull toward the middle, and the places
+//! written as 32-bit numbers where a drawing takes them from. The hand's pull is worked out in every step, also in
+//! those in which nobody holds the block; there it is not applied, so the motion is the same.
 use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
+use std::hint::black_box;
 use std::time::Instant;
 
 #[path = "quick_step/mod.rs"]
@@ -56,6 +60,25 @@ impl Way {
             Self::Single(b) => (b.1.places(), b.1.speeds()),
         }
     }
+    fn draw(&self, to: &mut [[f32; 3]]) {
+        match self {
+            Self::Fixed(f) => {
+                for (to, p) in to.iter_mut().zip(&f.positions) {
+                    *to = [p.x, p.y, p.z].map(|c| c.to_f64() as f32);
+                }
+            }
+            Self::Double(b) | Self::Counted(b) => {
+                for (to, p) in to.iter_mut().zip(&b.1.x) {
+                    *to = p.map(|c| c as f32);
+                }
+            }
+            Self::Single(b) => {
+                for (to, p) in to.iter_mut().zip(&b.1.x) {
+                    *to = p.map(|c| c as f32);
+                }
+            }
+        }
+    }
     fn push(&mut self, dv: &[V]) {
         match self {
             Self::Fixed(f) => {
@@ -102,8 +125,10 @@ struct Scenario {
     gather: f64,
     soft: Option<f64>,
     softened: bool,
-    /// ms of every timed step by group
-    times: Vec<(&'static str, Vec<f64>)>,
+    /// ms of every timed step by group, the step alone and with all around it
+    times: Vec<(&'static str, [Vec<f64>; 2])>,
+    /// the places as a drawing takes them
+    drawn: Vec<[f32; 3]>,
     /// steps since the last touch of the floor from above
     since: usize,
     floor: bool,
@@ -116,18 +141,22 @@ struct Scenario {
 }
 impl Scenario {
     fn step(&mut self, hand: Hand, group: &'static str) -> V {
+        let all = Instant::now();
         let (x, v) = self.way.state();
         let (m, u) = (mean(&x), mean(&v));
         let low = x.iter().map(|p| p[1]).fold(f64::MAX, f64::min);
-        let mut a = [0.0; 3];
-        if let Hand::To(goal, up) = hand {
-            let pull = |goal: f64, c: usize| ((goal - m[c]) * 45.0 - 6.7 * u[c]).clamp(-15.0, 15.0);
-            a = [
-                pull(goal[0], 0),
-                up.map_or(0.0, |y| pull(y, 1)),
-                pull(goal[1], 2),
-            ];
-        }
+        // worked out in every step, applied only while the block is held
+        let (goal, up, held) = match hand {
+            Hand::To(goal, up) => (goal, up, true),
+            Hand::None => ([m[0], m[2]], Some(0.5), false),
+        };
+        let pull = |goal: f64, c: usize| ((goal - m[c]) * 45.0 - 6.7 * u[c]).clamp(-15.0, 15.0);
+        let hand = black_box([
+            pull(goal[0], 0),
+            up.map_or(0.0, |y| pull(y, 1)),
+            pull(goal[1], 2),
+        ]);
+        let mut a = if black_box(held) { hand } else { [0.0; 3] };
         // the soft landing of a body that falls
         if let Some(least) = self.soft {
             if low >= 0.01 && u[1] < 0.0 {
@@ -155,7 +184,10 @@ impl Scenario {
         self.way.push(&dv);
         let begin = Instant::now();
         self.way.step();
-        let ms = begin.elapsed().as_nanos() as f64 / 1e6;
+        let step = begin.elapsed();
+        self.way.draw(&mut self.drawn);
+        black_box(&self.drawn);
+        let ms = [step, all.elapsed()].map(|t| t.as_nanos() as f64 / 1e6);
         if let Way::Counted(b) = &self.way {
             self.pairs += b.1.pairs;
             self.missed += b.1.missed;
@@ -170,8 +202,11 @@ impl Scenario {
         self.floor = floor;
         let group = if self.since < 20 { "landing" } else { group };
         match self.times.iter_mut().find(|t| t.0 == group) {
-            Some(t) => t.1.push(ms),
-            None => self.times.push((group, vec![ms])),
+            Some(t) => {
+                t.1[0].push(ms[0]);
+                t.1[1].push(ms[1]);
+            }
+            None => self.times.push((group, ms.map(|ms| vec![ms]))),
         }
         let pieces = groups(&x);
         self.pieces = self.pieces.max(pieces);
@@ -277,6 +312,7 @@ fn run(way: Way, settled: &(Vec<V>, Vec<V>), gather: f64, rounds: usize) -> Scen
         soft: (gather > 80.0).then_some(1.5),
         softened: false,
         times: Vec::new(),
+        drawn: vec![[0.0; 3]; N],
         since: 1000,
         floor: true,
         pieces: 0,
@@ -370,17 +406,27 @@ fn main() {
         _ => panic!("no way {what}"),
     };
     let mut s = run(way, &settled, gather, rounds);
-    for (group, t) in &mut s.times {
-        t.sort_by(f64::total_cmp);
-        println!(
-            "TIME {gather} {what} {group} steps {} ms median {:.4} p95 {:.4} p99 {:.4} max {:.4} over_2_ms {}",
-            t.len(),
-            t[t.len() / 2],
-            t[t.len() * 95 / 100],
-            t[t.len() * 99 / 100],
-            t[t.len() - 1],
-            t.iter().filter(|ms| **ms > 2.0).count()
-        );
+    for (group, both) in &mut s.times {
+        for (t, name, limits) in both
+            .iter_mut()
+            .zip([("TIME", [2.0, 16.7]), ("FRAME", [2.5, 16.7])])
+            .map(|(t, (name, limits))| (t, name, limits))
+        {
+            t.sort_by(f64::total_cmp);
+            let over = limits.map(|limit| t.iter().filter(|ms| **ms > limit).count());
+            println!(
+                "{name} {gather} {what} {group} steps {} ms median {:.4} p95 {:.4} p99 {:.4} max {:.4} over_{}_ms {} over_{}_ms {}",
+                t.len(),
+                t[t.len() / 2],
+                t[t.len() * 95 / 100],
+                t[t.len() * 99 / 100],
+                t[t.len() - 1],
+                limits[0],
+                over[0],
+                limits[1],
+                over[1]
+            );
+        }
     }
     let of =
         |c: usize| s.resting.iter().map(|r| r[c]).sum::<f64>() / s.resting.len() as f64 * 100.0;
