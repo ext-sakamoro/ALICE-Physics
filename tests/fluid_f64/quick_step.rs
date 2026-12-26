@@ -110,12 +110,13 @@ macro_rules! quick {
                     self
                 }
 
-                /// `[rho, grad]` of the floor at a point, 0 outside the map
+                /// `[rho, grad]` of the floor at a point, 0 outside the map; below its lowest nodes these are read
                 fn floor_at(&self, p: [$t; 3]) -> [$t; 4] {
                     let mut at = [0usize; 3];
                     let mut t = [0.0; 3];
                     for a in 0..3 {
                         let f = (p[a] - self.lo[a]) * self.inv;
+                        let f = if a == 1 && f < 0.0 { 0.0 } else { f };
                         if !(f >= 0.0 && f <= (self.dims[a] - 1) as $t) {
                             return [0.0; 4];
                         }

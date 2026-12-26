@@ -38,9 +38,9 @@ const USUAL: Settings = Settings {
 };
 /// spacings of the floor to every side, below and above it
 const SIDE: i64 = 15;
-// as deep as the column of the level floor: no step inside the limits gets below it
-const UNDER: i64 = 11;
-const OVER: i64 = 4;
+// one kernel radius: below it the lowest nodes go on, above it there is nothing
+const UNDER: i64 = 2;
+const OVER: i64 = 2;
 
 fn fix(x: f64) -> Fix128 {
     Fix128::from_f64(x)
@@ -180,9 +180,8 @@ struct Run {
     steps: usize,
 }
 
-/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it, 60
-/// of them in two halves that fly at each other. Every
-/// step stays inside the limits of the sizes, which the second oracle asserts
+/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it, 60 of
+/// them in two halves that fly at each other
 fn runs() -> Vec<Run> {
     let thrown = |n: usize| -> Vec<V> {
         (0..n)
@@ -251,26 +250,41 @@ fn step(body: &mut Under) {
     );
 }
 
-/// The change of the summed speed is the weight and what the floor gave, within the bound of the roundings:
-/// `(1583 + 49.44 n) u` m/s on a level axis and `(1783 + 159.2 n) u` upright, for one substep of 1/60 s, four
-/// passes, this kernel and rest density
+/// A body so fast that its first step carries it far below the floor's column, and the pushes throw it apart
+fn far_outside() -> Run {
+    Run {
+        name: "at 60 m/s into the floor, 60",
+        x: block([4, 5, 3], 0.03, 4e-3),
+        v: vec![[0.0, -60.0, 0.0]; 60],
+        steps: FAR_STEPS,
+    }
+}
+const FAR_STEPS: usize = 1;
+
+/// The change of the summed speed is the weight and what the floor gave, within the bound of the roundings, which is
+/// worked out for every step from the sizes that the equations give it (`reference::Sizes::momentum`)
 #[test]
 fn momentum_changes_by_the_weight_and_by_what_the_floor_gave() {
+    let floor = Floor::new();
     let mut steps = 0;
     let mut wrong = 0;
-    for run in runs() {
+    for run in runs().into_iter().chain([far_outside()]) {
         let mut body = start(&run, &USUAL);
         let n = run.x.len();
         let count = Fix128::from_int(n as i64);
         let mass = config(&USUAL).particle_mass;
         let sum = |v: &[V]| v.iter().fold(Vec3Fix::ZERO, |a, v| a + vec3(*v));
-        let level = (1583.0 + 49.44 * n as f64) * ball::U;
-        let bound = [level, (1783.0 + 159.2 * n as f64) * ball::U, level];
-        let mut worst = [0.0_f64; 3];
+        let (mut worst, mut largest, mut share) = ([0.0_f64; 3], [0.0_f64; 2], 0.0_f64);
         let mut touched = 0;
         for _ in 0..run.steps {
-            let before = sum(&body.speeds());
+            let (x, v) = (body.places(), body.speeds());
+            let before = sum(&v);
             step(&mut body);
+            let [level, upright] = reference::step(Law::Doubles, &x, &v, &USUAL, &floor)
+                .expect("a state that can be judged")
+                .sizes
+                .momentum(n);
+            let bound = [level, upright, level];
             let given = body.given();
             touched += usize::from(given[1] != 0.0);
             let left = (sum(&body.speeds()) - before) * (Fix128::ONE / count)
@@ -282,13 +296,15 @@ fn momentum_changes_by_the_weight_and_by_what_the_floor_gave() {
                 - vec3(given) * (Fix128::ONE / (count * mass));
             let left = f64s(left).map(f64::abs);
             wrong += usize::from((0..3).any(|c| !(left[c] <= bound[c])));
-            for (w, l) in worst.iter_mut().zip(left) {
-                *w = w.max(l);
+            for c in 0..3 {
+                worst[c] = worst[c].max(left[c]);
+                share = share.max(left[c] / bound[c]);
             }
+            largest = [largest[0].max(level), largest[1].max(upright)];
             steps += 1;
         }
         println!(
-            "MOMENTUM {}: worst {worst:?} m/s of {bound:?}, the floor gave in {touched} of {} steps",
+            "MOMENTUM {}: worst {worst:?} m/s, bounds up to {largest:?} level and upright, largest share {share}, the floor gave in {touched} of {} steps",
             run.name, run.steps
         );
         assert_eq!(
@@ -327,13 +343,6 @@ fn every_pair_within_the_kernel_is_used() {
                 }
             };
             judged += 1;
-            for (reached, limit) in all.caps.iter().zip([5.0, 8.0, KERNEL, KERNEL, 24.0]) {
-                assert!(
-                    reached.iter().all(|c| *c < limit),
-                    "{} step {at}: {reached:?} is not inside {limit}",
-                    run.name
-                );
-            }
             for (pass, (used, [few, most])) in body.pairs().into_iter().zip(all.pairs).enumerate() {
                 counted += most;
                 let off = few.saturating_sub(used).max(used.saturating_sub(most));
@@ -381,6 +390,8 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
                     continue;
                 }
             };
+            // below the floor's box the law in fixed point reads nothing
+            assert!(fixed.lowest < UNDER as f64 * SPACING);
             judged += 1;
             deepest = deepest.max(doubles.deepest);
             today.positions = x.iter().map(|p| vec3(*p)).collect();
@@ -440,6 +451,65 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
     );
 }
 
+/// No size of a place in the floor, of a speed or of a push is too large: a step far beyond every one a body at play
+/// has is taken, uses every pair and stands within the bound of the equations
+#[test]
+fn a_step_far_beyond_all_usual_sizes_is_as_the_equations_say() {
+    let floor = Floor::new();
+    let run = far_outside();
+    let mut body = start(&run, &USUAL);
+    let (mut outside, mut wrong) = (0, 0);
+    for at in 0..run.steps {
+        let (x, v) = (body.places(), body.speeds());
+        step(&mut body);
+        let all = reference::step(Law::Doubles, &x, &v, &USUAL, &floor)
+            .expect("a state that can be judged");
+        println!(
+            "FAR step {at}: read down to {} m, {:?}",
+            all.lowest, all.sizes
+        );
+        assert!(
+            at > 0 || all.lowest > UNDER as f64 * SPACING,
+            "not below the column"
+        );
+        for (used, [few, most]) in body.pairs().into_iter().zip(all.pairs) {
+            wrong += usize::from(used < few || used > most);
+        }
+        for (is, there) in [(body.places(), &all.places), (body.speeds(), &all.speeds)] {
+            for (is, there) in is.iter().zip(there) {
+                outside += (0..3).filter(|c| !there[*c].holds(is[*c])).count();
+            }
+        }
+    }
+    println!(
+        "FAR numbers outside the bound {outside}, passes with another number of pairs {wrong}"
+    );
+    assert!(outside == 0 && wrong == 0);
+}
+
+/// From the kernel radius under the floor on, the density is the same at every depth: a centre alone is pushed by
+/// nothing there, and reads the same 1 m down as 0.2 m down, bit for bit
+#[test]
+fn deep_in_the_floor_the_density_stays() {
+    let read = |down: f64| {
+        let run = Run {
+            name: "deep",
+            x: vec![[0.0, 0.0, 0.0]],
+            v: vec![[0.0, -60.0 * down, 0.0]],
+            steps: 1,
+        };
+        let mut body = start(&run, &USUAL);
+        step(&mut body);
+        body.densities()[0]
+    };
+    let there = read(0.2);
+    // its own share and the floor's
+    assert!(there > 1000.0 && there < 1400.0, "{there} kg/m^3");
+    let others = [0.11, 0.3, 0.6, 1.0, 100.0].map(read);
+    println!("DEEP {there} kg/m^3, elsewhere {others:?}");
+    assert!(others.iter().all(|o| o.to_bits() == there.to_bits()));
+}
+
 /// oracle: `x_n = x_0 + n v_0 dt + g dt^2 n (n + 1) / 2`, the closed form of the symplectic step, for particles farther
 /// from each other than the kernel
 #[test]
@@ -476,7 +546,8 @@ fn particles_apart_from_each_other_fall_freely() {
 
 /// oracle: the mass is the one at which the rest lattice has the rest density. The lattice is drawn apart by a millionth,
 /// so its density lies a little below and nothing is pushed; an inner particle reads
-/// `rho_0 sum (h^2 - k s'^2)^3 / sum (h^2 - k s^2)^3` over its 6, 12 and 8 neighbours and itself
+/// `rho_0 sum (h^2 - k s'^2)^3 / sum (h^2 - k s^2)^3` over its 6, 12 and 8 neighbours and itself. No correction happens
+/// in this scene, so it says nothing about the corrections
 #[test]
 fn the_rest_lattice_reads_the_rest_density() {
     let still = Settings {

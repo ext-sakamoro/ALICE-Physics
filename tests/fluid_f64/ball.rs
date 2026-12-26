@@ -104,7 +104,7 @@ impl Sum {
         // twice the terms: this sum rounds as often as the step's
         made(self.v, self.r + 2.0 * self.terms * U * self.sizes)
     }
-    /// the sum of the sizes of the terms, for the caps
+    /// the sum of the sizes of the terms
     pub fn sizes(self) -> f64 {
         self.sizes
     }

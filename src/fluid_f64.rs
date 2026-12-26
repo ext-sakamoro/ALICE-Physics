@@ -12,23 +12,14 @@ pub const FLUID_F64_SEMANTICS_ID: [u8; 32] = [0; 32];
 /// What a stored state begins with, in front of the identifier
 pub const FLUID_F64_STATE_MARK: [u8; 8] = *b"fluidf64";
 
-/// One of the four sizes the bound of the momentum rests on, or a depth
+/// A size that has a limit
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FluidF64Size {
-    /// a place on one axis, at most 5 m
+    /// a place on one axis, at most 2^37 m from 0: up to there no pair nearer than the kernel can be missed. A step
+    /// begins within it, and its passes end within it before a centre is stopped at the floor
     Place,
-    /// a speed on one axis, at most 8 m/s
-    Speed,
-    /// the sum of the absolute pair corrections of one particle in one pass on one axis, at most the kernel radius
-    Corrections,
-    /// the floor's push of one particle in one pass on one axis, at most the kernel radius
-    FloorPush,
-    /// the sum of the absolute viscosity and cohesion terms of one particle on one axis, at most 24 m/s
-    Bonds,
     /// how far a centre is under the floor at the beginning of a step, at most 1e-6 m
     Depth,
-    /// how far a centre is under the floor when its density is read, at most the lower end of the floor's column
-    ColumnDepth,
 }
 
 /// What of a configuration, a floor or a call this law does not take

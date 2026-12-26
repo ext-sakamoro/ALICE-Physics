@@ -11,6 +11,8 @@ T = {
     "drop": "a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says",
     "cube": "eight_particles_pressed_together_part_as_one_number_says",
     "weight": "at_rest_the_floor_carries_the_weight",
+    "far": "a_step_far_beyond_all_usual_sizes_is_as_the_equations_say",
+    "deep": "deep_in_the_floor_the_density_stays",
     "c": "the_ends_have_the_pinned_bits",
 }
 # name, old text, new text, how often the old text stands there, the oracles that have to go red
@@ -36,6 +38,9 @@ PLANTS = [
     ("weight a millionth larger", "fall: (s.pull * dt)", "fall: (s.pull * dt * 1.000001)", 1, ["a", "fall", "e"]),
     ("the contact leaves the speed", "stopped -= v[1];\n                            p[1] = 0.0;\n                            v[1] = 0.0;",
      "stopped -= v[1] * 0.0;\n                            p[1] = 0.0;", 1, ["e"]),
+    ("nothing below the lowest node", "let f = if a == 1 && f < 0.0 { 0.0 } else { f };", "", 1, ["far", "deep"]),
+    ("the lowest node left out", "let f = if a == 1 && f < 0.0 { 0.0 } else { f };", "let f = if a == 1 && f < 1.0 { 1.0 } else { f };", 1, ["far"]),
+    ("the highest cell left out", "if !(f >= 0.0 && f <= (self.dims[a] - 1) as $t) {", "if !(f >= 0.0 && f <= (self.dims[a] - 1 - usize::from(a == 1)) as $t) {", 1, ["e"]),
     ("a fused multiply-add in the pair loop", "a[c] += of;\n                                    b[c] -= of;", "a[c] = d[c].mul_add(k, a[c]);\n                                    b[c] -= of;", 1, ["c"]),
     ("two terms of the density's slope exchanged", "let s = sum[4] + (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);", "let s = sum[4] + (g[2] * g[2] + g[1] * g[1] + g[0] * g[0]);", 1, ["c"]),
 ]
@@ -56,7 +61,7 @@ def run():
     if int(total[2]) != len(red):
         print(out[-6000:])
         sys.exit("the failed tests are not the ones named")
-    rows = [l for l in out.splitlines() if re.match(r"(MOMENTUM|PAIRS|LEFT OUT|BOTH LAWS|FALL|LATTICE|DROP|CUBE|WEIGHT|ENDS)", l) or "panicked" in l]
+    rows = [l for l in out.splitlines() if re.match(r"(MOMENTUM|PAIRS|LEFT OUT|BOTH LAWS|FALL|LATTICE|DROP|CUBE|WEIGHT|FAR|DEEP|ENDS)", l) or "panicked" in l]
     return red, rows, out
 
 
@@ -84,7 +89,7 @@ for name, old, new, often, wanted in PLANTS:
     missing = [w for w in wanted if w not in names]
     print(f"\nPLANT {name}: red {names}, wanted {wanted}" + (f", NOT RED {missing}" if missing else ""))
     for l in rows:
-        if re.match(r"(MOMENTUM steps|MOMENTUM thrown, 250|PAIRS counted|BOTH LAWS (places|speeds|numbers)|FALL|LATTICE|DROP worst|CUBE|WEIGHT|ENDS)", l) or "panicked" in l:
+        if re.match(r"(MOMENTUM steps|MOMENTUM thrown, 250|PAIRS counted|BOTH LAWS (places|speeds|numbers)|FALL|LATTICE|DROP worst|CUBE|WEIGHT|FAR numbers|DEEP|ENDS)", l) or "panicked" in l:
             print("   ", l[:260])
     if missing:
         bad.append(name)

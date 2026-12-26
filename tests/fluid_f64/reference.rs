@@ -57,11 +57,43 @@ pub struct Expected {
     pub given: B,
     /// pairs nearer than the kernel in each pass, then those that viscosity and cohesion read: the fewest and the most
     pub pairs: [[usize; 2]; PASSES + 1],
-    /// per axis the largest place, speed, sum of the sizes of the pair corrections and floor's correction of one
-    /// particle in one pass, sum of the sizes of its viscosity and cohesion terms
-    pub caps: [V; 5],
+    pub sizes: Sizes,
     /// the deepest centre before the contact
     pub deepest: f64,
+    /// the deepest centre whose density was read
+    pub lowest: f64,
+}
+
+/// The largest sizes of a step, on any axis, which the bound of its momentum is a formula in
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sizes {
+    /// a place (m): after the speeds were added and after every pass, before a centre is stopped at the floor
+    pub place: f64,
+    /// a speed (m/s): after the weight, before the stop and at the end
+    pub speed: f64,
+    /// the sum of the sizes of one particle's pair corrections in a pass (m), summed over the passes
+    pub corrections: f64,
+    /// the floor's correction of one particle in a pass (m), summed over the passes
+    pub push: f64,
+    /// the sum of the sizes of one particle's viscosity and cohesion terms (m/s)
+    pub bonds: f64,
+}
+
+impl Sizes {
+    /// By how much the change of `n` particles' mean speed may miss the weight and what the floor gave: on a level
+    /// axis and upright. Every rounding of a step, counted in the sizes that the step had; one substep of 1/60 s, four
+    /// passes
+    pub fn momentum(&self, n: usize) -> [f64; 2] {
+        let n = n as f64;
+        let level = 7.0 * self.speed
+            + 300.0 * self.place
+            + 60.0 * (n + 2.0) * self.corrections
+            + (n - 1.0) * self.bonds;
+        let upright =
+            240.0 * n * self.push + n * self.speed + 6.0 * (60.0 * self.push + self.speed);
+        // the sizes are rounded themselves
+        [level, level + upright].map(|b| b * U * 1.000_001)
+    }
 }
 
 fn ball(x: f64) -> Ball {
@@ -114,10 +146,11 @@ pub struct Floor {
     pub rows: Vec<[f64; 2]>,
 }
 
-/// nodes to a spacing, and how many of them the column stands below and above the floor
+/// nodes to a spacing, and how many of them the column stands below and above the floor: one kernel radius, which is
+/// two spacings
 pub const NODES: i64 = 4;
-pub const LOW: i64 = 44;
-pub const HIGH: i64 = 16;
+pub const LOW: i64 = 2 * NODES;
+pub const HIGH: i64 = 2 * NODES;
 
 impl Floor {
     /// The integral of the kernel over the half space below 0, on the nodes of the map: the share of solid is 1
@@ -168,22 +201,22 @@ impl Floor {
         Self { rows }
     }
 
-    /// Density and slope at a height, between the two nodes beside it; `None` below the lowest node
-    pub fn read(&self, y: Ball) -> Option<[Ball; 2]> {
+    /// Density and slope at a height, between the two nodes beside it. Deeper than the kernel radius the whole kernel
+    /// lies in the floor and both stay as they are, so below the lowest node the lowest is read; from the kernel radius
+    /// over the floor on both are 0
+    pub fn read(&self, y: Ball) -> [Ball; 2] {
         let step = SPACING / NODES as f64;
         let f = y.v / step + LOW as f64;
         let r = y.r / step + 1e-14 * (1.0 + f.abs());
-        if f - r < 0.0 {
-            return None;
-        }
+        let f = f.max(0.0);
         let last = self.rows.len() - 1;
         if f - r >= last as f64 {
-            return Some([Ball::ZERO; 2]);
+            return [Ball::ZERO; 2];
         }
         let row = |k: usize| self.rows.get(k).copied().unwrap_or([0.0; 2]);
         let k = f as usize;
         let t = f - k as f64;
-        Some([0, 1].map(|c| {
+        [0, 1].map(|c| {
             let v = row(k)[c] * (1.0 - t) + row(k + 1)[c] * t;
             // the steepest of the three pieces the height may stand on
             let steep = (k.max(1) - 1..=k + 1)
@@ -192,7 +225,7 @@ impl Floor {
             // far below the floor the slope is a sum of equal and opposite numbers, so its error is that of their sizes
             let size = [REST, 1.5 * REST / KERNEL][c];
             Ball::around(v, steep * r + size * 1e-13)
-        }))
+        })
     }
 }
 
@@ -208,10 +241,8 @@ fn near(d2: Ball) -> Option<bool> {
     (d2.v - d2.r < h2 * (1.0 + 1e-15)).then_some(d2.v + d2.r < h2 * (1.0 - 1e-15))
 }
 
-fn top(caps: &mut V, v: V) {
-    for (cap, v) in caps.iter_mut().zip(v) {
-        *cap = cap.max(v);
-    }
+fn top(size: &mut f64, v: V) {
+    *size = v.iter().fold(*size, |a, v| a.max(*v));
 }
 
 /// One step from `places` and `speeds`. An `Err` says why the state cannot be judged.
@@ -232,7 +263,8 @@ pub fn step(
     let vol = m.times(per_rest);
     let dt = Ball::around(1.0 / PER_SECOND, 1e-17);
     let mut pairs = [[0; 2]; PASSES + 1];
-    let mut caps = [[0.0; 3]; 5];
+    let mut sizes = Sizes::default();
+    let mut lowest = 0.0_f64;
     let mut given = Sum::default();
 
     let kernel = |d2: Ball| {
@@ -256,6 +288,7 @@ pub fn step(
     let fall = ball(of.gravity).times(dt);
     for v in &mut v {
         v[1] = v[1].plus(fall);
+        top(&mut sizes.speed, v.map(Ball::most));
     }
     let mut p: Vec<B> = begin
         .iter()
@@ -263,6 +296,9 @@ pub fn step(
         .map(|(x, v)| [0, 1, 2].map(|c| x[c].plus(v[c].times(dt))))
         .collect();
     p.iter_mut().for_each(lifted);
+    for p in &p {
+        top(&mut sizes.place, p.map(Ball::most));
+    }
 
     for pass in pairs.iter_mut().take(PASSES) {
         // of every particle: the partners of this pass, with the direction times the kernel's slope
@@ -304,9 +340,8 @@ pub fn step(
         let mut lambda = vec![Ball::ZERO; n];
         let mut floors = vec![Ball::ZERO; n];
         for i in 0..n {
-            let [rho, up] = floor
-                .read(p[i][1])
-                .ok_or("a centre below the floor's column")?;
+            let [rho, up] = floor.read(p[i][1]);
+            lowest = lowest.max(-p[i][1].v);
             density[i].add(rho);
             floors[i] = up.times(per_rest);
             slope[i][1].add(floors[i]);
@@ -326,6 +361,7 @@ pub fn step(
                     .ok_or("no divisor")?
             };
         }
+        let (mut corrections, mut push) = (0.0, 0.0);
         for i in 0..n {
             let mut sum = [Sum::default(); 3];
             for &(j, of) in &list[i] {
@@ -336,15 +372,17 @@ pub fn step(
             }
             let lift = floors[i].times(lambda[i]);
             given.add(lift);
-            top(&mut caps[2], sum.map(|s| s.sizes() * vol.most()));
-            top(&mut caps[3], [0.0, lift.most(), 0.0]);
+            top(&mut corrections, sum.map(|s| s.sizes() * vol.most()));
+            top(&mut push, [0.0, lift.most(), 0.0]);
             for c in 0..3 {
                 p[i][c] = p[i][c].plus(sum[c].total().times(vol));
             }
             p[i][1] = p[i][1].plus(lift);
             lifted(&mut p[i]);
-            top(&mut caps[0], p[i].map(Ball::most));
+            top(&mut sizes.place, p[i].map(Ball::most));
         }
+        sizes.corrections += corrections;
+        sizes.push += push;
     }
 
     let per_dt = Ball::around(PER_SECOND, 1e-14);
@@ -352,7 +390,7 @@ pub fn step(
     let mut deepest = 0.0_f64;
     for i in 0..n {
         v[i] = [0, 1, 2].map(|c| p[i][c].less(begin[i][c]).times(per_dt));
-        top(&mut caps[1], v[i].map(Ball::most));
+        top(&mut sizes.speed, v[i].map(Ball::most));
         let y = p[i][1];
         // half a 32-bit unit of the height, by which the fixed-point step may see a centre beside its place
         let unseen = if law == Law::Fixed && of.in_field {
@@ -412,8 +450,8 @@ pub fn step(
             let more = thick_sum[c].total().times(thick);
             v[c] = v[c].plus(more).plus(tight_sum[c].total().times(tight));
         }
-        top(&mut caps[4], all);
-        top(&mut caps[1], v.map(Ball::most));
+        top(&mut sizes.bonds, all);
+        top(&mut sizes.speed, v.map(Ball::most));
     }
     let up = given.total().times(m).times(per_dt);
     Ok(Expected {
@@ -421,8 +459,9 @@ pub fn step(
         speeds: v,
         given: [Ball::ZERO, up.plus(stopped.total().times(m)), Ball::ZERO],
         pairs,
-        caps,
+        sizes,
         deepest,
+        lowest,
     })
 }
 
