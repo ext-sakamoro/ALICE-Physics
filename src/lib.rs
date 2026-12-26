@@ -823,6 +823,8 @@ pub mod fluid;
 #[cfg(feature = "std")]
 pub mod fluid_boundary_map;
 #[cfg(feature = "std")]
+pub mod fluid_f64;
+#[cfg(feature = "std")]
 pub mod fluid_netcode;
 #[cfg(feature = "std")]
 pub mod fluid_participant;

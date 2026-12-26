@@ -1,0 +1,32 @@
+# Temporary, on this branch only: the oracles of the fluid in doubles, first against a type that refuses, then with the trial's step and one fault at a time. Not a gate and not for main.
+name: Oracles of the fluid in doubles
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-f64*']
+
+permissions:
+  contents: read
+
+jobs:
+  oracles:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+      - name: Every oracle is red against the type that refuses
+        run: |
+          set -uo pipefail
+          cargo test --release --test analytic_fluid_f64 > refused.txt 2>&1
+          tail -40 refused.txt
+          grep -q '^test result: FAILED. 0 passed; 7 failed' refused.txt
+          test "$(grep -c 'a body this law takes: .*NotBuilt' refused.txt)" -ge 7
+      - name: The trial's step, and one fault at a time
+        run: |
+          set -euo pipefail
+          cp tests/fluid_f64/trial.rs tests/fluid_f64/under.rs
+          python3 .github/trial/plants.py
