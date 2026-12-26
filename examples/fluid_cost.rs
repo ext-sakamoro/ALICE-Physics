@@ -1,10 +1,13 @@
 //! The recorded steps of a run once more, alone: what each part of a step works and how long it takes.
 //!
-//! Argument: the recording. Every step begins from the recorded bits and must end in the recorded ones.
+//! Arguments: the recording; `as-is`, `shared` (less work, the same bits), `double` (the pairs in doubles) or
+//! `passes` (what each pass of the constraints still changes). Every step begins from the recorded bits; with the
+//! first two it must end in the recorded ones, `double` says how far from them it ends.
 use alice_physics_core::fluid::{Fluid, FluidConfig, FrictionCoefficient};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
-use alice_physics_core::tally::{take, PARTS, WORK};
+use alice_physics_core::tally::{take, PARTS, WAY, WORK};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
 const N: usize = 250;
@@ -43,9 +46,72 @@ fn fix(v: [f64; 3]) -> Vec3Fix {
     )
 }
 
+fn farthest(a: &[Vec3Fix], b: &[Vec3Fix]) -> f64 {
+    a.iter()
+        .zip(b)
+        .map(|(a, b)| (*a - *b).length_squared().to_f64().sqrt())
+        .fold(0.0, f64::max)
+}
+
+/// From every recorded state one step with 0 to 8 passes: how far its end is from that with one pass less, and
+/// from that with 32.
+fn passes(fluid: &mut Fluid, states: &[Vec<Vec3Fix>], groups: &[(&str, Vec<usize>)]) {
+    WAY.store(1, Relaxed);
+    let mut compared = 0;
+    for (name, steps) in groups {
+        let mut moved = vec![Vec::new(); 9];
+        let mut left = vec![Vec::new(); 9];
+        let mut dense = vec![Vec::new(); 9];
+        for &k in steps.iter().step_by(4) {
+            let mut end = |passes: usize| {
+                fluid.config.iterations = passes;
+                fluid.positions.copy_from_slice(&states[k][..N]);
+                fluid.velocities.copy_from_slice(&states[k][N..]);
+                fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+                // the densities of the last pass, before its corrections
+                let most = fluid
+                    .densities
+                    .iter()
+                    .map(|d| d.to_f64())
+                    .fold(0.0, f64::max);
+                (fluid.positions.clone(), most / 1000.0 - 1.0)
+            };
+            let last = end(32).0;
+            let mut before = end(1).0;
+            for passes in 2..=8 {
+                let (now, over) = end(passes);
+                moved[passes].push(farthest(&now, &before) * 1000.0);
+                left[passes].push(farthest(&now, &last) * 1000.0);
+                dense[passes].push(over);
+                before = now;
+                compared += 1;
+            }
+        }
+        for passes in 2..=8 {
+            let middle = |v: &mut Vec<f64>| {
+                v.sort_by(f64::total_cmp);
+                (v[v.len() / 2], v[v.len() - 1])
+            };
+            println!(
+                "PASSES {name} {passes} moves_mm {:?} from_32_mm {:?} over_density_before_last {:?}",
+                middle(&mut moved[passes]),
+                middle(&mut left[passes]),
+                middle(&mut dense[passes])
+            );
+        }
+    }
+    assert!(compared > 0, "nothing compared");
+    println!("SAME method, {compared} ends compared");
+}
+
 fn main() {
     let file = std::env::args().nth(1).expect("the recording");
     let all = std::fs::read(file).expect("read");
+    let word_of = std::env::args().nth(2).expect("the way");
+    let way = ["as-is", "shared", "double", "passes"]
+        .iter()
+        .position(|w| *w == word_of)
+        .expect("one of the ways");
     assert!(!all.is_empty() && all.len() % ROW == 0, "whole rows");
     let rows: Vec<&[u8]> = all.chunks_exact(ROW).collect();
     let states: Vec<Vec<Vec3Fix>> = rows
@@ -120,7 +186,12 @@ fn main() {
         groups.push((name, of.iter().copied().filter(near).collect()));
         groups.push((air, of.iter().copied().filter(|k| !near(k)).collect()));
     }
+    if way == 3 {
+        passes(&mut fluid, &states, &groups);
+        return;
+    }
     let mut same = 0usize;
+    let mut apart = [0.0_f64; 2];
     for (name, steps) in &groups {
         let repeats = if *name == "rest" { 10 } else { 1 };
         let mut spent: Vec<f64> = Vec::new();
@@ -131,11 +202,21 @@ fn main() {
             for &k in steps {
                 fluid.positions.copy_from_slice(&states[k][..N]);
                 fluid.velocities.copy_from_slice(&states[k][N..]);
+                WAY.store(way, Relaxed);
                 take();
                 let begin = Instant::now();
                 fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
                 spent.push(begin.elapsed().as_nanos() as f64 / 1e6);
                 let (c, t) = take();
+                if way == 2 {
+                    let ended = (fluid.positions.clone(), fluid.velocities.clone());
+                    WAY.store(1, Relaxed);
+                    fluid.positions.copy_from_slice(&states[k][..N]);
+                    fluid.velocities.copy_from_slice(&states[k][N..]);
+                    fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+                    apart[0] = apart[0].max(farthest(&ended.0, &fluid.positions));
+                    apart[1] = apart[1].max(farthest(&ended.1, &fluid.velocities));
+                }
                 assert_eq!(
                     hash(&fluid),
                     word(&rows[k][ROW - 8..]),
@@ -176,5 +257,8 @@ fn main() {
         }
     }
     assert!(same > 1000, "compared {same}");
-    println!("SAME bits in {same} steps");
+    println!(
+        "SAME bits in {same} steps, way {word_of}, apart at most {:e} m and {:e} m/s in one step",
+        apart[0], apart[1]
+    );
 }

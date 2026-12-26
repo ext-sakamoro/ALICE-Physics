@@ -52,6 +52,9 @@ pub const REST: usize = 11;
 pub const HAND: usize = 12;
 pub const OUTSIDE: usize = 13;
 
+/// 0 the step as it is, 1 the same bits with less work, 2 the pairs in doubles
+pub static WAY: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+
 pub type Counts = [[u64; WORK.len()]; PARTS.len()];
 
 #[cfg(any(work_tally, work_clock))]

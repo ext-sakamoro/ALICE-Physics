@@ -1570,6 +1570,15 @@ impl Fluid {
 
     /// Single substep
     fn substep(&mut self, dt: Fix128) {
+        let way = crate::tally::WAY.load(core::sync::atomic::Ordering::Relaxed);
+        if way == 2 {
+            self.substep_double(dt);
+            return;
+        }
+        if way == 1 {
+            self.substep_shared(dt);
+            return;
+        }
         crate::tally::enter(crate::tally::REST);
         let n = self.particle_count();
         let h = self.config.kernel_radius;
@@ -1885,6 +1894,512 @@ impl Fluid {
         // 8. Periodic axes: back into `[lo, hi)` (last, so the grid and its images above
         //    stay consistent with the positions they were built on)
         self.wrap_periodic();
+    }
+
+    /// The method of [`Self::substep`] with the pairs in doubles: only `+ - * /` and the square root,
+    /// which are rounded alike everywhere, in one fixed order. Other bits. A trial, as
+    /// [`Self::substep_shared`].
+    fn substep_double(&mut self, dt: Fix128) {
+        use crate::tally::{
+            enter, note, APPLY, CONTACTS, CORRECTIONS, FLOOR_MAP, GRID_PLACES, LAMBDA, PAIRS, REST,
+            VISCOSITY,
+        };
+        type D = [f64; 3];
+        enter(REST);
+        let n = self.particle_count();
+        assert!(
+            self.boundary.is_empty()
+                && self.bodies.len() == 1
+                && self.tank.is_none()
+                && self.config.artificial_pressure.is_zero()
+                && self.config.vorticity_strength.is_zero()
+                && self.config.periodic.iter().all(Option::is_none)
+                && !self.fresh_grid
+                && !dt.is_zero()
+        );
+        let double = |v: Vec3Fix| [v.x.to_f64(), v.y.to_f64(), v.z.to_f64()];
+        let fixed = |v: D| {
+            Vec3Fix::new(
+                Fix128::from_f64(v[0]),
+                Fix128::from_f64(v[1]),
+                Fix128::from_f64(v[2]),
+            )
+        };
+        let minus = |a: &D, b: &D| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+        let square = |a: &D| a[0] * a[0] + a[1] * a[1] + a[2] * a[2];
+        let more = |a: &mut D, b: &D, k: f64| {
+            a[0] += b[0] * k;
+            a[1] += b[1] * k;
+            a[2] += b[2] * k;
+        };
+        let h = self.config.kernel_radius.to_f64();
+        let h_sq = h * h;
+        let pi = core::f64::consts::PI;
+        let w_coeff = 315.0 / (64.0 * pi * h_sq * h_sq * h_sq * h_sq * h);
+        let g_coeff = -45.0 / (pi * h_sq * h_sq * h_sq);
+        let mass = self.config.particle_mass.to_f64();
+        let per_rho = self.inv_rest_density.to_f64();
+        let vol = mass * per_rho;
+        let relaxation = self.config.relaxation.to_f64();
+        let own = mass * w_coeff * h_sq * h_sq * h_sq;
+        let floor = (self.config.epsilon * self.reference_gradient_sq).to_f64();
+
+        let before = sum_of(&self.velocities);
+        for i in 0..n {
+            self.velocities[i] = self.velocities[i] + self.config.gravity * dt;
+            self.predicted[i] = self.positions[i] + self.velocities[i] * dt;
+        }
+        let after_gravity = sum_of(&self.velocities);
+        self.step_momentum.gravity = self.step_momentum.gravity + (after_gravity - before);
+        let mut at: Vec<D> = self.predicted.iter().map(|p| double(*p)).collect();
+        let begin: Vec<D> = self.positions.iter().map(|p| double(*p)).collect();
+
+        let margin = h * 0.25;
+        let mut list: Vec<(u32, u32)> = Vec::new();
+        let mut listed: Vec<D> = Vec::new();
+        let mut refresh = |at: &[D], list: &mut Vec<(u32, u32)>| {
+            let most = margin * margin * 0.25 * 0.99;
+            if listed.len() == n
+                && at
+                    .iter()
+                    .zip(&listed)
+                    .all(|(a, b)| square(&minus(a, b)) < most)
+            {
+                return;
+            }
+            listed.clear();
+            listed.extend_from_slice(at);
+            list.clear();
+            let reach = (h + margin) * (h + margin);
+            for i in 0..n {
+                for j in i + 1..n {
+                    if square(&minus(&at[i], &at[j])) < reach {
+                        list.push((i as u32, j as u32));
+                    }
+                }
+            }
+        };
+        let (map_lo, map_inv) = self.bodies[0].map().frame_double();
+        let mut density = vec![0.0; n];
+        let mut lambda = vec![0.0; n];
+        let mut squares = vec![0.0; n];
+        let mut gradients = vec![[0.0; 3]; n];
+        let mut samples = vec![[0.0; 3]; n];
+        let mut corrections = vec![[0.0; 3]; n];
+        let mut pushes = vec![[0.0; 3]; n];
+        let (mut total, mut on_body, mut arm) = ([0.0; 3], [0.0; 3], [0.0; 3]);
+        let mut pairs: Vec<(u32, u32, D)> = Vec::new();
+        for _ in 0..self.config.iterations {
+            enter(GRID_PLACES);
+            refresh(&at, &mut list);
+            enter(PAIRS);
+            note(6, list.len());
+            pairs.clear();
+            density.fill(own);
+            squares.fill(0.0);
+            gradients.fill([0.0; 3]);
+            for &(i, j) in &list {
+                let (a, b) = (i as usize, j as usize);
+                let delta = minus(&at[a], &at[b]);
+                let r_sq = square(&delta);
+                if r_sq >= h_sq {
+                    continue;
+                }
+                let d = h_sq - r_sq;
+                let w = mass * (w_coeff * d * d * d);
+                density[a] += w;
+                density[b] += w;
+                if r_sq == 0.0 {
+                    continue;
+                }
+                let r = r_sq.sqrt();
+                let d = h - r;
+                let sg = g_coeff * d * d;
+                let k = sg / r;
+                let grad = [delta[0] * k, delta[1] * k, delta[2] * k];
+                more(&mut gradients[a], &grad, vol);
+                more(&mut gradients[b], &grad, -vol);
+                let s = (sg * vol) * (sg * vol);
+                squares[a] += s;
+                squares[b] += s;
+                pairs.push((i, j, grad));
+                note(7, 1);
+            }
+            enter(FLOOR_MAP);
+            for i in 0..n {
+                let (r_b, g_b) = self.bodies[0].map().sample_double(at[i], map_lo, map_inv);
+                density[i] += r_b;
+                samples[i] = g_b;
+            }
+            enter(LAMBDA);
+            for i in 0..n {
+                more(&mut gradients[i], &samples[i], per_rho);
+                let s = squares[i] + square(&gradients[i]);
+                let c = (density[i] * per_rho - 1.0).max(0.0);
+                lambda[i] = if s == 0.0 { 0.0 } else { -c / (s + floor) };
+            }
+            enter(CORRECTIONS);
+            corrections.fill([0.0; 3]);
+            for (i, j, grad) in &pairs {
+                let (a, b) = (*i as usize, *j as usize);
+                let k = (lambda[a] + lambda[b]) * vol * relaxation;
+                more(&mut corrections[a], grad, k);
+                more(&mut corrections[b], grad, -k);
+            }
+            enter(APPLY);
+            for i in 0..n {
+                let (c, x) = (&corrections[i], &begin[i]);
+                more(
+                    &mut arm,
+                    &[
+                        x[1] * c[2] - x[2] * c[1],
+                        x[2] * c[0] - x[0] * c[2],
+                        x[0] * c[1] - x[1] * c[0],
+                    ],
+                    1.0,
+                );
+                let mut push = [0.0; 3];
+                more(&mut push, &samples[i], lambda[i] * per_rho * relaxation);
+                more(&mut on_body, &push, 1.0);
+                more(&mut pushes[i], &push, 1.0);
+                more(&mut corrections[i], &push, 1.0);
+                let c = corrections[i];
+                more(&mut total, &c, 1.0);
+                more(&mut at[i], &c, 1.0);
+            }
+        }
+        enter(REST);
+        let mass_fix = self.config.particle_mass;
+        let force_per_correction = mass_fix / (dt * dt);
+        self.boundary_force = fixed(total) * force_per_correction;
+        self.boundary_forces = Vec::new();
+        self.body_particle_forces = pushes
+            .iter()
+            .map(|c| -(fixed(*c) * force_per_correction))
+            .collect();
+        self.body_forces = vec![-(fixed(on_body) * force_per_correction)];
+        self.accumulate_density_torques(dt);
+        self.pair_angular = self.pair_angular + fixed(arm) * (mass_fix / dt);
+        let inv_dt = Fix128::ONE / dt;
+        for i in 0..n {
+            self.predicted[i] = fixed(at[i]);
+            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;
+            self.positions[i] = self.predicted[i];
+        }
+        let mut mark = sum_of(&self.velocities);
+        self.step_momentum.constraints = self.step_momentum.constraints + (mark - after_gravity);
+        enter(CONTACTS);
+        self.resolve_body_contacts(inv_dt);
+        if self.apply_body_friction(dt, inv_dt) {
+            self.resolve_body_contacts(inv_dt);
+        }
+        enter(REST);
+        mark = self.add_stage(mark, |m| &mut m.contacts);
+        self.accumulate_impulses(dt);
+        enter(VISCOSITY);
+        for (a, p) in at.iter_mut().zip(&self.positions) {
+            *a = double(*p);
+        }
+        refresh(&at, &mut list);
+        let speeds: Vec<D> = self.velocities.iter().map(|v| double(*v)).collect();
+        let mut smoothed = vec![[0.0; 3]; n];
+        let mut bonds = vec![[0.0; 3]; n];
+        for &(i, j) in &list {
+            let (a, b) = (i as usize, j as usize);
+            let delta = minus(&at[b], &at[a]);
+            let r_sq = square(&delta);
+            if r_sq >= h_sq || r_sq == 0.0 {
+                continue;
+            }
+            note(7, 1);
+            let d = h_sq - r_sq;
+            let w = w_coeff * d * d * d;
+            let change = minus(&speeds[b], &speeds[a]);
+            more(&mut smoothed[a], &change, w);
+            more(&mut smoothed[b], &change, -w);
+            let k = w / r_sq.sqrt();
+            more(&mut bonds[a], &delta, k);
+            more(&mut bonds[b], &delta, -k);
+        }
+        let c = self.config.viscosity * self.particle_volume();
+        for (v, s) in self.velocities.iter_mut().zip(&smoothed) {
+            *v = *v + fixed(*s) * c;
+        }
+        enter(REST);
+        mark = self.add_stage(mark, |m| &mut m.viscosity);
+        let coeff = self.config.surface_tension * dt * self.particle_volume();
+        for (v, s) in self.velocities.iter_mut().zip(&bonds) {
+            *v = *v + fixed(*s) * coeff;
+        }
+        self.add_stage(mark, |m| &mut m.cohesion);
+    }
+
+    /// The cell of a point on one axis as the grid has it, not cut at its border
+    fn cells_of(p: Vec3Fix, inv: Fix128) -> [i64; 3] {
+        [(p.x * inv).hi, (p.y * inv).hi, (p.z * inv).hi]
+    }
+
+    /// The bits of [`Self::substep`] with less work: the constants of the kernels once, every pair once
+    /// (the products round to even, the quotients toward zero, so the other side is the exact
+    /// negative, and sums do not round), the pairs from one list with a margin, viscosity and
+    /// cohesion in one loop. A trial for one static solid without boundary particles, images, tank,
+    /// artificial pressure and confinement; anything else is refused by the assertion.
+    fn substep_shared(&mut self, dt: Fix128) {
+        use crate::tally::{
+            enter, note, APPLY, CONTACTS, CORRECTIONS, FLOOR_MAP, GRID_PLACES, LAMBDA, PAIRS, REST,
+            VISCOSITY,
+        };
+        enter(REST);
+        let n = self.particle_count();
+        let h = self.config.kernel_radius;
+        assert!(
+            self.boundary.is_empty()
+                && self.bodies.len() == 1
+                && self.tank.is_none()
+                && self.config.artificial_pressure.is_zero()
+                && self.config.vorticity_strength.is_zero()
+                && self.config.periodic.iter().all(Option::is_none)
+                && self.seen.is_none()
+                && !self.fresh_grid
+                && !dt.is_zero()
+        );
+        let h_sq = h * h;
+        let vol = self.particle_volume();
+        let mass = self.config.particle_mass;
+        let w_coeff = Fix128::from_ratio(315, 64) / (h_sq * h_sq * h_sq * h_sq * h * Fix128::PI);
+        let g_coeff = -(Fix128::from_ratio(45, 1) / (h * h * h * h * h * h * Fix128::PI));
+        let kernel = |r_sq: Fix128| {
+            let d = h_sq - r_sq;
+            w_coeff * d * d * d
+        };
+        let own = mass * kernel(Fix128::ZERO);
+        let floor = self.config.epsilon * self.reference_gradient_sq;
+        let inv = Fix128::ONE / h;
+        let near_cells = |a: &[i64; 3], b: &[i64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() <= 1);
+
+        let before = sum_of(&self.velocities);
+        for i in 0..n {
+            self.velocities[i] = self.velocities[i] + self.config.gravity * dt;
+            self.predicted[i] = self.positions[i] + self.velocities[i] * dt;
+        }
+        let after_gravity = sum_of(&self.velocities);
+        self.step_momentum.gravity = self.step_momentum.gravity + (after_gravity - before);
+
+        let mut total_correction = Vec3Fix::ZERO;
+        let mut pair_arm = Vec3Fix::ZERO;
+        let mut body_corrections = Vec3Fix::ZERO;
+        let mut particle_corrections = vec![Vec3Fix::ZERO; n];
+        let mut corrections = vec![Vec3Fix::ZERO; n];
+        let mut gradients = vec![Vec3Fix::ZERO; n];
+        let mut squares = vec![Fix128::ZERO; n];
+        let mut samples = vec![(Fix128::ZERO, Vec3Fix::ZERO); n];
+        let mut pairs: Vec<(u32, u32, Vec3Fix)> = Vec::new();
+        let mut cells = vec![[0i64; 3]; n];
+        // the list of candidates, good while no particle has moved more than half the margin
+        let h_f = h.to_f64();
+        let margin = h_f * 0.25;
+        let mut list: Vec<(u32, u32)> = Vec::new();
+        let mut listed: Vec<[f64; 3]> = Vec::new();
+        let mut at: Vec<[f64; 3]> = vec![[0.0; 3]; n];
+        // doubles only throw out what is clearly outside; the bound covers their rounding
+        let outside = h_f * h_f * (1.0 + 1e-9) + 1e-12;
+        let place = |p: Vec3Fix| [p.x.to_f64(), p.y.to_f64(), p.z.to_f64()];
+        let far = |a: &[f64; 3], b: &[f64; 3]| {
+            let d = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2]
+        };
+        let mut refresh =
+            |points: &[Vec3Fix], at: &mut Vec<[f64; 3]>, list: &mut Vec<(u32, u32)>| {
+                for (a, p) in at.iter_mut().zip(points) {
+                    *a = place(*p);
+                }
+                let most = margin * margin * 0.25 * 0.99;
+                if listed.len() == n && at.iter().zip(&listed).all(|(a, b)| far(a, b) < most) {
+                    return;
+                }
+                listed.clone_from(at);
+                list.clear();
+                let reach = (h_f + margin) * (h_f + margin);
+                for i in 0..n {
+                    for j in i + 1..n {
+                        if far(&at[i], &at[j]) < reach {
+                            list.push((i as u32, j as u32));
+                        }
+                    }
+                }
+            };
+        for _ in 0..self.config.iterations {
+            enter(GRID_PLACES);
+            refresh(&self.predicted, &mut at, &mut list);
+            for (c, p) in cells.iter_mut().zip(&self.predicted) {
+                *c = Self::cells_of(*p, inv);
+            }
+            enter(PAIRS);
+            note(6, list.len());
+            pairs.clear();
+            self.densities.fill(own);
+            gradients.fill(Vec3Fix::ZERO);
+            squares.fill(Fix128::ZERO);
+            for &(i, j) in &list {
+                let (a, b) = (i as usize, j as usize);
+                if far(&at[a], &at[b]) > outside {
+                    continue;
+                }
+                let delta = self.predicted[a] - self.predicted[b];
+                let r_sq = delta.length_squared();
+                if r_sq >= h_sq || !near_cells(&cells[a], &cells[b]) {
+                    continue;
+                }
+                let w = mass * kernel(r_sq);
+                self.densities[a] = self.densities[a] + w;
+                self.densities[b] = self.densities[b] + w;
+                if r_sq.is_zero() {
+                    continue;
+                }
+                let r = r_sq.sqrt();
+                let dir = delta / r;
+                let d = h - r;
+                let sg = if d <= Fix128::ZERO {
+                    Fix128::ZERO
+                } else {
+                    g_coeff * d * d
+                };
+                let grad = dir * (sg * vol);
+                gradients[a] = gradients[a] + grad;
+                gradients[b] = gradients[b] - grad;
+                let square = grad.length_squared();
+                squares[a] = squares[a] + square;
+                squares[b] = squares[b] + square;
+                pairs.push((i, j, dir * sg));
+                note(7, 1);
+            }
+            for i in 0..n {
+                enter(FLOOR_MAP);
+                let (r_b, g_b) = self.bodies[0].sample_world(self.predicted[i]);
+                samples[i] = (r_b, g_b);
+                enter(LAMBDA);
+                self.densities[i] = self.densities[i] + r_b;
+                let grad = gradients[i] + g_b * self.inv_rest_density;
+                let square = squares[i] + grad.length_squared();
+                let mut constraint = self.densities[i] * self.inv_rest_density - Fix128::ONE;
+                if constraint < Fix128::ZERO {
+                    constraint = Fix128::ZERO;
+                }
+                let denom = square + floor;
+                self.lambdas[i] = if square.is_zero() || denom.is_zero() {
+                    Fix128::ZERO
+                } else {
+                    -constraint / denom
+                };
+            }
+            enter(CORRECTIONS);
+            corrections.fill(Vec3Fix::ZERO);
+            for &(i, j, grad) in &pairs {
+                let (a, b) = (i as usize, j as usize);
+                let term = grad * (self.lambdas[a] + self.lambdas[b]);
+                corrections[a] = corrections[a] + term;
+                corrections[b] = corrections[b] - term;
+            }
+            for i in 0..n {
+                let of_pairs = corrections[i] * vol * self.config.relaxation;
+                pair_arm = pair_arm + self.positions[i].cross(of_pairs);
+                let scale = self.lambdas[i] * self.inv_rest_density * self.config.relaxation;
+                let push = samples[i].1 * scale;
+                body_corrections = body_corrections + push;
+                particle_corrections[i] = particle_corrections[i] + push;
+                corrections[i] = of_pairs + push;
+            }
+            enter(APPLY);
+            for (p, c) in self.predicted.iter_mut().zip(&corrections) {
+                *p = *p + *c;
+                total_correction = total_correction + *c;
+            }
+        }
+        enter(REST);
+        let force_per_correction = mass / (dt * dt);
+        self.boundary_force = total_correction * force_per_correction;
+        self.boundary_forces = Vec::new();
+        self.body_particle_forces = particle_corrections
+            .into_iter()
+            .map(|c| -(c * force_per_correction))
+            .collect();
+        self.body_forces = vec![-(body_corrections * force_per_correction)];
+        self.accumulate_density_torques(dt);
+        self.pair_angular = self.pair_angular + pair_arm * (mass / dt);
+        let inv_dt = Fix128::ONE / dt;
+        for i in 0..n {
+            self.velocities[i] = (self.predicted[i] - self.positions[i]) * inv_dt;
+            self.positions[i] = self.predicted[i];
+        }
+        let mut mark = sum_of(&self.velocities);
+        self.step_momentum.constraints = self.step_momentum.constraints + (mark - after_gravity);
+        enter(CONTACTS);
+        self.resolve_body_contacts(inv_dt);
+        if self.apply_body_friction(dt, inv_dt) {
+            self.resolve_body_contacts(inv_dt);
+        }
+        enter(REST);
+        mark = self.add_stage(mark, |m| &mut m.contacts);
+        self.accumulate_impulses(dt);
+
+        // viscosity and cohesion: `cells` are the last pass's, the grid the two read
+        enter(VISCOSITY);
+        refresh(&self.positions, &mut at, &mut list);
+        let now: Vec<[i64; 3]> = self
+            .positions
+            .iter()
+            .map(|p| Self::cells_of(*p, inv))
+            .collect();
+        let mut smoothed = vec![Vec3Fix::ZERO; n];
+        let mut bonds = vec![Vec3Fix::ZERO; n];
+        let bonded = !self.config.surface_tension.is_zero();
+        for &(i, j) in &list {
+            let (a, b) = (i as usize, j as usize);
+            if far(&at[a], &at[b]) > outside {
+                continue;
+            }
+            let delta = self.positions[b] - self.positions[a];
+            let r_sq = delta.length_squared();
+            if r_sq >= h_sq {
+                continue;
+            }
+            let (finds, found) = (
+                near_cells(&now[a], &cells[b]),
+                near_cells(&now[b], &cells[a]),
+            );
+            if !finds && !found {
+                continue;
+            }
+            note(7, 1);
+            let w = kernel(r_sq);
+            let change = (self.velocities[b] - self.velocities[a]) * w;
+            let bond = if bonded && !r_sq.is_zero() {
+                delta / r_sq.sqrt() * w
+            } else {
+                Vec3Fix::ZERO
+            };
+            if finds {
+                smoothed[a] = smoothed[a] + change;
+                bonds[a] = bonds[a] + bond;
+            }
+            if found {
+                smoothed[b] = smoothed[b] - change;
+                bonds[b] = bonds[b] - bond;
+            }
+        }
+        let c = self.config.viscosity * vol;
+        for (v, s) in self.velocities.iter_mut().zip(&smoothed) {
+            *v = *v + *s * c;
+        }
+        enter(REST);
+        mark = self.add_stage(mark, |m| &mut m.viscosity);
+        if bonded {
+            let coeff = self.config.surface_tension * dt * vol;
+            for (v, s) in self.velocities.iter_mut().zip(&bonds) {
+                *v = *v + *s * coeff;
+            }
+        }
+        self.add_stage(mark, |m| &mut m.cohesion);
     }
 
     /// Positions (and predicted positions) brought into `[lo, hi)` on each periodic axis

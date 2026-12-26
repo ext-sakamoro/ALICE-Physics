@@ -314,9 +314,55 @@ impl BoundaryMap {
         self.rho.len()
     }
 
+    /// [`Self::sample`] in doubles (a trial)
+    pub(crate) fn sample_double(
+        &self,
+        p: [f64; 3],
+        lo: [f64; 3],
+        inv_step: f64,
+    ) -> (f64, [f64; 3]) {
+        let mut i0 = [0usize; 3];
+        let mut t = [0.0; 3];
+        for a in 0..3 {
+            let f = (p[a] - lo[a]) * inv_step;
+            if !(f >= 0.0 && f <= (self.dims[a] - 1) as f64) {
+                return (0.0, [0.0; 3]);
+            }
+            i0[a] = (f as usize).min(self.dims[a] - 2);
+            t[a] = f - i0[a] as f64;
+        }
+        let (mut r, mut g) = (0.0, [0.0; 3]);
+        for corner in 0..8usize {
+            let d = [corner >> 2, (corner >> 1) & 1, corner & 1];
+            let mut w = 1.0;
+            for a in 0..3 {
+                w *= if d[a] == 1 { t[a] } else { 1.0 - t[a] };
+            }
+            let at = ((i0[0] + d[0]) * self.dims[1] + (i0[1] + d[1])) * self.dims[2] + i0[2] + d[2];
+            if self.rho[at].is_zero() {
+                continue;
+            }
+            r += self.rho[at].to_f64() * w;
+            let n = self.grad[at];
+            g[0] += n.x.to_f64() * w;
+            g[1] += n.y.to_f64() * w;
+            g[2] += n.z.to_f64() * w;
+        }
+        (r, g)
+    }
+
+    /// lower corner and inverse step in doubles
+    pub(crate) fn frame_double(&self) -> ([f64; 3], f64) {
+        (
+            [self.lo.x.to_f64(), self.lo.y.to_f64(), self.lo.z.to_f64()],
+            self.inv_step.to_f64(),
+        )
+    }
+
     /// `rho_B` and `grad rho_B` at `p` by trilinear interpolation; zero outside the grid
     #[must_use]
     pub fn sample(&self, p: Vec3Fix) -> (Fix128, Vec3Fix) {
+        crate::tally::note(6, 1);
         if self.rho.is_empty() || self.dims.iter().any(|&d| d < 2) {
             return (Fix128::ZERO, Vec3Fix::ZERO);
         }
