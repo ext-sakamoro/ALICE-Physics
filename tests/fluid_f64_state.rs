@@ -255,8 +255,8 @@ fn a_fluid_with_more_than_a_level_floor_is_not_taken_over() {
 
 #[test]
 fn another_step_and_numbers_that_are_none_are_refused_and_change_nothing() {
-    // the pull and the other settings come in fixed point, which has no number that is none; a stored state is tried
-    // with the other stored states
+    // the pull and the other settings come in fixed point, which has no number that is none; a stored state has
+    // its own test
     let (x, v) = body(60, 0.03);
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for c in 0..3 {
@@ -359,49 +359,103 @@ fn a_step_that_would_leave_the_finite_numbers_is_refused() {
     }
 }
 
-/// A step begins within 2^37 m too, or its passes could end inside while the speed, a difference of two places, is none:
-/// refused when a body is made and when one is taken over; a stored state is tried with the other stored states
-#[test]
-fn a_beginning_beyond_the_limit_of_a_place_is_refused() {
-    let (x, v) = body(60, 0.30);
-    let limit = 137_438_953_472.0;
-    let no = |value: f64| {
-        Some(Refusal::TooLarge {
-            size: Size::Place,
-            value,
-            particle: 7,
+/// The limit of a place on one axis (m)
+const LIMIT: f64 = 137_438_953_472.0;
+
+fn beyond(value: f64) -> Option<Refusal> {
+    Some(Refusal::TooLarge {
+        size: Size::Place,
+        value,
+        particle: 7,
+    })
+}
+
+/// Beginnings of 60 particles, the eighth of them out on one axis, and how far. Upright only upward: downward the depth
+/// is refused as well
+fn far_out(by: f64) -> impl Iterator<Item = (Vec<V>, f64)> {
+    [(0, 1.0), (0, -1.0), (1, 1.0), (2, 1.0), (2, -1.0)]
+        .into_iter()
+        .map(move |(axis, side)| {
+            let mut x = body(60, 0.30).0;
+            x[7][axis] = side * by;
+            (x, side * by)
         })
-    };
-    // upright only upward: downward the depth is refused
-    for (axis, side) in [(0, 1.0), (0, -1.0), (1, 1.0), (2, 1.0), (2, -1.0)] {
-        for (by, taken) in [
-            (limit, true),
-            (limit + 1.0, false),
-            (1e306, false),
-            (f64::MAX, false),
-        ] {
-            let mut far = x.clone();
-            far[7][axis] = side * by;
-            let there = if taken { None } else { no(side * by) };
-            let is = made(&USUAL, &far, &v).err();
-            assert_eq!(is, there, "{by:e} on axis {axis}");
-            if by > 2.0 * limit {
-                continue; // no number in fixed point
-            }
-            let (lo, hi) = (
-                Vec3Fix::new(spacings(-3), spacings(-3), spacings(-3)),
-                Vec3Fix::new(spacings(3), spacings(3), spacings(3)),
-            );
-            let mut other = Fluid::new(far.iter().map(|p| vec3(*p)).collect(), config(&USUAL))
-                .with_sdf_body(floor_of(0.0, false, 0.0), lo, hi)
-                .expect("a field without walls");
-            other.velocities = v.iter().map(|p| vec3(*p)).collect();
-            assert_eq!(
-                FluidF64::taking_over(&other, Fix128::ZERO).err(),
-                there,
-                "taken over with {by:e} on axis {axis}"
-            );
+}
+
+/// A step begins within 2^37 m too, or its passes could end inside while the speed, a difference of two places, is none.
+/// Three ways lead into this law, each has its test: this one a body that is made. Places that are no number are tried
+/// above
+#[test]
+fn a_body_made_beyond_the_limit_of_a_place_is_refused() {
+    let v = body(60, 0.30).1;
+    for (x, _) in far_out(LIMIT) {
+        assert_eq!(made(&USUAL, &x, &v).err(), None, "at the limit");
+    }
+    for by in [LIMIT + 1.0, 1e306, f64::MAX] {
+        for (x, at) in far_out(by) {
+            assert_eq!(made(&USUAL, &x, &v).err(), beyond(at));
         }
+    }
+}
+
+/// The second way in: a body taken over from the law in fixed point, whose numbers are never none, so only places beyond
+/// the limit can come
+#[test]
+fn a_body_taken_over_beyond_the_limit_of_a_place_is_refused() {
+    let v = body(60, 0.30).1;
+    let take = |x: &[V]| {
+        let (lo, hi) = (
+            Vec3Fix::new(spacings(-3), spacings(-3), spacings(-3)),
+            Vec3Fix::new(spacings(3), spacings(3), spacings(3)),
+        );
+        let mut other = Fluid::new(x.iter().map(|p| vec3(*p)).collect(), config(&USUAL))
+            .with_sdf_body(floor_of(0.0, false, 0.0), lo, hi)
+            .expect("a field without walls");
+        other.velocities = v.iter().map(|p| vec3(*p)).collect();
+        FluidF64::taking_over(&other, Fix128::ZERO).err()
+    };
+    for (x, _) in far_out(LIMIT) {
+        assert_eq!(take(&x), None, "at the limit");
+    }
+    // the last one is near the largest number of the fixed point
+    for by in [LIMIT + 1.0, 9e18] {
+        for (x, at) in far_out(by) {
+            assert_eq!(take(&x), beyond(at));
+        }
+    }
+}
+
+/// The third way in: a stored state, with places beyond the limit and with places and speeds that are no number
+#[test]
+fn a_stored_state_beyond_the_limit_of_a_place_is_refused() {
+    let (x, v) = body(60, 0.30);
+    let good = made(&USUAL, &x, &v).expect("a body this law takes").store();
+    let mut of = made(&USUAL, &x, &v).expect("a body this law takes");
+    of.step(dt()).expect("a step inside every limit");
+    let before = of.store();
+    // the mark, the identifier and the number of particles take 48 bytes, then come all places and all speeds
+    let with = |number: usize, to: f64| {
+        let mut b = good.clone();
+        b[48 + 8 * number..56 + 8 * number].copy_from_slice(&to.to_bits().to_le_bytes());
+        b
+    };
+    for by in [LIMIT + 1.0, 1e306, f64::MAX] {
+        for (axis, at) in [(0, by), (0, -by), (1, by), (2, by), (2, -by)] {
+            assert_eq!(of.load(&with(21 + axis, at)).err(), beyond(at));
+            assert_eq!(of.store(), before, "a refused state changed the body");
+        }
+    }
+    for none in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for axis in 0..3 {
+            for number in [21 + axis, 180 + 21 + axis] {
+                let not = Some(Refusal::NotFinite { particle: 7 });
+                assert_eq!(of.load(&with(number, none)).err(), not, "number {number}");
+                assert_eq!(of.store(), before, "a refused state changed the body");
+            }
+        }
+    }
+    for (axis, at) in [(0, LIMIT), (0, -LIMIT), (1, LIMIT), (2, LIMIT), (2, -LIMIT)] {
+        assert_eq!(of.load(&with(21 + axis, at)), Ok(()), "at the limit");
     }
 }
 
@@ -425,7 +479,6 @@ fn a_change_of_the_speeds_is_added() {
 /// one farther is refused by name, and the state is then the one before, bit for bit
 #[test]
 fn a_place_is_taken_up_to_its_limit_and_refused_beyond() {
-    const LIMIT: f64 = 137_438_953_472.0;
     // from 60 m inside the limit; down from the floor, whose stop would hide the place
     let rows = [
         (0, 1.0, LIMIT - 60.0, [3540.0, 3660.0]),
@@ -572,17 +625,15 @@ fn a_state_of_another_law_is_refused_by_name() {
     };
     let mut other_law = good.clone();
     other_law[8..40].copy_from_slice(&alice_physics_core::PHYSICS_SEMANTICS_ID);
-    // the first number is the first particle's place on the first axis, the last one the last one's speed on the last
-    let with = |number: usize, to: f64| {
+    // the floor stands at 0, and the first particle's height is the second number
+    let under = |by: f64| {
         let mut b = good.clone();
-        b[48 + 8 * number..56 + 8 * number].copy_from_slice(&to.to_bits().to_le_bytes());
+        b[56..64].copy_from_slice(&(-by).to_bits().to_le_bytes());
         b
     };
-    // the floor stands at 0, and the first particle's height is the second number
-    let under = |by: f64| with(1, -by);
     let mut long = good.clone();
     long.push(0);
-    let mut rows: Vec<(&str, Vec<u8>, Refusal)> = vec![
+    let rows: Vec<(&str, Vec<u8>, Refusal)> = vec![
         ("nothing", Vec::new(), Refusal::NoIdentifier),
         (
             "the numbers alone",
@@ -618,15 +669,6 @@ fn a_state_of_another_law_is_refused_by_name() {
             Refusal::Length,
         ),
         (
-            "a place beyond the limit",
-            with(2, -1e306),
-            Refusal::TooLarge {
-                size: Size::Place,
-                value: -1e306,
-                particle: 0,
-            },
-        ),
-        (
             "a centre too deep under the floor",
             under(1.01e-6),
             Refusal::TooLarge {
@@ -636,11 +678,6 @@ fn a_state_of_another_law_is_refused_by_name() {
             },
         ),
     ];
-    for none in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        for (what, number, particle) in [("a place", 0, 0), ("a speed", 359, 59)] {
-            rows.push((what, with(number, none), Refusal::NotFinite { particle }));
-        }
-    }
     let mut body = made(&USUAL, &x, &v).expect("a body this law takes");
     body.step(dt()).expect("a step inside every limit");
     body.step(dt()).expect("a step inside every limit");
