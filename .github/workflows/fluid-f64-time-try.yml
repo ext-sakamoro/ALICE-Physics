@@ -25,7 +25,7 @@ jobs:
           rustup default stable
           rustup target add wasm32-wasip1
           mkdir -p out
-          cargo build --release --example fluid_time --example fluid_room
+          cargo build --release --example fluid_time
           cp target/release/examples/fluid_time out/native
           cargo build --release --example fluid_time --target wasm32-wasip1
           cp target/wasm32-wasip1/release/examples/fluid_time.wasm out/plain.wasm
@@ -67,11 +67,7 @@ jobs:
       - name: The room
         run: |
           set -euo pipefail
-          for words in "type" "fixed 1" "fixed 2" "fixed 5"; do
-            # shellcheck disable=SC2086
-            target/release/examples/fluid_room $words
-          done | tee out/room.txt
-          test "$(grep -c '^ROOM' out/room.txt)" = 12
+          bash .github/trial/room.sh
       - uses: actions/upload-artifact@v6
         if: always()
         with:
