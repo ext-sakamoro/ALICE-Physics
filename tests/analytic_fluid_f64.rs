@@ -21,9 +21,11 @@ mod under;
 
 use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
+use alice_physics_core::fluid_f64::{FLUID_F64_PINS, FLUID_F64_SEMANTICS_ID};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use reference::{between, Floor, Law, Settings, KERNEL, PASSES, SPACING, V};
+use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use under::Under;
 
@@ -728,25 +730,52 @@ fn at_rest_the_floor_carries_the_weight() {
     assert!(worst <= 1e-3);
 }
 
-/// The bits of the ends, the same on every target. The first is the body let go, the second the one thrown.
-const ENDS: [u64; 2] = [0; 2];
+/// The fold of the module `semantics`: the entries by name, each its name's length in 4 bytes big-endian, name, digest
+fn fold(entries: &[(&str, [u8; 32])]) -> [u8; 32] {
+    let mut sorted = entries.to_vec();
+    sorted.sort_unstable_by_key(|(name, _)| *name);
+    let mut h = Sha256::new();
+    for (name, digest) in sorted {
+        h.update(
+            u32::try_from(name.len())
+                .expect("a short name")
+                .to_be_bytes(),
+        );
+        h.update(name.as_bytes());
+        h.update(digest);
+    }
+    h.finalize().into()
+}
 
+fn hex(of: [u8; 32]) -> String {
+    of.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The bits of the ends of two runs, the same on every target, and the identifier folded from them
 #[test]
 fn the_ends_have_the_pinned_bits() {
-    let mut is = [0; 2];
-    for (is, run) in is.iter_mut().zip(runs()) {
+    let mut is = Vec::new();
+    for run in runs().into_iter().take(2) {
         let mut body = start(&run, &USUAL);
         for _ in 0..run.steps {
             step(&mut body);
         }
-        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        let mut h = Sha256::new();
         for number in body.places().iter().chain(&body.speeds()).flatten() {
-            for b in number.to_bits().to_le_bytes() {
-                h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-            }
+            h.update(number.to_bits().to_le_bytes());
         }
-        println!("ENDS {} {h:016x}", run.name);
-        *is = h;
+        let digest = h.finalize().into();
+        println!("ENDS {} {}", run.name, hex(digest));
+        is.push((run.name, digest));
     }
-    assert_eq!(is, ENDS, "the bits of the ends");
+    println!("IDENTIFIER {}", hex(fold(&is)));
+    assert_eq!(is.len(), FLUID_F64_PINS.len());
+    for ((name, digest), (pin, there)) in is.iter().zip(FLUID_F64_PINS) {
+        assert_eq!(
+            (*name, hex(*digest)),
+            (pin, hex(there)),
+            "the bits of an end"
+        );
+    }
+    assert_eq!(hex(fold(&is)), hex(FLUID_F64_SEMANTICS_ID));
 }

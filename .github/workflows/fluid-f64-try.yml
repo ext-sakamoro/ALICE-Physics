@@ -1,4 +1,4 @@
-# Temporary, on this branch only: the oracles of the fluid in doubles, first against a type that refuses, then with the trial's step and one fault at a time. Not a gate and not for main.
+# Temporary, on this branch only: the oracles of the fluid in doubles against the type, on both processors. Not a gate and not for main.
 name: Oracles of the fluid in doubles
 
 on:
@@ -9,41 +9,30 @@ permissions:
   contents: read
 
 jobs:
-  oracles:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+  type:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
     steps:
       - uses: actions/checkout@v5
-        with:
-          fetch-depth: 2
       - name: Toolchain
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
+          rustup toolchain install stable --profile minimal --component clippy --no-self-update
           rustup default stable
-      - name: Every oracle is red against the type that refuses
+      - name: The oracles
         run: |
-          set -euo pipefail
-          # red is what is asked for here
-          cargo test --release --test analytic_fluid_f64 > refused.txt 2>&1 || true
-          tail -40 refused.txt
-          grep -q '^test result: FAILED. 0 passed; 11 failed' refused.txt
-          test "$(grep -c 'a body this law takes: .*NotBuilt' refused.txt)" -ge 11
-      - name: The state's tests are red against it, but for two that ask the crate as it is
+          set -o pipefail
+          cargo test --release --test analytic_fluid_f64 -- --nocapture --test-threads=4 2>&1 | tail -150
+      - name: The state
         if: ${{ !cancelled() }}
         run: |
-          set -euo pipefail
-          cargo test --release --test fluid_f64_state > state.txt 2>&1 || true
-          tail -60 state.txt
-          # the identifier of the law in fixed point and the map over a level floor are of the crate as it is
-          grep -q '^test result: FAILED. 2 passed; 16 failed' state.txt
-          grep -q '^test the_identifier_of_the_law_in_fixed_point_stays ... ok' state.txt
-          grep -q '^test the_map_over_a_level_floor_is_one_column ... ok' state.txt
-      - name: The floor's column, before it, with it and with one fault at a time
-        if: ${{ !cancelled() }}
-        run: python3 .github/trial/column.py
-      - name: The trial's step without a fault
+          set -o pipefail
+          cargo test --release --test fluid_f64_state -- --nocapture --test-threads=4 2>&1 | tail -90
+      - name: Inside the module
         if: ${{ !cancelled() }}
         run: |
-          set -euo pipefail
-          cp tests/fluid_f64/trial.rs tests/fluid_f64/under.rs
-          python3 .github/trial/plants.py --first
+          set -o pipefail
+          cargo test --release --lib fluid_f64:: -- --nocapture 2>&1 | tail -40
