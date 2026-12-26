@@ -50,7 +50,7 @@ pub enum FluidF64Unsupported {
     Friction,
     /// no solid, or more than one
     Solids,
-    /// a solid that is not a level floor at the height given
+    /// a solid that is seen not to be a level floor at the height given (where it is asked: [`FluidF64::new`])
     NotLevel,
     /// fixed boundary particles
     BoundaryParticles,
@@ -62,6 +62,8 @@ pub enum FluidF64Unsupported {
     Periodic,
     /// artificial pressure
     ArtificialPressure,
+    /// a softening of the constraint that is not above 0: it stands in the divisor
+    Softening,
     /// a relaxation other than 1
     Relaxation,
     /// damping of all speeds
@@ -115,6 +117,11 @@ pub struct FluidF64 {
 
 impl FluidF64 {
     /// A body on the level floor `floor`, whose surface stands at `height`
+    ///
+    /// A field can only be asked at points. It is asked for its distance and its normal in five upright columns, over
+    /// the middle and 5 m from it along both level axes, at every node of the floor's map in height; there the distance
+    /// has to be the height above `height` and the normal upright. **That the floor is level between these points and
+    /// beyond them is the caller's word**: a step, a hole or a wall that none of them meets is not seen.
     ///
     /// # Errors
     ///

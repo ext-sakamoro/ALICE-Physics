@@ -84,7 +84,7 @@ for name, old, new, often, wanted in PLANTS:
     missing = [w for w in wanted if w not in names]
     print(f"\nPLANT {name}: red {names}, wanted {wanted}" + (f", NOT RED {missing}" if missing else ""))
     for l in rows:
-        if re.match(r"(MOMENTUM steps|MOMENTUM thrown, 250|PAIRS counted|BOTH LAWS (places|speeds|numbers)|FALL|LATTICE|DROP worst|CUBE|WEIGHT|ENDS)", l):
+        if re.match(r"(MOMENTUM steps|MOMENTUM thrown, 250|PAIRS counted|BOTH LAWS (places|speeds|numbers)|FALL|LATTICE|DROP worst|CUBE|WEIGHT|ENDS)", l) or "panicked" in l:
             print("   ", l[:260])
     if missing:
         bad.append(name)

@@ -38,6 +38,10 @@ impl Under {
         self.0.step();
         Ok(())
     }
+    pub fn add_speeds(&mut self, changes: &[V]) -> Result<(), String> {
+        self.0.add_speeds(changes);
+        Ok(())
+    }
     pub fn places(&self) -> Vec<V> {
         self.0.places()
     }

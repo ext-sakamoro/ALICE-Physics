@@ -23,7 +23,7 @@ use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
-use reference::{between, Floor, Law, Settings, PASSES, SPACING, V};
+use reference::{between, Floor, Law, Settings, KERNEL, PASSES, SPACING, V};
 use std::sync::OnceLock;
 use under::Under;
 
@@ -179,11 +179,12 @@ struct Run {
     steps: usize,
 }
 
-/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it
+/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it. Every
+/// step stays inside the limits of the sizes, which the second oracle asserts
 fn runs() -> Vec<Run> {
     let thrown = |n: usize| -> Vec<V> {
         (0..n)
-            .map(|i| [1.0, -4.0 + 0.002 * i as f64, 0.5 - 0.003 * i as f64])
+            .map(|i| [0.6, -1.5 + 0.001 * i as f64, 0.3 - 0.002 * i as f64])
             .collect()
     };
     let (whole, some) = ([5, 10, 5], [4, 5, 3]);
@@ -312,6 +313,13 @@ fn every_pair_within_the_kernel_is_used() {
                 }
             };
             judged += 1;
+            for (reached, limit) in all.caps.iter().zip([5.0, 8.0, KERNEL, KERNEL, 24.0]) {
+                assert!(
+                    reached.iter().all(|c| *c < limit),
+                    "{} step {at}: {reached:?} is not inside {limit}",
+                    run.name
+                );
+            }
             for (pass, (used, [few, most])) in body.pairs().into_iter().zip(all.pairs).enumerate() {
                 counted += most;
                 let off = few.saturating_sub(used).max(used.saturating_sub(most));
@@ -452,8 +460,9 @@ fn particles_apart_from_each_other_fall_freely() {
     assert!(worst <= bound);
 }
 
-/// oracle: the mass is the one at which the rest lattice has the rest density, so a particle with all its neighbours
-/// of the lattice reads it
+/// oracle: the mass is the one at which the rest lattice has the rest density. The lattice is drawn apart by a millionth,
+/// so its density lies a little below and nothing is pushed; an inner particle reads
+/// `rho_0 sum (h^2 - k s'^2)^3 / sum (h^2 - k s^2)^3` over its 6, 12 and 8 neighbours and itself
 #[test]
 fn the_rest_lattice_reads_the_rest_density() {
     let still = Settings {
@@ -462,9 +471,23 @@ fn the_rest_lattice_reads_the_rest_density() {
         cohesion: 0.0,
         ..USUAL
     };
+    let wider = 1.0 + 1e-6;
+    let shells = |s: f64| -> f64 {
+        [(1.0, 0.0), (6.0, 1.0), (12.0, 2.0), (8.0, 3.0)]
+            .iter()
+            .map(|(count, k)| {
+                let d = KERNEL * KERNEL - k * s * s;
+                count * d * d * d
+            })
+            .sum()
+    };
+    let there = 1000.0 * (shells(SPACING * wider) / shells(SPACING));
     let run = Run {
         name: "lattice",
-        x: block([5, 10, 5], 1.0, 0.0),
+        x: block([5, 10, 5], 0.0, 0.0)
+            .iter()
+            .map(|p| [p[0] * wider, 1.0 + p[1] * wider, p[2] * wider])
+            .collect(),
         v: vec![[0.0; 3]; 250],
         steps: 1,
     };
@@ -478,13 +501,15 @@ fn the_rest_lattice_reads_the_rest_density() {
             && within(p[1], 1.0 + 4.5 * SPACING, 10.0)
         {
             inner += 1;
-            worst = worst.max((rho - 1000.0).abs());
+            worst = worst.max((rho - there).abs());
         }
     }
     // the mass comes from the fixed-point kernel, whose constant is 8.0e-12 of its size too small; the rest is the
     // rounding of 27 terms and of places near 1 m in distances of 0.05 m
     let bound = 1000.0 * 8.1e-12;
-    println!("LATTICE {inner} inner particles, worst {worst:e} kg/m^3 of {bound:e}");
+    println!(
+        "LATTICE {inner} inner particles at {there} kg/m^3, worst {worst:e} kg/m^3 of {bound:e}"
+    );
     assert_eq!(inner, 72, "the inner particles");
     assert!(worst <= bound);
 }
@@ -568,29 +593,53 @@ fn eight_particles_pressed_together_part_as_one_number_says() {
     assert!(worst[0] <= 1e-12 && worst[1] <= 6e-11);
 }
 
-/// A body that has come to rest upright presses on the floor with its weight: the mean over 60 steps. The bound lets the
-/// body's mean upright speed change by 7.6 mm/s in that second. Without walls the body has flowed out into one layer by
-/// then, so this is the floor's contact and not the pressure under a depth of water.
+/// A body held together by a pull toward its own middle, 20 cm high and in several layers, that has come to rest presses
+/// on the floor with its weight: the mean over 60 steps, after 300. The bound lets the body's mean upright speed change
+/// by 7.6 mm/s in that second. What the pull gives all particles together, zero up to roundings, is counted.
+///
+/// This is a sum: it follows from rest and from equal and opposite pushes, so it does not say that the pressure inside
+/// is right.
 #[test]
 fn at_rest_the_floor_carries_the_weight() {
-    let runs = runs();
-    let run = &runs[3];
-    let n = run.x.len();
-    let mut body = start(run, &USUAL);
-    for _ in 0..80 {
-        body.step().expect("a step inside every limit");
+    let weight = 250.0 * config(&USUAL).particle_mass.to_f64() * -USUAL.gravity;
+    let mut worst = 0.0_f64;
+    for gather in [58.0, 85.0] {
+        let mut body = start(&runs()[0], &USUAL);
+        let (mut given, mut pulled) = (0.0, 0.0);
+        for n in 0..360 {
+            let (x, v) = (body.places(), body.speeds());
+            let middle = [0, 1, 2].map(|c| x.iter().map(|p| p[c]).sum::<f64>() / 250.0);
+            let pull: Vec<V> = x
+                .iter()
+                .zip(&v)
+                .map(|(x, v)| {
+                    [gather, 0.55 * gather, gather]
+                        .iter()
+                        .zip(middle)
+                        .zip(x.iter().zip(v))
+                        .map(|((gain, m), (x, v))| (v + (m - x) * gain / 60.0).clamp(-4.2, 4.2) - v)
+                        .collect::<Vec<f64>>()
+                        .try_into()
+                        .expect("three axes")
+                })
+                .collect();
+            body.add_speeds(&pull).expect("finite changes");
+            step(&mut body);
+            if n >= 300 {
+                given += body.given()[1];
+                pulled +=
+                    pull.iter().map(|d| d[1]).sum::<f64>() * config(&USUAL).particle_mass.to_f64();
+            }
+        }
+        let x = body.places();
+        let high = x.iter().fold(0.0_f64, |a, p| a.max(p[1]));
+        let low = x.iter().filter(|p| p[1] < 0.01).count();
+        let off = (given + pulled) / weight - 1.0;
+        println!("WEIGHT pull {gather}: the floor gave {given} N s in a second, the pull {pulled:e}, off by {off:e} of the weight, of 1e-3; {high:.3} m high, {low} of 250 on the floor");
+        assert!(high > 0.15 && low < 125, "it lies in a layer");
+        worst = worst.max(off.abs());
     }
-    let mut given = 0.0;
-    for _ in 0..60 {
-        body.step().expect("a step inside every limit");
-        given += body.given()[1];
-    }
-    let weight = n as f64 * config(&USUAL).particle_mass.to_f64() * -USUAL.gravity;
-    let off = given / weight - 1.0;
-    println!(
-        "WEIGHT the floor gave {given} N s in a second, off by {off:e} of the weight, of 1e-3"
-    );
-    assert!(off.abs() <= 1e-3);
+    assert!(worst <= 1e-3);
 }
 
 /// The bits of the ends, the same on every target. The first is the body let go, the second the one thrown.

@@ -18,6 +18,7 @@ pub const PARTS: [&str; 9] = [
 /// a body of any of the numbers below
 pub trait Trial {
     fn step(&mut self);
+    fn add_speeds(&mut self, changes: &[[f64; 3]]);
     fn places(&self) -> Vec<[f64; 3]>;
     fn speeds(&self) -> Vec<[f64; 3]>;
     fn given(&self) -> [f64; 3];
@@ -617,6 +618,14 @@ macro_rules! quick {
             impl Trial for (Law, Body) {
                 fn step(&mut self) {
                     self.1.step::<false, false>(&self.0);
+                }
+                fn add_speeds(&mut self, changes: &[[f64; 3]]) {
+                    assert!(changes.len() == N, "another number of particles");
+                    for (v, by) in self.1.v.iter_mut().zip(changes) {
+                        for c in 0..3 {
+                            v[c] += by[c] as $t;
+                        }
+                    }
                 }
                 fn places(&self) -> Vec<[f64; 3]> {
                     self.1.places()

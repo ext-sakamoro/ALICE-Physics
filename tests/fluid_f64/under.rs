@@ -18,6 +18,9 @@ impl Under {
             .step(Fix128::from_ratio(1, 60))
             .map_err(|e| e.to_string())
     }
+    pub fn add_speeds(&mut self, changes: &[V]) -> Result<(), String> {
+        self.0.add_speeds(changes).map_err(|e| e.to_string())
+    }
     pub fn places(&self) -> Vec<V> {
         self.0.places().to_vec()
     }
