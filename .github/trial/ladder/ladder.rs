@@ -1,7 +1,8 @@
 //! The five sizes of the step over the hard throws of the held body, one step of 1/60 s. The body's pull toward its middle
-//! and the soft landing are taken from anywhere among the arguments: `--pull 85|75|95|58` and `--brake on|off`. With
-//! neither it is pull 85 with the soft landing at 1.5 m/s, and every line is the one the program gave before it had them.
-//! `--brake off` takes the soft landing out of every step, held or free.
+//! and two of the things that act on it are taken from anywhere among the arguments: `--pull 85|75|95|58`,
+//! `--brake on|off` and `--free-limit on|off`. With none of them it is pull 85 with both on, and every line is the one the
+//! program gave before it had them. `--brake off` takes the soft landing out of every step, held or free. `--free-limit
+//! off` takes the limit of 4.2 m/s on every particle's speed out of the steps without a hand; held it stays.
 #[path = "../../../tests/fluid_f64/ball.rs"] mod ball;
 #[path = "reference.rs"] mod reference;
 #[path = "quick_step.rs"] mod quick_step;
@@ -10,32 +11,37 @@ use std::io::Write;
 const DT:f64=1.0/60.0; const G:f64=7.6; const SOFT:f64=1.5; const CUT:f64=4.2;
 const LIMITS:[f64;5]=[5.0,8.0,KERNEL,KERNEL,24.0];
 const SIZES:[&str;5]=["place","speed","corrections","push","bonds"];
-/// the pull toward the middle (1/s^2) and whether the soft landing acts, set once before the first step
-static WAY:std::sync::OnceLock<(f64,bool)>=std::sync::OnceLock::new();
-fn way()->(f64,bool){ *WAY.get().expect("set at the start") }
-fn gains()->V{ let (g,_)=way(); [g,0.55*g,g] }
-/// the arguments without the two switches; anything not listed ends the program
+/// the pull toward the middle (1/s^2), whether the soft landing acts and whether the limit of every speed acts without a
+/// hand, set once before the first step
+static WAY:std::sync::OnceLock<(f64,bool,bool)>=std::sync::OnceLock::new();
+/// whether a switch was given: only then the lines about them are printed
+static TOLD:std::sync::OnceLock<bool>=std::sync::OnceLock::new();
+fn way()->(f64,bool,bool){ *WAY.get().expect("set at the start") }
+fn gains()->V{ let (g,..)=way(); [g,0.55*g,g] }
+/// the arguments without the three switches; anything not listed ends the program
 fn arguments()->Vec<String>{
-  let (mut pull,mut brake)=(None,None); let mut rest=vec![]; let mut given=std::env::args();
+  let (mut pull,mut brake,mut limit)=(None,None,None); let mut rest=vec![]; let mut given=std::env::args();
   while let Some(a)=given.next() { match a.as_str() {
     "--pull"=>{ let v=match given.next().as_deref(){Some("85")=>85.0,Some("75")=>75.0,Some("95")=>95.0,Some("58")=>58.0,other=>panic!("--pull takes 85, 75, 95 or 58, not {other:?}")}; assert!(pull.replace(v).is_none(),"--pull twice"); }
     "--brake"=>{ let v=match given.next().as_deref(){Some("on")=>true,Some("off")=>false,other=>panic!("--brake takes on or off, not {other:?}")}; assert!(brake.replace(v).is_none(),"--brake twice"); }
+    "--free-limit"=>{ let v=match given.next().as_deref(){Some("on")=>true,Some("off")=>false,other=>panic!("--free-limit takes on or off, not {other:?}")}; assert!(limit.replace(v).is_none(),"--free-limit twice"); }
     other=>{ assert!(!other.starts_with("--"),"no switch {other}"); rest.push(a); } } }
-  let told=pull.is_some()||brake.is_some(); let of=(pull.unwrap_or(85.0),brake.unwrap_or(true)); WAY.set(of).expect("set once");
-  if told { println!("WAY pull {} brake {}",of.0,if of.1{"on"}else{"off"}); for (name,on,what) in moves() { println!("MOVES {name}: {}, {what}",if on{"on"}else{"off"}); } }
+  let told=pull.is_some()||brake.is_some()||limit.is_some(); let of=(pull.unwrap_or(85.0),brake.unwrap_or(true),limit.unwrap_or(true)); TOLD.set(told).expect("set once"); WAY.set(of).expect("set once");
+  if told { let word=|on:bool|if on{"on"}else{"off"}; println!("WAY pull {} brake {} free limit {}",of.0,word(of.1),word(of.2)); for (name,on,what) in moves() { println!("MOVES {name}: {}, {what}",if on{"on"}else{"off"}); } }
   rest
 }
 /// everything in this program that changes a speed or a place, whether it acts in this run, and how
-fn moves()->Vec<(&'static str,bool,String)>{ let ([a,b,_],(_,soft))=(gains(),way()); vec![
+fn moves()->Vec<(&'static str,bool,String)>{ let ([a,b,_],(_,soft,free))=(gains(),way()); vec![
   ("weight",true,format!("{G} m/s^2 down")),
   ("the fluid's step",true,"pressure in four passes, the floor's push, a stop at the floor, viscosity 1.0, cohesion 0.01".into()),
   ("pull toward the middle",true,format!("{a} 1/s^2 level, {b} upright, on every particle in every step")),
   ("hand",true,"only while held: 45 1/s^2 of the way from the middle to the goal, damping 6.7 1/s, upright by the share of height in the body band and whole in the body whole, at most 15 m/s^2 on each axis".into()),
   ("soft landing",soft,format!("held and free: an upward push of at most 15 m/s^2 on the falling body, for {SOFT} m/s at the touch; it begins when 10 m/s^2 are needed and ends when the body rises or its lowest particle is under 1 cm")),
   ("ground resistance",true,"held and free: level only, at most 10 1/s of the middle's speed, by the floor's push over the weight".into()),
-  ("limit of every speed",true,format!("{CUT} m/s on each axis, each particle, after hand and pull, before the fluid's step")),
+  ("limit of every speed, held",true,format!("{CUT} m/s on each axis, each particle, after hand and pull, before the fluid's step")),
+  ("limit of every speed, free",free,format!("the same {CUT} m/s in the steps without a hand; the lines LIMIT count where a speed is over it, on or off")),
   ("cut at letting go",true,format!("{PAGE} m/s on each axis, once, only in the scenes let go from a pull; the line of the run names its form")),
-  ("speed given at letting go",true,"only in the thrown scenes: every particle gets the scene's speed in place of the middle's".into()),
+  ("speed given at letting go",true,"only in the thrown scenes: every particle gets the scene's speed in place of the middle's, at most 4.2 m/s on each axis at that moment".into()),
   ("taps",true,"only in the scenes with taps: 2.6 m/s through the tapped point, less with the distance from the line, 0 at 0.13 m, and 0.15 of it upward".into()),
   ("moved back",true,"the whole body by a multiple of 2 m level when it is over 2 m from the origin, in the scenes with taps; no speed changes".into()),
  ] }
@@ -68,7 +74,7 @@ struct Apart{ x:Vec<V>, v:Vec<V>, terms:Vec<[V;16]>, after:[Vec<V>;2], load:f64,
 /// the taps of one run, which particles were away after each step, and with `tell` every step taken apart
 #[derive(Default)] struct Trace{ taps:Vec<Tapped>, away:Vec<Vec<usize>>, tell:bool, steps:Vec<Apart>, sum:u64, rest:Option<usize>, changed:[usize;2] }
 fn fold(mut sum:u64,of:&[V])->u64{ for c in of.iter().flatten(){ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } sum }
-struct All{ tell:bool, past:Vec<Vec<V>>, hand:Vec<[V;5]>, trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
+struct All{ tell:bool, past:Vec<Vec<V>>, hand:Vec<[V;5]>, trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, over:Vec<(String,[usize;4])>, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
 /// sizes of the groups linked by less than the kernel, the largest first
 fn groups(x:&[V])->Vec<usize>{ let mut left:Vec<usize>=(0..x.len()).collect(); let mut out=vec![]; while let Some(f)=left.pop(){ let mut open=vec![f]; let mut n=0; while let Some(a)=open.pop(){ n+=1; left.retain(|&b|{ let d=[0,1,2].map(|c|x[a][c]-x[b][c]); let near=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]<KERNEL*KERNEL; if near{open.push(b);} !near}); } out.push(n);} out.sort_by(|a,b|b.cmp(a)); out }
 /// the particles outside the largest group
@@ -85,7 +91,9 @@ impl All{
   let weight=mass()*250.0*G; let lost=10.0*DT*(h.load/(weight*DT)).clamp(0.0,1.0);
   let gain=gains();
   let tell=self.trace.as_ref().is_some_and(|t|t.tell); let mut hand=vec![]; let was=v.clone();
-  for (v,x) in v.iter_mut().zip(&x){ for c in 0..3 { let r=if c==1{0.0}else{u[c]*lost}; v[c]=(v[c]-r+((m[c]-x[c])*gain[c]+a[c])*DT).clamp(-CUT,CUT); } }
+  let limit=goal.is_some()||way().2; let mut over=0;
+  for (v,x) in v.iter_mut().zip(&x){ let mut past=false; for c in 0..3 { let r=if c==1{0.0}else{u[c]*lost}; let w=v[c]-r+((m[c]-x[c])*gain[c]+a[c])*DT; v[c]=if limit{w.clamp(-CUT,CUT)}else{w}; past|=w.abs()>CUT; } over+=usize::from(past); }
+  if goal.is_none() { let at=match self.over.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.over.push((scene.into(),[0;4]));self.over.len()-1}}; let t=&mut self.over[at].1; t[0]+=1; t[1]+=usize::from(over>0); t[2]+=over; t[3]=t[3].max(over); }
   if tell { for ((v,x),was) in v.iter().zip(&x).zip(&was) { let drag=[0,1,2].map(|c|if c==1{0.0}else{-u[c]*lost}); let pull=[0,1,2].map(|c|(m[c]-x[c])*gain[c]*DT); let soft=a.map(|a|a*DT); hand.push([drag,pull,soft,[0,1,2].map(|c|v[c]-(was[c]+drag[c]+pull[c]+soft[c])),[0.0,-G*DT,0.0]]); } self.hand=hand; }
   if goal.is_some(){h.input();}
   if goal.is_none()&&h.free==0 { h.q.e0=energy(&h.x,&h.v); h.q.at=[h.x.clone(),h.v.clone(),h.x.clone(),h.v.clone()]; h.q.emax=f64::MIN; }
@@ -228,6 +236,7 @@ fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:
  for seed in 1..=20u64 { let mut r=Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} fold((r.next()*3.0).sin_cos()); fold(r.next().sin_cos());
   let mut r=Rng((seed*977+"any side".len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} for _ in 0..80 { fold((r.next()*std::f64::consts::TAU).sin_cos()); r.next(); r.next(); } }
  println!("ANGLES {n} of them, {sum:016x}"); }
+impl Drop for All{ fn drop(&mut self){ if TOLD.get()==Some(&true)&&!std::thread::panicking() { for (scene,t) in &self.over { println!("LIMIT {scene}: {} steps without a hand, in {} of them a speed over {CUT} m/s, {} particles over all steps, at most {} in one",t[0],t[1],t[2],t[3]); } } } }
 fn main(){
  let args=arguments();
  if args.get(1).map(String::as_str)==Some("angles") { angles(); return; }
@@ -237,7 +246,7 @@ fn main(){
  let floor=Floor::new(); let step=SPACING/4.0; let mut nodes=Vec::new(); for _ in 0..3{for r in &floor.rows{for _ in 0..3{nodes.push([r[0],0.0,r[1],0.0]);}}}
  let sc=Scene{h:KERNEL,mass:mass(),rho:REST,floor:0.01*lattice_squares(),viscosity:1.0,tension:0.01,pull:-G,lo:[0.0,-(LOW as f64)*step,0.0],inv:1.0/step,dims:[3,floor.rows.len(),3],nodes};
  println!("floor from {:.4} m under to {:.4} m over it",(LOW as f64)*step,(floor.rows.len() as f64-1.0-LOW as f64)*step);
- let mut all=All{tell:false,past:vec![],hand:vec![],trace:None,density:vec![0.0;250],rungs:vec![],law:Step::new(&sc),tops:vec![],lowest:0.0,missed:0,quiet:vec![],calm:vec![],middle:vec![],torn:vec![]};
+ let mut all=All{tell:false,past:vec![],hand:vec![],trace:None,density:vec![0.0;250],rungs:vec![],law:Step::new(&sc),tops:vec![],lowest:0.0,missed:0,over:vec![],quiet:vec![],calm:vec![],middle:vec![],torn:vec![]};
  if what=="apart" { apart(&mut all,&out); println!("pairs missed {}",all.missed); return; }
  if what=="replay" { replay(&mut all,&out); println!("pairs missed {}",all.missed); return; }
  if what=="moved" { for seed in seeds { moved(&mut all,seed,whole); } println!("pairs missed {}",all.missed); return; }
