@@ -1,0 +1,74 @@
+# Temporary, on this branch only: the checks that were red on the commit under this one, copied from their workflows. Not a gate and not for main.
+name: The red checks again
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-f64-reds*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  g2-comparisons:
+    name: G2 float comparisons (typed by the compiler)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # the pinned toolchain (rust-toolchain.toml) needs the probe's two extra targets
+      - name: Targets of the probe configurations
+        run: rustup target add wasm32-unknown-unknown x86_64-unknown-linux-gnu
+      - name: G2 float comparisons (test first)
+        run: python3 scripts/test_g2_comparisons.py
+      - name: G2 float comparisons (every ordering comparison typed, every float one reviewed)
+        run: python3 scripts/g2_comparisons.py
+
+  scip:
+    name: SCIP checks (defect references, L0 ratchet)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Install rust-analyzer
+        run: |
+          rustup show active-toolchain
+          rustup component add rust-analyzer
+      - uses: Swatinem/rust-cache@v2
+      - name: Build SCIP indexes
+        run: scripts/scip_index.sh
+      # scripts/land.py skips the index when a landing touches none of scripts/land-scip-inputs.txt: every file the
+      # index's readers open must match a pattern there (a reader that read nothing is red)
+      - name: Inputs of the SCIP readers (tests and check)
+        run: |
+          python3 scripts/test_scip_inputs_check.py
+          python3 scripts/scip_inputs_check.py --scip target/scip
+      - name: Every symbol named by a known-defect reason exists
+        run: python3 scripts/audit_refs.py --check
+      - name: No new L0 item, no stale baseline entry
+        run: python3 scripts/scip_reach.py --check-baseline
+      - name: Integration levels ledger, README and MODULES.md figures up to date
+        run: python3 scripts/integration_levels.py --check
+
+  id-move:
+    name: Identifier moves
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Identifier moves (against the published release)
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: "2"
+          CARGO_PROFILE_TEST_DEBUG: line-tables-only
+        run: python3 scripts/id_move_check.py
