@@ -206,6 +206,31 @@ fn what_this_law_does_not_take_is_refused_by_name() {
     for (name, is) in rows {
         assert_eq!(is, Some(Refusal::Unsupported(name)), "{name:?}");
     }
+    // level over the middle and 1 cm lower from 2 m on, to one side at a time: only the column that is asked there
+    // sees it, the normals are upright everywhere
+    for (along_x, side) in [(true, 1.0_f32), (true, -1.0), (false, 1.0), (false, -1.0)] {
+        let stepped = SdfCollider::new_static(
+            Box::new(ClosureSdf::new(
+                move |x, y, z| {
+                    let out = side * if along_x { x } else { z };
+                    if out > 2.0 {
+                        y + 0.01
+                    } else {
+                        y
+                    }
+                },
+                |_, _, _| (0.0, 1.0, 0.0),
+            )),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls");
+        assert_eq!(
+            FluidF64::new(&good, &stepped, Fix128::ZERO, &x, &v).err(),
+            Some(Refusal::Unsupported(Not::NotLevel)),
+            "lower from 2 m on, along x: {along_x}, side {side}"
+        );
+    }
     assert_eq!(
         made(&USUAL, &x, &v).err(),
         None,

@@ -24,7 +24,9 @@
 //! A floor is taken only if its column is the one of a level floor, bit for bit; any other is refused as not level. For
 //! a height given by the solid's position nothing is lost. A field with the height inside its formula answers in `f32`:
 //! below 2^17 m (131,072 m) `f32` steps by at most 1/128 m, less than the map's step of 0.01325 m, and the column is
-//! right; from there on it depends on the height. A field has to answer exactly 0 at the surface.
+//! right; from there on it depends on the height. A field has to answer exactly 0 at the surface. Asked are five upright
+//! columns, over the middle and 5 m from it along both level axes: that the floor is level between them and beyond is the
+//! caller's duty, an unevenness that none of them meets is not seen.
 //!
 //! **Units.** SI (m, s, kg).
 //!
