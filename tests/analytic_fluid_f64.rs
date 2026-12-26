@@ -369,6 +369,8 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
     // for places and speeds: steps over the bound, the largest distance, the largest bound, the largest share of a bound
     let mut seen = [(0, 0.0_f64, 0.0_f64, 0.0_f64); 2];
     let mut own = [0; 2];
+    // the largest share of a bound at a centre the floor stopped, and that of all others, places and speeds
+    let (mut top, mut others) = ((0.0_f64, String::new()), [0.0_f64; 2]);
     for run in runs() {
         let mut body = start(&run, &USUAL);
         let mut today = Fluid::new(run.x.iter().map(|p| vec3(*p)).collect(), config(&USUAL))
@@ -413,6 +415,20 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
                         if off > 0.0 {
                             seen.3 = seen.3.max(off / bound[i][c]);
                         }
+                        let part = if off > 0.0 { off / bound[i][c] } else { 0.0 };
+                        if which == 0 && c == 1 && fixed.places[i][1].v == 0.0 {
+                            if part > top.0 {
+                                top = (
+                                    part,
+                                    format!(
+                                        "{} step {at} particle {i}, apart {off:e}, radii {:e} and {:e}",
+                                        run.name, fixed.places[i][1].r, doubles.places[i][1].r
+                                    ),
+                                );
+                            }
+                        } else {
+                            others[which] = others[which].max(part);
+                        }
                         let inside = |e: &reference::Expected, x: f64| {
                             let e = if which == 0 { &e.places } else { &e.speeds };
                             e[i][c].holds(x)
@@ -432,6 +448,14 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
     println!(
         "BOTH LAWS numbers outside the bound of the equations: fixed point {}, doubles {}",
         own[0], own[1]
+    );
+    println!(
+        "BOTH LAWS largest share at a stopped centre {:e}: {}",
+        top.0, top.1
+    );
+    println!(
+        "BOTH LAWS largest share of all others: places {:e}, speeds {:e}",
+        others[0], others[1]
     );
     assert_eq!([judged, aside], JUDGED, "the steps judged");
     assert!(deepest > 0.0, "no centre touched the floor");
