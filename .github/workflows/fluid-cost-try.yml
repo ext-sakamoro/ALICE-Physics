@@ -57,23 +57,54 @@ jobs:
           process.exitCode = wasi.start(made);
           JS
           for body in today gather85; do
-            echo "RUN native passes $body"
-            out/plain "$body.bin" passes
-            for way in as-is shared double; do
-              for how in work_tally work_clock plain; do
-                echo "RUN native $how $way $body"
-                "out/$how" "$body.bin" "$way"
-              done
-              for how in work_clock plain simd; do
-                echo "RUN wasm $how $way $body"
-                node run.mjs "out/$how.wasm" "$body.bin" "$way"
-              done
+            for how in plain work_clock work_tally; do
+              more=""
+              test "$how" != plain || more=passes
+              echo "RUN native $how $body"
+              # shellcheck disable=SC2086
+              "out/$how" "$body.bin" as-is shared double $more
+            done
+            for how in plain simd work_clock; do
+              echo "RUN wasm $how $body"
+              node run.mjs "out/$how.wasm" "$body.bin" as-is shared double
             done
           done | tee out/cost.txt
           test "$(grep -c '^SAME ' out/cost.txt)" = 38
+          # one digest per way and body, over every build of the two targets
+          awk '/^RUN/ {body=$4} /^DIGEST/ {print body, $2, $3}' out/cost.txt | sort | uniq -c | tee out/digests.txt
+          test "$(wc -l < out/digests.txt)" = 6
+          test "$(awk '$1 != 6' out/digests.txt | wc -l)" = 0
       - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: ways
           path: out/*.txt
           if-no-files-found: error
+  other-target:
+    needs: measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_cost
+      - name: The same digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          gh run download 51870871624 --repo "$GITHUB_REPOSITORY" -n cost -D recorded
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n ways -D ways
+          for body in today gather85; do
+            target/release/examples/fluid_cost "recorded/$body.bin" as-is shared double | tee one.txt
+            awk -v b="$body" '/^DIGEST/ {print b, $2, $3}' one.txt >> here.txt
+          done
+          test "$(wc -l < here.txt)" = 6
+          awk '{print $2, $3, $4}' ways/digests.txt | sort > there.txt
+          sort here.txt | diff - there.txt
+          echo "SAME digests on the three targets, 6 compared"

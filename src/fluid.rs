@@ -1919,6 +1919,10 @@ impl Fluid {
         );
         let double = |v: Vec3Fix| [v.x.to_f64(), v.y.to_f64(), v.z.to_f64()];
         let fixed = |v: D| {
+            assert!(
+                v.iter().all(|c| c.is_finite() && c.abs() < 2_147_483_648.0),
+                "a double that is no number or too large: refused"
+            );
             Vec3Fix::new(
                 Fix128::from_f64(v[0]),
                 Fix128::from_f64(v[1]),

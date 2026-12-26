@@ -107,11 +107,8 @@ fn passes(fluid: &mut Fluid, states: &[Vec<Vec3Fix>], groups: &[(&str, Vec<usize
 fn main() {
     let file = std::env::args().nth(1).expect("the recording");
     let all = std::fs::read(file).expect("read");
-    let word_of = std::env::args().nth(2).expect("the way");
-    let way = ["as-is", "shared", "double", "passes"]
-        .iter()
-        .position(|w| *w == word_of)
-        .expect("one of the ways");
+    let words: Vec<String> = std::env::args().skip(2).collect();
+    assert!(!words.is_empty(), "the ways");
     assert!(!all.is_empty() && all.len() % ROW == 0, "whole rows");
     let rows: Vec<&[u8]> = all.chunks_exact(ROW).collect();
     let states: Vec<Vec<Vec3Fix>> = rows
@@ -186,60 +183,70 @@ fn main() {
         groups.push((name, of.iter().copied().filter(near).collect()));
         groups.push((air, of.iter().copied().filter(|k| !near(k)).collect()));
     }
-    if way == 3 {
-        passes(&mut fluid, &states, &groups);
-        return;
-    }
-    let mut same = 0usize;
-    let mut apart = [0.0_f64; 2];
-    for (name, steps) in &groups {
-        let repeats = if *name == "rest" { 10 } else { 1 };
-        let mut spent: Vec<f64> = Vec::new();
-        let (mut counts, mut clock) = ([[0u64; WORK.len()]; PARTS.len()], [0u64; PARTS.len()]);
-        let mut hand = [0u64; WORK.len()];
-        let mut pairs: Vec<u64> = Vec::new();
-        for _ in 0..repeats {
-            for &k in steps {
-                fluid.positions.copy_from_slice(&states[k][..N]);
-                fluid.velocities.copy_from_slice(&states[k][N..]);
-                WAY.store(way, Relaxed);
-                take();
-                let begin = Instant::now();
-                fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
-                spent.push(begin.elapsed().as_nanos() as f64 / 1e6);
-                let (c, t) = take();
-                if way == 2 {
-                    let ended = (fluid.positions.clone(), fluid.velocities.clone());
-                    WAY.store(1, Relaxed);
+    for word_of in &words {
+        let way = ["as-is", "shared", "double", "passes"]
+            .iter()
+            .position(|w| w == word_of)
+            .expect("one of the ways");
+        println!("WAY {word_of}");
+        if way == 3 {
+            passes(&mut fluid, &states, &groups);
+            fluid.config.iterations = 4;
+            println!("PASSES done");
+            continue;
+        }
+        let mut same = 0usize;
+        let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+        let mut apart = [0.0_f64; 2];
+        for (name, steps) in &groups {
+            let repeats = if *name == "rest" { 10 } else { 1 };
+            let mut spent: Vec<f64> = Vec::new();
+            let (mut counts, mut clock) = ([[0u64; WORK.len()]; PARTS.len()], [0u64; PARTS.len()]);
+            let mut hand = [0u64; WORK.len()];
+            let mut pairs: Vec<u64> = Vec::new();
+            for _ in 0..repeats {
+                for &k in steps {
                     fluid.positions.copy_from_slice(&states[k][..N]);
                     fluid.velocities.copy_from_slice(&states[k][N..]);
+                    WAY.store(way, Relaxed);
+                    take();
+                    let begin = Instant::now();
                     fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
-                    apart[0] = apart[0].max(farthest(&ended.0, &fluid.positions));
-                    apart[1] = apart[1].max(farthest(&ended.1, &fluid.velocities));
+                    spent.push(begin.elapsed().as_nanos() as f64 / 1e6);
+                    let (c, t) = take();
+                    digest = (digest ^ hash(&fluid)).wrapping_mul(0x0000_0100_0000_01B3);
+                    if way == 2 {
+                        let ended = (fluid.positions.clone(), fluid.velocities.clone());
+                        WAY.store(1, Relaxed);
+                        fluid.positions.copy_from_slice(&states[k][..N]);
+                        fluid.velocities.copy_from_slice(&states[k][N..]);
+                        fluid.step(Fix128::from_ratio(1, 60)).expect("no walls");
+                        apart[0] = apart[0].max(farthest(&ended.0, &fluid.positions));
+                        apart[1] = apart[1].max(farthest(&ended.1, &fluid.velocities));
+                    }
+                    assert_eq!(
+                        hash(&fluid),
+                        word(&rows[k][ROW - 8..]),
+                        "step {k}: other bits"
+                    );
+                    same += 1;
+                    for (a, b) in counts.iter_mut().flatten().zip(c.iter().flatten()) {
+                        *a += b;
+                    }
+                    for (a, b) in clock.iter_mut().zip(t) {
+                        *a += b;
+                    }
+                    for (a, b) in hand.iter_mut().zip(rows[k][8..HEAD].chunks_exact(8)) {
+                        *a += word(b);
+                    }
+                    pairs.push(c[3][7]);
                 }
-                assert_eq!(
-                    hash(&fluid),
-                    word(&rows[k][ROW - 8..]),
-                    "step {k}: other bits"
-                );
-                same += 1;
-                for (a, b) in counts.iter_mut().flatten().zip(c.iter().flatten()) {
-                    *a += b;
-                }
-                for (a, b) in clock.iter_mut().zip(t) {
-                    *a += b;
-                }
-                for (a, b) in hand.iter_mut().zip(rows[k][8..HEAD].chunks_exact(8)) {
-                    *a += word(b);
-                }
-                pairs.push(c[3][7]);
             }
-        }
-        assert!(!spent.is_empty(), "{name}: no step");
-        let n = spent.len() as f64;
-        spent.sort_by(f64::total_cmp);
-        pairs.sort_unstable();
-        println!(
+            assert!(!spent.is_empty(), "{name}: no step");
+            let n = spent.len() as f64;
+            spent.sort_by(f64::total_cmp);
+            pairs.sort_unstable();
+            println!(
             "STEP {name} steps {n} ms median {:.4} p95 {:.4} mean {:.4} pairs_least {} pairs_most {}",
             spent[spent.len() / 2],
             spent[spent.len() * 95 / 100],
@@ -247,18 +254,20 @@ fn main() {
             pairs[0],
             pairs[pairs.len() - 1]
         );
-        counts[12] = hand;
-        for (p, part) in PARTS.iter().enumerate() {
-            print!("PART {name} {part} ms {:.4}", clock[p] as f64 / n / 1e6);
-            for (w, work) in WORK.iter().enumerate() {
-                print!(" {work} {:.1}", counts[p][w] as f64 / n);
+            counts[12] = hand;
+            for (p, part) in PARTS.iter().enumerate() {
+                print!("PART {name} {part} ms {:.4}", clock[p] as f64 / n / 1e6);
+                for (w, work) in WORK.iter().enumerate() {
+                    print!(" {work} {:.1}", counts[p][w] as f64 / n);
+                }
+                println!();
             }
-            println!();
         }
-    }
-    assert!(same > 1000, "compared {same}");
-    println!(
+        assert!(same > 1000, "compared {same}");
+        println!("DIGEST {word_of} {digest:016x} over {same} steps");
+        println!(
         "SAME bits in {same} steps, way {word_of}, apart at most {:e} m and {:e} m/s in one step",
         apart[0], apart[1]
     );
+    }
 }
