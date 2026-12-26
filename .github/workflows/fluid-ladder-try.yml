@@ -1,0 +1,34 @@
+# Temporary, on this branch only: at which speed a body let go toward the floor loses particles. Not a gate and not for main.
+name: Ladder of release speeds
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-ladder*']
+
+permissions:
+  contents: read
+
+jobs:
+  ladder:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable --edition 2021 -O -o ladder .github/trial/ladder/ladder.rs
+          ./ladder angles
+          mkdir -p out
+      - name: Twenty starts, two bodies, four parts at a time
+        run: |
+          set -euo pipefail
+          for s in 1-4 5-8 9-12 13-16 17-20; do for b in whole band; do echo "$s $b"; done; done |
+            xargs -P 4 -L 1 sh .github/trial/ladder/part.sh
+          python3 .github/trial/ladder/merge.py out
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: ladder
+          path: out/*.txt
