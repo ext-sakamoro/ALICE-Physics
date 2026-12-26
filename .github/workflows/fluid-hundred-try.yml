@@ -1,9 +1,10 @@
 # Temporary, on these branches only: a gathered body of fluid that roams for five minutes, with the pieces of its surface counted in every step. Not a gate and not for main.
+# The branch's name says what runs: ...-hundred-SIZE-LIST-BODY with SIZE small or all, LIST roam or roam-soft, BODY one of the program's settings, for example ...-hundred-small-roam-soft-gather85.
 name: Fluid body on a floor, a hundred starts
 
 on:
   push:
-    branches: ['wip/20261226-fluid-hundred', 'wip/20261226-fluid-hundred-small']
+    branches: ['wip/20261226-fluid-hundred-small-roam*', 'wip/20261226-fluid-hundred-all-roam*']
 
 permissions:
   contents: read
@@ -17,14 +18,21 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        from: ${{ fromJSON(endsWith(github.ref_name, '-hundred') && '[101, 121, 141, 161, 181]' || '[1]') }}
+        from: ${{ fromJSON(contains(github.ref_name, '-hundred-all-') && '[101, 121, 141, 161, 181]' || '[1]') }}
     env:
-      # the body, the list and how many starts a job has
-      WORDS: every body-gather85 roam-soft
       FROM: ${{ matrix.from }}
-      COUNT: ${{ endsWith(github.ref_name, '-hundred') && 20 || 2 }}
+      COUNT: ${{ contains(github.ref_name, '-hundred-all-') && 20 || 2 }}
     steps:
       - uses: actions/checkout@v5
+      - name: What runs
+        run: |
+          set -euo pipefail
+          words=${GITHUB_REF_NAME#*-hundred-}
+          words=${words#*-}
+          list=${words%-*} body=${words##*-}
+          case "$list" in roam | roam-soft) ;; *) echo "no list $list"; exit 1 ;; esac
+          case "$body" in today | gather75 | gather85 | gather95) ;; *) echo "no body $body"; exit 1 ;; esac
+          echo "WORDS=every body-$body $list" | tee -a "$GITHUB_ENV"
       - name: Build
         run: |
           set -euo pipefail
@@ -37,7 +45,7 @@ jobs:
           set -euo pipefail
           ./target/release/examples/fluid_rest_drive fresh check
       - name: The moves as before, over their first five minutes
-        if: endsWith(github.ref_name, '-small')
+        if: contains(github.ref_name, '-hundred-small-')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -45,12 +53,18 @@ jobs:
           gh run download 51789262418 --repo "$GITHUB_REPOSITORY" -n places-roam-A -D before
           mkdir again
           (cd again && ../target/release/examples/fluid_rest_drive fresh roam-band 1 2 > rows.txt)
+          compared=0
           for n in 001 002; do
-            old=before/places/roam-A-$n.f64
-            test "$(stat -c %s "$old")" = 2016000
-            cmp -n 2016000 "$old" "again/places/roam-band-$n.f64"
+            old=before/places/roam-A-$n.f64 new=again/places/roam-band-$n.f64
+            # 14 numbers of 8 bytes a step; the new run goes on beyond the end of the old one
+            bytes=$(stat -c %s "$old")
+            test "$(stat -c %s "$new")" -gt "$bytes"
+            cmp -n "$bytes" "$old" "$new"
+            echo "start $n: the same bytes in $((bytes / 112)) steps, then $((($(stat -c %s "$new") - bytes) / 112)) more"
+            compared=$((compared + bytes / 112))
           done
-          echo "the same bytes in 2 files over 18000 steps"
+          echo "compared $compared steps"
+          test "$compared" = 36000
       - name: The starts
         run: |
           set -euo pipefail
