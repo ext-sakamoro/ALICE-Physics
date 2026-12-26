@@ -762,10 +762,12 @@ fn bodies_of_few_particles_and_of_many_on_one_place_step() {
 }
 
 /// What the one column stands on: over a level floor the crate's map has the same numbers in every column and no slope
-/// sideways. From the kernel radius over the floor on, node 8, everything is zero. From the kernel radius under the floor
-/// on, node -8, the nodes are the same, bit for bit, and have no slope, so node -8 stands for all below it. The map here
-/// is deeper and higher than the column. A tilted floor shows the first two, a floor two nodes higher the third, one two
-/// nodes lower the fourth, and the last bit of a single node shows wherever it is
+/// sideways. From the kernel radius over the floor on, node 8, everything is zero. The map places a point by a rounded
+/// `1 / step`, so what it reads at node 8 may hold one unit of 2^-64 of node 7, and no more; from node 9 on it is
+/// exactly zero. From the kernel radius under the floor on, node -8, the nodes are the same, bit for bit, and have no
+/// slope, so node -8 stands for all below it. The map here is deeper and higher than the column. A tilted floor shows
+/// the first two, a floor two nodes higher the third, one two nodes lower the fourth, and the last bit of a single node
+/// shows wherever it is
 #[test]
 fn the_map_over_a_level_floor_is_one_column() {
     let step = spacings(1) / Fix128::from_int(4);
@@ -791,16 +793,25 @@ fn the_map_over_a_level_floor_is_one_column() {
             };
             (rho + bit, grad)
         };
+        let unit = Fix128 { hi: 0, lo: 1 };
         let mut n = [0; 5];
         for a in -4..=4 {
             for c in -4..=4 {
                 n[0] += 1;
+                let (rho_7, grad_7) = at(a, 7, c);
+                let share = (unit * rho_7.abs(), unit * grad_7.y.abs());
                 for b in -44..=16 {
                     let (rho, grad) = at(a, b, c);
                     let (rho_0, grad_0) = at(-4, b, -4);
                     n[1] += usize::from(rho != rho_0 || grad != grad_0);
                     n[2] += usize::from(!grad.x.is_zero() || !grad.z.is_zero());
-                    n[3] += usize::from(b >= 8 && !(rho.is_zero() && grad == Vec3Fix::ZERO));
+                    let zero = rho.is_zero() && grad == Vec3Fix::ZERO;
+                    let end = b == 8
+                        && rho.abs() <= share.0
+                        && grad.y.abs() <= share.1
+                        && grad.x.is_zero()
+                        && grad.z.is_zero();
+                    n[3] += usize::from(b >= 8 && !zero && !end);
                     let lowest = at(a, -44, c).0;
                     n[4] += usize::from(b <= -8 && (rho != lowest || grad != Vec3Fix::ZERO));
                 }

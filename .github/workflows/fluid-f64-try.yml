@@ -26,6 +26,10 @@ jobs:
           tail -40 refused.txt
           grep -q '^test result: FAILED. 0 passed; 11 failed' refused.txt
           test "$(grep -c 'a body this law takes: .*NotBuilt' refused.txt)" -ge 11
+      - name: The state's tests are red against it, but for two that ask the crate as it is
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
           cargo test --release --test fluid_f64_state > state.txt 2>&1 || true
           tail -60 state.txt
           # the identifier of the law in fixed point and the map over a level floor are of the crate as it is
@@ -33,6 +37,7 @@ jobs:
           grep -q '^test the_identifier_of_the_law_in_fixed_point_stays ... ok' state.txt
           grep -q '^test the_map_over_a_level_floor_is_one_column ... ok' state.txt
       - name: The trial's step, and one fault at a time
+        if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           cp tests/fluid_f64/trial.rs tests/fluid_f64/under.rs
