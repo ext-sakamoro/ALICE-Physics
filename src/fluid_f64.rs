@@ -3,7 +3,8 @@
 //! Not built yet: every way in refuses with [`FluidF64Refusal::NotBuilt`].
 
 use crate::fluid::{Fluid, FluidConfig};
-use crate::math::Fix128;
+use crate::fluid_boundary_map::BoundaryMap;
+use crate::math::{Fix128, Vec3Fix};
 use crate::sdf_collider::SdfCollider;
 
 /// The identifier of this law's results, folded from the digests of its own pinned scenes. Zeros until it is built.
@@ -104,6 +105,8 @@ impl core::fmt::Display for FluidF64Refusal {
 const KERNEL: i64 = 106;
 const SPACING: i64 = 53;
 const STEPS_TO_A_SPACING: i64 = 4;
+/// Rest density (kg/m^3)
+const DENSITY: i64 = 1000;
 /// The steps to a kernel radius: the floor's column has this many nodes under the surface and as many over it
 const REACH: i64 = KERNEL / SPACING * STEPS_TO_A_SPACING;
 const NODES: usize = 2 * REACH as usize + 1;
@@ -113,9 +116,27 @@ fn map_step() -> Fix128 {
     Fix128::from_ratio(SPACING, 1000) / Fix128::from_int(STEPS_TO_A_SPACING)
 }
 
-/// Density of the floor and its slope upward at the nodes -8 to 8 of a level floor at `height`
-fn column(_floor: &SdfCollider, _height: Fix128) -> Result<[[f64; 2]; NODES], FluidF64Refusal> {
-    Err(FluidF64Refusal::NotBuilt)
+/// Density of the floor and its slope upward at the nodes -8 to 8 of a level floor at `height`: the crate's own map over
+/// one column. It starts 8 steps under the surface, not at the kernel radius, which is a little more than 8 steps
+/// because the step is a rounded quotient. At node 8 the kernel ends, so both are 0 there without reading the map
+fn column(floor: &SdfCollider, height: Fix128) -> Result<[[f64; 2]; NODES], FluidF64Refusal> {
+    let step = map_step();
+    let lowest = height - step * Fix128::from_int(REACH);
+    let map = BoundaryMap::from_sdf(
+        floor,
+        Vec3Fix::new(Fix128::ZERO, lowest, Fix128::ZERO),
+        Vec3Fix::new(step, height + step * Fix128::from_int(REACH), step),
+        step,
+        Fix128::from_int(DENSITY),
+        Fix128::from_ratio(KERNEL, 1000),
+    )
+    .map_err(|_| FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel))?;
+    let mut nodes = [[0.0; 2]; NODES];
+    for (k, to) in nodes.iter_mut().enumerate().take(NODES - 1) {
+        let (rho, grad) = map.node(0, k, 0);
+        *to = [rho.to_f64(), grad.y.to_f64()];
+    }
+    Ok(nodes)
 }
 
 /// A block of at most 250 particles on one level floor, stepped in doubles
@@ -222,8 +243,7 @@ impl FluidF64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fluid_boundary_map::BoundaryMap;
-    use crate::math::{QuatFix, Vec3Fix};
+    use crate::math::QuatFix;
     use crate::sdf_collider::ClosureSdf;
 
     fn level() -> SdfCollider {

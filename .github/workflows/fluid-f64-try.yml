@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
       - name: Toolchain
         run: |
           rustup toolchain install stable --profile minimal --no-self-update
@@ -36,9 +38,12 @@ jobs:
           grep -q '^test result: FAILED. 2 passed; 16 failed' state.txt
           grep -q '^test the_identifier_of_the_law_in_fixed_point_stays ... ok' state.txt
           grep -q '^test the_map_over_a_level_floor_is_one_column ... ok' state.txt
-      - name: The trial's step, and one fault at a time
+      - name: The floor's column, before it, with it and with one fault at a time
+        if: ${{ !cancelled() }}
+        run: python3 .github/trial/column.py
+      - name: The trial's step without a fault
         if: ${{ !cancelled() }}
         run: |
           set -euo pipefail
           cp tests/fluid_f64/trial.rs tests/fluid_f64/under.rs
-          python3 .github/trial/plants.py
+          python3 .github/trial/plants.py --first
