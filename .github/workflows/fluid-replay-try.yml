@@ -1,0 +1,59 @@
+# Temporary, on this branch only: five runs in which particles came away, once more with what each tap met, and taps on a
+# body that was never lifted; beside it the room of the step in doubles. Not a gate and not for main.
+name: Taps, once more
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-ladder-replay*']
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable --edition 2021 -O -o ladder .github/trial/ladder/ladder.rs
+          ./ladder angles
+          mkdir -p out
+      - name: The five runs
+        run: ./ladder 1-1 whole out/replay replay > out/replay.txt
+      - name: 1,800 starts at rest and one tap on a falling body, four parts at a time
+        run: |
+          set -euo pipefail
+          { for s in $(seq 21 100 1721); do echo "resting $s-$((s + 99)) whole"; done; echo "resting 21-40 band"
+            for s in 1-10 11-20; do for b in whole band; do echo "moved $s $b"; done; done; } |
+            xargs -P 4 -L 1 sh .github/trial/ladder/rest.sh
+      - name: Read
+        run: python3 .github/trial/ladder/replay.py out
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: replay
+          path: out/
+  room:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: The room of the step in doubles
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add wasm32-wasip1
+          bash .github/trial/room.sh
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: room
+          path: out/room.txt
