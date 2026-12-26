@@ -314,6 +314,12 @@ impl BoundaryMap {
         self.rho.len()
     }
 
+    /// The stored `rho_B` and `grad rho_B` of the node with these numbers, counted from the map's lowest corner
+    pub(crate) fn node(&self, a: usize, b: usize, c: usize) -> (Fix128, Vec3Fix) {
+        let at = (a * self.dims[1] + b) * self.dims[2] + c;
+        (self.rho[at], self.grad[at])
+    }
+
     /// `rho_B` and `grad rho_B` at `p` by trilinear interpolation; zero outside the grid
     #[must_use]
     pub fn sample(&self, p: Vec3Fix) -> (Fix128, Vec3Fix) {
