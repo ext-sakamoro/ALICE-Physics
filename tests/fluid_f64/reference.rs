@@ -5,7 +5,7 @@
 //! oracle: Macklin & Mueller 2013 (density constraint, XSPH viscosity), Becker & Teschner 2007 (cohesion), Koschier &
 //! Bender 2017 (density map), each written from the paper's sum. Nothing of the engine is called.
 
-use super::ball::{Ball, Sum, GRID};
+use super::ball::{Ball, Sum, GRID, U};
 
 pub type V = [f64; 3];
 type B = [Ball; 3];
@@ -31,6 +31,11 @@ pub struct Settings {
     pub cohesion: f64,
     /// softening of the constraint, relative to the rest lattice's sum of squared gradients
     pub softening: f64,
+    /// how high the floor stands (m). Doubles near it have fewer digits left for the distance from it
+    pub height: f64,
+    /// whether that height is written into the field's formula: the fixed-point step then reads the height of a centre
+    /// as a 32-bit number before it takes the distance
+    pub in_field: bool,
 }
 
 /// Whose numbers the step is worked out with. The method is the same; the two differ in one constant and in how the
@@ -237,7 +242,16 @@ pub fn step(
     let soft = of.softening * lattice_squares();
     let soft = Ball::around(soft, soft * 1e-13);
 
-    let begin: Vec<B> = places.iter().map(|p| p.map(ball)).collect();
+    // what a height costs: in doubles four roundings of a place near it wherever one is made or read
+    let high = match law {
+        Law::Doubles => 4.0 * U * of.height,
+        Law::Fixed => 0.0,
+    };
+    let lifted = |p: &mut B| p[1].r += high;
+    let begin: Vec<B> = places
+        .iter()
+        .map(|p| [p[0], p[1] - of.height, p[2]].map(ball))
+        .collect();
     let mut v: Vec<B> = speeds.iter().map(|p| p.map(ball)).collect();
     let fall = ball(of.gravity).times(dt);
     for v in &mut v {
@@ -248,6 +262,7 @@ pub fn step(
         .zip(&v)
         .map(|(x, v)| [0, 1, 2].map(|c| x[c].plus(v[c].times(dt))))
         .collect();
+    p.iter_mut().for_each(lifted);
 
     for pass in pairs.iter_mut().take(PASSES) {
         // of every particle: the partners of this pass, with the direction times the kernel's slope
@@ -327,6 +342,7 @@ pub fn step(
                 p[i][c] = p[i][c].plus(sum[c].total().times(vol));
             }
             p[i][1] = p[i][1].plus(lift);
+            lifted(&mut p[i]);
             top(&mut caps[0], p[i].map(Ball::most));
         }
     }
@@ -338,7 +354,13 @@ pub fn step(
         v[i] = [0, 1, 2].map(|c| p[i][c].less(begin[i][c]).times(per_dt));
         top(&mut caps[1], v[i].map(Ball::most));
         let y = p[i][1];
-        if y.v.abs() <= y.r {
+        // half a 32-bit unit of the height, by which the fixed-point step may see a centre beside its place
+        let unseen = if law == Law::Fixed && of.in_field {
+            (of.height + y.most()) * DEPTH
+        } else {
+            0.0
+        };
+        if y.v.abs() <= y.r + unseen {
             return Err(format!(
                 "centre {i} is {:e} m from the floor before the contact and its bound is {:e}",
                 y.v, y.r
@@ -348,7 +370,7 @@ pub fn step(
             stopped.less(v[i][1]);
             deepest = deepest.max(-y.v);
             let off = match law {
-                Law::Fixed => y.most() * DEPTH * 1.001 + GRID * 4.0,
+                Law::Fixed => unseen + y.most() * DEPTH * 1.001 + GRID * 4.0,
                 Law::Doubles => 0.0,
             };
             p[i][1] = Ball::around(0.0, off);

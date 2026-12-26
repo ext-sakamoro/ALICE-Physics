@@ -1,0 +1,786 @@
+//! The fluid in doubles as a type: what it refuses, that a refused step leaves the state as it was, how a state is
+//! stored and taken again, and how a run goes over from the law in fixed point.
+//!
+//! oracle: the sizes that a step reaches come from `fluid_f64/reference.rs`, which works the step out from the
+//! equations; every limit is tried from both sides.
+//!
+//! Author: Moroya Sakamoto
+#![cfg(feature = "std")]
+#![allow(
+    clippy::disallowed_methods,
+    reason = "analytic reference: one step evaluated in f64 with an error bound, outside the engine"
+)]
+
+#[path = "fluid_f64/ball.rs"]
+mod ball;
+#[path = "fluid_f64/reference.rs"]
+#[allow(dead_code)]
+mod reference;
+
+use alice_physics_core::fluid::{
+    DampingRate, Fluid, FluidConfig, FrictionCoefficient, PeriodicAxis,
+};
+use alice_physics_core::fluid_boundary_map::BoundaryMap;
+use alice_physics_core::fluid_f64::{
+    FluidF64, FluidF64Refusal as Refusal, FluidF64Size as Size, FluidF64Unsupported as Not,
+    FLUID_F64_SEMANTICS_ID, FLUID_F64_STATE_MARK,
+};
+use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
+use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
+use reference::{Floor, Law, Settings, KERNEL, SPACING, V};
+
+const USUAL: Settings = Settings {
+    gravity: -7.6,
+    viscosity: 1.0,
+    cohesion: 0.01,
+    softening: 0.01,
+    height: 0.0,
+    in_field: false,
+};
+
+fn fix(x: f64) -> Fix128 {
+    Fix128::from_f64(x)
+}
+fn vec3(v: V) -> Vec3Fix {
+    Vec3Fix::new(fix(v[0]), fix(v[1]), fix(v[2]))
+}
+fn f64s(v: Vec3Fix) -> V {
+    [v.x.to_f64(), v.y.to_f64(), v.z.to_f64()]
+}
+fn dt() -> Fix128 {
+    Fix128::from_ratio(1, 60)
+}
+fn spacings(n: i64) -> Fix128 {
+    Fix128::from_ratio(53 * n, 1000)
+}
+
+/// A floor `y = height + slope x`, its height given by the solid's position or written into the field's formula
+fn floor_of(height: f64, in_field: bool, slope: f32) -> SdfCollider {
+    let inside = if in_field { height as f32 } else { 0.0 };
+    let outside = if in_field { 0.0 } else { height };
+    let long = (1.0 + slope * slope).sqrt();
+    SdfCollider::new_static(
+        Box::new(ClosureSdf::new(
+            move |x, y, _| (y - inside - slope * x) / long,
+            move |_, _, _| (-slope / long, 1.0 / long, 0.0),
+        )),
+        Vec3Fix::new(Fix128::ZERO, fix(outside), Fix128::ZERO),
+        QuatFix::IDENTITY,
+    )
+    .expect("a field without walls")
+}
+
+fn config(of: &Settings) -> FluidConfig {
+    let ratio = |x: f64| Fix128::from_ratio((x * 1000.0).round() as i64, 1000);
+    FluidConfig {
+        kernel_radius: spacings(2),
+        rest_spacing: spacings(1),
+        particle_mass: FluidConfig::lattice_mass(Fix128::from_int(1000), spacings(2), spacings(1)),
+        substeps: 1,
+        iterations: 4,
+        gravity: Vec3Fix::new(Fix128::ZERO, ratio(of.gravity), Fix128::ZERO),
+        viscosity: ratio(of.viscosity),
+        surface_tension: ratio(of.cohesion),
+        epsilon: ratio(of.softening),
+        vorticity_strength: Fix128::ZERO,
+        ..FluidConfig::default()
+    }
+}
+
+fn made(of: &Settings, x: &[V], v: &[V]) -> Result<FluidF64, Refusal> {
+    FluidF64::new(
+        &config(of),
+        &floor_of(of.height, of.in_field, 0.0),
+        fix(of.height),
+        x,
+        v,
+    )
+}
+
+/// `n` particles near the lattice, 25 to a layer, `low` above the floor, thrown a little
+fn body(n: usize, low: f64) -> (Vec<V>, Vec<V>) {
+    let mut seed = 11_u64;
+    let mut random = || {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) as f64 / (1_u64 << 31) as f64 - 0.5
+    };
+    (0..n)
+        .map(|i| {
+            let at = [i % 5, i / 25, i / 5 % 5].map(|k| k as f64 * SPACING);
+            (
+                [
+                    at[0] - 2.0 * SPACING + 1e-3 * random(),
+                    at[1] + low + 1e-3 * random(),
+                    at[2] - 2.0 * SPACING + 1e-3 * random(),
+                ],
+                [random(), -1.0 + 0.1 * random(), random()],
+            )
+        })
+        .unzip()
+}
+
+fn bits(of: &[V]) -> Vec<u64> {
+    of.iter().flatten().map(|c| c.to_bits()).collect()
+}
+
+/// Whatever the bound of the momentum was not derived for is refused by its name when the body is made
+#[test]
+fn what_this_law_does_not_take_is_refused_by_name() {
+    let (x, v) = body(60, 0.03);
+    let good = config(&USUAL);
+    let with = |change: &dyn Fn(&mut FluidConfig)| {
+        let mut c = config(&USUAL);
+        change(&mut c);
+        FluidF64::new(&c, &floor_of(0.0, false, 0.0), Fix128::ZERO, &x, &v).err()
+    };
+    let tiny = Fix128 { hi: 0, lo: 1 };
+    let axis = PeriodicAxis::new(Fix128::ZERO, Fix128::ONE);
+    assert!(axis.is_some(), "an axis with a period");
+    let rows: Vec<(Not, Option<Refusal>)> = vec![
+        (Not::Substeps, with(&|c| c.substeps = 2)),
+        (Not::Substeps, with(&|c| c.substeps = 0)),
+        (Not::Passes, with(&|c| c.iterations = 5)),
+        (Not::Passes, with(&|c| c.iterations = 3)),
+        (
+            Not::Kernel,
+            with(&|c| c.kernel_radius = c.kernel_radius + tiny),
+        ),
+        (
+            Not::Kernel,
+            with(&|c| c.rest_spacing = c.rest_spacing + tiny),
+        ),
+        (
+            Not::Density,
+            with(&|c| c.rest_density = c.rest_density + tiny),
+        ),
+        (
+            Not::Density,
+            with(&|c| c.particle_mass = c.particle_mass + tiny),
+        ),
+        (Not::Vorticity, with(&|c| c.vorticity_strength = tiny)),
+        (
+            Not::ArtificialPressure,
+            with(&|c| c.artificial_pressure = tiny),
+        ),
+        (
+            Not::Relaxation,
+            with(&|c| c.relaxation = c.relaxation + tiny),
+        ),
+        (Not::SidewaysPull, with(&|c| c.gravity.x = tiny)),
+        (Not::SidewaysPull, with(&|c| c.gravity.z = tiny)),
+        (Not::Periodic, with(&|c| c.periodic[0] = axis)),
+        (
+            Not::Damping,
+            with(&|c| c.damping_rate = DampingRate::new(Fix128::ONE).expect("not negative")),
+        ),
+        (
+            Not::Particles,
+            made(&USUAL, &body(251, 0.03).0, &body(251, 0.03).1).err(),
+        ),
+        (Not::Speeds, made(&USUAL, &x, &v[1..]).err()),
+        (
+            Not::NotLevel,
+            FluidF64::new(&good, &floor_of(0.0, false, 0.01), Fix128::ZERO, &x, &v).err(),
+        ),
+        // level, but not at the height given
+        (
+            Not::NotLevel,
+            FluidF64::new(&good, &floor_of(0.0, false, 0.0), fix(-0.01), &x, &v).err(),
+        ),
+    ];
+    for (name, is) in rows {
+        assert_eq!(is, Some(Refusal::Unsupported(name)), "{name:?}");
+    }
+    assert_eq!(
+        made(&USUAL, &x, &v).err(),
+        None,
+        "the same body without a change"
+    );
+    assert_eq!(
+        made(&USUAL, &body(250, 0.03).0, &body(250, 0.03).1).err(),
+        None,
+        "250 particles"
+    );
+}
+
+/// A fluid of the other law with something this one does not take
+#[test]
+fn a_fluid_with_more_than_a_level_floor_is_not_taken_over() {
+    let (x, v) = body(60, 0.03);
+    let bare = || {
+        let mut f = Fluid::new(x.iter().map(|p| vec3(*p)).collect(), config(&USUAL));
+        f.velocities = v.iter().map(|p| vec3(*p)).collect();
+        f
+    };
+    let on = |f: Fluid| {
+        f.with_sdf_body(
+            floor_of(0.0, false, 0.0),
+            Vec3Fix::new(spacings(-3), spacings(-3), spacings(-3)),
+            Vec3Fix::new(spacings(3), spacings(3), spacings(3)),
+        )
+        .expect("a field without walls")
+    };
+    let take = |f: &Fluid| FluidF64::taking_over(f, Fix128::ZERO).err();
+    let no = |n: Not| Some(Refusal::Unsupported(n));
+    assert_eq!(take(&bare()), no(Not::Solids), "no floor");
+    assert_eq!(take(&on(on(bare()))), no(Not::Solids), "two solids");
+    let mut rough = on(bare());
+    assert!(rough.set_body_friction(
+        0,
+        FrictionCoefficient::new(Fix128::from_ratio(1, 2)).expect("not negative")
+    ));
+    assert_eq!(take(&rough), no(Not::Friction));
+    let walled = on(bare()).with_boundary(vec![vec3([0.0, -0.05, 0.0])]);
+    assert_eq!(take(&walled), no(Not::BoundaryParticles));
+    let tank = on(bare())
+        .with_tank(vec3([-1.0; 3]), vec3([1.0; 3]))
+        .expect("a tank");
+    assert_eq!(take(&tank), no(Not::Tank));
+    assert_eq!(take(&on(bare())), None, "the level floor alone");
+}
+
+#[test]
+fn another_step_and_numbers_that_are_none_are_refused_and_change_nothing() {
+    let (x, v) = body(60, 0.03);
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for c in 0..3 {
+            let mut other = x.clone();
+            other[17][c] = bad;
+            let not = Some(Refusal::NotFinite { particle: 17 });
+            assert_eq!(made(&USUAL, &other, &v).err(), not, "a place of {bad}");
+            let mut other = v.clone();
+            other[17][c] = bad;
+            assert_eq!(made(&USUAL, &x, &other).err(), not, "a speed of {bad}");
+        }
+    }
+    let mut of = made(&USUAL, &x, &v).expect("a body this law takes");
+    of.step(dt()).expect("a step inside every limit");
+    let before = of.store();
+    let tiny = Fix128 { hi: 0, lo: 1 };
+    for other in [Fix128::ZERO, dt() + tiny, dt() - tiny, Fix128::ZERO - dt()] {
+        assert_eq!(
+            of.step(other),
+            Err(Refusal::Unsupported(Not::Step)),
+            "a step of {other:?}"
+        );
+    }
+    let mut pull = vec![[0.1, 0.2, 0.3]; 60];
+    pull[59][2] = f64::NAN;
+    assert_eq!(
+        of.add_speeds(&pull),
+        Err(Refusal::NotFinite { particle: 59 })
+    );
+    assert_eq!(
+        of.add_speeds(&pull[..59]),
+        Err(Refusal::Unsupported(Not::Speeds))
+    );
+    assert_eq!(of.store(), before, "a refused call changed the state");
+}
+
+/// A change of the speeds is added to them, each once
+#[test]
+fn a_change_of_the_speeds_is_added() {
+    let (x, v) = body(60, 0.5);
+    let mut of = made(&USUAL, &x, &v).expect("a body this law takes");
+    let change: Vec<V> = (0..60).map(|i| [0.25, i as f64 / 64.0, -0.5]).collect();
+    of.add_speeds(&change).expect("as many as particles");
+    let there: Vec<V> = v
+        .iter()
+        .zip(&change)
+        .map(|(v, d)| [v[0] + d[0], v[1] + d[1], v[2] + d[2]])
+        .collect();
+    assert_eq!(bits(of.speeds()), bits(&there));
+    assert_eq!(bits(of.places()), bits(&x));
+}
+
+/// The first parameter at which `reached` passes `limit`, between `lo` (below it) and `hi` (above it)
+fn where_it_reaches(limit: f64, mut lo: f64, mut hi: f64, reached: &dyn Fn(f64) -> f64) -> f64 {
+    assert!(
+        reached(lo) < limit && reached(hi) > limit,
+        "the limit {limit} lies outside: {} to {}",
+        reached(lo),
+        reached(hi)
+    );
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if reached(mid) < limit {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// One step at a parameter a thousandth inside a limit is taken, one a thousandth outside is refused with the size's
+/// name, and the state is then the one before, bit for bit: it goes on as a body does that never tried
+#[test]
+fn each_size_is_refused_just_outside_its_limit_and_taken_just_inside() {
+    type Scene = Box<dyn Fn(f64) -> (Settings, Vec<V>, Vec<V>)>;
+    let floor = Floor::new();
+    // the size, its place among the reference's caps with the axis, its limit, the parameter's range, the scene
+    let rows: Vec<(Size, usize, usize, f64, [f64; 2], Scene)> = vec![
+        (
+            Size::Place,
+            0,
+            0,
+            5.0,
+            [4.0, 4.95],
+            Box::new(|x| (USUAL, vec![[x, 1.0, 0.0]], vec![[7.0, 0.0, 0.0]])),
+        ),
+        (
+            Size::Place,
+            0,
+            1,
+            5.0,
+            [4.0, 4.99],
+            Box::new(|y| (USUAL, vec![[0.0, y, 0.0]], vec![[0.0, 7.0, 0.0]])),
+        ),
+        (
+            Size::Speed,
+            1,
+            2,
+            8.0,
+            [7.0, 9.0],
+            Box::new(|v| (USUAL, vec![[0.0, 1.0, 0.0]], vec![[0.0, 0.0, v]])),
+        ),
+        // eight at the corners of a cube that shrinks
+        (
+            Size::Corrections,
+            2,
+            0,
+            KERNEL,
+            [-0.05, -0.004],
+            Box::new(|side| {
+                let at = |k: usize| if k == 0 { 0.5 * side } else { -0.5 * side };
+                let x = (0..12)
+                    .map(|i| {
+                        [
+                            at(i & 1),
+                            1.0 + at(i >> 1 & 1),
+                            at(i >> 2 & 1) + (i >> 3) as f64 * 0.3 * side,
+                        ]
+                    })
+                    .collect::<Vec<V>>();
+                (USUAL, x.clone(), vec![[0.0; 3]; x.len()])
+            }),
+        ),
+        // four on one place, which push each other nowhere, thrown at the floor
+        (
+            Size::FloorPush,
+            3,
+            1,
+            KERNEL,
+            [0.5, 3.6],
+            Box::new(|v| (USUAL, vec![[0.0, 0.004, 0.0]; 4], vec![[0.0, -v, 0.0]; 4])),
+        ),
+        // one at rest between four that go one way and four that go the other
+        (
+            Size::Bonds,
+            4,
+            2,
+            24.0,
+            [2.0, 16.0],
+            Box::new(|viscosity| {
+                let mut x = vec![[0.0, 1.0, 0.0]];
+                let mut v = vec![[0.0; 3]];
+                for i in 0..8 {
+                    let side = if i < 4 { 1.0 } else { -1.0 };
+                    let up = if i & 1 == 0 { 0.025 } else { -0.025 };
+                    let deep = if i & 2 == 0 { 0.025 } else { -0.025 };
+                    x.push([side * 0.055, 1.0 + up, deep - side * 6.0 / 60.0]);
+                    v.push([0.0, 0.0, side * 6.0]);
+                }
+                let of = Settings {
+                    viscosity: (viscosity * 1000.0).round() / 1000.0,
+                    ..USUAL
+                };
+                (of, x, v)
+            }),
+        ),
+    ];
+    let mut tried = 0;
+    for (size, cap, axis, limit, [lo, hi], scene) in rows {
+        let caps = |at: f64| {
+            let (of, x, v) = scene(at);
+            reference::step(Law::Doubles, &x, &v, &of, &floor)
+                .expect("a state that can be judged")
+                .caps
+        };
+        let edge = where_it_reaches(limit, lo, hi, &|at| caps(at)[cap][axis]);
+        let off = 0.002 * edge.abs();
+        // inside this limit and inside all others
+        let inside = caps(edge - off);
+        let outside = caps(edge + off);
+        println!(
+            "LIMIT {size:?} axis {axis}: {limit} is reached at {edge}, inside {}, outside {}",
+            inside[cap][axis], outside[cap][axis]
+        );
+        assert!(
+            inside[cap][axis] < limit * (1.0 - 1e-6) && outside[cap][axis] > limit * (1.0 + 1e-6)
+        );
+        for (k, all) in [5.0, 8.0, KERNEL, KERNEL, 24.0].iter().enumerate() {
+            assert!(
+                inside[k].iter().all(|c| c < all),
+                "{size:?}: size {k} is not inside its limit: {:?}",
+                inside[k]
+            );
+        }
+        let (of, x, v) = scene(edge - off);
+        let mut taken = made(&of, &x, &v).expect("a body this law takes");
+        assert_eq!(
+            taken.step(dt()),
+            Ok(()),
+            "just inside the limit of {size:?}"
+        );
+        let (of, x, v) = scene(edge + off);
+        let mut body = made(&of, &x, &v).expect("a body this law takes");
+        let before = body.store();
+        match body.step(dt()) {
+            Err(Refusal::TooLarge {
+                size: is,
+                value,
+                particle,
+            }) => {
+                assert_eq!(is, size, "the size's name");
+                assert!(
+                    value > limit && value <= outside[cap][axis] * (1.0 + 1e-9),
+                    "{size:?}: the value told is {value}, the step reaches {}",
+                    outside[cap][axis]
+                );
+                assert!(particle < x.len(), "{size:?}: particle {particle}");
+            }
+            other => panic!("just outside the limit of {size:?}: {other:?}"),
+        }
+        assert_eq!(
+            body.store(),
+            before,
+            "{size:?}: the state after the refusal"
+        );
+        assert_eq!(bits(body.places()), bits(&x), "{size:?}: the places");
+        assert_eq!(bits(body.speeds()), bits(&v), "{size:?}: the speeds");
+        // pulled back inside, it goes on as a body does that never tried
+        let slower: Vec<V> = v.iter().map(|v| v.map(|c| -0.9 * c)).collect();
+        let mut fresh = made(&of, &x, &v).expect("a body this law takes");
+        body.add_speeds(&slower).expect("finite");
+        fresh.add_speeds(&slower).expect("finite");
+        assert_eq!(
+            body.step(dt()),
+            fresh.step(dt()),
+            "{size:?}: the step after"
+        );
+        assert_eq!(body.store(), fresh.store(), "{size:?}: the state after");
+        tried += 1;
+    }
+    assert_eq!(tried, 6);
+}
+
+/// A centre may begin a step up to 1e-6 m under the floor; nothing is moved into the range
+#[test]
+fn a_beginning_under_the_floor_is_taken_down_to_a_millionth_of_a_metre() {
+    for height in [0.0, 1.0] {
+        let of = Settings { height, ..USUAL };
+        let at = |under: f64| vec![[0.3, height + 0.2, 0.0], [0.0, height - under, 0.0]];
+        let still = vec![[0.0; 3]; 2];
+        let inside = at(0.99e-6);
+        let mut body = made(&of, &inside, &still).expect("less than the limit under the floor");
+        assert_eq!(bits(body.places()), bits(&inside), "a place was moved");
+        assert_eq!(body.step(dt()), Ok(()));
+        assert!(body.places()[1][1] >= height, "the contact did not lift it");
+        match made(&of, &at(1.01e-6), &still) {
+            Err(Refusal::TooLarge {
+                size: Size::Depth,
+                value,
+                particle: 1,
+            }) => assert!((value - 1.01e-6).abs() < 1e-15, "the depth told: {value:e}"),
+            other => panic!("deeper than the limit: {:?}", other.err()),
+        }
+    }
+}
+
+/// Stored in the middle of a run and taken by a body that has made no step yet: the same bits as without the stop
+#[test]
+fn a_stored_state_goes_on_with_the_same_bits() {
+    let (x, v) = body(250, 0.03);
+    let mut through = made(&USUAL, &x, &v).expect("a body this law takes");
+    for _ in 0..13 {
+        through.step(dt()).expect("a step inside every limit");
+    }
+    let kept = through.store();
+    let lost = through
+        .places()
+        .iter()
+        .chain(through.speeds())
+        .flatten()
+        .filter(|c| fix(**c).to_f64().to_bits() != c.to_bits())
+        .count();
+    println!("STORED {lost} of 1500 numbers would lose bits in fixed point");
+    assert!(lost > 0, "this state cannot tell a way through fixed point");
+    let (x, v) = body(250, 0.40);
+    let mut again = made(&USUAL, &x, &v).expect("a body this law takes");
+    again.load(&kept).expect("a state of this law");
+    assert_eq!(again.store(), kept, "taken and stored again");
+    for n in 0..20 {
+        through.step(dt()).expect("a step inside every limit");
+        again.step(dt()).expect("a step inside every limit");
+        assert_eq!(bits(again.places()), bits(through.places()), "step {n}");
+        assert_eq!(bits(again.speeds()), bits(through.speeds()), "step {n}");
+    }
+}
+
+/// The mark, the identifier, the number of particles in 8 bytes, then the doubles' own bits, all little-endian
+#[test]
+fn a_state_of_another_law_is_refused_by_name() {
+    let (x, v) = body(60, 0.03);
+    let mut of = made(&USUAL, &x, &v).expect("a body this law takes");
+    of.step(dt()).expect("a step inside every limit");
+    let good = of.store();
+    assert_ne!(FLUID_F64_SEMANTICS_ID, [0; 32], "no identifier yet");
+    assert_ne!(
+        FLUID_F64_SEMANTICS_ID,
+        alice_physics_core::PHYSICS_SEMANTICS_ID
+    );
+    let mut there = FLUID_F64_STATE_MARK.to_vec();
+    there.extend(FLUID_F64_SEMANTICS_ID);
+    there.extend(60_u64.to_le_bytes());
+    for c in of.places().iter().chain(of.speeds()).flatten() {
+        there.extend(c.to_bits().to_le_bytes());
+    }
+    assert_eq!(good, there, "the stored form");
+
+    let changed = |at: usize, to: u8| {
+        let mut b = good.clone();
+        b[at] ^= to;
+        b
+    };
+    let mut other_law = good.clone();
+    other_law[8..40].copy_from_slice(&alice_physics_core::PHYSICS_SEMANTICS_ID);
+    let mut none = good.clone();
+    none[48..56].copy_from_slice(&f64::NAN.to_bits().to_le_bytes());
+    let mut long = good.clone();
+    long.push(0);
+    let rows: Vec<(&str, Vec<u8>, Refusal)> = vec![
+        ("nothing", Vec::new(), Refusal::NoIdentifier),
+        (
+            "the numbers alone",
+            good[48..].to_vec(),
+            Refusal::NoIdentifier,
+        ),
+        ("the mark alone", good[..8].to_vec(), Refusal::NoIdentifier),
+        ("another mark", changed(0, 1), Refusal::NoIdentifier),
+        (
+            "the law in fixed point",
+            other_law,
+            Refusal::OtherIdentifier,
+        ),
+        (
+            "one bit of the identifier",
+            changed(39, 0x80),
+            Refusal::OtherIdentifier,
+        ),
+        (
+            "one byte short",
+            good[..good.len() - 1].to_vec(),
+            Refusal::Length,
+        ),
+        ("one byte long", long, Refusal::Length),
+        (
+            "another number of particles",
+            changed(40, 1),
+            Refusal::Length,
+        ),
+        (
+            "a huge number of particles",
+            changed(47, 0x80),
+            Refusal::Length,
+        ),
+        ("no number", none, Refusal::NotFinite { particle: 0 }),
+    ];
+    let mut body = made(&USUAL, &x, &v).expect("a body this law takes");
+    body.step(dt()).expect("a step inside every limit");
+    body.step(dt()).expect("a step inside every limit");
+    let before = body.store();
+    for (name, bytes, refusal) in rows {
+        assert_eq!(body.load(&bytes), Err(refusal), "{name}");
+        assert_eq!(body.store(), before, "{name}: the state changed");
+    }
+    assert_eq!(body.load(&good), Ok(()));
+    assert_eq!(body.store(), good);
+}
+
+/// No result of the law in fixed point changes: its identifier and the list of earlier ones it accepts are the ones
+/// from before this law came
+#[test]
+fn the_identifier_of_the_law_in_fixed_point_stays() {
+    let hex: String = alice_physics_core::PHYSICS_SEMANTICS_ID
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(
+        hex,
+        "2529705ab014d820216d99c7b1b4335b2a0f29ec11daa1c6144a33cd1f252658"
+    );
+    assert!(alice_physics_core::semantics::PREVIOUS_PHYSICS_SEMANTICS_IDS.is_empty());
+}
+
+#[test]
+fn bodies_of_few_particles_and_of_many_on_one_place_step() {
+    let run = |x: Vec<V>, v: Vec<V>| {
+        let n = x.len();
+        let mut body = made(&USUAL, &x, &v).expect("a body this law takes");
+        for _ in 0..10 {
+            body.step(dt()).expect("a step inside every limit");
+        }
+        let (x, v) = (body.places().to_vec(), body.speeds().to_vec());
+        assert!(x.len() == n && v.len() == n);
+        assert!(x.iter().chain(&v).flatten().all(|c| c.is_finite()));
+        (x, v)
+    };
+    assert!(run(Vec::new(), Vec::new()).0.is_empty());
+    let one = run(vec![[0.0, 2.0, 0.0]], vec![[0.5, 0.0, 0.0]]);
+    // on one place and equally fast nothing between them has a direction: they fall as one does
+    for n in [2, 250] {
+        let all = run(vec![[0.0, 2.0, 0.0]; n], vec![[0.5, 0.0, 0.0]; n]);
+        for (x, v) in all.0.iter().zip(&all.1) {
+            assert_eq!(bits(&[*x, *v]), bits(&[one.0[0], one.1[0]]), "one of {n}");
+        }
+    }
+    // sizes whose lists of pairs are longer and shorter one after the other
+    for n in [2, 26, 249, 250, 3] {
+        let (x, v) = body(n, 0.03);
+        run(x, v);
+    }
+}
+
+/// What the one column stands on: over a level floor the crate's map has the same numbers in every column and no slope
+/// sideways, the highest nodes are zero because the kernel ends below them, and a tilted floor shows all three
+#[test]
+fn the_map_over_a_level_floor_is_one_column() {
+    let step = spacings(1) / Fix128::from_int(4);
+    let node = |k: i64| step * Fix128::from_int(k);
+    // columns compared, numbers that differ, sideways slopes that are not zero, numbers above the kernel that are not
+    let count = |slope: f32| {
+        let map = BoundaryMap::from_sdf(
+            &floor_of(0.0, false, slope),
+            Vec3Fix::new(node(-4), node(-44), node(-4)),
+            Vec3Fix::new(node(4), node(16), node(4)),
+            step,
+            Fix128::from_int(1000),
+            spacings(2),
+        )
+        .expect("a field without walls");
+        let at = |a: i64, b: i64, c: i64| map.sample(Vec3Fix::new(node(a), node(b), node(c)));
+        let mut n = [0; 4];
+        for a in -4..=4 {
+            for c in -4..=4 {
+                n[0] += 1;
+                for b in -44..=16 {
+                    let (rho, grad) = at(a, b, c);
+                    let (rho_0, grad_0) = at(-4, b, -4);
+                    n[1] += usize::from(rho != rho_0 || grad != grad_0);
+                    n[2] += usize::from(!grad.x.is_zero() || !grad.z.is_zero());
+                    n[3] += usize::from(b > 8 && !(rho.is_zero() && grad == Vec3Fix::ZERO));
+                }
+            }
+        }
+        n
+    };
+    let (level, tilted) = (count(0.0), count(0.05));
+    println!("COLUMN level {level:?}, tilted {tilted:?}");
+    assert_eq!(level, [81, 0, 0, 0]);
+    assert!(
+        tilted[0] == 81 && tilted[1] > 0 && tilted[2] > 0,
+        "a tilted floor must show"
+    );
+}
+
+/// A run of the law in fixed point goes on in doubles without a refusal, over a floor 1 m high, given by the solid's
+/// position or written into the field; the first step agrees with the other law's within the roundings of both
+#[test]
+fn a_run_goes_over_from_the_law_in_fixed_point() {
+    for in_field in [false, true] {
+        let of = Settings {
+            height: 1.0,
+            in_field,
+            ..USUAL
+        };
+        let (lo, hi) = (
+            Vec3Fix::new(spacings(-15), Fix128::ONE - spacings(3), spacings(-15)),
+            Vec3Fix::new(spacings(15), Fix128::ONE + spacings(4), spacings(15)),
+        );
+        let (x, v) = body(60, 1.03);
+        let mut today = Fluid::new(x.iter().map(|p| vec3(*p)).collect(), config(&of))
+            .with_sdf_body(floor_of(1.0, in_field, 0.0), lo, hi)
+            .expect("a field without walls");
+        today.velocities = v.iter().map(|p| vec3(*p)).collect();
+        // the numbers both laws read from the map, also where the field rounds the height
+        let step = spacings(1) / Fix128::from_int(4);
+        let map = BoundaryMap::from_sdf(
+            &floor_of(1.0, in_field, 0.0),
+            Vec3Fix::new(Fix128::ZERO, Fix128::ONE - spacings(11), Fix128::ZERO),
+            Vec3Fix::new(step, Fix128::ONE + spacings(4), step),
+            step,
+            Fix128::from_int(1000),
+            spacings(2),
+        )
+        .expect("a field without walls");
+        let floor = Floor {
+            rows: (0..=60)
+                .map(|k| {
+                    let y = Fix128::ONE - spacings(11) + step * Fix128::from_int(k);
+                    let (rho, grad) = map.sample(Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO));
+                    [rho.to_f64(), grad.y.to_f64()]
+                })
+                .collect(),
+        };
+        let (mut under, mut judged, mut worst) = (0.0_f64, 0, 0.0_f64);
+        for n in 0..24 {
+            // both laws begin from the same numbers
+            for p in today
+                .positions
+                .iter_mut()
+                .chain(today.velocities.iter_mut())
+            {
+                *p = vec3(f64s(*p));
+            }
+            let x: Vec<V> = today.positions.iter().map(|p| f64s(*p)).collect();
+            let v: Vec<V> = today.velocities.iter().map(|p| f64s(*p)).collect();
+            under = x.iter().fold(under, |u, p| u.max(1.0 - p[1]));
+            let mut here = FluidF64::taking_over(&today, Fix128::ONE)
+                .unwrap_or_else(|e| panic!("step {n}, height in the field {in_field}: {e}"));
+            assert_eq!(bits(here.places()), bits(&x));
+            assert_eq!(bits(here.speeds()), bits(&v));
+            here.step(dt()).expect("a step inside every limit");
+            today.step(dt()).expect("a step of the law in fixed point");
+            let work = |law| reference::step(law, &x, &v, &of, &floor);
+            let (Ok(a), Ok(b)) = (work(Law::Fixed), work(Law::Doubles)) else {
+                continue;
+            };
+            judged += 1;
+            for (which, (is, there)) in [
+                (here.places(), &today.positions),
+                (here.speeds(), &today.velocities),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let bound = reference::between(&a, &b, which == 0);
+                for ((is, there), bound) in is.iter().zip(there).zip(bound) {
+                    let there = f64s(*there);
+                    for c in 0..3 {
+                        worst = worst.max((is[c] - there[c]).abs() / bound[c]);
+                    }
+                }
+            }
+        }
+        println!("OVER height in the field {in_field}: {judged} states judged, deepest beginning {under:e} m, largest share of the bound {worst:e}");
+        assert!(judged > 0 && worst <= 1.0);
+        assert_eq!(
+            under > 0.0,
+            in_field,
+            "a centre under the floor at a beginning"
+        );
+    }
+}

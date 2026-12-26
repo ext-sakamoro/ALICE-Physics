@@ -33,6 +33,8 @@ const USUAL: Settings = Settings {
     viscosity: 1.0,
     cohesion: 0.01,
     softening: 0.01,
+    height: 0.0,
+    in_field: false,
 };
 /// spacings of the floor to every side, below and above it
 const SIDE: i64 = 15;

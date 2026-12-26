@@ -6,6 +6,12 @@ use crate::fluid::{Fluid, FluidConfig};
 use crate::math::Fix128;
 use crate::sdf_collider::SdfCollider;
 
+/// The identifier of this law's results, folded from the digests of its own pinned scenes. Zeros until it is built.
+pub const FLUID_F64_SEMANTICS_ID: [u8; 32] = [0; 32];
+
+/// What a stored state begins with, in front of the identifier
+pub const FLUID_F64_STATE_MARK: [u8; 8] = *b"fluidf64";
+
 /// One of the four sizes the bound of the momentum rests on, or a depth
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FluidF64Size {
