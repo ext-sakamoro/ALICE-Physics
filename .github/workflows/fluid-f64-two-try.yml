@@ -1,0 +1,47 @@
+# Temporary, on this branch only: two mutants of the commit under this one, each beside a run without a mutant, and the example. Not a gate and not for main.
+name: Two mutants of the fluid in doubles
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-f64-two*']
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - number: 34
+            name: "a pair's correction to one side only"
+          - number: 49
+            name: "softening left out"
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: rustup show
+      - name: One mutant
+        env:
+          NUMBER: ${{ matrix.number }}
+          NAME: ${{ matrix.name }}
+        run: |
+          set -o pipefail
+          python3 scripts/fluid_f64_mutants.py run "$NUMBER" 75 2>&1 | tee mutant.txt
+          grep -qF "KILLED $NAME: red" mutant.txt
+          grep -qF "TRIED 1 of 75 BAD: []" mutant.txt
+  example:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: rustup show && rustup component add clippy
+      - name: The example runs
+        run: cargo run --locked --release --example fluid_f64_block --features std
+      - name: The example's lints
+        if: ${{ !cancelled() }}
+        run: cargo clippy --example fluid_f64_block -- -D warnings
