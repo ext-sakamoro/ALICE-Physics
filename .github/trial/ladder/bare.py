@@ -133,9 +133,24 @@ def share_range(hits, of, other=None):
     return (out[int(0.025 * len(out))], out[min(len(out) - 1, int(0.975 * len(out)))]) if out else (0.0, 0.0)
 
 
+def lands_in(r):
+    """The touches with the middle going down. In the others the lowest particle dips to the floor while the body rises:
+    they are no landings and stand in no rate, but what comes apart after them counts for the run."""
+    return [t for t in r["touches"] if t[1] > 0]
+
+
+def rising(r):
+    return [t for t in r["touches"] if t[1] <= 0]
+
+
 def landings(r):
-    """Every touch: speed down before it, most away, steps not in one piece, lowest height of the body (95 %)."""
-    return [t[1:5] for t in r["touches"]]
+    """Every landing: speed down before it, most away, steps not in one piece, lowest height of the body (95 %)."""
+    return [t[1:5] for t in lands_in(r)]
+
+
+def dips(some):
+    """The touches of a rising body, counted apart: how many, and what was seen until the next touch."""
+    return f"touches while the middle goes up {len(some)}: {sum(t[3] > 0 for t in some)} followed by not in one piece, {sum(t[2] > 2 for t in some)} by more than 2 away, {sum(t[2] > 0 for t in some)} by any away"
 
 
 def fastest(of):
@@ -176,7 +191,7 @@ for pull in pulls:
                     bad(f"{pull} {body} {row}: no landing")
                 print(f"  ROW {row}: runs {len(v)}{f', starts that never come there {gone}' if gone else ''}; " + "; ".join(f"{name} {sum(map(f, v))}" for name, f in LINES.items())
                       + f"; most away {max(r['most'] for r in v)}, longest row of steps {max(r['longest'] for r in v)}; steps drawn {sum(r['drawn'] for r in v)}, not drawn {sum(r['steps'] - r['drawn'] for r in v)}, only one piece at 0.5 cm {sum(r['coarse'] - len(r['broken']) - len(r['outside']) for r in v)}")
-                print(f"    middle at letting go {three([r['at'][0] for r in v])} m, up {three([r['at'][1] for r in v])} m/s; its top over 0.49 m in {sum(r['top'] > 0.49 for r in v)} runs; speed at a touch {three([t[0] for t in lands])} m/s, largest down before the first rebound {three([r['fastest'] for r in v])}; limit of every speed acted in {sum(r['limit'][0] for r in v)} steps on {sum(r['limit'][1] for r in v)} particles")
+                print(f"    middle at letting go {three([r['at'][0] for r in v])} m, up {three([r['at'][1] for r in v])} m/s; its top over 0.49 m in {sum(r['top'] > 0.49 for r in v)} runs; speed at a touch {three([t[0] for t in lands])} m/s, largest down before the first rebound {three([r['fastest'] for r in v])}; limit of every speed acted in {sum(r['limit'][0] for r in v)} steps on {sum(r['limit'][1] for r in v)} particles; {dips([t for r in v for t in rising(r)])}")
                 high = [r for k, r in of.items() if too_high(k, r)]
                 if high:
                     print(f"    TOP OVER 0.49 m (reported only, decides nothing) {len(high)} of {len(v)} runs: " + "; ".join(f"{name} {sum(map(f, high))}" for name, f in LINES.items()))
@@ -220,7 +235,7 @@ for pull in pulls:
         if not of:
             continue
         for held in (1, 0):
-            lands = [(k, t) for k, r in of.items() for t in r["touches"] if t[5] == held]
+            lands = [(k, t) for k, r in of.items() for t in lands_in(r) if t[5] == held]
             if not lands:
                 bad(f"{pull} {scene}: no landing {'held' if held else 'after letting go'}")
                 continue
@@ -232,9 +247,11 @@ for pull in pulls:
                 again, (a, b) = share_range(hits, n), exact(sum(h > 0 for h in hits), 20)
                 told[pull, "band", scene, "held" if held else "let go", name] = (hits, n)
                 print(f"  RATE {scene}, {'held' if held else 'after letting go'}, {name}: {sum(hits)} of {sum(n)} landings = {sum(hits) / sum(n):.4f}, starts drawn again {again[0]:.4f} to {again[1]:.4f}; starts {sum(h > 0 for h in hits)} of 20, exact {a:.3f} to {b:.3f}")
+            print(f"  APART {scene}, {'held' if held else 'after letting go'}: {dips([t for r in of.values() for t in rising(r) if t[5] == held])}")
             k, t = max(lands, key=lambda e: e[1][1])
             print(f"  FASTEST TOUCH {scene}, {'held' if held else 'after letting go'}: {t[1]:.4f} m/s, start {k[2]:02} step {t[0]}; all {three([t[1] for _, t in lands])}")
         w = list(of.values())
+        print(f"  RUNS {scene}, every step whatever touch it follows: " + "; ".join(f"{name} {sum(map(f, w))} of {len(w)}" for name, f in LINES.items()))
         print(f"    runs with loose at the end {sum(r['end'] > 0 for r in w)}, most away {max(r['most'] for r in w)}; middle at letting go {three([r['at'][0] for r in w])} m, up {three([r['at'][1] for r in w])} m/s; height at rest {three([r['rest'] * 100 for r in w], '.1f')} cm, lowest after a landing {three([t[4] * 100 for r in w for t in r['touches']], '.1f')} cm, first rebound {three([r['rebound'] * 100 for r in w if r['rebound']], '.1f')} cm")
         print(f"    {leaves(w)}")
         for k, r in of.items():
@@ -244,16 +261,16 @@ for pull in pulls:
                 print(f"    ABOVE THE DECIDING THROWS start {k[2]:02}: let go at {m:.4f} m going {u:.3f} m/s, {fall:.3f} m/s at 0.24 m")
     deciding = [(k, r) for k, r in runs.items() if k[:2] == (pull, "band") and k[3] not in GROUPS[LAST] and not too_high(k, r)]
     # a hand's touches come without taps, and a tap can make a touch faster than the throw was
-    thrown = max((r["touches"][0][1] for k, r in deciding if k[4][0] == "none" and r["touches"]), default=0.0)
+    thrown = max((lands_in(r)[0][1] for k, r in deciding if k[4][0] == "none" and lands_in(r)), default=0.0)
     for arm in ("with the stop", "without the stop"):
         hand = fastest([r for k, r in v.items() if arm in k[3] and k[3].startswith(arm)])
         print(f"  COVERED? {arm}: fastest touch pumping {hand:.4f} m/s, fastest first touch of the deciding throws without taps {thrown:.4f} m/s (any touch, with taps too: {fastest([r for _, r in deciding]):.4f}): {'covered' if hand <= thrown else 'NOT covered, the pull is open'}")
     print(f"\nPULL {pull} BY THE SPEED AT THE TOUCH (m/s): landings, any away, more than 2 away, not in one piece")
-    for word, some in (("without taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] == "none" for t in r["touches"]]),
-                       ("with taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] != "none" for t in r["touches"]]),
-                       ("without taps, whole", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "whole") and k[4][0] == "none" for t in r["touches"]]),
-                       ("with taps, whole", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "whole") and k[4][0] != "none" for t in r["touches"]]),
-                       ("pumping", [t[1:5] for r in v.values() for t in r["touches"]])):
+    for word, some in (("without taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] == "none" for t in lands_in(r)]),
+                       ("with taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] != "none" for t in lands_in(r)]),
+                       ("without taps, whole", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "whole") and k[4][0] == "none" for t in lands_in(r)]),
+                       ("with taps, whole", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "whole") and k[4][0] != "none" for t in lands_in(r)]),
+                       ("pumping", [t[1:5] for r in v.values() for t in lands_in(r)])):
         table = collections.defaultdict(lambda: [0] * 4)
         for speed, away, torn, _ in some:
             c = table[min(max(math.floor(speed * 5 + 1e-9), 4), 17)]
