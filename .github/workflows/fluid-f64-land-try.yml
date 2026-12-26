@@ -1,0 +1,97 @@
+# Temporary, on this branch only: what the commit under this one has to pass before its full CI. Not a gate and not for main.
+name: The fluid in doubles before its full CI
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-f64-land*']
+
+permissions:
+  contents: read
+
+jobs:
+  oracles:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, ubuntu-24.04]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: rustup show
+      - name: The oracles
+        run: |
+          set -o pipefail
+          cargo test --locked --release --test analytic_fluid_f64 -- --nocapture --test-threads=4 2>&1 | tee oracles.txt | tail -170
+          grep -q '^test result: ok. 11 passed; 0 failed; 0 ignored' oracles.txt
+      - name: The state
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo test --locked --release --test fluid_f64_state -- --nocapture --test-threads=4 2>&1 | tee state.txt | tail -110
+          grep -q '^test result: ok. 20 passed; 0 failed; 0 ignored' state.txt
+      - name: Inside the module
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          cargo test --locked --release --lib fluid_f64:: -- --nocapture 2>&1 | tail -40 | tee inside.txt
+          grep -q '^test result: ok. 3 passed' inside.txt
+      - name: The example
+        if: ${{ !cancelled() }}
+        run: cargo run --locked --release --example fluid_f64_block --features std
+  lints:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: rustup show && rustup component add clippy rustfmt
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Clippy, all targets
+        if: ${{ !cancelled() }}
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo clippy --features std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d --all-targets -- -D warnings
+      - name: Clippy, the library
+        if: ${{ !cancelled() }}
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: |
+          cargo clippy --lib --features std,simd,parallel,ffi,gpu-solver-bridge -- -D warnings
+          cargo clippy --lib --no-default-features -- -D clippy::disallowed_methods -D clippy::disallowed_types
+      - name: Comparisons written as a max or a min
+        if: ${{ !cancelled() }}
+        run: python3 scripts/g2_rewrite_check.py
+      - name: The public items
+        if: ${{ !cancelled() }}
+        run: |
+          nightly=$(sed -n 's/^ *toolchain: \(nightly-[0-9][0-9-]*\)$/\1/p' .github/workflows/security-audit.yml)
+          tool=$(sed -n 's/.*cargo install cargo-public-api --locked --version \([0-9][0-9.]*\).*/\1/p' .github/workflows/security-audit.yml)
+          features=$(sed -n "s/^NATIVE='\(.*\)'\$/\1/p" scripts/preflight.sh)
+          test -n "$nightly" && test -n "$tool" && test -n "$features"
+          rustup toolchain install "$nightly" --profile minimal --component rustc-dev --no-self-update
+          cargo install cargo-public-api --locked --version "$tool"
+          cargo "+$nightly" public-api --features "$features" --simplified > PUBLIC_API_SNAPSHOT.txt
+          test -s PUBLIC_API_SNAPSHOT.txt
+          diff docs/PUBLIC_API_SNAPSHOT.txt PUBLIC_API_SNAPSHOT.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: public-items
+          path: PUBLIC_API_SNAPSHOT.txt
+          if-no-files-found: error
+  mutants:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - name: Toolchain
+        run: rustup show
+      - name: One mutant at a time
+        run: python3 scripts/fluid_f64_mutants.py run ${{ matrix.part }} 5
