@@ -368,6 +368,9 @@ fn main() {
             .collect();
         let (mut on, mut off) = (Times::default(), Times::default());
         let mut far = [[0.0_f64; 60]; 3];
+        // the first step of every beginning: how many, the deepest centre, the largest distance, and by how much a
+        // distance passes the half unit of a 32-bit depth, which the step in fixed point leaves at the floor
+        let (mut begun, mut deepest, mut farthest, mut past) = (0, 0.0_f64, 0.0_f64, f64::MIN);
         for (n, &k) in of[..of.len() - 1].iter().enumerate() {
             if n % 60 == 0 {
                 quick.set(&doubles(&states[k][..N]), &doubles(&states[k][N..]));
@@ -390,6 +393,17 @@ fn main() {
             compared += 1;
             quick.step(times);
             let places = doubles(&fluid.positions);
+            if n % 60 == 0 {
+                let (depth, d) = (
+                    quick.wide[0].deepest,
+                    apart(&places, &quick.wide[0].places()),
+                );
+                let power = f64::from_bits(depth.to_bits() & 0x7FF0_0000_0000_0000);
+                begun += 1;
+                deepest = deepest.max(depth);
+                farthest = farthest.max(d);
+                past = past.max(d - power / 16_777_216.0);
+            }
             far[0][n % 60] = far[0][n % 60].max(apart(&places, &quick.wide[0].places()));
             far[1][n % 60] = far[1][n % 60].max(apart(&places, &quick.narrow[0].places()));
             far[2][n % 60] = far[2][n % 60].max(apart(&places, &quick.wide[2].places()));
@@ -403,6 +417,9 @@ far[2][n - 1],
                 far[1][n - 1]
             );
         }
+        println!(
+            "FLOOR {landing} and {other}: beginnings {begun} deepest_m {deepest:e} apart_m {farthest:e} past_the_half_unit_m {past:e}"
+        );
         println!(
             "NEAR missed {} pairs, {} counted in the passes, at most {} missed in a step",
             quick.missed[0], quick.missed[1], quick.missed[2]

@@ -72,7 +72,7 @@ jobs:
           set -euo pipefail
           gh run download 51870871624 --repo "$GITHUB_REPOSITORY" -n cost -D recorded
           for body in today gather85; do target/release/examples/fluid_quick "recorded/$body.bin"; done > out/quick.txt
-          grep -E '^(DIGEST|NEAR|LISTS|SAME)' out/quick.txt
+          grep -E '^(DIGEST|NEAR|LISTS|SAME|FLOOR)' out/quick.txt
           grep '^DIGEST' out/quick.txt > is.txt
           printf 'DIGEST double %s single %s\n' 898b47c64af0ae29 ff4390f958e3d460 4d4b49d39a62748a add648d028522147 | diff - is.txt
       - uses: actions/upload-artifact@v6

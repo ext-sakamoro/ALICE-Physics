@@ -165,6 +165,8 @@ macro_rules! quick {
                 pub most: [P; 5],
                 /// the next step gives the bond of the nearest pair to one side only: the balance must see it
                 pub one_sided: bool,
+                /// how deep the deepest centre was below the floor before it was put on it, in this step
+                pub deepest: $t,
             }
 
             struct Clock<const ON: bool>(Option<Instant>);
@@ -209,6 +211,7 @@ macro_rules! quick {
                         missed: 0,
                         most: [[0.0; 3]; 5],
                         one_sided: false,
+                        deepest: 0.0,
                     }
                 }
 
@@ -475,7 +478,7 @@ macro_rules! quick {
                         clock.part(&mut spent, 6);
                     }
                     // the flat floor: a centre below it is put on it and loses its speed across it
-                    let mut stopped = 0.0;
+                    let (mut stopped, mut deepest) = (0.0, 0.0);
                     // the largest speeds before a centre is stopped, with `CHECK`
                     let mut before: P = [0.0; 3];
                     for ((p, x), v) in self.p.iter_mut().zip(&self.x).zip(&mut self.v) {
@@ -489,6 +492,7 @@ macro_rules! quick {
                             }
                         }
                         if p[1] < 0.0 {
+                            deepest = if -p[1] > deepest { -p[1] } else { deepest };
                             stopped -= v[1];
                             p[1] = 0.0;
                             v[1] = 0.0;
@@ -499,6 +503,7 @@ macro_rules! quick {
                     }
                     self.given = given.map(|c| c * law.per_dt * law.mass);
                     self.given[1] += stopped * law.mass;
+                    self.deepest = deepest;
                     clock.part(&mut spent, 7);
                     self.near(law);
                     let m = self.filter::<CHECK>(law);
