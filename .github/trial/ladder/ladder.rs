@@ -1,12 +1,44 @@
-//! The five sizes of the step over the hard throws of the held body. Pull 85, soft landing 1.5 m/s, one step of 1/60 s.
+//! The five sizes of the step over the hard throws of the held body, one step of 1/60 s. The body's pull toward its middle
+//! and the soft landing are taken from anywhere among the arguments: `--pull 85|75|95|58` and `--brake on|off`. With
+//! neither it is pull 85 with the soft landing at 1.5 m/s, and every line is the one the program gave before it had them.
+//! `--brake off` takes the soft landing out of every step, held or free.
 #[path = "../../../tests/fluid_f64/ball.rs"] mod ball;
 #[path = "reference.rs"] mod reference;
 #[path = "quick_step.rs"] mod quick_step;
 use quick_step::{whole::{Law as Step,Body}, Scene}; use reference::{Floor, KERNEL, LOW, SPACING, REST, V, mass, lattice_squares};
 use std::io::Write;
-const DT:f64=1.0/60.0; const G:f64=7.6; const GAIN:f64=85.0; const SOFT:f64=1.5; const CUT:f64=4.2;
+const DT:f64=1.0/60.0; const G:f64=7.6; const SOFT:f64=1.5; const CUT:f64=4.2;
 const LIMITS:[f64;5]=[5.0,8.0,KERNEL,KERNEL,24.0];
 const SIZES:[&str;5]=["place","speed","corrections","push","bonds"];
+/// the pull toward the middle (1/s^2) and whether the soft landing acts, set once before the first step
+static WAY:std::sync::OnceLock<(f64,bool)>=std::sync::OnceLock::new();
+fn way()->(f64,bool){ *WAY.get().expect("set at the start") }
+fn gains()->V{ let (g,_)=way(); [g,0.55*g,g] }
+/// the arguments without the two switches; anything not listed ends the program
+fn arguments()->Vec<String>{
+  let (mut pull,mut brake)=(None,None); let mut rest=vec![]; let mut given=std::env::args();
+  while let Some(a)=given.next() { match a.as_str() {
+    "--pull"=>{ let v=match given.next().as_deref(){Some("85")=>85.0,Some("75")=>75.0,Some("95")=>95.0,Some("58")=>58.0,other=>panic!("--pull takes 85, 75, 95 or 58, not {other:?}")}; assert!(pull.replace(v).is_none(),"--pull twice"); }
+    "--brake"=>{ let v=match given.next().as_deref(){Some("on")=>true,Some("off")=>false,other=>panic!("--brake takes on or off, not {other:?}")}; assert!(brake.replace(v).is_none(),"--brake twice"); }
+    other=>{ assert!(!other.starts_with("--"),"no switch {other}"); rest.push(a); } } }
+  let told=pull.is_some()||brake.is_some(); let of=(pull.unwrap_or(85.0),brake.unwrap_or(true)); WAY.set(of).expect("set once");
+  if told { println!("WAY pull {} brake {}",of.0,if of.1{"on"}else{"off"}); for (name,on,what) in moves() { println!("MOVES {name}: {}, {what}",if on{"on"}else{"off"}); } }
+  rest
+}
+/// everything in this program that changes a speed or a place, whether it acts in this run, and how
+fn moves()->Vec<(&'static str,bool,String)>{ let ([a,b,_],(_,soft))=(gains(),way()); vec![
+  ("weight",true,format!("{G} m/s^2 down")),
+  ("the fluid's step",true,"pressure in four passes, the floor's push, a stop at the floor, viscosity 1.0, cohesion 0.01".into()),
+  ("pull toward the middle",true,format!("{a} 1/s^2 level, {b} upright, on every particle in every step")),
+  ("hand",true,"only while held: 45 1/s^2 of the way from the middle to the goal, damping 6.7 1/s, upright by the share of height in the body band and whole in the body whole, at most 15 m/s^2 on each axis".into()),
+  ("soft landing",soft,format!("held and free: an upward push of at most 15 m/s^2 on the falling body, for {SOFT} m/s at the touch; it begins when 10 m/s^2 are needed and ends when the body rises or its lowest particle is under 1 cm")),
+  ("ground resistance",true,"held and free: level only, at most 10 1/s of the middle's speed, by the floor's push over the weight".into()),
+  ("limit of every speed",true,format!("{CUT} m/s on each axis, each particle, after hand and pull, before the fluid's step")),
+  ("cut at letting go",true,format!("{PAGE} m/s on each axis, once, only in the scenes let go from a pull; the line of the run names its form")),
+  ("speed given at letting go",true,"only in the thrown scenes: every particle gets the scene's speed in place of the middle's".into()),
+  ("taps",true,"only in the scenes with taps: 2.6 m/s through the tapped point, less with the distance from the line, 0 at 0.13 m, and 0.15 of it upward".into()),
+  ("moved back",true,"the whole body by a multiple of 2 m level when it is over 2 m from the origin, in the scenes with taps; no speed changes".into()),
+ ] }
 struct Rng(u64);
 impl Rng{ fn next(&mut self)->f64{ self.0=self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (self.0>>33) as f64/(1u64<<31) as f64-0.5 } }
 fn mean(v:&[V])->V{[0,1,2].map(|c|v.iter().map(|p|p[c]).sum::<f64>()/v.len() as f64)}
@@ -22,7 +54,7 @@ struct Hand{ x:Vec<V>,v:Vec<V>,load:f64,soft:bool,whole:bool,n:usize,touches:usi
 #[derive(Clone,Default)] struct Whence{ at:Vec<V>, loose:Vec<usize>, step:usize }
 #[derive(Clone,Default)] struct Quiet{ topstep:usize, e0:f64, emax:f64, estep:usize, soft:usize, at:[Vec<V>;4], tall:Vec<f64>, still:Option<usize> }
 /// energy per kg, the pull toward the middle in it
-fn energy(x:&[V],v:&[V])->f64{ let m=mean(x); let k=[GAIN,0.55*GAIN,GAIN]; x.iter().zip(v).map(|(x,v)|(0..3).map(|c|v[c]*v[c]/2.0+k[c]*(x[c]-m[c]).powi(2)/2.0).sum::<f64>()+G*x[1]).sum::<f64>()/x.len() as f64 }
+fn energy(x:&[V],v:&[V])->f64{ let m=mean(x); let k=gains(); x.iter().zip(v).map(|(x,v)|(0..3).map(|c|v[c]*v[c]/2.0+k[c]*(x[c]-m[c]).powi(2)/2.0).sum::<f64>()+G*x[1]).sum::<f64>()/x.len() as f64 }
 /// the height under which 95 % of the particles are
 fn tall(x:&[V])->f64{ let mut y:Vec<f64>=x.iter().map(|p|p[1]).collect(); y.sort_by(f64::total_cmp); y[237] }
 struct Rung{ scene:String, starts:usize, any:usize, over:usize, most:usize, end:usize, row:usize }
@@ -49,9 +81,9 @@ impl All{
   // the largest speed of the middle over the floor by itself: level, down, up
   if l0(&x)>=0.01 { let at=match self.middle.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.middle.push((scene.into(),[0.0;3],String::new()));self.middle.len()-1}}; let t=&mut self.middle[at]; let now=[u[0].abs().max(u[2].abs()),-u[1],u[1]]; if now[1]>t.1[1]{t.2=format!("{} step {} middle at {:.3} m",h.name,h.n,m[1]);} for c in 0..3{t.1[c]=t.1[c].max(now[c]);} }
   let l=low(&x);
-  if l>=0.01&&u[1]<0.0 { let need=(u[1]*u[1]+2.0*G*l-SOFT*SOFT)/(2.0*l); h.soft|=need>=10.0; if h.soft {a[1]=a[1].max(need.clamp(0.0,15.0));} } else {h.soft=false;}
+  if way().1&&l>=0.01&&u[1]<0.0 { let need=(u[1]*u[1]+2.0*G*l-SOFT*SOFT)/(2.0*l); h.soft|=need>=10.0; if h.soft {a[1]=a[1].max(need.clamp(0.0,15.0));} } else {h.soft=false;}
   let weight=mass()*250.0*G; let lost=10.0*DT*(h.load/(weight*DT)).clamp(0.0,1.0);
-  let gain=[GAIN,0.55*GAIN,GAIN];
+  let gain=gains();
   let tell=self.trace.as_ref().is_some_and(|t|t.tell); let mut hand=vec![]; let was=v.clone();
   for (v,x) in v.iter_mut().zip(&x){ for c in 0..3 { let r=if c==1{0.0}else{u[c]*lost}; v[c]=(v[c]-r+((m[c]-x[c])*gain[c]+a[c])*DT).clamp(-CUT,CUT); } }
   if tell { for ((v,x),was) in v.iter().zip(&x).zip(&was) { let drag=[0,1,2].map(|c|if c==1{0.0}else{-u[c]*lost}); let pull=[0,1,2].map(|c|(m[c]-x[c])*gain[c]*DT); let soft=a.map(|a|a*DT); hand.push([drag,pull,soft,[0,1,2].map(|c|v[c]-(was[c]+drag[c]+pull[c]+soft[c])),[0.0,-G*DT,0.0]]); } self.hand=hand; }
@@ -197,10 +229,11 @@ fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:
   let mut r=Rng((seed*977+"any side".len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} for _ in 0..80 { fold((r.next()*std::f64::consts::TAU).sin_cos()); r.next(); r.next(); } }
  println!("ANGLES {n} of them, {sum:016x}"); }
 fn main(){
- if std::env::args().nth(1).as_deref()==Some("angles") { angles(); return; }
- let seeds=std::env::args().nth(1).expect("starts"); let (first,last)=seeds.split_once('-').expect("first-last"); let seeds=first.parse::<u64>().expect("n")..=last.parse::<u64>().expect("n"); let whole=std::env::args().nth(2).expect("damping")=="whole"; let out=std::env::args().nth(3).expect("dir");
- let what=std::env::args().nth(4).unwrap_or_default(); let ladder=what=="ladder";
- let picks:Vec<Option<usize>>=std::env::args().nth(5).map(|p|p.split(',').map(|n|n.parse().ok()).collect()).unwrap_or_default(); assert!(what!="release"||picks.len()==ROWS.len()); let mut rests=vec![];
+ let args=arguments();
+ if args.get(1).map(String::as_str)==Some("angles") { angles(); return; }
+ let seeds=args.get(1).expect("starts"); let (first,last)=seeds.split_once('-').expect("first-last"); let seeds=first.parse::<u64>().expect("n")..=last.parse::<u64>().expect("n"); let whole=args.get(2).expect("damping")=="whole"; let out=args.get(3).expect("dir").clone();
+ let what=args.get(4).cloned().unwrap_or_default(); let ladder=what=="ladder";
+ let picks:Vec<Option<usize>>=args.get(5).map(|p|p.split(',').map(|n|n.parse().ok()).collect()).unwrap_or_default(); assert!(what!="release"||picks.len()==ROWS.len()); let mut rests=vec![];
  let floor=Floor::new(); let step=SPACING/4.0; let mut nodes=Vec::new(); for _ in 0..3{for r in &floor.rows{for _ in 0..3{nodes.push([r[0],0.0,r[1],0.0]);}}}
  let sc=Scene{h:KERNEL,mass:mass(),rho:REST,floor:0.01*lattice_squares(),viscosity:1.0,tension:0.01,pull:-G,lo:[0.0,-(LOW as f64)*step,0.0],inv:1.0/step,dims:[3,floor.rows.len(),3],nodes};
  println!("floor from {:.4} m under to {:.4} m over it",(LOW as f64)*step,(floor.rows.len() as f64-1.0-LOW as f64)*step);
