@@ -1,17 +1,18 @@
-# Temporary, on this branch only: at which speed a body let go toward the floor loses particles. Not a gate and not for main.
-name: Ladder of release speeds
+# Temporary, on this branch only: does a body stay together when the speed at letting go is cut at 2.2 m/s on every axis.
+# Not a gate and not for main.
+name: Release cut at 2.2
 
 on:
   push:
-    branches: ['wip/20261226-fluid-ladder*']
+    branches: ['wip/20261226-fluid-ladder-release*']
 
 permissions:
   contents: read
 
 jobs:
-  ladder:
+  release:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 180
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
       - name: Build
@@ -21,14 +22,28 @@ jobs:
           rustc +stable --edition 2021 -O -o ladder .github/trial/ladder/ladder.rs
           ./ladder angles
           mkdir -p out
+      - name: The fastest pulls up and down, four starts
+        run: |
+          set -euo pipefail
+          for b in whole band; do
+            ./ladder 1-4 $b out/none search > out/search-$b.txt &
+          done
+          wait
+          for b in whole band; do
+            grep -E '^(SEARCH|PICK|pairs missed)' out/search-$b.txt | sed "s/^/$b: /"
+            test "$(grep -c '^PICK' out/search-$b.txt)" = 7
+            grep -q '^pairs missed 0$' out/search-$b.txt
+            grep '^PICK' out/search-$b.txt | cut -d' ' -f2 | paste -sd, - > picks-$b.txt
+            cat picks-$b.txt
+          done
       - name: Twenty starts, two bodies, four parts at a time
         run: |
           set -euo pipefail
           for s in 1-4 5-8 9-12 13-16 17-20; do for b in whole band; do echo "$s $b"; done; done |
-            xargs -P 4 -L 1 sh .github/trial/ladder/part.sh
-          python3 .github/trial/ladder/merge.py out
+            xargs -P 4 -L 1 sh .github/trial/ladder/release.sh
+          python3 .github/trial/ladder/release.py out
       - uses: actions/upload-artifact@v6
         if: ${{ !cancelled() }}
         with:
-          name: ladder
+          name: release
           path: out/*.txt

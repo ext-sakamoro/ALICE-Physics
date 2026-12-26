@@ -14,10 +14,12 @@ fn low(x:&[V])->f64{x.iter().map(|p|p[1]).fold(f64::MAX,f64::min)}
 fn l0(x:&[V])->f64{low(x)}
 fn share(x:&[V])->f64{ let mut y:Vec<f64>=x.iter().map(|p|p[1]).collect(); y.sort_by(f64::total_cmp); let z=y[..13].iter().sum::<f64>()/13.0; let u=((z-0.018)/0.05).clamp(0.0,1.0); u*u*(3.0-2.0*u) }
 #[derive(Clone)] struct Top{ value:f64,axis:usize,start:String,step:usize,x:Vec<V>,v:Vec<V>,over:usize,steps:usize }
-impl Hand{ fn copy(&self,name:String)->Hand{ Hand{x:self.x.clone(),v:self.v.clone(),load:self.load,soft:self.soft,whole:self.whole,n:self.n,touches:self.touches,floor:self.floor,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default()} }
+impl Hand{ fn copy(&self,name:String)->Hand{ Hand{x:self.x.clone(),v:self.v.clone(),load:self.load,soft:self.soft,whole:self.whole,n:self.n,touches:self.touches,floor:self.floor,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()} }
  fn input(&mut self){ self.free=0; self.after=0.0; self.slow=0; self.rest=None; self.q=Quiet::default(); } }
 fn tap(h:&mut Hand,o:V,to:V){ h.input(); for i in 0..250{ let o=[0,1,2].map(|c|h.x[i][c]-o[c]); let al=(0..3).map(|c|o[c]*to[c]).sum::<f64>(); let e=(0..3).map(|c|(o[c]-al*to[c]).powi(2)).sum::<f64>().sqrt(); if e<0.13{let f=2.6*(1.0-e/0.13); for c in 0..3{h.v[i][c]+=to[c]*f;} h.v[i][1]+=0.15*f;} } }
-struct Hand{ x:Vec<V>,v:Vec<V>,load:f64,soft:bool,whole:bool,n:usize,touches:usize,floor:bool,name:String,row:usize,free:usize,after:f64,slow:usize,rest:Option<usize>,away:usize,q:Quiet }
+struct Hand{ x:Vec<V>,v:Vec<V>,load:f64,soft:bool,whole:bool,n:usize,touches:usize,floor:bool,name:String,row:usize,free:usize,after:f64,slow:usize,rest:Option<usize>,away:usize,q:Quiet,w:Whence }
+/// where the particles were at letting go, seen from the middle, and which were away when the most were
+#[derive(Clone,Default)] struct Whence{ at:Vec<V>, loose:Vec<usize>, step:usize }
 #[derive(Clone,Default)] struct Quiet{ topstep:usize, e0:f64, emax:f64, estep:usize, soft:usize, at:[Vec<V>;4], tall:Vec<f64>, still:Option<usize> }
 /// energy per kg, the pull toward the middle in it
 fn energy(x:&[V],v:&[V])->f64{ let m=mean(x); let k=[GAIN,0.55*GAIN,GAIN]; x.iter().zip(v).map(|(x,v)|(0..3).map(|c|v[c]*v[c]/2.0+k[c]*(x[c]-m[c]).powi(2)/2.0).sum::<f64>()+G*x[1]).sum::<f64>()/x.len() as f64 }
@@ -28,6 +30,8 @@ struct Calm{ scene:String, top:(f64,usize,String), still:Vec<usize>, never:usize
 struct All{ rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
 /// sizes of the groups linked by less than the kernel, the largest first
 fn groups(x:&[V])->Vec<usize>{ let mut left:Vec<usize>=(0..x.len()).collect(); let mut out=vec![]; while let Some(f)=left.pop(){ let mut open=vec![f]; let mut n=0; while let Some(a)=open.pop(){ n+=1; left.retain(|&b|{ let d=[0,1,2].map(|c|x[a][c]-x[b][c]); let near=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]<KERNEL*KERNEL; if near{open.push(b);} !near}); } out.push(n);} out.sort_by(|a,b|b.cmp(a)); out }
+/// the particles outside the largest group
+fn loose(x:&[V])->Vec<usize>{ let mut left:Vec<usize>=(0..x.len()).collect(); let mut all:Vec<Vec<usize>>=vec![]; while let Some(f)=left.pop(){ let mut open=vec![f]; let mut of=vec![]; while let Some(a)=open.pop(){ of.push(a); left.retain(|&b|{ let d=[0,1,2].map(|c|x[a][c]-x[b][c]); let near=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]<KERNEL*KERNEL; if near{open.push(b);} !near}); } all.push(of); } all.sort_by_key(|g|std::cmp::Reverse(g.len())); let mut out=all[1..].concat(); out.sort_unstable(); out }
 impl All{
  fn step(&mut self,h:&mut Hand,goal:Option<V>,scene:&str){
   let (x,mut v)=(h.x.clone(),h.v.clone()); let (m,u)=(mean(&x),mean(&v));
@@ -57,25 +61,94 @@ impl All{
   for (i,t) in self.tops[at].1.iter_mut().enumerate(){ t.steps+=1; let mut over=false; for c in 0..3 { assert!(most[i][c].is_finite()); over|=most[i][c]>LIMITS[i]; if most[i][c]>t.value { *t=Top{value:most[i][c],axis:c,start:h.name.clone(),step:h.n,x:x.clone(),v:v.clone(),..t.clone()}; } } t.over+=usize::from(over); }
   h.load=b.given[1].abs(); h.x=b.places(); h.v=b.speeds(); h.n+=1;
   let g=groups(&h.x); let at=match self.torn.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.torn.push((scene.into(),0,1,0,0,0,0,Default::default()));self.torn.len()-1}}; let t=&mut self.torn[at];
-  h.away=h.away.max(250-g[0]);
+  if 250-g[0]>h.away { h.away=250-g[0]; h.w.loose=loose(&h.x); h.w.step=h.free+1; }
   if g.len()>1 { h.row+=1; t.1+=1; t.2=t.2.max(g.len()); t.3=t.3.max(250-g[0]); t.6=t.6.max(h.row); t.7.insert(h.name.clone()); } else {h.row=0;}
   let f=low(&h.x)<0.01; if f&&!h.floor {h.touches+=1;} h.floor=f; most[1].iter().fold(0.0,|a,b|a.max(*b))
  }
  fn ran(&mut self,scene:&str,h:&mut Hand,touched:bool){
   if scene!="plant" { while (h.rest.is_none()||h.q.still.is_none())&&h.free<360 {self.step(h,None,scene);} let at=match self.quiet.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.quiet.push((scene.into(),0.0,vec![],0));self.quiet.len()-1}}; let t=&mut self.quiet[at]; t.1=t.1.max(h.after); match h.rest{Some(n)=>t.2.push(n),None=>t.3+=1}
    let i=match self.calm.iter().position(|t|t.scene==scene){Some(i)=>i,None=>{self.calm.push(Calm{scene:scene.into(),top:(-1.0,0,String::new()),still:vec![],never:0,ratio:(f64::MIN,0.0,0.0,0,String::new()),at:Default::default(),soft:0,more:0});self.calm.len()-1}}; let t=&mut self.calm[i]; if h.after>t.top.0 {t.top=(h.after,h.q.topstep,h.name.clone());} match h.q.still{Some(n)=>t.still.push(n),None=>t.never+=1} let by=h.q.emax-h.q.e0; t.more+=usize::from(by>0.0); if by>t.ratio.0 {t.ratio=(by,h.q.e0,h.q.emax,h.q.estep,h.name.clone()); t.at=h.q.at.clone();} t.soft=t.soft.max(h.q.soft); }
-  if scene!="plant" { let end=250-groups(&h.x)[0]; let i=match self.rungs.iter().position(|t|t.scene==scene){Some(i)=>i,None=>{self.rungs.push(Rung{scene:scene.into(),starts:0,any:0,over:0,most:0,end:0,row:0});self.rungs.len()-1}}; let t=&mut self.rungs[i]; t.starts+=1; t.any+=usize::from(h.away>0); t.over+=usize::from(h.away>2); t.most=t.most.max(h.away); t.end+=usize::from(end>0); }
+  if scene!="plant" { let end=250-groups(&h.x)[0]; let i=match self.rungs.iter().position(|t|t.scene==scene){Some(i)=>i,None=>{self.rungs.push(Rung{scene:scene.into(),starts:0,any:0,over:0,most:0,end:0,row:0});self.rungs.len()-1}}; let t=&mut self.rungs[i]; t.starts+=1; t.any+=usize::from(h.away>0); t.over+=usize::from(h.away>2); t.most=t.most.max(h.away); t.end+=usize::from(end>0);
+   if (h.away>2||end>0)&&!h.w.at.is_empty() { let of:Vec<V>=h.w.loose.iter().map(|&i|h.w.at[i]).collect(); let m=if of.is_empty(){[0.0;3]}else{mean(&of)}; let far=h.w.at.iter().map(|p|p.iter().map(|c|c*c).sum::<f64>().sqrt()).fold(0.0,f64::max); println!("LOOSE {scene}, start {}: {} away in step {} after the last input, {end} at the end; at letting go they were, from the middle, at x {:.3} y {:.3} z {:.3} m on average, the farthest particle of all at {far:.3} m; numbers {:?}",h.name,h.away,h.w.step,m[0],m[1],m[2],h.w.loose); } }
   let h=&*h; let t=self.tops.iter_mut().find(|t|t.0==scene).expect("ran"); t.2+=1; t.3+=usize::from(touched); let g=groups(&h.x); let t=self.torn.iter_mut().find(|t|t.0==scene).expect("ran"); if g.len()>1 {t.4+=1; t.5=t.5.max(250-g[0]);} }
+}
+/// the speed no particle or no middle has on an axis after letting go (m/s)
+const PAGE:f64=2.2;
+/// the goal's height and speed on the page (m, m/s)
+const TOP:f64=0.60; const GOAL:f64=3.0;
+/// a pull up and down: the goal rises to 0.60 m, waits, sinks to `low`, waits, three times, always at 3.0 m/s; slanting
+/// it goes across as fast as down while it sinks
+#[derive(Clone,Copy,PartialEq,Debug)] struct Pull{ low:f64, up:usize, down:usize, slant:bool }
+/// where the body is let go: at the largest speed down or up, or where the middle comes down through a height
+#[derive(Clone,Copy,PartialEq,Debug)] enum Go{ Down, Up, Through(f64) }
+fn spin(all:&mut All,rest:&Hand,of:Pull,gos:&[Go],scene:&str)->Vec<Option<(f64,Hand)>>{
+  let mut h=rest.copy(rest.name.clone()); let mut best:Vec<Option<(f64,Hand)>>=gos.iter().map(|_|None).collect(); let mut g=mean(&h.x);
+  let w=if of.slant{std::f64::consts::FRAC_1_SQRT_2}else{1.0};
+  for _ in 0..3 { for sinks in [false,true] { let mut wait=if sinks{of.down}else{of.up}; loop {
+    if sinks { if g[1]>of.low { g[1]=(g[1]-GOAL*w*DT).max(of.low); if of.slant{g[0]+=GOAL*w*DT;} } else if wait==0 {break;} else {wait-=1;} } else if g[1]<TOP { g[1]=(g[1]+GOAL*DT).min(TOP); } else if wait==0 {break;} else {wait-=1;}
+    let was=mean(&h.x)[1]; all.step(&mut h,Some(g),scene); let (m,u)=(mean(&h.x)[1],mean(&h.v)[1]);
+    for (go,best) in gos.iter().zip(&mut best) { let v=match *go{Go::Down=>-u,Go::Up=>u,Go::Through(at)=>if was>at&&m<=at{-u}else{f64::MIN}}; if v>best.as_ref().map_or(0.0,|b|b.0) {*best=Some((v,h.copy(h.name.clone())));} }
+  } } }
+  best
+}
+fn pulls()->Vec<Pull>{ let mut out=vec![]; for slant in [false,true] { for low in [0.0,0.2] { for up in [0,3,6,9,12,18,24,60] { for down in [0,3,6,9,12,18] { out.push(Pull{low,up,down,slant}); } } } } out }
+const ROWS:[(&str,bool,Go);7]=[("down, let go at 0.43 m",false,Go::Through(0.43)),("down, let go at 0.49 m",false,Go::Through(0.49)),("down, let go at the fastest",false,Go::Down),("slanting, let go at 0.43 m",true,Go::Through(0.43)),("slanting, let go at 0.49 m",true,Go::Through(0.49)),("slanting, let go at the fastest",true,Go::Down),("up, let go at the fastest",false,Go::Up)];
+/// for every row the pull that comes there in the most starts, and of these the one whose slowest start is the fastest
+fn search(all:&mut All,rests:&[Hand]){
+  let pulls=pulls(); println!("SEARCH {} pulls, {} starts, goal from the body's middle to 0.60 m and down to 0 or 0.20 m",pulls.len(),rests.len());
+  let mut best:Vec<Option<(usize,f64,usize)>>=vec![None;ROWS.len()];
+  for (n,of) in pulls.iter().enumerate() { let gos:Vec<Go>=ROWS.iter().map(|r|r.2).collect(); let mut slowest=vec![(0usize,f64::MAX);ROWS.len()];
+    for rest in rests { for (s,b) in slowest.iter_mut().zip(spin(all,rest,*of,&gos,"search")) { if let Some(b)=b { s.0+=1; s.1=s.1.min(b.0); } } }
+    for ((b,s),row) in best.iter_mut().zip(&slowest).zip(ROWS) { if row.1==of.slant&&s.0>0&&b.is_none_or(|b|s.0>b.0||s.0==b.0&&s.1>b.1) {*b=Some((s.0,s.1,n));} } }
+  for (b,row) in best.iter().zip(ROWS) { match b{Some((k,v,n))=>println!("PICK {n} for {}: reached in {k} of {} starts, {v:.3} m/s in the slowest of these, {:?}",row.0,rests.len(),pulls[*n]),None=>println!("PICK none for {}: no pull tried comes there in any start",row.0)} }
+}
+fn spread(v:&[V])->(f64,f64){ let u=mean(v); let d:Vec<f64>=v.iter().map(|v|(0..3).map(|c|(v[c]-u[c]).powi(2)).sum::<f64>()).collect(); ((d.iter().sum::<f64>()/d.len() as f64).sqrt(),d.iter().fold(0.0,|a:f64,b|a.max(*b)).sqrt()) }
+/// one row: the body as it is let go, cut in both forms, then the taps
+fn let_go(all:&mut All,h:&Hand,row:&str,seed:u64){
+  let radius=|h:&Hand|spread(&h.x).0;
+  for form in ["each particle","the middle"] {
+    let mut cut=h.copy(h.name.clone()); let u=mean(&h.v); let mut changed=0; let mut most=0.0f64;
+    let by=u.map(|c|c-c.clamp(-PAGE,PAGE));
+    for v in &mut cut.v { let was=*v; for c in 0..3 { v[c]=if form=="the middle"{v[c]-by[c]}else{v[c].clamp(-PAGE,PAGE)}; most=most.max((v[c]-was[c]).abs()); } changed+=usize::from(*v!=was); }
+    let acted=if changed>0{"cut acted"}else{"cut idle"}; let (a,b,c)=(spread(&h.v),spread(&cut.v),mean(&cut.v));
+    let shape=[h,&cut].map(|h|{ let mut h=h.copy(h.name.clone()); let mut out=vec![radius(&h)]; for n in 1..=12{ all.step(&mut h,None,"shape"); if [3,6,12].contains(&n){out.push(radius(&h));} } out });
+    println!("RELEASE {row}, form {form}, start {}: middle {:.4} {:.4} {:.4} m/s at height {:.4} m, after the cut {:.4} {:.4} {:.4}; {acted}, particles changed {changed} by at most {most:.4}; spread of the speeds {:.4} (largest {:.4}) before and {:.4} ({:.4}) after; loose {}; radius now and after 3, 6, 12 steps without the cut {:.4?} and with it {:.4?} m",h.name,u[0],u[1],u[2],mean(&h.x)[1],c[0],c[1],c[2],a.0,a.1,b.0,b.1,250-groups(&h.x)[0],shape[0],shape[1]);
+    let m=mean(&cut.x); let at:Vec<V>=cut.x.iter().map(|x|[0,1,2].map(|c|x[c]-m[c])).collect();
+    for (taps,clock) in std::iter::once(("none",0)).chain(["above","any side"].into_iter().flat_map(|taps|(0..8).map(move |c|(taps,c)))) {
+      let mut h=cut.copy(h.name.clone()); h.w.at.clone_from(&at); after(all,&mut h,&format!("pull {row}, form {form}, {acted}, taps {taps}, clock {clock}"),taps,seed,clock); }
+  }
+}
+fn release(all:&mut All,rest:&Hand,start:&dyn Fn(String)->Hand,seed:u64,picks:&[Option<usize>]){
+  // thrown: every particle gets the same speed on top of its own share, as in the ladder
+  for (hs,high) in [("0.43",0.43),("0.49",0.49)] {
+    let mut held=start(format!("{seed:02}")); let m=mean(&held.x); for _ in 0..180{all.step(&mut held,Some([m[0],high+G/45.0,m[2]]),"held for the release");} assert!((mean(&held.x)[1]-high).abs()<0.01);
+    for (d,to) in [("down",[0.0,-1.0,0.0]),("up",[0.0,1.0,0.0]),("up and one axis",[1.0,1.0,0.0]),("up and both axes",[1.0,1.0,1.0]),("one axis",[1.0,0.0,0.0]),("both axes level",[1.0,0.0,1.0])] { for (taps,clock) in std::iter::once(("none",0)).chain(["above","any side"].into_iter().flat_map(|taps|(0..8).map(move |c|(taps,c)))).filter(|t|d!="down"||t.1==0) {
+      let mut h=held.copy(format!("{seed:02}")); let u=mean(&h.v); for v in &mut h.v{for c in 0..3{v[c]=(v[c]-u[c]+PAGE*to[c]).clamp(-CUT,CUT);}}
+      let m=mean(&h.x); h.w.at=h.x.iter().map(|x|[0,1,2].map(|c|x[c]-m[c])).collect();
+      after(all,&mut h,&format!("ladder {hs} m, {d}, {PAGE:.1} m/s, taps {taps}, clock {clock}"),taps,seed,clock); } }
+  }
+  let pulls=pulls();
+  for ((row,_,go),pick) in ROWS.iter().zip(picks) { match pick.and_then(|n|spin(all,rest,pulls[n],&[*go],&format!("pulling {row}")).remove(0)) { Some((_,h))=>let_go(all,&h,row,seed), None=>println!("NEVER {row}, start {seed:02}: the middle does not come there by the pull tried") } }
+  // across, from rest under the goal at 0.60 m, let go at the largest speed along it
+  let mut held=start(format!("{seed:02}")); let m=mean(&held.x); for _ in 0..180{all.step(&mut held,Some([m[0],TOP,m[2]]),"held for the pull");}
+  // the goal goes `far` metres from where the body hangs and back, `legs` times from end to end, with a wait at each end;
+  // the last push goes on for 40 steps
+  for (row,far,wait,legs) in [("across, one pull",f64::MAX,0,1),("to and fro 0.67 m",0.67,18,8),("to and fro 0.90 m",0.90,0,5),("to and fro 1.80 m",1.80,0,5),("to and fro 3.08 m",3.08,0,5),("goal jumps 2.1 m, not possible on the page",0.0,0,0)] {
+    let mut h=held.copy(format!("{seed:02}")); let mut off=if legs==0{2.1}else{0.0}; let mut best:Option<(f64,Hand)>=None; let (mut turns,mut left,mut way,mut more,mut n)=(0,0,1.0,40,0);
+    while more>0&&!(far==f64::MAX&&n==60) { n+=1;
+      if turns>=legs {more-=1;} else if left>0 {left-=1;} else { off+=way*GOAL*DT; if off>=far-1e-12 {off=far;way=-1.0;left=wait;turns+=1;} else if off<=1e-12 {off=0.0;way=1.0;left=wait;turns+=1;} }
+      all.step(&mut h,Some([m[0]+off,TOP,m[2]]),&format!("pulling {row}")); let v=mean(&h.v)[0].abs(); if v>best.as_ref().map_or(0.0,|b|b.0) {best=Some((v,h.copy(h.name.clone())));} }
+    let_go(all,&best.expect("it moves").1,row,seed); }
 }
 fn dir(d:&str)->V{ match d{"down"=>[0.0,-1.0,0.0],"slanting"=>[1.0,-1.0,0.0],_=>[1.0,-1.0,1.0]} }
 /// after the release: nothing, or eight taps a second for 10 s through the middle, from above or from any side
 fn after(all:&mut All,h:&mut Hand,s:&str,taps:&str,seed:u64,clock:usize){
-  let from=h.touches;
-  if taps=="none" { let t=h.touches; for _ in 0..110{all.step(h,None,s);} let ok=h.touches>t; all.ran(s,h,ok); return; }
+  let from=h.touches; let on=h.floor; // let go on the floor counts as touching it
+  if taps=="none" { for _ in 0..110{all.step(h,None,s);} let ok=on||h.touches>from; all.ran(s,h,ok); return; }
   let mut r=Rng((seed*977+taps.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();}
   let mut done=0; for t in 0..660 { if done<80&&t==clock+15*done/2 { let m=mean(&h.x); if taps=="above"{tap(h,m,[0.0,-1.0,0.0]);} else { let a=r.next()*std::f64::consts::TAU; let (z,x)=a.sin_cos(); let (side,up)=(0.2*r.next(),0.2*r.next()); tap(h,[m[0]-z*side,m[1]+up,m[2]+x*side],[x,0.0,z]); } done+=1; }
    all.step(h,None,s); let m=mean(&h.x); for c in [0,2]{ if m[c].abs()>2.0{ let by=2.0*(m[c]/2.0).round(); for p in &mut h.x{p[c]-=by;} } } }
-  assert!(done==80); let ok=h.touches>from; all.ran(s,h,ok);
+  assert!(done==80); let ok=on||h.touches>from; all.ran(s,h,ok);
 }
 fn climb(all:&mut All,start:&dyn Fn(String)->Hand,seed:u64){
   for (hs,high) in [("0.43",0.43),("0.49",0.49)] {
@@ -92,7 +165,8 @@ fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:
 fn main(){
  if std::env::args().nth(1).as_deref()==Some("angles") { angles(); return; }
  let seeds=std::env::args().nth(1).expect("starts"); let (first,last)=seeds.split_once('-').expect("first-last"); let seeds=first.parse::<u64>().expect("n")..=last.parse::<u64>().expect("n"); let whole=std::env::args().nth(2).expect("damping")=="whole"; let out=std::env::args().nth(3).expect("dir");
- let ladder=std::env::args().nth(4).as_deref()==Some("ladder");
+ let what=std::env::args().nth(4).unwrap_or_default(); let ladder=what=="ladder";
+ let picks:Vec<Option<usize>>=std::env::args().nth(5).map(|p|p.split(',').map(|n|n.parse().ok()).collect()).unwrap_or_default(); assert!(what!="release"||picks.len()==ROWS.len()); let mut rests=vec![];
  let floor=Floor::new(); let step=SPACING/4.0; let mut nodes=Vec::new(); for _ in 0..3{for r in &floor.rows{for _ in 0..3{nodes.push([r[0],0.0,r[1],0.0]);}}}
  let sc=Scene{h:KERNEL,mass:mass(),rho:REST,floor:0.01*lattice_squares(),viscosity:1.0,tension:0.01,pull:-G,lo:[0.0,-(LOW as f64)*step,0.0],inv:1.0/step,dims:[3,floor.rows.len(),3],nodes};
  println!("floor from {:.4} m under to {:.4} m over it",(LOW as f64)*step,(floor.rows.len() as f64-1.0-LOW as f64)*step);
@@ -101,7 +175,7 @@ fn main(){
  { let mut s=7u64; let mut r=||{ s=s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); ((s>>33) as f64/(1u64<<31) as f64-0.5)*4e-3 };
    let mut x=Vec::new(); for b in 0..10{for a in 0..5{for c in 0..5{ let at=|k:usize|(k as f64-2.0)*SPACING; x.push([at(a)+r(),0.06+b as f64*SPACING+r(),at(c)+r()]);}}}
    let v:Vec<V>=(0..250).map(|i|[1.0, -4.0 + 0.002 * i as f64, 0.5 - 0.003 * i as f64]).collect();
-   let mut h=Hand{x,v,load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:"plant".into(),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default()};
+   let mut h=Hand{x,v,load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:"plant".into(),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()};
    for _ in 0..5 { let (x,v)=(h.x.clone(),h.v.clone()); all.apply(&mut h,x,v,"plant"); } all.ran("plant",&mut h,true); }
  let w=std::f64::consts::FRAC_1_SQRT_2;
  let dirs:[(&str,V);7]=[("x",[1.0,0.0,0.0]),("-z",[0.0,0.0,-1.0]),("xz45",[w,0.0,w]),("-xz45",[-w,0.0,w]),("down",[0.0,-1.0,0.0]),("x-down45",[w,-w,0.0]),("xyz-down",[0.577_350_269,-0.577_350_269,0.577_350_269])];
@@ -111,11 +185,13 @@ fn main(){
   let turn=r.next()*3.0; let (sn,cs)=turn.sin_cos(); let tip=r.next(); let (st,ct)=tip.sin_cos();
   let mut x:Vec<V>=Vec::new(); for b in 0..10{for a in 0..5{for c in 0..5{ let p=[(a as f64-2.0)*SPACING+r.next()*4e-3,(b as f64-4.5)*SPACING+r.next()*4e-3,(c as f64-2.0)*SPACING+r.next()*4e-3]; let q=[cs*p[0]+sn*p[2],p[1],-sn*p[0]+cs*p[2]]; x.push([ct*q[0]-st*q[1],st*q[0]+ct*q[1],q[2]]);}}}
   let l=low(&x); for p in &mut x{p[1]+=0.0265-l;}
-  let mut rest=Hand{x,v:vec![[0.0;3];250],load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:format!("{seed:02}"),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default()};
+  let mut rest=Hand{x,v:vec![[0.0;3];250],load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:format!("{seed:02}"),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()};
   for _ in 0..600{all.step(&mut rest,None,"gather");} all.ran("gather",&mut rest,true); { let c=mean(&rest.x); for p in &mut rest.x{p[0]-=c[0];p[2]-=c[2];} }
-  let start=|name:String|{Hand{x:rest.x.clone(),v:rest.v.clone(),load:rest.load,soft:false,whole,n:0,touches:0,floor:true,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default()}};
+  let start=|name:String|{Hand{x:rest.x.clone(),v:rest.v.clone(),load:rest.load,soft:false,whole,n:0,touches:0,floor:true,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()}};
   let lifted=|all:&mut All,name:String,scene:&str|{let mut h=start(name); let m=mean(&h.x); for _ in 0..120{all.step(&mut h,Some([m[0],0.60,m[2]]),scene);} h};
   if ladder { climb(&mut all,&start,seed); continue; }
+  if what=="search" { rests.push(start(format!("{seed:02}"))); continue; }
+  if what=="release" { let rest=start(format!("{seed:02}")); release(&mut all,&rest,&start,seed,&picks); continue; }
   for (d,to) in dirs {
    // let go at 0.60 m with 3.0 m/s added
    { let s="throw"; let mut h=lifted(&mut all,format!("{seed:02} {d}"),s); for v in &mut h.v{for c in 0..3{v[c]+=3.0*to[c];}} let t=h.touches; for _ in 0..100{all.step(&mut h,None,s);} let ok=h.touches>t; all.ran(s,&mut h,ok); }
@@ -148,6 +224,7 @@ fn main(){
     let m=mean(&h.x); h.input(); for i in 0..250{ let o=[0,1,2].map(|c|h.x[i][c]-m[c]); let al=(0..3).map(|c|o[c]*to[c]).sum::<f64>(); let e=(0..3).map(|c|(o[c]-al*to[c]).powi(2)).sum::<f64>().sqrt(); if e<0.13{let f=2.6*(1.0-e/0.13); for c in 0..3{h.v[i][c]+=to[c]*f;} h.v[i][1]+=0.15*f;} }
     for _ in 0..90{all.step(&mut h,None,s);} all.ran(s,&mut h,true); } }
  }
+ if what=="search" { search(&mut all,&rests); println!("pairs missed {}",all.missed); return; }
  for (scene,tops,..) in &all.tops { let mut sum=0xcbf2_9ce4_8422_2325u64; for t in tops { for c in t.x.iter().chain(&t.v).flatten(){ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } } println!("BITS {scene} {sum:016x}"); }
  println!("pairs missed {} deepest centre {:.4} m",all.missed,all.lowest);
  std::fs::create_dir_all(&out).expect("dir");

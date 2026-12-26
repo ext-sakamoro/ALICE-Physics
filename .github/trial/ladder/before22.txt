@@ -1,0 +1,160 @@
+band-1-4 BITS plant 5c35e343eb4164da
+band-1-4 BITS gather 13302bfbcdfebbaa
+band-1-4 BITS held for the release fd7921bb524f6d7d
+band-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 2dba44bae7a45257
+band-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 b3d828b98bd2f6fe
+band-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 370078769c8f3517
+band-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 85dc18f83c19821e
+band-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 dea6d06aeece98a6
+band-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 b71476917d4df66f
+band-1-4 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 BITS plant 5c35e343eb4164da
+band-13-16 BITS gather 6d243c6b0b19007b
+band-13-16 BITS held for the release f9cfa5e085b3d641
+band-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 b1e7fcdf8b2262e7
+band-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 c76ba8a0cef3a0de
+band-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 57ff5e6cde2ffad1
+band-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 725f450bb9988dc3
+band-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 19276923539b0ccb
+band-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 dfe30cce662e65bc
+band-13-16 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 BITS plant 5c35e343eb4164da
+band-17-20 BITS gather 6934eae88b7e10b6
+band-17-20 BITS held for the release 0b0084790030d73b
+band-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 a137d64c25422920
+band-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 fa1396393d4d543f
+band-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 48616d4b5ddaefe5
+band-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 69330b6b936cf8d5
+band-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 8c4b8041ae8cb0f7
+band-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 a305d79f8a78441c
+band-17-20 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 BITS plant 5c35e343eb4164da
+band-5-8 BITS gather 3702ce86afd14844
+band-5-8 BITS held for the release 3594d4130edaa51b
+band-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 89a66ce0b564707f
+band-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 db7a31ce425baae2
+band-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 f610a5de084e39be
+band-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 71044476df062924
+band-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 baf18b3e3a70c79a
+band-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 1fa0c6f19f865bb2
+band-5-8 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 BITS plant 5c35e343eb4164da
+band-9-12 BITS gather eb918d1e7b1e7543
+band-9-12 BITS held for the release d4a232e7aaec5588
+band-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 7e87c3830952cf05
+band-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 c3f2ab00c01b20b3
+band-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 cf062aa1ef309984
+band-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 0f306153a57fea26
+band-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 ea7a23d05fc8f668
+band-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 d6767eea201ad9c1
+band-9-12 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+band-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+band-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 BITS plant 5c35e343eb4164da
+whole-1-4 BITS gather 13302bfbcdfebbaa
+whole-1-4 BITS held for the release 2ff0f1fc4d172c6f
+whole-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 2f7d3d863d1913d1
+whole-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 938291826febb0f7
+whole-1-4 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 df11eb9636b7a69d
+whole-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 e568774645539abb
+whole-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 8e88de4d3ae3d013
+whole-1-4 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 89b60deec0129a97
+whole-1-4 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-1-4 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-1-4 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 BITS plant 5c35e343eb4164da
+whole-13-16 BITS gather 6d243c6b0b19007b
+whole-13-16 BITS held for the release 090dcbfb258f7afa
+whole-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 37f487dd4b20b641
+whole-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 b5f088d9d8a890a8
+whole-13-16 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 6a03935e6981b9d3
+whole-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 d6de2155f39a448e
+whole-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 ad1eaffad4ee6bba
+whole-13-16 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 40b740f39b14c40a
+whole-13-16 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-13-16 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 BITS plant 5c35e343eb4164da
+whole-17-20 BITS gather 6934eae88b7e10b6
+whole-17-20 BITS held for the release ce09afce81bbe228
+whole-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 3a240da52f2c9a76
+whole-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 3890750cf111c89c
+whole-17-20 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 69ce52a6877079ce
+whole-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 7392d2d3d1297d24
+whole-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 58357515433328d4
+whole-17-20 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 b57927a3ac5a6bbf
+whole-17-20 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-17-20 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 BITS plant 5c35e343eb4164da
+whole-5-8 BITS gather 3702ce86afd14844
+whole-5-8 BITS held for the release 1c5eaf684c910f71
+whole-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 73c7e0c44b5af7c5
+whole-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 4fd439e397ccbe90
+whole-5-8 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 66dd78997dc8ff9d
+whole-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 1df4ed5b5662e068
+whole-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 cc595893b91c719f
+whole-5-8 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 d30bc91589abb2ce
+whole-5-8 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 2 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-5-8 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-5-8 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 BITS plant 5c35e343eb4164da
+whole-9-12 BITS gather eb918d1e7b1e7543
+whole-9-12 BITS held for the release 6866f2e4e2e64b90
+whole-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps none, clock 0 a7bfe7e9d2f49428
+whole-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps above, clock 0 4ede15ac7f40a042
+whole-9-12 BITS ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0 6778829cf653f4b6
+whole-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps none, clock 0 1f9344d6580a5192
+whole-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps above, clock 0 898fb2e00714b02e
+whole-9-12 BITS ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0 9662693eb0d20c66
+whole-9-12 LINE gather: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 1 with more than 2 loose 0 most loose 1 loose at the end 0
+whole-9-12 LINE ladder 0.43 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps none, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps above, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
+whole-9-12 LINE ladder 0.49 m, down, 2.2 m/s, taps any side, clock 0: runs 4 with a particle loose 0 with more than 2 loose 0 most loose 0 loose at the end 0
