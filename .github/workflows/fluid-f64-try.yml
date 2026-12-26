@@ -39,7 +39,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --release --test fluid_f64_state -- --nocapture --test-threads=4 2>&1 | tee state.txt | tail -110
-          grep -q '^test result: ok. 18 passed' state.txt
+          grep -q '^test result: ok. 20 passed' state.txt
       - name: Inside the module
         if: ${{ !cancelled() }}
         run: |
@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [0, 1, 2]
+        part: [0, 1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v5
       - name: Toolchain
@@ -60,4 +60,4 @@ jobs:
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
       - name: One fault at a time
-        run: python3 .github/trial/type_faults.py ${{ matrix.part }} 3
+        run: python3 .github/trial/type_faults.py ${{ matrix.part }} 5

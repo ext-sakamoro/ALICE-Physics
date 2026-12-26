@@ -30,6 +30,9 @@ use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
 use ball::Ball;
 use reference::{Floor, Law, Settings, SPACING, V};
 
+/// The distance a field answers at a place
+type Distance = dyn Fn(f32, f32, f32) -> f32 + Send + Sync;
+
 const USUAL: Settings = Settings {
     gravity: -7.6,
     viscosity: 1.0,
@@ -175,6 +178,8 @@ fn what_this_law_does_not_take_is_refused_by_name() {
         (Not::SidewaysPull, with(&|c| c.gravity.x = tiny)),
         (Not::SidewaysPull, with(&|c| c.gravity.z = tiny)),
         (Not::Periodic, with(&|c| c.periodic[0] = axis)),
+        (Not::Periodic, with(&|c| c.periodic[1] = axis)),
+        (Not::Periodic, with(&|c| c.periodic[2] = axis)),
         (
             Not::Damping,
             with(&|c| c.damping_rate = DampingRate::new(Fix128::ONE).expect("not negative")),
@@ -206,31 +211,6 @@ fn what_this_law_does_not_take_is_refused_by_name() {
     for (name, is) in rows {
         assert_eq!(is, Some(Refusal::Unsupported(name)), "{name:?}");
     }
-    // level over the middle and 1 cm lower from 2 m on, to one side at a time: only the column that is asked there
-    // sees it, the normals are upright everywhere
-    for (along_x, side) in [(true, 1.0_f32), (true, -1.0), (false, 1.0), (false, -1.0)] {
-        let stepped = SdfCollider::new_static(
-            Box::new(ClosureSdf::new(
-                move |x, y, z| {
-                    let out = side * if along_x { x } else { z };
-                    if out > 2.0 {
-                        y + 0.01
-                    } else {
-                        y
-                    }
-                },
-                |_, _, _| (0.0, 1.0, 0.0),
-            )),
-            Vec3Fix::ZERO,
-            QuatFix::IDENTITY,
-        )
-        .expect("a field without walls");
-        assert_eq!(
-            FluidF64::new(&good, &stepped, Fix128::ZERO, &x, &v).err(),
-            Some(Refusal::Unsupported(Not::NotLevel)),
-            "lower from 2 m on, along x: {along_x}, side {side}"
-        );
-    }
     assert_eq!(
         made(&USUAL, &x, &v).err(),
         None,
@@ -241,6 +221,106 @@ fn what_this_law_does_not_take_is_refused_by_name() {
         None,
         "250 particles"
     );
+}
+
+/// The door asks a floor over the middle and 5 m beside it along both level axes, at 17 heights each, for the distance and
+/// for the three parts of the normal. Every floor here is wrong in one of these alone, so leaving out any one shows
+#[test]
+fn a_floor_wrong_in_one_place_or_one_part_is_refused() {
+    let (x, v) = body(60, 0.03);
+    let with = |distance: Box<Distance>, normal: (f32, f32, f32)| {
+        let floor = SdfCollider::new_static(
+            Box::new(ClosureSdf::new(distance, move |_, _, _| normal)),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls");
+        FluidF64::new(&config(&USUAL), &floor, Fix128::ZERO, &x, &v).err()
+    };
+    let up = (0.0, 1.0, 0.0);
+    let no = Some(Refusal::Unsupported(Not::NotLevel));
+    assert_eq!(with(Box::new(|_, y, _| y), up), None, "the level floor");
+    // level over the middle and 1 cm off from 2 m on, to one side: two of them lower there, two higher
+    let beside: [(&str, Box<Distance>); 4] = [
+        (
+            "lower towards +x",
+            Box::new(|x, y, _| if x > 2.0 { y + 0.01 } else { y }),
+        ),
+        (
+            "higher towards -x",
+            Box::new(|x, y, _| if x < -2.0 { y - 0.01 } else { y }),
+        ),
+        (
+            "lower towards +z",
+            Box::new(|_, y, z| if z > 2.0 { y + 0.01 } else { y }),
+        ),
+        (
+            "higher towards -z",
+            Box::new(|_, y, z| if z < -2.0 { y - 0.01 } else { y }),
+        ),
+    ];
+    for (name, distance) in beside {
+        assert_eq!(with(distance, up), no, "{name}");
+    }
+    // off beside the middle only near one end of the heights, 0.106 m up and down, as under a low ceiling
+    let ends: [(&str, Box<Distance>); 2] = [
+        (
+            "near the top",
+            Box::new(|x, y, _| if x > 2.0 && y > 0.09 { y - 0.01 } else { y }),
+        ),
+        (
+            "near the bottom",
+            Box::new(|x, y, _| if x > 2.0 && y < -0.09 { y - 0.01 } else { y }),
+        ),
+    ];
+    for (name, distance) in ends {
+        assert_eq!(with(distance, up), no, "{name}");
+    }
+    // the right distance everywhere and one wrong part of the normal. The door brings a normal to length 1 before it
+    // asks: 5e-4 to a side then leaves the part upright within 1.3e-7 of 1, inside its bound of 4.8e-7, so only the
+    // part to that side is wrong; and the part upright alone is wrong only where the normal points down
+    for (name, normal) in [
+        ("the part along x", (5e-4, 1.0, 0.0)),
+        ("the part along x, the other way", (-5e-4, 1.0, 0.0)),
+        ("the part along z", (0.0, 1.0, 5e-4)),
+        ("the part along z, the other way", (0.0, 1.0, -5e-4)),
+        ("the part upright", (0.0, -1.0, 0.0)),
+    ] {
+        assert_eq!(with(Box::new(|_, y, _| y), normal), no, "{name}");
+    }
+}
+
+/// The checks go over all particles: the first and the last of the most there can be, at the door and in a step
+#[test]
+fn the_first_and_the_last_particle_are_asked_too() {
+    let (x, v) = body(250, 0.30);
+    for number in [0, 249] {
+        let mut out = x.clone();
+        out[number][0] = LIMIT + 1.0;
+        assert_eq!(
+            made(&USUAL, &out, &v).err(),
+            Some(Refusal::TooLarge {
+                size: Size::Place,
+                value: LIMIT + 1.0,
+                particle: number,
+            }),
+            "made with number {number} beyond the limit"
+        );
+        // 120 times the limit in a second is twice the limit in a step
+        let mut fast = v.clone();
+        fast[number][0] = 120.0 * LIMIT;
+        let mut of = made(&USUAL, &x, &fast).expect("a finite speed");
+        let before = of.store();
+        match of.step(dt()) {
+            Err(Refusal::TooLarge {
+                size: Size::Place,
+                particle,
+                ..
+            }) => assert_eq!(particle, number, "the one told"),
+            other => panic!("a step that takes number {number} out: {other:?}"),
+        }
+        assert_eq!(of.store(), before, "the state after the refusal");
+    }
 }
 
 /// A fluid of the other law with something this one does not take
@@ -264,6 +344,15 @@ fn a_fluid_with_more_than_a_level_floor_is_not_taken_over() {
     let no = |n: Not| Some(Refusal::Unsupported(n));
     assert_eq!(take(&bare()), no(Not::Solids), "no floor");
     assert_eq!(take(&on(on(bare()))), no(Not::Solids), "two solids");
+    // a solid that carries its own frame can move
+    let framed = bare()
+        .with_body_in_frame(
+            floor_of(0.0, false, 0.0),
+            Vec3Fix::new(spacings(-3), spacings(-3), spacings(-3)),
+            Vec3Fix::new(spacings(3), spacings(3), spacings(3)),
+        )
+        .expect("a field without walls");
+    assert_eq!(take(&framed), no(Not::Solids), "a solid in its own frame");
     let mut rough = on(bare());
     assert!(rough.set_body_friction(
         0,

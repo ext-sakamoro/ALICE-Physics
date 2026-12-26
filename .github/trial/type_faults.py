@@ -34,12 +34,16 @@ OVER = "a_run_goes_over_from_the_law_in_fixed_point"
 COLUMN = "the_column_has_the_stored_nodes_of_the_map"
 NONE = "a_number_that_is_none_does_not_pass_a_step"
 HIGH = "a_floor_too_high_for_its_own_field_is_refused"
+FLOOR = "a_floor_wrong_in_one_place_or_one_part_is_refused"
+ENDS = "the_first_and_the_last_particle_are_asked_too"
 GOES_ON = "a_stored_state_goes_on_with_the_same_bits"
 
 CHECK = """        for (particle, place) in room.p.iter().enumerate() {
             within(particle, place)?;
         }
 """
+HEIGHTS = "(-REACH..=REACH).all(|k| {"
+DOOR = "places.iter().zip(speeds).enumerate()"
 ENTER_LOAD = "        enter(&x, &v, self.law.height)?;\n"
 ENTER_TAKE = "        enter(&x, &v, law.height)?;\n"
 ENTER_NEW = "        enter(places, speeds, law.height)?;\n"
@@ -62,11 +66,25 @@ FAULTS = [
     ("no check of a step", [(CHECK, "")], [LIMIT, LEAVE, STOPPED, NONE]),
     ("a density that is no number read as none", [("let over = if over < 0.0 { 0.0 } else { over };", "let over = if over > 0.0 { over } else { 0.0 };")], [NONE]),
     ("depth not asked", [("if value > DEEPEST {", "if value > 1.0 {")], [DEPTH, STATE]),
-    ("the floor asked over the middle only", [("const ASIDE: i64 = 5;", "const ASIDE: i64 = 0;")], [NAMES]),
-    ("the floor not asked at +x", [("(ASIDE, 0), ", "")], [NAMES]),
-    ("the floor not asked at -x", [("(-ASIDE, 0), ", "")], [NAMES]),
-    ("the floor not asked at +z", [("(0, ASIDE), ", "")], [NAMES]),
-    ("the floor not asked at -z", [(", (0, -ASIDE)]", "]")], [NAMES]),
+    ("the floor asked over the middle only", [("const ASIDE: i64 = 5;", "const ASIDE: i64 = 0;")], [FLOOR]),
+    ("the floor not asked at +x", [("(ASIDE, 0), ", "")], [FLOOR]),
+    ("the floor not asked at -x", [("(-ASIDE, 0), ", "")], [FLOOR]),
+    ("the floor not asked at +z", [("(0, ASIDE), ", "")], [FLOOR]),
+    ("the floor not asked at -z", [(", (0, -ASIDE)]", "]")], [FLOOR]),
+    ("only the first axis asked for a period", [("of.periodic.iter().any(Option::is_some)", "of.periodic[0].is_some()")], [NAMES]),
+    ("a solid's own frame not asked", [("if solid.frame().is_some() {", "if false {")], [MORE]),
+    ("beside the middle only the surface asked", [(HEIGHTS, HEIGHTS.replace(".all", ".filter(|k| (x == 0 && z == 0) || *k == 0).all"))], [FLOOR]),
+    ("beside the middle nothing asked near the top", [(HEIGHTS, HEIGHTS.replace(".all", ".filter(|k| (x == 0 && z == 0) || *k < 6).all"))], [FLOOR]),
+    ("beside the middle nothing asked near the bottom", [(HEIGHTS, HEIGHTS.replace(".all", ".filter(|k| (x == 0 && z == 0) || *k > -6).all"))], [FLOOR]),
+    ("a floor that is higher not refused", [("(distance - over.to_f64()).abs() <= within", "(distance - over.to_f64()) <= within")], [FLOOR]),
+    ("a floor that is lower not refused", [("(distance - over.to_f64()).abs() <= within", "(over.to_f64() - distance) <= within")], [FLOOR]),
+    ("the normal's part along x not asked", [("                    && n.x.to_f64().abs() <= upright\n", "")], [FLOOR]),
+    ("the normal's part along z not asked", [("                    && n.z.to_f64().abs() <= upright\n", "")], [FLOOR]),
+    ("the normal's part upright not asked", [("                    && (n.y.to_f64() - 1.0).abs() <= upright\n", "")], [FLOOR]),
+    ("the first particle not asked at the door", [(DOOR, DOOR + ".skip(1)")], [ENDS]),
+    ("the last particle not asked at the door", [(DOOR, DOOR + ".take(places.len().saturating_sub(1))")], [ENDS]),
+    ("the first particle not asked in a step", [(CHECK, CHECK.replace("enumerate()", "enumerate().skip(1)"))], [ENDS]),
+    ("the last particle not asked in a step", [(CHECK, CHECK.replace("enumerate()", "enumerate().take(room.p.len().saturating_sub(1))"))], [ENDS]),
     ("the normal not asked for a number", [("if !(a.is_finite() && b.is_finite() && c.is_finite()) {", "if false {")], [NO_NUMBER]),
     ("friction not asked", [("if !solid.friction().value().is_zero() {", "if false {")], [MORE]),
     ("a change of the speeds not asked", [("if !v.iter().zip(by).all(|(v, by)| (v + by).is_finite()) {", "if false {")], [CHANGE, LEAVE]),
@@ -102,7 +120,7 @@ FAULTS = [
     ("a fused multiply-add in the pair loop", [("                    let of = d[c] * k;\n                    a[c] += of;", "                    let of = d[c] * k;\n                    a[c] = d[c].mul_add(k, a[c]);")], ["c"]),
     ("two terms of the slope exchanged", [("(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])", "(g[2] * g[2] + g[1] * g[1] + g[0] * g[0])")], ["c"]),
 ]
-OUTSIDE = (11 + 18, ["--test", "analytic_fluid_f64", "--test", "fluid_f64_state"])
+OUTSIDE = (11 + 20, ["--test", "analytic_fluid_f64", "--test", "fluid_f64_state"])
 # the tests inside the module take the whole crate's tests to build, so only the faults they are meant for run them
 INSIDE = (3, ["--lib", "fluid_f64::"])
 
