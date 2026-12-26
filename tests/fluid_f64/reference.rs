@@ -6,6 +6,7 @@
 //! Bender 2017 (density map), each written from the paper's sum. Nothing of the engine is called.
 
 use super::ball::{Ball, Sum, GRID, U};
+use std::cell::Cell;
 
 pub type V = [f64; 3];
 type B = [Ball; 3];
@@ -18,10 +19,40 @@ pub const PER_SECOND: f64 = 60.0;
 /// By how much of its size the density kernel's constant of the fixed-point step lies below the true one: `h^9` is
 /// `1.7e-9`, of which the grid of `2^-64` keeps ten digits. Worked out in whole numbers from the crate's rounding
 const DENSITY_CONSTANT: f64 = 7.976e-12;
-/// what that figure may be off by
-const DENSITY_CONSTANT_ERROR: f64 = 1e-14;
+/// What this file's own doubles may be off by from the number the step reads, each worked out from the exact values of
+/// both sides (whole numbers for the fixed-point one), as a part of the number. The density and the slope constant are
+/// made from the same literals in the same order as in the step in doubles, so there they are the same bits.
+const DENSITY_CONSTANT_ERROR: [f64; 2] = [6.5e-16, 0.0];
+const SLOPE_CONSTANT_ERROR: [f64; 2] = [2.0e-16, 0.0];
+const MASS_ERROR: f64 = 9.5e-16;
+const SOFTENING_ERROR: f64 = 1.5e-15;
+/// `1 / rest density`, one step and the steps a second: the fixed-point step cuts its quotients
+const PER_REST_ERROR: f64 = 5.5e-20;
+const DT_ERROR: f64 = 2.2e-19;
+const PER_DT_ERROR: f64 = 5.3e-17;
 /// Half a unit of a 32-bit number: the fixed-point step reads the depth of a centre as one
 const DEPTH: f64 = 1.0 / 16_777_216.0;
+
+thread_local! {
+    /// whether the allowances stand as they were set by hand before they were derived, to show what the change does
+    static BY_HAND: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Works `of` out with the allowances that were set by hand
+pub fn by_hand<T>(of: impl FnOnce() -> T) -> T {
+    BY_HAND.set(true);
+    let out = of();
+    BY_HAND.set(false);
+    out
+}
+
+fn allow(derived: f64, hand: f64) -> f64 {
+    if BY_HAND.get() {
+        hand
+    } else {
+        derived
+    }
+}
 
 /// What a scene may choose
 #[derive(Clone, Copy, Debug)]
@@ -106,13 +137,13 @@ fn constants(law: Law) -> (Ball, Ball) {
     let pi = std::f64::consts::PI;
     let w = 315.0 / (64.0 * pi * h3 * h3 * h3);
     let g = 45.0 / (pi * h3 * h3);
-    let w = match law {
-        Law::Fixed => w * (1.0 - DENSITY_CONSTANT),
-        Law::Doubles => w,
+    let (w, of) = match law {
+        Law::Fixed => (w * (1.0 - DENSITY_CONSTANT), 0),
+        Law::Doubles => (w, 1),
     };
     (
-        Ball::around(w, w * DENSITY_CONSTANT_ERROR),
-        Ball::around(g, g * 1e-14),
+        Ball::around(w, w * allow(DENSITY_CONSTANT_ERROR[of], 1e-14)),
+        Ball::around(g, g * allow(SLOPE_CONSTANT_ERROR[of], 1e-14)),
     )
 }
 
@@ -227,7 +258,7 @@ impl Floor {
 
     /// The same column with the allowance as it was set by hand, 1e-13 of two sizes at every node, to show what the
     /// derived one changes
-    pub fn by_hand(&self) -> Self {
+    pub fn rows_by_hand(&self) -> Self {
         let size = [REST, 1.5 * REST / KERNEL];
         let rows = self
             .rows
@@ -243,7 +274,9 @@ impl Floor {
     pub fn read(&self, y: Ball) -> [Ball; 2] {
         let step = SPACING / NODES as f64;
         let f = y.v / step + LOW as f64;
-        let r = y.r / step + 1e-14 * (1.0 + f.abs());
+        // this quotient and its sum: 2 U (|f| + 8) and U |f|; the step's: its lowest node, spacing, inverse, difference
+        // and product, 4 U |f| + 8 U
+        let r = y.r / step + allow(U * (24.0 + 7.0 * f.abs()), 1e-14 * (1.0 + f.abs()));
         let f = f.max(0.0);
         let last = self.rows.len() - 1;
         if f - r >= last as f64 {
@@ -274,7 +307,9 @@ fn apart(a: B, b: B) -> (B, Ball) {
 /// `None` for a pair beyond the kernel for certain, else whether it is inside for certain
 fn near(d2: Ball) -> Option<bool> {
     let h2 = KERNEL * KERNEL;
-    (d2.v - d2.r < h2 * (1.0 + 1e-15)).then_some(d2.v + d2.r < h2 * (1.0 - 1e-15))
+    // the square is off by half a unit, its product and the sum beside it are rounded once each
+    let edge = allow(4.0 * U, 1e-15);
+    (d2.v - d2.r < h2 * (1.0 + edge)).then_some(d2.v + d2.r < h2 * (1.0 - edge))
 }
 
 fn top(size: &mut f64, v: V) {
@@ -294,10 +329,10 @@ pub fn step(
     let (w, g) = constants(law);
     let h = ball(KERNEL);
     let h2 = h.times(h);
-    let m = Ball::around(mass(), mass() * 2e-14);
-    let per_rest = Ball::around(1.0 / REST, 1e-18);
+    let m = Ball::around(mass(), mass() * allow(MASS_ERROR, 2e-14));
+    let per_rest = Ball::around(1.0 / REST, allow(PER_REST_ERROR, 1e-18));
     let vol = m.times(per_rest);
-    let dt = Ball::around(1.0 / PER_SECOND, 1e-17);
+    let dt = Ball::around(1.0 / PER_SECOND, allow(DT_ERROR, 1e-17));
     let mut pairs = [[0; 2]; PASSES + 1];
     let mut sizes = Sizes::default();
     let mut lowest = 0.0_f64;
@@ -308,7 +343,7 @@ pub fn step(
         w.times(d).times(d).times(d)
     };
     let soft = of.softening * lattice_squares();
-    let soft = Ball::around(soft, soft * 1e-13);
+    let soft = Ball::around(soft, soft * allow(SOFTENING_ERROR, 1e-13));
 
     // what a height costs: in doubles four roundings of a place near it wherever one is made or read
     let high = match law {
@@ -421,7 +456,7 @@ pub fn step(
         sizes.push += push;
     }
 
-    let per_dt = Ball::around(PER_SECOND, 1e-14);
+    let per_dt = Ball::around(PER_SECOND, allow(PER_DT_ERROR, 1e-14));
     let mut stopped = Sum::default();
     let mut deepest = 0.0_f64;
     for i in 0..n {
@@ -444,7 +479,15 @@ pub fn step(
             stopped.less(v[i][1]);
             deepest = deepest.max(-y.v);
             let off = match law {
-                Law::Fixed => unseen + y.most() * DEPTH * 1.001 + GRID * 4.0,
+                // the depth goes through a double whose fraction lies just under 1 (off by 2^-54) into a 32-bit number,
+                // and back onto the grid by one cut and one product
+                Law::Fixed => {
+                    unseen
+                        + allow(
+                            y.most() * DEPTH + U / 2.0 + GRID * 2.0,
+                            y.most() * DEPTH * 1.001 + GRID * 4.0,
+                        )
+                }
                 Law::Doubles => 0.0,
             };
             p[i][1] = Ball::around(0.0, off);

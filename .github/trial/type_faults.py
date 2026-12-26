@@ -118,18 +118,39 @@ FAULTS = [
     ("a stored state leaves the last step's numbers", [("        *self = Self::at(self.law.clone(), x, v);\n", "        self.x = x;\n        self.v = v;\n")], [GOES_ON]),
     ("the column from half a node lower, -8.5", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = height - step * Fix128::from_ratio(17, 2);")], [COLUMN]),
     ("a fused multiply-add in the pair loop", [("                    let of = d[c] * k;\n                    a[c] += of;", "                    let of = d[c] * k;\n                    a[c] = d[c].mul_add(k, a[c]);")], ["c"]),
+    # let through by the limits before the known offset was taken out of them, and by the allowances set by hand
+    ("the known offset missing", [
+        ("let mass = config.particle_mass.to_f64();", "let mass = config.particle_mass.to_f64() * (1.0 - 7.97612e-12);"),
+        ("softening: softening.to_f64(),", "softening: softening.to_f64() * (1.0 - 1.595222e-11),"),
+        ("[rho.to_f64(), grad.y.to_f64()];", "[rho.to_f64() * (1.0 + 7.986e-12), grad.y.to_f64()];"),
+    ], ["lattice", "drop", "cube"], "LATTICE", "DROP", "CUBE"),
+    ("mass a trillionth smaller", [("let mass = config.particle_mass.to_f64();", "let mass = config.particle_mass.to_f64() * (1.0 - 1e-12);")], ["lattice"], "LATTICE"),
+    ("softening a trillionth larger", [("softening: softening.to_f64(),", "softening: softening.to_f64() * (1.0 + 1e-12),")], ["drop"], "DROP"),
+    ("slope a hundred-billionth larger", [("g: -45.0 /", "g: -45.0 * (1.0 + 1e-11) /")], ["cube"], "CUBE"),
+    ("the depth told too large by 5e-16 m", [("let value = height - place[1];", "let value = height - place[1] + 5e-16;")], [DEPTH], "DEPTH"),
+    # how large a fault of a constant has to be for the step's oracle, with either set of allowances: a print
+    *[(f"{what} larger by {size}", [(old, new.replace("SIZE", size))], [], "E")
+      for what, old, new in (
+          ("mass", "let mass = config.particle_mass.to_f64();", "let mass = config.particle_mass.to_f64() * (1.0 + SIZE);"),
+          ("softening", "softening: softening.to_f64(),", "softening: softening.to_f64() * (1.0 + SIZE),"))
+      for size in ("1e-14", "1e-13", "1e-12")],
     ("two terms of the slope exchanged", [("(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])", "(g[2] * g[2] + g[1] * g[1] + g[0] * g[0])")], ["c"]),
 ]
 OUTSIDE = (11 + 20, ["--test", "analytic_fluid_f64", "--test", "fluid_f64_state"])
 # the tests inside the module take the whole crate's tests to build, so only the faults they are meant for run them
 INSIDE = (3, ["--lib", "fluid_f64::"])
+FORMER = []
+# the last run's stops: test, place and the line of the message
+STOPS = []
 
 
 def run(inside):
     red, count, text = set(), 0, ""
+    FORMER.clear()
+    STOPS.clear()
     groups = [OUTSIDE, INSIDE] if inside else [OUTSIDE]
     for _, which in groups:
-        done = subprocess.run(["cargo", "test", "--release", "--no-fail-fast", *which],
+        done = subprocess.run(["cargo", "test", "--release", "--no-fail-fast", *which, "--", "--show-output"],
                               capture_output=True, text=True, encoding="utf-8")
         out = done.stdout + done.stderr
         text += out
@@ -141,7 +162,22 @@ def run(inside):
     if count != asked:
         print(text[-6000:])
         sys.exit(f"{count} tests ran, not {asked}")
+    STOPS.extend(dict.fromkeys(re.findall(r"^thread '([^']+)'.* panicked at (\S+)\n(.*)$", text, re.M)))
+    FORMER.extend(re.findall(r"^(FORMER .*|NEW .*|BOTH LAWS doubles.*|(?:DROP|CUBE) .*(?:passed|red))$", text, re.M))
     return red
+
+
+def judged(which):
+    """What was compared in the last run: a verdict, whether the former limits were passed over, whether the new ones"""
+    old = [re.match(r"FORMER \w+: (\d+) compared, (\d+) skipped, .*, (passed|red)$", line)
+           for line in FORMER if line.startswith(f"FORMER {which}:")]
+    new = [re.match(r"NEW \w+: (\d+) compared, .*?(\d+) outside$", line)
+           for line in FORMER if line.startswith(f"NEW {which}:")]
+    if not old or not new or not all(old + new) or any(int(m[1]) == 0 for m in old + new):
+        return "NOT JUDGED", False, False
+    over = [any(m[3] == "red" for m in old), any(int(m[2]) > 0 for m in new)]
+    skipped = sum(int(m[2]) for m in old)
+    return (f"former {'red' if over[0] else 'passed'} ({skipped} skipped), new {'red' if over[1] else 'passed'}", *over)
 
 
 def pinned(text):
@@ -179,12 +215,18 @@ def main():
         text = pinned(text)
         SOURCE.write_text(text, encoding="utf-8")
     # every fault can be put in before any is tried
-    sources = [replaced(text, changes, name) for name, changes, _ in FAULTS]
+    sources = [replaced(text, changes, name) for name, changes, *_ in FAULTS]
     if part < 0:
         print(len(sources), "faults can be put in")
         return
     known = run(True)
     print("WITHOUT A FAULT red:", sorted(known))
+    print(*FORMER, sep="\n")
+    missed = [line for line in ("NEW E: 112 compared, 0 left out, 0 outside", "NEW LATTICE: 72 compared, 0 outside",
+                                "NEW DROP: 10 compared, 0 outside", "NEW CUBE: 6 compared, 0 outside",
+                                "NEW DEPTH: 1 compared, 0 outside") if line not in FORMER]
+    if missed or not any(line.startswith("FORMER E: 112 compared, 0 skipped, ") for line in FORMER):
+        sys.exit(f"without a fault not all is compared: {missed}")
     if part == 0:
         # the oracles have to need the type: all eleven red when it makes no body
         SOURCE.write_text(replaced(text, [(ENTER_NEW, ENTER_NEW + REFUSE)], "no type"), encoding="utf-8")
@@ -199,7 +241,7 @@ def main():
             sys.exit("an oracle is green without the type")
     bad = ["without a fault"] if known else []
     tried = 0
-    for n, ((name, _, wanted), source) in enumerate(zip(FAULTS, sources)):
+    for n, ((name, _, wanted, *former), source) in enumerate(zip(FAULTS, sources)):
         if n % parts != part:
             continue
         SOURCE.write_text(source, encoding="utf-8")
@@ -210,10 +252,36 @@ def main():
         short = {v: k for k, v in A.items()}
         print(f"FAULT {name}: red {sorted(short.get(r, r) for r in red)}, wanted {wanted}"
               + (f", NOT RED {missing}" if missing else ""), flush=True)
+        if former:
+            print(*FORMER, sep="\n", flush=True)
+            for which in former:
+                state, old, new = judged(which)
+                print(f"JUDGED {which}: {state}")
+                if state == "NOT JUDGED":
+                    bad.append(f"{name}, {which} not judged")
+                elif wanted and (old or not new):
+                    # a fault made to show that a limit was too wide has to have passed it and to be outside the new one
+                    bad.append(f"{name}, {which}")
+            if former == ["E"] and state != "NOT JUDGED":
+                print("ONLY THE DERIVED ALLOWANCES CATCH IT:" if new and not old else "NO DIFFERENCE BETWEEN THE ALLOWANCES:", name)
+            if "offset" in name:
+                # the two scenes whose offset a wide bound would have hidden
+                for scene in ("DROP 6.8 m/s, place", "DROP 6.8 m/s, speed", "CUBE 0.001 m, place", "CUBE 0.001 m, speed"):
+                    if not [line for line in FORMER if line.startswith(scene) and line.endswith("red")]:
+                        print("NOT RED", scene)
+                        bad.append(name + ", " + scene)
+        elif "e" in wanted and not judged("E")[2]:
+            print("E RED WITHOUT A NUMBER OUTSIDE:", name, *[line for line in FORMER if line.startswith("NEW E")])
+        if not former:
+            for test, place, message in STOPS:
+                print("    STOP", short.get(test, test), place, message)
+            if len({test for test, *_ in STOPS}) < len(red):
+                print("    STOP not read for every red test")
         if missing:
             bad.append(name)
     print("TRIED", tried, "of", len(FAULTS), "BAD:", bad)
     sys.exit(1 if bad or tried == 0 else 0)
 
 
-main()
+if __name__ == "__main__":
+    main()

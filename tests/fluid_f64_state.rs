@@ -703,7 +703,17 @@ fn a_beginning_under_the_floor_is_taken_down_to_a_millionth_of_a_metre() {
                 size: Size::Depth,
                 value,
                 particle: 1,
-            }) => assert!((value - 1.01e-6).abs() < 1e-15, "the depth told: {value:e}"),
+            }) => {
+                let off = (value - 1.01e-6).abs();
+                println!(
+                    "FORMER DEPTH: 1 compared, 0 skipped, off by {off:e} of 1e-15, {}",
+                    if off < 1e-15 { "passed" } else { "red" }
+                );
+                // half a unit of a place just under the height; the difference from the height is exact
+                let holds = off <= height * f64::EPSILON / 4.0;
+                println!("NEW DEPTH: 1 compared, {} outside", usize::from(!holds));
+                assert!(holds, "the depth told: {value:e}");
+            }
             other => panic!("deeper than the limit: {:?}", other.err()),
         }
     }

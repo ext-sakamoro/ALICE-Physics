@@ -24,7 +24,8 @@ use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::fluid_f64::{FluidF64, FLUID_F64_PINS, FLUID_F64_SEMANTICS_ID};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
-use reference::{between, Floor, Law, Settings, KERNEL, SPACING, V};
+use ball::U;
+use reference::{between, Floor, Law, Settings, SPACING, V};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use under::Under;
@@ -371,6 +372,9 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
     let mut own = [0; 2];
     // the largest share of a bound at a centre the floor stopped, and that of all others, places and speeds
     let (mut top, mut others) = ((0.0_f64, String::new()), [0.0_f64; 2]);
+    // the same with the allowances as they were set by hand: numbers outside, the largest share of a bound now and then
+    let (mut former, mut shares) = (0, [0.0_f64; 2]);
+    let mut skipped = 0;
     for run in runs() {
         let mut body = start(&run, &USUAL);
         let mut today = Fluid::new(run.x.iter().map(|p| vec3(*p)).collect(), config(&USUAL))
@@ -402,9 +406,16 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
                 today.velocities.iter().map(|p| f64s(*p)).collect(),
             ];
             let here = [body.places(), body.speeds()];
+            // the wider set may leave a state undecided that the narrower one judges: counted, not compared
+            let hand = match reference::by_hand(|| (of(Law::Fixed), of(Law::Doubles))) {
+                (Ok(a), Ok(b)) => Some([a, b]),
+                _ => None,
+            };
+            skipped += usize::from(hand.is_none());
             for (which, seen) in seen.iter_mut().enumerate() {
                 // the bound first, then the comparison
                 let bound = between(&fixed, &doubles, which == 0);
+                let wide = hand.as_ref().map(|[a, b]| between(a, b, which == 0));
                 let mut over = false;
                 for i in 0..x.len() {
                     for c in 0..3 {
@@ -435,6 +446,22 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
                         };
                         own[0] += usize::from(!inside(&fixed, there[which][i][c]));
                         own[1] += usize::from(!inside(&doubles, here[which][i][c]));
+                        let share = |e: &reference::Expected| {
+                            let e = if which == 0 { &e.places } else { &e.speeds };
+                            let off = (here[which][i][c] - e[i][c].v).abs();
+                            if off > 0.0 {
+                                off / e[i][c].r
+                            } else {
+                                0.0
+                            }
+                        };
+                        shares[0] = shares[0].max(share(&doubles));
+                        if let (Some([a, b]), Some(wide)) = (&hand, &wide) {
+                            former += usize::from(!(off <= wide[i][c]))
+                                + usize::from(!inside(a, there[which][i][c]))
+                                + usize::from(!inside(b, here[which][i][c]));
+                            shares[1] = shares[1].max(share(b));
+                        }
                     }
                 }
                 seen.0 += usize::from(over);
@@ -457,6 +484,19 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
         "BOTH LAWS largest share of all others: places {:e}, speeds {:e}",
         others[0], others[1]
     );
+    println!(
+        "BOTH LAWS doubles, largest share of the equations' bound {:e}, with the allowances by hand {:e}",
+        shares[0], shares[1]
+    );
+    println!(
+        "FORMER E: {} compared, {skipped} skipped, {former} numbers outside, {}",
+        judged - skipped,
+        verdict(former == 0)
+    );
+    println!(
+        "NEW E: {judged} compared, {aside} left out, {} outside",
+        seen[0].0 + seen[1].0 + own[0] + own[1]
+    );
     assert_eq!([judged, aside], JUDGED, "the steps judged");
     assert!(deepest > 0.0, "no centre touched the floor");
     assert!(
@@ -478,7 +518,7 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
 #[ignore = "diagnostic: a print of two bounds, run by name"]
 fn the_bound_with_the_floors_allowance_by_hand_and_derived() {
     let floor = Floor::new();
-    let hand = floor.by_hand();
+    let hand = floor.rows_by_hand();
     for (k, (a, b)) in hand.rows.iter().zip(&floor.rows).enumerate() {
         println!(
             "ALLOWANCE node {}: density {:e} by hand {:e}, slope {:e} by hand {:e}",
@@ -614,6 +654,26 @@ fn particles_apart_from_each_other_fall_freely() {
     assert!(worst <= bound);
 }
 
+/// The density inside the rest lattice spread by a millionth (kg/m^3), from the formulas with 60 digits:
+/// `1000 S(s (1 + 1e-6)) / S(s)` with `S(s) = h^6 + 6 (h^2 - s^2)^3 + 12 (h^2 - 2 s^2)^3 + 8 (h^2 - 3 s^2)^3`
+const LATTICE: f64 = 999.996_836_368_818_2;
+/// What the crate's mass adds to it. The mass is `1000 / (W S)` with the density kernel's constant `W` in fixed point:
+/// `h^9 = 1.7e-9` keeps ten digits on the grid of `2^-64`, so `W` is `7.976e-12` of its size too small and the mass as
+/// much too large. Worked out in whole numbers from the crate's rounding rules, not from a print
+const LATTICE_OFFSET: f64 = 7.976_094e-9;
+/// The rounding of the step's density: 27 terms, places near 1 m in distances of 0.05 m, the constants and the mass.
+/// Every operation carries its own half unit and the errors of what goes into it, each at its worst and none against
+/// another
+const LATTICE_ROUNDING: f64 = 3.67e-11;
+
+fn verdict(holds: bool) -> &'static str {
+    if holds {
+        "passed"
+    } else {
+        "red"
+    }
+}
+
 /// oracle: the mass is the one at which the rest lattice has the rest density. The lattice is drawn apart by a millionth,
 /// so its density lies a little below and nothing is pushed; an inner particle reads
 /// `rho_0 sum (h^2 - k s'^2)^3 / sum (h^2 - k s^2)^3` over its 6, 12 and 8 neighbours and itself. No correction happens
@@ -627,16 +687,7 @@ fn the_rest_lattice_reads_the_rest_density() {
         ..USUAL
     };
     let wider = 1.0 + 1e-6;
-    let shells = |s: f64| -> f64 {
-        [(1.0, 0.0), (6.0, 1.0), (12.0, 2.0), (8.0, 3.0)]
-            .iter()
-            .map(|(count, k)| {
-                let d = KERNEL * KERNEL - k * s * s;
-                count * d * d * d
-            })
-            .sum()
-    };
-    let there = 1000.0 * (shells(SPACING * wider) / shells(SPACING));
+    let there = LATTICE + LATTICE_OFFSET;
     let run = Run {
         name: "lattice",
         x: block([5, 10, 5], 0.0, 0.0)
@@ -648,7 +699,9 @@ fn the_rest_lattice_reads_the_rest_density() {
     };
     let mut body = start(&run, &still);
     step(&mut body);
-    let (mut inner, mut worst) = (0, 0.0_f64);
+    // the literal and its offset are rounded once each and once together
+    let bound = LATTICE_ROUNDING + 1000.0 * 1.5 * U;
+    let (mut inner, mut outside, mut worst, mut former) = (0, 0, 0.0_f64, 0.0_f64);
     for (p, rho) in run.x.iter().zip(body.densities()) {
         let within = |x: f64, middle: f64, n: f64| (x - middle).abs() < (n - 2.0) / 2.0 * SPACING;
         if within(p[0], 0.0, 5.0)
@@ -657,16 +710,29 @@ fn the_rest_lattice_reads_the_rest_density() {
         {
             inner += 1;
             worst = worst.max((rho - there).abs());
+            outside += usize::from(!((rho - there).abs() <= bound));
+            former = former.max((rho - LATTICE).abs());
         }
     }
-    // the mass comes from the fixed-point kernel, whose constant is 8.0e-12 of its size too small; the rest is the
-    // rounding of 27 terms and of places near 1 m in distances of 0.05 m
-    let bound = 1000.0 * 8.1e-12;
     println!(
         "LATTICE {inner} inner particles at {there} kg/m^3, worst {worst:e} kg/m^3 of {bound:e}"
     );
+    println!(
+        "FORMER LATTICE: {inner} compared, 0 skipped, without the offset worst {former:e} of 8.1e-9, {}",
+        verdict(former <= 8.1e-9)
+    );
+    println!("NEW LATTICE: {inner} compared, {outside} outside");
     assert_eq!(inner, 72, "the inner particles");
-    assert!(worst <= bound);
+    assert_eq!(outside, 0, "particles outside the bound");
+}
+
+/// A scene of one number: how it starts, where it ends (place in m, speed in m/s), what the crate's constants add to
+/// that end, and how far roundings may take it
+struct End {
+    start: [f64; 2],
+    end: [f64; 2],
+    offset: [f64; 2],
+    rounding: [f64; 2],
 }
 
 /// A drop's start (height and speed down) and its end after one step (height and speed)
@@ -675,20 +741,50 @@ fn the_rest_lattice_reads_the_rest_density() {
 /// `-(rho / rho_0 - 1) / (g^2 + softening)` with the floor's slope `g`, and it goes by the product of the two, four
 /// times: a recursion in one number. The ends are worked out from the formulas with 50 digits, apart from this file and
 /// from the engine. The first four are pushed in the first pass alone, the last one in all four.
-const DROPS: [[f64; 4]; 5] = [
-    [0.004, 3.4, 0.0, 0.0],
-    [0.004, 3.8, 0.005_704_304_278_657, 0.102_258_256_719_42],
-    [0.004, 4.0, 0.010_852_163_937_726, 0.411_129_836_263_56],
-    [0.004, 4.4, 0.001_829_767_230_296, -0.130_213_966_182_24],
-    [0.02, 6.8, 0.004_196_651_812_656, -0.948_200_891_240_626],
+///
+/// The offset is the same recursion with the crate's mass (`7.976e-12` of its size too large), softening
+/// (`1.595e-11`) and floor map (density `7.986e-12` too small, slope `9e-15`), which it works out in fixed point, less
+/// the one with the exact numbers. The rounding: each operation of a pass at its worst from an exact place, and what
+/// came into the pass times the pass's slope; no bend of the pass lies nearer than 0.8 mm.
+/// It is rounded up in its third digit, which also covers the digits cut from ends and offsets (at most 1e-16 m/s).
+const DROPS: [End; 5] = [
+    End {
+        start: [0.004, 3.4],
+        end: [0.0, 0.0],
+        offset: [0.0, 0.0],
+        rounding: [0.0, 0.0],
+    },
+    End {
+        start: [0.004, 3.8],
+        end: [0.005_704_304_278_657_027, 0.102_258_256_719_421_6],
+        offset: [-2.872_202e-12, -1.723_321e-10],
+        rounding: [5.16e-15, 3.10e-13],
+    },
+    End {
+        start: [0.004, 4.0],
+        end: [0.010_852_163_937_726_391, 0.411_129_836_263_583_5],
+        offset: [-3.287_929e-12, -1.972_758e-10],
+        rounding: [5.63e-15, 3.38e-13],
+    },
+    End {
+        start: [0.004, 4.4],
+        end: [0.001_829_767_230_296_125, -0.130_213_966_182_232_5],
+        offset: [-3.366_330e-12, -2.019_798e-10],
+        rounding: [4.26e-15, 2.56e-13],
+    },
+    End {
+        start: [0.02, 6.8],
+        end: [0.004_196_651_812_656_240, -0.948_200_891_240_625_6],
+        offset: [6.241_558e-12, 3.744_935e-10],
+        rounding: [1.53e-14, 9.14e-13],
+    },
 ];
 
-/// The bounds count that the density kernel's constant of the fixed-point step, `8.0e-12` of its size too small, comes
-/// in through the mass, the softening and the floor's map: by at most `6.2e-12` m and `3.7e-10` m/s
 #[test]
 fn a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says() {
-    let (mut worst, mut out) = ([0.0_f64; 2], 0);
-    for [high, down, place, speed] in DROPS {
+    let (mut former, mut out, mut red) = ([0.0_f64; 2], 0, 0);
+    for of in DROPS {
+        let [high, down] = of.start;
         let run = Run {
             name: "drop",
             x: vec![[0.0, high, 0.0]],
@@ -698,14 +794,29 @@ fn a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says() {
         let mut body = start(&run, &USUAL);
         step(&mut body);
         let is = [body.places()[0][1], body.speeds()[0][1]];
-        println!("DROP {down} m/s: at {is:?}, the recursion says {place} and {speed}");
         out += usize::from(is[0] > 0.0);
-        worst[0] = worst[0].max((is[0] - place).abs());
-        worst[1] = worst[1].max((is[1] - speed).abs());
+        for c in 0..2 {
+            let off = (is[c] - (of.end[c] + of.offset[c])).abs();
+            // the literal and its offset are rounded once each and once together
+            let bound = of.rounding[c] + 2.0 * U * of.end[c].abs();
+            let holds = off <= bound;
+            red += usize::from(!holds);
+            former[c] = former[c].max((is[c] - of.end[c]).abs());
+            println!(
+                "DROP {down} m/s, {}: off by {off:e} of {bound:e}, {}",
+                ["place", "speed"][c],
+                verdict(holds)
+            );
+        }
     }
-    println!("DROP worst {worst:?} m and m/s, {out} of 5 end above the floor");
+    println!(
+        "FORMER DROP: 10 compared, 0 skipped, without the offset worst {former:?} of 1e-11 m and 6e-10 m/s, {}",
+        verdict(former[0] <= 1e-11 && former[1] <= 6e-10)
+    );
+    println!("DROP {out} of 5 end above the floor");
+    println!("NEW DROP: 10 compared, {red} outside");
     assert_eq!(out, 4, "the drops that end above the floor");
-    assert!(worst[0] <= 1e-11 && worst[1] <= 6e-10);
+    assert_eq!(red, 0, "numbers outside their bound");
 }
 
 /// Half the edge of a cube of eight particles at rest in the air, and after one step the same and its speed
@@ -713,16 +824,35 @@ fn a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says() {
 /// oracle: they press each other apart and the cube stays a cube, so half its edge is a recursion in one number, worked
 /// out from the formulas with 50 digits: density of the seven neighbours, both multipliers of a pair, the slope along
 /// edge and both diagonals, four times; then viscosity and cohesion. The middle falls freely.
-const CUBES: [[f64; 3]; 3] = [
-    [0.001, 0.017_125_110_939_350, 0.204_576_863_765_177],
-    [0.004, 0.016_512_430_161_122, 0.127_834_507_130_710],
-    [0.012, 0.016_832_649_619_286, 0.055_584_971_938_223],
+///
+/// Offset and rounding as for the drops. The eight corners round independently: what came into a pass goes on times the
+/// largest sum over all 24 numbers of the pass's slopes, every corner's error at its worst.
+const CUBES: [End; 3] = [
+    End {
+        start: [0.001, 0.0],
+        end: [0.017_125_110_939_350_01, 0.204_576_863_765_177_1],
+        offset: [1.924_875e-13, 8.832_834e-12],
+        rounding: [3.41e-14, 3.13e-12],
+    },
+    End {
+        start: [0.004, 0.0],
+        end: [0.016_512_430_161_121_678, 0.127_834_507_130_709_7],
+        offset: [1.213_895e-13, 2.407_022e-12],
+        rounding: [1.35e-14, 1.18e-12],
+    },
+    End {
+        start: [0.012, 0.0],
+        end: [0.016_832_649_619_286_399, 0.055_584_971_938_223_1],
+        offset: [1.684_062e-13, 3.350_083e-12],
+        rounding: [1.60e-15, 1.49e-13],
+    },
 ];
 
 #[test]
 fn eight_particles_pressed_together_part_as_one_number_says() {
-    let mut worst = [0.0_f64; 2];
-    for [half, place, speed] in CUBES {
+    let (mut former, mut red) = ([0.0_f64; 2], 0);
+    for of in CUBES {
+        let half = of.start[0];
         let sign = |i: usize, c: usize| if i >> c & 1 == 0 { 1.0 } else { -1.0 };
         let corner = |i: usize, of: f64, middle: f64| {
             [sign(i, 0) * of, middle + sign(i, 1) * of, sign(i, 2) * of]
@@ -736,21 +866,45 @@ fn eight_particles_pressed_together_part_as_one_number_says() {
         let mut body = start(&run, &USUAL);
         step(&mut body);
         let fall = USUAL.gravity / 60.0;
-        for (i, (x, v)) in body.places().iter().zip(body.speeds()).enumerate() {
-            let (at, fast) = (corner(i, place, 1.0 + fall / 60.0), corner(i, speed, fall));
-            for c in 0..3 {
-                worst[0] = worst[0].max((x[c] - at[c]).abs());
-                worst[1] = worst[1].max((v[c] - fast[c]).abs());
-            }
+        let is = [body.places(), body.speeds()];
+        for (c, middle) in [1.0 + fall / 60.0, fall].into_iter().enumerate() {
+            let worst = |to: f64| {
+                is[c]
+                    .iter()
+                    .enumerate()
+                    .flat_map(|(i, x)| {
+                        let at = corner(i, to, middle);
+                        [0, 1, 2].map(|k| (x[k] - at[k]).abs())
+                    })
+                    .fold(0.0, f64::max)
+            };
+            let off = worst(of.end[c] + of.offset[c]);
+            // the literal as for the drops; upright the middle and its sum with the half edge, both near 1 m or
+            // below 0.34 m/s
+            let bound = of.rounding[c] + 2.0 * U * of.end[c] + [2.0, 1.0][c] * U;
+            let holds = off <= bound;
+            red += usize::from(!holds);
+            former[c] = former[c].max(worst(of.end[c]));
+            println!(
+                "CUBE {half} m, {}: off by {off:e} of {bound:e}, {}",
+                ["place", "speed"][c],
+                verdict(holds)
+            );
         }
     }
-    println!("CUBE worst {worst:?} m and m/s");
-    assert!(worst[0] <= 1e-12 && worst[1] <= 6e-11);
+    println!(
+        "FORMER CUBE: 6 compared, 0 skipped, without the offset worst {former:?} of 1e-12 m and 6e-11 m/s, {}",
+        verdict(former[0] <= 1e-12 && former[1] <= 6e-11)
+    );
+    println!("NEW CUBE: 6 compared, {red} outside");
+    assert_eq!(red, 0, "numbers outside their bound");
 }
 
 /// A body held together by a pull toward its own middle, 20 cm high and in several layers, that has come to rest presses
-/// on the floor with its weight: the mean over 60 steps, after 300. The bound lets the body's mean upright speed change
-/// by 7.6 mm/s in that second. What the pull gives all particles together, zero up to roundings, is counted.
+/// on the floor with its weight: the mean over 60 steps, after 300. The bound, 1e-3 of the weight, was stated before
+/// the first run as what rest means here, a mean upright speed that changes by at most 7.6 mm/s in that second; it is
+/// not derived, and no known offset is hidden in it. What the pull gives all particles together, zero up to roundings,
+/// is counted.
 ///
 /// This is a sum: it follows from rest and from equal and opposite pushes, so it does not say that the pressure inside
 /// is right.
