@@ -62,7 +62,7 @@ pub enum FluidF64Unsupported {
     Periodic,
     /// artificial pressure
     ArtificialPressure,
-    /// a softening of the constraint that is not above 0: it stands in the divisor
+    /// a softening of the constraint that is not above 0: it keeps the divisor away from 0
     Softening,
     /// a relaxation other than 1
     Relaxation,

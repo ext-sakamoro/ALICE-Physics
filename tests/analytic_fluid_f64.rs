@@ -38,7 +38,8 @@ const USUAL: Settings = Settings {
 };
 /// spacings of the floor to every side, below and above it
 const SIDE: i64 = 15;
-const UNDER: i64 = 3;
+// as deep as the column of the level floor: no step inside the limits gets below it
+const UNDER: i64 = 11;
 const OVER: i64 = 4;
 
 fn fix(x: f64) -> Fix128 {
@@ -179,7 +180,8 @@ struct Run {
     steps: usize,
 }
 
-/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it. Every
+/// Bodies of 250 and of 60: let go close to the floor, thrown at it, and in the air where nothing touches it, 60
+/// of them in two halves that fly at each other. Every
 /// step stays inside the limits of the sizes, which the second oracle asserts
 fn runs() -> Vec<Run> {
     let thrown = |n: usize| -> Vec<V> {
@@ -188,6 +190,10 @@ fn runs() -> Vec<Run> {
             .collect()
     };
     let (whole, some) = ([5, 10, 5], [4, 5, 3]);
+    let halves: Vec<V> = block(some, 0.90, 4e-3)
+        .iter()
+        .map(|p| [p[0] + 0.055 * p[0].signum(), p[1], p[2]])
+        .collect();
     vec![
         Run {
             name: "let go, 250",
@@ -218,6 +224,14 @@ fn runs() -> Vec<Run> {
             x: block(some, 0.06, 4e-3),
             v: thrown(60),
             steps: 16,
+        },
+        // after the first step the nearest of the two halves stand just beyond the list's reach, after the next one
+        // within the kernel: a list kept too long lacks them
+        Run {
+            name: "in the air, 60 in two halves that meet",
+            v: halves.iter().map(|p| [-p[0].signum(), 0.0, 0.0]).collect(),
+            x: halves,
+            steps: 12,
         },
     ]
 }
@@ -290,7 +304,7 @@ fn momentum_changes_by_the_weight_and_by_what_the_floor_gave() {
 
 /// How many steps of all runs are judged and how many are left out because a centre stands so near to the floor that the
 /// roundings decide about the contact
-const JUDGED: [usize; 2] = [100, 0];
+const JUDGED: [usize; 2] = [112, 0];
 
 /// In every pass, and in viscosity and cohesion, the step uses exactly the pairs that all pairs counted without a list
 /// show nearer than the kernel

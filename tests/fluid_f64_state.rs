@@ -168,7 +168,7 @@ fn what_this_law_does_not_take_is_refused_by_name() {
             Not::Relaxation,
             with(&|c| c.relaxation = c.relaxation + tiny),
         ),
-        // it stands in the divisor: at 0 a particle alone has 0 / 0
+        // it keeps the divisor away from 0: without it the divisor can be as small as one likes
         (Not::Softening, with(&|c| c.epsilon = Fix128::ZERO)),
         (Not::Softening, with(&|c| c.epsilon = Fix128::ZERO - tiny)),
         (Not::SidewaysPull, with(&|c| c.gravity.x = tiny)),
@@ -526,7 +526,8 @@ fn each_size_is_refused_just_outside_its_limit_and_taken_just_inside() {
 }
 
 /// One body whose step comes within two hundredths of all four limits, from centres a millionth of a metre under the
-/// floor: no legal step gets nearer to the lower end of the floor's column, and it is taken without a refusal
+/// floor: it is taken without a refusal. How near the passes get to the lower end of the floor's column is not shown
+/// here, that end is tested inside the module
 #[test]
 fn a_step_near_all_four_limits_from_just_under_the_floor_is_taken() {
     let floor = Floor::new();
