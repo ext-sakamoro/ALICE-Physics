@@ -14,470 +14,12 @@ use alice_physics_core::tally::{WAY, WORK};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 
-const N: usize = 250;
 const HEAD: usize = 8 + 8 * WORK.len();
 const STATE: usize = N * 96;
 const ROW: usize = HEAD + STATE + 8;
-const PARTS: [&str; 9] = [
-    "list",
-    "filter",
-    "pairs",
-    "scatter",
-    "floor",
-    "lambda",
-    "corrections",
-    "after",
-    "bonds",
-];
-
-/// The scene's numbers, in doubles
-struct Scene {
-    h: f64,
-    mass: f64,
-    rho: f64,
-    floor: f64,
-    viscosity: f64,
-    tension: f64,
-    pull: f64,
-    lo: [f64; 3],
-    inv: f64,
-    dims: [usize; 3],
-    nodes: Vec<[f64; 4]>,
-}
-
-macro_rules! quick {
-    ($name:ident, $t:ident) => {
-        mod $name {
-            use super::{Scene, N, PARTS};
-            use std::time::Instant;
-            type V = [Vec<$t>; 3];
-
-            /// what does not change
-            pub struct Law {
-                h: $t,
-                h_sq: $t,
-                reach_sq: $t,
-                still_sq: $t,
-                w: $t,
-                g: $t,
-                mass: $t,
-                vol: $t,
-                per_rho: $t,
-                own: $t,
-                floor: $t,
-                viscosity: $t,
-                tension: $t,
-                fall: $t,
-                dt: $t,
-                per_dt: $t,
-                lo: [$t; 3],
-                inv: $t,
-                dims: [usize; 3],
-                nodes: Vec<[$t; 4]>,
-            }
-
-            impl Law {
-                pub fn new(s: &Scene) -> Self {
-                    let (h, pi) = (s.h, std::f64::consts::PI);
-                    let h3 = h * h * h;
-                    let w = 315.0 / (64.0 * pi * h3 * h3 * h3);
-                    let margin = 0.2 * h;
-                    let dt = 1.0 / 60.0;
-                    Self {
-                        h: h as $t,
-                        h_sq: (h * h) as $t,
-                        reach_sq: ((h + margin) * (h + margin)) as $t,
-                        still_sq: (margin * margin * 0.25 * 0.98) as $t,
-                        w: w as $t,
-                        g: (-45.0 / (pi * h3 * h3)) as $t,
-                        mass: s.mass as $t,
-                        vol: (s.mass / s.rho) as $t,
-                        per_rho: (1.0 / s.rho) as $t,
-                        own: (s.mass * w * h3 * h3) as $t,
-                        floor: s.floor as $t,
-                        viscosity: (s.viscosity * s.mass / s.rho) as $t,
-                        tension: (s.tension * dt * s.mass / s.rho) as $t,
-                        fall: (s.pull * dt) as $t,
-                        dt: dt as $t,
-                        per_dt: 60.0,
-                        lo: s.lo.map(|c| c as $t),
-                        inv: s.inv as $t,
-                        dims: s.dims,
-                        nodes: s.nodes.iter().map(|n| n.map(|c| c as $t)).collect(),
-                    }
-                }
-
-                /// `[rho, grad]` of the floor at a point, 0 outside the map
-                fn floor_at(&self, p: [$t; 3]) -> [$t; 4] {
-                    let mut at = [0usize; 3];
-                    let mut t = [0.0; 3];
-                    for a in 0..3 {
-                        let f = (p[a] - self.lo[a]) * self.inv;
-                        if !(f >= 0.0 && f <= (self.dims[a] - 1) as $t) {
-                            return [0.0; 4];
-                        }
-                        at[a] = (f as usize).min(self.dims[a] - 2);
-                        t[a] = f - at[a] as $t;
-                    }
-                    let mut out = [0.0; 4];
-                    for corner in 0..8usize {
-                        let d = [corner >> 2, (corner >> 1) & 1, corner & 1];
-                        let mut w = 1.0;
-                        for a in 0..3 {
-                            w *= if d[a] == 1 { t[a] } else { 1.0 - t[a] };
-                        }
-                        let k = ((at[0] + d[0]) * self.dims[1] + at[1] + d[1]) * self.dims[2]
-                            + at[2]
-                            + d[2];
-                        let node = &self.nodes[k];
-                        for c in 0..4 {
-                            out[c] += node[c] * w;
-                        }
-                    }
-                    out
-                }
-            }
-
-            /// the state and the room the step works in
-            pub struct Body {
-                pub x: V,
-                pub v: V,
-                p: V,
-                listed: V,
-                list: Vec<(u32, u32)>,
-                lists: usize,
-                i: Vec<u32>,
-                j: Vec<u32>,
-                d: V,
-                r2: Vec<$t>,
-                w: Vec<$t>,
-                k: Vec<$t>,
-                s: Vec<$t>,
-                pub density: Vec<$t>,
-                square: Vec<$t>,
-                lambda: Vec<$t>,
-                slope: V,
-                push: V,
-                change: V,
-                pub spent: [f64; PARTS.len()],
-                pub pairs: usize,
-                before: V,
-                /// ordered pairs in reach that the cells do not give, in this step
-                pub missed: usize,
-                pub bonds: usize,
-            }
-
-            struct Clock<const ON: bool>(Option<Instant>);
-            impl<const ON: bool> Clock<ON> {
-                fn new() -> Self {
-                    Self(ON.then(Instant::now))
-                }
-                fn part(&mut self, spent: &mut [f64; PARTS.len()], part: usize) {
-                    if ON {
-                        let now = Instant::now();
-                        spent[part] += (now - self.0.expect("on")).as_nanos() as f64 / 1e6;
-                        self.0 = Some(now);
-                    }
-                }
-            }
-
-            fn room() -> V {
-                [vec![0.0; N], vec![0.0; N], vec![0.0; N]]
-            }
-
-            impl Body {
-                pub fn new() -> Self {
-                    Self {
-                        x: room(),
-                        v: room(),
-                        p: room(),
-                        listed: [vec![1e9; N], vec![1e9; N], vec![1e9; N]],
-                        list: Vec::new(),
-                        lists: 0,
-                        i: Vec::new(),
-                        j: Vec::new(),
-                        d: [Vec::new(), Vec::new(), Vec::new()],
-                        r2: Vec::new(),
-                        w: Vec::new(),
-                        k: Vec::new(),
-                        s: Vec::new(),
-                        density: vec![0.0; N],
-                        square: vec![0.0; N],
-                        lambda: vec![0.0; N],
-                        slope: room(),
-                        push: room(),
-                        change: room(),
-                        spent: [0.0; PARTS.len()],
-                        pairs: 0,
-                        before: room(),
-                        missed: 0,
-                        bonds: 0,
-                    }
-                }
-
-                pub fn set(&mut self, x: &[[f64; 3]], v: &[[f64; 3]]) {
-                    for i in 0..N {
-                        for a in 0..3 {
-                            self.x[a][i] = x[i][a] as $t;
-                            self.v[a][i] = v[i][a] as $t;
-                        }
-                    }
-                }
-
-                pub fn places(&self) -> Vec<[f64; 3]> {
-                    (0..N)
-                        .map(|i| [0, 1, 2].map(|a| f64::from(self.x[a][i])))
-                        .collect()
-                }
-
-                pub fn lists(&self) -> usize {
-                    self.lists
-                }
-
-                /// the list of pairs nearer than the kernel and a margin, made again when a particle
-                /// has moved more than half the margin
-                fn near(&mut self, law: &Law) {
-                    let p = &self.p;
-                    let moved = (0..N).any(|i| {
-                        let d = [0, 1, 2].map(|a| p[a][i] - self.listed[a][i]);
-                        !(d[0] * d[0] + d[1] * d[1] + d[2] * d[2] < law.still_sq)
-                    });
-                    if !moved {
-                        return;
-                    }
-                    self.lists += 1;
-                    for a in 0..3 {
-                        self.listed[a].copy_from_slice(&p[a]);
-                    }
-                    self.list.clear();
-                    let mut far = [0.0; N];
-                    for i in 0..N - 1 {
-                        let at = [p[0][i], p[1][i], p[2][i]];
-                        let (x, y, z) = (&p[0][i + 1..N], &p[1][i + 1..N], &p[2][i + 1..N]);
-                        let far = &mut far[..N - 1 - i];
-                        for (((f, x), y), z) in far.iter_mut().zip(x).zip(y).zip(z) {
-                            let d = [at[0] - x, at[1] - y, at[2] - z];
-                            *f = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                        }
-                        for (j, f) in far.iter().enumerate() {
-                            if *f < law.reach_sq {
-                                self.list.push((i as u32, (i + 1 + j) as u32));
-                            }
-                        }
-                    }
-                    let room = self.list.len();
-                    self.i.resize(room, 0);
-                    self.j.resize(room, 0);
-                    for of in [&mut self.r2, &mut self.w, &mut self.k, &mut self.s] {
-                        of.resize(room, 0.0);
-                    }
-                    for of in &mut self.d {
-                        of.resize(room, 0.0);
-                    }
-                }
-
-                /// the pairs of the list nearer than the kernel, in the list's order: how many
-                fn filter(&mut self, law: &Law) -> usize {
-                    let p = &self.p;
-                    let [dx, dy, dz] = &mut self.d;
-                    let mut m = 0;
-                    for &(i, j) in &self.list {
-                        let (a, b) = (i as usize, j as usize);
-                        let d = [p[0][a] - p[0][b], p[1][a] - p[1][b], p[2][a] - p[2][b]];
-                        let r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                        self.i[m] = i;
-                        self.j[m] = j;
-                        dx[m] = d[0];
-                        dy[m] = d[1];
-                        dz[m] = d[2];
-                        self.r2[m] = r2;
-                        m += usize::from(r2 < law.h_sq);
-                    }
-                    m
-                }
-
-                /// `TODAY`: viscosity and cohesion take only the pairs the crate's step finds, through the cells
-                /// the particles had at the start of the last pass; without it every pair in reach
-                pub fn step<const CLOCK: bool, const TODAY: bool>(&mut self, law: &Law) {
-                    let mut clock = Clock::<CLOCK>::new();
-                    let mut spent = [0.0; PARTS.len()];
-                    self.pairs = 0;
-                    self.missed = 0;
-                    for i in 0..N {
-                        self.v[1][i] += law.fall;
-                    }
-                    for a in 0..3 {
-                        for ((p, x), v) in self.p[a].iter_mut().zip(&self.x[a]).zip(&self.v[a]) {
-                            *p = x + v * law.dt;
-                        }
-                    }
-                    clock.part(&mut spent, 7);
-                    for pass in 0..4 {
-                        if TODAY && pass == 3 {
-                            for (b, p) in self.before.iter_mut().zip(&self.p) {
-                                b.copy_from_slice(p);
-                            }
-                        }
-
-                        self.near(law);
-                        clock.part(&mut spent, 0);
-                        let m = self.filter(law);
-                        self.pairs += m;
-                        clock.part(&mut spent, 1);
-                        {
-                            let r2 = &self.r2[..m];
-                            let (w, k, s) = (&mut self.w[..m], &mut self.k[..m], &mut self.s[..m]);
-                            for (((r2, w), k), s) in r2.iter().zip(w).zip(k).zip(s) {
-                                let d = law.h_sq - r2;
-                                *w = law.mass * (law.w * d * d * d);
-                                let r = r2.sqrt();
-                                let e = law.h - r;
-                                let g = law.g * e * e;
-                                let of = g / r;
-                                *k = if *r2 > 0.0 { of } else { 0.0 };
-                                let g = if *r2 > 0.0 { g * law.vol } else { 0.0 };
-                                *s = g * g;
-                            }
-                            for d in &mut self.d {
-                                for (d, k) in d[..m].iter_mut().zip(&self.k[..m]) {
-                                    *d *= *k;
-                                }
-                            }
-                        }
-                        clock.part(&mut spent, 2);
-                        self.density.fill(law.own);
-                        self.square.fill(0.0);
-                        for of in &mut self.slope {
-                            of.fill(0.0);
-                        }
-                        for n in 0..m {
-                            let (a, b) = (self.i[n] as usize, self.j[n] as usize);
-                            self.density[a] += self.w[n];
-                            self.density[b] += self.w[n];
-                            self.square[a] += self.s[n];
-                            self.square[b] += self.s[n];
-                            for c in 0..3 {
-                                self.slope[c][a] += self.d[c][n];
-                                self.slope[c][b] -= self.d[c][n];
-                            }
-                        }
-                        clock.part(&mut spent, 3);
-                        for i in 0..N {
-                            let of = law.floor_at([self.p[0][i], self.p[1][i], self.p[2][i]]);
-                            self.density[i] += of[0];
-                            for c in 0..3 {
-                                self.push[c][i] = of[c + 1] * law.per_rho;
-                            }
-                        }
-                        clock.part(&mut spent, 4);
-                        for i in 0..N {
-                            let g = [0, 1, 2].map(|c| self.slope[c][i] * law.vol + self.push[c][i]);
-                            let s = self.square[i] + (g[0] * g[0] + g[1] * g[1] + g[2] * g[2]);
-                            let over = self.density[i] * law.per_rho - 1.0;
-                            let over = if over > 0.0 { over } else { 0.0 };
-                            self.lambda[i] = if s == 0.0 {
-                                0.0
-                            } else {
-                                -over / (s + law.floor)
-                            };
-                        }
-                        clock.part(&mut spent, 5);
-                        for of in &mut self.change {
-                            of.fill(0.0);
-                        }
-                        for n in 0..m {
-                            let (a, b) = (self.i[n] as usize, self.j[n] as usize);
-                            let k = self.lambda[a] + self.lambda[b];
-                            for c in 0..3 {
-                                let of = self.d[c][n] * k;
-                                self.change[c][a] += of;
-                                self.change[c][b] -= of;
-                            }
-                        }
-                        for c in 0..3 {
-                            for i in 0..N {
-                                self.p[c][i] +=
-                                    self.change[c][i] * law.vol + self.push[c][i] * self.lambda[i];
-                            }
-                        }
-                        clock.part(&mut spent, 6);
-                    }
-                    for c in 0..3 {
-                        for i in 0..N {
-                            self.v[c][i] = (self.p[c][i] - self.x[c][i]) * law.per_dt;
-                        }
-                    }
-                    // the flat floor: a centre below it is put on it and loses its speed across it
-                    for i in 0..N {
-                        if self.p[1][i] < 0.0 {
-                            self.p[1][i] = 0.0;
-                            self.v[1][i] = 0.0;
-                        }
-                    }
-                    clock.part(&mut spent, 7);
-                    self.near(law);
-                    let m = self.filter(law);
-                    for (w, r2) in self.w[..m].iter_mut().zip(&self.r2[..m]) {
-                        let d = law.h_sq - r2;
-                        *w = law.w * d * d * d;
-                    }
-                    for ((k, w), r2) in self.k[..m].iter_mut().zip(&self.w[..m]).zip(&self.r2[..m])
-                    {
-                        let of = *w / r2.sqrt() * law.tension;
-                        *k = if *r2 > 0.0 { of } else { 0.0 };
-                    }
-                    for of in &mut self.change {
-                        of.fill(0.0);
-                    }
-                    for n in 0..m {
-                        let (a, b) = (self.i[n] as usize, self.j[n] as usize);
-                        let w = self.w[n] * law.viscosity;
-                        let (mut finds, mut found) = (true, true);
-                        if TODAY {
-                            let cell =
-                                |of: &V, i: usize| [0, 1, 2].map(|c| (of[c][i] / law.h).floor());
-                            let near =
-                                |a: [$t; 3], b: [$t; 3]| (0..3).all(|c| (a[c] - b[c]).abs() <= 1.0);
-                            finds = near(cell(&self.p, a), cell(&self.before, b));
-                            found = near(cell(&self.p, b), cell(&self.before, a));
-                            self.missed += usize::from(!finds) + usize::from(!found);
-                        }
-                        for c in 0..3 {
-                            let of = (self.v[c][b] - self.v[c][a]) * w - self.d[c][n] * self.k[n];
-                            if finds {
-                                self.change[c][a] += of;
-                            }
-                            if found {
-                                self.change[c][b] -= of;
-                            }
-                        }
-                    }
-                    self.bonds = 2 * m;
-                    for c in 0..3 {
-                        for (v, d) in self.v[c].iter_mut().zip(&self.change[c]) {
-                            *v += *d;
-                        }
-                        self.x[c].copy_from_slice(&self.p[c]);
-                    }
-                    clock.part(&mut spent, 8);
-                    self.spent = spent;
-                }
-
-                pub fn digest(&self, mut h: u64) -> u64 {
-                    for c in self.x.iter().chain(&self.v).flatten() {
-                        assert!(c.is_finite(), "no number");
-                        for b in c.to_bits().to_le_bytes() {
-                            h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
-                        }
-                    }
-                    h
-                }
-            }
-        }
-    };
-}
-quick!(wide, f64);
-quick!(narrow, f32);
+#[path = "quick_step/mod.rs"]
+mod quick_step;
+use quick_step::{narrow, wide, Scene, N, PARTS};
 
 fn word(b: &[u8]) -> u64 {
     u64::from_le_bytes(b.try_into().expect("8 bytes"))
@@ -633,7 +175,7 @@ impl Both {
         self.wide[1].step::<true, false>(&self.laws.0);
         self.wide[2].step::<false, true>(&self.laws.0);
         self.missed[0] += self.wide[2].missed;
-        self.missed[1] += self.wide[2].bonds;
+        self.missed[1] += self.wide[2].pairs;
         self.missed[2] = self.missed[2].max(self.wide[2].missed);
         self.narrow[1].step::<true, false>(&self.laws.1);
         for (sum, of) in times
@@ -663,10 +205,10 @@ impl Both {
     fn pull(&mut self, dv: &[[f64; 3]]) {
         for (i, dv) in dv.iter().enumerate() {
             for c in 0..3 {
-                self.wide.iter_mut().for_each(|b| b.v[c][i] += dv[c]);
+                self.wide.iter_mut().for_each(|b| b.v[i][c] += dv[c]);
                 self.narrow
                     .iter_mut()
-                    .for_each(|b| b.v[c][i] += dv[c] as f32);
+                    .for_each(|b| b.v[i][c] += dv[c] as f32);
             }
         }
     }
@@ -779,7 +321,7 @@ fn main() {
         }
         if [1, 2, 3, 5, 10, 20, 30, 60, 120, 300, 600, 1200, 2400].contains(&n) {
             println!(
-                "APART settling step {n} double_same_pairs {:e} m double {:e} m single {:e} m",
+                "APART settling step {n} double_again {:e} m double {:e} m single {:e} m",
                 apart(&places[0], &places[3]),
                 apart(&places[0], &places[1]),
                 apart(&places[0], &places[2])
@@ -795,7 +337,7 @@ fn main() {
             }
         }
     }
-    for ((name, of), most) in ["fixed", "double", "single", "double_same_pairs"]
+    for ((name, of), most) in ["fixed", "double", "single", "double_again"]
         .iter()
         .zip(&shapes)
         .zip(most_groups)
@@ -855,13 +397,16 @@ fn main() {
         }
         for n in [1, 2, 3, 5, 10, 20, 30, 60] {
             println!(
-                "APART {landing} and {other} after {n} steps, the largest of all beginnings: double_same_pairs {:e} m double {:e} m single {:e} m",
+                "APART {landing} and {other} after {n} steps, the largest of all beginnings: double_again {:e} m double {:e} m single {:e} m",
 far[2][n - 1],
                 far[0][n - 1],
                 far[1][n - 1]
             );
         }
-        println!("PAIRS so far, viscosity and cohesion: {} of {} ordered pairs in reach not found through the cells, at most {} in a step", quick.missed[0], quick.missed[1], quick.missed[2]);
+        println!(
+            "NEAR missed {} pairs, {} counted in the passes, at most {} missed in a step",
+            quick.missed[0], quick.missed[1], quick.missed[2]
+        );
         groups.push((landing, on));
         groups.push((other, off));
     }

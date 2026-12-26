@@ -40,6 +40,67 @@ use std::time::SystemTime;
 
 type V = [f64; 3];
 
+#[path = "quick_step/mod.rs"]
+mod quick_step;
+use quick_step::{wide, Scene};
+/// `STEP_IN=double`: the step is the trial in doubles, everything around it as before; `stale`: the same with
+/// a wrong limit for its list of near pairs, which the count must see
+static IN_DOUBLES: OnceLock<bool> = OnceLock::new();
+/// pairs in reach over all passes, those missed by the list, lists made, steps
+static NEAR: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
+std::thread_local! {
+    static TRIAL: std::cell::RefCell<Option<(wide::Law, wide::Body)>> = const { std::cell::RefCell::new(None) };
+}
+/// one step of the trial from the fluid's state and back into it, both exact down to the last binary place of the
+/// fixed point; gives what the floor gave the fluid (N s)
+fn step_in_doubles(fluid: &mut Fluid) -> V {
+    TRIAL.with_borrow_mut(|trial| {
+        let (law, body) = trial.get_or_insert_with(|| {
+            let c = &fluid.config;
+            assert!(
+                RATE == 60
+                    && c.substeps == 1
+                    && c.iterations == 4
+                    && fluid.positions.len() == quick_step::N,
+                "the trial knows this body alone"
+            );
+            let (sum, lo, inv, dims, nodes) = fluid.trial_parts();
+            let law = wide::Law::new(&Scene {
+                h: c.kernel_radius.to_f64(),
+                mass: c.particle_mass.to_f64(),
+                rho: c.rest_density.to_f64(),
+                floor: c.epsilon.to_f64() * sum,
+                viscosity: c.viscosity.to_f64(),
+                tension: c.surface_tension.to_f64(),
+                pull: c.gravity.y.to_f64(),
+                lo,
+                inv,
+                dims,
+                nodes,
+            });
+            let stale = IN_DOUBLES.get() == Some(&true);
+            (if stale { law.stale() } else { law }, wide::Body::new())
+        });
+        let doubles = |v: &[Vec3Fix]| v.iter().map(|p| f64s(*p)).collect::<Vec<V>>();
+        body.set(&doubles(&fluid.positions), &doubles(&fluid.velocities));
+        let lists = body.lists();
+        body.step::<false, true>(law);
+        for (to, of) in fluid.positions.iter_mut().zip(&body.x) {
+            *to = fix(*of);
+        }
+        for (to, of) in fluid.velocities.iter_mut().zip(&body.v) {
+            *to = fix(*of);
+        }
+        for (n, of) in NEAR
+            .iter()
+            .zip([body.pairs, body.missed, body.lists() - lists, 1])
+        {
+            n.fetch_add(of, Ordering::Relaxed);
+        }
+        body.given
+    })
+}
+
 std::thread_local! {
     /// the letter of the case whose steps are recorded, 0 = none, and what is recorded
     static KEPT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
@@ -663,7 +724,10 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         let (counts, _) = alice_physics_core::tally::take();
         (all_bits(fluid).0, counts[alice_physics_core::tally::HAND])
     });
-    fluid.step(dt).expect("the solid has no walls");
+    let trial = IN_DOUBLES.get().map(|_| step_in_doubles(fluid));
+    if trial.is_none() {
+        fluid.step(dt).expect("the solid has no walls");
+    }
     if let Some((bytes, hand)) = begun {
         // the letter, the hand's work, the state before, the hash of the state after
         BEGUN.with_borrow_mut(|all| {
@@ -675,7 +739,7 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
             all.extend(all_bits(fluid).1.to_le_bytes());
         });
     }
-    let given = fluid.body_impulses()[0];
+    let given = trial.map_or_else(|| fluid.body_impulses()[0], |g| fix(g.map(|c| -c)));
     let push = -given.y;
     let turn = if watch.trace.is_some() {
         turning(fluid)[1]
@@ -4189,6 +4253,7 @@ fn main() {
         args.remove(0);
     }
     println!("GRID {}", if fresh { "fresh" } else { "old" });
+    let inside = std::env::var("STEP_IN").ok();
     // another body for any list, and all places written
     let mut body = None;
     while let Some(word) = args.first().cloned() {
@@ -4374,6 +4439,12 @@ fn main() {
     if let Some(set) = body {
         assert!(SETTING.set(set).is_ok(), "one setting only");
     }
+    // after the known answers, which are the crate's
+    if let Some(word) = &inside {
+        assert!(word == "double" || word == "stale", "STEP_IN {word}");
+        assert!(IN_DOUBLES.set(word == "stale").is_ok(), "once");
+        println!("STEP in doubles, {word}");
+    }
     println!("JOBS {}", jobs.len());
     // the timed start holds as many maps as the full run, so that its peak is the full run's
     let threads = if jobs.len() == 1 && jobs[0].0 == 'w' {
@@ -4451,6 +4522,11 @@ fn main() {
     if SETTING.get().is_some_and(|set| set.once) {
         let [without, with] = [0, 1].map(|i| SMOOTHED[i].load(Ordering::Relaxed));
         println!("SMOOTHED without {without} with {with}");
+    }
+    if inside.is_some() {
+        let [pairs, missed, lists, steps] = [0, 1, 2, 3].map(|i| NEAR[i].load(Ordering::Relaxed));
+        println!("NEAR pairs {pairs} missed {missed} lists {lists} steps {steps}");
+        assert!(pairs > 0 && steps > 0, "nothing counted");
     }
     let red = red.load(Ordering::Relaxed);
     println!("DONE {} red {red}", jobs.len());
