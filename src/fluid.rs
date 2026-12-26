@@ -4249,3 +4249,15 @@ mod tank_tests {
 #[cfg(test)]
 #[path = "../tests/lib/fluid_edge_oracles.rs"]
 mod edge_oracles;
+
+impl Fluid {
+    /// For a trial of the step in doubles: the sum the gradient squares are held against, and the first solid's map as
+    /// lower corner, inverse step, nodes and `[rho, grad]` per node
+    #[doc(hidden)]
+    #[must_use]
+    #[allow(clippy::type_complexity)]
+    pub fn trial_parts(&self) -> (f64, [f64; 3], f64, [usize; 3], Vec<[f64; 4]>) {
+        let (lo, inv, dims, nodes) = self.bodies[0].map().nodes_double();
+        (self.reference_gradient_sq.to_f64(), lo, inv, dims, nodes)
+    }
+}

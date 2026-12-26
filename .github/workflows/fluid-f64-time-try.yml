@@ -1,0 +1,103 @@
+# Temporary, on this branch only: the crate's fluid step in doubles, timed beside the trial that was timed first and the step in fixed point, and the room it takes. Not a gate and not for main.
+name: Times of the fluid in doubles
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-f64-time*']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  time:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add wasm32-wasip1
+          mkdir -p out
+          cargo build --release --example fluid_time --example fluid_room
+          cp target/release/examples/fluid_time out/native
+          cargo build --release --example fluid_time --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/examples/fluid_time.wasm out/plain.wasm
+          RUSTFLAGS="-C target-feature=+simd128" cargo build --release --example fluid_time --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/examples/fluid_time.wasm out/vectors.wasm
+      - name: The trial timed first moves as the crate's step
+        run: |
+          set -euo pipefail
+          cargo test --release --test analytic_fluid_f64 the_step_timed_first -- --nocapture | tee out/first.txt
+          grep -q '^test result: ok. 1 passed' out/first.txt
+      - name: Times, one way after the other
+        run: |
+          set -euo pipefail
+          cat > run.mjs <<'JS'
+          import { WASI } from 'node:wasi';
+          import { readFile } from 'node:fs/promises';
+          const [module, ...words] = process.argv.slice(2);
+          const wasi = new WASI({ version: 'preview1', args: ['time', ...words], preopens: { '.': '.' }, returnOnExit: true });
+          const made = await WebAssembly.instantiate(await WebAssembly.compile(await readFile(module)), wasi.getImportObject());
+          process.exitCode = wasi.start(made);
+          JS
+          # three times, each with another order
+          for order in "fixed double type" "double type fixed" "type fixed double"; do
+            for pull in 58 85; do
+              for way in $order; do
+                echo "RUN native"
+                out/native "$pull" "$way" 4
+                for how in plain vectors; do
+                  echo "RUN wasm-$how"
+                  node run.mjs "out/$how.wasm" "$pull" "$way" 4
+                done
+              done
+            done
+          done | tee out/time.txt
+          awk '/^END/ {print $2, $3, $4}' out/time.txt | sort | uniq -c | tee out/ends.txt
+          # 2 bodies, 3 ways, the same end in the three builds, three times
+          test "$(awk '$1 == 9' out/ends.txt | wc -l)" = 6
+          test "$(wc -l < out/ends.txt)" = 6
+      - name: The room
+        run: |
+          set -euo pipefail
+          for words in "type" "fixed 1" "fixed 2" "fixed 5"; do
+            # shellcheck disable=SC2086
+            target/release/examples/fluid_room $words
+          done | tee out/room.txt
+          test "$(grep -c '^ROOM' out/room.txt)" = 12
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: time
+          path: out
+          if-no-files-found: error
+  other-target:
+    needs: time
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: The same ends
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_time
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n time -D time
+          for pull in 58 85; do
+            for way in fixed double type; do target/release/examples/fluid_time "$pull" "$way" 4; done
+          done | tee here.txt
+          awk '/^END/ {print $2, $3, $4}' here.txt | sort > is.txt
+          test "$(wc -l < is.txt)" = 6
+          awk '{print $2, $3, $4}' time/ends.txt | sort | diff - is.txt
+          echo "SAME ends on the three targets, 6 compared"

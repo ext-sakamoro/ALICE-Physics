@@ -19,6 +19,9 @@ mod reference;
 #[path = "fluid_f64/under.rs"]
 mod under;
 
+#[path = "../examples/quick_step/mod.rs"]
+mod quick_step;
+
 use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::fluid_f64::{FluidF64, FLUID_F64_PINS, FLUID_F64_SEMANTICS_ID};
@@ -845,4 +848,78 @@ fn the_ends_have_the_pinned_bits() {
         );
     }
     assert_eq!(hex(fold(&is)), hex(FLUID_F64_SEMANTICS_ID));
+}
+
+/// The step whose times were measured first, over the stored nodes of the floor's map in three dimensions, against the
+/// crate's, from the same state in every step. Both work in doubles by the same equations, so each is within the bound of
+/// the reference for doubles, and two such numbers are apart by at most the sum: `between(doubles, doubles)`. The
+/// three-dimensional read has a few roundings more than the column's; where that is not covered, the wider bound of the
+/// comparison with fixed point says so. Both bounds were written before the first comparison; the wider one judges.
+#[test]
+fn the_step_timed_first_moves_as_this_one() {
+    use quick_step::{wide, Scene};
+    let (lo, hi) = corners();
+    let floor = Floor::new();
+    let mut judged = 0;
+    let mut worst = [[0.0_f64; 3]; 2];
+    for run in runs().into_iter().filter(|r| r.x.len() == quick_step::N) {
+        let config = config(&USUAL);
+        let today = Fluid::new(run.x.iter().map(|p| vec3(*p)).collect(), config)
+            .with_sdf_body(floor_at(0.0, false), lo, hi)
+            .expect("a field without walls");
+        let (sum, lo, inv, dims, nodes) = today.trial_parts();
+        let law = wide::Law::new(&Scene {
+            h: config.kernel_radius.to_f64(),
+            mass: config.particle_mass.to_f64(),
+            rho: config.rest_density.to_f64(),
+            floor: config.epsilon.to_f64() * sum,
+            viscosity: config.viscosity.to_f64(),
+            tension: config.surface_tension.to_f64(),
+            pull: config.gravity.y.to_f64(),
+            lo,
+            inv,
+            dims,
+            nodes,
+        });
+        let mut first = wide::Body::new();
+        let mut body = start(&run, &USUAL);
+        for _ in 0..run.steps {
+            let (x, v) = (body.places(), body.speeds());
+            first.set(&x, &v);
+            first.step::<false, false>(&law);
+            step(&mut body);
+            let of = |law| reference::step(law, &x, &v, &USUAL, &floor);
+            let (Ok(fixed), Ok(doubles)) = (of(Law::Fixed), of(Law::Doubles)) else {
+                continue;
+            };
+            judged += 1;
+            for (which, (a, b)) in [
+                (first.places(), body.places()),
+                (first.speeds(), body.speeds()),
+            ]
+            .iter()
+            .enumerate()
+            {
+                let tight = between(&doubles, &doubles, which == 0);
+                let wide = between(&fixed, &doubles, which == 0);
+                for i in 0..x.len() {
+                    for c in 0..3 {
+                        let off = (a[i][c] - b[i][c]).abs();
+                        assert!(off.is_finite());
+                        if off > 0.0 {
+                            let w = &mut worst[which];
+                            w[0] = w[0].max(off);
+                            w[1] = w[1].max(off / tight[i][c]);
+                            w[2] = w[2].max(off / wide[i][c]);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    for (what, [off, tight, wide]) in ["places", "speeds"].iter().zip(worst) {
+        println!("FIRST AND THIS {what}: states {judged}, apart at most {off:e}, share of the bound for doubles {tight:e}, of the one with fixed point {wide:e}");
+    }
+    assert_eq!(judged, 56, "steps judged");
+    assert!(worst.iter().all(|w| w[2] <= 1.0));
 }

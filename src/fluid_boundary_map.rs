@@ -140,6 +140,25 @@ pub struct BoundaryMap {
     grad: Vec<Vec3Fix>,
 }
 
+impl BoundaryMap {
+    /// lower corner, inverse step, nodes per axis and `[rho, grad]` of each node in doubles (a trial)
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn nodes_double(&self) -> ([f64; 3], f64, [usize; 3], Vec<[f64; 4]>) {
+        let nodes = self
+            .rho
+            .iter()
+            .zip(&self.grad)
+            .map(|(r, g)| [r.to_f64(), g.x.to_f64(), g.y.to_f64(), g.z.to_f64()])
+            .collect();
+        (
+            [self.lo.x.to_f64(), self.lo.y.to_f64(), self.lo.z.to_f64()],
+            self.inv_step.to_f64(),
+            self.dims,
+            nodes,
+        )
+    }
+}
+
 fn poly6(r_sq: Fix128, h: Fix128) -> Fix128 {
     super::fluid::poly6_kernel(r_sq, h)
 }
