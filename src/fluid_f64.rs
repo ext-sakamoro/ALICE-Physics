@@ -21,6 +21,11 @@
 //! [`crate::fluid_boundary_map::BoundaryMap::sample`] by one unit of 2^-64 of node 7: `sample` places a point by a
 //! rounded `1 / step` and can land one unit short, where the kernel has already ended.
 //!
+//! A floor is taken only if its column is the one of a level floor, bit for bit; any other is refused as not level. For
+//! a height given by the solid's position nothing is lost. A field with the height inside its formula answers in `f32`:
+//! below 2^17 m (131,072 m) `f32` steps by at most 1/128 m, less than the map's step of 0.01325 m, and the column is
+//! right; from there on it depends on the height. A field has to answer exactly 0 at the surface.
+//!
 //! **Units.** SI (m, s, kg).
 //!
 //! **Conservation.** Mass exactly. Momentum: every pair gives as much as it takes, up to the rounding of the sums. With
@@ -62,17 +67,27 @@
 
 use crate::fluid::{Fluid, FluidConfig};
 use crate::fluid_boundary_map::BoundaryMap;
-use crate::math::{Fix128, Vec3Fix};
-use crate::sdf_collider::SdfCollider;
+use crate::math::{Fix128, QuatFix, Vec3Fix};
+use crate::sdf_collider::{ClosureSdf, SdfCollider};
+use crate::semantics::hex32;
 
 /// The runs whose ends are pinned, and the SHA-256 of all places and then all speeds at the end, as the doubles' bits
 /// little-endian (`tests/analytic_fluid_f64.rs`)
-pub const FLUID_F64_PINS: [(&str, [u8; 32]); 2] =
-    [("let go, 250", [0; 32]), ("thrown, 250", [0; 32])];
+pub const FLUID_F64_PINS: [(&str, [u8; 32]); 2] = [
+    (
+        "let go, 250",
+        hex32("5910c2fb8a2255bc0527163af0ef04cdd8b79010e8da6988791dbd4f21845b7a"),
+    ),
+    (
+        "thrown, 250",
+        hex32("2771e3b05b31ffe831de119af27a76a33c1017b73d19a735649e302ee1108825"),
+    ),
+];
 
 /// The identifier of this law's results: [`FLUID_F64_PINS`] folded as described in [`crate::semantics`]. It is not part
 /// of [`crate::PHYSICS_SEMANTICS_ID`], which stands for the laws in fixed point.
-pub const FLUID_F64_SEMANTICS_ID: [u8; 32] = [0; 32];
+pub const FLUID_F64_SEMANTICS_ID: [u8; 32] =
+    hex32("1a3aa89cfb29b4ddb6a401acf473b93bf7f87ca97e8d9e50878df3815d34ac01");
 
 /// What a stored state begins with, in front of the identifier
 pub const FLUID_F64_STATE_MARK: [u8; 8] = *b"fluidf64";
@@ -108,7 +123,10 @@ pub enum FluidF64Unsupported {
     Friction,
     /// no solid, or more than one
     Solids,
-    /// a solid that is seen not to be a level floor at the height given (where it is asked: [`FluidF64::new`])
+    /// a solid that is seen not to be a level floor at the height given (where it is asked: [`FluidF64::new`]). Its field
+    /// has to answer exactly 0 at the surface: one whose height is a sum rounded another way in `f32`, or lies above
+    /// 131,072 m inside the formula, looks level and is refused. Giving the height by the solid's position, with a field
+    /// that is 0 at its own height 0, avoids both
     NotLevel,
     /// fixed boundary particles
     BoundaryParticles,
@@ -202,6 +220,14 @@ fn column(floor: &SdfCollider, height: Fix128) -> Result<[[f64; 2]; NODES], Flui
     Ok(nodes)
 }
 
+/// The column over a level floor, the one every floor has to have, bit for bit
+fn level_column() -> Result<[[f64; 2]; NODES], FluidF64Refusal> {
+    let field = ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0));
+    let level = SdfCollider::new_static(Box::new(field), Vec3Fix::ZERO, QuatFix::IDENTITY)
+        .map_err(|_| FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel))?;
+    column(&level, Fix128::ZERO)
+}
+
 /// The one step (s) and its inverse
 const DT: f64 = 1.0 / 60.0;
 const PER_DT: f64 = 60.0;
@@ -257,7 +283,15 @@ impl Law {
         if !is_level(floor, height) {
             return Err(FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel));
         }
+        // The place a field is asked at is turned into f64 and then `f32`, and so is a height inside its formula. From
+        // 2^17 = 131,072 m on `f32` steps by 1/64 m, more than the map's step of 0.01325 m, so two nodes can become one
+        // number: the field then answers 0 at both and the column is not a level floor's. `is_level` cannot see it, what
+        // it allows grows with the height. The column itself is compared, which needs no limit for the height
         let nodes = column(floor, height)?;
+        let bits = |of: [[f64; 2]; NODES]| of.map(|node| node.map(f64::to_bits));
+        if bits(nodes) != bits(level_column()?) {
+            return Err(FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel));
+        }
         // the softening as the law in fixed point has it
         let softening = config.epsilon * Fluid::new(Vec::new(), *config).reference_gradient_sq();
         let (h, rho) = (config.kernel_radius.to_f64(), config.rest_density.to_f64());
@@ -915,7 +949,8 @@ impl FluidF64 {
         to
     }
 
-    /// Takes a stored state in place of this body's, whose configuration and floor stay
+    /// Takes a stored state in place of this body's, whose configuration and floor stay. What the last step told,
+    /// densities, impulse and pairs, is 0 until the next one, as in a new body
     ///
     /// # Errors
     ///
@@ -946,8 +981,7 @@ impl FluidF64 {
         };
         let (x, v) = (take(), take());
         enter(&x, &v, self.law.height)?;
-        self.x = x;
-        self.v = v;
+        *self = Self::at(self.law.clone(), x, v);
         Ok(())
     }
 }
@@ -1015,6 +1049,67 @@ mod tests {
             "the kernel ends at node 8"
         );
         assert!(is[0][0] > 1000.0 && is[15][0] > 0.0 && is[15][1] < 0.0);
+    }
+
+    /// Just below 2^17 m a field with the height inside its formula still has the column of a level floor, just above
+    /// it no longer has and is refused; a height given by the solid's position is taken as far as 10,000 km
+    #[test]
+    fn a_floor_too_high_for_its_own_field_is_refused() {
+        let inside = |height: f64| {
+            let of = height as f32;
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(
+                    move |_, y, _| y - of,
+                    |_, _, _| (0.0, 1.0, 0.0),
+                )),
+                Vec3Fix::ZERO,
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls")
+        };
+        let outside = |height: f64| {
+            SdfCollider::new_static(
+                Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+                Vec3Fix::new(Fix128::ZERO, Fix128::from_f64(height), Fix128::ZERO),
+                QuatFix::IDENTITY,
+            )
+            .expect("a field without walls")
+        };
+        let is = column(&level(), Fix128::ZERO).expect("a level floor");
+        let mut said = Vec::new();
+        for (name, floor, height, taken) in [
+            ("inside", inside(131_071.99), 131_071.99, true),
+            ("inside", inside(131_072.008), 131_072.008, false),
+            ("position", outside(131_072.008), 131_072.008, true),
+            ("position", outside(1e7), 1e7, true),
+        ] {
+            let at = Fix128::from_f64(height);
+            assert!(is_level(&floor, at), "refused before its column is read");
+            let there = column(&floor, at).expect("a field without walls");
+            let other = is
+                .iter()
+                .flatten()
+                .zip(there.iter().flatten())
+                .filter(|(a, b)| a.to_bits() != b.to_bits())
+                .count();
+            let body = FluidF64::new(
+                &FluidF64::config(),
+                &floor,
+                at,
+                &[[0.0, height + 1.0, 0.0]],
+                &[[0.0; 3]],
+            );
+            let refused = matches!(
+                body,
+                Err(FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel))
+            );
+            println!(
+                "HIGH {name} {height} m: {other} of 34 numbers differ, taken {}, refused as not level {refused}",
+                body.is_ok()
+            );
+            said.push([other == 0, body.is_ok(), !refused] == [taken; 3]);
+        }
+        assert_eq!(said, [true; 4]);
     }
 
     fn body() -> FluidF64 {

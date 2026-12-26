@@ -33,6 +33,8 @@ STATE = "a_state_of_another_law_is_refused_by_name"
 OVER = "a_run_goes_over_from_the_law_in_fixed_point"
 COLUMN = "the_column_has_the_stored_nodes_of_the_map"
 NONE = "a_number_that_is_none_does_not_pass_a_step"
+HIGH = "a_floor_too_high_for_its_own_field_is_refused"
+GOES_ON = "a_stored_state_goes_on_with_the_same_bits"
 
 CHECK = """        for (particle, place) in room.p.iter().enumerate() {
             within(particle, place)?;
@@ -89,13 +91,16 @@ FAULTS = [
     ("the lowest node left out", [("if f < 0.0 { 0.0 } else { f };\n", "if f < 1.0 { 1.0 } else { f };\n")], ["far"]),
     ("the highest cell left out", [("if f >= (NODES - 1) as f64 {", "if f >= (NODES - 2) as f64 {")], ["e"]),
     ("the column one node too high", [("map.node(0, k, 0)", "map.node(0, k + 1, 0)")], [COLUMN, "e"]),
+    ("the height left out of the column", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = Fix128::ZERO - step * Fix128::from_int(REACH);")], [OVER]),
+    ("the column not compared with a level floor's", [("if bits(nodes) != bits(level_column()?) {", "if false {")], [HIGH]),
+    ("a stored state leaves the last step's numbers", [("        *self = Self::at(self.law.clone(), x, v);\n", "        self.x = x;\n        self.v = v;\n")], [GOES_ON]),
     ("the column from half a node lower, -8.5", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = height - step * Fix128::from_ratio(17, 2);")], [COLUMN]),
     ("a fused multiply-add in the pair loop", [("                    let of = d[c] * k;\n                    a[c] += of;", "                    let of = d[c] * k;\n                    a[c] = d[c].mul_add(k, a[c]);")], ["c"]),
     ("two terms of the slope exchanged", [("(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])", "(g[2] * g[2] + g[1] * g[1] + g[0] * g[0])")], ["c"]),
 ]
 OUTSIDE = (11 + 18, ["--test", "analytic_fluid_f64", "--test", "fluid_f64_state"])
 # the tests inside the module take the whole crate's tests to build, so only the faults they are meant for run them
-INSIDE = (2, ["--lib", "fluid_f64::"])
+INSIDE = (3, ["--lib", "fluid_f64::"])
 
 
 def run(inside):
@@ -176,7 +181,7 @@ def main():
         if n % parts != part:
             continue
         SOURCE.write_text(source, encoding="utf-8")
-        red = run(bool({COLUMN, NONE} & set(wanted)))
+        red = run(bool({COLUMN, NONE, HIGH} & set(wanted)))
         SOURCE.write_text(text, encoding="utf-8")
         tried += 1
         missing = [w for w in wanted if A.get(w, w) not in red]

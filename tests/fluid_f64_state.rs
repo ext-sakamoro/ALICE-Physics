@@ -614,7 +614,20 @@ fn a_stored_state_goes_on_with_the_same_bits() {
     assert!(lost > 0, "this state cannot tell a way through fixed point");
     let (x, v) = body(250, 0.40);
     let mut again = made(&USUAL, &x, &v).expect("a body this law takes");
+    again.step(dt()).expect("a step inside every limit");
     again.load(&kept).expect("a state of this law");
+    // what the last step told belongs to another state
+    assert_eq!(
+        again.densities(),
+        [0.0; 250],
+        "densities of the step before"
+    );
+    assert_eq!(
+        again.floor_impulse(),
+        [0.0; 3],
+        "impulse of the step before"
+    );
+    assert_eq!(again.pairs(), [0; 5], "pairs of the step before");
     assert_eq!(again.store(), kept, "taken and stored again");
     for n in 0..20 {
         through.step(dt()).expect("a step inside every limit");

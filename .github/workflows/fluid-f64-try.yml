@@ -22,26 +22,23 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component clippy --no-self-update
           rustup default stable
-      # until the ends are pinned, the test of the ends and the one of the identifier are red, and nothing else
       - name: The oracles
         run: |
-          cargo test --release --test analytic_fluid_f64 -- --nocapture --test-threads=4 > oracles.txt 2>&1 || true
-          tail -170 oracles.txt
-          grep -q '^test result: FAILED. 10 passed; 1 failed' oracles.txt
-          grep -q '^    the_ends_have_the_pinned_bits$' oracles.txt
+          set -o pipefail
+          cargo test --release --test analytic_fluid_f64 -- --nocapture --test-threads=4 2>&1 | tee oracles.txt | tail -170
+          grep -q '^test result: ok. 11 passed' oracles.txt
       - name: The state
         if: ${{ !cancelled() }}
         run: |
-          cargo test --release --test fluid_f64_state -- --nocapture --test-threads=4 > state.txt 2>&1 || true
-          tail -110 state.txt
-          grep -q '^test result: FAILED. 17 passed; 1 failed' state.txt
-          grep -q '^    a_state_of_another_law_is_refused_by_name$' state.txt
+          set -o pipefail
+          cargo test --release --test fluid_f64_state -- --nocapture --test-threads=4 2>&1 | tee state.txt | tail -110
+          grep -q '^test result: ok. 18 passed' state.txt
       - name: Inside the module
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
           cargo test --release --lib fluid_f64:: -- --nocapture 2>&1 | tail -40 | tee inside.txt
-          grep -q '^test result: ok. 2 passed' inside.txt
+          grep -q '^test result: ok. 3 passed' inside.txt
   faults:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
