@@ -21,6 +21,8 @@
 //! axes, a hop, and a throw followed by 16 pokes and a hop, with the count of connected pieces at
 //! every step (two particles nearer than the kernel radius are connected). `five [SEED..]`: five hops in a row. `touch [SEED..]`: pokes during a
 //! hop. `cause-NAME`: the hand in time with the body with another setting of the body, see `setting`.
+//! `roam`, `roam-soft`, `roam-band [SEED..]`: five minutes of hops and crawls. Before the list: `body-NAME`, another
+//! setting of the body, and `every`, the places of every step are written.
 //! `held [SEED..]`: a full pull at the landing of a hop, and a body held by the hand.
 //!
 //! Author: Moroya Sakamoto
@@ -195,6 +197,8 @@ struct Setting {
     bond: Option<i64>,
 }
 static SETTING: OnceLock<Setting> = OnceLock::new();
+/// the places of every step of every run are written
+static EVERY: OnceLock<()> = OnceLock::new();
 /// steps with the viscosity left out and with it, where it acts once per 1/60 s
 static SMOOTHED: [AtomicUsize; 2] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 
@@ -335,6 +339,8 @@ struct Watch {
     /// without a hand: every particle is slowed along the level speed of the middle by this much
     /// (m/s^2), and by no more than stops the middle
     brake: Option<f64>,
+    /// the hand pulls along the floor alone
+    level_hand: bool,
     /// a soft landing, held or let go: the speed of the touch it aims at (m/s); whether it is on; and
     /// the steps it acted in, each with the height of the lowest particle before it
     soft: Option<f64>,
@@ -520,6 +526,10 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         let s = watch.part + (1.0 - watch.part) * s;
         let mut a = [0.0; 3];
         for k in 0..3 {
+            if watch.level_hand && k == 1 {
+                watch.pull[k] = 0.0;
+                continue;
+            }
             // a hand without a band has no damping at all
             let s = if k != 1 && watch.flat && watch.band.is_some() {
                 1.0
@@ -2230,7 +2240,11 @@ impl Run {
         let (mut out, mut steps, mut count) = (file("f32"), file("steps"), 0);
         for (t, places) in self.seen.iter().enumerate() {
             let near = |l: &usize| t + 10 >= *l && t <= l + 15;
-            if t < self.first || !p.torn.is_empty() || self.landings.iter().any(near) {
+            if EVERY.get().is_some()
+                || t < self.first
+                || !p.torn.is_empty()
+                || self.landings.iter().any(near)
+            {
                 writeln!(steps, "{t}").expect("room for the steps");
                 for c in places.iter().flatten() {
                     out.write_all(&c.to_le_bytes())
@@ -3634,6 +3648,251 @@ fn known_values() {
         .map(|i| fix([0.0, f64::from((i * 7) % 250), 0.0]))
         .collect();
     assert!(low_mean(&heights) == 6.0, "not the lowest 13 of 250");
+    known_moves();
+}
+
+/// the drawing of the moves and the target of a crawl against counts by hand
+fn known_moves() {
+    // 0.10 m at 0.20 m/s: 30 steps, half way after 15
+    let crawl = Move {
+        hop: false,
+        dir: [1.0, 0.0],
+        way: 0.1,
+    };
+    assert!(
+        crawl.target_steps().abs_diff(30) <= 1 && (crawl.target(15) - 0.05).abs() < 1e-12,
+        "the target does not move at 0.20 m/s"
+    );
+    let mut draw = Draw(7);
+    let (mut hops, mut row, mut most, mut at) = (0, 0, 0, [2.0, 0.1, -3.0]);
+    let start = at;
+    let (mut short, mut long, mut out) = (f64::MAX, f64::MIN, 0.0_f64);
+    for _ in 0..20_000 {
+        let m = Move::draw(&mut draw, row, start, at);
+        if m.hop {
+            (hops, row) = (hops + 1, row + 1);
+            most = most.max(row);
+        } else {
+            row = 0;
+            (short, long) = (short.min(m.way), long.max(m.way));
+        }
+        assert!((m.dir[0] * m.dir[0] + m.dir[1] * m.dir[1] - 1.0).abs() < 1e-12);
+        at = [at[0] + m.dir[0] * m.way, 0.1, at[2] + m.dir[1] * m.way];
+        out = out
+            .max((at[0] - start[0]).abs())
+            .max((at[2] - start[2]).abs());
+    }
+    // hops in a row are cut at 3: 7 hops in 15 moves
+    println!("MOVES hops {hops} of 20000, in a row {most}, crawls {short:.4} to {long:.4} m, out {out:.4} m");
+    assert!(
+        (hops as f64 / 20_000.0 - 7.0 / 15.0).abs() < 0.02
+            && most == 3
+            && (0.05..0.0502).contains(&short)
+            && (0.2998..0.30).contains(&long)
+            && (1.45..=SQUARE + 1e-9).contains(&out),
+        "the moves are not drawn as written"
+    );
+}
+
+/// no move begins from this step on
+const ROAM_STEPS: usize = 300 * RATE;
+/// how long the last move may take after the start of a hop or the last step of a crawl's target: the
+/// 3 s in which a crawl arrives or is given up, and 3 s until 15 slow steps in a row
+const LAST_MOVE: usize = 6 * RATE;
+/// the steps with neither a pull nor a hop behind the last move
+const QUIET: usize = RATE;
+/// half the side of the square around the start in which every move ends (m)
+const SQUARE: f64 = 1.5;
+/// how far a hop is taken to go when its direction is drawn (m)
+const HOP_WAY: f64 = 0.33;
+const CRAWL_SPEED: f64 = 0.20;
+
+/// one drawn move from `from`: hop or crawl, its level direction and its length
+struct Move {
+    hop: bool,
+    dir: [f64; 2],
+    way: f64,
+}
+impl Move {
+    /// evenly a hop or a crawl, a fourth hop in a row is a crawl; direction and length are drawn
+    /// again while the end lies outside the square around `start`
+    fn draw(draw: &mut Draw, hops_before: usize, start: V, from: V) -> Self {
+        let hop = draw.unit() < 0.5 && hops_before < 3;
+        for _ in 0..10_000 {
+            let dir = draw.direction::<2>();
+            let way = if hop {
+                HOP_WAY
+            } else {
+                0.05 + 0.25 * draw.unit()
+            };
+            let to = [from[0] + dir[0] * way, from[2] + dir[1] * way];
+            if (to[0] - start[0]).abs() <= SQUARE && (to[1] - start[2]).abs() <= SQUARE {
+                return Self { hop, dir, way };
+            }
+        }
+        panic!("no move ends in the square from {from:?}");
+    }
+    /// how far the crawl's target is after `n` steps
+    fn target(&self, n: usize) -> f64 {
+        (CRAWL_SPEED * DT * n as f64).min(self.way)
+    }
+    /// the step at which the target stands at the goal
+    fn target_steps(&self) -> usize {
+        (1..)
+            .find(|n| self.target(*n) == self.way)
+            .expect("it moves")
+    }
+}
+
+/// the hop of [`hop`] in any level direction, 0.83 m/s where that one has 0.70 and 0.45
+fn leap(fluid: &mut Fluid, dir: [f64; 2], up: f64) {
+    for (v, p) in fluid.velocities.iter_mut().zip(&fluid.positions) {
+        let f = 0.55 + 0.45 * (f64s(*p)[1] / 0.18).min(1.0);
+        *v = *v + fix([0.83 * f * dir[0], up * f, 0.83 * f * dir[1]]);
+    }
+}
+
+/// five minutes alone: hops and crawls with rests between. The next move begins at the first step at
+/// which the drawn rest since the end of the last one is over and 15 slow steps in a row lie behind.
+/// After five minutes no move begins, the one under way goes to its 15 slow steps, and one second
+/// without a pull or a hop follows: there it ends. A start that does not get there ends the program red
+fn roam(fluid: &mut Fluid, seed: u64, arm: &str, (whole, soft): (bool, Option<f64>)) {
+    assert_eq!(FINE, 1, "the moves are counted in steps of 1/60 s");
+    let rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    let mut run = Run::new(fluid, &rest, 0);
+    run.watch.band = Some(BANDS[0].1);
+    (run.watch.flat, run.watch.soft) = (whole, soft);
+    run.watch.level_hand = true;
+    let mut draw = Draw(seed ^ 0x0A3D_5EED_0F03);
+    let (began, clock) = (run.middle, SystemTime::now());
+    let (mut n, mut hops_before, mut end_before) = (0, 0, 0);
+    let (mut angle, mut fastest) = (0.0_f64, 0.0_f64);
+    let mut minutes = Vec::new();
+    let (mut row, mut pause) = (0, 0);
+    // the step at which the last move was over with 15 slow steps
+    let mut last = None;
+    let mut one = |run: &mut Run, fluid: &mut Fluid, hand: Option<V>, row: &mut usize| {
+        run.step(fluid, hand);
+        *row = if run.slow() { *row + 1 } else { 0 };
+        let w = turning(fluid)[1];
+        angle += w * DT;
+        fastest = fastest.max(w.abs());
+        if run.rows.len() % (60 * RATE) == 0 {
+            minutes.push((angle.to_degrees(), fastest));
+            (angle, fastest) = (0.0, 0.0);
+        }
+    };
+    loop {
+        // the rest: drawn, and 15 slow steps
+        while run.rows.len() < ROAM_STEPS && (row < 15 || run.rows.len() < end_before + pause) {
+            one(&mut run, fluid, None, &mut row);
+        }
+        if run.rows.len() >= ROAM_STEPS {
+            break;
+        }
+        n += 1;
+        let (first, from) = (run.rows.len(), run.middle);
+        let wait = first - end_before;
+        let what = Move::draw(&mut draw, hops_before, began, from);
+        pause = ((0.5 + 2.0 * draw.unit()) * RATE as f64).ceil() as usize;
+        hops_before = if what.hop { hops_before + 1 } else { 0 };
+        let at = |way: f64| {
+            [
+                from[0] + what.dir[0] * way,
+                0.0,
+                from[2] + what.dir[1] * way,
+            ]
+        };
+        let along =
+            |m: V| (m[0] - from[0]) * what.dir[0] + (m[2] - from[2]) * what.dir[1] - what.way;
+        // the rows before the move do not count for the next one
+        row = 0;
+        let (mut highest, mut lag, mut past, mut seen) =
+            (from[1], 0.0_f64, f64::MIN, Moments::default());
+        // the step the 3 s are counted from, the last step of the move, given up or not
+        let (mut since, mut end, mut given_up) = (first, None, None);
+        if what.hop {
+            leap(fluid, what.dir, HOP_UP);
+        } else {
+            since = first + what.target_steps();
+        }
+        let mut ready = None;
+        // the last move goes on over the end of the five minutes
+        while ready.is_none() && run.rows.len() < ROAM_STEPS.max(since + LAST_MOVE) {
+            let steps = run.rows.len() - first;
+            let goal = (!what.hop && end.is_none()).then(|| at(what.target(steps + 1)));
+            one(&mut run, fluid, goal, &mut row);
+            let now = run.rows.len();
+            highest = highest.max(run.middle[1]);
+            past = past.max(along(run.middle));
+            if let Some(goal) = goal {
+                lag = lag.max(level(goal, run.middle));
+                let u = run.speed;
+                let speed = (u[0] * u[0] + u[1] * u[1] + u[2] * u[2]).sqrt();
+                let off = level(at(what.way), run.middle);
+                if off < 0.02 && speed < 0.10 {
+                    end = Some(now);
+                } else if now == since + 3 * RATE {
+                    given_up = Some((off, speed));
+                    end = Some(now);
+                }
+            } else if what.hop && end.is_none() {
+                seen.see(steps, run.floor, run.speed);
+                end = seen.flattest.map(|_| now);
+            }
+            if end.is_some() && row >= 15 {
+                ready = Some(now);
+            }
+        }
+        let now = run.rows.len();
+        println!(
+            "MOVE {seed:03} {n} {} first {first} since {since} end {end:?} ready {ready:?} wait {wait} \
+             pause {pause} way_cm {:.2} angle {:.1} lift_cm {:.3} level_cm {:.2} lag_cm {:.2} past_cm {:.2} \
+             given_up {given_up:?} off_cm {:.2} rest_cm {:.3} out_cm {:.1}",
+            if what.hop { "hop" } else { "crawl" },
+            what.way * 100.0,
+            what.dir[1].atan2(what.dir[0]).to_degrees(),
+            (highest - from[1]) * 100.0,
+            level(run.middle, from) * 100.0,
+            lag * 100.0,
+            past * 100.0,
+            level(at(what.way), run.middle) * 100.0,
+            run.middle[1] * 100.0,
+            (run.middle[0] - began[0])
+                .abs()
+                .max((run.middle[2] - began[2]).abs())
+                * 100.0,
+        );
+        end_before = end.unwrap_or(now);
+        last = ready;
+        if ready.is_none() {
+            break;
+        }
+    }
+    let moved = run.rows.len();
+    if last.is_some() {
+        for _ in 0..QUIET {
+            one(&mut run, fluid, None, &mut row);
+        }
+    }
+    // what is left over the last whole minute
+    minutes.push((angle.to_degrees(), fastest));
+    let spent = seconds(clock);
+    let turned: Vec<String> = minutes
+        .iter()
+        .map(|(a, w)| format!("({a:.1}, {w:.3})"))
+        .collect();
+    let steps = run.rows.len();
+    println!(
+        "ROAM {arm} {seed:03} steps {steps} moves {n} last_ready {last:?} moved {moved} soft_steps {} \
+         turned_deg_and_fastest_per_s [{}] step_ms {:.2} {}",
+        run.watch.soft_steps.len(),
+        turned.join(", "),
+        spent * 1000.0 / steps as f64,
+        run.end(&format!("roam-{arm}-{seed:03}"), true)
+    );
+    // after the places are written, so that what happened can be read
+    assert!(last.is_some(), "roam {seed}: the last move has no end");
 }
 
 /// the second list for one start: the hops in a row, the pokes, or the pulls towards a goal `cm`
@@ -3878,6 +4137,19 @@ fn main() {
         args.remove(0);
     }
     println!("GRID {}", if fresh { "fresh" } else { "old" });
+    // another body for any list, and all places written
+    let mut body = None;
+    while let Some(word) = args.first().cloned() {
+        if word == "every" {
+            assert!(EVERY.set(()).is_ok(), "every: once");
+        } else if let Some(name) = word.strip_prefix("body-") {
+            assert!(body.is_none(), "one body only");
+            body = Some(setting(name));
+        } else {
+            break;
+        }
+        args.remove(0);
+    }
     let tenths: Vec<i64> = args
         .iter()
         .skip(1)
@@ -3984,6 +4256,18 @@ fn main() {
                 }
             }
         }
+        // five minutes: the level damping whole at every height, the same with a soft landing, and the
+        // damping of the first band alone as it was in the runs before
+        Some(list @ ("roam" | "roam-soft" | "roam-band")) => {
+            known_values();
+            let arm = ["roam", "roam-soft", "roam-band"]
+                .iter()
+                .position(|l| *l == list)
+                .expect("one of them") as i64;
+            let all: Vec<i64> = (1..=100).collect();
+            let seeds = if tenths.is_empty() { &all } else { &tenths };
+            jobs.extend(seeds.iter().map(|&seed| ('R', arm, seed as u64)));
+        }
         // one setting of the body, five starts
         Some(list) if list.starts_with("cause-") => {
             if FINE == 1 {
@@ -4035,6 +4319,9 @@ fn main() {
         !jobs.is_empty(),
         "nothing to run: one, all, air, moved, slow MU.. or long ARM.."
     );
+    if let Some(set) = body {
+        assert!(SETTING.set(set).is_ok(), "one setting only");
+    }
     println!("JOBS {}", jobs.len());
     // the timed start holds as many maps as the full run, so that its peak is the full run's
     let threads = if jobs.len() == 1 && jobs[0].0 == 'w' {
@@ -4082,6 +4369,11 @@ fn main() {
                 'm' => moved(&mut fluid, mu, seed),
                 'v' => violent(&mut fluid, seed),
                 'h' => hops(&mut fluid, mu, seed),
+                'R' => match mu {
+                    0 => roam(&mut fluid, seed, "whole", (true, None)),
+                    1 => roam(&mut fluid, seed, "soft", (true, Some(1.5))),
+                    _ => roam(&mut fluid, seed, "band", (false, None)),
+                },
                 '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
                 | 'f' | 'i' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'Q' => {
                     second(&mut fluid, kind, mu, seed)

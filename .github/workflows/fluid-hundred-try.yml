@@ -1,0 +1,93 @@
+# Temporary, on these branches only: a gathered body of fluid that roams for five minutes, with the pieces of its surface counted in every step. Not a gate and not for main.
+name: Fluid body on a floor, a hundred starts
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-hundred', 'wip/20261226-fluid-hundred-small']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  roam:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        from: ${{ fromJSON(endsWith(github.ref_name, '-hundred') && '[101, 121, 141, 161, 181]' || '[1]') }}
+    env:
+      # the body, the list and how many starts a job has
+      WORDS: every body-gather85 roam-soft
+      FROM: ${{ matrix.from }}
+      COUNT: ${{ endsWith(github.ref_name, '-hundred') && 20 || 2 }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_rest_drive
+          cc -O2 -Wall -o visible_pieces scripts/visible_pieces.c -lm
+      - name: Known answers
+        run: |
+          set -euo pipefail
+          ./target/release/examples/fluid_rest_drive fresh check
+      - name: The moves as before, over their first five minutes
+        if: endsWith(github.ref_name, '-small')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51789262418 --repo "$GITHUB_REPOSITORY" -n places-roam-A -D before
+          mkdir again
+          (cd again && ../target/release/examples/fluid_rest_drive fresh roam-band 1 2 > rows.txt)
+          for n in 001 002; do
+            old=before/places/roam-A-$n.f64
+            test "$(stat -c %s "$old")" = 2016000
+            cmp -n 2016000 "$old" "again/places/roam-band-$n.f64"
+          done
+          echo "the same bytes in 2 files over 18000 steps"
+      - name: The starts
+        run: |
+          set -euo pipefail
+          mapfile -t starts < <(seq "$FROM" "$((FROM + COUNT - 1))")
+          # shellcheck disable=SC2086 # the words are separate
+          /usr/bin/time -v ./target/release/examples/fluid_rest_drive fresh $WORDS "${starts[@]}" > rows.txt || touch ended-red
+          cat rows.txt
+          test ! -e ended-red
+      - name: The first start once more alone gives the same places
+        run: |
+          set -euo pipefail
+          mkdir alone
+          # shellcheck disable=SC2086 # the words are separate
+          (cd alone && ../target/release/examples/fluid_rest_drive fresh $WORDS "$FROM" > rows.txt)
+          test "$(find alone/places -name 'roam-*.f32' | wc -l)" = 1
+          for f in alone/places/roam-*; do cmp "$f" "places/${f##*/}"; done
+          rm -r alone
+      - name: The pieces of every step, then the moves
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          time python3 scripts/hundred_count.py ./visible_pieces rows.txt places "$COUNT" > count.txt || touch count-red
+          cat count.txt
+          python3 scripts/roam_summary.py rows.txt places "$COUNT" > summary.txt || touch summary-red
+          cat summary.txt
+          tail -n 1 count.txt | grep -q '^COUNTED [0-9]'
+          tail -n 1 summary.txt | grep -q '^SUMMARY checks held'
+          test ! -e count-red && test ! -e summary-red
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: roam-${{ matrix.from }}
+          path: |
+            places
+            again
+            rows.txt
+            count.txt
+            summary.txt
+          if-no-files-found: error
+          retention-days: 30
