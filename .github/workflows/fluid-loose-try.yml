@@ -1,0 +1,41 @@
+# Temporary, on this branch only: five runs in which particles came away and five that stay whole, every step taken apart
+# into what changed each speed, and one tap on a falling body at two later moments. Not a gate and not for main.
+name: What takes the particles away
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-loose-parts*']
+
+permissions:
+  contents: read
+
+jobs:
+  apart:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustc +stable --edition 2021 -O -o ladder .github/trial/ladder/ladder.rs
+          cc -O2 -Wall -o visible_pieces .github/trial/ladder/visible_pieces.c -lm
+          ./ladder angles
+          mkdir -p out
+      - name: The ten runs
+        run: ./ladder 1-1 whole out/apart apart > out/apart.txt
+      - name: One tap on a falling body
+        run: |
+          set -euo pipefail
+          { for s in 1-10 11-20; do for b in whole band; do echo "moved $s $b"; done; done; } |
+            xargs -P 4 -L 1 sh .github/trial/ladder/rest.sh
+      - name: Read
+        run: |
+          set -o pipefail
+          python3 .github/trial/ladder/apart.py out ./visible_pieces "$GITHUB_SHA" "$GITHUB_RUN_ID" | tee out/read.txt
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: apart
+          path: out/

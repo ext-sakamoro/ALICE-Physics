@@ -21,14 +21,14 @@ fn again(all:&mut All,case:&Case,start:u64)->(&'static str,Trace,usize){
   } else { let go=ROWS.iter().find(|r|r.0==case.row).expect("a row").2; spin(all,&rest,pulls()[picked(case.whole,case.row)],&[go],"pulling").remove(0).expect("it comes there").1 };
   let (mut cut,changed,_)=cut_at(&h,case.form); let acted=if changed>0{"cut acted"}else{"cut idle"};
   let m=mean(&cut.x); cut.w.at=cut.x.iter().map(|x|[0,1,2].map(|c|x[c]-m[c])).collect();
-  all.trace=Some(Trace::default());
+  all.trace=Some(Trace{tell:all.tell,..Trace::default()});
   after(all,&mut cut,&format!("pull {}, form {}, {acted}, taps above, clock {}",case.row,case.form,case.clock),"above",start,case.clock);
-  (acted,all.trace.take().expect("kept"),cut.away)
+  let mut r=all.trace.take().expect("kept"); r.rest=cut.rest; r.changed=[cut_at(&h,"each particle").1,cut_at(&h,"the middle").1]; (acted,r,cut.away)
 }
 /// the body at rest under taps from above
 fn at_rest(all:&mut All,start:u64,whole:bool,clock:usize,scene:&str)->(Hand,Trace){
   let mut h=started(&gathered(all,start,whole)); let m=mean(&h.x); h.w.at=h.x.iter().map(|x|[0,1,2].map(|c|x[c]-m[c])).collect();
-  all.trace=Some(Trace::default()); after(all,&mut h,scene,"above",start,clock); (h,all.trace.take().expect("kept"))
+  all.trace=Some(Trace{tell:all.tell,..Trace::default()}); after(all,&mut h,scene,"above",start,clock); (h,all.trace.take().expect("kept"))
 }
 fn or_none(v:Option<f64>)->String{ v.map_or("none".into(),|v|format!("{v:.3}")) }
 fn mean_of(v:&[f64])->Option<f64>{ (!v.is_empty()).then(||v.iter().sum::<f64>()/v.len() as f64) }
@@ -77,8 +77,8 @@ fn resting(all:&mut All,seed:u64,whole:bool){
   let pieces=groups(&g.x).len(); let (h,r)=at_rest(all,seed,whole,0,"rest, taps above, clock 0"); let end=groups(&h.x);
   println!("RESTING start {seed:04}: state {sum:016x} in {pieces} piece, {} taps, at most {} away at once, {} at the end, steps with any away {}, highest middle {:.3} m at a tap",r.taps.len(),h.away,250-end[0],r.away.iter().filter(|a|!a.is_empty()).count(),r.taps.iter().map(|t|mean(&t.x)[1]).fold(0.0,f64::max));
 }
-/// how far one tap from above moves a falling body: let go straight down at 2.2 m/s, tapped at letting go (A) or where
-/// the middle falls fastest (B), each against the same run without the tap
+/// how far one tap from above moves a falling body: let go straight down at 2.2 m/s, tapped at the first step at which the
+/// lowest particle has come down half of its height (C) or at the last before one is under 1 cm (D), each against the same run without the tap
 fn moved(all:&mut All,seed:u64,whole:bool){
   let rest=started(&gathered(all,seed,whole)); let body=if whole{"whole"}else{"band"};
   for (name,high) in [("0.43",0.43),("0.49",0.49)] {
@@ -87,8 +87,8 @@ fn moved(all:&mut All,seed:u64,whole:bool){
     // the body before every step and after the last, without the tap; `touch` is the first state on the floor
     let mut states=vec![free.copy(free.name.clone())]; for _ in 0..110{ all.step(&mut free,None,"moved"); states.push(free.copy(free.name.clone())); }
     let touch=|s:&[Hand]|s.iter().position(|h|low(&h.x)<0.01); let falls=|h:&Hand|-mean(&h.v)[1];
-    let fastest=(0..98).reduce(|a,b|if falls(&states[b])>falls(&states[a]){b}else{a}).expect("some");
-    for (moment,at) in [("A",0),("B",fastest)] {
+    let start=low(&states[0].x); let half=states.iter().position(|h|low(&h.x)<=start/2.0).expect("it falls"); let last=touch(&states).expect("it comes down")-1; assert!(half>0&&last>=half);
+    for (moment,at) in [("C",half),("D",last)] {
       let from=&states[at]; let m=mean(&from.x); let near:Vec<usize>=(0..250).filter(|&i|((from.x[i][0]-m[0]).powi(2)+(from.x[i][2]-m[2]).powi(2)).sqrt()<0.065).collect();
       // the copy without a tap must go on exactly as the run it was taken from
       let mut same=from.copy(from.name.clone()); for n in 1..=12{ all.step(&mut same,None,"moved"); assert!(same.x==states[at+n].x&&same.v==states[at+n].v); }

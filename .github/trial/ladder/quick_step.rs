@@ -182,6 +182,10 @@ macro_rules! quick {
                 pub one_sided: bool,
                 /// how deep the deepest centre was below the floor before it was put on it, in this step
                 pub deepest: $t,
+                /// with `tell`, what each term gave each particle's speed in this step: the pairs' corrections of the four
+                /// passes, the floor's push of the four passes, the stop at the floor, viscosity, cohesion
+                pub tell: bool,
+                pub terms: Vec<[P; 11]>,
             }
 
             struct Clock<const ON: bool>(Option<Instant>);
@@ -228,6 +232,8 @@ macro_rules! quick {
                         most: [[0.0; 3]; 5],
                         one_sided: false,
                         deepest: 0.0,
+                        tell: false,
+                        terms: Vec::new(),
                     }
                 }
 
@@ -365,6 +371,9 @@ macro_rules! quick {
                     self.pairs = [0; 5];
                     self.missed = 0;
                     let mut given = [0.0; 3];
+                    if self.tell {
+                        self.terms = vec![[[0.0; 3]; 11]; N];
+                    }
                     for ((p, x), v) in self.p.iter_mut().zip(&self.x).zip(&mut self.v) {
                         v[1] += law.fall;
                         *p = [0, 1, 2].map(|c| x[c] + v[c] * law.dt);
@@ -478,6 +487,10 @@ macro_rules! quick {
                                 p[c] += change[c] * law.vol + of;
                             }
                         }
+                        for (i, t) in self.terms.iter_mut().enumerate() {
+                            t[pass] = self.change[i].map(|c| c * law.vol * law.per_dt);
+                            t[4 + pass] = self.push[i].map(|c| c * self.lambda[i] * law.per_dt);
+                        }
                         if CHECK {
                             let mut all = vec![[0.0; 3]; N];
                             for i in 0..N {
@@ -503,7 +516,7 @@ macro_rules! quick {
                     let (mut stopped, mut deepest) = (0.0, 0.0);
                     // the largest speeds before a centre is stopped, with `CHECK`
                     let mut before: P = [0.0; 3];
-                    for ((p, x), v) in self.p.iter_mut().zip(&self.x).zip(&mut self.v) {
+                    for (i, ((p, x), v)) in self.p.iter_mut().zip(&self.x).zip(&mut self.v).enumerate() {
                         *v = [0, 1, 2].map(|c| (p[c] - x[c]) * law.per_dt);
                         if CHECK {
                             for (top, v) in before.iter_mut().zip(*v) {
@@ -516,6 +529,9 @@ macro_rules! quick {
                         if p[1] < 0.0 {
                             deepest = if -p[1] > deepest { -p[1] } else { deepest };
                             stopped -= v[1];
+                            if self.tell {
+                                self.terms[i][8][1] = -v[1];
+                            }
                             p[1] = 0.0;
                             v[1] = 0.0;
                         }
@@ -560,6 +576,21 @@ macro_rules! quick {
                             }
                         }
                         self.change[i] = a;
+                    }
+                    if self.tell {
+                        for i in 0..N {
+                            for n in self.at[i]..self.at[i + 1] {
+                                let j = self.j[n] as usize;
+                                for c in 0..3 {
+                                    let of = (self.v[j][c] - self.v[i][c]) * (self.w[n] * law.viscosity);
+                                    let bond = self.d[n][c] * self.k[n];
+                                    self.terms[i][9][c] += of;
+                                    self.terms[j][9][c] -= of;
+                                    self.terms[i][10][c] -= bond;
+                                    self.terms[j][10][c] += bond;
+                                }
+                            }
+                        }
                     }
                     if CHECK {
                         let mut all = vec![[0.0; 3]; N];

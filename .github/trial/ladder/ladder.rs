@@ -29,9 +29,14 @@ struct Rung{ scene:String, starts:usize, any:usize, over:usize, most:usize, end:
 struct Calm{ scene:String, top:(f64,usize,String), still:Vec<usize>, never:usize, ratio:(f64,f64,f64,usize,String), at:[Vec<V>;4], soft:usize, more:usize }
 /// one tap as it was given: before it, after it, and what the last step left
 struct Tapped{ step:usize, x:Vec<V>, before:Vec<V>, after:Vec<V>, load:f64, density:Vec<f64> }
-/// the taps of one run, and which particles were away after each step
-#[derive(Default)] struct Trace{ taps:Vec<Tapped>, away:Vec<Vec<usize>> }
-struct All{ trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
+/// one step taken apart: places and speeds before it (a tap already in the speeds), what each term gave each particle's
+/// speed, places and speeds after it, the largest place and speed met on the way. The terms: drag of the floor, pull to the middle, soft landing, the cut at CUT,
+/// weight, then the step's own eleven
+struct Apart{ x:Vec<V>, v:Vec<V>, terms:Vec<[V;16]>, after:[Vec<V>;2], load:f64, density:Vec<f64>, most:[f64;2] }
+/// the taps of one run, which particles were away after each step, and with `tell` every step taken apart
+#[derive(Default)] struct Trace{ taps:Vec<Tapped>, away:Vec<Vec<usize>>, tell:bool, steps:Vec<Apart>, sum:u64, rest:Option<usize>, changed:[usize;2] }
+fn fold(mut sum:u64,of:&[V])->u64{ for c in of.iter().flatten(){ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } sum }
+struct All{ tell:bool, past:Vec<Vec<V>>, hand:Vec<[V;5]>, trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
 /// sizes of the groups linked by less than the kernel, the largest first
 fn groups(x:&[V])->Vec<usize>{ let mut left:Vec<usize>=(0..x.len()).collect(); let mut out=vec![]; while let Some(f)=left.pop(){ let mut open=vec![f]; let mut n=0; while let Some(a)=open.pop(){ n+=1; left.retain(|&b|{ let d=[0,1,2].map(|c|x[a][c]-x[b][c]); let near=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]<KERNEL*KERNEL; if near{open.push(b);} !near}); } out.push(n);} out.sort_by(|a,b|b.cmp(a)); out }
 /// the particles outside the largest group
@@ -47,15 +52,17 @@ impl All{
   if l>=0.01&&u[1]<0.0 { let need=(u[1]*u[1]+2.0*G*l-SOFT*SOFT)/(2.0*l); h.soft|=need>=10.0; if h.soft {a[1]=a[1].max(need.clamp(0.0,15.0));} } else {h.soft=false;}
   let weight=mass()*250.0*G; let lost=10.0*DT*(h.load/(weight*DT)).clamp(0.0,1.0);
   let gain=[GAIN,0.55*GAIN,GAIN];
+  let tell=self.trace.as_ref().is_some_and(|t|t.tell); let mut hand=vec![]; let was=v.clone();
   for (v,x) in v.iter_mut().zip(&x){ for c in 0..3 { let r=if c==1{0.0}else{u[c]*lost}; v[c]=(v[c]-r+((m[c]-x[c])*gain[c]+a[c])*DT).clamp(-CUT,CUT); } }
+  if tell { for ((v,x),was) in v.iter().zip(&x).zip(&was) { let drag=[0,1,2].map(|c|if c==1{0.0}else{-u[c]*lost}); let pull=[0,1,2].map(|c|(m[c]-x[c])*gain[c]*DT); let soft=a.map(|a|a*DT); hand.push([drag,pull,soft,[0,1,2].map(|c|v[c]-(was[c]+drag[c]+pull[c]+soft[c])),[0.0,-G*DT,0.0]]); } self.hand=hand; }
   if goal.is_some(){h.input();}
   if goal.is_none()&&h.free==0 { h.q.e0=energy(&h.x,&h.v); h.q.at=[h.x.clone(),h.v.clone(),h.x.clone(),h.v.clone()]; h.q.emax=f64::MIN; }
-  let soft=h.soft; let top=self.apply(h,x,v,scene);
+  let soft=h.soft; let top=self.apply(h,x,v,scene); if let Some(r)=&mut self.trace { r.sum=fold(fold(r.sum,&h.x),&h.v); }
   if goal.is_none(){ h.free+=1; h.q.soft+=usize::from(soft); if top>h.after {h.q.topstep=h.free;} let e=energy(&h.x,&h.v); if e>h.q.emax {h.q.emax=e; h.q.estep=h.free; h.q.at[2]=h.x.clone(); h.q.at[3]=h.v.clone();}
    h.q.tall.push(tall(&h.x)); if h.q.still.is_none()&&h.q.tall.len()>=60 { let w=&h.q.tall[h.q.tall.len()-60..]; if w.iter().fold(f64::MIN,|a,b|a.max(*b))-w.iter().fold(f64::MAX,|a,b|a.min(*b))<0.0033 {h.q.still=Some(h.free-60);} } h.after=h.after.max(top); let u=mean(&h.v); if h.floor&&u.iter().map(|c|c*c).sum::<f64>()<0.01 {h.slow+=1;} else {h.slow=0;} if h.slow==15&&h.rest.is_none(){h.rest=Some(h.free);} }
  }
  fn apply(&mut self,h:&mut Hand,x:Vec<V>,v:Vec<V>,scene:&str)->f64{
-  let mut b=Body::new(); b.set(&x,&v); b.step::<false,true>(&self.law); self.missed+=b.missed;
+  let mut b=Body::new(); b.set(&x,&v); b.tell=self.trace.as_ref().is_some_and(|t|t.tell); b.step::<false,true>(&self.law); self.missed+=b.missed;
   let mut most=b.most;
   // the speed at the beginning of the step too, after hand and pull, before and after the step's weight
   for v in &v { for c in 0..3 { most[1][c]=most[1][c].max(v[c].abs()); } most[1][1]=most[1][1].max((v[1]-G*DT).abs()); }
@@ -63,6 +70,7 @@ impl All{
   self.lowest=self.lowest.max(b.deepest);
   let at=match self.tops.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.tops.push((scene.into(),vec![Top{value:-1.0,axis:0,start:String::new(),step:0,x:vec![],v:vec![],over:0,steps:0};5],0,0,0));self.tops.len()-1}};
   for (i,t) in self.tops[at].1.iter_mut().enumerate(){ t.steps+=1; let mut over=false; for c in 0..3 { assert!(most[i][c].is_finite()); over|=most[i][c]>LIMITS[i]; if most[i][c]>t.value { *t=Top{value:most[i][c],axis:c,start:h.name.clone(),step:h.n,x:x.clone(),v:v.clone(),..t.clone()}; } } t.over+=usize::from(over); }
+  if b.tell { let terms=self.hand.iter().zip(&b.terms).map(|(a,b)|std::array::from_fn(|i|if i<5{a[i]}else{b[i-5]})).collect(); let one=Apart{x:h.x.clone(),v:h.v.clone(),terms,after:[b.places(),b.speeds()],load:b.given[1],density:b.densities.clone(),most:[most[0],most[1]].map(|m|m.iter().fold(0.0,|a:f64,b|a.max(*b)))}; self.trace.as_mut().expect("told").steps.push(one); }
   self.density.clone_from(&b.densities); h.load=b.given[1].abs(); h.x=b.places(); h.v=b.speeds(); h.n+=1;
   let g=groups(&h.x); let at=match self.torn.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.torn.push((scene.into(),0,1,0,0,0,0,Default::default()));self.torn.len()-1}}; let t=&mut self.torn[at];
   if 250-g[0]>h.away { h.away=250-g[0]; h.w.loose=loose(&h.x); h.w.step=h.free+1; }
@@ -87,11 +95,12 @@ const TOP:f64=0.60; const GOAL:f64=3.0;
 #[derive(Clone,Copy,PartialEq,Debug)] enum Go{ Down, Up, Through(f64) }
 fn spin(all:&mut All,rest:&Hand,of:Pull,gos:&[Go],scene:&str)->Vec<Option<(f64,Hand)>>{
   let mut h=rest.copy(rest.name.clone()); let mut best:Vec<Option<(f64,Hand)>>=gos.iter().map(|_|None).collect(); let mut g=mean(&h.x);
-  let w=if of.slant{std::f64::consts::FRAC_1_SQRT_2}else{1.0};
+  let w=if of.slant{std::f64::consts::FRAC_1_SQRT_2}else{1.0}; // with `tell` the pull goes on from the last steps of the body lying by itself, which end in its state here
+  let mut past=std::mem::take(&mut all.past); assert!(past.last().is_none_or(|x|*x==rest.x));
   for _ in 0..3 { for sinks in [false,true] { let mut wait=if sinks{of.down}else{of.up}; loop {
     if sinks { if g[1]>of.low { g[1]=(g[1]-GOAL*w*DT).max(of.low); if of.slant{g[0]+=GOAL*w*DT;} } else if wait==0 {break;} else {wait-=1;} } else if g[1]<TOP { g[1]=(g[1]+GOAL*DT).min(TOP); } else if wait==0 {break;} else {wait-=1;}
-    let was=mean(&h.x)[1]; all.step(&mut h,Some(g),scene); let (m,u)=(mean(&h.x)[1],mean(&h.v)[1]);
-    for (go,best) in gos.iter().zip(&mut best) { let v=match *go{Go::Down=>-u,Go::Up=>u,Go::Through(at)=>if was>at&&m<=at{-u}else{f64::MIN}}; if v>best.as_ref().map_or(0.0,|b|b.0) {*best=Some((v,h.copy(h.name.clone())));} }
+    let was=mean(&h.x)[1]; all.step(&mut h,Some(g),scene); if all.tell{past.push(h.x.clone());} let (m,u)=(mean(&h.x)[1],mean(&h.v)[1]);
+    for (go,best) in gos.iter().zip(&mut best) { let v=match *go{Go::Down=>-u,Go::Up=>u,Go::Through(at)=>if was>at&&m<=at{-u}else{f64::MIN}}; if v>best.as_ref().map_or(0.0,|b|b.0) {*best=Some((v,h.copy(h.name.clone()))); if all.tell{all.past=past[past.len().saturating_sub(61)..].to_vec();}} }
   } } }
   best
 }
@@ -177,10 +186,11 @@ fn gathered(all:&mut All,seed:u64,whole:bool)->Hand{
   let mut x:Vec<V>=Vec::new(); for b in 0..10{for a in 0..5{for c in 0..5{ let p=[(a as f64-2.0)*SPACING+r.next()*4e-3,(b as f64-4.5)*SPACING+r.next()*4e-3,(c as f64-2.0)*SPACING+r.next()*4e-3]; let q=[cs*p[0]+sn*p[2],p[1],-sn*p[0]+cs*p[2]]; x.push([ct*q[0]-st*q[1],st*q[0]+ct*q[1],q[2]]);}}}
   let l=low(&x); for p in &mut x{p[1]+=0.0265-l;}
   let mut rest=Hand{x,v:vec![[0.0;3];250],load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:format!("{seed:02}"),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()};
-  for _ in 0..600{all.step(&mut rest,None,"gather");} all.ran("gather",&mut rest,true); { let c=mean(&rest.x); for p in &mut rest.x{p[0]-=c[0];p[2]-=c[2];} }
+  let mut past=vec![]; for n in 0..600{all.step(&mut rest,None,"gather"); if all.tell&&n>=600-61{past.push(rest.x.clone());}} all.ran("gather",&mut rest,true); { let c=mean(&rest.x); for p in rest.x.iter_mut().chain(past.iter_mut().flatten()){p[0]-=c[0];p[2]-=c[2];} } all.past=past;
   rest
 }
 include!("replay.rs");
+include!("apart.rs");
 /// every sine and cosine the ladder uses, folded: the platform's library makes them, so two machines are compared by this
 fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:(f64,f64)|{ for c in [p.0,p.1]{ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } n+=1; };
  for seed in 1..=20u64 { let mut r=Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} fold((r.next()*3.0).sin_cos()); fold(r.next().sin_cos());
@@ -194,7 +204,8 @@ fn main(){
  let floor=Floor::new(); let step=SPACING/4.0; let mut nodes=Vec::new(); for _ in 0..3{for r in &floor.rows{for _ in 0..3{nodes.push([r[0],0.0,r[1],0.0]);}}}
  let sc=Scene{h:KERNEL,mass:mass(),rho:REST,floor:0.01*lattice_squares(),viscosity:1.0,tension:0.01,pull:-G,lo:[0.0,-(LOW as f64)*step,0.0],inv:1.0/step,dims:[3,floor.rows.len(),3],nodes};
  println!("floor from {:.4} m under to {:.4} m over it",(LOW as f64)*step,(floor.rows.len() as f64-1.0-LOW as f64)*step);
- let mut all=All{trace:None,density:vec![0.0;250],rungs:vec![],law:Step::new(&sc),tops:vec![],lowest:0.0,missed:0,quiet:vec![],calm:vec![],middle:vec![],torn:vec![]};
+ let mut all=All{tell:false,past:vec![],hand:vec![],trace:None,density:vec![0.0;250],rungs:vec![],law:Step::new(&sc),tops:vec![],lowest:0.0,missed:0,quiet:vec![],calm:vec![],middle:vec![],torn:vec![]};
+ if what=="apart" { apart(&mut all,&out); println!("pairs missed {}",all.missed); return; }
  if what=="replay" { replay(&mut all,&out); println!("pairs missed {}",all.missed); return; }
  if what=="moved" { for seed in seeds { moved(&mut all,seed,whole); } println!("pairs missed {}",all.missed); return; }
  if what=="resting" { for seed in seeds { resting(&mut all,seed,whole); } println!("pairs missed {}",all.missed); return; }
