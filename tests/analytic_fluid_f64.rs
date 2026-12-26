@@ -472,6 +472,7 @@ fn a_step_far_beyond_all_usual_sizes_is_as_the_equations_say() {
             at > 0 || all.lowest > UNDER as f64 * SPACING,
             "not below the column"
         );
+        println!("FAR step {at}: pairs {:?}", body.pairs());
         for (used, [few, most]) in body.pairs().into_iter().zip(all.pairs) {
             wrong += usize::from(used < few || used > most);
         }

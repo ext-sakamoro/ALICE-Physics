@@ -100,6 +100,24 @@ impl core::fmt::Display for FluidF64Refusal {
     }
 }
 
+/// Kernel radius and rest spacing (mm), and the steps of the floor's map to a rest spacing, as [`Fluid`] has them
+const KERNEL: i64 = 106;
+const SPACING: i64 = 53;
+const STEPS_TO_A_SPACING: i64 = 4;
+/// The steps to a kernel radius: the floor's column has this many nodes under the surface and as many over it
+const REACH: i64 = KERNEL / SPACING * STEPS_TO_A_SPACING;
+const NODES: usize = 2 * REACH as usize + 1;
+
+/// The step of the floor's map
+fn map_step() -> Fix128 {
+    Fix128::from_ratio(SPACING, 1000) / Fix128::from_int(STEPS_TO_A_SPACING)
+}
+
+/// Density of the floor and its slope upward at the nodes -8 to 8 of a level floor at `height`
+fn column(_floor: &SdfCollider, _height: Fix128) -> Result<[[f64; 2]; NODES], FluidF64Refusal> {
+    Err(FluidF64Refusal::NotBuilt)
+}
+
 /// A block of at most 250 particles on one level floor, stepped in doubles
 #[derive(Clone, Debug)]
 pub struct FluidF64 {
@@ -198,5 +216,65 @@ impl FluidF64 {
     /// A state without the identifier of this law, with another one or of another length; then nothing is changed
     pub fn load(&mut self, _bytes: &[u8]) -> Result<(), FluidF64Refusal> {
         match self.never {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fluid_boundary_map::BoundaryMap;
+    use crate::math::{QuatFix, Vec3Fix};
+    use crate::sdf_collider::ClosureSdf;
+
+    fn level() -> SdfCollider {
+        SdfCollider::new_static(
+            Box::new(ClosureSdf::new(|_, y, _| y, |_, _, _| (0.0, 1.0, 0.0))),
+            Vec3Fix::ZERO,
+            QuatFix::IDENTITY,
+        )
+        .expect("a field without walls")
+    }
+
+    /// The column is that of the crate's map, bit for bit, though this map starts at node -44 and the column at -8.
+    /// Both starts are whole steps from the surface: the kernel radius itself is no such start, because the step is a
+    /// rounded quotient and 8 steps are a little shorter
+    #[test]
+    fn the_column_has_the_stored_nodes_of_the_map() {
+        let step = map_step();
+        let node = |k: i64| step * Fix128::from_int(k);
+        let h = Fix128::from_ratio(KERNEL, 1000);
+        assert_eq!(
+            (h / step + Fix128::ONE.half()).floor(),
+            Fix128::from_int(REACH)
+        );
+        let map = BoundaryMap::from_sdf(
+            &level(),
+            Vec3Fix::new(node(-1), node(-44), node(-1)),
+            Vec3Fix::new(node(1), node(12), node(1)),
+            step,
+            Fix128::from_int(1000),
+            h,
+        )
+        .expect("a field without walls");
+        let is = column(&level(), Fix128::ZERO).expect("a level floor");
+        let (mut compared, mut other) = (0, 0);
+        for (k, is) in (-8_i64..=8).zip(is) {
+            let (rho, grad) = map.node(1, (k + 44) as usize, 1);
+            for (is, there) in is.into_iter().zip([rho.to_f64(), grad.y.to_f64()]) {
+                compared += 1;
+                other += usize::from(is.to_bits() != there.to_bits());
+            }
+        }
+        println!(
+            "COLUMN {compared} numbers compared, {other} differ, ends {:?} {:?}",
+            is[0], is[16]
+        );
+        assert_eq!([compared, other], [34, 0]);
+        assert_eq!(
+            is[16].map(f64::to_bits),
+            [0; 2],
+            "the kernel ends at node 8"
+        );
+        assert!(is[0][0] > 1000.0 && is[15][0] > 0.0 && is[15][1] < 0.0);
     }
 }
