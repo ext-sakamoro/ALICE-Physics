@@ -370,8 +370,20 @@ fn beyond(value: f64) -> Option<Refusal> {
     })
 }
 
-/// Beginnings of 60 particles, the eighth of them out on one axis, and how far. Upright only upward: downward the depth
-/// is refused as well
+/// Far under the floor both names are true, and either is right
+fn too_low(is: Option<Refusal>) -> bool {
+    matches!(
+        is,
+        Some(Refusal::TooLarge {
+            size: Size::Place | Size::Depth,
+            particle: 7,
+            ..
+        })
+    )
+}
+
+/// Beginnings of 60 particles, the eighth of them out on one axis, and how far. Upright only upward: a place far under
+/// the floor is tried beside them
 fn far_out(by: f64) -> impl Iterator<Item = (Vec<V>, f64)> {
     [(0, 1.0), (0, -1.0), (1, 1.0), (2, 1.0), (2, -1.0)]
         .into_iter()
@@ -395,6 +407,12 @@ fn a_body_made_beyond_the_limit_of_a_place_is_refused() {
         for (x, at) in far_out(by) {
             assert_eq!(made(&USUAL, &x, &v).err(), beyond(at));
         }
+        let mut x = body(60, 0.30).0;
+        x[7][1] = -by;
+        assert!(
+            too_low(made(&USUAL, &x, &v).err()),
+            "{by:e} under the floor"
+        );
     }
 }
 
@@ -422,6 +440,9 @@ fn a_body_taken_over_beyond_the_limit_of_a_place_is_refused() {
         for (x, at) in far_out(by) {
             assert_eq!(take(&x), beyond(at));
         }
+        let mut x = body(60, 0.30).0;
+        x[7][1] = -by;
+        assert!(too_low(take(&x)), "{by:e} under the floor");
     }
 }
 
@@ -444,6 +465,11 @@ fn a_stored_state_beyond_the_limit_of_a_place_is_refused() {
             assert_eq!(of.load(&with(21 + axis, at)).err(), beyond(at));
             assert_eq!(of.store(), before, "a refused state changed the body");
         }
+        assert!(
+            too_low(of.load(&with(22, -by)).err()),
+            "{by:e} under the floor"
+        );
+        assert_eq!(of.store(), before, "a refused state changed the body");
     }
     for none in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         for axis in 0..3 {
