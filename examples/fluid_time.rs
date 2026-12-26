@@ -373,12 +373,13 @@ fn main() {
     for (group, t) in &mut s.times {
         t.sort_by(f64::total_cmp);
         println!(
-            "TIME {gather} {what} {group} steps {} ms median {:.4} p95 {:.4} p99 {:.4} max {:.4}",
+            "TIME {gather} {what} {group} steps {} ms median {:.4} p95 {:.4} p99 {:.4} max {:.4} over_2_ms {}",
             t.len(),
             t[t.len() / 2],
             t[t.len() * 95 / 100],
             t[t.len() * 99 / 100],
-            t[t.len() - 1]
+            t[t.len() - 1],
+            t.iter().filter(|ms| **ms > 2.0).count()
         );
     }
     let of =

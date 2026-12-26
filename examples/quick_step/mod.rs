@@ -53,7 +53,7 @@ macro_rules! quick {
                 floor: $t,
                 viscosity: $t,
                 tension: $t,
-                fall: $t,
+                pub fall: $t,
                 dt: $t,
                 per_dt: $t,
                 lo: [$t; 3],
@@ -159,6 +159,12 @@ macro_rules! quick {
                 pub given: P,
                 /// pairs nearer than the kernel that were not in the list, counted over all pairs in every pass
                 pub missed: usize,
+                /// with `CHECK`, over all steps, per axis: the largest place, speed, and for one particle the sum of the
+                /// absolute pair corrections in one pass, the floor's push in one pass, the sum of the absolute viscosity
+                /// and cohesion terms
+                pub most: [P; 5],
+                /// the next step gives the bond of the nearest pair to one side only: the balance must see it
+                pub one_sided: bool,
             }
 
             struct Clock<const ON: bool>(Option<Instant>);
@@ -201,6 +207,8 @@ macro_rules! quick {
                         pairs: 0,
                         given: [0.0; 3],
                         missed: 0,
+                        most: [[0.0; 3]; 5],
+                        one_sided: false,
                     }
                 }
 
@@ -212,6 +220,16 @@ macro_rules! quick {
                     );
                     for (to, of) in self.x.iter_mut().zip(x).chain(self.v.iter_mut().zip(v)) {
                         *to = of.map(|c| c as $t);
+                    }
+                }
+
+                fn top(&mut self, of: usize, v: P) {
+                    for (top, v) in self.most[of].iter_mut().zip(v) {
+                        let v = v.abs();
+                        // a number that is none stays seen
+                        if !(v <= *top) {
+                            *top = v;
+                        }
                     }
                 }
 
@@ -435,6 +453,25 @@ macro_rules! quick {
                                 p[c] += change[c] * law.vol + of;
                             }
                         }
+                        if CHECK {
+                            let mut all = vec![[0.0; 3]; N];
+                            for i in 0..N {
+                                for n in self.at[i]..self.at[i + 1] {
+                                    let j = self.j[n] as usize;
+                                    let k = self.lambda[i] + self.lambda[j];
+                                    for c in 0..3 {
+                                        let of = (self.d[n][c] * k * law.vol).abs();
+                                        all[i][c] += of;
+                                        all[j][c] += of;
+                                    }
+                                }
+                            }
+                            for i in 0..N {
+                                self.top(0, self.p[i]);
+                                self.top(2, all[i]);
+                                self.top(3, self.push[i].map(|c| c * self.lambda[i]));
+                            }
+                        }
                         clock.part(&mut spent, 6);
                     }
                     // the flat floor: a centre below it is put on it and loses its speed across it
@@ -482,6 +519,37 @@ macro_rules! quick {
                             }
                         }
                         self.change[i] = a;
+                    }
+                    if CHECK {
+                        let mut all = vec![[0.0; 3]; N];
+                        let mut nearest = (law.h_sq, [0; 2], [0.0; 3]);
+                        for i in 0..N {
+                            for n in self.at[i]..self.at[i + 1] {
+                                let j = self.j[n] as usize;
+                                let of = [0, 1, 2].map(|c| {
+                                    (self.v[j][c] - self.v[i][c]) * (self.w[n] * law.viscosity)
+                                        - self.d[n][c] * self.k[n]
+                                });
+                                if self.r2[n] < nearest.0 {
+                                    nearest = (self.r2[n], [i, j], of);
+                                }
+                                for c in 0..3 {
+                                    all[i][c] += of[c].abs();
+                                    all[j][c] += of[c].abs();
+                                }
+                            }
+                        }
+                        for i in 0..N {
+                            self.top(4, all[i]);
+                            self.top(1, self.v[i]);
+                            self.top(1, [0, 1, 2].map(|c| self.v[i][c] + self.change[i][c]));
+                        }
+                        if self.one_sided {
+                            self.one_sided = false;
+                            for c in 0..3 {
+                                self.change[nearest.1[1]][c] += nearest.2[c];
+                            }
+                        }
                     }
                     for (v, d) in self.v.iter_mut().zip(&self.change) {
                         for c in 0..3 {

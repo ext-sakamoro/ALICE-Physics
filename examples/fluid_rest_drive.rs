@@ -44,8 +44,15 @@ type V = [f64; 3];
 mod quick_step;
 use quick_step::{wide, Scene};
 /// `STEP_IN=double`: the step is the trial in doubles, everything around it as before; `stale`: the same with
-/// a wrong limit for its list of near pairs, which the count must see
-static IN_DOUBLES: OnceLock<bool> = OnceLock::new();
+/// a wrong limit for its list of near pairs, which the count must see; `one-sided`: in the 1000th step the bond of
+/// one pair goes to one side only, which the balance must see
+static IN_DOUBLES: OnceLock<String> = OnceLock::new();
+/// The largest change of the mean speed in a step that neither the weight nor the floor gave, per axis, the steps
+/// measured and those over the limit, and the largest sizes the limit rests on ([`wide::Body::most`])
+static BALANCE: Mutex<(V, usize, usize, [V; 5])> = Mutex::new(([0.0; 3], 0, 0, [[0.0; 3]; 5]));
+/// the rounding of the sums alone, level and upright (m/s), while the sizes keep to `SIZES`
+const ROUNDING: V = [1.6e-12, 4.7e-12, 1.6e-12];
+const SIZES: [f64; 5] = [5.0, 8.0, 0.106, 0.106, 24.0];
 /// pairs in reach over all passes, those missed by the list, lists made, steps
 static NEAR: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4];
 std::thread_local! {
@@ -78,13 +85,35 @@ fn step_in_doubles(fluid: &mut Fluid) -> V {
                 dims,
                 nodes,
             });
-            let stale = IN_DOUBLES.get() == Some(&true);
+            let stale = IN_DOUBLES.get().is_some_and(|w| w == "stale");
             (if stale { law.stale() } else { law }, wide::Body::new())
         });
         let doubles = |v: &[Vec3Fix]| v.iter().map(|p| f64s(*p)).collect::<Vec<V>>();
         body.set(&doubles(&fluid.positions), &doubles(&fluid.velocities));
         let lists = body.lists();
+        let one_sided = IN_DOUBLES.get().is_some_and(|w| w == "one-sided");
+        body.one_sided = one_sided && NEAR[3].load(Ordering::Relaxed) == 999;
+        let sum = |v: &[V]| v.iter().fold(Vec3Fix::ZERO, |a, v| a + fix(*v));
+        let before = sum(&body.v);
         body.step::<false, true>(law);
+        let (count, mass) = (
+            Fix128::from_int(body.v.len() as i64),
+            fluid.config.particle_mass,
+        );
+        let left = (sum(&body.v) - before) * (Fix128::ONE / count)
+            - fix([0.0, law.fall, 0.0])
+            - fix(body.given) * (Fix128::ONE / (count * mass));
+        let left = f64s(left).map(f64::abs);
+        let mut b = BALANCE.lock().expect("the balance");
+        b.1 += 1;
+        b.2 += usize::from((0..3).any(|c| !(left[c] <= ROUNDING[c])));
+        for c in 0..3 {
+            b.0[c] = b.0[c].max(left[c]);
+            for (top, of) in b.3.iter_mut().zip(&body.most) {
+                top[c] = top[c].max(of[c]);
+            }
+        }
+        drop(b);
         for (to, of) in fluid.positions.iter_mut().zip(&body.x) {
             *to = fix(*of);
         }
@@ -4441,8 +4470,11 @@ fn main() {
     }
     // after the known answers, which are the crate's
     if let Some(word) = &inside {
-        assert!(word == "double" || word == "stale", "STEP_IN {word}");
-        assert!(IN_DOUBLES.set(word == "stale").is_ok(), "once");
+        assert!(
+            ["double", "stale", "one-sided"].contains(&word.as_str()),
+            "STEP_IN {word}"
+        );
+        assert!(IN_DOUBLES.set(word.clone()).is_ok(), "once");
         println!("STEP in doubles, {word}");
     }
     println!("JOBS {}", jobs.len());
@@ -4527,6 +4559,15 @@ fn main() {
         let [pairs, missed, lists, steps] = [0, 1, 2, 3].map(|i| NEAR[i].load(Ordering::Relaxed));
         println!("NEAR pairs {pairs} missed {missed} lists {lists} steps {steps}");
         assert!(pairs > 0 && steps > 0, "nothing counted");
+        let b = BALANCE.lock().expect("the balance");
+        let kept =
+            b.3.iter()
+                .zip(SIZES)
+                .all(|(of, cap)| of.iter().all(|c| *c <= cap));
+        println!(
+            "BALANCE steps {} over {} largest_m_s {:e} {:e} {:e} sizes_kept {kept} place {:?} speed {:?} pairs {:?} floor {:?} bonds {:?}",
+            b.1, b.2, b.0[0], b.0[1], b.0[2], b.3[0], b.3[1], b.3[2], b.3[3], b.3[4]
+        );
     }
     let red = red.load(Ordering::Relaxed);
     println!("DONE {} red {red}", jobs.len());

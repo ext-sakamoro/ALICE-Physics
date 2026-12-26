@@ -48,19 +48,22 @@ jobs:
           const made = await WebAssembly.instantiate(await WebAssembly.compile(await readFile(module)), wasi.getImportObject());
           process.exitCode = wasi.start(made);
           JS
-          for pull in 58 85; do
-            for way in fixed double single; do
-              echo "RUN native"
-              out/native "$pull" "$way" 8
-              for how in plain vectors; do
-                echo "RUN wasm-$how"
-                node run.mjs "out/$how.wasm" "$pull" "$way" 8
+          # three times, each with another order
+          for order in "fixed double single" "double single fixed" "single fixed double"; do
+            for pull in 58 85; do
+              for way in $order; do
+                echo "RUN native"
+                out/native "$pull" "$way" 4
+                for how in plain vectors; do
+                  echo "RUN wasm-$how"
+                  node run.mjs "out/$how.wasm" "$pull" "$way" 4
+                done
               done
             done
           done | tee out/time.txt
           awk '/^END/ {print $2, $3, $4}' out/time.txt | sort | uniq -c | tee out/ends.txt
-          # 2 bodies, 3 ways, the same end in the three builds
-          test "$(awk '$1 == 3' out/ends.txt | wc -l)" = 6
+          # 2 bodies, 3 ways, the same end in the three builds, three times
+          test "$(awk '$1 == 9' out/ends.txt | wc -l)" = 6
           test "$(wc -l < out/ends.txt)" = 6
       - name: The bits of the step as it was before the list followed the body
         env:
@@ -95,7 +98,7 @@ jobs:
           cargo build --release --example fluid_time
           gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n time -D time
           for pull in 58 85; do
-            for way in fixed double single; do target/release/examples/fluid_time "$pull" "$way" 8; done
+            for way in fixed double single; do target/release/examples/fluid_time "$pull" "$way" 4; done
           done | tee here.txt
           awk '/^END/ {print $2, $3, $4}' here.txt | sort > is.txt
           test "$(wc -l < is.txt)" = 6
@@ -120,6 +123,7 @@ jobs:
           cat rows.txt
           test ! -e ended-red
           grep -E '^NEAR pairs [0-9]+ missed 0 ' rows.txt
+          grep -E '^BALANCE steps [1-9][0-9]* over 0 .* sizes_kept true ' rows.txt
       - name: A wrong limit of the list is seen
         run: |
           set -euo pipefail
@@ -127,6 +131,14 @@ jobs:
           (cd wrong && STEP_IN=stale ../target/release/examples/fluid_rest_drive fresh body-gather85 roam-soft 1 > rows.txt) || true
           grep '^NEAR' wrong/rows.txt
           test "$(awk '/^NEAR/ {print $5}' wrong/rows.txt)" -gt 0
+          rm -r wrong
+      - name: A bond given to one side only is seen
+        run: |
+          set -euo pipefail
+          mkdir wrong
+          (cd wrong && STEP_IN=one-sided ../target/release/examples/fluid_rest_drive fresh body-gather85 roam-soft 1 > rows.txt)
+          grep '^BALANCE' wrong/rows.txt
+          test "$(awk '/^BALANCE/ {print $5}' wrong/rows.txt)" = 1
           rm -r wrong
       - name: The pieces of every step, then the moves
         if: ${{ !cancelled() }}
