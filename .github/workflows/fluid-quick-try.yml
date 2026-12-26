@@ -1,0 +1,98 @@
+# Temporary, on this branch only: a whole fluid step in floating point beside the one in fixed point. Not a gate and not for main.
+name: Fluid step in floating point
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-quick*']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add wasm32-wasip1
+          mkdir -p out
+          cargo build --release --example fluid_quick
+          cp target/release/examples/fluid_quick out/native
+          cargo build --release --example fluid_quick --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/examples/fluid_quick.wasm out/plain.wasm
+          RUSTFLAGS="-C target-feature=+simd128" cargo build --release --example fluid_quick --target wasm32-wasip1
+          cp target/wasm32-wasip1/release/examples/fluid_quick.wasm out/vectors.wasm
+      - name: Fetch the recordings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51870871624 --repo "$GITHUB_REPOSITORY" -n cost -D recorded
+          mv recorded/*.bin .
+          test "$(find . -maxdepth 1 -name '*.bin' | wc -l)" = 2
+      - name: Steps
+        run: |
+          set -euo pipefail
+          cat > run.mjs <<'JS'
+          import { WASI } from 'node:wasi';
+          import { readFile } from 'node:fs/promises';
+          const [module, ...words] = process.argv.slice(2);
+          const wasi = new WASI({ version: 'preview1', args: ['quick', ...words], preopens: { '.': '.' }, returnOnExit: true });
+          const made = await WebAssembly.instantiate(await WebAssembly.compile(await readFile(module)), wasi.getImportObject());
+          process.exitCode = wasi.start(made);
+          JS
+          for body in today gather85; do
+            echo "RUN native $body"
+            out/native "$body.bin"
+            for how in plain vectors; do
+              echo "RUN wasm-$how $body"
+              node run.mjs "out/$how.wasm" "$body.bin"
+            done
+          done | tee out/quick.txt
+          test "$(grep -c '^SAME fixed places' out/quick.txt)" = 6
+          # one digest per body, over the three builds
+          awk '/^RUN/ {body=$3} /^DIGEST/ {print body, $3, $5}' out/quick.txt | sort | uniq -c | tee out/digests.txt
+          test "$(awk '$1 == 3' out/digests.txt | wc -l)" = 2
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: quick
+          path: out/*.txt
+          if-no-files-found: error
+  other-target:
+    needs: measure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_quick
+      - name: The same digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = x86_64
+          gh run download 51870871624 --repo "$GITHUB_REPOSITORY" -n cost -D recorded
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" -n quick -D quick
+          for body in today gather85; do
+            target/release/examples/fluid_quick "recorded/$body.bin" | tee one.txt
+            awk -v b="$body" '/^DIGEST/ {print b, $3, $5}' one.txt >> here.txt
+          done
+          test "$(wc -l < here.txt)" = 2
+          awk '{print $2, $3, $4}' quick/digests.txt | sort > there.txt
+          sort here.txt | diff - there.txt
+          echo "SAME digests on the three targets, 2 bodies compared"

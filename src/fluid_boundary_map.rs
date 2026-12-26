@@ -351,6 +351,19 @@ impl BoundaryMap {
         (r, g)
     }
 
+    /// lower corner, inverse step, nodes per axis and `[rho, grad]` of each node in doubles (a trial)
+    #[allow(clippy::type_complexity)]
+    pub(crate) fn nodes_double(&self) -> ([f64; 3], f64, [usize; 3], Vec<[f64; 4]>) {
+        let (lo, inv) = self.frame_double();
+        let nodes = self
+            .rho
+            .iter()
+            .zip(&self.grad)
+            .map(|(r, g)| [r.to_f64(), g.x.to_f64(), g.y.to_f64(), g.z.to_f64()])
+            .collect();
+        (lo, inv, self.dims, nodes)
+    }
+
     /// lower corner and inverse step in doubles
     pub(crate) fn frame_double(&self) -> ([f64; 3], f64) {
         (

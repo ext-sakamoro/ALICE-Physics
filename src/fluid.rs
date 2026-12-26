@@ -2138,6 +2138,16 @@ impl Fluid {
         self.add_stage(mark, |m| &mut m.cohesion);
     }
 
+    /// What a trial of the step in doubles needs besides the settings: the sum the gradient squares are held
+    /// against, and the first solid's map as lower corner, inverse step, nodes and `[rho, grad]` per node
+    #[doc(hidden)]
+    #[must_use]
+    #[allow(clippy::type_complexity)]
+    pub fn trial_parts(&self) -> (f64, [f64; 3], f64, [usize; 3], Vec<[f64; 4]>) {
+        let (lo, inv, dims, nodes) = self.bodies[0].map().nodes_double();
+        (self.reference_gradient_sq.to_f64(), lo, inv, dims, nodes)
+    }
+
     /// The cell of a point on one axis as the grid has it, not cut at its border
     fn cells_of(p: Vec3Fix, inv: Fix128) -> [i64; 3] {
         [(p.x * inv).hi, (p.y * inv).hi, (p.z * inv).hi]
