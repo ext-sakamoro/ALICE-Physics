@@ -49,7 +49,22 @@
 //! once a particle goes farther than the kernel radius in one step (6.4 m/s) or is moved farther than it by the
 //! corrections of one pass (0.106 m); short pushes against a body at rest reach 0.109 m too.
 //!
-//! **Approximations.** Those of [`crate::fluid`] and of the map. Roundings: from the same
+//! The largest sizes seen in scenes of a body of 250 held together by a pull toward its middle (85 1/s^2), 20 starts of
+//! each, 1.98 million steps, counted with the same equations in doubles before this module was written. They are what was
+//! tried, not limits. Loose are the particles that no chain of neighbours nearer than 0.106 m links to the largest group.
+//!
+//! | scene | speed m/s | corrections of a pass m | push of the floor m | loose at one time |
+//! |---|---|---|---|---|
+//! | dropped or thrown at up to 3.0 m/s | 7.1 | 0.105 | 0.116 | 1 |
+//! | thrown down or slanting at 4.2 m/s | 12.0 | 0.181 | 0.136 | 7 |
+//! | pushed eight times a second at 2.6 m/s, at rest | 3.2 | 0.109 | 0.090 | 0 |
+//! | the same while it is thrown so | 15.9 | 0.245 | 0.144 | 13 |
+//!
+//! In all of them no particle was loose at the end.
+//!
+//! **Approximations.** Those of [`crate::fluid`] and of the map. **The pressure under a body at rest has not been checked
+//! against `rho g (H - y)`**: that needs walls, which this law refuses, and a block without walls flows apart. In its
+//! place stand the closed forms named below and the floor's push against the weight. Roundings: from the same
 //! state, one step agrees with the law in fixed point within 1e-9 m and 5e-9 m/s in the 112 steps compared.
 //!
 //! **Determinism.** Only `+ - * /`, comparisons and the square root of doubles, all rounded as IEEE 754 says, in an order
@@ -839,7 +854,9 @@ impl FluidF64 {
     ///
     /// # Errors
     ///
-    /// By name; the state is then the one before the step, bit for bit
+    /// By name; the state is then the one before the step, bit for bit, and can be read and stored. After a number that
+    /// is not finite the same call would be refused again: take back what was added since the last step, load a stored
+    /// state or make the body anew
     pub fn step(&mut self, dt: Fix128) -> Result<(), FluidF64Refusal> {
         if dt != Fix128::from_ratio(1, 60) {
             return Err(FluidF64Refusal::Unsupported(FluidF64Unsupported::Step));
