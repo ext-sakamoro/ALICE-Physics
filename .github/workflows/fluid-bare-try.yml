@@ -1,0 +1,92 @@
+# Temporary, on these branches only: a gathered body of fluid let go, thrown and tapped with no soft landing. Not a gate and not for main.
+name: Fluid body let go, no soft landing
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-bare-first', 'wip/20261226-fluid-bare-85-75', 'wip/20261226-fluid-bare-95-58']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  control:
+    if: endsWith(github.ref_name, '-first')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: sh .github/trial/ladder/build.sh
+      - name: The old run again, with the soft landing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 51925406710 --repo "$GITHUB_REPOSITORY" -n release -D old
+          mkdir -p new picks
+          for b in whole band; do
+            grep '^PICK' "old/search-$b.txt" | cut -d' ' -f2 | paste -sd, - > "picks/old-$b.txt"
+          done
+          for s in 1-4 5-8 9-12 13-16 17-20; do for b in whole band; do echo "$s $b"; done; done |
+            xargs -P 4 -L 1 sh .github/trial/ladder/control.sh
+          python3 .github/trial/ladder/control.py new old
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: control
+          path: new/*.txt
+  search:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: sh .github/trial/ladder/build.sh
+      - name: The fastest pulls, four starts
+        env:
+          PULLS: ${{ endsWith(github.ref_name, '-first') && '85' || endsWith(github.ref_name, '-85-75') && '85 75' || '95 58' }}
+        run: |
+          set -euo pipefail
+          mkdir -p picks
+          for p in $PULLS; do for b in whole band; do echo "$p $b"; done; done | xargs -P 4 -L 1 sh .github/trial/ladder/search.sh
+          grep -E '^(WAY|SEARCH|PICK)' found-*.txt
+          cp found-*.txt picks/
+      - uses: actions/upload-artifact@v6
+        with:
+          name: picks
+          path: picks
+  runs:
+    needs: search
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        pull: ${{ fromJSON(endsWith(github.ref_name, '-first') && '[85]' || endsWith(github.ref_name, '-85-75') && '[85, 75]' || '[95, 58]') }}
+        starts: ${{ fromJSON(endsWith(github.ref_name, '-first') && '["8"]' || '["1 2 3 4 5", "6 7 8 9 10", "11 12 13 14 15", "16 17 18 19 20"]') }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: picks
+          path: picks
+      - name: Build
+        run: sh .github/trial/ladder/build.sh
+      - name: The starts, two bodies
+        env:
+          PULL: ${{ matrix.pull }}
+          STARTS: ${{ matrix.starts }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          for s in $STARTS; do for b in band whole; do echo "$s $b $PULL"; done; done | xargs -P 4 -L 1 sh .github/trial/ladder/bare.sh
+          grep -hE '^(WAY|MOVES)' out/*.txt | sort -u
+          grep -hE '^(PLANT|FALLS|LED|NEVER|START|pairs)' out/*.txt
+          find out -name runs.jsonl -exec wc -l {} +
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: runs-${{ matrix.pull }}-${{ strategy.job-index }}
+          path: out

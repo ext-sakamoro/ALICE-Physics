@@ -43,6 +43,8 @@ fn moves()->Vec<(&'static str,bool,String)>{ let ([a,b,_],(_,soft,free))=(gains(
   ("cut at letting go",true,format!("{PAGE} m/s on each axis, once, only in the scenes let go from a pull; the line of the run names its form")),
   ("speed given at letting go",true,"only in the thrown scenes: every particle gets the scene's speed in place of the middle's, at most 4.2 m/s on each axis at that moment".into()),
   ("taps",true,"only in the scenes with taps: 2.6 m/s through the tapped point, less with the distance from the line, 0 at 0.13 m, and 0.15 of it upward".into()),
+  ("level pull back into the page's range",false,"on the page after a release, at most 15 m/s^2 with its own level damping of 6.7 1/s, never up or down; not in this program".into()),
+  ("level guard at the page's edge",false,"on the page, at most 15 m/s^2, and it weakens a tap that would send the body out; not in this program".into()),
   ("moved back",true,"the whole body by a multiple of 2 m level when it is over 2 m from the origin, in the scenes with taps; no speed changes".into()),
  ] }
 struct Rng(u64);
@@ -52,10 +54,10 @@ fn low(x:&[V])->f64{x.iter().map(|p|p[1]).fold(f64::MAX,f64::min)}
 fn l0(x:&[V])->f64{low(x)}
 fn share(x:&[V])->f64{ let mut y:Vec<f64>=x.iter().map(|p|p[1]).collect(); y.sort_by(f64::total_cmp); let z=y[..13].iter().sum::<f64>()/13.0; let u=((z-0.018)/0.05).clamp(0.0,1.0); u*u*(3.0-2.0*u) }
 #[derive(Clone)] struct Top{ value:f64,axis:usize,start:String,step:usize,x:Vec<V>,v:Vec<V>,over:usize,steps:usize }
-impl Hand{ fn copy(&self,name:String)->Hand{ Hand{x:self.x.clone(),v:self.v.clone(),load:self.load,soft:self.soft,whole:self.whole,n:self.n,touches:self.touches,floor:self.floor,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()} }
+impl Hand{ fn copy(&self,name:String)->Hand{ Hand{x:self.x.clone(),v:self.v.clone(),load:self.load,soft:self.soft,whole:self.whole,n:self.n,touches:self.touches,floor:self.floor,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default(),past:vec![],log:None} }
  fn input(&mut self){ self.free=0; self.after=0.0; self.slow=0; self.rest=None; self.q=Quiet::default(); } }
 fn tap(h:&mut Hand,o:V,to:V){ h.input(); for i in 0..250{ let o=[0,1,2].map(|c|h.x[i][c]-o[c]); let al=(0..3).map(|c|o[c]*to[c]).sum::<f64>(); let e=(0..3).map(|c|(o[c]-al*to[c]).powi(2)).sum::<f64>().sqrt(); if e<0.13{let f=2.6*(1.0-e/0.13); for c in 0..3{h.v[i][c]+=to[c]*f;} h.v[i][1]+=0.15*f;} } }
-struct Hand{ x:Vec<V>,v:Vec<V>,load:f64,soft:bool,whole:bool,n:usize,touches:usize,floor:bool,name:String,row:usize,free:usize,after:f64,slow:usize,rest:Option<usize>,away:usize,q:Quiet,w:Whence }
+struct Hand{ x:Vec<V>,v:Vec<V>,load:f64,soft:bool,whole:bool,n:usize,touches:usize,floor:bool,name:String,row:usize,free:usize,after:f64,slow:usize,rest:Option<usize>,away:usize,q:Quiet,w:Whence,past:Vec<Vec<V>>,log:Option<Box<Log>> }
 /// where the particles were at letting go, seen from the middle, and which were away when the most were
 #[derive(Clone,Default)] struct Whence{ at:Vec<V>, loose:Vec<usize>, step:usize }
 #[derive(Clone,Default)] struct Quiet{ topstep:usize, e0:f64, emax:f64, estep:usize, soft:usize, at:[Vec<V>;4], tall:Vec<f64>, still:Option<usize> }
@@ -74,7 +76,7 @@ struct Apart{ x:Vec<V>, v:Vec<V>, terms:Vec<[V;16]>, after:[Vec<V>;2], load:f64,
 /// the taps of one run, which particles were away after each step, and with `tell` every step taken apart
 #[derive(Default)] struct Trace{ taps:Vec<Tapped>, away:Vec<Vec<usize>>, tell:bool, steps:Vec<Apart>, sum:u64, rest:Option<usize>, changed:[usize;2] }
 fn fold(mut sum:u64,of:&[V])->u64{ for c in of.iter().flatten(){ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } sum }
-struct All{ tell:bool, past:Vec<Vec<V>>, hand:Vec<[V;5]>, trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, over:Vec<(String,[usize;4])>, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
+struct All{ tell:bool, past:Vec<Vec<V>>, hand:Vec<[V;5]>, trace:Option<Trace>, density:Vec<f64>, rungs:Vec<Rung>, law:Step, tops:Vec<(String,Vec<Top>,usize,usize,usize)>, lowest:f64, missed:usize, over:Vec<(String,[[usize;4];2])>, quiet:Vec<(String,f64,Vec<usize>,usize)>, calm:Vec<Calm>, middle:Vec<(String,[f64;3],String)>, torn:Vec<(String,usize,usize,usize,usize,usize,usize,std::collections::BTreeSet<String>)> }
 /// sizes of the groups linked by less than the kernel, the largest first
 fn groups(x:&[V])->Vec<usize>{ let mut left:Vec<usize>=(0..x.len()).collect(); let mut out=vec![]; while let Some(f)=left.pop(){ let mut open=vec![f]; let mut n=0; while let Some(a)=open.pop(){ n+=1; left.retain(|&b|{ let d=[0,1,2].map(|c|x[a][c]-x[b][c]); let near=d[0]*d[0]+d[1]*d[1]+d[2]*d[2]<KERNEL*KERNEL; if near{open.push(b);} !near}); } out.push(n);} out.sort_by(|a,b|b.cmp(a)); out }
 /// the particles outside the largest group
@@ -93,11 +95,13 @@ impl All{
   let tell=self.trace.as_ref().is_some_and(|t|t.tell); let mut hand=vec![]; let was=v.clone();
   let limit=goal.is_some()||way().2; let mut over=0;
   for (v,x) in v.iter_mut().zip(&x){ let mut past=false; for c in 0..3 { let r=if c==1{0.0}else{u[c]*lost}; let w=v[c]-r+((m[c]-x[c])*gain[c]+a[c])*DT; v[c]=if limit{w.clamp(-CUT,CUT)}else{w}; past|=w.abs()>CUT; } over+=usize::from(past); }
-  if goal.is_none() { let at=match self.over.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.over.push((scene.into(),[0;4]));self.over.len()-1}}; let t=&mut self.over[at].1; t[0]+=1; t[1]+=usize::from(over>0); t[2]+=over; t[3]=t[3].max(over); }
+  { let at=match self.over.iter().position(|t|t.0==scene){Some(a)=>a,None=>{self.over.push((scene.into(),[[0;4];2]));self.over.len()-1}}; let t=&mut self.over[at].1[usize::from(goal.is_some())]; t[0]+=1; t[1]+=usize::from(over>0); t[2]+=over; t[3]=t[3].max(over); }
   if tell { for ((v,x),was) in v.iter().zip(&x).zip(&was) { let drag=[0,1,2].map(|c|if c==1{0.0}else{-u[c]*lost}); let pull=[0,1,2].map(|c|(m[c]-x[c])*gain[c]*DT); let soft=a.map(|a|a*DT); hand.push([drag,pull,soft,[0,1,2].map(|c|v[c]-(was[c]+drag[c]+pull[c]+soft[c])),[0.0,-G*DT,0.0]]); } self.hand=hand; }
   if goal.is_some(){h.input();}
   if goal.is_none()&&h.free==0 { h.q.e0=energy(&h.x,&h.v); h.q.at=[h.x.clone(),h.v.clone(),h.x.clone(),h.v.clone()]; h.q.emax=f64::MIN; }
   let soft=h.soft; let top=self.apply(h,x,v,scene); if let Some(r)=&mut self.trace { r.sum=fold(fold(r.sum,&h.x),&h.v); }
+  if let Some(mut g)=h.log.take() { assert!(goal.is_none()); g.add(h,over); h.log=Some(g); }
+  if goal.is_some()&&FILM.get().is_some() { h.past.push(h.x.clone()); if h.past.len()>61 {h.past.remove(0);} }
   if goal.is_none(){ h.free+=1; h.q.soft+=usize::from(soft); if top>h.after {h.q.topstep=h.free;} let e=energy(&h.x,&h.v); if e>h.q.emax {h.q.emax=e; h.q.estep=h.free; h.q.at[2]=h.x.clone(); h.q.at[3]=h.v.clone();}
    h.q.tall.push(tall(&h.x)); if h.q.still.is_none()&&h.q.tall.len()>=60 { let w=&h.q.tall[h.q.tall.len()-60..]; if w.iter().fold(f64::MIN,|a,b|a.max(*b))-w.iter().fold(f64::MAX,|a,b|a.min(*b))<0.0033 {h.q.still=Some(h.free-60);} } h.after=h.after.max(top); let u=mean(&h.v); if h.floor&&u.iter().map(|c|c*c).sum::<f64>()<0.01 {h.slow+=1;} else {h.slow=0;} if h.slow==15&&h.rest.is_none(){h.rest=Some(h.free);} }
  }
@@ -140,12 +144,13 @@ fn spin(all:&mut All,rest:&Hand,of:Pull,gos:&[Go],scene:&str)->Vec<Option<(f64,H
   for _ in 0..3 { for sinks in [false,true] { let mut wait=if sinks{of.down}else{of.up}; loop {
     if sinks { if g[1]>of.low { g[1]=(g[1]-GOAL*w*DT).max(of.low); if of.slant{g[0]+=GOAL*w*DT;} } else if wait==0 {break;} else {wait-=1;} } else if g[1]<TOP { g[1]=(g[1]+GOAL*DT).min(TOP); } else if wait==0 {break;} else {wait-=1;}
     let was=mean(&h.x)[1]; all.step(&mut h,Some(g),scene); if all.tell{past.push(h.x.clone());} let (m,u)=(mean(&h.x)[1],mean(&h.v)[1]);
-    for (go,best) in gos.iter().zip(&mut best) { let v=match *go{Go::Down=>-u,Go::Up=>u,Go::Through(at)=>if was>at&&m<=at{-u}else{f64::MIN}}; if v>best.as_ref().map_or(0.0,|b|b.0) {*best=Some((v,h.copy(h.name.clone()))); if all.tell{all.past=past[past.len().saturating_sub(61)..].to_vec();}} }
+    for (go,best) in gos.iter().zip(&mut best) { let v=match *go{Go::Down=>-u,Go::Up=>u,Go::Through(at)=>if was>at&&m<=at{-u}else{f64::MIN}}; if v>best.as_ref().map_or(0.0,|b|b.0) {{ let mut c=h.copy(h.name.clone()); c.past.clone_from(&h.past); *best=Some((v,c)); } if all.tell{all.past=past[past.len().saturating_sub(61)..].to_vec();}} }
   } } }
   best
 }
 fn pulls()->Vec<Pull>{ let mut out=vec![]; for slant in [false,true] { for low in [0.0,0.2] { for up in [0,3,6,9,12,18,24,60] { for down in [0,3,6,9,12,18] { out.push(Pull{low,up,down,slant}); } } } } out }
 const ROWS:[(&str,bool,Go);7]=[("down, let go at 0.43 m",false,Go::Through(0.43)),("down, let go at 0.49 m",false,Go::Through(0.49)),("down, let go at the fastest",false,Go::Down),("slanting, let go at 0.43 m",true,Go::Through(0.43)),("slanting, let go at 0.49 m",true,Go::Through(0.49)),("slanting, let go at the fastest",true,Go::Down),("up, let go at the fastest",false,Go::Up)];
+const ACROSS:[(&str,f64,usize,usize);5]=[("across, one pull",f64::MAX,0,1),("to and fro 0.67 m",0.67,18,8),("to and fro 0.90 m",0.90,0,5),("to and fro 1.80 m",1.80,0,5),("to and fro 3.08 m",3.08,0,5)];
 /// for every row the pull that comes there in the most starts, and of these the one whose slowest start is the fastest
 fn search(all:&mut All,rests:&[Hand]){
   let pulls=pulls(); println!("SEARCH {} pulls, {} starts, goal from the body's middle to 0.60 m and down to 0 or 0.20 m",pulls.len(),rests.len());
@@ -166,14 +171,14 @@ fn cut_at(h:&Hand,form:&str)->(Hand,usize,f64){
 /// one row: the body as it is let go, cut in both forms, then the taps
 fn let_go(all:&mut All,h:&Hand,row:&str,seed:u64){
   let radius=|h:&Hand|spread(&h.x).0;
-  for form in ["each particle","the middle"] {
-    let u=mean(&h.v); let (cut,changed,most)=cut_at(h,form);
+  for form in ["each particle","the middle"] { if form=="each particle"&&TOLD.get()==Some(&true) {continue;}
+    let u=mean(&h.v); let (mut cut,changed,most)=cut_at(h,form); cut.past.clone_from(&h.past);
     let acted=if changed>0{"cut acted"}else{"cut idle"}; let (a,b,c)=(spread(&h.v),spread(&cut.v),mean(&cut.v));
     let shape=[h,&cut].map(|h|{ let mut h=h.copy(h.name.clone()); let mut out=vec![radius(&h)]; for n in 1..=12{ all.step(&mut h,None,"shape"); if [3,6,12].contains(&n){out.push(radius(&h));} } out });
     println!("RELEASE {row}, form {form}, start {}: middle {:.4} {:.4} {:.4} m/s at height {:.4} m, after the cut {:.4} {:.4} {:.4}; {acted}, particles changed {changed} by at most {most:.4}; spread of the speeds {:.4} (largest {:.4}) before and {:.4} ({:.4}) after; loose {}; radius now and after 3, 6, 12 steps without the cut {:.4?} and with it {:.4?} m",h.name,u[0],u[1],u[2],mean(&h.x)[1],c[0],c[1],c[2],a.0,a.1,b.0,b.1,250-groups(&h.x)[0],shape[0],shape[1]);
     let m=mean(&cut.x); let at:Vec<V>=cut.x.iter().map(|x|[0,1,2].map(|c|x[c]-m[c])).collect();
     for (taps,clock) in std::iter::once(("none",0)).chain(["above","any side"].into_iter().flat_map(|taps|(0..8).map(move |c|(taps,c)))) {
-      let mut h=cut.copy(h.name.clone()); h.w.at.clone_from(&at); after(all,&mut h,&format!("pull {row}, form {form}, {acted}, taps {taps}, clock {clock}"),taps,seed,clock); }
+      let mut h=cut.copy(h.name.clone()); h.past.clone_from(&cut.past); h.w.at.clone_from(&at); after(all,&mut h,&format!("pull {row}, form {form}, {acted}, taps {taps}, clock {clock}"),taps,seed,clock); }
   }
 }
 fn release(all:&mut All,rest:&Hand,start:&dyn Fn(String)->Hand,seed:u64,picks:&[Option<usize>]){
@@ -191,7 +196,7 @@ fn release(all:&mut All,rest:&Hand,start:&dyn Fn(String)->Hand,seed:u64,picks:&[
   let mut held=start(format!("{seed:02}")); let m=mean(&held.x); for _ in 0..180{all.step(&mut held,Some([m[0],TOP,m[2]]),"held for the pull");}
   // the goal goes `far` metres from where the body hangs and back, `legs` times from end to end, with a wait at each end;
   // the last push goes on for 40 steps
-  for (row,far,wait,legs) in [("across, one pull",f64::MAX,0,1),("to and fro 0.67 m",0.67,18,8),("to and fro 0.90 m",0.90,0,5),("to and fro 1.80 m",1.80,0,5),("to and fro 3.08 m",3.08,0,5),("goal jumps 2.1 m, not possible on the page",0.0,0,0)] {
+  for (row,far,wait,legs) in ACROSS.into_iter().chain([("goal jumps 2.1 m, not possible on the page",0.0,0,0)].into_iter().filter(|_|TOLD.get()!=Some(&true))) {
     let h=across(all,&held,m,row,far,wait,legs); let_go(all,&h,row,seed); }
 }
 /// the goal goes `far` metres off and back; the body as it is at its largest speed along that
@@ -199,19 +204,24 @@ fn across(all:&mut All,held:&Hand,m:V,row:&str,far:f64,wait:usize,legs:usize)->H
     let mut h=held.copy(held.name.clone()); let mut off=if legs==0{2.1}else{0.0}; let mut best:Option<(f64,Hand)>=None; let (mut turns,mut left,mut way,mut more,mut n)=(0,0,1.0,40,0);
     while more>0&&!(far==f64::MAX&&n==60) { n+=1;
       if turns>=legs {more-=1;} else if left>0 {left-=1;} else { off+=way*GOAL*DT; if off>=far-1e-12 {off=far;way=-1.0;left=wait;turns+=1;} else if off<=1e-12 {off=0.0;way=1.0;left=wait;turns+=1;} }
-      all.step(&mut h,Some([m[0]+off,TOP,m[2]]),&format!("pulling {row}")); let v=mean(&h.v)[0].abs(); if v>best.as_ref().map_or(0.0,|b|b.0) {best=Some((v,h.copy(h.name.clone())));} }
+      all.step(&mut h,Some([m[0]+off,TOP,m[2]]),&format!("pulling {row}")); let v=mean(&h.v)[0].abs(); if v>best.as_ref().map_or(0.0,|b|b.0) {let mut c=h.copy(h.name.clone()); c.past.clone_from(&h.past); best=Some((v,c));} }
     best.expect("it moves").1
 }
 fn dir(d:&str)->V{ match d{"down"=>[0.0,-1.0,0.0],"slanting"=>[1.0,-1.0,0.0],_=>[1.0,-1.0,1.0]} }
 /// after the release: nothing, or eight taps a second for 10 s through the middle, from above or from any side
 fn after(all:&mut All,h:&mut Hand,s:&str,taps:&str,seed:u64,clock:usize){
   let from=h.touches; let on=h.floor; // let go on the floor counts as touching it
-  if taps=="none" { for _ in 0..110{all.step(h,None,s);} let ok=on||h.touches>from; all.ran(s,h,ok); return; }
+  if FILM.get().is_some_and(|f|f.0!=s) {return;}
+  if BARE.get().is_some() { h.log=Some(Box::new(Log::new(h))); }
+  if taps=="none" { for _ in 0..110{all.step(h,None,s);} let ok=on||h.touches>from; all.ran(s,h,ok); tell(h,s,seed); return; }
   let mut r=Rng((seed*977+taps.len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();}
-  let mut done=0; for t in 0..660 { if done<80&&t==clock+15*done/2 { let m=mean(&h.x); if taps=="above"{ let (x,before)=(h.x.clone(),h.v.clone()); tap(h,m,[0.0,-1.0,0.0]); if let Some(r)=&mut all.trace { r.taps.push(Tapped{step:t,x,before,after:h.v.clone(),load:h.load,density:all.density.clone()}); } } else { let a=r.next()*std::f64::consts::TAU; let (z,x)=a.sin_cos(); let (side,up)=(0.2*r.next(),0.2*r.next()); tap(h,[m[0]-z*side,m[1]+up,m[2]+x*side],[x,0.0,z]); } done+=1; }
-   all.step(h,None,s); if let Some(r)=&mut all.trace { r.away.push(loose(&h.x)); } let m=mean(&h.x); for c in [0,2]{ if m[c].abs()>2.0{ let by=2.0*(m[c]/2.0).round(); for p in &mut h.x{p[c]-=by;} } } }
-  assert!(done==80); let ok=on||h.touches>from; all.ran(s,h,ok);
+  let mut done=0; for t in 0..660 { if done<80&&t==clock+15*done/2 { let m=mean(&h.x); if taps=="above"{ let (x,before)=(h.x.clone(),h.v.clone()); tap(h,m,[0.0,-1.0,0.0]); if let Some(r)=&mut all.trace { r.taps.push(Tapped{step:t,x,before,after:h.v.clone(),load:h.load,density:all.density.clone()}); } } else { let a=r.next()*std::f64::consts::TAU; let (z,x)=a.sin_cos(); let (side,up)=(0.2*r.next(),0.2*r.next()); tap(h,[m[0]-z*side,m[1]+up,m[2]+x*side],[x,0.0,z]); } if let Some(g)=&mut h.log {g.taps.push(t);} done+=1; }
+   all.step(h,None,s); if let Some(r)=&mut all.trace { r.away.push(loose(&h.x)); } let m=mean(&h.x); for c in [0,2]{ if m[c].abs()>2.0{ let by=2.0*(m[c]/2.0).round(); for p in &mut h.x{p[c]-=by;} if let Some(g)=&mut h.log {g.now[c]+=by;} } } }
+  assert!(done==80); let ok=on||h.touches>from; all.ran(s,h,ok); tell(h,s,seed);
 }
+/// where the lines of the runs go, if they are told
+static BARE:std::sync::OnceLock<(std::sync::Mutex<std::io::BufWriter<std::fs::File>>,String)>=std::sync::OnceLock::new();
+fn tell(h:&mut Hand,scene:&str,seed:u64){ let (Some(g),Some((to,out)))=(h.log.take(),BARE.get()) else {return}; writeln!(to.lock().expect("one thread"),"{}",g.told(scene,h,seed)).expect("write"); if FILM.get().is_some(){film(h,&g,scene,seed,out);} }
 fn climb(all:&mut All,start:&dyn Fn(String)->Hand,seed:u64){
   for (hs,high) in [("0.43",0.43),("0.49",0.49)] {
     let mut held=start(format!("{seed:02}")); let m=mean(&held.x); for _ in 0..180{all.step(&mut held,Some([m[0],high+G/45.0,m[2]]),"held for the release");} assert!((mean(&held.x)[1]-high).abs()<0.01);
@@ -225,24 +235,27 @@ fn gathered(all:&mut All,seed:u64,whole:bool)->Hand{
   let turn=r.next()*3.0; let (sn,cs)=turn.sin_cos(); let tip=r.next(); let (st,ct)=tip.sin_cos();
   let mut x:Vec<V>=Vec::new(); for b in 0..10{for a in 0..5{for c in 0..5{ let p=[(a as f64-2.0)*SPACING+r.next()*4e-3,(b as f64-4.5)*SPACING+r.next()*4e-3,(c as f64-2.0)*SPACING+r.next()*4e-3]; let q=[cs*p[0]+sn*p[2],p[1],-sn*p[0]+cs*p[2]]; x.push([ct*q[0]-st*q[1],st*q[0]+ct*q[1],q[2]]);}}}
   let l=low(&x); for p in &mut x{p[1]+=0.0265-l;}
-  let mut rest=Hand{x,v:vec![[0.0;3];250],load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:format!("{seed:02}"),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()};
+  let mut rest=Hand{x,v:vec![[0.0;3];250],load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:format!("{seed:02}"),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default(),past:vec![],log:None};
   let mut past=vec![]; for n in 0..600{all.step(&mut rest,None,"gather"); if all.tell&&n>=600-61{past.push(rest.x.clone());}} all.ran("gather",&mut rest,true); { let c=mean(&rest.x); for p in rest.x.iter_mut().chain(past.iter_mut().flatten()){p[0]-=c[0];p[2]-=c[2];} } all.past=past;
   rest
 }
 include!("replay.rs");
 include!("apart.rs");
+include!("bare.rs");
 /// every sine and cosine the ladder uses, folded: the platform's library makes them, so two machines are compared by this
 fn angles(){ let mut sum=0xcbf2_9ce4_8422_2325u64; let mut n=0; let mut fold=|p:(f64,f64)|{ for c in [p.0,p.1]{ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } n+=1; };
  for seed in 1..=20u64 { let mut r=Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} fold((r.next()*3.0).sin_cos()); fold(r.next().sin_cos());
   let mut r=Rng((seed*977+"any side".len() as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)|1); for _ in 0..5{r.next();} for _ in 0..80 { fold((r.next()*std::f64::consts::TAU).sin_cos()); r.next(); r.next(); } }
  println!("ANGLES {n} of them, {sum:016x}"); }
-impl Drop for All{ fn drop(&mut self){ if TOLD.get()==Some(&true)&&!std::thread::panicking() { for (scene,t) in &self.over { println!("LIMIT {scene}: {} steps without a hand, in {} of them a speed over {CUT} m/s, {} particles over all steps, at most {} in one",t[0],t[1],t[2],t[3]); } } } }
+impl Drop for All{ fn drop(&mut self){ if TOLD.get()==Some(&true)&&!std::thread::panicking() { for (scene,of) in &self.over { for (t,word) in of.iter().zip(["free","held"]) { if t[0]>0 { println!("LIMIT {word} {scene}: {} steps, in {} of them a speed over {CUT} m/s, {} particles over all steps, at most {} in one",t[0],t[1],t[2],t[3]); } } } } } }
 fn main(){
  let args=arguments();
  if args.get(1).map(String::as_str)==Some("angles") { angles(); return; }
  let seeds=args.get(1).expect("starts"); let (first,last)=seeds.split_once('-').expect("first-last"); let seeds=first.parse::<u64>().expect("n")..=last.parse::<u64>().expect("n"); let whole=args.get(2).expect("damping")=="whole"; let out=args.get(3).expect("dir").clone();
  let what=args.get(4).cloned().unwrap_or_default(); let ladder=what=="ladder";
- let picks:Vec<Option<usize>>=args.get(5).map(|p|p.split(',').map(|n|n.parse().ok()).collect()).unwrap_or_default(); assert!(what!="release"||picks.len()==ROWS.len()); let mut rests=vec![];
+ let picks:Vec<Option<usize>>=args.get(5).map(|p|p.split(',').map(|n|n.parse().ok()).collect()).unwrap_or_default(); assert!(!["release","bare"].contains(&what.as_str())||picks.len()==ROWS.len()); let mut rests=vec![];
+ // bare: argument 6 is one row alone, or "film" and in 7 the scene that is recorded
+ let one=args.get(6).filter(|a|*a!="film").cloned(); if what=="bare" { std::fs::create_dir_all(&out).expect("dir"); let f=std::fs::File::create(format!("{out}/runs.jsonl")).expect("file"); assert!(BARE.set((std::sync::Mutex::new(std::io::BufWriter::new(f)),out.clone())).is_ok()); if args.get(6).is_some_and(|a|a=="film") { FILM.set((args.get(7).expect("a scene").clone(),out.clone())).expect("once"); } }
  let floor=Floor::new(); let step=SPACING/4.0; let mut nodes=Vec::new(); for _ in 0..3{for r in &floor.rows{for _ in 0..3{nodes.push([r[0],0.0,r[1],0.0]);}}}
  let sc=Scene{h:KERNEL,mass:mass(),rho:REST,floor:0.01*lattice_squares(),viscosity:1.0,tension:0.01,pull:-G,lo:[0.0,-(LOW as f64)*step,0.0],inv:1.0/step,dims:[3,floor.rows.len(),3],nodes};
  println!("floor from {:.4} m under to {:.4} m over it",(LOW as f64)*step,(floor.rows.len() as f64-1.0-LOW as f64)*step);
@@ -255,17 +268,18 @@ fn main(){
  { let mut s=7u64; let mut r=||{ s=s.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); ((s>>33) as f64/(1u64<<31) as f64-0.5)*4e-3 };
    let mut x=Vec::new(); for b in 0..10{for a in 0..5{for c in 0..5{ let at=|k:usize|(k as f64-2.0)*SPACING; x.push([at(a)+r(),0.06+b as f64*SPACING+r(),at(c)+r()]);}}}
    let v:Vec<V>=(0..250).map(|i|[1.0, -4.0 + 0.002 * i as f64, 0.5 - 0.003 * i as f64]).collect();
-   let mut h=Hand{x,v,load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:"plant".into(),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()};
+   let mut h=Hand{x,v,load:0.0,soft:false,whole,n:0,touches:0,floor:false,name:"plant".into(),row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default(),past:vec![],log:None};
    for _ in 0..5 { let (x,v)=(h.x.clone(),h.v.clone()); all.apply(&mut h,x,v,"plant"); } all.ran("plant",&mut h,true); }
  let w=std::f64::consts::FRAC_1_SQRT_2;
  let dirs:[(&str,V);7]=[("x",[1.0,0.0,0.0]),("-z",[0.0,0.0,-1.0]),("xz45",[w,0.0,w]),("-xz45",[-w,0.0,w]),("down",[0.0,-1.0,0.0]),("x-down45",[w,-w,0.0]),("xyz-down",[0.577_350_269,-0.577_350_269,0.577_350_269])];
  let own:[(&str,V);5]=[("down",[0.0,-1.0,0.0]),("x-down",[1.0,-1.0,0.0]),("x-down z",[1.0,-1.0,1.0]),("x",[1.0,0.0,0.0]),("half x-down",[0.5,-1.0,0.0])];
  for seed in seeds {
   let rest=gathered(&mut all,seed,whole);
-  let start=|name:String|{Hand{x:rest.x.clone(),v:rest.v.clone(),load:rest.load,soft:false,whole,n:0,touches:0,floor:true,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default()}};
+  let start=|name:String|{Hand{x:rest.x.clone(),v:rest.v.clone(),load:rest.load,soft:false,whole,n:0,touches:0,floor:true,name,row:0,free:0,after:0.0,slow:0,rest:None,away:0,q:Quiet::default(),w:Whence::default(),past:vec![],log:None}};
   let lifted=|all:&mut All,name:String,scene:&str|{let mut h=start(name); let m=mean(&h.x); for _ in 0..120{all.step(&mut h,Some([m[0],0.60,m[2]]),scene);} h};
   if ladder { climb(&mut all,&start,seed); continue; }
   if what=="search" { rests.push(start(format!("{seed:02}"))); continue; }
+  if what=="bare" { let rest=start(format!("{seed:02}")); bare(&mut all,&rest,&start,seed,&picks,one.as_deref()); continue; }
   if what=="release" { let rest=start(format!("{seed:02}")); release(&mut all,&rest,&start,seed,&picks); continue; }
   for (d,to) in dirs {
    // let go at 0.60 m with 3.0 m/s added
@@ -299,6 +313,7 @@ fn main(){
     let m=mean(&h.x); h.input(); for i in 0..250{ let o=[0,1,2].map(|c|h.x[i][c]-m[c]); let al=(0..3).map(|c|o[c]*to[c]).sum::<f64>(); let e=(0..3).map(|c|(o[c]-al*to[c]).powi(2)).sum::<f64>().sqrt(); if e<0.13{let f=2.6*(1.0-e/0.13); for c in 0..3{h.v[i][c]+=to[c]*f;} h.v[i][1]+=0.15*f;} }
     for _ in 0..90{all.step(&mut h,None,s);} all.ran(s,&mut h,true); } }
  }
+ if what=="bare" { BARE.get().expect("set").0.lock().expect("one thread").flush().expect("write"); println!("pairs missed {}",all.missed); return; }
  if what=="search" { search(&mut all,&rests); println!("pairs missed {}",all.missed); return; }
  for (scene,tops,..) in &all.tops { let mut sum=0xcbf2_9ce4_8422_2325u64; for t in tops { for c in t.x.iter().chain(&t.v).flatten(){ for b in c.to_le_bytes(){ sum=(sum^u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3); } } } println!("BITS {scene} {sum:016x}"); }
  println!("pairs missed {} deepest centre {:.4} m",all.missed,all.lowest);
