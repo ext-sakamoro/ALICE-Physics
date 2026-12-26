@@ -888,7 +888,7 @@ fn a_run_goes_over_from_the_law_in_fixed_point() {
             Vec3Fix::new(step, Fix128::ONE + spacings(2), step),
             step,
             Fix128::from_int(1000),
-            spacings(2),
+            Fix128::from_ratio(106, 1000),
         )
         .expect("a field without walls");
         let floor = Floor {
@@ -896,10 +896,11 @@ fn a_run_goes_over_from_the_law_in_fixed_point() {
                 .map(|k| {
                     let y = Fix128::ONE - spacings(2) + step * Fix128::from_int(k);
                     let (rho, grad) = map.sample(Vec3Fix::new(Fix128::ZERO, y, Fix128::ZERO));
-                    // the crate's own numbers: only turning them into doubles rounds
+                    // the crate's own numbers, turned into doubles: the low half is rounded first, by at most 2^-54,
+                    // then the sum
                     [rho, grad.y].map(|c| {
                         let c = c.to_f64();
-                        Ball::around(c, c.abs() * ball::U + ball::GRID)
+                        Ball::around(c, (c.abs() + 1.0) * ball::U + ball::GRID)
                     })
                 })
                 .collect(),

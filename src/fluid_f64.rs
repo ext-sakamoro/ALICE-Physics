@@ -58,7 +58,8 @@
 //! | dropped or thrown at up to 3.0 m/s | 7.1 | 0.105 | 0.116 | 1 |
 //! | thrown down or slanting at 4.2 m/s | 12.0 | 0.181 | 0.136 | 7 |
 //! | pushed eight times a second at 2.6 m/s, at rest | 3.2 | 0.109 | 0.090 | 0 |
-//! | the same while it is thrown so | 15.9 | 0.245 | 0.144 | 13 |
+//! | the same on top, at the landing or thrown aside | 6.4 | 0.115 | 0.143 | 0 |
+//! | the same while it is thrown down or slanting | 15.9 | 0.245 | 0.144 | 13 |
 //!
 //! In all of them no particle was loose at the end.
 //!

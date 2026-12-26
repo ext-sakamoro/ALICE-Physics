@@ -475,7 +475,7 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
 /// number whose bound grew most and the one whose bound is largest. A print beside the comparison above; it judges only
 /// that something was compared
 #[test]
-#[ignore = "a print, run by name"]
+#[ignore = "diagnostic: a print of two bounds, run by name"]
 fn the_bound_with_the_floors_allowance_by_hand_and_derived() {
     let floor = Floor::new();
     let hand = floor.by_hand();
