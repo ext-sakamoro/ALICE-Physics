@@ -242,10 +242,12 @@ for pull in pulls:
             fall = math.sqrt(u * u + 2 * 7.6 * max(m - 0.24, 0.0))
             if fall > math.sqrt(2.2**2 + 2 * 7.6 * 0.17):
                 print(f"    ABOVE THE DECIDING THROWS start {k[2]:02}: let go at {m:.4f} m going {u:.3f} m/s, {fall:.3f} m/s at 0.24 m")
-    thrown = fastest([r for k, r in runs.items() if k[:2] == (pull, "band") and k[3] not in GROUPS[LAST] and not too_high(k, r)])
+    deciding = [(k, r) for k, r in runs.items() if k[:2] == (pull, "band") and k[3] not in GROUPS[LAST] and not too_high(k, r)]
+    # a hand's touches come without taps, and a tap can make a touch faster than the throw was
+    thrown = max((r["touches"][0][1] for k, r in deciding if k[4][0] == "none" and r["touches"]), default=0.0)
     for arm in ("with the stop", "without the stop"):
         hand = fastest([r for k, r in v.items() if arm in k[3] and k[3].startswith(arm)])
-        print(f"  COVERED? {arm}: fastest touch pumping {hand:.4f} m/s, fastest of the deciding throws {thrown:.4f} m/s: {'covered' if hand <= thrown else 'NOT covered, the pull is open'}")
+        print(f"  COVERED? {arm}: fastest touch pumping {hand:.4f} m/s, fastest first touch of the deciding throws without taps {thrown:.4f} m/s (any touch, with taps too: {fastest([r for _, r in deciding]):.4f}): {'covered' if hand <= thrown else 'NOT covered, the pull is open'}")
     print(f"\nPULL {pull} BY THE SPEED AT THE TOUCH (m/s): landings, any away, more than 2 away, not in one piece")
     for word, some in (("without taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] == "none" for t in r["touches"]]),
                        ("with taps, band", [t[1:5] for k, r in runs.items() if k[:2] == (pull, "band") and k[4][0] != "none" for t in r["touches"]]),
