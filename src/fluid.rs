@@ -988,6 +988,24 @@ impl Fluid {
         }
     }
 
+    /// The solids added so far
+    #[cfg(feature = "std")]
+    pub(crate) fn solids(&self) -> &[crate::fluid_boundary_map::FluidBody] {
+        &self.bodies
+    }
+
+    /// Whether the particles are kept in a tank
+    #[cfg(feature = "std")]
+    pub(crate) fn has_tank(&self) -> bool {
+        self.tank.is_some()
+    }
+
+    /// `S_ref` of this configuration
+    #[cfg(feature = "std")]
+    pub(crate) fn reference_gradient_sq(&self) -> Fix128 {
+        self.reference_gradient_sq
+    }
+
     /// `rho_B` and `grad rho_B` of every solid at `p`, appended to `out`
     #[allow(
         unused_variables,
