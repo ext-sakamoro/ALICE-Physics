@@ -1,0 +1,93 @@
+# Temporary, on these branches only: a gathered body of fluid held and pulled by a hand in time with it, with no soft landing. Not a gate and not for main.
+name: Fluid body under a hand, no soft landing
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-bare-pump-first', 'wip/20261226-fluid-bare-pump-85-75', 'wip/20261226-fluid-bare-pump-95-58']
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pump:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        pull: ${{ fromJSON(endsWith(github.ref_name, '-95-58') && '[95, 58]' || endsWith(github.ref_name, '-first') && '[85]' || '[85, 75]') }}
+        goal: ${{ fromJSON(endsWith(github.ref_name, '-first') && '[55]' || '[55, 60]') }}
+    env:
+      PULL: ${{ matrix.pull }}
+      GOAL: ${{ matrix.goal }}
+      STARTS: ${{ endsWith(github.ref_name, '-first') && '8' || '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          cargo build --release --example fluid_rest_drive
+          cc -O3 -Wall -o visible_pieces scripts/visible_pieces.c -lm
+      - name: The forces
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          { echo "MOVES weight: on, 7.6 m/s^2 down"
+            echo "MOVES pull toward the middle: on, $PULL 1/s^2 level, 0.55 of it upright"
+            echo "MOVES hand: on while held, 45 1/s^2 to the goal, damping 6.7 1/s, whole along the floor, up and down by the band 1.8 to 6.8 cm, at most 15 m/s^2 on each axis; it swings the goal in time with the body"
+            echo "MOVES stop of the hand at a top of 0.487 m: on in the arm with the stop, off in the other"
+            echo "MOVES soft landing: off"
+            echo "MOVES ground resistance: on, at most 10 1/s of the middle's level speed"
+            echo "MOVES limit of every speed: on, 4.2 m/s on each axis; the word cut in a line counts what it changed"
+            echo "MOVES cut at letting go: off, taps: off"
+            echo "MOVES level pull back into the page's range and level guard at its edge: off, not in this program"
+          } | tee out/forces.txt
+      - name: The old rows again
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "$PULL" in
+            58) list="cause-today"; run="51832164106" ;;
+            85) list="cause-gather85"; run="51849441769" ;;
+            *) list="cause-gather$PULL"; run="51842551015" ;;
+          esac
+          mkdir -p old new
+          gh run download "$run" --repo "$GITHUB_REPOSITORY" -D old
+          of=$(grep -lE "^SETTING steps_a_second 60 substeps 1 passes 4 viscosity 1 gather $PULL bond 0\.0[01]" old/*/rows.txt | head -n 1)
+          (cd new && ../target/release/examples/fluid_rest_drive fresh "$list" > rows.txt)
+          compared=0
+          for n in 1 2 3 4 5; do
+            cmp "new/places/pump-A-00$n.f64" "$(dirname "$of")/places/pump-A-00$n.f64"
+            cmp <(grep "^RUN pump-A 00$n " new/rows.txt) <(grep "^RUN pump-A 00$n " "$of")
+            grep -c "^RUN pump-A 00$n " new/rows.txt | grep -qx 1
+            compared=$((compared + 2))
+          done
+          test "$compared" = 10
+          echo "CONTROL pull $PULL: the old rows of five starts, $compared comparisons, all the same" | tee out/control.txt
+      - name: Held, and the hand in time with the body
+        run: |
+          set -euo pipefail
+          body="body-gather$PULL"
+          test "$PULL" != 58 || body="body-today"
+          began=$SECONDS
+          # shellcheck disable=SC2086 # the numbers are separate words
+          ./target/release/examples/fluid_rest_drive fresh every "$body" "bare-$GOAL" $STARTS > out/rows.txt
+          echo "SPENT runs $((SECONDS - began)) s"
+          python3 scripts/pump_runs.py out/rows.txt places ./visible_pieces "$PULL" "0.$GOAL" > "out/pump-$PULL-$GOAL.jsonl"
+          echo "SPENT with the reading $((SECONDS - began)) s"
+          wc -l "out/pump-$PULL-$GOAL.jsonl"
+          cut -c1-600 "out/pump-$PULL-$GOAL.jsonl"
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: pump-${{ matrix.pull }}-${{ matrix.goal }}
+          path: |
+            out
+            places
+          if-no-files-found: error
+          retention-days: 30

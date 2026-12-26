@@ -13,23 +13,33 @@
 #include <math.h>
 #define N 250
 static const double R=15.299859,V=147.9016,LEVEL=.5;
-static double*g;static long*q;static size_t room;
+static double*g;static size_t room;
 static int pieces(double p[N][3],double h,long*big,long*rest){
   long a[3],n[3];double top=V*315/(64*M_PI*R*R*R);
   for(int k=0;k<3;k++){double l=p[0][k],u=l;for(int i=1;i<N;i++){l=fmin(l,p[i][k]);u=fmax(u,p[i][k]);}
     a[k]=(long)floor((l-R)/h);if(k==1)a[k]=0;n[k]=(long)ceil((u+R)/h)-a[k]+1;}
-  size_t M=(size_t)(n[0]*n[1]*n[2]);if(M>room){free(g);free(q);g=malloc(M*sizeof*g);q=malloc(M*sizeof*q);room=M;if(!g||!q)exit(2);}
+  size_t M=(size_t)(n[0]*n[1]*n[2]);if(M>room){free(g);g=malloc(M*sizeof*g);room=M;if(!g)exit(2);}
   memset(g,0,M*sizeof*g);
-  for(int i=0;i<N;i++)for(int twin=0;twin<=(p[i][1]<R);twin++){double c[3]={p[i][0],twin?-p[i][1]:p[i][1],p[i][2]};
+  static double z2[4096];
+  for(int i=0;i<N;i++){long za=fmax(0,ceil((p[i][2]-R)/h)-a[2]),ze=fmin(n[2]-1,floor((p[i][2]+R)/h)-a[2]);if(n[2]>4096)exit(2);for(long z=za;z<=ze;z++){double dz=(z+a[2])*h-p[i][2];z2[z]=dz*dz;}
+   for(int twin=0;twin<=(p[i][1]<R);twin++){double c[3]={p[i][0],twin?-p[i][1]:p[i][1],p[i][2]};
     for(long x=fmax(0,ceil((c[0]-R)/h)-a[0]);x<n[0]&&(x+a[0])*h<=c[0]+R;x++){double dx=(x+a[0])*h-c[0];
-     for(long y=fmax(0,ceil((c[1]-R)/h));y<n[1]&&y*h<=c[1]+R;y++){double dy=y*h-c[1],s=R*R-dx*dx-dy*dy;if(s<=0)continue;s=sqrt(s);
-      for(long z=fmax(0,ceil((c[2]-s)/h)-a[2]);z<n[2]&&(z+a[2])*h<=c[2]+s;z++){double dz=(z+a[2])*h-c[2],e=1-(dx*dx+dy*dy+dz*dz)/(R*R);if(e>0)g[(x*n[1]+y)*n[2]+z]+=top*e*e*e;}}}}
-  int found=0;*big=*rest=0;
-  for(size_t s=0;s<M;s++){if(g[s]<LEVEL)continue;long head=0,tail=0;q[tail++]=(long)s;g[s]=-1;
-    while(head<tail){long at=q[head++],z=at%n[2],y=at/n[2]%n[1],x=at/n[2]/n[1];
-      long to[6][3]={{x-1,y,z},{x+1,y,z},{x,y-1,z},{x,y+1,z},{x,y,z-1},{x,y,z+1}};
-      for(int k=0;k<6;k++){long*t=to[k];if(t[0]<0||t[1]<0||t[2]<0||t[0]>=n[0]||t[1]>=n[1]||t[2]>=n[2])continue;long b=(t[0]*n[1]+t[1])*n[2]+t[2];if(g[b]>=LEVEL){g[b]=-1;q[tail++]=b;}}}
-    if(tail>*big){*rest+=*big;*big=tail;}else *rest+=tail;found++;}
+     for(long y=fmax(0,ceil((c[1]-R)/h));y<n[1]&&y*h<=c[1]+R;y++){double dy=y*h-c[1],s=R*R-dx*dx-dy*dy;if(s<=0)continue;s=sqrt(s);double*restrict w=g+(x*n[1]+y)*n[2];long z0=fmax(0,ceil((c[2]-s)/h)-a[2]),z1=fmin(n[2]-1,floor((c[2]+s)/h)-a[2]);
+      double b=dx*dx+dy*dy;for(long z=z0;z<=z1;z++){double e=1-(b+z2[z])*(1/(R*R));e=e>0?e:0;w[z]+=top*e*e*e;}}}}}
+  // points of a row next to each other are one run; runs that touch in the row before or the layer before are joined
+  typedef struct{long a,b,up;}run;static run*r;static long*first,have,rows;
+  if(n[0]*n[1]+1>rows){rows=n[0]*n[1]+1;free(first);first=malloc((size_t)rows*sizeof*first);if(!first)exit(2);}
+  long m=0;for(long i=0;i<n[0]*n[1];i++){first[i]=m;double*w=g+i*n[2];for(long z=0;z<n[2];z++)if(w[z]>=LEVEL){long s=z;while(z+1<n[2]&&w[z+1]>=LEVEL)z++;
+      if(m==have){have=have?2*have:4096;r=realloc(r,(size_t)have*sizeof*r);if(!r)exit(2);}
+      r[m]=(run){s,z,m};m++;}
+    first[i+1]=m;
+    for(int k=0;k<2;k++){long o=k?i-n[1]:i-1;if(k?o<0:i%n[1]==0)continue;
+      for(long p1=first[o],q1=first[i];p1<first[o+1]&&q1<m;){if(r[p1].a<=r[q1].b&&r[q1].a<=r[p1].b){long x=p1,y=q1;while(r[x].up!=x)x=r[x].up=r[r[x].up].up;while(r[y].up!=y)y=r[y].up=r[r[y].up].up;if(x<y)r[y].up=x;else r[x].up=y;}
+        if(r[p1].b<r[q1].b)p1++;else q1++;}}}
+  int found=0;*big=*rest=0;static long*size,sized;if(m>sized){sized=m;size=realloc(size,(size_t)m*sizeof*size);if(!size)exit(2);}
+  for(long i=0;i<m;i++)size[i]=0;
+  for(long i=0;i<m;i++){long x=i;while(r[x].up!=x)x=r[x].up;size[x]+=r[i].b-r[i].a+1;}
+  for(long i=0;i<m;i++)if(size[i]){found++;if(size[i]>*big){*rest+=*big;*big=size[i];}else *rest+=size[i];}
   return found;}
 static int away(double p[N][3]){int seen[N]={0},best=0;for(int i=0;i<N;i++){if(seen[i])continue;int s[N],h=0,t=0;s[t++]=i;seen[i]=1;
   while(h<t){int j=s[h++];for(int k=0;k<N;k++)if(!seen[k]){double d=0;for(int c=0;c<3;c++)d+=(p[j][c]-p[k][c])*(p[j][c]-p[k][c]);if(d<10.6*10.6){seen[k]=1;s[t++]=k;}}}

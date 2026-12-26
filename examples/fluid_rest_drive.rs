@@ -3919,7 +3919,7 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
     // the lists from the pull along the floor on have the whole level damping
     rest.whole = matches!(
         which,
-        'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'f' | 'i'
+        'u' | 'r' | 'k' | 'n' | 'x' | 'y' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'f' | 'i' | 'N'
     );
     if which == 'n' {
         for case in low_cases() {
@@ -4055,6 +4055,16 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         if seed <= 10 {
             pump(fluid, &rest, seed, band, up, ('p', None));
             pump(fluid, &rest, seed, band, up, ('j', roof));
+        }
+        return;
+    }
+    if which == 'N' {
+        // held at one height, then the hand in time with the body, with the limit of the height a page
+        // has and without it; nothing lands softly
+        let up = cm as f64 / 100.0;
+        held(fluid, &rest, seed, 'a', Some(BANDS[0]), up);
+        for roof in [Some(0.487), None] {
+            pump(fluid, &rest, seed, BANDS[0], up, ('p', roof));
         }
         return;
     }
@@ -4213,7 +4223,7 @@ fn main() {
             | "press" | "mix-60" | "mix-55" | "mix-50" | "mixa-60" | "mixa-55" | "mixa-50"
             | "mixb-60" | "mixb-55" | "mixb-50" | "mixc-60" | "mixc-55" | "mixc-50"
             | "mixd-60" | "mixd-55" | "mixd-50" | "held" | "held-60" | "held-55"
-            | "held-50"),
+            | "held-50" | "bare-55" | "bare-60"),
         ) => {
             known_values();
             let (which, starts) = match list {
@@ -4226,6 +4236,7 @@ fn main() {
                 "brake" => ("b", 100),
                 "fall" => ("f", 100),
                 "held-60" => ("g", 100),
+                "bare-55" | "bare-60" => ("N", 20),
                 // the arms a first, the limit of the height comes from them
                 _ if list.starts_with("swing") => ("xy", 5),
                 _ if list.starts_with("part") => ("XY", 5),
@@ -4375,7 +4386,7 @@ fn main() {
                     _ => roam(&mut fluid, seed, "band", (false, None)),
                 },
                 '5' | 't' | 'p' | 'g' | 'u' | 'r' | 'z' | 'c' | 'k' | 'n' | 'x' | 'y' | 'b'
-                | 'f' | 'i' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'Q' => {
+                | 'f' | 'i' | 'o' | 'W' | 'X' | 'Y' | 'H' | 'C' | 'Q' | 'N' => {
                     second(&mut fluid, kind, mu, seed)
                 }
                 _ => long(&mut fluid, mu, seed),
