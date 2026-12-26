@@ -23,6 +23,8 @@ GROUPS = {
     "thrown level": [f"ladder {h} m, {d}, 2.2 m/s" for h in ("0.43", "0.49") for d in ("one axis", "both axes level")],
     "reported only: thrown at 2.2 down or up": [f"ladder {h} m, {d}, 2.2 m/s" for h in ("0.43", "0.49") for d in ("down", "up", "up and one axis", "up and both axes")],
 }
+LAST = "reported only: thrown at 2.2 down or up"
+PULLED = {row for group, rows in GROUPS.items() if group.startswith("pulls") for row in rows}
 ROWS = [r for rows in GROUPS.values() for r in rows]
 assert len(ROWS) == len(set(ROWS)) == 40
 SETTINGS = [("none", 0)] + [(t, c) for t in ("above", "any side") for c in range(8)]
@@ -82,6 +84,11 @@ for key, r in [*runs.items(), *pumps.items()]:
         bad(f"the soft landing pushed in {r['soft']} steps: {key}")
     if r["drawn"] == 0:
         bad(f"nothing drawn: {key}")
+
+
+def too_high(k, r):
+    """A pull that lifts the middle over 0.49 m before the first landing: reported beside, it decides nothing."""
+    return k[3] in PULLED and r["top"] > 0.49
 
 
 def three(values, form=".3f"):
@@ -170,9 +177,9 @@ for pull in pulls:
                 print(f"  ROW {row}: runs {len(v)}{f', starts that never come there {gone}' if gone else ''}; " + "; ".join(f"{name} {sum(map(f, v))}" for name, f in LINES.items())
                       + f"; most away {max(r['most'] for r in v)}, longest row of steps {max(r['longest'] for r in v)}; steps drawn {sum(r['drawn'] for r in v)}, not drawn {sum(r['steps'] - r['drawn'] for r in v)}, only one piece at 0.5 cm {sum(r['coarse'] - len(r['broken']) - len(r['outside']) for r in v)}")
                 print(f"    middle at letting go {three([r['at'][0] for r in v])} m, up {three([r['at'][1] for r in v])} m/s; its top over 0.49 m in {sum(r['top'] > 0.49 for r in v)} runs; speed at a touch {three([t[0] for t in lands])} m/s, largest down before the first rebound {three([r['fastest'] for r in v])}; limit of every speed acted in {sum(r['limit'][0] for r in v)} steps on {sum(r['limit'][1] for r in v)} particles")
-                high = [r for r in v if r["top"] > 0.49]
-                if high and len(high) < len(v):
-                    print(f"    TOP OVER 0.49 m (reported only) {len(high)} runs: " + "; ".join(f"{name} {sum(map(f, high))}" for name, f in LINES.items()))
+                high = [r for k, r in of.items() if too_high(k, r)]
+                if high:
+                    print(f"    TOP OVER 0.49 m (reported only, decides nothing) {len(high)} of {len(v)} runs: " + "; ".join(f"{name} {sum(map(f, high))}" for name, f in LINES.items()))
                 print(f"    {leaves(v)}")
                 for k, r in of.items():
                     if r["broken"] or r["outside"] or r["over"] or r["end"]:
@@ -180,9 +187,17 @@ for pull in pulls:
                     if r["outside"]:
                         print(f"    OUTSIDE THE WINDOWS start {k[2]:02} taps {k[4][0]} clock {k[4][1]}: not in one piece in steps {r['outside'][:20]}: the windows miss breaks")
             for taps in ("none", "above", "any side"):
-                cell = [(k[2] - 1, r) for k, r in runs.items() if k[:2] == (pull, body) and k[3] in rows and k[4][0] == taps]
+                every = [(k, r) for k, r in runs.items() if k[:2] == (pull, body) and k[3] in rows and k[4][0] == taps]
+                cell = [(k[2] - 1, r) for k, r in every if not too_high(k, r)]
+                high = [r for k, r in every if too_high(k, r)]
+                beside = f"; beside it, top over 0.49 m, {len(high)} runs: " + ", ".join(f"{name} {sum(map(f, high))}" for name, f in LINES.items()) if high else ""
+                missing = sorted(set(range(1, 21)) - {i + 1 for i, _ in cell})
+                if missing:
+                    print(f"  NOT JUDGED {group}, taps {taps}: starts {missing}, no run that decides{beside if not cell else ''}")
                 if not cell:
                     continue
+                if beside:
+                    print(f"  RATES of {group}, taps {taps}, are of the {len(cell)} runs that decide{beside}")
                 for name, f in LINES.items():
                     hits, n = [0] * 20, [0] * 20
                     for i, r in cell:
@@ -227,8 +242,7 @@ for pull in pulls:
             fall = math.sqrt(u * u + 2 * 7.6 * max(m - 0.24, 0.0))
             if fall > math.sqrt(2.2**2 + 2 * 7.6 * 0.17):
                 print(f"    ABOVE THE DECIDING THROWS start {k[2]:02}: let go at {m:.4f} m going {u:.3f} m/s, {fall:.3f} m/s at 0.24 m")
-    LAST = "reported only: thrown at 2.2 down or up"
-    thrown = fastest([r for k, r in runs.items() if k[:2] == (pull, "band") and k[3] not in GROUPS[LAST] and r["top"] <= 0.49])
+    thrown = fastest([r for k, r in runs.items() if k[:2] == (pull, "band") and k[3] not in GROUPS[LAST] and not too_high(k, r)])
     for arm in ("with the stop", "without the stop"):
         hand = fastest([r for k, r in v.items() if arm in k[3] and k[3].startswith(arm)])
         print(f"  COVERED? {arm}: fastest touch pumping {hand:.4f} m/s, fastest of the deciding throws {thrown:.4f} m/s: {'covered' if hand <= thrown else 'NOT covered, the pull is open'}")
@@ -250,7 +264,10 @@ compared = 0
 for i, one in enumerate(pulls):
     for two in pulls[i + 1 :]:
         print(f"\nPULL {one} AGAINST {two}, start by start")
-        for key in sorted(k[1:] for k in told if k[0] == one and (two, *k[1:]) in told):
+        for key in sorted({k[1:] for k in told if k[0] in (one, two)}):
+            if (one, *key) not in told or (two, *key) not in told:
+                print(f"  {', '.join(key)}: not judged at {one if (one, *key) not in told else two}")
+                continue
             (h, n), (g, m) = told[(one, *key)], told[(two, *key)]
             if not any(h) and not any(g):
                 continue
@@ -258,7 +275,7 @@ for i, one in enumerate(pulls):
             pairs = [(h[s] / n[s], g[s] / m[s]) for s in range(20) if n[s] and m[s]]
             a, b = share_range(h, n, (g, m))
             clear = (a > 0 or b < 0) and max(sum(x > 0 for x in h), sum(x > 0 for x in g)) >= 6
-            print(f"  {', '.join(key)}: lower in {sum(x < y for x, y in pairs)}, equal {sum(x == y for x, y in pairs)}, higher {sum(x > y for x, y in pairs)}; difference {a:+.4f} to {b:+.4f}: {('fewer in ' + str(one if b < 0 else two)) if clear else 'not told apart by 20 starts'}")
+            print(f"  {', '.join(key)}: lower in {sum(x < y for x, y in pairs)}, equal {sum(x == y for x, y in pairs)}, higher {sum(x > y for x, y in pairs)}, not judged in {20 - len(pairs)}; difference {a:+.4f} to {b:+.4f}: {('fewer in ' + str(one if b < 0 else two)) if clear else 'not told apart by 20 starts'}")
 print(f"\nCELLS COMPARED {compared}: one single 'fewer' among so many can be chance")
 print(f"SUMMARY {'RED ' + str(len(red)) if red else 'complete'}")
 sys.exit(bool(red))
