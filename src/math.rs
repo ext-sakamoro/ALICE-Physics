@@ -328,6 +328,7 @@ impl Fix128 {
         }
 
         // (hi:lo) as a non-negative integer; the root is sqrt(value) * 2^64, the I64F64 encoding
+        crate::tally::note(2, 1);
         let root = isqrt_shifted(((self.hi as u128) << 64) | (self.lo as u128));
 
         Self {
@@ -471,6 +472,7 @@ impl Add for Fix128 {
 
     #[inline]
     fn add(self, rhs: Self) -> Self {
+        crate::tally::note(5, 1);
         let (lo, carry) = self.lo.overflowing_add(rhs.lo);
         let hi = self.hi.wrapping_add(rhs.hi).wrapping_add(carry as i64);
         Self { hi, lo }
@@ -482,6 +484,7 @@ impl Sub for Fix128 {
 
     #[inline]
     fn sub(self, rhs: Self) -> Self {
+        crate::tally::note(5, 1);
         let (lo, borrow) = self.lo.overflowing_sub(rhs.lo);
         let hi = self.hi.wrapping_sub(rhs.hi).wrapping_sub(borrow as i64);
         Self { hi, lo }
@@ -839,6 +842,7 @@ impl Mul for Fix128 {
     type Output = Self;
 
     fn mul(self, rhs: Self) -> Self {
+        crate::tally::note(0, 1);
         let (hi, lo, dropped) = floored_product(self, rhs);
         round_nearest_even(hi, lo, dropped)
     }
@@ -1102,6 +1106,7 @@ impl Div for Fix128 {
     type Output = Self;
 
     fn div(self, rhs: Self) -> Self {
+        crate::tally::note(1, 1);
         if rhs.is_zero() {
             return Self::ZERO;
         }
@@ -1787,6 +1792,8 @@ impl Div<Fix128> for Vec3Fix {
                 z: self.z / rhs,
             };
         }
+        crate::tally::note(3, 1);
+        crate::tally::note(4, 3);
         let divisor = WordDivisor::new(b.lo);
         let rhs_negative = rhs.is_negative();
         let one = |x: Fix128| {

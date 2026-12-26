@@ -39,6 +39,25 @@ use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 type V = [f64; 3];
+
+std::thread_local! {
+    /// the letter of the case whose steps are recorded, 0 = none, and what is recorded
+    static KEPT: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
+    static BEGUN: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+fn all_bits(fluid: &Fluid) -> (Vec<u8>, u64) {
+    let mut bytes = Vec::with_capacity(COUNT * 96);
+    for v in fluid.positions.iter().chain(&fluid.velocities) {
+        for c in [v.x, v.y, v.z] {
+            bytes.extend(c.hi.to_le_bytes());
+            bytes.extend(c.lo.to_le_bytes());
+        }
+    }
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0000_0100_0000_01B3)
+    });
+    (bytes, hash)
+}
 /// how many steps stand for one of 1/60 s: 1, or what `STEP_PARTS` was when this was built
 const FINE: usize = match option_env!("STEP_PARTS") {
     Some(word) if !word.is_empty() => (word.as_bytes()[0] - b'0') as usize,
@@ -512,6 +531,11 @@ impl Slide {
 /// one step: the pull toward the centre, the hand's acceleration if there is one, then the crate;
 /// what is watched is read after it
 fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
+    let kept = KEPT.get();
+    if kept != 0 {
+        alice_physics_core::tally::take();
+        alice_physics_core::tally::enter(alice_physics_core::tally::HAND);
+    }
     let dt = Fix128::from_ratio(1, RATE as i64);
     let n = fluid.positions.len();
     let sum = fluid.positions.iter().fold(Vec3Fix::ZERO, |a, p| a + *p);
@@ -634,7 +658,23 @@ fn step(fluid: &mut Fluid, hand: Option<V>, watch: &mut Watch) {
         fluid.config.viscosity = if acts { Fix128::ONE } else { Fix128::ZERO };
         SMOOTHED[usize::from(acts)].fetch_add(1, Ordering::Relaxed);
     }
+    let begun = (kept != 0).then(|| {
+        alice_physics_core::tally::enter(alice_physics_core::tally::OUTSIDE);
+        let (counts, _) = alice_physics_core::tally::take();
+        (all_bits(fluid).0, counts[alice_physics_core::tally::HAND])
+    });
     fluid.step(dt).expect("the solid has no walls");
+    if let Some((bytes, hand)) = begun {
+        // the letter, the hand's work, the state before, the hash of the state after
+        BEGUN.with_borrow_mut(|all| {
+            all.extend(u64::from(kept).to_le_bytes());
+            for n in hand {
+                all.extend(n.to_le_bytes());
+            }
+            all.extend(bytes);
+            all.extend(all_bits(fluid).1.to_le_bytes());
+        });
+    }
     let given = fluid.body_impulses()[0];
     let push = -given.y;
     let turn = if watch.trace.is_some() {
@@ -3898,7 +3938,12 @@ fn roam(fluid: &mut Fluid, seed: u64, arm: &str, (whole, soft): (bool, Option<f6
 /// the second list for one start: the hops in a row, the pokes, or the pulls towards a goal `cm`
 /// above the floor
 fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
+    let record = which == 'C' && seed == 1;
+    if record {
+        KEPT.set(b's');
+    }
     let mut rest = settle(fluid, 0, &start(seed), &mut Watch::default());
+    KEPT.set(0);
     let z = low_mean(&rest.places) * 100.0;
     let share = BANDS.map(|(_, band)| set_in(low_mean(&rest.places), band));
     let picture = rest
@@ -3988,7 +4033,14 @@ fn second(fluid: &mut Fluid, which: char, cm: i64, seed: u64) {
         assert!(roof > 0.2, "no arm a");
         for kind in ['p', '5'] {
             let up = cm as f64 / 100.0;
+            if record {
+                KEPT.set(kind as u8);
+            }
             pump(fluid, &rest, seed, BANDS[0], up, (kind, Some(roof)));
+        }
+        if record {
+            KEPT.set(0);
+            BEGUN.with_borrow_mut(|all| std::fs::write("begun.bin", all).expect("write"));
         }
         return;
     }

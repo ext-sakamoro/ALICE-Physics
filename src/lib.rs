@@ -1007,6 +1007,8 @@ pub(crate) mod solver_tgs_hooks_6dof_oriented_scoped;
 #[cfg(feature = "std")]
 pub(crate) mod solver_tgs_backend;
 pub mod spatial;
+/// Work and time of the parts of a fluid step (only on this branch)
+pub mod tally;
 pub mod spherical_terrain;
 #[cfg(feature = "std")]
 pub mod thermal;

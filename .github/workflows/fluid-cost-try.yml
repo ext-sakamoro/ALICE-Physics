@@ -1,0 +1,80 @@
+# Temporary, on this branch only: the work and the time of the parts of one fluid step. Not a gate and not for main.
+name: Fluid step cost
+
+on:
+  push:
+    branches: ['wip/20261226-fluid-step-cost']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    env:
+      STEP_PARTS: '1'
+      CARGO_PROFILE_RELEASE_STRIP: 'false'
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --no-self-update
+          rustup default stable
+          rustup target add wasm32-wasip1
+          mkdir -p out
+          for how in plain work_clock work_tally; do
+            flags=""
+            test "$how" = plain || flags="--cfg $how"
+            RUSTFLAGS="$flags" cargo build --release --example fluid_cost
+            cp target/release/examples/fluid_cost "out/$how"
+            test "$how" = work_tally || {
+              RUSTFLAGS="$flags" cargo build --release --example fluid_cost --target wasm32-wasip1
+              cp target/wasm32-wasip1/release/examples/fluid_cost.wasm "out/$how.wasm"
+            }
+          done
+          RUSTFLAGS="--cfg work_tally" cargo build --release --example fluid_rest_drive
+      - name: Record both bodies
+        run: |
+          set -euo pipefail
+          for body in today gather85; do
+            ./target/release/examples/fluid_rest_drive "cause-$body" > "out/drive-$body.txt" || { tail -40 "out/drive-$body.txt"; exit 1; }
+            mv begun.bin "$body.bin"
+            tail -2 "out/drive-$body.txt"
+          done
+          ls -l ./*.bin
+      - name: Work and time
+        run: |
+          set -euo pipefail
+          lscpu | grep -E 'Model name|MHz|L[23]' || true
+          cat > run.mjs <<'JS'
+          import { WASI } from 'node:wasi';
+          import { readFile } from 'node:fs/promises';
+          const [module, recording] = process.argv.slice(2);
+          const wasi = new WASI({ version: 'preview1', args: ['cost', recording], preopens: { '.': '.' }, returnOnExit: true });
+          const made = await WebAssembly.instantiate(await WebAssembly.compile(await readFile(module)), wasi.getImportObject());
+          process.exitCode = wasi.start(made);
+          JS
+          for body in today gather85; do
+            for how in work_tally work_clock plain; do
+              echo "RUN native $how $body"
+              "out/$how" "$body.bin"
+            done
+            for how in work_clock plain; do
+              echo "RUN wasm $how $body"
+              node run.mjs "out/$how.wasm" "$body.bin"
+            done
+          done | tee out/cost.txt
+          test "$(grep -c '^SAME bits' out/cost.txt)" = 10
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: cost
+          path: |
+            out/*.txt
+            *.bin
+          if-no-files-found: error

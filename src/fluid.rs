@@ -1306,7 +1306,9 @@ impl Fluid {
             self.substep(substep_dt);
         }
         self.apply_frame_damping(dt);
-        self.solids_result().map_err(FluidStepRefusal::Body)
+        let done = self.solids_result().map_err(FluidStepRefusal::Body);
+        crate::tally::enter(crate::tally::OUTSIDE);
+        done
     }
 
     /// The first solid (in the order they were added) whose field would be
@@ -1472,6 +1474,7 @@ impl Fluid {
 
     /// The spatial grid on the predicted fluid positions and the fixed boundary particles
     fn rebuild_grid(&mut self) {
+        let back = crate::tally::enter(crate::tally::GRID_PLACES);
         let n = self.particle_count();
         let base_count = n + self.boundary.len();
         self.images.clear();
@@ -1507,7 +1510,10 @@ impl Fluid {
             }
         }
         self.fit_grid();
+        crate::tally::enter(crate::tally::GRID_CELLS);
+        crate::tally::note(9, self.grid_dim * self.grid_dim * self.grid_dim);
         self.grid.clear();
+        crate::tally::enter(crate::tally::GRID_PLACES);
         for i in 0..n {
             self.grid.insert(i, self.predicted[i]);
         }
@@ -1518,7 +1524,9 @@ impl Fluid {
             let e = base_count + k;
             self.grid.insert(e, self.predicted_point(e));
         }
+        crate::tally::enter(crate::tally::GRID_CELLS);
         self.grid.build();
+        crate::tally::enter(back);
     }
 
     /// Grow the neighbour grid so that every entry (fluid, boundary and periodic images)
@@ -1562,6 +1570,7 @@ impl Fluid {
 
     /// Single substep
     fn substep(&mut self, dt: Fix128) {
+        crate::tally::enter(crate::tally::REST);
         let n = self.particle_count();
         let h = self.config.kernel_radius;
         let h_sq = h * h;
@@ -1613,8 +1622,11 @@ impl Fluid {
             pairs.clear();
             for i in 0..n {
                 pair_start[i] = pairs.len();
+                crate::tally::enter(crate::tally::QUERY);
                 self.grid
                     .query_neighbors_into(self.predicted[i], &mut neighbors_buf);
+                crate::tally::enter(crate::tally::PAIRS);
+                crate::tally::note(6, neighbors_buf.len());
                 let mut density = Fix128::ZERO;
                 let mut sum_grad_sq = Fix128::ZERO;
                 let mut grad_i = Vec3Fix::ZERO;
@@ -1636,12 +1648,14 @@ impl Fluid {
                         grad_i = grad_i + grad;
                         sum_grad_sq = sum_grad_sq + grad.length_squared();
                         pairs.push((j, r_sq, dir, sg));
+                        crate::tally::note(7, 1);
                         if let Some(s) = self.seen.as_mut() {
                             s.pairs.push([iteration, i as u32, j as u32]);
                         }
                     }
                 }
 
+                crate::tally::enter(crate::tally::FLOOR_MAP);
                 if n_bodies > 0 {
                     body_buf.clear();
                     self.sample_bodies(self.predicted[i], &mut body_buf);
@@ -1655,6 +1669,7 @@ impl Fluid {
                     }
                 }
 
+                crate::tally::enter(crate::tally::LAMBDA);
                 self.densities[i] = density;
                 sum_grad_sq = sum_grad_sq + grad_i.length_squared();
 
@@ -1675,6 +1690,7 @@ impl Fluid {
             }
 
             pair_start[n] = pairs.len();
+            crate::tally::enter(crate::tally::CORRECTIONS);
             for (i, slot) in corrections.iter_mut().enumerate() {
                 let mut correction = Vec3Fix::ZERO;
                 let mut fluid_pairs = Vec3Fix::ZERO;
@@ -1762,6 +1778,7 @@ impl Fluid {
                 }
                 *slot = correction;
             }
+            crate::tally::enter(crate::tally::APPLY);
             for (p, c) in self.predicted.iter_mut().zip(&corrections) {
                 *p = *p + *c;
                 total_correction = total_correction + *c;
@@ -1779,6 +1796,7 @@ impl Fluid {
                 }
             }
         }
+        crate::tally::enter(crate::tally::REST);
         let force_per_correction = if dt.is_zero() {
             Fix128::ZERO
         } else {
@@ -1820,6 +1838,7 @@ impl Fluid {
         let mut mark = sum_of(&self.velocities);
         self.step_momentum.constraints = self.step_momentum.constraints + (mark - after_gravity);
 
+        crate::tally::enter(crate::tally::CONTACTS);
         // 4b. Contact with the density-map solids: a centre inside a solid is put back on its
         //     surface and loses its normal velocity relative to the solid; the fluid's
         //     momentum change is the solid's reaction (Newton 3, credited per solid and per
@@ -1836,6 +1855,7 @@ impl Fluid {
         // a solid's contact may push a centre through the tank wall: the tank holds it
         // again, so no stage leaves a particle outside
         self.hold_in_tank();
+        crate::tally::enter(crate::tally::REST);
         mark = self.add_stage(mark, |m| &mut m.contacts);
         self.accumulate_impulses(dt);
 
@@ -1843,12 +1863,16 @@ impl Fluid {
             self.rebuild_grid();
         }
         // 5. Apply viscosity (XSPH)
+        crate::tally::enter(crate::tally::VISCOSITY);
         self.apply_viscosity();
+        crate::tally::enter(crate::tally::REST);
         mark = self.add_stage(mark, |m| &mut m.viscosity);
 
         // 6. Surface tension (cohesion acceleration toward neighbors)
         if !self.config.surface_tension.is_zero() {
+            crate::tally::enter(crate::tally::COHESION);
             self.apply_surface_tension(dt);
+            crate::tally::enter(crate::tally::REST);
         }
         mark = self.add_stage(mark, |m| &mut m.cohesion);
 
@@ -1984,6 +2008,8 @@ impl Fluid {
                 let delta = self.positions[i] - self.fluid_point(j);
                 let r_sq = delta.length_squared();
                 let w = poly6(r_sq, h);
+                crate::tally::note(6, 1);
+                crate::tally::note(7, usize::from(!w.is_zero()));
                 if let Some(s) = self.seen.as_mut().filter(|_| r_sq < h * h) {
                     s.viscosity.push([i as u32, j as u32]);
                 }
@@ -2019,11 +2045,13 @@ impl Fluid {
                 if i == j || self.entry_base(j) >= n {
                     continue;
                 }
+                crate::tally::note(6, 1);
                 let delta = self.fluid_point(j) - self.positions[i];
                 let r_sq = delta.length_squared();
                 if r_sq.is_zero() || r_sq >= h_sq {
                     continue;
                 }
+                crate::tally::note(7, 1);
                 let r = r_sq.sqrt();
                 let w = poly6(r_sq, h);
                 force = force + delta / r * w;
@@ -2186,11 +2214,13 @@ impl Fluid {
         // leaves one projection on its other side; passes repeat until no centre is inside,
         // at most CONTACT_PASSES times (a fixed count, so the result is deterministic)
         for _ in 0..CONTACT_PASSES {
+            crate::tally::note(6, 1); // passes over the solids
             let mut moved = false;
             for k in 0..n_bodies {
                 let mut on_fluid = Vec3Fix::ZERO;
                 for i in 0..self.particle_count() {
                     if let Some((p, v)) = self.checked_body_contact(k, i) {
+                        crate::tally::note(7, 1); // pushed out
                         if let Some(s) = self.seen.as_mut() {
                             s.contacts.push(i as u32);
                         }
