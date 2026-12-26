@@ -21,10 +21,10 @@ mod under;
 
 use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
-use alice_physics_core::fluid_f64::{FLUID_F64_PINS, FLUID_F64_SEMANTICS_ID};
+use alice_physics_core::fluid_f64::{FluidF64, FLUID_F64_PINS, FLUID_F64_SEMANTICS_ID};
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
-use reference::{between, Floor, Law, Settings, KERNEL, PASSES, SPACING, V};
+use reference::{between, Floor, Law, Settings, KERNEL, SPACING, V};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
 use under::Under;
@@ -75,21 +75,15 @@ fn spacing() -> Fix128 {
     Fix128::from_ratio(53, 1000)
 }
 
+/// As a caller makes it: from the law's own configuration, with the four settings that are the caller's
 fn config(of: &Settings) -> FluidConfig {
-    let s = spacing();
     let ratio = |x: f64| Fix128::from_ratio((x * 1000.0).round() as i64, 1000);
     FluidConfig {
-        kernel_radius: s + s,
-        rest_spacing: s,
-        particle_mass: FluidConfig::lattice_mass(Fix128::from_int(1000), s + s, s),
-        substeps: 1,
-        iterations: PASSES,
         gravity: Vec3Fix::new(Fix128::ZERO, ratio(of.gravity), Fix128::ZERO),
         viscosity: ratio(of.viscosity),
         surface_tension: ratio(of.cohesion),
         epsilon: ratio(of.softening),
-        vorticity_strength: Fix128::ZERO,
-        ..FluidConfig::default()
+        ..FluidF64::config()
     }
 }
 
@@ -124,7 +118,7 @@ fn map() -> &'static Nodes {
             hi,
             step,
             rest,
-            spacing() + spacing(),
+            Fix128::from_ratio(106, 1000),
         )
         .expect("a field without walls");
         let count = |a: i64, b: i64| (4 * (b - a) + 1) as usize;

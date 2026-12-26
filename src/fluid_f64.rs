@@ -16,8 +16,8 @@
 //! acts sideways. It has 17 nodes, from one kernel radius under the surface (node -8) to one over it (node 8). At and
 //! below node -8 the whole kernel lies in the floor and node -8 is read as it is, however deep; at and above node 8 both
 //! are 0. The column is a map that starts at node -8, 8 whole steps under the surface. For starts at a whole node from
-//! -60 to -8 the 34 numbers are the same bit for bit; nothing is said about other starts, and a start at the kernel
-//! radius itself, which is not a whole number of steps, gives others. At node 8 this law differs from
+//! -60 to -8 and for one at the kernel radius the 34 numbers are the same bit for bit; nothing is said about other
+//! starts. At node 8 this law differs from
 //! [`crate::fluid_boundary_map::BoundaryMap::sample`] by one unit of 2^-64 of node 7: `sample` places a point by a
 //! rounded `1 / step` and can land one unit short, where the kernel has already ended.
 //!
@@ -96,7 +96,9 @@ pub enum FluidF64Unsupported {
     Substeps,
     /// a number of passes other than 4
     Passes,
-    /// a kernel radius other than 0.106 m or a rest spacing other than half of it
+    /// a kernel radius other than `Fix128::from_ratio(106, 1000)` or a rest spacing other than
+    /// `Fix128::from_ratio(53, 1000)` (m), to the unit: twice the rounded spacing is one unit short and is not taken.
+    /// [`FluidF64::config`] has both
     Kernel,
     /// a rest density other than 1,000 kg/m^3, or a mass that is not the rest lattice's
     Density,
@@ -179,8 +181,7 @@ fn map_step() -> Fix128 {
 }
 
 /// Density of the floor and its slope upward at the nodes -8 to 8 of a level floor at `height`: the crate's own map over
-/// one column. It starts 8 steps under the surface, not at the kernel radius, which is a little more than 8 steps
-/// because the step is a rounded quotient. At node 8 the kernel ends, so both are 0 there without reading the map
+/// one column. It starts 8 steps under the surface. At node 8 the kernel ends, so both are 0 there without reading the map
 fn column(floor: &SdfCollider, height: Fix128) -> Result<[[f64; 2]; NODES], FluidF64Refusal> {
     let step = map_step();
     let lowest = height - step * Fix128::from_int(REACH);
@@ -708,6 +709,28 @@ pub struct FluidF64 {
 }
 
 impl FluidF64 {
+    /// A configuration this law takes: kernel radius, spacing, density, mass, substeps and passes are the ones it is
+    /// made for and have to stay. The upright pull, the viscosity, the cohesion and the softening are the caller's; they
+    /// are those of [`FluidConfig::default`] here
+    #[must_use]
+    pub fn config() -> FluidConfig {
+        let density = Fix128::from_int(DENSITY);
+        let (kernel, spacing) = (
+            Fix128::from_ratio(KERNEL, 1000),
+            Fix128::from_ratio(SPACING, 1000),
+        );
+        FluidConfig {
+            rest_density: density,
+            kernel_radius: kernel,
+            rest_spacing: spacing,
+            particle_mass: FluidConfig::lattice_mass(density, kernel, spacing),
+            substeps: 1,
+            iterations: PASSES,
+            vorticity_strength: Fix128::ZERO,
+            ..FluidConfig::default()
+        }
+    }
+
     /// A body on the level floor `floor`, whose surface stands at `height`
     ///
     /// A field can only be asked at points. It is asked for its distance and its normal in five upright columns, over
@@ -947,9 +970,8 @@ mod tests {
         .expect("a field without walls")
     }
 
-    /// The column is that of the crate's map, bit for bit, though this map starts at node -44 and the column at -8.
-    /// Both starts are whole steps from the surface: the kernel radius itself is no such start, because the step is a
-    /// rounded quotient and 8 steps are a little shorter
+    /// The column is that of the crate's map, bit for bit, whether that map starts at node -44 or at the kernel radius
+    /// under the surface, 7 units of 2^-64 below node -8
     #[test]
     fn the_column_has_the_stored_nodes_of_the_map() {
         let step = map_step();
@@ -959,29 +981,34 @@ mod tests {
             (h / step + Fix128::ONE.half()).floor(),
             Fix128::from_int(REACH)
         );
-        let map = BoundaryMap::from_sdf(
-            &level(),
-            Vec3Fix::new(node(-1), node(-44), node(-1)),
-            Vec3Fix::new(node(1), node(12), node(1)),
-            step,
-            Fix128::from_int(1000),
-            h,
-        )
-        .expect("a field without walls");
+        let map = |lowest| {
+            BoundaryMap::from_sdf(
+                &level(),
+                Vec3Fix::new(node(-1), lowest, node(-1)),
+                Vec3Fix::new(node(1), node(12), node(1)),
+                step,
+                Fix128::from_int(1000),
+                h,
+            )
+            .expect("a field without walls")
+        };
+        let maps = [(map(node(-44)), 44_i64), (map(Fix128::ZERO - h), 8)];
         let is = column(&level(), Fix128::ZERO).expect("a level floor");
-        let (mut compared, mut other) = (0, 0);
-        for (k, is) in (-8_i64..=8).zip(is) {
-            let (rho, grad) = map.node(1, (k + 44) as usize, 1);
-            for (is, there) in is.into_iter().zip([rho.to_f64(), grad.y.to_f64()]) {
-                compared += 1;
-                other += usize::from(is.to_bits() != there.to_bits());
+        for (map, under) in &maps {
+            let (mut compared, mut other) = (0, 0);
+            for (k, is) in (-8_i64..=8).zip(is) {
+                let (rho, grad) = map.node(1, (k + under) as usize, 1);
+                for (is, there) in is.into_iter().zip([rho.to_f64(), grad.y.to_f64()]) {
+                    compared += 1;
+                    other += usize::from(is.to_bits() != there.to_bits());
+                }
             }
+            println!(
+                "COLUMN {compared} numbers compared with a map from {under} nodes under the surface, {other} differ, ends {:?} {:?}",
+                is[0], is[16]
+            );
+            assert_eq!([compared, other], [34, 0]);
         }
-        println!(
-            "COLUMN {compared} numbers compared, {other} differ, ends {:?} {:?}",
-            is[0], is[16]
-        );
-        assert_eq!([compared, other], [34, 0]);
         assert_eq!(
             is[16].map(f64::to_bits),
             [0; 2],
@@ -991,25 +1018,17 @@ mod tests {
     }
 
     fn body() -> FluidF64 {
-        let spacing = Fix128::from_ratio(SPACING, 1000);
-        let config = FluidConfig {
-            kernel_radius: Fix128::from_ratio(KERNEL, 1000),
-            rest_spacing: spacing,
-            particle_mass: FluidConfig::lattice_mass(
-                Fix128::from_int(DENSITY),
-                Fix128::from_ratio(KERNEL, 1000),
-                spacing,
-            ),
-            substeps: 1,
-            iterations: 4,
-            vorticity_strength: Fix128::ZERO,
-            ..FluidConfig::default()
-        };
         let x: Vec<V3> = (0..27)
             .map(|i| [i % 3, i / 9, i / 3 % 3].map(|k| 0.02 + 0.05 * f64::from(k)))
             .collect();
-        FluidF64::new(&config, &level(), Fix128::ZERO, &x, &[[0.0; 3]; 27])
-            .expect("a body this law takes")
+        FluidF64::new(
+            &FluidF64::config(),
+            &level(),
+            Fix128::ZERO,
+            &x,
+            &[[0.0; 3]; 27],
+        )
+        .expect("a body this law takes")
     }
 
     /// A number that is none, by each thing the step reads, is refused after the passes and leaves the state. No way in

@@ -42,6 +42,11 @@ ENTER_LOAD = "        enter(&x, &v, self.law.height)?;\n"
 ENTER_TAKE = "        enter(&x, &v, law.height)?;\n"
 ENTER_NEW = "        enter(places, speeds, law.height)?;\n"
 HEAD = "        let mut pairs = [0; PASSES + 1];\n"
+REFUSE = """        if !places.is_empty() {
+            return Err(FluidF64Refusal::Unsupported(FluidF64Unsupported::NotLevel));
+        }
+"""
+IDLE = "        // everything up to the end works in the room; the state is written once, at the end\n"
 BONDS = "        pairs[PASSES] = room.bonds(law);\n"
 PAIR = "let k = own + self.lambda[j];"
 # name, [(old text, new text)], the tests that have to go red
@@ -84,7 +89,7 @@ FAULTS = [
     ("the lowest node left out", [("if f < 0.0 { 0.0 } else { f };\n", "if f < 1.0 { 1.0 } else { f };\n")], ["far"]),
     ("the highest cell left out", [("if f >= (NODES - 1) as f64 {", "if f >= (NODES - 2) as f64 {")], ["e"]),
     ("the column one node too high", [("map.node(0, k, 0)", "map.node(0, k + 1, 0)")], [COLUMN, "e"]),
-    ("the column from minus the kernel radius", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = height - Fix128::from_ratio(KERNEL, 1000);")], [COLUMN]),
+    ("the column from half a node lower, -8.5", [("    let lowest = height - step * Fix128::from_int(REACH);", "    let lowest = height - step * Fix128::from_ratio(17, 2);")], [COLUMN]),
     ("a fused multiply-add in the pair loop", [("                    let of = d[c] * k;\n                    a[c] += of;", "                    let of = d[c] * k;\n                    a[c] = d[c].mul_add(k, a[c]);")], ["c"]),
     ("two terms of the slope exchanged", [("(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])", "(g[2] * g[2] + g[1] * g[1] + g[0] * g[0])")], ["c"]),
 ]
@@ -153,6 +158,18 @@ def main():
         return
     known = run(True)
     print("WITHOUT A FAULT red:", sorted(known))
+    if part == 0:
+        # the oracles have to need the type: all eleven red when it makes no body
+        SOURCE.write_text(replaced(text, [(ENTER_NEW, ENTER_NEW + REFUSE)], "no type"), encoding="utf-8")
+        red = run(False)
+        blind = sorted(k for k in A if A[k] not in red)
+        print("WITHOUT THE TYPE not red:", blind)
+        SOURCE.write_text(replaced(text, [(IDLE, IDLE + "        if !self.x.is_empty() {\n            return Ok(());\n        }\n")], "no step"), encoding="utf-8")
+        red = run(False)
+        print("WITH A STEP THAT DOES NOTHING red:", sorted(k for k in A if A[k] in red))
+        SOURCE.write_text(text, encoding="utf-8")
+        if blind:
+            sys.exit("an oracle is green without the type")
     bad = ["without a fault"] if known else []
     tried = 0
     for n, ((name, _, wanted), source) in enumerate(zip(FAULTS, sources)):
