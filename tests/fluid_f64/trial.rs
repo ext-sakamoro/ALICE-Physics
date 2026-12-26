@@ -6,7 +6,7 @@ mod quick_step;
 
 use super::{map, Settings, V};
 use alice_physics_core::fluid::FluidConfig;
-use quick_step::{one, some, whole, Scene, Trial};
+use quick_step::{eight, one, some, whole, Scene, Trial};
 
 pub struct Under(Box<dyn Trial>);
 
@@ -29,6 +29,7 @@ impl Under {
         Ok(Self(match x.len() {
             250 => whole::made(&scene, x, v),
             60 => some::made(&scene, x, v),
+            8 => eight::made(&scene, x, v),
             1 => one::made(&scene, x, v),
             n => return Err(format!("the trial has no body of {n}")),
         }))

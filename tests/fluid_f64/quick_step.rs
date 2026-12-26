@@ -644,4 +644,5 @@ macro_rules! quick {
 }
 quick!(whole, f64, 250);
 quick!(some, f64, 60);
+quick!(eight, f64, 8);
 quick!(one, f64, 1);

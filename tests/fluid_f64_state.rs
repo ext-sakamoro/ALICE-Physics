@@ -346,35 +346,28 @@ fn each_size_is_refused_just_outside_its_limit_and_taken_just_inside() {
             [7.0, 9.0],
             Box::new(|v| (USUAL, vec![[0.0, 1.0, 0.0]], vec![[0.0, 0.0, v]])),
         ),
-        // eight at the corners of a cube that shrinks
+        // one between two heaps, each heap on one place, so that its pushes are large and cancel
         (
             Size::Corrections,
             2,
             0,
             KERNEL,
-            [-0.05, -0.004],
-            Box::new(|side| {
-                let at = |k: usize| if k == 0 { 0.5 * side } else { -0.5 * side };
-                let x = (0..12)
-                    .map(|i| {
-                        [
-                            at(i & 1),
-                            1.0 + at(i >> 1 & 1),
-                            at(i >> 2 & 1) + (i >> 3) as f64 * 0.3 * side,
-                        ]
-                    })
-                    .collect::<Vec<V>>();
+            [-0.1055, -0.09],
+            Box::new(|apart| {
+                let mut x = vec![[0.0, 1.0, 0.0]];
+                x.extend([[-apart, 1.0, 0.0]; 6]);
+                x.extend([[apart, 1.0, 0.0]; 6]);
                 (USUAL, x.clone(), vec![[0.0; 3]; x.len()])
             }),
         ),
-        // four on one place, which push each other nowhere, thrown at the floor
+        // two on one place, which push each other nowhere, thrown at the floor
         (
             Size::FloorPush,
             3,
             1,
             KERNEL,
-            [0.5, 3.6],
-            Box::new(|v| (USUAL, vec![[0.0, 0.004, 0.0]; 4], vec![[0.0, -v, 0.0]; 4])),
+            [2.0, 4.0],
+            Box::new(|v| (USUAL, vec![[0.0, 0.004, 0.0]; 2], vec![[0.0, -v, 0.0]; 2])),
         ),
         // one at rest between four that go one way and four that go the other
         (

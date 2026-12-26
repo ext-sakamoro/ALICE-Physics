@@ -20,11 +20,18 @@ jobs:
           rustup default stable
       - name: Every oracle is red against the type that refuses
         run: |
-          set -uo pipefail
-          cargo test --release --test analytic_fluid_f64 > refused.txt 2>&1
+          set -euo pipefail
+          # red is what is asked for here
+          cargo test --release --test analytic_fluid_f64 > refused.txt 2>&1 || true
           tail -40 refused.txt
-          grep -q '^test result: FAILED. 0 passed; 7 failed' refused.txt
-          test "$(grep -c 'a body this law takes: .*NotBuilt' refused.txt)" -ge 7
+          grep -q '^test result: FAILED. 0 passed; 9 failed' refused.txt
+          test "$(grep -c 'a body this law takes: .*NotBuilt' refused.txt)" -ge 9
+          cargo test --release --test fluid_f64_state > state.txt 2>&1 || true
+          tail -60 state.txt
+          # the identifier of the law in fixed point and the map over a level floor are of the crate as it is
+          grep -q '^test result: FAILED. 2 passed; 10 failed' state.txt
+          grep -q '^test the_identifier_of_the_law_in_fixed_point_stays ... ok' state.txt
+          grep -q '^test the_map_over_a_level_floor_is_one_column ... ok' state.txt
       - name: The trial's step, and one fault at a time
         run: |
           set -euo pipefail

@@ -23,7 +23,7 @@ use alice_physics_core::fluid::{Fluid, FluidConfig};
 use alice_physics_core::fluid_boundary_map::BoundaryMap;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
 use alice_physics_core::sdf_collider::{ClosureSdf, SdfCollider};
-use reference::{between, Floor, Law, Settings, KERNEL, PASSES, SPACING, V};
+use reference::{between, Floor, Law, Settings, PASSES, SPACING, V};
 use std::sync::OnceLock;
 use under::Under;
 
@@ -287,20 +287,31 @@ fn momentum_changes_by_the_weight_and_by_what_the_floor_gave() {
     assert!(steps > 0 && wrong == 0, "{wrong} of {steps} steps");
 }
 
+/// How many steps of all runs are judged and how many are left out because a centre stands so near to the floor that the
+/// roundings decide about the contact
+const JUDGED: [usize; 2] = [100, 0];
+
 /// In every pass, and in viscosity and cohesion, the step uses exactly the pairs that all pairs counted without a list
 /// show nearer than the kernel
 #[test]
 fn every_pair_within_the_kernel_is_used() {
     let floor = Floor::new();
     let (mut counted, mut wrong, mut worst) = (0, 0, 0);
+    let (mut judged, mut aside) = (0, 0);
     for run in runs() {
         let mut body = start(&run, &USUAL);
         for at in 0..run.steps {
             let (x, v) = (body.places(), body.speeds());
             step(&mut body);
-            let Ok(all) = reference::step(Law::Doubles, &x, &v, &USUAL, &floor) else {
-                continue;
+            let all = match reference::step(Law::Doubles, &x, &v, &USUAL, &floor) {
+                Ok(all) => all,
+                Err(why) => {
+                    println!("PAIRS left out {} step {at}: {why}", run.name);
+                    aside += 1;
+                    continue;
+                }
             };
+            judged += 1;
             for (pass, (used, [few, most])) in body.pairs().into_iter().zip(all.pairs).enumerate() {
                 counted += most;
                 let off = few.saturating_sub(used).max(used.saturating_sub(most));
@@ -315,7 +326,8 @@ fn every_pair_within_the_kernel_is_used() {
             }
         }
     }
-    println!("PAIRS counted {counted}, passes with another number {wrong}, at most {worst} off");
+    println!("PAIRS counted {counted} in {judged} steps, left out {aside}, passes with another number {wrong}, at most {worst} off");
+    assert_eq!([judged, aside], JUDGED, "the steps judged");
     assert!(counted > 0 && wrong == 0, "{wrong} passes");
 }
 
@@ -392,7 +404,8 @@ fn one_step_from_the_same_state_agrees_with_the_step_in_fixed_point() {
         "BOTH LAWS numbers outside the bound of the equations: fixed point {}, doubles {}",
         own[0], own[1]
     );
-    assert!(judged > 0 && deepest > 0.0, "nothing was compared");
+    assert_eq!([judged, aside], JUDGED, "the steps judged");
+    assert!(deepest > 0.0, "no centre touched the floor");
     assert!(
         seen[0].0 == 0 && seen[1].0 == 0,
         "places {} and speeds {} of {judged} states over the bound",
@@ -476,53 +489,108 @@ fn the_rest_lattice_reads_the_rest_density() {
     assert!(worst <= bound);
 }
 
+/// A drop's start (height and speed down) and its end after one step (height and speed)
+///
 /// oracle: one particle alone and the floor. Its density is its own share `m W(0)` and the floor's, its multiplier
 /// `-(rho / rho_0 - 1) / (g^2 + softening)` with the floor's slope `g`, and it goes by the product of the two, four
-/// times: a recursion in one number
+/// times: a recursion in one number. The ends are worked out from the formulas with 50 digits, apart from this file and
+/// from the engine. The first four are pushed in the first pass alone, the last one in all four.
+const DROPS: [[f64; 4]; 5] = [
+    [0.004, 3.4, 0.0, 0.0],
+    [0.004, 3.8, 0.005_704_304_278_657, 0.102_258_256_719_42],
+    [0.004, 4.0, 0.010_852_163_937_726, 0.411_129_836_263_56],
+    [0.004, 4.4, 0.001_829_767_230_296, -0.130_213_966_182_24],
+    [0.02, 6.8, 0.004_196_651_812_656, -0.948_200_891_240_626],
+];
+
+/// The bounds count that the density kernel's constant of the fixed-point step, `8.0e-12` of its size too small, comes
+/// in through the mass, the softening and the floor's map: by at most `6.2e-12` m and `3.7e-10` m/s
 #[test]
 fn a_single_drop_is_pushed_out_of_the_floor_as_the_multiplier_says() {
-    let floor = Floor::new();
-    let own = {
-        let w = 315.0 / (64.0 * std::f64::consts::PI * KERNEL.powi(9));
-        reference::mass() * w * KERNEL.powi(6)
-    };
-    let soft = USUAL.softening * reference::lattice_squares();
-    let (mut worst, mut out) = (0.0_f64, 0);
-    for down in [3.4, 3.8, 4.0, 4.4] {
+    let (mut worst, mut out) = ([0.0_f64; 2], 0);
+    for [high, down, place, speed] in DROPS {
         let run = Run {
             name: "drop",
-            x: vec![[0.0, 0.004, 0.0]],
+            x: vec![[0.0, high, 0.0]],
             v: vec![[0.0, -down, 0.0]],
             steps: 1,
         };
-        let mut y = 0.004 + (-down + USUAL.gravity / 60.0) / 60.0;
-        for _ in 0..PASSES {
-            let [rho, slope] = floor
-                .read(ball::Ball::exact(y))
-                .expect("above the lower end")
-                .map(|b| b.v);
-            let over = ((own + rho) / 1000.0 - 1.0).max(0.0);
-            let slope = slope / 1000.0;
-            y -= slope * over / (slope * slope + soft);
-        }
         let mut body = start(&run, &USUAL);
         step(&mut body);
-        let (is, speed) = (body.places()[0][1], body.speeds()[0][1]);
-        let there = if y > 0.0 {
-            (y, (y - 0.004) * 60.0)
-        } else {
-            (0.0, 0.0)
-        };
-        println!("DROP {down} m/s: at {is} m with {speed} m/s, the recursion says {there:?}");
-        out += usize::from(y > 0.0);
-        worst = worst
-            .max((is - there.0).abs())
-            .max((speed - there.1).abs() / 60.0);
+        let is = [body.places()[0][1], body.speeds()[0][1]];
+        println!("DROP {down} m/s: at {is:?}, the recursion says {place} and {speed}");
+        out += usize::from(is[0] > 0.0);
+        worst[0] = worst[0].max((is[0] - place).abs());
+        worst[1] = worst[1].max((is[1] - speed).abs());
     }
-    // the floor's numbers carry 1e-13 of their size, the four passes at most a factor of a thousand
-    println!("DROP worst {worst:e} m, {out} of 4 end above the floor");
-    assert!(out > 0, "no drop ends above the floor");
-    assert!(worst <= 1e-10);
+    println!("DROP worst {worst:?} m and m/s, {out} of 5 end above the floor");
+    assert_eq!(out, 4, "the drops that end above the floor");
+    assert!(worst[0] <= 1e-11 && worst[1] <= 6e-10);
+}
+
+/// Half the edge of a cube of eight particles at rest in the air, and after one step the same and its speed
+///
+/// oracle: they press each other apart and the cube stays a cube, so half its edge is a recursion in one number, worked
+/// out from the formulas with 50 digits: density of the seven neighbours, both multipliers of a pair, the slope along
+/// edge and both diagonals, four times; then viscosity and cohesion. The middle falls freely.
+const CUBES: [[f64; 3]; 3] = [
+    [0.001, 0.017_125_110_939_350, 0.204_576_863_765_177],
+    [0.004, 0.016_512_430_161_122, 0.127_834_507_130_710],
+    [0.012, 0.016_832_649_619_286, 0.055_584_971_938_223],
+];
+
+#[test]
+fn eight_particles_pressed_together_part_as_one_number_says() {
+    let mut worst = [0.0_f64; 2];
+    for [half, place, speed] in CUBES {
+        let sign = |i: usize, c: usize| if i >> c & 1 == 0 { 1.0 } else { -1.0 };
+        let corner = |i: usize, of: f64, middle: f64| {
+            [sign(i, 0) * of, middle + sign(i, 1) * of, sign(i, 2) * of]
+        };
+        let run = Run {
+            name: "cube",
+            x: (0..8).map(|i| corner(i, half, 1.0)).collect(),
+            v: vec![[0.0; 3]; 8],
+            steps: 1,
+        };
+        let mut body = start(&run, &USUAL);
+        step(&mut body);
+        let fall = USUAL.gravity / 60.0;
+        for (i, (x, v)) in body.places().iter().zip(body.speeds()).enumerate() {
+            let (at, fast) = (corner(i, place, 1.0 + fall / 60.0), corner(i, speed, fall));
+            for c in 0..3 {
+                worst[0] = worst[0].max((x[c] - at[c]).abs());
+                worst[1] = worst[1].max((v[c] - fast[c]).abs());
+            }
+        }
+    }
+    println!("CUBE worst {worst:?} m and m/s");
+    assert!(worst[0] <= 1e-12 && worst[1] <= 6e-11);
+}
+
+/// A body that has come to rest upright presses on the floor with its weight: the mean over 60 steps. The bound lets the
+/// body's mean upright speed change by 7.6 mm/s in that second. Without walls the body has flowed out into one layer by
+/// then, so this is the floor's contact and not the pressure under a depth of water.
+#[test]
+fn at_rest_the_floor_carries_the_weight() {
+    let runs = runs();
+    let run = &runs[3];
+    let n = run.x.len();
+    let mut body = start(run, &USUAL);
+    for _ in 0..80 {
+        body.step().expect("a step inside every limit");
+    }
+    let mut given = 0.0;
+    for _ in 0..60 {
+        body.step().expect("a step inside every limit");
+        given += body.given()[1];
+    }
+    let weight = n as f64 * config(&USUAL).particle_mass.to_f64() * -USUAL.gravity;
+    let off = given / weight - 1.0;
+    println!(
+        "WEIGHT the floor gave {given} N s in a second, off by {off:e} of the weight, of 1e-3"
+    );
+    assert!(off.abs() <= 1e-3);
 }
 
 /// The bits of the ends, the same on every target. The first is the body let go, the second the one thrown.
