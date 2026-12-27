@@ -9,6 +9,9 @@ permissions:
   contents: read
   actions: read
 
+env:
+  FIRST: '51955582120'
+
 jobs:
   search:
     runs-on: ubuntu-24.04-arm
@@ -17,17 +20,49 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build
         run: sh .github/trial/ladder/build.sh
-      - name: The fastest pulls, four starts
+      - name: The fastest pulls, four starts, and those of 85 as in the first run
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p picks
-          sh .github/trial/ladder/search.sh 75 band
+          for p in 85 75 95; do echo "$p band"; done | xargs -P 3 -L 1 sh .github/trial/ladder/search.sh
           grep -E '^(WAY|SEARCH|PICK)' found-*.txt
+          gh run download "$FIRST" --repo "$GITHUB_REPOSITORY" -n picks -D first
+          cmp picks/85-band.txt first/85-band.txt
       - uses: actions/upload-artifact@v6
         with:
           name: picks
           path: picks
+  again:
+    if: endsWith(github.ref_name, '-again')
+    needs: search
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: picks
+          path: picks
+      - name: Build
+        run: sh .github/trial/ladder/build.sh
+      - name: The runs of start 08 that break, and some beside them, with their places
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download "$FIRST" --repo "$GITHUB_REPOSITORY" -n runs-85-0 -D first
+          python3 .github/trial/ladder/again.py first/85-band-8/runs.jsonl 85 8 25
+          du -sh films
+      - uses: actions/upload-artifact@v6
+        if: ${{ !cancelled() }}
+        with:
+          name: films-again
+          path: films
+          retention-days: 30
   runs:
+    if: ${{ !endsWith(github.ref_name, '-again') }}
     needs: search
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 120
@@ -35,7 +70,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        what: ${{ fromJSON(endsWith(github.ref_name, '-1') && '["75 1 2", "75 3 4", "75 5 6", "75 7 8"]' || endsWith(github.ref_name, '-2') && '["75 9 10", "75 11 12", "75 13 14", "75 15 16"]' || '["75 17 18", "75 19 20"]') }}
+        what: ${{ fromJSON(endsWith(github.ref_name, '-1') && '["75 8 9", "95 8 9"]' || endsWith(github.ref_name, '-2') && '["75 1 2", "75 3 4", "75 5 6", "75 7 10"]' || endsWith(github.ref_name, '-3') && '["75 11 12", "75 13 14", "75 15 16", "75 17 18"]' || '["75 19 20"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
@@ -81,9 +116,10 @@ jobs:
         run: |
           set -euo pipefail
           case "${WAVE##*-}" in
-            1) asked="75:1,2,3,4,5,6,7,8" ;;
-            2) asked="75:9,10,11,12,13,14,15,16" ;;
-            3) asked="75:17,18,19,20" ;;
+            1) asked=("75:8,9" "95:8,9") ;;
+            2) asked=("75:1,2,3,4,5,6,7,10") ;;
+            3) asked=("75:11,12,13,14,15,16,17,18") ;;
+            4) asked=("75:19,20") ;;
             *) echo "unknown wave"; exit 1 ;;
           esac
-          python3 .github/trial/ladder/wave_count.py all "$asked"
+          python3 .github/trial/ladder/wave_count.py all "${asked[@]}"
