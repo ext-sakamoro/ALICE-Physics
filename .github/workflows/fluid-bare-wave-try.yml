@@ -9,9 +9,6 @@ permissions:
   contents: read
   actions: read
 
-env:
-  FIRST: '51955582120'
-
 jobs:
   search:
     runs-on: ubuntu-24.04-arm
@@ -20,16 +17,12 @@ jobs:
       - uses: actions/checkout@v5
       - name: Build
         run: sh .github/trial/ladder/build.sh
-      - name: The fastest pulls, four starts, and those of 85 as in the first run
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: The fastest pulls, four starts
         run: |
           set -euo pipefail
           mkdir -p picks
-          for p in 85 75; do echo "$p band"; done | xargs -P 2 -L 1 sh .github/trial/ladder/search.sh
+          sh .github/trial/ladder/search.sh 75 band
           grep -E '^(WAY|SEARCH|PICK)' found-*.txt
-          gh run download "$FIRST" --repo "$GITHUB_REPOSITORY" -n picks -D first
-          cmp picks/85-band.txt first/85-band.txt
       - uses: actions/upload-artifact@v6
         with:
           name: picks
@@ -42,7 +35,7 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        what: ${{ fromJSON(endsWith(github.ref_name, '-1') && '["85 1 2", "85 3 4", "75 1 2", "75 3 4"]' || endsWith(github.ref_name, '-2') && '["85 5 6", "85 7 9", "75 5 6", "75 7 8"]' || endsWith(github.ref_name, '-3') && '["85 10 11", "85 12 13", "75 9 10", "75 11 12"]' || endsWith(github.ref_name, '-4') && '["85 14 15", "85 16 17", "75 13 14", "75 15 16"]' || '["85 18 19", "85 20", "75 17 18", "75 19 20"]') }}
+        what: ${{ fromJSON(endsWith(github.ref_name, '-1') && '["75 1 2", "75 3 4", "75 5 6", "75 7 8"]' || endsWith(github.ref_name, '-2') && '["75 9 10", "75 11 12", "75 13 14", "75 15 16"]' || '["75 17 18", "75 19 20"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
@@ -82,19 +75,15 @@ jobs:
         with:
           pattern: runs-*
           path: all
-      - name: Count, with start 08 of the first run
+      - name: Count
         env:
-          GH_TOKEN: ${{ github.token }}
           WAVE: ${{ github.ref_name }}
         run: |
           set -euo pipefail
           case "${WAVE##*-}" in
-            1) asked=("85:1,2,3,4,8" "75:1,2,3,4")
-               gh run download "$FIRST" --repo "$GITHUB_REPOSITORY" -n runs-85-0 -D all/first ;;
-            2) asked=("85:5,6,7,9" "75:5,6,7,8") ;;
-            3) asked=("85:10,11,12,13" "75:9,10,11,12") ;;
-            4) asked=("85:14,15,16,17" "75:13,14,15,16") ;;
-            5) asked=("85:18,19,20" "75:17,18,19,20") ;;
+            1) asked="75:1,2,3,4,5,6,7,8" ;;
+            2) asked="75:9,10,11,12,13,14,15,16" ;;
+            3) asked="75:17,18,19,20" ;;
             *) echo "unknown wave"; exit 1 ;;
           esac
-          python3 .github/trial/ladder/wave_count.py all "${asked[@]}"
+          python3 .github/trial/ladder/wave_count.py all "$asked"
