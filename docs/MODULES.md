@@ -129,6 +129,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `cloth_participant` | a cloth as a world participant, its steps placed per frame on the world's substeps |  | [`cloth_resident_cost`](../examples/cloth_resident_cost.rs) | standalone |
 | `fluid` | position-based fluids (PBF) |  | [`fluid_block_column`](../examples/fluid_block_column.rs) | binding |
 | `fluid_boundary_map` | density maps of static SDF solids for PBF, and the split of the solids' push between two solids | std | [`fluid_sdf_body_frame_cost`](../examples/fluid_sdf_body_frame_cost.rs), [`fluid_friction_slope`](../examples/fluid_friction_slope.rs) | binding |
+| `fluid_f64` | the PBF fluid in doubles for one block of at most 250 particles on a level floor, a second law with its own identifier | std | [`fluid_f64_block`](../examples/fluid_f64_block.rs) | standalone |
 | `fluid_netcode` | fluid state for netcode with delta compression | std | [`fluid_netcode_roundtrip`](../examples/fluid_netcode_roundtrip.rs) | standalone |
 | `fluid_participant` | PBF water as a world participant, coupled two ways to rigid bodies | std | [`fluid_resident_floating_box`](../examples/fluid_resident_floating_box.rs) | binding |
 | `deformable` | FEM-XPBD tetrahedral deformable bodies |  | [`deformable_cube_impact`](../examples/deformable_cube_impact.rs) | standalone |

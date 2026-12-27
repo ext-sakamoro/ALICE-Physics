@@ -14,6 +14,7 @@ src/fluid.rs	body_contact	2	checked	readable*2	the solid token (body_readable) b
 src/fluid.rs	sdf_contact	2	checked	readable*2	the caller gives the check (StepReads or the solid token), asked before each read
 src/fluid_boundary_map.rs	normal_world_read	1	checked	normal_world>checked_reach_of*1,src/fluid.rs:checked_body_normal>checked_body_read*1	normal_world checks right before it; the fluid reads the solid token first
 src/fluid_boundary_map.rs	sdf_distance	1	checked	from_sdf>walled_refusal*2	from_sdf asks for walls at entry and before each grid node read
+src/fluid_f64.rs	is_level	2	checked	walled_refusal*1	is_level asks for walls at every node, before the distance and the normal are read there
 src/fracture.rs	modify_distance	1	other	-	a crack plane distance function, not a field read
 src/gpu_sdf.rs	execute_batch_cpu	2	checked	checked_reach*2	checked_reach right before each query distance and normal read
 src/mpm2d.rs	set_walls_from_sdf	2	checked	checked_reach*1,read*2	the token is read again before the normal and before the distance of each node

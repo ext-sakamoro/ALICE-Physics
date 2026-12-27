@@ -497,6 +497,14 @@ use alice_physics::fluid_boundary_map::BodyFrame as _;
 use alice_physics::fluid_boundary_map::BoundaryMap as _;
 use alice_physics::fluid_boundary_map::FluidBody as _;
 use alice_physics::fluid_boundary_map::GRAM_MIN as _;
+use alice_physics::fluid_f64 as _;
+use alice_physics::fluid_f64::FluidF64 as _;
+use alice_physics::fluid_f64::FluidF64Refusal as _;
+use alice_physics::fluid_f64::FluidF64Size as _;
+use alice_physics::fluid_f64::FluidF64Unsupported as _;
+use alice_physics::fluid_f64::FLUID_F64_PINS as _;
+use alice_physics::fluid_f64::FLUID_F64_SEMANTICS_ID as _;
+use alice_physics::fluid_f64::FLUID_F64_STATE_MARK as _;
 use alice_physics::fluid_netcode as _;
 use alice_physics::fluid_netcode::FluidDelta as _;
 use alice_physics::fluid_netcode::FluidSnapshot as _;
@@ -2144,7 +2152,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2126 paths, checked at compile time
+    // 2134 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

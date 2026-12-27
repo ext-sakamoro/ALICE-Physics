@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 31 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3046 |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 3069 |
 | live | reached without examples (crate-internal roots or a binding) | 1068 |
-| | **total** | **4145** |
+| | **total** | **4168** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -108,7 +108,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (3046)
+## L1 — example-only (3069)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -171,8 +171,9 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/filter.rs`: `ALL`, `CollisionFilter::ALL`, `CollisionFilter::new`, `CollisionFilter::with_group`, `DEBRIS`, `DEFAULT`, `ENEMY`, `KINEMATIC`, `PLAYER`, `PROJECTILE`, `SENSOR`, `STATIC`, `TRIGGER`, `VEHICLE`
 - `src/fix128_kernels.rs`: `cbrt_floor`
 - `src/flow_viz.rs`: `FlowArrow`, `FlowVizConfig`, `Streamlines`, `Streamlines::is_empty`, `Streamlines::len`, `Streamlines::line`, `generate_flow_arrows`, `generate_streamlines`
-- `src/fluid.rs`: `DampingRate::new`, `Fluid::body_forces`, `Fluid::body_friction`, `Fluid::body_friction_impulses`, `Fluid::body_particle_forces`, `Fluid::boundary_force`, `Fluid::boundary_forces`, `Fluid::contact_left_inside`, `Fluid::new_block`, `Fluid::set_body_friction`, `Fluid::step_with_sdf`, `Fluid::with_body_in_frame`, `Fluid::with_sdf_body`, `FluidSdfStepRefusal`, `FrictionCoefficient::new`, `NegativeDampingRate`, `NegativeFriction`, `PeriodicAxis::hi`, `PeriodicAxis::lo`, `PeriodicAxis::new`
-- `src/fluid_boundary_map.rs`: `BoundaryMap::node_count`, `FluidBody::new`, `FluidBody::normal_world`, `FluidBody::set_friction`
+- `src/fluid.rs`: `DampingRate::new`, `Fluid::body_forces`, `Fluid::body_friction`, `Fluid::body_friction_impulses`, `Fluid::body_particle_forces`, `Fluid::boundary_force`, `Fluid::boundary_forces`, `Fluid::contact_left_inside`, `Fluid::has_tank`, `Fluid::new_block`, `Fluid::reference_gradient_sq`, `Fluid::set_body_friction`, `Fluid::solids`, `Fluid::step_with_sdf`, `Fluid::with_body_in_frame`, `Fluid::with_sdf_body`, `FluidSdfStepRefusal`, `FrictionCoefficient::new`, `NegativeDampingRate`, `NegativeFriction`, `PeriodicAxis::hi`, `PeriodicAxis::lo`, `PeriodicAxis::new`
+- `src/fluid_boundary_map.rs`: `BoundaryMap::node`, `BoundaryMap::node_count`, `FluidBody::new`, `FluidBody::normal_world`, `FluidBody::set_friction`
+- `src/fluid_f64.rs`: `FLUID_F64_PINS`, `FLUID_F64_SEMANTICS_ID`, `FLUID_F64_STATE_MARK`, `FluidF64`, `FluidF64::add_speeds`, `FluidF64::config`, `FluidF64::densities`, `FluidF64::floor_impulse`, `FluidF64::load`, `FluidF64::new`, `FluidF64::pairs`, `FluidF64::places`, `FluidF64::speeds`, `FluidF64::step`, `FluidF64::store`, `FluidF64::taking_over`, `FluidF64Refusal`, `FluidF64Size`, `FluidF64Unsupported`
 - `src/fluid_netcode.rs`: `FluidDelta`, `FluidDelta::apply`, `FluidDelta::changed_count`, `FluidDelta::compression_ratio`, `FluidDelta::compute`, `FluidSnapshot`, `FluidSnapshot::capture`, `FluidSnapshot::restore`, `FluidSnapshot::size_bytes`, `FluidSnapshot::verify`
 - `src/fluid_participant.rs`: `FLUID_OBS_CONTACT_JUMP`, `FLUID_OBS_DAMPING`, `FLUID_OBS_MOMENTUM_CHANGE`, `FLUID_OBS_PAIR_ANGULAR`, `FLUID_OBS_PARTICLES`, `FLUID_OBS_TO_BODIES`, `FLUID_OBS_VORTICITY`, `FluidParticipant::coupled`
 - `src/force.rs`: `ForceFieldInstance::with_affected_bodies`

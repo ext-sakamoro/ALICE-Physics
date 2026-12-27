@@ -24,6 +24,14 @@ previous = "alice_physics_core::semantics::PREVIOUS_PHYSICS_SEMANTICS_IDS"
 # values in CHANGELOG.md); tests/state_digest.rs pins its bytes and the golden digest it gives
 path = "alice_physics_core::PhysicsWorld::STATE_DIGEST_DOMAIN"
 
+[[id]]
+# the law of the fluid in doubles (src/fluid_f64.rs), a law of its own beside PHYSICS_SEMANTICS_ID and
+# not folded into it: a stored state of FluidF64 carries this value and is refused under another one,
+# so it moves only as an identifier does (a breaking version, both values in CHANGELOG.md); there is
+# no list of previous values, since this is the first; tests/analytic_fluid_f64.rs pins the two runs
+# it is folded from
+path = "alice_physics_core::fluid_f64::FLUID_F64_SEMANTICS_ID"
+
 
 [[id]]
 # the domain of Cloth::state_digest: a stored cloth digest is computed from it, so it moves only

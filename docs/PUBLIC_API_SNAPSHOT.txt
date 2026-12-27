@@ -5716,6 +5716,118 @@ impl !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid_boun
 impl !core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid_boundary_map::FluidBody
 pub const alice_physics_core::fluid_boundary_map::GRAM_MIN: alice_physics_core::math::Fix128
 pub fn alice_physics_core::fluid_boundary_map::split_two(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::math::Vec3Fix>
+pub mod alice_physics_core::fluid_f64
+pub enum alice_physics_core::fluid_f64::FluidF64Refusal
+pub alice_physics_core::fluid_f64::FluidF64Refusal::Length
+pub alice_physics_core::fluid_f64::FluidF64Refusal::NoIdentifier
+pub alice_physics_core::fluid_f64::FluidF64Refusal::NotFinite
+pub alice_physics_core::fluid_f64::FluidF64Refusal::NotFinite::particle: usize
+pub alice_physics_core::fluid_f64::FluidF64Refusal::OtherIdentifier
+pub alice_physics_core::fluid_f64::FluidF64Refusal::TooLarge
+pub alice_physics_core::fluid_f64::FluidF64Refusal::TooLarge::particle: usize
+pub alice_physics_core::fluid_f64::FluidF64Refusal::TooLarge::size: alice_physics_core::fluid_f64::FluidF64Size
+pub alice_physics_core::fluid_f64::FluidF64Refusal::TooLarge::value: f64
+pub alice_physics_core::fluid_f64::FluidF64Refusal::Unsupported(alice_physics_core::fluid_f64::FluidF64Unsupported)
+impl core::clone::Clone for alice_physics_core::fluid_f64::FluidF64Refusal
+pub fn alice_physics_core::fluid_f64::FluidF64Refusal::clone(&self) -> Self
+impl core::cmp::PartialEq for alice_physics_core::fluid_f64::FluidF64Refusal
+pub fn alice_physics_core::fluid_f64::FluidF64Refusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid_f64::FluidF64Refusal
+pub fn alice_physics_core::fluid_f64::FluidF64Refusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::fluid_f64::FluidF64Refusal
+pub fn alice_physics_core::fluid_f64::FluidF64Refusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::Freeze for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::Send for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::Sync for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::Unpin for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid_f64::FluidF64Refusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid_f64::FluidF64Refusal
+pub enum alice_physics_core::fluid_f64::FluidF64Size
+pub alice_physics_core::fluid_f64::FluidF64Size::Depth
+pub alice_physics_core::fluid_f64::FluidF64Size::Place
+impl core::clone::Clone for alice_physics_core::fluid_f64::FluidF64Size
+pub fn alice_physics_core::fluid_f64::FluidF64Size::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid_f64::FluidF64Size
+impl core::cmp::PartialEq for alice_physics_core::fluid_f64::FluidF64Size
+pub fn alice_physics_core::fluid_f64::FluidF64Size::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid_f64::FluidF64Size
+pub fn alice_physics_core::fluid_f64::FluidF64Size::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::Freeze for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::Send for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::Sync for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::Unpin for alice_physics_core::fluid_f64::FluidF64Size
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid_f64::FluidF64Size
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid_f64::FluidF64Size
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid_f64::FluidF64Size
+pub enum alice_physics_core::fluid_f64::FluidF64Unsupported
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::ArtificialPressure
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::BoundaryParticles
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Damping
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Density
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Friction
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Kernel
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::NotLevel
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Particles
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Passes
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Periodic
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Relaxation
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::SidewaysPull
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Softening
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Solids
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Speeds
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Step
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Substeps
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Tank
+pub alice_physics_core::fluid_f64::FluidF64Unsupported::Vorticity
+impl core::clone::Clone for alice_physics_core::fluid_f64::FluidF64Unsupported
+pub fn alice_physics_core::fluid_f64::FluidF64Unsupported::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::cmp::PartialEq for alice_physics_core::fluid_f64::FluidF64Unsupported
+pub fn alice_physics_core::fluid_f64::FluidF64Unsupported::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::fluid_f64::FluidF64Unsupported
+pub fn alice_physics_core::fluid_f64::FluidF64Unsupported::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::StructuralPartialEq for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::Freeze for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::Send for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::Sync for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::Unpin for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid_f64::FluidF64Unsupported
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid_f64::FluidF64Unsupported
+pub struct alice_physics_core::fluid_f64::FluidF64
+impl alice_physics_core::fluid_f64::FluidF64
+pub fn alice_physics_core::fluid_f64::FluidF64::add_speeds(&mut self, &[[f64; 3]]) -> core::result::Result<(), alice_physics_core::fluid_f64::FluidF64Refusal>
+pub fn alice_physics_core::fluid_f64::FluidF64::config() -> alice_physics_core::fluid::FluidConfig
+pub fn alice_physics_core::fluid_f64::FluidF64::densities(&self) -> &[f64]
+pub fn alice_physics_core::fluid_f64::FluidF64::floor_impulse(&self) -> [f64; 3]
+pub fn alice_physics_core::fluid_f64::FluidF64::load(&mut self, &[u8]) -> core::result::Result<(), alice_physics_core::fluid_f64::FluidF64Refusal>
+pub fn alice_physics_core::fluid_f64::FluidF64::new(&alice_physics_core::fluid::FluidConfig, &alice_physics_core::sdf_collider::SdfCollider, alice_physics_core::math::Fix128, &[[f64; 3]], &[[f64; 3]]) -> core::result::Result<Self, alice_physics_core::fluid_f64::FluidF64Refusal>
+pub fn alice_physics_core::fluid_f64::FluidF64::pairs(&self) -> [usize; 5]
+pub fn alice_physics_core::fluid_f64::FluidF64::places(&self) -> &[[f64; 3]]
+pub fn alice_physics_core::fluid_f64::FluidF64::speeds(&self) -> &[[f64; 3]]
+pub fn alice_physics_core::fluid_f64::FluidF64::step(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::fluid_f64::FluidF64Refusal>
+pub fn alice_physics_core::fluid_f64::FluidF64::store(&self) -> alloc::vec::Vec<u8>
+pub fn alice_physics_core::fluid_f64::FluidF64::taking_over(&alice_physics_core::fluid::Fluid, alice_physics_core::math::Fix128) -> core::result::Result<Self, alice_physics_core::fluid_f64::FluidF64Refusal>
+impl core::clone::Clone for alice_physics_core::fluid_f64::FluidF64
+pub fn alice_physics_core::fluid_f64::FluidF64::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::fluid_f64::FluidF64
+pub fn alice_physics_core::fluid_f64::FluidF64::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::fluid_f64::FluidF64
+impl core::marker::Send for alice_physics_core::fluid_f64::FluidF64
+impl core::marker::Sync for alice_physics_core::fluid_f64::FluidF64
+impl core::marker::Unpin for alice_physics_core::fluid_f64::FluidF64
+impl core::marker::UnsafeUnpin for alice_physics_core::fluid_f64::FluidF64
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::fluid_f64::FluidF64
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::fluid_f64::FluidF64
+pub const alice_physics_core::fluid_f64::FLUID_F64_PINS: [(&str, [u8; 32]); 2]
+pub const alice_physics_core::fluid_f64::FLUID_F64_SEMANTICS_ID: [u8; 32]
+pub const alice_physics_core::fluid_f64::FLUID_F64_STATE_MARK: [u8; 8]
 pub mod alice_physics_core::fluid_netcode
 pub struct alice_physics_core::fluid_netcode::FluidDelta
 pub alice_physics_core::fluid_netcode::FluidDelta::base_frame: u64

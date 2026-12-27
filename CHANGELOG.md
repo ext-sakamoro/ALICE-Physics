@@ -365,6 +365,9 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
+- 粒子の流体を倍精度で進める 2 つ目の法 `fluid_f64::FluidF64` を足す 対象は水平で摩擦の無い床の上の 250 粒までの 1 つの流体で、step は 1/60 s に限る それ以外 (水槽、境界粒子、動く固体、摩擦、周期の軸、横向きの重力、別の刻み) は `FluidF64Refusal` で名前を付けて断り、状態を変えない 固定小数の法 `fluid::Fluid` とその識別子 `PHYSICS_SEMANTICS_ID` は変わらない 2 つの法の結果は bit では一致しない (同じ状態からの 1 step は、比べた 112 step で 1e-9 m と 5e-9 m/s 以内) 倍精度の法は自分の識別子 `FLUID_F64_SEMANTICS_ID` を持ち、保存した状態の先頭に書く 使うのは IEEE 754 の四則と平方根だけで、x86_64 と arm64 で終わりの bit が同じ 固定小数の流体の状態は `FluidF64::taking_over` で引き継ぐ 圧力の分布 `rho g (H - y)` は、壁を断るのでまだ確かめていない (MODEL に書く)
+  - 試験 31 件 (`tests/analytic_fluid_f64.rs`、`tests/fluid_f64_state.rs`) と module の中の 3 件: 運動量の収支、数え上げた全ての組、丸めの幅を全演算で運んだ 1 step、自由落下、静止の格子の密度、床から押し出される 1 粒、押し合う 8 粒、重さ、断り方、保存と引き継ぎ 誤りを 1 つずつ入れる `scripts/fluid_f64_mutants.py` は 75 件
+  - 例 `examples/fluid_f64_block.rs`
 - 粒子の雨に、縁の下に留まる滴を足す `ParticleSystem::step_with_held_drops` は、着いた滴を縁を回って下側まで走らせ、水平な所で留め、届いた滴を加え、重さが限界を超えると一部を落とす 限界は接触角・表面張力・密度 (`hanging_drop::HoldRule`) と、その場所の形から決まる: 水平な平らな下面と、宣言した平らな先端 (`Holding::Tip`) は Young-Laplace の最大の滴、丸い下面は距離場から読む半径での公表式 落ちる割合は先端で量られた値 (Harkins と Brown 1919) で、他の形では仮定 鋭い縁の値は選んだもので `LimitBasis::ChosenEdge` と返す
   - 質量は毎 step、着いた分 = 留まる分 + 落ちた分 + 報告して抜けた分 (`HeldEvents::expired` と `enclosed`) が bit で一致する 動く物は `HeldTarget::motion` で面の点の行き先を渡すと滴が一緒に動く 部屋での速度は `ParticleSystem::room_velocity`
   - 既にある step の結果は変わらない 全ての物が `Holding::Drips` (既定) なら `step_with_run_off` と bit まで同じ

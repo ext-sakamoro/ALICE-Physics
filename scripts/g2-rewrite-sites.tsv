@@ -337,3 +337,8 @@ src/fluid.rs	fit_grid	assign	dim > self . grid_dim	integer	operands are usize (i
 src/gpu_sdf.rs	execute_batch_cpu	expr	sum > 0.0	equivalent	f32 `s > 0 ? s : 0` (the reach of a check) is maximumNumber(s, +0) for every s: -0, +0 and NaN all give the +0 literal
 src/sdf_sph.rs	checked_boundary	expr	self . config . repel_range > 0.0	equivalent	f32 `r > 0 ? r : 0` (the reach of a check) is maximumNumber(r, +0) for every r: -0, +0 and NaN all give the +0 literal
 src/sdf_wind_field.rs	sample	expr	self . decay_scale_m > 0.0	equivalent	f32 `s > 0 ? s : 0` (the reach of a check) is maximumNumber(s, +0) for every s: -0, +0 and NaN all give the +0 literal
+src/fluid_f64.rs	floor_at	expr	f < 0.0	equivalent	f64 place in the column: NaN stays NaN on purpose, so the step's check sees it; it is a difference times a positive number, so an f at the lowest node is +0
+src/fluid_f64.rs	list_stays	expr	d < lo [c]	equivalent	f64 smallest way of any particle, read only in the middle of the box of ways: the sign of a zero does not reach a comparison, and a way that is NaN fails the test of its own distance, which makes the list anew
+src/fluid_f64.rs	list_stays	expr	d > hi [c]	equivalent	f64 largest way of any particle, as for the smallest
+src/fluid_f64.rs	pass	expr	over < 0.0	equivalent	f64 share of density above the rest density: NaN stays NaN on purpose, so the step's check sees it; a number less 1 is never -0
+src/fluid_f64.rs	step	assign	p [1] < law . height	equivalent	f64 centre put on the floor: a NaN was refused by the check before it; a centre at -0 on a floor at 0 stays -0, on every target alike
