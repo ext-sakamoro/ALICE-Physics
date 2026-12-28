@@ -1516,16 +1516,21 @@ fn two_basins_join_over_a_sill_without_a_jump() {
 /// The join step, at its edges. Two deep cells side by side (beds 10 mm apart, depths 20 mm
 /// and 30 mm, so the shallower side is 20 mm) whose surfaces differ by `s`: with the default
 /// fraction (1 %) the join step is `⌊0.01 · 20 mm⌋` in quanta; at `s` equal to it the two
-/// join and stand level, one quantum more is a step outside the model and the advance is
-/// refused. With the fraction 0 the step is the floor of 7 quanta.
+/// join and stand level, one quantum more leaves them two pools with a weir between them.
+/// The scene allows one local substep: joined cells need none, that weir needs more, so the
+/// advance is refused and names both cells. With the ceiling of the default configuration
+/// the same weir runs. With the fraction 0 the step is the floor of 7 quanta.
 #[test]
 fn the_join_step_is_one_percent_of_the_shallower_side() {
-    let run = |fraction: Fix128, s: i64| {
+    let run = |fraction: Fix128, s: i64, ceiling: Option<u32>| {
         let beds = [Fix128::ZERO, mm(-10)];
         let bed = FilmBed::from_heights(2, 1, mm(CELL_MM), (Fix128::ZERO, Fix128::ZERO), &beds, 1)
             .expect("bed");
         let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
         cfg.pool_join_step = fraction;
+        if let Some(n) = ceiling {
+            cfg.max_local_substeps = n;
+        }
         let mut f = WaterFilm::new(cfg, bed).expect("film");
         let d = metres_to_quanta(mm(20));
         f.set_initial_depth(0, 0, d);
@@ -1538,21 +1543,24 @@ fn the_join_step_is_one_percent_of_the_shallower_side() {
                 .collect();
             (e[0] - e[1]).abs() <= 1 && f.last_pooled_cells() == [0, 1]
         };
-        (r, level)
+        (r, level, f.last_band_cells().to_vec())
     };
     let j = metres_to_quanta(mm(20)) / 100;
     let mut compared = 0;
     for (fraction, step) in [(Fix128::from_ratio(1, 100), j), (Fix128::ZERO, 7)] {
-        let (r, level) = run(fraction, step);
+        let (r, level, _) = run(fraction, step, Some(1));
         assert!(
             r.is_ok() && level,
             "step {step}: {r:?}, joined and level {level}"
         );
-        let (r, _) = run(fraction, step + 1);
+        let (r, _, band) = run(fraction, step + 1, Some(1));
         assert_eq!(r, Err(ParticipantFault::OutOfRange), "step {}", step + 1);
+        assert_eq!(band, [0, 1], "step {}", step + 1);
         compared += 2;
     }
     assert_eq!(compared, 4);
+    let (r, ..) = run(Fix128::from_ratio(1, 100), j + 1, None);
+    assert!(r.is_ok(), "the weir under the default ceiling: {r:?}");
 }
 
 /// A row of cells between two dry rims 50 mm high (rows 0 and 2), open edges.
@@ -2115,7 +2123,7 @@ fn a_step_in_the_bed_takes_the_free_and_the_submerged_weir() {
             };
             let open = weir_transfer((0, h), (bed, 0), k).expect("free");
             for part in 0..=48 {
-                let h2 = h / 48 * part;
+                let h2 = h * part / 48;
                 let t = transfer(h2);
                 let want = step_flux(metres(h), metres(h2), l) * 1.0e-5 / l / QUANTUM_M;
                 assert!(
