@@ -1089,7 +1089,9 @@ impl WasmPhysicsWorld {
     /// step of 1/60 s; counted with the substeps set at this call, and `setSubsteps` afterwards
     /// raises the work without a check), a cell size out of range, a height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
     /// to keep, a gravity that is not straight down, or one the law cannot step at this cell
-    /// size (above 1.47e9 or under 0.0492 times the cell side squared).
+    /// size (above 1.47e9 or under 0.0492 times the cell side squared). The work and the upper
+    /// end of the gravity hold for a `step` of at most 1/60 s: a longer one costs more in
+    /// proportion and, near that end, can stop the world.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addWaterFilm")]
     #[allow(

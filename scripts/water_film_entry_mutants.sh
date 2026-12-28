@@ -124,10 +124,14 @@ lib read_other_participants "$B" $POUR '!= WATER_FILM_PARTICIPANT_KIND' '== crat
 
 # what only the package shows: the order of the arguments and the saved state
 IDX="a pour goes into the cell under its point and into the film it names"
+BOTH="rain less evaporation is what stands, and the ledger names each part"
+OPEN="an open cell drains at the critical rate in either step size"
 SNAP="a water film rewinds to the same bits, in its own world and in a fresh one"
 if [ "$only" != lib ]; then
-    grep -qF "\"$IDX\"" tests/js/bindings.test.mjs && grep -qF "\"$SNAP\"" tests/js/bindings.test.mjs \
-        || { echo "error: a test name of this script is not in tests/js/bindings.test.mjs" >&2; exit 9; }
+    for t in "$IDX" "$BOTH" "$OPEN" "$SNAP"; do
+        grep -qF "\"$t\"" tests/js/bindings.test.mjs \
+            || { echo "error: no test in tests/js/bindings.test.mjs is named: $t" >&2; exit 9; }
+    done
 fi
 js W1_origins_exchanged "$W" "$IDX" '            origin_x,
             origin_z,
@@ -135,6 +139,15 @@ js W1_origins_exchanged "$W" "$IDX" '            origin_x,
             origin_z: origin_x,
             heights,'
 js W2_pour_point_exchanged "$W" "$IDX" 'index as usize, x, z, volume)' 'index as usize, z, x, volume)'
+js W3_rain_and_evaporation_exchanged "$W" "$BOTH" '            rain_mm_per_hour,
+            evaporation_mm_per_hour,
+            open_edge,' '            rain_mm_per_hour: evaporation_mm_per_hour,
+            evaporation_mm_per_hour: rain_mm_per_hour,
+            open_edge,'
+js W4_grid_sides_exchanged "$W" "$IDX" '            nx: nx as usize,
+            nz: nz as usize,' '            nx: nz as usize,
+            nz: nx as usize,'
+js W5_edge_always_closed "$W" "$OPEN" '            open_edge,' '            open_edge: open_edge && nx == 0,'
 # one saved field at a time is not read back
 js S1_steps "$F" "$SNAP" '        self.steps = u64_at(bytes, 20);
         self.rain_carry' '        self.rain_carry'

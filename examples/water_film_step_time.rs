@@ -58,6 +58,10 @@ fn main() {
     }
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the measured quantity is wall-clock time; nothing of the simulation reads it"
+)]
 fn run(scene: &str, n: usize, l: f64) {
     let mut w = PhysicsWorld::new(SolverConfig::default());
     let mut heights = Vec::with_capacity(n * n);
