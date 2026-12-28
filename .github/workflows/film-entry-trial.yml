@@ -1,0 +1,62 @@
+name: Film entry trial
+on:
+  push:
+    branches: ['wip/20261229-film-entry-trial-5']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  trial:
+    name: Build, tests and step times
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Format
+        if: always()
+        run: cargo fmt --all --check
+      - name: Lib tests
+        if: always()
+        run: cargo test --lib binding_api -- --nocapture
+      - name: JavaScript tests
+        if: always()
+        run: bash scripts/run_js_binding_tests.sh
+      - name: Film law tests
+        if: always()
+        run: cargo test --release --test analytic_water_film
+      - name: Package
+        if: always()
+        run: scripts/build_wasm_pkg.sh nodejs "$RUNNER_TEMP/pkg"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pkg
+          path: ${{ runner.temp }}/pkg
+      - name: Clippy
+        if: always()
+        run: cargo clippy --all-targets -- -D warnings
+  scan:
+    name: Refusals and step times by scene
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo run --release --example film_spill_scan
