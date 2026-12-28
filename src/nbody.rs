@@ -172,7 +172,9 @@ impl DirectSum {
                     continue;
                 }
                 let inv_r = Fix128::ONE / r2.sqrt();
-                let pull = d * (self.gravitational_constant * inv_r * inv_r * inv_r);
+                let s = self.gravitational_constant * inv_r * inv_r * inv_r;
+                count_pair(s);
+                let pull = d * s;
                 out[i] = out[i] + pull * masses[j];
                 out[j] = out[j] - pull * masses[i];
             }
@@ -430,6 +432,7 @@ impl NBodyParticipant {
                     .checked_mul(inv_r)?
                     .checked_mul(inv_r)?
                     .checked_mul(inv_r)?;
+                count_pair(s);
                 let force = d
                     .checked_scale(s)?
                     .checked_scale(masses[a])?
@@ -444,6 +447,24 @@ impl NBodyParticipant {
             }
         }
         Some((forces, potential))
+    }
+}
+
+/// Counts the pairs with `G/r³` below and from `2⁻²⁴` up; prints at every power of two and at
+/// the first one below (a measurement, not part of the law).
+fn count_pair(s: Fix128) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEAR: AtomicU64 = AtomicU64::new(0);
+    static FAR: AtomicU64 = AtomicU64::new(0);
+    let is_far = s < Fix128::from_ratio(1, 1 << 24);
+    let mine = if is_far { &FAR } else { &NEAR };
+    let n = mine.fetch_add(1, Ordering::Relaxed) + 1;
+    if n.is_power_of_two() {
+        println!(
+            "PAIRS|near={}|far={}",
+            NEAR.load(Ordering::Relaxed),
+            FAR.load(Ordering::Relaxed)
+        );
     }
 }
 

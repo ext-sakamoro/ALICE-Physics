@@ -29,3 +29,24 @@ jobs:
       - name: Force of a far pair
         if: always()
         run: cargo test --locked --profile ci-test --test analytic_nbody_participant -- --nocapture --test-threads 1
+  pairs:
+    name: Pairs past the switch, test by test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Count
+        run: |
+          total=0
+          for t in analytic_nbody_participant analytic_nbody indep_orbit_nbody step_entries_refusal; do
+            cargo test --locked --profile ci-test --test "$t" --no-run
+            cargo test --locked --profile ci-test --test "$t" -- --list | sed -n 's/: test$//p' > names
+            while read -r n; do
+              cargo test --locked --profile ci-test --test "$t" -- "$n" --exact --nocapture > out 2>&1 || true
+              echo "COUNT|$t|$n|$(grep -o 'PAIRS|.*' out | tail -1)|$(grep '^test result' out | cut -c1-40)"
+              total=$((total + 1))
+            done < names
+          done
+          echo "tests: $total"
+          [ "$total" -gt 20 ]

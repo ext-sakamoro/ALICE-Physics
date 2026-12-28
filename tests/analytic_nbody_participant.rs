@@ -673,10 +673,10 @@ fn degenerate_inputs_have_their_stated_results() {
     assert_eq!(n, int(2));
 }
 
-/// oracle: Newton's `F = G m₁ m₂ / r²` for one pair of masses 2 and 5 on a slanting line
+/// oracle: Newton's `F = G m₁ m₂ / r²` for one pair of masses 1e3 and 1e6 on a slanting line
 /// (direction 2/3, 1/3, 2/3), at distances from 1e3 to 1e9 and for `G` = 1 and 0.001: the
-/// staged force has that size to one part in a thousand wherever it is at least 1e-15, lies
-/// along the line, and pulls the two together.
+/// staged force has that size to one part in a thousand (the smallest, 1e-12, is 2e7 steps of
+/// 2⁻⁶⁴), lies along the line, and pulls the two together.
 #[test]
 fn a_far_pair_attracts_with_the_inverse_square() {
     let mut wrong = Vec::new();
@@ -684,10 +684,10 @@ fn a_far_pair_attracts_with_the_inverse_square() {
     for g in [1.0, 0.001] {
         for r in [1.0e3, 1.0e5, 1.0e6, 3.0e6, 1.0e7, 1.0e9] {
             let bodies = [
-                RigidBody::new_dynamic(Vec3Fix::ZERO, fx(2.0)),
+                RigidBody::new_dynamic(Vec3Fix::ZERO, fx(1.0e3)),
                 RigidBody::new_dynamic(
                     Vec3Fix::new(fx(r * 2.0 / 3.0), fx(r / 3.0), fx(r * 2.0 / 3.0)),
-                    fx(5.0),
+                    fx(1.0e6),
                 ),
             ];
             let h = Fix128::from_ratio(1, 480);
@@ -698,16 +698,13 @@ fn a_far_pair_attracts_with_the_inverse_square() {
                 p.substep(&mut ctx, h).expect("substep");
             }
             let f = v3(acc.force(0).expect("slot"));
-            let expected = g * 10.0 / (r * r);
+            let expected = g * 1.0e9 / (r * r);
             let along = (2.0 * f[0] + f[1] + 2.0 * f[2]) / 3.0;
             println!(
                 "FARPAIR|g={g}|r={r:e}|force={:e}|along={along:e}|newton={expected:e}|ratio={:.6}",
                 norm(f),
                 along / expected
             );
-            if expected < 1.0e-15 {
-                continue;
-            }
             compared += 1;
             if (along / expected - 1.0).abs() > 1.0e-3 || (norm(f) / expected - 1.0).abs() > 1.0e-3
             {
@@ -718,6 +715,52 @@ fn a_far_pair_attracts_with_the_inverse_square() {
             }
         }
     }
-    assert!(compared >= 10, "{compared} pairs compared");
+    assert_eq!(compared, 12, "pairs compared");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// oracle: free flight. Two bodies side by side, 2²⁰ apart so that their attraction moves them
+/// by less than 1e-11 in the two seconds watched (twice the default time to sleep), at speeds of 1e9, 4e9 (its square no longer fits)
+/// and 1e14, from the origin and from 2⁶¹: the world takes every step without a fault, puts no
+/// body to sleep, and each place is `x₀ + 2 v`.
+#[test]
+fn fast_and_distant_bodies_fly_on() {
+    let mut wrong = Vec::new();
+    for x0 in [Fix128::ZERO, Fix128::from_int(1 << 61)] {
+        for v in [1.0e9, 4.0e9, 1.0e14] {
+            let mut world = empty_world(8, SolverBackend::Xpbd);
+            for y in [0.0, 1_048_576.0] {
+                let mut b =
+                    RigidBody::new_dynamic(Vec3Fix::new(x0, fx(y), Fix128::ZERO), Fix128::ONE);
+                b.velocity = Vec3Fix::new(fx(v), Fix128::ZERO, Fix128::ZERO);
+                world.add_body(b);
+            }
+            world
+                .add_participant(resident(1.0, 0.05))
+                .expect("register");
+            let dt = Fix128::from_ratio(1, 64);
+            let mut end = String::from("ran");
+            for step in 0..128 {
+                if let Err(e) = world.step(dt) {
+                    end = format!("stopped at step {step}: {e}");
+                    break;
+                }
+            }
+            for (n, body) in world.bodies.iter().enumerate() {
+                let flown = f64_of(body.position.x - x0);
+                let sleeps = world.is_sleeping(n);
+                println!(
+                    "FAST|from={:e}|v={v:e}|body={n}|{end}|sleeps={sleeps}|flown={flown:e}",
+                    f64_of(x0)
+                );
+                if end != "ran" || sleeps || (flown / (2.0 * v) - 1.0).abs() > 1.0e-12 {
+                    wrong.push(format!(
+                        "{:e}, {v:e}, body {n}: {end}, asleep {sleeps}, {flown:e}",
+                        f64_of(x0)
+                    ));
+                }
+            }
+        }
+    }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
