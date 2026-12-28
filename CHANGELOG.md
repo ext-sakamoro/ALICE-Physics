@@ -495,6 +495,7 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+- `sleeping`: 速さの 2 乗が `Fix128` の範囲 (2⁶³) を越える物体 (約 3.04e9 m/s 以上、角速度も同じ) を、静止していると数えて眠らせることがあった 長さを 2 乗の wrap が無い `Vec3Fix::checked_length_scaled` で測り、長さそのものが表せない時は動いていると数える 2 乗が範囲に入る速さの結果は bit まで変わらない 試験 `tests/analytic_sleep_by_time.rs` の `a_body_too_fast_to_square_its_speed_stays_awake` と `no_speed_above_the_threshold_counts_as_idle`
 - `water_film::WaterFilm::deposit` と `water_spray` の着水: `usize` が 32 bit の target (wasm32 など) で、格子の升から 2³² 升離れた点を升の中と数え、そこへの水を膜に足していた 升の番号を 64 bit のまま格子の大きさと比べてから `usize` にする `usize` が 64 bit の target の結果は変わらない
 - `water_film::FilmBed::from_heights` / `from_height_fn` / `from_sdf`: 升の数 `nx · nz` が `usize` を越える格子を `FilmBuildError::BadGrid` で拒否する これまでは release の build で積が 0 に戻り、32 bit の target では 65536 × 65536 の格子が空の高さの列で通った
 - 試験 `tests/analytic_water_film.rs` の `water_poured_four_billion_cells_away_is_outside` と `a_grid_whose_cell_count_overflows_is_refused`、`tests/analytic_water_spray.rs` の `a_parcel_four_billion_cells_away_does_not_land` CI は wasm32-wasip1 でもこの 3 件を走らせる

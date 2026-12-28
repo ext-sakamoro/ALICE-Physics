@@ -20,7 +20,7 @@
 //! Author: Moroya Sakamoto
 
 use alice_physics_core::math::{Fix128, Vec3Fix};
-use alice_physics_core::sleeping::SleepConfig;
+use alice_physics_core::sleeping::{IslandManager, SleepConfig};
 use alice_physics_core::solver::{PhysicsWorld, RigidBody, SolverConfig};
 use alice_physics_core::static_collider::StaticCollider;
 use alice_physics_core::PlaneCollider;
@@ -307,4 +307,78 @@ fn an_earlier_version_state_blob_is_refused_and_leaves_the_world_unchanged() {
         "the version 4 blob is read"
     );
     assert_eq!(target.serialize_state(), current);
+}
+
+/// oracle: free flight. A body at a constant speed far above the threshold never sleeps and
+/// is at `v t` after `t = 2 s`, twice the default time to sleep: at 1e9 m/s, whose square the
+/// number format holds, and at `2³²` m/s (its square is `2⁶⁴`, which wraps to 0) and 4e9 m/s
+/// (its square wraps to a negative number).
+#[test]
+fn a_body_too_fast_to_square_its_speed_stays_awake() {
+    for v in [1_000_000_000, 1 << 32, 4_000_000_000_i64] {
+        let mut w = PhysicsWorld::new(SolverConfig {
+            gravity: Vec3Fix::ZERO,
+            ..SolverConfig::default()
+        });
+        let mut body = RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE);
+        body.velocity = Vec3Fix::from_int(v, 0, 0);
+        let i = w.add_body_with_radius(body, Fix128::ONE);
+        for n in 1..=128 {
+            w.step(Fix128::from_ratio(1, 64))
+                .expect("nothing in this scene is refused");
+            assert!(!w.is_sleeping(i), "{v} m/s: asleep after step {n}");
+        }
+        let off = (w.bodies[i].position.x - Fix128::from_int(2 * v)).abs();
+        assert!(off < Fix128::ONE, "{v} m/s: {} m off", off.to_f64());
+    }
+}
+
+/// The idle rule alone, for the linear and the angular speed: at the threshold a body is not
+/// idle, at half of it and at rest it is; every larger speed keeps it awake, up to the end of
+/// the range, where the length itself no longer fits.
+#[test]
+fn no_speed_above_the_threshold_counts_as_idle() {
+    let config = SleepConfig {
+        linear_threshold: Fix128::from_ratio(1, 2),
+        angular_threshold: Fix128::from_ratio(1, 2),
+        time_to_sleep: Fix128::ONE,
+    };
+    let sleeps = |v: Vec3Fix, angular: bool| {
+        let mut body = RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE);
+        if angular {
+            body.angular_velocity = v;
+        } else {
+            body.velocity = v;
+        }
+        let mut m = IslandManager::new(1, config);
+        m.update_sleep(&[body], Fix128::ONE);
+        m.is_sleeping(0)
+    };
+    let mut awake = 0;
+    for angular in [false, true] {
+        assert!(sleeps(Vec3Fix::ZERO, angular));
+        assert!(sleeps(
+            Vec3Fix::new(Fix128::from_ratio(1, 4), Fix128::ZERO, Fix128::ZERO),
+            angular
+        ));
+        assert!(!sleeps(
+            Vec3Fix::new(Fix128::from_ratio(1, 2), Fix128::ZERO, Fix128::ZERO),
+            angular
+        ));
+        for k in 0..63 {
+            let s = 1_i64 << k;
+            for v in [
+                Vec3Fix::from_int(s, 0, 0),
+                Vec3Fix::from_int(0, -s, 0),
+                Vec3Fix::from_int(s, s, 0),
+                Vec3Fix::from_int(s, -s, s),
+            ] {
+                assert!(!sleeps(v, angular), "2^{k}, angular {angular}: asleep");
+                awake += 1;
+            }
+        }
+        let end = i64::MAX;
+        assert!(!sleeps(Vec3Fix::from_int(end, end, end), angular));
+    }
+    assert_eq!(awake, 504);
 }
