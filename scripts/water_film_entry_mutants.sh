@@ -39,6 +39,7 @@ report() { # name test code detail
 }
 lib() { # name file test from to
     [ "$only" = js ] && return
+    case " $ONLY " in *" $1 "*) ;; *) return ;; esac
     python3 scripts/mutant_probe.py --file "$2" --from "$4" --to "$5" --base \
         -- --locked --profile ci-test --lib "binding_api::tests::$3" -- --exact > "$logs/$1.log" 2>&1
     report "$1" "$3" $? "$(tail -1 "$logs/$1.log")"
@@ -46,6 +47,7 @@ lib() { # name file test from to
 js_base=
 js() { # name file test-name from to
     [ "$only" = lib ] && return
+    case " $ONLY " in *" $1 "*) ;; *) return ;; esac
     local rc
     if [ -z "$js_base" ]; then
         bash scripts/run_js_binding_tests.sh > "$logs/js-base.log" 2>&1 && js_base=ok || js_base=red

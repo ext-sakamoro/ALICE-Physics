@@ -1,0 +1,92 @@
+name: Film entry trial
+on:
+  push:
+    branches: ['wip/20261229-film-entry-trial-6']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  ONLY: A4_negative_rate_taken A7_length_not_compared G3_upper_end_gone P2_volume_limit_gone read_other_participants S6_dry_age S7_fed
+jobs:
+  trial:
+    name: Build, tests and step times
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Format
+        if: always()
+        run: cargo fmt --all --check
+      - name: Lib tests
+        if: always()
+        run: cargo test --lib binding_api -- --nocapture
+      - name: JavaScript tests
+        if: always()
+        run: bash scripts/run_js_binding_tests.sh
+      - name: Clippy
+        if: always()
+        run: cargo clippy --all-targets -- -D warnings
+  faults-lib:
+    name: Faults, lib
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Faults
+        run: bash scripts/water_film_entry_mutants.sh lib
+  faults-js:
+    name: Faults, js
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Faults
+        run: bash scripts/water_film_entry_mutants.sh js

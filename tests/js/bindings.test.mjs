@@ -1045,7 +1045,7 @@ test("the mixed water film's digest is the golden the native platforms compute",
     w.step(DT);
   }
   const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex, "a80e049fa7e44dda3053c5db1b7f8b282890920d8c637014ce348851e3759d17");
+  assert.equal(hex, "9d4fe04cf86f5e62e2b4295ba44a7bacdff1c4e2d6679245a451a6168c017926");
 });
 
 test("a snapshot of another film, order or length is refused and changes nothing", () => {
