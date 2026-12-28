@@ -1,0 +1,74 @@
+name: Spray interval trial
+on:
+  push:
+    branches: ['wip/20261229-spray-law-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Spray
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_water_spray -- --nocapture --test-threads 1
+      - name: Film
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_water_film
+      - name: Goldens
+        if: always()
+        run: cargo test --locked --profile ci-test --test determinism_golden_coverage
+      - name: Spray in the lib
+        if: always()
+        run: cargo test --locked --lib water_spray
+      - name: Example of the module
+        if: always()
+        run: cargo run --locked --release --example participant_water_spray
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+  faults:
+    name: Faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Faults
+        run: bash scripts/water_spray_step_mutants.sh
+  times:
+    name: Step time at both intervals
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - run: rustup target add wasm32-wasip1
+      - name: 1/120 s
+        run: |
+          mkdir out
+          cargo build --locked --release --target wasm32-wasip1 --example spray_parcel_cost
+          cp target/wasm32-wasip1/release/examples/spray_parcel_cost.wasm out/spray_120.wasm
+          timeout 600 cargo run --locked --release --example spray_parcel_cost
+      - name: 1/60 s
+        run: |
+          sed -i 's|Fix128::from_ratio(1, 120)|Fix128::from_ratio(1, 60)|' src/water_spray.rs
+          test "$(git diff --numstat src/water_spray.rs | cut -f1)" = 1
+          cargo build --locked --release --target wasm32-wasip1 --example spray_parcel_cost
+          cp target/wasm32-wasip1/release/examples/spray_parcel_cost.wasm out/spray_60.wasm
+          timeout 600 cargo run --locked --release --example spray_parcel_cost
+      - uses: actions/upload-artifact@v6
+        with:
+          name: spray-law-wasm
+          path: out
