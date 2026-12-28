@@ -397,7 +397,7 @@ impl WasmPhysicsWorld {
     /// `addWaterFilm` accepts, or when there are films and the world has a fault recorded; a
     /// world without a film takes any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
-    pub fn set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
+    pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
             return Ok(());
         }
@@ -1582,6 +1582,17 @@ impl WasmPhysicsWorld {
         );
         self.inner
             .cloth_release_with_velocity(crate::cloth::GrabId(id), v)
+    }
+}
+
+// Rust only: no `#[wasm_bindgen]`, so nothing here reaches JavaScript.
+impl WasmPhysicsWorld {
+    /// Set number of substeps per frame. It doesn't check the work of the world's water films:
+    /// past their cap the next step can take very long. JavaScript's `setSubsteps` is
+    /// [`Self::try_set_substeps`], which refuses such a number.
+    #[deprecated(note = "use `try_set_substeps`, which checks the cap of the water films")]
+    pub fn set_substeps(&mut self, substeps: u32) {
+        self.inner.config.substeps = substeps as usize;
     }
 }
 
