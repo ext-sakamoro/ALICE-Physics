@@ -12,7 +12,10 @@ time, in K coverage jobs that run side by side:
            is built instrumented once and its targets run as separate processes, N at a time, each on one
            thread (--test-threads 1, RAYON_NUM_THREADS=1) with its own profile directory: the coverage
            counters are shared by the threads of one process, and a test binary running many threads costs
-           over 12x its plain time instrumented against about 4.6x on one thread
+           over 12x its plain time instrumented against about 4.6x on one thread. --profile names the cargo
+           profile (ci-test as the mutants run; `test` is opt-level 0). With --lines the part also holds the
+           executed and the instrumented lines of each target (`line_sets`), which a line coverage needs and
+           the selection does not
   join     merge the parts into one map; a target in two parts, a union target in none, or a target
            whose own test run failed is an error (a lost job never shrinks the selection silently)
   targets  list the integration test targets (plus `__lib__`) a build with the given features compiles
@@ -43,6 +46,8 @@ import mutants_select_groups as sg  # noqa: E402
 import mutants_in_diff_plan as mp  # noqa: E402
 
 LIB = "__lib__"
+# the profile the mutants are tested at
+PROFILE = "ci-test"
 # cargo llvm-cov's default exclusion: test, example and bench sources are not mapped
 IGNORE_FILES = r"(^|/)(tests|examples|benches)/"
 
@@ -68,13 +73,13 @@ from_ranges = sg.from_ranges
 
 def files_of(lcov: str, root: str) -> dict:
     """The covered and the instrumented source files of one `cargo llvm-cov report --lcov` output, and the
-    instrumented lines of each file (`lines`, as ranges), with paths relative to `root` (files outside it
+    instrumented lines of each file (`lines`, as ranges) and the executed ones (`hits`), with paths relative to `root` (files outside it
     are dropped). A line is instrumented when the report has a `DA:` record for it, covered when its count
     is above zero."""
     # Windows paths (a Path's str, llvm-cov's file names) use backslashes: compare in one form
     prefix = root.replace("\\", "/").rstrip("/") + "/"
     seen: dict[str, set[int]] = {}
-    hit: set[str] = set()
+    hit: dict[str, set[int]] = {}
     cur = None
     for line in lcov.splitlines():
         if line.startswith("SF:"):
@@ -86,26 +91,27 @@ def files_of(lcov: str, root: str) -> dict:
             num, _, count = line[3:].partition(",")
             seen[cur].add(int(num))
             if int(count.split(",")[0]) > 0:
-                hit.add(cur)
+                hit.setdefault(cur, set()).add(int(num))
     instrumented = sorted(f for f, ls in seen.items() if ls)
     return {"covered": sorted(hit), "instrumented": instrumented,
-            "lines": {f: to_ranges(seen[f]) for f in instrumented}}
+            "lines": {f: to_ranges(seen[f]) for f in instrumented},
+            "hits": {f: to_ranges(hit[f]) for f in sorted(hit)}}
 
 
 def target_args(target: str) -> list[str]:
     return ["--lib"] if target == LIB else ["--test", target]
 
 
-def run_target(target: str, features: str, root: Path) -> dict:
+def run_target(target: str, features: str, root: Path, profile: str = PROFILE) -> dict:
     base = ["cargo", "llvm-cov"]
     feat = ["--features", features] if features else []
     subprocess.run(base + ["clean", "--profraw-only"], cwd=root, check=True, capture_output=True)
-    test = subprocess.run(base + ["--no-report", "--locked", "--profile", "ci-test", *feat, *target_args(target)],
+    test = subprocess.run(base + ["--no-report", "--locked", "--profile", profile, *feat, *target_args(target)],
                           cwd=root, capture_output=True, text=True)
     if test.returncode != 0:
         tail = "\n".join((test.stdout + test.stderr).splitlines()[-20:])
         raise RuntimeError(f"target {target}: its instrumented test run failed (exit {test.returncode}):\n{tail}")
-    report = subprocess.run(base + ["report", "--profile", "ci-test", "--lcov"],
+    report = subprocess.run(base + ["report", "--profile", profile, "--lcov"],
                             cwd=root, check=True, capture_output=True, text=True)
     return files_of(report.stdout, str(root))
 
@@ -137,11 +143,12 @@ def llvm_tool(name: str) -> str:
     return str(path)
 
 
-def build_instrumented(targets: list[str], features: str, root: Path, env: dict[str, str]) -> dict[str, str]:
+def build_instrumented(targets: list[str], features: str, root: Path, env: dict[str, str],
+                       profile: str = PROFILE) -> dict[str, str]:
     """Build the targets once with the coverage environment; the test executable of each target."""
     feat = ["--features", features] if features else []
     args = [a for t in targets for a in target_args(t)]
-    r = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", "ci-test", *feat, *args,
+    r = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", profile, *feat, *args,
                         "--message-format=json"], cwd=root, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         tail = "\n".join(r.stderr.splitlines()[-20:])
@@ -190,10 +197,11 @@ def run_serial(target: str, exe: str, profiles: Path, root: Path, env: dict[str,
     return files_of(report.stdout, str(root))
 
 
-def run_parallel(targets: list[str], features: str, root: Path, jobs: int, profiles: Path) -> dict[str, dict]:
+def run_parallel(targets: list[str], features: str, root: Path, jobs: int, profiles: Path,
+                 profile: str = PROFILE) -> dict[str, dict]:
     """Every target of a bucket: one instrumented build, then the targets as separate one-thread processes."""
     env = {**os.environ, **coverage_env(root)}
-    exes = build_instrumented(targets, features, root, env)
+    exes = build_instrumented(targets, features, root, env, profile)
     tools = {n: llvm_tool(n) for n in ("llvm-profdata", "llvm-cov")}
     with ThreadPoolExecutor(jobs) as pool:
         futs = {t: pool.submit(run_serial, t, exes[t], profiles, root, env, tools) for t in targets}
@@ -247,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--jobs", type=int, default=0,
                    help="run the targets as separate one-thread processes, this many at a time (0: one cargo llvm-cov per target)")
+    r.add_argument("--profile", default=PROFILE, help="the cargo profile to build and run at")
+    r.add_argument("--lines", action="store_true", help="also write each target's executed and instrumented lines")
     r.add_argument("--profiles", help="directory of the per-target profiles with --jobs (default: <root>/target/covmap-profiles)")
     j = sub.add_parser("join")
     j.add_argument("--union", required=True)
@@ -322,15 +332,18 @@ def main(argv: list[str] | None = None) -> int:
         try:
             if args.jobs:
                 profiles = Path(args.profiles) if args.profiles else Path(args.root) / "target" / "covmap-profiles"
-                results = run_parallel(mine, args.features, Path(args.root), args.jobs, profiles)
+                results = run_parallel(mine, args.features, Path(args.root), args.jobs, profiles, args.profile)
             else:
-                results = {t: run_target(t, args.features, Path(args.root)) for t in mine}
+                results = {t: run_target(t, args.features, Path(args.root), args.profile) for t in mine}
         except RuntimeError as e:
             print(f"error: {e}", file=sys.stderr)
             return 1
         for t in mine:
             got = results[t]
-            for f, r in got.pop("lines").items():
+            instrumented, executed = got.pop("lines"), got.pop("hits")
+            if args.lines:
+                got["line_sets"] = {f: [r, executed.get(f, "")] for f, r in instrumented.items()}
+            for f, r in instrumented.items():
                 lines.setdefault(f, set()).update(from_ranges(r))
             part[t] = got
             print(f"note: {t}: {len(got['covered'])} file(s) executed", file=sys.stderr)

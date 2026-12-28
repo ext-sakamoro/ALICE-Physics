@@ -50,6 +50,9 @@ class FilesOf(unittest.TestCase):
     def test_the_instrumented_lines_of_each_file_whatever_their_count(self):
         self.assertEqual(cm.files_of(LCOV, ROOT)["lines"], {"src/cloth.rs": "10-12,20", "src/joint.rs": "5-6"})
 
+    def test_the_executed_lines_are_those_with_a_count_above_zero(self):
+        self.assertEqual(cm.files_of(LCOV, ROOT)["hits"], {"src/cloth.rs": "10,20"})
+
     def test_files_outside_the_root_are_dropped(self):
         got = cm.files_of(LCOV, ROOT)
         self.assertFalse(any("registry" in f for f in got["covered"] + got["instrumented"] + list(got["lines"])))
@@ -205,7 +208,35 @@ class Main(unittest.TestCase):
             part = json.loads((p / "o.json").read_text())
             self.assertEqual(part["lines"], {"src/cloth.rs": "10-12,20", "src/joint.rs": "5-6"})
             self.assertEqual(sorted(part["targets"]), ["a", "b"])
-            self.assertNotIn("lines", part["targets"]["a"])
+            self.assertEqual(sorted(part["targets"]["a"]), ["covered", "instrumented"])
+
+    def test_run_with_lines_keeps_each_targets_instrumented_and_executed_lines(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            (p / "b.json").write_text(json.dumps({"buckets": [["a"]]}), encoding="utf-8")
+            with mock.patch.object(cm.subprocess, "run", side_effect=fake_run()):
+                self.assertEqual(cm.main(["run", "--buckets", str(p / "b.json"), "--bucket", "0", "--root", ROOT,
+                                          "--lines", "--out", str(p / "o.json")]), 0)
+            part = json.loads((p / "o.json").read_text(encoding="utf-8"))
+            self.assertEqual(part["targets"]["a"]["line_sets"],
+                             {"src/cloth.rs": ["10-12,20", "10,20"], "src/joint.rs": ["5-6", ""]})
+            self.assertEqual(part["lines"], {"src/cloth.rs": "10-12,20", "src/joint.rs": "5-6"})
+
+    def test_run_builds_and_reports_at_the_named_profile(self):
+        for more, expected in (([], "ci-test"), (["--profile", "test"], "test")):
+            calls = []
+
+            def rec(cmd, **kw):
+                calls.append(cmd)
+                return fake_run()(cmd, **kw)
+            with tempfile.TemporaryDirectory() as d:
+                p = Path(d)
+                (p / "b.json").write_text(json.dumps({"buckets": [["a"]]}), encoding="utf-8")
+                with mock.patch.object(cm.subprocess, "run", side_effect=rec):
+                    self.assertEqual(cm.main(["run", "--buckets", str(p / "b.json"), "--bucket", "0", "--root", ROOT,
+                                              *more, "--out", str(p / "o.json")]), 0)
+            named = [c[c.index("--profile") + 1] for c in calls if "--profile" in c]
+            self.assertEqual(named, [expected, expected])
 
     def test_run_joins_the_lines_of_targets_that_report_different_lines(self):
         def run(cmd, **kw):
@@ -252,6 +283,7 @@ class FakeSerial:
         self.targets, self.lines, self.fail, self.no_profile = targets, lines, fail, no_profile
         self.merged: dict[str, list[str]] = {}
         self.runs: list[tuple[list, dict]] = []
+        self.builds: list[list[str]] = []
         self.data: dict[str, list[str]] = {}
         self.exports: list[list[str]] = []
 
@@ -264,6 +296,7 @@ class FakeSerial:
         if cmd[:2] == ["rustc", "-vV"]:
             return subprocess.CompletedProcess(cmd, 0, "rustc 1\nhost: h\n", "")
         if cmd[:2] == ["cargo", "test"]:
+            self.builds.append(cmd)
             out = []
             for t in self.targets:
                 if t == cm.LIB:
@@ -362,6 +395,20 @@ class MainJobs(unittest.TestCase):
             part = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(sorted(part["targets"]), ["a", "b"])
             self.assertEqual(part["lines"], {"src/x.rs": "1-2"})
+
+    def test_run_with_jobs_builds_at_the_named_profile_and_keeps_the_lines(self):
+        for more, expected in (([], "ci-test"), (["--profile", "test"], "test")):
+            with tempfile.TemporaryDirectory() as d:
+                b, out = Path(d) / "b.json", Path(d) / "part.json"
+                b.write_text(json.dumps({"buckets": [["a"]]}), encoding="utf-8")
+                fake = FakeSerial(["a"], {"a": 1})
+                with mock.patch.object(cm.subprocess, "run", side_effect=fake), \
+                        mock.patch.object(cm.Path, "is_file", return_value=True):
+                    self.assertEqual(cm.main(["run", "--buckets", str(b), "--bucket", "0", "--root", ROOT, "--jobs", "1",
+                                              "--lines", *more, "--profiles", str(Path(d) / "prof"), "--out", str(out)]), 0)
+                self.assertEqual([c[c.index("--profile") + 1] for c in fake.builds], [expected])
+                part = json.loads(out.read_text(encoding="utf-8"))
+                self.assertEqual(part["targets"]["a"]["line_sets"], {"src/x.rs": ["1", "1"]})
 
     def test_negative_jobs_is_an_error(self):
         with tempfile.TemporaryDirectory() as d:
