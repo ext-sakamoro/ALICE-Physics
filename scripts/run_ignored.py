@@ -37,6 +37,10 @@ A test target with `required-features` (read from `cargo metadata`, e.g. the
 target that holds ignored tests and is built by no axis fails the run (before this,
 no lane built a feature-gated target, so its ignored tests ran nowhere).
 
+Only the targets the table names are built, not every test target of the package. So the
+table has to hold every `#[ignore]` there is: one it has no entry for (behind another
+attribute on the same line, in a `cfg_attr`, in a macro) fails the run by file and line.
+
 The feature sets come from `scripts/preflight.sh` (`NATIVE`) instead of being
 written out here: regenerating anything with a feature set that is one feature
 away from preflight's has cost this repository a 126-line public-API deletion.
@@ -44,6 +48,7 @@ away from preflight's has cost this repository a 126-line public-API deletion.
 usage:
   scripts/run_ignored.py           # derive the table, build, run, report
   scripts/run_ignored.py --list    # print the table only (no build, no run)
+  scripts/run_ignored.py --binary T --test NAME ...  # these tests of T alone, in this order
 """
 
 from __future__ import annotations
@@ -200,6 +205,48 @@ def _binary_of(path: Path) -> str:
     if rel.parts[0] == "tests":
         return rel.stem
     return "<lib>"
+
+
+COMMENT_OR_LITERAL_RE = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|b?r(?P<h>#*)".*?"(?P=h)|b?"(?:\\.|[^"\\])*"|\x27(?:\\.|[^\\\x27])\x27''', re.S)
+ANY_IGNORE_RE = re.compile(r"#\[\s*ignore\b|\bcfg_attr\s*\([^\]]*\bignore\b")
+
+
+def unread_ignores(entries: list[dict]) -> list[str]:
+    """Where an ignore attribute stands that has no entry in the table: behind another attribute
+    on its line, in a `cfg_attr`, or in a macro with no `fn` after it. Only the targets of the
+    table are built, so such a test would run nowhere and nothing would say so."""
+    read = {(Path(e["file"]).as_posix(), e["line"]) for e in entries}
+    out: list[str] = []
+    for path in sorted(REPO.glob("tests/**/*.rs")) + sorted(REPO.glob("src/**/*.rs")):
+        text = path.read_text(encoding="utf-8")
+        # comments and literals blanked, positions kept
+        code = COMMENT_OR_LITERAL_RE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+        for m in ANY_IGNORE_RE.finditer(code):
+            where = (path.relative_to(REPO).as_posix(), code.count("\n", 0, m.start()) + 1)
+            if where not in read:
+                out.append(f"{where[0]}:{where[1]}")
+    return out
+
+
+def select(entries: list[dict], binary: list[str], skip_binary: list[str], tests: list[str]) -> list[dict]:
+    """The entries one job answers for."""
+    if binary and skip_binary:
+        raise SystemExit("--binary and --skip-binary do not go together")
+    if tests and len(binary) != 1:
+        raise SystemExit("--test names tests of one target: give exactly one --binary with it")
+    if len(set(tests)) != len(tests):
+        raise SystemExit(f"--test names a test twice: {tests}")
+    if binary:
+        entries = [e for e in entries if e["binary"] in binary]
+    elif skip_binary:
+        entries = [e for e in entries if e["binary"] not in skip_binary]
+    if tests:
+        by_name = {e["name"]: e for e in entries}
+        if unknown := [t for t in tests if t not in by_name]:
+            raise SystemExit(f"`{binary[0]}` has no ignored test named {unknown}")
+        entries = [by_name[t] for t in tests]
+    return entries
 
 
 def collect_table() -> tuple[list[dict], list[str]]:
@@ -430,7 +477,7 @@ def run_one(exe: str, name: str, timeout: int) -> tuple[str, int]:
 
 def run_binary(
     label: str, exe: str, skip: list[str], timeout: int | None = None,
-    budgets: dict[str, int] | None = None,
+    budgets: dict[str, int] | None = None, only: list[str] | None = None,
 ) -> tuple[dict[str, str], str, list[str]]:
     """Run the ignored tests of one binary, each in its own process; return the
     outcomes, the joined output and the problems (a test killed at its limit, or
@@ -441,13 +488,18 @@ def run_binary(
 
     `skip` names the `manual:` tests of this binary: they are neither run nor
     counted as missing. The names come from the binary itself (`--list --ignored`),
-    so a test the table does not know still runs and is reported as drift.
+    so a test the table does not know still runs and is reported as drift. `only`, if
+    given, names the tests to run, in this order; the caller finds the ones that did not.
     """
     limit = TEST_TIMEOUT if timeout is None else timeout
     outcomes: dict[str, str] = {}
     logs: list[str] = []
     problems: list[str] = []
-    for full in list_ignored(exe):
+    names = list_ignored(exe)
+    if only:
+        rank = {t: k for k, t in enumerate(only)}
+        names = sorted((f for f in names if f.split("::")[-1] in rank), key=lambda f: rank[f.split("::")[-1]])
+    for full in names:
         name = full.split("::")[-1]
         if name in skip:
             continue
@@ -503,6 +555,18 @@ def table_markdown(entries: list[dict]) -> list[str]:
     return lines
 
 
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--list", action="store_true", help="print the derived table and stop")
+    ap.add_argument("--binary", action="append", default=[], metavar="TARGET",
+                    help="run only these test targets (their table entries alone are checked; default axis only)")
+    ap.add_argument("--skip-binary", action="append", default=[], metavar="TARGET",
+                    help="leave these test targets out (and their table entries): another job runs them")
+    ap.add_argument("--test", action="append", default=[], metavar="NAME",
+                    help="with one --binary: run only these of its ignored tests, in this order (another job runs the rest)")
+    return ap
+
+
 def main() -> int:
     # Test names and reasons carry non-ASCII (θ, ≤); the Windows runner's
     # console encoding is cp1252, which cannot print them
@@ -511,21 +575,10 @@ def main() -> int:
             stream.reconfigure(encoding="utf-8")
         except (AttributeError, ValueError):
             pass
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--list", action="store_true", help="print the derived table and stop")
-    ap.add_argument("--binary", action="append", default=[], metavar="TARGET",
-                    help="run only these test targets (their table entries alone are checked; default axis only)")
-    ap.add_argument("--skip-binary", action="append", default=[], metavar="TARGET",
-                    help="leave these test targets out (and their table entries): another job runs them")
-    args = ap.parse_args()
-    if args.binary and args.skip_binary:
-        raise SystemExit("--binary and --skip-binary do not go together")
-
+    args = parser().parse_args()
     entries, notes = collect_table()
-    if args.binary:
-        entries = [e for e in entries if e["binary"] in args.binary]
-    elif args.skip_binary:
-        entries = [e for e in entries if e["binary"] not in args.skip_binary]
+    unread = [] if args.list else unread_ignores(entries)
+    entries = select(entries, args.binary, args.skip_binary, args.test)
     counts = {c: sum(1 for e in entries if e["category"] == c) for c in (CAT_RUNTIME, CAT_EXPECTED_RED, CAT_MANUAL, CAT_UNTRIAGED)}
 
     header = [
@@ -549,7 +602,12 @@ def main() -> int:
 
     features = source_gates(required_features())
     gated = feature_axes([e["binary"] for e in entries], features)
-    axes = [("default features", []), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()]), *gated]
+    # the lib and the test targets of the table by name: a build of every test target took over
+    # an hour, for a tenth of them. A target cargo does not know (a file that is only a module
+    # of others) stays out of the command and is reported below as built by no axis; one with
+    # required features would be refused here and has its own axis
+    plain = sorted({e["binary"] for e in entries} & {t for t, f in features.items() if not f})
+    axes = [("default features", ["--lib", *[a for t in plain for a in ("--test", t)]]), (f"--lib --features {native_features()}", ["--lib", "--features", native_features()]), *gated]
     if args.binary:
         # the test targets alone, those without required features on the default axis (the lib
         # axis has none of them), the others with their own features
@@ -560,6 +618,8 @@ def main() -> int:
     broken: list[str] = []
     if not entries:
         broken.append("no `#[ignore]` test was found in the source (the table is empty)")
+    for where in unread:
+        broken.append(f"an ignore attribute with no entry in the table (write `#[ignore = \"...\"]` on a line of its own): {where}")
     for e in entries:
         if e.get("budget_error"):
             broken.append(f"`{e['name']}` ({e['file']}:{e['line']}): {e['budget_error']}")
@@ -580,7 +640,7 @@ def main() -> int:
             skip = [e["name"] for e in entries if e["category"] == CAT_MANUAL and e["binary"] == label]
             budgets = {e["name"]: e["budget"] for e in entries
                        if e["binary"] == label and e.get("budget") is not None}
-            got, log, problems = run_binary(label, exe, skip, budgets=budgets)
+            got, log, problems = run_binary(label, exe, skip, budgets=budgets, only=args.test)
             listed += len(got) + sum(1 for p in problems if "ran past" in p or "stopped before" in p)
             for p in problems:
                 broken.append(f"axis `{axis_label}`: {p}")

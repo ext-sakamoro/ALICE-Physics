@@ -25,10 +25,10 @@ OK_RUN = (
 )
 
 
-def run_main(entries, binaries, runs, argv=(), features=None, built_by_axis=None):
+def run_main(entries, binaries, runs, argv=(), features=None, built_by_axis=None, unread=()):
     """`main()` with the table, the build and the binaries replaced (a binary's run
     is given as (rc, output) of the whole binary, turned into run_binary's problems)."""
-    def fake_run(label, exe, skip, budgets=None):
+    def fake_run(label, exe, skip, budgets=None, only=None):
         rc, out = runs[exe]
         problems = []
         if rc == ri.TIMED_OUT:
@@ -41,6 +41,7 @@ def run_main(entries, binaries, runs, argv=(), features=None, built_by_axis=None
             return binaries
         return built_by_axis(extra)
     with mock.patch.object(ri, "collect_table", return_value=(entries, [])), \
+         mock.patch.object(ri, "unread_ignores", return_value=list(unread)), \
          mock.patch.object(ri, "build_binaries", side_effect=fake_build), \
          mock.patch.object(ri, "required_features", return_value=features or {}), \
          mock.patch.object(ri, "run_binary", side_effect=fake_run), \
@@ -206,6 +207,125 @@ class SourceGates(unittest.TestCase):
         self.assertEqual(run_main([RUNTIME, GAP, self.CFG], [("a", "exe-a")], {"exe-a": (101, OK_RUN)}), 1)
 
 
+class NamedTargets(unittest.TestCase):
+    """The default axis names the targets of the table instead of building every one, and an
+    ignored test the table has no entry for fails the run, since nothing else would show it."""
+
+    LIB = dict(RUNTIME, file="src/x.rs", binary="<lib>", name="lib_slow")
+    GATED = dict(RUNTIME, file="tests/g.rs", binary="g", name="gated_slow")
+    LONE = dict(RUNTIME, file="tests/lib/m.rs", binary="m", name="module_slow")
+
+    def axes(self, entries, features):
+        seen = []
+
+        def by_axis(extra):
+            seen.append(list(extra))
+            return []
+        rc = run_main(entries, None, {}, features=features, built_by_axis=by_axis)
+        return rc, seen
+
+    def test_the_default_axis_names_the_lib_and_the_targets_of_the_table_alone(self):
+        rc, seen = self.axes([RUNTIME, GAP, self.LIB, self.GATED], {"a": [], "g": ["mpm2d"], "unused": []})
+        # not `g`: cargo refuses a named target whose required features are off; not `unused`
+        self.assertEqual(seen[0], ["--lib", "--test", "a"])
+        self.assertIn(["--features", "mpm2d", "--test", "g"], seen)
+        self.assertEqual(rc, 1)  # nothing was built
+
+    def test_a_target_left_out_is_not_built(self):
+        seen = []
+
+        def by_axis(extra):
+            seen.append(list(extra))
+            return []
+        run_main([RUNTIME, dict(RUNTIME, binary="slow", name="other")], None, {}, argv=["--skip-binary", "slow"],
+                 features={"a": [], "slow": []}, built_by_axis=by_axis)
+        self.assertEqual(seen[0], ["--lib", "--test", "a"])
+
+    def test_a_file_that_is_no_target_is_not_named_and_fails_the_run(self):
+        def by_axis(extra):
+            self.assertNotIn("m", extra)
+            return [("a", "exe-a")]
+        run = {"exe-a": (101, OK_RUN)}
+        self.assertEqual(run_main([RUNTIME, GAP], None, run, features={"a": []}, built_by_axis=by_axis), 0)
+        self.assertEqual(run_main([RUNTIME, GAP, self.LONE], None, run, features={"a": []}, built_by_axis=by_axis), 1)
+
+    def test_an_ignore_without_an_entry_fails_a_run_that_is_whole_otherwise(self):
+        bins, runs = [("a", "exe-a")], {"exe-a": (101, OK_RUN)}
+        self.assertEqual(run_main([RUNTIME, GAP], bins, runs), 0)
+        self.assertEqual(run_main([RUNTIME, GAP], bins, runs, unread=["tests/b.rs:3"]), 1)
+
+    def test_every_form_the_table_does_not_hold_is_named_and_text_is_not(self):
+        import tempfile
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, root)
+        (root / "tests").mkdir()
+        (root / "tests" / "a.rs").write_text(
+            '#[test]\n#[ignore = "runtime: 1 s"]\nfn held() {}\n'                  # line 2: held
+            '#[test] #[ignore = "runtime: 1 s"]\nfn same_line() {}\n'              # line 4
+            '#[cfg_attr(debug_assertions, ignore = "runtime: 1 s")]\nfn b() {}\n'  # line 6
+            'macro_rules! m { () => {\n#[ignore]\n} }\n'                           # line 9
+            '// #[ignore] in a comment\n/* #[ignore]\n#[test] #[ignore] */\n'
+            'const S: &str = "#[ignore]"; const R: &str = r#"\n x #[ignore] "#;\n'
+            "fn life<'a>(x: &'a str, c: char) -> bool { c == '\"' && x == \"#[ignore]\" }\n",
+            encoding="utf-8")
+        # in src/ and in subfolders, on line 2, which the table holds of tests/a.rs alone
+        same_line = '#[test]\n#[test] #[ignore = "runtime: 1 s"]\nfn t() {}\n'
+        for name in ("src/deep/b.rs", "tests/deep/c.rs"):
+            (root / name).parent.mkdir(parents=True)
+            (root / name).write_text(same_line, encoding="utf-8")
+        with mock.patch.object(ri, "REPO", root):
+            entries, _ = ri.collect_table()
+            self.assertEqual([(e["name"], e["line"]) for e in entries], [("held", 2)])
+            self.assertEqual(ri.unread_ignores(entries), ["tests/a.rs:4", "tests/a.rs:6", "tests/a.rs:9",
+                                                          "tests/deep/c.rs:2", "src/deep/b.rs:2"])
+
+    def test_the_repository_has_none(self):
+        entries, _ = ri.collect_table()
+        self.assertGreater(len(entries), 0)
+        self.assertEqual(ri.unread_ignores(entries), [])
+
+
+class NamedTests(unittest.TestCase):
+    """`--test`: some of one target's ignored tests, in the order given."""
+
+    def run_ab(self, argv, listed=("m::slow_one", "m::gap_one")):
+        order = []
+
+        def fake_one(exe, name, timeout):
+            order.append(name)
+            word = "ok" if name.endswith("slow_one") else "FAILED"
+            return f"test {name} ... {word}\ntest result: ok. 1 passed; 0 failed;\n", 0 if word == "ok" else 101
+        with mock.patch.object(ri, "collect_table", return_value=([RUNTIME, GAP], [])), \
+             mock.patch.object(ri, "unread_ignores", return_value=[]), \
+             mock.patch.object(ri, "build_binaries", return_value=[("a", "exe-a")]), \
+             mock.patch.object(ri, "required_features", return_value={"a": []}), \
+             mock.patch.object(ri, "list_ignored", return_value=list(listed)), \
+             mock.patch.object(ri, "run_one", side_effect=fake_one), \
+             mock.patch.object(ri, "native_features", return_value="std"), \
+             mock.patch.object(ri, "emit"), \
+             mock.patch.object(sys, "argv", ["run_ignored.py", *argv]):
+            return ri.main(), order
+
+    def test_the_named_tests_run_in_the_order_given_and_no_other(self):
+        self.assertEqual(self.run_ab(["--binary", "a", "--test", "gap_one", "--test", "slow_one"]),
+                         (0, ["m::gap_one", "m::slow_one"]))
+        self.assertEqual(self.run_ab(["--binary", "a", "--test", "slow_one", "--test", "gap_one"]),
+                         (0, ["m::slow_one", "m::gap_one"]))
+        self.assertEqual(self.run_ab(["--binary", "a", "--test", "gap_one"]), (0, ["m::gap_one"]))
+
+    def test_a_named_test_the_binary_does_not_have_fails_the_run(self):
+        self.assertEqual(self.run_ab(["--binary", "a", "--test", "gap_one", "--test", "slow_one"],
+                                     listed=["m::slow_one"])[0], 1)
+
+    def test_a_name_the_table_does_not_know_or_no_single_target_is_refused(self):
+        for argv in (["--binary", "a", "--test", "nope"], ["--test", "slow_one"],
+                     ["--binary", "a", "--binary", "b", "--test", "slow_one"],
+                     ["--binary", "a", "--test", "slow_one", "--test", "slow_one"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                self.run_ab(argv)
+
+
 # a libtest binary in Python: `--list --ignored --format terse` lists three tests;
 # `--exact NAME` runs one (`slow_*` sleeps, `crash_*` exits without a report)
 FAKE_LIBTEST = """import sys, time
@@ -305,11 +425,12 @@ class Budget(unittest.TestCase):
     def test_the_budget_reaches_run_binary(self):
         seen = {}
 
-        def fake_run(label, exe, skip, budgets=None):
+        def fake_run(label, exe, skip, budgets=None, only=None):
             seen[label] = budgets
             return ri.parse_outcomes(OK_RUN), OK_RUN, []
         with_budget = dict(GAP, budget=4800, budget_error=None)
         with mock.patch.object(ri, "collect_table", return_value=([RUNTIME, with_budget], [])), \
+             mock.patch.object(ri, "unread_ignores", return_value=[]), \
              mock.patch.object(ri, "build_binaries", return_value=[("a", "exe-a")]), \
              mock.patch.object(ri, "run_binary", side_effect=fake_run), \
              mock.patch.object(ri, "native_features", return_value="std"), \
