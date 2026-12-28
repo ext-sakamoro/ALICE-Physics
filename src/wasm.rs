@@ -1072,6 +1072,87 @@ impl WasmPhysicsWorld {
         u32::try_from(particles.len()).ok()
     }
 
+    /// Add a dry film of water over a bed of `nx` by `nz` heights (m, `heights[i + k * nx]`)
+    /// of square cells of side `cell` (m, 0.001 to 1); the lower corner of cell (0, 0) is at
+    /// `(originX, originZ)` (m). Water comes in as rain (mm/h over the plan area, on every
+    /// cell) and by `pourWater`, and leaves by evaporation (mm/h) and, with `openEdge`, over
+    /// the four edges; without it the edges are walls. It runs down under the world's gravity
+    /// as it is at this call, which must point straight down (x and z 0, y negative); a later
+    /// `setGravity` does not change this film. The film sees its bed only: no body and no
+    /// collider touches it. Fixed: water of kinematic viscosity 1e-6 m²/s, inertia left out
+    /// (diffusion wave), substeps of at most 1/256 s, films up to 1 mm deep between pools.
+    /// The film is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same films added in the same order. Returns its participant
+    /// index, or `undefined`, with nothing added, for a bad value: a side of 0, a list of
+    /// another length than `nx * nz`, too much work (cells, times the world's substeps, times
+    /// the film's own substeps in each, over 131072 in a step of 1/60 s), a cell size out of
+    /// range, a height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
+    /// to keep, a gravity that is not straight down, or one the law cannot step at this cell
+    /// size (above 1.47e9 or under 0.0492 times the cell side squared).
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addWaterFilm")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; the grid, the bed and the two rates are flat numbers"
+    )]
+    pub fn add_water_film(
+        &mut self,
+        nx: u32,
+        nz: u32,
+        cell: f64,
+        origin_x: f64,
+        origin_z: f64,
+        heights: &[f64],
+        rain_mm_per_hour: f64,
+        evaporation_mm_per_hour: f64,
+        open_edge: bool,
+    ) -> Option<u32> {
+        let args = binding_api::WaterFilmArgs {
+            nx: nx as usize,
+            nz: nz as usize,
+            cell,
+            origin_x,
+            origin_z,
+            heights,
+            rain_mm_per_hour,
+            evaporation_mm_per_hour,
+            open_edge,
+        };
+        binding_api::add_water_film(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Pour `volume` (m³) into the cell of the film at participant `index` that `(x, z)` (m)
+    /// lies in. Returns the volume added (m³): whole steps of 2^-32 m of depth, so a little
+    /// under `volume`. Returns `undefined`, and nothing changes, when the point is outside the
+    /// grid, the volume is not positive or adds less than one such step, the cell would be
+    /// deeper than 4 m, the participant is not a film, or the world has a fault recorded. Pour
+    /// a little per step: a deep pile on a dry floor is outside the law, and the next `step`
+    /// then throws and the world stays stopped until `restoreWorld` with an earlier snapshot.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "pourWater")]
+    pub fn pour_water(&mut self, index: u32, x: f64, z: f64, volume: f64) -> Option<f64> {
+        binding_api::pour_water(&mut self.inner, index as usize, x, z, volume)
+    }
+
+    /// The water depth of every cell (m, `[i + k * nx]`) of the film at participant `index`
+    /// (one copy per call, meant once per frame), or `undefined` when that participant is not
+    /// a film. The surface of a cell is its bed height plus its depth.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterFilmDepths")]
+    pub fn water_film_depths(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_film_depths(&self.inner, index as usize)
+    }
+
+    /// What the film at participant `index` took in and gave off since it was added:
+    /// `[rain, poured, evaporated, outflow]`, each the depth summed over the cells (m; times
+    /// `cell * cell` it is a volume in m³), or `undefined` when that participant is not a
+    /// film. Rain + poured - evaporated - outflow is the sum of `waterFilmDepths`.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterFilmLedger")]
+    pub fn water_film_ledger(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_film_ledger(&self.inner, index as usize).map(|l| l.to_vec())
+    }
+
     /// Drop a body's own collision radius (it falls back to the world default).
     #[wasm_bindgen(js_name = "clearCollisionRadius")]
     pub fn clear_collision_radius(&mut self, body_id: usize) -> bool {

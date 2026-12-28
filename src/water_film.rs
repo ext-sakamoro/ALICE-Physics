@@ -1741,6 +1741,32 @@ impl WaterFilm {
         Ok(())
     }
 
+    /// The depths (quanta, row-major) in a state [`Participant::write_state`] wrote, `None`
+    /// when the bytes are not such a state.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn state_depths(bytes: &[u8]) -> Option<Vec<i64>> {
+        let cells = bytes.len().checked_sub(HEADER_LEN)?;
+        if u32_at(bytes, 0) != STATE_VERSION || cells % PER_CELL != 0 {
+            return None;
+        }
+        Some(
+            bytes[HEADER_LEN..]
+                .chunks_exact(PER_CELL)
+                .map(|c| i64_at(c, 0))
+                .collect(),
+        )
+    }
+
+    /// The ledger in a state [`Participant::write_state`] wrote, `None` when the bytes are not
+    /// such a state.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn state_ledger(bytes: &[u8]) -> Option<FilmLedger> {
+        if bytes.len() < HEADER_LEN || u32_at(bytes, 0) != STATE_VERSION {
+            return None;
+        }
+        Some(ledger_at(bytes))
+    }
+
     fn state_len(&self) -> usize {
         HEADER_LEN + self.depth.len() * PER_CELL
     }
@@ -1765,6 +1791,17 @@ fn i64_at(b: &[u8], at: usize) -> i64 {
 }
 fn fix_at(b: &[u8], at: usize) -> Fix128 {
     Fix128::from_raw(i64_at(b, at), u64_at(b, at + 8))
+}
+
+/// The ledger of a state (its header must be there whole).
+fn ledger_at(b: &[u8]) -> FilmLedger {
+    FilmLedger {
+        initial: i64_at(b, 60),
+        rain: i64_at(b, 68),
+        deposits: i64_at(b, 76),
+        evaporated: i64_at(b, 84),
+        outflow: i64_at(b, 92),
+    }
 }
 
 impl Participant for WaterFilm {
@@ -1848,13 +1885,7 @@ impl Participant for WaterFilm {
         self.steps = u64_at(bytes, 20);
         self.rain_carry = fix_at(bytes, 28);
         self.evap_carry = fix_at(bytes, 44);
-        self.ledger = FilmLedger {
-            initial: i64_at(bytes, 60),
-            rain: i64_at(bytes, 68),
-            deposits: i64_at(bytes, 76),
-            evaporated: i64_at(bytes, 84),
-            outflow: i64_at(bytes, 92),
-        };
+        self.ledger = ledger_at(bytes);
         self.last_subcycles = u32_at(bytes, 100);
         self.last_moved = u64_at(bytes, 104);
         let mut at = HEADER_LEN;

@@ -29,6 +29,11 @@ use crate::shape_raycast::{RayFilter, RayTarget};
 use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
+#[cfg(any(feature = "wasm", test))]
+use crate::water_film::{
+    cell_index, metres_to_quanta, quanta_to_metres, FilmBed, FilmConfig, FilmEdge, FilmScheme,
+    FluxConstants, WaterFilm, MAX_FACE_DEPTH, WATER_FILM_PARTICIPANT_KIND,
+};
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
 use crate::world_shape_query::WorldShapeHit;
@@ -872,6 +877,208 @@ pub(crate) fn fluid_particles(w: &PhysicsWorld, index: usize) -> Option<Vec<(Vec
         return None;
     }
     FluidParticipant::particles(&w.participant_state(index)?)
+}
+
+/// The arguments of [`add_water_film`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct WaterFilmArgs<'a> {
+    pub(crate) nx: usize,
+    pub(crate) nz: usize,
+    pub(crate) cell: f64,
+    pub(crate) origin_x: f64,
+    pub(crate) origin_z: f64,
+    pub(crate) heights: &'a [f64],
+    pub(crate) rain_mm_per_hour: f64,
+    pub(crate) evaporation_mm_per_hour: f64,
+    pub(crate) open_edge: bool,
+}
+
+/// The most cell substeps a water film added through the bindings may take in one world step
+/// of [`FILM_LONGEST_STEP`]: its cells, times the world's substeps, times the film's own
+/// substeps in each. The count of cells alone does not bound the time: a film of 1 mm cells
+/// takes a hundred times the substeps of one of 1 cm cells ([`WaterFilm::subcycles`]).
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const FILM_MAX_WORK: usize = 131_072;
+
+/// The longest world step (s) a film's gravity and its work are checked for, 1/60.
+#[cfg(any(feature = "wasm", test))]
+const FILM_LONGEST_STEP: (i64, i64) = (1, 60);
+
+/// The shortest world substep (s) a film's gravity is checked for, 2⁻¹⁶.
+#[cfg(any(feature = "wasm", test))]
+const FILM_SHORTEST_SUBSTEP: (i64, i64) = (1, 65_536);
+
+/// The largest bed height and grid origin (m, either sign), 2²⁰: with the deepest water on it
+/// a surface stays under 2⁵³ quanta of 2⁻³² m, inside the film's integers (which wrap from
+/// 2³¹ m) and exact in an `f64`.
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_LEVEL: f64 = 1_048_576.0;
+
+/// The largest coordinate a pour may name (m, either sign): twice [`FILM_MAX_LEVEL`]. Every
+/// grid ends before it, and the distance to the origin in cells stays under 2³².
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_POINT: f64 = 2.0 * FILM_MAX_LEVEL;
+
+/// The largest rain and evaporation (mm/h): 1 mm, the deepest film the law is written for, in
+/// one longest substep of 1/256 s.
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_RATE: f64 = 921_600.0;
+
+/// `x` in fixed point when it is a number of size at most `limit`.
+#[cfg(any(feature = "wasm", test))]
+fn within(x: f64, limit: f64) -> Option<Fix128> {
+    (x.abs() <= limit).then(|| Fix128::from_f64(x))
+}
+
+/// A rate given in mm/h, in m/s. `None` when it is negative, past [`FILM_MAX_RATE`], or
+/// greater than 0 and 0 in fixed point.
+#[cfg(any(feature = "wasm", test))]
+fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
+    let rate = FilmConfig::rain_mm_per_hour(
+        within(mm_per_hour, FILM_MAX_RATE).filter(|_| mm_per_hour >= 0.0)?,
+    );
+    (mm_per_hour <= 0.0 || !rate.is_zero()).then_some(rate)
+}
+
+/// Add a dry film of water as a resident of the world, over a bed of `nx × nz` heights
+/// (`heights[i + k nx]`, m) of square cells of side `cell` (m), the lower corner of cell
+/// `(0, 0)` at `(origin_x, origin_z)`. Its constants are [`FilmConfig::water`]'s, with the
+/// diffusion-wave scheme and the gravity of the world as it is now, which must point straight
+/// down. `None` for a bad value: a side of 0, a list of another length than `nx nz`, more work
+/// than [`FILM_MAX_WORK`], a cell outside 1 mm to 1 m, a height or an origin past
+/// [`FILM_MAX_LEVEL`], a rate [`film_rate`] refuses, or another gravity. The cells are counted
+/// before the heights are read, so a grid over the cap takes no memory.
+///
+/// Gravity `g` is accepted where the law can step this cell side `l`, asked of the law itself:
+/// - at most [`FilmConfig::max_subcycles`] film substeps of `3 ν l² / (8 g h³)` in one world
+///   step of [`FILM_LONGEST_STEP`] with one substep: `g ≤ 65536 · 60 · 375 l²`, 1474.56 m/s²
+///   at 1 mm;
+/// - a lubrication divisor of at most [`crate::water_film::MAX_LUBRICATION_DIVISOR`] at
+///   [`FILM_SHORTEST_SUBSTEP`]: `g ≥ 65536 · 3 ν l² / 4`, 0.0492 m/s² at 1 m.
+///
+/// Outside either one the film would be added and its first step would stop the world.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Option<usize> {
+    let n = a.nx.checked_mul(a.nz)?;
+    if n == 0 || n > FILM_MAX_WORK || a.heights.len() != n {
+        return None;
+    }
+    let g = w.config.gravity;
+    if !g.x.is_zero() || !g.z.is_zero() || !g.y.is_negative() {
+        return None;
+    }
+    let level = |x: f64| within(x, FILM_MAX_LEVEL);
+    let heights = a
+        .heights
+        .iter()
+        .map(|h| level(*h))
+        .collect::<Option<Vec<_>>>()?;
+    let bed = FilmBed::from_heights(
+        a.nx,
+        a.nz,
+        within(a.cell, 1.0)?,
+        (level(a.origin_x)?, level(a.origin_z)?),
+        &heights,
+        1,
+    )
+    .ok()?;
+    let edge = if a.open_edge {
+        FilmEdge::Open
+    } else {
+        FilmEdge::Closed
+    };
+    let config = FilmConfig {
+        gravity: -g.y,
+        rain: film_rate(a.rain_mm_per_hour)?,
+        evaporation: film_rate(a.evaporation_mm_per_hour)?,
+        ..FilmConfig::water(FilmScheme::DiffusionWave, edge)
+    };
+    let ratio = |(p, q): (i64, i64)| Fix128::from_ratio(p, q);
+    let cell = bed.cell();
+    let film = WaterFilm::new(config, bed).ok()?;
+    film.subcycles(ratio(FILM_LONGEST_STEP))?;
+    FluxConstants::new(
+        cell,
+        ratio(FILM_SHORTEST_SUBSTEP),
+        config.gravity,
+        config.viscosity,
+    )?;
+    let world = w.config.substeps.max(1);
+    let own = film.subcycles(ratio(FILM_LONGEST_STEP).div_int(i64::try_from(world).ok()?))?;
+    let work = n
+        .checked_mul(world)?
+        .checked_mul(usize::try_from(own).ok()?)?;
+    if work > FILM_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(film).ok()
+}
+
+/// Pour `volume` (m³) into the cell of the film at participant `index` that `(x, z)` (m) lies
+/// in; the volume added (m³), whole quanta of depth over the cell, so less than one quantum
+/// under `volume`. `None`, and nothing changes, when the point is outside the grid, the volume
+/// is not positive or under one quantum, the cell would then be deeper than
+/// [`MAX_FACE_DEPTH`] (4 m, past which the next step stops the world), the participant is not
+/// a film, or the world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn pour_water(
+    w: &mut PhysicsWorld,
+    index: usize,
+    x: f64,
+    z: f64,
+    volume: f64,
+) -> Option<f64> {
+    let (x, z) = (within(x, FILM_MAX_POINT)?, within(z, FILM_MAX_POINT)?);
+    let volume = positive(volume)?;
+    let deepest = i64::try_from(MAX_FACE_DEPTH).ok()?;
+    w.with_participant_mut::<WaterFilm, _>(index, |f| {
+        let ((cell, origin_x, origin_z), (nx, nz)) = f.grid();
+        let i = cell_index((x - origin_x) / cell, nx)?;
+        let k = cell_index((z - origin_z) / cell, nz)?;
+        let area = cell * cell;
+        // compared as a volume first: the depth of a far larger one does not fit the integers
+        if volume > area * quanta_to_metres(deepest) {
+            return None;
+        }
+        let quanta = metres_to_quanta(volume / area);
+        if quanta <= 0 || f.depths()[i + k * nx] + quanta > deepest {
+            return None;
+        }
+        Some((quanta_to_metres(f.deposit(x, z, volume)) * area).to_f64())
+    })
+    .ok()?
+}
+
+/// The state of the film at participant `index`, `None` when that participant is not a film.
+#[cfg(any(feature = "wasm", test))]
+fn film_state(w: &PhysicsWorld, index: usize) -> Option<Vec<u8>> {
+    if *w.participant_kinds().get(index)? != WATER_FILM_PARTICIPANT_KIND {
+        return None;
+    }
+    w.participant_state(index)
+}
+
+/// The depth of every cell (m, `[i + k nx]`) of the film at participant `index`, `None` when
+/// that participant is not a film. Exact: a depth has at most 35 significant bits.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_film_depths(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    let depths = WaterFilm::state_depths(&film_state(w, index)?)?;
+    Some(
+        depths
+            .iter()
+            .map(|q| quanta_to_metres(*q).to_f64())
+            .collect(),
+    )
+}
+
+/// What the film at participant `index` took in and gave off since it was added, as
+/// `[rain, poured, evaporated, outflow]`, each the depth summed over the cells (m; times the
+/// area of a cell it is a volume). `None` when that participant is not a film.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_film_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64; 4]> {
+    let l = WaterFilm::state_ledger(&film_state(w, index)?)?;
+    Some([l.rain, l.deposits, l.evaporated, l.outflow].map(|q| quanta_to_metres(q).to_f64()))
 }
 
 /// Add a dynamic body with `shape`, its mass and inertia from `density`.
