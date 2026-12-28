@@ -1096,9 +1096,8 @@ impl WasmPhysicsWorld {
     /// index, or `undefined`, with nothing added, for a bad value: a side of 0, a list of
     /// another length than `nx * nz`, too much work (below), a cell size out of range, a
     /// height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
-    /// to keep, a gravity that is not straight down, or one the law cannot step at this cell
-    /// size (above 1.47e9 or under 0.0492 times the cell side squared; for a `step` of at most
-    /// 1/60 s, a longer one can stop the world near that upper end).
+    /// to keep, a gravity that is not straight down, or one too weak for the law at this cell
+    /// size (under 0.0492 times the cell side squared; a strong one counts as work).
     ///
     /// Work: cells, times the world's substeps, times the film's own substeps in each, summed
     /// over all films of the world, at most 65536 in a step of 1/60 s. With 8 substeps and

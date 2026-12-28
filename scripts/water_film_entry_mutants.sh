@@ -100,7 +100,7 @@ lib A12_edge_inverted "$B" $EDGE 'if a.open_edge {' 'if !a.open_edge {'
 # gravity
 lib G1_standard_gravity "$B" $EDGE 'gravity: -g.y,' 'gravity: Fix128::from_ratio(980_665, 100_000),'
 lib G2_sideways_taken "$B" $ENDS 'if !g.x.is_zero() || !g.z.is_zero() || ' 'if '
-lib G3_upper_end_gone "$B" $ENDS '    film.subcycles(ratio(FILM_LONGEST_STEP))?;' '    let _ = film.subcycles(ratio(FILM_LONGEST_STEP));'
+lib G3_longest_step_doubled "$B" $ENDS '(1, 60);' '(1, 30);'
 lib G4_lower_end_moved "$B" $ENDS '(1, 65_536);' '(1, 256);'
 # the cap
 lib C1_cap_on_cells_only "$B" $WORK 'if work > FILM_MAX_WORK' 'if work.min(n) > FILM_MAX_WORK'

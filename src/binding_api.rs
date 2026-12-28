@@ -959,9 +959,10 @@ fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
 /// before the heights are read, so a grid over the cap takes no memory.
 ///
 /// Gravity `g` is accepted where the law can step this cell side `l`, asked of the law itself:
-/// - at most [`FilmConfig::max_subcycles`] film substeps of `3 ν l² / (8 g h³)` in one world
-///   step of [`FILM_LONGEST_STEP`] with one substep: `g ≤ 65536 · 60 · 375 l²`, 1474.56 m/s²
-///   at 1 mm;
+/// - its film substeps of `3 ν l² / (8 g h³)` are part of the work: a single cell takes at most
+///   [`FILM_MAX_WORK`] of them in a step of [`FILM_LONGEST_STEP`], `g ≤ 65536 · 60 · 375 l²`,
+///   1474.56 m/s² at 1 mm, and `n` cells the `n`-th part of that. The law's own limit
+///   ([`FilmConfig::max_subcycles`]) is the same number, so it is never met first;
 /// - a lubrication divisor of at most [`crate::water_film::MAX_LUBRICATION_DIVISOR`] at
 ///   [`FILM_SHORTEST_SUBSTEP`]: `g ≥ 65536 · 3 ν l² / 4`, 0.0492 m/s² at 1 m.
 ///
@@ -1006,7 +1007,6 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
     let ratio = |(p, q): (i64, i64)| Fix128::from_ratio(p, q);
     let cell = bed.cell();
     let film = WaterFilm::new(config, bed).ok()?;
-    film.subcycles(ratio(FILM_LONGEST_STEP))?;
     FluxConstants::new(
         cell,
         ratio(FILM_SHORTEST_SUBSTEP),
@@ -2255,35 +2255,37 @@ mod tests {
     }
 
     /// The gravities at both ends, to the last bit of the fixed point: the last one that is
-    /// taken steps the deepest water a pour can stand (4 m, in two cells), the next is refused.
-    /// Both ends sit on their closed forms, `65536 · 60 · 375 l²` and `65536 · 3 ν l² / 4`, or
+    /// taken steps the deepest water a pour can stand (4 m), the next is refused. Both ends sit
+    /// on their closed forms, `65536 · 60 · 375 l²` and `65536 · 3 ν l² / 4`, the upper one
+    /// shared by the cells of the grid ([`FILM_MAX_WORK`]: half of it for two cells), or
     /// under them by what the fixed point cuts off: at most one quantum 2⁻⁶⁴ of `3 ν l²`, the
     /// smallest number on the way (3e-12 at 1 mm: 1.81e-8 of it), and far smaller cuts
     #[test]
     fn a_water_films_gravity_has_two_ends() {
-        let with = |g: Fix128, cell: f64, substeps: usize| {
-            let mut w = film_world(1.0, substeps);
+        let with = |g: Fix128, cell: f64, nx: usize| {
+            let mut w = film_world(1.0, 1);
             w.config.gravity.y = -g;
             let args = WaterFilmArgs {
-                nx: 2,
+                nx,
                 nz: 1,
                 cell,
-                ..film_args(&[0.0, 0.0])
+                ..film_args(&[0.0, 0.0][..nx])
             };
             add_water_film(&mut w, &args).map(|film| (w, film))
         };
         let raw = |g: Fix128| (i128::from(g.hi) << 64) | i128::from(g.lo);
         let fix = |r: i128| Fix128::from_raw((r >> 64) as i64, r as u64);
-        for (cell, inside, outside, closed) in [
-            (0.001, 1474.0, 1475.0, 65_536.0 * 60.0 * 375e-6),
-            (1.0, 0.0493, 0.0491, 65_536.0 * 3e-6 / 4.0),
+        for (nx, cell, inside, outside, closed) in [
+            (1, 0.001, 1474.0, 1475.0, 65_536.0 * 60.0 * 375e-6),
+            (2, 0.001, 737.0, 738.0, 32_768.0 * 60.0 * 375e-6),
+            (2, 1.0, 0.0493, 0.0491, 65_536.0 * 3e-6 / 4.0),
         ] {
             let mut yes = raw(Fix128::from_f64(inside));
             let mut no = raw(Fix128::from_f64(outside));
-            assert!(with(fix(yes), cell, 1).is_some() && with(fix(no), cell, 1).is_none());
+            assert!(with(fix(yes), cell, nx).is_some() && with(fix(no), cell, nx).is_none());
             while (yes - no).abs() > 1 {
                 let mid = yes + (no - yes) / 2;
-                if with(fix(mid), cell, 1).is_some() {
+                if with(fix(mid), cell, nx).is_some() {
                     yes = mid;
                 } else {
                     no = mid;
@@ -2294,15 +2296,15 @@ mod tests {
                 end <= closed && end >= closed * (1.0 - 1.9e-8),
                 "{end} against {closed}"
             );
-            let (mut w, film) = with(fix(yes), cell, 1).expect("the last gravity taken");
+            let (mut w, film) = with(fix(yes), cell, nx).expect("the last gravity taken");
             // the shortest step the lower end is checked for, the longest for the upper
             let dt = if outside > inside {
                 Fix128::from_ratio(1, 60)
             } else {
                 Fix128::from_ratio(1, 65_536)
             };
-            for i in 0..2 {
-                let x = 1.5 + (f64::from(i) + 0.5) * cell;
+            for i in 0..nx {
+                let x = 1.5 + (i as f64 + 0.5) * cell;
                 pour_water(&mut w, film, x, -0.25 + 0.5 * cell, 3.999_999 * cell * cell)
                     .expect("4 m of water");
             }
