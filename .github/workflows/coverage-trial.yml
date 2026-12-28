@@ -54,7 +54,12 @@ jobs:
             SECONDS=0
             python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --profile test --lines --out "out/parts0/$b.json" || rc=1
             echo "TIME opt-level 0 part $b ${SECONDS} s"
-          done; df -h .; exit $rc
+          done; df -h .
+          # for reading only: what a join would have to receive to print the table itself
+          size() { printf 'SIZE %s %s: %s bytes, %s after gzip -1\n' "$1" "$2" "$(wc -c < "$2")" "$(gzip -1 -c "$2" | wc -c)"; }
+          while read -r f; do size executable "$f"; done < <(find target -type f -path '*/deps/*' ! -name '*.*' \( -name 'alice_physics_core-*' -o -name 'analytic_*' \) | sort)
+          while read -r f; do size profile "$f"; done < <(find target -type f -name merged.profdata | sort)
+          exit $rc
       - name: Two parts, ci-test
         id: parts2
         if: always()
