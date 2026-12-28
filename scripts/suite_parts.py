@@ -18,24 +18,39 @@ the list like any other, with a command of their own: cargo takes no `--doc` bes
   ignored  the same for the ignored tests: the expected list is the table of
            scripts/run_ignored.py, the parts are what its `--ran` wrote
 
+The line coverage of the library and the tests/ targets is cut the same way:
+
+  coverage-run   one part: its targets are built once with coverage at the profile `ci-test` and run
+                 as processes of their own on one thread each, some at a time (scripts/mutants_covmap.py
+                 says why); writes the instrumented and the executed lines of every file per target
+  coverage-join  the expected list comes from `cargo metadata`, the buckets from the files in tests/;
+                 red as `join` is, and for a part of another profile; writes the line list
+                 scripts/line_coverage_ratchet.py reads: a line counts once, however many
+                 targets hold it, and is covered when one of them executed it
+
   python3 scripts/suite_parts.py run --features parallel --part 1 --of 2 --out part.json
   python3 scripts/suite_parts.py join --features parallel --parts parts/
   python3 scripts/suite_parts.py ignored --parts parts/
+  python3 scripts/suite_parts.py coverage-run --part 1 --of 3 --out part.json
+  python3 scripts/suite_parts.py coverage-join --parts parts/ --out coverage-lines.txt
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import ansi  # noqa: E402
+import line_coverage_ratchet as lc  # noqa: E402
 import mutants_covmap as cm  # noqa: E402
 import mutants_select_groups as sg  # noqa: E402
 import run_ignored as ri  # noqa: E402
@@ -198,6 +213,64 @@ def run_part(features: str, part: int, of: int, out: Path, clock=time.monotonic)
     return 1 if bad else 0
 
 
+def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic) -> int:
+    union = cm.list_targets(REPO, [])
+    times = cm.read_times(TIMES.read_text(encoding="utf-8"))
+    # the longest first: started last, one would run alone at the end
+    mine = sorted(bucket(union, times, part, of), key=lambda t: (-times.get(t, 0.0), t))
+    print(f"coverage part {part} of {of}, profile {cm.PROFILE}: {len(mine)} of {len(union)} targets, "
+          f"{jobs} at a time", flush=True)
+    record = {"kind": "coverage", "features": "", "part": part, "of": of, "commit": commit(),
+              "profile": cm.PROFILE, "complete": False, "targets": {}, "lines": {}}
+
+    def save() -> None:
+        # in one step: a job cut while it writes leaves the file as it was
+        whole = out.with_name(out.name + ".new")
+        whole.write_text(json.dumps(record), encoding="utf-8")
+        whole.replace(out)
+
+    save()
+    bad: list[str] = []
+    if mine:
+        start = clock()
+        try:
+            env = {**os.environ, **cm.coverage_env(REPO)}
+            exes = cm.build_instrumented(mine, "", REPO, env)
+            tools = {n: cm.llvm_tool(n) for n in ("llvm-profdata", "llvm-cov")}
+        except RuntimeError as e:
+            print(f"::error::{e}")
+            return 1
+        print(f"built in {clock() - start:.0f} s", flush=True)
+
+        def one(target: str) -> tuple[dict, float]:
+            begun = clock()
+            got = cm.run_serial(target, exes[target], REPO / "target" / "coverage-profiles", REPO, env, tools)
+            return got, clock() - begun
+
+        with ThreadPoolExecutor(jobs) as pool:
+            running = {pool.submit(one, t): t for t in mine}
+            for done in as_completed(running):
+                target = running[done]
+                try:
+                    got, seconds = done.result()
+                except (RuntimeError, subprocess.CalledProcessError) as e:
+                    bad.append(f"{target}: {e}")
+                    print(f"{target}: FAILED", flush=True)
+                    continue
+                record["targets"][target] = {"seconds": round(seconds, 1), "line_sets": {
+                    f: [r, got["hits"].get(f, "")] for f, r in got["lines"].items()}}
+                save()
+                print(f"{target}: {seconds:.1f} s", flush=True)
+    else:
+        bad.append("no target is in this part")
+    record["complete"] = True
+    save()
+    for b in bad:
+        print(f"::error::{b}")
+    print(f"coverage part {part} of {of}: {len(record['targets'])} of {len(mine)} targets measured, {len(bad)} problem(s)")
+    return 1 if bad else 0
+
+
 def read_parts(directory: Path, kind: str, features: str | None = None) -> list[tuple[str, dict]]:
     """The parts of one suite among the files below `directory`, by name."""
     found = [(str(p.relative_to(directory)), json.loads(p.read_text(encoding="utf-8")))
@@ -267,6 +340,30 @@ def join_ignored(directory: Path) -> int:
     return finish("ignored tests", problems, parts, len(union))
 
 
+def join_coverage(directory: Path, out: Path) -> int:
+    expected = [t for t in metadata_targets("") if t != DOC]
+    parts = read_parts(directory, "coverage", "")
+    problems = compare(parts, expected, commit())
+    problems += [f"{name}: measured at the profile {d['profile']}, not {cm.PROFILE}"
+                 for name, d in parts if d["profile"] != cm.PROFILE]
+    seen: dict[str, set[int]] = {}
+    hit: dict[str, set[int]] = {}
+    for _, d in parts:
+        for got in d["targets"].values():
+            for f, (instrumented, executed) in got["line_sets"].items():
+                seen.setdefault(f, set()).update(cm.from_ranges(instrumented))
+                hit.setdefault(f, set()).update(cm.from_ranges(executed))
+    if not any(hit.values()):
+        problems.append("no line was executed: nothing was measured")
+    if not problems:
+        # the names of the table of cargo llvm-cov, which leaves src/ out
+        rows = {f.removeprefix("src/"): (len(seen[f]), len(seen[f] - hit[f])) for f in seen if seen[f]}
+        rows["TOTAL"] = (sum(n for n, _ in rows.values()), sum(m for _, m in rows.values()))
+        out.write_text(lc.baseline_text(rows, (lc.LINES, cm.PROFILE)), encoding="utf-8", newline="\n")
+        print(f"{out}: {len(rows) - 1} files, {rows['TOTAL'][0]} lines, {lc.pct(*rows['TOTAL']):.2f}% covered")
+    return finish("line coverage", problems, parts, len(expected))
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -280,11 +377,23 @@ def main(argv: list[str] | None = None) -> int:
     j.add_argument("--parts", type=Path, required=True)
     i = sub.add_parser("ignored", help="check the parts of the ignored tests against their table")
     i.add_argument("--parts", type=Path, required=True)
+    c = sub.add_parser("coverage-run", help="measure the line coverage of one part")
+    c.add_argument("--part", type=int, required=True)
+    c.add_argument("--of", type=int, required=True)
+    c.add_argument("--jobs", type=int, default=4, help="processes at a time")
+    c.add_argument("--out", type=Path, required=True)
+    cj = sub.add_parser("coverage-join", help="check the parts of the line coverage and write the line list")
+    cj.add_argument("--parts", type=Path, required=True)
+    cj.add_argument("--out", type=Path, required=True)
     args = ap.parse_args(argv)
+    if args.cmd in ("run", "coverage-run") and not 1 <= args.part <= args.of:
+        ap.error(f"--part {args.part} is not one of {args.of}")
     if args.cmd == "run":
-        if not 1 <= args.part <= args.of:
-            ap.error(f"--part {args.part} is not one of {args.of}")
         return run_part(args.features, args.part, args.of, args.out)
+    if args.cmd == "coverage-run":
+        return coverage_part(args.part, args.of, args.out, args.jobs)
+    if args.cmd == "coverage-join":
+        return join_coverage(args.parts, args.out)
     if args.cmd == "join":
         return join_suite(args.features, args.parts)
     return join_ignored(args.parts)

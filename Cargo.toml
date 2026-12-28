@@ -772,7 +772,9 @@ strip = true
 # Debug assertions and overflow checks stay on (tests/test_profile_checks.rs fails
 # otherwise), and the other test steps (the count-gated goldens among them) stay at
 # opt-level 0, so every committed golden is compared at both levels. The coverage run
-# keeps the test profile: optimisation would move line attribution
+# of each push keeps the test profile and its table. The weekly one, over the lib and tests/,
+# uses this profile: on 6 of 612 targets it left no instrumented line out (130579 in 202 files
+# at both levels) and one executed line of 112989 differed, in a wait that depends on timing
 [profile.ci-test]
 inherits = "test"
 opt-level = 2

@@ -45,6 +45,8 @@ import mutants_in_diff_plan as mp  # noqa: E402
 LIB = "__lib__"
 # what cargo names as the kind of a library target: "lib", or the manifest's `crate-type`
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
+# the cargo profile everything here is built and run at, the one the mutants are tested at
+PROFILE = "ci-test"
 # cargo llvm-cov's default exclusion: test, example and bench sources are not mapped, nor test modules kept beside the
 # source (`tests.rs`, `x_tests.rs`, `x-tests.rs`)
 IGNORE_FILES = r"(^|/)((tests|examples|benches)/|(tests|[0-9a-zA-Z_-]+[_-]tests)\.rs$)"
@@ -71,13 +73,13 @@ from_ranges = sg.from_ranges
 
 def files_of(lcov: str, root: str) -> dict:
     """The covered and the instrumented source files of one `cargo llvm-cov report --lcov` output, and the
-    instrumented lines of each file (`lines`, as ranges), with paths relative to `root` (files outside it
+    instrumented and the executed lines of each file (`lines` and `hits`, as ranges), with paths relative to `root` (files outside it
     are dropped). A line is instrumented when the report has a `DA:` record for it, covered when its count
     is above zero."""
     # Windows paths (a Path's str, llvm-cov's file names) use backslashes: compare in one form
     prefix = root.replace("\\", "/").rstrip("/") + "/"
     seen: dict[str, set[int]] = {}
-    hit: set[str] = set()
+    hit: dict[str, set[int]] = {}
     cur = None
     for line in lcov.splitlines():
         if line.startswith("SF:"):
@@ -89,10 +91,11 @@ def files_of(lcov: str, root: str) -> dict:
             num, _, count = line[3:].partition(",")
             seen[cur].add(int(num))
             if int(count.split(",")[0]) > 0:
-                hit.add(cur)
+                hit.setdefault(cur, set()).add(int(num))
     instrumented = sorted(f for f, ls in seen.items() if ls)
     return {"covered": sorted(hit), "instrumented": instrumented,
-            "lines": {f: to_ranges(seen[f]) for f in instrumented}}
+            "lines": {f: to_ranges(seen[f]) for f in instrumented},
+            "hits": {f: to_ranges(hit[f]) for f in sorted(hit)}}
 
 
 def target_args(target: str) -> list[str]:
@@ -103,12 +106,12 @@ def run_target(target: str, features: str, root: Path) -> dict:
     base = ["cargo", "llvm-cov"]
     feat = ["--features", features] if features else []
     subprocess.run(base + ["clean", "--profraw-only"], cwd=root, check=True, capture_output=True)
-    test = subprocess.run(base + ["--no-report", "--locked", "--profile", "ci-test", *feat, *target_args(target)],
+    test = subprocess.run(base + ["--no-report", "--locked", "--profile", PROFILE, *feat, *target_args(target)],
                           cwd=root, capture_output=True, text=True)
     if test.returncode != 0:
         tail = "\n".join((test.stdout + test.stderr).splitlines()[-20:])
         raise RuntimeError(f"target {target}: its instrumented test run failed (exit {test.returncode}):\n{tail}")
-    report = subprocess.run(base + ["report", "--profile", "ci-test", "--lcov"],
+    report = subprocess.run(base + ["report", "--profile", PROFILE, "--lcov"],
                             cwd=root, check=True, capture_output=True, text=True)
     return files_of(report.stdout, str(root))
 
@@ -144,7 +147,7 @@ def build_instrumented(targets: list[str], features: str, root: Path, env: dict[
     """Build the targets once with the coverage environment; the test executable of each target."""
     feat = ["--features", features] if features else []
     args = [a for t in targets for a in target_args(t)]
-    r = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", "ci-test", *feat, *args,
+    r = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", PROFILE, *feat, *args,
                         "--message-format=json"], cwd=root, env=env, capture_output=True, text=True)
     if r.returncode != 0:
         tail = "\n".join(r.stderr.splitlines()[-20:])
@@ -220,7 +223,7 @@ def time_targets(targets: list[str], features: str, root: Path, clock=None) -> l
     import time
     clock = clock or time.monotonic
     feat = ["--features", features] if features else []
-    build = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", "ci-test", *feat, "--tests", "--lib"],
+    build = subprocess.run(["cargo", "test", "--locked", "--no-run", "--profile", PROFILE, *feat, "--tests", "--lib"],
                            cwd=root, capture_output=True, text=True)
     if build.returncode != 0:
         tail = "\n".join((build.stdout + build.stderr).splitlines()[-20:])
@@ -228,7 +231,7 @@ def time_targets(targets: list[str], features: str, root: Path, clock=None) -> l
     out = []
     for t in targets:
         a = clock()
-        r = subprocess.run(["cargo", "test", "--locked", "--profile", "ci-test", *feat, *target_args(t)],
+        r = subprocess.run(["cargo", "test", "--locked", "--profile", PROFILE, *feat, *target_args(t)],
                            cwd=root, capture_output=True, text=True)
         out.append((t, round(clock() - a, 1), r.returncode))
     return out
@@ -333,6 +336,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         for t in mine:
             got = results[t]
+            del got["hits"]  # the selection asks for files; scripts/suite_parts.py keeps the lines
             for f, r in got.pop("lines").items():
                 lines.setdefault(f, set()).update(from_ranges(r))
             part[t] = got

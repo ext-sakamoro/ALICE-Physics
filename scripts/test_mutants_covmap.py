@@ -50,6 +50,9 @@ class FilesOf(unittest.TestCase):
     def test_the_instrumented_lines_of_each_file_whatever_their_count(self):
         self.assertEqual(cm.files_of(LCOV, ROOT)["lines"], {"src/cloth.rs": "10-12,20", "src/joint.rs": "5-6"})
 
+    def test_the_executed_lines_are_those_with_a_count_above_zero(self):
+        self.assertEqual(cm.files_of(LCOV, ROOT)["hits"], {"src/cloth.rs": "10,20"})
+
     def test_files_outside_the_root_are_dropped(self):
         got = cm.files_of(LCOV, ROOT)
         self.assertFalse(any("registry" in f for f in got["covered"] + got["instrumented"] + list(got["lines"])))
@@ -205,7 +208,7 @@ class Main(unittest.TestCase):
             part = json.loads((p / "o.json").read_text())
             self.assertEqual(part["lines"], {"src/cloth.rs": "10-12,20", "src/joint.rs": "5-6"})
             self.assertEqual(sorted(part["targets"]), ["a", "b"])
-            self.assertNotIn("lines", part["targets"]["a"])
+            self.assertEqual(sorted(part["targets"]["a"]), ["covered", "instrumented"])
 
     def test_run_joins_the_lines_of_targets_that_report_different_lines(self):
         def run(cmd, **kw):

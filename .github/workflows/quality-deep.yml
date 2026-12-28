@@ -9,8 +9,8 @@
 # - ignored : `#[ignore]` test を実際に走らせて理由文の主張と突き合わせる (2026-09-30 追加)
 # - suite-parts : 上の ignored と、CI が opt-level 2 (profile ci-test) で走らせる suite 全体の 2 step の opt-level 0 での
 #                 走行を、job に収まる部分に分けて走らせる suite-whole が部分の和が全体であることを確かめる
-# - coverage-full : lib + 統合試験 (tests/) の行 coverage を週次で測り、専用の baseline
-#                   (scripts/line-coverage-baseline-full.txt) を下回ったら失敗 push ごとの
+# - coverage-full : lib + 統合試験 (tests/) の行 coverage を週次で 3 つの部分に分けて測る coverage-whole が部分の和が
+#                   全体であることを確かめ、専用の baseline (scripts/line-coverage-baseline-full.txt) を下回ったら失敗 push ごとの
 #                   ratchet (security-audit.yml) は lib だけを測る (統合込みは 8 core で約 68 分)
 #
 # continue-on-error は compile error も green に潰すので使わない
@@ -63,9 +63,9 @@ on:
         type: boolean
       only:
         # 週次の 1 つの job だけを走らせる (空 = 週次と同じ全項目) 長い検証場面を runner を占有せずに
-        # 確かめるための入力で、受けるのは laminar-plume と suite-parts (分けた suite の全部分と、それを
-        # 突き合わせる suite-whole) (他の job はすべて skip) 定期の実行には入力が無いので、常に全項目が走る
-        description: '週次のうち 1 つの job だけを走らせる (laminar-plume / suite-parts、空 = 全項目)'
+        # 確かめるための入力で、受けるのは laminar-plume、suite-parts (分けた suite の全部分と、それを
+        # 突き合わせる suite-whole)、coverage-full (行 coverage の全部分と coverage-whole) (他の job はすべて skip) 定期の実行には入力が無いので、常に全項目が走る
+        description: '週次のうち 1 つの job だけを走らせる (laminar-plume / suite-parts / coverage-full、空 = 全項目)'
         required: false
         default: ''
         type: string
@@ -933,7 +933,7 @@ jobs:
     # `only` に週次の job でない名前 (打ち間違い) を渡すと全 job が skip され、0 job の green になる
     # それを赤にする
     name: The only input names a weekly job
-    if: github.event_name == 'workflow_dispatch' && inputs.only != '' && inputs.only != 'laminar-plume' && inputs.only != 'suite-parts'
+    if: github.event_name == 'workflow_dispatch' && inputs.only != '' && inputs.only != 'laminar-plume' && inputs.only != 'suite-parts' && inputs.only != 'coverage-full'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -941,7 +941,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          echo "::error::only=$ONLY is not a weekly job this input accepts (laminar-plume, suite-parts, or empty for every job)"
+          echo "::error::only=$ONLY is not a weekly job this input accepts (laminar-plume, suite-parts, coverage-full, or empty for every job)"
           exit 1
 
   laminar-plume:
@@ -1031,39 +1031,73 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   coverage-full:
-    name: Coverage (lib + integration tests, weekly ratchet)
-    if: inputs.diff_base == '' && inputs.only == '' && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
+    # the line coverage of the lib and of every target of tests/, cut in parts; `coverage-whole` below
+    # joins them. At opt-level 0 in one job it was cut at 240 min four weeks in a row, the last time
+    # with 79 of about 610 targets done, so the parts run at the profile ci-test, each target as a process on one thread
+    # (scripts/suite_parts.py coverage-run). If a part reaches its limit, cut it into more parts: `part`
+    # and `--of` here, and nothing else
+    name: Coverage (lib + integration tests), ${{ matrix.part }} of 3
+    if: inputs.diff_base == '' && (inputs.only == '' || inputs.only == 'coverage-full') && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
     runs-on: ubuntu-latest
     timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: llvm-tools-preview
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: coverage-full
-
+      - name: Rust toolchain (rust-toolchain.toml) with the llvm tools
+        run: |
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml 2>/dev/null)
+          [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel: not installing a default toolchain" >&2; exit 1; }
+          rustup toolchain install "$ch" --profile minimal --component llvm-tools --no-self-update
+          rustup default "$ch"
       - name: Install cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Measure this part
+        run: python3 scripts/suite_parts.py coverage-run --part ${{ matrix.part }} --of 3 --out part-coverage-${{ matrix.part }}.json
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-part-${{ matrix.part }}
+          path: part-coverage-${{ matrix.part }}.json
+          if-no-files-found: warn
+          retention-days: 30
 
-      - name: Run coverage (lib + tests/)
+  coverage-whole:
+    # runs whatever became of the parts: a target without a result is red here by its name. The list
+    # the parts are held against is made here, from this commit
+    name: Coverage (lib + integration tests), weekly ratchet
+    needs: coverage-full
+    if: always() && inputs.diff_base == '' && (inputs.only == '' || inputs.only == 'coverage-full') && (github.event.schedule == '30 17 * * 6' || (github.event_name == 'workflow_dispatch' && inputs.scope == ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml)
         run: |
-          set -o pipefail
-          cargo llvm-cov --lib --tests --summary-only 2>&1 | tee coverage-full-summary.txt
-
-      # the same ratchet as the per-push lib job, against its own baseline: code
-      # tested only from tests/ is held here; a rise is recorded with --write
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml 2>/dev/null)
+          [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel: not installing a default toolchain" >&2; exit 1; }
+          rustup toolchain install "$ch" --profile minimal --no-self-update
+          rustup default "$ch"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: coverage-part-*
+          path: coverage-parts
+      - name: The parts are the whole
+        run: python3 scripts/suite_parts.py coverage-join --parts coverage-parts --out coverage-lines.txt
+      # the same ratchet as the per-push lib job, against its own baseline: code tested only from tests/
+      # is held here; a rise is recorded with --write. A baseline counted in another way, or one that does
+      # not say how, is not judged: red, with what moved printed
       - name: Line-coverage ratchet (lib + tests/)
         run: >-
           python3 scripts/line_coverage_ratchet.py
-          --summary coverage-full-summary.txt
+          --lines coverage-lines.txt
           --baseline scripts/line-coverage-baseline-full.txt
-
-      - name: Upload coverage summary as artifact
+      - uses: actions/upload-artifact@v6
         if: always()
-        uses: actions/upload-artifact@v6
         with:
-          name: coverage-full-summary
-          path: coverage-full-summary.txt
+          name: coverage-lines
+          path: coverage-lines.txt
+          if-no-files-found: warn
           retention-days: 30

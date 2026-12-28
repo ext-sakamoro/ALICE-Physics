@@ -11,17 +11,20 @@ import contextlib
 import copy
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_triggers_check as ct  # noqa: E402
+import line_coverage_ratchet as lc  # noqa: E402
 import mutants_covmap as cm  # noqa: E402
 import suite_parts as sp  # noqa: E402
 
@@ -32,6 +35,8 @@ MANIFEST = """[package]
 name = "small"
 version = "0.1.0"
 edition = "2021"
+[lib]
+crate-type = ["rlib"]
 [features]
 default = ["std"]
 std = []
@@ -269,6 +274,138 @@ class Ignored(unittest.TestCase):
         self.assertEqual(self.join(([], 0), table=[])[0], 1)
 
 
+def cover(name, targets, **other):
+    """A part of the line coverage: {target: {file: [instrumented, executed]}}."""
+    return name, {"kind": "coverage", "features": "", "commit": HEAD, "profile": "ci-test", "complete": True, "lines": {},
+                  "targets": {t: {"seconds": 1.0, "line_sets": s} for t, s in targets.items()}, **other}
+
+
+COVER = [cover("1", {"a": {"src/x.rs": ["1-4", "1"], "src/y.rs": ["7", ""]}, "b": {"src/x.rs": ["3-6", "3-4"]}}),
+         cover("2", {"__lib__": {"src/x.rs": ["1-4", "1-2"], "src/sub/z.rs": ["1-2", "1-2"]}})]
+
+
+class CoverageJoin(unittest.TestCase):
+    """The parts of the line coverage against the targets of cargo's own list."""
+
+    def join(self, parts, expected=("a", "b", "__lib__", "__doc__")):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        (d / "p").mkdir()
+        for name, record in parts:
+            (d / "p" / f"{name}.json").write_text(json.dumps(record), encoding="utf-8")
+        with mock.patch.object(sp, "metadata_targets", return_value=list(expected)), \
+             mock.patch.object(sp, "commit", return_value=HEAD):
+            rc, out = quiet(sp.join_coverage, d / "p", d / "lines.txt")
+        found = d / "lines.txt"
+        return rc, out, found.read_text(encoding="utf-8") if found.exists() else None
+
+    def test_a_line_counts_once_and_is_covered_when_one_target_ran_it(self):
+        rc, out, text = self.join(COVER)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("2 part(s), 3 compared, 0 problem(s)", out)
+        # x: lines 1-6, of which 1-4 ran in one target or another; y: its one line ran in none
+        self.assertEqual(lc.parse_baseline(text), {"TOTAL": (9, 3), "x.rs": (6, 2), "y.rs": (1, 1), "sub/z.rs": (2, 0)})
+        self.assertEqual(lc.names_of(text), ("lcov-lines", "ci-test"))
+
+    def test_what_is_not_the_whole_is_red_and_leaves_no_list(self):
+        a, b = COVER[0][1]["targets"]["a"]["line_sets"], COVER[0][1]["targets"]["b"]["line_sets"]
+        lib = COVER[1][1]["targets"]["__lib__"]["line_sets"]
+        for what, parts, expected, word in (
+            ("a part missing", COVER[:1], None, "__lib__: has no result"),
+            ("a target in no part", [cover("1", {"a": a}), COVER[1]], None, "b: has no result"),
+            ("a target in two parts", [COVER[0], cover("2", {"b": b, "__lib__": lib})], None, "target b is in two"),
+            ("a target nobody expects", COVER, ("a", "__lib__", "__doc__"), "b: ran, but"),
+            ("a kind of target the parts cannot run", COVER, ("a", "b", "__lib__", "example/e"), "example/e: has no result"),
+            ("a cut part", [COVER[0], cover("2", {"__lib__": lib}, complete=False)], None, "2.json: the part was cut"),
+            ("another commit", [COVER[0], cover("2", {"__lib__": lib}, commit="d" * 40)], None, "2.json: made from commit"),
+            ("another profile", [COVER[0], cover("2", {"__lib__": lib}, profile="test")], None, "2.json: measured at the profile test"),
+            ("no part", [], None, "no part was found"),
+            ("nothing expected", COVER, (), "nothing was compared"),
+            ("no line ran", [cover("1", {"a": {"src/x.rs": ["1", ""]}, "b": {}, "__lib__": {}})], None, "no line was executed"),
+        ):
+            with self.subTest(what):
+                rc, out, text = self.join(parts, *([] if expected is None else [expected]))
+                self.assertEqual((rc, text), (1, None), out)
+                self.assertIn(word, out)
+
+
+class CoverageRun(unittest.TestCase):
+    def run_part(self, part=1, of=1, serial=None, union=("a", "b", "c", "__lib__"), jobs=2, build=None):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        (d / "times.tsv").write_text("b\t9\nc\t5\na\t1\n__lib__\t1\n", encoding="utf-8")
+        self.order: list[str] = []
+        self.built: list[tuple] = []
+
+        def one(target, exe, profiles, root, env, tools):
+            self.order.append(target)
+            self.assertEqual((exe, env["COVER"], env["PATH"]), (f"exe-{target}", "yes", os.environ["PATH"]))
+            if serial:
+                serial(target, d / "o.json")
+            return {"covered": [], "instrumented": [], "lines": {"src/x.rs": "1-3", "src/y.rs": "2"}, "hits": {"src/x.rs": "2"}}
+
+        def built(targets, features, root, env):
+            self.built.append((sorted(targets), features))
+            return {t: f"exe-{t}" for t in targets}
+
+        with mock.patch.object(sp, "TIMES", d / "times.tsv"), mock.patch.object(sp, "commit", return_value=HEAD), \
+             mock.patch.object(cm, "list_targets", return_value=list(union)), \
+             mock.patch.object(cm, "coverage_env", return_value={"COVER": "yes"}), \
+             mock.patch.object(cm, "build_instrumented", side_effect=build or built), \
+             mock.patch.object(cm, "llvm_tool", side_effect=str), mock.patch.object(cm, "run_serial", side_effect=one):
+            rc, out = quiet(sp.coverage_part, part, of, d / "o.json", jobs)
+        return rc, out, json.loads((d / "o.json").read_text(encoding="utf-8"))
+
+    def test_a_part_writes_the_lines_of_each_target(self):
+        rc, out, got = self.run_part(jobs=1)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(self.built, [(["__lib__", "a", "b", "c"], "")])
+        self.assertEqual({k: got[k] for k in ("kind", "features", "commit", "profile", "complete")},
+                         {"kind": "coverage", "features": "", "commit": HEAD, "profile": "ci-test", "complete": True})
+        self.assertEqual(got["targets"]["a"]["line_sets"], {"src/x.rs": ["1-3", "2"], "src/y.rs": ["2", ""]})
+        self.assertEqual(sorted(got["targets"]), ["__lib__", "a", "b", "c"])
+        # the longest first
+        self.assertEqual(self.order, ["b", "c", "__lib__", "a"])
+
+    def test_the_parts_share_the_targets_out(self):
+        parts = [sorted(self.run_part(part=k, of=3)[2]["targets"]) for k in (1, 2, 3)]
+        self.assertEqual(sorted(t for p in parts for t in p), ["__lib__", "a", "b", "c"])
+        self.assertTrue(all(parts))
+
+    def test_a_failing_target_is_red_and_takes_nothing_from_the_others(self):
+        def serial(target, _):
+            if target == "b":
+                raise RuntimeError("target b: its instrumented test run failed (exit 101)")
+        rc, out, got = self.run_part(serial=serial)
+        self.assertEqual(rc, 1)
+        self.assertIn("::error::b: target b: its instrumented test run failed", out)
+        self.assertEqual(sorted(got["targets"]), ["__lib__", "a", "c"])
+
+    def test_a_part_cut_while_it_runs_says_so_and_what_it_had(self):
+        seen = []
+
+        def serial(target, file):
+            # the last target runs until the first one stands in the file
+            for _ in range(1000):
+                seen.append(json.loads(file.read_text(encoding="utf-8")))
+                if target != self.order[0] and "b" in seen[-1]["targets"]:
+                    return
+                if len(self.order) < 4:
+                    return
+                time.sleep(0.01)
+        self.run_part(serial=serial, jobs=1)
+        self.assertEqual({s["complete"] for s in seen}, {False})
+        self.assertIn("b", seen[-1]["targets"])
+
+    def test_a_failed_build_and_an_empty_part_are_red(self):
+        rc, out, got = self.run_part(build=RuntimeError("the instrumented build failed (exit 101)"))
+        self.assertEqual((rc, got["complete"]), (1, False))
+        self.assertIn("::error::the instrumented build failed", out)
+        rc, out, _ = self.run_part(part=3, of=3, union=("a", "b"))
+        self.assertEqual(rc, 1)
+        self.assertIn("no target is in this part", out)
+
+
 class Repository(unittest.TestCase):
     """The table of times and the workflow, as they are committed."""
 
@@ -314,6 +451,30 @@ class Repository(unittest.TestCase):
         self.assertEqual(sorted(out), sorted(run))
         self.assertEqual(sum("--skip-binary" in p for p in picks), 1)
 
+    def test_the_coverage_parts_hold_every_target_cargo_has(self):
+        # the buckets come from the files in tests/, the list they are held against from cargo
+        union = cm.list_targets(REPO, [])
+        self.assertGreater(len(union), 1)
+        self.assertEqual(sorted(union), sorted(t for t in sp.metadata_targets("") if t != sp.DOC))
+
+    def test_the_workflow_measures_every_coverage_part_and_judges_the_join(self):
+        jobs = self.jobs((REPO / ".github" / "workflows" / "quality-deep.yml").read_text(encoding="utf-8"))
+        parts, whole = jobs["coverage-full"], jobs["coverage-whole"]
+        numbers = [int(n) for n in re.search(r"\n        part: \[([\d, ]+)\]\n", parts)[1].split(",")]
+        of = re.search(r"coverage-run --part \$\{\{ matrix\.part \}\} --of (\d+) --out part-coverage-\$\{\{ matrix\.part \}\}\.json\n", parts)
+        self.assertEqual(numbers, list(range(1, int(of[1]) + 1)))
+        self.assertIn(f"${{{{ matrix.part }}}} of {of[1]}\n", parts)
+        self.assertIn("\n      fail-fast: false\n", parts)
+        self.assertRegex(parts, r"upload-artifact@\S+\n        if: always\(\)\n        with:\n"
+                                r"          name: coverage-part-\$\{\{ matrix\.part \}\}\n"
+                                r"          path: part-coverage-\$\{\{ matrix\.part \}\}\.json\n")
+        self.assertRegex(whole[:whole.index("steps:")], r"needs: coverage-full\n    if: always\(\) && ")
+        self.assertIn("          pattern: coverage-part-*\n          path: coverage-parts\n", whole)
+        self.assertIn("coverage-join --parts coverage-parts --out coverage-lines.txt\n", whole)
+        self.assertRegex(whole, r"line_coverage_ratchet\.py\n +--lines coverage-lines\.txt\n +--baseline scripts/line-coverage-baseline-full\.txt\n")
+        # the run never records its own values
+        self.assertNotRegex(re.sub(r"#.*", "", parts + whole), r"--write")
+
     @staticmethod
     def jobs(text: str) -> dict[str, str]:
         found = re.split(r"(?m)^  ([a-z][a-z-]*):\n", text[text.index("\njobs:\n"):])
@@ -352,6 +513,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(start("schedule", sunday), (every, ""))
         self.assertEqual(start("workflow_dispatch"), (every, ""))
         self.assertEqual(start("workflow_dispatch", only="suite-parts"), ({"suite-parts", "suite-whole"}, "-only"))
+        self.assertEqual(start("workflow_dispatch", only="coverage-full"), ({"coverage-full", "coverage-whole"}, "-only"))
         self.assertEqual(start("workflow_dispatch", only="laminar-plume"), ({"laminar-plume"}, "-only"))
         self.assertEqual(start("workflow_dispatch", only="suite-part"), ({"only-input"}, "-only"))
         self.assertEqual(start("workflow_dispatch", diff_base=HEAD)[1], "-diff")
@@ -359,7 +521,7 @@ class Repository(unittest.TestCase):
         self.assertEqual(len(others), 2)
         for cron in others:
             ran, extra = start("schedule", cron)
-            self.assertFalse(ran & {"suite-parts", "suite-whole"})
+            self.assertFalse(ran & {"suite-parts", "suite-whole", "coverage-full", "coverage-whole"})
             self.assertEqual(extra, "")
 
 
