@@ -57,6 +57,33 @@ pub fn needs_ccd(velocity: Vec3Fix, radius: Fix128, dt: Fix128, config: &CcdConf
 /// Sphere A moves from `center_a` by `vel_a * t`
 /// Sphere B moves from `center_b` by `vel_b * t`
 /// Returns t in [0, 1] or None if no collision in this timestep.
+///
+/// # Method
+///
+/// 1. **Swept boxes.** The box around the whole relative movement and the box
+///    around the summed radius are compared first; two spheres whose boxes
+///    are apart do not meet. Boxes that touch count as meeting.
+/// 2. **Quadratic.** With `p` the start offset, `v` the relative movement and
+///    `R` the summed radius, the first root of `|p + v t|² = R²` is the time
+///    of impact, and the spheres meet only when the discriminant
+///    `(2 p·v)² − 4 |v|² (|p|² − R²)` is not negative. Its two terms are
+///    fourth powers of a length: they pass `2⁶³` at ordinary lengths (15 m of
+///    movement at 100 m, in millimetres) although their difference is small.
+///    The terms are therefore subtracted with as many bits as they have. The
+///    difference itself is `4 (R² |v|² − |p × v|²)`, head-on `(2 |v| R)²`: it
+///    passes `2⁶³` from `|v| R = 1.52e9` (20 m of movement onto a summed
+///    radius of 100 m, in millimetres), and step 3 takes over.
+/// 3. **Lengths whose squares do not fit.** When `|p|²`, `|v|²`, `R²` or the
+///    discriminant itself is `2⁶³` or more (lengths from about `3.0e9`), the
+///    quadratic is solved in integers wide enough to hold every term exactly.
+///    No input makes a term wrap, and no such pair is passed over in silence.
+///
+/// # Precision
+///
+/// `t` has a resolution of `2⁻⁶⁴`, so the place of the contact is known to
+/// `2⁻⁶⁴` times the movement: finer than `10⁻⁹` up to a movement of `10¹⁰`,
+/// and a quarter of a length unit at `2⁶²`. Whether the spheres meet does not
+/// depend on that resolution.
 #[must_use]
 pub fn sphere_sphere_toi(
     center_a: Vec3Fix,
@@ -66,47 +93,313 @@ pub fn sphere_sphere_toi(
     radius_b: Fix128,
     vel_b: Vec3Fix,
 ) -> Option<TOI> {
-    let rel_pos = center_b - center_a;
-    let rel_vel = vel_b - vel_a;
-    let combined_r = radius_a + radius_b;
+    let position = [center_a, center_b];
+    let movement = [vel_a, vel_b];
+    let radius = [radius_a, radius_b];
+    if swept_boxes_apart(position, movement, radius) {
+        return None;
+    }
+    let (t, squares_fit) = match first_touch(position, movement, radius) {
+        Ok(t) => (t?, true),
+        Err(TooLarge) => (first_touch_wide(position, movement, radius)?, false),
+    };
+
+    let pos_a = center_a + vel_a * t;
+    let pos_b = center_b + vel_b * t;
+    let normal = if squares_fit {
+        (pos_b - pos_a).normalize()
+    } else {
+        // an offset past the range is halved: the direction is the same
+        pos_b
+            .checked_sub(pos_a)
+            .unwrap_or_else(|| half_of(pos_b) - half_of(pos_a))
+            .try_normalize_scaled()
+            .unwrap_or(Vec3Fix::ZERO)
+    };
+    let point = pos_a + normal * radius_a;
+    Some(TOI { t, point, normal })
+}
+
+/// A square (or the discriminant) of [`first_touch`] is outside `Fix128`.
+struct TooLarge;
+
+fn half_of(v: Vec3Fix) -> Vec3Fix {
+    Vec3Fix::new(v.x.half(), v.y.half(), v.z.half())
+}
+
+/// The 128 bits of `x` as one integer (`x · 2⁶⁴`).
+fn raw_of(x: Fix128) -> i128 {
+    (i128::from(x.hi) << 64) | i128::from(x.lo)
+}
+
+/// Whether the boxes around the relative movement and around the summed
+/// radius are apart on some axis, for `[a, b]` each.
+///
+/// Compared in quarters, so that no sum leaves `i128`. `SLACK` (`2⁻¹⁶`)
+/// covers the bits the quarters drop and the rounding of the quadratic, so
+/// a pair that touches within that rounding is left to the quadratic.
+fn swept_boxes_apart(position: [Vec3Fix; 2], movement: [Vec3Fix; 2], radius: [Fix128; 2]) -> bool {
+    const SLACK: u128 = 1 << 46;
+    let quarter = |x: Fix128| raw_of(x) >> 2;
+    let reach = (quarter(radius[0]) + quarter(radius[1])).unsigned_abs() + SLACK;
+    let apart = |axis: fn(Vec3Fix) -> Fix128| {
+        let start = quarter(axis(position[1])) - quarter(axis(position[0]));
+        let end = start + (quarter(axis(movement[1])) - quarter(axis(movement[0])));
+        // the same side of the summed radius at the start and at the end
+        (start.is_negative() == end.is_negative())
+            && start.unsigned_abs().min(end.unsigned_abs()) > reach
+    };
+    apart(|v| v.x) || apart(|v| v.y) || apart(|v| v.z)
+}
+
+/// The first touch in `[0, 1]`, by the quadratic in `Fix128`.
+///
+/// Every operation is the plain one in the same order; only the discriminant
+/// is formed with more bits when its terms do not fit. `Err` when a square,
+/// the discriminant or the numerator does not fit.
+fn first_touch(
+    position: [Vec3Fix; 2],
+    movement: [Vec3Fix; 2],
+    radius: [Fix128; 2],
+) -> Result<Option<Fix128>, TooLarge> {
+    let rel_pos = position[1].checked_sub(position[0]).ok_or(TooLarge)?;
+    let rel_vel = movement[1].checked_sub(movement[0]).ok_or(TooLarge)?;
+    let combined_r = radius[0].checked_add(radius[1]).ok_or(TooLarge)?;
 
     // Quadratic: |rel_pos + rel_vel * t|^2 = combined_r^2
-    let a = rel_vel.dot(rel_vel);
-    let b = rel_pos.dot(rel_vel).double();
-    let c = rel_pos.dot(rel_pos) - combined_r * combined_r;
+    let a = rel_vel.checked_length_squared().ok_or(TooLarge)?;
+    let half_b = rel_pos.checked_dot(rel_vel).ok_or(TooLarge)?;
+    let b = half_b.checked_add(half_b).ok_or(TooLarge)?;
+    let dist_sq = rel_pos.checked_length_squared().ok_or(TooLarge)?;
+    let r_sq = combined_r.checked_mul(combined_r).ok_or(TooLarge)?;
+    let c = dist_sq.checked_sub(r_sq).ok_or(TooLarge)?;
 
     // Already overlapping
     if c <= Fix128::ZERO {
-        let normal = rel_pos.normalize();
-        return Some(TOI {
-            t: Fix128::ZERO,
-            point: center_a + normal * radius_a,
-            normal,
-        });
+        return Ok(Some(Fix128::ZERO));
     }
-
     // No relative motion
     if a.is_zero() {
-        return None;
+        return Ok(None);
     }
 
-    let discriminant = b * b - Fix128::from_int(4) * a * c;
+    let discriminant = discriminant(a, b, c)?;
     if discriminant < Fix128::ZERO {
-        return None;
+        return Ok(None);
     }
 
-    let sqrt_d = discriminant.sqrt();
-    let two_a = a.double();
-    let t = (-b - sqrt_d) / two_a;
+    let two_a = a.checked_add(a).ok_or(TooLarge)?;
+    let numerator = Fix128::ZERO
+        .checked_sub(b)
+        .and_then(|n| n.checked_sub(discriminant.sqrt()))
+        .ok_or(TooLarge)?;
+    let t = numerator / two_a;
+    Ok((t >= Fix128::ZERO && t <= Fix128::ONE).then_some(t))
+}
 
-    if t >= Fix128::ZERO && t <= Fix128::ONE {
-        let pos_a = center_a + vel_a * t;
-        let pos_b = center_b + vel_b * t;
-        let normal = (pos_b - pos_a).normalize();
-        let point = pos_a + normal * radius_a;
-        Some(TOI { t, point, normal })
-    } else {
-        None
+/// `b² − 4 a c` for `a, c ≥ 0`: the difference of the two products, each
+/// rounded to `Fix128` precision, whether or not they fit `Fix128` alone.
+/// `Err` when the difference itself is `2⁶³` or more; a difference below
+/// `−2⁶³` is given as `−1` (only its sign is read).
+fn discriminant(a: Fix128, b: Fix128, c: Fix128) -> Result<Fix128, TooLarge> {
+    let narrow = || {
+        let b_sq = b.checked_mul(b)?;
+        let four_ac = Fix128::from_int(4).checked_mul(a)?.checked_mul(c)?;
+        b_sq.checked_sub(four_ac)
+    };
+    if let Some(d) = narrow() {
+        return Ok(d);
+    }
+    let magnitude = |x: Fix128| raw_of(x).unsigned_abs();
+    let b_sq = Wide::product(magnitude(b), magnitude(b)).rounded_to_fix128();
+    let ac = Wide::product(magnitude(a), magnitude(c));
+    let four_ac = ac.doubled().doubled().rounded_to_fix128();
+    if b_sq < four_ac {
+        return Ok(Fix128::NEG_ONE);
+    }
+    let d = b_sq.minus(&four_ac);
+    let (hi, lo) = d.low_u128().ok_or(TooLarge)?;
+    let hi = i64::try_from(hi).map_err(|_| TooLarge)?;
+    Ok(Fix128::from_raw(hi, lo))
+}
+
+/// The first touch in `[0, 1]` for lengths whose squares do not fit
+/// `Fix128`, by the same quadratic in exact integers.
+///
+/// Offsets are below `2¹²⁸` units of `2⁻⁶⁴`, their dot products below
+/// `2²⁵⁸` and the products of those below `2⁵¹⁶`; [`Wide`] holds 640 bits.
+fn first_touch_wide(
+    position: [Vec3Fix; 2],
+    movement: [Vec3Fix; 2],
+    radius: [Fix128; 2],
+) -> Option<Fix128> {
+    // b − a on each axis, as (is negative, magnitude)
+    let offset = |[a, b]: [Vec3Fix; 2]| {
+        [(a.x, b.x), (a.y, b.y), (a.z, b.z)].map(|(a, b)| {
+            let (a, b) = (raw_of(a), raw_of(b));
+            (b < a, b.abs_diff(a))
+        })
+    };
+    let p = offset(position);
+    let v = offset(movement);
+    let r = raw_of(radius[0]).abs_diff(raw_of(radius[1]).saturating_neg());
+
+    let square = |u: [(bool, u128); 3]| {
+        u.iter()
+            .fold(Wide::ZERO, |sum, &(_, m)| sum.plus(&Wide::product(m, m)))
+    };
+    let dist_sq = square(p);
+    let r_sq = Wide::product(r, r);
+    // Already overlapping
+    if dist_sq <= r_sq {
+        return Some(Fix128::ZERO);
+    }
+    let c = dist_sq.minus(&r_sq);
+
+    // −p·v, positive for spheres that close in
+    let (mut apart, mut closing) = (Wide::ZERO, Wide::ZERO);
+    for (&(p_negative, pm), &(v_negative, vm)) in p.iter().zip(&v) {
+        let side = if p_negative == v_negative {
+            &mut apart
+        } else {
+            &mut closing
+        };
+        *side = side.plus(&Wide::product(pm, vm));
+    }
+    if closing <= apart {
+        return None;
+    }
+    let closing = closing.minus(&apart);
+
+    let a = square(v);
+    let (closing_sq, ac) = (closing.times(&closing), a.times(&c));
+    if closing_sq < ac {
+        return None;
+    }
+    // t = (−p·v − √(…)) / |v|²; the root is at most −p·v because a c ≥ 0
+    let numerator = closing.minus(&closing_sq.minus(&ac).sqrt());
+    if numerator >= a {
+        return (numerator == a).then_some(Fix128::ONE);
+    }
+    // 64 bits of the quotient, one at a time
+    let mut rest = numerator;
+    let mut bits = 0u64;
+    for _ in 0..64 {
+        rest = rest.doubled();
+        bits <<= 1;
+        if rest >= a {
+            rest = rest.minus(&a);
+            bits |= 1;
+        }
+    }
+    Some(Fix128::from_raw(0, bits))
+}
+
+/// An unsigned integer of 640 bits, lowest word first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Wide([u64; 10]);
+
+impl PartialOrd for Wide {
+    fn partial_cmp(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Wide {
+    fn cmp(&self, other: &Self) -> core::cmp::Ordering {
+        self.0.iter().rev().cmp(other.0.iter().rev())
+    }
+}
+
+impl Wide {
+    const ZERO: Self = Self([0; 10]);
+
+    fn from_u128(x: u128) -> Self {
+        let mut out = Self::ZERO;
+        out.0[0] = x as u64;
+        out.0[1] = (x >> 64) as u64;
+        out
+    }
+
+    fn product(x: u128, y: u128) -> Self {
+        Self::from_u128(x).times(&Self::from_u128(y))
+    }
+
+    /// The low 640 bits of the product (every use stays below them).
+    fn times(&self, other: &Self) -> Self {
+        let mut out = Self::ZERO;
+        for (i, &x) in self.0.iter().enumerate() {
+            let mut carry = 0u128;
+            for (o, &y) in out.0[i..].iter_mut().zip(&other.0) {
+                let sum = u128::from(x) * u128::from(y) + u128::from(*o) + carry;
+                *o = sum as u64;
+                carry = sum >> 64;
+            }
+        }
+        out
+    }
+
+    fn plus(&self, other: &Self) -> Self {
+        let mut out = *self;
+        let mut carry = false;
+        for (o, &y) in out.0.iter_mut().zip(&other.0) {
+            let (sum, c1) = o.overflowing_add(y);
+            let (sum, c2) = sum.overflowing_add(u64::from(carry));
+            *o = sum;
+            carry = c1 || c2;
+        }
+        out
+    }
+
+    /// `self − other` for `other ≤ self`.
+    fn minus(&self, other: &Self) -> Self {
+        let mut out = *self;
+        let mut borrow = false;
+        for (o, &y) in out.0.iter_mut().zip(&other.0) {
+            let (rest, b1) = o.overflowing_sub(y);
+            let (rest, b2) = rest.overflowing_sub(u64::from(borrow));
+            *o = rest;
+            borrow = b1 || b2;
+        }
+        out
+    }
+
+    fn doubled(&self) -> Self {
+        self.plus(self)
+    }
+
+    /// A product of two raw values brought back to units of `2⁻⁶⁴`, rounded to
+    /// the nearest, ties to even, as the product of two `Fix128`.
+    fn rounded_to_fix128(&self) -> Self {
+        const TIE: u64 = 1 << 63;
+        let mut out = Self::ZERO;
+        out.0[..9].copy_from_slice(&self.0[1..]);
+        let dropped = self.0[0];
+        if dropped > TIE || (dropped == TIE && out.0[0] & 1 == 1) {
+            out = out.plus(&Self::from_u128(1));
+        }
+        out
+    }
+
+    /// The two low words as `(high, low)`, `None` when a higher one is set.
+    fn low_u128(&self) -> Option<(u64, u64)> {
+        self.0[2..]
+            .iter()
+            .all(|&w| w == 0)
+            .then_some((self.0[1], self.0[0]))
+    }
+
+    /// The integer square root, rounded down, of a value below `2⁵²⁰`.
+    fn sqrt(&self) -> Self {
+        let mut root = Self::ZERO;
+        for bit in (0..260usize).rev() {
+            let mut next = root;
+            next.0[bit / 64] |= 1 << (bit % 64);
+            if next.times(&next) <= *self {
+                root = next;
+            }
+        }
+        root
     }
 }
 
@@ -746,6 +1039,153 @@ mod tests {
             Vec3Fix::from_int(10, 0, 0),
         );
         assert!(toi.is_none());
+    }
+
+    /// Head-on along x with `gap` between the surfaces, `t = gap / speed`.
+    fn head_on(gap: i64, speed: i64, radius: i64) -> Option<TOI> {
+        sphere_sphere_toi(
+            Vec3Fix::ZERO,
+            Fix128::from_int(radius),
+            Vec3Fix::ZERO,
+            Vec3Fix::from_int(gap + 2 * radius, 0, 0),
+            Fix128::from_int(radius),
+            Vec3Fix::from_int(-speed, 0, 0),
+        )
+    }
+
+    #[test]
+    fn sphere_pair_with_squares_past_the_range_is_solved_exactly() {
+        let quarter = Fix128::from_ratio(1, 4);
+        for speed in [1i64 << 14, 1 << 31, 1 << 32, 1 << 60] {
+            for radius in [1i64, 1 << 33] {
+                let hit = head_on(speed / 4, speed, radius).expect("they meet");
+                assert!((hit.t - quarter).abs() <= Fix128::from_raw(0, 1));
+                assert_eq!(hit.normal, Vec3Fix::UNIT_X);
+                let end = head_on(speed, speed, radius).expect("they meet at the end");
+                assert_eq!(end.t, Fix128::ONE);
+                assert!(head_on(speed + 1, speed, radius).is_none());
+                assert!(head_on(speed, -speed, radius).is_none());
+                let start = head_on(0, speed, radius).expect("they touch at the start");
+                assert_eq!(start.t, Fix128::ZERO);
+            }
+        }
+    }
+
+    /// Paths beside each other inside the box of the summed radius: only the
+    /// discriminant tells them apart. `(80, 80)` is `113.1` from the centre,
+    /// `(70, 70)` is `98.99`, the summed radius `100`.
+    #[test]
+    fn sphere_pair_inside_the_box_is_told_apart_by_the_discriminant() {
+        for l in [1i64 << 10, 1 << 17, 1 << 29, 1 << 33, 1 << 60] {
+            let pass = |aside: i64| {
+                sphere_sphere_toi(
+                    Vec3Fix::ZERO,
+                    Fix128::from_int(50),
+                    Vec3Fix::ZERO,
+                    Vec3Fix::from_int(-l, aside, aside),
+                    Fix128::from_int(50),
+                    Vec3Fix::from_int(2 * l, 0, 0),
+                )
+            };
+            assert!(pass(80).is_none(), "movement 2 x {l}");
+            assert!(pass(70).is_some(), "movement 2 x {l}");
+        }
+    }
+
+    #[test]
+    fn sphere_pair_farther_apart_than_the_range_keeps_its_normal() {
+        let far = 1i64 << 62;
+        let at = |radius: i64| {
+            sphere_sphere_toi(
+                Vec3Fix::from_int(-far, 0, 0),
+                Fix128::from_int(radius),
+                Vec3Fix::ZERO,
+                Vec3Fix::from_int(far, 0, 0),
+                Fix128::from_int(radius),
+                Vec3Fix::ZERO,
+            )
+        };
+        let touching = at(far).expect("the radii reach");
+        assert_eq!(
+            (touching.t, touching.normal),
+            (Fix128::ZERO, Vec3Fix::UNIT_X)
+        );
+        assert!(at(far - 1).is_none());
+    }
+
+    /// The boxes: `|p|` of 100 and a movement of 60 toward the other sphere,
+    /// on each axis; apart exactly while the summed radius is below 40.
+    #[test]
+    fn swept_boxes_are_apart_until_radius_and_both_movements_reach() {
+        for unit in [Vec3Fix::UNIT_X, Vec3Fix::UNIT_Y, Vec3Fix::UNIT_Z] {
+            for side in [1i64, -1] {
+                let along = |x: i64| unit * Fix128::from_int(side * x);
+                let apart = |va: i64, vb: i64, r: i64| {
+                    swept_boxes_apart(
+                        [along(5), along(105)],
+                        [along(va), along(-vb)],
+                        [Fix128::from_int(r), Fix128::from_int(10)],
+                    )
+                };
+                for (va, vb) in [(60, 0), (0, 60), (20, 40)] {
+                    assert!(apart(va, vb, 29));
+                    assert!(!apart(va, vb, 30));
+                }
+                // through and past the other side
+                assert!(!apart(500, 0, 1));
+                // away from it
+                assert!(apart(-60, 0, 89));
+                assert!(!apart(-60, 0, 90));
+            }
+        }
+    }
+
+    /// `b² − 4ac` against the closed form where each term is far outside.
+    #[test]
+    fn discriminant_is_the_difference_of_terms_past_the_range() {
+        let int = Fix128::from_int;
+        let n = 1i64 << 40;
+        // (2n)² − 4·n·(n − 1) = 4n; the terms are 2⁸²
+        let d = discriminant(int(n), int(2 * n), int(n - 1));
+        assert_eq!(d.ok(), Some(int(4 * n)));
+        // the other way round only the sign is given
+        let d = discriminant(int(n), int(2 * n), int(n + 1));
+        assert_eq!(d.ok(), Some(Fix128::NEG_ONE));
+        // 2⁶³ and 2⁸² do not fit
+        assert!(discriminant(int(1 << 39), int(1 << 32), int(1 << 22)).is_err());
+        assert!(discriminant(Fix128::ONE, int(1 << 41), Fix128::ONE).is_err());
+        // rounding of a term: the half goes to the even neighbour
+        let word = |w0, w1| {
+            let mut x = Wide::ZERO;
+            (x.0[0], x.0[1]) = (w0, w1);
+            x.rounded_to_fix128().0[0]
+        };
+        let tie = 1u64 << 63;
+        assert_eq!(
+            [
+                word(tie, 6),
+                word(tie, 7),
+                word(tie + 1, 6),
+                word(tie - 1, 7)
+            ],
+            [6, 8, 7, 7]
+        );
+    }
+
+    #[test]
+    fn wide_root_is_the_integer_square_root() {
+        for x in [0u128, 1, 2, 3, 4, 99, 100, u128::from(u64::MAX), u128::MAX] {
+            let n = Wide::from_u128(x);
+            let root = n.sqrt();
+            let next = root.plus(&Wide::from_u128(1));
+            assert!(root.times(&root) <= n && next.times(&next) > n);
+            // of a square, and of one less, past 128 bits
+            assert!(n.times(&n).sqrt() == n);
+            if x > 0 {
+                let below = n.times(&n).minus(&Wide::from_u128(1)).sqrt();
+                assert!(below == n.minus(&Wide::from_u128(1)));
+            }
+        }
     }
 
     #[test]

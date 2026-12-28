@@ -495,6 +495,13 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+- 連続衝突判定 (`WorldCcdConfig`、既定は無効) で、同じ substep に両方が動く 2 つの物体の判定に 2 つの誤りがあった 原因はどちらも `ccd::sphere_sphere_toi` の 2 次方程式の判別式で、長さの 4 乗の項とその差が `Fix128` の範囲を超えて折り返していた 先に 2 球の掃引範囲の箱 (相対移動の全体と半径の和) を比べ、判別式は折り返さない桁数で計算する
+  - 離れてすれ違う 2 つの物体に衝突を返すことがあった 1 substep の相対移動 × すれ違う距離が約 1.52e9 から起きる (例: 単位 mm、900 m/s、1/60 秒の substep 1 回、107〜140 m 離れてすれ違う半径 60 の球)
+  - 当たる 2 つの物体を見落とすか、時刻を誤ることがあった 正面衝突では 1 substep の相対移動 × 半径の和が約 1.52e9 から起きる (例: 単位 mm、半径の和 100,000 に 1 substep で 20,000 近づく衝突、半径の和 1,000,000 に 15,000 近づく衝突は見落とし、半径の和 100,000 に 1,000,000 近づく衝突は時刻 0.5 を 0.5986 と返した) 正面でない衝突では、半径の和の代わりに、相対移動の直線が半径の和の球を切る弦の半分の長さで決まる 見落とした組は、substep の終わりに重なっていれば通常の接触判定が扱い、反対側へ抜けていれば素通りした (例: 半径の和 100,000 の球の中心から 96,000 の所を 1 substep で 64,000 動く球)
+  - 結果が変わるのは上の 2 つの範囲と、距離、半径の和、相対移動のどれかの 2 乗が範囲に収まらない大きさ (約 1.5e9〜3.0e9 以上) の場合 後者では、約 3.04e9 以上離れて止まっている 2 球を重なりと数えることなどがあった どの項も厳密に表せる整数で解く
+  - 判別式の値と相対移動の 2 乗の 4 倍が範囲に収まる衝突の結果は bit まで変わらない 判別式の 2 つの項が折り返しても差が範囲に戻る場合を含む 例外は、箱が 2⁻¹⁶ より離れているのに丸めだけで衝突とされていた組で、衝突なしになる
+  - 片方が止まっている組と静的な物体は別の判定 (`cast_sphere`) を通るので変わらない
+  - 試験 `tests/analytic_sphere_sphere_toi.rs` (world の step での自由飛行と、小さい球が動く大きい球に当たる時刻と跳ね返り、任意の桁数の整数との突合、以前の式との bit の比較)、変異 `scripts/ccd_far_mutants.sh`
 - `water_film::WaterFilm::deposit` と `water_spray` の着水: `usize` が 32 bit の target (wasm32 など) で、格子の升から 2³² 升離れた点を升の中と数え、そこへの水を膜に足していた 升の番号を 64 bit のまま格子の大きさと比べてから `usize` にする `usize` が 64 bit の target の結果は変わらない
 - `water_film::FilmBed::from_heights` / `from_height_fn` / `from_sdf`: 升の数 `nx · nz` が `usize` を越える格子を `FilmBuildError::BadGrid` で拒否する これまでは release の build で積が 0 に戻り、32 bit の target では 65536 × 65536 の格子が空の高さの列で通った
 - 試験 `tests/analytic_water_film.rs` の `water_poured_four_billion_cells_away_is_outside` と `a_grid_whose_cell_count_overflows_is_refused`、`tests/analytic_water_spray.rs` の `a_parcel_four_billion_cells_away_does_not_land` CI は wasm32-wasip1 でもこの 3 件を走らせる
