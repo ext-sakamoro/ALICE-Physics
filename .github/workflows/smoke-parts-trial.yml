@@ -1,14 +1,14 @@
-name: Smoke cost trial
+name: Smoke parts trial
 on:
   push:
-    branches: ['wip/20261229-smoke-cost-trial']
+    branches: ['wip/20261229-smoke-parts-trial']
 permissions:
   contents: read
 env:
   CARGO_TERM_COLOR: never
 jobs:
   trial:
-    name: Step time by box
+    name: Time of the parts of a step
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
@@ -18,11 +18,11 @@ jobs:
           targets: wasm32-wasip1
       - run: rustup target add wasm32-wasip1
       - name: WASI build
-        run: cargo build --release --target wasm32-wasip1 --example smoke_step_time
+        run: cargo build --release --target wasm32-wasip1 --example smoke_step_parts
       - uses: actions/upload-artifact@v6
         with:
-          name: smoke-wasm
-          path: target/wasm32-wasip1/release/examples/smoke_step_time.wasm
+          name: smoke-parts-wasm
+          path: target/wasm32-wasip1/release/examples/smoke_step_parts.wasm
       - name: Native run
         if: always()
-        run: timeout 1800 cargo run --release --example smoke_step_time
+        run: timeout 1800 cargo run --release --example smoke_step_parts
