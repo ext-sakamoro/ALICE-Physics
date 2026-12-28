@@ -2186,6 +2186,54 @@ mod tests {
         }
     }
 
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the mixed film's digest): rain, evaporation, an open edge, a pool and pours for 60 steps
+    /// end on these bytes on every platform, through the calls the page makes
+    #[test]
+    fn a_mixed_water_film_ends_on_the_pinned_digest() {
+        let mut w = film_world(9.80665, 8);
+        w.config.iterations = 4;
+        w.config.damping_rate = -Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60);
+        let (nx, nz, cell, ox, oz) = (8, 5, 0.01, -0.04, 0.02);
+        let mut heights = Vec::new();
+        for k in 0..nz {
+            for i in 0..nx {
+                let pool = (4..6).contains(&i) && (1..4).contains(&k);
+                heights.push(if pool { -0.004 } else { 0.0005 * i as f64 });
+            }
+        }
+        let args = WaterFilmArgs {
+            nx,
+            nz,
+            cell,
+            origin_x: ox,
+            origin_z: oz,
+            heights: &heights,
+            rain_mm_per_hour: 11.0,
+            evaporation_mm_per_hour: 37.0,
+            open_edge: true,
+        };
+        let film = add_water_film(&mut w, &args).expect("film");
+        for step in 0..60 {
+            for (last, i, k, volume) in [(10, 4.5, 2.5, 2e-8), (3, 0.5, 1.5, 4e-8)] {
+                if step < last {
+                    let poured = pour_water(&mut w, film, ox + i * cell, oz + k * cell, volume);
+                    assert!(poured.is_some_and(|v| v > 0.0));
+                }
+            }
+            w.step(Fix128::from_f64(1.0 / 60.0)).expect("a step");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "a80e049fa7e44dda3053c5db1b7f8b282890920d8c637014ce348851e3759d17"
+        );
+    }
+
     /// Every refusal of a pour, with the state unchanged: a point outside, a volume that is
     /// not positive or under a quantum, a cell deeper than 4 m, a participant that is no film,
     /// and a world with a fault

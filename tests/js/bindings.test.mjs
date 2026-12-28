@@ -919,8 +919,7 @@ test("each argument of a water film and one quantum poured are part of the diges
   assert.notEqual(Array.from(w.stateDigest()).join(), all[0]);
 });
 
-// rain, evaporation, an open edge, a pool and pours in one scene; the same scene is run in the
-// native tests of the binding, which pin the same digest
+// rain, evaporation, an open edge, a pool and pours in one scene
 function mixedFilm() {
   const w = filmWorld(9.80665);
   const f = { ...FILM, nx: 8, nz: 5, ox: -0.04, oz: 0.02, rain: 11, evap: 37, open: true };
@@ -952,6 +951,19 @@ test("a water film rewinds to the same bits, in its own world and in a fresh one
     assert.deepEqual(Array.from(other.snapshotWorld()), end);
     assert.deepEqual(Array.from(other.waterFilmLedger(film)), ledger);
   }
+});
+
+// golden (changed on purpose only, with its twin a_mixed_water_film_ends_on_the_pinned_digest in
+// src/binding_api.rs): the mixed film after 60 steps ends on these bytes in WebAssembly as natively
+test("the mixed water film's digest is the golden the native platforms compute", () => {
+  const { w, f, film } = mixedFilm();
+  for (let i = 0; i < 60; i++) {
+    if (i < 10) assert.ok(w.pourWater(film, ...centre(f, 4, 2), 2e-8) > 0);
+    if (i < 3) assert.ok(w.pourWater(film, ...centre(f, 0, 1), 4e-8) > 0);
+    w.step(DT);
+  }
+  const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
+  assert.equal(hex, "a80e049fa7e44dda3053c5db1b7f8b282890920d8c637014ce348851e3759d17");
 });
 
 test("a snapshot of another film, order or length is refused and changes nothing", () => {
