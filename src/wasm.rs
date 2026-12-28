@@ -392,10 +392,20 @@ impl WasmPhysicsWorld {
         );
     }
 
-    /// Set number of substeps per frame.
+    /// Set number of substeps per frame. Throws an `Error` named `FilmWorkRefusal`, and
+    /// changes nothing, when the world's water films would then take more work than
+    /// `addWaterFilm` accepts, or when there are films and the world has a fault recorded; a
+    /// world without a film takes any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
-    pub fn set_substeps(&mut self, substeps: u32) {
-        self.inner.config.substeps = substeps as usize;
+    pub fn set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
+        if binding_api::set_substeps(&mut self.inner, substeps as usize) {
+            return Ok(());
+        }
+        let err = js_sys::Error::new(&format!(
+            "{substeps} substeps: too much work for the water films of this world, or the world has a fault recorded"
+        ));
+        err.set_name("FilmWorkRefusal");
+        Err(err.into())
     }
 
     // ========================================================================
@@ -1084,14 +1094,24 @@ impl WasmPhysicsWorld {
     /// The film is part of the world: `stateDigest` and `snapshotWorld` keep it, and
     /// `restoreWorld` needs the same films added in the same order. Returns its participant
     /// index, or `undefined`, with nothing added, for a bad value: a side of 0, a list of
-    /// another length than `nx * nz`, too much work (cells, times the world's substeps, times
-    /// the film's own substeps in each, summed over all films of the world: over 131072 in a
-    /// step of 1/60 s; counted with the substeps set at this call, and `setSubsteps` afterwards
-    /// raises the work without a check), a cell size out of range, a height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
+    /// another length than `nx * nz`, too much work (below), a cell size out of range, a
+    /// height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
     /// to keep, a gravity that is not straight down, or one the law cannot step at this cell
-    /// size (above 1.47e9 or under 0.0492 times the cell side squared). The work and the upper
-    /// end of the gravity hold for a `step` of at most 1/60 s: a longer one costs more in
-    /// proportion and, near that end, can stop the world.
+    /// size (above 1.47e9 or under 0.0492 times the cell side squared; for a `step` of at most
+    /// 1/60 s, a longer one can stop the world near that upper end).
+    ///
+    /// Work: cells, times the world's substeps, times the film's own substeps in each, summed
+    /// over all films of the world, at most 65536 in a step of 1/60 s. With 8 substeps and
+    /// g = 9.8 one film may have about 90 x 90 cells of 1 cm, 52 x 52 of 5 mm or 12 x 12 of
+    /// 1 mm: scenes of 1 mm cells are not what this is for yet. `setSubsteps` keeps to the same
+    /// limit. A snapshot written by native code can bring back more substeps than it allows;
+    /// `restoreWorld` does not check that. The work grows with the length of the step: a page
+    /// cuts a pause (a hidden tab, for example) into steps of 1/60 s.
+    ///
+    /// Water that flows deeper than 1 mm (a pool running over its rim, a fed channel) takes
+    /// local substeps on top, about `8 h^3 g dt / (3 nu cell^2)` of them for a depth `h` and
+    /// the film's substep `dt`. Past 256 (7.8 mm deep at 1 cm cells and 1/480 s) `step` throws,
+    /// and `restoreWorld` with an earlier snapshot brings the world back.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addWaterFilm")]
     #[allow(

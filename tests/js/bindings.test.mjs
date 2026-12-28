@@ -825,8 +825,8 @@ test("a water film's arguments are checked and nothing is added on a refusal", (
   refused({ nz: 0, heights: [] }, "nz 0");
   for (const length of [11, 13, 0]) refused({ heights: new Float64Array(length) }, `${length} heights for 12 cells`);
   refused({ nx: 65536, nz: 65536, heights: [] }, "a cell count that is 0 in 32 bits");
-  refused({ nx: 128, nz: 129 }, "one row over 131072 cell substeps");
-  refused({ nx: 128, nz: 128, cell: 0.001 }, "small cells take more substeps");
+  refused({ nx: 128, nz: 65 }, "one row over 65536 cell substeps");
+  refused({ nx: 128, nz: 64, cell: 0.001 }, "small cells take more substeps");
   for (const cell of [0, -0.01, 0.00099, 1.001]) refused({ cell }, `cell ${cell}`);
   for (const name of ["rain", "evap"]) {
     for (const v of [-1, 921601, 1e-25]) refused({ [name]: v }, `${name} ${v}`);
@@ -848,11 +848,91 @@ test("a water film's arguments are checked and nothing is added on a refusal", (
     if (taken) other.step(DT);
   }
   // the last value inside each limit is taken, each in a world of its own: films share the cap
-  for (const o of [{ cell: 0.001 }, { cell: 1 }, { rain: 921600 }, { evap: 921600 }, { ox: top, oz: -top }, { heights: new Float64Array(12).fill(top) }, { nx: 128, nz: 128 }]) {
+  for (const o of [{ cell: 0.001 }, { cell: 1 }, { rain: 921600 }, { evap: 921600 }, { ox: top, oz: -top }, { heights: new Float64Array(12).fill(top) }, { nx: 128, nz: 64 }]) {
     const fresh = filmWorld(9.80665);
     assert.equal(addFilm(fresh, o), 0, JSON.stringify(Object.keys(o)));
     if (o.nx) assert.equal(addFilm(fresh, { nx: 1, nz: 1 }), undefined, "one cell more in a second film");
   }
+});
+
+test("setSubsteps keeps to the films' cap and a world without a film takes any number", () => {
+  const w = filmWorld(9.80665);
+  w.setSubsteps(4096);
+  w.setSubsteps(8);
+  assert.equal(addFilm(w, { nx: 32, nz: 32 }), 0);
+  w.setSubsteps(64); // 32 * 32 * 64 = 65536
+  const before = Array.from(w.stateDigest());
+  for (const over of [65, 2 ** 32 - 1]) {
+    assert.throws(() => w.setSubsteps(over), (e) => e instanceof Error && e.name === "FilmWorkRefusal", `${over}`);
+    assert.deepEqual(Array.from(w.stateDigest()), before);
+  }
+  // the number set is the one that steps: the twin that was never refused ends on the same bits
+  const twin = filmWorld(9.80665);
+  assert.equal(addFilm(twin, { nx: 32, nz: 32 }), 0);
+  twin.setSubsteps(64);
+  for (const x of [w, twin]) {
+    assert.ok(x.pourWater(0, 0.105, 0.105, 1e-7) > 0);
+    x.step(DT);
+  }
+  assert.deepEqual(Array.from(w.stateDigest()), Array.from(twin.stateDigest()));
+  twin.setSubsteps(8);
+  twin.step(DT);
+  w.step(DT);
+  assert.notDeepEqual(Array.from(w.stateDigest()), Array.from(twin.stateDigest()));
+});
+
+test("a snapshot from before the film, with more substeps, does not get past the cap", () => {
+  const w = filmWorld(9.80665);
+  w.setSubsteps(64);
+  const blob = w.snapshotWorld();
+  w.setSubsteps(8);
+  assert.equal(addFilm(w, { nx: 128, nz: 64 }), 0);
+  const before = Array.from(w.stateDigest());
+  assert.throws(() => w.restoreWorld(blob));
+  assert.deepEqual(Array.from(w.stateDigest()), before);
+  assert.throws(() => w.setSubsteps(9), (e) => e.name === "FilmWorkRefusal");
+  // at 8 substeps still: a twin that never saw the blob steps to the same bits
+  const twin = filmWorld(9.80665);
+  assert.equal(addFilm(twin, { nx: 128, nz: 64 }), 0);
+  for (const x of [w, twin]) {
+    assert.ok(x.pourWater(0, 0.305, 0.305, 1e-7) > 0);
+    x.step(DT);
+  }
+  assert.deepEqual(Array.from(w.stateDigest()), Array.from(twin.stateDigest()));
+});
+
+// a trough of 24 cells of 1 cm with a drop at its end: water of depth h that flows needs
+// 8 h^3 g dt / (3 nu l^2) local substeps, 256 of them at h = (32 * 3 nu l^2 / (g dt))^(1/3)
+test("water too deep to step throws, and the snapshot from before steps on without the pour", () => {
+  const cell = 0.01;
+  const heights = new Float64Array(25);
+  heights[24] = -0.05;
+  const deepest = Math.cbrt((32 * 3 * 1e-6 * cell ** 2) / (9.80665 * (DT / 8)));
+  const run = (h) => {
+    const w = filmWorld(9.80665);
+    const film = addFilm(w, { nx: 25, nz: 1, cell, heights });
+    assert.ok(w.pourWater(film, 0.005, 0.005, 0.001 * cell ** 2) > 0);
+    w.step(DT);
+    const blob = w.snapshotWorld();
+    const saved = Array.from(w.stateDigest());
+    const depths = w.waterFilmDepths(film);
+    for (let i = 0; i < 24; i++) {
+      const to = h - (i === 12 ? 0 : 2 ** -18); // one cell stands a little higher: a gradient
+      assert.ok(w.pourWater(film, (i + 0.5) * cell, 0.005, (to - depths[i]) * cell ** 2) > 0);
+    }
+    return { w, film, blob, saved };
+  };
+  run(deepest * 0.9999).w.step(DT);
+  const { w, film, blob, saved } = run(deepest * 1.0001);
+  assert.throws(() => w.step(DT), (e) => e.name === "StepError");
+  assert.throws(() => w.step(DT), (e) => e.name === "StepError", "stopped until it is restored");
+  assert.throws(() => w.setSubsteps(4), (e) => e.name === "FilmWorkRefusal", "a faulted world with a film");
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.stateDigest()), saved);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const [, poured, , out] = w.waterFilmLedger(film);
+  const left = w.waterFilmDepths(film).reduce((a, b) => a + b, 0);
+  assert.ok(poured > 0 && Math.abs(left + out - poured) <= Q, `${left} + ${out} of ${poured}`);
 });
 
 test("a pour's arguments are checked and nothing changes on a refusal", () => {

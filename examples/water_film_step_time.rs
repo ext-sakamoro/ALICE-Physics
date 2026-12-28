@@ -74,6 +74,7 @@ fn run(scene: &str, n: usize, l: f64) {
         FilmBed::from_heights(n, n, fx(l), (Fix128::ZERO, Fix128::ZERO), &heights, 1).expect("bed");
     let mut config = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open);
     config.gravity = -w.config.gravity.y;
+    config.max_local_substeps = 256;
     if scene != "dry" {
         config.rain = FilmConfig::rain_mm_per_hour(fx(100.0));
     }

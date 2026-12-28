@@ -898,9 +898,16 @@ pub(crate) struct WaterFilmArgs<'a> {
 /// [`FILM_LONGEST_STEP`] when a film is added through the bindings ([`film_work`], summed).
 /// The count of cells alone does not bound the time: a film of 1 mm cells takes a hundred
 /// times the substeps of one of 1 cm cells ([`WaterFilm::subcycles`]). It is counted with the
-/// world's substeps at that call: raising them afterwards raises the work past it.
+/// world's substeps, at that call and again when they are changed ([`set_substeps`]).
 #[cfg(any(feature = "wasm", test))]
-pub(crate) const FILM_MAX_WORK: usize = 131_072;
+pub(crate) const FILM_MAX_WORK: usize = 65_536;
+
+/// The most local substeps ([`FilmConfig::max_local_substeps`]) one substep of a film added
+/// through the bindings may take. They grow with the cube of the depth of water that flows
+/// (`8 h³ g Δt / (3 ν l²)`), so the time of a step has no other bound: past this the step stops
+/// the world. Lower than the law's own default, which a native caller can wait for.
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;
 
 /// The longest world step (s) a film's gravity and its work are checked for, 1/60.
 #[cfg(any(feature = "wasm", test))]
@@ -993,6 +1000,7 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
         gravity: -g.y,
         rain: film_rate(a.rain_mm_per_hour)?,
         evaporation: film_rate(a.evaporation_mm_per_hour)?,
+        max_local_substeps: FILM_MAX_LOCAL_SUBSTEPS,
         ..FilmConfig::water(FilmScheme::DiffusionWave, edge)
     };
     let ratio = |(p, q): (i64, i64)| Fix128::from_ratio(p, q);
@@ -1005,18 +1013,39 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
         config.gravity,
         config.viscosity,
     )?;
-    let mut work = film_work(&film, w.config.substeps)?;
-    for index in 0..w.participant_kinds().len() {
-        if w.participant_kinds()[index] == WATER_FILM_PARTICIPANT_KIND {
-            let substeps = w.config.substeps;
-            let other = w.with_participant_mut::<WaterFilm, _>(index, |f| film_work(f, substeps));
-            work = work.checked_add(other.ok()??)?;
-        }
-    }
+    let substeps = w.config.substeps;
+    let work = film_work(&film, substeps)?.checked_add(films_work(w, substeps)?)?;
     if work > FILM_MAX_WORK {
         return None;
     }
     w.add_participant_typed(film).ok()
+}
+
+/// Set the world's substeps. `false`, and nothing changes, when the water films of the world
+/// would then take more than [`FILM_MAX_WORK`] together, or when there are films and the world
+/// has a fault recorded (they cannot be asked). A world without a film takes any number.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
+    match films_work(w, substeps) {
+        Some(work) if work <= FILM_MAX_WORK => {
+            w.config.substeps = substeps;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// [`film_work`] summed over the films of the world, 0 without one.
+#[cfg(any(feature = "wasm", test))]
+fn films_work(w: &mut PhysicsWorld, substeps: usize) -> Option<usize> {
+    let mut work = 0_usize;
+    for index in 0..w.participant_kinds().len() {
+        if w.participant_kinds()[index] == WATER_FILM_PARTICIPANT_KIND {
+            let film = w.with_participant_mut::<WaterFilm, _>(index, |f| film_work(f, substeps));
+            work = work.checked_add(film.ok()??)?;
+        }
+    }
+    Some(work)
 }
 
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
@@ -2091,8 +2120,8 @@ mod tests {
     }
 
     /// The cap is on all films of the world together, with the world's substeps at the call:
-    /// a second film gets what the first left, to the cell; more substeps set afterwards leave
-    /// the first film in place, over the cap, and let no other in
+    /// a second film gets what the first left, to the cell; a world brought over the cap (as a
+    /// snapshot can) still steps and lets no other in
     #[test]
     fn the_films_of_a_world_share_the_cap() {
         let zeros = vec![0.0; FILM_MAX_WORK / 8];
@@ -2126,6 +2155,103 @@ mod tests {
         assert_eq!(add(&mut w, 1), None);
         w.config.substeps = 5;
         assert_eq!(add(&mut w, 1), Some(3));
+    }
+
+    /// The world's substeps with films in it: the number that meets the cap exactly is taken,
+    /// one more is refused with the number and the state as they were; without a film any
+    /// number is taken
+    #[test]
+    fn the_worlds_substeps_stay_inside_the_films_cap() {
+        let mut w = film_world(9.80665, 8);
+        assert!(set_substeps(&mut w, 4096));
+        assert!(set_substeps(&mut w, 8));
+        let nx = FILM_MAX_WORK / 64;
+        let heights = vec![0.0; nx];
+        for part in [nx / 4, nx - nx / 4] {
+            let args = WaterFilmArgs {
+                nx: part,
+                nz: 1,
+                cell: 0.01,
+                heights: &heights[..part],
+                ..film_args(&[])
+            };
+            assert!(add_water_film(&mut w, &args).is_some());
+        }
+        assert!(set_substeps(&mut w, 64));
+        assert_eq!(w.config.substeps, 64);
+        let before = w.state_digest();
+        for over in [65, 4096, u32::MAX as usize] {
+            assert!(!set_substeps(&mut w, over), "{over}");
+            assert_eq!(w.config.substeps, 64);
+            assert_eq!(w.state_digest(), before);
+        }
+        assert!(set_substeps(&mut w, 8));
+        assert_eq!(w.config.substeps, 8);
+    }
+
+    /// The ceiling of the local substeps, to the last quantum of depth. A trough of 24 cells of
+    /// 1 cm, poured to the depth `d` in one go and open to a drop at its end, carries a flow, so
+    /// its faces step on their own; one cell stands `2⁻¹⁸` m higher, a gradient under the critical
+    /// flux, and its face needs `8 h³ / D` local substeps with `D = 3 ν l² / (g Δt)` and
+    /// `h = d + 2⁻¹⁸`. The deepest `h` that steps takes exactly the ceiling, 256, and sits on
+    /// `(32 D)^(1/3)` = 7.774 mm; one quantum more stops the world. The flux is cut to whole
+    /// quanta over the `2¹⁴` of the gradient, which can only let `h` a little past: `8 / 2¹⁴`
+    /// of 256 in the count, a third of that in the depth, 6.4e-7 of it
+    #[test]
+    fn a_films_local_substeps_have_a_ceiling() {
+        const Q: f64 = 1.0 / 4_294_967_296.0;
+        let (n, bump) = (24_usize, 16_384_i64);
+        let mut heights = vec![0.0; n + 1];
+        heights[n] = -0.05;
+        let local = |d: i64| {
+            let mut w = film_world(9.80665, 1);
+            let args = WaterFilmArgs {
+                nx: n + 1,
+                nz: 1,
+                cell: 0.01,
+                heights: &heights,
+                ..film_args(&[])
+            };
+            let film = add_water_film(&mut w, &args).expect("film");
+            w.with_participant_mut::<WaterFilm, _>(film, |f| {
+                let ((cell, x, z), _) = f.grid();
+                let half = cell.div_int(2);
+                for i in 0..n {
+                    let quanta = d + if i == n / 2 { bump } else { 0 };
+                    // half a quantum over, so that the division by the area lands on `quanta`
+                    let depth = Fix128::from_ratio(2 * quanta + 1, 1 << 33);
+                    let at = x + cell * Fix128::from_int(i as i64) + half;
+                    assert_eq!(f.deposit(at, z + half, depth * cell * cell), quanta);
+                }
+            })
+            .expect("the film");
+            let stepped = w.step(Fix128::from_ratio(1, 480)).is_ok();
+            stepped.then(|| {
+                w.with_participant_mut::<WaterFilm, _>(film, |f| f.last_local_substeps())
+                    .expect("the film")
+            })
+        };
+        let metres = |h: f64| (h / Q) as i64;
+        let (mut steps, mut stops) = (metres(0.006), metres(0.009));
+        assert!(local(steps).is_some_and(|c| c > 100) && local(stops).is_none());
+        while stops - steps > 1 {
+            let mid = steps + (stops - steps) / 2;
+            if local(mid).is_some() {
+                steps = mid;
+            } else {
+                stops = mid;
+            }
+        }
+        assert_eq!(local(steps), Some(256));
+        let h = (steps + bump) as f64 * Q;
+        let d = 3.0 * 1e-6 * 1e-4 * 480.0 / 9.80665;
+        // relative to the closed form: the cube is compared, no root is taken
+        let over = h * h * h / (32.0 * d) - 1.0;
+        let quantum = 3.0 * Q / h;
+        assert!(
+            over >= -2.0 * quantum && over <= 8.0 / 16_384.0 / 256.0 + 2.0 * quantum,
+            "{h} m, {over:e} over in the cube"
+        );
     }
 
     /// The gravities at both ends, to the last bit of the fixed point: the last one that is

@@ -77,6 +77,8 @@ EDGE=a_water_film_drains_over_its_open_edge_under_the_worlds_gravity
 ENDS=a_water_films_gravity_has_two_ends
 WORK=the_water_films_cap_is_on_the_work_of_a_step
 SHARE=the_films_of_a_world_share_the_cap
+STEPS=the_worlds_substeps_stay_inside_the_films_cap
+CEIL=a_films_local_substeps_have_a_ceiling
 
 # the film's arguments
 lib A1_height_bound_gone "$B" $ARGS '        .map(|h| level(*h))' '        .map(|h| within(*h, 2e9))'
@@ -105,8 +107,31 @@ lib C1_cap_on_cells_only "$B" $WORK 'if work > FILM_MAX_WORK' 'if work.min(n) > 
 lib C2_cap_off_by_one "$B" $WORK 'if work > FILM_MAX_WORK' 'if work >= FILM_MAX_WORK'
 lib C3_worlds_substeps_left_out "$B" $WORK 'nx.checked_mul(nz)?.checked_mul(world)?' 'nx.checked_mul(nz)?'
 lib C4_films_substeps_left_out "$B" $WORK '.checked_mul(world)?.checked_mul(own)' '.checked_mul(world)?.checked_mul(own.min(1))'
-lib C5_other_films_not_counted "$B" $SHARE 'work = work.checked_add(other.ok()??)?;' 'work = work.max(other.ok()??);'
-lib C6_other_films_at_their_own_substeps "$B" $SHARE 'let substeps = w.config.substeps;' 'let substeps = 8;'
+lib C5_other_films_not_counted "$B" $SHARE 'work = work.checked_add(film.ok()??)?;' 'work = work.max(film.ok()??);'
+lib C6_substeps_not_the_worlds "$B" $SHARE 'let substeps = w.config.substeps;' 'let substeps = 8;'
+# the world's substeps with films in it
+lib T1_substeps_not_checked "$B" $STEPS 'Some(work) if work <= FILM_MAX_WORK => {' 'Some(_) => {'
+lib T2_cap_met_refused "$B" $STEPS 'Some(work) if work <= FILM_MAX_WORK => {' 'Some(work) if work < FILM_MAX_WORK => {'
+lib T3_checked_at_the_old_number "$B" $STEPS 'match films_work(w, substeps) {' 'match films_work(w, w.config.substeps) {'
+lib T4_number_not_set "$B" $STEPS '            w.config.substeps = substeps;
+            true' '            true'
+lib T5_set_before_the_refusal "$B" $STEPS '        _ => false,
+    }
+}
+
+/// [`film_work`] summed' '        _ => {
+            w.config.substeps = substeps;
+            false
+        }
+    }
+}
+
+/// [`film_work`] summed'
+# the ceiling of the local substeps
+lib L1_the_laws_own_ceiling "$B" $CEIL 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 4096;'
+lib L2_ceiling_one_more "$B" $CEIL 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 257;'
+lib L3_ceiling_not_given "$B" $CEIL '        max_local_substeps: FILM_MAX_LOCAL_SUBSTEPS,
+' ''
 # the pour
 lib P1_depth_limit_gone "$B" $POUR ' || f.depths()[i + k * nx] + quanta > deepest' ''
 lib P2_volume_limit_gone "$B" $POUR 'if volume > area * quanta_to_metres(deepest)' 'if volume < Fix128::ZERO'
@@ -126,9 +151,10 @@ lib read_other_participants "$B" $POUR '!= WATER_FILM_PARTICIPANT_KIND' '== crat
 IDX="a pour goes into the cell under its point and into the film it names"
 BOTH="rain less evaporation is what stands, and the ledger names each part"
 OPEN="an open cell drains at the critical rate in either step size"
+SUBS="setSubsteps keeps to the films' cap and a world without a film takes any number"
 SNAP="a water film rewinds to the same bits, in its own world and in a fresh one"
 if [ "$only" != lib ]; then
-    for t in "$IDX" "$BOTH" "$OPEN" "$SNAP"; do
+    for t in "$IDX" "$BOTH" "$OPEN" "$SUBS" "$SNAP"; do
         grep -qF "\"$t\"" tests/js/bindings.test.mjs \
             || { echo "error: no test in tests/js/bindings.test.mjs is named: $t" >&2; exit 9; }
     done
@@ -148,6 +174,9 @@ js W4_grid_sides_exchanged "$W" "$IDX" '            nx: nx as usize,
             nz: nz as usize,' '            nx: nz as usize,
             nz: nx as usize,'
 js W5_edge_always_closed "$W" "$OPEN" '            open_edge,' '            open_edge: open_edge && nx == 0,'
+js W6_substeps_set_unchecked "$W" "$SUBS" '        if binding_api::set_substeps(&mut self.inner, substeps as usize) {' '        self.inner.config.substeps = substeps as usize;
+        if substeps > 0 {'
+js W7_refusal_not_thrown "$W" "$SUBS" '        if binding_api::set_substeps(&mut self.inner, substeps as usize) {' '        if binding_api::set_substeps(&mut self.inner, substeps as usize) || substeps > 0 {'
 # one saved field at a time is not read back
 js S1_steps "$F" "$SNAP" '        self.steps = u64_at(bytes, 20);
         self.rain_carry' '        self.rain_carry'
