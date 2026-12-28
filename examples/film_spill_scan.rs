@@ -9,37 +9,18 @@ use std::time::Instant;
 const MM: f64 = 4_294_967.296;
 
 fn main() {
-    // a wide edge: less than 1 mm of water over it
-    filling("wide", 0, 300.0, 0.0);
-    // the ground gathered into an outlet
-    filling("outlet", 4, 10.0, 0.0);
-    for cells in [1, 2] {
-        for rain in [100.0, 300.0] {
-            filling("outlet", cells, rain, 0.0);
-        }
-    }
-    // a jug over the upper level, one pour per frame into one cell
+    // the face that sets the count: the same scenes with the ceiling just under the count
+    // measured before, so that the law names it
+    channel(0.01, 0.0, 300);
+    channel(0.015, 0.0, 1000);
+    filling("outlet", 1, 300.0, 0.0, 150, 0);
+    filling("outlet", 1, 100.0, 0.0, 60, 0);
+    spill(64, 10000.0, 0.005, 400);
+    spill(40, 10000.0, 0.004, 300);
+    // a jug over dry ground, and over ground holding one quantum (2^-32 m) in every cell
     for ml_per_s in [5.0, 20.0, 50.0, 200.0] {
-        filling("wide", 0, 0.0, ml_per_s);
-    }
-    for (open, fill, rain) in [
-        (false, 0.0, 300.0),
-        (true, 0.0, 300.0),
-        (true, 0.0099, 300.0),
-        (true, 0.0099, 1000.0),
-    ] {
-        letter(open, fill, rain);
-    }
-    for depth in [0.01, 0.015, 0.02] {
-        for slope in [0.0, 0.001, 0.01, 0.05] {
-            channel(depth, slope);
-        }
-    }
-    for n in [40_usize, 64] {
-        for rain in [100.0, 1000.0, 3000.0, 6000.0, 10000.0] {
-            for basin in [0.001, 0.002, 0.003, 0.004, 0.005, 0.01] {
-                spill(n, rain, basin);
-            }
+        for wet in [0, 1, 429_497] {
+            filling("jug", 0, 0.0, ml_per_s, 1 << 12, wet);
         }
     }
 }
@@ -125,7 +106,7 @@ fn times(seen: &Seen) -> String {
 /// it stands 5 mm over the edge. `outlet` 0: the upper level (20 cells deep, 64 wide) ends in
 /// a straight edge. Otherwise 64 x 64 cells of ground fall by 2 % towards an outlet of that
 /// many cells in a wall. `pour`: ml/s into one cell of the upper level, once per frame.
-fn filling(name: &str, outlet: usize, rain: f64, pour: f64) {
+fn filling(name: &str, outlet: usize, rain: f64, pour: f64, most: u32, wet: i64) {
     let (l, nz, low) = (0.01, 64_usize, 4_usize);
     let wall = usize::from(outlet > 0);
     let up = if outlet > 0 { 64 } else { 20 };
@@ -152,8 +133,11 @@ fn filling(name: &str, outlet: usize, rain: f64, pour: f64) {
             });
         }
     }
-    let mut film = film_of(nx, l, &heights, FilmEdge::Closed, rain, 1 << 12);
+    let mut film = film_of(nx, l, &heights, FilmEdge::Closed, rain, most);
     for k in 0..nz {
+        for i in 0..up {
+            assert!(film.set_initial_depth(i, k, wet));
+        }
         for i in up + wall..nx {
             assert!(film.set_initial_depth(i, k, (45.0 * MM) as i64));
         }
@@ -194,7 +178,7 @@ fn filling(name: &str, outlet: usize, rain: f64, pour: f64) {
         }
     }
     println!(
-        "FILLING|{name}|outlet={outlet}|rain={rain}|pour_ml_s={pour}|over_edge_mm={:.3}|over_edge_before_full_mm={:.3}|basin_over_edge_mm={level:.2}|local={}|{}|{end}",
+        "FILLING|{name}|outlet={outlet}|rain={rain}|pour_ml_s={pour}|wet={wet}|over_edge_mm={:.3}|over_edge_before_full_mm={:.3}|basin_over_edge_mm={level:.2}|local={}|{}|{end}",
         over as f64 / MM,
         before as f64 / MM,
         seen.local,
@@ -203,7 +187,7 @@ fn filling(name: &str, outlet: usize, rain: f64, pour: f64) {
 }
 
 /// A basin of depth `basin`, full, running over its low rim under heavy rain
-fn spill(n: usize, rain: f64, basin: f64) {
+fn spill(n: usize, rain: f64, basin: f64, most: u32) {
     let (a, b) = (n / 4, 3 * n / 4);
     let inside = |x: usize| x >= a && x < b;
     let mut heights = Vec::with_capacity(n * n);
@@ -220,7 +204,7 @@ fn spill(n: usize, rain: f64, basin: f64) {
             });
         }
     }
-    let mut film = film_of(n, 0.01, &heights, FilmEdge::Open, rain, 1 << 12);
+    let mut film = film_of(n, 0.01, &heights, FilmEdge::Open, rain, most);
     for k in a..b {
         for i in a..b {
             assert!(film.set_initial_depth(i, k, ((basin * 1e3 - 0.1) * MM) as i64));
@@ -243,85 +227,13 @@ fn spill(n: usize, rain: f64, basin: f64) {
     );
 }
 
-/// Distance (m) of a point to the segment from `p` to `q`
-fn distance(x: f64, z: f64, p: (f64, f64), q: (f64, f64)) -> f64 {
-    let (dx, dz) = (q.0 - p.0, q.1 - p.1);
-    let t = (((x - p.0) * dx + (z - p.1) * dz) / (dx * dx + dz * dz)).clamp(0.0, 1.0);
-    let (ex, ez) = (x - p.0 - t * dx, z - p.1 - t * dz);
-    (ex * ex + ez * ez).sqrt()
-}
-
-/// The letter A as a trench 10 mm deep in 60 x 44 cells of 5 mm, filled `fill` deep at the
-/// start; one line per second for 10 s. Closed: on slopes that run to it. Open: level ground
-/// around it, so that the full trench runs over its rim to the edge of the grid.
-fn letter(open: bool, fill: f64, rain: f64) {
-    let (nx, nz, l) = (60_usize, 44_usize, 0.005);
-    let at = |a: f64, b: f64| (a * l, b * l);
-    let strokes = [
-        (at(14.0, 38.0), at(30.0, 6.0)),
-        (at(30.0, 6.0), at(46.0, 38.0)),
-        (at(20.5, 25.0), at(39.5, 25.0)),
-    ];
-    let (mut heights, mut trench) = (Vec::new(), Vec::new());
-    for k in 0..nz {
-        for i in 0..nx {
-            let (x, z) = ((i as f64 + 0.5) * l, (k as f64 + 0.5) * l);
-            let d = strokes
-                .iter()
-                .map(|s| distance(x, z, s.0, s.1))
-                .fold(f64::INFINITY, f64::min);
-            let slope = if open { 0.0 } else { 0.4 };
-            if d <= 0.0075 {
-                trench.push(i + k * nx);
-                heights.push(-0.01);
-            } else {
-                heights.push(slope * (d - 0.0075));
-            }
-        }
-    }
-    let edge = if open {
-        FilmEdge::Open
-    } else {
-        FilmEdge::Closed
-    };
-    let mut film = film_of(nx, l, &heights, edge, rain, 1 << 12);
-    for c in &trench {
-        assert!(film.set_initial_depth(c % nx, c / nx, (fill * 1e3 * MM) as i64));
-    }
-    for s in 1..=10 {
-        let (mut seen, mut deep, mut end) = (Seen::default(), 0, String::from("ran"));
-        for f in 0..60 {
-            if let Err(why) = frame(&mut film, &mut seen) {
-                end = format!("frame {f}: {why}");
-                break;
-            }
-            deep = trench
-                .iter()
-                .map(|c| film.depths()[*c])
-                .max()
-                .unwrap_or(0)
-                .max(deep);
-        }
-        println!(
-            "LETTER|open={open}|fill_mm={}|rain={rain}|s={s}|deep_mm={:.3}|local={}|{}|{end}",
-            fill * 1e3,
-            deep as f64 / MM,
-            seen.local,
-            times(&seen)
-        );
-        if end != "ran" {
-            return;
-        }
-    }
-}
-
 /// A trench one cell wide and 64 cells of 1 cm long, `depth` deep, over a bed falling by `slope`
 /// to a drop at its end, its first eight cells filled up to the brim before every frame
-fn channel(depth: f64, slope: f64) {
+fn channel(depth: f64, slope: f64, most: u32) {
     let (n, l) = (64_usize, 0.01);
     let mut heights: Vec<f64> = (0..n).map(|i| (n - i) as f64 * l * slope).collect();
     heights.push(-3.9);
-    let mut film = film_of(n + 1, l, &heights, FilmEdge::Closed, 0.0, 1 << 12);
+    let mut film = film_of(n + 1, l, &heights, FilmEdge::Closed, 0.0, most);
     let brim = (depth * 1e3 * MM) as i64;
     for i in 0..n {
         assert!(film.set_initial_depth(i, 0, brim));
