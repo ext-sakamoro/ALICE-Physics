@@ -1,0 +1,44 @@
+name: Film law trial
+on:
+  push:
+    branches: ['wip/20261229-film-law-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Film
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_water_film -- --nocapture --test-threads 1
+      - name: Spray
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_water_spray
+      - name: Goldens
+        if: always()
+        run: cargo test --locked --profile ci-test --test determinism_golden_coverage
+      - name: Film in the lib
+        if: always()
+        run: cargo test --locked --lib water_film
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+  faults:
+    name: Faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Faults
+        run: bash scripts/water_film_step_mutants.sh
