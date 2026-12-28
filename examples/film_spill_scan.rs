@@ -113,14 +113,12 @@ fn frame(film: &mut WaterFilm, seen: &mut Seen) -> Result<(), String> {
     Ok(())
 }
 
-fn times(seen: &mut Seen) -> String {
-    seen.ms.sort_by(f64::total_cmp);
-    let mid = seen.ms.get(seen.ms.len() / 2).copied().unwrap_or(f64::NAN);
-    let last = seen.ms.last().copied().unwrap_or(f64::NAN);
-    format!(
-        "frames={}|median_ms={mid:.2}|max_ms={last:.2}",
-        seen.ms.len()
-    )
+fn times(seen: &Seen) -> String {
+    let mut ms = seen.ms.clone();
+    ms.sort_by(f64::total_cmp);
+    let mid = ms.get(ms.len() / 2).copied().unwrap_or(f64::NAN);
+    let last = ms.last().copied().unwrap_or(f64::NAN);
+    format!("frames={}|median_ms={mid:.2}|max_ms={last:.2}", ms.len())
 }
 
 /// A closed basin 5 cm below an upper level, filled to 5 mm under the edge at the start, until
@@ -200,7 +198,7 @@ fn filling(name: &str, outlet: usize, rain: f64, pour: f64) {
         over as f64 / MM,
         before as f64 / MM,
         seen.local,
-        times(&mut seen)
+        times(&seen)
     );
 }
 
@@ -241,7 +239,7 @@ fn spill(n: usize, rain: f64, basin: f64) {
         basin * 1e3,
         deepest as f64 / MM,
         seen.local,
-        times(&mut seen)
+        times(&seen)
     );
 }
 
@@ -309,7 +307,7 @@ fn letter(open: bool, fill: f64, rain: f64) {
             fill * 1e3,
             deep as f64 / MM,
             seen.local,
-            times(&mut seen)
+            times(&seen)
         );
         if end != "ran" {
             return;
@@ -348,6 +346,6 @@ fn channel(depth: f64, slope: f64) {
         film.depths()[32] as f64 / MM,
         film.depths()[n] as f64 / MM,
         seen.local,
-        times(&mut seen)
+        times(&seen)
     );
 }
