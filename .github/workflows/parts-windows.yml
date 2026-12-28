@@ -1,0 +1,26 @@
+# Temporary, on this branch only and not for main: the tests of the two scripts of the weekly suites on Windows, with
+# the real cargo. Nothing else is built or run.
+name: Weekly suites in parts, Windows
+
+on:
+  push:
+    branches: ['wip/20261228-parts-windows']
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: Tests of the two scripts (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Ignored-test runner (tests)
+        run: python scripts/test_run_ignored.py -v
+      - name: Weekly suites in parts (tests)
+        if: always()
+        run: python scripts/test_suite_parts.py -v
