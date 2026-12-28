@@ -1,0 +1,64 @@
+name: Far apart trial
+on:
+  push:
+    branches: ['wip/20261229-ccd-far-apart-trial-2']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  before:
+    name: The code before (these tests have to be red)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 3
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tests on the source of the parent
+        run: |
+          git checkout "$(git rev-parse HEAD~2)" -- src/ccd.rs
+          git diff --cached --stat
+          set +e
+          cargo test --locked --profile ci-test --test analytic_sphere_sphere_toi --no-fail-fast > before.log 2>&1
+          rc=$?
+          cat before.log
+          grep -E '^test .*FAILED' before.log
+          test "$rc" -ne 0
+          grep -E '^test bodies_passing_a_hundred_metres_apart_fly_straight_on .*FAILED' before.log
+          grep -E '^test a_small_sphere_does_not_cross_a_large_moving_one_unseen .*FAILED' before.log
+          grep -E '^test a_small_sphere_meets_a_large_moving_one_head_on_half_way .*FAILED' before.log
+          grep -E '^test the_same_bodies_on_one_line_bounce_off_each_other .*ok' before.log
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Two spheres
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_sphere_sphere_toi --no-fail-fast -- --nocapture
+      - name: Goldens
+        if: always()
+        run: cargo test --locked --profile ci-test --test determinism_golden_coverage
+      - name: In the lib
+        if: always()
+        run: cargo test --locked --lib ccd
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+  faults:
+    name: Faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Faults
+        run: bash scripts/ccd_far_mutants.sh
