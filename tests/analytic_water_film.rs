@@ -2,7 +2,7 @@
 //! volume fixes, volume is conserved to the last quantum, a groove holds water up to its rim
 //! and no lower and fills in the time the rain rate gives, films and deeper flow carry the
 //! lubrication flux, a free overfall drains at the weir rate, a submerged one at Bernoulli's,
-//! a dam-break front is refused, a
+//! water let go runs over dry ground, a
 //! rewound run and a rerun are bit identical, and the order the faces are visited does not
 //! change the state.
 //!
@@ -131,12 +131,10 @@ fn state(f: &WaterFilm) -> Vec<u8> {
     out
 }
 
-/// Water piled 40 mm deep at one end of a closed groove collapses as a dam break (an
-/// inertial flow deeper than the film): the model does not carry it, so the advance is
-/// refused, names the piled cells, and changes nothing. A still surface levelling to the
-/// closed form is checked where the model holds it (a groove filled by rain).
+/// oracle: water piled 40 mm deep in half of a closed groove runs over the dry floor ahead of
+/// it and comes to rest level, at the height its volume fixes, to one quantum.
 #[test]
-fn piled_deep_water_is_refused() {
+fn piled_deep_water_levels() {
     let mut f = film(
         groove_bed(12, 3, 8, true),
         FilmScheme::DiffusionWave,
@@ -146,14 +144,162 @@ fn piled_deep_water_is_refused() {
     for i in 3..6 {
         assert!(f.set_initial_depth(i, 0, pile));
     }
-    let before = state(&f);
-    assert_eq!(f.step_once(f.substep()), Err(ParticipantFault::OutOfRange));
-    assert!(
-        f.last_band_cells().contains(&5),
-        "band {:?}",
-        f.last_band_cells()
-    );
-    assert_eq!(state(&f), before);
+    let volume = f.total();
+    f.advance(Fix128::from_int(5)).expect("a pile let go");
+    assert_eq!(f.total(), volume);
+    let beds = f.bed().heights().to_vec();
+    let level = level_for(&beds, volume);
+    let mut compared = 0;
+    for (c, (b, d)) in beds.iter().zip(f.depths()).enumerate() {
+        if *b < level {
+            assert!((b + d - level).abs() <= 1, "cell {c}: {} vs {level}", b + d);
+            compared += 1;
+        } else {
+            assert_eq!(*d, 0, "cell {c} above the level is wet");
+        }
+    }
+    assert!(compared >= 6, "{compared} cells below the level");
+}
+
+/// A level square of `n × n` cells of side `l_um` micrometres with open edges.
+fn level_square(n: usize, l_um: i64, max_substep: Fix128) -> WaterFilm {
+    let bed = FilmBed::from_heights(
+        n,
+        n,
+        Fix128::from_ratio(l_um, 1_000_000),
+        (Fix128::ZERO, Fix128::ZERO),
+        &vec![Fix128::ZERO; n * n],
+        1,
+    )
+    .expect("bed");
+    let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open);
+    cfg.max_substep = max_substep;
+    WaterFilm::new(cfg, bed).expect("film")
+}
+
+/// The radius (m) of the circle with the area of the cells wetter than 0.1 mm.
+fn wet_radius(f: &WaterFilm, l: f64) -> f64 {
+    let threshold = metres_to_quanta(Fix128::from_ratio(1, 10_000));
+    let wet = f.depths().iter().filter(|d| **d > threshold).count();
+    l * (wet as f64 / core::f64::consts::PI).sqrt()
+}
+
+/// 20, 50 and 200 ml/s poured for a second into one cell of dry level ground: every advance is
+/// accepted, the ledger closes, and ground that carries one quantum per cell beforehand (wet to
+/// the law, 0.2 nm to the eye) gives the same front to one cell: a dry neighbour is no other
+/// case than a wet one. At 20 ml/s the front lies where the shallow-water equations with
+/// laminar drag put it, 0.086 m from the middle after 1 s, to one cell, on 1 cm and on 5 mm
+/// cells.
+#[test]
+fn a_pour_runs_over_dry_ground() {
+    for (ml, l_um, n) in [
+        (20i64, 10_000i64, 41usize),
+        (20, 5_000, 61),
+        (50, 10_000, 51),
+        (200, 10_000, 81),
+    ] {
+        let l = l_um as f64 * 1.0e-6;
+        let run = |ground: i64| {
+            let mut f = level_square(n, l_um, Fix128::from_ratio(1, 256));
+            if ground > 0 {
+                for c in 0..n * n {
+                    assert!(f.set_initial_depth(c % n, c / n, ground));
+                }
+            }
+            let step = f.substep();
+            let (x, z) = f.bed().centre(n / 2, n / 2);
+            let volume = Fix128::from_ratio(ml, 1_000_000) * step;
+            for _ in 0..((1.0 / step.to_f64()).round() as usize) {
+                assert!(f.deposit(x, z, volume) > 0);
+                f.advance(step).expect("a pour");
+            }
+            assert_eq!(f.total(), f.ledger().expected());
+            wet_radius(&f, l)
+        };
+        let (dry, damp) = (run(0), run(1));
+        println!(
+            "{ml} ml/s on {l_um} µm cells: front {dry:.4} m on dry, {damp:.4} m on damp ground"
+        );
+        assert!((dry - damp).abs() <= l, "{ml} ml/s: {dry} against {damp}");
+        if ml == 20 {
+            assert!((dry - 0.086).abs() <= l, "front at {dry} m");
+        }
+    }
+}
+
+/// oracle: a steady pour `Q` into one cell on level ground leaves over its four faces at the
+/// critical flux, `Q = 4 l √g h^{3/2}`, so the cell stands `h = (Q / (4 l √g))^{2/3}` deep. The
+/// pour arrives once per substep, `δ = Q Δt / l²`, and runs off within it: the depth falls
+/// from `h_end + δ` to `h_end`, the flux rises with the depth and carries `Q` on average, so
+/// `h` lies between the two.
+#[test]
+fn a_pour_stands_at_the_critical_depth_of_its_cell() {
+    for (ml, l_um, n) in [
+        (20i64, 10_000i64, 31usize),
+        (50, 10_000, 31),
+        (20, 5_000, 41),
+        (50, 5_000, 41),
+    ] {
+        let mut f = level_square(n, l_um, Fix128::from_ratio(1, 4096));
+        let step = f.substep();
+        let (x, z) = f.bed().centre(n / 2, n / 2);
+        for _ in 0..((0.25 / step.to_f64()).round() as usize) {
+            assert!(f.deposit(x, z, Fix128::from_ratio(ml, 1_000_000) * step) > 0);
+            f.advance(step).expect("a pour");
+        }
+        let (q, l) = (ml as f64 * 1.0e-6, l_um as f64 * 1.0e-6);
+        let h = exp64(2.0 / 3.0 * ln64(q / (4.0 * l * 9.80665_f64.sqrt())));
+        let end = f.depth_m(n / 2, n / 2).to_f64();
+        let pulse = q * step.to_f64() / (l * l);
+        println!(
+            "{ml} ml/s on {l_um} µm cells: {end:.5e} m to {:.5e} m, closed form {h:.5e} m",
+            end + pulse
+        );
+        assert!(pulse < 0.1 * h, "the pulse {pulse} hides the depth {h}");
+        assert!(
+            end <= h && h <= end + pulse,
+            "{end} .. {} against {h}",
+            end + pulse
+        );
+    }
+}
+
+/// oracle: a dam let go onto a dry level floor. While the water at the back wall still stands
+/// at `h₀`, what has passed the dam by `t` is at most the critical flux of the full depth,
+/// `√g h₀^{3/2} t`, and at least Ritter's `(8/27) √g h₀^{3/2} t`, the frictionless flow with
+/// inertia, which this law without inertia overtakes. Depths of 5, 10 and 30 mm, 0.1 s.
+#[test]
+fn a_dam_break_passes_no_more_than_the_critical_flux() {
+    for h_mm in [5i64, 10, 30] {
+        let nx = 122usize;
+        let mut beds = vec![Fix128::ZERO; nx];
+        beds[0] = mm(50);
+        beds[nx - 1] = mm(50);
+        let cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        let mut f = walled_row(nx, CELL_MM, &beds, cfg);
+        let depth = metres_to_quanta(mm(h_mm));
+        for i in 1..=50 {
+            assert!(f.set_initial_depth(i, 1, depth));
+        }
+        let volume = f.total();
+        let step = f.substep();
+        let n = (0.1 / step.to_f64()).round();
+        for _ in 0..n as usize {
+            f.advance(step).expect("a dam let go");
+        }
+        assert_eq!(f.total(), volume);
+        let back = f.depths()[nx + 1];
+        assert!(
+            depth - back <= depth / 100,
+            "the back wall feels the dam: {back}"
+        );
+        let passed: i64 = f.depths()[nx + 51..2 * nx].iter().sum();
+        let h0 = h_mm as f64 / 1000.0;
+        let critical = 9.80665_f64.sqrt() * h0 * h0.sqrt() * n * step.to_f64();
+        let ratio = passed as f64 * QUANTUM_M * 0.01 / critical;
+        println!("dam {h_mm} mm: {ratio:.3} of the critical flux");
+        assert!(ratio <= 1.0 && ratio >= 8.0 / 27.0, "{h_mm} mm: {ratio}");
+    }
 }
 
 /// oracle: without a source the potential `Σ g(η² − b²)/2` never rises: every substep of a
@@ -1268,28 +1414,25 @@ fn sill_scene(rain_mm_h: i64) -> WaterFilm {
     WaterFilm::new(cfg, bed).expect("film")
 }
 
-/// Water standing 15 mm over the sill spills into the dry right basin as a free overfall (a
-/// weir, inside the model), but the water it drops then runs over the basin's dry flat floor
-/// as a dam-break front, an inertial flow outside the model: the advance is refused, names
-/// the cells at the front, and changes nothing.
+/// oracle: water standing 15 mm over the sill spills into the dry right basin as a free
+/// overfall, runs over that basin's dry flat floor, and drowns the sill: all 21 cells come to
+/// rest at one level, the one the volume fixes, to one quantum.
 #[test]
-fn a_dam_break_front_below_a_spill_is_refused() {
+fn a_spill_onto_a_dry_floor_finds_its_level() {
     let mut f = sill_scene(0);
     let level = metres_to_quanta(mm(5));
     for i in 0..=10 {
         f.set_initial_depth(i, 0, level - f.bed().heights()[i]);
     }
-    let before = state(&f);
-    assert_eq!(
-        f.advance(Fix128::from_ratio(1, 20)),
-        Err(ParticipantFault::OutOfRange)
-    );
-    assert!(
-        f.last_band_cells().contains(&11) && f.last_band_cells().contains(&12),
-        "band {:?}",
-        f.last_band_cells()
-    );
-    assert_eq!(state(&f), before);
+    let volume = f.total();
+    f.advance(Fix128::from_int(10)).expect("a spill");
+    assert_eq!(f.total(), volume);
+    let beds = f.bed().heights().to_vec();
+    let rest = level_for(&beds, volume);
+    assert!(rest > beds[10], "the sill is dry");
+    for (c, (b, d)) in beds.iter().zip(f.depths()).enumerate() {
+        assert!((b + d - rest).abs() <= 1, "cell {c}: {} vs {rest}", b + d);
+    }
 }
 
 /// oracle: two basins joined over a sill by rain (200 mm/h). The left basin starts 3.5 mm

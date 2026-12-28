@@ -10,9 +10,9 @@
 //!   |---|---|---|---|
 //!   | film | `h_f ≤ h_film` | explicit flux `q = sign(Δη)·min(g h_f³ \|Δη\| / (3ν l), h_f √(g h_f))`, lubrication (viscous, Nusselt) capped by critical | steady film depth (Nusselt, a stroke's sampled section), critical outflow over a free edge |
 //!   | still pool | `h_f > h_film` and `\|Δη\| ≤ J`, its throughflow within its level tolerance | the faces' cells are joined (union-find) and levelled exactly in integers | level surface, overflow at the rim height, fill level against volume |
-//!   | deep flow | a pool whose throughflow (rim flow, rain and deposits inside it) needs a gradient `ΔH = 3 ν Q L² / (g h̄³ A)` beyond its tolerance, or a deep face that is neither a spill nor inertial | its cells step on their own: the film flux at `⌈8 min(lub, crit) / E⌉` local substeps (the face's diffusion number) | uniform flow in a channel deeper than the film, the gradient of a pool fed from inside, a letter filling from its runoff |
-//!   | step in the bed | `h_f > h_film` over a bed step taller than `h_film`, a drop the lower surface does not reach over, or an open edge | with `H`, `h₂` the two surfaces over the crest: the broad-crested weir `q = (2/3)^{3/2} √g H^{3/2}` for `h₂ ≤ 2H/3`, the submerged weir `q = h₂ √(2g (H − h₂))` above, at most the lubrication flux ([`weir_transfer`]) at `⌈8 t_w / E⌉` local substeps | the head of a pool spilling over a sill, the time two basins take to level over a submerged step |
-//!   | out of range | a deep front onto a dry floor of the same height (a dam break) | [`ParticipantFault::OutOfRange`], the state unchanged, the cells in [`WaterFilm::last_band_cells`] | — |
+//!   | deep flow | a pool whose throughflow (rim flow, rain and deposits inside it) needs a gradient `ΔH = 3 ν Q L² / (g h̄³ A)` beyond its tolerance, or any other deep face on level ground, wet or dry ahead, or over a bed step up to `h_film` | its cells step on their own: the film flux at `⌈8 min(lub, crit) / E⌉` local substeps (the face's diffusion number) | uniform flow in a channel deeper than the film, the gradient of a pool fed from inside, a letter filling from its runoff |
+//!   | step in the bed | `h_f > h_film` over a bed step taller than `h_film`, or an open edge | with `H`, `h₂` the two surfaces over the crest: the broad-crested weir `q = (2/3)^{3/2} √g H^{3/2}` for `h₂ ≤ 2H/3`, the submerged weir `q = h₂ √(2g (H − h₂))` above, at most the lubrication flux ([`weir_transfer`]) at `⌈8 t_w / E⌉` local substeps | the head of a pool spilling over a sill, the time two basins take to level over a submerged step |
+//!   | out of range | more local substeps than [`FilmConfig::max_local_substeps`] | [`ParticipantFault::OutOfRange`], the state unchanged, the cells in [`WaterFilm::last_band_cells`] | — |
 //!
 //!   `η = b + h`; `h_f = max(η_L, η_R) − max(b_L, b_R)` (zero or above) is the depth over the
 //!   higher bed of the two cells ([`face_depth`]), so no water crosses a face while the
@@ -74,7 +74,14 @@
 //!   carries 0.81 of the flux of one edge, 0.71 near equal levels. A smooth slope that falls
 //!   by more than `h_film` per cell (10 % on 1 cm cells, 5 % on 2 cm) is a stair of such
 //!   steps, not a slope: uniform flow of `5·10⁻⁴` m²/s stands 2.9 mm deep on 9 % and 4.5 mm on
-//!   11 % (1 cm cells). More than [`FilmConfig::max_subcycles`]
+//!   11 % (1 cm cells). A front runs onto dry ground at the critical flux, without inertia:
+//!   for a steady pour into one 1 cm cell on level ground it lies 0.25 s to 2 s after the
+//!   start within 1 % of the shallow-water equations with laminar drag at 20 ml/s, up to 14 %
+//!   behind them at 50 ml/s and up to 31 % at 200 ml/s (from our own programs, their
+//!   shallow-water solver checked against Ritter's dam break without drag only). The depth
+//!   where the water comes down is set by the cell, `(Q / (4 l √g))^{2/3}`, and is no
+//!   prediction. A dam let go passes up to 2.7 times too much water at first (3 mm to 30 mm
+//!   deep, 0.2 s). More than [`FilmConfig::max_subcycles`]
 //!   substeps, a depth leaving the integer range, a cell or face depth above 4 m ([`MAX_FACE_DEPTH`])
 //!   or local substeps beyond [`FilmConfig::max_local_substeps`], a substep so short that
 //!   `D_l` passes 2⁹⁸ is [`ParticipantFault::OutOfRange`] and
@@ -84,8 +91,8 @@
 //!   no inertia, surface tension, contact angle or infiltration ([`simultaneous_transfer`]);
 //!   rain uniform over the grid and evaporation at a fixed rate on wet cells; a still pool
 //!   rises everywhere at once (no waves, surges or sloshing: a 7 m groove 3 cm deep would
-//!   take 13 s for a gravity wave to cross); a point inflow must arrive gently (a deposit
-//!   whose bump makes a deep face inertial is refused: feed per substep, not per second);
+//!   take 13 s for a gravity wave to cross), no splash; a point inflow lands in one cell at once
+//!   (feed per substep, not per second);
 //!   the bed is fixed while the film steps, a new one is
 //!   set with [`WaterFilm::set_bed`]. Rest: pools are level to one quantum; a film stops
 //!   where its lubrication transfer rounds to zero, `H³E < D_l`, so a flat film rests at
@@ -93,7 +100,7 @@
 //!   step bounds the jump when two pools meet: they join only when their surfaces are within
 //!   `J` of each other, so levelling at the join moves at most `J`.
 //! - **Tiers**: L0 only.
-//! - **Validation**: `tests/analytic_water_film.rs::piled_deep_water_is_refused::the_potential_never_rises_without_a_source::a_column_spilling_four_ways_never_goes_negative::volume_is_conserved_to_the_last_quantum::a_groove_overflows_at_its_rim_height::a_groove_fills_in_the_closed_form_time::rewind_and_rerun_are_bit_identical::face_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::the_film_steps_and_rewinds_inside_a_world::a_steady_film_on_an_incline_has_the_nusselt_depth::a_wet_cell_dries_in_the_closed_form_time::an_sdf_bed_and_a_height_bed_agree::the_substep_count_depends_on_declared_inputs_only::the_mixed_scene_digest_is_pinned::the_integer_square_root_is_exact::the_flux_law_holds_at_its_bounds::a_cell_drains_over_its_edges_at_the_critical_rate::a_flowing_channel_deeper_than_the_film_is_stepped_not_levelled::a_filling_groove_is_accepted_and_levels::flow_along_a_stroke_has_the_lubrication_depth::a_dam_break_front_below_a_spill_is_refused::two_basins_join_over_a_sill_without_a_jump::the_join_step_is_one_percent_of_the_shallower_side::a_free_overfall_drains_at_the_weir_rate::flow_in_the_band_has_the_lubrication_depth::a_pool_fed_from_inside_keeps_its_gradient::a_pool_fed_by_rain_keeps_its_gradient::a_letter_fills_from_its_runoff::a_new_bed_keeps_every_cells_water::a_face_deeper_than_the_law_accepts_is_refused::a_drowned_sill_finds_its_level::a_step_in_the_bed_takes_the_free_and_the_submerged_weir::two_basins_level_over_a_submerged_step_in_the_closed_form_time::a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs::a_gently_fed_pool_stays_level::a_supercritical_deep_face_takes_its_critical_count::a_pool_deeper_than_the_law_accepts_is_refused::water_poured_four_billion_cells_away_is_outside::a_grid_whose_cell_count_overflows_is_refused`
+//! - **Validation**: `tests/analytic_water_film.rs::piled_deep_water_levels::a_pour_runs_over_dry_ground::a_pour_stands_at_the_critical_depth_of_its_cell::a_dam_break_passes_no_more_than_the_critical_flux::the_potential_never_rises_without_a_source::a_column_spilling_four_ways_never_goes_negative::volume_is_conserved_to_the_last_quantum::a_groove_overflows_at_its_rim_height::a_groove_fills_in_the_closed_form_time::rewind_and_rerun_are_bit_identical::face_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::the_film_steps_and_rewinds_inside_a_world::a_steady_film_on_an_incline_has_the_nusselt_depth::a_wet_cell_dries_in_the_closed_form_time::an_sdf_bed_and_a_height_bed_agree::the_substep_count_depends_on_declared_inputs_only::the_mixed_scene_digest_is_pinned::the_integer_square_root_is_exact::the_flux_law_holds_at_its_bounds::a_cell_drains_over_its_edges_at_the_critical_rate::a_flowing_channel_deeper_than_the_film_is_stepped_not_levelled::a_filling_groove_is_accepted_and_levels::flow_along_a_stroke_has_the_lubrication_depth::a_spill_onto_a_dry_floor_finds_its_level::two_basins_join_over_a_sill_without_a_jump::the_join_step_is_one_percent_of_the_shallower_side::a_free_overfall_drains_at_the_weir_rate::flow_in_the_band_has_the_lubrication_depth::a_pool_fed_from_inside_keeps_its_gradient::a_pool_fed_by_rain_keeps_its_gradient::a_letter_fills_from_its_runoff::a_new_bed_keeps_every_cells_water::a_face_deeper_than_the_law_accepts_is_refused::a_drowned_sill_finds_its_level::a_step_in_the_bed_takes_the_free_and_the_submerged_weir::two_basins_level_over_a_submerged_step_in_the_closed_form_time::a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs::a_gently_fed_pool_stays_level::a_supercritical_deep_face_takes_its_critical_count::a_pool_deeper_than_the_law_accepts_is_refused::water_poured_four_billion_cells_away_is_outside::a_grid_whose_cell_count_overflows_is_refused`
 //!
 //! Author: Moroya Sakamoto
 
@@ -1544,8 +1551,6 @@ impl WaterFilm {
         let mut moved = 0u64;
         let mut edge_out = 0i64;
         let mut cap_faces = 0u32;
-        // deep faces whose flux is inertial (a dam-break front): outside
-        let mut steep: Vec<usize> = Vec::new();
         // faces stepped at local substeps, and how many each needs
         let mut local: Vec<(usize, FaceLaw)> = Vec::new();
         let mut need: u128 = 1;
@@ -1606,28 +1611,14 @@ impl WaterFilm {
                 continue;
             }
             // deeper than the film: a step in the bed taller than the film, and an open edge,
-            // is a weir, free or submerged; so is a drop of any height the lower side's surface
-            // does not reach over
-            let (hi, lo) = if sa.0 + sa.1 >= sb.0 + sb.1 {
-                (sa, sb)
-            } else {
-                (sb, sa)
-            };
-            let crest = sa.0.max(sb.0);
-            let open = a.is_none() || b.is_none();
-            let below_crest = lo.0 + lo.1 <= crest;
-            let e = u128::from((hi.0 + hi.1 - lo.0 - lo.1).unsigned_abs());
-            if open || (sa.0 - sb.0).abs() > h_film || (below_crest && hi.0 > lo.0) {
+            // is a weir, free or submerged
+            let e = u128::from((sa.0 + sa.1 - sb.0 - sb.1).unsigned_abs());
+            if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() > h_film {
                 let (h, below) = over_crest(sa, sb);
                 if e > 0 {
                     need = need.max(weir_flow(h, below, k).saturating_mul(8).div_ceil(e));
                 }
                 local.push((f, FaceLaw::Weir));
-                continue;
-            }
-            // a front onto a dry floor of the same height (a dam break): inertial, outside
-            if below_crest {
-                steep.extend(a.into_iter().chain(b));
                 continue;
             }
             let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
@@ -1643,12 +1634,6 @@ impl WaterFilm {
                 };
                 need = need.max(moved.saturating_mul(8).div_ceil(e));
             }
-        }
-        if !steep.is_empty() {
-            steep.sort_unstable();
-            steep.dedup();
-            self.last_band_cells = steep;
-            return Err(ParticipantFault::OutOfRange);
         }
         if need > u128::from(cfg.max_local_substeps) {
             let mut cells: Vec<usize> = local
