@@ -1,0 +1,102 @@
+# Temporary measurement, on this branch only: 48 drawn mutants that the unit tests alone did not see, against every
+# test of the crate, and the dam break's water height beside the measured one. Not a gate and not for main.
+name: Retest sample
+
+on:
+  push:
+    branches: ['wip/20261228-retest-sample']
+
+permissions:
+  contents: read
+
+env:
+  UNDER_TEST: 7d9406d8991fa3c19a2633bd0d3171757f1f4047
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  retest:
+    name: ${{ matrix.part == 'height' && 'Dam break height, two resolutions' || format('Drawn mutants, group {0}', matrix.part) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        part: ['height', '0', '1', '2', '3', '4', '5']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Only the measurement differs from the commit under test
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD~1)" = "$UNDER_TEST"
+          test "$(git diff --name-only "$UNDER_TEST" HEAD | sort | tr '\n' ' ')" = ".github/workflows/retest-sample.yml retest-sample/drawn.json retest-sample/retest.py retest-sample/start.rs "
+          rustc -V
+          df -h "$RUNNER_TEMP"
+      # two checks of the scene before and just after the release, taken into the test file for this step only: the
+      # height below is measured with the file as it is on the commit under test
+      - name: Start of the same scene
+        if: matrix.part == 'height'
+        id: start
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          log="$RUNNER_TEMP/out/start.log"
+          cat retest-sample/start.rs >> tests/analytic_fluid_dam_break.rs
+          set +e
+          timeout 20m cargo test --release --test analytic_fluid_dam_break -- --ignored --exact --test-threads=1 --nocapture \
+            every_particle_starts_at_rest_density the_released_water_does_not_start_upward 2>&1 | tee "$log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          a=$(grep -cE '(^|[.]{3} )start n = ' "$log" || true)
+          b=$(grep -cE '(^|[.]{3} )release n = ' "$log" || true)
+          echo "exit $rc, $a of 12 density groups and $b of 12 speed groups compared"
+          if [ "$a" -ne 12 ] || [ "$b" -ne 12 ]; then echo "::error::not every group was compared"; exit 1; fi
+          exit "$rc"
+      # the build of the weekly run of the ignored tests (--release); the test prints each height as it is reached
+      # and, before it judges, all ten times with the measured, the coarse and the fine height
+      - name: Water height against the measurement
+        if: matrix.part == 'height'
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          log="$RUNNER_TEMP/out/height.log"
+          git checkout -- tests/analytic_fluid_dam_break.rs
+          git diff --quiet "$UNDER_TEST" -- src tests Cargo.toml Cargo.lock
+          cargo test --release --test analytic_fluid_dam_break --no-run
+          set +e
+          timeout --signal=INT --kill-after=1m 280m cargo test --release --test analytic_fluid_dam_break -- \
+            --ignored --exact reservoir_height_follows_the_measured_dam_break_and_converges --nocapture 2>&1 \
+            | while IFS= read -r line; do printf '%s %s\n' "$(date -u +%H:%M:%S)" "$line"; done | tee "$log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          rows=$(grep -cE 't = [0-9.]+ s: measured [0-9.]+, coarse [0-9.]+ .*, fine [0-9.]+ ' "$log" || true)
+          ran=$(grep -cE 'test result: .* (1 passed; 0 failed|0 passed; 1 failed);' "$log" || true)
+          echo "exit $rc, $rows of 10 times compared, $ran of 1 test ran"
+          if [ "$rows" -ne 10 ] || [ "$ran" -ne 1 ]; then echo "::error::not every time was compared"; exit 1; fi
+          exit "$rc"
+      - uses: taiki-e/install-action@v2
+        if: matrix.part != 'height'
+        with:
+          tool: cargo-mutants@27.1.0,cargo-nextest@0.9.154
+      - name: Unit tests, integration tests and doctests
+        if: matrix.part != 'height'
+        run: |
+          ulimit -v 6291456
+          python3 -u retest-sample/retest.py run "${{ matrix.part }}" "$RUNNER_TEMP/out"
+      - name: The start checks' own result
+        if: ${{ !cancelled() && matrix.part == 'height' }}
+        run: test "${{ steps.start.outcome }}" = success
+      - name: Disk left
+        if: always()
+        run: df -h "$RUNNER_TEMP"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: retest-sample-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14

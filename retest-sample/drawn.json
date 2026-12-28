@@ -1,0 +1,82 @@
+{
+ "groups": {
+  "0": {
+   "alive": [
+    "src/joint.rs:168:21: replace || with && in fix128_min_max_violated",
+    "src/math.rs:1894:30: replace <= with > in QuatFix::from_to",
+    "src/math.rs:1892:35: replace <= with > in QuatFix::from_to",
+    "src/solver.rs:5254:60: replace || with && in PhysicsWorld::park_check",
+    "src/solver.rs:6618:30: replace == with != in PhysicsWorld::update_velocities_unlocked",
+    "src/solver.rs:5477:28: replace < with == in PhysicsWorld::jointed_bodies",
+    "src/solver.rs:236:38: replace * with / in solid_sphere_inv_inertia",
+    "src/solver.rs:5119:37: replace < with <= in PhysicsWorld::park_begin"
+   ],
+   "control": "src/solver.rs:3552:31: replace + with * in PhysicsWorld::begin_contact_solve"
+  },
+  "1": {
+   "alive": [
+    "src/ccd.rs:587:51: delete - in aabb_plane_toi",
+    "src/solver.rs:2985:39: replace != with == in PhysicsWorld::remove_body",
+    "src/solver.rs:3835:9: replace PhysicsWorld::axis_lock_begin with ()",
+    "src/collider.rs:216:20: replace < with > in AABB::is_inverted",
+    "src/solver.rs:3676:53: replace + with * in PhysicsWorld::block_restitution",
+    "src/solver.rs:5175:22: replace < with > in PhysicsWorld::park_begin",
+    "src/solver.rs:3710:42: replace * with / in PhysicsWorld::block_restitution",
+    "src/solver.rs:9660:41: replace == with != in PhysicsWorld::push_out_new_points"
+   ],
+   "control": "src/solver.rs:2264:39: replace * with / in free_linear_substep"
+  },
+  "2": {
+   "alive": [
+    "src/solver.rs:2814:44: replace < with <= in PhysicsWorld::pad_body_tables",
+    "src/solver.rs:9123:42: replace + with - in PhysicsWorld::detect_collisions",
+    "src/solver.rs:7977:22: replace < with > in PhysicsWorld::break_overloaded_joints",
+    "src/collider.rs:563:24: replace - with + in raises_dimension",
+    "src/math.rs:2113:32: replace < with > in wide_mul_round",
+    "src/solver.rs:9534:62: replace == with != in PhysicsWorld::settle_joints_from_outside",
+    "src/solver.rs:8672:33: replace > with >= in PhysicsWorld::add_static_contacts",
+    "src/solver.rs:8697:34: replace > with == in PhysicsWorld::add_static_contacts"
+   ],
+   "control": "src/solver.rs:2199:9: replace + with * in speculative_margin"
+  },
+  "3": {
+   "alive": [
+    "src/joint.rs:1098:85: replace > with >= in solve_joints_breaking_on_force",
+    "src/math.rs:1051:45: replace | with ^ in Fix128::checked_div",
+    "src/solver.rs:9958:64: replace >= with < in PhysicsWorld::push_apart",
+    "src/math.rs:2283:40: replace << with >> in Mat3Fix::inverse",
+    "src/solver.rs:8505:25: replace -= with += in PhysicsWorld::remove_static_collider",
+    "src/solver.rs:3805:9: replace PhysicsWorld::body_axis_lock -> Option<crate::axis_lock::AxisLock> with None",
+    "src/solver.rs:1143:22: replace ^ with | in tgs_feature_key",
+    "src/collider.rs:128:28: replace | with ^ in fix_raw"
+   ],
+   "control": "src/solver.rs:8795:9: replace PhysicsWorld::broadphase_proxy_aabb -> Option<AABB> with None"
+  },
+  "4": {
+   "alive": [
+    "src/math.rs:2279:34: replace < with > in Mat3Fix::inverse",
+    "src/solver.rs:9827:46: replace && with || in PhysicsWorld::move_contacts_with",
+    "src/solver.rs:5154:54: replace < with > in PhysicsWorld::park_begin",
+    "src/solver.rs:5082:45: replace += with *= in PhysicsWorld::update_sleep_states",
+    "src/solver.rs:1197:38: replace * with / in predict_rotation",
+    "src/solver.rs:8697:65: replace >= with < in PhysicsWorld::add_static_contacts",
+    "src/solver.rs:9255:55: replace - with + in PhysicsWorld::detect_collisions",
+    "src/contact_cache.rs:354:63: replace == with != in ContactCache::locate"
+   ],
+   "control": "src/solver.rs:4142:32: replace - with / in PhysicsWorld::raycast"
+  },
+  "5": {
+   "alive": [
+    "src/math.rs:650:43: replace && with || in signed_quotient_saturating",
+    "src/joint.rs:1464:33: replace + with - in solve_spring_joint",
+    "src/solver.rs:8695:32: delete - in PhysicsWorld::add_static_contacts",
+    "src/solver.rs:237:43: replace < with == in solid_sphere_inv_inertia",
+    "src/math.rs:943:28: replace > with < in Fix128::checked_mul",
+    "src/solver.rs:4633:9: replace PhysicsWorld::make_body_rotations_unit with ()",
+    "src/solver.rs:9838:31: replace - with + in PhysicsWorld::move_contacts_with",
+    "src/bvh.rs:999:33: replace <= with > in BroadphaseHybrid::query_pairs"
+   ],
+   "control": "src/solver.rs:459:12: delete ! in RigidBody::apply_impulse"
+  }
+ }
+}
