@@ -6,8 +6,9 @@ together they held the runners for hours, and the CI of the ci/** branches that
 scripts/land.py waits on stayed queued. The rules:
 
   * quality-deep.yml (weekly mutants) never triggers on push (so never on ci/**),
-    has one concurrency group per workflow (and one more for its diff_base
-    dispatches, QD_GROUP; see the amendment of 2026-11-23), and caps its mutation
+    has one concurrency group per workflow (one more for its diff_base dispatches
+    and one more for its dispatches of a single weekly job, QD_GROUPS; see the
+    amendments of 2026-11-23 and 2026-12-28), and caps its mutation
     matrix with `max-parallel` of at most MAX_PARALLEL (WEEKLY_MAX_PARALLEL in the
     weekly run);
   * bench-gate.yml and integration-status.yml use exactly
@@ -76,6 +77,12 @@ on main one group per commit (landings are one at a time, so the main runs are a
 many as the landings), off main the one `ci` group as before, and a manual run has
 a group of its own.
 
+Amendment, 2026-12-28. Amended rule: quality-deep.yml had one group for its
+schedules and one for its diff_base dispatches. Reason: a dispatch of one weekly job
+(input `only`) waited in the group of the schedules, where the nightly could replace it
+or be replaced by it. The rule now reads: these dispatches have a third group of their
+own, for every ref together.
+
 The workflows are read as text (no YAML library on the runners): the `on:`
 block, the top-level `concurrency:` block and the job headers are inspected.
 Fails when no heavy workflow was compared.
@@ -102,7 +109,8 @@ HEAVY = (QUALITY_DEEP,) + TWO_CLASS + PER_REF
 MAX_PARALLEL = 4
 WEEKLY_MAX_PARALLEL = 6
 QD_GROUPS = ("${{ github.workflow }}",
-             "${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && inputs.diff_base != '' && '-diff' || '' }}")
+             "${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && (inputs.diff_base != '' && '-diff' "
+             "|| inputs.only != '' && '-only') || '' }}")
 # `max-parallel` of the mutation matrix: a number, or the weekly number and the number of the other runs
 QD_PARALLEL_RE = re.compile(r"^\s*max-parallel:\s*(?:(\d+)|\$\{\{ needs\.mutants-plan\.outputs\.mode == 'weekly' && (\d+) \|\| (\d+) \}\})\s*$", re.M)
 TWO_CLASS_GROUP = ("${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) "
@@ -205,7 +213,7 @@ def check(root: Path) -> tuple[list[str], int]:
                 errors.append(f"{name}: concurrency group {group} is per ref; use one group per workflow")
             elif group is not None and group not in QD_GROUPS:
                 errors.append(f"{name}: concurrency group {group} is not the workflow's one group, nor that group "
-                              "with the one group of the diff_base dispatches")
+                              "with the one group of the diff_base dispatches and the one of the `only` dispatches")
             if cancel != "false":
                 errors.append(f"{name}: cancel-in-progress is {cancel!r}; a running mutation run is never cut off")
             lines = re.findall(r"^\s*max-parallel:.*$", text, re.M)

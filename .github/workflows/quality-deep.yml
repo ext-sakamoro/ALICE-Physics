@@ -63,8 +63,9 @@ on:
         type: boolean
       only:
         # 週次の 1 つの job だけを走らせる (空 = 週次と同じ全項目) 長い検証場面を runner を占有せずに
-        # 確かめるための入力で、今は laminar-plume だけを受ける (他の job はすべて skip)
-        description: '週次のうち 1 つの job だけを走らせる (laminar-plume、空 = 全項目)'
+        # 確かめるための入力で、受けるのは laminar-plume と suite-parts (分けた suite の全部分と、それを
+        # 突き合わせる suite-whole) (他の job はすべて skip) 定期の実行には入力が無いので、常に全項目が走る
+        description: '週次のうち 1 つの job だけを走らせる (laminar-plume / suite-parts、空 = 全項目)'
         required: false
         default: ''
         type: string
@@ -79,9 +80,10 @@ on:
 # A group holds one waiting run and a newer waiting run replaces it, so the diff_base dispatches have a
 # second group of their own (one for every ref: one such run at a time): a dispatch is never the run
 # that replaces a waiting nightly, and no schedule replaces it (11-23: a dispatch could only wait
-# behind the weekly run, where the 02:30 run would have replaced it).
+# behind the weekly run, where the 02:30 run would have replaced it). The dispatches of one weekly job
+# (`only`) have a third group for the same reason.
 concurrency:
-  group: ${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && inputs.diff_base != '' && '-diff' || '' }}
+  group: ${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && (inputs.diff_base != '' && '-diff' || inputs.only != '' && '-only') || '' }}
   cancel-in-progress: false
 
 env:
@@ -845,7 +847,8 @@ jobs:
     # NATIVE を読む (workflow 側に feature 文字列を書かない: 1 feature 違えた再生成で公開 API が
     # 126 行消えた事案がある) each ignored test runs in a process of its own under its own limit
     # (TEST_TIMEOUT, or the `budget` its reason states)
-    #   ignored-tests: everything but the two targets below
+    #   ignored-tests: everything but the two targets below (about 100 min, and 30 min more for each
+    #     test that runs into TEST_TIMEOUT: a job cut by its own limit would not say what it ran)
     #   fluid-sdf-body: four `runtime:` tests of about 20 min each (840 frames)
     #   fluid-resident: the floating-height table (about 9 min) and its two rows at spacing 0.025 m
     #     (`src gap:`, about 31 min each)
@@ -853,7 +856,7 @@ jobs:
     # PR では走らせない (本 file の他 job と同じ方針): `runtime:` の 1 本だけで
     # CI Test job に +154..+309 s かかる実測がある (armaly_backward_step.rs の理由文)
     name: ${{ matrix.name }}
-    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
+    if: inputs.diff_base == '' && (inputs.only == '' || inputs.only == 'suite-parts') && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
     runs-on: ubuntu-latest
     timeout-minutes: ${{ matrix.limit }}
     strategy:
@@ -865,7 +868,7 @@ jobs:
           - { id: opt0-default-2, kind: opt0, name: "Suite at opt-level 0, default features, 2 of 2", features: "", part: 2, limit: 300 }
           - { id: opt0-parallel-1, kind: opt0, name: "Suite at opt-level 0, parallel, 1 of 2", features: parallel, part: 1, limit: 300 }
           - { id: opt0-parallel-2, kind: opt0, name: "Suite at opt-level 0, parallel, 2 of 2", features: parallel, part: 2, limit: 300 }
-          - { id: ignored-tests, kind: ignored, name: "Ignored tests (runtime = must pass / src gap = must fail)", pick: "--skip-binary analytic_fluid_sdf_body --skip-binary analytic_fluid_resident", limit: 180 }
+          - { id: ignored-tests, kind: ignored, name: "Ignored tests (runtime = must pass / src gap = must fail)", pick: "--skip-binary analytic_fluid_sdf_body --skip-binary analytic_fluid_resident", limit: 300 }
           - { id: ignored-fluid-sdf-body, kind: ignored, name: "Ignored tests (fluid SDF body)", pick: "--binary analytic_fluid_sdf_body", limit: 150 }
           - { id: ignored-fluid-resident, kind: ignored, name: "Ignored tests (fluid resident)", pick: "--binary analytic_fluid_resident", limit: 150 }
     steps:
@@ -901,7 +904,7 @@ jobs:
     # parts are held against is made here, from this commit
     name: The parts of the suites are the whole
     needs: suite-parts
-    if: always() && inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
+    if: always() && inputs.diff_base == '' && (inputs.only == '' || inputs.only == 'suite-parts') && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -930,7 +933,7 @@ jobs:
     # `only` に週次の job でない名前 (打ち間違い) を渡すと全 job が skip され、0 job の green になる
     # それを赤にする
     name: The only input names a weekly job
-    if: github.event_name == 'workflow_dispatch' && inputs.only != '' && inputs.only != 'laminar-plume'
+    if: github.event_name == 'workflow_dispatch' && inputs.only != '' && inputs.only != 'laminar-plume' && inputs.only != 'suite-parts'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -938,7 +941,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          echo "::error::only=$ONLY is not a weekly job this input accepts (laminar-plume, or empty for every job)"
+          echo "::error::only=$ONLY is not a weekly job this input accepts (laminar-plume, suite-parts, or empty for every job)"
           exit 1
 
   laminar-plume:

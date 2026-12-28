@@ -138,11 +138,12 @@ class Load(unittest.TestCase):
         self.has(self.errors(**{"quality-deep.yml": QD.replace("max-parallel: 4", "max-parallel: 32")}), "exceeds")
 
     def test_the_dispatch_group_of_quality_deep_is_the_one_exact_form(self):
-        own = ("${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && inputs.diff_base != '' && "
-               "'-diff' || '' }}")
+        own = ("${{ github.workflow }}${{ github.event_name == 'workflow_dispatch' && (inputs.diff_base != '' && "
+               "'-diff' || inputs.only != '' && '-only') || '' }}")
         self.assertEqual(self.errors(**{"quality-deep.yml": QD.replace("${{ github.workflow }}", own)}), [])
         for other in ("${{ github.workflow }}-${{ github.event_name }}", "${{ github.workflow }}${{ inputs.diff_base }}",
-                      own.replace("'-diff'", "inputs.diff_base"), "${{ github.run_id }}"):
+                      own.replace("'-diff'", "inputs.diff_base"), own.replace("'-only'", "inputs.only"),
+                      own.replace(" || inputs.only != '' && '-only'", ""), "${{ github.run_id }}"):
             with self.subTest(group=other):
                 self.has(self.errors(**{"quality-deep.yml": QD.replace("${{ github.workflow }}", other)}),
                          "not the workflow's one group")

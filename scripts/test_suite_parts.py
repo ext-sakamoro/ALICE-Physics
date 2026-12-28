@@ -21,6 +21,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ci_triggers_check as ct  # noqa: E402
 import mutants_covmap as cm  # noqa: E402
 import suite_parts as sp  # noqa: E402
 
@@ -292,8 +293,74 @@ class Repository(unittest.TestCase):
         self.assertIn("--of 2 ", text)
         for line in ("ignored --parts suite-parts", "join --parts suite-parts", "join --features parallel --parts suite-parts"):
             self.assertIn(f"python3 scripts/suite_parts.py {line}\n", text)
-        whole = text[text.index("\n  suite-whole:"):]
+        jobs = self.jobs(text)
+        parts, whole = jobs["suite-parts"], jobs["suite-whole"]
         self.assertRegex(whole[:whole.index("steps:")], r"needs: suite-parts\n    if: always\(\) && ")
+        # one red part takes nothing from the others, and each leaves its file however it ends
+        self.assertIn("\n      fail-fast: false\n", parts)
+        self.assertRegex(parts, r"upload-artifact@\S+\n        if: always\(\)\n        with:\n"
+                                r"          name: suite-part-\$\{\{ matrix\.id \}\}\n"
+                                r"          path: part-\$\{\{ matrix\.id \}\}\.json\n")
+        self.assertIn("run_ignored.py ${{ matrix.pick }} --ran part-${{ matrix.id }}.json\n", parts)
+        # a red comparison does not keep the next one from running
+        self.assertEqual(len(re.findall(r"\n        if: always\(\)\n        run: python3 scripts/suite_parts\.py ", whole)), 3)
+        # room for the tests that run into their own limits, so the job itself is not cut
+        self.assertRegex(parts, r"(?m)^ +- \{ id: ignored-tests, .*, limit: 300 \}$")
+        # the targets one ignored row leaves out are the ones the other rows run, each in one row
+        picks = re.findall(r'(?m)^ +- \{ id: \S+, kind: ignored, .*pick: "([^"]*)", limit: \d+ \}', parts)
+        out = [t for p in picks for t in re.findall(r"--skip-binary (\S+)", p)]
+        run = [t for p in picks for t in re.findall(r"--binary (\S+)", re.sub(r"--skip-binary \S+", "", p))]
+        self.assertGreater(len(out), 0)
+        self.assertEqual(sorted(out), sorted(run))
+        self.assertEqual(sum("--skip-binary" in p for p in picks), 1)
+
+    @staticmethod
+    def jobs(text: str) -> dict[str, str]:
+        found = re.split(r"(?m)^  ([a-z][a-z-]*):\n", text[text.index("\njobs:\n"):])
+        return dict(zip(found[1::2], found[2::2], strict=True))
+
+    def test_a_manual_start_can_ask_for_the_parts_alone_and_a_schedule_cannot(self):
+        text = (REPO / ".github" / "workflows" / "quality-deep.yml").read_text(encoding="utf-8")
+        # the input exists on a manual start only, and is empty unless it is given
+        on = text[text.index("\non:\n"):text.index("\nconcurrency:\n")]
+        self.assertNotIn("workflow_call", on)
+        only = re.search(r"\n      only:\n((?:        .*\n)+)", on[on.index("\n  workflow_dispatch:\n"):])
+        self.assertIsNotNone(only)
+        self.assertIn("\n        default: ''\n", only[1])
+        jobs = self.jobs(text)
+        conditions = {}
+        for name, body in jobs.items():
+            found = re.search(r"(?m)^    if: (.*?)(?:  #.*)?$", body)
+            self.assertIsNotNone(found, name)
+            one = found[1].strip()
+            one = one[3:-2] if one.startswith("${{") else one
+            conditions[name] = one.replace("cancelled()", "false").replace("always()", "true")
+        group = re.search(r"(?m)^  group: \$\{\{ github\.workflow \}\}\$\{\{ (.*) \}\}$", text)[1]
+
+        def start(event: str, schedule: str = "", **given: str) -> tuple[set[str], str]:
+            """The jobs an event starts, and what its concurrency group adds to the workflow's name."""
+            ctx = {"github.event_name": event, "github.event.schedule": schedule,
+                   **{f"inputs.{k}": given.get(k, "") for k in ("scope", "diff_base", "only")}}
+            planned = bool(ct.evaluate(conditions["mutants-plan"], ctx))
+            ctx["needs.mutants-plan.outputs.mode"] = "weekly" if planned else ""
+            ctx["needs.mutants-plan.outputs.jobs"] = "32" if planned else ""
+            return {n for n, c in conditions.items() if ct.evaluate(c, ctx)}, ct.evaluate(group, ctx)
+
+        every = set(jobs) - {"mutants-scoped", "only-input"}
+        sunday = re.search(r"- cron: '([^']*\* 6)'", on)[1]
+        self.assertGreater(len(every), 10)
+        self.assertEqual(start("schedule", sunday), (every, ""))
+        self.assertEqual(start("workflow_dispatch"), (every, ""))
+        self.assertEqual(start("workflow_dispatch", only="suite-parts"), ({"suite-parts", "suite-whole"}, "-only"))
+        self.assertEqual(start("workflow_dispatch", only="laminar-plume"), ({"laminar-plume"}, "-only"))
+        self.assertEqual(start("workflow_dispatch", only="suite-part"), ({"only-input"}, "-only"))
+        self.assertEqual(start("workflow_dispatch", diff_base=HEAD)[1], "-diff")
+        others = [c for c in re.findall(r"- cron: '([^']*)'", on) if c != sunday]
+        self.assertEqual(len(others), 2)
+        for cron in others:
+            ran, extra = start("schedule", cron)
+            self.assertFalse(ran & {"suite-parts", "suite-whole"})
+            self.assertEqual(extra, "")
 
 
 if __name__ == "__main__":
