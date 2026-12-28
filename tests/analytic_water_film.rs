@@ -1035,12 +1035,14 @@ fn mixed_scene(edge: FilmEdge, rev: bool) -> String {
 /// exactly) and the derived substep, and the scene moved inside the model's range (thin
 /// initial films, 200 mm/h), and again when pools joined only across steps within the join
 /// step and deep spills over a step became out of range, and again when pools carrying
-/// throughflow stepped at local substeps and free overfalls became weirs: the bytes moved,
+/// throughflow stepped at local substeps and free overfalls became weirs, and again when
+/// submerged steps became weirs, dry ground stopped being refused and deep faces took stages
+/// instead of local substeps where those are fewer: the bytes moved,
 /// every validation oracle passes.
 #[test]
 fn the_mixed_scene_digest_is_pinned() {
-    const CLOSED: &str = "3dc2f732c2eeb8e62f321146c34cfa7a260c8a02ff3ce8b18589a38d7c41e471";
-    const OPEN: &str = "cb143677a13a1c92ac9adc4d032bcbc70929fd19929f7fab09a918324bcc7c98";
+    const CLOSED: &str = "1e52a56d3d476fde70d7ebe341a50880d6ca4af8f5c9b6c8e685672a96804ca4";
+    const OPEN: &str = "c891407e503a42317e353e1d4a7050825233e117f1ab3e82980ec13b87fdbd6d";
     for rev in [false, true] {
         assert_eq!(
             mixed_scene(FilmEdge::Closed, rev),
@@ -1561,6 +1563,10 @@ fn the_join_step_is_one_percent_of_the_shallower_side() {
     assert_eq!(compared, 4);
     let (r, ..) = run(Fix128::from_ratio(1, 100), j + 1, None);
     assert!(r.is_ok(), "the weir under the default ceiling: {r:?}");
+    // 8 quanta apart that weir asks for 6,279 local substeps, more than the default ceiling:
+    // stages, which grow with the square root of that, take it
+    let (r, ..) = run(Fix128::ZERO, 8, None);
+    assert!(r.is_ok(), "a step of 8 quanta: {r:?}");
 }
 
 /// A row of cells between two dry rims 50 mm high (rows 0 and 2), open edges.
@@ -2440,5 +2446,453 @@ fn a_grid_whose_cell_count_overflows_is_refused() {
             )),
             Err(FilmBuildError::BadGrid)
         );
+    }
+}
+
+/// Water on level or gently falling ground, stepped by itself in `f64` with no pools: every
+/// face carries `min(g h³ |Δη| / (3 ν l), h √(g h))` with `h` the higher surface over the
+/// higher bed, all faces read from one state, `n` explicit steps over `t` seconds. It has no
+/// cap, so `n` has to be large enough for its own result not to change. Closed grid.
+struct Fine<'a> {
+    bed: &'a [f64],
+    nx: usize,
+    l: f64,
+    nu: f64,
+}
+
+impl Fine<'_> {
+    fn run(&self, start: &[f64], t: f64, n: usize) -> Vec<f64> {
+        let (g, b, nx) = (9.80665_f64, self.bed, self.nx);
+        let mut faces = Vec::new();
+        for c in 0..b.len() {
+            if c % nx + 1 < nx {
+                faces.push((c, c + 1));
+            }
+            if c + nx < b.len() {
+                faces.push((c, c + nx));
+            }
+        }
+        let per_step = t / n as f64 / self.l;
+        let mut h = start.to_vec();
+        let mut change = vec![0.0; h.len()];
+        for _ in 0..n {
+            change.fill(0.0);
+            for &(a, z) in &faces {
+                let (ea, ez) = (b[a] + h[a], b[z] + h[z]);
+                let depth = (ea.max(ez) - b[a].max(b[z])).max(0.0);
+                let cube = g * depth * depth * depth;
+                let q = (cube * (ea - ez).abs() / (3.0 * self.nu * self.l)).min(cube.sqrt());
+                let moved = if ea > ez { q * per_step } else { -q * per_step };
+                change[a] -= moved;
+                change[z] += moved;
+            }
+            for (h, d) in h.iter_mut().zip(&change) {
+                *h += d;
+            }
+        }
+        h
+    }
+}
+
+/// Mean and largest difference between two rows of depths over some cells (m).
+fn apart(a: &[f64], b: &[f64], over: core::ops::Range<usize>) -> (f64, f64) {
+    let n = over.len() as f64;
+    let (sum, most) = over
+        .map(|c| (a[c] - b[c]).abs())
+        .fold((0.0, 0.0_f64), |(sum, most), d| (sum + d, most.max(d)));
+    (sum / n, most)
+}
+
+fn metres(f: &WaterFilm) -> Vec<f64> {
+    f.depths().iter().map(|d| *d as f64 * QUANTUM_M).collect()
+}
+
+/// A film over the bed heights `bed` with the depths `h` (both in metres).
+fn sheet(nx: usize, l_mm: i64, bed: &[f64], h: &[f64], cfg: FilmConfig) -> WaterFilm {
+    let beds: Vec<Fix128> = bed.iter().map(|b| Fix128::from_f64(*b)).collect();
+    let origin = (Fix128::ZERO, Fix128::ZERO);
+    let bed = FilmBed::from_heights(nx, bed.len() / nx, mm(l_mm), origin, &beds, 1).expect("bed");
+    let mut f = WaterFilm::new(cfg, bed).expect("film");
+    for (c, h) in h.iter().enumerate() {
+        f.set_initial_depth(c % nx, c / nx, metres_to_quanta(Fix128::from_f64(*h)));
+    }
+    f
+}
+
+/// Water on a closed grid whose pools join only across seven quanta, so that [`Fine`] is the
+/// same law.
+fn unpooled() -> FilmConfig {
+    let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+    cfg.pool_join_step = Fix128::ZERO;
+    cfg
+}
+
+/// A mound 1 mm high on water 5 mm deep (24x24 cells of 5 mm) spreads as in 40,000 explicit
+/// steps. The stages are of first order in the substep: at a quarter of the substep the error
+/// has to be under half of what it was (a quarter of it in the limit), and at the full substep
+/// under a twentieth of what the water moved. Every substep is accepted at its first try.
+#[test]
+fn stages_match_many_short_steps_in_two_dimensions() {
+    let (n, l) = (24usize, 0.005);
+    let bed = vec![0.0; n * n];
+    let start: Vec<f64> = (0..n * n)
+        .map(|c| {
+            let (x, z) = ((c % n) as f64 - 9.0, (c / n) as f64 - 13.0);
+            0.005 * (1.0 + 0.2 * exp64(-(x * x + z * z) / 18.0))
+        })
+        .collect();
+    let at = |parts: i64| {
+        let mut f = sheet(n, 5, &bed, &start, unpooled());
+        let dt = f.substep().div_int(parts);
+        for _ in 0..4 * parts {
+            f.step_once(dt).expect("substep");
+        }
+        let work = f.last_deep_work();
+        let substeps = u32::try_from(4 * parts).expect("count");
+        assert_eq!((work.staged, work.fallback), (substeps, 0), "{work:?}");
+        (f, dt.to_f64() * (4 * parts) as f64)
+    };
+    let ((whole, t), (quarter, _)) = (at(1), at(4));
+    let fine = Fine {
+        bed: &bed,
+        nx: n,
+        l,
+        nu: 1.0e-6,
+    };
+    let want = fine.run(&start, t, 40_000);
+    let own = apart(&fine.run(&start, t, 20_000), &want, 0..n * n);
+    let moved = apart(&start, &want, 0..n * n).1;
+    let off = apart(&metres(&whole), &want, 0..n * n);
+    let off_quarter = apart(&metres(&quarter), &want, 0..n * n);
+    println!("mound: moved {moved:.3e} m, off {off:?} m, at a quarter {off_quarter:?} m, reference {own:?} m");
+    assert!(
+        own.0 < 0.01 * off_quarter.0,
+        "the reference moves by {own:?}"
+    );
+    assert!(2.0 * off_quarter.0 < off.0, "not of first order");
+    assert!(20.0 * off.1 < moved, "off by {} of {moved}", off.1);
+}
+
+/// Liquid a hundred times as viscous as water, 30 mm deep on a slope of 0.8 mm per cell of
+/// 1 mm, with a bump 10 % high: its waves cross `√(g h) Δt / l = 2.1` cells in the film's own
+/// substep, so the stages run in three parts. A quarter of the substep needs no parts and
+/// states the error the scheme has anyway; the full substep must stay within twice that.
+/// (Without the parts the largest error is nine times it.)
+#[test]
+fn a_wave_faster_than_a_cell_a_substep_keeps_its_shape() {
+    let (nx, h0) = (200usize, 0.03);
+    let bed: Vec<f64> = (0..nx).map(|i| -0.0008 * i as f64).collect();
+    let start: Vec<f64> = (0..nx)
+        .map(|i| {
+            let x = (i as f64 - 60.0) / 6.0;
+            h0 * (1.0 + 0.1 * exp64(-x * x))
+        })
+        .collect();
+    let mut cfg = unpooled();
+    cfg.viscosity = Fix128::from_ratio(1, 10_000);
+    let at = |parts: i64| {
+        let mut f = sheet(nx, 1, &bed, &start, cfg);
+        let dt = f.substep().div_int(parts);
+        for _ in 0..8 * parts {
+            f.step_once(dt).expect("substep");
+        }
+        let cells = (9.80665 * h0).sqrt() * dt.to_f64() / 0.001;
+        (f, cells, dt.to_f64() * (8 * parts) as f64)
+    };
+    let ((whole, cells, t), (quarter, cells_quarter, _)) = (at(1), at(4));
+    assert!(
+        cells > 2.0 && cells_quarter < 0.6,
+        "{cells}, {cells_quarter}"
+    );
+    let fine = Fine {
+        bed: &bed,
+        nx,
+        l: 0.001,
+        nu: 1.0e-4,
+    };
+    // away from the two walls
+    let want = fine.run(&start, t, 262_144);
+    let own = apart(&fine.run(&start, t, 131_072), &want, 25..150);
+    let off = apart(&metres(&whole), &want, 25..150);
+    let off_quarter = apart(&metres(&quarter), &want, 25..150);
+    println!("wave: off {off:?} m, at a quarter {off_quarter:?} m, reference {own:?} m");
+    assert!(
+        own.1 < 0.01 * off_quarter.1,
+        "the reference moves by {own:?}"
+    );
+    assert!(off.1 < 2.0 * off_quarter.1, "largest error");
+    assert!(off.0 < 2.0 * off_quarter.0, "mean error");
+}
+
+/// 24x24 cells of 1 cm, 10 mm deep, every other one higher and lower by `amplitude`.
+fn board(l_mm: i64, amplitude: f64, ceiling: u32) -> WaterFilm {
+    let n = 24;
+    let start: Vec<f64> = (0..n * n)
+        .map(|c| {
+            if (c % n + c / n) % 2 == 0 {
+                0.01 + amplitude
+            } else {
+                0.01 - amplitude
+            }
+        })
+        .collect();
+    let mut cfg = unpooled();
+    cfg.max_local_substeps = ceiling;
+    sheet(n, l_mm, &vec![0.0; n * n], &start, cfg)
+}
+
+/// A checkerboard of 10 mm ± 0.05 mm is the stiffest pattern of the grid. Its first try is
+/// sized by the flux over the surface step, which the critical flux holds down, and is
+/// refused; the second, sized by the slope of the lubrication flux, is accepted. The potential
+/// falls at every substep until the water is level to a quantum.
+#[test]
+fn a_checkerboard_dies_out() {
+    let mut f = board(10, 0.000_05, 4096);
+    let mut seconds = 0;
+    let mut fell = 0;
+    for step in 0..8 {
+        let before = potential(&f);
+        f.advance(f.substep()).expect("substep");
+        let after = potential(&f);
+        let work = f.last_deep_work();
+        assert_eq!(work.fallback, 0, "substep {step}: {work:?}");
+        assert!(
+            after < before || (f.last_moved(), after) == (0, before),
+            "substep {step}: the potential went from {before} to {after}"
+        );
+        fell += u32::from(after < before);
+        seconds += work.second;
+    }
+    let spread = f.depths().iter().max().unwrap() - f.depths().iter().min().unwrap();
+    assert!(spread <= 1, "still {spread} quanta apart");
+    assert_eq!(seconds, 1, "second tries");
+    assert!(fell >= 5, "the potential fell {fell} times");
+}
+
+/// The five ways through a substep with deep faces, each named by its counters: local substeps
+/// at once, stages at the first try, at the second, local substeps after a refused try, and
+/// the refusal, with and without tries before it, which changes nothing but the report.
+#[test]
+fn every_way_through_a_deep_substep_is_counted() {
+    let counts = |f: &WaterFilm| {
+        let w = f.last_deep_work();
+        let passes = u32::try_from(w.passes).expect("passes");
+        assert_eq!(passes, w.most_passes, "one substep");
+        ([w.local, w.staged, w.second, w.fallback], passes)
+    };
+    // (cell, amplitude, ceiling, counters)
+    let mut run = 0;
+    for (l_mm, amplitude, ceiling, want) in [
+        (1, 0.000_5, 4096, [1, 0, 0, 0]),
+        (10, 0.000_5, 4096, [0, 1, 0, 0]),
+        (10, 0.000_05, 4096, [0, 0, 1, 0]),
+        (5, 0.000_5, 4096, [0, 0, 0, 1]),
+    ] {
+        let mut f = board(l_mm, amplitude, ceiling);
+        f.advance(f.substep()).expect("substep");
+        let (got, passes) = counts(&f);
+        assert_eq!(got, want, "{l_mm} mm, {amplitude} m: {passes} passes");
+        let asked = f.last_local_substeps();
+        // a refused try is paid for, so the passes are more than the local substeps
+        assert_eq!(passes > asked, want[3] == 1, "{passes} passes for {asked}");
+        assert_eq!(passes == asked, want[0] == 1, "{passes} passes for {asked}");
+        run += 1;
+    }
+    // the second scene of a second try (97 local substeps asked for) under lower ceilings
+    for (ceiling, tried) in [(20, true), (5, false)] {
+        let mut f = board(10, 0.000_05, ceiling);
+        let before = state(&f);
+        assert_eq!(f.advance(f.substep()), Err(ParticipantFault::OutOfRange));
+        assert_eq!(state(&f), before, "ceiling {ceiling}");
+        let (got, passes) = counts(&f);
+        assert_eq!(got, [0; 4], "ceiling {ceiling}");
+        assert_eq!(passes > 0, tried, "ceiling {ceiling}: {passes} passes");
+        assert!(passes <= ceiling, "ceiling {ceiling}: {passes} passes");
+        assert_eq!(f.last_band_cells().len(), 24 * 24);
+        run += 1;
+    }
+    // the report is of the last advance only
+    let mut f = board(10, 0.0, 4096);
+    f.advance(f.substep()).expect("level water");
+    assert_eq!(f.last_deep_work(), Default::default());
+    assert_eq!(run, 6);
+}
+
+/// What a scene took under a ceiling of 256 at 480 advances a second.
+struct Taken {
+    counts: [u32; 4],
+    asked: u32,
+    most: u32,
+}
+
+/// Run a scene; the water is counted here, apart from the film's ledger: what stood at the
+/// start, what was poured (as [`WaterFilm::deposit`] reports it) and rained, less what left.
+fn take(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: i64) -> Taken {
+    let cells = i64::try_from(f.depths().len()).expect("cells");
+    let rate = f.config().rain;
+    let mut given: i64 = f.depths().iter().sum();
+    let mut taken = Taken {
+        counts: [0; 4],
+        asked: 0,
+        most: 0,
+    };
+    for step in 0..frames * 8 {
+        if let Some((i, k, ml)) = pour {
+            let centre = |c: usize| Fix128::from_ratio(2 * c as i64 + 1, 200);
+            given += f.deposit(centre(i), centre(k), Fix128::from_ratio(ml, 480_000_000));
+        }
+        f.advance(Fix128::from_ratio(1, 480)).unwrap_or_else(|e| {
+            panic!(
+                "{name}, advance {step}: {e:?}, asked {} substeps, {:?}",
+                f.last_local_substeps(),
+                f.last_deep_work()
+            )
+        });
+        let w = f.last_deep_work();
+        for (sum, n) in taken
+            .counts
+            .iter_mut()
+            .zip([w.local, w.staged, w.second, w.fallback])
+        {
+            *sum += n;
+        }
+        taken.asked = taken.asked.max(f.last_local_substeps());
+        taken.most = taken.most.max(w.most_passes);
+    }
+    let rained = f.ledger().rain;
+    let want = rate.to_f64() * frames as f64 / 60.0 / QUANTUM_M * cells as f64;
+    assert!(
+        (rained as f64 - want).abs() <= cells as f64,
+        "{name}: rained {rained} quanta, {want} expected"
+    );
+    let held: i64 = f.depths().iter().sum();
+    assert_eq!(held + f.ledger().outflow, given + rained, "{name}: volume");
+    let [local, staged, second, fallback] = taken.counts;
+    println!("{name}: at once {local}, staged {staged}, second try {second}, fallback {fallback}; most passes {}, asked for {}", taken.most, taken.asked);
+    taken
+}
+
+/// Outlets one and two cells wide in rain, pours, channels and a letter under a pour, on 1 cm
+/// cells, two to three seconds each, under a ceiling of 256 passes: none is refused, the
+/// volume is kept to the quantum, and what each took is printed. Some of them ask for more than
+/// 256 local substeps, so without the stages they would be refused: the nearest to a refusal of
+/// all is named, the channel 15 mm deep.
+#[test]
+fn ordinary_scenes_stay_below_the_ceiling() {
+    let water = |rain: i64, edge| {
+        let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, edge);
+        cfg.max_local_substeps = 256;
+        cfg.rain = FilmConfig::rain_mm_per_hour(Fix128::from_int(rain));
+        cfg
+    };
+    let (closed, open) = (FilmEdge::Closed, FilmEdge::Open);
+    let mut all = Vec::new();
+    // a basin with a wall 30 mm high; the outlet drops into a catch 0.2 m lower
+    let (nx, nz) = (34usize, 24usize);
+    for (rain, wide, full) in [
+        (100, 1, 0.01),
+        (100, 2, 0.01),
+        (300, 1, 0.01),
+        (300, 2, 0.01),
+        (100, 2, 0.02),
+        (300, 2, 0.02),
+    ] {
+        let at = |c: usize| {
+            let (i, k) = (c % nx, c / nx);
+            let wall = i == 0 || i == 24 || k == 0 || k == nz - 1;
+            match (i > 24, wall && !(i == 24 && (11..11 + wide).contains(&k))) {
+                (true, _) => (-0.2, 0.0),
+                (_, true) => (0.03, 0.0),
+                _ => (0.0, if i < 24 { full } else { 0.0 }),
+            }
+        };
+        let (bed, h): (Vec<f64>, Vec<f64>) = (0..nx * nz).map(at).unzip();
+        let name = format!("outlet of {wide}, {rain} mm/h, {full} m full");
+        let f = sheet(nx, 10, &bed, &h, water(rain, closed));
+        all.push(take(&name, f, None, 180));
+    }
+    for ml in [20, 50, 200] {
+        let dry = vec![0.0; 41 * 41];
+        let f = sheet(41, 10, &dry, &dry, water(0, closed));
+        all.push(take(
+            &format!("pour of {ml} ml/s"),
+            f,
+            Some((20, 20, ml)),
+            90,
+        ));
+    }
+    let mut channels = Vec::new();
+    for (deep, ml) in [(0.010, 10), (0.015, 18), (0.020, 28)] {
+        let f = sheet(40, 10, &[0.0; 40], &[deep; 40], water(0, open));
+        channels.push(take(
+            &format!("channel {deep} m deep"),
+            f,
+            Some((0, 0, ml)),
+            120,
+        ));
+    }
+    assert!(channels[1].asked > 512, "asked for {}", channels[1].asked);
+    assert!(
+        channels[1].counts[3] == 0,
+        "the nearest scene kept its stages"
+    );
+    all.extend(channels);
+    for deep in [0.006, 0.030, 0.100] {
+        let nx = 18;
+        let bed: Vec<f64> = (0..nx * 22)
+            .map(|c| {
+                let (i, k) = (c % nx, c / nx);
+                let bars = match k {
+                    3..=5 | 16..=18 => 3..15,
+                    9..=11 => 3..12,
+                    6..=8 | 12..=15 => 3..6,
+                    _ => 0..0,
+                };
+                if bars.contains(&i) {
+                    -deep
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let h: Vec<f64> = bed.iter().map(|b| -0.95 * b).collect();
+        let f = sheet(nx, 10, &bed, &h, water(0, closed));
+        all.push(take(
+            &format!("letter {deep} m deep under 100 ml/s"),
+            f,
+            Some((10, 10, 100)),
+            60,
+        ));
+    }
+    assert_eq!(all.len(), 15);
+    let staged: u32 = all.iter().map(|t| t.counts[1]).sum();
+    let most = all.iter().map(|t| t.most).max().expect("scenes");
+    println!("all: staged {staged}, most passes {most}");
+    assert!(staged > 1000 && most <= 256, "staged {staged}, most {most}");
+}
+
+/// Raising or lowering the whole bed is a change of coordinates: a channel fed at one end
+/// and open at both, 2 m below, at, and 2 m above the zero of height keeps the same depths, takes the
+/// same work and never needs local substeps after its stages (the potential of the water that
+/// left is counted at the height of the edge).
+#[test]
+fn the_height_of_the_ground_does_not_matter() {
+    let run = |ground: f64| {
+        let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open);
+        cfg.max_local_substeps = 256;
+        let mut f = sheet(40, 10, &[ground; 40], &[0.015; 40], cfg);
+        let mut works = Vec::new();
+        for _ in 0..960 {
+            f.deposit(mm(5), mm(5), Fix128::from_ratio(18, 480_000_000));
+            f.advance(Fix128::from_ratio(1, 480)).expect("advance");
+            works.push(f.last_deep_work());
+        }
+        (f.depths().to_vec(), works)
+    };
+    let (depths, works) = run(0.0);
+    assert!(works.iter().any(|w| w.staged > 0), "no stages");
+    assert!(works.iter().all(|w| w.fallback == 0), "a fallback");
+    for ground in [-2.0, 2.0] {
+        assert_eq!(run(ground), (depths.clone(), works.clone()), "{ground} m");
     }
 }

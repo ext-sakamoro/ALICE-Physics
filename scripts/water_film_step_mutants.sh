@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Mutations of the water film's flow over a step in the bed and onto dry ground
-# (src/water_film.rs weir_flow, over_crest, step_once), each against the oracle of
+# (src/water_film.rs weir_flow, over_crest, step_once) and of the stages the deep faces take
+# (stage_count, wave_pieces, stage_deep_faces), each against the oracle of
 # tests/analytic_water_film.rs it must turn red, through scripts/mutant_probe.py (exact test
 # name, base run first). One line each:
 #
@@ -71,6 +72,45 @@ mut D1_dry_ground_refused "$POUR" '            let lub = h3.checked_mul(e).map_o
             }
             let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
             let crit_below_lub'
+# the stages of the deep faces
+MOUND=stages_match_many_short_steps_in_two_dimensions
+WAVE=a_wave_faster_than_a_cell_a_substep_keeps_its_shape
+BOARD=a_checkerboard_dies_out
+WAYS=every_way_through_a_deep_substep_is_counted
+ORDINARY=ordinary_scenes_stay_below_the_ceiling
+GROUND=the_height_of_the_ground_does_not_matter
+mut G1_weight_doubled "$MOUND" '+ (2 * j - 1) * 2 * m)' '+ (2 * j - 1) * 4 * m)'
+mut G2_older_stage_lost "$MOUND" 'last[n] = across[n];' 'last[n] = next;'
+mut G3_potential_not_checked "$BOARD" 'if potential(&depth) + left > before {' 'if potential(&depth) + left > i128::MAX - 1 {'
+mut G4_edge_height_left_out "$GROUND" 'if potential(&depth) + left > before {' 'if potential(&depth) > before {'
+mut G5_every_stage_in_quanta "$MOUND" 'const STAGE_BITS: u32 = 16;' 'const STAGE_BITS: u32 = 0;'
+mut G6_pool_keeps_its_old_volume "$ORDINARY" 'let v = volume[n] + (net[ncell + n] >> STAGE_BITS);' 'let v = volume[n];'
+mut G7_two_stages_too_few "$BOARD" '        s += 2;
+    }
+    s
+}' '        s += 2;
+    }
+    (s - 2).max(3)
+}'
+mut G8_no_parts_for_waves "$WAVE" '.map_or(u32::MAX, |p| p.max(1))' '.map_or(u32::MAX, |p| p.min(1))'
+mut G9_no_margin_in_the_first_try "$WAYS" 'passes(need.saturating_mul(3).div_ceil(2))' 'passes(need)'
+mut G10_no_second_try "$WAYS" 'if second > first && second < need && second <= limit {' 'if second < first && second < need && second <= limit {'
+mut G11_ceiling_ignored_by_stages "$WAYS" 'first < need && first <= limit;' 'first < need;'
+mut G12_ceiling_ignored_by_the_second_try "$WAYS" 'if second > first && second < need && second <= limit {' 'if second > first && second < need {'
+mut G13_refused_work_not_reported "$WAYS" '                self.deep_work = next.deep_work;
+' ''
+mut G14_a_cell_below_zero_accepted "$WAYS" 'if depth[c] < 0 {
+                    return None;' 'if depth[c] < i64::MIN + 1 {
+                    return None;'
+mut G15_water_over_the_edge_not_booked "$ORDINARY" '                    if b.is_none() {
+                        edge_out += t;
+                        self.face_out[*f] += t;
+                    }
+                    moved += t.unsigned_abs();
+                }
+                done = true;' '                    moved += t.unsigned_abs();
+                }
+                done = true;'
 [ "$ran" -gt 0 ] || { echo "error: no mutation ran" >&2; fail=1; }
 echo "mutations run: $ran, logs in $logs"
 exit $fail
