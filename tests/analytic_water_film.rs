@@ -1645,7 +1645,7 @@ fn flow_in_the_band_has_the_lubrication_depth() {
             f.set_initial_depth(i, 1, metres_to_quanta(Fix128::from_f64(h)));
         }
         // fed once per substep (a whole 1/6 s of feed at once would be a 2 mm surge at the
-        // head, an inertial front outside the model)
+        // head)
         let step = f.substep();
         let (x0, z0) = f.bed().centre(1, 1);
         let mut most = 0;
@@ -1917,7 +1917,7 @@ fn a_pool_fed_by_rain_keeps_its_gradient() {
 /// 2 µm higher: within the join step, so the pool stays a still pool) keeps every cell's
 /// depth, so no water is made or lost: the total and the ledger are unchanged, and stepping
 /// on the new bed keeps the ledger to the last quantum. (A bed change of millimetres under a
-/// deep pool leaves its surface in steps, an inertial flow the model refuses.)
+/// deep pool leaves its surface in steps, which then flow level.)
 #[test]
 fn a_new_bed_keeps_every_cells_water() {
     let mut f = busy_film(FilmScheme::DiffusionWave);

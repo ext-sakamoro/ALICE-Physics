@@ -1375,8 +1375,9 @@ impl WaterFilm {
     pub fn last_pooled_cells(&self) -> &[usize] {
         &self.last_pooled_cells
     }
-    /// Cells of the pools that carried throughflow beyond the rest band in the substep that
-    /// was refused as out of range (empty when the last advance succeeded).
+    /// Cells beside the faces stepped at local substeps in the substep that was refused for
+    /// needing more of them than [`FilmConfig::max_local_substeps`], ascending (empty when
+    /// the last advance succeeded).
     #[must_use]
     pub fn last_band_cells(&self) -> &[usize] {
         &self.last_band_cells
