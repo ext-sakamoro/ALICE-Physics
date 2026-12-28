@@ -49,20 +49,22 @@ jobs:
         id: parts0
         if: always()
         run: |
-          for b in 0 1; do
+          rc=0
+          for b in 1 0; do
             SECONDS=0
-            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --profile test --lines --out "out/parts0/$b.json"
+            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --profile test --lines --out "out/parts0/$b.json" || rc=1
             echo "TIME opt-level 0 part $b ${SECONDS} s"
-          done; df -h .
+          done; df -h .; exit $rc
       - name: Two parts, ci-test
         id: parts2
         if: always()
         run: |
-          for b in 0 1; do
+          rc=0
+          for b in 1 0; do
             SECONDS=0
-            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --lines --out "out/parts2/$b.json"
+            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --lines --out "out/parts2/$b.json" || rc=1
             echo "TIME ci-test part $b ${SECONDS} s"
-          done; df -h .
+          done; df -h .; exit $rc
       - name: Line by line
         if: always()
         run: |

@@ -97,9 +97,9 @@ def main():
             cache[f] = (ROOT / f).read_text(encoding="utf-8").splitlines()
         return cache[f]
     print("commit", subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip())
-    parts0 = join(zero, union)
     merged = whole(lcov)
     beside_the_table(ratchet.parse_summary(Path(summary).read_text(encoding="utf-8")), merged)
+    parts0 = join(zero, union)
     red = False
     for title, one, other in (("merged / parts, opt-level 0", merged, parts0),
                               ("parts, opt-level 0 / ci-test", parts0, join(two, union))):
