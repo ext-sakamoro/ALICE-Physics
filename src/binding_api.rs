@@ -2120,7 +2120,11 @@ mod tests {
         w.step(Fix128::from_ratio(1, 60))
             .expect("the films there still step");
         assert_eq!(add(&mut w, 1), None);
+        // at 4 a substep of 1/240 s is over the film's longest, 1/256 s: two of its own in each,
+        // the same work as at 8; at 5 one is enough
         w.config.substeps = 4;
+        assert_eq!(add(&mut w, 1), None);
+        w.config.substeps = 5;
         assert_eq!(add(&mut w, 1), Some(3));
     }
 
