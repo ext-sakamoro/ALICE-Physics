@@ -9704,6 +9704,7 @@ pub alice_physics_core::nbody::NBodyError::LengthMismatch
 pub alice_physics_core::nbody::NBodyError::NegativeMass
 pub alice_physics_core::nbody::NBodyError::NegativeSoftening
 pub alice_physics_core::nbody::NBodyError::NonPositiveGravitationalConstant
+pub alice_physics_core::nbody::NBodyError::OutOfRange
 impl core::clone::Clone for alice_physics_core::nbody::NBodyError
 pub fn alice_physics_core::nbody::NBodyError::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::nbody::NBodyError

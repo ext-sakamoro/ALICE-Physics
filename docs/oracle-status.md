@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6942 |
+| 🟢 Not ignored (run by CI) | 6948 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7081** |
+| **Total** | **7087** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6942)
+## 🟢 Not ignored (6948)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -305,6 +305,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
+| `analytic_nbody.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |
@@ -338,7 +339,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_gpu_sdf_wiring.rs` | 17 |
 | `analytic_interpolation_wiring.rs` | 17 |
 | `analytic_modal_wiring.rs` | 17 |
-| `analytic_nbody.rs` | 17 |
 | `analytic_phase_change_wiring.rs` | 17 |
 | `audit_articulation.rs` | 17 |
 | `audit_audio_physics.rs` | 17 |
@@ -372,6 +372,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_dynamic_fem.rs` | 15 |
 | `analytic_md_crowd_try_step.rs` | 15 |
 | `analytic_multibody_dynamics.rs` | 15 |
+| `analytic_nbody_participant.rs` | 15 |
 | `analytic_pipeline_wiring.rs` | 15 |
 | `analytic_rope_attach_wiring.rs` | 15 |
 | `analytic_sdf_body_collider.rs` | 15 |
@@ -462,7 +463,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_flow_viz_wiring.rs` | 11 |
 | `analytic_joint_break_world.rs` | 11 |
 | `analytic_mass_properties.rs` | 11 |
-| `analytic_nbody_participant.rs` | 11 |
 | `analytic_physics2d_tethers.rs` | 11 |
 | `analytic_polar_decomposition.rs` | 11 |
 | `analytic_pressure_wiring.rs` | 11 |
