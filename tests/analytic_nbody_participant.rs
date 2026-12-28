@@ -672,3 +672,162 @@ fn degenerate_inputs_have_their_stated_results() {
     assert_eq!(u, -fx(4.0), "−G·m₁·m₂/ε = −1·1·2/0.5");
     assert_eq!(n, int(2));
 }
+
+/// The staged force of the first body along the line to the second (direction 2/3, 1/3, 2/3),
+/// its size, and the potential, for two bodies `r` apart.
+fn pair_of(g: Fix128, eps: f64, r: f64, m: [f64; 2]) -> (f64, f64, f64) {
+    let bodies = [
+        RigidBody::new_dynamic(Vec3Fix::ZERO, fx(m[0])),
+        RigidBody::new_dynamic(
+            Vec3Fix::new(fx(r * 2.0 / 3.0), fx(r / 3.0), fx(r * 2.0 / 3.0)),
+            fx(m[1]),
+        ),
+    ];
+    let law = DirectSum::new(g, fx(eps)).expect("law");
+    let h = Fix128::from_ratio(1, 480);
+    let mut p = NBodyParticipant::new(law);
+    let mut acc = ForceAccumulator::new(2);
+    {
+        let mut ctx = SubstepCtx::new(&bodies, &mut acc, 0, 1, h).expect("ctx");
+        p.substep(&mut ctx, h).expect("substep");
+    }
+    let (f, back) = (acc.force(0).expect("slot"), acc.force(1).expect("slot"));
+    assert_eq!(f, -back, "r = {r:e}: the two forces cancel");
+    let f = v3(f);
+    let along = (2.0 * f[0] + f[1] + 2.0 * f[2]) / 3.0;
+    (along, norm(f), f64_of(seen(&p).0))
+}
+
+/// Eight steps of 2⁻⁶⁴ (the divisions), and the relative part: 2⁻⁴⁰ at the switch between the
+/// two forms, times three for the products of the near one, and a margin of three.
+fn pair_bound(value: f64) -> f64 {
+    8.0 * 2f64.powi(-64) + 9.0 * 2f64.powi(-40) * value.abs()
+}
+
+/// oracle: Newton's `F = G m₁ m₂ r / (r² + ε²)^{3/2}` and `U = −G m₁ m₂ / √(r² + ε²)` for one
+/// pair of masses 1e3 and 1e6 on a slanting line, from 20 units to 1e18, on both sides of
+/// 3.04e9 (where `r²` leaves the number format), for `G` = 1 and 0.001, without softening and
+/// with a softening of the size of the distance or larger.
+#[test]
+fn a_far_pair_attracts_with_the_inverse_square() {
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for g in [1.0, 0.001] {
+        for (r, eps) in [
+            (2.0e1, 0.0),
+            (1.0e3, 0.0),
+            (1.0e4, 0.0),
+            (1.0e5, 0.0),
+            (1.0e6, 0.0),
+            (1.0e7, 0.0),
+            (1.0e9, 0.0),
+            (3.0e9, 0.0),
+            (3.1e9, 0.0),
+            (1.0e12, 0.0),
+            (1.0e18, 0.0),
+            (1.0e4, 1.0e4),
+            (2.9e9, 2.0e9),
+            (4.0e9, 3.0e9),
+            (1.0e6, 5.0e9),
+        ] {
+            let (along, size, u) = pair_of(fx(g), eps, r, [1.0e3, 1.0e6]);
+            let rho = (r * r + eps * eps).sqrt();
+            let force = g * 1.0e9 / rho / rho * (r / rho);
+            let potential = -g * 1.0e9 / rho;
+            println!("FARPAIR|g={g}|r={r:e}|eps={eps:e}|along={along:e}|newton={force:e}|u={u:e}|{potential:e}");
+            compared += 1;
+            if (along - force).abs() > pair_bound(force)
+                || (size - force).abs() > pair_bound(force)
+                || (u - potential).abs() > pair_bound(potential)
+            {
+                wrong.push(format!(
+                    "G = {g}, r = {r:e}, eps = {eps:e}: force {along:e} for {force:e}, potential {u:e} for {potential:e}"
+                ));
+            }
+        }
+    }
+    assert_eq!(compared, 30, "pairs compared");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The two forms meet: `G/r³` is 2⁻²⁴ at `r = 256` for `G = 1`. A thousandth of a unit to
+/// either side the force is Newton's to 2⁻³⁸, and it falls from the near side to the far one.
+#[test]
+fn the_force_has_no_jump_where_its_form_changes() {
+    let mut last = f64::INFINITY;
+    for k in -8..=8 {
+        let r = 256.0 + f64::from(k) / 1024.0;
+        let (along, ..) = pair_of(Fix128::ONE, 0.0, r, [1.0, 1.0]);
+        let newton = 1.0 / (r * r);
+        assert!(
+            (along / newton - 1.0).abs() < 2f64.powi(-38),
+            "r = {r}: {along:e} for {newton:e}"
+        );
+        assert!(along < last, "r = {r}: {along:e} after {last:e}");
+        last = along;
+    }
+}
+
+/// A small `G` with a large and a small mass: `G` times the small mass alone would keep about
+/// 25 bits. With `G = 2⁻³⁰` and masses 0.001 and 2³⁰ the force 300 units apart is `0.001/300²`,
+/// whichever body is the heavy one.
+#[test]
+fn a_small_constant_keeps_its_digits_with_a_heavy_and_a_light_body() {
+    let g = Fix128::from_raw(0, 1 << 34);
+    let heavy = 1_073_741_824.0;
+    for m in [[0.001, heavy], [heavy, 0.001]] {
+        let (along, _, u) = pair_of(g, 0.0, 300.0, m);
+        for (got, want) in [(along, 0.001 / 9.0e4), (u, -0.001 / 300.0)] {
+            assert!(
+                (got - want).abs() <= pair_bound(want),
+                "{m:?}: {got:e} for {want:e}"
+            );
+        }
+    }
+}
+
+/// oracle: free flight. Two bodies side by side, 2²⁰ apart so that their attraction moves them
+/// by less than 1e-11 in the two seconds watched (twice the default time to sleep), at speeds
+/// of 1e9, 4e9 (its square no longer fits) and 1e14, from the origin and from 2⁶¹: the world
+/// takes every step without a fault, puts no body to sleep, and each place is `x₀ + 2 v`.
+#[test]
+fn fast_and_distant_bodies_fly_on() {
+    let mut wrong = Vec::new();
+    for x0 in [Fix128::ZERO, Fix128::from_int(1 << 61)] {
+        for v in [1.0e9, 4.0e9, 1.0e14] {
+            let mut world = empty_world(8, SolverBackend::Xpbd);
+            for y in [0.0, 1_048_576.0] {
+                let mut b =
+                    RigidBody::new_dynamic(Vec3Fix::new(x0, fx(y), Fix128::ZERO), Fix128::ONE);
+                b.velocity = Vec3Fix::new(fx(v), Fix128::ZERO, Fix128::ZERO);
+                world.add_body(b);
+            }
+            world
+                .add_participant(resident(1.0, 0.05))
+                .expect("register");
+            let dt = Fix128::from_ratio(1, 64);
+            let mut end = String::from("ran");
+            for step in 0..128 {
+                if let Err(e) = world.step(dt) {
+                    end = format!("stopped at step {step}: {e}");
+                    break;
+                }
+            }
+            for (n, body) in world.bodies.iter().enumerate() {
+                let flown = f64_of(body.position.x - x0);
+                let sleeps = world.is_sleeping(n);
+                println!(
+                    "FAST|from={:e}|v={v:e}|body={n}|{end}|sleeps={sleeps}|flown={flown:e}",
+                    f64_of(x0)
+                );
+                if end != "ran" || sleeps || (flown / (2.0 * v) - 1.0).abs() > 1.0e-12 {
+                    wrong.push(format!(
+                        "{:e}, {v:e}, body {n}: {end}, asleep {sleeps}, {flown:e}",
+                        f64_of(x0)
+                    ));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

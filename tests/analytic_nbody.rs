@@ -87,6 +87,54 @@ fn two_body_acceleration_is_inverse_square() {
     }
 }
 
+/// oracle: Newton's `a = G m / r²` and `U = −G m₁ m₂ / r` far beyond the distance at which
+/// `G/r³` runs out of digits, on both sides of 3.04e9 (where `r²` leaves the number format),
+/// and for a `G m` that does not fit the number format itself (2⁴⁰ · 2³⁰, the last row).
+/// Bound: eight steps of 2⁻⁶⁴ and 1e-11 of the value (the near form at its switch keeps 2⁻⁴⁰).
+#[test]
+fn acceleration_and_potential_hold_at_any_distance() {
+    let mut compared = 0;
+    let axis = [2.0 / 3.0, -1.0 / 3.0, 2.0 / 3.0];
+    for (g, m1, m2, r) in [
+        (1.0, 3.0, 5.0e5, 2.0e2),
+        (1.0, 3.0, 5.0e5, 1.0e4),
+        (1.0, 3.0, 5.0e5, 1.0e6),
+        (0.001, 3.0, 5.0e8, 1.0e8),
+        (1.0, 3.0, 5.0e12, 3.0e9),
+        (1.0, 3.0, 5.0e12, 3.1e9),
+        (1.0, 3.0, 5.0e12, 1.0e12),
+        (1_099_511_627_776.0, 0.5, 1_073_741_824.0, 1.0e10),
+    ] {
+        let at = |s: f64| vx(s * r * axis[0], s * r * axis[1], s * r * axis[2]);
+        let (places, masses) = ([at(-0.5), at(0.5)], [fx(m1), fx(m2)]);
+        let mut acc = Vec::new();
+        law(g, 0.0)
+            .accelerations(&places, &masses, &mut acc)
+            .unwrap();
+        for (a, sign, m) in [(acc[0], 1.0, m2), (acc[1], -1.0, m1)] {
+            let want = g * m / r / r;
+            for (got, along) in v3(a).into_iter().zip(axis) {
+                let want = sign * want * along;
+                assert!(
+                    (got - want).abs() <= 8.0 * 2f64.powi(-64) + 1.0e-11 * want.abs(),
+                    "G {g:e}, r {r:e}: {got:e} for {want:e}"
+                );
+                compared += 1;
+            }
+        }
+        if g * m1 * m2 < 9.0e18 {
+            let u = f64_of(law(g, 0.0).potential_energy(&places, &masses).unwrap());
+            let want = -g * m1 * m2 / r;
+            assert!(
+                (u / want - 1.0).abs() <= 1.0e-11,
+                "r {r:e}: {u:e} for {want:e}"
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 55);
+}
+
 /// oracle: Plummer softening, `a = G·m·d/(d² + ε²)^{3/2}`: `G = 1, m = 2,
 /// d = 3, ε = 4` gives `2·3/125 = 0.048` exactly; and the softened potential
 /// `−G·m₁·m₂/√(d² + ε²) = −1·1·2/5 = −0.4`.

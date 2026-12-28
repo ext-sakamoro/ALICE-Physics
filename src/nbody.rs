@@ -53,6 +53,17 @@
 //! `1/(d² + ε²)^{3/2}` must stay below about `9·10¹⁸`: with `ε = 0` that is
 //! a separation above `≈ 10⁻⁶` length units. Choose units (or `ε`) so that
 //! close approaches stay above that.
+//!
+//! There is no upper limit on the separation. `G/ρ³` (`ρ = √(d² + ε²)`) is
+//! kept in steps of `2⁻⁶⁴`, so far apart it runs out of digits; from
+//! `G/ρ³ < 2⁻²⁴` on (`ρ > 256` for `G = 1`) a pair is evaluated as
+//! `((G·m)/ρ)/ρ` along `d/ρ` instead, and where `ρ²` no longer fits
+//! (`ρ ≥ 3.04·10⁹`) the lengths are divided by `2³³` first. The force is
+//! right to a few steps of `2⁻⁶⁴` plus the relative rounding of `G·m`, as
+//! long as `G·m/ρ` fits the range. A
+//! velocity is kept in steps of `2⁻⁶⁴` too, so a weak pull can be right and
+//! still not move anything: with `G·m = 1` and a step of `1/480 s` that
+//! happens beyond about `2·10⁸` length units.
 
 use crate::math::{Fix128, Vec3Fix};
 use crate::solver::{BodyType, PhysicsWorld, RigidBody};
@@ -101,6 +112,61 @@ fn check_masses(masses: &[Fix128]) -> Result<(), NBodyError> {
     }
 }
 
+/// The near form `d·G/ρ³` is used down to this value of `G/ρ³` (`2⁻²⁴`); it
+/// has lost about `2⁻⁴⁰` of itself there.
+const NEAR_LIMIT: Fix128 = Fix128::from_raw(0, 1 << 40);
+
+/// What the lengths of a pair are divided by when `ρ²` leaves the range
+/// (`2³³`): every length of the number format is then below `2³⁰`, and `ρ`
+/// stays above 1/3.
+const LENGTH_SCALE: Fix128 = Fix128::from_int(1 << 33);
+
+/// How a pair is evaluated, from its separation.
+enum Pair {
+    /// No separation and no softening: no direction, the pair is skipped.
+    Coincident,
+    /// The softened distance `ρ` and `G/ρ³`, `None` when that leaves the range.
+    Near { rho: Fix128, s: Option<Fix128> },
+    /// `G/ρ³` is below [`NEAR_LIMIT`], or `ρ²` leaves the range.
+    Far(FarPair),
+}
+
+/// A pair whose `G/ρ³` has too few digits left.
+struct FarPair {
+    /// `d/ρ` (shorter than 1 with softening).
+    direction: Vec3Fix,
+    /// `ρ`, divided by [`LENGTH_SCALE`] when `scaled`.
+    rho: Fix128,
+    scaled: bool,
+}
+
+impl FarPair {
+    /// `x/ρ`, or `None` out of range.
+    fn over_rho(&self, x: Fix128) -> Option<Fix128> {
+        if !self.scaled {
+            return x.checked_div(self.rho);
+        }
+        match x.checked_div(self.rho) {
+            Some(q) => Some(q / LENGTH_SCALE),
+            None => (x / LENGTH_SCALE).checked_div(self.rho),
+        }
+    }
+
+    /// `(a·b/ρ²)·d/ρ` for `a, b ≥ 0`: the pull per unit mass of a mass `b`
+    /// with `a = G`. The product first; the larger factor is divided first
+    /// only when the product does not fit.
+    fn pull(&self, a: Fix128, b: Fix128) -> Vec3Fix {
+        let (small, large) = if a < b { (a, b) } else { (b, a) };
+        let once = match large.checked_mul(small) {
+            Some(q) => self.over_rho(q),
+            None => self.over_rho(large).map(|q| q * small),
+        };
+        // `G < 2⁻²⁴·ρ³` or `ρ ≥ 3·10⁹`: neither quotient leaves the range
+        let size = once.and_then(|q| self.over_rho(q));
+        self.direction * size.unwrap_or(Fix128::ZERO)
+    }
+}
+
 /// Direct-sum mutual gravity with gravitational constant `G` and Plummer
 /// softening length `ε` (see the module documentation).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -142,6 +208,51 @@ impl DirectSum {
         self.softening
     }
 
+    /// How the pair with separation `d` is evaluated.
+    fn pair(&self, d: Vec3Fix) -> Pair {
+        let eps = self.softening;
+        let r2 = d
+            .checked_length_squared()
+            .zip(eps.checked_mul(eps))
+            .and_then(|(d2, eps2)| d2.checked_add(eps2));
+        let Some(r2) = r2 else {
+            let (d, eps) = (d / LENGTH_SCALE, eps / LENGTH_SCALE);
+            let rho = (d.length_squared() + eps * eps).sqrt();
+            return Pair::Far(FarPair {
+                direction: d / rho,
+                rho,
+                scaled: true,
+            });
+        };
+        if r2.is_zero() {
+            return Pair::Coincident;
+        }
+        let rho = r2.sqrt();
+        let inv = Fix128::ONE / rho;
+        let s = self
+            .gravitational_constant
+            .checked_mul(inv)
+            .and_then(|s| s.checked_mul(inv))
+            .and_then(|s| s.checked_mul(inv));
+        if s.is_some_and(|s| s < NEAR_LIMIT) {
+            Pair::Far(FarPair {
+                direction: d / rho,
+                rho,
+                scaled: false,
+            })
+        } else {
+            Pair::Near { rho, s }
+        }
+    }
+
+    /// `G·a·b`, `G` with the larger mass first, or `None` out of range.
+    fn strength(&self, a: Fix128, b: Fix128) -> Option<Fix128> {
+        let (small, large) = if a < b { (a, b) } else { (b, a) };
+        self.gravitational_constant
+            .checked_mul(large)?
+            .checked_mul(small)
+    }
+
     /// Accelerations of all bodies, written to `out` (resized to `N`;
     /// previous contents are discarded). `O(N²)`.
     ///
@@ -163,18 +274,25 @@ impl DirectSum {
         let n = positions.len();
         out.clear();
         out.resize(n, Vec3Fix::ZERO);
-        let eps2 = self.softening * self.softening;
+        let g = self.gravitational_constant;
         for i in 0..n {
             for j in (i + 1)..n {
                 let d = positions[j] - positions[i];
-                let r2 = d.length_squared() + eps2;
-                if r2.is_zero() {
-                    continue;
+                match self.pair(d) {
+                    Pair::Coincident => {}
+                    Pair::Near { rho, s } => {
+                        let pull = d * s.unwrap_or_else(|| {
+                            let inv = Fix128::ONE / rho;
+                            g * inv * inv * inv
+                        });
+                        out[i] = out[i] + pull * masses[j];
+                        out[j] = out[j] - pull * masses[i];
+                    }
+                    Pair::Far(far) => {
+                        out[i] = out[i] + far.pull(g, masses[j]);
+                        out[j] = out[j] - far.pull(g, masses[i]);
+                    }
                 }
-                let inv_r = Fix128::ONE / r2.sqrt();
-                let pull = d * (self.gravitational_constant * inv_r * inv_r * inv_r);
-                out[i] = out[i] + pull * masses[j];
-                out[j] = out[j] - pull * masses[i];
             }
         }
         Ok(())
@@ -195,15 +313,18 @@ impl DirectSum {
             return Err(NBodyError::LengthMismatch);
         }
         check_masses(masses)?;
-        let eps2 = self.softening * self.softening;
         let mut total = Fix128::ZERO;
         for i in 0..positions.len() {
             for j in (i + 1)..positions.len() {
-                let r2 = (positions[j] - positions[i]).length_squared() + eps2;
-                if r2.is_zero() {
-                    continue;
+                let plain = || self.gravitational_constant * masses[i] * masses[j];
+                match self.pair(positions[j] - positions[i]) {
+                    Pair::Coincident => {}
+                    Pair::Near { rho, .. } => total = total - plain() / rho,
+                    Pair::Far(far) => {
+                        let q = self.strength(masses[i], masses[j]).unwrap_or_else(plain);
+                        total = total - far.over_rho(q).unwrap_or(Fix128::ZERO);
+                    }
                 }
-                total = total - self.gravitational_constant * masses[i] * masses[j] / r2.sqrt();
             }
         }
         Ok(total)
@@ -357,7 +478,9 @@ const NBODY_STATE_LEN: usize = 4 + 8 + 16 + 8;
 ///
 /// # Range
 ///
-/// Every product and sum is checked. A pair whose force, a force total or
+/// Two bodies may be any distance apart that a difference of positions can
+/// hold (see the module's range section). Every product and sum is checked.
+/// A pair whose `G·mᵢ·mⱼ` or force, a force total or
 /// the potential leaves the range of [`Fix128`] makes the substep fail with
 /// [`ParticipantFault::OutOfRange`]: nothing is staged, the participant keeps
 /// its state and the world records the fault. A pair at exactly the same
@@ -416,30 +539,26 @@ impl NBodyParticipant {
             .map(|&i| Fix128::ONE.checked_div(bodies[i].inv_mass))
             .collect::<Option<Vec<Fix128>>>()?;
         let g = self.law.gravitational_constant;
-        let eps2 = self.law.softening.checked_mul(self.law.softening)?;
         for a in 0..n {
             for b in (a + 1)..n {
                 let d = checked_sub(bodies[index[b]].position, bodies[index[a]].position)?;
-                let r2 = d.checked_length_squared()?.checked_add(eps2)?;
-                if r2.is_zero() {
-                    continue;
-                }
-                let r = r2.sqrt();
-                let inv_r = Fix128::ONE.checked_div(r)?;
-                let s = g
-                    .checked_mul(inv_r)?
-                    .checked_mul(inv_r)?
-                    .checked_mul(inv_r)?;
-                let force = d
-                    .checked_scale(s)?
-                    .checked_scale(masses[a])?
-                    .checked_scale(masses[b])?;
+                let (force, pair) = match self.law.pair(d) {
+                    Pair::Coincident => continue,
+                    Pair::Near { rho, s } => (
+                        d.checked_scale(s?)?
+                            .checked_scale(masses[a])?
+                            .checked_scale(masses[b])?,
+                        g.checked_mul(masses[a])?
+                            .checked_mul(masses[b])?
+                            .checked_div(rho)?,
+                    ),
+                    Pair::Far(far) => {
+                        let over = far.over_rho(self.law.strength(masses[a], masses[b])?)?;
+                        (far.direction.checked_scale(far.over_rho(over)?)?, over)
+                    }
+                };
                 forces[a] = forces[a].checked_add(force)?;
                 forces[b] = checked_sub(forces[b], force)?;
-                let pair = g
-                    .checked_mul(masses[a])?
-                    .checked_mul(masses[b])?
-                    .checked_div(r)?;
                 potential = potential.checked_add(pair.checked_mul(Fix128::NEG_ONE)?)?;
             }
         }
@@ -671,6 +790,57 @@ mod participant_tests {
 
     fn resident(g: i64, eps: Fix128) -> NBodyParticipant {
         NBodyParticipant::new(DirectSum::new(Fix128::from_int(g), eps).expect("law"))
+    }
+
+    /// The three ways to evaluate a pair (`G/ρ³` with digits left, without,
+    /// and `ρ²` out of range) against `G·m/r²` and `−G·m₁·m₂/r`, for the
+    /// accelerations and the potential of [`DirectSum`] and the forces of the
+    /// participant. Distances and masses are powers of two, so every quotient
+    /// is exact.
+    #[test]
+    fn every_distance_gives_the_inverse_square() {
+        let law = DirectSum::new(Fix128::ONE, Fix128::ZERO).expect("law");
+        let masses = [Fix128::from_int(1 << 10), Fix128::from_int(1 << 20)];
+        for k in [4_u32, 8, 9, 20, 31, 32, 40] {
+            let place = |x: i64| Vec3Fix::from_int(x, 0, 0);
+            let places = [place(0), place(1 << k)];
+            // 2^(e) as a fixed-point number, e >= -64
+            let pow = |e: i32| {
+                if e >= 0 {
+                    Fix128::from_int(1 << e)
+                } else {
+                    Fix128::from_raw(0, 1 << (64 + e))
+                }
+            };
+            let k = k as i32;
+            let along = |x: Fix128| Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO);
+            let mut acc = Vec::new();
+            law.accelerations(&places, &masses, &mut acc).expect("acc");
+            let off = |a: Vec3Fix, b: Vec3Fix| (a - b).length();
+            let few = Fix128::from_raw(0, 4);
+            let near = |x: Fix128| x * Fix128::from_raw(0, 1 << 20) + few;
+            assert!(
+                off(acc[0], along(pow(20 - 2 * k))) <= near(pow(20 - 2 * k)),
+                "2^{k}"
+            );
+            if 10 - 2 * k >= -64 {
+                let want = pow(10 - 2 * k);
+                assert!(off(acc[1], along(-want)) <= near(want), "2^{k}");
+            }
+            let u = law.potential_energy(&places, &masses).expect("u");
+            assert!((u + pow(30 - k)).abs() <= few, "2^{k}: {u:?}");
+            let bodies = [
+                RigidBody::new_dynamic(places[0], masses[0]),
+                RigidBody::new_dynamic(places[1], masses[1]),
+            ];
+            let (forces, potential) = NBodyParticipant::new(law)
+                .pair_forces(&bodies, &[0, 1])
+                .expect("in range");
+            let want = pow(30 - 2 * k);
+            assert!(off(forces[0], along(want)) <= near(want), "2^{k}");
+            assert_eq!(forces[0], -forces[1], "2^{k}");
+            assert!((potential + pow(30 - k)).abs() <= few, "2^{k}");
+        }
     }
 
     /// The digest separates `G` and `ε`, and the kind is `NBDY`.
