@@ -1,18 +1,20 @@
 //! Oracles for the water film (`water_film`): still water stands level at the height its
 //! volume fixes, volume is conserved to the last quantum, a groove holds water up to its rim
 //! and no lower and fills in the time the rain rate gives, films and deeper flow carry the
-//! lubrication flux, a free overfall drains at the weir rate, inertial flows are refused, a
+//! lubrication flux, a free overfall drains at the weir rate, a submerged one at Bernoulli's,
+//! a dam-break front is refused, a
 //! rewound run and a rerun are bit identical, and the order the faces are visited does not
 //! change the state.
 //!
 //! Every expected value here comes from a closed form or a ledger written independently of
 //! the stepping code; none is taken from a run of the film.
 
+use alice_physics_core::det_math::{exp64, ln64};
 use alice_physics_core::sdf_collider::SdfField;
 use alice_physics_core::water_film::{
-    isqrt_u128, join_step, metres_to_quanta, quanta_to_metres, simultaneous_transfer, FilmBed,
-    FilmBuildError, FilmConfig, FilmEdge, FilmScheme, FluxConstants, WaterFilm, DEPTH_QUANTUM_BITS,
-    MAX_FACE_DEPTH, MAX_LUBRICATION_DIVISOR,
+    isqrt_u128, join_step, metres_to_quanta, quanta_to_metres, simultaneous_transfer,
+    weir_transfer, FilmBed, FilmBuildError, FilmConfig, FilmEdge, FilmScheme, FluxConstants,
+    WaterFilm, DEPTH_QUANTUM_BITS, MAX_FACE_DEPTH, MAX_LUBRICATION_DIVISOR,
 };
 use alice_physics_core::world_participant::{Participant, ParticipantFault, StateError};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, Vec3Fix};
@@ -1872,22 +1874,36 @@ fn a_pool_deeper_than_the_law_accepts_is_refused() {
 }
 
 /// A drowned sill: water 28 mm deep (surface −2 mm) beside a sill 20 mm higher than its bed
-/// holding water whose surface (−8 mm) stands over the sill's crest. The face is deeper than
-/// the film, its step (6 mm) is above the join step, the lower side is submerged and the flux
-/// is at critical: inertial, outside the model. The advance is refused, names both cells, and
-/// changes nothing.
+/// holding water whose surface (−8 mm) stands over the sill's crest. The water runs over the
+/// submerged step until both surfaces are one, at the level the volume fixes: −5 mm over the
+/// two beds of equal area. With one local substep allowed the step needs more: the advance is
+/// refused, names both cells and changes nothing, and a later advance that is accepted clears
+/// the report.
 #[test]
-fn a_drowned_sill_is_refused() {
+fn a_drowned_sill_finds_its_level() {
     let beds = [mm(50), mm(-30), mm(-10), mm(50)];
-    let mut f = walled_row(
-        4,
-        CELL_MM,
-        &beds,
-        FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed),
-    );
-    let (b1, b2) = (f.bed().heights()[5], f.bed().heights()[6]);
-    f.set_initial_depth(1, 1, metres_to_quanta(mm(-2)) - b1);
-    f.set_initial_depth(2, 1, metres_to_quanta(mm(-8)) - b2);
+    let scene = |max_local_substeps: u32| {
+        let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        cfg.max_local_substeps = max_local_substeps;
+        let mut f = walled_row(4, CELL_MM, &beds, cfg);
+        let (b1, b2) = (f.bed().heights()[5], f.bed().heights()[6]);
+        assert!(f.set_initial_depth(1, 1, metres_to_quanta(mm(-2)) - b1));
+        assert!(f.set_initial_depth(2, 1, metres_to_quanta(mm(-8)) - b2));
+        f
+    };
+    let mut f = scene(4096);
+    let beds_q = [f.bed().heights()[5], f.bed().heights()[6]];
+    let volume = f.total();
+    f.advance(Fix128::from_ratio(1, 2)).expect("a drowned sill");
+    assert_eq!(f.total(), volume);
+    let level = level_for(&beds_q, volume);
+    assert!((level - metres_to_quanta(mm(-5))).abs() <= 2, "{level}");
+    for (c, b) in [5, 6].into_iter().zip(beds_q) {
+        let eta = b + f.depths()[c];
+        assert!((eta - level).abs() <= 1, "cell {c} at {eta}, level {level}");
+    }
+
+    let mut f = scene(1);
     let before = state(&f);
     assert_eq!(
         f.advance(Fix128::from_ratio(1, 20)),
@@ -1899,8 +1915,7 @@ fn a_drowned_sill_is_refused() {
         f.last_band_cells()
     );
     assert_eq!(state(&f), before);
-    // and a later advance that is accepted clears the report
-    f.set_initial_depth(1, 1, metres_to_quanta(mm(-11)) - b1);
+    f.set_initial_depth(1, 1, metres_to_quanta(mm(-11)) - beds_q[0]);
     f.set_initial_depth(2, 1, 0);
     f.advance(Fix128::from_ratio(1, 20))
         .expect("still water below the crest");
@@ -1909,6 +1924,206 @@ fn a_drowned_sill_is_refused() {
         "stale report {:?}",
         f.last_band_cells()
     );
+}
+
+/// The flux per unit width (m²/s) over a step in the bed, written out from the closed forms:
+/// with `h` and `h2` (m) the depths of the two surfaces over the crest, the broad-crested weir
+/// `(2/3)^{3/2} √g h^{3/2}` up to `h2 = 2h/3`, `h2 √(2g (h − h2))` above, at most the
+/// lubrication flux `g h³ (h − h2) / (3ν l)`.
+fn step_flux(h: f64, h2: f64, l: f64) -> f64 {
+    let g = 9.80665_f64;
+    let weir = if h2 > 2.0 * h / 3.0 {
+        h2 * (2.0 * g * (h - h2)).sqrt()
+    } else {
+        (8.0_f64 / 27.0).sqrt() * g.sqrt() * h * h.sqrt()
+    };
+    weir.min(g * h * h * h * (h - h2) / (3.0e-6 * l))
+}
+
+/// oracle: the flux over a step 30 mm high, for a head of 4 to 40 mm, the lower surface from
+/// below the crest to level with the upper one, and cells of 1 cm to 1 m, against the closed
+/// forms to the last quantum. It never exceeds the free weir, is 0 at equal levels, and
+/// changes sign with the sides. At `h2 = 2h/3` and at `h2 = 0` one quantum to either side
+/// changes it by no more than its own slope allows: there is no jump.
+#[test]
+fn a_step_in_the_bed_takes_the_free_and_the_submerged_weir() {
+    let (g, nu) = (
+        Fix128::from_ratio(980_665, 100_000),
+        Fix128::from_ratio(1, 1_000_000),
+    );
+    let dt = Fix128::from_ratio(1, 100_000);
+    let bed = metres_to_quanta(mm(-30));
+    let (mut free, mut submerged, mut viscous) = (0, 0, 0);
+    for l_mm in [10i64, 50, 100, 1000] {
+        let l = l_mm as f64 / 1000.0;
+        let k = FluxConstants::new(mm(l_mm), dt, g, nu).expect("constants");
+        for h_mm in [4i64, 10, 40] {
+            let h = metres_to_quanta(mm(h_mm));
+            let metres = |q: i64| q as f64 * QUANTUM_M;
+            let transfer = |h2: i64| {
+                let t = weir_transfer((bed, h - bed), (0, h2), k).expect("in range");
+                assert_eq!(weir_transfer((0, h2), (bed, h - bed), k), Some(-t));
+                t
+            };
+            let open = weir_transfer((0, h), (bed, 0), k).expect("free");
+            for part in 0..=48 {
+                let h2 = h / 48 * part;
+                let t = transfer(h2);
+                let want = step_flux(metres(h), metres(h2), l) * 1.0e-5 / l / QUANTUM_M;
+                assert!(
+                    (t as f64 - want).abs() <= 1.0 + 1.0e-8 * want,
+                    "l {l_mm} mm, h {h_mm} mm, part {part}/48: {t} against {want}"
+                );
+                assert!(t <= open + 1, "above the free weir: {t} > {open}");
+                let weir_only = step_flux(metres(h), metres(h2), 1.0e-9) * 1.0e-5 / l / QUANTUM_M;
+                if want < 0.999 * weir_only {
+                    viscous += 1;
+                } else if 3 * part > 96 {
+                    submerged += 1;
+                } else {
+                    free += 1;
+                }
+            }
+            assert_eq!(transfer(h), 0, "level surfaces");
+            // the slope of either branch is at most the flux over the depth, times 2 here
+            let slope = 2.0 * open as f64 / h as f64;
+            for at in [2 * h / 3, 0] {
+                let (a, b) = (transfer(at + 1), transfer(at.max(1) - 1));
+                assert!(
+                    (a - b).abs() as f64 <= 2.0 + 2.0 * slope,
+                    "l {l_mm} mm, h {h_mm} mm: a jump of {} at {at}",
+                    a - b
+                );
+            }
+        }
+    }
+    println!(
+        "faces compared: {free} free, {submerged} submerged, {viscous} at the lubrication flux"
+    );
+    assert!(free > 0 && submerged > 0 && viscous > 0);
+}
+
+/// oracle: two basins of one 1 cm cell each, the right one's bed 30 mm above the left one's.
+/// The surfaces stand `H` and `h2` over that crest, `H + h2 = 2S` = 20 mm for good. While
+/// `h2 ≤ 2H/3` the free weir gives `dH/dt = −(2/3)^{3/2} √g H^{3/2} / l`, so
+/// `H(t) = (H₀^{-1/2} + (2/3)^{3/2} √g t / (2l))⁻²`; after that `E = H − h2` follows
+/// `dE/dt = −(2/l)(S − E/2) √(2gE)`, so `√E = √(2S) tanh(θ₀ − √(gS) (t − t₀) / l)`. From
+/// 15 mm over 5 mm the change comes at `E₀ = 2S/5` and the run ends at `E` = 0.4 mm, before the
+/// two sides join. An explicit step of first order is off by a multiple of its length: halving
+/// it halves the error, and the two runs extrapolated to a step of 0 lie on the closed form.
+#[test]
+fn two_basins_level_over_a_submerged_step_in_the_closed_form_time() {
+    let (g, l, s) = (9.80665_f64, 0.01_f64, 0.010_f64);
+    let (h0, e_end) = (0.015_f64, 0.0004_f64);
+    let c = (8.0_f64 / 27.0).sqrt() * g.sqrt() / (2.0 * l);
+    let e_turn = 0.4 * s;
+    let t_turn = (1.0 / (s + e_turn / 2.0).sqrt() - 1.0 / h0.sqrt()) / c;
+    let atanh = |x: f64| 0.5 * ln64((1.0 + x) / (1.0 - x));
+    let theta = atanh((e_turn / (2.0 * s)).sqrt());
+    let rate = (g * s).sqrt() / l;
+    let t_end = t_turn + (theta - atanh((e_end / (2.0 * s)).sqrt())) / rate;
+    let closed = |t: f64| {
+        if t < t_turn {
+            let root = 1.0 / h0.sqrt() + c * t;
+            2.0 * (1.0 / (root * root) - s)
+        } else {
+            let w = exp64(-2.0 * (theta - rate * (t - t_turn)));
+            let y = (1.0 - w) / (1.0 + w);
+            2.0 * s * y * y
+        }
+    };
+    let run = |per_second: i64| {
+        let beds = [mm(50), mm(-30), Fix128::ZERO, mm(50)];
+        let cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        let mut f = walled_row(4, CELL_MM, &beds, cfg);
+        assert!(f.set_initial_depth(1, 1, metres_to_quanta(mm(45))));
+        assert!(f.set_initial_depth(2, 1, metres_to_quanta(mm(5))));
+        let volume = f.total();
+        let steps = (t_end * per_second as f64) as usize / 8 * 8;
+        let mut fall = Vec::new();
+        for n in 1..=steps {
+            f.step_once(Fix128::from_ratio(1, per_second))
+                .expect("substep");
+            assert!(f.last_pooled_cells().is_empty(), "joined at substep {n}");
+            if n % (steps / 8) == 0 {
+                let t = n as f64 / per_second as f64;
+                let e = f.bed().heights()[5] + f.depths()[5] - f.depths()[6];
+                fall.push((t, e as f64 * QUANTUM_M));
+            }
+        }
+        assert_eq!(f.total(), volume);
+        fall
+    };
+    let coarse = run(8192);
+    let fine = run(16384);
+    let (mut before, mut after) = (0, 0);
+    for ((t, a), (u, b)) in coarse.into_iter().zip(fine) {
+        // the two runs end their eighths within one coarse substep of each other
+        let (ea, eb) = (a - closed(t), b - closed(u));
+        let limit = 2.0 * eb - ea;
+        println!("t {t:.5} s: E {b:.6e} m, closed form {:.6e} m, errors {ea:+.2e} and {eb:+.2e}, at a step of 0 {limit:+.2e}", closed(u));
+        assert!(
+            ea.abs() <= 0.02 * h0,
+            "E {a} at {t} s, closed form {}",
+            closed(t)
+        );
+        assert!(
+            limit.abs() <= 0.1 * ea.abs() + 1.0e-7,
+            "not first order at {t} s: {ea:+.3e}, {eb:+.3e}"
+        );
+        if t < t_turn {
+            before += 1;
+        } else {
+            after += 1;
+        }
+    }
+    assert!(before >= 2 && after >= 2, "{before} and {after}");
+}
+
+/// oracle: a smooth slope on 1 cm cells turns into a stair of steps where it falls by more
+/// than the deepest film (1 mm) per cell. Uniform flow of `q` = 5·10⁻⁴ m²/s on 9 % is critical,
+/// `h = (q²/g)^{1/3}`; on 11 % (`s` = 1.1 mm a cell) each step is a submerged weir,
+/// `q = (h − s) √(2g s)`, so `h = s + q / √(2g s)`, half as deep again. The change of law is
+/// part of the model's range, stated there; this pins its size. Read 17 cells above the open
+/// foot, whose drawdown falls by `1 − 2s/(h − s)` = 0.35 a cell.
+#[test]
+fn a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs() {
+    let (g, q) = (9.80665_f64, 5.0e-4_f64);
+    let mut depths = Vec::new();
+    for tenths in [9i64, 11] {
+        let s = tenths as f64 * 1.0e-4;
+        let h = if tenths < 10 {
+            exp64(ln64(q * q / g) / 3.0)
+        } else {
+            s + q / (2.0 * g * s).sqrt()
+        };
+        let nx = 30usize;
+        let mut beds = vec![mm(50)];
+        beds.extend((1..nx).map(|i| -Fix128::from_ratio(tenths * i as i64, 10_000)));
+        let cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open);
+        let mut f = walled_row(nx, CELL_MM, &beds, cfg);
+        for i in 1..nx {
+            assert!(f.set_initial_depth(i, 1, metres_to_quanta(Fix128::from_f64(h))));
+        }
+        let step = f.substep();
+        let (x0, z0) = f.bed().centre(1, 1);
+        for _ in 0..((3.0 / step.to_f64()) as usize) {
+            f.deposit(x0, z0, Fix128::from_f64(q * 0.01) * step);
+            f.advance(step).expect("a stair");
+        }
+        assert_eq!(f.total(), f.ledger().expected());
+        let got = f.depth_m(12, 1).to_f64();
+        println!(
+            "slope {tenths} %: depth {got:.6e} m, closed form {h:.6e} m ({:+.2e})",
+            (got - h) / h
+        );
+        assert!(
+            (got - h).abs() <= 1.0e-4 * h,
+            "{tenths} %: {got} against {h}"
+        );
+        depths.push(got);
+    }
+    assert!(depths[1] > 1.5 * depths[0], "{depths:?}");
 }
 
 /// A deposit is a rate, not a burst: a flat pool 3 mm deep (19 cells of 1 cm, walled) fed
