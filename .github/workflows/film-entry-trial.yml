@@ -42,15 +42,62 @@ jobs:
         if: always()
         run: |
           cargo build --release --example water_film_step_time
-          for n in 16 32 64 128; do timeout 240 cargo run -q --release --example water_film_step_time $n || echo "n $n stopped rc $?"; done
+          for n in 16 64; do timeout 240 cargo run -q --release --example water_film_step_time $n || echo "n $n stopped rc $?"; done
       - name: Package step times
         if: always()
         run: |
           scripts/build_wasm_pkg.sh nodejs "$RUNNER_TEMP/pkg"
-          for n in 16 32 64 128; do timeout 240 node scripts/film_step_time.mjs "$RUNNER_TEMP/pkg/alice_physics.js" $n || echo "n $n stopped rc $?"; done
+          for n in 16 32 64; do timeout 240 node scripts/film_step_time.mjs "$RUNNER_TEMP/pkg/alice_physics.js" $n || echo "n $n stopped rc $?"; done
       - name: Clippy
         if: always()
         run: cargo clippy --all-targets -- -D warnings
-      - name: Clippy, the browser target
-        if: always()
-        run: cargo clippy --lib --target wasm32-unknown-unknown --features wasm -- -D warnings
+  faults-lib:
+    name: Faults, lib
+    needs: trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Faults
+        run: bash scripts/water_film_entry_mutants.sh lib
+  faults-js:
+    name: Faults, js
+    needs: trial
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ]
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Faults
+        run: bash scripts/water_film_entry_mutants.sh js

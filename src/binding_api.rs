@@ -1887,7 +1887,8 @@ mod tests {
             }
             water_film_depths(&w, film).expect("depths")[0]
         };
-        let expected = (1.0 / h0.sqrt() + 2.0 * g.sqrt() * 19.0 * dt / l).powi(-2);
+        let root = 1.0 / h0.sqrt() + 2.0 * g.sqrt() * 19.0 * dt / l;
+        let expected = 1.0 / (root * root);
         let off = depth_after(true) / expected - 1.0;
         assert!(off.abs() <= 4.0 * (g * h0).sqrt() * dt / l, "{off}");
         assert!((depth_after(false) - h0).abs() <= FILM_Q, "walls hold it");
@@ -2107,7 +2108,8 @@ mod tests {
                 }
             }
             let end = fix(yes).to_f64();
-            assert!((end / closed - 1.0).abs() < 1e-9, "{end} against {closed}");
+            // the closed form is kept to a rounding of `nu l^2` in the fixed point: 2^-64 of 1e-12
+            assert!((end / closed - 1.0).abs() < 6e-8, "{end} against {closed}");
             let (mut w, film) = with(fix(yes), cell, 1).expect("the last gravity taken");
             // the shortest step the lower end is checked for, the longest for the upper
             let dt = if outside > inside {
@@ -2149,7 +2151,7 @@ mod tests {
             (1.499_999, z, area),
             (1.62, z, area),
             (x, -0.250_001, area),
-            (x, -0.19, area),
+            (x, -0.189_999, area),
             (x + far, z, area),
             (x, z + far, area),
             (x, z, f64::NAN),

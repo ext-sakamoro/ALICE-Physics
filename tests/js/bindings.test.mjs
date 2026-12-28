@@ -861,6 +861,7 @@ test("a pour's arguments are checked and nothing changes on a refusal", () => {
   const wind = w.addWindZone(-1, -1, -1, 1, 1, 1, 1, 0, 0, 2, 0, 0, 1.2, 1, 1);
   const rope = w.addRope([0, 2, 0], [1, 2, 0], 2, 1, 1, undefined, [0, 0, 0], undefined, [0, 0, 0]);
   const block = w.addWaterBlock([0, 0, 0], [0.2, 0.2, 0.2], 0.1, [-0.2, 0, -0.2], [0.4, 1, 0.4]);
+  const exact = addFilm(w, { ...f, cell: 1 / 64 });
   const before = Array.from(w.stateDigest());
   const [x, z] = centre(f, 2, 1);
   const one = 1e-3 * f.cell * f.cell;
@@ -880,8 +881,9 @@ test("a pour's arguments are checked and nothing changes on a refusal", () => {
   for (const [px, pz] of [[f.ox - by, z], [f.ox + f.nx * f.cell + by, z], [x, f.oz - by], [x, f.oz + f.nz * f.cell + by]]) {
     refused([film, px, pz, one], `outside at ${px}, ${pz}`);
   }
-  refused([film, f.ox + f.nx * f.cell, z, one], "on the far side in x");
-  refused([film, x, f.oz + f.nz * f.cell, one], "on the far side in z");
+  // the far sides themselves, on a grid whose sides are exact in binary
+  refused([exact, 0.5 + f.nx / 64, 2.01, one], "on the far side in x");
+  refused([exact, 0.51, 2 + f.nz / 64, one], "on the far side in z");
   refused([film, x + far, z, one], "2^32 cells away");
   for (const other of [wind, rope, block, 99]) {
     refused([other, x, z, one], `participant ${other} is not a film`);
