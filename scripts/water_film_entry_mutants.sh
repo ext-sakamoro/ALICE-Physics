@@ -84,10 +84,11 @@ CEIL=a_films_local_substeps_have_a_ceiling
 lib A1_height_bound_gone "$B" $ARGS '        .map(|h| level(*h))' '        .map(|h| within(*h, 2e9))'
 lib A2_origin_x_bound_gone "$B" $ARGS '(level(a.origin_x)?, level' '(within(a.origin_x, 2e9)?, level'
 lib A3_origin_z_bound_gone "$B" $ARGS 'level(a.origin_z)?)' 'within(a.origin_z, 2e9)?)'
-lib A4_negative_rate_taken "$B" $ARGS '.filter(|_| mm_per_hour >= 0.0)?' '?'
+lib A4_negative_rate_taken "$F" $ARGS '            || config.rain.is_negative()
+' ''
+lib A7_length_not_compared "$F" $ARGS 'nx.checked_mul(nz) != Some(heights_m.len())' 'nx.checked_mul(nz).is_none()'
 lib A5_rate_bound_gone "$B" $ARGS 'within(mm_per_hour, FILM_MAX_RATE)' 'within(mm_per_hour, 2e9)'
 lib A6_rate_lost_to_zero_taken "$B" $ARGS '(mm_per_hour <= 0.0 || !rate.is_zero()).then_some(rate)' 'Some(rate)'
-lib A7_length_not_compared "$B" $ARGS ' || a.heights.len() != n {' ' {'
 lib A8_heights_exchanged "$B" $INTO '        a.nx,
         a.nz,' '        a.nz,
         a.nx,'

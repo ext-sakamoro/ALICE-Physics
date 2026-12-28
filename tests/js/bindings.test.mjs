@@ -1027,6 +1027,8 @@ test("a water film rewinds to the same bits, in its own world and in a fresh one
   const fresh = mixedFilm().w;
   for (const other of [w, fresh]) {
     other.restoreWorld(blob);
+    // the water just poured and the age of a dry cell reach the depths late or not at all
+    assert.deepEqual(Array.from(other.snapshotWorld()), Array.from(blob), "restored as it was saved");
     for (let i = 0; i < 40; i++) other.step(DT);
     assert.deepEqual(Array.from(other.snapshotWorld()), end);
     assert.deepEqual(Array.from(other.waterFilmLedger(film)), ledger);

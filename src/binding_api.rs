@@ -939,13 +939,11 @@ fn within(x: f64, limit: f64) -> Option<Fix128> {
     (x.abs() <= limit).then(|| Fix128::from_f64(x))
 }
 
-/// A rate given in mm/h, in m/s. `None` when it is negative, past [`FILM_MAX_RATE`], or
-/// greater than 0 and 0 in fixed point.
+/// A rate given in mm/h, in m/s. `None` when it is past [`FILM_MAX_RATE`], or greater than 0
+/// and 0 in fixed point. A negative one is refused by [`WaterFilm::new`].
 #[cfg(any(feature = "wasm", test))]
 fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
-    let rate = FilmConfig::rain_mm_per_hour(
-        within(mm_per_hour, FILM_MAX_RATE).filter(|_| mm_per_hour >= 0.0)?,
-    );
+    let rate = FilmConfig::rain_mm_per_hour(within(mm_per_hour, FILM_MAX_RATE)?);
     (mm_per_hour <= 0.0 || !rate.is_zero()).then_some(rate)
 }
 
@@ -970,7 +968,7 @@ fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Option<usize> {
     let n = a.nx.checked_mul(a.nz)?;
-    if n == 0 || n > FILM_MAX_WORK || a.heights.len() != n {
+    if n == 0 || n > FILM_MAX_WORK {
         return None;
     }
     let g = w.config.gravity;
@@ -2374,6 +2372,17 @@ mod tests {
         let mut w = film_world(20.0, 8);
         let film = add_water_film(&mut w, &film_args(&[0.0; 18])).expect("film");
         let water = add_water_block(&mut w, &block_of([2, 2, 2])).expect("water block");
+        // a rope's saved state starts with the same version number as a film's
+        let rope = RopeArgs {
+            start: Vec3Fix::from_int(0, 9, 0),
+            end: Vec3Fix::from_int(4, 9, 0),
+            segments: 8,
+            mass: 1.0,
+            damping: 1.0,
+            start_tie: None,
+            end_tie: None,
+        };
+        let rope = add_rope(&mut w, &rope).expect("rope");
         // sides exact in binary, so the far ones can be named to the last bit
         let args = WaterFilmArgs {
             cell: 1.0 / 64.0,
@@ -2404,11 +2413,13 @@ mod tests {
             (x, z, 0.5 * FILM_Q * area),
             (x, z, 4.001 * area),
             (x, z, 4_294_967_296.0 * area),
+            // 2^32 m and 1 mm: in 64-bit quanta only the millimetre would be left
+            (x, z, 4_294_967_296.001 * area),
             (x, z, 1e18),
         ] {
             assert_eq!(pour_water(&mut w, film, x, z, v), None, "({x}, {z}) {v}");
         }
-        for other in [water, 9] {
+        for other in [water, rope, 9] {
             assert_eq!(pour_water(&mut w, other, x, z, 1e-3 * area), None);
             assert_eq!(water_film_depths(&w, other), None);
             assert_eq!(water_film_ledger(&w, other), None);
