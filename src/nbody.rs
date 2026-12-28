@@ -454,6 +454,9 @@ impl NBodyParticipant {
 /// the first one below (a measurement, not part of the law).
 fn count_pair(s: Fix128) {
     use std::sync::atomic::{AtomicU64, Ordering};
+    if option_env!("COUNT_PAIRS").is_none() {
+        return;
+    }
     static NEAR: AtomicU64 = AtomicU64::new(0);
     static FAR: AtomicU64 = AtomicU64::new(0);
     let is_far = s < Fix128::from_ratio(1, 1 << 24);
