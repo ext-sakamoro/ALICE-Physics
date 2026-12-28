@@ -45,8 +45,9 @@ import mutants_in_diff_plan as mp  # noqa: E402
 LIB = "__lib__"
 # what cargo names as the kind of a library target: "lib", or the manifest's `crate-type`
 LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
-# cargo llvm-cov's default exclusion: test, example and bench sources are not mapped
-IGNORE_FILES = r"(^|/)(tests|examples|benches)/"
+# cargo llvm-cov's default exclusion: test, example and bench sources are not mapped, nor test modules kept beside the
+# source (`tests.rs`, `x_tests.rs`, `x-tests.rs`)
+IGNORE_FILES = r"(^|/)((tests|examples|benches)/|(tests|[0-9a-zA-Z_-]+[_-]tests)\.rs$)"
 
 
 def read_times(text: str) -> dict[str, float]:

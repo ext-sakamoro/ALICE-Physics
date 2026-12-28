@@ -321,6 +321,16 @@ class RunParallel(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "no test executable for __lib__"):
                 self.go(fake, [cm.LIB])
 
+    def test_the_files_left_out_are_those_cargo_llvm_cov_leaves_out(self):
+        fake = FakeSerial(["a"], {"a": 1})
+        self.go(fake, ["a"])
+        (out,) = [c[len("-ignore-filename-regex="):] for c in fake.exports[0] if c.startswith("-ignore-filename-regex=")]
+        for f in ("tests/a.rs", "src/x/tests/a.rs", "examples/e.rs", "benches/b.rs", "src/tests.rs", "src/x/tests.rs",
+                  "src/cloth_killing_tests.rs", "src/a-tests.rs"):
+            self.assertRegex(f"{ROOT}/{f}", out)
+        for f in ("src/cloth.rs", "src/contests.rs", "src/tests_of.rs", "src/killing_test.rs", "src/latests/a.rs", "src/_tests.rs"):
+            self.assertNotRegex(f"{ROOT}/{f}", out)
+
     def test_each_target_runs_on_one_thread(self):
         fake = FakeSerial(["a", "b"], {"a": 1, "b": 2})
         self.go(fake, ["a", "b"])
