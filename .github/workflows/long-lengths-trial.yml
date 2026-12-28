@@ -1,0 +1,46 @@
+name: Long lengths trial
+on:
+  push:
+    branches: ['wip/20261229-long-lengths-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Sleep
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_sleep_by_time --test analytic_sleep_spring_creep --test sleep_skip --test analytic_event_sleeping_wiring
+      - name: Attraction
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_nbody --test analytic_nbody_participant --test indep_orbit_nbody --test step_entries_refusal --no-fail-fast -- --nocapture --test-threads 1
+      - name: Goldens
+        if: always()
+        run: cargo test --locked --profile ci-test --test determinism_golden_coverage
+      - name: In the lib
+        if: always()
+        run: |
+          cargo test --locked --lib nbody
+          cargo test --locked --lib sleep
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+  faults:
+    name: Faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Faults
+        run: bash scripts/long_length_mutants.sh
