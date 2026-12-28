@@ -47,12 +47,12 @@
 //!   diameter; the air is still; a landing is detected at the end of the substep, so the
 //!   landing point lies up to one substep of travel past the crossing; the surface read is
 //!   the target's as committed at the end of the previous substep ([`WaterSpray::substep`]).
-//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused`
+//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::a_parcel_four_billion_cells_away_does_not_land`
 //! - **Tiers**: L0 only.
 
 use crate::det_hash::DetHasher;
 use crate::math::Fix128;
-use crate::water_film::{quanta_to_metres, FilmEdgeFace, FilmSprayPorts, WaterFilm};
+use crate::water_film::{cell_index, quanta_to_metres, FilmEdgeFace, FilmSprayPorts, WaterFilm};
 use crate::world_participant::{
     ObservationSink, Participant, ParticipantFault, ParticipantKind, Port, StateError, StepRule,
     SubstepCtx,
@@ -149,13 +149,9 @@ impl Grid {
     }
 
     fn cell_under(&self, x: Fix128, z: Fix128) -> Option<usize> {
-        let fi = ((x - self.origin_x) / self.cell).floor();
-        let fk = ((z - self.origin_z) / self.cell).floor();
-        if fi.is_negative() || fk.is_negative() {
-            return None;
-        }
-        let (i, k) = (fi.hi as usize, fk.hi as usize);
-        (i < self.nx && k < self.nz).then_some(i + k * self.nx)
+        let i = cell_index((x - self.origin_x) / self.cell, self.nx)?;
+        let k = cell_index((z - self.origin_z) / self.cell, self.nz)?;
+        Some(i + k * self.nx)
     }
 
     fn centre(&self, c: usize) -> (Fix128, Fix128) {

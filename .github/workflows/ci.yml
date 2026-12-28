@@ -967,6 +967,14 @@ jobs:
           CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
         run: scripts/run_tests.sh analytic_wind_zone_participant=13,analytic_buoyancy_zone_participant=20 -- cargo test --no-fail-fast --test analytic_wind_zone_participant --test analytic_buoyancy_zone_participant --target wasm32-wasip1 -- --nocapture
 
+      # a `usize` has 32 bits here: a point 2^32 cells away and a grid whose cell count wraps
+      # to 0 are told from the ones inside only by a comparison made before the value is
+      # narrowed. The names are exact, so the counts are all the tests that can pass
+      - name: Water far outside the grid via wasmtime
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: scripts/run_tests.sh analytic_water_film=2,analytic_water_spray=1 -- cargo test --no-fail-fast --test analytic_water_film --test analytic_water_spray --target wasm32-wasip1 -- --exact water_poured_four_billion_cells_away_is_outside a_grid_whose_cell_count_overflows_is_refused a_parcel_four_billion_cells_away_does_not_land
+
       # the overflow flag's recorded bits on the scenes where the flag once depended on
       # the broad-phase kind and the sleep skip: wasm must agree with every native leg
       - name: Build overflow_flag_previous_bits test (wasm32-wasip1)

@@ -894,3 +894,83 @@ fn degenerate_inputs_are_refused() {
         Some(FilmBuildError::BadConfig)
     );
 }
+
+/// oracle: a parcel is over cell `⌊x / l⌋`, so one `2³²` cells past a target's cell is not over
+/// the target on any target machine, also where a `usize` has 32 bits. Four parcels fall from
+/// rest at `y = 0.5` m in a box `2³¹` m wide: one over cell `(5, 5)`, and that one moved `2³²`
+/// cells along x, back along x, and along z. The first lands (its 7 quanta are the film's only
+/// deposit), the others pass the film's height and reach the floor 1 m below it after
+/// `√(2 · 1.5 / g) · 240 = 132.7` substeps with their 11 + 13 + 17 quanta.
+#[test]
+fn a_parcel_four_billion_cells_away_does_not_land() {
+    let wide = Fix128::from_int(1 << 31);
+    let mut air = still_air();
+    for a in [0, 2] {
+        air.bounds_min[a] = -wide;
+        air.bounds_max[a] = wide;
+    }
+    let target = target_film(FilmEdge::Closed);
+    let mut spray = WaterSpray::new(
+        air,
+        vec![SpraySource::from_film(&upper_film(), ports(10))],
+        vec![SprayTarget::from_film(&target, ports(20))],
+    )
+    .expect("spray");
+    let at = |i: i64| mm(10) * Fix128::from_int(i) + mm(5);
+    let far = 1i64 << 32;
+    for (i, k, quanta) in [
+        (5, 5, 7),
+        (5 + far, 5, 11),
+        (5 - far, 5, 13),
+        (5, 5 + far, 17),
+    ] {
+        assert!(spray.launch(Parcel {
+            pos: [at(i), mm(500), at(k)],
+            vel: [Fix128::ZERO; 3],
+            quanta,
+        }));
+    }
+    let mut w = PhysicsWorld::new(PhysicsConfig {
+        gravity: Vec3Fix::new(Fix128::ZERO, g_neg(), Fix128::ZERO),
+        substeps: 1,
+        ..PhysicsConfig::default()
+    });
+    let up = ports(10);
+    let tp = ports(20);
+    let ch = |count| FieldLayout::Channels { count };
+    w.declare_field(up.emit, ch(4), FieldMode::Replace)
+        .expect("emit");
+    w.declare_field(up.surface, ch(2), FieldMode::Replace)
+        .expect("s");
+    w.declare_field(up.land, ch(1), FieldMode::Sum).expect("l");
+    w.declare_field(tp.surface, ch(2 * N * N), FieldMode::Replace)
+        .expect("s");
+    w.declare_field(tp.land, ch(N * N), FieldMode::Sum)
+        .expect("l");
+    let mut dry = upper_film();
+    assert!(dry.set_initial_depth(0, 0, 0));
+    w.add_participant(Box::new(dry)).expect("upper");
+    w.add_participant(Box::new(target)).expect("target");
+    w.add_participant(Box::new(spray)).expect("spray");
+    let mut floor_at = None;
+    for n in 1..=140u32 {
+        w.step(h()).expect("step");
+        let v = spray_view(&w.participant_state(2).expect("spray"));
+        if v.floor > 0 && floor_at.is_none() {
+            floor_at = Some(n);
+        }
+    }
+    let v = spray_view(&w.participant_state(2).expect("spray"));
+    assert_eq!(
+        (v.landed, v.floor, v.escaped, v.parcels.len()),
+        (7, 11 + 13 + 17, 0, 0)
+    );
+    let t_floor = (2.0 * 1.5 / G).sqrt() * H_DEN as f64;
+    let fa = f64::from(floor_at.expect("floor"));
+    assert!(
+        fa >= t_floor && fa < t_floor + 1.0,
+        "floor at {fa}, closed form {t_floor}"
+    );
+    let (initial, deposits, outflow, held) = film_ledger(&w.participant_state(1).expect("target"));
+    assert_eq!((deposits, outflow, held), (7, 0, initial + 7));
+}
