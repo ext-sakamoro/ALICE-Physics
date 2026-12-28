@@ -26,3 +26,6 @@ jobs:
       - name: Native run
         if: always()
         run: timeout 1800 cargo run --release --example nbody_step_time
+      - name: Force of a far pair
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_nbody_participant -- --nocapture --test-threads 1

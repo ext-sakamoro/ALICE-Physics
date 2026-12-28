@@ -672,3 +672,52 @@ fn degenerate_inputs_have_their_stated_results() {
     assert_eq!(u, -fx(4.0), "−G·m₁·m₂/ε = −1·1·2/0.5");
     assert_eq!(n, int(2));
 }
+
+/// oracle: Newton's `F = G m₁ m₂ / r²` for one pair of masses 2 and 5 on a slanting line
+/// (direction 2/3, 1/3, 2/3), at distances from 1e3 to 1e9 and for `G` = 1 and 0.001: the
+/// staged force has that size to one part in a thousand wherever it is at least 1e-15, lies
+/// along the line, and pulls the two together.
+#[test]
+fn a_far_pair_attracts_with_the_inverse_square() {
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for g in [1.0, 0.001] {
+        for r in [1.0e3, 1.0e5, 1.0e6, 3.0e6, 1.0e7, 1.0e9] {
+            let bodies = [
+                RigidBody::new_dynamic(Vec3Fix::ZERO, fx(2.0)),
+                RigidBody::new_dynamic(
+                    Vec3Fix::new(fx(r * 2.0 / 3.0), fx(r / 3.0), fx(r * 2.0 / 3.0)),
+                    fx(5.0),
+                ),
+            ];
+            let h = Fix128::from_ratio(1, 480);
+            let mut p = NBodyParticipant::new(law(g, 0.0));
+            let mut acc = ForceAccumulator::new(2);
+            {
+                let mut ctx = SubstepCtx::new(&bodies, &mut acc, 0, 1, h).expect("ctx");
+                p.substep(&mut ctx, h).expect("substep");
+            }
+            let f = v3(acc.force(0).expect("slot"));
+            let expected = g * 10.0 / (r * r);
+            let along = (2.0 * f[0] + f[1] + 2.0 * f[2]) / 3.0;
+            println!(
+                "FARPAIR|g={g}|r={r:e}|force={:e}|along={along:e}|newton={expected:e}|ratio={:.6}",
+                norm(f),
+                along / expected
+            );
+            if expected < 1.0e-15 {
+                continue;
+            }
+            compared += 1;
+            if (along / expected - 1.0).abs() > 1.0e-3 || (norm(f) / expected - 1.0).abs() > 1.0e-3
+            {
+                wrong.push(format!(
+                    "G = {g}, r = {r:e}: {:.6} of Newton's",
+                    along / expected
+                ));
+            }
+        }
+    }
+    assert!(compared >= 10, "{compared} pairs compared");
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
