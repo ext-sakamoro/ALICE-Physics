@@ -1110,8 +1110,9 @@ impl WasmPhysicsWorld {
     ///
     /// Water that flows deeper than 1 mm (a pool running over its rim, a fed channel) takes
     /// local substeps on top, about `8 h^3 g dt / (3 nu cell^2)` of them for a depth `h` and
-    /// the film's substep `dt`. Past 256 (7.8 mm deep at 1 cm cells and 1/480 s) `step` throws,
-    /// and `restoreWorld` with an earlier snapshot brings the world back.
+    /// the film's substep `dt`. Past 256 (water that flows 7.8 mm deep at 1 cm cells and
+    /// 1/480 s; a still pool may be deeper) `step` throws, and `restoreWorld` with an earlier
+    /// snapshot brings the world back.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addWaterFilm")]
     #[allow(
