@@ -441,6 +441,7 @@ cargo test --test fix128_bit_identity --target wasm32-wasip1 --no-run
 cargo test --test determinism_from_f64 --target wasm32-wasip1 --no-run
 cargo test --test analytic_wind_zone_participant --target wasm32-wasip1 --no-run
 cargo test --test analytic_buoyancy_zone_participant --target wasm32-wasip1 --no-run
+cargo test --test analytic_water_film --test analytic_water_spray --target wasm32-wasip1 --no-run
 cargo test --test overflow_flag_previous_bits --target wasm32-wasip1 --no-run
 cargo test --test analytic_touch_layers --target wasm32-wasip1 --no-run
 

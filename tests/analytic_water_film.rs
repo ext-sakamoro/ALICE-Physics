@@ -1992,3 +1992,82 @@ fn a_supercritical_deep_face_takes_its_critical_count() {
     assert_eq!(u128::from(f.last_local_substeps()), want);
     assert!(want > 1, "the scene needs no local substeps");
 }
+
+/// Cells in `2³²`: a cell count that is 0 when only its low 32 bits are kept.
+const FOUR_BILLION: i64 = 1 << 32;
+
+/// oracle: a point lies in cell `⌊x / l⌋`, so water poured `2³²` cells past a cell is outside
+/// the grid on every target, also where a `usize` has 32 bits and the low half of that count is
+/// the cell itself. The grid is 3 × 2 cells of 0.5 m (exact in binary, so each point is the
+/// centre of its cell). The far points are cell `(1, 1)` moved `±2³²` cells along x, along z
+/// and along both, then the first cells past each side. None adds water: the whole state
+/// (depths, ledger, water fed) keeps its bytes. The same pour on cell `(1, 1)` adds
+/// `V / l² = 1 mm`, `⌊2³² / 1000⌋` quanta, to that cell alone.
+#[test]
+fn water_poured_four_billion_cells_away_is_outside() {
+    let l = Fix128::from_ratio(1, 2);
+    let (nx, nz) = (3usize, 2usize);
+    let heights = vec![Fix128::ZERO; nx * nz];
+    let bed =
+        FilmBed::from_heights(nx, nz, l, (Fix128::ZERO, Fix128::ZERO), &heights, 1).expect("bed");
+    let mut f = film(bed, FilmScheme::DiffusionWave, FilmEdge::Closed);
+    let at = |i: i64| l * Fix128::from_int(i) + l.half();
+    let volume = l * l * mm(1);
+    let far = FOUR_BILLION;
+    let outside = [
+        (1 + far, 1),
+        (1, 1 + far),
+        (1 + far, 1 + far),
+        (1 - far, 1),
+        (1, 1 - far),
+        (1 - far, 1 - far),
+        (-1, 1),
+        (1, -1),
+        (3, 1),
+        (1, 2),
+    ];
+    let before = state(&f);
+    for (i, k) in outside {
+        assert_eq!(
+            f.deposit(at(i), at(k), volume),
+            0,
+            "cell ({i}, {k}) is outside"
+        );
+        assert_eq!(state(&f), before, "cell ({i}, {k}) changed the film");
+    }
+    let q = FOUR_BILLION / 1000;
+    assert_eq!(f.deposit(at(1), at(1), volume), q);
+    let want: Vec<i64> = (0..nx * nz)
+        .map(|c| if c == 1 + nx { q } else { 0 })
+        .collect();
+    assert_eq!(f.depths(), want.as_slice());
+    assert_eq!(f.ledger().deposits, q);
+}
+
+/// oracle: a grid of `2^(b/2) × 2^(b/2)` cells, `b` the bits of a `usize`, has `2^b` cells, a
+/// count that wraps to 0. No list of heights has that length, so the empty list is refused as
+/// a wrong length, and the beds built from a height function and from a distance field refuse
+/// the grid before they ask for a height.
+#[test]
+fn a_grid_whose_cell_count_overflows_is_refused() {
+    let side = 1usize << (usize::BITS / 2);
+    let o = (Fix128::ZERO, Fix128::ZERO);
+    for (nx, nz) in [(side, side), (2 * side, side), (usize::MAX, 2)] {
+        assert_eq!(nx.checked_mul(nz), None, "{nx} x {nz} overflows");
+        let plane = TiltedPlane { a: 0.0, c: 0.0 };
+        assert_eq!(
+            FilmBed::from_sdf(nx, nz, mm(10), o, 1, &plane, (-1.0, 1.0)),
+            Err(FilmBuildError::BadGrid)
+        );
+        assert_eq!(
+            FilmBed::from_heights(nx, nz, mm(10), o, &[], 1),
+            Err(FilmBuildError::BadGrid)
+        );
+        assert_eq!(
+            FilmBed::from_height_fn(nx, nz, mm(10), o, 1, |_, _| panic!(
+                "a height was asked for"
+            )),
+            Err(FilmBuildError::BadGrid)
+        );
+    }
+}
