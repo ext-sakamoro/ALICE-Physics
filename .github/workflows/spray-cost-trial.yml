@@ -1,0 +1,33 @@
+name: Spray cost trial
+on:
+  push:
+    branches: ['wip/20261229-spray-cost-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  trial:
+    name: Step time by parcels
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-wasip1
+      - run: rustup target add wasm32-wasip1
+      - name: WASI build
+        run: cargo build --release --target wasm32-wasip1 --example spray_parcel_cost
+      - uses: actions/upload-artifact@v6
+        with:
+          name: spray-wasm
+          path: target/wasm32-wasip1/release/examples/spray_parcel_cost.wasm
+      - name: Native run
+        if: always()
+        run: timeout 600 cargo run --release --example spray_parcel_cost
+      - name: Library compiles for JavaScript
+        if: always()
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --lib --target wasm32-unknown-unknown --features wasm
