@@ -254,6 +254,7 @@ class FakeSerial:
         self.runs: list[tuple[list, dict]] = []
         self.data: dict[str, list[str]] = {}
         self.exports: list[list[str]] = []
+        self.lib_kind = "rlib"  # what cargo names for the manifest's `crate-type`
 
     def __call__(self, cmd, cwd=None, env=None, check=False, capture_output=False, text=False):
         cmd = [str(c) for c in cmd]
@@ -267,7 +268,7 @@ class FakeSerial:
             out = []
             for t in self.targets:
                 if t == cm.LIB:
-                    out.append(json.dumps({"executable": f"/bin/{t}", "target": {"name": "x", "kind": ["lib"]}, "profile": {"test": True}}))
+                    out.append(json.dumps({"executable": f"/bin/{t}", "target": {"name": "x", "kind": [self.lib_kind]}, "profile": {"test": True}}))
                 else:
                     out.append(json.dumps({"executable": f"/bin/{t}", "target": {"name": t, "kind": ["test"]}, "profile": {"test": True}}))
             return subprocess.CompletedProcess(cmd, 0, "\n".join(out) + "\n", "")
@@ -308,6 +309,17 @@ class RunParallel(unittest.TestCase):
         got = self.go(fake, ts)
         self.assertEqual(fake.merged, {"a": ["a"], "b": ["b"], cm.LIB: [cm.LIB]})
         self.assertEqual({t: got[t]["lines"] for t in ts}, {"a": {"src/x.rs": "1"}, "b": {"src/x.rs": "2"}, cm.LIB: {"src/x.rs": "3"}})
+
+    def test_the_library_is_known_by_every_crate_type_cargo_names_for_it(self):
+        for kind in ("lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"):
+            fake = FakeSerial([cm.LIB], {cm.LIB: 3})
+            fake.lib_kind = kind
+            self.assertEqual(self.go(fake, [cm.LIB])[cm.LIB]["lines"], {"src/x.rs": "3"}, kind)
+        for kind in ("bin", "example", "bench"):
+            fake = FakeSerial([cm.LIB], {cm.LIB: 3})
+            fake.lib_kind = kind
+            with self.assertRaisesRegex(RuntimeError, "no test executable for __lib__"):
+                self.go(fake, [cm.LIB])
 
     def test_each_target_runs_on_one_thread(self):
         fake = FakeSerial(["a", "b"], {"a": 1, "b": 2})

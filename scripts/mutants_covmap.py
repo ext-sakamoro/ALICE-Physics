@@ -43,6 +43,8 @@ import mutants_select_groups as sg  # noqa: E402
 import mutants_in_diff_plan as mp  # noqa: E402
 
 LIB = "__lib__"
+# what cargo names as the kind of a library target: "lib", or the manifest's `crate-type`
+LIB_KINDS = {"lib", "rlib", "dylib", "cdylib", "staticlib", "proc-macro"}
 # cargo llvm-cov's default exclusion: test, example and bench sources are not mapped
 IGNORE_FILES = r"(^|/)(tests|examples|benches)/"
 
@@ -157,7 +159,7 @@ def build_instrumented(targets: list[str], features: str, root: Path, env: dict[
             continue
         if "test" in tgt.get("kind", []):
             exes[tgt.get("name")] = exe
-        elif "lib" in tgt.get("kind", []) and (msg.get("profile") or {}).get("test"):
+        elif LIB_KINDS & set(tgt.get("kind", [])) and (msg.get("profile") or {}).get("test"):
             exes[LIB] = exe
     missing = [t for t in targets if t not in exes]
     if missing:
