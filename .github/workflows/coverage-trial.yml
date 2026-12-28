@@ -1,0 +1,76 @@
+# Temporary measurement, on this branch only: the line coverage of the unit tests and five integration tests, measured
+# whole, in two parts, and in two parts at the optimised test profile, held against each other line by line. Not a gate
+# and not for main.
+name: Coverage trial
+
+on:
+  push:
+    branches: ['wip/20261228-coverage-trial']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  trial:
+    name: Line coverage, whole and in parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain (rust-toolchain.toml)
+        run: |
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel" >&2; exit 1; }
+          rustup toolchain install "$ch" --profile minimal --component llvm-tools --no-self-update
+          rustup default "$ch"
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: The two parts are the whole
+        run: |
+          python3 -c "
+          import json
+          two = json.load(open('coverage-trial/buckets.json'))['buckets']
+          whole = open('coverage-trial/targets.txt').read().split()
+          assert len(two) == 2 and whole and sorted(two[0] + two[1]) == sorted(whole), (two, whole)"
+          mkdir -p out/parts0 out/parts2; nproc; df -h .
+      - name: Whole, opt-level 0
+        id: whole
+        run: |
+          args=(); while read -r t; do if [ "$t" = __lib__ ]; then args+=(--lib); else args+=(--test "$t"); fi; done < coverage-trial/targets.txt
+          SECONDS=0
+          cargo llvm-cov --no-report --locked "${args[@]}"
+          cargo llvm-cov report --lcov --output-path out/merged.lcov
+          cargo llvm-cov report --summary-only > out/summary.txt
+          echo "TIME whole ${SECONDS} s"; tail -1 out/summary.txt; df -h .
+      - name: Two parts, opt-level 0
+        id: parts0
+        if: always()
+        run: |
+          for b in 0 1; do
+            SECONDS=0
+            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --profile test --lines --out "out/parts0/$b.json"
+            echo "TIME opt-level 0 part $b ${SECONDS} s"
+          done; df -h .
+      - name: Two parts, ci-test
+        id: parts2
+        if: always()
+        run: |
+          for b in 0 1; do
+            SECONDS=0
+            python3 scripts/mutants_covmap.py run --buckets coverage-trial/buckets.json --bucket "$b" --jobs 4 --lines --out "out/parts2/$b.json"
+            echo "TIME ci-test part $b ${SECONDS} s"
+          done; df -h .
+      - name: Line by line
+        if: always()
+        run: |
+          set -o pipefail
+          python3 coverage-trial/compare.py out/merged.lcov out/summary.txt coverage-trial/targets.txt out/parts0 out/parts2 2>&1 | tee out/compare.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-trial
+          path: out
+          retention-days: 14
