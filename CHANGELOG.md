@@ -495,6 +495,11 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+- 連続衝突判定 (`WorldCcdConfig`、既定は無効): 1 substep の相対移動 × すれ違う距離が約 1.5e9 を超えると、離れてすれ違う 2 つの物体に衝突を返すことがあった (例: 単位 mm、900 m/s、1/60 秒の substep 1 回、107〜140 m 離れてすれ違う半径 60 の球) `ccd::sphere_sphere_toi` の 2 次方程式の判別式は長さの 4 乗の差で、2 つの項が `Fix128` の範囲を超えて折り返していた 先に 2 球の掃引範囲の箱 (相対移動の全体と半径の和) を比べ、判別式の差は折り返さない桁数で取る
+  - 移動量、距離、半径の 2 乗が範囲に収まらない大きさ (約 3.0e9 以上) は、どの項も厳密に表せる整数で解く これまでは、1 step に 2e9 動く正面衝突や半径の和が約 3e9 以上の球の接触を見落とし、約 3.0e9 以上離れた静止に近い 2 球を重なりと数えることがあった
+  - 判別式の項が範囲に収まる衝突の結果は bit まで変わらない 項が両方とも折り返しても差が範囲に戻っていた衝突 (1 step に約 40,000 以上動く正面衝突など) も変わらない 変わるのは相対移動が約 1.5e9 以上の衝突で、これまでの時刻は接触の位置で最大 0.3 ほどずれることがあった
+  - 掃引範囲の箱が 2⁻¹⁶ より離れている組は、これまで丸めだけで衝突と数えられていた場合も衝突としない (そうなる場面は測っていない)
+  - 試験 `tests/analytic_sphere_sphere_toi.rs` (world の step での自由飛行、任意の桁数の整数との突合、以前の式との bit の比較)、変異 `scripts/ccd_far_mutants.sh`
 - `water_film::WaterFilm::deposit` と `water_spray` の着水: `usize` が 32 bit の target (wasm32 など) で、格子の升から 2³² 升離れた点を升の中と数え、そこへの水を膜に足していた 升の番号を 64 bit のまま格子の大きさと比べてから `usize` にする `usize` が 64 bit の target の結果は変わらない
 - `water_film::FilmBed::from_heights` / `from_height_fn` / `from_sdf`: 升の数 `nx · nz` が `usize` を越える格子を `FilmBuildError::BadGrid` で拒否する これまでは release の build で積が 0 に戻り、32 bit の target では 65536 × 65536 の格子が空の高さの列で通った
 - 試験 `tests/analytic_water_film.rs` の `water_poured_four_billion_cells_away_is_outside` と `a_grid_whose_cell_count_overflows_is_refused`、`tests/analytic_water_spray.rs` の `a_parcel_four_billion_cells_away_does_not_land` CI は wasm32-wasip1 でもこの 3 件を走らせる
