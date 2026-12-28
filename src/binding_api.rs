@@ -1797,6 +1797,381 @@ mod tests {
         }
     }
 
+    // ---- water film (add_water_film): the oracles are written out here, not read from the film
+
+    /// One quantum of depth (m)
+    const FILM_Q: f64 = 1.0 / 4_294_967_296.0;
+    /// 1 mm/h in m/s
+    const FILM_MMH: f64 = 1.0 / 3.6e6;
+
+    fn film_world(g: f64, substeps: usize) -> PhysicsWorld {
+        PhysicsWorld::new(crate::solver::SolverConfig {
+            gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_f64(-g), Fix128::ZERO),
+            substeps,
+            ..Default::default()
+        })
+    }
+
+    /// A film of 6 x 3 cells of 2 cm, off the origin, no two values alike
+    fn film_args(heights: &[f64]) -> WaterFilmArgs<'_> {
+        WaterFilmArgs {
+            nx: 6,
+            nz: 3,
+            cell: 0.02,
+            origin_x: 1.5,
+            origin_z: -0.25,
+            heights,
+            rain_mm_per_hour: 0.0,
+            evaporation_mm_per_hour: 0.0,
+            open_edge: false,
+        }
+    }
+
+    /// Rain less evaporation on a level bed with walls: `(r - e) t` in every cell, with the
+    /// evaporation late by the time the rain takes to lay down the wet threshold (1 µm) and one
+    /// world substep; and the ledger's parts are the rates' own closed forms
+    #[test]
+    fn a_water_film_takes_its_rain_and_its_evaporation() {
+        let mut w = film_world(20.0, 8);
+        let (r, e, steps) = (400.0, 150.0, 240);
+        let film = add_water_film(
+            &mut w,
+            &WaterFilmArgs {
+                rain_mm_per_hour: r,
+                evaporation_mm_per_hour: e,
+                ..film_args(&[0.0; 18])
+            },
+        )
+        .expect("film");
+        for _ in 0..steps {
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
+        }
+        let t = f64::from(steps) / 60.0;
+        let slack = 2.0 * FILM_Q + e * FILM_MMH * (1e-6 / (r * FILM_MMH) + 1.0 / 480.0);
+        let depths = water_film_depths(&w, film).expect("depths");
+        assert_eq!(depths.len(), 18);
+        for h in &depths {
+            assert!((h - (r - e) * FILM_MMH * t).abs() <= slack, "{h}");
+        }
+        let [rain, poured, evaporated, outflow] = water_film_ledger(&w, film).expect("ledger");
+        assert!(
+            (rain - 18.0 * r * FILM_MMH * t).abs() <= 36.0 * FILM_Q,
+            "{rain}"
+        );
+        assert!(
+            (evaporated - 18.0 * e * FILM_MMH * t).abs() <= 18.0 * slack,
+            "{evaporated}"
+        );
+        assert_eq!((poured, outflow), (0.0, 0.0));
+        assert_eq!(rain - evaporated, depths.iter().sum::<f64>());
+    }
+
+    /// One open cell drains over its four edges at the critical flux:
+    /// `h(t) = (h0^(-1/2) + 2 sqrt(g) t / l)^(-2)`, first order in the step
+    #[test]
+    fn a_water_film_drains_over_its_open_edge_under_the_worlds_gravity() {
+        let (g, l, h0, dt) = (20.0_f64, 0.01, 0.9e-3_f64, 1.0 / 3840.0);
+        let depth_after = |open_edge: bool| {
+            let mut w = film_world(g, 1);
+            let args = WaterFilmArgs {
+                nx: 1,
+                nz: 1,
+                cell: l,
+                open_edge,
+                ..film_args(&[0.0])
+            };
+            let film = add_water_film(&mut w, &args).expect("film");
+            pour_water(&mut w, film, 1.505, -0.245, h0 * l * l).expect("poured");
+            for _ in 0..19 {
+                w.step(Fix128::from_ratio(1, 3840)).expect("step");
+            }
+            water_film_depths(&w, film).expect("depths")[0]
+        };
+        let expected = (1.0 / h0.sqrt() + 2.0 * g.sqrt() * 19.0 * dt / l).powi(-2);
+        let off = depth_after(true) / expected - 1.0;
+        assert!(off.abs() <= 4.0 * (g * h0).sqrt() * dt / l, "{off}");
+        assert!((depth_after(false) - h0).abs() <= FILM_Q, "walls hold it");
+    }
+
+    /// A pour wets the cell under its point alone, by the volume over the cell's area rounded
+    /// down to a whole quantum, and says how much that was; the bed heights are read
+    /// `[i + k nx]`, so water put on the one high cell runs off it
+    #[test]
+    fn a_pour_goes_into_the_cell_under_its_point() {
+        let mut w = film_world(20.0, 8);
+        let mut heights = [0.0; 18];
+        heights[10] = 0.01;
+        let args = film_args(&heights);
+        let dry = add_water_film(&mut w, &args).expect("first film");
+        let film = add_water_film(&mut w, &args).expect("second film");
+        assert_eq!((dry, film), (0, 1));
+        let (area, volume) = (4e-4, 1.23e-7);
+        // the middle of cell (4, 1)
+        let got = pour_water(&mut w, film, 1.59, -0.22, volume).expect("poured");
+        assert!(
+            got <= volume && got > volume - 1.001 * FILM_Q * area,
+            "{got}"
+        );
+        let depths = water_film_depths(&w, film).expect("depths");
+        for (c, h) in depths.iter().enumerate() {
+            assert_eq!(*h > 0.0, c == 10, "cell {c}: {h}");
+        }
+        assert!((depths[10] * area - got).abs() <= 1e-12 * got);
+        assert_eq!(
+            water_film_ledger(&w, film),
+            Some([0.0, depths[10], 0.0, 0.0])
+        );
+        assert_eq!(water_film_depths(&w, dry), Some(vec![0.0; 18]));
+        for _ in 0..60 {
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
+        }
+        let after = water_film_depths(&w, film).expect("depths");
+        assert!(after[10] < 0.5 * depths[10], "it ran off the high cell");
+        assert_eq!(after.iter().sum::<f64>(), depths[10], "none is lost");
+    }
+
+    /// Every refusal of a film leaves the world as it was, and the last value inside each
+    /// limit is taken
+    #[test]
+    fn a_water_films_arguments_are_checked() {
+        let mut w = film_world(9.80665, 8);
+        let dry = w.state_digest();
+        let flat = [0.0; 18];
+        let good = film_args(&flat);
+        let level = |h: f64| {
+            let mut heights = [0.0; 18];
+            heights[7] = h;
+            heights
+        };
+        let mut bad: Vec<(&str, WaterFilmArgs<'_>)> = Vec::new();
+        let beyond = 1_048_577.0;
+        for x in [
+            f64::NAN,
+            f64::INFINITY,
+            -1e19,
+            4_294_967_296.0,
+            beyond,
+            -beyond,
+        ] {
+            bad.push((
+                "origin x",
+                WaterFilmArgs {
+                    origin_x: x,
+                    ..good
+                },
+            ));
+            bad.push((
+                "origin z",
+                WaterFilmArgs {
+                    origin_z: x,
+                    ..good
+                },
+            ));
+        }
+        for x in [f64::NAN, f64::INFINITY, -1.0, 921_601.0, 1e-25] {
+            let (rain_mm_per_hour, evaporation_mm_per_hour) = (x, x);
+            bad.push((
+                "rain",
+                WaterFilmArgs {
+                    rain_mm_per_hour,
+                    ..good
+                },
+            ));
+            bad.push((
+                "evaporation",
+                WaterFilmArgs {
+                    evaporation_mm_per_hour,
+                    ..good
+                },
+            ));
+        }
+        for cell in [f64::NAN, 0.0, -0.01, 0.00099, 1.001] {
+            bad.push(("cell", WaterFilmArgs { cell, ..good }));
+        }
+        bad.push((
+            "one height short",
+            WaterFilmArgs {
+                heights: &flat[1..],
+                ..good
+            },
+        ));
+        bad.push((
+            "no cells",
+            WaterFilmArgs {
+                nx: 0,
+                heights: &[],
+                ..good
+            },
+        ));
+        let (nx, nz) = (usize::MAX / 2 + 1, 2);
+        bad.push((
+            "a count that wraps",
+            WaterFilmArgs {
+                nx,
+                nz,
+                heights: &[],
+                ..good
+            },
+        ));
+        for (what, a) in &bad {
+            assert_eq!(add_water_film(&mut w, a), None, "{what}: {a:?}");
+        }
+        for h in [f64::NAN, f64::INFINITY, 4_294_967_296.0, beyond, -beyond] {
+            assert_eq!(add_water_film(&mut w, &film_args(&level(h))), None, "{h}");
+        }
+        assert_eq!(w.state_digest(), dry, "a refusal changes nothing");
+        assert_eq!(w.participant_count(), 0);
+        let top = 1_048_576.0;
+        let taken = [
+            WaterFilmArgs {
+                cell: 0.001,
+                ..good
+            },
+            WaterFilmArgs { cell: 1.0, ..good },
+            WaterFilmArgs {
+                origin_x: top,
+                origin_z: -top,
+                ..good
+            },
+            WaterFilmArgs {
+                rain_mm_per_hour: 921_600.0,
+                ..good
+            },
+            WaterFilmArgs {
+                evaporation_mm_per_hour: 921_600.0,
+                ..good
+            },
+        ];
+        for (i, a) in taken.iter().enumerate() {
+            assert_eq!(add_water_film(&mut w, a), Some(i), "{a:?}");
+        }
+        assert!(add_water_film(&mut w, &film_args(&level(top))).is_some());
+    }
+
+    /// The cap is on cells times substeps of one world step: at 1 cm and the standard gravity
+    /// a film takes one substep of its own in each of the world's 8; at 1 mm it takes
+    /// `ceil(8 g h^3 / (3 nu l^2) / 480)` = 55 of them
+    #[test]
+    fn the_water_films_cap_is_on_the_work_of_a_step() {
+        let zeros = vec![0.0; FILM_MAX_WORK / 8 + 128];
+        let add = |nx: usize, nz: usize, cell: f64, substeps: usize| {
+            let args = WaterFilmArgs {
+                nx,
+                nz,
+                cell,
+                heights: &zeros[..nx * nz],
+                ..film_args(&[])
+            };
+            add_water_film(&mut film_world(9.80665, substeps), &args).is_some()
+        };
+        let rows = FILM_MAX_WORK / 8 / 128;
+        assert!(add(128, rows, 0.01, 8));
+        assert!(!add(128, rows + 1, 0.01, 8));
+        assert!(!add(128, rows, 0.01, 9));
+        let cells = FILM_MAX_WORK / (8 * 55);
+        assert!(add(cells, 1, 0.001, 8));
+        assert!(!add(cells + 1, 1, 0.001, 8));
+    }
+
+    /// The gravities at both ends, to the last bit of the fixed point: the last one that is
+    /// taken steps the deepest water a pour can stand (4 m, in two cells), the next is refused.
+    /// Both ends sit on their closed forms, `65536 · 60 · 375 l²` and `65536 · 3 ν l² / 4`
+    #[test]
+    fn a_water_films_gravity_has_two_ends() {
+        let with = |g: Fix128, cell: f64, substeps: usize| {
+            let mut w = film_world(1.0, substeps);
+            w.config.gravity.y = -g;
+            let args = WaterFilmArgs {
+                nx: 2,
+                nz: 1,
+                cell,
+                ..film_args(&[0.0, 0.0])
+            };
+            add_water_film(&mut w, &args).map(|film| (w, film))
+        };
+        let raw = |g: Fix128| (i128::from(g.hi) << 64) | i128::from(g.lo);
+        let fix = |r: i128| Fix128::from_raw((r >> 64) as i64, r as u64);
+        for (cell, inside, outside, closed) in [
+            (0.001, 1474.0, 1475.0, 65_536.0 * 60.0 * 375e-6),
+            (1.0, 0.0493, 0.0491, 65_536.0 * 3e-6 / 4.0),
+        ] {
+            let mut yes = raw(Fix128::from_f64(inside));
+            let mut no = raw(Fix128::from_f64(outside));
+            assert!(with(fix(yes), cell, 1).is_some() && with(fix(no), cell, 1).is_none());
+            while (yes - no).abs() > 1 {
+                let mid = yes + (no - yes) / 2;
+                if with(fix(mid), cell, 1).is_some() {
+                    yes = mid;
+                } else {
+                    no = mid;
+                }
+            }
+            let end = fix(yes).to_f64();
+            assert!((end / closed - 1.0).abs() < 1e-9, "{end} against {closed}");
+            let (mut w, film) = with(fix(yes), cell, 1).expect("the last gravity taken");
+            // the shortest step the lower end is checked for, the longest for the upper
+            let dt = if outside > inside {
+                Fix128::from_ratio(1, 60)
+            } else {
+                Fix128::from_ratio(1, 65_536)
+            };
+            for i in 0..2 {
+                let x = 1.5 + (f64::from(i) + 0.5) * cell;
+                pour_water(&mut w, film, x, -0.25 + 0.5 * cell, 3.999_999 * cell * cell)
+                    .expect("4 m of water");
+            }
+            w.step(dt).expect("the deepest water steps");
+        }
+        for (x, y, z) in [(0, 0, 0), (0, 10, 0), (1, -10, 0), (0, -10, 1)] {
+            let mut w = film_world(1.0, 8);
+            let f = Fix128::from_int;
+            w.config.gravity = Vec3Fix::new(f(x), f(y), f(z));
+            assert_eq!(add_water_film(&mut w, &film_args(&[0.0; 18])), None);
+        }
+    }
+
+    /// Every refusal of a pour, with the state unchanged: a point outside, a volume that is
+    /// not positive or under a quantum, a cell deeper than 4 m, a participant that is no film,
+    /// and a world with a fault
+    #[test]
+    fn a_pours_arguments_are_checked() {
+        let mut w = film_world(20.0, 8);
+        let film = add_water_film(&mut w, &film_args(&[0.0; 18])).expect("film");
+        let water = add_water_block(&mut w, &block_of([2, 2, 2])).expect("water block");
+        let before = w.state_digest();
+        let (x, z, area) = (1.55, -0.22, 4e-4);
+        let far = 4_294_967_296.0 * 0.02;
+        for (x, z, v) in [
+            (f64::NAN, z, area),
+            (x, f64::NAN, area),
+            (f64::INFINITY, z, area),
+            (x, -1e19, area),
+            (1.499_999, z, area),
+            (1.62, z, area),
+            (x, -0.250_001, area),
+            (x, -0.19, area),
+            (x + far, z, area),
+            (x, z + far, area),
+            (x, z, f64::NAN),
+            (x, z, 0.0),
+            (x, z, -area),
+            (x, z, 0.5 * FILM_Q * area),
+            (x, z, 4.001 * area),
+            (x, z, 4_294_967_296.0 * area),
+            (x, z, 1e18),
+        ] {
+            assert_eq!(pour_water(&mut w, film, x, z, v), None, "({x}, {z}) {v}");
+        }
+        for other in [water, 9] {
+            assert_eq!(pour_water(&mut w, other, x, z, 1e-3 * area), None);
+            assert_eq!(water_film_depths(&w, other), None);
+            assert_eq!(water_film_ledger(&w, other), None);
+        }
+        assert_eq!(w.state_digest(), before, "a refusal changes nothing");
+        assert!(pour_water(&mut w, film, x, z, 3.999 * area).is_some());
+        assert_eq!(pour_water(&mut w, film, x, z, 0.002 * area), None);
+    }
+
     /// Coupling a body to water and back, and every refusal: a missing body, a
     /// participant that is not water or is past the last, a body coupled twice, and a
     /// decouple of a body that is not coupled; a refusal changes nothing.
