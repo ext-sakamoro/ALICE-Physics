@@ -1249,8 +1249,8 @@ impl WaterFilm {
     // level each pool exactly: the common surface η* is the largest with
     // Σ max(η* − b, 0) ≤ V over its cells, and the r quanta left over go one each to the r
     // lowest-index cells whose bed is at or below η*
-    fn level_pools(&mut self, pool: &[u32]) -> Result<(), ParticipantFault> {
-        for cells in &pool_groups(pool) {
+    fn level_pools(&mut self, pools: &[Vec<usize>]) -> Result<(), ParticipantFault> {
+        for cells in pools {
             let volume: i128 = cells.iter().map(|c| i128::from(self.depth[*c])).sum();
             let fill = |eta: i64| -> i128 {
                 cells
@@ -1267,6 +1267,15 @@ impl WaterFilm {
                 .checked_add(i64::try_from(volume).map_err(|_| ParticipantFault::OutOfRange)?)
                 .and_then(|v| v.checked_add(1))
                 .ok_or(ParticipantFault::OutOfRange)?;
+            // every cell under water: η* = ⌊(V + Σ b) / n⌋, which holds when it is at or above
+            // the highest bed; a pool with a bed above it is searched below
+            let beds = cells.iter().map(|c| self.bed.heights[*c]);
+            let sum: i128 = beds.clone().map(i128::from).sum();
+            let flat = (volume + sum).div_euclid(cells.len() as i128);
+            if flat >= beds.max().map_or(i128::MAX, i128::from) {
+                lo = i64::try_from(flat).map_err(|_| ParticipantFault::OutOfRange)?;
+                hi = lo;
+            }
             // invariant: fill(lo) ≤ V < fill(hi)
             while hi - lo > 1 {
                 let mid = lo + (hi - lo) / 2;
@@ -1504,7 +1513,7 @@ impl WaterFilm {
             pool[c] = NOT_POOLED;
             free[c] = true;
         }
-        self.level_pools(&pool)?;
+        self.level_pools(&pool_groups(&pool))?;
         self.last_pooled_cells = (0..ncell).filter(|c| pool[*c] != NOT_POOLED).collect();
         let mut moved = 0u64;
         let mut edge_out = 0i64;
@@ -1667,6 +1676,7 @@ impl WaterFilm {
                     }
                 })
                 .collect();
+            let touched = pool_groups(&touched);
             for _ in 0..count {
                 delta.iter_mut().for_each(|d| *d = 0);
                 for (f, law) in &local {
