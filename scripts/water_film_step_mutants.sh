@@ -43,6 +43,7 @@ SILL=a_drowned_sill_finds_its_level
 STAIR=a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs
 POUR=a_pour_runs_over_dry_ground
 DEPTH=a_pour_stands_at_the_critical_depth_of_its_cell
+DAM=a_dam_break_passes_no_more_than_the_critical_flux
 
 # the flux over a step
 SUB='critical(2 * below * below * drive, k.critical)'
@@ -61,6 +62,7 @@ STEP='if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() > h_film {'
 mut S1_every_step_is_level_ground "$STAIR" "$STEP" 'if a.is_none() || b.is_none() {'
 mut S2_level_ground_is_a_step "$STAIR" "$STEP" 'if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() > 0 {'
 mut S3_level_ground_is_a_weir "$DEPTH" "$STEP" 'if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() >= 0 {'
+mut S3_level_ground_is_a_weir_dam "$DAM" "$STEP" 'if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() >= 0 {'
 mut S4_step_needs_no_local_substeps "$SILL" 'need = need.max(weir_flow(h, below, k).saturating_mul(8).div_ceil(e));' ''
 # dry ground
 mut D1_dry_ground_refused "$POUR" '            let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);

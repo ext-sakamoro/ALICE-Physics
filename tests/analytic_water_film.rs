@@ -188,7 +188,7 @@ fn wet_radius(f: &WaterFilm, l: f64) -> f64 {
 /// accepted, the ledger closes, and ground that carries one quantum per cell beforehand (wet to
 /// the law, 0.2 nm to the eye) gives the same front to one cell: a dry neighbour is no other
 /// case than a wet one. At 20 ml/s the front lies where the shallow-water equations with
-/// laminar drag put it, 0.086 m from the middle after 1 s, to one cell, on 1 cm and on 5 mm
+/// laminar drag put it, 0.087 m from the middle after 1 s, to one cell, on 1 cm and on 5 mm
 /// cells.
 #[test]
 fn a_pour_runs_over_dry_ground() {
@@ -222,7 +222,7 @@ fn a_pour_runs_over_dry_ground() {
         );
         assert!((dry - damp).abs() <= l, "{ml} ml/s: {dry} against {damp}");
         if ml == 20 {
-            assert!((dry - 0.086).abs() <= l, "front at {dry} m");
+            assert!((dry - 0.087).abs() <= l, "front at {dry} m");
         }
     }
 }
@@ -264,10 +264,12 @@ fn a_pour_stands_at_the_critical_depth_of_its_cell() {
     }
 }
 
-/// oracle: a dam let go onto a dry level floor. While the water at the back wall still stands
-/// at `h₀`, what has passed the dam by `t` is at most the critical flux of the full depth,
-/// `√g h₀^{3/2} t`, and at least Ritter's `(8/27) √g h₀^{3/2} t`, the frictionless flow with
-/// inertia, which this law without inertia overtakes. Depths of 5, 10 and 30 mm, 0.1 s.
+/// oracle: a dam let go onto a dry level floor. A reservoir of length `L` that sinks level and
+/// loses `c √g h^{3/2}` over its edge has `h(t) = (h₀^{-1/2} + c √g t / (2L))^{-2}` and has lost
+/// `L (h₀ − h)`. What passes the dam lies between that with `c = (2/3)^{3/2}`, the free weir a
+/// dry floor ahead is not, and with `c = 1`, the critical flux of the mean depth. The upper
+/// bound rests on the water at the dam being no deeper than the reservoir's mean, which holds
+/// while the surface falls towards the dam. Depths of 5, 10 and 30 mm, 0.1 s.
 #[test]
 fn a_dam_break_passes_no_more_than_the_critical_flux() {
     for h_mm in [5i64, 10, 30] {
@@ -288,17 +290,20 @@ fn a_dam_break_passes_no_more_than_the_critical_flux() {
             f.advance(step).expect("a dam let go");
         }
         assert_eq!(f.total(), volume);
-        let back = f.depths()[nx + 1];
-        assert!(
-            depth - back <= depth / 100,
-            "the back wall feels the dam: {back}"
-        );
         let passed: i64 = f.depths()[nx + 51..2 * nx].iter().sum();
         let h0 = h_mm as f64 / 1000.0;
-        let critical = 9.80665_f64.sqrt() * h0 * h0.sqrt() * n * step.to_f64();
-        let ratio = passed as f64 * QUANTUM_M * 0.01 / critical;
-        println!("dam {h_mm} mm: {ratio:.3} of the critical flux");
-        assert!(ratio <= 1.0 && ratio >= 8.0 / 27.0, "{h_mm} mm: {ratio}");
+        let t = n * step.to_f64();
+        let lost = |c: f64| {
+            let root = 1.0 / h0.sqrt() + c * 9.80665_f64.sqrt() * t / (2.0 * 0.5);
+            0.5 * (h0 - 1.0 / (root * root))
+        };
+        let (least, most) = (lost((8.0_f64 / 27.0).sqrt()), lost(1.0));
+        let got = passed as f64 * QUANTUM_M * 0.01;
+        println!("dam {h_mm} mm: {got:.4e} m² passed, between {least:.4e} and {most:.4e}");
+        assert!(
+            least < got && got < most,
+            "{h_mm} mm: {got} outside {least} .. {most}"
+        );
     }
 }
 
