@@ -255,6 +255,7 @@ python3 scripts/test_mutants_select_groups.py
 python3 scripts/test_mutants_covmap.py
 python3 scripts/test_intel_nightly_gate.py
 python3 scripts/test_run_ignored.py
+python3 scripts/test_suite_parts.py
 python3 scripts/run_ignored.py --list > /dev/null
 
 python3 scripts/test_bench_counts_check.py

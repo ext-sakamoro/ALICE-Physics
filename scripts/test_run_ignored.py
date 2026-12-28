@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -253,6 +254,22 @@ class NamedTargets(unittest.TestCase):
         bins, runs = [("a", "exe-a")], {"exe-a": (101, OK_RUN)}
         self.assertEqual(run_main([RUNTIME, GAP], bins, runs), 0)
         self.assertEqual(run_main([RUNTIME, GAP], bins, runs, unread=["tests/b.rs:3"]), 1)
+
+    def test_the_file_of_what_ran_names_every_test_with_a_result_and_no_other(self):
+        import tempfile
+
+        path = Path(tempfile.mkdtemp()) / "ran.json"
+        self.addCleanup(__import__("shutil").rmtree, path.parent)
+        rc = run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (101, OK_RUN)}, argv=["--ran", str(path)])
+        got = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((rc, got["rc"], got["kind"], got["complete"]), (0, 0, "ignored", True))
+        self.assertEqual(sorted(got["targets"]), ["a::gap_one", "a::slow_one"])
+        self.assertRegex(got["commit"], "^[0-9a-f]{40}$")
+        # a test that did not run is not in it, and the run says it was red
+        only = "running 1 test\ntest m::slow_one ... ok\n\ntest result: ok. 1 passed; 0 failed;\n"
+        rc = run_main([RUNTIME, GAP], [("a", "exe-a")], {"exe-a": (0, only)}, argv=["--ran", str(path)])
+        got = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual((rc, got["rc"], sorted(got["targets"])), (1, 1, ["a::slow_one"]))
 
     def test_every_form_the_table_does_not_hold_is_named_and_text_is_not(self):
         import tempfile

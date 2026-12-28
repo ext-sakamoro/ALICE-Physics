@@ -7,7 +7,8 @@
 # - miri    : UB 検出 (unsafe / parallel 持ち crate)  SIMD / FFI / wasm は miri 非対応のため除外
 # - bench   : criterion 回帰 (main baseline vs HEAD、critcmp)  GH runner のノイズがあるため informational
 # - ignored : `#[ignore]` test を実際に走らせて理由文の主張と突き合わせる (2026-09-30 追加)
-# - opt0-suite : CI が opt-level 2 (profile ci-test) で走らせる suite 全体の 2 step を opt-level 0 で
+# - suite-parts : 上の ignored と、CI が opt-level 2 (profile ci-test) で走らせる suite 全体の 2 step の opt-level 0 での
+#                 走行を、job に収まる部分に分けて走らせる suite-whole が部分の和が全体であることを確かめる
 # - coverage-full : lib + 統合試験 (tests/) の行 coverage を週次で測り、専用の baseline
 #                   (scripts/line-coverage-baseline-full.txt) を下回ったら失敗 push ごとの
 #                   ratchet (security-audit.yml) は lib だけを測る (統合込みは 8 core で約 68 分)
@@ -823,79 +824,50 @@ jobs:
         env:
           MIRIFLAGS: -Zmiri-disable-isolation
 
-  ignored-tests:
-    # `#[ignore]` はこの repo で 2 つの互換でない意味に使われており、理由文だけが
+  suite-parts:
+    # the long suites that do not fit in one job, cut in parts; `suite-whole` below checks that the
+    # parts are the whole. All parts are rows of this one matrix, because max-parallel holds inside
+    # one matrix only
+    #
+    # opt0: CI の Test job に当たる 2 つの suite (`cargo test` / `cargo test --features parallel`) を
+    # CI は opt-level 2 の profile ci-test で走らせる (Cargo.toml、debug assertions と overflow 検査は有効)
+    # 最適化しない build でだけ現れる差 (未定義の振る舞いに依る結果・時間に依る oracle 等) を
+    # 見落とさないため、同じ suite を週に 1 回 opt-level 0 (test profile) で走らせる 1 つの suite は
+    # 130〜274 分かかるので、target を scripts/suite-times.tsv の時間で 2 つに分ける
+    #
+    # ignored: `#[ignore]` はこの repo で 2 つの互換でない意味に使われており、理由文だけが
     # それを見分ける手掛かり (`runtime:` = 通るが CI には遅い / `src gap:` `src bug:`
     # `the red is correct` = 現状では通らない目標) したがって 1 回の `--ignored` 走行を
     # 「green か red か」では読めない — `runtime:` の fail は退行、`src gap:` の pass は
     # doc に書かれた反転条件の成立であって、後者で job を red にすると意味が逆になる
     # 振り分けは scripts/run_ignored.py が行う (期待値表は source の理由文から毎回導出、
-    # file に持たないので表そのものは drift しない 導出漏れは drift として報告される)
-    #
-    # 2026-09-30 追加の背景: それまで `--ignored` / `--include-ignored` を走らせる経路が
-    # scripts/ にも .github/ にも 1 つも無く、ignore 側は compile されるだけで
-    # (1) runtime の主張は誰も検証せず (2) gap が埋まっても誰も気付かない状態だった
+    # file に持たないので表そのものは drift しない) feature set は script が scripts/preflight.sh の
+    # NATIVE を読む (workflow 側に feature 文字列を書かない: 1 feature 違えた再生成で公開 API が
+    # 126 行消えた事案がある) each ignored test runs in a process of its own under its own limit
+    # (TEST_TIMEOUT, or the `budget` its reason states)
+    #   ignored-tests: everything but the two targets below
+    #   fluid-sdf-body: four `runtime:` tests of about 20 min each (840 frames)
+    #   fluid-resident: the floating-height table (about 9 min) and its two rows at spacing 0.025 m
+    #     (`src gap:`, about 31 min each)
     #
     # PR では走らせない (本 file の他 job と同じ方針): `runtime:` の 1 本だけで
     # CI Test job に +154..+309 s かかる実測がある (armaly_backward_step.rs の理由文)
-    name: Ignored tests (runtime = must pass / src gap = must fail)
+    name: ${{ matrix.name }}
     if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
     runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      # build が落ちた時にも分類だけは log に残す (build 不要、1 秒未満)
-      # step summary には書かない (下の step が同じ表を出すため二重になる)
-      - name: Expectation table (derived from the #[ignore] reason strings)
-        run: python3 scripts/run_ignored.py --list
-      # feature set は scripts/preflight.sh の NATIVE を読む (script 側) —
-      # preflight と 1 feature 違えた再生成で公開 API が 126 行消えた事案があるため
-      # workflow 側に feature 文字列を書かない
-      # each ignored test runs in a process of its own under its own limit (scripts/run_ignored.py
-      # TEST_TIMEOUT); the fluid SDF body tests (2 of about 20 min, 900 frames) and the water
-      # resident's floating-height table (about 80 min) run in the jobs below
-      - name: Run the ignored tests and check each one against its reason
-        run: python3 scripts/run_ignored.py --skip-binary analytic_fluid_sdf_body --skip-binary analytic_fluid_resident
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: ignored-report
-          path: target/ignored-report.md
-          if-no-files-found: ignore
-
-  ignored-fluid-sdf-body:
-    # the four `runtime:` tests of tests/analytic_fluid_sdf_body.rs (840 frames from the unshifted
-    # starting lattice and from three shifted ones) take about 20 min each on the runner (weekly
-    # run 47581953812, one of them); in the job above they would push it past its 180 min. They
-    # run here, built alone (one test target), each in its own process: about 80 min of tests
-    name: Ignored tests (fluid SDF body, 4 x ~20 min)
-    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run the fluid SDF body ignored tests and check each one against its reason
-        run: python3 scripts/run_ignored.py --binary analytic_fluid_sdf_body
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: ignored-report-fluid-sdf-body
-          path: target/ignored-report.md
-          if-no-files-found: ignore
-
-  ignored-fluid-resident:
-    # tests/analytic_fluid_resident.rs: the floating-height table over spacing and density
-    # (`runtime:`, about 9 min) and its two rows at spacing 0.025 m (`src gap:`, each about
-    # 31 min on an x86_64 machine whose speed matched this runner's within 15 % on the SDF body
-    # test above; each runs under the `budget` its reason states, over TEST_TIMEOUT)
-    name: Ignored tests (fluid resident, about 80 min)
-    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
-    runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: ${{ matrix.limit }}
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { id: opt0-default-1, kind: opt0, name: "Suite at opt-level 0, default features, 1 of 2", features: "", part: 1, limit: 300 }
+          - { id: opt0-default-2, kind: opt0, name: "Suite at opt-level 0, default features, 2 of 2", features: "", part: 2, limit: 300 }
+          - { id: opt0-parallel-1, kind: opt0, name: "Suite at opt-level 0, parallel, 1 of 2", features: parallel, part: 1, limit: 300 }
+          - { id: opt0-parallel-2, kind: opt0, name: "Suite at opt-level 0, parallel, 2 of 2", features: parallel, part: 2, limit: 300 }
+          - { id: ignored-tests, kind: ignored, name: "Ignored tests (runtime = must pass / src gap = must fail)", pick: "--skip-binary analytic_fluid_sdf_body --skip-binary analytic_fluid_resident", limit: 180 }
+          - { id: ignored-fluid-sdf-body, kind: ignored, name: "Ignored tests (fluid SDF body)", pick: "--binary analytic_fluid_sdf_body", limit: 150 }
+          - { id: ignored-fluid-resident, kind: ignored, name: "Ignored tests (fluid resident)", pick: "--binary analytic_fluid_resident", limit: 150 }
     steps:
       - uses: actions/checkout@v5
       - name: Rust toolchain (rust-toolchain.toml)
@@ -904,42 +876,55 @@ jobs:
           [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel: not installing a default toolchain" >&2; exit 1; }
           rustup toolchain install "$ch" --profile minimal --no-self-update
           rustup default "$ch"
-      - uses: Swatinem/rust-cache@v2
-      - name: Run the fluid resident ignored tests and check each one against its reason
-        run: python3 scripts/run_ignored.py --binary analytic_fluid_resident
+      - name: Run this part of the suite at opt-level 0
+        if: matrix.kind == 'opt0'
+        run: python3 scripts/suite_parts.py run --features "${{ matrix.features }}" --part ${{ matrix.part }} --of 2 --out part-${{ matrix.id }}.json
+      - name: Run the ignored tests and check each one against its reason
+        if: matrix.kind == 'ignored'
+        run: python3 scripts/run_ignored.py ${{ matrix.pick }} --ran part-${{ matrix.id }}.json
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: ignored-report-fluid-resident
+          name: suite-part-${{ matrix.id }}
+          path: part-${{ matrix.id }}.json
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        if: always() && matrix.kind == 'ignored'
+        with:
+          name: ignored-report-${{ matrix.id }}
           path: target/ignored-report.md
           if-no-files-found: ignore
 
-  opt0-suite:
-    # CI の Test job は suite 全体の 2 step (`cargo test` / `cargo test --features parallel`) を
-    # opt-level 2 の profile ci-test で走らせる (Cargo.toml、debug assertions と overflow 検査は有効)
-    # 最適化しない build でだけ現れる差 (未定義の振る舞いに依る結果・時間に依る oracle 等) を
-    # 見落とさないため、同じ 2 step を週に 1 回 opt-level 0 (test profile) で走らせる
-    # 0 件の実行は red (test result の行が無い・passed が 0)
-    name: Whole suite at opt-level 0 (the two ci-test steps of CI, unoptimised)
-    if: inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
+  suite-whole:
+    # runs whatever became of the parts: a part that was cut, lost or never started is red here,
+    # by the names of the tests without a result, instead of a week that looks whole. The list the
+    # parts are held against is made here, from this commit
+    name: The parts of the suites are the whole
+    needs: suite-parts
+    if: always() && inputs.diff_base == '' && inputs.only == '' && (github.event_name != 'pull_request' && github.event.schedule != '30 17 * * 1-5' && github.event.schedule != '0 15 * * 2')
     runs-on: ubuntu-latest
-    timeout-minutes: 300
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: cargo test and cargo test --features parallel at opt-level 0
-        shell: bash
+      - name: Rust toolchain (rust-toolchain.toml)
         run: |
-          set -o pipefail
-          for features in "" "parallel"; do
-            log="opt0-${features:-default}.log"
-            cargo test --no-fail-fast ${features:+--features "$features"} 2>&1 | tee "$log"
-            lines=$(grep -c '^test result: ' "$log" || true)
-            passed=$(grep -E '^test result: ' "$log" | sed -E 's/.* ([0-9]+) passed.*/\1/' | awk '{s+=$1} END {print s+0}')
-            echo "opt-level 0, features '${features:-default}': $lines result line(s), $passed test(s) passed" | tee -a "$GITHUB_STEP_SUMMARY"
-            [ "${lines:-0}" -gt 0 ] && [ "${passed:-0}" -gt 0 ] || { echo "::error::no test ran at opt-level 0 (features '${features:-default}')"; exit 1; }
-          done
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml 2>/dev/null)
+          [ -n "$ch" ] || { echo "rust-toolchain.toml has no channel: not installing a default toolchain" >&2; exit 1; }
+          rustup toolchain install "$ch" --profile minimal --no-self-update
+          rustup default "$ch"
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: suite-part-*
+          path: suite-parts
+      - name: Ignored tests, every one in one job
+        if: always()
+        run: python3 scripts/suite_parts.py ignored --parts suite-parts
+      - name: Opt-level 0, default features
+        if: always()
+        run: python3 scripts/suite_parts.py join --parts suite-parts
+      - name: Opt-level 0, parallel
+        if: always()
+        run: python3 scripts/suite_parts.py join --features parallel --parts suite-parts
 
   only-input:
     # `only` に週次の job でない名前 (打ち間違い) を渡すと全 job が skip され、0 job の green になる

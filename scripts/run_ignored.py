@@ -559,12 +559,21 @@ def parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--list", action="store_true", help="print the derived table and stop")
     ap.add_argument("--binary", action="append", default=[], metavar="TARGET",
-                    help="run only these test targets (their table entries alone are checked; default axis only)")
+                    help="run only these test targets (their table entries alone are checked)")
     ap.add_argument("--skip-binary", action="append", default=[], metavar="TARGET",
                     help="leave these test targets out (and their table entries): another job runs them")
     ap.add_argument("--test", action="append", default=[], metavar="NAME",
                     help="with one --binary: run only these of its ignored tests, in this order (another job runs the rest)")
+    ap.add_argument("--ran", type=Path, metavar="FILE", help="write which tests ran, for scripts/suite_parts.py ignored")
     return ap
+
+
+def write_ran(path: Path, ran: list[str], rc: int) -> None:
+    """Which ignored tests this run ran, for the check that the jobs together ran every one
+    (scripts/suite_parts.py ignored). A run that was cut never gets here and leaves no file."""
+    head = _run(["git", "rev-parse", "HEAD"], stdout=subprocess.PIPE).stdout.strip()
+    path.write_text(json.dumps({"kind": "ignored", "commit": head, "complete": True, "rc": rc,
+                                "targets": {n: {} for n in sorted(ran)}, "lines": {}}, indent=1), encoding="utf-8")
 
 
 def main() -> int:
@@ -627,6 +636,7 @@ def main() -> int:
     outcomes: dict[tuple[str, str], str] = {}
     logs: dict[str, str] = {}
     listed = 0
+    ran: set[str] = set()
     built: set[str] = set()
     for axis_label, extra in axes:
         print(f"\n===== axis: {axis_label}", flush=True)
@@ -646,6 +656,7 @@ def main() -> int:
                 broken.append(f"axis `{axis_label}`: {p}")
             for name, verdict in got.items():
                 outcomes[(label, name)] = verdict
+                ran.add(f"{label}::{name}")
                 logs[f"{label}::{name}"] = log
     for b in sorted({e["binary"] for e in entries} - built):
         need = features.get(b, [])
@@ -762,7 +773,10 @@ def main() -> int:
             print(f"::error::{b}")
 
     emit(report)
-    return 1 if errors or broken else 0
+    rc = 1 if errors or broken else 0
+    if args.ran:
+        write_ran(args.ran, sorted(ran), rc)
+    return rc
 
 
 if __name__ == "__main__":

@@ -273,6 +273,9 @@ jobs:
       - name: Ignored-test runner (tests)
         if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
         run: python scripts/test_run_ignored.py
+      - name: Weekly suites in parts (tests)
+        if: ${{ !contains(matrix.os, ', ') || endsWith(matrix.os, ', checks') }}
+        run: python scripts/test_suite_parts.py
       # ALICE-Law G14, static half: no fast-math-style flag, target-cpu=native or flag
       # value the guard cannot resolve in any file a flag can come from (deliberate
       # occurrences in scripts/build_config_allowlist.toml); nothing read fails. The
