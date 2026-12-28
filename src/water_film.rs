@@ -787,6 +787,7 @@ pub struct WaterFilm {
     substep: Fix128,
     last_pooled_cells: Vec<usize>,
     last_band_cells: Vec<usize>,
+    last_refusal: Option<FilmRefusal>,
     last_cap_faces: u32,
     // water deposited per cell since the last advance (quanta): a source inside a pool counts
     // as its inflow through every substep of the advance
@@ -805,6 +806,33 @@ pub struct WaterFilm {
     // the ports of the spray coupling ([`Self::with_spray_ports`]), empty without it
     spray: Option<FilmSprayPorts>,
     spray_ports: Vec<Port>,
+}
+
+/// Why the law refused a substep ([`WaterFilm::last_refusal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilmRefusalCause {
+    /// A deep front onto a dry or lower floor of the same height (a dam break).
+    SteepFront,
+    /// A deep face over a bed step taller than the film, the lower side submerged and the
+    /// flux at critical.
+    DrownedSill,
+    /// A face needs this many local substeps, more than [`FilmConfig::max_local_substeps`].
+    LocalSubsteps(u64),
+    /// A cell or a face deeper than [`MAX_FACE_DEPTH`].
+    TooDeep,
+}
+
+/// Where and why the law refused a substep: a report, not part of the state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilmRefusal {
+    /// The cause.
+    pub cause: FilmRefusalCause,
+    /// The cells on the two sides of the face, `None` past the edge of the grid. For a cell
+    /// that is too deep itself, that cell and `None`.
+    pub cells: (Option<usize>, Option<usize>),
+    /// Their depths (quanta) in the refused substep, 0 past the edge.
+    pub depths: (i64, i64),
 }
 
 /// The ports through which a [`WaterFilm`] hands the water leaving its open edges to a
@@ -946,6 +974,7 @@ impl WaterFilm {
             substep: Fix128::ZERO,
             last_pooled_cells: Vec::new(),
             last_band_cells: Vec::new(),
+            last_refusal: None,
             last_cap_faces: 0,
             fed: vec_of(n, 0),
             last_local_substeps: 0,
@@ -1339,6 +1368,22 @@ impl WaterFilm {
     pub fn last_band_cells(&self) -> &[usize] {
         &self.last_band_cells
     }
+    /// Why the last advance was refused, `None` when it succeeded or failed for a reason that
+    /// has no face (a bad step, too many substeps, a number out of its range). With several
+    /// faces at fault the one numbered lowest, for the local substeps the one that needs most.
+    #[must_use]
+    pub fn last_refusal(&self) -> Option<FilmRefusal> {
+        self.last_refusal
+    }
+    /// The report of a refusal at the face between `a` and `b`.
+    fn refusal(&self, cause: FilmRefusalCause, a: Option<usize>, b: Option<usize>) -> FilmRefusal {
+        let depth = |c: Option<usize>| c.map_or(0, |c| self.depth[c]);
+        FilmRefusal {
+            cause,
+            cells: (a, b),
+            depths: (depth(a), depth(b)),
+        }
+    }
     /// Lubrication faces held below their flux by a stability cap in the last substep (0 when
     /// the substep is within the diffusion number of the deepest film).
     #[must_use]
@@ -1364,6 +1409,7 @@ impl WaterFilm {
     /// [`ParticipantFault::OutOfRange`] for a non-positive `h`, too many substeps, or a depth
     /// leaving the integer range; the film is then unchanged.
     pub fn advance(&mut self, h: Fix128) -> Result<u32, ParticipantFault> {
+        self.last_refusal = None;
         if h <= Fix128::ZERO {
             return Err(ParticipantFault::OutOfRange);
         }
@@ -1379,6 +1425,7 @@ impl WaterFilm {
             if let Err(e) = next.step_once(dt) {
                 // keep the report of a refused substep (the band), not its state
                 self.last_band_cells = core::mem::take(&mut next.last_band_cells);
+                self.last_refusal = next.last_refusal;
                 return Err(e);
             }
         }
@@ -1415,7 +1462,9 @@ impl WaterFilm {
         }
         // the depth limit holds in every cell, pooled or not: a pool's faces are levelled,
         // not stepped by the flux law, and its band sums the depth cubed in fixed point
-        if self.depth.iter().any(|d| d.unsigned_abs() > MAX_FACE_DEPTH) {
+        let deep = |d: &i64| d.unsigned_abs() > MAX_FACE_DEPTH;
+        if let Some(c) = self.depth.iter().position(deep) {
+            self.last_refusal = Some(self.refusal(FilmRefusalCause::TooDeep, Some(c), None));
             return Err(ParticipantFault::OutOfRange);
         }
         let faces = Arc::clone(&self.faces);
@@ -1511,9 +1560,16 @@ impl WaterFilm {
         let mut cap_faces = 0u32;
         // deep faces whose flux is inertial (a dam-break front, a submerged step): outside
         let mut steep: Vec<usize> = Vec::new();
+        let mut steep_face: Option<(usize, FilmRefusal)> = None;
         // faces stepped at local substeps, and how many each needs
         let mut local: Vec<(usize, FaceLaw)> = Vec::new();
         let mut need: u128 = 1;
+        let mut neediest = usize::MAX;
+        let mut raise = |f: usize, count: u128| {
+            if count > need || (count == need && f < neediest) {
+                (need, neediest) = (count, f);
+            }
+        };
         // every face from the same state; the moves are summed per cell, so the order the
         // faces are visited does not matter
         let mut delta = core::mem::take(&mut self.scratch);
@@ -1537,6 +1593,7 @@ impl WaterFilm {
             let hf = face_depth(sa.0, sa.1, sb.0, sb.1);
             let near_free = a.is_some_and(|c| free[c]) || b.is_some_and(|c| free[c]);
             if hf.unsigned_abs() > MAX_FACE_DEPTH {
+                self.last_refusal = Some(self.refusal(FilmRefusalCause::TooDeep, a, b));
                 return Err(ParticipantFault::OutOfRange);
             }
             let h3 = u128::from(hf.unsigned_abs()).pow(3);
@@ -1567,7 +1624,7 @@ impl WaterFilm {
             if hf <= h_film {
                 local.push((f, FaceLaw::Film));
                 // local substeps a lubrication face needs: 8 h_f³ / D_l (its diffusion number)
-                need = need.max(h3.saturating_mul(8).div_ceil(k.lubrication));
+                raise(f, h3.saturating_mul(8).div_ceil(k.lubrication));
                 continue;
             }
             // deeper than the film: a free overfall (the lower side's surface at or below the
@@ -1586,7 +1643,7 @@ impl WaterFilm {
                     .checked_mul(k.weir)
                     .map_or(u128::MAX, |v| v >> 64);
                 if e > 0 {
-                    need = need.max(w.saturating_mul(8).div_ceil(e));
+                    raise(f, w.saturating_mul(8).div_ceil(e));
                 }
                 local.push((f, FaceLaw::Weir));
                 continue;
@@ -1600,6 +1657,14 @@ impl WaterFilm {
             let front = lo.0 + lo.1 <= crest;
             let drowned_sill = (sa.0 - sb.0).abs() > h_film && crit_below_lub;
             if front || drowned_sill {
+                if steep_face.is_none_or(|(first, _)| f < first) {
+                    let cause = if front {
+                        FilmRefusalCause::SteepFront
+                    } else {
+                        FilmRefusalCause::DrownedSill
+                    };
+                    steep_face = Some((f, self.refusal(cause, a, b)));
+                }
                 steep.extend(a.into_iter().chain(b));
                 continue;
             }
@@ -1612,13 +1677,14 @@ impl WaterFilm {
                 } else {
                     lub
                 };
-                need = need.max(moved.saturating_mul(8).div_ceil(e));
+                raise(f, moved.saturating_mul(8).div_ceil(e));
             }
         }
         if !steep.is_empty() {
             steep.sort_unstable();
             steep.dedup();
             self.last_band_cells = steep;
+            self.last_refusal = steep_face.map(|(_, refusal)| refusal);
             return Err(ParticipantFault::OutOfRange);
         }
         if need > u128::from(cfg.max_local_substeps) {
@@ -1632,6 +1698,9 @@ impl WaterFilm {
             cells.sort_unstable();
             cells.dedup();
             self.last_band_cells = cells;
+            let (a, b) = face(neediest);
+            let count = FilmRefusalCause::LocalSubsteps(u64::try_from(need).unwrap_or(u64::MAX));
+            self.last_refusal = Some(self.refusal(count, a, b));
             return Err(ParticipantFault::OutOfRange);
         }
         for (d, dd) in self.depth.iter_mut().zip(&delta) {
@@ -1888,6 +1957,7 @@ impl Participant for WaterFilm {
         self.ledger = ledger_at(bytes);
         self.last_subcycles = u32_at(bytes, 100);
         self.last_moved = u64_at(bytes, 104);
+        self.last_refusal = None;
         let mut at = HEADER_LEN;
         for c in 0..self.depth.len() {
             self.depth[c] = i64_at(bytes, at);
