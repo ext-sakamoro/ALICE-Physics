@@ -132,6 +132,24 @@ function water(a) {
   return out;
 }
 
+// a small water film in its own world: rain on a slope with an open edge, a pour, a few steps, the
+// depths and the ledger read back; every value compared
+function film(a) {
+  const w = a.world();
+  const out = {};
+  const heights = f([0.003, 0.002, 0.001, 0, 0.003, 0.002, 0.001, 0]);
+  const i = id(a.call(w, "addWaterFilm", 4, 2, 0.01, 0.5, -0.5, heights, 300, 20, true), "addWaterFilm");
+  out.ids = f([i]);
+  out.poured = val(a.call(w, "pourWater", i, 0.515, -0.485, 5e-8), "pourWater");
+  for (let n = 0; n < 30; n++) a.call(w, "step", 1 / 60);
+  for (const n of ["waterFilmDepths", "waterFilmLedger"]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -307,8 +325,9 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  a = { ...run(origApi), ...Object.fromEntries(Object.entries(wide(origApi)).map(([k, v]) => [`wide.${k}`, v])), ...Object.fromEntries(Object.entries(water(origApi)).map(([k, v]) => [`water.${k}`, v])) };
-  b = { ...run(neutralApi), ...Object.fromEntries(Object.entries(wide(neutralApi)).map(([k, v]) => [`wide.${k}`, v])), ...Object.fromEntries(Object.entries(water(neutralApi)).map(([k, v]) => [`water.${k}`, v])) };
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  a = all(origApi);
+  b = all(neutralApi);
 } catch (e) {
   console.error(`neutral_equivalence: ${e.message}`);
   process.exit(2);

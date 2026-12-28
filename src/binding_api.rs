@@ -29,6 +29,11 @@ use crate::shape_raycast::{RayFilter, RayTarget};
 use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
+#[cfg(any(feature = "wasm", test))]
+use crate::water_film::{
+    cell_index, metres_to_quanta, quanta_to_metres, FilmBed, FilmConfig, FilmEdge, FilmScheme,
+    FluxConstants, WaterFilm, MAX_FACE_DEPTH, WATER_FILM_PARTICIPANT_KIND,
+};
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
 use crate::world_shape_query::WorldShapeHit;
@@ -874,6 +879,224 @@ pub(crate) fn fluid_particles(w: &PhysicsWorld, index: usize) -> Option<Vec<(Vec
     FluidParticipant::particles(&w.participant_state(index)?)
 }
 
+/// The arguments of [`add_water_film`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct WaterFilmArgs<'a> {
+    pub(crate) nx: usize,
+    pub(crate) nz: usize,
+    pub(crate) cell: f64,
+    pub(crate) origin_x: f64,
+    pub(crate) origin_z: f64,
+    pub(crate) heights: &'a [f64],
+    pub(crate) rain_mm_per_hour: f64,
+    pub(crate) evaporation_mm_per_hour: f64,
+    pub(crate) open_edge: bool,
+}
+
+/// The most cell substeps all water films of a world together may take in one world step of
+/// [`FILM_LONGEST_STEP`] when a film is added through the bindings ([`film_work`], summed).
+/// The count of cells alone does not bound the time: a film of 1 mm cells takes a hundred
+/// times the substeps of one of 1 cm cells ([`WaterFilm::subcycles`]). It is counted with the
+/// world's substeps at that call: raising them afterwards raises the work past it.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const FILM_MAX_WORK: usize = 131_072;
+
+/// The longest world step (s) a film's gravity and its work are checked for, 1/60.
+#[cfg(any(feature = "wasm", test))]
+const FILM_LONGEST_STEP: (i64, i64) = (1, 60);
+
+/// The shortest world substep (s) a film's gravity is checked for, 2⁻¹⁶.
+#[cfg(any(feature = "wasm", test))]
+const FILM_SHORTEST_SUBSTEP: (i64, i64) = (1, 65_536);
+
+/// The largest bed height and grid origin (m, either sign), 2²⁰: with the deepest water on it
+/// a surface stays under 2⁵³ quanta of 2⁻³² m, inside the film's integers (which wrap from
+/// 2³¹ m) and exact in an `f64`.
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_LEVEL: f64 = 1_048_576.0;
+
+/// The largest coordinate a pour may name (m, either sign): twice [`FILM_MAX_LEVEL`]. Every
+/// grid ends before it, and the distance to the origin in cells stays under 2³².
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_POINT: f64 = 2.0 * FILM_MAX_LEVEL;
+
+/// The largest rain and evaporation (mm/h): 1 mm, the deepest film the law is written for, in
+/// one longest substep of 1/256 s.
+#[cfg(any(feature = "wasm", test))]
+const FILM_MAX_RATE: f64 = 921_600.0;
+
+/// `x` in fixed point when it is a number of size at most `limit`.
+#[cfg(any(feature = "wasm", test))]
+fn within(x: f64, limit: f64) -> Option<Fix128> {
+    (x.abs() <= limit).then(|| Fix128::from_f64(x))
+}
+
+/// A rate given in mm/h, in m/s. `None` when it is negative, past [`FILM_MAX_RATE`], or
+/// greater than 0 and 0 in fixed point.
+#[cfg(any(feature = "wasm", test))]
+fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
+    let rate = FilmConfig::rain_mm_per_hour(
+        within(mm_per_hour, FILM_MAX_RATE).filter(|_| mm_per_hour >= 0.0)?,
+    );
+    (mm_per_hour <= 0.0 || !rate.is_zero()).then_some(rate)
+}
+
+/// Add a dry film of water as a resident of the world, over a bed of `nx × nz` heights
+/// (`heights[i + k nx]`, m) of square cells of side `cell` (m), the lower corner of cell
+/// `(0, 0)` at `(origin_x, origin_z)`. Its constants are [`FilmConfig::water`]'s, with the
+/// diffusion-wave scheme and the gravity of the world as it is now, which must point straight
+/// down. `None` for a bad value: a side of 0, a list of another length than `nx nz`, more work
+/// than [`FILM_MAX_WORK`] with the films already there, a cell outside 1 mm to 1 m, a height or an origin past
+/// [`FILM_MAX_LEVEL`], a rate [`film_rate`] refuses, or another gravity. The cells are counted
+/// before the heights are read, so a grid over the cap takes no memory.
+///
+/// Gravity `g` is accepted where the law can step this cell side `l`, asked of the law itself:
+/// - at most [`FilmConfig::max_subcycles`] film substeps of `3 ν l² / (8 g h³)` in one world
+///   step of [`FILM_LONGEST_STEP`] with one substep: `g ≤ 65536 · 60 · 375 l²`, 1474.56 m/s²
+///   at 1 mm;
+/// - a lubrication divisor of at most [`crate::water_film::MAX_LUBRICATION_DIVISOR`] at
+///   [`FILM_SHORTEST_SUBSTEP`]: `g ≥ 65536 · 3 ν l² / 4`, 0.0492 m/s² at 1 m.
+///
+/// Outside either one the film would be added and its first step would stop the world.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Option<usize> {
+    let n = a.nx.checked_mul(a.nz)?;
+    if n == 0 || n > FILM_MAX_WORK || a.heights.len() != n {
+        return None;
+    }
+    let g = w.config.gravity;
+    if !g.x.is_zero() || !g.z.is_zero() || !g.y.is_negative() {
+        return None;
+    }
+    let level = |x: f64| within(x, FILM_MAX_LEVEL);
+    let heights = a
+        .heights
+        .iter()
+        .map(|h| level(*h))
+        .collect::<Option<Vec<_>>>()?;
+    let bed = FilmBed::from_heights(
+        a.nx,
+        a.nz,
+        within(a.cell, 1.0)?,
+        (level(a.origin_x)?, level(a.origin_z)?),
+        &heights,
+        1,
+    )
+    .ok()?;
+    let edge = if a.open_edge {
+        FilmEdge::Open
+    } else {
+        FilmEdge::Closed
+    };
+    let config = FilmConfig {
+        gravity: -g.y,
+        rain: film_rate(a.rain_mm_per_hour)?,
+        evaporation: film_rate(a.evaporation_mm_per_hour)?,
+        ..FilmConfig::water(FilmScheme::DiffusionWave, edge)
+    };
+    let ratio = |(p, q): (i64, i64)| Fix128::from_ratio(p, q);
+    let cell = bed.cell();
+    let film = WaterFilm::new(config, bed).ok()?;
+    film.subcycles(ratio(FILM_LONGEST_STEP))?;
+    FluxConstants::new(
+        cell,
+        ratio(FILM_SHORTEST_SUBSTEP),
+        config.gravity,
+        config.viscosity,
+    )?;
+    let mut work = film_work(&film, w.config.substeps)?;
+    for index in 0..w.participant_kinds().len() {
+        if w.participant_kinds()[index] == WATER_FILM_PARTICIPANT_KIND {
+            let substeps = w.config.substeps;
+            let other = w.with_participant_mut::<WaterFilm, _>(index, |f| film_work(f, substeps));
+            work = work.checked_add(other.ok()??)?;
+        }
+    }
+    if work > FILM_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(film).ok()
+}
+
+/// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
+/// world substeps: its cells, times those, times its own substeps in each.
+#[cfg(any(feature = "wasm", test))]
+fn film_work(film: &WaterFilm, substeps: usize) -> Option<usize> {
+    let (_, (nx, nz)) = film.grid();
+    let world = substeps.max(1);
+    let h = Fix128::from_ratio(FILM_LONGEST_STEP.0, FILM_LONGEST_STEP.1)
+        .div_int(i64::try_from(world).ok()?);
+    let own = usize::try_from(film.subcycles(h)?).ok()?;
+    nx.checked_mul(nz)?.checked_mul(world)?.checked_mul(own)
+}
+
+/// Pour `volume` (m³) into the cell of the film at participant `index` that `(x, z)` (m) lies
+/// in; the volume added (m³), whole quanta of depth over the cell, so less than one quantum
+/// under `volume`. `None`, and nothing changes, when the point is outside the grid, the volume
+/// is not positive or under one quantum, the cell would then be deeper than
+/// [`MAX_FACE_DEPTH`] (4 m, past which the next step stops the world), the participant is not
+/// a film, or the world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn pour_water(
+    w: &mut PhysicsWorld,
+    index: usize,
+    x: f64,
+    z: f64,
+    volume: f64,
+) -> Option<f64> {
+    let (x, z) = (within(x, FILM_MAX_POINT)?, within(z, FILM_MAX_POINT)?);
+    let volume = positive(volume)?;
+    let deepest = i64::try_from(MAX_FACE_DEPTH).ok()?;
+    w.with_participant_mut::<WaterFilm, _>(index, |f| {
+        let ((cell, origin_x, origin_z), (nx, nz)) = f.grid();
+        let i = cell_index((x - origin_x) / cell, nx)?;
+        let k = cell_index((z - origin_z) / cell, nz)?;
+        let area = cell * cell;
+        // compared as a volume first: the depth of a far larger one does not fit the integers
+        if volume > area * quanta_to_metres(deepest) {
+            return None;
+        }
+        let quanta = metres_to_quanta(volume / area);
+        if quanta <= 0 || f.depths()[i + k * nx] + quanta > deepest {
+            return None;
+        }
+        Some((quanta_to_metres(f.deposit(x, z, volume)) * area).to_f64())
+    })
+    .ok()?
+}
+
+/// The state of the film at participant `index`, `None` when that participant is not a film.
+#[cfg(any(feature = "wasm", test))]
+fn film_state(w: &PhysicsWorld, index: usize) -> Option<Vec<u8>> {
+    if *w.participant_kinds().get(index)? != WATER_FILM_PARTICIPANT_KIND {
+        return None;
+    }
+    w.participant_state(index)
+}
+
+/// The depth of every cell (m, `[i + k nx]`) of the film at participant `index`, `None` when
+/// that participant is not a film. Exact: a depth has at most 35 significant bits.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_film_depths(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    let depths = WaterFilm::state_depths(&film_state(w, index)?)?;
+    Some(
+        depths
+            .iter()
+            .map(|q| quanta_to_metres(*q).to_f64())
+            .collect(),
+    )
+}
+
+/// What the film at participant `index` took in and gave off since it was added, as
+/// `[rain, poured, evaporated, outflow]`, each the depth summed over the cells (m; times the
+/// area of a cell it is a volume). `None` when that participant is not a film.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_film_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64; 4]> {
+    let l = WaterFilm::state_ledger(&film_state(w, index)?)?;
+    Some([l.rain, l.deposits, l.evaporated, l.outflow].map(|q| quanta_to_metres(q).to_f64()))
+}
+
 /// Add a dynamic body with `shape`, its mass and inertia from `density`.
 pub(crate) fn add_shaped_body(
     w: &mut PhysicsWorld,
@@ -1588,6 +1811,441 @@ mod tests {
         ] {
             assert!(solid.collider().is_some(), "{solid:?}");
         }
+    }
+
+    // ---- water film (add_water_film): the oracles are written out here, not read from the film
+
+    /// One quantum of depth (m)
+    const FILM_Q: f64 = 1.0 / 4_294_967_296.0;
+    /// 1 mm/h in m/s
+    const FILM_MMH: f64 = 1.0 / 3.6e6;
+
+    fn film_world(g: f64, substeps: usize) -> PhysicsWorld {
+        PhysicsWorld::new(crate::solver::SolverConfig {
+            gravity: Vec3Fix::new(Fix128::ZERO, Fix128::from_f64(-g), Fix128::ZERO),
+            substeps,
+            ..Default::default()
+        })
+    }
+
+    /// A film of 6 x 3 cells of 2 cm, off the origin, no two values alike
+    fn film_args(heights: &[f64]) -> WaterFilmArgs<'_> {
+        WaterFilmArgs {
+            nx: 6,
+            nz: 3,
+            cell: 0.02,
+            origin_x: 1.5,
+            origin_z: -0.25,
+            heights,
+            rain_mm_per_hour: 0.0,
+            evaporation_mm_per_hour: 0.0,
+            open_edge: false,
+        }
+    }
+
+    /// Rain less evaporation on a level bed with walls: `(r - e) t` in every cell, with the
+    /// evaporation late by the time the rain takes to lay down the wet threshold (1 µm) and one
+    /// world substep; and the ledger's parts are the rates' own closed forms
+    #[test]
+    fn a_water_film_takes_its_rain_and_its_evaporation() {
+        let mut w = film_world(20.0, 8);
+        let (r, e, steps) = (400.0, 150.0, 240);
+        let film = add_water_film(
+            &mut w,
+            &WaterFilmArgs {
+                rain_mm_per_hour: r,
+                evaporation_mm_per_hour: e,
+                ..film_args(&[0.0; 18])
+            },
+        )
+        .expect("film");
+        for _ in 0..steps {
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
+        }
+        let t = f64::from(steps) / 60.0;
+        let slack = 2.0 * FILM_Q + e * FILM_MMH * (1e-6 / (r * FILM_MMH) + 1.0 / 480.0);
+        let depths = water_film_depths(&w, film).expect("depths");
+        assert_eq!(depths.len(), 18);
+        for h in &depths {
+            assert!((h - (r - e) * FILM_MMH * t).abs() <= slack, "{h}");
+        }
+        let [rain, poured, evaporated, outflow] = water_film_ledger(&w, film).expect("ledger");
+        assert!(
+            (rain - 18.0 * r * FILM_MMH * t).abs() <= 36.0 * FILM_Q,
+            "{rain}"
+        );
+        assert!(
+            (evaporated - 18.0 * e * FILM_MMH * t).abs() <= 18.0 * slack,
+            "{evaporated}"
+        );
+        assert_eq!((poured, outflow), (0.0, 0.0));
+        assert_eq!(rain - evaporated, depths.iter().sum::<f64>());
+    }
+
+    /// One open cell drains over its four edges at the critical flux:
+    /// `h(t) = (h0^(-1/2) + 2 sqrt(g) t / l)^(-2)`, first order in the step
+    #[test]
+    fn a_water_film_drains_over_its_open_edge_under_the_worlds_gravity() {
+        let (g, l, h0, dt) = (20.0_f64, 0.01, 0.9e-3_f64, 1.0 / 3840.0);
+        let depth_after = |open_edge: bool| {
+            let mut w = film_world(g, 1);
+            let args = WaterFilmArgs {
+                nx: 1,
+                nz: 1,
+                cell: l,
+                open_edge,
+                ..film_args(&[0.0])
+            };
+            let film = add_water_film(&mut w, &args).expect("film");
+            pour_water(&mut w, film, 1.505, -0.245, h0 * l * l).expect("poured");
+            for _ in 0..19 {
+                w.step(Fix128::from_ratio(1, 3840)).expect("step");
+            }
+            water_film_depths(&w, film).expect("depths")[0]
+        };
+        let root = 1.0 / h0.sqrt() + 2.0 * g.sqrt() * 19.0 * dt / l;
+        let expected = 1.0 / (root * root);
+        let off = depth_after(true) / expected - 1.0;
+        assert!(off.abs() <= 4.0 * (g * h0).sqrt() * dt / l, "{off}");
+        assert!((depth_after(false) - h0).abs() <= FILM_Q, "walls hold it");
+    }
+
+    /// A pour wets the cell under its point alone, by the volume over the cell's area rounded
+    /// down to a whole quantum, and says how much that was; the bed heights are read
+    /// `[i + k nx]`, so water put on the one high cell runs off it
+    #[test]
+    fn a_pour_goes_into_the_cell_under_its_point() {
+        let mut w = film_world(20.0, 8);
+        let mut heights = [0.0; 18];
+        heights[10] = 0.01;
+        let args = film_args(&heights);
+        let dry = add_water_film(&mut w, &args).expect("first film");
+        let film = add_water_film(&mut w, &args).expect("second film");
+        assert_eq!((dry, film), (0, 1));
+        let (area, volume) = (4e-4, 1.23e-7);
+        // the middle of cell (4, 1)
+        let got = pour_water(&mut w, film, 1.59, -0.22, volume).expect("poured");
+        assert!(
+            got <= volume && got > volume - 1.001 * FILM_Q * area,
+            "{got}"
+        );
+        let depths = water_film_depths(&w, film).expect("depths");
+        for (c, h) in depths.iter().enumerate() {
+            assert_eq!(*h > 0.0, c == 10, "cell {c}: {h}");
+        }
+        assert!((depths[10] * area - got).abs() <= 1e-12 * got);
+        assert_eq!(
+            water_film_ledger(&w, film),
+            Some([0.0, depths[10], 0.0, 0.0])
+        );
+        assert_eq!(water_film_depths(&w, dry), Some(vec![0.0; 18]));
+        for _ in 0..60 {
+            w.step(Fix128::from_ratio(1, 60)).expect("step");
+        }
+        let after = water_film_depths(&w, film).expect("depths");
+        assert!(after[10] < 0.5 * depths[10], "it ran off the high cell");
+        assert_eq!(after.iter().sum::<f64>(), depths[10], "none is lost");
+    }
+
+    /// Every refusal of a film leaves the world as it was, and the last value inside each
+    /// limit is taken
+    #[test]
+    fn a_water_films_arguments_are_checked() {
+        let mut w = film_world(9.80665, 8);
+        let dry = w.state_digest();
+        let flat = [0.0; 18];
+        let good = film_args(&flat);
+        let level = |h: f64| {
+            let mut heights = [0.0; 18];
+            heights[7] = h;
+            heights
+        };
+        let mut bad: Vec<(&str, WaterFilmArgs<'_>)> = Vec::new();
+        let beyond = 1_048_577.0;
+        for x in [
+            f64::NAN,
+            f64::INFINITY,
+            -1e19,
+            4_294_967_296.0,
+            beyond,
+            -beyond,
+        ] {
+            bad.push((
+                "origin x",
+                WaterFilmArgs {
+                    origin_x: x,
+                    ..good
+                },
+            ));
+            bad.push((
+                "origin z",
+                WaterFilmArgs {
+                    origin_z: x,
+                    ..good
+                },
+            ));
+        }
+        for x in [f64::NAN, f64::INFINITY, -1.0, 921_601.0, 1e-25] {
+            let (rain_mm_per_hour, evaporation_mm_per_hour) = (x, x);
+            bad.push((
+                "rain",
+                WaterFilmArgs {
+                    rain_mm_per_hour,
+                    ..good
+                },
+            ));
+            bad.push((
+                "evaporation",
+                WaterFilmArgs {
+                    evaporation_mm_per_hour,
+                    ..good
+                },
+            ));
+        }
+        for cell in [f64::NAN, 0.0, -0.01, 0.00099, 1.001] {
+            bad.push(("cell", WaterFilmArgs { cell, ..good }));
+        }
+        bad.push((
+            "one height short",
+            WaterFilmArgs {
+                heights: &flat[1..],
+                ..good
+            },
+        ));
+        bad.push((
+            "no cells",
+            WaterFilmArgs {
+                nx: 0,
+                heights: &[],
+                ..good
+            },
+        ));
+        let (nx, nz) = (usize::MAX / 2 + 1, 2);
+        bad.push((
+            "a count that wraps",
+            WaterFilmArgs {
+                nx,
+                nz,
+                heights: &[],
+                ..good
+            },
+        ));
+        for (what, a) in &bad {
+            assert_eq!(add_water_film(&mut w, a), None, "{what}: {a:?}");
+        }
+        for h in [f64::NAN, f64::INFINITY, 4_294_967_296.0, beyond, -beyond] {
+            assert_eq!(add_water_film(&mut w, &film_args(&level(h))), None, "{h}");
+        }
+        assert_eq!(w.state_digest(), dry, "a refusal changes nothing");
+        assert_eq!(w.participant_count(), 0);
+        let top = 1_048_576.0;
+        let taken = [
+            WaterFilmArgs {
+                cell: 0.001,
+                ..good
+            },
+            WaterFilmArgs { cell: 1.0, ..good },
+            WaterFilmArgs {
+                origin_x: top,
+                origin_z: -top,
+                ..good
+            },
+            WaterFilmArgs {
+                rain_mm_per_hour: 921_600.0,
+                ..good
+            },
+            WaterFilmArgs {
+                evaporation_mm_per_hour: 921_600.0,
+                ..good
+            },
+        ];
+        for (i, a) in taken.iter().enumerate() {
+            assert_eq!(add_water_film(&mut w, a), Some(i), "{a:?}");
+        }
+        assert!(add_water_film(&mut w, &film_args(&level(top))).is_some());
+    }
+
+    /// The cap is on cells times substeps of one world step: at 1 cm and the standard gravity
+    /// a film takes one substep of its own in each of the world's 8; at 1 mm it takes
+    /// `ceil(8 g h^3 / (3 nu l^2) / 480)` = 55 of them
+    #[test]
+    fn the_water_films_cap_is_on_the_work_of_a_step() {
+        let zeros = vec![0.0; FILM_MAX_WORK / 8 + 128];
+        let add = |nx: usize, nz: usize, cell: f64, substeps: usize| {
+            let args = WaterFilmArgs {
+                nx,
+                nz,
+                cell,
+                heights: &zeros[..nx * nz],
+                ..film_args(&[])
+            };
+            add_water_film(&mut film_world(9.80665, substeps), &args).is_some()
+        };
+        let rows = FILM_MAX_WORK / 8 / 128;
+        assert!(add(128, rows, 0.01, 8));
+        assert!(!add(128, rows + 1, 0.01, 8));
+        assert!(!add(128, rows, 0.01, 9));
+        let cells = FILM_MAX_WORK / (8 * 55);
+        assert!(add(cells, 1, 0.001, 8));
+        assert!(!add(cells + 1, 1, 0.001, 8));
+    }
+
+    /// The cap is on all films of the world together, with the world's substeps at the call:
+    /// a second film gets what the first left, to the cell; more substeps set afterwards leave
+    /// the first film in place, over the cap, and let no other in
+    #[test]
+    fn the_films_of_a_world_share_the_cap() {
+        let zeros = vec![0.0; FILM_MAX_WORK / 8];
+        let all = FILM_MAX_WORK / 8;
+        let add = |w: &mut PhysicsWorld, nx: usize| {
+            let args = WaterFilmArgs {
+                nx,
+                nz: 1,
+                cell: 0.01,
+                heights: &zeros[..nx],
+                ..film_args(&[])
+            };
+            add_water_film(w, &args)
+        };
+        let mut w = film_world(9.80665, 8);
+        assert_eq!(add(&mut w, all - 100), Some(0));
+        let before = w.state_digest();
+        assert_eq!(add(&mut w, 101), None);
+        assert_eq!(w.state_digest(), before);
+        assert_eq!(add(&mut w, 60), Some(1));
+        assert_eq!(add(&mut w, 41), None);
+        assert_eq!(add(&mut w, 40), Some(2));
+        assert_eq!(add(&mut w, 1), None);
+        w.config.substeps = 16;
+        w.step(Fix128::from_ratio(1, 60))
+            .expect("the films there still step");
+        assert_eq!(add(&mut w, 1), None);
+        w.config.substeps = 4;
+        assert_eq!(add(&mut w, 1), Some(3));
+    }
+
+    /// The gravities at both ends, to the last bit of the fixed point: the last one that is
+    /// taken steps the deepest water a pour can stand (4 m, in two cells), the next is refused.
+    /// Both ends sit on their closed forms, `65536 · 60 · 375 l²` and `65536 · 3 ν l² / 4`, or
+    /// under them by what the fixed point cuts off: at most one quantum 2⁻⁶⁴ of `3 ν l²`, the
+    /// smallest number on the way (3e-12 at 1 mm: 1.81e-8 of it), and far smaller cuts
+    #[test]
+    fn a_water_films_gravity_has_two_ends() {
+        let with = |g: Fix128, cell: f64, substeps: usize| {
+            let mut w = film_world(1.0, substeps);
+            w.config.gravity.y = -g;
+            let args = WaterFilmArgs {
+                nx: 2,
+                nz: 1,
+                cell,
+                ..film_args(&[0.0, 0.0])
+            };
+            add_water_film(&mut w, &args).map(|film| (w, film))
+        };
+        let raw = |g: Fix128| (i128::from(g.hi) << 64) | i128::from(g.lo);
+        let fix = |r: i128| Fix128::from_raw((r >> 64) as i64, r as u64);
+        for (cell, inside, outside, closed) in [
+            (0.001, 1474.0, 1475.0, 65_536.0 * 60.0 * 375e-6),
+            (1.0, 0.0493, 0.0491, 65_536.0 * 3e-6 / 4.0),
+        ] {
+            let mut yes = raw(Fix128::from_f64(inside));
+            let mut no = raw(Fix128::from_f64(outside));
+            assert!(with(fix(yes), cell, 1).is_some() && with(fix(no), cell, 1).is_none());
+            while (yes - no).abs() > 1 {
+                let mid = yes + (no - yes) / 2;
+                if with(fix(mid), cell, 1).is_some() {
+                    yes = mid;
+                } else {
+                    no = mid;
+                }
+            }
+            let end = fix(yes).to_f64();
+            assert!(
+                end <= closed && end >= closed * (1.0 - 1.9e-8),
+                "{end} against {closed}"
+            );
+            let (mut w, film) = with(fix(yes), cell, 1).expect("the last gravity taken");
+            // the shortest step the lower end is checked for, the longest for the upper
+            let dt = if outside > inside {
+                Fix128::from_ratio(1, 60)
+            } else {
+                Fix128::from_ratio(1, 65_536)
+            };
+            for i in 0..2 {
+                let x = 1.5 + (f64::from(i) + 0.5) * cell;
+                pour_water(&mut w, film, x, -0.25 + 0.5 * cell, 3.999_999 * cell * cell)
+                    .expect("4 m of water");
+            }
+            w.step(dt).expect("the deepest water steps");
+        }
+        for (x, y, z) in [(0, 0, 0), (0, 10, 0), (1, -10, 0), (0, -10, 1)] {
+            let mut w = film_world(1.0, 8);
+            let f = Fix128::from_int;
+            w.config.gravity = Vec3Fix::new(f(x), f(y), f(z));
+            assert_eq!(add_water_film(&mut w, &film_args(&[0.0; 18])), None);
+        }
+    }
+
+    /// Every refusal of a pour, with the state unchanged: a point outside, a volume that is
+    /// not positive or under a quantum, a cell deeper than 4 m, a participant that is no film,
+    /// and a world with a fault
+    #[test]
+    fn a_pours_arguments_are_checked() {
+        let mut w = film_world(20.0, 8);
+        let film = add_water_film(&mut w, &film_args(&[0.0; 18])).expect("film");
+        let water = add_water_block(&mut w, &block_of([2, 2, 2])).expect("water block");
+        // sides exact in binary, so the far ones can be named to the last bit
+        let args = WaterFilmArgs {
+            cell: 1.0 / 64.0,
+            ..film_args(&[0.0; 18])
+        };
+        let exact = add_water_film(&mut w, &args).expect("film");
+        let before = w.state_digest();
+        let (far_x, far_z) = (1.5 + 6.0 / 64.0, -0.25 + 3.0 / 64.0);
+        for (x, z) in [(far_x, -0.24), (1.51, far_z)] {
+            assert_eq!(pour_water(&mut w, exact, x, z, 1e-7), None);
+        }
+        let (x, z, area) = (1.55, -0.22, 4e-4);
+        let far = 4_294_967_296.0 * 0.02;
+        for (x, z, v) in [
+            (f64::NAN, z, area),
+            (x, f64::NAN, area),
+            (f64::INFINITY, z, area),
+            (x, -1e19, area),
+            (1.499_999, z, area),
+            (1.62, z, area),
+            (x, -0.250_001, area),
+            (x, -0.189_999, area),
+            (x + far, z, area),
+            (x, z + far, area),
+            (x, z, f64::NAN),
+            (x, z, 0.0),
+            (x, z, -area),
+            (x, z, 0.5 * FILM_Q * area),
+            (x, z, 4.001 * area),
+            (x, z, 4_294_967_296.0 * area),
+            (x, z, 1e18),
+        ] {
+            assert_eq!(pour_water(&mut w, film, x, z, v), None, "({x}, {z}) {v}");
+        }
+        for other in [water, 9] {
+            assert_eq!(pour_water(&mut w, other, x, z, 1e-3 * area), None);
+            assert_eq!(water_film_depths(&w, other), None);
+            assert_eq!(water_film_ledger(&w, other), None);
+        }
+        assert_eq!(w.state_digest(), before, "a refusal changes nothing");
+        assert!(pour_water(&mut w, film, x, z, 3.999 * area).is_some());
+        assert_eq!(pour_water(&mut w, film, x, z, 0.002 * area), None);
+        assert!(pour_water(
+            &mut w,
+            exact,
+            far_x - f64::EPSILON,
+            far_z - f64::EPSILON,
+            1e-7
+        )
+        .is_some());
+        let depths = water_film_depths(&w, exact).expect("a film");
+        assert!(depths[17] > 0.0 && depths[..17].iter().all(|h| *h == 0.0));
     }
 
     /// Coupling a body to water and back, and every refusal: a missing body, a

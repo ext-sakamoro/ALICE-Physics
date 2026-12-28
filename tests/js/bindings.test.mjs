@@ -637,3 +637,379 @@ test("water with a coupled body rewinds to the same bits through snapshotWorld",
   const plain = wetBall();
   assert.throws(() => plain.w.restoreWorld(blob));
 });
+
+// ---- water film: rain and poured water running down a bed (addWaterFilm)
+
+const NU = 1e-6;
+const Q = 2 ** -32; // one quantum of depth (m)
+const MMH = 1 / 3.6e6; // 1 mm/h in m/s
+const sum = (a) => a.reduce((s, v) => s + v, 0);
+const filmWorld = (g = 20, substeps = 8) => WasmPhysicsWorld.withConfig(0, -g, 0, substeps, 4);
+// a film from named values, so that a test says only what differs from a flat dry 4 x 3 bed
+const FILM = { nx: 4, nz: 3, cell: 0.01, ox: 0, oz: 0, rain: 0, evap: 0, open: false };
+function addFilm(w, o = {}) {
+  const f = { ...FILM, ...o };
+  const heights = f.heights ?? new Float64Array(f.nx * f.nz);
+  return w.addWaterFilm(f.nx, f.nz, f.cell, f.ox, f.oz, heights, f.rain, f.evap, f.open);
+}
+const centre = (f, i, k) => [f.ox + (i + 0.5) * f.cell, f.oz + (k + 0.5) * f.cell];
+
+// oracle: on a level bed with walls the rain stays where it falls, so every cell holds R t, less
+// what is not yet a whole quantum
+test("rain on a level bed with walls stands R t deep in every cell at every step", () => {
+  const w = filmWorld();
+  const film = addFilm(w, { nx: 5, nz: 3, rain: 250 });
+  assert.equal(film, 0);
+  let compared = 0;
+  for (let n = 1; n <= 120; n++) {
+    w.step(DT);
+    for (const h of w.waterFilmDepths(film)) {
+      assert.ok(Math.abs(h - 250 * MMH * n * DT) <= 2 * Q, `step ${n}: ${h}`);
+      compared++;
+    }
+  }
+  assert.equal(compared, 120 * 15);
+});
+
+// oracle: volume counted here: the depths against rain - evaporation, each rate its own closed form.
+// Evaporation starts once a cell is deeper than the film's wet threshold (1 um): it misses the time
+// the rain takes to lay that down, and at most the world substep after it
+test("rain less evaporation is what stands, and the ledger names each part", () => {
+  const w = filmWorld();
+  const [r, e, steps] = [400, 150, 240];
+  const film = addFilm(w, { nx: 5, nz: 3, rain: r, evap: e });
+  for (let n = 0; n < steps; n++) w.step(DT);
+  const t = steps * DT;
+  const slack = 2 * Q + e * MMH * (1e-6 / (r * MMH) + DT / 8);
+  const depths = w.waterFilmDepths(film);
+  assert.equal(depths.length, 15);
+  for (const h of depths) assert.ok(Math.abs(h - (r - e) * MMH * t) <= slack, `${h}`);
+  const [rain, poured, evaporated, outflow] = w.waterFilmLedger(film);
+  assert.ok(Math.abs(rain - 15 * r * MMH * t) <= 15 * 2 * Q, `rain ${rain}`);
+  assert.ok(Math.abs(evaporated - 15 * e * MMH * t) <= 15 * slack, `evaporated ${evaporated}`);
+  assert.equal(poured, 0);
+  assert.equal(outflow, 0);
+  assert.equal(rain + poured - evaporated - outflow, sum(depths));
+});
+
+// oracle: Nusselt's film. Rain R on a plane of slope S running into a deep trench carries q = R x
+// past x in the steady state, h0 = (3 nu q / (g S))^(1/3). The surface is flatter than the bed by
+// dh/dx = h0 / (3 x), so h lies between h0 and h0 (1 - 2 h0 / (3 x S))^(-1/3), twice that term.
+// Steady after the time of concentration h(L) / R; the run is longer than twice it
+test("rain on a slope runs off at Nusselt's depth, for two gravities and two rains", () => {
+  const [n, l, S] = [32, 0.02, 1 / 20];
+  const heights = Array.from({ length: n + 1 }, (_, i) => (i < n ? (n - i) * l * S : -0.1));
+  let compared = 0;
+  for (const g of [20, 9.80665]) {
+    for (const rain of [200, 100]) {
+      const w = filmWorld(g);
+      const film = addFilm(w, { nx: n + 1, nz: 1, cell: l, heights, rain });
+      const R = rain * MMH;
+      const h0 = (x) => Math.cbrt((3 * NU * R * x) / (g * S));
+      const settle = (2.2 * h0(n * l)) / R;
+      for (let i = 0; i * DT < settle; i++) w.step(DT);
+      const d = w.waterFilmDepths(film);
+      for (let i = 4; i <= 28; i++) {
+        const x = (i + 1) * l;
+        const lo = h0(x);
+        const hi = lo * (1 - (2 * lo) / (3 * x * S)) ** (-1 / 3);
+        assert.ok(d[i] >= lo * 0.999 && d[i] <= hi * 1.001, `g ${g} rain ${rain} cell ${i}: ${d[i]} not in ${lo} .. ${hi}`);
+        compared++;
+      }
+    }
+  }
+  assert.equal(compared, 4 * 25);
+});
+
+// oracle: one open cell drains over its four edges at the critical flux sqrt(g) h^(3/2) each:
+// h(t) = (h0^(-1/2) + 2 sqrt(g) t / l)^(-2), from 0.9 mm to 0.7 mm. The explicit step is first
+// order: relative error at most 4 sqrt(g h0) dt / l, for either step size
+test("an open cell drains at the critical rate in either step size", () => {
+  const [l, h0, g] = [0.01, 0.9e-3, 20];
+  const h = (t) => (h0 ** -0.5 + (2 * Math.sqrt(g) * t) / l) ** -2;
+  for (const dt of [1 / 3840, 1 / 7680]) {
+    const w = filmWorld(g, 1);
+    const film = addFilm(w, { nx: 1, nz: 1, cell: l, open: true });
+    const given = w.pourWater(film, l / 2, l / 2, h0 * l * l);
+    assert.ok(Math.abs(given - h0 * l * l) <= Q * l * l);
+    let n = 0;
+    while (h(n * dt) > 0.7e-3) {
+      w.step(dt);
+      n++;
+      const [d] = w.waterFilmDepths(film);
+      const bound = (4 * Math.sqrt(g * h0) * dt) / l;
+      assert.ok(Math.abs(d / h(n * dt) - 1) <= bound, `dt ${dt} step ${n}: ${d} against ${h(n * dt)}`);
+    }
+    assert.ok(n >= 15, `${n} steps`);
+    const [, poured, , outflow] = w.waterFilmLedger(film);
+    assert.ok(outflow > 0 && poured - outflow === sum(w.waterFilmDepths(film)));
+  }
+});
+
+// oracle: a groove across a bed that slopes down to it from both sides takes all the rain, so it is
+// full at t = V / (R N l^2), V its volume below the rim and N all cells. What it holds before that is
+// the rain on all cells less what is still on its way down the slopes: a slope wetted from dry holds
+// no more than its steady film, in the j-th cell from the ridge at most Nusselt's depth for the flux
+// R j l with the profile's factor of the test above
+test("a groove fills with all the rain of the bed and is where the heights put it", () => {
+  const f = { ...FILM, nx: 12, nz: 5, ox: 0.3, oz: -0.7, rain: 900 };
+  const [g, S, depth, col] = [20, 0.2, 0.02, 8]; // off the middle, nx != nz: an exchanged index misses it
+  const heights = [];
+  for (let k = 0; k < f.nz; k++) for (let i = 0; i < f.nx; i++) heights.push(i === col ? -depth : Math.abs(i - col) * f.cell * S);
+  const w = filmWorld(g);
+  const film = addFilm(w, { ...f, heights });
+  const R = f.rain * MMH;
+  const N = f.nx * f.nz;
+  const steady = (j) => {
+    const x = j * f.cell;
+    const h0 = Math.cbrt((3 * NU * R * x) / (g * S));
+    return h0 * (1 - (2 * h0) / (3 * x * S)) ** (-1 / 3);
+  };
+  let onSlopes = 0; // summed over the cells, as the depths below are
+  for (let j = 1; j <= col; j++) onSlopes += f.nz * steady(j);
+  for (let j = 1; j < f.nx - col; j++) onSlopes += f.nz * steady(j);
+  const full = (depth * f.nz) / (R * N);
+  assert.ok(onSlopes < 0.12 * depth * f.nz, `the bound is worth something: ${onSlopes}`);
+  let compared = 0;
+  let d;
+  for (let i = 1; i * DT < full; i++) {
+    w.step(DT);
+    if (i % 30) continue;
+    d = w.waterFilmDepths(film);
+    let inGroove = 0;
+    for (let k = 0; k < f.nz; k++) inGroove += d[col + k * f.nx];
+    const all = R * i * DT * N;
+    assert.ok(inGroove <= all + N * Q && inGroove >= all - onSlopes, `t ${i * DT}: ${inGroove} of ${all}`);
+    assert.ok(Math.abs(sum(d) - all) <= N * 2 * Q);
+    compared++;
+  }
+  assert.ok(compared >= 10, `${compared}`);
+  const levels = Array.from({ length: f.nz }, (_, k) => d[col + k * f.nx]);
+  assert.ok(Math.max(...levels) - Math.min(...levels) <= 0.01 * Math.max(...levels), `${levels}`);
+});
+
+// oracle: cell (i, k) is [i + k nx] and holds the points from (ox + i l, oz + k l) on; one pour
+// wets that cell alone, by the volume over l^2, floored to a whole quantum
+test("a pour goes into the cell under its point and into the film it names", () => {
+  const w = filmWorld();
+  const f = { ...FILM, nx: 6, nz: 3, cell: 0.02, ox: 1.5, oz: -0.25 };
+  const first = addFilm(w, f);
+  const second = addFilm(w, f);
+  assert.deepEqual([first, second], [0, 1]);
+  const volume = 1.23e-7;
+  const got = w.pourWater(second, ...centre(f, 4, 1), volume);
+  const area = f.cell * f.cell;
+  assert.ok(got <= volume && got > volume - 1.001 * Q * area, `${got}`);
+  const d = Array.from(w.waterFilmDepths(second));
+  assert.equal(d.length, 18);
+  assert.deepEqual(d.map((h) => h > 0), d.map((_, c) => c === 4 + 1 * 6));
+  assert.ok(Math.abs(d[10] * area - got) <= 1e-12 * got);
+  assert.ok(w.waterFilmDepths(first).every((h) => h === 0), "the other film stays dry");
+  assert.deepEqual(Array.from(w.waterFilmLedger(second)), [0, d[10], 0, 0]);
+});
+
+// every value over its limit and just inside it; nothing is added and the state keeps its digest
+test("a water film's arguments are checked and nothing is added on a refusal", () => {
+  const w = filmWorld(9.80665);
+  const dry = Array.from(w.stateDigest());
+  const refused = (o, why) => {
+    assert.equal(addFilm(w, o), undefined, why);
+    assert.deepEqual(Array.from(w.stateDigest()), dry, why);
+  };
+  const bad = [NaN, Infinity, -Infinity, 1e19, -1e19, Number.MAX_VALUE];
+  for (const v of bad) {
+    for (const name of ["cell", "ox", "oz", "rain", "evap"]) refused({ [name]: v }, `${name} ${v}`);
+    refused({ heights: [0, 0, 0, 0, 0, v, 0, 0, 0, 0, 0, 0] }, `height ${v}`);
+  }
+  refused({ nx: 0, heights: [] }, "nx 0");
+  refused({ nz: 0, heights: [] }, "nz 0");
+  for (const length of [11, 13, 0]) refused({ heights: new Float64Array(length) }, `${length} heights for 12 cells`);
+  refused({ nx: 65536, nz: 65536, heights: [] }, "a cell count that is 0 in 32 bits");
+  refused({ nx: 128, nz: 129 }, "one row over 131072 cell substeps");
+  refused({ nx: 128, nz: 128, cell: 0.001 }, "small cells take more substeps");
+  for (const cell of [0, -0.01, 0.00099, 1.001]) refused({ cell }, `cell ${cell}`);
+  for (const name of ["rain", "evap"]) {
+    for (const v of [-1, 921601, 1e-25]) refused({ [name]: v }, `${name} ${v}`);
+  }
+  const top = 2 ** 20;
+  for (const v of [top + 1, -top - 1, 2 ** 32]) {
+    refused({ ox: v }, `originX ${v}`);
+    refused({ oz: v }, `originZ ${v}`);
+    refused({ heights: [v, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, `height ${v}`);
+  }
+  for (const g of [[0, 0, 0], [0, 10, 0], [1, -10, 0], [0, -10, 1]]) {
+    const tilted = WasmPhysicsWorld.withConfig(...g, 8, 4);
+    assert.equal(addFilm(tilted), undefined, `gravity ${g}`);
+  }
+  // the law's own limits: 65536 substeps of 375 l^2 / g in 1/60 s, and a divisor of 2^98 at 2^-16 s
+  for (const [cell, g, taken] of [[0.001, 1474, true], [0.001, 1475, false], [1, 0.0493, true], [1, 0.0491, false]]) {
+    const other = filmWorld(g, 1);
+    assert.equal(addFilm(other, { nx: 1, nz: 1, cell }), taken ? 0 : undefined, `gravity ${g} at ${cell} m`);
+    if (taken) other.step(DT);
+  }
+  // the last value inside each limit is taken, each in a world of its own: films share the cap
+  for (const o of [{ cell: 0.001 }, { cell: 1 }, { rain: 921600 }, { evap: 921600 }, { ox: top, oz: -top }, { heights: new Float64Array(12).fill(top) }, { nx: 128, nz: 128 }]) {
+    const fresh = filmWorld(9.80665);
+    assert.equal(addFilm(fresh, o), 0, JSON.stringify(Object.keys(o)));
+    if (o.nx) assert.equal(addFilm(fresh, { nx: 1, nz: 1 }), undefined, "one cell more in a second film");
+  }
+});
+
+test("a pour's arguments are checked and nothing changes on a refusal", () => {
+  const w = filmWorld();
+  const f = { ...FILM, ox: 0.5, oz: 2 };
+  const film = addFilm(w, f);
+  const wind = w.addWindZone(-1, -1, -1, 1, 1, 1, 1, 0, 0, 2, 0, 0, 1.2, 1, 1);
+  const rope = w.addRope([0, 2, 0], [1, 2, 0], 2, 1, 1, undefined, [0, 0, 0], undefined, [0, 0, 0]);
+  const block = w.addWaterBlock([0, 0, 0], [0.2, 0.2, 0.2], 0.1, [-0.2, 0, -0.2], [0.4, 1, 0.4]);
+  const exact = addFilm(w, { ...f, cell: 1 / 64 });
+  const before = Array.from(w.stateDigest());
+  const [x, z] = centre(f, 2, 1);
+  const one = 1e-3 * f.cell * f.cell;
+  const refused = (args, why) => {
+    assert.equal(w.pourWater(...args), undefined, why);
+    assert.deepEqual(Array.from(w.stateDigest()), before, why);
+  };
+  for (const v of [NaN, Infinity, -Infinity, 1e19, -1e19, Number.MAX_VALUE]) {
+    refused([film, v, z, one], `x ${v}`);
+    refused([film, x, v, one], `z ${v}`);
+    refused([film, x, z, v], `volume ${v}`);
+  }
+  for (const v of [0, -one, 0.5 * Q * f.cell ** 2]) refused([film, x, z, v], `volume ${v}`);
+  refused([film, x, z, 4.001 * f.cell ** 2], "over 4 m deep");
+  const far = 2 ** 32 * f.cell;
+  const by = 1e-6;
+  for (const [px, pz] of [[f.ox - by, z], [f.ox + f.nx * f.cell + by, z], [x, f.oz - by], [x, f.oz + f.nz * f.cell + by]]) {
+    refused([film, px, pz, one], `outside at ${px}, ${pz}`);
+  }
+  // the far sides themselves, on a grid whose sides are exact in binary
+  refused([exact, 0.5 + f.nx / 64, 2.01, one], "on the far side in x");
+  refused([exact, 0.51, 2 + f.nz / 64, one], "on the far side in z");
+  refused([film, x + far, z, one], "2^32 cells away");
+  for (const other of [wind, rope, block, 99]) {
+    refused([other, x, z, one], `participant ${other} is not a film`);
+    assert.equal(w.waterFilmDepths(other), undefined);
+    assert.equal(w.waterFilmLedger(other), undefined);
+  }
+  assert.ok(w.pourWater(exact, 0.5 + f.nx / 64 - 2 ** -50, 2 + f.nz / 64 - 2 ** -50, one) > 0, "just inside both");
+  assert.deepEqual(Array.from(w.waterFilmDepths(exact), (h) => h > 0), Array.from({ length: 12 }, (_, c) => c === 11));
+  assert.ok(w.pourWater(film, x, z, 3.999 * f.cell ** 2) > 0, "under 4 m is taken");
+  const deep = Array.from(w.stateDigest());
+  assert.equal(w.pourWater(film, x, z, 0.002 * f.cell ** 2), undefined, "over 4 m with what stands there");
+  assert.deepEqual(Array.from(w.stateDigest()), deep);
+});
+
+test("each argument of a water film and one quantum poured are part of the digest", () => {
+  const f = { nx: 3, nz: 4, ox: 0.1, oz: 0.2, rain: 5, evap: 2 };
+  // another world gravity is left out: the world's own part of the digest moves with it
+  const digest = (o) => {
+    const w = filmWorld();
+    assert.equal(addFilm(w, { ...f, ...o }), 0);
+    return Array.from(w.stateDigest()).join();
+  };
+  const raised = new Float64Array(12);
+  raised[7] = 0.001;
+  const all = [digest({}), ...[{ nx: 4, nz: 3 }, { cell: 0.011 }, { ox: 0.11 }, { oz: 0.21 }, { heights: raised }, { rain: 6 }, { evap: 3 }, { open: true }].map((o) => digest(o))];
+  assert.equal(new Set(all).size, all.length, "two of them are the same");
+  assert.equal(digest({}), all[0]);
+  const w = filmWorld();
+  const film = addFilm(w, f);
+  assert.ok(w.pourWater(film, 0.105, 0.205, 1.5 * Q * 1e-4) > 0);
+  assert.equal(w.waterFilmDepths(film)[0], Q);
+  assert.notEqual(Array.from(w.stateDigest()).join(), all[0]);
+});
+
+// rain, evaporation, an open edge, a pool and pours in one scene; the same scene is run in the
+// native tests of the binding, which pin the same digest
+function mixedFilm() {
+  const w = filmWorld(9.80665);
+  const f = { ...FILM, nx: 8, nz: 5, ox: -0.04, oz: 0.02, rain: 11, evap: 37, open: true };
+  const heights = [];
+  for (let k = 0; k < f.nz; k++) for (let i = 0; i < f.nx; i++) heights.push(i >= 4 && i < 6 && k >= 1 && k < 4 ? -0.004 : 0.0005 * i);
+  const film = addFilm(w, { ...f, heights });
+  return { w, f, film };
+}
+
+test("a water film rewinds to the same bits, in its own world and in a fresh one", () => {
+  const { w, f, film } = mixedFilm();
+  const pour = (i, k, v) => assert.ok(w.pourWater(film, ...centre(f, i, k), v) > 0);
+  for (let i = 0; i < 20; i++) {
+    if (i < 10) pour(4, 2, 2e-8);
+    if (i < 3) pour(0, 1, 4e-8);
+    w.step(DT);
+  }
+  // straight after a pour, with rates that are no whole quantum per substep, and cells that dried
+  pour(4, 2, 3.3e-8);
+  const blob = w.snapshotWorld();
+  for (let i = 0; i < 40; i++) w.step(DT);
+  const end = Array.from(w.snapshotWorld());
+  const ledger = Array.from(w.waterFilmLedger(film));
+  assert.ok(ledger.every((v) => v > 0), `each part of the ledger is used: ${ledger}`);
+  const fresh = mixedFilm().w;
+  for (const other of [w, fresh]) {
+    other.restoreWorld(blob);
+    for (let i = 0; i < 40; i++) other.step(DT);
+    assert.deepEqual(Array.from(other.snapshotWorld()), end);
+    assert.deepEqual(Array.from(other.waterFilmLedger(film)), ledger);
+  }
+});
+
+test("a snapshot of another film, order or length is refused and changes nothing", () => {
+  const base = { rain: 5, evap: 2, ox: 0.1, oz: 0.2 };
+  const make = (...films) => {
+    const w = filmWorld();
+    for (const o of films) assert.notEqual(addFilm(w, { ...base, ...o }), undefined);
+    return w;
+  };
+  const blob = make({}, { rain: 9 }).snapshotWorld();
+  const raised = new Float64Array(12).fill(0.001);
+  const others = [[], [{}], [{ rain: 9 }, {}], ...[{ heights: raised }, { rain: 6 }, { evap: 3 }, { open: true }, { cell: 0.02 }, { ox: 0.3 }, { oz: 0.3 }, { nx: 3, nz: 4 }].map((o) => [o, { rain: 9 }])];
+  for (const films of others) {
+    const w = make(...films);
+    const before = Array.from(w.stateDigest());
+    assert.throws(() => w.restoreWorld(blob), JSON.stringify(films.map((o) => Object.keys(o))));
+    assert.deepEqual(Array.from(w.stateDigest()), before);
+  }
+  const same = make({}, { rain: 9 });
+  const before = Array.from(same.stateDigest());
+  assert.throws(() => same.restoreWorld(blob.slice(0, blob.length - 1)));
+  const changed = blob.slice();
+  changed[changed.length >> 1] ^= 1;
+  assert.throws(() => same.restoreWorld(changed));
+  assert.deepEqual(Array.from(same.stateDigest()), before);
+  same.restoreWorld(blob);
+});
+
+test("a film keeps the gravity it was added with", () => {
+  const run = (change) => {
+    const w = filmWorld(20);
+    const film = addFilm(w, { nx: 6, nz: 1, cell: 0.02, heights: [0.01, 0.008, 0.006, 0.004, 0.002, -0.05], rain: 300 });
+    if (change) w.setGravity(0, -5, 0);
+    for (let i = 0; i < 60; i++) w.step(DT);
+    return Array.from(w.waterFilmDepths(film));
+  };
+  assert.ok(run(false)[5] > 0);
+  assert.deepEqual(run(true), run(false));
+});
+
+// 40 mm piled on one end of a dry floor is outside the film's law: the step throws, the film keeps
+// its water, and the world stays stopped until a snapshot from before the fault is restored
+test("a pile outside the law stops the world and an earlier snapshot brings it back", () => {
+  const w = filmWorld();
+  const f = { ...FILM, nx: 8, nz: 1 };
+  const film = addFilm(w, f);
+  w.step(DT);
+  const blob = w.snapshotWorld();
+  const area = f.cell ** 2;
+  assert.ok(w.pourWater(film, ...centre(f, 0, 0), 0.04 * area) > 0);
+  const piled = Array.from(w.waterFilmDepths(film));
+  assert.throws(() => w.step(DT));
+  assert.deepEqual(Array.from(w.waterFilmDepths(film)), piled);
+  assert.throws(() => w.step(DT), "the fault stays");
+  assert.equal(w.pourWater(film, ...centre(f, 3, 0), 1e-3 * area), undefined, "no pour while the fault stands");
+  assert.deepEqual(Array.from(w.waterFilmDepths(film)), piled);
+  w.restoreWorld(blob);
+  assert.ok(w.waterFilmDepths(film).every((h) => h === 0));
+  assert.ok(w.pourWater(film, ...centre(f, 3, 0), 1e-3 * area) > 0);
+  w.step(DT);
+});
