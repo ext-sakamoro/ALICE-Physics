@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mutations of the water film's flow over a step in the bed and onto dry ground
 # (src/water_film.rs weir_flow, over_crest, step_once) and of the stages the deep faces take
-# (stage_count, wave_pieces, stage_deep_faces), each against the oracle of
+# (stage_count, stage_need, stage_deep_faces), each against the oracle of
 # tests/analytic_water_film.rs it must turn red, through scripts/mutant_probe.py (exact test
 # name, base run first). One line each:
 #
@@ -30,10 +30,19 @@ verdict() {
     esac
 }
 mut() { # name test from to
-    python3 scripts/mutant_probe.py --file "$F" --from "$3" --to "$4" --base \
-        -- --locked --profile ci-test --test analytic_water_film "$2" -- --exact > "$logs/$1.log" 2>&1
+    probe "$1" "$2" "$3" "$4" --test analytic_water_film
+}
+unit() { # name test from to
+    probe "$1" "water_film::tests::$2" "$3" "$4" --lib
+}
+probe() { # name test from to target...
+    local name=$1 test=$2 from=$3 to=$4
+    shift 4
+    set -- "$@" "$test"
+    python3 scripts/mutant_probe.py --file "$F" --from "$from" --to "$to" --base \
+        -- --locked --profile ci-test "$@" -- --exact > "$logs/$name.log" 2>&1
     local rc=$?
-    echo "MUT|$1|$2|exit=$rc|$(verdict "$rc")|$(tail -1 "$logs/$1.log")"
+    echo "MUT|$name|$test|exit=$rc|$(verdict "$rc")|$(tail -1 "$logs/$name.log")"
     ran=$((ran + 1))
     [ "$rc" = 0 ] || fail=1
 }
@@ -74,43 +83,58 @@ mut D1_dry_ground_refused "$POUR" '            let lub = h3.checked_mul(e).map_o
             let crit_below_lub'
 # the stages of the deep faces
 MOUND=stages_match_many_short_steps_in_two_dimensions
-WAVE=a_wave_faster_than_a_cell_a_substep_keeps_its_shape
-BOARD=a_checkerboard_dies_out
-WAYS=every_way_through_a_deep_substep_is_counted
+WAVE=a_wave_past_eight_cells_a_substep_is_refused
+CEILING=the_ceiling_selects_the_method
+EIGHTHS=each_eighth_counts_its_own_stages
+QUANTUM=stages_carry_less_than_a_quantum
+HOLES=stages_leave_the_holes_that_local_substeps_leave
 ORDINARY=ordinary_scenes_stay_below_the_ceiling
 GROUND=the_height_of_the_ground_does_not_matter
+RISE='if potential(&depth) + left > before + rounding {'
 mut G1_weight_doubled "$MOUND" '+ (2 * j - 1) * 2 * m)' '+ (2 * j - 1) * 4 * m)'
 mut G2_older_stage_lost "$MOUND" 'last[n] = across[n];' 'last[n] = next;'
-mut G3_potential_not_checked "$BOARD" 'if potential(&depth) + left > before {' 'if potential(&depth) + left > i128::MAX - 1 {'
-mut G4_edge_height_left_out "$GROUND" 'if potential(&depth) + left > before {' 'if potential(&depth) > before {'
-mut G5_every_stage_in_quanta "$MOUND" 'const STAGE_BITS: u32 = 16;' 'const STAGE_BITS: u32 = 0;'
+mut G4_edge_height_left_out "$GROUND" "$RISE" 'if potential(&depth) > before + rounding {'
+mut G5_every_stage_in_quanta "$QUANTUM" 'const STAGE_BITS: u32 = 16;' 'const STAGE_BITS: u32 = 0;'
 mut G6_pool_keeps_its_old_volume "$ORDINARY" 'let v = volume[n] + (net[ncell + n] >> STAGE_BITS);' 'let v = volume[n];'
-mut G7_two_stages_too_few "$BOARD" '        s += 2;
-    }
-    s
-}' '        s += 2;
-    }
-    (s - 2).max(3)
-}'
-mut G8_no_parts_for_waves "$WAVE" '.map_or(u32::MAX, |p| p.max(1))' '.map_or(u32::MAX, |p| p.min(1))'
-mut G9_no_margin_in_the_first_try "$WAYS" 'passes(need.saturating_mul(3).div_ceil(2))' 'passes(need)'
-mut G10_no_second_try "$WAYS" 'if second > first && second < need && second <= limit {' 'if second < first && second < need && second <= limit {'
-mut G11_ceiling_ignored_by_stages "$WAYS" 'first < need && first <= limit;' 'first < need;'
-mut G12_ceiling_ignored_by_the_second_try "$WAYS" 'if second > first && second < need && second <= limit {' 'if second > first && second < need {'
-mut G13_refused_work_not_reported "$WAYS" '                self.deep_work = next.deep_work;
+mut G13_refused_work_not_reported "$CEILING" '                self.deep_work = next.deep_work;
 ' ''
-mut G14_a_cell_below_zero_accepted "$WAYS" 'if depth[c] < 0 {
+mut G15_water_over_the_edge_not_booked "$ORDINARY" '                if b.is_none() {
+                    edge_out += t;
+                    self.face_out[*f] += t;
+                }
+                moved += t.unsigned_abs();
+            }
+        }
+        // local substeps' '                moved += t.unsigned_abs();
+            }
+        }
+        // local substeps'
+mut G16_one_part "$HOLES" 'const STAGED_PARTS: u32 = 8;' 'const STAGED_PARTS: u32 = 1;'
+mut G17_wave_limit_ignored "$WAVE" 'if staged && waves_across(deepest, k) > STAGED_PARTS {' 'if staged && waves_across(deepest, k) == 0 {'
+mut G18_switch_turned_round "$CEILING" 'let staged = need > limit;' 'let staged = need < limit;'
+mut G19_holes_not_counted "$HOLES" 'self.deep_work.holes += 1;' ''
+mut G20_deepest_left_at_nothing "$HOLES" 'self.deep_work.deepest_hole = self.deep_work.deepest_hole.max(is);' ''
+# how many stages, and the ceiling on them
+OVER='if spent.saturating_add(stages).saturating_add(after) > cfg.max_local_substeps {'
+mut C1_no_margin "$CEILING" '(12 * u128::from(deepest).pow(3))' '(8 * u128::from(deepest).pow(3))'
+mut C2_first_count_for_all "$EIGHTHS" 'self.stage_need(local, &depth, k)?' 'self.stage_need(local, &self.depth, k)?'
+mut C3_first_check_with_eight_times_the_first "$EIGHTHS" '(STAGED_PARTS - 1) * MIN_STAGES' '(STAGED_PARTS - 1) * stages'
+mut C4_smallest_count_nothing "$CEILING" '(STAGED_PARTS - 1) * MIN_STAGES' '(STAGED_PARTS - 1) * 0'
+mut C5_later_parts_not_checked "$CEILING" "$OVER" 'if part == 0 && stages.saturating_add(after) > cfg.max_local_substeps {'
+mut C6_passes_not_added_up "$CEILING" "$OVER" 'if stages.saturating_add(after) > cfg.max_local_substeps {'
+# what the stages leave is checked: with stages far too few, in the unit tests
+CELL=stages_that_empty_a_cell_below_nothing_are_refused
+POOL=stages_that_empty_a_pool_below_nothing_are_refused
+RAISE=stages_that_raise_the_potential_are_refused
+ROUND=a_rise_is_taken_up_to_the_rounding_and_no_further
+unit U1_a_cell_below_zero_accepted "$CELL" 'if depth[c] < 0 {
                     return None;' 'if depth[c] < i64::MIN + 1 {
                     return None;'
-mut G15_water_over_the_edge_not_booked "$ORDINARY" '                    if b.is_none() {
-                        edge_out += t;
-                        self.face_out[*f] += t;
-                    }
-                    moved += t.unsigned_abs();
-                }
-                done = true;' '                    moved += t.unsigned_abs();
-                }
-                done = true;'
+unit U2_a_pool_below_zero_accepted "$POOL" 'if volume[n] < 0 {' 'if volume[n] < i128::MIN + 1 {'
+unit U3_potential_not_checked "$RAISE" "$RISE" 'if potential(&depth) + left > i128::MAX - 1 {'
+unit U4_no_allowance_for_rounding "$ROUND" "$RISE" 'if potential(&depth) + left > before + rounding * 0 {'
+unit U5_allowance_without_the_stages "$ROUND" '2 * s * ((eta(*a, *b) - eta(*b, *a)).abs() + 1)' '2 * ((eta(*a, *b) - eta(*b, *a)).abs() + 1)'
+unit U6_allowance_twice_as_wide "$ROUND" '2 * s * ((eta(*a, *b) - eta(*b, *a)).abs() + 1)' '4 * s * ((eta(*a, *b) - eta(*b, *a)).abs() + 1)'
 [ "$ran" -gt 0 ] || { echo "error: no mutation ran" >&2; fail=1; }
 echo "mutations run: $ran, logs in $logs"
 exit $fail

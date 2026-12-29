@@ -3,14 +3,15 @@
 //! One line per scene:
 //!
 //!   FILM|scene=<name>|grid=<nx>x<nz>|frames=<n>|median_ms=<t>|max_ms=<t>|max_frame=<n>|
-//!   passes_in_max=<p>|passes=<p>|most_passes=<p>|fallback=<n>|stopped=<frame or no>
+//!   passes_in_max=<p>|passes=<p>|most_passes=<p>|asked=<n>|staged=<n>|holes=<n>|stopped=<frame or no>
 //!
 //! (on one line), and for a checkerboard, on which every face is deep:
 //!
-//!   PASS|grid=<nx>x<nz>|passes=<p>|ms=<t>|ns_per_pass_and_cell=<t>|three_tries_ms=<t>
+//!   PASS|grid=<nx>x<nz>|passes=<p>|ms=<t>|ns_per_pass_and_cell=<t>|ceiling_ms=<t>
 //!
-//! `three_tries_ms` is the longest substep that ceiling allows (two refused tries and the
-//! local substeps, 256 passes each) reckoned from the time of one pass.
+//! `asked` is the most local substeps a substep asked for, `staged` counts the substeps taken
+//! in stages because that was above the ceiling, and `ceiling_ms` is a substep of 256 passes
+//! reckoned from the time of one.
 //!
 //! Run with `cargo run --release --example water_film_step_time`.
 //!
@@ -22,7 +23,7 @@ use alice_physics_core::water_film::{
 };
 use std::time::Instant;
 
-/// Most passes over the deep faces in one try
+/// Most passes over the deep faces in one substep
 const CEILING: u32 = 256;
 
 #[expect(
@@ -61,7 +62,8 @@ fn film_of(mut cfg: FilmConfig, nx: usize, bed: &[f64], h: &[f64], rain: i64) ->
 fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: usize) {
     let centre = |c: usize| Fix128::from_ratio(2 * c as i64 + 1, 200);
     let mut times = Vec::new();
-    let (mut most, mut fallback, mut total) = (0u32, 0u32, 0u64);
+    let (mut most, mut asked, mut total) = (0u32, 0u32, 0u64);
+    let (mut staged, mut holes) = (0u32, 0u32);
     let mut worst = (0.0, 0usize, 0u64);
     let mut stopped = None;
     'frames: for frame in 0..frames {
@@ -78,7 +80,9 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
             let w = f.last_deep_work();
             passes += w.passes;
             most = most.max(w.most_passes);
-            fallback += w.fallback;
+            asked = asked.max(f.last_local_substeps());
+            staged += w.staged;
+            holes += w.holes;
         }
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
@@ -91,7 +95,7 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
     let median = times.get(times.len() / 2).copied().unwrap_or(0.0);
     let stopped = stopped.map_or_else(|| "no".to_string(), |f| f.to_string());
     println!(
-        "FILM|scene={name}|grid={}x{}|frames={}|median_ms={median:.4}|max_ms={:.4}|max_frame={}|passes_in_max={}|passes={total}|most_passes={most}|fallback={fallback}|stopped={stopped}",
+        "FILM|scene={name}|grid={}x{}|frames={}|median_ms={median:.4}|max_ms={:.4}|max_frame={}|passes_in_max={}|passes={total}|most_passes={most}|asked={asked}|staged={staged}|holes={holes}|stopped={stopped}",
         f.bed().nx(),
         f.bed().nz(),
         times.len(),
@@ -118,6 +122,21 @@ fn outlet(n: usize, wide: usize, full: f64, rain: i64) -> WaterFilm {
         })
         .unzip();
     film(nx, &bed, &h, rain, FilmEdge::Closed)
+}
+
+/// A channel of 40 cells, one cell wide between walls 50 mm high, open at its lower end.
+fn channel(deep: f64) -> WaterFilm {
+    let nx = 41;
+    let (bed, h): (Vec<f64>, Vec<f64>) = (0..nx * 3)
+        .map(|c| {
+            if c / nx == 1 && c % nx > 0 {
+                (0.0, deep)
+            } else {
+                (0.05, 0.0)
+            }
+        })
+        .unzip();
+    film(nx, &bed, &h, 0, FilmEdge::Open)
 }
 
 /// Three bars and a stroke, `deep` below the ground and nearly full.
@@ -177,9 +196,9 @@ fn checkerboard(n: usize) {
     assert!(passes > 0, "no deep faces");
     let one = best / passes as f64;
     println!(
-        "PASS|grid={n}x{n}|passes={passes}|ms={best:.4}|ns_per_pass_and_cell={:.2}|three_tries_ms={:.1}",
+        "PASS|grid={n}x{n}|passes={passes}|ms={best:.4}|ns_per_pass_and_cell={:.2}|ceiling_ms={:.1}",
         one * 1e6 / (n * n) as f64,
-        one * 3.0 * f64::from(CEILING)
+        one * f64::from(CEILING)
     );
 }
 
@@ -198,11 +217,10 @@ fn main() {
         }
     }
     for (deep, ml) in [(0.010, 10), (0.015, 18), (0.020, 28)] {
-        let f = film(40, &[0.0; 40], &[deep; 40], 0, FilmEdge::Open);
         run(
             &format!("channel-{:.0}mm", deep * 1e3),
-            f,
-            Some((0, 0, ml)),
+            channel(deep),
+            Some((1, 1, ml)),
             120,
         );
     }
