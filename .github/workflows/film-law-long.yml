@@ -10,7 +10,7 @@ jobs:
   frames:
     name: Every frame (${{ matrix.n }})
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -41,7 +41,9 @@ jobs:
           for r in 1 2 3; do
             timeout 600 node run.mjs "$X" outlet > "out/outlet-$N-$r.txt"
             grep '^FILM' "out/outlet-$N-$r.txt"
-            timeout 900 node run.mjs "$X" check > "out/check-$N-$r.txt"
+            timeout 600 node run.mjs "$X" warm > "out/warm-$N-$r.txt"
+            grep '^FILM' "out/warm-$N-$r.txt"
+            timeout 1800 node run.mjs "$X" check > "out/check-$N-$r.txt"
             grep '^FILM' "out/check-$N-$r.txt"
             timeout 1200 node run.mjs "$X" > "out/all-$N-$r.txt"
             grep '^FILM' "out/all-$N-$r.txt"

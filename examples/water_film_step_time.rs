@@ -71,19 +71,24 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
     let mut stopped = None;
     // slowest frame, most work of a frame and most deep faces of each second
     let mut seconds: Vec<(f64, u64, u32)> = Vec::new();
+    let mut over = 0;
     'frames: for frame in 0..frames {
+        if name.starts_with("wide") && over >= 60 {
+            break;
+        }
         let mut passes = 0;
         both[0] = [0; 2];
-        let (mut work, mut wide) = (0u64, 0u32);
+        let (mut work, mut wide, mut substeps) = (0u64, 0u32, 0u64);
         let start = now();
         for _ in 0..8 {
             if let Some((i, k, ml)) = pour {
                 f.deposit(centre(i), centre(k), Fix128::from_ratio(ml, 480_000_000));
             }
-            if f.advance(Fix128::from_ratio(1, 480)).is_err() {
+            let Ok(taken) = f.advance(Fix128::from_ratio(1, 480)) else {
                 stopped = Some(frame);
                 break 'frames;
-            }
+            };
+            substeps += u64::from(taken);
             let w = f.last_deep_work();
             passes += w.passes;
             work += w.passes * u64::from(w.faces);
@@ -103,10 +108,12 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
         let (nx, nz) = (f.bed().nx(), f.bed().nz());
+        let cells = (nx * nz) as u64;
+        let units = passes * cells + 20 * work + 10 * cells * substeps;
         println!(
-            "F,{name},{nx}x{nz},{},{frame},{ms:.4},{work},{wide}",
-            nx * nz
+            "F,{name},{nx}x{nz},{cells},{frame},{ms:.4},{work},{wide},{passes},{substeps},{units}"
         );
+        over += usize::from(units >= PROVISIONAL);
         if frame % 60 == 0 {
             seconds.push((0.0, 0, 0));
         }
@@ -274,6 +281,9 @@ fn checkerboard(n: usize) {
     );
 }
 
+/// The limit the run before this one gave: where the wide scenes may end.
+const PROVISIONAL: u64 = 2_448_388;
+
 /// A film with nothing in motion: dry, or `deep` under rain between walls.
 fn still(n: usize, deep: f64, rain: i64) -> WaterFilm {
     let n2 = n * n;
@@ -293,7 +303,8 @@ fn stop_at(n: usize, ml: i64, stop: u64) {
             }
             f.advance(Fix128::from_ratio(1, 480)).expect("no limit");
             let w = f.last_deep_work();
-            work += w.passes * u64::from(w.faces);
+            let cells = (n * n) as u64;
+            work += w.passes * (20 * u64::from(w.faces) + cells) + 10 * cells;
         }
         work
     };
@@ -318,11 +329,24 @@ fn main() {
     if std::env::args().nth(1).as_deref() == Some("stops") {
         for n in [40, 64] {
             for ml in [20, 50] {
-                for tens in 2..=16 {
-                    stop_at(n, ml, tens * 10_000);
+                for tenths in 5..=40 {
+                    stop_at(n, ml, tenths * 100_000);
                 }
             }
         }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("warm") {
+        // one frame of a small film first, as a page may take while it loads
+        let dry = vec![0.0; 64];
+        let f = film(8, &dry, &dry, 100, FilmEdge::Closed);
+        run("scratch", f, Some((4, 4, 100)), 1);
+        run(
+            "warm-outlet-1-100mmh-10mm",
+            outlet(40, 1, 0.01, 100),
+            None,
+            1800,
+        );
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("outlet") {
@@ -338,6 +362,11 @@ fn main() {
         let dry = vec![0.0; 50 * 50];
         let f = film(50, &dry, &dry, 0, FilmEdge::Closed);
         run("check-pour-20ml", f, Some((25, 25, 20)), 1800);
+        for (nx, nz) in [(90, 90), (117, 70)] {
+            let dry = vec![0.0; nx * nz];
+            let f = film(nx, &dry, &dry, 0, FilmEdge::Closed);
+            run("wide-pour-20ml", f, Some((nx / 2, nz / 2, 20)), 3600);
+        }
         return;
     }
     for n in [40, 64] {
