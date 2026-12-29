@@ -353,6 +353,8 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
+- `ParticleSystem` の `Clone`: 粒子 (死んだ枠も)、放出器と放出の端数、重力、減衰、上限、どの面を流れているかの記録をすべて写す 面の記録は、その時点で数えられないものもそのまま写す (粒子の年齢と位置を戻せばまた数えられる) 写しが元と同じ bit で進む条件は 3 つ: 乱数 (`DeterministicRng`) は系の外にあるので同じ時点で一緒に写す、同じ引数で進める、着地先を同じ順で渡す (粒子が覚えているのは着地先の番号だけ) 作業用の領域は写さないので、写しの最初の着地 step はそれを 1 度確保する `clone_from` は写し先が持つ領域を使い回す (毎 step 写しを取る用途) 既存の値と digest は変わらない
+  - 試験: 放出・着地・流れ・滴下・寿命のある場面で毎 step の前に写しを取り、以後の全 step で digest と event が元と一致する (`step` / `step_with_landing` / `step_with_run_off`)、片方を進めてももう片方は変わらない、数えられない記録も写る、`clone_from` が領域を使い回す (`src/particle.rs` の `copies`)
 - 水の住人 (粒子流体 `FluidParticipant`) の WebAssembly の入口: `addWaterBlock(min, max, spacing, tankMin, tankMax)` (格子に並べた水の塊と、それを囲む上の開いた容器 `Fluid::box_boundary`、2 層) / `coupleWaterBody(water, body, kind, a, b, c)` (球 / 箱 / capsule を体の座標系で結合) / `decoupleWaterBody(water, body)` / `fluidPositions(index)` / `fluidParticleCount(index)` 水は world の重力で 1000 kg/m³、容器と結合した体だけを見る (world の静的な collider は見ない) 状態は `stateDigest` / `snapshotWorld` に入る
 - `WasmPhysicsWorld` を feature `wasm` で crate の root から再公開する (JavaScript の binding の world と同じ型) Rust の試験から binding の入口をそのまま呼ぶため wasm32 以外では、エラーを返す経路 (正しく進まなかった step を含む) は `JsValue` を作るところで panic する
   - 拒否 (何も足さない): 正でない間隔、容器の内に無い塊、空の塊、水と容器の境界粒子を合わせて 16384 を超える塊 (容器の粒子数は並べる前に閉形式 `Fluid::box_boundary_count` で数え、並べる前・確保する前に拒否する 1 辺の格子数も上限で数えるのを止める)、範囲外の値 結合は存在しない体・水でない participant・既に結合した体・不正な形を拒否し、何も変えない

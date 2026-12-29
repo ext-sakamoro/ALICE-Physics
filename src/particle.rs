@@ -121,6 +121,9 @@
 //!   `2 max_travel / 2^24` + 8 f32 ulps of the surface)
 //! - `a_slide_round_a_curve_does_not_cut_across_it` (round a cylinder each step's arc is at
 //!   least `|v| dt (1 − (max_travel / r)² / 3)` and at most `|v| dt`)
+//! - `a_clone_goes_on_to_the_same_bits`, `a_copy_into_a_used_system_goes_on_to_the_same_bits` (unit):
+//!   a copy taken before every step of a rain scene has the original's digest and events at each
+//!   later step, for all three step functions
 //!
 //! `tests/analytic_particle_landing.rs`:
 //! - `a_landing_is_on_the_surface_at_faces_edges_and_corners` (7262 landings of wind-blown
@@ -1523,6 +1526,80 @@ fn compute_emission_velocity(
     blended * speed
 }
 
+/// A copy goes on to the original's bits when three things go with it:
+///
+/// - **The generator, copied at the same moment.** The random generator is not
+///   part of the system: the caller holds it and copies it beside the system
+///   ([`DeterministicRng`] is `Clone`).
+/// - **The same calls**, with the same arguments.
+/// - **The same targets in the same order.** A drop on a surface remembers only
+///   the target's place in the slice passed to the step, so a copy stepped with
+///   the targets in another order puts it on another surface.
+///
+/// The whole state is copied: particles (dead slots too), emitters with their
+/// fractional emission, gravity, damping, the cap, and which surface each drop
+/// is on, as recorded: a record that does not count at the moment
+/// ([`ParticleSystem::particle_on_surface`]) is copied too, since it counts
+/// again once the caller puts the drop's age and position back. The working
+/// buffers of the landing steps are not state: a clone starts with empty ones,
+/// so its first landing step allocates them once.
+///
+/// `clone_from` copies into a system that exists and reuses the capacity it
+/// has, its working buffers included, for a caller who takes a copy every step.
+impl Clone for ParticleSystem {
+    fn clone(&self) -> Self {
+        // by name, without `..`: a new field does not compile until it is
+        // decided here whether it is state
+        let Self {
+            particles,
+            emitters,
+            gravity,
+            damping,
+            max_particles,
+            on_surface,
+            scratch_particles: _,
+            scratch_emitters: _,
+            scratch_on_surface: _,
+            scratch_tokens: _,
+        } = self;
+        Self {
+            particles: particles.clone(),
+            emitters: emitters.clone(),
+            gravity: *gravity,
+            damping: *damping,
+            max_particles: *max_particles,
+            on_surface: on_surface.clone(),
+            scratch_particles: Vec::new(),
+            scratch_emitters: Vec::new(),
+            scratch_on_surface: Vec::new(),
+            scratch_tokens: Vec::new(),
+        }
+    }
+
+    fn clone_from(&mut self, source: &Self) {
+        // by name, as in `clone`; the scratch buffers of `self` stay for their
+        // capacity (every landing step overwrites them before it reads them)
+        let Self {
+            particles,
+            emitters,
+            gravity,
+            damping,
+            max_particles,
+            on_surface,
+            scratch_particles: _,
+            scratch_emitters: _,
+            scratch_on_surface: _,
+            scratch_tokens: _,
+        } = source;
+        self.particles.clone_from(particles);
+        self.emitters.clone_from(emitters);
+        self.gravity = *gravity;
+        self.damping = *damping;
+        self.max_particles = *max_particles;
+        self.on_surface.clone_from(on_surface);
+    }
+}
+
 impl core::fmt::Debug for ParticleSystem {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("ParticleSystem")
@@ -2151,6 +2228,324 @@ mod tests {
             let mut rng = DeterministicRng::new(7);
             s.step_with_run_off(dt(), &mut rng, &[], Fix128::ZERO, ro(2.0, 0.9))
                 .expect("no landing target has walls");
+        }
+    }
+
+    /// Copies of a system ([`ParticleSystem`]'s `Clone`).
+    mod copies {
+        use super::*;
+        use crate::sdf_collider::ClosureSdf;
+        use core::sync::atomic::{AtomicBool, Ordering};
+
+        const STEPS: usize = 90;
+
+        /// The step function a scene is run with.
+        #[derive(Clone, Copy, Debug)]
+        enum Call {
+            Free,
+            Landing,
+            RunOff,
+        }
+
+        type Events = (Vec<LandingEvent>, Vec<usize>);
+        type State = (ParticleSystem, DeterministicRng);
+
+        fn ball() -> ClosureSdf {
+            ClosureSdf::new(
+                |x, y, z| (x * x + y * y + z * z).sqrt() - 1.0,
+                |x, y, z| {
+                    let l = (x * x + y * y + z * z).sqrt();
+                    (x / l, y / l, z / l)
+                },
+            )
+        }
+
+        fn dt() -> Fix128 {
+            Fix128::from_ratio(1, 60)
+        }
+
+        fn travel() -> Fix128 {
+            Fix128::from_ratio(1, 4)
+        }
+
+        /// Drops emitted with a spread over the side of a ball of radius 1 land,
+        /// run off, drip and die within the scene; a second emitter beside the
+        /// ball leaves dead slots also where each landing drop is emitted again.
+        /// 14 and 7 a second at 60 steps a second leave a fraction in the
+        /// emitters at almost every step. The damping is not the one a new
+        /// system starts with.
+        fn rain(seed: u64, cap: usize) -> State {
+            let mut s = ParticleSystem::new(cap, Vec3Fix::from_f32(0.25, -10.0, 0.0));
+            s.damping = Fix128::from_ratio(995, 1000);
+            s.add_emitter(ParticleEmitter::new(
+                Vec3Fix::from_f32(0.8125, 1.25, 0.0),
+                Vec3Fix::from_int(0, -1, 0),
+                Fix128::from_ratio(1, 2),
+                Fix128::from_int(14),
+                Fix128::ONE,
+                Fix128::from_ratio(9, 10),
+                Fix128::ONE,
+            ));
+            s.add_emitter(ParticleEmitter::new(
+                Vec3Fix::from_int(3, 0, 0),
+                Vec3Fix::from_int(1, 0, 0),
+                Fix128::from_ratio(1, 2),
+                Fix128::from_int(7),
+                Fix128::from_int(2),
+                Fix128::from_ratio(1, 4),
+                Fix128::from_int(2),
+            ));
+            (s, DeterministicRng::new(seed))
+        }
+
+        fn advance((s, rng): &mut State, call: Call) -> Events {
+            let ball = ball();
+            let targets = [LandingTarget::Field(&ball)];
+            match call {
+                Call::Free => {
+                    s.step(dt(), rng);
+                    (Vec::new(), Vec::new())
+                }
+                Call::Landing => (
+                    s.step_with_landing(dt(), rng, &targets, travel(), 0)
+                        .expect("no walls"),
+                    Vec::new(),
+                ),
+                Call::RunOff => {
+                    let run_off = RunOff {
+                        drag: Fix128::ONE,
+                        drip_cos: Fix128::ZERO,
+                    };
+                    let e = s
+                        .step_with_run_off(dt(), rng, &targets, travel(), run_off)
+                        .expect("no walls");
+                    (e.landed, e.dripped)
+                }
+            }
+        }
+
+        fn digest((s, rng): &State) -> [u8; 32] {
+            s.state_digest(rng)
+        }
+
+        fn on_a_surface(s: &ParticleSystem) -> usize {
+            (0..s.particles.len())
+                .filter(|&i| s.particle_on_surface(i).is_some())
+                .count()
+        }
+
+        fn cloned((s, rng): &State) -> State {
+            (s.clone(), rng.clone())
+        }
+
+        /// A copy into a system that has run: another cap, gravity, damping and
+        /// emitter, drops on the ball, and more slots than the scene uses early.
+        fn cloned_into_a_used_system((s, rng): &State) -> State {
+            let mut used = rain(99, 24);
+            used.0.gravity = Vec3Fix::from_int(1, -9, 1);
+            used.0.damping = Fix128::from_ratio(9, 10);
+            used.0.emitters[0].emission_rate = Fix128::from_int(50);
+            while on_a_surface(&used.0) == 0 {
+                advance(&mut used, Call::RunOff);
+            }
+            used.0.clone_from(s);
+            (used.0, rng.clone())
+        }
+
+        /// A step refused after its working copy moved, which leaves that copy in
+        /// the scratch buffers: a target that says "occupied" once, then "free".
+        fn refused_step((s, rng): &mut State) {
+            let answered = AtomicBool::new(false);
+            let once = |p: Vec3Fix| (!answered.swap(true, Ordering::SeqCst)).then_some(p);
+            let got = s.step_with_landing(dt(), rng, &[LandingTarget::Query(&once)], travel(), 0);
+            assert!(
+                matches!(got, Err(LandingRefusal::ProbeChanged { .. })),
+                "{got:?}"
+            );
+        }
+
+        /// oracle: the original itself. A copy taken before every step goes on,
+        /// under the same calls, to the original's digest and events at each
+        /// later step.
+        fn every_copy_goes_on_to_the_same_bits(take: fn(&State) -> State) {
+            for call in [Call::Free, Call::Landing, Call::RunOff] {
+                let mut original = rain(7, 16);
+                let mut copies: Vec<State> = Vec::new();
+                let (mut refused, mut compared) = (0, 0);
+                let (mut fraction, mut dead, mut landed) = (0, 0, 0);
+                let (mut held, mut before_a_drip, mut after_a_drip) = (0, 0, 0);
+                let mut dripped_last = false;
+                for step in 0..STEPS {
+                    if refused == 0 && original.0.alive_count() > 0 {
+                        let before = digest(&original);
+                        refused_step(&mut original);
+                        assert_eq!(digest(&original), before, "a refused step moves nothing");
+                        refused += 1;
+                    }
+                    let copy = take(&original);
+                    assert_eq!(
+                        digest(&copy),
+                        digest(&original),
+                        "{call:?}: the copy before step {step}"
+                    );
+                    let s = &copy.0;
+                    let on = on_a_surface(s) > 0;
+                    fraction +=
+                        usize::from(s.emitters.iter().all(|e| !e.emission_accumulator.is_zero()));
+                    dead += usize::from(s.particles.iter().any(|p| !p.alive));
+                    held += usize::from(on);
+                    after_a_drip += usize::from(dripped_last);
+                    copies.push(copy);
+
+                    let events = advance(&mut original, call);
+                    let want = digest(&original);
+                    dripped_last = !events.1.is_empty();
+                    before_a_drip += usize::from(on && dripped_last);
+                    landed += events.0.len();
+                    for (taken, copy) in copies.iter_mut().enumerate() {
+                        assert_eq!(
+                            advance(copy, call),
+                            events,
+                            "{call:?}: events of step {step}, copy taken before step {taken}"
+                        );
+                        assert_eq!(
+                            digest(copy),
+                            want,
+                            "{call:?}: state after step {step}, copy taken before step {taken}"
+                        );
+                        compared += 1;
+                    }
+                }
+                println!(
+                    "COPIES|{call:?}|compared={compared}|refused={refused}|fraction={fraction}|\
+                     dead={dead}|landed={landed}|held={held}|before_a_drip={before_a_drip}|\
+                     after_a_drip={after_a_drip}|"
+                );
+                assert_eq!(compared, STEPS * (STEPS + 1) / 2);
+                assert_eq!(refused, 1);
+                assert!(fraction > 0, "a fraction waits in each emitter");
+                assert!(dead > 0, "a copy holds a dead slot");
+                match call {
+                    Call::Free => {}
+                    Call::Landing => assert!(landed > 0, "drops land"),
+                    Call::RunOff => {
+                        assert!(landed > 0, "drops land");
+                        assert!(held > 0, "a copy is taken with a drop on the ball");
+                        assert!(before_a_drip > 0, "and right before a drip");
+                        assert!(after_a_drip > 0, "and right after one");
+                    }
+                }
+            }
+        }
+
+        #[test]
+        fn a_clone_goes_on_to_the_same_bits() {
+            every_copy_goes_on_to_the_same_bits(cloned);
+        }
+
+        #[test]
+        fn a_copy_into_a_used_system_goes_on_to_the_same_bits() {
+            every_copy_goes_on_to_the_same_bits(cloned_into_a_used_system);
+        }
+
+        /// oracle: the original's own digest, before and after the other one is
+        /// stepped.
+        #[test]
+        fn stepping_one_leaves_the_other_as_it_was() {
+            for take in [cloned, cloned_into_a_used_system] {
+                let mut original = rain(7, 16);
+                for _ in 0..30 {
+                    advance(&mut original, Call::RunOff);
+                }
+                let before = digest(&original);
+                let mut copy = take(&original);
+                for _ in 0..10 {
+                    advance(&mut copy, Call::RunOff);
+                }
+                assert_ne!(digest(&copy), before, "the copy moved");
+                assert_eq!(digest(&original), before, "the original did not");
+                let moved = digest(&copy);
+                advance(&mut original, Call::RunOff);
+                assert_ne!(digest(&original), before, "the original moved");
+                assert_eq!(digest(&copy), moved, "the copy did not");
+            }
+        }
+
+        /// oracle: the original. A record that does not count while the drop's age
+        /// is changed is copied as it is: with the age put back in both, both
+        /// drops are on the ball again and go on to the same bits.
+        #[test]
+        fn a_record_that_does_not_count_now_is_copied_too() {
+            for take in [cloned, cloned_into_a_used_system] {
+                let mut original = rain(7, 16);
+                while on_a_surface(&original.0) == 0 {
+                    advance(&mut original, Call::RunOff);
+                }
+                let on = (0..original.0.particles.len())
+                    .find(|&i| original.0.particle_on_surface(i).is_some())
+                    .expect("one on the ball");
+                let age = original.0.particles[on].age;
+                original.0.particles[on].age = Fix128::ZERO;
+                assert_eq!(
+                    original.0.particle_on_surface(on),
+                    None,
+                    "it does not count"
+                );
+                let mut copy = take(&original);
+                for (s, _) in [&mut original, &mut copy] {
+                    s.particles[on].age = age;
+                    assert_eq!(s.particle_on_surface(on), Some(0), "it counts again");
+                }
+                for step in 0..20 {
+                    assert_eq!(
+                        advance(&mut copy, Call::RunOff),
+                        advance(&mut original, Call::RunOff),
+                        "events of step {step}"
+                    );
+                    assert_eq!(digest(&copy), digest(&original), "state after step {step}");
+                }
+            }
+        }
+
+        /// A clone starts with empty scratch buffers; `clone_from` keeps the
+        /// buffers of the system it copies into, so a caller who takes a copy
+        /// every step does not allocate once they are large enough.
+        #[test]
+        fn clone_from_reuses_the_buffers_it_has() {
+            let mut original = rain(7, 16);
+            for _ in 0..30 {
+                advance(&mut original, Call::RunOff);
+            }
+            assert!(original.0.scratch_particles.capacity() > 0, "it has some");
+            let fresh = original.0.clone();
+            assert_eq!(
+                [
+                    fresh.scratch_particles.capacity(),
+                    fresh.scratch_emitters.capacity(),
+                    fresh.scratch_on_surface.capacity(),
+                    fresh.scratch_tokens.capacity(),
+                ],
+                [0; 4]
+            );
+            let mut target = original.0.clone();
+            let buffers = |s: &ParticleSystem| {
+                (
+                    (s.particles.as_ptr(), s.particles.capacity()),
+                    (s.emitters.as_ptr(), s.emitters.capacity()),
+                    (s.on_surface.as_ptr(), s.on_surface.capacity()),
+                )
+            };
+            let before = buffers(&target);
+            target.clone_from(&original.0);
+            assert_eq!(buffers(&target), before, "no buffer was replaced");
+            let mut used = rain(99, 24);
+            for _ in 0..24 {
+                advance(&mut used, Call::RunOff);
+            }
+            let scratch = used.0.scratch_particles.capacity();
+            assert!(scratch > 0);
+            used.0.clone_from(&original.0);
+            assert_eq!(used.0.scratch_particles.capacity(), scratch);
         }
     }
 }

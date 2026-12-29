@@ -10439,6 +10439,9 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem
@@ -14789,6 +14792,9 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem
@@ -28480,6 +28486,9 @@ pub fn alice_physics_core::particle::ParticleSystem::state_digest(&self, &alice_
 pub fn alice_physics_core::particle::ParticleSystem::step(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng)
 pub fn alice_physics_core::particle::ParticleSystem::step_with_landing(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, usize) -> core::result::Result<alloc::vec::Vec<alice_physics_core::particle::LandingEvent>, alice_physics_core::particle::LandingRefusal>
 pub fn alice_physics_core::particle::ParticleSystem::step_with_run_off(&mut self, alice_physics_core::math::Fix128, &mut alice_physics_core::rng::DeterministicRng, &[alice_physics_core::particle::LandingTarget<'_>], alice_physics_core::math::Fix128, alice_physics_core::particle::RunOff) -> core::result::Result<alice_physics_core::particle::RunOffEvents, alice_physics_core::particle::LandingRefusal>
+impl core::clone::Clone for alice_physics_core::particle::ParticleSystem
+pub fn alice_physics_core::particle::ParticleSystem::clone(&self) -> Self
+pub fn alice_physics_core::particle::ParticleSystem::clone_from(&mut self, &Self)
 impl core::fmt::Debug for alice_physics_core::particle::ParticleSystem
 pub fn alice_physics_core::particle::ParticleSystem::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 impl core::marker::Freeze for alice_physics_core::particle::ParticleSystem
