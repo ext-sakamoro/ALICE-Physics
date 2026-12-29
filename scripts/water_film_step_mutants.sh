@@ -138,6 +138,9 @@ unit L2_one_not_added "$LESSER" '        .checked_add(1)
         .and_then' '        .checked_add(0)
         .and_then'
 unit L3_no_end_read_as_nothing "$LESSER" '(None, _) => (other, other < u128::MAX),' '(None, _) => (0, false),'
+FLOW=the_film_flow_is_the_lesser_of_both_fluxes
+unit L4_least_root_too_large "$FLOW" 'let half = (127 - h3.max(1).leading_zeros()) / 2;' 'let half = (127 - h3.max(1).leading_zeros()).div_ceil(2);'
+unit L5_critical_flux_never_asked "$FLOW" '.is_none_or(|bound| *v < bound)' '.is_none_or(|bound| *v < bound || bound > 0)'
 F=src/math.rs mut R1_root_not_corrected the_integer_square_root_is_exact '    let root = root - u128::from(rem < u128::from(q * q));
 ' ''
 # what the stages leave is checked: with stages far too few, in the unit tests

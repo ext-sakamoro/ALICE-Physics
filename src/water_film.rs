@@ -641,7 +641,20 @@ fn lesser_transfer(v: Option<u128>, lubrication: u128, other: u128) -> (u128, bo
 /// The film transfer over a face depth (its cube `h3`) and a surface step `e` without the
 /// stability caps, and whether the critical flux holds it below the lubrication flux.
 fn film_flow(h3: u128, e: u128, k: FluxConstants) -> (u128, bool) {
-    lesser_transfer(h3.checked_mul(e), k.lubrication, critical(h3, k.critical))
+    let v = h3.checked_mul(e);
+    // `⌊√h3⌋ ≥ 2^half`, so the critical transfer is at least `low`: a lubrication transfer up
+    // to that is the lesser one without a square root
+    let half = (127 - h3.max(1).leading_zeros()) / 2;
+    let low = k.critical >> (64 - half);
+    let in_reach = |v: &u128| {
+        (low + 1)
+            .checked_mul(k.lubrication)
+            .is_none_or(|bound| *v < bound)
+    };
+    if let Some(v) = v.filter(in_reach) {
+        return (v / k.lubrication, false);
+    }
+    lesser_transfer(v, k.lubrication, critical(h3, k.critical))
 }
 
 /// The critical transfer `⌊⌊√(H³)⌋ · N_c / 2⁶⁴⌋` (saturating).
@@ -2389,6 +2402,38 @@ mod tests {
         assert_eq!(lesser_transfer(None, d, far), (far, false));
         assert_eq!(lesser_transfer(Some(far), d, far), (far / d, false));
         assert_eq!(lesser_transfer(Some(far), d, far - 1), (far / d, false));
+    }
+
+    /// oracle: the lesser of `⌊H³ E / D_l⌋` and `⌊⌊√(H³)⌋ N_c / 2⁶⁴⌋`, both written out, for depths
+    /// from a quantum to 1 m and surface steps that put the first from a quarter to four times
+    /// the second.
+    #[test]
+    fn the_film_flow_is_the_lesser_of_both_fluxes() {
+        let mm = |n: i64| Fix128::from_ratio(n, 1000);
+        let g = Fix128::from_ratio(980_665, 100_000);
+        let nu = Fix128::from_ratio(1, 1_000_000);
+        let (mut by_viscosity, mut by_critical) = (0, 0);
+        for (cell, per_second) in [(1, 26_000), (10, 480), (10, 77_000), (50, 480)] {
+            let dt = Fix128::from_ratio(1, per_second);
+            let k = FluxConstants::new(mm(cell), dt, g, nu).expect("constants");
+            for bits in 0..32 {
+                for h in [1u128 << bits, (1 << bits) * 5 / 4, (1 << bits) * 3 / 2 + 1] {
+                    let h3 = h * h * h;
+                    let critical = (isqrt_u128(h3) * k.critical) >> 64;
+                    for tenths in [2, 5, 9, 10, 11, 12, 14, 20, 40] {
+                        let e = (critical * k.lubrication / h3 * tenths / 10).max(1);
+                        let viscous = h3 * e / k.lubrication;
+                        let want = (viscous.min(critical), critical < viscous);
+                        assert_eq!(film_flow(h3, e, k), want, "{cell} mm, {h}, {tenths}");
+                        by_critical += u32::from(want.1);
+                        by_viscosity += u32::from(!want.1 && viscous > 0);
+                    }
+                }
+            }
+            assert_eq!(film_flow(0, 7, k), (0, false));
+        }
+        assert!(by_viscosity > 500, "{by_viscosity}");
+        assert!(by_critical > 500, "{by_critical}");
     }
 
     /// The stages over `dt` on all faces between cells, refused or not, and whether every
