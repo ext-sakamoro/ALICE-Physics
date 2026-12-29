@@ -1667,6 +1667,9 @@ impl YeeGrid {
                 for k in 0..nz {
                     let at = self.offset(Component::Ez, i, j, k);
                     let j_here = self.sources.as_ref().map_or(Fix128::ZERO, |v| v.jz[at]);
+                    if j_here.is_zero() {
+                        continue;
+                    }
                     let coef = self.source_coefficient(2, at, s);
                     self.ez[at] = self.ez[at] - coef * j_here;
                 }
@@ -1765,7 +1768,7 @@ impl YeeGrid {
             }
         }
         // (∇×E)_z = ∂Ey/∂x - ∂Ex/∂y; Hzx carries -∂Ey/∂x, Hzy carries +∂Ex/∂y.
-        for i in 0..nx {
+        for i in 0..(if nz == 1 { 0 } else { nx }) {
             for j in 0..ny {
                 for k in 0..=nz {
                     let a = ey[(i + 1) * ey_i + j * ey_j + k] - ey[i * ey_i + j * ey_j + k];
