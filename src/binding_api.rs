@@ -3145,32 +3145,42 @@ mod tests {
         );
     }
 
-    /// The 256 passes from both sides: the trough of `a_films_ceiling_selects_the_stages`, 5 cells
-    /// long, needs as many stages in each of the eight parts of a substep, so at most 31 of them
+    /// The 256 passes from both sides: the trough of `a_films_ceiling_selects_the_stages`, 120
+    /// cells long, needs as many stages in each of the eight parts of a substep, so at most 31 of them
     /// (the odd number under 256 / 8), and `s (s + 1) ≥ 1.5 h³ / D_l` with
     /// `D_l = 3 ν l² / (g Δt)` lets the water flow up to `(992 D_l / 1.5)^(1/3)` = 21.3 mm deep.
     /// The water falls as it runs out, by far less than 3 % in a substep: 3 % deeper than that
     /// every part asks for 33, the eighth would make 264, and the world stops there. The report
     /// names the passes, stays while the world is stopped, and the film keeps its water.
+    ///
+    /// The trough has to be long. A pool is levelled, and has no deep faces, while the slope its
+    /// throughflow `Q` needs over it, `3 ν Q L² / (g h³ A)`, is within 1 % of its depth. The
+    /// water leaves over the drop at the critical flux `√(g h³)`, so with `L = n l`, `A = n l²`
+    /// that is `n ≤ 0.01 h √(g h³) / (3 ν l)`, 75 cells here; the test asserts that 120 are more.
     #[test]
     fn a_film_deeper_than_its_passes_stops_and_says_so() {
         let d = 3.0 * 1e-6 * 1e-4 * 480.0 / 9.80665;
         let deepest: f64 = 0.021_334_8;
         let cube = 992.0 * d / 1.5;
         assert!((deepest * deepest * deepest / cube - 1.0).abs() < 1e-4);
-        let heights = [0.0, 0.0, 0.0, 0.0, 0.0, -0.1];
+        const N: usize = 120;
+        let most = 1.03 * deepest;
+        let level = 0.01 * most * most * most.sqrt() * 9.80665_f64.sqrt() / (3e-6 * 0.01);
+        assert!(1.25 * level < N as f64, "a pool of up to {level} cells");
+        let mut heights = [0.0; N + 1];
+        heights[N] = -0.1;
         let step = |deep: f64| {
             let mut w = film_world(9.80665, 1);
             let args = WaterFilmArgs {
-                nx: 6,
+                nx: N + 1,
                 nz: 1,
                 cell: 0.01,
                 heights: &heights,
                 ..film_args(&[])
             };
             let film = add_water_film(&mut w, &args).expect("film");
-            for i in 0..5 {
-                let to = deep - if i == 2 { 0.0 } else { 4e-6 };
+            for i in 0..N {
+                let to = deep - if i == N / 2 { 0.0 } else { 4e-6 };
                 let x = args.origin_x + (i as f64 + 0.5) * 0.01;
                 pour_water(&mut w, film, x, args.origin_z + 0.005, to * 1e-4).expect("poured");
             }
@@ -3193,30 +3203,30 @@ mod tests {
 
     /// The limit on the work on deep water, from both sides: a film of the bindings steps
     /// where the same film without a limit counts at most [`FILM_MAX_DEEP_WORK`] in the step,
-    /// and stops, named, where it counts more. A ridge of water 10 mm deep, ten cells wide in
-    /// x and `rows` long in z, on a dry floor with walls; every depth in it is worked over.
+    /// and stops, named, where it counts more. Rain of 36 m/h on a trough `cells` long, 7 mm
+    /// deep, that spills over a drop at its end: the throughflow is the rain on the trough, so it
+    /// slopes too much to be levelled (`3 ν r n² l² / (g h³)` is over 1 % of its depth from 9
+    /// cells on), and each substep takes about `8 h³ / D_l` = 187 passes over every face.
     #[test]
     fn a_films_work_on_deep_water_has_a_limit() {
         let step = Fix128::from_ratio(1, 60);
-        let (nx, nz) = (24, 20);
-        let zeros = vec![0.0; nx * nz];
-        let run = |rows: usize, limited: bool| {
+        let run = |cells: usize, limited: bool| {
             let mut w = film_world(9.80665, 8);
+            let mut heights = vec![0.0; cells + 1];
+            heights[cells] = -0.1;
             let args = WaterFilmArgs {
-                nx,
-                nz,
+                nx: cells + 1,
+                nz: 1,
                 cell: 0.01,
-                heights: &zeros,
+                heights: &heights,
+                rain_mm_per_hour: 36_000.0,
                 ..film_args(&[])
             };
             let film = add_water_film(&mut w, &args).expect("film");
-            for k in 0..rows {
-                for i in 7..17 {
-                    let x = args.origin_x + (i as f64 + 0.5) * 0.01;
-                    let z = args.origin_z + (k as f64 + 0.5) * 0.01;
-                    let deep = 0.01 + 0.0002 * ((i + k) % 2) as f64;
-                    pour_water(&mut w, film, x, z, deep * 1e-4).expect("poured");
-                }
+            for i in 0..cells {
+                let x = args.origin_x + (i as f64 + 0.5) * 0.01;
+                let deep = 0.007 + 4e-6 * (i % 2) as f64;
+                pour_water(&mut w, film, x, args.origin_z + 0.005, deep * 1e-4).expect("poured");
             }
             if limited {
                 return w.step(step).map(|()| 0).map_err(|e| {
@@ -3241,9 +3251,14 @@ mod tests {
             }
             Ok(work)
         };
-        let count = |rows: usize| run(rows, false).expect("a count");
-        let (mut under, mut over) = (2, nz);
-        assert!(count(under) <= FILM_MAX_DEEP_WORK && count(over) > FILM_MAX_DEEP_WORK);
+        let count = |cells: usize| run(cells, false).expect("a count");
+        let (mut under, mut over) = (12, 200);
+        let ends = (count(under), count(over));
+        println!("work of 12 cells {}, of 200 cells {}", ends.0, ends.1);
+        assert!(
+            ends.0 <= FILM_MAX_DEEP_WORK && ends.1 > FILM_MAX_DEEP_WORK,
+            "{ends:?}"
+        );
         while over - under > 1 {
             let mid = under + (over - under) / 2;
             if count(mid) <= FILM_MAX_DEEP_WORK {
@@ -3252,11 +3267,12 @@ mod tests {
                 over = mid;
             }
         }
-        assert_eq!(run(under, true), Ok(0), "{under} rows");
+        println!("{under} cells step, {over} do not");
+        assert_eq!(run(under, true), Ok(0), "{under} cells");
         let refused = run(over, true);
         assert!(
             matches!(refused, Err(FilmRefusalCause::Work(n)) if n > FILM_MAX_DEEP_WORK),
-            "{over} rows: {refused:?}"
+            "{over} cells: {refused:?}"
         );
     }
 
@@ -3368,7 +3384,7 @@ mod tests {
             .collect();
         assert_eq!(
             hex,
-            "a80e049fa7e44dda3053c5db1b7f8b282890920d8c637014ce348851e3759d17"
+            "05f15054edcd063950f19a80daa799f9030b25c8c717031bd9c2eb52978becb7"
         );
     }
 

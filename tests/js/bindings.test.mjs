@@ -1246,36 +1246,38 @@ test("a snapshot from before the film, with more substeps, does not get past the
   assert.deepEqual(Array.from(w.stateDigest()), Array.from(twin.stateDigest()));
 });
 
-// a trough of 5 cells of 1 cm with a drop at its end: water of depth h that flows needs, in each
+// a trough of 120 cells of 1 cm (one of up to 75 would be levelled as a pool) with a drop at its end: water of depth h that flows needs, in each
 // of the eight parts of a substep, the least odd s with s (s + 1) >= 1.5 h^3 g dt / (3 nu l^2)
 // passes; 256 in all leave 31 for a part, reached at h = (31 * 32 / 1.5 * 3 nu l^2 / (g dt))^(1/3)
 test("water too deep to step throws, and the snapshot from before steps on without the pour", () => {
   const cell = 0.01;
-  const heights = new Float64Array(6);
-  heights[5] = -0.1;
-  const deepest = Math.cbrt((((31 * 32) / 1.5) * 3 * 1e-6 * cell ** 2) / (9.80665 * (DT / 8)));
+  const n = 120;
+  const dt = 1 / 480;
+  const heights = new Float64Array(n + 1);
+  heights[n] = -0.1;
+  const deepest = Math.cbrt((((31 * 32) / 1.5) * 3 * 1e-6 * cell ** 2) / (9.80665 * dt));
   assert.ok(deepest > 0.0213 && deepest < 0.0214, `${deepest}`);
   const run = (h) => {
-    const w = filmWorld(9.80665);
-    const film = addFilm(w, { nx: 6, nz: 1, cell, heights });
+    const w = filmWorld(9.80665, 1);
+    const film = addFilm(w, { nx: n + 1, nz: 1, cell, heights });
     assert.ok(w.pourWater(film, 0.005, 0.005, 0.001 * cell ** 2) > 0);
-    w.step(DT);
+    w.step(dt);
     const blob = w.snapshotWorld();
     const saved = Array.from(w.stateDigest());
     const depths = w.waterFilmDepths(film);
-    for (let i = 0; i < 5; i++) {
-      const to = h - (i === 2 ? 0 : 4e-6); // one cell stands a little higher: a gradient
+    for (let i = 0; i < n; i++) {
+      const to = h - (i === n / 2 ? 0 : 4e-6); // one cell stands a little higher: a gradient
       assert.ok(w.pourWater(film, (i + 0.5) * cell, 0.005, (to - depths[i]) * cell ** 2) > 0);
     }
     return { w, film, blob, saved };
   };
-  run(deepest * 0.998).w.step(DT);
+  run(deepest * 0.998).w.step(dt);
   const { w, film, blob, saved } = run(deepest * 1.03);
   const poor = w.snapshotWorld();
   const why = (e) => e.name === "StepError" && /needs at least \d+ passes in a substep/.test(e.message);
-  assert.throws(() => w.step(DT), why);
+  assert.throws(() => w.step(dt), why);
   assert.deepEqual(w.snapshotWorld(), poor, "the world is as before the step");
-  assert.throws(() => w.stepN(DT, 2), why, "the same step again");
+  assert.throws(() => w.stepN(dt, 2), why, "the same step again");
   assert.deepEqual(w.snapshotWorld(), poor);
   w.restoreWorld(blob);
   assert.deepEqual(Array.from(w.stateDigest()), saved);
@@ -1470,7 +1472,7 @@ test("the mixed water film's digest is the golden the native platforms compute",
     w.step(DT);
   }
   const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex, "a80e049fa7e44dda3053c5db1b7f8b282890920d8c637014ce348851e3759d17");
+  assert.equal(hex, "05f15054edcd063950f19a80daa799f9030b25c8c717031bd9c2eb52978becb7");
 });
 
 test("a snapshot of another film, order or length is refused and changes nothing", () => {
