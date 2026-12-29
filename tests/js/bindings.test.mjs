@@ -995,7 +995,7 @@ const FILM = { nx: 4, nz: 3, cell: 0.01, ox: 0, oz: 0, rain: 0, evap: 0, open: f
 function addFilm(w, o = {}) {
   const f = { ...FILM, ...o };
   const heights = f.heights ?? new Float64Array(f.nx * f.nz);
-  return w.addWaterFilm(f.nx, f.nz, f.cell, f.ox, f.oz, heights, f.rain, f.evap, f.open);
+  return w.addWaterFilm(f.nx, f.nz, f.cell, f.ox, f.oz, heights, f.rain, f.evap, f.open, ...(f.spray === undefined ? [] : [f.spray]));
 }
 const centre = (f, i, k) => [f.ox + (i + 0.5) * f.cell, f.oz + (k + 0.5) * f.cell];
 
@@ -1731,4 +1731,337 @@ test("a smoke box keeps the gravity it was added with, whatever the substeps", (
   const as = run(() => {});
   assert.deepEqual(run((w) => w.setGravity(0, -3, 0)), as);
   assert.deepEqual(run((w) => w.setSubsteps(3)), as);
+});
+
+// ---- water spray: the water over a film's open edge as droplets (addWaterSpray)
+
+const L = 1 / 64; // the cells of these scenes: depths, their sums and volumes stay exact in a double
+const SPRAY = { d: 0.002, floor: -1, min: [-1, -1, -1], max: [1, 1, 1] };
+function addSpray(w, sources, targets = [], o = {}) {
+  const s = { ...SPRAY, ...o };
+  return w.addWaterSpray(Uint32Array.from(sources), Uint32Array.from(targets), s.d, s.floor, ...s.min, ...s.max);
+}
+function parcels(w, spray) {
+  const a = w.waterSprayParcels(spray);
+  assert.equal(a.length % 7, 0);
+  return Array.from({ length: a.length / 7 }, (_, n) => ({ x: a[7 * n], y: a[7 * n + 1], z: a[7 * n + 2], vx: a[7 * n + 3], vy: a[7 * n + 4], vz: a[7 * n + 5], water: a[7 * n + 6] }));
+}
+const ledgerOf = (w, spray) => {
+  const [started, landed, floor, escaped, airborne, waiting] = w.waterSprayLedger(spray);
+  return { started, landed, floor, escaped, airborne, waiting };
+};
+// one cell with four open sides at height top: in steady state each side carries R l / 4
+const tap = (w, o) => addFilm(w, { nx: 1, nz: 1, cell: L, open: true, spray: true, heights: [o.top], ...o });
+// the brink of a free overfall (Rouse 1936) for a discharge q per width
+function brink(q, g) {
+  const hc = Math.cbrt((q * q) / g);
+  return { hb: 0.715 * hc, u: q / (0.715 * hc) };
+}
+
+// oracle: without drag a parcel that has fallen for t = -vy / g is u t from its side and
+// h_b / 2 - g t^2 / 2 above the bed of its cell, u and h_b from the rain alone. All four sides, two gravities, two
+// rains. With 9.80665 in place of 20 the places are off by a third
+test("the water of a film's four sides flies the closed form of a free overfall", () => {
+  for (const g of [9.80665, 20]) {
+    for (const rain of [36000, 9000]) {
+      const w = filmWorld(g);
+      const [ox, oz, top] = [0.25, -0.5, 0.5];
+      const film = tap(w, { ox, oz, top, rain });
+      const spray = addSpray(w, [film], [], { d: 0 });
+      assert.deepEqual([film, spray], [0, 1]);
+      for (let n = 0; n < 180; n++) w.step(DT);
+      const { hb, u } = brink((rain * MMH * L) / 4, g);
+      const sides = { "1,0": 0, "-1,0": 0, "0,1": 0, "0,-1": 0 };
+      for (const p of parcels(w, spray)) {
+        const t = -p.vy / g;
+        const [sx, sz] = [Math.sign(p.vx), Math.sign(p.vz)];
+        sides[`${sx},${sz}`]++;
+        const along = sx ? sx * (p.x - (ox + L / 2)) - L / 2 : sz * (p.z - (oz + L / 2)) - L / 2;
+        const across = sx ? p.z - (oz + L / 2) : p.x - (ox + L / 2);
+        assert.ok(Math.abs(Math.hypot(p.vx, p.vz) / u - 1) < 0.01, `${p.vx}, ${p.vz} for ${u}`);
+        assert.ok(Math.abs(along - u * t) < 0.01 * u * t + 1e-9, `${along} for ${u * t}`);
+        assert.ok(Math.abs(across) < 1e-12, `${across} off the middle of its side`);
+        const y = top + hb / 2 - (g * t * t) / 2;
+        assert.ok(Math.abs(p.y - y) < 0.01 * hb + 1e-6, `${p.y} for ${y}`);
+      }
+      for (const [side, n] of Object.entries(sides)) assert.ok(n >= 10, `side ${side}: ${n} parcels`);
+    }
+  }
+});
+
+// oracle: with drag k = 3 rho_a C / (4 rho_w d) the fall from rest is v^2 = v_t^2 (1 - exp(-2 k y)),
+// v_t = sqrt(g / k); without it v^2 = 2 g y. After 5 v_t^2 / g the two are a factor sqrt(10) apart
+test("a droplet falls at the end speed its diameter gives it", () => {
+  const g = 9.80665;
+  for (const d of [0.001, 0.002]) {
+    const k = (3 * 1.204 * 0.47) / (4 * 998.2 * d);
+    const vt = Math.sqrt(g / k);
+    const deep = 5 / k;
+    for (const drag of [true, false]) {
+      const w = filmWorld(g, 1);
+      const film = tap(w, { top: 0, rain: 9000 });
+      const o = { d: drag ? d : 0, floor: -deep - 1, min: [-9, -deep - 1, -9], max: [9, 0.01, 9] };
+      const spray = addSpray(w, [film], [], o);
+      assert.equal(spray, 1, `${d}`);
+      for (let n = 0; n < 420; n++) w.step(DT);
+      let compared = 0;
+      for (const p of parcels(w, spray)) {
+        if (p.y > -0.95 * deep) continue;
+        const v = drag ? vt * Math.sqrt(1 - Math.exp(2 * k * p.y)) : Math.sqrt(-2 * g * p.y);
+        assert.ok(Math.abs(-p.vy / v - 1) < 0.005, `${d} m, drag ${drag}: ${-p.vy} for ${v}`);
+        compared++;
+      }
+      assert.ok(compared > 0);
+    }
+  }
+});
+
+// Two raised cells with different rain over a target of 8 x 6 cells that is flat but for the five
+// cells the closed form names, 10 mm lower, so what lands in them stays. A is all over it, B
+// reaches it with one side; of B's others two pass it and one leaves the box
+function cascade(w, { order = ["a", "b", "t"], spray = true } = {}) {
+  const [ox, oz] = [0.3125, -0.6875];
+  const at = (i, k) => ({ ox: ox + i * L, oz: oz + k * L });
+  const pits = [[1, 2], [5, 2], [3, 0], [3, 4], [6, 3]];
+  const heights = Array(48).fill(0);
+  for (const [i, k] of pits) heights[i + 8 * k] = -0.01;
+  const make = {
+    a: () => tap(w, { ...at(3, 2), top: 0.25, rain: 36000, spray }),
+    b: () => tap(w, { ...at(8, 3), top: 0.25, rain: 18000, spray }),
+    t: () => addFilm(w, { nx: 8, nz: 6, cell: L, ...at(0, 0), heights, spray }),
+  };
+  const films = {};
+  for (const n of order) films[n] = make[n]();
+  return { ...films, ox, oz, pits, box: { d: 0, floor: -0.0625, min: [-1, -0.25, -2], max: [ox + 9.8 * L, 0.5, 1] } };
+}
+
+// oracle: which cells get wet from the closed form of the throw. The first water off an edge is
+// slower than the steady flow and falls short, so until the flow is steady the cells between an
+// edge and its low cell may get some; after that the water grows in the low cells alone
+test("the droplets land in the cells the closed form names and in no other", () => {
+  const w = filmWorld(9.80665);
+  const { a, b, t, pits, box } = cascade(w);
+  // the same by hand: how many cells a parcel flies before it is 10 mm under the target's rim
+  const cellsFlown = (rain) => {
+    const { hb, u } = brink((rain * MMH * L) / 4, 9.80665);
+    return (u * Math.sqrt((2 * (0.26 + hb / 2)) / 9.80665)) / L;
+  };
+  const [flyA, flyB] = [cellsFlown(36000), cellsFlown(18000)];
+  const want = [[3 - flyA, 2.5], [4 + flyA, 2.5], [3.5, 2 - flyA], [3.5, 3 + flyA], [8 - flyB, 3.5]];
+  assert.deepEqual(want.map((p) => p.map(Math.floor)), pits);
+  assert.ok(9 + flyB > 9.8 && 3 - flyB > 0, "B's side to the right leaves the box");
+  const spray = addSpray(w, [a, b], [t], box);
+  const within = (cells, c) => cells.some(([i, k]) => i + 8 * k === c);
+  const short = [[2, 2], [4, 2], [3, 1], [3, 3], [7, 3]];
+  for (let n = 0; n < 60; n++) w.step(DT);
+  const begun = w.waterFilmDepths(t);
+  for (let n = 0; n < 60; n++) w.step(DT);
+  w.waterFilmDepths(t).forEach((h, c) => {
+    assert.ok(begun[c] === 0 || within([...pits, ...short], c), `cell ${c}: ${begun[c]} at first`);
+    assert.equal(h > begun[c], within(pits, c), `cell ${c}: ${h} after ${begun[c]}`);
+  });
+  const l = ledgerOf(w, spray);
+  assert.ok(l.floor > 0 && l.escaped > 0 && l.landed > 0, JSON.stringify(l));
+});
+
+// oracle: integers. With one world substep each resident reads the other one step late, so every
+// amount under way is known to the quantum; a parcel of A holds A's rain over 1/60 s on a side
+test("no quantum of water is lost between films and spray at any step", () => {
+  const w = filmWorld(9.80665, 1);
+  const { a, b, t, box, ox, oz } = cascade(w);
+  const spray = addSpray(w, [a, b], [t], { ...box, d: 0.003 });
+  const out = (f) => w.waterFilmLedger(f)[3];
+  let before = { out: 0, landed: 0 };
+  let given = 0;
+  let ofA = 0;
+  let ofB = 0;
+  for (let n = 1; n <= 240; n++) {
+    let pours = 0;
+    if (n % 40 === 0) pours = w.pourWater(t, ox + 1.5 * L, oz + 2.5 * L, 3e-8) / (L * L);
+    w.step(DT);
+    given += pours;
+    const l = ledgerOf(w, spray);
+    const flying = parcels(w, spray);
+    assert.equal(l.started + l.waiting, before.out, `step ${n}: what left the edges`);
+    assert.equal(l.started, l.landed + l.floor + l.escaped + l.airborne, `step ${n}`);
+    assert.equal(l.airborne, sum(flying.map((p) => p.water)), `step ${n}: the parcels`);
+    assert.equal(w.waterFilmLedger(t)[1], before.landed + given, `step ${n}: what the target got`);
+    for (const f of [a, b, t]) {
+      const [rain, poured, evaporated, outflow] = w.waterFilmLedger(f);
+      assert.equal(sum(w.waterFilmDepths(f)), rain + poured - evaporated - outflow, `step ${n}`);
+    }
+    before = { out: out(a) + out(b), landed: l.landed };
+    if (n < 180) continue;
+    for (const p of flying) {
+      const fromA = Math.abs(p.x - (ox + 3.5 * L)) < 2.4 * L;
+      const share = ((fromA ? 36000 : 18000) * MMH * DT) / 4;
+      assert.ok(Math.abs(p.water - share) <= 0.001 * share, `${p.water} for ${share}`);
+      if (fromA) ofA++;
+      else ofB++;
+    }
+  }
+  assert.ok(before.landed > 0 && ofA > 100 && ofB > 100, `${ofA}, ${ofB}`);
+});
+
+test("films and spray give the same water in every order the films are added in", () => {
+  const run = (order) => {
+    const w = filmWorld(9.80665);
+    const { a, b, t, box } = cascade(w, { order });
+    const spray = addSpray(w, [a, b], [t], box);
+    assert.equal(spray, 3);
+    for (let n = 0; n < 90; n++) w.step(DT);
+    return [a, b, t].map((f) => Array.from(w.waterFilmDepths(f))).concat([Array.from(w.waterSprayParcels(spray)), Array.from(w.waterSprayLedger(spray))]);
+  };
+  const first = run(["a", "b", "t"]);
+  assert.ok(first[3].length > 7 * 20);
+  for (const order of [["t", "a", "b"], ["b", "t", "a"], ["t", "b", "a"]]) assert.deepEqual(run(order), first, `${order}`);
+});
+
+// films over films: A spills onto B, B onto the closed C; two sprays, drag, a floor, a pour
+function mixedSpray() {
+  const w = WasmPhysicsWorld.withConfig(0, -9.80665, 0, 8, 4);
+  const cell = 0.01;
+  const a = addFilm(w, { nx: 2, nz: 1, cell, ox: 0.02, oz: 0.01, heights: [0.2, 0.2005], rain: 9000, open: true, spray: true });
+  const b = addFilm(w, { nx: 4, nz: 3, cell, ox: 0.01, oz: 0, heights: Array.from({ length: 12 }, (_, c) => 0.1 + 0.0004 * (c % 4)), rain: 700, evap: 90, open: true, spray: true });
+  const c = addFilm(w, { nx: 6, nz: 7, cell, ox: 0, oz: -0.02, heights: new Float64Array(42), evap: 30, spray: true });
+  const first = addSpray(w, [a], [b, c], { d: 0.002, floor: -0.05, min: [-0.1, -0.1, -0.1], max: [0.2, 0.25, 0.2] });
+  const second = addSpray(w, [b], [c], { d: 0.004, floor: -0.02, min: [-0.02, -0.1, -0.1], max: [0.2, 0.25, 0.2] });
+  assert.deepEqual([a, b, c, first, second], [0, 1, 2, 3, 4]);
+  const run = (steps) => {
+    for (let n = 0; n < steps; n++) w.step(DT);
+  };
+  return { w, a, b, c, first, second, run };
+}
+
+test("a spray rewinds to the same bits, in its own world and in a fresh one", () => {
+  const { w, first, second, run } = mixedSpray();
+  run(47);
+  const blob = w.snapshotWorld();
+  assert.ok(parcels(w, first).length > 5 && parcels(w, second).length > 5, "parcels in the air");
+  assert.ok(ledgerOf(w, first).waiting > 0, "water waiting at a side");
+  const reads = (o) => [first, second].map((s) => [Array.from(o.waterSprayParcels(s)), Array.from(o.waterSprayLedger(s))]);
+  const saved = reads(w);
+  run(100);
+  const [end, last] = [Array.from(w.snapshotWorld()), reads(w)];
+  const other = mixedSpray();
+  other.run(3);
+  for (const o of [w, other.w]) {
+    o.restoreWorld(blob);
+    assert.deepEqual(reads(o), saved);
+    for (let n = 0; n < 100; n++) o.step(DT);
+    assert.deepEqual(Array.from(o.snapshotWorld()), end);
+    assert.deepEqual(reads(o), last);
+  }
+});
+
+// golden (changed on purpose only, with its twin a_mixed_water_spray_ends_on_the_pinned_digest in
+// src/binding_api.rs): the scene after 90 steps ends on these bytes in WebAssembly as natively
+test("the mixed spray's digest is the golden the native platforms compute", () => {
+  const { w, c, first, second, run } = mixedSpray();
+  run(30);
+  assert.ok(w.pourWater(c, 0.035, 0.015, 2e-7) > 0);
+  run(60);
+  for (const s of [first, second]) {
+    const l = ledgerOf(w, s);
+    assert.ok(l.landed > 0 && l.airborne > 0, JSON.stringify(l));
+  }
+  const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
+  assert.equal(hex, "506e6f4b09df1c67c6bdb723ce298479a5fd6e63c2727fc1e078e882b1caf801");
+});
+
+test("a spray's arguments are checked and nothing is added on a refusal", () => {
+  const w = filmWorld(9.80665);
+  const top = { top: 0.5, rain: 100 };
+  const [open, second] = [tap(w, top), tap(w, { ...top, ox: 0.5 })];
+  const plain = tap(w, { ...top, spray: false });
+  const leftOut = tap(w, { ...top, spray: undefined });
+  const closed = addFilm(w, { nx: 3, nz: 2, cell: L, spray: true });
+  const wide = addFilm(w, { nx: 1, nz: 1, cell: 2 * L, spray: true });
+  const taken = tap(w, { ...top, ox: -0.5 });
+  const other = addSpray(w, [taken], [closed]);
+  assert.equal(other, 7);
+  const before = Array.from(w.snapshotWorld());
+  const far = 2 ** 20 + 1;
+  const bad = {
+    "a source twice": [[open, second, open], [closed]],
+    "a target twice": [[open], [closed, closed]],
+    "a film without spray": [[plain], [closed]],
+    "a film with the argument left out": [[leftOut], [closed]],
+    "a target without spray": [[open], [plain]],
+    "a spray as a source": [[other], []],
+    "no such participant": [[open], [99]],
+    "a source of another spray": [[open, taken], [closed]],
+    "no source": [[], [closed]],
+    "no open edge": [[closed], []],
+    "cells of another size": [[open], [wide]],
+  };
+  for (const [why, [sources, targets]] of Object.entries(bad)) assert.equal(addSpray(w, sources, targets), undefined, why);
+  for (const d of [NaN, Infinity, -0.002, 0.00099, 0.00501, 1e-300]) assert.equal(addSpray(w, [open], [closed], { d }), undefined, `diameter ${d}`);
+  for (const floor of [NaN, -Infinity, far, -far, 1.001, -3.001]) assert.equal(addSpray(w, [open], [closed], { floor }), undefined, `floor ${floor}`);
+  for (const corner of ["min", "max"]) {
+    for (let axis = 0; axis < 3; axis++) {
+      for (const v of [NaN, Infinity, far, -far, corner === "min" ? 1 : -1]) {
+        const o = { floor: 0, [corner]: SPRAY[corner].with(axis, v) };
+        assert.equal(addSpray(w, [open], [closed], o), undefined, `${corner} ${axis}: ${v}`);
+      }
+    }
+  }
+  // 2 mm: a droplet may need more than 8 s from about 30 m on
+  assert.equal(addSpray(w, [open], [closed], { floor: 0, max: [1, 31, 1] }), undefined, "too tall");
+  for (const g of [[0, -9.8, 0], [0, 9.80665, 0], [0.1, -9.80665, 0], [0, -9.80665, 0.1]]) {
+    w.setGravity(...g);
+    assert.equal(addSpray(w, [open], [closed]), undefined, `gravity ${g}`);
+  }
+  w.setGravity(0, -9.80665, 0);
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  assert.deepEqual([w.waterSprayParcels(open), w.waterSprayLedger(open), w.waterSprayParcels(99), w.waterFilmDepths(other)], [undefined, undefined, undefined, undefined]);
+  // the ends of the ranges are taken: each in a world of its own
+  for (const o of [{}, { d: 0.001 }, { d: 0.005 }, { d: 0 }, { floor: 1 }, { floor: -3 }, { floor: 0, max: [1, 29, 1] }]) {
+    const fresh = filmWorld(9.80665, 1);
+    assert.equal(tap(fresh, top), 0);
+    assert.equal(addSpray(fresh, [0], [0], o), 1, JSON.stringify(o));
+  }
+  // a film too large is refused with its spray fields, and the next one finds its ids free
+  const films = filmWorld(9.80665);
+  const empty = Array.from(films.stateDigest());
+  assert.equal(addFilm(films, { nx: 200, nz: 200, open: true, spray: true }), undefined);
+  assert.equal(addFilm(films, { cell: 2, open: true, spray: true }), undefined);
+  assert.deepEqual(Array.from(films.stateDigest()), empty);
+  assert.equal(addFilm(films, { open: true, spray: true }), 0);
+});
+
+// 2 mm over a box 1 m high: 34 parcels a side (worked out apart from the code), so 48 sides take
+// 48 * 34 * 5 * 8 = 65280, their 23 cells 184, and 9 more cells reach 65536
+test("sprays, films and attractions share one budget of work", () => {
+  const o = { d: 0.002, floor: 0, min: [-1, 0, -1], max: [1, 1, 1] };
+  const w = filmWorld(9.80665);
+  const film = addFilm(w, { nx: 1, nz: 23, cell: L, open: true, spray: true });
+  assert.equal(addFilm(w, { nx: 9, nz: 1, cell: L }), 1);
+  const spray = addSpray(w, [film], [], o);
+  assert.equal(spray, 2);
+  assert.equal(addFilm(w, { nx: 1, nz: 1, cell: L }), undefined, "one cell more");
+  assert.throws(() => w.setSubsteps(9), (e) => e.name === "WorkRefusal" && /73728/.test(e.message));
+  w.setSubsteps(8);
+  w.step(DT);
+  const full = filmWorld(9.80665);
+  assert.equal(addFilm(full, { nx: 1, nz: 23, cell: L, open: true, spray: true }), 0);
+  assert.equal(addFilm(full, { nx: 10, nz: 1, cell: L }), 1);
+  assert.equal(addSpray(full, [0], [], o), undefined, "one cell too many before the spray");
+});
+
+test("each argument of a spray is part of the digest", () => {
+  const digest = (o = {}, sources = [0], targets = [2]) => {
+    const w = filmWorld(9.80665);
+    for (const ox of [0, 0.25]) tap(w, { ox, top: 0.5, rain: 100 });
+    for (const oz of [-0.5, 0]) addFilm(w, { nx: 3, nz: 2, cell: L, oz, spray: true });
+    assert.equal(addSpray(w, sources, targets, o), 4);
+    for (let n = 0; n < 2; n++) w.step(DT);
+    return Array.from(w.stateDigest()).join();
+  };
+  const base = digest();
+  assert.equal(digest(), base);
+  const others = [{ d: 0 }, { d: 0.003 }, { floor: -0.9 }];
+  for (const corner of ["min", "max"]) for (let i = 0; i < 3; i++) others.push({ [corner]: SPRAY[corner].with(i, SPRAY[corner][i] * 1.25) });
+  const all = [base, ...others.map((o) => digest(o)), digest({}, [1]), digest({}, [0, 1]), digest({}, [0], [3]), digest({}, [0], [2, 3]), digest({}, [0], [])];
+  assert.equal(new Set(all).size, all.length);
 });
