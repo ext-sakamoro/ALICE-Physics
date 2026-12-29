@@ -51,6 +51,16 @@
 //! - **Number of parcels**: at most [`WaterSpray::parcel_bound`] from the films. Proven for
 //!   every mix of substeps up to `T`; for longer substeps it was measured (no case above it
 //!   in 840, substeps up to 1 s), not proven. More parcels than that cost time, never water.
+//! - **Drawing**: a parcel is the water of a face over `T`, not one drop: at a `T` of 1/60 s it
+//!   holds twice what it would at 1/120 s. Under steady outflow the parcels stand at the same
+//!   heights every `T` (measured over 0.3 m of fall: within 0.001 mm from one 1/60 s to the
+//!   next), so dots at the positions look still at 60 pictures a second. Draw a line back
+//!   along the velocity of each parcel, as long as it falls between two pictures.
+//! - **Cost**: `examples/spray_parcel_cost.rs`, WebAssembly on an x86-64 server, droplets of
+//!   1 mm, one world step of 1/60 s in eight substeps; the slowest step of three runs. 28 open
+//!   faces: 2.7 ms over 0.1 m of fall, 3.4 ms over 0.3 m, 5.5 ms over 1 m. 88 faces: 7.0 ms
+//!   over 0.1 m, 10.3 ms over 0.3 m, past 8 ms. 240 world steps a second cost 2.5 to
+//!   3.3 times as much as 60, since a shorter step is only a little cheaper.
 //! - **Approximations**: the nappe is a set of ballistic parcels, not a coherent sheet (no
 //!   surface tension, no break-up law, no aeration); a parcel leaves with the mean discharge
 //!   of the time its face gathered, and a face's clock runs on while its edge is dry, so the
@@ -60,7 +70,7 @@
 //!   diameter; the air is still; a landing is detected at the end of the substep, so the
 //!   landing point lies up to one substep of travel past the crossing; the surface read is
 //!   the target's as committed at the end of the previous substep ([`WaterSpray::substep`]).
-//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::the_number_of_parcels_does_not_follow_the_substep::a_face_starts_a_parcel_every_fourth_quarter_interval::neighbouring_faces_start_apart::a_steady_nappe_flies_the_closed_form_at_two_substeps::a_dried_edge_sends_its_last_water::water_is_exact_at_every_substep_length::a_rewind_inside_an_interval_is_bit_identical::the_parcels_stay_within_the_bound::the_bound_has_the_counted_values::a_box_too_tall_for_the_bound_is_refused::water_stays_exact_past_the_bound::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::a_parcel_four_billion_cells_away_does_not_land`
+//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::the_number_of_parcels_does_not_follow_the_substep::a_face_starts_a_parcel_every_eighth_part_of_eight::neighbouring_faces_start_apart::a_steady_nappe_flies_the_closed_form_at_two_substeps::a_dried_edge_sends_its_last_water::water_is_exact_at_every_substep_length::a_rewind_inside_an_interval_is_bit_identical::the_parcels_stay_within_the_bound::the_bound_has_the_counted_values::a_box_too_tall_for_the_bound_is_refused::water_stays_exact_past_the_bound::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::a_parcel_four_billion_cells_away_does_not_land`
 //! - **Tiers**: L0 only.
 
 use crate::det_hash::DetHasher;
@@ -97,15 +107,15 @@ pub fn brink_depth_ratio() -> Fix128 {
     Fix128::from_ratio(715, 1000)
 }
 
-/// The time `T` between two parcels of the same open face, 1/120 s.
+/// The time `T` between two parcels of the same open face, 1/60 s.
 #[must_use]
 pub fn release_interval() -> Fix128 {
-    Fix128::from_ratio(1, 120)
+    Fix128::from_ratio(1, 60)
 }
 
 /// `T' = T (1 − 1/1024)`, the clock reading at which a face lets its water go. The margin
-/// takes up the rounding of a substep: 1/480 cut to `2⁻⁶⁴`, taken four times, is less than
-/// 1/120 cut to `2⁻⁶⁴`, and a bare `T` would wait for a fifth substep.
+/// takes up the rounding of a substep: 1/480 cut to `2⁻⁶⁴`, taken eight times, is less than
+/// 1/60 cut to `2⁻⁶⁴`, and a bare `T` would wait for a ninth substep.
 fn release_at() -> Fix128 {
     let t = release_interval();
     t - t / Fix128::from_int(1024)

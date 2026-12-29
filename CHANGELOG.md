@@ -16,7 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
-- 膜の縁から出るしぶき (`water_spray`) の粒の数を、substep の細かさに依らないようにする これまでは縁の面ごと・substep ごとに 1 粒を出していたので、同じ水でも 1 秒 240 step では 60 step の 4 倍の粒になった 面ごとに時計と溜めた水を持ち、`release_interval()` (1/120 秒) ごとに溜めた水を 1 粒で出す 出る速さは、溜めた時間の平均の流量から求める substep が間隔より長い時は従来どおり substep ごとに 1 粒
+- 膜の縁から出るしぶき (`water_spray`) の粒の数を、substep の細かさに依らないようにする これまでは縁の面ごと・substep ごとに 1 粒を出していたので、同じ水でも 1 秒 240 step では 60 step の 4 倍の粒になった 面ごとに時計と溜めた水を持ち、`release_interval()` (1/60 秒) ごとに溜めた水を 1 粒で出す 出る速さは、溜めた時間の平均の流量から求める substep が間隔より長い時は従来どおり substep ごとに 1 粒
   - `SprayLedger::emitted` の意味が変わる: 粒として出た水だけを数える (これまでは 1 substep 前の膜の流出と同じだった) まだ縁で待っている水は新しい `WaterSpray::gathered()` で、膜の流出 (1 substep 前) = `emitted + gathered` が 1 量子まで成り立つ
   - `WaterSpray::parcel_bound()` を足した: 膜の縁から出て同時に空中にある粒の数の上限 間隔以下の substep では証明した値、それより長い substep では測定で確かめた値 (1 秒までの 840 通りで超えない) 落ちる時間が 8 秒を超えうる高い箱 (直径 1 mm で約 18 m、2 mm で約 30 m、5 mm で約 56 m から) は `SprayBoundError::BoxTooTall` しぶきの計算はその箱でも動く
   - 状態の版は 1 → 2 で、版 1 の状態は拒否する

@@ -1,7 +1,7 @@
 name: Spray interval trial
 on:
   push:
-    branches: ['wip/20261229-spray-law-trial-3']
+    branches: ['wip/20261229-spray-law-sixtieth']
 permissions:
   contents: read
 env:
@@ -10,7 +10,7 @@ jobs:
   tests:
     name: Tests and clippy
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -39,65 +39,9 @@ jobs:
   faults:
     name: Faults
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Faults
-        run: |
-          # the others ran on the commit before this one: only the new one is left
-          python3 - <<'EOF'
-          import re
-          p = 'scripts/water_spray_step_mutants.sh'
-          s = open(p, encoding='utf-8').read()
-          head, rest = s.split('mut I1_', 1)
-          new = rest[rest.index('mut S8_'):rest.index('FULL=')]
-          open(p, 'w', encoding='utf-8').write(head + new + rest[rest.index('[ "$ran" -gt 0 ]'):])
-          EOF
-          bash scripts/water_spray_step_mutants.sh
-  times:
-    name: Step time at both intervals
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-wasip1
-      - run: rustup target add wasm32-wasip1
-      - name: 1/120 s
-        run: |
-          mkdir out
-          cargo build --locked --release --target wasm32-wasip1 --example spray_parcel_cost
-          cp target/wasm32-wasip1/release/examples/spray_parcel_cost.wasm out/spray_120.wasm
-          timeout 600 cargo run --locked --release --example spray_parcel_cost
-      - name: 1/60 s
-        run: |
-          sed -i 's|Fix128::from_ratio(1, 120)|Fix128::from_ratio(1, 60)|' src/water_spray.rs
-          test "$(git diff --numstat src/water_spray.rs | cut -f1)" = 1
-          cargo build --locked --release --target wasm32-wasip1 --example spray_parcel_cost
-          cp target/wasm32-wasip1/release/examples/spray_parcel_cost.wasm out/spray_60.wasm
-          timeout 600 cargo run --locked --release --example spray_parcel_cost
-      - uses: actions/upload-artifact@v6
-        with:
-          name: spray-law-wasm
-          path: out
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 26
-      - name: Wasm at both intervals
-        run: |
-          cat > run.mjs <<'EOF'
-          import { WASI } from 'node:wasi';
-          import { readFile } from 'node:fs/promises';
-          const w = new WASI({ version: 'preview1', args: ['spray'], returnOnExit: true });
-          const m = await WebAssembly.compile(await readFile(process.argv[2]));
-          const i = await WebAssembly.instantiate(m, w.getImportObject());
-          process.exitCode = w.start(i);
-          EOF
-          for n in 1 2 3; do
-            for form in 120 60; do
-              echo "ROUND $n $form load $(cut -d' ' -f1 /proc/loadavg)"
-              timeout 600 node run.mjs "out/spray_$form.wasm"
-            done
-          done
+        run: bash scripts/water_spray_step_mutants.sh

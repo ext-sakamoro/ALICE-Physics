@@ -40,7 +40,7 @@ probe() { # name test from to target...
 mut() { probe "$@" --test analytic_water_spray; }
 
 COUNT=the_number_of_parcels_does_not_follow_the_substep
-FOURTH=a_face_starts_a_parcel_every_fourth_quarter_interval
+EIGHTH=a_face_starts_a_parcel_every_eighth_part_of_eight
 APART=neighbouring_faces_start_apart
 THROW=a_steady_nappe_flies_the_closed_form_at_two_substeps
 DRY=a_dried_edge_sends_its_last_water
@@ -51,9 +51,9 @@ BOUND=the_bound_has_the_counted_values
 TALL=a_box_too_tall_for_the_bound_is_refused
 
 # the clock and the gathered water
-mut I1_interval_doubled "$COUNT" 'Fix128::from_ratio(1, 120)' 'Fix128::from_ratio(1, 60)'
+mut I1_interval_doubled "$COUNT" 'Fix128::from_ratio(1, 60)' 'Fix128::from_ratio(1, 30)'
 mut I2_a_parcel_every_substep "$COUNT" 'if clock < due {' 'if clock < Fix128::ZERO {'
-mut I3_no_margin "$FOURTH" 't - t / Fix128::from_int(1024)' 't'
+mut I3_no_margin "$EIGHTH" 't - t / Fix128::from_int(1024)' 't'
 mut I4_faces_start_together "$APART" 'const RELEASE_STRIDE: usize = 5;' 'const RELEASE_STRIDE: usize = 0;'
 mut I5_discharge_over_the_substep "$THROW" '.emit_parcel(&s.grid, edge, bed, e, clock)' '.emit_parcel(&s.grid, edge, bed, e, h)'
 mut I6_gathered_water_kept_after_a_start "$WATER" '                    clock: Fix128::ZERO,

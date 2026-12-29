@@ -32,7 +32,7 @@ const CELL_M: f64 = 0.01;
 /// The substep: 1/240 s (one world step, one substep).
 const H_DEN: i64 = 240;
 /// The time between two parcels of a face is `1 / T_DEN` s.
-const T_DEN: i64 = 120;
+const T_DEN: i64 = 60;
 /// Bed of the upper film (m) and its initial water depth (mm).
 const UPPER_BED_MM: i64 = 300;
 const UPPER_DEPTH_MM: i64 = 5;
@@ -613,22 +613,22 @@ fn the_number_of_parcels_does_not_follow_the_substep() {
     }
 }
 
-/// Four substeps of a quarter interval make one interval: every face starts at every fourth
-/// substep, not at the fifth (a quarter cut to `2⁻⁶⁴`, four times, is less than the interval
-/// cut to `2⁻⁶⁴`).
+/// Eight substeps of an eighth of the interval make one interval: every face starts at every
+/// eighth substep, not at the ninth (1/480 cut to `2⁻⁶⁴`, eight times, is less than 1/60 cut to
+/// `2⁻⁶⁴`; four times 1/240 is not, so quarters would not show it).
 #[test]
-fn a_face_starts_a_parcel_every_fourth_quarter_interval() {
+fn a_face_starts_a_parcel_every_eighth_part_of_eight() {
     let mut t = tap(tap_film(|_| {}), dragless(tap_air(2)), 0);
-    let h = of_interval(1, 4);
-    for _ in 0..T_DEN * 4 {
+    let h = of_interval(1, 8);
+    for _ in 0..T_DEN * 8 {
         t.step(h);
     }
     let (mut last, mut gaps) = (None, 0);
-    for n in 0..100 {
+    for n in 0..200 {
         let v = t.step(h);
         if fresh(&v, h).iter().any(|v| v[0] > 0.0) {
             if let Some(l) = last {
-                assert_eq!(n - l, 4, "at substep {n}");
+                assert_eq!(n - l, 8, "at substep {n}");
                 gaps += 1;
             }
             last = Some(n);
@@ -659,7 +659,7 @@ fn neighbouring_faces_start_apart() {
 /// oracle: the steady throw from the rain alone. Each face carries `q = R l² / (4 l)`, so a
 /// parcel leaves at the closed-form `u_b(q)` from `bed + h_b/2`, and `n` substeps later
 /// (counted from its fall speed `g n h`) sits at `(x₀ + u_b n h, y₀ − g (n h)²/2)`. A
-/// parcel carries about 900 quanta (`T = 1/120` s), and the film's whole-quantum transfers
+/// parcel carries about 1,800 quanta (`T = 1/60` s), and the film's whole-quantum transfers
 /// move that by a few, which the cube root brings below 1 % of the speed. Reckoning the
 /// discharge over the substep instead of the time gathered gives 1.6 and 2.5 times the speed
 /// at a quarter and a sixteenth of the interval.
@@ -817,11 +817,11 @@ fn the_parcels_stay_within_the_bound() {
 }
 
 /// The bound against counts worked out apart from the crate (the flight time of
-/// `w' = g − k (u + w)(w + g T)`, `u = 7.15` m/s, over 1 m, in `f64`): 0.636 s, 0.533 s and
-/// 0.482 s for 1, 2 and 5 mm are 78, 66 and 59 parcels a face.
+/// `w' = g − k (u + w)(w + g T)`, `u = 7.15` m/s, over 1 m, in `f64`): 0.649 s, 0.538 s and
+/// 0.483 s for 1, 2 and 5 mm are 40, 34 and 31 parcels a face.
 #[test]
 fn the_bound_has_the_counted_values() {
-    for (drop, a_face) in [(1, 78), (2, 66), (5, 59)] {
+    for (drop, a_face) in [(1, 40), (2, 34), (5, 31)] {
         assert_eq!(tap(tap_film(|_| {}), tap_air(drop), 0).bound, 4 * a_face);
     }
 }
