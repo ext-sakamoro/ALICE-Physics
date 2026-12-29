@@ -307,3 +307,71 @@ fn malformed_bytes_are_refused() {
         Err(YeeStateError::Bool { at: last })
     );
 }
+
+/// Every bit of flat lattices (one cell along z) after 60 steps from full-width values: plain,
+/// absorbing, with glass, metal and a magnetic patch, driven, both Courant numbers.
+///
+/// oracle: the digest was taken on the code that had one loop for all six components.
+#[test]
+fn flat_lattices_end_on_the_pinned_bits() {
+    let mut seed = 5u64;
+    let mut value = move || {
+        seed = seed.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = seed;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^= z >> 31;
+        Fix128::from_raw(-((z >> 63) as i64), z.rotate_left(17))
+    };
+    let mut digest = 0xcbf2_9ce4_8422_2325_u64;
+    let mut bytes = 0;
+    for (nx, ny) in [(23, 17), (18, 26)] {
+        for depth in [[0, 0, 0], [4, 0, 0], [0, 4, 0], [4, 4, 0]] {
+            for courant in [q(1, 2), COURANT_3D] {
+                let mut map = MaterialMap::vacuum(nx, ny, 1);
+                let one = Fix128::ONE;
+                map.fill(
+                    [5, 5, 0],
+                    [7, 11, 1],
+                    Material::new(q(9, 4), one, Fix128::ZERO),
+                );
+                map.fill(
+                    [7, 5, 0],
+                    [9, 11, 1],
+                    Material::new(one, one, Fix128::from_int(1000)),
+                );
+                map.fill(
+                    [9, 5, 0],
+                    [11, 11, 1],
+                    Material::new(one, q(7, 5), Fix128::ZERO),
+                );
+                let layer = Absorber::GradedPml {
+                    depth,
+                    sigma_max: q(23, 10),
+                };
+                let mut g = YeeGrid::new_with_absorber(nx, ny, 1, courant, layer)
+                    .with_materials(&map)
+                    .unwrap();
+                for i in 1..nx {
+                    for j in 1..ny {
+                        g.set(Component::Ez, i, j, 0, value());
+                        g.set(Component::Hx, i, j, 0, value());
+                    }
+                }
+                for step in 0..60 {
+                    g.set_current(Component::Ez, 6, 8, 0, value());
+                    g.set_current(Component::Ez, nx - 6, 6 + step % 5, 0, value());
+                    g.step();
+                }
+                let mut out = Vec::new();
+                g.write_state(&mut out);
+                bytes += out.len();
+                for b in out {
+                    digest = (digest ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+                }
+            }
+        }
+    }
+    assert!(bytes > 1_000_000, "{bytes} bytes read");
+    assert_eq!(digest, 0, "{digest:#018x}");
+}
