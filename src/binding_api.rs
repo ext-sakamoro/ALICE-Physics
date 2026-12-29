@@ -592,7 +592,8 @@ pub(crate) const RESIDENT_MAX_WORK: usize = 65_536;
 /// Units of work of one attracting pair in one substep. One number for the three forms of the
 /// pull, set for the dearest. Measured in WebAssembly on an x86-64 server, 64 bodies with 8
 /// substeps, median time of a pair in a substep: 452 ns near, 532 ns far apart, 598 ns beyond
-/// 3.04e9 units, so a step at the cap takes 5.9, 7.0 and 7.9 ms.
+/// 3.04e9 units. A whole step of the built package on such a server, in another run, with 57 near
+/// bodies and 8 substeps (the most the cap lets through): 9.2 ms median, 10.7 ms slowest.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) const NBODY_PAIR_WORK: usize = 5;
 

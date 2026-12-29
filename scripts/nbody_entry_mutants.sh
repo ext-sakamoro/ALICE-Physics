@@ -26,21 +26,21 @@ fi
 logs=$(mktemp -d)
 fail=0
 ran=0
-verdict() {
+verdict() { # code detail; a wrong call of the probe ends with 2 as well
     case "$1" in
-        0) echo KILLED ;; 2) echo SURVIVED ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
+        0) echo KILLED ;; 2) case "$2" in *'PROBE|survived'* | [0-9]*' red') echo SURVIVED ;; *) echo NOT_RUN ;; esac ;; 3) echo UNVIABLE ;; 4) echo NOTHING ;;
         5) echo BAD_MUTATION ;; 6) echo BASE_FAILED ;; 7) echo NOT_RESTORED ;; 8) echo KILLED_BY_OTHER_PANIC ;; 9) echo TIMEOUT ;; *) echo "EXIT_$1" ;;
     esac
 }
 report() { # name test code detail
-    echo "MUT|$1|$2|exit=$3|$(verdict "$3")|$4"
+    echo "MUT|$1|$2|exit=$3|$(verdict "$3" "$4")|$4"
     ran=$((ran + 1))
     [ "$3" = 0 ] || fail=1
 }
 probe() { # name file test from to target...
     local name=$1 file=$2 test=$3 from=$4 to=$5
     shift 5
-    python3 scripts/mutant_probe.py --file "$file" --from "$from" --to "$to" --base \
+    python3 scripts/mutant_probe.py --file "$file" --from="$from" --to="$to" --base \
         -- --locked --profile ci-test "$@" "$test" -- --exact > "$logs/$name.log" 2>&1
     report "$name" "$test" $? "$(tail -1 "$logs/$name.log")"
 }

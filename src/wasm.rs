@@ -1125,13 +1125,13 @@ impl WasmPhysicsWorld {
     ///
     /// Work: attracting pairs times the world's substeps times 5, summed over all attractions
     /// of the world, at most 65536 in a step; pairs of two fixed bodies do not count. With 8
-    /// substeps that is 57 dynamic bodies. All attractions share it, so the order in which they
-    /// are added decides which one is refused, and `setSubsteps` keeps to the same limit. It
-    /// bounds the work, not the time. It is set for the dearest form of the pull, bodies more
-    /// than 3.04e9 units apart: 7.9 ms a step at the limit, measured in WebAssembly on an x86-64
-    /// server (5.9 ms for near bodies); a phone is slower. Wind, buoyancy, ropes, cloth and water blocks are not counted. A
-    /// snapshot written by native code can bring back more substeps than the limit allows;
-    /// `restoreWorld` does not check that.
+    /// substeps that is 57 dynamic bodies; 58 are refused. All attractions share it, so the order in which they
+    /// are added decides which one is refused, and `setSubsteps` keeps to the same limit. The
+    /// limit keeps a runaway scene out; it does not promise 8 ms. Whole steps with 8 substeps,
+    /// one run in WebAssembly on an x86-64 server: 40 bodies 4.7 ms, 57 bodies 9.2 ms (median)
+    /// and 10.7 ms (slowest); a phone is slower. Wind, buoyancy, ropes, cloth and water blocks
+    /// are not counted. A snapshot written by native code can bring back more substeps than the
+    /// limit allows; `restoreWorld` does not check that.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addNBody")]
     pub fn add_nbody(
