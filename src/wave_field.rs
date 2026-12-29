@@ -462,7 +462,7 @@ impl WaveFieldParticipant {
     }
 
     /// Lattice steps a world step of width `h` would take now, `None` when `h` is
-    /// negative or the sum leaves the number range.
+    /// negative or the count leaves the number range.
     #[must_use]
     pub fn steps_due(&self, h: Fix128) -> Option<u64> {
         if h.is_negative() {
@@ -471,7 +471,12 @@ impl WaveFieldParticipant {
         // both are positive, so the quotient is rounded down and its whole part is
         // the number of whole lattice steps
         let owed = self.owed.checked_add(h)?;
-        u64::try_from((owed / self.tau).hi).ok()
+        // a quotient past the range is given as the largest number
+        let quotient = owed / self.tau;
+        if quotient.hi == i64::MAX {
+            return None;
+        }
+        u64::try_from(quotient.hi).ok()
     }
 
     /// Give source `source` another amplitude and period from the next lattice step on.

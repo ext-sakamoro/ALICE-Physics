@@ -246,8 +246,8 @@ fn a_wave_has_the_length_of_the_dispersion_relation() {
     let c = n / 2;
     let mut s = Scene::new(&free(n, n, true, vec![row(c, c, WaveAxis::X, 1, 20)]));
     let a = s.phasors(period, 2 * n + 80, 2);
-    // the phase of H₀ beyond k r: 1 / (8 k r)
-    let far = |k: f64, r: f64| k * r + 1.0 / (8.0 * k * r);
+    // the phase of H₀: x − π/4 − 1/(8x) + 25/(384 x³) (Abramowitz and Stegun 9.2.29)
+    let far = |k: f64, r: f64| k * r - 1.0 / (8.0 * k * r);
     for (name, diagonal, dz) in [("axis", false, 0usize), ("diagonal", true, 1)] {
         let cells = if diagonal {
             std::f64::consts::SQRT_2
@@ -410,6 +410,32 @@ fn a_glass_slab_reflects_what_the_slab_formula_says() {
     );
 }
 
+/// The worst difference within 11 cells of a source in the middle of two fields, over 200
+/// steps, as a share of the wave 8 cells from the source.
+fn apart(small: &WaveFieldConfig, large: &WaveFieldConfig) -> f64 {
+    let mut fields = [small, large].map(|c| {
+        let mut c = c.clone();
+        c.sources = vec![row(c.nx / 2, c.nz / 2, WaveAxis::X, 1, 20)];
+        (Scene::new(&c), c.nx, c.nz)
+    });
+    let (mut worst, mut scale): (f64, f64) = (0.0, 0.0);
+    for _ in 0..200 {
+        let [p, q] = fields.each_mut().map(|(s, nx, nz)| {
+            s.steps(1);
+            let e = s.field();
+            let node = |x: usize, z: usize| e[*nx / 2 + x - 11 + (*nx + 1) * (*nz / 2 + z - 11)];
+            (0..23 * 23)
+                .map(|i| node(i % 23, i / 23))
+                .collect::<Vec<_>>()
+        });
+        scale = scale.max(q[11 + 8 + 23 * 11].abs());
+        for (a, b) in p.iter().zip(&q) {
+            worst = worst.max((a - b).abs());
+        }
+    }
+    worst / scale
+}
+
 #[test]
 fn an_open_edge_sends_back_a_ten_thousandth() {
     // 2 ln(1/R) / 10 with R = 1e-5
@@ -419,53 +445,43 @@ fn an_open_edge_sends_back_a_ten_thousandth() {
     ));
     assert!((0.5e-5..2e-5).contains(&aim), "{aim}");
 
-    let (n, big, steps) = (44usize, 152usize, 200usize);
-    let (c, b) = (n / 2, big / 2);
-    let mut small = Scene::new(&free(n, n, true, vec![row(c, c, WaveAxis::X, 1, 20)]));
-    let mut large = Scene::new(&free(big, big, false, vec![row(b, b, WaveAxis::X, 1, 20)]));
-    let (mut worst, mut scale): (f64, f64) = (0.0, 0.0);
-    // the front runs at most a cell a step, the wave half a cell: from the wall of the
-    // large field it is back at step 2 · (76 − 12) / 0.5 = 256
-    for _ in 0..steps {
-        small.steps(1);
-        large.steps(1);
-        let (p, q) = (small.field(), large.field());
-        scale = scale.max(q[b + 8 + (big + 1) * b].abs());
-        for z in 0..=2 * 11 {
-            for x in 0..=2 * 11 {
-                let here = p[c - 11 + x + (n + 1) * (c - 11 + z)];
-                let there = q[b - 11 + x + (big + 1) * (b - 11 + z)];
-                worst = worst.max((here - there).abs());
-            }
-        }
+    let field = |nx: usize, nz: usize, open_x: bool, open_z: bool| {
+        let mut c = free(nx, nz, open_x, Vec::new());
+        c.open_z = open_z;
+        c
+    };
+    // too large to answer: a wave of half a cell a step is back from its walls, 76 cells
+    // away, at the edge of the window after 2 · 76 / 0.5 − 22 = 282 steps
+    let endless = field(152, 152, false, false);
+    let limits = [
+        ("both", field(44, 44, true, true)),
+        ("x", field(44, 152, true, false)),
+        ("z", field(152, 44, false, true)),
+    ];
+    for (name, small) in &limits {
+        let worst = apart(small, &endless);
+        println!("open {name}: off by {worst:.2e} of the wave");
+        // 7.8e-5 in an independent program that has 32 cells to the edge; here there are 12
+        assert!(worst < 2e-4, "{name}: {worst:.2e}");
     }
-    println!(
-        "worst difference {:.2e} of the wave 8 cells from the source",
-        worst / scale
-    );
-    // 7.8e-5 in an independent program with 32 cells to the edge; here there are 12
-    assert!(worst / scale < 2e-4);
-
-    // and one edge at a time: the closed one sends everything back
-    for (open_x, open_z) in [(true, false), (false, true)] {
-        let mut config = free(n, n, true, vec![row(c, c, WaveAxis::X, 1, 20)]);
-        (config.open_x, config.open_z) = (open_x, open_z);
-        let mut s = Scene::new(&config);
-        s.steps(400);
-        let e = s.field();
-        let edge = |x: usize, z: usize| {
-            (0..2 * 5)
-                .map(|t| e[x + (n + 1) * z + if open_x { (n + 1) * t } else { t }].abs())
-                .fold(0.0, f64::max)
-        };
-        // next to the metal behind an open edge nothing is left; next to a closed wall there is
-        let (open, closed) = if open_x {
-            (edge(1, c), edge(c, 1))
-        } else {
-            (edge(c, 1), edge(1, c))
-        };
-        println!("open_x {open_x}: {open:.2e} behind the open edge, {closed:.2e} at the wall");
-        assert!(open < 1e-3 && closed > 1e-2);
+    // open along one axis only: the other two walls send the wave back like those of a
+    // guide too long to answer. Its steepest mode, the eighth, meets the edge with
+    // cos θ = 0.42 and comes back as R^0.42 = 8e-3
+    for (name, small, guide) in [
+        (
+            "x",
+            field(44, 44, true, false),
+            field(152, 44, false, false),
+        ),
+        (
+            "z",
+            field(44, 44, false, true),
+            field(44, 152, false, false),
+        ),
+    ] {
+        let (same, open) = (apart(&small, &guide), apart(&limits[0].1, &guide));
+        println!("guide open along {name}: off by {same:.2e}, all open {open:.2e}");
+        assert!(same < 8e-3 && open > 0.1, "{name}");
     }
 }
 
@@ -797,7 +813,7 @@ fn a_field_ends_on_the_pinned_digest() {
         h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
     }
     println!("payload digest {h:#018x}");
-    assert_eq!(h, 0, "{h:#018x}");
+    assert_eq!(h, 0xef50_8672_1424_4c8e, "{h:#018x}");
 }
 
 #[test]
