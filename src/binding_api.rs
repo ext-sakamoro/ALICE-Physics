@@ -41,6 +41,23 @@ use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
 #[cfg(any(feature = "wasm", test))]
+use crate::vehicle::{EngineConfig, WheelConfig};
+#[cfg(any(feature = "wasm", test))]
+use crate::vehicle_dynamics::participant::{
+    chassis_in_range, DynamicVehicleParticipant, VehicleRoad, DYNAMIC_VEHICLE_INPUTS,
+    DYNAMIC_VEHICLE_INPUT_BRAKE, DYNAMIC_VEHICLE_INPUT_GEAR, DYNAMIC_VEHICLE_INPUT_HANDBRAKE,
+    DYNAMIC_VEHICLE_INPUT_STEERING, DYNAMIC_VEHICLE_INPUT_THROTTLE, DYNAMIC_VEHICLE_MAX_WHEELS,
+    DYNAMIC_VEHICLE_PARTICIPANT_KIND,
+};
+#[cfg(any(feature = "wasm", test))]
+use crate::vehicle_dynamics::powertrain::Powertrain;
+#[cfg(any(feature = "wasm", test))]
+use crate::vehicle_dynamics::surface::{RoadCondition, Weather};
+#[cfg(any(feature = "wasm", test))]
+use crate::vehicle_dynamics::tire::{BrushTire, TireModel};
+#[cfg(any(feature = "wasm", test))]
+use crate::vehicle_dynamics::{DynamicVehicle, DynamicVehicleConfig};
+#[cfg(any(feature = "wasm", test))]
 use crate::water_film::{
     cell_index, metres_to_quanta, quanta_to_metres, FilmBed, FilmConfig, FilmEdge, FilmRefusal,
     FilmScheme, FilmSprayPorts, FluxConstants, WaterFilm, MAX_FACE_DEPTH,
@@ -53,7 +70,9 @@ use crate::water_spray::{
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
 #[cfg(any(feature = "wasm", test))]
-use crate::world_participant::{FieldLayout, FieldMode, Observed, PortId, StepError, WorldFault};
+use crate::world_participant::{
+    FieldLayout, FieldMode, Observed, ParticipantKind, PortId, StepError, WorldFault,
+};
 use crate::world_shape_query::WorldShapeHit;
 
 /// Shape kind codes used by every binding (`AlicePhysicsShape::kind` in C).
@@ -629,7 +648,7 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 
 /// The work of the world's counted residents in one step of `substeps` substeps, `None` when
 /// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
-/// water sprays ([`spray_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// water sprays ([`spray_work`]), the cars ([`vehicle_work`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -654,6 +673,11 @@ pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<us
         } else if kind == WATER_SPRAY_PARTICIPANT_KIND {
             let spray = w.with_participant_mut::<WaterSpray, _>(index, |s| spray_work(s, substeps));
             work = work.checked_add(spray.ok()??)?;
+        } else if kind == DYNAMIC_VEHICLE_PARTICIPANT_KIND {
+            let car = w.with_participant_mut::<DynamicVehicleParticipant, _>(index, |c| {
+                vehicle_work(c, substeps)
+            });
+            work = work.checked_add(car.ok()??)?;
         }
     }
     Some(work)
@@ -1503,6 +1527,296 @@ pub(crate) fn water_spray_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64;
     })
 }
 
+/// Numbers a wheel of [`VehicleArgs::wheels`] takes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const VEHICLE_WHEEL_VALUES: usize = 9;
+
+/// Numbers a wheel has in [`vehicle_state`].
+#[cfg(any(feature = "wasm", test))]
+const VEHICLE_WHEEL_READS: usize = 8;
+
+/// Units of work of one wheel in one substep on a plane. Measured in WebAssembly on an x86-64
+/// server, 8 substeps, 4 to 32 wheels, ten manoeuvres of 240 steps, median time of a wheel in a
+/// substep: 5 µs parked on the flat, 28 to 36 µs coasting, 187 µs in a turn with the handbrake,
+/// 199 µs in the dearest (32 wheels, a bend at full throttle), where the friction solve runs to
+/// its ceiling. The unit is that of [`NBODY_PAIR_WORK`], 598 / 5 ns. Single steps take longer:
+/// with four wheels, 95 of 100 steps of every manoeuvre took at most 9 ms, the slowest 14.2 ms.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const VEHICLE_WHEEL_WORK: usize = 1670;
+
+/// Units of work a height field adds to one wheel in one substep, whatever its spacing: 35 µs
+/// more than on the plane, in the measurement of [`VEHICLE_WHEEL_WORK`].
+#[cfg(any(feature = "wasm", test))]
+const VEHICLE_FIELD_WORK: usize = 300;
+
+/// Units of work of one step of a wheel's ray over a height field: 0.15 µs, from spacings of
+/// 2 m to 1 cm in the same measurement.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const VEHICLE_PROBE_WORK: usize = 2;
+
+/// The longest world step (s) a car's stiffness and masses are checked for, 1/30, taken in one
+/// substep.
+#[cfg(any(feature = "wasm", test))]
+const VEHICLE_LONGEST_STEP: (i64, i64) = (1, 30);
+
+/// The largest number of a car's settings; the car has limits of its own below it
+/// ([`crate::vehicle_dynamics::participant::VehicleParticipantError`]).
+#[cfg(any(feature = "wasm", test))]
+const VEHICLE_MAX_VALUE: f64 = 1e8;
+
+/// The arguments of [`add_vehicle`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct VehicleArgs<'a> {
+    /// Index of the chassis body now
+    pub(crate) body: usize,
+    /// Index of the static collider whose surface is the road
+    pub(crate) ground: usize,
+    /// [`VEHICLE_WHEEL_VALUES`] numbers a wheel: where its suspension is attached (y up,
+    /// z forward from the centre of mass, m), radius (m), suspension length (m),
+    /// spring (N for the whole length), damping (N s/m), largest steering angle (rad), driven
+    /// (0 or 1)
+    pub(crate) wheels: &'a [f64],
+    /// Turns of the engine for one of the wheels, a gear each
+    pub(crate) gears: &'a [f64],
+    /// Torque of the engine at full throttle (N m)
+    pub(crate) engine_torque: f64,
+    /// Speed at which the engine cuts out (rpm)
+    pub(crate) engine_rpm: f64,
+    /// Brake torque on each wheel in front, on each behind, and of the handbrake on each
+    /// behind (N m)
+    pub(crate) brakes: [f64; 3],
+    /// Anti-roll stiffness between the wheels of a pair (N)
+    pub(crate) anti_roll: f64,
+    /// Tyre force per slip, along and across (N)
+    pub(crate) tyre: [f64; 2],
+    /// Drag coefficient times frontal area (m²)
+    pub(crate) drag_area: f64,
+    /// 0 dry, 1 wet, 2 snow, 3 ice
+    pub(crate) weather: u32,
+}
+
+/// The field a car added as participant `index` reads its driver from: one id of its own, from a
+/// range the bindings use for nothing else. It follows from the index alone, so two worlds built
+/// by the same calls have the same ids and the same digest.
+#[cfg(any(feature = "wasm", test))]
+fn vehicle_field(index: usize) -> Option<PortId> {
+    let index = u32::try_from(index).ok()?;
+    u32::from_be_bytes(*b"DV\0\0")
+        .checked_add(index)
+        .map(PortId::new)
+}
+
+/// The settings of the car `a` describes; what it leaves out is
+/// [`DynamicVehicleConfig::passenger_car`]'s. `None` when a list has another length, a number
+/// is not finite or past [`VEHICLE_MAX_VALUE`], the engine pulls backwards, or the law refuses
+/// the tyre.
+#[cfg(any(feature = "wasm", test))]
+fn vehicle_config(a: &VehicleArgs<'_>) -> Option<DynamicVehicleConfig> {
+    let n = a.wheels.len() / VEHICLE_WHEEL_VALUES;
+    if a.wheels.len() % VEHICLE_WHEEL_VALUES != 0
+        || !(1..=DYNAMIC_VEHICLE_MAX_WHEELS).contains(&n)
+        || !(1..=VEHICLE_MAX_GEARS).contains(&a.gears.len())
+    {
+        return None;
+    }
+    let value = |x: f64| within(x, VEHICLE_MAX_VALUE);
+    let mut wheels = Vec::with_capacity(n);
+    for w in a.wheels.chunks_exact(VEHICLE_WHEEL_VALUES) {
+        let driven = match w[8] {
+            0.0 => false,
+            1.0 => true,
+            _ => return None,
+        };
+        wheels.push(WheelConfig {
+            local_position: Vec3Fix::new(value(w[0])?, value(w[1])?, value(w[2])?),
+            radius: value(w[3])?,
+            suspension_rest: value(w[4])?,
+            spring_stiffness: value(w[5])?,
+            damping: value(w[6])?,
+            max_steer_angle: value(w[7])?,
+            driven,
+            ..WheelConfig::default()
+        });
+    }
+    let gears = a
+        .gears
+        .iter()
+        .map(|g| value(*g))
+        .collect::<Option<Vec<_>>>()?;
+    let mut config = DynamicVehicleConfig::passenger_car();
+    config.base.wheels = wheels;
+    config.base.anti_roll_stiffness = value(a.anti_roll)?;
+    let max_torque = value(a.engine_torque).filter(|t| !t.is_negative())?;
+    let engine = EngineConfig {
+        max_torque,
+        max_rpm: value(a.engine_rpm)?,
+        num_gears: gears.len(),
+        ..EngineConfig::default()
+    };
+    config.powertrain = Powertrain::from_engine_config(&engine, &gears);
+    config.brakes.max_torque_front = value(a.brakes[0])?;
+    config.brakes.max_torque_rear = value(a.brakes[1])?;
+    config.brakes.handbrake_torque = value(a.brakes[2])?;
+    config.tire = TireModel::Brush(BrushTire::try_new(value(a.tyre[0])?, value(a.tyre[1])?).ok()?);
+    config.aero.drag_area = value(a.drag_area)?;
+    Some(config)
+}
+
+/// The most gears of a car added through the bindings.
+#[cfg(any(feature = "wasm", test))]
+const VEHICLE_MAX_GEARS: usize = 16;
+
+/// The work of `car` in a step of `substeps` substeps.
+#[cfg(any(feature = "wasm", test))]
+fn vehicle_work(car: &DynamicVehicleParticipant, substeps: usize) -> Option<usize> {
+    let wheels = car.vehicle().wheels.len();
+    let road = match car.probe_steps()? {
+        0 => 0,
+        steps => steps
+            .checked_mul(VEHICLE_PROBE_WORK)?
+            .checked_add(wheels.checked_mul(VEHICLE_FIELD_WORK)?)?,
+    };
+    wheels
+        .checked_mul(VEHICLE_WHEEL_WORK)?
+        .checked_add(road)?
+        .checked_mul(substeps.max(1))
+}
+
+/// Make the body `a.body` the chassis of a car on the surface of the static collider `a.ground`
+/// ([`DynamicVehicleParticipant`]), standing at rest in first gear with nobody at the wheel.
+/// `None`, and nothing changes, for: a body that does not exist, is not dynamic, already is the
+/// chassis of a car or is outside the law's range; a collider that does not exist, is a triangle
+/// mesh or a plane that does not face up; a list of a wrong length; a value outside the law's
+/// limits, or so stiff and light a car that its tyre law could leave the range in a step of
+/// [`VEHICLE_LONGEST_STEP`]; an unknown weather; more work than [`RESIDENT_MAX_WORK`] with the
+/// residents already there; or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_vehicle(w: &mut PhysicsWorld, a: &VehicleArgs<'_>) -> Option<usize> {
+    let body = w.bodies.get(a.body)?;
+    if !body.is_dynamic() || !chassis_in_range(body) {
+        return None;
+    }
+    let chassis = w.body_stable_id(a.body)?;
+    let driven =
+        |i| w.participant_as::<DynamicVehicleParticipant, _>(i, DynamicVehicleParticipant::chassis);
+    if (0..w.participant_count()).any(|i| driven(i) == Some(chassis)) {
+        return None;
+    }
+    let road = VehicleRoad::try_from(w.static_colliders_slice().get(a.ground)?).ok()?;
+    let condition = RoadCondition {
+        weather: match a.weather {
+            0 => Weather::Dry,
+            1 => Weather::Wet {
+                water_depth_mm: Fix128::ZERO,
+            },
+            2 => Weather::Snow,
+            3 => Weather::Ice,
+            _ => return None,
+        },
+        ..RoadCondition::dry_asphalt()
+    };
+    let car = DynamicVehicle::new(vehicle_config(a)?);
+    let field = vehicle_field(w.participant_count())?;
+    let car = DynamicVehicleParticipant::try_new(car, chassis, road, condition)
+        .ok()?
+        .with_inputs(field);
+    if !car.fits(Fix128::from_ratio(
+        VEHICLE_LONGEST_STEP.0,
+        VEHICLE_LONGEST_STEP.1,
+    )) {
+        return None;
+    }
+    let substeps = w.config.substeps;
+    let work = vehicle_work(&car, substeps)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    let layout = FieldLayout::Channels {
+        count: DYNAMIC_VEHICLE_INPUTS,
+    };
+    w.add_participant_with_fields(car, vec![(field, layout, FieldMode::Replace)])
+}
+
+/// Set what the driver of the car at participant `index` does, from the next step on: throttle,
+/// brake and handbrake (0 to 1), steering (-1 to 1, positive towards the body's x axis) and the gear (0 the
+/// first). `false`, and nothing changes, when that participant is not a car, a value is out of
+/// its range or the car has no such gear.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn drive_vehicle(
+    w: &mut PhysicsWorld,
+    index: usize,
+    pedals: [f64; 3],
+    steering: f64,
+    gear: u32,
+) -> bool {
+    let gears = w.participant_as::<DynamicVehicleParticipant, _>(index, |car| {
+        car.vehicle().config.powertrain.gear_ratios.len()
+    });
+    if !gears.is_some_and(|n| usize::try_from(gear).is_ok_and(|g| g < n))
+        || !pedals.iter().all(|p| (0.0..=1.0).contains(p))
+        || !(-1.0..=1.0).contains(&steering)
+    {
+        return false;
+    }
+    let mut values = [Fix128::ZERO; DYNAMIC_VEHICLE_INPUTS];
+    values[DYNAMIC_VEHICLE_INPUT_THROTTLE] = Fix128::from_f64(pedals[0]);
+    values[DYNAMIC_VEHICLE_INPUT_BRAKE] = Fix128::from_f64(pedals[1]);
+    values[DYNAMIC_VEHICLE_INPUT_HANDBRAKE] = Fix128::from_f64(pedals[2]);
+    values[DYNAMIC_VEHICLE_INPUT_STEERING] = Fix128::from_f64(steering);
+    values[DYNAMIC_VEHICLE_INPUT_GEAR] = Fix128::from_int(i64::from(gear));
+    vehicle_field(index).is_some_and(|field| w.set_field(field, &values).is_ok())
+}
+
+/// The car at participant `index` as the last substep left it: engine speed (rpm) and gear, then
+/// for every wheel whether it touches the road (0 or 1), how far its suspension is pressed (0 to
+/// 1), its load (N), steering angle (rad), spin (rad/s), angle turned (rad) and tyre force along
+/// and across (N). `None` when that participant is not a car.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn vehicle_state(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<DynamicVehicleParticipant, _>(index, |car| {
+        let v = car.vehicle();
+        let mut out = Vec::with_capacity(2 + VEHICLE_WHEEL_READS * v.wheels.len());
+        out.push(v.engine_rpm.to_f64());
+        out.push(v.config.powertrain.current_gear as f64);
+        for s in &v.wheels {
+            let numbers: [f64; VEHICLE_WHEEL_READS] = [
+                f64::from(u8::from(s.grounded)),
+                s.compression.to_f64(),
+                s.normal_load.to_f64(),
+                s.steer_angle.to_f64(),
+                s.omega.to_f64(),
+                s.spin_angle.to_f64(),
+                s.longitudinal_force.to_f64(),
+                s.lateral_force.to_f64(),
+            ];
+            out.extend_from_slice(&numbers);
+        }
+        out
+    })
+}
+
+/// The moments of inertia (kg m²) a body may be given, 10⁻⁶ to 10¹².
+#[cfg(any(feature = "wasm", test))]
+const BODY_INERTIAS: core::ops::RangeInclusive<f64> = 1e-6..=1e12;
+
+/// Set the moments of inertia of a body about its own x, y and z axes (kg m²). `false`, and
+/// nothing changes, for a body that does not exist or has no mass to move, or a moment outside
+/// [`BODY_INERTIAS`].
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_body_inertia(w: &mut PhysicsWorld, body: usize, moments: [f64; 3]) -> bool {
+    let Some(b) = w.bodies.get_mut(body) else {
+        return false;
+    };
+    if !b.is_dynamic() || b.inv_mass.is_zero() || !moments.iter().all(|m| BODY_INERTIAS.contains(m))
+    {
+        return false;
+    }
+    let [x, y, z] = moments.map(|m| Fix128::ONE / Fix128::from_f64(m));
+    b.inv_inertia = Vec3Fix::new(x, y, z);
+    true
+}
+
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
 /// world substeps: its cells, times those, times its own substeps in each.
 #[cfg(any(feature = "wasm", test))]
@@ -1590,9 +1904,17 @@ pub(crate) struct StepRefusal {
     pub(crate) unchanged: bool,
 }
 
-/// Step the world by `dt`. In a world with a water film or a smoke box a step that ran into a
+/// The residents whose fault takes the whole step back ([`step_world`])
+#[cfg(any(feature = "wasm", test))]
+const TAKEN_BACK: [ParticipantKind; 3] = [
+    WATER_FILM_PARTICIPANT_KIND,
+    SMOKE_PLUME_PARTICIPANT_KIND,
+    DYNAMIC_VEHICLE_PARTICIPANT_KIND,
+];
+
+/// Step the world by `dt`. In a world with a water film, a smoke box or a car a step that ran into a
 /// fault is taken back: the world is written to bytes before the step and read back from them,
-/// so a film that refuses its work, or a smoke that leaves its range, leaves nothing half
+/// so a film that refuses its work, or a smoke or a car that leaves its range, leaves nothing half
 /// stepped and no fault recorded. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
@@ -1600,7 +1922,7 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
     let before = w
         .participant_kinds()
         .iter()
-        .any(|k| [WATER_FILM_PARTICIPANT_KIND, SMOKE_PLUME_PARTICIPANT_KIND].contains(k))
+        .any(|k| TAKEN_BACK.contains(k))
         .then(|| w.snapshot_world());
     let Err(error) = w.step(dt) else {
         return Ok(());
@@ -1715,9 +2037,7 @@ fn smoke_cells(w: &PhysicsWorld) -> Option<usize> {
 #[cfg(any(feature = "wasm", test))]
 fn smoke_amount(x: f64, limit: f64, bits: u32) -> Option<(Fix128, i64)> {
     let v = within(x, limit)?;
-    if v.is_negative() {
-        return None;
-    }
+    // a negative one gives a negative count or 0
     let quanta = (v.hi << bits) | i64::try_from(v.lo >> (64 - bits)).ok()?;
     (quanta > 0 || x.abs().to_bits() == 0).then_some((v, quanta))
 }
@@ -4119,6 +4439,229 @@ mod tests {
                 assert!(!set_substeps(&mut w, 9), "{cells} and {others} cells");
             }
         }
+    }
+
+    /// The wheels of the common car: axles `a` before and `b` behind the centre of mass, 0.8 m
+    /// to each side, the front ones steered, the rear ones driven
+    fn car_wheels(a: f64, b: f64) -> Vec<f64> {
+        [(-0.8, a), (0.8, a), (-0.8, -b), (0.8, -b)]
+            .iter()
+            .flat_map(|&(x, z)| {
+                let (steer, driven) = if z > 0.0 { (0.5, 0.0) } else { (0.0, 1.0) };
+                [x, -0.2, z, 0.3, 0.3, 50_000.0, 4500.0, steer, driven]
+            })
+            .collect()
+    }
+
+    fn car_args(wheels: &[f64]) -> VehicleArgs<'_> {
+        VehicleArgs {
+            body: 0,
+            ground: 0,
+            wheels,
+            gears: &[12.0, 7.0, -10.0],
+            engine_torque: 100.0,
+            engine_rpm: 7000.0,
+            brakes: [1e5; 3],
+            anti_roll: 0.0,
+            tyre: [80_000.0, 60_000.0],
+            drag_area: 0.0,
+            weather: 0,
+        }
+    }
+
+    /// The height at which the common car stands under 9.81 m/s²
+    fn car_height() -> f64 {
+        0.2 + 0.3 + 0.3 * (1.0 - 1000.0 * 9.81 / (4.0 * 50_000.0))
+    }
+
+    /// A world with 9.81 m/s² and the plane `y = 0`
+    fn car_world(substeps: usize) -> PhysicsWorld {
+        let mut w = film_world(9.81, substeps);
+        assert_eq!(add_static_plane(&mut w, Vec3Fix::UNIT_Y, 0.0), Some(0));
+        w
+    }
+
+    fn car_body(w: &mut PhysicsWorld, at: [f64; 3], speed: f64) -> usize {
+        let place = vec3(at[0], at[1], at[2]).expect("finite");
+        let mut body = crate::solver::RigidBody::new_dynamic(place, Fix128::from_int(1000));
+        body.velocity = vec3(0.0, 0.0, speed).expect("finite");
+        let body = w.add_body(body);
+        assert!(set_body_inertia(w, body, [1500.0, 1800.0, 500.0]));
+        body
+    }
+
+    /// Oracle: each spring carries a quarter of the weight, `k c = M g / 4`
+    #[test]
+    fn a_car_stands_on_its_springs() {
+        let mut w = car_world(8);
+        let body = car_body(&mut w, [0.0, car_height() + 0.05, 0.0], 0.0);
+        let wheels = car_wheels(1.2, 1.2);
+        assert_eq!(add_vehicle(&mut w, &car_args(&wheels)), Some(0));
+        for _ in 0..300 {
+            assert!(step_world(&mut w, Fix128::from_ratio(1, 60)).is_ok());
+        }
+        assert!((w.bodies[body].position.y.to_f64() - car_height()).abs() < 1e-6);
+        let state = vehicle_state(&w, 0).expect("a car");
+        assert_eq!(state.len(), 2 + 4 * 8);
+        for wheel in state[2..].chunks_exact(8) {
+            assert!((wheel[2] - 1000.0 * 9.81 / 4.0).abs() < 0.01, "{wheel:?}");
+        }
+        assert_eq!(vehicle_state(&w, 1), None);
+    }
+
+    /// A refusal at every stage, the last ones after the car was built: the world and its
+    /// fields stay as they were
+    #[test]
+    fn a_refused_car_leaves_the_world_as_it_was() {
+        let mut w = car_world(8);
+        let body = car_body(&mut w, [0.0, car_height(), 0.0], 0.0);
+        let fixed = w.add_body(crate::solver::RigidBody::new_static(Vec3Fix::ZERO));
+        let wheels = car_wheels(1.2, 1.2);
+        let many = wheels[..9].repeat(DYNAMIC_VEHICLE_MAX_WHEELS);
+        let good = car_args(&wheels);
+        let before = w.snapshot_world();
+        let bad = [
+            VehicleArgs { body: 2, ..good },
+            VehicleArgs {
+                body: fixed,
+                ..good
+            },
+            VehicleArgs { ground: 1, ..good },
+            VehicleArgs { weather: 4, ..good },
+            VehicleArgs {
+                wheels: &wheels[1..],
+                ..good
+            },
+            VehicleArgs { gears: &[], ..good },
+            VehicleArgs {
+                gears: &[1.0; VEHICLE_MAX_GEARS + 1],
+                ..good
+            },
+            VehicleArgs {
+                engine_torque: -1.0,
+                ..good
+            },
+            VehicleArgs {
+                engine_rpm: 799.0,
+                ..good
+            },
+            VehicleArgs {
+                tyre: [f64::NAN, 1.0],
+                ..good
+            },
+            VehicleArgs {
+                wheels: &many,
+                ..good
+            },
+        ];
+        for args in &bad {
+            assert_eq!(add_vehicle(&mut w, args), None, "{args:?}");
+            assert_eq!(w.snapshot_world(), before);
+        }
+        assert_eq!(add_vehicle(&mut w, &good), Some(0));
+        assert_eq!(
+            add_vehicle(&mut w, &good),
+            None,
+            "body {body} drives already"
+        );
+        // the driver of a car, and of nothing else
+        assert!(drive_vehicle(&mut w, 0, [1.0, 0.0, 0.0], -1.0, 2));
+        for (pedals, steering, gear) in [
+            ([1.1, 0.0, 0.0], 0.0, 0),
+            ([0.0, -0.1, 0.0], 0.0, 0),
+            ([0.0, 0.0, f64::NAN], 0.0, 0),
+            ([0.0; 3], 1.1, 0),
+            ([0.0; 3], 0.0, 3),
+        ] {
+            assert!(!drive_vehicle(&mut w, 0, pedals, steering, gear));
+        }
+        assert!(!drive_vehicle(&mut w, 1, [0.0; 3], 0.0, 0));
+    }
+
+    /// Oracle: the closed count of wheels and ray steps
+    #[test]
+    fn a_cars_work_is_in_the_worlds_budget() {
+        let mut w = car_world(1);
+        car_body(&mut w, [0.0, car_height(), 0.0], 0.0);
+        car_body(&mut w, [9.0, car_height(), 0.0], 0.0);
+        assert_eq!(
+            add_static_heightfield(&mut w, &[0.0; 100], 50, 2, 0.01, Vec3Fix::ZERO),
+            Some(1)
+        );
+        let wheels = car_wheels(1.2, 1.2);
+        assert_eq!(add_vehicle(&mut w, &car_args(&wheels)), Some(0));
+        let plane = 4 * VEHICLE_WHEEL_WORK;
+        assert_eq!(residents_work(&mut w, 3), Some(3 * plane));
+        // 0.6 m in quarters of 1 cm are 240 steps and one more; the field ends it at 4 (50 + 2)
+        let args = VehicleArgs {
+            body: 1,
+            ground: 1,
+            ..car_args(&wheels)
+        };
+        assert_eq!(add_vehicle(&mut w, &args), Some(1));
+        let field = plane + 4 * (VEHICLE_FIELD_WORK + 208 * VEHICLE_PROBE_WORK);
+        assert_eq!(residents_work(&mut w, 3), Some(3 * (plane + field)));
+        let most = RESIDENT_MAX_WORK / (plane + field);
+        assert!(set_substeps(&mut w, most));
+        assert!(!set_substeps(&mut w, most + 1));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the traffic's digest): two cars, one on a plane and one on a wet field of heights, their
+    /// drivers changed every 20 steps, 90 steps
+    #[test]
+    fn two_cars_end_on_the_pinned_digest() {
+        let mut w = car_world(4);
+        let heights: Vec<f64> = (0..900).map(|i| 0.01 * f64::from((i * 7) % 5)).collect();
+        let corner = Vec3Fix::from_int(100, 0, -20);
+        assert_eq!(
+            add_static_heightfield(&mut w, &heights, 30, 30, 2.0, corner),
+            Some(1)
+        );
+        car_body(&mut w, [0.0, car_height(), 0.0], 12.0);
+        car_body(&mut w, [130.0, car_height() + 0.02, 0.0], 6.0);
+        let (long, even) = (car_wheels(1.2, 1.3), car_wheels(1.2, 1.2));
+        let first = VehicleArgs {
+            anti_roll: 5000.0,
+            drag_area: 0.66,
+            ..car_args(&long)
+        };
+        let second = VehicleArgs {
+            body: 1,
+            ground: 1,
+            weather: 1,
+            ..car_args(&even)
+        };
+        assert_eq!(add_vehicle(&mut w, &first), Some(0));
+        assert_eq!(add_vehicle(&mut w, &second), Some(1));
+        for step in 0..90_u32 {
+            if step % 20 == 0 {
+                let u = step / 20;
+                let share = |n: u32, of: f64| (f64::from(u % n) - f64::from(n / 2)) / of;
+                let pedals = [
+                    f64::from(u % 3) / 4.0,
+                    if u % 4 == 3 { 1.0 } else { 0.0 },
+                    0.0,
+                ];
+                assert!(drive_vehicle(&mut w, 0, pedals, share(5, 8.0), u % 2));
+                let hand = if u % 5 == 4 { 0.5 } else { 0.0 };
+                assert!(drive_vehicle(&mut w, 1, [0.5, 0.0, hand], share(3, 4.0), 0));
+            }
+            assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        }
+        for i in 0..2 {
+            let state = vehicle_state(&w, i).expect("a car");
+            assert!(state[2..].chunks_exact(8).all(|s| s[0] == 1.0), "{state:?}");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "dd88f8eef11c892aee66809ceea1d0ca0bc5a95178ed8e3d0d5c1442cb7122d3"
+        );
     }
 
     /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`

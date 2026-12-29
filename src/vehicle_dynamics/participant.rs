@@ -77,7 +77,8 @@ pub const DYNAMIC_VEHICLE_INPUT_THROTTLE: usize = 0;
 pub const DYNAMIC_VEHICLE_INPUT_BRAKE: usize = 1;
 /// Index of the handbrake (`0..=1`) in the input field.
 pub const DYNAMIC_VEHICLE_INPUT_HANDBRAKE: usize = 2;
-/// Index of the steering (`−1..=1`, positive to the right) in the input field.
+/// Index of the steering (`−1..=1`, positive towards the chassis' local `+x`) in the
+/// input field.
 pub const DYNAMIC_VEHICLE_INPUT_STEERING: usize = 3;
 /// Index of the wished gear in the input field: a whole number, 0 the first gear.
 pub const DYNAMIC_VEHICLE_INPUT_GEAR: usize = 4;
@@ -471,7 +472,8 @@ fn check_vehicle(vehicle: &DynamicVehicle) -> Result<(), VehicleParticipantError
         c.base.anti_roll_stiffness,
         10_000_000,
     )?;
-    // a wheel without inertia takes its spin from a quotient without a bound
+    // The spin of a wheel without inertia is a quotient of the torques and the tyre's
+    // slope: in the air, or on a tyre without a slope, it has no bound.
     within(
         "wheel inertia",
         c.wheel_inertia,
@@ -650,7 +652,7 @@ impl Largest {
 }
 
 /// Whether the law can run on this chassis (see "Faults").
-fn chassis_in_range(body: &RigidBody) -> bool {
+pub(crate) fn chassis_in_range(body: &RigidBody) -> bool {
     let inertia = Fix128::ZERO..=Fix128::from_int(1000);
     (Fix128::from_ratio(1, 1_000_000)..=Fix128::ONE).contains(&body.inv_mass)
         && [body.inv_inertia.x, body.inv_inertia.y, body.inv_inertia.z]
@@ -665,7 +667,7 @@ fn digest_of(
     config: &DynamicVehicleConfig,
     road: &VehicleRoad,
     condition: &RoadCondition,
-    chassis: usize,
+    chassis: u64,
     inputs: Option<PortId>,
 ) -> u64 {
     let mut h = Fnv::new();
@@ -769,7 +771,7 @@ fn digest_of(
         Differential::Open => 0,
         Differential::Locked => 1,
     });
-    h.word(chassis as u64);
+    h.word(chassis);
     h.word(inputs.map_or(u64::MAX, |p| u64::from(p.get())));
     h.0
 }
@@ -797,7 +799,7 @@ fn hash_condition(h: &mut Fnv, condition: &RoadCondition) {
     }
 }
 
-/// A [`DynamicVehicle`] driving the body `chassis` of a [`crate::PhysicsWorld`],
+/// A [`DynamicVehicle`] driving one body of a [`crate::PhysicsWorld`],
 /// on a road of its own.
 ///
 /// The tyre forces act at the contact points, so steering turns the car, braking
@@ -816,7 +818,7 @@ fn hash_condition(h: &mut Fnv, condition: &RoadCondition) {
 ///
 /// # Faults
 ///
-/// [`ParticipantFault::InvalidState`]: no body at the chassis index, or an input field
+/// [`ParticipantFault::InvalidState`]: no body with the chassis' id (it was removed), or an input field
 /// of another length. [`ParticipantFault::OutOfRange`]: an input outside its range; a
 /// substep outside 10⁻⁶ to 1 s; a chassis outside 1 to 10⁶ kg, with an inverse
 /// inertia above 1000 /(kg m²), further than 10⁶ m from the origin on an axis,
@@ -825,6 +827,13 @@ fn hash_condition(h: &mut Fnv, condition: &RoadCondition) {
 /// leave the range in a substep of this width. In every case nothing is staged and the
 /// participant is unchanged. A static chassis gets no force and the car's state stays
 /// as it is.
+///
+/// # Wheels need inertia
+///
+/// A wheel inertia under 0.001 kg m² is refused, though [`DynamicVehicle`] takes 0 for
+/// a wheel that follows its torques at once. Such a wheel in the air, or on a tyre
+/// without stiffness, has no speed at which it settles, and no limit on its rim could
+/// be kept.
 ///
 /// # A parked car
 ///
@@ -837,7 +846,7 @@ fn hash_condition(h: &mut Fnv, condition: &RoadCondition) {
 /// speed, throttle, brake, handbrake and steering (`Fix128` each, `hi: i64`,
 /// `lo: u64`), then every field of each wheel as a [`super::scenario::Recording`]
 /// writes it. The digest is FNV-1a 64 over the road with every height, its
-/// condition, the configuration without the gear of the moment, the chassis index and
+/// condition, the configuration without the gear of the moment, the chassis' id and
 /// the input field. The engine, gears, brake force, drag, downforce and ground
 /// height of `config.base` belong to the older model, are not read and are not in it.
 /// [`Participant::check_state`] refuses a payload of another length, version or
@@ -846,7 +855,8 @@ fn hash_condition(h: &mut Fnv, condition: &RoadCondition) {
 #[derive(Clone, Debug)]
 pub struct DynamicVehicleParticipant {
     vehicle: DynamicVehicle,
-    chassis: usize,
+    /// Stable id of the chassis body.
+    chassis: u64,
     road: VehicleRoad,
     condition: RoadCondition,
     inputs: Option<PortId>,
@@ -858,8 +868,10 @@ pub struct DynamicVehicleParticipant {
 }
 
 impl DynamicVehicleParticipant {
-    /// The participant driving body `chassis` with `vehicle` on `road`, whose
-    /// surface is in the state `condition` throughout.
+    /// The participant driving the body with the stable id `chassis`
+    /// ([`crate::PhysicsWorld::body_stable_id`]) with `vehicle` on `road`, whose
+    /// surface is in the state `condition` throughout. The id, unlike the index, stays
+    /// with the body when another one is removed.
     ///
     /// # Errors
     ///
@@ -867,7 +879,7 @@ impl DynamicVehicleParticipant {
     /// road without a surface or facing down, a value outside its limits.
     pub fn try_new(
         vehicle: DynamicVehicle,
-        chassis: usize,
+        chassis: u64,
         road: VehicleRoad,
         condition: RoadCondition,
     ) -> Result<Self, VehicleParticipantError> {
@@ -917,6 +929,36 @@ impl DynamicVehicleParticipant {
     #[must_use]
     pub fn road(&self) -> &VehicleRoad {
         &self.road
+    }
+
+    /// Stable id of the body it drives.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn chassis(&self) -> u64 {
+        self.chassis
+    }
+
+    /// Whether no product of the tyre law can leave the range in a substep of `h` or a
+    /// shorter one.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn fits(&self, h: Fix128) -> bool {
+        self.largest.fits(&self.vehicle.config, h)
+    }
+
+    /// The most steps along a height field all wheels together march in one substep; 0
+    /// on a plane. `None` when the number does not fit.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn probe_steps(&self) -> Option<usize> {
+        let VehicleRoad::HeightField(field) = &self.road else {
+            return Some(0);
+        };
+        let across = 4 * (u64::from(field.width) + u64::from(field.depth));
+        let wheels = &self.vehicle.config.base.wheels;
+        wheels.iter().try_fold(0_usize, |sum, w| {
+            // lengths up to 40 m over a spacing of 1 cm or more
+            let ray = (w.suspension_rest + w.radius) * Fix128::from_int(4) / field.spacing;
+            let steps = u64::try_from(ray.hi).ok()?.checked_add(1)?.min(across);
+            sum.checked_add(usize::try_from(steps).ok()?)
+        })
     }
 
     /// The driver and the gear for this substep, checked.
@@ -1006,9 +1048,12 @@ impl Participant for DynamicVehicleParticipant {
 
     fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
         let (input, gear) = self.driver(ctx)?;
+        let chassis = ctx
+            .body_index_of(self.chassis)
+            .ok_or(ParticipantFault::InvalidState)?;
         let mut body = *ctx
             .bodies()
-            .get(self.chassis)
+            .get(chassis)
             .ok_or(ParticipantFault::InvalidState)?;
         if body.is_static() {
             return Ok(());
@@ -1042,8 +1087,8 @@ impl Participant for DynamicVehicleParticipant {
         };
         let sum = self.vehicle.apply_ground(&mut body, ground, &env, h);
         let staged = if wheels_in_range(&self.vehicle.wheels, &self.vehicle.config.base) {
-            ctx.add_force(self.chassis, sum.linear / h)
-                .and_then(|()| ctx.add_torque(self.chassis, sum.angular / h))
+            ctx.add_force(chassis, sum.linear / h)
+                .and_then(|()| ctx.add_torque(chassis, sum.angular / h))
                 .map_err(|_| ParticipantFault::InvalidState)
         } else {
             Err(ParticipantFault::OutOfRange)
