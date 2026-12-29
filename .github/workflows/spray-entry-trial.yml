@@ -1,0 +1,89 @@
+name: Spray entry trial
+on:
+  push:
+    branches: ['wip/20261229-spray-entry-trial-2']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  rust:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Bindings and film in the lib
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api water_film water_spray
+      - name: Film, spray, attraction, goldens
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_water_film --test analytic_water_spray --test analytic_nbody_participant --test determinism_golden_coverage
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Lints of the wasm feature
+        if: always()
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
+  js:
+    name: JavaScript tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: rustup target add wasm32-unknown-unknown
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: wasm-bindgen version of Cargo.lock
+        id: wbg
+        run: |
+          set -euo pipefail
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          [ -n "$v" ] || { echo "error: no wasm-bindgen in Cargo.lock" >&2; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - name: Build the package and run tests/js
+        run: bash scripts/run_js_binding_tests.sh
+      - name: Keep the package
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+          retention-days: 14
+      - name: Browser package without names
+        if: always()
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/neutral"
+          scripts/build_neutral_pkg.sh --check "$d/out" "$d/private"
+  comparisons:
+    name: Float comparisons
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup target add wasm32-unknown-unknown x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  faults:
+    name: Planted faults of the spray entrance
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/water_film_entry_mutants.sh spray
