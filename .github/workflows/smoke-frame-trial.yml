@@ -1,0 +1,53 @@
+name: Smoke frame trial
+on:
+  push:
+    branches: ['wip/20261229-smoke-frame-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --no-fail-fast --release --test analytic_smoke_plume --test determinism_golden_coverage -- --nocapture
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy, forbidden functions
+        if: always()
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: cargo clippy --locked --lib -- -D clippy::disallowed_methods -D clippy::disallowed_types
+  time:
+    name: Time of a frame
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        machine: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: wasm32-wasip1
+      - run: rustup target add wasm32-wasip1
+      - run: lscpu | grep 'Model name'
+      - run: cargo build --locked --release --example smoke_frame_time
+      - run: cargo build --locked --release --target wasm32-wasip1 --example smoke_frame_time
+      - name: Run
+        run: |
+          echo "SIDE|wasm"; node scripts/run_wasi_example.mjs target/wasm32-wasip1/release/examples/smoke_frame_time.wasm
+          echo "SIDE|native"; target/release/examples/smoke_frame_time
