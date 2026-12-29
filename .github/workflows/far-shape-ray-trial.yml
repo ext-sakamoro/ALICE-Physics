@@ -1,0 +1,32 @@
+name: Far shape ray trial
+on:
+  push:
+    branches: ['wip/20261229-far-shape-rays*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo test --locked --profile ci-test --test analytic_far_shape_raycast -- --nocapture --test-threads 1
+      - if: always()
+        run: cargo clippy --locked --test analytic_far_shape_raycast -- -D warnings
+      - if: always()
+        run: cargo fmt --check
+  faults:
+    name: Planted faults
+    needs: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/far_shape_ray_mutants.sh
