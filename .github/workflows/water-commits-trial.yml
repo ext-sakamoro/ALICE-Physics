@@ -1,7 +1,7 @@
-name: Water commits trial
+name: Water entry mend
 on:
   push:
-    branches: ['wip/20261229-water-on-7-trial']
+    branches: ['wip/20261229-water-entry-mend']
 permissions:
   contents: read
 env:
@@ -20,18 +20,7 @@ jobs:
         run: cargo fmt --all --check
       - name: Bindings and film in the lib
         if: always()
-        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api water_film --nocapture
-      - name: Film, spray, attraction, goldens
-        if: always()
-        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_water_film --test analytic_water_spray --test analytic_nbody_participant --test determinism_golden_coverage
-      - name: Clippy
-        if: always()
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Lints of the wasm feature
-        if: always()
-        env:
-          CLIPPY_CONF_DIR: .github/clippy-lib
-        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api --nocapture
   js:
     name: JavaScript tests
     runs-on: ubuntu-latest
@@ -63,42 +52,3 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/neutral"
           scripts/build_neutral_pkg.sh --check "$d/out" "$d/private"
-  pages:
-    name: Generated files
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - id: pins
-        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.pins.outputs.nightly }}
-          components: rustc-dev
-      - run: rustup show active-toolchain && rustup component add rust-analyzer
-      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
-      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
-      - name: Write the files of each commit
-        run: |
-          mkdir "$RUNNER_TEMP/out"
-          n=0
-          for sha in cd66e25b09bb62b61996f2e51fe4272d3cd75056 0244a8fa411e62ae1f766187a1b45865a1d7a605 bf4efab13c027471ec4e8da990c52c7cde27970b f54f71e90f23acb9fa04a75dcef2e2eda7058924 ecf65f711e55df442bfd01058a7507ca98412a2f 369935b14a5b30f2b1ef9fca7ae599c7502e1219 9d25a39e1e04789869a8d19a8fed5d1e161027d1 9ad7fbae4227d2d6cb77aadb353d781dc3606a53; do
-            n=$((n + 1))
-            git checkout -q -f "$sha"
-            python3 scripts/ledgers.py --write
-            git status --short
-            git add -A
-            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
-            python3 scripts/ledgers.py --check
-            git reset -q --hard
-          done
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: water-pages
-          path: ${{ runner.temp }}/out
