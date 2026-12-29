@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 6958 |
+| 🟢 Not ignored (run by CI) | 6961 |
 | 🔴 Red by design | 80 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7097** |
+| **Total** | **7100** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -205,7 +205,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (6958)
+## 🟢 Not ignored (6961)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -216,11 +216,11 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_walled_field_entries.rs` | 51 |
 | `audit_joint.rs` | 48 |
 | `audit_solver.rs` | 42 |
+| `analytic_water_film.rs` | 41 |
 | `audit_trimesh.rs` | 41 |
 | `engineering_oracles_fluid.rs` | 40 |
 | `analytic_coordinate_range.rs` | 39 |
 | `analytic_maxwell_fdtd.rs` | 38 |
-| `analytic_water_film.rs` | 38 |
 | `analytic_raycast_wiring.rs` | 37 |
 | `analytic_world_api.rs` | 37 |
 | `analytic_world_participant_wiring.rs` | 37 |
