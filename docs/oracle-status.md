@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7034 |
+| 🟢 Not ignored (run by CI) | 7035 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7176** |
+| **Total** | **7177** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -211,7 +211,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7034)
+## 🟢 Not ignored (7035)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -241,9 +241,9 @@ Per-file counts (the test names are in `tests/`):
 | `audit_query.rs` | 33 |
 | `secondary_chain_oracle.rs` | 33 |
 | `audit_raycast.rs` | 32 |
+| `analytic_vehicle_dynamics.rs` | 31 |
 | `analytic_world_character.rs` | 31 |
 | `audit_motor.rs` | 31 |
-| `analytic_vehicle_dynamics.rs` | 30 |
 | `audit_joint_extra.rs` | 30 |
 | `analytic_world_shape_query.rs` | 29 |
 | `audit_cfd_solver_rans.rs` | 29 |
