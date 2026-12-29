@@ -1,0 +1,93 @@
+name: Wave flat trial
+on:
+  push:
+    branches: ['wip/20261230-wave-flat-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Both loops
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- maxwell_fdtd
+      - name: The pinned bits in wasm
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --target wasm32-wasip1 --test maxwell_fdtd_state
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+      - name: The law's own tests
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_maxwell_fdtd --test analytic_maxwell_wiring --test analytic_yee_grid_participant --test audit_maxwell_fdtd --test maxwell_fdtd_state --test analytic_fdtd_materials
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Documentation
+        if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps --document-private-items
+  before:
+    name: The digest on the code before
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          git fetch -q --depth 1 origin ac416cc0e364f4cbd587be5c80f4b88d950296b2
+          git checkout -q ac416cc0e364f4cbd587be5c80f4b88d950296b2 -- src/maxwell_fdtd.rs
+          if grep -q step_flat src/maxwell_fdtd.rs; then exit 1; fi
+      - run: cargo test --locked --no-fail-fast --profile ci-test --test maxwell_fdtd_state
+  time:
+    name: Time of a lattice step
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Build old and new
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for c in new plain none; do
+            cat > /tmp/v.py <<'P'
+          import sys
+          p='src/maxwell_fdtd.rs'; s=open(p,encoding='utf-8').read()
+          a=s.index('        // whole blocks at a time'); b=s.index('        self.nz == 1\n', a)
+          if sys.argv[1]=='plain':
+              s=s[:a]+'        let empty = |v: &[Fix128]| v.iter().all(|x| x.is_zero());\n'+s[b:]
+          else:
+              e=s.index('\n    }\n', b)
+              s=s[:a]+'        self.nz == 1'+s[e:]
+          open(p,'w',encoding='utf-8').write(s)
+          P
+            git checkout -q -- src/maxwell_fdtd.rs
+            if [ "$c" != new ]; then python3 /tmp/v.py "$c"; git diff --stat; fi
+            cargo build --locked --release --example wave_step_time
+            cargo build --locked --release --example wave_step_time --target wasm32-wasip1
+            cp target/release/examples/wave_step_time "/tmp/$c"
+            cp target/wasm32-wasip1/release/examples/wave_step_time.wasm "/tmp/$c.wasm"
+          done
+      - name: Seven rounds, in turn
+        run: |
+          set -o pipefail
+          for r in 1 2 3 4 5 6 7; do
+            for c in new plain none; do
+              "/tmp/$c" | sed "s/^/$r|native|$c|/"
+              wasmtime "/tmp/$c.wasm" | sed "s/^/$r|wasm|$c|/"
+            done
+          done
