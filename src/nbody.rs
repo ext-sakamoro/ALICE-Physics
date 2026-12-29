@@ -69,7 +69,8 @@
 use crate::math::{Fix128, Vec3Fix};
 use crate::solver::{BodyType, PhysicsWorld, RigidBody};
 use crate::world_participant::{
-    ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError, SubstepCtx,
+    HalfKick, ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError,
+    StepError, SubstepCtx,
 };
 
 #[cfg(not(feature = "std"))]
@@ -88,8 +89,9 @@ pub enum NBodyError {
     NegativeMass,
     /// The position, velocity and mass slices do not have the same length.
     LengthMismatch,
-    /// The pull or the potential of a distant pair does not fit [`Fix128`]
-    /// (about `9.2·10¹⁸`).
+    /// A result does not fit [`Fix128`] (about `9.2·10¹⁸`): the pull or the
+    /// potential of a pair (of a near one also `G/ρ³` or `G·mᵢ·mⱼ`), a sum over
+    /// the bodies, or a velocity with its change added.
     OutOfRange,
     /// A body is listed twice.
     RepeatedMember,
@@ -106,7 +108,7 @@ impl core::fmt::Display for NBodyError {
             Self::NegativeSoftening => "the softening length must not be negative",
             Self::NegativeMass => "a mass must not be negative",
             Self::LengthMismatch => "positions, velocities and masses must have the same length",
-            Self::OutOfRange => "the attraction of a distant pair is out of range",
+            Self::OutOfRange => "a pull, an energy, a sum or a velocity is out of range",
             Self::RepeatedMember => "a body is listed twice",
             Self::NonPositiveMemberMass => "the mass of a fixed member must be positive",
             Self::NoPair => "the list has no pair with a dynamic member",
@@ -297,8 +299,9 @@ impl DirectSum {
     ///
     /// [`NBodyError::LengthMismatch`] if `positions` and `masses` differ in
     /// length, [`NBodyError::NegativeMass`] for a negative mass; `out` is not
-    /// touched on these. [`NBodyError::OutOfRange`] when the pull of a distant
-    /// pair does not fit the number format; `out` is then empty.
+    /// touched on these. [`NBodyError::OutOfRange`] when a separation, the pull
+    /// of a pair or a body's total does not fit the number format; `out` is
+    /// then empty.
     pub fn accelerations(
         &self,
         positions: &[Vec3Fix],
@@ -312,34 +315,49 @@ impl DirectSum {
         let n = positions.len();
         out.clear();
         out.resize(n, Vec3Fix::ZERO);
-        let g = self.gravitational_constant;
         for i in 0..n {
             for j in (i + 1)..n {
-                let d = positions[j] - positions[i];
-                match self.pair(d) {
-                    Pair::Coincident => {}
-                    Pair::Near { rho, s } => {
-                        let pull = d * s.unwrap_or_else(|| {
-                            let inv = Fix128::ONE / rho;
-                            g * inv * inv * inv
-                        });
-                        out[i] = out[i] + pull * masses[j];
-                        out[j] = out[j] - pull * masses[i];
-                    }
-                    Pair::Far(far) => {
-                        let (Some(on_i), Some(on_j)) =
-                            (far.pull(g, masses[j]), far.pull(g, masses[i]))
-                        else {
-                            out.clear();
-                            return Err(NBodyError::OutOfRange);
-                        };
-                        out[i] = out[i] + on_i;
-                        out[j] = out[j] - on_j;
-                    }
-                }
+                let sums = self
+                    .pulls(positions[i], positions[j], masses[i], masses[j])
+                    .and_then(|(on_i, on_j)| {
+                        Some((out[i].checked_add(on_i)?, out[j].checked_sub(on_j)?))
+                    });
+                let Some((sum_i, sum_j)) = sums else {
+                    out.clear();
+                    return Err(NBodyError::OutOfRange);
+                };
+                (out[i], out[j]) = (sum_i, sum_j);
             }
         }
         Ok(())
+    }
+
+    /// The pull per unit mass of the second body on the first and of the first
+    /// on the second, both along the line from the first to the second (the
+    /// second one acts against it); zero for a pair without a direction, `None`
+    /// out of range.
+    fn pulls(
+        &self,
+        first: Vec3Fix,
+        second: Vec3Fix,
+        first_mass: Fix128,
+        second_mass: Fix128,
+    ) -> Option<(Vec3Fix, Vec3Fix)> {
+        let d = second.checked_sub(first)?;
+        match self.pair(d) {
+            Pair::Coincident => Some((Vec3Fix::ZERO, Vec3Fix::ZERO)),
+            Pair::Near { s, .. } => {
+                let pull = d.checked_scale(s?)?;
+                Some((
+                    pull.checked_scale(second_mass)?,
+                    pull.checked_scale(first_mass)?,
+                ))
+            }
+            Pair::Far(far) => {
+                let g = self.gravitational_constant;
+                Some((far.pull(g, second_mass)?, far.pull(g, first_mass)?))
+            }
+        }
     }
 
     /// Total (softened) potential energy `U = −Σ_{i<j} G·mᵢ·mⱼ/√(d² + ε²)`.
@@ -360,21 +378,28 @@ impl DirectSum {
         let mut total = Fix128::ZERO;
         for i in 0..positions.len() {
             for j in (i + 1)..positions.len() {
-                match self.pair(positions[j] - positions[i]) {
-                    Pair::Coincident => {}
-                    Pair::Near { rho, .. } => {
-                        total = total - self.gravitational_constant * masses[i] * masses[j] / rho;
-                    }
-                    Pair::Far(far) => {
-                        total = total
-                            - self
-                                .far_energy(&far, masses[i], masses[j])
-                                .ok_or(NBodyError::OutOfRange)?;
-                    }
-                }
+                total = positions[j]
+                    .checked_sub(positions[i])
+                    .and_then(|d| self.depth(d, masses[i], masses[j]))
+                    .and_then(|depth| total.checked_sub(depth))
+                    .ok_or(NBodyError::OutOfRange)?;
             }
         }
         Ok(total)
+    }
+
+    /// `G·a·b/ρ` of a pair with separation `d` (zero without a direction), or
+    /// `None` out of range.
+    fn depth(&self, d: Vec3Fix, a: Fix128, b: Fix128) -> Option<Fix128> {
+        match self.pair(d) {
+            Pair::Coincident => Some(Fix128::ZERO),
+            Pair::Near { rho, .. } => self
+                .gravitational_constant
+                .checked_mul(a)?
+                .checked_mul(b)?
+                .checked_div(rho),
+            Pair::Far(far) => self.far_energy(&far, a, b),
+        }
     }
 
     /// Add `aᵢ·dt` to the velocity of every **dynamic** body of `bodies`
@@ -382,48 +407,68 @@ impl DirectSum {
     /// (`inv_mass > 0`, mass `1/inv_mass`). Static and kinematic bodies
     /// neither feel nor exert the attraction (they have no finite mass); to
     /// pull bodies toward a fixed centre use
-    /// [`crate::force::ForceField::Point`]. Positions are not changed. When
-    /// the pull of a distant pair does not fit the number format
-    /// ([`NBodyError::OutOfRange`]) no velocity is changed.
+    /// [`crate::force::ForceField::Point`]. Positions are not changed.
     ///
     /// This is one kick of the integrator. Called once before
     /// [`PhysicsWorld::step`] with the whole `dt` (the way
     /// [`PhysicsWorld::force_fields`] enter the step, at the start of the
     /// frame) it gives symplectic Euler, which is only first order; use
     /// [`Self::step_world`] for the second-order scheme.
-    pub fn kick_bodies(&self, bodies: &mut [RigidBody], dt: Fix128) {
-        let _ = self.kick_dynamic(bodies, dt);
-    }
-
-    /// Kick the dynamic bodies; returns how many took part.
-    fn kick_dynamic(&self, bodies: &mut [RigidBody], dt: Fix128) -> usize {
+    ///
+    /// Returns how many bodies take part; fewer than two attract nobody, and
+    /// nothing is computed for them.
+    ///
+    /// # Errors
+    ///
+    /// [`NBodyError::OutOfRange`] when a mass, a separation, the pull of a pair,
+    /// a body's total or its new velocity does not fit the number format. No
+    /// velocity is changed then, not even that of the other bodies.
+    pub fn try_kick_bodies(
+        &self,
+        bodies: &mut [RigidBody],
+        dt: Fix128,
+    ) -> Result<usize, NBodyError> {
         let index: Vec<usize> = (0..bodies.len())
             .filter(|&i| {
                 bodies[i].body_type == BodyType::Dynamic && bodies[i].inv_mass > Fix128::ZERO
             })
             .collect();
         if index.len() < 2 {
-            return index.len();
+            return Ok(index.len());
         }
         let positions: Vec<Vec3Fix> = index.iter().map(|&i| bodies[i].position).collect();
         let masses: Vec<Fix128> = index
             .iter()
-            .map(|&i| Fix128::ONE / bodies[i].inv_mass)
-            .collect();
+            .map(|&i| Fix128::ONE.checked_div(bodies[i].inv_mass))
+            .collect::<Option<_>>()
+            .ok_or(NBodyError::OutOfRange)?;
         let mut acc = Vec::new();
-        // Lengths agree and every mass is positive by construction: only a
-        // pull that does not fit is refused, and then nobody is kicked.
-        if self.accelerations(&positions, &masses, &mut acc).is_err() {
-            return 0;
+        self.accelerations(&positions, &masses, &mut acc)?;
+        // every new velocity first: a refusal leaves all of them as they were
+        let kicked: Vec<Vec3Fix> = index
+            .iter()
+            .zip(&acc)
+            .map(|(&i, a)| bodies[i].velocity.checked_add(a.checked_scale(dt)?))
+            .collect::<Option<_>>()
+            .ok_or(NBodyError::OutOfRange)?;
+        for (&i, v) in index.iter().zip(kicked) {
+            bodies[i].velocity = v;
         }
-        for (k, &i) in index.iter().enumerate() {
-            bodies[i].velocity = bodies[i].velocity + acc[k] * dt;
-        }
-        index.len()
+        Ok(index.len())
+    }
+
+    /// [`Self::try_kick_bodies`] without its answer: when the kick is refused,
+    /// no velocity changes and nothing says so.
+    #[deprecated(
+        since = "7.2.0",
+        note = "use try_kick_bodies: this one is silent when the attraction is out of range"
+    )]
+    pub fn kick_bodies(&self, bodies: &mut [RigidBody], dt: Fix128) {
+        let _ = self.try_kick_bodies(bodies, dt);
     }
 
     /// One frame of the kick–drift–kick leapfrog on the world's bodies:
-    /// a half kick of `dt/2` ([`Self::kick_bodies`]), [`PhysicsWorld::step`]
+    /// a half kick of `dt/2` ([`Self::try_kick_bodies`]), [`PhysicsWorld::step`]
     /// as the drift, and a second half kick at the new positions. Every body
     /// that takes part is woken first, so a slow body is not left asleep
     /// while its velocity changes.
@@ -439,31 +484,33 @@ impl DirectSum {
     ///
     /// Non-positive `dt` does nothing (as `step`).
     ///
-    /// A half kick in which the pull of a distant pair does not fit the number
-    /// format ([`NBodyError::OutOfRange`]) changes no velocity, as in
-    /// [`Self::kick_bodies`], and is not reported: the step runs and `Ok` is
-    /// returned. The first half kick can take place and the second be left
-    /// out. [`Self::accelerations`] names the case, and [`NBodyParticipant`]
-    /// refuses the step.
-    ///
     /// # Errors
     ///
-    /// The world's [`crate::world_participant::StepError`]. A refusal made before the step
+    /// [`crate::world_participant::StepError::Attraction`] when a half kick is refused, with the half
+    /// and the reason ([`NBodyError::OutOfRange`]). The first half is refused before anything is
+    /// written: no velocity, no sleep state. The second half is refused after the first half kick and
+    /// the step ([`crate::world_participant::StepError::wrote_world`] is `true`): the world holds the
+    /// new positions and velocities that lack the second half, which is no state of the scheme. Go
+    /// back to a copy or a snapshot of your own taken before the call; the world keeps none and
+    /// records no fault.
+    ///
+    /// Otherwise the world's [`crate::world_participant::StepError`]. A refusal made before the step
     /// ([`crate::world_participant::StepError::wrote_world`] `false`) is found before the first half kick, so
     /// nothing is written: the half kick and the wake change only velocities and sleep, which the step's checks
     /// do not read. A fault that arises during the step ([`crate::world_participant::StepError::FaultRaised`])
     /// returns after the step, without the second half kick.
-    pub fn step_world(
-        &self,
-        world: &mut PhysicsWorld,
-        dt: Fix128,
-    ) -> Result<(), crate::world_participant::StepError> {
+    pub fn step_world(&self, world: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepError> {
         if dt <= Fix128::ZERO {
             return Ok(());
         }
         world.check_step_refusal(dt)?;
         let half = dt.half();
-        if self.kick_dynamic(&mut world.bodies, half) >= 2 {
+        let refused = |half| move |error| StepError::Attraction { half, error };
+        if self
+            .try_kick_bodies(&mut world.bodies, half)
+            .map_err(refused(HalfKick::First))?
+            >= 2
+        {
             for i in 0..world.bodies.len() {
                 if world.bodies[i].body_type == BodyType::Dynamic {
                     world.wake_body(i);
@@ -471,7 +518,8 @@ impl DirectSum {
             }
         }
         world.step(dt)?;
-        let _ = self.kick_dynamic(&mut world.bodies, half);
+        self.try_kick_bodies(&mut world.bodies, half)
+            .map_err(refused(HalfKick::Second))?;
         Ok(())
     }
 }
@@ -589,12 +637,12 @@ struct Taking {
 /// `F·inv_mass·h` to each velocity before it integrates the positions, so
 /// the scheme is symplectic Euler with the substep width: first order, and
 /// the error shrinks with the substep width instead of the frame length
-/// ([`DirectSum::kick_bodies`] before [`PhysicsWorld::step`] is first order
+/// ([`DirectSum::try_kick_bodies`] before [`PhysicsWorld::step`] is first order
 /// in the frame length; [`DirectSum::step_world`] is the second-order
 /// leapfrog on the frame).
 ///
 /// Made with [`Self::new`], static and kinematic bodies neither feel nor exert
-/// the attraction, as in [`DirectSum::kick_bodies`]. Made with
+/// the attraction, as in [`DirectSum::try_kick_bodies`]. Made with
 /// [`Self::with_members`], only the listed bodies take part, and a listed
 /// static or kinematic body attracts with the mass given for it. A sleeping
 /// body is woken by the world when the force changes its velocity.
@@ -977,34 +1025,42 @@ impl Participant for NBodyParticipant {
 ///
 /// # Errors
 ///
-/// [`NBodyError::LengthMismatch`], [`NBodyError::NegativeMass`].
+/// [`NBodyError::LengthMismatch`], [`NBodyError::NegativeMass`],
+/// [`NBodyError::OutOfRange`] when a squared speed, a body's `m·|v|²` or the sum
+/// does not fit the number format.
 pub fn kinetic_energy(velocities: &[Vec3Fix], masses: &[Fix128]) -> Result<Fix128, NBodyError> {
     if velocities.len() != masses.len() {
         return Err(NBodyError::LengthMismatch);
     }
     check_masses(masses)?;
-    Ok(velocities
+    velocities
         .iter()
         .zip(masses)
-        .fold(Fix128::ZERO, |acc, (v, &m)| {
-            acc + (m * v.length_squared()).half()
-        }))
+        .try_fold(Fix128::ZERO, |acc, (v, &m)| {
+            acc.checked_add(m.checked_mul(v.checked_length_squared()?)?.half())
+        })
+        .ok_or(NBodyError::OutOfRange)
 }
 
 /// Total linear momentum `Σ mᵢ·vᵢ`.
 ///
 /// # Errors
 ///
-/// [`NBodyError::LengthMismatch`], [`NBodyError::NegativeMass`].
+/// [`NBodyError::LengthMismatch`], [`NBodyError::NegativeMass`],
+/// [`NBodyError::OutOfRange`] when a product or the sum does not fit the number
+/// format.
 pub fn total_momentum(velocities: &[Vec3Fix], masses: &[Fix128]) -> Result<Vec3Fix, NBodyError> {
     if velocities.len() != masses.len() {
         return Err(NBodyError::LengthMismatch);
     }
     check_masses(masses)?;
-    Ok(velocities
+    velocities
         .iter()
         .zip(masses)
-        .fold(Vec3Fix::ZERO, |acc, (&v, &m)| acc + v * m))
+        .try_fold(Vec3Fix::ZERO, |acc, (v, &m)| {
+            acc.checked_add(v.checked_scale(m)?)
+        })
+        .ok_or(NBodyError::OutOfRange)
 }
 
 /// Velocity-Verlet (kick–drift–kick leapfrog) integrator for a
@@ -1045,7 +1101,10 @@ impl VelocityVerlet {
     /// # Errors
     ///
     /// [`NBodyError::LengthMismatch`] if the three slices differ in length,
-    /// [`NBodyError::NegativeMass`]; nothing is modified on error.
+    /// [`NBodyError::NegativeMass`], [`NBodyError::OutOfRange`] when an
+    /// acceleration ([`DirectSum::accelerations`]), a velocity or a position
+    /// does not fit the number format; neither positions nor velocities are
+    /// modified on error.
     pub fn step(
         &mut self,
         law: &DirectSum,
@@ -1061,24 +1120,36 @@ impl VelocityVerlet {
         let fresh = self.cached_law == Some(*law)
             && self.cached_positions.as_slice() == &*positions
             && self.cached_masses.as_slice() == masses;
+        // the kept accelerations are overwritten from here on: without a law they are not read
+        // again, should this step be refused
+        self.cached_law = None;
         if !fresh {
             law.accelerations(positions, masses, &mut self.acc)?;
         }
         let half = dt.half();
-        for ((x, v), a) in positions
-            .iter_mut()
-            .zip(velocities.iter_mut())
+        let kick = |v: Vec3Fix, a: &Vec3Fix| v.checked_add(a.checked_scale(half)?);
+        let (moved, half_kicked): (Vec<Vec3Fix>, Vec<Vec3Fix>) = positions
+            .iter()
+            .zip(velocities.iter())
             .zip(&self.acc)
-        {
-            *v = *v + *a * half;
-            *x = *x + *v * dt;
-        }
-        law.accelerations(positions, masses, &mut self.acc)?;
-        for (v, a) in velocities.iter_mut().zip(&self.acc) {
-            *v = *v + *a * half;
-        }
-        self.cached_positions.clear();
-        self.cached_positions.extend_from_slice(positions);
+            .map(|((x, &v), a)| {
+                let v = kick(v, a)?;
+                Some((x.checked_add(v.checked_scale(dt)?)?, v))
+            })
+            .collect::<Option<Vec<_>>>()
+            .ok_or(NBodyError::OutOfRange)?
+            .into_iter()
+            .unzip();
+        law.accelerations(&moved, masses, &mut self.acc)?;
+        let kicked: Vec<Vec3Fix> = half_kicked
+            .iter()
+            .zip(&self.acc)
+            .map(|(&v, a)| kick(v, a))
+            .collect::<Option<_>>()
+            .ok_or(NBodyError::OutOfRange)?;
+        positions.copy_from_slice(&moved);
+        velocities.copy_from_slice(&kicked);
+        self.cached_positions = moved;
         self.cached_masses.clear();
         self.cached_masses.extend_from_slice(masses);
         self.cached_law = Some(*law);

@@ -644,8 +644,8 @@ pub enum StepError {
     /// at its state before the failing call and its forces of that substep
     /// were dropped), the rigid step overflowed, or a participant's force left
     /// the range. The step ran to the end and wrote the world; the fault is
-    /// now recorded, so every later step returns [`Self::Faulted`]. The only
-    /// kind for which [`Self::wrote_world`] is `true`.
+    /// now recorded, so every later step returns [`Self::Faulted`].
+    /// [`Self::wrote_world`] is `true`.
     FaultRaised(WorldFault),
     /// The participant at `index` has a [`StepRule::Fixed`] step that does not
     /// divide this frame's substep width, the one the running path hands its
@@ -703,6 +703,26 @@ pub enum StepError {
         /// The road's refusal.
         refusal: crate::sdf_collider::WalledFieldRefusal,
     },
+    /// [`crate::nbody::DirectSum::step_world`]: one of its two half kicks was
+    /// refused, a value of the attraction left the number format. The first is
+    /// refused before anything is written; the second after the first half kick
+    /// and the step, so the world holds a frame without its end. No fault is
+    /// recorded: go back to a copy or a snapshot taken before the call.
+    Attraction {
+        /// Which half kick.
+        half: HalfKick,
+        /// Why it was refused.
+        error: crate::nbody::NBodyError,
+    },
+}
+
+/// A half kick of [`crate::nbody::DirectSum::step_world`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HalfKick {
+    /// The one before the step.
+    First,
+    /// The one after it, at the new positions.
+    Second,
 }
 
 impl StepError {
@@ -710,10 +730,12 @@ impl StepError {
     ///
     /// `false` for a refusal made before the step began ([`Self::Faulted`],
     /// [`Self::Rule`], [`Self::BodyCount`], [`Self::WalledField`],
-    /// [`Self::BridgeMismatch`], [`Self::WalledRoad`]): nothing was written, and an entry point
+    /// [`Self::BridgeMismatch`], [`Self::WalledRoad`], [`Self::Attraction`] of the first half
+    /// kick): nothing was written, and an entry point
     /// that steps the world (a replay, a frame advance) leaves what it owns
     /// as it was. `true` for [`Self::FaultRaised`]: the step ran and the world
-    /// holds its result and the recorded fault; restore a snapshot to go back.
+    /// holds its result and the recorded fault; restore a snapshot to go back. `true` also for
+    /// [`Self::Attraction`] of the second half kick, which records no fault.
     #[must_use]
     pub const fn wrote_world(&self) -> bool {
         match self {
@@ -722,8 +744,16 @@ impl StepError {
             | Self::BodyCount { .. }
             | Self::WalledField { .. }
             | Self::BridgeMismatch(_)
-            | Self::WalledRoad { .. } => false,
-            Self::FaultRaised(_) => true,
+            | Self::WalledRoad { .. }
+            | Self::Attraction {
+                half: HalfKick::First,
+                ..
+            } => false,
+            Self::FaultRaised(_)
+            | Self::Attraction {
+                half: HalfKick::Second,
+                ..
+            } => true,
         }
     }
 }
@@ -859,6 +889,13 @@ impl core::fmt::Display for StepError {
             } => write!(f, "body {body} against SDF collider {collider}: {refusal}"),
             Self::BridgeMismatch(m) => write!(f, "the bridge was refused: {m}"),
             Self::WalledRoad { refusal } => write!(f, "the road: {refusal}"),
+            Self::Attraction { half, error } => {
+                let place = match half {
+                    HalfKick::First => "before the step, nothing was written",
+                    HalfKick::Second => "after the step, the world was written",
+                };
+                write!(f, "the half kick {place}: {error}")
+            }
         }
     }
 }
@@ -871,6 +908,7 @@ impl std::error::Error for StepError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Rule { error, .. } => Some(error),
+            Self::Attraction { error, .. } => Some(error),
             _ => None,
         }
     }
@@ -2642,13 +2680,25 @@ mod error_text_tests {
 
     #[cfg(feature = "std")]
     #[test]
-    fn only_the_rule_error_has_a_source() {
+    fn the_rule_and_the_attraction_errors_have_a_source() {
         use std::error::Error;
         let rule = StepError::Rule {
             index: 0,
             error: RegisterError::NonPositiveStep,
         };
         assert!(rule.source().is_some());
+        for (half, word) in [
+            (HalfKick::First, "nothing was written"),
+            (HalfKick::Second, "the world was written"),
+        ] {
+            let kick = StepError::Attraction {
+                half,
+                error: crate::nbody::NBodyError::OutOfRange,
+            };
+            assert!(kick.source().is_some());
+            assert!(kick.to_string().contains(word), "{kick}");
+            assert!(kick.to_string().contains("out of range"), "{kick}");
+        }
         assert!(StepError::FaultRaised(WorldFault::RigidOverflow)
             .source()
             .is_none());
