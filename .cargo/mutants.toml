@@ -104,6 +104,9 @@
 #   fields packed into disjoint bit ranges, the 21-bit inputs `morton_code`
 #   clamps before `expand_bits` spreads them). For disjoint operands `a | b`
 #   and `a ^ b` are the same bits.
+#   The same holds in the wide multiply, the limb division and the integer roots:
+#   `root_of_top_96` joins 2-bit digits and ones to values shifted left by 2 or 1,
+#   `isqrt` joins `r << 15` to a 16-bit digit halved and `u << 16` to 16 bits.
 #
 # `replace < with <= in Fix128::from_f64`: `f <= 0.0` differs from `f < 0.0`
 #   only at `f == 0.0`, where the fraction `lo` is 0, so `f <= 0.0 && lo != 0`
@@ -230,7 +233,7 @@ exclude_re = [
     "joint\\.rs:1722:.*replace > with >= in solve_cone_twist_joint",
     "replace \\| with \\^ in Fix128::(sqrt|half|shr_bits|double)$",
     "replace \\| with \\^ in <impl Div for Fix128>::div$",
-    "replace \\| with \\^ in (widening_mul_by_words|limbs_to_u128|divide_limbs|sqrt_step|isqrt_shifted)$",
+    "replace \\| with \\^ in (widening_mul_by_words|limbs_to_u128|divide_limbs|sqrt_step|root_of_top_96|isqrt|isqrt_shifted)$",
     "replace \\| with \\^ in select_fix128$",
     "replace \\| with \\^ in (expand_bits|morton_code|BvhNode::leaf)$",
     "bvh\\.rs:539:.*replace \\| with \\^ in LinearBvh::build_recursive",

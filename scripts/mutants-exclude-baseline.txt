@@ -22,7 +22,7 @@
 1	joint\.rs:1722:.*replace > with >= in solve_cone_twist_joint
 4	replace \| with \^ in Fix128::(sqrt|half|shr_bits|double)$
 2	replace \| with \^ in <impl Div for Fix128>::div$
-16	replace \| with \^ in (widening_mul_by_words|limbs_to_u128|divide_limbs|sqrt_step|isqrt_shifted)$
+18	replace \| with \^ in (widening_mul_by_words|limbs_to_u128|divide_limbs|sqrt_step|root_of_top_96|isqrt|isqrt_shifted)$
 2	replace \| with \^ in select_fix128$
 8	replace \| with \^ in (expand_bits|morton_code|BvhNode::leaf)$
 1	bvh\.rs:539:.*replace \| with \^ in LinearBvh::build_recursive
