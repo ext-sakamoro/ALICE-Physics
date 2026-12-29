@@ -1,0 +1,28 @@
+name: Smoke frame trial
+on:
+  push:
+    branches: ['wip/20261229-smoke-frame-trial-2']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  tests:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all -- --check
+      - run: cargo test --locked --no-fail-fast --release --test analytic_smoke_plume --test determinism_golden_coverage -- --nocapture
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Clippy, forbidden functions
+        if: always()
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: cargo clippy --locked --lib -- -D clippy::disallowed_methods -D clippy::disallowed_types
