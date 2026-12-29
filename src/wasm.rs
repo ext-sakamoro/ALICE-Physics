@@ -140,7 +140,7 @@ impl WasmPhysicsWorld {
     /// Step the simulation by dt seconds. A step that does not run normally
     /// throws an `Error` named `"StepError"`, whose message says what was
     /// refused and whether the world was written. In a world with a water film
-    /// it never is: the step is taken back, `snapshotWorld` gives the bytes it
+    /// or a smoke box it never is: the step is taken back, `snapshotWorld` gives the bytes it
     /// gave before, and the next `step` starts from there.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
         binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
@@ -1303,6 +1303,156 @@ impl WasmPhysicsWorld {
         Some(work.map(|n| n as f64).to_vec())
     }
 
+    /// Add a box of still air for smoke, `nx` by `ny` by `nz` cubic cells of side `cell` (m,
+    /// 0.001 to 1), y up. Each extent is a power of two from 4 to 32; another one is refused,
+    /// not rounded. With `openTop` heat and smoke leave through the top, otherwise it is closed.
+    /// The walls and the floor are closed. The box has no place in the world: positions in it
+    /// are cell numbers, and no body, wind or water meets the smoke.
+    ///
+    /// The way smoke rises here is not checked against a plume law: use it for looks, not for
+    /// heights, speeds or temperatures.
+    ///
+    /// The air is at 300 K (1.2 kg/m³, viscosity 1.8e-5 Pa s, heat diffusivity 2.2e-5 m²/s; soot
+    /// does not diffuse). Warm air rises with the gravity of the world as it is at this call,
+    /// which must point straight down with 2^-16 to 30 m/s²; a later `setGravity` does not
+    /// change this box. The box moves once per `step` in parts of at most 1/120 s, whatever
+    /// `setSubsteps` says; a `step` longer than 8.5 s throws. The walls, the floor and a closed
+    /// top take heat, 7.7 W/(m² K), and stand at the air's own temperature all the time. That is
+    /// a value for the walls of rooms, heat radiation included; small cells are outside its
+    /// range. Without walls that take heat a heated closed box would warm without end.
+    ///
+    /// The box is part of the world: `stateDigest` and `snapshotWorld` keep it, about 144 bytes a
+    /// cell, and `restoreWorld` needs the same boxes and sources added in the same order.
+    /// Returns its participant index, or `undefined`, and nothing changes, for a value outside
+    /// the ranges above, another gravity, more cells than a world may have, or a world with a
+    /// fault recorded.
+    ///
+    /// Cost: all smoke boxes of a world have at most 512 cells together. The limit keeps the median
+    /// frame of a run under the 16.7 ms of 60 Hz; it promises no frame time. The dearest scene
+    /// measured is 8 × 8 × 8 cells of 10 mm, an open top, 30 m/s² and 3000 K/s over the whole
+    /// floor: a median of 6.6 to 10.7 ms in 8 runs of 600 frames (Node 22 and 24 on four x86-64
+    /// servers of two kinds). In 192 runs over 24 such scenes 12 of 115,200 single frames took
+    /// longer than 16.7 ms, up to 46.7 ms, all in the first scene after the start of the program,
+    /// whose first frame was the longest each time: the first frames after a page has loaded are
+    /// slow. With 1,024 cells the dearest median was 21.5 ms. Not measured: phones, browsers, and several boxes at once, whose cost is taken to
+    /// go with the sum of their cells.
+    ///
+    /// A `step` the smoke refuses throws and the world stays as it was before it. That happens
+    /// when the air gets so fast that a part would take more than 64 transport passes, and when a
+    /// cell would hold more than 2.7e8 K or 1e6 kg/m³. The same step then throws again, until
+    /// `restoreWorld` with an earlier snapshot goes back.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addSmokeBox")]
+    pub fn add_smoke_box(
+        &mut self,
+        nx: u32,
+        ny: u32,
+        nz: u32,
+        cell: f64,
+        open_top: bool,
+    ) -> Option<u32> {
+        let cells = [nx, ny, nz].map(|n| n as usize);
+        binding_api::add_smoke_box(&mut self.inner, cells, cell, open_top)
+            .and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Heat and soot the cells from `(x0, y0, z0)` up to but not including `(x1, y1, z1)` of the
+    /// smoke box at participant `index`, at a steady rate: `heatKPerS` kelvin a second and
+    /// `sootKgPerM3S` kg/m³ a second in each cell. Only before the box has stepped, and it cannot
+    /// be switched off: a source is part of what a snapshot is of, so one added after
+    /// `snapshotWorld` makes `restoreWorld` refuse that snapshot. Use `addSmokePuff` for
+    /// anything that starts and stops.
+    ///
+    /// Returns `true`, or `undefined` and nothing changes: once the box has stepped, for cells
+    /// that are none or leave the box, a negative rate, one above 0 but under 2^-32 K/s or 2^-40
+    /// kg/m³/s, two rates of 0, sources that together heat a cell by more than 3000 K/s or give
+    /// it more than 1 kg/m³/s, sources that together cover more cells than the box has, another
+    /// participant, or a world with a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addSmokeSource")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; two corners of cells and two rates are flat numbers"
+    )]
+    pub fn add_smoke_source(
+        &mut self,
+        index: u32,
+        x0: u32,
+        y0: u32,
+        z0: u32,
+        x1: u32,
+        y1: u32,
+        z1: u32,
+        heat_k_per_s: f64,
+        soot_kg_per_m3_s: f64,
+    ) -> Option<bool> {
+        let cells = cell_box([x0, y0, z0], [x1, y1, z1]);
+        let (w, index) = (&mut self.inner, index as usize);
+        binding_api::add_smoke_source(w, index, cells, heat_k_per_s, soot_kg_per_m3_s)
+            .map(|()| true)
+    }
+
+    /// Add `heatK` kelvin and `sootKgPerM3` kg/m³ at once to each of the cells from
+    /// `(x0, y0, z0)` up to but not including `(x1, y1, z1)` of the smoke box at participant
+    /// `index`, on top of what they hold. At any time.
+    ///
+    /// Returns `true`, or `undefined` and nothing changes: for cells that are none or leave the
+    /// box, an amount that is negative, past 1000 K or 1 kg/m³, or above 0 but under 2^-32 K or
+    /// 2^-40 kg/m³, two amounts of 0, a cell that would hold more than 2.7e8 K or 1e6 kg/m³,
+    /// another participant, or a world with a fault recorded. Puffs add up: many on one place
+    /// can heat it so far that `step` throws, see `addSmokeBox`.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addSmokePuff")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; two corners of cells and two amounts are flat numbers"
+    )]
+    pub fn add_smoke_puff(
+        &mut self,
+        index: u32,
+        x0: u32,
+        y0: u32,
+        z0: u32,
+        x1: u32,
+        y1: u32,
+        z1: u32,
+        heat_k: f64,
+        soot_kg_per_m3: f64,
+    ) -> Option<bool> {
+        let cells = cell_box([x0, y0, z0], [x1, y1, z1]);
+        let (w, index) = (&mut self.inner, index as usize);
+        binding_api::add_smoke_puff(w, index, cells, heat_k, soot_kg_per_m3).map(|()| true)
+    }
+
+    /// How much warmer than the air around the box each cell of the smoke box at participant
+    /// `index` is (K, `[i + nx * (j + ny * k)]`, one copy per call), or `undefined` when that
+    /// participant is no smoke box.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "smokeHeat")]
+    pub fn smoke_heat(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::smoke_cells_of(&self.inner, index as usize).map(|[heat, _]| heat)
+    }
+
+    /// The soot in each cell of the smoke box at participant `index` (kg/m³, in the order of
+    /// `smokeHeat`), or `undefined` when that participant is no smoke box. This is what to draw.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "smokeSoot")]
+    pub fn smoke_soot(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::smoke_cells_of(&self.inner, index as usize).map(|[_, soot]| soot)
+    }
+
+    /// What the smoke box at participant `index` was given and gave off since it was added:
+    /// `[heat put in, heat from sources, heat left, heat to the walls, soot put in, soot from
+    /// sources, soot left]`, "left" through an open top, each summed over the cells (K and
+    /// kg/m³; times `cell ** 3` it is K m³ and kg), or `undefined` when that participant is no
+    /// smoke box. The first two less the next two are the sum of `smokeHeat`, and soot put in +
+    /// from sources - left the sum of `smokeSoot`.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "smokeLedger")]
+    pub fn smoke_ledger(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::smoke_ledger(&self.inner, index as usize).map(|l| l.to_vec())
+    }
+
     /// Drop a body's own collision radius (it falls back to the world default).
     #[wasm_bindgen(js_name = "clearCollisionRadius")]
     pub fn clear_collision_radius(&mut self, body_id: usize) -> bool {
@@ -1752,6 +1902,13 @@ fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
     let err = js_sys::Error::new(&e.to_string());
     err.set_name("WalledQueryRefusal");
     err.into()
+}
+
+/// The cells from one corner up to but not including the other.
+#[cfg(feature = "std")]
+fn cell_box(lo: [u32; 3], hi: [u32; 3]) -> crate::smoke_plume::CellBox {
+    let [lo, hi] = [lo, hi].map(|c| c.map(|n| n as usize));
+    crate::smoke_plume::CellBox { lo, hi }
 }
 
 /// A step that did not run normally, as a JS `Error` named `StepError` whose

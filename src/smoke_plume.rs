@@ -1168,6 +1168,11 @@ impl SmokePlume {
         self.reverse = reverse;
     }
 
+    /// The sources, in the order they were added.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn sources(&self) -> &[SmokeSource] {
+        &self.sources
+    }
     /// The config.
     #[must_use]
     pub fn config(&self) -> &SmokeConfig {

@@ -70,4 +70,7 @@ StepError src/wasm.rs the name of the Error the browser package throws when a st
 TrailingBytes src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 UnsupportedVersion src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 WalledQueryRefusal src/wasm.rs the name of the Error the browser package throws when a world query refuses a walled field; not hashed
+eulerian_grid src/eulerian_grid.rs the path of a #[cfg(test)] test that a test starts in a child process; not in the browser package
+eulerian_grid src/eulerian_grid/multigrid_decomposed.rs the path of a #[cfg(test)] test that a test starts in a child process; not in the browser package
+smoke_plume src/smoke_plume.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 water_film src/water_film.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
