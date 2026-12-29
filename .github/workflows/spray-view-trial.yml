@@ -1,0 +1,36 @@
+name: Spray sheet pictures
+on:
+  push:
+    branches: ['wip/20261229-spray-view-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  view:
+    name: Parcels at both intervals
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Four builds, two step rates
+        run: |
+          mkdir out
+          for part in 120 60; do
+            for stride in 5 0; do
+              git checkout -q -- src/water_spray.rs
+              sed -i "s|Fix128::from_ratio(1, 120)|Fix128::from_ratio(1, $part)|; s|^const RELEASE_STRIDE: usize = 5;|const RELEASE_STRIDE: usize = $stride;|" src/water_spray.rs
+              grep -c "Fix128::from_ratio(1, $part)" src/water_spray.rs
+              grep "^const RELEASE_STRIDE: usize = $stride;" src/water_spray.rs
+              cargo build --locked --release --example spray_sheet_view
+              for rate in 60 240; do
+                ./target/release/examples/spray_sheet_view "$rate" > "out/t$part-s$stride-r$rate.txt"
+                wc -l "out/t$part-s$stride-r$rate.txt"
+              done
+            done
+          done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: spray-view
+          path: out
