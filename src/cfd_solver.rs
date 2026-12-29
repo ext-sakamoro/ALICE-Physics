@@ -43,11 +43,12 @@
 //! `step_multigrid(dt, 0)` keeps the Gauss-Seidel projection on any grid.
 
 use crate::eulerian_grid::{
-    g2p_velocity, p2g_normalized_with, project_pressure, project_pressure_banded,
-    project_pressure_bicgstab, project_pressure_decomposed, project_pressure_jacobi,
-    project_pressure_multigrid, project_pressure_multigrid_decomposed, sample_u_range,
-    sample_u_trilinear_scaled, sample_v_range, sample_v_trilinear_scaled, sample_w_range,
-    sample_w_trilinear_scaled, BicgstabStats, FaceBc, HaloSchedule, MacGrid, ParticleScatter,
+    g2p_velocity, g2p_velocity_scaled, p2g_normalized_with, project_pressure,
+    project_pressure_banded, project_pressure_bicgstab, project_pressure_decomposed,
+    project_pressure_jacobi, project_pressure_multigrid, project_pressure_multigrid_decomposed,
+    sample_u_range, sample_u_trilinear_scaled, sample_v_range, sample_v_trilinear_scaled,
+    sample_w_range, sample_w_trilinear_scaled, BicgstabStats, FaceBc, HaloSchedule, MacGrid,
+    ParticleScatter,
 };
 use crate::interface_capture::fast_sweeping_reinit;
 use crate::math::{Fix128, Vec3Fix};
@@ -2015,43 +2016,9 @@ impl CfdSolver {
     /// This scheme is first-order in time and diffusive on coarse grids;
     /// higher-order variants (BFECC, MacCormack, RK3) are future upgrades.
     fn advect_velocity(&mut self, dt_s: Fix128) {
-        // 1 / dx once per advection, not per sample (the samplers compute the same quotient)
-        let inv_dx = if self.grid.dx.is_zero() {
-            Fix128::ZERO
-        } else {
-            Fix128::ONE / self.grid.dx
-        };
         let old = self.grid.clone();
-        sl_faces(
-            Face::U,
-            &old,
-            &old,
-            dt_s,
-            false,
-            inv_dx,
-            None,
-            &mut self.grid.u,
-        );
-        sl_faces(
-            Face::V,
-            &old,
-            &old,
-            dt_s,
-            false,
-            inv_dx,
-            None,
-            &mut self.grid.v,
-        );
-        sl_faces(
-            Face::W,
-            &old,
-            &old,
-            dt_s,
-            false,
-            inv_dx,
-            None,
-            &mut self.grid.w,
-        );
+        let trace = FaceTrace::new(&old, dt_s);
+        trace.pass(&old, false, None, &mut self.grid);
     }
 
     /// MacCormack predictor-corrector for MAC velocity self-advection.
@@ -2072,186 +2039,24 @@ impl CfdSolver {
     /// injects super-linear vorticity growth on the paper's
     /// axisymmetric swirl setup and diverges within tens of steps.
     fn advect_velocity_maccormack(&mut self, dt_s: Fix128) {
-        // 1 / dx once per advection, not per sample (the samplers compute the same quotient)
-        let inv_dx = if self.grid.dx.is_zero() {
-            Fix128::ZERO
-        } else {
-            Fix128::ONE / self.grid.dx
-        };
         let u_n = self.grid.clone();
-
-        // Predictor: reuse the existing semi-Lagrangian pass.
-        self.advect_velocity(dt_s);
-        let phi_hat = self.grid.clone();
-
-        // Corrector: reverse-advect phi_hat using u_n's velocity by
-        // forward-tracing with +dt (equivalent to back-trace with -dt).
-        let dx = self.grid.dx;
+        let trace = FaceTrace::new(&u_n, dt_s);
         let half = Fix128::from_ratio(1, 2);
-        let mut u_tilde = vec![Fix128::ZERO; self.grid.u.len()];
-        let mut v_tilde = vec![Fix128::ZERO; self.grid.v.len()];
-        let mut w_tilde = vec![Fix128::ZERO; self.grid.w.len()];
 
-        // u faces
-        for k in 0..self.grid.nz {
-            for j in 0..self.grid.ny {
-                for i in 0..=self.grid.nx {
-                    let px = Fix128::from_int(i as i64) * dx;
-                    let py = (Fix128::from_int(j as i64) + half) * dx;
-                    let pz = (Fix128::from_int(k as i64) + half) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let forward = Vec3Fix::new(
-                        pos.x + dt_s * vel.x,
-                        pos.y + dt_s * vel.y,
-                        pos.z + dt_s * vel.z,
-                    );
-                    let ix = self.grid.idx_u(i, j, k);
-                    if ix < u_tilde.len() {
-                        u_tilde[ix] = sample_u_trilinear_scaled(&phi_hat, forward, inv_dx);
-                    }
-                }
-            }
-        }
-        // v faces
-        for k in 0..self.grid.nz {
-            for j in 0..=self.grid.ny {
-                for i in 0..self.grid.nx {
-                    let px = (Fix128::from_int(i as i64) + half) * dx;
-                    let py = Fix128::from_int(j as i64) * dx;
-                    let pz = (Fix128::from_int(k as i64) + half) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let forward = Vec3Fix::new(
-                        pos.x + dt_s * vel.x,
-                        pos.y + dt_s * vel.y,
-                        pos.z + dt_s * vel.z,
-                    );
-                    let ix = self.grid.idx_v(i, j, k);
-                    if ix < v_tilde.len() {
-                        v_tilde[ix] = sample_v_trilinear_scaled(&phi_hat, forward, inv_dx);
-                    }
-                }
-            }
-        }
-        // w faces
-        for k in 0..=self.grid.nz {
-            for j in 0..self.grid.ny {
-                for i in 0..self.grid.nx {
-                    let px = (Fix128::from_int(i as i64) + half) * dx;
-                    let py = (Fix128::from_int(j as i64) + half) * dx;
-                    let pz = Fix128::from_int(k as i64) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let forward = Vec3Fix::new(
-                        pos.x + dt_s * vel.x,
-                        pos.y + dt_s * vel.y,
-                        pos.z + dt_s * vel.z,
-                    );
-                    let ix = self.grid.idx_w(i, j, k);
-                    if ix < w_tilde.len() {
-                        w_tilde[ix] = sample_w_trilinear_scaled(&phi_hat, forward, inv_dx);
-                    }
-                }
-            }
-        }
+        // Predictor: φ̂ = SL(φ_n, +dt).
+        trace.pass(&u_n, false, None, &mut self.grid);
+        // Corrector: φ̃ = SL(φ̂, -dt; u_n), traced forward.
+        let mut tilde = u_n.clone();
+        trace.pass(&self.grid, true, None, &mut tilde);
 
-        // Apply MacCormack correction: φ_{n+1} = φ̂ + ½ · (φ_n − φ̃).
-        for ((dst, &hat), (&n_val, &tilde)) in self
-            .grid
-            .u
-            .iter_mut()
-            .zip(phi_hat.u.iter())
-            .zip(u_n.u.iter().zip(u_tilde.iter()))
-        {
-            *dst = hat + half * (n_val - tilde);
-        }
-        for ((dst, &hat), (&n_val, &tilde)) in self
-            .grid
-            .v
-            .iter_mut()
-            .zip(phi_hat.v.iter())
-            .zip(u_n.v.iter().zip(v_tilde.iter()))
-        {
-            *dst = hat + half * (n_val - tilde);
-        }
-        for ((dst, &hat), (&n_val, &tilde)) in self
-            .grid
-            .w
-            .iter_mut()
-            .zip(phi_hat.w.iter())
-            .zip(u_n.w.iter().zip(w_tilde.iter()))
-        {
-            *dst = hat + half * (n_val - tilde);
-        }
-
-        // Monotonicity guard: clamp each face component to the local
-        // pre-advection range at the back-traced position on `u_n`.
-        for k in 0..self.grid.nz {
-            for j in 0..self.grid.ny {
-                for i in 0..=self.grid.nx {
-                    let px = Fix128::from_int(i as i64) * dx;
-                    let py = (Fix128::from_int(j as i64) + half) * dx;
-                    let pz = (Fix128::from_int(k as i64) + half) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let back = Vec3Fix::new(
-                        pos.x - dt_s * vel.x,
-                        pos.y - dt_s * vel.y,
-                        pos.z - dt_s * vel.z,
-                    );
-                    let (lo, hi) = sample_u_range(&u_n, back);
-                    let ix = self.grid.idx_u(i, j, k);
-                    if ix < self.grid.u.len() {
-                        let val = self.grid.u[ix];
-                        self.grid.u[ix] = clamp(val, lo, hi);
-                    }
-                }
-            }
-        }
-        for k in 0..self.grid.nz {
-            for j in 0..=self.grid.ny {
-                for i in 0..self.grid.nx {
-                    let px = (Fix128::from_int(i as i64) + half) * dx;
-                    let py = Fix128::from_int(j as i64) * dx;
-                    let pz = (Fix128::from_int(k as i64) + half) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let back = Vec3Fix::new(
-                        pos.x - dt_s * vel.x,
-                        pos.y - dt_s * vel.y,
-                        pos.z - dt_s * vel.z,
-                    );
-                    let (lo, hi) = sample_v_range(&u_n, back);
-                    let ix = self.grid.idx_v(i, j, k);
-                    if ix < self.grid.v.len() {
-                        let val = self.grid.v[ix];
-                        self.grid.v[ix] = clamp(val, lo, hi);
-                    }
-                }
-            }
-        }
-        for k in 0..=self.grid.nz {
-            for j in 0..self.grid.ny {
-                for i in 0..self.grid.nx {
-                    let px = (Fix128::from_int(i as i64) + half) * dx;
-                    let py = (Fix128::from_int(j as i64) + half) * dx;
-                    let pz = Fix128::from_int(k as i64) * dx;
-                    let pos = Vec3Fix::new(px, py, pz);
-                    let vel = g2p_velocity(&u_n, pos);
-                    let back = Vec3Fix::new(
-                        pos.x - dt_s * vel.x,
-                        pos.y - dt_s * vel.y,
-                        pos.z - dt_s * vel.z,
-                    );
-                    let (lo, hi) = sample_w_range(&u_n, back);
-                    let ix = self.grid.idx_w(i, j, k);
-                    if ix < self.grid.w.len() {
-                        let val = self.grid.w[ix];
-                        self.grid.w[ix] = clamp(val, lo, hi);
-                    }
-                }
-            }
+        // φ_{n+1} = φ̂ + ½ · (φ_n − φ̃), clamped to the range of `u_n` at the back-traced point.
+        for face in Face::ALL {
+            let (was, back) = (face.of(&u_n), face.of(&tilde));
+            crate::par_slabs::update(face.of_mut(&mut self.grid), |n, hat| {
+                let value = hat + half * (was[n] - back[n]);
+                let (lo, hi) = trace.range(face, &u_n, trace.point(face, n, false));
+                clamp(value, lo, hi)
+            });
         }
     }
 
@@ -2372,102 +2177,29 @@ impl CfdSolver {
     /// pass but removes the phase-error residual on the compensator,
     /// giving cleaner spectra on smooth flow.
     fn advect_velocity_bfecc(&mut self, dt_s: Fix128) {
-        // 1 / dx once per advection, not per sample (the samplers compute the same quotient)
-        let inv_dx = if self.grid.dx.is_zero() {
-            Fix128::ZERO
-        } else {
-            Fix128::ONE / self.grid.dx
-        };
         let u_n = self.grid.clone();
+        let trace = FaceTrace::new(&u_n, dt_s);
         let half = Fix128::from_ratio(1, 2);
 
         // Pass 1 — forward SL: φ̂ = SL(φ_n, +dt).
-        self.advect_velocity(dt_s);
-        let phi_hat = self.grid.clone();
+        trace.pass(&u_n, false, None, &mut self.grid);
 
-        // Pass 2 — reverse SL on φ̂ using u_n's advecting field:
-        // φ̃ = SL(φ̂, -dt; u_n).
-        let mut u_tilde = vec![Fix128::ZERO; self.grid.u.len()];
-        let mut v_tilde = vec![Fix128::ZERO; self.grid.v.len()];
-        let mut w_tilde = vec![Fix128::ZERO; self.grid.w.len()];
-        sl_faces(
-            Face::U,
-            &phi_hat,
-            &u_n,
-            dt_s,
-            true,
-            inv_dx,
-            None,
-            &mut u_tilde,
-        );
-        sl_faces(
-            Face::V,
-            &phi_hat,
-            &u_n,
-            dt_s,
-            true,
-            inv_dx,
-            None,
-            &mut v_tilde,
-        );
-        sl_faces(
-            Face::W,
-            &phi_hat,
-            &u_n,
-            dt_s,
-            true,
-            inv_dx,
-            None,
-            &mut w_tilde,
-        );
+        // Pass 2 — reverse SL on φ̂ using u_n's advecting field: φ̃ = SL(φ̂, -dt; u_n).
+        let mut star = u_n.clone();
+        trace.pass(&self.grid, true, None, &mut star);
 
-        // Pass 3 — build the compensated input φ* = φ_n + ½(φ_n − φ̃).
+        // Pass 3 — build the compensated input φ* = φ_n + ½(φ_n − φ̃), in place of φ̃.
         // 演算順序は index 版と同一 (決定論性維持): un + half * (un - ut)
-        let mut phi_star = u_n.clone();
-        for (ps, (un, ut)) in phi_star.u.iter_mut().zip(u_n.u.iter().zip(u_tilde.iter())) {
-            *ps = *un + half * (*un - *ut);
-        }
-        for (ps, (un, ut)) in phi_star.v.iter_mut().zip(u_n.v.iter().zip(v_tilde.iter())) {
-            *ps = *un + half * (*un - *ut);
-        }
-        for (ps, (un, ut)) in phi_star.w.iter_mut().zip(u_n.w.iter().zip(w_tilde.iter())) {
-            *ps = *un + half * (*un - *ut);
+        for face in Face::ALL {
+            for (s, un) in face.of_mut(&mut star).iter_mut().zip(face.of(&u_n)) {
+                *s = *un + half * (*un - *s);
+            }
         }
 
         // Pass 4 — final SL from φ* using u_n's advecting field, then the monotonicity guard:
         // each face is clamped to the pre-advection range of `u_n` at the same back-traced
         // position.
-        let range = Some(&u_n);
-        sl_faces(
-            Face::U,
-            &phi_star,
-            &u_n,
-            dt_s,
-            false,
-            inv_dx,
-            range,
-            &mut self.grid.u,
-        );
-        sl_faces(
-            Face::V,
-            &phi_star,
-            &u_n,
-            dt_s,
-            false,
-            inv_dx,
-            range,
-            &mut self.grid.v,
-        );
-        sl_faces(
-            Face::W,
-            &phi_star,
-            &u_n,
-            dt_s,
-            false,
-            inv_dx,
-            range,
-            &mut self.grid.w,
-        );
+        trace.pass(&star, false, Some(&u_n), &mut self.grid);
     }
 
     /// BFECC advection of the temperature scalar field.
@@ -2679,71 +2411,131 @@ enum Face {
     W,
 }
 
-/// One semi-Lagrangian pass over every face of one velocity component: each face's new value is
-/// `src` sampled at the face's position moved by `dt_s` along `vel` (backward, or forward when
-/// `forward`), clamped to the range of `range` at that point when it is given. The faces are
-/// written in index order in fixed slabs ([`crate::par_slabs::fill`]): each face reads only
-/// `src`, `vel` and `range`, which no face writes, so the result is the same on any number of
-/// threads and the same as the serial loop.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "one semi-Lagrangian pass over one face component: the face, the advected and advecting grids, the step, its direction, the cell scale, the optional limiter range and the output"
-)]
-fn sl_faces(
-    face: Face,
-    src: &MacGrid,
-    vel: &MacGrid,
-    dt_s: Fix128,
-    forward: bool,
+impl Face {
+    const ALL: [Self; 3] = [Self::U, Self::V, Self::W];
+
+    fn of(self, grid: &MacGrid) -> &[Fix128] {
+        match self {
+            Self::U => &grid.u,
+            Self::V => &grid.v,
+            Self::W => &grid.w,
+        }
+    }
+
+    fn of_mut(self, grid: &mut MacGrid) -> &mut [Fix128] {
+        match self {
+            Self::U => &mut grid.u,
+            Self::V => &mut grid.v,
+            Self::W => &mut grid.w,
+        }
+    }
+}
+
+/// How far the fluid at each face moves in one step: `dt · v`, with `v` the advecting field
+/// interpolated at the face. The passes of BFECC and MacCormack all follow the same field from
+/// the same faces, only forward or backward, so the field is read once for all of them. Every
+/// pass does the operations it would do reading the field itself, so no bit depends on the
+/// sharing (`tests::sharing_the_trace_changes_no_bit`).
+struct FaceTrace {
+    nx: usize,
+    ny: usize,
+    dx: Fix128,
+    /// `1 / dx`, computed once and not per sample (zero for `dx = 0`, where nothing is sampled).
     inv_dx: Fix128,
-    range: Option<&MacGrid>,
-    out: &mut [Fix128],
-) {
-    let (nx, ny, dx) = (vel.nx, vel.ny, vel.dx);
-    let half = Fix128::from_ratio(1, 2);
-    let (rx, ry) = match face {
-        Face::U => (nx + 1, ny),
-        Face::V => (nx, ny + 1),
-        Face::W => (nx, ny),
-    };
-    // on the face's own axis the position is the face (c·dx), on the others the cell centre
-    let at = |c: usize, on_face: bool| {
-        if on_face {
-            Fix128::from_int(c as i64) * dx
+    /// `dt · v` at each u, v and w face, in the face's index order.
+    moved: [Vec<Vec3Fix>; 3],
+}
+
+impl FaceTrace {
+    fn new(vel: &MacGrid, dt_s: Fix128) -> Self {
+        let inv_dx = if vel.dx.is_zero() {
+            Fix128::ZERO
         } else {
-            (Fix128::from_int(c as i64) + half) * dx
+            Fix128::ONE / vel.dx
+        };
+        let mut trace = Self {
+            nx: vel.nx,
+            ny: vel.ny,
+            dx: vel.dx,
+            inv_dx,
+            moved: Face::ALL.map(|face| vec![Vec3Fix::ZERO; face.of(vel).len()]),
+        };
+        for face in Face::ALL {
+            let mut moved = core::mem::take(&mut trace.moved[face as usize]);
+            crate::par_slabs::fill(&mut moved, |n| {
+                if vel.dx.is_zero() {
+                    return Vec3Fix::ZERO;
+                }
+                let v = g2p_velocity_scaled(vel, trace.position(face, n), inv_dx);
+                Vec3Fix::new(dt_s * v.x, dt_s * v.y, dt_s * v.z)
+            });
+            trace.moved[face as usize] = moved;
         }
-    };
-    crate::par_slabs::fill(out, |n| {
-        let (i, j, k) = (n % rx, (n / rx) % ry, n / (rx * ry));
-        let pos = Vec3Fix::new(
-            at(i, matches!(face, Face::U)),
-            at(j, matches!(face, Face::V)),
-            at(k, matches!(face, Face::W)),
-        );
-        let v = g2p_velocity(vel, pos);
-        let p = if forward {
-            Vec3Fix::new(pos.x + dt_s * v.x, pos.y + dt_s * v.y, pos.z + dt_s * v.z)
-        } else {
-            Vec3Fix::new(pos.x - dt_s * v.x, pos.y - dt_s * v.y, pos.z - dt_s * v.z)
+        trace
+    }
+
+    /// The centre of the `n`-th face (m).
+    fn position(&self, face: Face, n: usize) -> Vec3Fix {
+        let (rx, ry) = match face {
+            Face::U => (self.nx + 1, self.ny),
+            Face::V => (self.nx, self.ny + 1),
+            Face::W => (self.nx, self.ny),
         };
-        let value = match face {
-            Face::U => sample_u_trilinear_scaled(src, p, inv_dx),
-            Face::V => sample_v_trilinear_scaled(src, p, inv_dx),
-            Face::W => sample_w_trilinear_scaled(src, p, inv_dx),
-        };
-        match range {
-            None => value,
-            Some(r) => {
-                let (lo, hi) = match face {
-                    Face::U => sample_u_range(r, p),
-                    Face::V => sample_v_range(r, p),
-                    Face::W => sample_w_range(r, p),
-                };
-                clamp(value, lo, hi)
+        let half = Fix128::from_ratio(1, 2);
+        // on the face's own axis the position is the face (c·dx), on the others the cell centre
+        let at = |c: usize, on_face: bool| {
+            if on_face {
+                Fix128::from_int(c as i64) * self.dx
+            } else {
+                (Fix128::from_int(c as i64) + half) * self.dx
             }
+        };
+        Vec3Fix::new(
+            at(n % rx, matches!(face, Face::U)),
+            at((n / rx) % ry, matches!(face, Face::V)),
+            at(n / (rx * ry), matches!(face, Face::W)),
+        )
+    }
+
+    /// Where the fluid now at the `n`-th face was one step ago, or will be when `forward`.
+    fn point(&self, face: Face, n: usize, forward: bool) -> Vec3Fix {
+        let (pos, d) = (self.position(face, n), self.moved[face as usize][n]);
+        if forward {
+            Vec3Fix::new(pos.x + d.x, pos.y + d.y, pos.z + d.z)
+        } else {
+            Vec3Fix::new(pos.x - d.x, pos.y - d.y, pos.z - d.z)
         }
-    });
+    }
+
+    /// The smallest and largest of the eight face values around `p`.
+    fn range(&self, face: Face, grid: &MacGrid, p: Vec3Fix) -> (Fix128, Fix128) {
+        match face {
+            Face::U => sample_u_range(grid, p, self.inv_dx),
+            Face::V => sample_v_range(grid, p, self.inv_dx),
+            Face::W => sample_w_range(grid, p, self.inv_dx),
+        }
+    }
+
+    /// One semi-Lagrangian pass: every face of `out` becomes `src` sampled at the face's traced
+    /// point, clamped to the range of `range` there when it is given. The faces are written in
+    /// index order in fixed slabs ([`crate::par_slabs::fill`]): each reads only what no face
+    /// writes, so the result is the same on any number of threads and as the serial loop.
+    fn pass(&self, src: &MacGrid, forward: bool, range: Option<&MacGrid>, out: &mut MacGrid) {
+        for face in Face::ALL {
+            crate::par_slabs::fill(face.of_mut(out), |n| {
+                let p = self.point(face, n, forward);
+                let value = match face {
+                    Face::U => sample_u_trilinear_scaled(src, p, self.inv_dx),
+                    Face::V => sample_v_trilinear_scaled(src, p, self.inv_dx),
+                    Face::W => sample_w_trilinear_scaled(src, p, self.inv_dx),
+                };
+                range.map_or(value, |grid| {
+                    let (lo, hi) = self.range(face, grid, p);
+                    clamp(value, lo, hi)
+                })
+            });
+        }
+    }
 }
 
 fn clamp(value: Fix128, lo: Fix128, hi: Fix128) -> Fix128 {
@@ -3777,6 +3569,162 @@ impl CfdSolver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// oracle: BFECC and MacCormack written out face by face, every pass reading the advecting
+    /// field for itself and dividing by the cell size at every sample. Returns the new field and,
+    /// for each component, how many faces the limiter changed.
+    fn velocity_advection_written_out(
+        old: &MacGrid,
+        dt: Fix128,
+        bfecc: bool,
+    ) -> (MacGrid, [usize; 3]) {
+        let half = Fix128::from_ratio(1, 2);
+        let dx = old.dx;
+        let sample = |grid: &MacGrid, c: usize, p: Vec3Fix| {
+            let per_m = Fix128::ONE / dx;
+            match c {
+                0 => sample_u_trilinear_scaled(grid, p, per_m),
+                1 => sample_v_trilinear_scaled(grid, p, per_m),
+                _ => sample_w_trilinear_scaled(grid, p, per_m),
+            }
+        };
+        let faces = |c: usize| {
+            let extent =
+                [0, 1, 2].map(|axis| [old.nx, old.ny, old.nz][axis] + usize::from(axis == c));
+            let mut all = Vec::new();
+            for k in 0..extent[2] {
+                for j in 0..extent[1] {
+                    for i in 0..extent[0] {
+                        let at = [i, j, k];
+                        let m = [0, 1, 2].map(|axis| {
+                            let cells = Fix128::from_int(at[axis] as i64);
+                            if axis == c {
+                                cells * dx
+                            } else {
+                                (cells + half) * dx
+                            }
+                        });
+                        all.push((at, Vec3Fix::new(m[0], m[1], m[2])));
+                    }
+                }
+            }
+            all
+        };
+        let value = |grid: &MacGrid, c: usize, [i, j, k]: [usize; 3]| match c {
+            0 => grid.u[grid.idx_u(i, j, k)],
+            1 => grid.v[grid.idx_v(i, j, k)],
+            _ => grid.w[grid.idx_w(i, j, k)],
+        };
+        let set = |grid: &mut MacGrid, c: usize, [i, j, k]: [usize; 3], x: Fix128| {
+            let n = [
+                grid.idx_u(i, j, k),
+                grid.idx_v(i, j, k),
+                grid.idx_w(i, j, k),
+            ][c];
+            [&mut grid.u, &mut grid.v, &mut grid.w][c][n] = x;
+        };
+        let traced = |p: Vec3Fix, back: bool| {
+            let v = [0, 1, 2].map(|c| dt * sample(old, c, p));
+            if back {
+                Vec3Fix::new(p.x - v[0], p.y - v[1], p.z - v[2])
+            } else {
+                Vec3Fix::new(p.x + v[0], p.y + v[1], p.z + v[2])
+            }
+        };
+        let limits = |c: usize, p: Vec3Fix| {
+            let per_m = Fix128::ONE / dx;
+            let near = [p.x, p.y, p.z];
+            let ends = [0, 1, 2].map(|axis| {
+                let last = [old.nx, old.ny, old.nz][axis] - usize::from(axis != c);
+                let cells = near[axis] * per_m - if axis == c { Fix128::ZERO } else { half };
+                // left of the first face the sampler stays on it and takes the second beside it
+                let low = usize::try_from(cells.floor().hi).unwrap_or(0);
+                [low.min(last), (low + 1).min(last)]
+            });
+            let mut seen = Vec::new();
+            for k in ends[2] {
+                for j in ends[1] {
+                    for i in ends[0] {
+                        seen.push(value(old, c, [i, j, k]));
+                    }
+                }
+            }
+            (min_of(&seen), max_of(&seen))
+        };
+
+        let mut hat = old.clone();
+        let mut tilde = old.clone();
+        let mut star = old.clone();
+        for c in 0..3 {
+            for (at, p) in faces(c) {
+                set(&mut hat, c, at, sample(old, c, traced(p, true)));
+            }
+        }
+        for c in 0..3 {
+            for (at, p) in faces(c) {
+                let x = sample(&hat, c, traced(p, false));
+                set(&mut tilde, c, at, x);
+                let n = value(old, c, at);
+                set(&mut star, c, at, n + half * (n - x));
+            }
+        }
+        let mut new = old.clone();
+        let mut limited = [0; 3];
+        for c in 0..3 {
+            for (at, p) in faces(c) {
+                let p = traced(p, true);
+                let free = if bfecc {
+                    sample(&star, c, p)
+                } else {
+                    value(&hat, c, at) + half * (value(old, c, at) - value(&tilde, c, at))
+                };
+                let (lo, hi) = limits(c, p);
+                let kept = if free < lo {
+                    lo
+                } else if free > hi {
+                    hi
+                } else {
+                    free
+                };
+                limited[c] += usize::from(kept != free);
+                set(&mut new, c, at, kept);
+            }
+        }
+        (new, limited)
+    }
+
+    #[test]
+    fn sharing_the_trace_changes_no_bit() {
+        // unequal extents, a rough field in all three components, and up to 1.5 cells a step, so
+        // that traces cross cells and leave the box
+        let mut s = CfdSolver::new(8, 4, 16, Fix128::from_ratio(1, 10));
+        let dt = Fix128::from_ratio(1, 4);
+        for (c, face) in Face::ALL.into_iter().enumerate() {
+            for (n, x) in face.of_mut(&mut s.grid).iter_mut().enumerate() {
+                *x = Fix128::from_ratio(((n * n + 7 * n + 5 * c) % 13) as i64 - 6, 10);
+            }
+        }
+        let start = s.grid.clone();
+        for bfecc in [true, false] {
+            let (want, limited) = velocity_advection_written_out(&start, dt, bfecc);
+            s.grid = start.clone();
+            if bfecc {
+                s.advect_velocity_bfecc(dt);
+            } else {
+                s.advect_velocity_maccormack(dt);
+            }
+            for (c, face) in Face::ALL.into_iter().enumerate() {
+                let (got, want, was) = (face.of(&s.grid), face.of(&want), face.of(&start));
+                assert_eq!(got.len(), [576, 640, 544][c]);
+                assert_eq!(got, want, "bfecc {bfecc}, component {c}");
+                assert_ne!(got, was, "bfecc {bfecc}, component {c} did not move");
+                assert!(
+                    limited[c] > 0,
+                    "bfecc {bfecc}, component {c}: no face limited"
+                );
+            }
+        }
+    }
 
     #[test]
     fn solver_new_default_water() {
