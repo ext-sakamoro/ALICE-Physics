@@ -86,15 +86,16 @@ QUANTUM=stages_carry_less_than_a_quantum
 HOLES=stages_leave_the_holes_that_local_substeps_leave
 ORDINARY=ordinary_scenes_stay_below_the_ceiling
 GROUND=the_height_of_the_ground_does_not_matter
+POOLS=two_small_pools_level_in_stages
 RISE='if potential(&depth) + left > before + rounding {'
 mut G1_weight_doubled "$MOUND" '+ (2 * j - 1) * 2 * m)' '+ (2 * j - 1) * 4 * m)'
 mut G2_older_stage_lost "$MOUND" 'last[n] = across[n];' 'last[n] = next;'
 mut G4_edge_height_left_out "$GROUND" "$RISE" 'if potential(&depth) > before + rounding {'
 mut G5_every_stage_in_quanta "$QUANTUM" 'const STAGE_BITS: u32 = 16;' 'const STAGE_BITS: u32 = 0;'
-mut G6_pool_keeps_its_old_volume "$ORDINARY" 'let v = volume[n] + (net[ncell + n] >> STAGE_BITS);' 'let v = volume[n];'
+mut G6_pool_keeps_its_old_volume "$POOLS" 'let v = volume[n] + (net[ncell + n] >> STAGE_BITS);' 'let v = volume[n];'
 mut G13_refused_work_not_reported "$CEILING" '                self.deep_work = next.deep_work;
 ' ''
-mut G15_water_over_the_edge_not_booked "$ORDINARY" '                if b.is_none() {
+mut G15_water_over_the_edge_not_booked "$GROUND" '                if b.is_none() {
                     edge_out += t;
                     self.face_out[*f] += t;
                 }

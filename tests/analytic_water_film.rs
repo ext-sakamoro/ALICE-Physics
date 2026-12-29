@@ -1040,10 +1040,9 @@ fn mixed_scene(edge: FilmEdge, rev: bool) -> String {
 /// exactly) and the derived substep, and the scene moved inside the model's range (thin
 /// initial films, 200 mm/h), and again when pools joined only across steps within the join
 /// step and deep spills over a step became out of range, and again when pools carrying
-/// throughflow stepped at local substeps and free overfalls became weirs, and again when
-/// submerged steps became weirs, dry ground stopped being refused and deep faces took stages
-/// instead of local substeps where those are fewer: the bytes moved,
-/// every validation oracle passes.
+/// throughflow stepped at local substeps and free overfalls became weirs: the bytes moved,
+/// every validation oracle passes. Re-pinned with version 2 of the state's format, whose first
+/// four bytes are that number: with the 1 put back the earlier pins hold, so no depth moved.
 #[test]
 fn the_mixed_scene_digest_is_pinned() {
     const CLOSED: &str = "1e52a56d3d476fde70d7ebe341a50880d6ca4af8f5c9b6c8e685672a96804ca4";
@@ -2697,7 +2696,7 @@ fn a_wave_faster_than_a_cell_a_substep_keeps_its_shape() {
 /// Stages take no wave across more than eight cells in a substep: a liquid ten thousand times
 /// as viscous as water on cells of 1 mm, its surface tilted, runs 0.40 m deep (7.7 cells) and
 /// is refused by name, unchanged, 0.45 m deep (8.2 cells). Both ask for more local substeps
-/// than the ceiling and for fewer stages.
+/// than the ceiling, and their stages would stay under it: the waves alone refuse.
 #[test]
 fn a_wave_past_eight_cells_a_substep_is_refused() {
     let run = |deep: f64| {
@@ -2762,7 +2761,7 @@ fn a_checkerboard_dies_out() {
 }
 
 /// The ways through a substep with deep faces, each named by its counters: as many local
-/// substeps as are asked for up to the ceiling, stages (fewer passes than that) one below it,
+/// substeps as are asked for up to the ceiling, stages once they are over it,
 /// and the two refusals where the stages pass the ceiling too, which change nothing. Worked
 /// out by hand: the checkerboard's flux is critical, `√g h^{3/2} Δt / l` over a step of
 /// 0.06 mm, eight times which is 160.4 local substeps; with `8 h³ / D_l = 10.03³` each eighth
@@ -2991,6 +2990,42 @@ fn a_basin_empties_through_its_outlet_as_with_short_steps() {
     assert!(stages.2 > 192 && stages.3 > 50 && local.2 + fine.2 == 0);
     assert!(off < 1.1 * off_local && off < 1.0e-3 * gone, "volume");
     assert!(d.0 < 1.1 * dl.0 && d.1 < 1.1 * dl.1, "depths");
+}
+
+/// Three cells 13 mm deep beside five cells 10 mm deep in a closed trough: two still pools with
+/// one deep face between them, taken in stages. The face carries `g h³ Δt / (3 ν l²)`, some 200
+/// times the difference of the surfaces in one substep, so a pool whose level stood still while
+/// the stages run would be asked for many times the water it holds. oracle: after the substep
+/// both stand at the common level, (3 · 13 + 5 · 10) / 8 = 11.125 mm, from either side.
+#[test]
+fn two_small_pools_level_in_stages() {
+    let mut run = 0;
+    for deep_first in [true, false] {
+        let start: Vec<f64> = (0..8usize)
+            .map(|c| {
+                let from_deep = if deep_first { c } else { 7 - c };
+                if from_deep < 3 {
+                    0.013
+                } else {
+                    0.010
+                }
+            })
+            .collect();
+        let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        cfg.max_local_substeps = 256;
+        let mut f = sheet(8, 10, &[0.0; 8], &start, cfg);
+        let held: i64 = f.depths().iter().sum();
+        f.advance(f.substep()).expect("step");
+        let w = f.last_deep_work();
+        assert_eq!((w.staged, w.local, w.faces), (1, 0, 1), "{w:?}");
+        assert_eq!(f.last_pooled_cells().len(), 8, "two pools before the step");
+        assert_eq!(f.depths().iter().sum::<i64>(), held, "volume");
+        for (c, d) in metres(&f).iter().enumerate() {
+            assert!((d - 0.011_125).abs() < 1e-6, "cell {c}: {d} m");
+        }
+        run += 1;
+    }
+    assert_eq!(run, 2);
 }
 
 /// Still water and a small still basin (3x3 cells), at several depths, cell sides, substeps

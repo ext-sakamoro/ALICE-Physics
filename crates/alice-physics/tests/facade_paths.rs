@@ -1762,6 +1762,7 @@ use alice_physics::water_film::quanta_to_metres as _;
 use alice_physics::water_film::simultaneous_transfer as _;
 use alice_physics::water_film::simultaneous_transfer_report as _;
 use alice_physics::water_film::weir_transfer as _;
+use alice_physics::water_film::DeepWork as _;
 use alice_physics::water_film::FilmBed as _;
 use alice_physics::water_film::FilmBuildError as _;
 use alice_physics::water_film::FilmConfig as _;
@@ -2110,7 +2111,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2092 paths, checked at compile time
+    // 2093 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
