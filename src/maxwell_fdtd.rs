@@ -1655,6 +1655,26 @@ impl YeeGrid {
             })
     }
 
+    /// The samples a lattice that stays flat ([`YeeGrid::is_flat`]) carries from step to
+    /// step: `Ez`, `Hx`, `Hy` and, with an absorber, their split halves. Not the
+    /// coefficients, nor the currents.
+    pub(crate) fn flat_state(&self) -> Vec<&Vec<Fix128>> {
+        let mut all = vec![&self.ez, &self.hx, &self.hy];
+        if let Some(sp) = self.absorber.as_deref() {
+            all.extend([&sp.ezx, &sp.ezy, &sp.hxy, &sp.hyx]);
+        }
+        all
+    }
+
+    /// [`YeeGrid::flat_state`], to be written.
+    pub(crate) fn flat_state_mut(&mut self) -> Vec<&mut Vec<Fix128>> {
+        let mut all = vec![&mut self.ez, &mut self.hx, &mut self.hy];
+        if let Some(sp) = self.absorber.as_deref_mut() {
+            all.extend([&mut sp.ezx, &mut sp.ezy, &mut sp.hxy, &mut sp.hyx]);
+        }
+        all
+    }
+
     /// [`YeeGrid::step_fields`] for a lattice where [`YeeGrid::is_flat`] holds: `Ez`, `Hx` and
     /// `Hy` only, the terms with `Ex`, `Ey` and `Hz` left out because they are zero.
     ///

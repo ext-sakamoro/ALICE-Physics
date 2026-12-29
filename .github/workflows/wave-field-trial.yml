@@ -1,0 +1,39 @@
+name: Wave field trial
+on:
+  push:
+    branches: ['wip/20261230-wave-field-trial*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Format
+        if: always()
+        run: cargo fmt --check
+      - name: Oracles
+        if: always()
+        run: cargo test --locked --profile ci-test --test analytic_wave_field_participant -- --nocapture --test-threads=1
+      - name: Oracles in wasm
+        if: always()
+        run: cargo test --locked --profile ci-test --target wasm32-wasip1 --test analytic_wave_field_participant
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Documentation
+        if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --lib --no-deps
