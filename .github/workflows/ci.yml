@@ -776,7 +776,8 @@ jobs:
     if: github.event_name != 'schedule'
     name: Test (neural / analytics via crates.io siblings)
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 5.1 to 6.6 min before the film, smoke and spray tests, 12.6 to 14.9 with them, over 15 once
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust toolchain
