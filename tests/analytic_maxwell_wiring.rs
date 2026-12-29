@@ -21,7 +21,7 @@
 //! * **Cell divergence** `div_b(i,j,k) = (Hx[i+1]−Hx[i]) + (Hy[j+1]−Hy[j]) +
 //!   (Hz[k+1]−Hz[k])`, by hand; and under the update it is the zero bit
 //!   pattern while the arithmetic is exact (`S = 1/2`, integer seed) — the
-//!   same lattice at `S = 9/16` shows the truncation residual the module
+//!   same lattice at `S = 9/16` shows the rounding residual the module
 //!   header documents, which is what proves the zero is not vacuous.
 //! * **`total_charge`** is `Σρ` with exact addition: dyadic placements
 //!   `3/8 − 5/16 + 7/32 = 9/32` to the bit; writing a node twice replaces.
@@ -397,7 +397,7 @@ fn total_charge_is_the_exact_sum_of_placed_charges() {
 ///
 /// ⚠️ 30 steps is an arithmetic limit, not a physical one: `S = 1/2` adds one
 /// fractional bit per step to an integer seed, and the zero bit pattern is
-/// only guaranteed while no product truncates.
+/// only guaranteed while no product rounds.
 #[test]
 fn a_consistent_charge_keeps_gauss_exact_and_an_inconsistent_one_is_carried() {
     let s = q(1, 2);

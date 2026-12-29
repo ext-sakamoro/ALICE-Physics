@@ -65,7 +65,7 @@
 //! # ⚠️ `∇·B` は 0 ではありません
 //!
 //! 「Yee 格子なら `∇·B` は機械精度で 0」は**連続体の算術の話**です `Fix128` の乗算は
-//! 切り捨てるので分配則が壊れ (`(Σf)·S` と `Σ(f·S)` が 1–3 ULP 違う、2026-09-29 実測)、
+//! 丸めるので分配則が壊れ (6 項の和で `(Σf)·S` と `Σ(f·S)` が最大 3 ULP 違う)、
 //! 残差は 0 bit 列にはなりません 本 file は **実測した上界**で pin します
 //!
 //! Author: Moroya Sakamoto
@@ -264,9 +264,9 @@ fn courant_constant_is_nine_sixteenths_and_under_the_cfl_limit() {
 /// `2 − S²λ` is exact in Q64.64 with no rounding anywhere in the reference.
 ///
 /// ⚠️ Tolerance budget — **constant in `n`, deliberately**. The recurrence
-/// relates three *consecutive* states, so only the truncations introduced by
+/// relates three *consecutive* states, so only the roundings introduced by
 /// the steps between them can contribute; nothing accumulates from earlier
-/// steps. One step truncates once per sample in `H` and once in `E`, and the
+/// steps. One step rounds once per sample in `H` and once in `E`, and the
 /// projection is a signed unit-weight sum over `(a+1)(b+1)` samples, so the
 /// residual is bounded by `2·(a+1)(b+1)` ULP however long the run is.
 ///
@@ -440,8 +440,8 @@ fn div_b_stays_bounded() {
             grid.step();
             let d = grid.max_abs_div_b();
             // Budget: the only source of a non-zero residual is that multiplying by
-            // S truncates and so does not distribute over the face sum (measured
-            // 1-3 ULP per application). One step applies it once per face, giving a
+            // S rounds and so does not distribute over the face sum (at most
+            // 3 ULP per application). One step applies it once per face, giving a
             // bound linear in the step count. Measured growth is 0.93 ULP/step,
             // flat from step 100 to step 1000, so 2 ULP/step leaves ~2x of margin
             // while still failing on anything that grows faster than linearly.
@@ -619,12 +619,12 @@ fn max_abs_charge(grid: &YeeGrid) -> Fix128 {
 /// Gauss's law is never imposed here — it survives because `∇·(∇×H)`
 /// telescopes to zero and because `ρ` is marched by the *same* discrete
 /// divergence that the `−S·J` term in Ampère's law feeds into `∇·E`. The two
-/// cancel term by term, so with `S = 1/2` and integer `J` (no truncation
+/// cancel term by term, so with `S = 1/2` and integer `J` (no rounding
 /// anywhere) the residual must be the zero bit pattern, not a small number.
 ///
 /// ⚠️ The run length is bounded by arithmetic, not by physics: every step adds
 /// fractional bits to the field values, so the dyadic exactness eventually runs
-/// out and truncation begins. The companion test below pins what happens on the
+/// out and rounding begins. The companion test below pins what happens on the
 /// other side of that.
 #[test]
 fn gauss_law_is_bit_exact_for_an_exactly_representable_current() {
@@ -767,7 +767,7 @@ fn a_closed_current_loop_creates_no_charge() {
 /// bounded residual — and the bound is linear in the step count.
 ///
 /// ⚠️ This is the companion to the exactness test, and it is the honest half:
-/// the `E` update truncates one product per edge while the `ρ` update truncates
+/// the `E` update rounds one product per edge while the `ρ` update rounds
 /// one product of their sum, so the two no longer cancel bit for bit.
 #[test]
 fn gauss_residual_is_bounded_when_the_current_is_not_exactly_representable() {
@@ -1346,7 +1346,7 @@ fn the_absorbing_region_has_the_shape_the_doc_claims() {
 ///
 /// ⚠️ This is condition one of the split-field design: the twelve half fields
 /// change the arithmetic wherever they are used, because `S·a + S·b` and
-/// `S·(a + b)` differ by 1 ULP in 47.0% of random pairs (measured 2026-09-30).
+/// `S·(a + b)` differ by 1 ULP in 25.3% of random pairs at `S = 9/16` and 37.6% at `1/2`.
 /// The exact cavity oracles above therefore only stay binding if a lattice
 /// without an absorber never enters the split arm.
 #[test]
@@ -1735,7 +1735,7 @@ fn set_defines_the_whole_state_of_a_split_sample() {
 /// oracles use. Measured 2026-09-30: rewriting the arm as `+ s * a - s * b`
 /// left **every other test in this file green**.
 ///
-/// The configuration is chosen so truncation actually happens: `S = 9/16` and a
+/// The configuration is chosen so rounding actually happens: `S = 9/16` and a
 /// seed of `3/7`, neither of which is dyadic.
 #[test]
 fn the_loss_free_arithmetic_form_is_pinned() {
