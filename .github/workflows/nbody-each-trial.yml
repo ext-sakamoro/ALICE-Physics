@@ -1,0 +1,40 @@
+name: Each commit by itself
+on:
+  push:
+    branches: ['wip/20261229-nbody-each-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  build:
+    name: Build and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        sha: [a9eea7ba71b091b5b59b20c7f36b219a404ccc0d, ddeca1dd84b8bf57fc180674b054dfc68b6c53e0, 704fc7f2298a8ef62abb0569c93bfe9a35363400]
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: The package's library for the browser
+        run: cargo build --locked --lib --target wasm32-unknown-unknown --features wasm
+      - name: Lints
+        run: cargo clippy --locked --lib --tests -- -D warnings
+      - name: Lints of the wasm feature
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
+      - name: Tests of the bindings and the attraction
+        run: |
+          cargo test --locked --profile ci-test --lib binding_api
+          cargo test --locked --profile ci-test --test analytic_nbody --test analytic_nbody_participant
