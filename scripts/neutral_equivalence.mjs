@@ -182,6 +182,8 @@ function wide(a) {
   out.pool = f([id(a.call(w, "addBuoyancyZone", -9, -9, -9, 9, 0.5, 9, 40, 10, 0.75, 0.3), "addBuoyancyZone")]);
   // a rope tied to one body: a resident whose particles are in the snapshot and the digest
   out.rope = f([id(a.call(w, "addRope", [0, 6, 0], [1, 5, 0], 4, 0.5, 0.99, null, [0, 0, 0], b[5], [0, 0, 0]), "addRope")]);
+  // two bodies and a static one that attract each other: a resident with its list in the digest
+  out.attraction = f([id(a.call(w, "addNBody", new Uint32Array([b[1], b[2], b[6]]), f([0, 0, 3]), 0.5, 0.25), "addNBody")]);
   a.call(w, "applyImpulse", b[5], 1, 2, -0.5);
   a.call(w, "setVelocity", b[4], 0.5, 0, 0.25);
   a.call(w, "setKinematicTarget", b[7], -2.5, 1.2, -3, 0, 0.3826834323650898, 0, 0.9238795325112867);
@@ -214,6 +216,8 @@ function wide(a) {
   out.observe = a.call(w, "observeBody", b[0]);
   // the rope's particles after the steps (the rope is the third resident)
   out.ropePositions = a.call(w, "ropePositions", out.rope[0]);
+  // the energy of the attraction at the head of the last substep (the fourth resident)
+  out.attractionEnergy = val(a.call(w, "nbodyPotential", out.attraction[0]), "nbodyPotential");
   out.states = a.call(w, "getStates");
   out.velocities = a.call(w, "getVelocities");
   const saved = a.call(w, "serializeState");

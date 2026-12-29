@@ -20,7 +20,9 @@ use crate::joint::Joint;
 use crate::material::{MaterialId, PhysicsMaterial};
 use crate::math::{Fix128, QuatFix, Vec3Fix};
 #[cfg(any(feature = "wasm", test))]
-use crate::nbody::NBODY_PARTICIPANT_KIND;
+use crate::nbody::{
+    DirectSum, NBodyMember, NBodyParticipant, NBODY_OBS_POTENTIAL, NBODY_PARTICIPANT_KIND,
+};
 use crate::plane_collider::PlaneCollider;
 use crate::rope::Rope;
 use crate::rope_participant::{RopeAnchor, RopeParticipant, ROPE_PARTICIPANT_KIND};
@@ -35,6 +37,8 @@ use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
+#[cfg(any(feature = "wasm", test))]
+use crate::world_participant::Observed;
 use crate::world_shape_query::WorldShapeHit;
 
 /// Shape kind codes used by every binding (`AlicePhysicsShape::kind` in C).
@@ -593,8 +597,9 @@ pub(crate) const RESIDENT_MAX_WORK: usize = 65_536;
 pub(crate) const NBODY_PAIR_WORK: usize = 5;
 
 /// Set the world's substeps. `false`, and nothing changes, when the counted residents of the
-/// world would then take more than [`RESIDENT_MAX_WORK`] together. A world without a counted
-/// resident takes any number.
+/// world would then take more than [`RESIDENT_MAX_WORK`] together, or when there are such
+/// residents and the world has a fault recorded (they cannot be asked). A world without a
+/// counted resident takes any number.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
     match residents_work(w, substeps) {
@@ -607,24 +612,227 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 }
 
 /// The work of the world's counted residents in one step of `substeps` substeps, `None` when
-/// it does not fit. Counted: the mutual attraction (`NBDY`), its pairs of dynamic bodies times
-/// [`NBODY_PAIR_WORK`]. Wind, buoyancy, ropes, cloth and water blocks are not counted.
+/// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`).
+/// Wind, buoyancy, ropes, cloth and water blocks are not counted.
 #[cfg(any(feature = "wasm", test))]
-pub(crate) fn residents_work(w: &PhysicsWorld, substeps: usize) -> Option<usize> {
-    let substeps = substeps.max(1);
+pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<usize> {
     let mut work = 0_usize;
-    for kind in w.participant_kinds() {
+    for (index, kind) in w.participant_kinds().into_iter().enumerate() {
         if kind == NBODY_PARTICIPANT_KIND {
             let bodies = w
                 .bodies
                 .iter()
                 .filter(|b| b.body_type == BodyType::Dynamic && b.inv_mass > Fix128::ZERO)
                 .count();
-            let pairs = bodies.checked_mul(bodies.saturating_sub(1))? / 2;
-            work = work.checked_add(pairs.checked_mul(NBODY_PAIR_WORK)?.checked_mul(substeps)?)?;
+            let pairs = w
+                .with_participant_mut::<NBodyParticipant, _>(index, |n| n.pairs(bodies))
+                .ok()??;
+            work = work.checked_add(nbody_work(pairs, substeps)?)?;
         }
     }
     Some(work)
+}
+
+/// The work of `pairs` attracting pairs in a step of `substeps` substeps.
+#[cfg(any(feature = "wasm", test))]
+fn nbody_work(pairs: usize, substeps: usize) -> Option<usize> {
+    pairs
+        .checked_mul(NBODY_PAIR_WORK)?
+        .checked_mul(substeps.max(1))
+}
+
+/// The arguments of [`add_nbody`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct NBodyArgs<'a> {
+    pub(crate) bodies: &'a [u32],
+    /// 0 for a dynamic body, the attracting mass of a static or kinematic one
+    pub(crate) fixed_masses: &'a [f64],
+    pub(crate) g: f64,
+    pub(crate) softening: f64,
+}
+
+/// The largest coordinate of a listed body when it is added (`2⁴⁰`)
+#[cfg(any(feature = "wasm", test))]
+const NBODY_MAX_START: Fix128 = Fix128::from_int(1 << 40);
+/// The largest velocity and angular velocity of a listed body along an axis when it is added
+/// (`2²⁰`)
+#[cfg(any(feature = "wasm", test))]
+const NBODY_MAX_START_SPEED: Fix128 = Fix128::from_int(1 << 20);
+/// The largest `G` (`2³²`)
+#[cfg(any(feature = "wasm", test))]
+const NBODY_MAX_G: Fix128 = Fix128::from_int(1 << 32);
+/// The largest pull per unit mass on one body, `G · Σm / ε²` (`2³⁰`)
+#[cfg(any(feature = "wasm", test))]
+const NBODY_MAX_PULL: Fix128 = Fix128::from_int(1 << 30);
+/// The largest product of the pair law and the largest sum of energies (`2⁶²`)
+#[cfg(any(feature = "wasm", test))]
+const NBODY_MAX_PRODUCT: Fix128 = Fix128::from_int(1 << 62);
+
+/// Add the mutual attraction of the listed bodies (their indices now) as a resident of the
+/// world. `None`, and nothing changes, when the lists differ in length, a body does not exist or
+/// is listed twice, a dynamic body has a mass given or none of its own, a static or kinematic
+/// one has no mass given, no pair has a dynamic body, a value is out of range, a body starts
+/// past [`NBODY_MAX_START`] or faster than [`NBODY_MAX_START_SPEED`], the softening is under
+/// 1/1024, two bodies of the list already attract each other in another resident, the residents
+/// would take more than [`RESIDENT_MAX_WORK`] together, or the world has a fault recorded.
+///
+/// The bounds on `G`, the masses and the softening keep every force and energy of the law in
+/// range however close two bodies come: `G ≤ 2³²`, `G · m ≤ 2⁶²`, `G · Σm / ε² ≤ 2³⁰`, that
+/// times the largest mass `≤ 2⁶²`, `G · mᵢ · mⱼ ≤ 2⁶²` for each pair, and
+/// `Σ G · mᵢ · mⱼ / ε ≤ 2⁶²` over the pairs.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_nbody(w: &mut PhysicsWorld, a: &NBodyArgs<'_>) -> Option<usize> {
+    if a.bodies.len() != a.fixed_masses.len() {
+        return None;
+    }
+    // the work first: it needs the two lists only, and bounds everything below
+    let fixed = a.fixed_masses.iter().filter(|m| **m != 0.0).count();
+    let free = a.bodies.len() - fixed;
+    let pairs = free
+        .checked_mul(free.saturating_sub(1))?
+        .checked_div(2)?
+        .checked_add(free.checked_mul(fixed)?)?;
+    let substeps = w.config.substeps;
+    let work = nbody_work(pairs, substeps)?.checked_add(residents_work(w, substeps)?)?;
+    if pairs == 0 || work > RESIDENT_MAX_WORK || w.fault().is_some() {
+        return None;
+    }
+
+    let g = positive(a.g).filter(|g| *g > Fix128::ZERO && *g <= NBODY_MAX_G)?;
+    let softening = positive(a.softening).filter(|e| *e >= Fix128::from_ratio(1, 1024))?;
+    let mut members = Vec::with_capacity(a.bodies.len());
+    let mut masses = Vec::with_capacity(a.bodies.len());
+    for (&body, &given) in a.bodies.iter().zip(a.fixed_masses) {
+        let index = usize::try_from(body).ok()?;
+        let id = w.body_stable_id(index)?;
+        let b = w.bodies.get(index)?;
+        let within =
+            |v: Vec3Fix, most: Fix128| [v.x, v.y, v.z].iter().all(|c| *c <= most && *c >= -most);
+        if !within(b.position, NBODY_MAX_START)
+            || !within(b.velocity, NBODY_MAX_START_SPEED)
+            || !within(b.angular_velocity, NBODY_MAX_START_SPEED)
+        {
+            return None;
+        }
+        let given = non_negative(given)?;
+        if b.body_type == BodyType::Dynamic {
+            if !given.is_zero() || b.inv_mass <= Fix128::ZERO {
+                return None;
+            }
+            masses.push(Fix128::ONE.checked_div(b.inv_mass)?);
+            members.push(NBodyMember::dynamic(id));
+        } else {
+            if given.is_zero() {
+                return None;
+            }
+            masses.push(given);
+            members.push(NBodyMember::fixed(id, given));
+        }
+    }
+    if !nbody_stays_in_range(g, softening, &masses, &members) || shares_a_pair(w, &members)? {
+        return None;
+    }
+    let law = DirectSum::new(g, softening).ok()?;
+    let resident = NBodyParticipant::with_members(law, members).ok()?;
+    w.add_participant_typed(resident).ok()
+}
+
+/// The bounds of [`add_nbody`] on `G`, the softening and the masses.
+#[cfg(any(feature = "wasm", test))]
+fn nbody_stays_in_range(
+    g: Fix128,
+    softening: Fix128,
+    masses: &[Fix128],
+    members: &[NBodyMember],
+) -> bool {
+    let up_to = |x: Option<Fix128>, most: Fix128| x.filter(|x| *x <= most);
+    let check = || {
+        let mut total = Fix128::ZERO;
+        let mut largest = Fix128::ZERO;
+        for &m in masses {
+            up_to(g.checked_mul(m), NBODY_MAX_PRODUCT)?;
+            total = total.checked_add(m)?;
+            largest = largest.max(m);
+        }
+        let pull = g
+            .checked_mul(total)?
+            .checked_div(softening)?
+            .checked_div(softening);
+        let pull = up_to(pull, NBODY_MAX_PULL)?;
+        up_to(pull.checked_mul(largest), NBODY_MAX_PRODUCT)?;
+        let mut energy = Fix128::ZERO;
+        for (i, &a) in masses.iter().enumerate() {
+            // a body that is not pulled has no pair with another one
+            if members[i].fixed_mass().is_some() {
+                continue;
+            }
+            for (j, &b) in masses.iter().enumerate() {
+                if j == i || (j < i && members[j].fixed_mass().is_none()) {
+                    continue;
+                }
+                let strength = g.checked_mul(a.max(b))?.checked_mul(a.min(b));
+                let strength = up_to(strength, NBODY_MAX_PRODUCT)?;
+                energy = energy.checked_add(strength.checked_div(softening)?)?;
+                up_to(Some(energy), NBODY_MAX_PRODUCT)?;
+            }
+        }
+        Some(())
+    };
+    check().is_some()
+}
+
+/// Whether two of `members` already attract each other in another resident; `None` when a
+/// resident cannot be asked. One without a list takes every dynamic body.
+#[cfg(any(feature = "wasm", test))]
+fn shares_a_pair(w: &mut PhysicsWorld, members: &[NBodyMember]) -> Option<bool> {
+    for (index, kind) in w.participant_kinds().into_iter().enumerate() {
+        if kind != NBODY_PARTICIPANT_KIND {
+            continue;
+        }
+        let shared = w
+            .with_participant_mut::<NBodyParticipant, _>(index, |n| {
+                let theirs = n.members();
+                let common: Vec<bool> = members
+                    .iter()
+                    .filter(|m| {
+                        theirs.map_or(m.fixed_mass().is_none(), |t| {
+                            t.iter().any(|o| o.stable_id() == m.stable_id())
+                        })
+                    })
+                    .map(|m| m.fixed_mass().is_none())
+                    .collect();
+                common.len() >= 2 && common.contains(&true)
+            })
+            .ok()?;
+        if shared {
+            return Some(true);
+        }
+    }
+    Some(false)
+}
+
+/// The potential energy the attraction at participant `index` found at the head of the last
+/// substep it ran, 0 before the first. `None` when that participant is not an attraction or the
+/// world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn nbody_potential(w: &PhysicsWorld, index: usize) -> Option<f64> {
+    if *w.participant_kinds().get(index)? != NBODY_PARTICIPANT_KIND {
+        return None;
+    }
+    let Observed::Exact(seen) = w.observe_participant(index)? else {
+        return None;
+    };
+    let (_, u) = seen
+        .values()
+        .iter()
+        .find(|(channel, _)| *channel == NBODY_OBS_POTENTIAL)?;
+    // the magnitude is converted, so a small negative value keeps its digits
+    Some(if u.is_negative() {
+        -(-*u).to_f64()
+    } else {
+        u.to_f64()
+    })
 }
 
 /// The arguments of [`add_water_block`].
@@ -1447,7 +1655,6 @@ mod tests {
 
     /// A world of `n` dynamic bodies in a row with `residents` mutual attractions
     fn attracting_row(n: usize, residents: usize) -> PhysicsWorld {
-        use crate::nbody::{DirectSum, NBodyParticipant};
         use crate::solver::{RigidBody, SolverConfig};
         let mut w = PhysicsWorld::new(SolverConfig::default());
         for i in 0..n {
@@ -1459,8 +1666,7 @@ mod tests {
         }
         for _ in 0..residents {
             let law = DirectSum::new(Fix128::ONE, Fix128::ONE).unwrap();
-            w.add_participant(Box::new(NBodyParticipant::new(law)))
-                .unwrap();
+            w.add_participant_typed(NBodyParticipant::new(law)).unwrap();
         }
         w
     }
@@ -1496,6 +1702,342 @@ mod tests {
                 assert_eq!(free.config.substeps, any);
             }
         }
+    }
+
+    /// A world of dynamic bodies of the masses `free` and static bodies in a row, 8 apart, with
+    /// the ids and the given masses (0 for the dynamic ones) for [`add_nbody`]
+    fn row_of(free: &[f64], fixed: &[f64]) -> (PhysicsWorld, Vec<u32>, Vec<f64>) {
+        use crate::solver::{RigidBody, SolverConfig};
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        let mut given = Vec::new();
+        for (i, &m) in free.iter().chain(fixed).enumerate() {
+            let x = Fix128::from_int(8 * i64::try_from(i).unwrap());
+            let place = Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO);
+            if i < free.len() {
+                w.add_body(RigidBody::new_dynamic(place, Fix128::from_f64(m)));
+                given.push(0.0);
+            } else {
+                w.add_body(RigidBody::new_static(place));
+                given.push(m);
+            }
+        }
+        let ids = (0..u32::try_from(given.len()).unwrap()).collect();
+        (w, ids, given)
+    }
+
+    /// Add the attraction and check that a refusal changed nothing
+    fn attract(
+        w: &mut PhysicsWorld,
+        bodies: &[u32],
+        fixed_masses: &[f64],
+        g: f64,
+        softening: f64,
+    ) -> bool {
+        let before = w.state_digest();
+        let count = w.participant_kinds().len();
+        let args = NBodyArgs {
+            bodies,
+            fixed_masses,
+            g,
+            softening,
+        };
+        let index = add_nbody(w, &args);
+        match index {
+            Some(i) => assert_eq!((i, w.participant_kinds().len()), (count, count + 1)),
+            None => {
+                assert_eq!(w.participant_kinds().len(), count);
+                assert_eq!(w.state_digest(), before, "a refusal changed the world");
+            }
+        }
+        index.is_some()
+    }
+
+    #[test]
+    fn an_attractions_arguments_are_checked() {
+        let scene = || row_of(&[1.0, 2.0], &[3.0]);
+        let (mut w, ids, given) = scene();
+        assert!(attract(&mut w, &ids, &given, 1.0, 0.5), "the scene itself");
+        let refused = |what: &str, ids: &[u32], given: &[f64], g: f64, softening: f64| {
+            let (mut w, _, _) = scene();
+            assert!(!attract(&mut w, ids, given, g, softening), "{what}");
+        };
+        refused("lengths", &ids, &given[..2], 1.0, 0.5);
+        refused("empty", &[], &[], 1.0, 0.5);
+        refused("one body", &[0], &[0.0], 1.0, 0.5);
+        refused("no such body", &[0, 1, 3], &[0.0; 3], 1.0, 0.5);
+        refused("listed twice", &[0, 1, 0], &[0.0; 3], 1.0, 0.5);
+        refused("a mass for a dynamic one", &[0, 1], &[0.0, 1.0], 1.0, 0.5);
+        refused("no mass for a static one", &ids, &[0.0; 3], 1.0, 0.5);
+        for bad in [-1.0, f64::NAN, f64::INFINITY, 1e30, 1e-30] {
+            refused("a bad mass", &ids, &[0.0, 0.0, bad], 1.0, 0.5);
+        }
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY, 1e30, 1e-30] {
+            refused("a bad g", &ids, &given, bad, 0.5);
+            refused("a bad softening", &ids, &given, 1.0, bad);
+        }
+        let (mut fixed, ids, given) = row_of(&[], &[1.0, 1.0]);
+        assert!(!attract(&mut fixed, &ids, &given, 1.0, 0.5), "all fixed");
+    }
+
+    /// Each bound at its value and just past it, in scenes that meet the other bounds. The
+    /// numbers are powers of two and are worked out in the comments.
+    #[test]
+    fn an_attraction_stays_in_range() {
+        let two = |e: i64| f64::from_bits(u64::try_from(1023 + e).unwrap() << 52);
+        let up = |x: f64| x * (1.0 + two(-52));
+        // softening 2^-10 and the largest G, 2^32
+        for (g, softening, taken) in [
+            (1.0, two(-10), true),
+            (1.0, two(-10) * (1.0 - two(-53)), false),
+            (two(32), two(10), true),
+            (up(two(32)), two(10), false),
+        ] {
+            let (mut w, ids, given) = row_of(&[1.0, 1.0], &[]);
+            assert_eq!(
+                attract(&mut w, &ids, &given, g, softening),
+                taken,
+                "{g} {softening}"
+            );
+        }
+        for (what, g, softening, free, fixed, taken) in [
+            // G·Σm/ε² = 2^29 + 2^29 = 2^30
+            ("pull", 1.0, 1.0, vec![two(29)], vec![two(29)], true),
+            ("pull", 1.0, 1.0, vec![two(29)], vec![two(29) + 1.0], false),
+            // that times the largest mass: 2^30 · 2^32 = 2^62, 2^30 · 2^33 = 2^63
+            ("force", two(-3), 1.0, vec![two(32)], vec![two(32)], true),
+            ("force", two(-4), 1.0, vec![two(33)], vec![two(33)], false),
+            // G·m = 2^62, and with one more in m
+            (
+                "product",
+                two(32),
+                two(17),
+                vec![two(-10)],
+                vec![two(30)],
+                true,
+            ),
+            (
+                "product",
+                two(32),
+                two(17),
+                vec![two(-10)],
+                vec![two(30) + 1.0],
+                false,
+            ),
+            // G·m·m = 2^62, and with one more in m
+            ("pair", 1.0, 4.0, vec![two(31)], vec![two(31)], true),
+            ("pair", 1.0, 4.0, vec![two(31)], vec![two(31) + 1.0], false),
+            // G·m·m/ε = 2^60 a pair: 3 pairs of 3 bodies, 6 of 4 (their pull is 2^30)
+            ("energy", two(-4), 1.0, vec![two(32); 3], vec![], true),
+            ("energy", two(-4), 1.0, vec![two(32); 4], vec![], false),
+        ] {
+            let (mut w, ids, given) = row_of(&free, &fixed);
+            assert_eq!(
+                attract(&mut w, &ids, &given, g, softening),
+                taken,
+                "{what}: {free:?} {fixed:?}"
+            );
+        }
+        // where a body starts, how fast it moves and turns; the smallest number of the format
+        // is as far out as it gets
+        let ulp = Fix128::from_raw(0, 1);
+        let least = Fix128::from_raw(i64::MIN, 0);
+        let (far, fast) = (Fix128::from_int(1 << 40), Fix128::from_int(1 << 20));
+        let mut compared = 0;
+        for body in 0..3 {
+            for field in 0..3 {
+                let most = if field == 0 { far } else { fast };
+                for axis in 0..3 {
+                    for (value, taken) in [
+                        (most, true),
+                        (-most, true),
+                        (most + ulp, false),
+                        (-most - ulp, false),
+                        (least, false),
+                    ] {
+                        let (mut w, ids, given) = row_of(&[1.0, 1.0], &[1.0]);
+                        let b = &mut w.bodies[body];
+                        let v = match field {
+                            0 => &mut b.position,
+                            1 => &mut b.velocity,
+                            _ => &mut b.angular_velocity,
+                        };
+                        *[&mut v.x, &mut v.y, &mut v.z][axis] = value;
+                        assert_eq!(
+                            attract(&mut w, &ids, &given, 1.0, 0.5),
+                            taken,
+                            "body {body}, field {field}, axis {axis}, {value:?}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 135);
+    }
+
+    /// The cap is on pairs times substeps, summed over the attractions of a world. Pairs of
+    /// two fixed bodies do not count, and the list is measured before it is read.
+    #[test]
+    fn the_attractions_of_a_world_share_one_cap() {
+        let most = RESIDENT_MAX_WORK / NBODY_PAIR_WORK;
+        // 8 substeps: the largest crowd that fits, and one body more
+        let n = (2..)
+            .take_while(|n| n * (n - 1) / 2 * 8 <= most)
+            .last()
+            .unwrap();
+        assert_eq!(n, 57, "the crowd the documentation names");
+        for (n, taken) in [(n, true), (n + 1, false)] {
+            let (mut w, ids, given) = row_of(&vec![1.0; n], &[]);
+            assert_eq!(w.config.substeps, 8);
+            assert_eq!(attract(&mut w, &ids, &given, 1.0, 1.0), taken, "{n} bodies");
+        }
+        // one dynamic body and `most / 8` fixed ones: that many pairs
+        for (fixed, taken) in [(most / 8, true), (most / 8 + 1, false)] {
+            let (mut w, ids, given) = row_of(&[1.0], &vec![1.0; fixed]);
+            assert_eq!(
+                attract(&mut w, &ids, &given, 1.0, 1.0),
+                taken,
+                "{fixed} fixed"
+            );
+        }
+        // two attractions share it: one pair each
+        let (mut w, _, _) = row_of(&[1.0; 6], &[]);
+        assert!(set_substeps(&mut w, most / 2));
+        assert!(attract(&mut w, &[0, 1], &[0.0; 2], 1.0, 1.0));
+        assert!(attract(&mut w, &[2, 3], &[0.0; 2], 1.0, 1.0));
+        assert!(!attract(&mut w, &[4, 5], &[0.0; 2], 1.0, 1.0), "the third");
+        assert!(!set_substeps(&mut w, most / 2 + 1));
+        assert_eq!(w.config.substeps, most / 2);
+        assert!(set_substeps(&mut w, most / 3));
+        assert!(attract(&mut w, &[4, 5], &[0.0; 2], 1.0, 1.0));
+        // a list far past the cap, of bodies that do not exist
+        let (mut w, _, _) = row_of(&[1.0; 2], &[]);
+        let long = vec![u32::MAX; 1 << 20];
+        assert!(!attract(&mut w, &long, &vec![0.0; 1 << 20], 1.0, 1.0));
+    }
+
+    /// Two attractions may share a body, but no pair that attracts: a pair of two fixed bodies
+    /// does not. One without a list holds every dynamic body.
+    #[test]
+    fn no_pair_attracts_twice() {
+        let world = || row_of(&[1.0; 4], &[1.0; 2]).0;
+        let given = |ids: &[u32]| -> Vec<f64> {
+            ids.iter().map(|&i| f64::from(u8::from(i >= 4))).collect()
+        };
+        for (first, second, taken) in [
+            (vec![0, 1], vec![2, 3], true),
+            (vec![0, 1], vec![1, 2], true),
+            (vec![0, 1], vec![2, 1, 0], false),
+            (vec![0, 4], vec![1, 4], true),
+            (vec![0, 4], vec![4, 0], false),
+            (vec![0, 4, 5], vec![1, 4, 5], true),
+        ] {
+            let mut w = world();
+            assert!(attract(&mut w, &first, &given(&first), 1.0, 1.0));
+            assert_eq!(
+                attract(&mut w, &second, &given(&second), 2.0, 1.0),
+                taken,
+                "{first:?} then {second:?}"
+            );
+        }
+        let mut w = world();
+        let law = DirectSum::new(Fix128::ONE, Fix128::ONE).unwrap();
+        w.add_participant_typed(NBodyParticipant::new(law)).unwrap();
+        assert!(!attract(&mut w, &[0, 1], &[0.0; 2], 1.0, 1.0));
+        assert!(attract(&mut w, &[0, 4], &[0.0, 1.0], 1.0, 1.0));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the mixed attractions' digest): a fixed sun, three bodies around it, two of which
+    /// collide, a softened pair of its own and a body outside both lists, for 120 steps, end on
+    /// these bytes on every platform, through the calls the page makes
+    #[test]
+    fn mixed_attractions_end_on_the_pinned_digest() {
+        use crate::solver::{RigidBody, SolverConfig};
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        w.config.gravity = Vec3Fix::ZERO;
+        let at = |p: [f64; 3]| {
+            let [x, y, z] = p.map(Fix128::from_f64);
+            Vec3Fix::new(x, y, z)
+        };
+        let sun = w.add_body(RigidBody::new_static(at([0.0; 3])));
+        let mut ids = vec![u32::try_from(sun).unwrap()];
+        for (p, v, mass) in [
+            ([8.0, 0.0, 0.0], [0.0, 3.0, 0.0], 1.0),
+            ([8.0, 1.5, 0.25], [0.0, 1.0, 0.0], 0.5),
+            ([0.0, -12.0, 1.0], [2.5, 0.0, 0.25], 2.0),
+            ([40.0, 0.0, 0.0], [0.0, 0.5, 0.0], 3.0),
+            ([42.0, 0.0, 0.0], [0.0, -0.5, 0.0], 3.0),
+            ([4.0, 4.0, 4.0], [0.25, 0.0, 0.0], 1.0),
+        ] {
+            let mut body = RigidBody::new_dynamic(at(p), Fix128::from_f64(mass));
+            body.velocity = at(v);
+            ids.push(u32::try_from(w.add_body(body)).unwrap());
+        }
+        for id in [1, 2] {
+            assert!(set_collision_radius(&mut w, id, 0.5));
+        }
+        assert!(attract(
+            &mut w,
+            &ids[..4],
+            &[64.0, 0.0, 0.0, 0.0],
+            1.0,
+            0.25
+        ));
+        assert!(attract(&mut w, &ids[4..6], &[0.0; 2], 2.0, 0.5));
+        for _ in 0..120 {
+            w.step(Fix128::from_f64(1.0 / 60.0)).expect("a step");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "be4dd677fa4766ac8259d9c753743fdfa2d0de33b55e195f80b20ccc8dcfc5bb"
+        );
+    }
+
+    /// The potential is `-G·m·m/sqrt(r² + ε²)`, 0 before the first step; there is none for
+    /// another resident, past the last one and in a faulted world, where nothing can be added
+    /// and the substeps stay.
+    #[test]
+    fn an_attractions_potential_is_read_and_a_fault_closes_it() {
+        let mut w = attracting_row(2, 0);
+        w.config.gravity = Vec3Fix::ZERO;
+        assert!(attract(&mut w, &[0, 1], &[0.0; 2], 3.0, 0.75));
+        assert_eq!(nbody_potential(&w, 0), Some(0.0));
+        assert_eq!(nbody_potential(&w, 1), None);
+        w.config.substeps = 1;
+        w.step(Fix128::from_ratio(1, 64)).unwrap();
+        // 1 apart: sqrt(1 + 9/16) = 5/4
+        let u = nbody_potential(&w, 0).unwrap();
+        assert!((u + 2.4).abs() < 1e-15, "{u}");
+        let zone = BuoyancyZoneArgs {
+            min: Vec3Fix::ZERO,
+            max: Vec3Fix::new(Fix128::ONE, Fix128::ONE, Fix128::ONE),
+            density: 1.0,
+            gravity: 1.0,
+            drag_linear: 0.0,
+            drag_quadratic: 0.0,
+        };
+        assert_eq!(add_buoyancy_zone(&mut w, &zone), Some(1));
+        assert_eq!(nbody_potential(&w, 1), None, "a buoyancy zone");
+
+        w.bodies[0].velocity.x = Fix128::from_int(1 << 30);
+        assert!(w.step(Fix128::from_ratio(1, 64)).is_err());
+        assert!(w.fault().is_some());
+        assert_eq!(nbody_potential(&w, 0), None);
+        assert!(!set_substeps(&mut w, 2));
+        assert_eq!(w.config.substeps, 1);
+        let args = NBodyArgs {
+            bodies: &[0, 1],
+            fixed_masses: &[0.0, 0.0],
+            g: 1.0,
+            softening: 1.0,
+        };
+        assert_eq!(add_nbody(&mut w, &args), None);
     }
 
     fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
