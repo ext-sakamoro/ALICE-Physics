@@ -2062,3 +2062,174 @@ fn a_barely_loaded_locked_wheel_brakes_only_with_its_own_load() {
         wrong.join("\n")
     );
 }
+
+// ---------------------------------------------------------------------------
+// The bits of the friction solve
+// ---------------------------------------------------------------------------
+
+/// What happened in the drives of [`every_kind_of_car_drives_the_pinned_bits`].
+#[derive(Debug, Default)]
+struct Seen {
+    abs: u32,
+    held: u32,
+    locked_and_sliding: u32,
+    braked_and_turning: u32,
+    airborne: u32,
+    backwards: u32,
+}
+
+const EVERY_CAR: &str = "";
+
+/// golden (determinism): 64 cars, every combination of tyre model, differential, ABS, wheels
+/// with and without inertia, level and steep road, with and without grip along the wheel, each
+/// driven for 24 frames with loads, speeds and inputs from an integer sequence. The digest
+/// holds every number a wheel keeps and the chassis; a way of solving the same equations with
+/// fewer operations must not move it.
+#[test]
+fn every_kind_of_car_drives_the_pinned_bits() {
+    use sha2::{Digest, Sha256};
+    // 0 to 1023, a full-period congruential sequence
+    let mut state = 1_u32;
+    let mut roll = move || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        i64::from(state >> 22)
+    };
+    let mut hash = Sha256::new();
+    let mut seen = Seen::default();
+    for kind in 0..64_u32 {
+        let on = |bit: u32| kind & (1 << bit) != 0;
+        let mut cfg = config(1.2, 1.2);
+        if on(0) {
+            cfg.tire = TireModel::MagicFormula(MagicFormulaTire::passenger_car());
+        }
+        if on(1) {
+            cfg.powertrain.differential = Differential::Locked;
+        }
+        if on(2) {
+            cfg.brakes.abs = Some(AbsConfig {
+                target_slip: Fix128::from_ratio(3, 25),
+                min_speed: Fix128::from_int(2),
+            });
+        }
+        if on(3) {
+            cfg.wheel_inertia = Fix128::ZERO;
+        }
+        cfg.brakes.handbrake_torque = Fix128::from_int(2000);
+        for w in &mut cfg.base.wheels {
+            w.spring_stiffness = Fix128::from_int(20_000 + 60 * roll());
+            w.damping = Fix128::from_int(2_000 + 4 * roll());
+        }
+        let mut cond = condition(Weather::Dry, 0.012);
+        if on(5) {
+            cond.material.longitudinal_static = Fix128::ZERO;
+            cond.material.longitudinal_kinetic = Fix128::ZERO;
+        }
+        let slope = if on(4) { 0.4_f64 } else { 0.0 };
+        let turn = slope.atan();
+        let up = v3(0.0, turn.cos(), -turn.sin());
+        let mut sim = Sim::new(
+            world(),
+            cfg,
+            InclinedPlane {
+                point: Vec3Fix::ZERO,
+                normal: up,
+            },
+            cond,
+            up * fx(0.74),
+            QuatFix::from_axis_angle(Vec3Fix::UNIT_X, fx(-turn)),
+            M,
+        );
+        let speed = Fix128::from_ratio(roll() - 256, 48);
+        let ahead = sim.body().rotation.rotate_vec(Vec3Fix::UNIT_Z);
+        let across = sim.body().rotation.rotate_vec(Vec3Fix::UNIT_X);
+        let drift = Fix128::from_ratio(roll() - 512, 256);
+        sim.world.bodies[sim.car].velocity = ahead * speed + across * drift;
+        for w in &mut sim.veh.wheels {
+            w.omega = speed / fx(R_WHEEL);
+        }
+        for frame in 0..24 {
+            if frame % 6 == 0 {
+                let part = |r: i64| Fix128::from_ratio(r, 1023);
+                sim.veh.input.throttle = part(roll());
+                sim.veh.input.steering = part(2 * roll() - 1023);
+                sim.veh.input.brake = if roll() < 512 {
+                    part(roll())
+                } else {
+                    Fix128::ZERO
+                };
+                sim.veh.input.handbrake = if roll() < 256 {
+                    Fix128::ONE
+                } else {
+                    Fix128::ZERO
+                };
+            }
+            if frame % 6 == 0 && roll() < 256 {
+                // brought to a stand with the brake on: the wheels hold
+                sim.veh.input.brake = Fix128::ONE;
+                let body = &mut sim.world.bodies[sim.car];
+                body.velocity = Vec3Fix::ZERO;
+                body.angular_velocity = Vec3Fix::ZERO;
+                for w in &mut sim.veh.wheels {
+                    w.omega = Fix128::ZERO;
+                }
+            }
+            if frame == 18 && roll() < 512 {
+                // a kick that lifts one side
+                sim.world.bodies[sim.car].angular_velocity = ahead;
+            }
+            sim.frame();
+            let back = sim.body().velocity.dot(ahead).is_negative();
+            seen.backwards += u32::from(back);
+            for w in &sim.veh.wheels {
+                let braked = !w.brake_torque.is_zero();
+                seen.abs += u32::from(w.abs_active);
+                seen.held += u32::from(w.anchor.is_some());
+                seen.locked_and_sliding +=
+                    u32::from(w.grounded && braked && w.omega.is_zero() && w.anchor.is_none());
+                seen.braked_and_turning += u32::from(w.grounded && braked && !w.omega.is_zero());
+                seen.airborne += u32::from(!w.grounded);
+            }
+        }
+        let b = sim.body();
+        let q = b.rotation;
+        let mut numbers = vec![q.x, q.y, q.z, q.w];
+        let mut vectors = vec![b.position, b.velocity, b.angular_velocity];
+        for w in &sim.veh.wheels {
+            numbers.extend([
+                w.compression,
+                w.normal_load,
+                w.steer_angle,
+                w.omega,
+                w.spin_angle,
+                w.slip_ratio,
+                w.slip_tan_alpha,
+                w.longitudinal_force,
+                w.lateral_force,
+                w.brake_torque,
+            ]);
+            vectors.push(w.contact_point);
+            vectors.push(w.anchor.unwrap_or(Vec3Fix::UNIT_Y));
+            hash.update([u8::from(w.abs_active), u8::from(w.anchor.is_some())]);
+        }
+        for v in vectors {
+            numbers.extend([v.x, v.y, v.z]);
+        }
+        for x in numbers {
+            hash.update(x.hi.to_le_bytes());
+            hash.update(x.lo.to_le_bytes());
+        }
+    }
+    println!("{seen:?}");
+    for (count, what) in [
+        (seen.abs, "ABS"),
+        (seen.held, "held"),
+        (seen.locked_and_sliding, "locked and sliding"),
+        (seen.braked_and_turning, "braked and turning"),
+        (seen.airborne, "airborne"),
+        (seen.backwards, "backwards"),
+    ] {
+        assert!(count >= 20, "{what}: seen {count} times");
+    }
+    let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(digest, EVERY_CAR);
+}
