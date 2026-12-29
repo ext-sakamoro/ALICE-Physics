@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- 試験: 原点から 2²⁰〜2⁶² 離れた円柱・円錐・くさび (大きさは寸法の係数で 1〜2⁵⁶) と、左右 2²⁹ まで広げた複合体の子形状に光線を当て、手で数えた整数の距離と比べる (`tests/analytic_far_shape_raycast.rs`) 縮めて解く道と縮めずに解く道の両方を通る 円錐の頂点へ軸に沿って当たる光線は重根になるため含めない
 - CI: 週次の行 coverage の部分の走行 (`scripts/suite_parts.py coverage-run`) は、file 全体の `#![cfg(...)]` がその feature の組で外れる target を、中身が無いと名前で記録する これまでは llvm-cov が書き出しを断り、部分が失敗していた (既定の feature で 11 file) 判断は source の cfg と、binary の一覧にある試験が 0 件であることから行い、書き出しの失敗からは行わない 試験を持つ target の書き出しの失敗は今までどおり失敗で、llvm の道具の文をそのまま表示する
 - CI: ignore された試験の一覧 (`scripts/run_ignored.py`) は、`src/` が `#[path]` で取り込む `tests/` の file の試験を、その target と library の両方の分として数える これまで library の側の 6 件は、走っても一覧に無い試験として扱われた
 - CI: `scripts/run_ignored.py` は、既定の feature の axis で crate の lib と、ignore された試験を持つ target だけを名指しで build する 従来はすべての試験 target を fat LTO で build し、週次の job の 180 分のうち 54〜72 分を使っていた 走る試験と build の設定は同じ ignore の属性があるのに一覧に載らない書き方 (同じ行に別の属性がある、`cfg_attr` の中、`fn` を伴わない macro の中) は file と行を出して失敗にする
