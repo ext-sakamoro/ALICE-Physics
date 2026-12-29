@@ -223,7 +223,12 @@ impl Block {
             v: vec![[F::ONE, -f(speed), O]; count],
             push: vec![[O; 3]; count],
             band: 3 * (s0 * s1 + s0 + 1) + 2,
-            cap: s1 * side(axis[2]),
+            // a bar takes all its vertices, any other block as many as its largest face has
+            cap: if n[axis[1]] == 1 {
+                count
+            } else {
+                s1 * side(axis[2])
+            },
             lambda: f(young * nu / ((1.0 + nu) * (1.0 - 2.0 * nu))),
             mu: f(young / (2.0 * (1.0 + nu))),
             time: [0.0; 7],
@@ -351,6 +356,7 @@ impl Block {
         lap();
         // L D L'
         let mut inverse = vec![O; n];
+        let mut pivot = vec![O; n];
         for i in 0..n {
             let lo = i.saturating_sub(b);
             for j in lo..i {
@@ -365,11 +371,12 @@ impl Block {
             let mut d = a[at(i, i)];
             for j in lo..i {
                 let ld = a[at(i, j)];
-                let l = ld * inverse[j];
+                let l = ld / pivot[j];
                 d = d - ld * l;
                 a[at(i, j)] = l;
             }
             assert!(d > O, "a pivot of a positive matrix");
+            pivot[i] = d;
             inverse[i] = F::ONE / d;
         }
         lap();
@@ -506,13 +513,16 @@ impl Block {
 fn main() {
     for n in [
         [1usize, 1, 1],
+        [2, 1, 1],
+        [4, 1, 1],
+        [5, 1, 1],
+        [6, 1, 1],
+        [7, 1, 1],
+        [8, 1, 1],
         [2, 2, 1],
         [2, 2, 2],
         [3, 2, 2],
         [4, 2, 2],
-        [8, 1, 1],
-        [4, 4, 1],
-        [3, 3, 3],
     ] {
         for (young, nu, speed) in [(1e4, 0.3, 8.0), (1e5, 0.45, 3.0), (1e6, 0.45, 8.0)] {
             for all in [false, true] {
