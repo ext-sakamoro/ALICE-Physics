@@ -9,9 +9,10 @@
 
 use std::error::Error;
 
+use alice_physics_core::nbody::NBodyError;
 use alice_physics_core::world_participant::FieldPortError;
 use alice_physics_core::world_participant::{
-    ObservationSink, OrderError, Participant, ParticipantFault, ParticipantKind, PortId,
+    HalfKick, ObservationSink, OrderError, Participant, ParticipantFault, ParticipantKind, PortId,
     RegisterError, StateError, StepError, StepRule, SubstepCtx, WorldFault,
 };
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
@@ -163,9 +164,16 @@ fn step_error_messages() {
 }
 
 /// oracle (source chain): `StepError::Rule` names its `RegisterError` as the
-/// source; the other variants have none.
+/// source and `StepError::Attraction` its `NBodyError`; the other variants
+/// have none.
 #[test]
-fn only_the_rule_error_has_a_source() {
+fn the_rule_and_the_attraction_errors_have_a_source() {
+    let kick = StepError::Attraction {
+        half: HalfKick::Second,
+        error: NBodyError::OutOfRange,
+    };
+    let source = kick.source().expect("source");
+    assert_eq!(source.to_string(), NBodyError::OutOfRange.to_string());
     let rule = StepError::Rule {
         index: 0,
         error: RegisterError::NonPositiveStep,
