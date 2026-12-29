@@ -1198,6 +1198,11 @@ impl WasmPhysicsWorld {
     /// cell. `waterFilmWork` gives it with its limit, 2157311. Past the limit, or past the 256,
     /// `step` throws and names the cause, and the world stays as it was before that step.
     ///
+    /// A pool that lies level has no such cell sides and costs little: it is levelled as a
+    /// whole as long as the water running through it slopes it by less than 1 % of its depth.
+    /// Water 22 mm deep that runs over a drop is a pool up to 75 cells long, and is stepped in
+    /// passes when it is longer.
+    ///
     /// The limit is one frame at 60 Hz: no step under it took longer than 16.7 ms (the median of
     /// three runs in WebAssembly) on the slowest of three x86-64 servers. A single frame can
     /// take longer: 34, 11 and 2 frames did in the three runs on the slowest server and 1 on

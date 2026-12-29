@@ -3235,6 +3235,11 @@ mod tests {
                     why.cause
                 });
             }
+            // the limit the film was given, to the unit (the scenes meet it only to a cell's work)
+            let has = w
+                .with_participant_mut::<WaterFilm, _>(film, |f| format!("{f:?}"))
+                .expect("film");
+            assert!(has.contains("work_limit: 2157311,"), "another limit");
             // the same film as eight steps of an eighth, each counted, without a limit
             let mut free = film_world(9.80665, 1);
             let of = |f: &mut WaterFilm| f.clone().with_work_limit(u64::MAX);

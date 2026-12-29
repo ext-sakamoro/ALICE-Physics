@@ -156,11 +156,13 @@ lib L3_ceiling_not_given "$B" $CEIL '        max_local_substeps: FILM_MAX_LOCAL_
 ' ''
 lib L4_three_quarters_of_the_passes "$B" $PASSES 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 192;'
 lib L5_twice_the_passes "$B" $PASSES 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 512;'
+lib L6_one_part_more "$B" $PASSES 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 264;'
 # the limit on the work on deep water
 lib D1_limit_not_given "$B" $LIMIT '
         .with_work_limit(FILM_MAX_DEEP_WORK);' ';'
 lib D2_twice_the_limit "$B" $LIMIT '.with_work_limit(FILM_MAX_DEEP_WORK);' '.with_work_limit(2 * FILM_MAX_DEEP_WORK);'
 lib D3_half_the_limit "$B" $LIMIT '.with_work_limit(FILM_MAX_DEEP_WORK);' '.with_work_limit(FILM_MAX_DEEP_WORK / 2);'
+lib D15_limit_one_more "$B" $LIMIT '.with_work_limit(FILM_MAX_DEEP_WORK);' '.with_work_limit(FILM_MAX_DEEP_WORK + 1);'
 AT=the_work_on_deep_faces_has_a_limit
 STEP=the_limit_on_deep_work_is_per_step_of_the_world
 int D4_limit_met_refused "$F" $AT '(work > self.work_limit)' '(work >= self.work_limit)'

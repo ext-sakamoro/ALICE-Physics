@@ -21,6 +21,14 @@ jobs:
       - name: Bindings and film in the lib
         if: always()
         run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api --nocapture
+  faults:
+    name: Planted faults of two scenes
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/two_scenes_faults.sh lib
   js:
     name: JavaScript tests
     runs-on: ubuntu-latest
