@@ -122,6 +122,19 @@ mut C3_first_check_with_eight_times_the_first "$EIGHTHS" '(STAGED_PARTS - 1) * M
 mut C4_smallest_count_nothing "$CEILING" '(STAGED_PARTS - 1) * MIN_STAGES' '(STAGED_PARTS - 1) * 0'
 mut C5_later_parts_not_checked "$CEILING" "$OVER" 'if part == 0 && stages.saturating_add(after) > cfg.max_local_substeps {'
 mut C6_passes_not_added_up "$CEILING" "$OVER" 'if stages.saturating_add(after) > cfg.max_local_substeps {'
+mut C7_step_edge_side_turned "$GROUND" '(None, Some(b)) => -2 * i128::from(heights[*b]) * t,' '(None, Some(b)) => 2 * i128::from(heights[*b]) * t,'
+mut C8_water_over_a_first_side_edge_not_booked "$GROUND" '                if a.is_none() {
+                    edge_out -= t;
+                    self.face_out[*f] -= t;
+                }
+                if b.is_none() {
+                    edge_out += t;' '                if b.is_none() {
+                    edge_out += t;'
+unit C9_any_number_of_stages a_part_past_the_most_stages_is_refused_under_any_ceiling '            if stages > MAX_STAGES {
+                return None;
+            }
+' ''
+mut C10_quanta_left_over_a_pool_lost "$ORDINARY" 'if left <= 0 {' 'if left <= i128::MAX {'
 # what the stages leave is checked: with stages far too few, in the unit tests
 CELL=stages_that_empty_a_cell_below_nothing_are_refused
 POOL=stages_that_empty_a_pool_below_nothing_are_refused

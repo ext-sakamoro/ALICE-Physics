@@ -65,9 +65,13 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
     let (mut most, mut asked, mut total) = (0u32, 0u32, 0u64);
     let (mut staged, mut holes) = (0u32, 0u32);
     let mut worst = (0.0, 0usize, 0u64);
+    // passes in local substeps and in stages, of the frame and of all, faces, depth, pools
+    let mut both = [[0u64; 2]; 3];
+    let (mut faces, mut deepest, mut pooled) = (0u32, 0i64, 0usize);
     let mut stopped = None;
     'frames: for frame in 0..frames {
         let mut passes = 0;
+        both[0] = [0; 2];
         let start = now();
         for _ in 0..8 {
             if let Some((i, k, ml)) = pour {
@@ -83,12 +87,21 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
             asked = asked.max(f.last_local_substeps());
             staged += w.staged;
             holes += w.holes;
+            if w.faces > 0 {
+                both[0][0] += u64::from(f.last_local_substeps());
+                both[0][1] += eighths(w.deepest);
+            }
+            faces = faces.max(w.faces);
+            deepest = deepest.max(w.deepest);
+            pooled += f.last_pooled_cells().len();
         }
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
         total += passes;
+        both[2] = [both[2][0] + both[0][0], both[2][1] + both[0][1]];
         if ms > worst.0 {
             worst = (ms, frame, passes);
+            both[1] = both[0];
         }
     }
     times.sort_by(f64::total_cmp);
@@ -111,6 +124,28 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         worst.1,
         worst.2
     );
+    println!(
+        "COUNT|scene={name}|grid={}|max_frame_local={}|max_frame_stages={}|all_local={}|all_stages={}|faces={faces}|deepest_mm={:.2}|pooled={pooled}",
+        f.bed().nx(),
+        both[1][0],
+        both[1][1],
+        both[2][0],
+        both[2][1],
+        deepest as f64 / 4_294_967.296
+    );
+}
+
+/// The passes of eight eighths of 1/480 s in stages over faces up to `deepest` quanta deep on
+/// cells of 1 cm: eight times the least odd `s ≥ 3` with `s (s + 1) ≥ 12 H³ / D`, and with
+/// `Δt = 3 ν l² / (8 g h³)` = 3.824 ms for 1 mm `8 H³ / D` = H³ (mm) `Δt` / 3.824 ms.
+fn eighths(deepest: i64) -> u64 {
+    let mm = deepest as f64 / 4_294_967.296;
+    let least = 1.5 * mm * mm * mm * (1000.0 / 480.0 / 3.824) / 8.0;
+    let s = (3u64..)
+        .step_by(2)
+        .find(|s| (s * (s + 1)) as f64 >= least)
+        .unwrap_or(u64::MAX);
+    s.saturating_mul(8)
 }
 
 /// A basin of `n` by `n` cells, `full` deep, with a wall 30 mm high; its outlet, `wide` cells

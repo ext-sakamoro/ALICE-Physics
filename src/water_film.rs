@@ -853,6 +853,10 @@ pub struct DeepWork {
     pub passes: u64,
     /// Most passes in one substep (a refused try included).
     pub most_passes: u32,
+    /// Most faces stepped in stages or local substeps in one substep.
+    pub faces: u32,
+    /// The deepest water over the crest of such a face at the start of a substep (depth quanta).
+    pub deepest: i64,
 }
 
 /// The least odd number of stages `s ≥` [`MIN_STAGES`] with `s (s + 1) ≥ least`; `u32::MAX` past
@@ -1665,6 +1669,9 @@ impl WaterFilm {
         let mut net: Vec<i128> = Vec::new();
         for part in 0..STAGED_PARTS {
             let stages = count(self.stage_need(local, &depth, k)?);
+            if stages > MAX_STAGES {
+                return None;
+            }
             let after = if part == 0 {
                 (STAGED_PARTS - 1) * MIN_STAGES
             } else {
@@ -1833,8 +1840,9 @@ impl WaterFilm {
         &self.last_pooled_cells
     }
     /// Cells beside the faces stepped at local substeps in the substep that was refused for
-    /// needing more of them than [`FilmConfig::max_local_substeps`], ascending (empty when
-    /// the last advance succeeded).
+    /// more passes than [`FilmConfig::max_local_substeps`], for a wave that would cross more
+    /// than eight cells, or for stages that would leave less than no water or a higher
+    /// potential, ascending (empty when the last advance succeeded).
     #[must_use]
     pub fn last_band_cells(&self) -> &[usize] {
         &self.last_band_cells
@@ -1853,8 +1861,8 @@ impl WaterFilm {
         self.last_local_substeps
     }
     /// How the faces deeper than the film were stepped during the last advance: with how many
-    /// passes, and how often stages were refused. A refused advance leaves the work it did up
-    /// to its refusal. Not part of the state.
+    /// passes, over how many faces, and which holes stages left. A refused advance leaves the
+    /// work it did up to its refusal. Not part of the state.
     #[must_use]
     pub fn last_deep_work(&self) -> DeepWork {
         self.deep_work
@@ -2120,6 +2128,10 @@ impl WaterFilm {
             *d += dd;
         }
         self.last_local_substeps = u32::try_from(need).unwrap_or(u32::MAX);
+        let faces = u32::try_from(local.len()).unwrap_or(u32::MAX);
+        self.deep_work.faces = self.deep_work.faces.max(faces);
+        let most = i64::try_from(deepest).unwrap_or(i64::MAX);
+        self.deep_work.deepest = self.deep_work.deepest.max(most);
         if staged {
             let crossed = self.run_stages(&local, &pool, dt, stage_count)?;
             for ((f, _), t) in local.iter().zip(crossed) {
@@ -2498,9 +2510,9 @@ mod tests {
     /// Two cells 20 mm deep, the surfaces some quanta apart, and three stages a part. At
     /// 1/5500 s the step is stable: every difference up to 400 is taken, though the potential
     /// rises by a few quanta squared where they are one apart. At 1/5425 s a part throws the
-    /// surface 1.02 times as far to the other side, so the potential really rises: by less
+    /// surface 1.07 times as far to the other side, so the potential really rises: by less
     /// than rounding might (six times the difference and one) for small differences, by more
-    /// from 175 quanta on, and from 37 on by more than two times that. The two numbers are of
+    /// from 193 quanta on, and from 40 on by more than two times that. The two numbers are of
     /// an integer program of the same step, written apart from this code.
     #[test]
     fn a_rise_is_taken_up_to_the_rounding_and_no_further() {
@@ -2518,6 +2530,24 @@ mod tests {
         assert!(taken(100, 5425), "less than the rounding");
         assert!(!taken(250, 5425), "more than the rounding");
         let first = (1..=400).find(|d| !taken(*d, 5425));
-        assert!(first.is_some_and(|d| (170..=180).contains(&d)), "{first:?}");
+        assert!(first.is_some_and(|d| (188..=198).contains(&d)), "{first:?}");
+    }
+    /// Two cells 400 mm deep over a quarter of a second ask for 1.5 (400 mm)³ 8 / 8 / D =
+    /// 7.8·10⁸ for `s (s + 1)`, some 28,000 stages a part: past [`MAX_STAGES`], so they are
+    /// refused with nothing run, whatever the ceiling.
+    #[test]
+    fn a_part_past_the_most_stages_is_refused_under_any_ceiling() {
+        let mut f = row(&[0, 0], &[400, 390]);
+        f.config.max_local_substeps = u32::MAX;
+        let local: Vec<(usize, FaceLaw)> = (0..f.faces.len())
+            .filter(|n| side_cell(f.faces[*n].0).is_some() && side_cell(f.faces[*n].1).is_some())
+            .map(|n| (n, FaceLaw::Film))
+            .collect();
+        assert_eq!(local.len(), 1);
+        let before = f.depth.clone();
+        let quarter = Fix128::from_ratio(1, 4);
+        let done = f.run_stages(&local, &[NOT_POOLED; 2], quarter, stage_count);
+        assert_eq!(done.err(), Some(ParticipantFault::OutOfRange));
+        assert_eq!((f.deep_work.passes, f.depth), (0, before));
     }
 }

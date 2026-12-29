@@ -60,10 +60,6 @@ jobs:
           mkdir out
           cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
           cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/margin.wasm
-          git checkout -q b0a2f28a58b0507d1d2e731ea718ca893c790003 -- src/water_film.rs
-          cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
-          cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/before.wasm
-          git checkout -q HEAD -- src
       - uses: actions/upload-artifact@v6
         with:
           name: film-law-wasm
@@ -82,7 +78,7 @@ jobs:
           process.exitCode = w.start(i);
           EOF
           for n in 1 2 3; do
-            for form in margin before; do
+            for form in margin; do
               echo "ROUND $n $form load $(cut -d' ' -f1 /proc/loadavg)"
               timeout 400 node run.mjs "out/$form.wasm"
             done

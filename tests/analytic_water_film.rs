@@ -2803,38 +2803,54 @@ fn the_ceiling_selects_the_method() {
     assert_eq!(f.last_deep_work(), Default::default());
 }
 
-/// Each eighth counts its stages from its own state. A column 40 mm deep on one cell of 1 cm
-/// spills over its four sides and is much lower before the substep ends: the passes of the
-/// first count, from `s (s + 1) ≥ 1.5 · 40³ Δt / (8 · 3.824 ms)`, eight times over, are above
-/// the ceiling, and the substep is taken below it. The water is all there.
+/// A column 40 mm high on a dry floor and, behind a wall, two cells 30 mm deep whose surfaces
+/// are 1000 quanta apart. The calm cells ask for 8 H³ / D = 23,500 local substeps, so the
+/// substep goes in stages. The column is the deepest face at first and asks for 103 stages in
+/// an eighth; it runs down at once, and what is left is the count of the calm cells, 67. Eight
+/// times the first count would pass the ceiling, the counts of the eighths themselves do not.
+/// oracle: the counts are written out here from 12 H³ / D ≤ s (s + 1) for an eighth.
 #[test]
 fn each_eighth_counts_its_own_stages() {
-    let n = 5usize;
-    let mut h = vec![0.0; n * n];
-    h[2 * n + 2] = 0.040;
-    let dt = Fix128::from_ratio(1, 300);
-    let first = {
-        let least = 1.5 * 40.0_f64.powi(3) * (1000.0 / 300.0 / 3.824) / 8.0;
+    let n = 7usize;
+    let count = |mm: f64| {
+        let least = 1.5 * mm * mm * mm * (1000.0 / 300.0 / 3.824) / 8.0;
         (3u32..)
             .step_by(2)
             .find(|s| f64::from(s * (s + 1)) >= least)
             .expect("a count")
     };
+    let (first, calm) = (count(40.0), count(30.0));
+    let wall: Vec<f64> = (0..n * n)
+        .map(|c| if c % n == 5 { 0.1 } else { 0.0 })
+        .collect();
+    let mut h = vec![0.0; n * n];
+    h[2 * n + 2] = 0.040;
+    for k in 0..n {
+        h[k * n + 6] = if k < 2 { 0.030 } else { 0.0 };
+    }
+    // the calm cells are shut in by a wall below them
+    let mut bed = wall;
+    bed[2 * n + 6] = 0.1;
     let mut cfg = unpooled();
-    cfg.max_local_substeps = 8 * first - 40;
-    let mut f = sheet(n, 10, &vec![0.0; n * n], &h, cfg);
+    let ceiling = 8 * first - 40;
+    cfg.max_local_substeps = ceiling;
+    let mut f = sheet(n, 10, &bed, &h, cfg);
+    f.set_initial_depth(6, 0, f.depths()[6] + 1000);
     let water: i64 = f.depths().iter().sum();
-    f.advance(dt).expect("the ceiling holds the falling counts");
+    f.advance(Fix128::from_ratio(1, 300))
+        .expect("the ceiling holds the falling counts");
     let w = f.last_deep_work();
     println!(
-        "a column: first count {first}, {} passes under {}",
+        "a column: first count {first}, calm count {calm}, {} passes under {ceiling}, {} local substeps asked for",
         w.passes,
-        8 * first - 40
+        f.last_local_substeps()
     );
     assert_eq!((w.local, w.staged), (0, 1));
-    assert!(w.passes < u64::from(8 * first - 40) && w.passes > u64::from(2 * first));
+    assert!(f.last_local_substeps() > ceiling);
+    assert!(w.passes >= u64::from(first + 7 * calm) && w.passes < u64::from(ceiling));
     assert_eq!(f.depths().iter().sum::<i64>(), water);
-    assert!(f.depths()[2 * n + 2] < water * 3 / 4, "the column stands");
+    let left = f.depths()[2 * n + 2];
+    assert!(left < metres_to_quanta(mm(30)), "the column stands: {left}");
 }
 
 struct Taken {
@@ -3041,8 +3057,9 @@ fn new_holes(was: &[i64], is: &[i64], row: core::ops::Range<usize>) -> (u32, i64
 /// of 256, which the local substeps asked for pass, and once in local substeps alone. The
 /// holes counted here from the surfaces are those of the counter; none that the stages leave
 /// is deeper than 0.05 mm; and the channels in stages have no more holes than those in local
-/// substeps (a drop beside levelled water leaves some whatever the method), to 2 %, and the
-/// same depths to 0.1 mm.
+/// substeps (a drop beside levelled water leaves some whatever the method), to 2 %. Every
+/// substep taken in stages is also taken in local substeps from the same depths: the same
+/// cells are levelled as pools, and the depths agree to 0.1 mm.
 #[test]
 fn stages_leave_the_holes_that_local_substeps_leave() {
     let row = 42..82usize;
@@ -3051,7 +3068,8 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
         let beds = f.bed().heights();
         beds.iter().zip(f.depths()).map(|(b, d)| b + d).collect()
     };
-    let (mut drops, mut staged, mut deepest, mut apart_most) = (0, 0, 0, 0);
+    let (mut drops, mut staged, mut deepest) = (0, 0, 0);
+    let (mut compared, mut apart_most) = (0, 0);
     let mut holes = [0u32; 2];
     for (deep, ml, slope, per) in [
         (0.010, 10, 0.0, 480i64),
@@ -3061,17 +3079,19 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
     ] {
         let feed = Fix128::from_ratio(ml, 60_000_000);
         let dt = Fix128::from_ratio(1, per);
-        let mut films = [256, 4096].map(|ceiling| {
+        let under = |ceiling: u32| {
             let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open);
             cfg.max_local_substeps = ceiling;
             channel(deep, slope, cfg)
-        });
+        };
+        let mut films = [256, 4096].map(under);
         for step in 0..60usize {
             for cell in (1..41usize).filter(|_| step >= 48) {
                 let mut twins = films.clone();
                 drops += 1;
                 for more in 0..16usize {
-                    for (f, found) in twins.iter_mut().zip(&mut holes) {
+                    let mut begin = Vec::new();
+                    for (n, (f, found)) in twins.iter_mut().zip(&mut holes).enumerate() {
                         if more == 0 {
                             let volume = mm(2) * mm(10) * mm(10);
                             assert!(f.deposit(centre(cell), mm(15), volume) > 0);
@@ -3080,28 +3100,31 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
                             f.deposit(centre(1), mm(15), feed);
                         }
                         let was = surface(f);
+                        if n == 0 {
+                            begin = f.depths().to_vec();
+                        }
                         assert_eq!(f.advance(dt), Ok(1));
-                        let (n, most) = new_holes(&was, &surface(f), row.clone());
-                        *found += n;
+                        let (new, most) = new_holes(&was, &surface(f), row.clone());
+                        *found += new;
                         let w = f.last_deep_work();
-                        let want = if w.staged > 0 { (n, most) } else { (0, 0) };
+                        let want = if w.staged > 0 { (new, most) } else { (0, 0) };
                         assert_eq!((w.holes, w.deepest_hole), want, "cell {cell}, step {step}");
                         staged += w.staged;
                         deepest = deepest.max(w.deepest_hole);
                     }
-                    let depths = twins[0].depths().iter().zip(twins[1].depths());
-                    let here = depths.map(|(a, b)| (a - b).abs()).max().unwrap_or(0);
-                    if here > apart_most {
-                        println!(
-                            "APART {here}: deep {deep}, slope {slope}, cell {cell}, step {step}, after {more}; pooled {:?} and {:?}; work {:?} and {:?}",
-                            twins[0].last_pooled_cells(),
-                            twins[1].last_pooled_cells(),
-                            twins[0].last_deep_work(),
-                            twins[1].last_deep_work()
-                        );
-                        println!("  STAGES {:?}", &twins[0].depths()[42..82]);
-                        println!("  LOCAL  {:?}", &twins[1].depths()[42..82]);
-                        apart_most = here;
+                    if twins[0].last_deep_work().staged > 0 {
+                        // the same substep from the same depths, in local substeps
+                        let mut local = under(4096);
+                        for (c, d) in begin.iter().enumerate() {
+                            local.set_initial_depth(c % 41, c / 41, *d);
+                        }
+                        assert_eq!(local.advance(dt), Ok(1));
+                        assert_eq!(local.last_deep_work().local, 1);
+                        assert_eq!(local.last_pooled_cells(), twins[0].last_pooled_cells());
+                        let depths = twins[0].depths().iter().zip(local.depths());
+                        let here = depths.map(|(a, b)| (a - b).abs()).max().unwrap_or(0);
+                        apart_most = apart_most.max(here);
+                        compared += 1;
                     }
                 }
             }
@@ -3114,13 +3137,14 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
         }
     }
     let [deepest, apart_most] = [deepest, apart_most].map(|q| q as f64 * QUANTUM_M);
-    println!("{drops} drops, {staged} substeps in stages, holes {holes:?}, the deepest the stages left {deepest:.3e} m, depths up to {apart_most:.3e} m apart");
+    println!("{drops} drops, {staged} substeps in stages, holes {holes:?}, the deepest the stages left {deepest:.3e} m, {compared} compared, depths up to {apart_most:.3e} m apart");
     assert!(drops == 1920 && staged > 1000, "{drops}, {staged}");
     assert!(deepest > 0.0 && deepest < 5.0e-5, "a hole of {deepest} m");
     assert!(
         holes[1] > 100 && 50 * holes[0] <= 51 * holes[1],
         "{holes:?}"
     );
+    assert_eq!(compared, staged);
     assert!(apart_most < 1.0e-4, "{apart_most} m apart");
 }
 
@@ -3234,11 +3258,14 @@ fn the_height_of_the_ground_does_not_matter() {
         cfg.max_local_substeps = 80;
         let mut f = sheet(40, 10, &[ground; 40], &[0.015; 40], cfg);
         let mut works = Vec::new();
+        let mut given: i64 = f.depths().iter().sum();
         for _ in 0..960 {
-            f.deposit(mm(5), mm(5), Fix128::from_ratio(18, 480_000_000));
+            given += f.deposit(mm(5), mm(5), Fix128::from_ratio(18, 480_000_000));
             f.advance(Fix128::from_ratio(1, 480)).expect("advance");
             works.push(f.last_deep_work());
         }
+        let held: i64 = f.depths().iter().sum();
+        assert_eq!(held + f.ledger().outflow, given, "{ground} m: volume");
         (f.depths().to_vec(), works)
     };
     let (depths, works) = run(0.0);
