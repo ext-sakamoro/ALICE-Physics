@@ -275,6 +275,11 @@ the chassis at its own contact point.
   limit, and slides at the kinetic coefficient above it
 - engine torque curve, gearbox, engine braking, open or locked differential,
   and aerodynamic drag and lift
+- `vehicle_dynamics::participant::DynamicVehicleParticipant` — the same car as a
+  resident of `PhysicsWorld` (kind `DVEH`): it runs in every substep of
+  `world.step`, reads its driver from a world field, and is part of the world's
+  snapshot and digest; its road is a plane or a height field
+  ([`examples/participant_dynamic_vehicle.rs`](examples/participant_dynamic_vehicle.rs))
 - `vehicle_dynamics::scenario` — run several `DynamicVehicle`s in one
   `PhysicsWorld` from input tracks or a per-frame control function (fixed
   index order); following metrics: time to collision (`gap / closing speed`,
@@ -314,6 +319,10 @@ recorded run bit for bit. The closed-form tests are in
 
 **Known limitations**
 
+- A car braked while it rolls down a slope can go on creeping instead of coming to
+  rest (up to 0.23 m in 2 s, measured on slopes of 0.3 to 0.75, rise over run). The steepest slope tried
+  on which it stops at every step width is 0.2. A car braked from standstill
+  holds, and on the flat it stops.
 - In full sliding, the brush model turns the force towards the sliding
   direction; the Magic Formula model does not (it scales the pure-slip forces
   onto the friction ellipse).

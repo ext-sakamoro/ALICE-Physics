@@ -904,14 +904,14 @@ fn put_vec(out: &mut Vec<u8>, v: Vec3Fix) {
     put_fix(out, v.z);
 }
 
-fn put_input(out: &mut Vec<u8>, i: &DriverInput) {
+pub(super) fn put_input(out: &mut Vec<u8>, i: &DriverInput) {
     put_fix(out, i.throttle);
     put_fix(out, i.brake);
     put_fix(out, i.handbrake);
     put_fix(out, i.steering);
 }
 
-fn put_wheel(out: &mut Vec<u8>, w: &WheelDynamicsState) {
+pub(super) fn put_wheel(out: &mut Vec<u8>, w: &WheelDynamicsState) {
     out.push(u8::from(w.grounded));
     put_vec(out, w.contact_point);
     put_vec(out, w.contact_normal);
@@ -943,9 +943,9 @@ fn put_wheel(out: &mut Vec<u8>, w: &WheelDynamicsState) {
 }
 
 /// Cursor over the encoded bytes; every read checks the length.
-struct Reader<'a> {
-    bytes: &'a [u8],
-    pos: usize,
+pub(super) struct Reader<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) pos: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -972,11 +972,11 @@ impl<'a> Reader<'a> {
         Ok(u16::from_le_bytes(self.array()?))
     }
 
-    fn u32(&mut self) -> Result<u32, ReplayError> {
+    pub(super) fn u32(&mut self) -> Result<u32, ReplayError> {
         Ok(u32::from_le_bytes(self.array()?))
     }
 
-    fn u64(&mut self) -> Result<u64, ReplayError> {
+    pub(super) fn u64(&mut self) -> Result<u64, ReplayError> {
         Ok(u64::from_le_bytes(self.array()?))
     }
 
@@ -988,7 +988,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn fix(&mut self) -> Result<Fix128, ReplayError> {
+    pub(super) fn fix(&mut self) -> Result<Fix128, ReplayError> {
         let hi = i64::from_le_bytes(self.array()?);
         let lo = u64::from_le_bytes(self.array()?);
         Ok(Fix128::from_raw(hi, lo))
@@ -998,7 +998,7 @@ impl<'a> Reader<'a> {
         Ok(Vec3Fix::new(self.fix()?, self.fix()?, self.fix()?))
     }
 
-    fn input(&mut self) -> Result<DriverInput, ReplayError> {
+    pub(super) fn input(&mut self) -> Result<DriverInput, ReplayError> {
         Ok(DriverInput {
             throttle: self.fix()?,
             brake: self.fix()?,
@@ -1007,7 +1007,7 @@ impl<'a> Reader<'a> {
         })
     }
 
-    fn wheel(&mut self) -> Result<WheelDynamicsState, ReplayError> {
+    pub(super) fn wheel(&mut self) -> Result<WheelDynamicsState, ReplayError> {
         let grounded = self.flag()?;
         let contact_point = self.vec()?;
         let contact_normal = self.vec()?;

@@ -58,6 +58,7 @@
 //! | `MEDM` | `0x4d45_444d` | `coupling_medium::DragMedium` |
 //! | `NBDY` | `0x4e42_4459` | `nbody::NBodyParticipant` |
 //! | `VHCL` | `0x5648_434c` | `vehicle::VehicleParticipant` |
+//! | `DVEH` | `0x4456_4548` | `vehicle_dynamics::participant::DynamicVehicleParticipant` |
 //! | `WNDZ` | `0x574e_445a` | `wind_zone::WindZoneParticipant` |
 //! | `BUOY` | `0x4255_4f59` | `buoyancy_zone::BuoyancyZoneParticipant` |
 //! | `ROPE` | `0x524f_5045` | `rope_participant::RopeParticipant` |

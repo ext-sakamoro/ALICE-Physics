@@ -218,6 +218,7 @@ API の詳細は [docs.rs](https://docs.rs/alice-physics) を参照
 - 路面は平面、斜面、高さ場、三角形メッシュ、SDF のいずれか グリップは路面材料に天候係数 (乾燥・湿潤・積雪・凍結) を掛けたもので、冠水路ではハイドロプレーニングによる低下が加わる
 - ロックした車輪は静止摩擦の限界より緩い斜面で車を止めたまま保持し、限界を超えると動摩擦係数で滑る
 - エンジンのトルク曲線、変速機、エンジンブレーキ、オープンまたはロックのデファレンシャル、空気抵抗と揚力
+- `vehicle_dynamics::participant::DynamicVehicleParticipant`: 同じ車を `PhysicsWorld` の住民 (種類 `DVEH`) として走らせる `world.step` の substep ごとに動き、運転の入力を world の場から読み、world の snapshot と digest に含まれる 路面は平面か高さ場 ([`examples/participant_dynamic_vehicle.rs`](examples/participant_dynamic_vehicle.rs))
 - `vehicle_dynamics::scenario`: 1 つの `PhysicsWorld` で複数の `DynamicVehicle` を入力列または frame ごとの入力関数で走らせる (処理順は index 順で固定) / 追従指標: TTC (車間 ÷ 接近速度、接近していなければ `None`) と車間時間、停止距離計 / 無損失 replay: 初期状態と frame ごとの `DriverInput` を `Fix128` の raw 値で記録し全車の車体と全輪の状態を bit 一致で再現 (版番号付きバイト列) / 壊れた・切り詰めたバイト列や形の合わないシナリオは `ReplayError` で拒否
 
 従来の `vehicle::Vehicle` は変更していない
@@ -243,6 +244,7 @@ car.update(&mut world.bodies[chassis], &road, &env, dt);
 
 **既知の制限**
 
+- 坂を下りながらブレーキをかけた車は、止まりきらずに少しずつ滑り続けることがある (傾き 0.3〜0.75 で測って 2 秒に最大 0.23 m) どの刻み幅でも止まった最も急な傾きは 0.2 止まった状態からブレーキをかけた車は動かず、平らな路面では止まる
 - 完全滑りのとき、brush モデルは力の向きを滑り方向へ寄せるが、Magic Formula モデルは寄せない (純スリップの力を摩擦楕円上へ縮めるだけ)
 - 車輪の力はフレーム先頭で 1 回の撃力として加える
   サスペンションが安定なのは `(ω_n dt)² + 2 c dt / m_share < 4` (`ω_n = √(k / m_share)`、`m_share` は 1 輪が受け持つ質量) の範囲だけで、軽い車体に硬いばねを大きな `dt` で使うと振幅が増大する

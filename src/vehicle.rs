@@ -8,80 +8,82 @@
 //! forces are summed and applied at the centre of mass as one impulse, so
 //! the wheels do not produce yaw or load transfer by themselves. For
 //! stopping distances, cornering, wheel spin, ABS, tyre models, road
-//! surfaces or weather, use [`crate::vehicle_dynamics`].
+//! surfaces or weather, use [`crate::vehicle_dynamics`]. Steering does not turn the chassis: no torque is applied. Use
+//! [`crate::vehicle_dynamics::participant::DynamicVehicleParticipant`] (`DVEH`) for
+//! a car that steers.
 //!
 //! # MODEL — frame-coupled wheel, suspension and drive forces (legacy)
 //!
 //! - **方程式 (equations)**: per wheel the attachment point `x_w = x + R p_w` is
 //!   probed against the plane `y = ground_height`: contact while `h = x_w.y −
-//!   ground_height < rest + radius` (`chassis_force`, l. 469-484), `c = 1 −
-//!   (h − radius) / rest` clamped to `[0, 1]` (l. 491-499). Per grounded wheel
+//!   ground_height < rest + radius` (`chassis_force`, l. 474-489), `c = 1 −
+//!   (h − radius) / rest` clamped to `[0, 1]` (l. 496-504). Per grounded wheel
 //!   the strut force along the body up axis `up = R ŷ` is `k (1 + p c) c + k_bs
-//!   max(0, c − c_bs) − d v_up`: progressive rate `p` (l. 502-504), bump stop
-//!   above `c_bs` (l. 507-512), damper on the centre-of-mass `v_up = v · up` with
+//!   max(0, c − c_bs) − d v_up`: progressive rate `p` (l. 507-509), bump stop
+//!   above `c_bs` (l. 512-517), damper on the centre-of-mass `v_up = v · up` with
 //!   the bump rate while `v_up < 0`, the rebound rate otherwise, each falling
-//!   back to `damping` when 0 (l. 515-532, sum l. 537). Drive per driven grounded
+//!   back to `damping` when 0 (l. 520-537, sum l. 542). Drive per driven grounded
 //!   wheel `forward · T throttle g_r / (n_driven radius)`, `n_driven` counting
 //!   every driven wheel grounded or not, `g_r` the gear ratio or 1 past the
-//!   table (l. 447-461, 540-543). Brake per braked grounded wheel `brake_force ·
+//!   table (l. 452-466, 545-548). Brake per braked grounded wheel `brake_force ·
 //!   brake` against the sign of `v_f = v · forward` while `|v_f| > 0.1 m/s`
-//!   (l. 546-556). Per grounded wheel `−5000 v_r right`, `v_r = v · right`
-//!   (l. 560-562), and if steerable `1000 |v_f| (right sin δ + forward (cos δ −
-//!   1))`, `δ = steering · max_steer_angle` (l. 565-572). Anti-roll on the pairs
+//!   (l. 551-561). Per grounded wheel `−5000 v_r right`, `v_r = v · right`
+//!   (l. 565-567), and if steerable `1000 |v_f| (right sin δ + forward (cos δ −
+//!   1))`, `δ = steering · max_steer_angle` (l. 570-577). Anti-roll on the pairs
 //!   (0,1), (2,3), …: `k_ar (c_left − c_right)` along `−up` on the left and `+up`
-//!   on the right wheel, each only while grounded (l. 589-605). Drag `−aero_drag
-//!   |v| v` and downforce `−downforce |v|² up`, skipped at `|v| = 0` (l. 608-615).
-//!   The sum is one force at the centre of mass (l. 463, 623): `Vehicle::update`
-//!   applies the impulse `F dt` at the head of the frame (l. 421-422, no torque),
-//!   the participant stages it with `add_force` every substep (l. 925-942). Spin
-//!   `ω = v_f / radius` while grounded, `θ += ω dt` (l. 579-584).
+//!   on the right wheel, each only while grounded (l. 594-610). Drag `−aero_drag
+//!   |v| v` and downforce `−downforce |v|² up`, skipped at `|v| = 0` (l. 613-620).
+//!   The sum is one force at the centre of mass (l. 468, 628): `Vehicle::update`
+//!   applies the impulse `F dt` at the head of the frame (l. 426-427, no torque),
+//!   the participant stages it with `add_force` every substep (l. 936-953). Spin
+//!   `ω = v_f / radius` while grounded, `θ += ω dt` (l. 584-589).
 //! - **単位 (units)**: SI in `Fix128` — m, s, kg, N, rad, `c` a ratio in `[0, 1]`:
 //!   `k`, `k_bs`, `k_ar` are N per unit compression ratio, not N/m, because they
-//!   multiply `c` (l. 504, 511, 596) although the field docs say N/m (l. 190,
-//!   259); `d` N s/m (l. 531); `aero_drag`, `downforce` kg/m (l. 612, 614); the
-//!   gains 5000 (l. 561) and 1000 (l. 571) N s/m; `max_torque` N m over `radius`
-//!   m gives N (l. 541); `brake_force` N (l. 554); `speed_kmh` km/h (l. 444).
-//!   Outside the tests, `f32` appears only in the default wheel positions (l. 272-290).
+//!   multiply `c` (l. 509, 516, 601) although the field docs say N/m (l. 192,
+//!   261); `d` N s/m (l. 536); `aero_drag`, `downforce` kg/m (l. 617, 619); the
+//!   gains 5000 (l. 566) and 1000 (l. 576) N s/m; `max_torque` N m over `radius`
+//!   m gives N (l. 546); `brake_force` N (l. 559); `speed_kmh` km/h (l. 449).
+//!   Outside the tests, `f32` appears only in the default wheel positions (l. 274-292).
 //! - **保存則 (conservation)**: nothing is conserved by construction: the plane
-//!   is a number (l. 477) and takes no reaction; the chassis momentum changes by
-//!   `F dt` per frame (l. 422) or `F h` per substep (l. 941), angular momentum
-//!   never (`apply_impulse` takes no point, l. 422). The damper (l. 531-532),
-//!   lateral (l. 561), drag (l. 612) and brake (l. 549-555) terms oppose their own
+//!   is a number (l. 482) and takes no reaction; the chassis momentum changes by
+//!   `F dt` per frame (l. 427) or `F h` per substep (l. 952), angular momentum
+//!   never (`apply_impulse` takes no point, l. 427). The damper (l. 536-537),
+//!   lateral (l. 566), drag (l. 617) and brake (l. 554-560) terms oppose their own
 //!   velocity component, so their power is never positive for non-negative
-//!   coefficients (public fields, unchecked, l. 515-532, 612); the drive adds energy
-//!   while `v_f > 0` (l. 541); downforce `−downforce |v|² v_up` has the sign of
-//!   `−v_up` (l. 614); the steering term along `forward`, `1000 |v_f|
+//!   coefficients (public fields, unchecked, l. 520-537, 617); the drive adds energy
+//!   while `v_f > 0` (l. 546); downforce `−downforce |v|² v_up` has the sign of
+//!   `−v_up` (l. 619); the steering term along `forward`, `1000 |v_f|
 //!   (cos δ − 1) v_f`, drains energy while `v_f > 0` and adds it while reversing
 //!   (`v_f < 0`), because the force scales with `|v_f|` and does not flip with
-//!   the sign of `v_f` (l. 568-571). At rest (`v = 0`: no damper, brake, lateral,
-//!   steering, drag, l. 531, 548, 561, 569, 609) the grounded wheels share the
+//!   the sign of `v_f` (l. 573-576). At rest (`v = 0`: no damper, brake, lateral,
+//!   steering, drag, l. 536, 553, 566, 574, 614) the grounded wheels share the
 //!   weight, `Σ_i [k_i (1 + p_i c_i) c_i + k_bs,i max(0, c_i − c_bs,i)] = m g`
-//!   (l. 502-512, 537; the anti-roll pair terms cancel at the centre of mass
-//!   while both wheels are grounded, l. 599, 602); with one wheel and
+//!   (l. 507-517, 542; the anti-roll pair terms cancel at the centre of mass
+//!   while both wheels are grounded, l. 604, 607); with one wheel and
 //!   `p = k_bs = 0` this is `k c = m g`, the case the cited static test sets up.
 //! - **適用範囲 (range)**: a horizontal plane only (`ground_height` is the only
-//!   ground read, l. 477); all forces at the centre of mass, so no yaw from
-//!   steering and no load transfer (COV-MBD-051, l. 463, 623). `update` lands
+//!   ground read, l. 482); all forces at the centre of mass, so no yaw from
+//!   steering and no load transfer (COV-MBD-051, l. 468, 628). `update` lands
 //!   one impulse per frame while the world integrates gravity per substep
-//!   (l. 421-422): at rest the position is stationary but the frame-end vertical
+//!   (l. 426-427): at rest the position is stationary but the frame-end vertical
 //!   velocity is not 0 (the cited static test bounds it by one frame of
-//!   gravity); staged per substep (l. 939-941) the chassis rests. Nothing checks
-//!   `k`, `m` or `dt` for stability (l. 502-532). A static chassis gets no force
-//!   and no state change (l. 418-420, 435-437); a wheel at or below the plane
-//!   keeps `c = 1` and the full spring (l. 480-484, 495-496).
+//!   gravity); staged per substep (l. 950-952) the chassis rests. Nothing checks
+//!   `k`, `m` or `dt` for stability (l. 507-537). A static chassis gets no force
+//!   and no state change (l. 423-425, 440-442); a wheel at or below the plane
+//!   keeps `c = 1` and the full spring (l. 485-489, 500-501).
 //! - **近似 (approximations)**: no tyre model: the lateral force is linear
-//!   damping (l. 561), slip is not computed, `lateral_slip` and
+//!   damping (l. 566), slip is not computed, `lateral_slip` and
 //!   `longitudinal_slip` are written only by `read_state` and `Default`
-//!   (l. 1030-1031); no
-//!   wheel inertia (l. 581); constant engine torque, `max_rpm`, `engine_brake`
+//!   (l. 1041-1042); no
+//!   wheel inertia (l. 586); constant engine torque, `max_rpm`, `engine_brake`
 //!   and `num_gears` are not read by the force law, only by the config digest
-//!   (l. 452-453, 843, 846); brake force independent of load
-//!   and grip (l. 554); the steering force is neither Ackermann nor a slip law,
+//!   (l. 457-458, 854, 857); brake force independent of load
+//!   and grip (l. 559); the steering force is neither Ackermann nor a slip law,
 //!   and its lateral part `1000 |v_f| sin δ` points the same way in reverse as
-//!   forward (l. 568-571); the anti-roll bar changes the net force only while
-//!   exactly one wheel of a pair is grounded (l. 598-603); the damper rate
+//!   forward (l. 573-576); the anti-roll bar changes the net force only while
+//!   exactly one wheel of a pair is grounded (l. 603-608); the damper rate
 //!   follows the sign of the centre-of-mass `v_up`, the chassis angular velocity
-//!   is never read (l. 515-516, 547, 560); no rolling resistance, no wind.
+//!   is never read (l. 520-521, 552, 565); no rolling resistance, no wind.
 //! - **検証 (validation)**: each force term against hand computation,
 //!   `tests/analytic_vehicle_wiring.rs::spring_force_is_stiffness_times_compression`,
 //!   `::progressive_rate_and_bump_stop_add_to_the_spring`,
@@ -356,6 +358,9 @@ impl Default for WheelState {
 // ============================================================================
 
 /// Vehicle physics simulation
+///
+/// Steering does not turn the chassis: no torque is applied. Use
+/// [`crate::vehicle_dynamics::DynamicVehicle`] for a car that steers.
 pub struct Vehicle {
     /// Vehicle configuration
     pub config: VehicleConfig,
@@ -744,6 +749,12 @@ const VEHICLE_STATE_WHEEL: usize = 12 * 16 + 1;
 /// (`WorldFault::ForceOutOfRange`). A static chassis gets no force and the
 /// vehicle state is left unchanged.
 ///
+/// # Steering
+///
+/// Steering does not turn the chassis: no torque is applied. Use
+/// [`crate::vehicle_dynamics::participant::DynamicVehicleParticipant`] (`DVEH`)
+/// for a car that steers.
+///
 /// # Snapshot payload
 ///
 /// Little endian: `version: u32` (1), `digest: u64`, the gear (`u64`), the
@@ -863,10 +874,10 @@ fn vehicle_digest(config: &VehicleConfig, chassis: usize, inputs: Option<PortId>
 }
 
 /// FNV-1a 64.
-struct Fnv(u64);
+pub(crate) struct Fnv(pub(crate) u64);
 
 impl Fnv {
-    const fn new() -> Self {
+    pub(crate) const fn new() -> Self {
         Self(0xcbf2_9ce4_8422_2325)
     }
     fn bytes(&mut self, bytes: &[u8]) {
@@ -875,14 +886,14 @@ impl Fnv {
             self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
         }
     }
-    fn word(&mut self, w: u64) {
+    pub(crate) fn word(&mut self, w: u64) {
         self.bytes(&w.to_le_bytes());
     }
-    fn fix(&mut self, f: Fix128) {
+    pub(crate) fn fix(&mut self, f: Fix128) {
         self.bytes(&f.hi.to_le_bytes());
         self.bytes(&f.lo.to_le_bytes());
     }
-    fn vec(&mut self, v: Vec3Fix) {
+    pub(crate) fn vec(&mut self, v: Vec3Fix) {
         self.fix(v.x);
         self.fix(v.y);
         self.fix(v.z);
