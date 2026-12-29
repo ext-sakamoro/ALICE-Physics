@@ -284,6 +284,14 @@ COVER = [cover("1", {"a": {"src/x.rs": ["1-4", "1"], "src/y.rs": ["7", ""]}, "b"
          cover("2", {"__lib__": {"src/x.rs": ["1-4", "1-2"], "src/sub/z.rs": ["1-2", "1-2"]}})]
 
 
+def no_code(name, targets, *without):
+    """`cover`, where the targets `without` are recorded as cut out by their file's cfg."""
+    name, record = cover(name, targets)
+    for t in without:
+        record["targets"][t]["no_code"] = 'cfg(feature = "x")'
+    return name, record
+
+
 class CoverageJoin(unittest.TestCase):
     """The parts of the line coverage against the targets of cargo's own list."""
 
@@ -307,6 +315,15 @@ class CoverageJoin(unittest.TestCase):
         self.assertEqual(lc.parse_baseline(text), {"TOTAL": (9, 3), "x.rs": (6, 2), "y.rs": (1, 1), "sub/z.rs": (2, 0)})
         self.assertEqual(lc.names_of(text), ("lcov-lines", "ci-test"))
 
+    def test_a_target_cut_out_by_its_cfg_is_named_and_changes_no_line(self):
+        a = COVER[0][1]["targets"]["a"]["line_sets"]
+        lib = COVER[1]
+        rc, out, text = self.join([no_code("1", {"a": a, "b": {}}, "b"), lib])
+        self.assertEqual(rc, 0, out)
+        self.assertIn('b: no code in this feature set, cfg(feature = "x")', out)
+        self.assertIn("3 compared, 0 problem(s)", out)
+        self.assertEqual(lc.parse_baseline(text), {"TOTAL": (7, 3), "x.rs": (4, 2), "y.rs": (1, 1), "sub/z.rs": (2, 0)})
+
     def test_what_is_not_the_whole_is_red_and_leaves_no_list(self):
         a, b = COVER[0][1]["targets"]["a"]["line_sets"], COVER[0][1]["targets"]["b"]["line_sets"]
         lib = COVER[1][1]["targets"]["__lib__"]["line_sets"]
@@ -322,6 +339,8 @@ class CoverageJoin(unittest.TestCase):
             ("no part", [], None, "no part was found"),
             ("nothing expected", COVER, (), "nothing was compared"),
             ("no line ran", [cover("1", {"a": {"src/x.rs": ["1", ""]}, "b": {}, "__lib__": {}})], None, "no line was executed"),
+            ("a target without lines and without a reason", [cover("1", {"a": a, "b": {}}), COVER[1]], None, "b: has no line of the crate"),
+            ("a target with lines said to have no code", [no_code("1", {"a": a, "b": b}, "b"), COVER[1]], None, "b: is said to have no code"),
         ):
             with self.subTest(what):
                 rc, out, text = self.join(parts, *([] if expected is None else [expected]))
@@ -330,7 +349,7 @@ class CoverageJoin(unittest.TestCase):
 
 
 class CoverageRun(unittest.TestCase):
-    def run_part(self, part=1, of=1, serial=None, union=("a", "b", "c", "__lib__"), jobs=2, build=None):
+    def run_part(self, part=1, of=1, serial=None, union=("a", "b", "c", "__lib__"), jobs=2, build=None, sources=None, held=0):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         (d / "times.tsv").write_text("b\t9\nc\t5\na\t1\n__lib__\t1\n", encoding="utf-8")
@@ -352,9 +371,34 @@ class CoverageRun(unittest.TestCase):
              mock.patch.object(cm, "list_targets", return_value=list(union)), \
              mock.patch.object(cm, "coverage_env", return_value={"COVER": "yes"}), \
              mock.patch.object(cm, "build_instrumented", side_effect=build or built), \
+             mock.patch.object(sp, "root_package", return_value={"features": {"default": ["std"], "std": [], "x": []}}), \
+             mock.patch.object(cm, "source_of", side_effect=lambda t, root: (sources or {}).get(t, "")), \
+             mock.patch.object(sp, "listed", return_value=(held, 0)), \
              mock.patch.object(cm, "llvm_tool", side_effect=str), mock.patch.object(cm, "run_serial", side_effect=one):
             rc, out = quiet(sp.coverage_part, part, of, d / "o.json", jobs)
         return rc, out, json.loads((d / "o.json").read_text(encoding="utf-8"))
+
+    def test_a_file_cut_out_by_its_cfg_is_recorded_and_not_exported(self):
+        off = {"b": '//! doc\n#![cfg(all(feature = "std", feature = "x"))]\n', "c": '#![cfg(feature = "std")]\n'}
+        rc, out, got = self.run_part(sources=off)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(sorted(self.order), ["__lib__", "a", "c"])
+        self.assertEqual((got["targets"]["b"]["no_code"], got["targets"]["b"]["line_sets"]),
+                         ('cfg(all(feature = "std", feature = "x"))', {}))
+        self.assertEqual([t for t, g in got["targets"].items() if "no_code" in g], ["b"])
+        self.assertIn("b: no code in this feature set", out)
+        # the cfg says there is nothing, the binary holds tests: the reading is wrong
+        rc, out, got = self.run_part(sources=off, held=2)
+        self.assertEqual((rc, "b" in got["targets"]), (1, False), out)
+        self.assertIn("the binary lists 2 test(s)", out)
+
+    def test_a_refused_export_of_a_target_with_code_is_red(self):
+        def refused(target, out):
+            if target == "b":
+                raise RuntimeError("target b: llvm-cov export failed (exit 1):\nerror: no coverage data found")
+        rc, out, got = self.run_part(serial=refused)
+        self.assertEqual((rc, "b" in got["targets"]), (1, False), out)
+        self.assertIn("no coverage data found", out)
 
     def test_a_part_writes_the_lines_of_each_target(self):
         rc, out, got = self.run_part(jobs=1)

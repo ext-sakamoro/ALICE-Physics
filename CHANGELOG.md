@@ -16,6 +16,8 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- CI: 週次の行 coverage の部分の走行 (`scripts/suite_parts.py coverage-run`) は、file 全体の `#![cfg(...)]` がその feature の組で外れる target を、中身が無いと名前で記録する これまでは llvm-cov が書き出しを断り、部分が失敗していた (既定の feature で 11 file) 判断は source の cfg と、binary の一覧にある試験が 0 件であることから行い、書き出しの失敗からは行わない 試験を持つ target の書き出しの失敗は今までどおり失敗で、llvm の道具の文をそのまま表示する
+- CI: ignore された試験の一覧 (`scripts/run_ignored.py`) は、`src/` が `#[path]` で取り込む `tests/` の file の試験を、その target と library の両方の分として数える これまで library の側の 6 件は、走っても一覧に無い試験として扱われた
 - CI: `scripts/run_ignored.py` は、既定の feature の axis で crate の lib と、ignore された試験を持つ target だけを名指しで build する 従来はすべての試験 target を fat LTO で build し、週次の job の 180 分のうち 54〜72 分を使っていた 走る試験と build の設定は同じ ignore の属性があるのに一覧に載らない書き方 (同じ行に別の属性がある、`cfg_attr` の中、`fn` を伴わない macro の中) は file と行を出して失敗にする
 - CI: `scripts/run_ignored.py --binary T --test NAME` は、1 つの target の ignore された試験のうち名前で選んだものだけを、書いた順に走らせる 一覧に無い名前・2 度書いた名前・target が 1 つでない指定は拒否し、選んだ試験が走らなければ失敗にする
 - CI: 週次の opt-level 0 の走行 (`cargo test` と `cargo test --features parallel`) を、それぞれ 2 つの job に分ける 1 つの job では 4 回のうち 3 回が 300 分の上限で切れ、parallel の suite は最後まで走っていなかった 分け方は `scripts/suite-times.tsv` の時間で決め、表に無い target も走る (`scripts/suite_parts.py run`)

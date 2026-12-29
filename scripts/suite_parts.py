@@ -24,7 +24,8 @@ The line coverage of the library and the tests/ targets is cut the same way:
                  as processes of their own on one thread each, some at a time (scripts/mutants_covmap.py
                  says why); writes the instrumented and the executed lines of every file per target
   coverage-join  the expected list comes from `cargo metadata`, the buckets from the files in tests/;
-                 red as `join` is, and for a part of another profile; writes the line list
+                 red as `join` is, for a part of another profile and for a target without a
+                 line whose file has no cfg that says why; writes the line list
                  scripts/line_coverage_ratchet.py reads: a line counts once, however many
                  targets hold it, and is covered when one of them executed it
 
@@ -96,12 +97,17 @@ def enabled(table: dict[str, list[str]], features: str) -> set[str]:
     return on
 
 
-def metadata_targets(features: str) -> list[str]:
-    """Every entry `cargo test` has at the root package with these features."""
+def root_package() -> dict:
+    """The root package as `cargo metadata` has it."""
     out = subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=REPO, check=True,
                          stdout=subprocess.PIPE, encoding="utf-8").stdout
     meta = json.loads(out)
-    package = next(p for p in meta["packages"] if Path(p["manifest_path"]).parent == REPO)
+    return next(p for p in meta["packages"] if Path(p["manifest_path"]).parent == REPO)
+
+
+def metadata_targets(features: str) -> list[str]:
+    """Every entry `cargo test` has at the root package with these features."""
+    package = root_package()
     on = enabled(package["features"], features)
     labels = [label_of(t) for t in package["targets"]
               if t["test"] and set(t.get("required-features") or []) <= on]
@@ -236,6 +242,7 @@ def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic
         try:
             env = {**os.environ, **cm.coverage_env(REPO)}
             exes = cm.build_instrumented(mine, "", REPO, env)
+            on = enabled(root_package()["features"], "")
             tools = {n: cm.llvm_tool(n) for n in ("llvm-profdata", "llvm-cov")}
         except RuntimeError as e:
             print(f"::error::{e}")
@@ -244,6 +251,12 @@ def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic
 
         def one(target: str) -> tuple[dict, float]:
             begun = clock()
+            # a file cut out by its own cfg leaves a binary without code of the crate, which llvm-cov
+            # refuses. That is read in the source and in the binary's list, never from the refusal
+            if cfg := cm.left_out(cm.source_of(target, REPO), on):
+                if held := listed([exes[target]])[0]:
+                    raise RuntimeError(f"its {cfg} is off, yet the binary lists {held} test(s)")
+                return {"no_code": cfg, "lines": {}, "hits": {}}, clock() - begun
             got = cm.run_serial(target, exes[target], REPO / "target" / "coverage-profiles", REPO, env, tools)
             return got, clock() - begun
 
@@ -259,8 +272,11 @@ def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic
                     continue
                 record["targets"][target] = {"seconds": round(seconds, 1), "line_sets": {
                     f: [r, got["hits"].get(f, "")] for f, r in got["lines"].items()}}
+                if "no_code" in got:
+                    record["targets"][target]["no_code"] = got["no_code"]
                 save()
-                print(f"{target}: {seconds:.1f} s", flush=True)
+                print(f"{target}: " + (f"no code in this feature set, {got['no_code']}" if "no_code" in got
+                                       else f"{seconds:.1f} s"), flush=True)
     else:
         bad.append("no target is in this part")
     record["complete"] = True
@@ -355,6 +371,14 @@ def join_coverage(directory: Path, out: Path) -> int:
                 hit.setdefault(f, set()).update(cm.from_ranges(executed))
     if not any(hit.values()):
         problems.append("no line was executed: nothing was measured")
+    # a target without lines has to say why, and one that says so has none
+    empty = {t: got.get("no_code") for _, d in parts for t, got in d["targets"].items()
+             if "no_code" in got or not got["line_sets"]}
+    problems += [f"{t}: has no line of the crate and no cfg that explains it" for t, cfg in sorted(empty.items()) if not cfg]
+    problems += [f"{t}: is said to have no code, yet has lines" for _, d in parts for t, got in sorted(d["targets"].items())
+                 if "no_code" in got and got["line_sets"]]
+    for t, cfg in sorted((t, cfg) for t, cfg in empty.items() if cfg):
+        print(f"{t}: no code in this feature set, {cfg}")
     if not problems:
         # the names of the table of cargo llvm-cov, which leaves src/ out
         rows = {f.removeprefix("src/"): (len(seen[f]), len(seen[f] - hit[f])) for f in seen if seen[f]}

@@ -297,6 +297,35 @@ class NamedTargets(unittest.TestCase):
             self.assertEqual(ri.unread_ignores(entries), ["tests/a.rs:4", "tests/a.rs:6", "tests/a.rs:9",
                                                           "tests/deep/c.rs:2", "src/deep/b.rs:2"])
 
+    def test_a_file_the_library_takes_in_has_its_tests_twice(self):
+        import tempfile
+
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(__import__("shutil").rmtree, root)
+        for name, text in {
+            "tests/taken.rs": '#[test]\n#[ignore = "runtime: 1 s"]\nfn slow() {}\n',
+            "tests/own.rs": '#[test]\n#[ignore = "src gap: no"]\nfn gap() {}\n',
+            "tests/quick.rs": "#[test]\nfn quick() {}\n",
+            "src/a.rs": '#[cfg(test)]\n#[path = "../tests/quick.rs"]\nmod quick;\n// #[path = "../tests/own.rs"]\n',
+            "src/deep/b.rs": '#[cfg(test)]\n#[path = "../../tests/taken.rs"]\nmod taken;\n#[path = "c.rs"]\nmod c;\n',
+            "src/deep/c.rs": '#[test]\n#[ignore = "runtime: 2 s"]\nfn inside() {}\n',
+        }.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_text(text, encoding="utf-8")
+        with mock.patch.object(ri, "REPO", root):
+            entries, notes = ri.collect_table()
+        self.assertEqual(sorted((e["binary"], e["name"], e["category"]) for e in entries), [
+            ("<lib>", "inside", ri.CAT_RUNTIME), ("<lib>", "slow", ri.CAT_RUNTIME),
+            ("own", "gap", ri.CAT_EXPECTED_RED), ("taken", "slow", ri.CAT_RUNTIME)])
+        self.assertEqual(notes, [])
+        # the copy that did not run is missed, though the one of the same name in its own target ran
+        with_both = [("<lib>", "exe-lib"), ("taken", "exe-taken")]
+        mine = [e for e in entries if e["name"] == "slow"]
+        ok = "running 1 test\ntest m::slow ... ok\n\ntest result: ok. 1 passed; 0 failed;\n"
+        none = "running 0 tests\n\ntest result: ok. 0 passed; 0 failed;\n"
+        self.assertEqual(run_main(mine, with_both, {"exe-lib": (0, ok), "exe-taken": (0, ok)}), 0)
+        self.assertEqual(run_main(mine, with_both, {"exe-lib": (0, none), "exe-taken": (0, ok)}), 1)
+
     def test_the_repository_has_none(self):
         entries, _ = ri.collect_table()
         self.assertGreater(len(entries), 0)

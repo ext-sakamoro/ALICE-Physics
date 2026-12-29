@@ -249,8 +249,23 @@ def select(entries: list[dict], binary: list[str], skip_binary: list[str], tests
     return entries
 
 
+PATH_RE = re.compile(r'(?m)^[ \t]*#\[\s*path\s*=\s*"([^"]+)"\s*\]')
+
+
+def taken_into_the_lib() -> set[str]:
+    """The files of tests/ that a `#[path = "..."]` in src/ compiles into the library's tests as well."""
+    found = set()
+    for path in sorted(REPO.glob("src/**/*.rs")):
+        for m in PATH_RE.finditer(path.read_text(encoding="utf-8")):
+            file = Path(os.path.normpath(path.parent / m.group(1)))
+            if file.is_relative_to(REPO / "tests") and file.is_file():
+                found.add(str(file.relative_to(REPO)))
+    return found
+
+
 def collect_table() -> tuple[list[dict], list[str]]:
-    """Derive the expectation table from every `#[ignore]` attribute in the tree."""
+    """Derive the expectation table from every `#[ignore]` attribute in the tree. A test in a file that
+    src/ takes in by `#[path]` exists twice, in its own target and in the library's binary: two entries."""
     entries: list[dict] = []
     notes: list[str] = []
     files = sorted(REPO.glob("tests/**/*.rs")) + sorted(REPO.glob("src/**/*.rs"))
@@ -294,6 +309,8 @@ def collect_table() -> tuple[list[dict], list[str]]:
                     "budget_error": budget_error,
                 }
             )
+    twice = taken_into_the_lib()
+    entries += [dict(e, binary="<lib>") for e in entries if e["file"] in twice]
     seen: dict[tuple[str, str], dict] = {}
     for e in entries:
         key = (e["binary"], e["name"])

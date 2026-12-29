@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -96,6 +97,85 @@ def files_of(lcov: str, root: str) -> dict:
     return {"covered": sorted(hit), "instrumented": instrumented,
             "lines": {f: to_ranges(seen[f]) for f in instrumented},
             "hits": {f: to_ranges(hit[f]) for f in sorted(hit)}}
+
+
+CFG_TOKEN_RE = re.compile(r'\s*(?:(?P<word>[A-Za-z_][A-Za-z0-9_]*)|(?P<text>"[^"]*")|(?P<mark>[(),=]))')
+FILE_CFG_RE = re.compile(r"^#!\[\s*cfg\s*\(", re.M)
+
+
+def cfg_value(text: str, on: set[str]) -> bool | None:
+    """The value of a cfg predicate with the features `on` in a test build; None when it asks for
+    anything but features and `test`, unless the rest decides it. ValueError for a text that is no predicate."""
+    tokens, at = [], 0
+    text = text.rstrip()
+    while at < len(text):
+        m = CFG_TOKEN_RE.match(text, at)
+        if not m:
+            raise ValueError(f"no cfg predicate: {text!r}")
+        tokens.append(m.group(m.lastgroup))
+        at = m.end()
+
+    def take(want: str | None = None) -> str:
+        if not tokens or (want is not None and tokens[0] != want):
+            raise ValueError(f"no cfg predicate: {text!r}")
+        return tokens.pop(0)
+
+    def one() -> bool | None:
+        word = take()
+        if tokens and tokens[0] == "=":
+            take("=")
+            value = take()
+            return value.strip('"') in on if word == "feature" else None
+        if tokens and tokens[0] == "(":
+            take("(")
+            parts = []
+            while tokens and tokens[0] != ")":
+                parts.append(one())
+                if tokens and tokens[0] == ",":
+                    take(",")
+            take(")")
+            if word == "not" and len(parts) == 1:
+                return None if parts[0] is None else not parts[0]
+            if word in ("all", "any"):
+                decides = word == "any"
+                return decides if decides in parts else None if None in parts else not decides
+            raise ValueError(f"no cfg predicate: {text!r}")
+        return True if word == "test" else None
+
+    value = one()
+    if tokens:
+        raise ValueError(f"no cfg predicate: {text!r}")
+    return value
+
+
+def left_out(source: str, on: set[str]) -> str | None:
+    """The `#![cfg(...)]` that takes the whole file out of a build with the features `on`, or None."""
+    for m in FILE_CFG_RE.finditer(source):
+        depth, end = 1, m.end()
+        while depth and end < len(source):
+            depth += {"(": 1, ")": -1}.get(source[end], 0)
+            end += 1
+        predicate = source[m.end():end - 1]
+        if cfg_value(predicate, on) is False:
+            return f"cfg({' '.join(predicate.split())})"
+    return None
+
+
+def source_of(target: str, root: Path) -> str:
+    """The source file of a target of tests/ (the library has no file that could take all of it out)."""
+    if target == LIB:
+        return ""
+    file = root / "tests" / f"{target}.rs"
+    return (file if file.is_file() else root / "tests" / target / "main.rs").read_text(encoding="utf-8")
+
+
+def tool(cmd: list[str], target: str) -> str:
+    """The output of an llvm tool; its own words when it fails."""
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    if r.returncode != 0:
+        tail = "\n".join(r.stderr.splitlines()[-20:])
+        raise RuntimeError(f"target {target}: {Path(cmd[0]).name} {cmd[1]} failed (exit {r.returncode}):\n{tail}")
+    return r.stdout
 
 
 def target_args(target: str) -> list[str]:
@@ -187,13 +267,10 @@ def run_serial(target: str, exe: str, profiles: Path, root: Path, env: dict[str,
     if not raws:
         raise RuntimeError(f"target {target}: the run wrote no profile")
     merged = own / "merged.profdata"
-    subprocess.run([tools["llvm-profdata"], "merge", "-sparse", *raws, "-o", str(merged)], check=True,
-                   capture_output=True)
+    tool([tools["llvm-profdata"], "merge", "-sparse", *raws, "-o", str(merged)], target)
     # the same files cargo llvm-cov report leaves out by default (the test, example and bench sources)
-    report = subprocess.run([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile", str(merged),
-                             f"-ignore-filename-regex={IGNORE_FILES}", exe],
-                            check=True, capture_output=True, text=True)
-    return files_of(report.stdout, str(root))
+    return files_of(tool([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile", str(merged),
+                          f"-ignore-filename-regex={IGNORE_FILES}", exe], target), str(root))
 
 
 def run_parallel(targets: list[str], features: str, root: Path, jobs: int, profiles: Path) -> dict[str, dict]:

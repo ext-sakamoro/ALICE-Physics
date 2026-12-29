@@ -396,6 +396,41 @@ class MainJobs(unittest.TestCase):
                                       "--out", str(Path(d) / "p.json")]), 1)
 
 
+class FileCfg(unittest.TestCase):
+    """Whether a file is in a build, read from its `#![cfg(...)]`."""
+
+    def test_a_predicate_has_the_value_rustc_gives_it(self):
+        on = {"std", "a"}
+        for text, want in (
+            ('feature = "std"', True), ('feature = "x"', False), ("test", True), ("unix", None), ('target_os = "linux"', None),
+            ('all(feature = "std", feature = "a",)', True), ('all(feature = "std", feature = "x")', False), ("all()", True),
+            ('any(feature = "x", feature = "a")', True), ('any(feature = "x", feature = "y")', False), ("any()", False),
+            ('not(feature = "x")', True), ('not(any(feature = "x", feature = "a"))', False),
+            # what the target decides stays open unless the rest settles it
+            ('all(unix, feature = "x")', False), ('all(unix, feature = "a")', None), ('any(unix, feature = "a")', True),
+            ('any(unix, feature = "x")', None), ("not(unix)", None),
+        ):
+            self.assertIs(cm.cfg_value(text, on), want, text)
+        for text in ("", "all(", 'feature = "x" feature', "feature = ", "all(test", "not(test, test)", "some(test)", "test;"):
+            with self.assertRaises(ValueError, msg=text):
+                cm.cfg_value(text, on)
+
+    def test_only_a_cfg_of_the_whole_file_that_is_off_takes_it_out(self):
+        gated = '//! doc\n#![cfg(all(\n    feature = "std",\n    feature = "x"\n))]\nuse a::b;\n'
+        self.assertEqual(cm.left_out(gated, {"std"}), 'cfg(all( feature = "std", feature = "x" ))')
+        self.assertIsNone(cm.left_out(gated, {"std", "x"}))
+        for text in ('#[cfg(feature = "x")]\nmod a;\n', '// #![cfg(feature = "x")]\n', '#![cfg(windows)]\n', "",
+                     '#![cfg_attr(feature = "x", allow(dead_code))]\n'):
+            self.assertIsNone(cm.left_out(text, set()), text)
+        self.assertIsNotNone(cm.left_out('#![cfg(feature = "std")]\n#![cfg(feature = "x")]\n', {"std"}))
+
+    def test_a_failing_tool_says_what_it_said(self):
+        with self.assertRaises(RuntimeError) as e:
+            cm.tool([sys.executable, "-c", "import sys; sys.exit('error: no coverage data found')"], "a")
+        self.assertIn("no coverage data found", str(e.exception))
+        self.assertEqual(cm.tool([sys.executable, "-c", "print('x')"], "a"), "x\n")
+
+
 if __name__ == "__main__":
     result = unittest.main(exit=False, verbosity=1).result
     n = result.testsRun
