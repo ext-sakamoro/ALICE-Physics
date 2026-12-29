@@ -6,16 +6,16 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7009 |
-| 🔴 Red by design | 82 |
+| 🟢 Not ignored (run by CI) | 7033 |
+| 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7150** |
+| **Total** | **7175** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
 
-## 🔴 Red by design (82)
+## 🔴 Red by design (83)
 
 Oracles kept red on purpose: the implementation is not there yet, and a companion test pins
 today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected value is never loosened.
@@ -24,6 +24,7 @@ today's behaviour so CI coverage is not lost. The fix is in `src/`; the expected
 - `a_body_driven_round_a_pipe_keeps_every_centre_out_of_the_walls` (analytic_mpm2d_wall_corner.rs) — known defect: a particle's centre goes past the felt walls at the pipe's corners; measured 0.977 cells at Δx/2…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_3` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear locking: the tip deflection of a cantilever under its own weight is 0.49 of the Timoshe…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_49` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear and volumetric locking at ν 0.49: the tip deflection is 0.09 of the Timoshenko closed f…
+- `a_car_braked_while_rolling_downhill_stays` (analytic_dynamic_vehicle_participant.rs) — known defect: vehicle locked wheels creep downhill
 - `a_car_braked_while_rolling_downhill_stops_and_stays` (analytic_vehicle_dynamics.rs) — known defect: vehicle locked wheels creep downhill: 17 of 24 cases, up to 0.23 m in 2 s after the stop (slope …
 - `a_chain_put_deeper_in_a_wall_than_a_substep_reaches_settles_at_the_minimum` (analytic_thick_chain_bend_step.rs) — known defect: thick-chain-walls-past-reach: a chain put deeper in a wall than a substep reaches is refused. Wi…
 - `a_domino_falls_over_only_past_atan_w_over_h` (analytic_static_contact_response.rs) — known defect: under TGS the 9° domino on a static body and on an SDF floor rebounds above Housner's plastic bo…
@@ -121,11 +122,12 @@ remains.
 
 - (none)
 
-## ⚠️ Known defects without an id (17)
+## ⚠️ Known defects without an id (18)
 
 A known-defect reason should start with `AUD-…` so pins, external causes and
 `scripts/audit_refs.py` can refer to it.
 
+- `a_car_braked_while_rolling_downhill_stays` (analytic_dynamic_vehicle_participant.rs) — known defect: vehicle locked wheels creep downhill
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_3` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear locking: the tip deflection of a cantilever under its own weight is 0.49 of the Timoshe…
 - `a_cantilever_under_its_own_weight_bends_by_the_timoshenko_tip_deflection_at_nu_0_49` (analytic_fem_cantilever_bending.rs) — known defect: P1 shear and volumetric locking at ν 0.49: the tip deflection is 0.09 of the Timoshenko closed f…
 - `submerged_cube_feels_the_archimedes_force` (analytic_fluid_pbf_density.rs) — known defect: a cube of boundary particles in place of fluid is pushed up by 1.535 rho_0 g V (measured, s = 0.…
@@ -209,7 +211,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7009)
+## 🟢 Not ignored (7033)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -267,6 +269,7 @@ Per-file counts (the test names are in `tests/`):
 | `audit_character.rs` | 25 |
 | `audit_linear_elastic_fem.rs` | 25 |
 | `analytic_compound_wiring.rs` | 24 |
+| `analytic_dynamic_vehicle_participant.rs` | 24 |
 | `analytic_physics2d_pairs.rs` | 24 |
 | `analytic_transient_thermal_wiring.rs` | 24 |
 | `analytic_compound.rs` | 23 |

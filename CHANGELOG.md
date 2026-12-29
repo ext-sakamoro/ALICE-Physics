@@ -371,6 +371,9 @@ were introduced during that release window.
 - Rust の `WasmPhysicsWorld::set_substeps` を非推奨にした 型と動作は従来のまま (膜の仕事量の上限を確かめない) で、JavaScript からは呼べない 代わりに `try_set_substeps` を使う
 
 ### Added
+- `vehicle_dynamics::participant::DynamicVehicleParticipant` (種類 `DVEH`): 車輪ごとに力を加える車 `DynamicVehicle` を `PhysicsWorld` の住民として走らせる substep ごとに同じ法則を 1 回進め、撃力の合計を力とトルクとして車体に渡すので、操舵で車が曲がる 運転の入力 (アクセル、ブレーキ、駐車ブレーキ、操舵、段) は world の場から読む 路面 `VehicleRoad` は平面か高さ場で、静的 collider からも作れる (三角形メッシュは名前で断る) 範囲の外の設定は `VehicleParticipantError` で断り、範囲の外の入力や車体は `ParticipantFault::OutOfRange` で断って車の状態を変えない 車輪の慣性 0 はこの住民では受け取らない 1 substep の world では `DynamicVehicle::update` の経路と 600 frame で 1e-10 m 以内に一致する 例 `examples/participant_dynamic_vehicle.rs`、試験 `tests/analytic_dynamic_vehicle_participant.rs`
+  - **既知の不具合**: 坂を下りながらブレーキをかけた車は、止まりきらずに少しずつ滑り続けることがある (`DynamicVehicle` の法則そのものの不具合で、試験 `a_car_braked_while_rolling_downhill_stops_and_stays` と `a_car_braked_while_rolling_downhill_stays`)
+- `vehicle::Vehicle` と `VehicleParticipant` の文書: 操舵は車体を回さないと書いた 動作は変えていない
 - `smoke_plume::SmokePlume::set_wall_heat_loss`: 煙の箱の壁・床・閉じた天井が熱を奪う (既定は従来どおり奪わず、熱源のある閉じた箱は際限なく熱くなる) 閉じた面 1 つが 1 刻みに h Δt / (ρ c_p l) の割合を奪い、壁は周りの空気の温度のまま h は 7.7 W/(m²·K) で、部屋の内側の値 (放射を含む) を小さい升にも使う粗い法則 奪った熱は `heat_to_walls` が数え、与えた熱 = 残る熱 + 天井から出た熱 + 壁が奪った熱 が 1 quantum まで合う 最初の step の前だけ選べ、選んだ煙だけが digest と 8 byte の状態を足す 選ばない煙の状態と digest は変わらない
 - `smoke_plume::SmokePlume::set_one_call_a_frame`: world が煙を substep ごとでなく 1 frame に 1 回だけ進める (`StepRule::PerFrame(1)`) 既定は従来どおりで、最初の step の前だけ選べる 煙は frame の途中で world と何もやり取りしないので、自分の刻みの上限 (`SmokeConfig::air` で 1/120 s) だけで進む: 1/60 s までの frame で 2 回、1/50 s で 3 回、1/30 s で 4 回 (8 substep の world の既定は 8 回) 刻みが変わるので、選んだ煙の答えは既定の煙と違う 選んだかどうかは設定の digest に入り、片方の状態はもう片方が拒否する 選ばない煙の digest と答えは変わらない
 - `nbody::DirectSum::try_kick_bodies`: 引力の kick を `Result` で返す 質量・離れ・対の力・合計・新しい速度のどれかが範囲を外れると `NBodyError::OutOfRange` で断り、どの物体の速度も変えない 通れば加わった物体の数を返す

@@ -271,10 +271,16 @@ the chassis at its own contact point.
 - the road is a plane, a slope, a height field, a triangle mesh or an SDF;
   grip is the road material times a weather factor (dry, wet, snow, ice),
   with a hydroplaning loss on flooded roads
-- a locked wheel holds the car in place on a slope below the static friction
-  limit, and slides at the kinetic coefficient above it
+- a locked wheel holds the car in place on a slope well below the static friction
+  limit (how far below: see the known limitations), and slides at the kinetic
+  coefficient above it
 - engine torque curve, gearbox, engine braking, open or locked differential,
   and aerodynamic drag and lift
+- `vehicle_dynamics::participant::DynamicVehicleParticipant` — the same car as a
+  resident of `PhysicsWorld` (kind `DVEH`): it runs in every substep of
+  `world.step`, reads its driver from a world field, and is part of the world's
+  snapshot and digest; its road is a plane or a height field
+  ([`examples/participant_dynamic_vehicle.rs`](examples/participant_dynamic_vehicle.rs))
 - `vehicle_dynamics::scenario` — run several `DynamicVehicle`s in one
   `PhysicsWorld` from input tracks or a per-frame control function (fixed
   index order); following metrics: time to collision (`gap / closing speed`,
@@ -314,6 +320,13 @@ recorded run bit for bit. The closed-form tests are in
 
 **Known limitations**
 
+- A car braked while it rolls down a slope can go on creeping instead of coming to
+  rest (up to 0.23 m in 2 s, measured on slopes of 0.3 to 0.75, rise over run). The steepest slope tried
+  on which it stops at every step width is 0.2, and on the flat it stops. A car
+  that stands with its wheels locked holds on 0.6; from 0.8 on, still below its
+  static limit of 1.0, it creeps too (0.07 to 0.30 m in 2 s). All of this was
+  measured on a dry road (friction 1.0 static, 0.8 sliding), not on wet, snow
+  or ice, where the static limit itself is lower.
 - In full sliding, the brush model turns the force towards the sliding
   direction; the Magic Formula model does not (it scales the pure-slip forces
   onto the friction ellipse).
