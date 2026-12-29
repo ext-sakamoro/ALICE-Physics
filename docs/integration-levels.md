@@ -43,7 +43,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `torus` | step | 3 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `trimesh` | step | 7 / 7 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `wedge` | step | 6 / 2 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `world_participant` | step | 48 / 24 / 16 / 19 / 0 | C ABI, Python, WebAssembly |
+| `world_participant` | step | 49 / 24 / 16 / 19 / 0 | C ABI, Python, WebAssembly |
 | `audio_physics` | world API | 0 / 9 / 0 / 7 / 0 | — |
 | `cloth` | world API (step 6 of 73 items) | 6 / 44 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
 | `contact_viz` | world API | 0 / 5 / 0 / 0 / 0 | — |
@@ -68,7 +68,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fluid_participant` | binding | 0 / 0 / 17 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `multiphase` | binding | 0 / 0 / 9 / 7 / 0 | WebAssembly |
-| `nbody` | binding | 0 / 0 / 16 / 12 / 0 | WebAssembly |
+| `nbody` | binding (step 1 of 29 items) | 1 / 0 / 15 / 12 / 1 | C ABI, Python, WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
 | `rope_participant` | binding | 0 / 0 / 7 / 0 / 0 | C ABI, Python, WebAssembly |
 | `smoke_fire` | binding | 0 / 0 / 4 / 3 / 0 | WebAssembly |

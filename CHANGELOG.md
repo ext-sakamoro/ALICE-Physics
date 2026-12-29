@@ -366,11 +366,14 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Deprecated
+- `nbody::DirectSum::kick_bodies`: 引力が範囲を外れると何も言わずに速度を変えない 代わりに `try_kick_bodies` を使う 署名と、範囲に収まる時の結果の bit は変わらない 近い対か合計か速度が範囲を外れる時は、これまで桁あふれした速度を書いていたが、何も変えなくなる 次の major で消す
 - Rust の `WasmPhysicsWorld::set_substeps` を非推奨にした 型と動作は従来のまま (膜の仕事量の上限を確かめない) で、JavaScript からは呼べない 代わりに `try_set_substeps` を使う
 
 ### Added
 - `smoke_plume::SmokePlume::set_wall_heat_loss`: 煙の箱の壁・床・閉じた天井が熱を奪う (既定は従来どおり奪わず、熱源のある閉じた箱は際限なく熱くなる) 閉じた面 1 つが 1 刻みに h Δt / (ρ c_p l) の割合を奪い、壁は周りの空気の温度のまま h は 7.7 W/(m²·K) で、部屋の内側の値 (放射を含む) を小さい升にも使う粗い法則 奪った熱は `heat_to_walls` が数え、与えた熱 = 残る熱 + 天井から出た熱 + 壁が奪った熱 が 1 quantum まで合う 最初の step の前だけ選べ、選んだ煙だけが digest と 8 byte の状態を足す 選ばない煙の状態と digest は変わらない
 - `smoke_plume::SmokePlume::set_one_call_a_frame`: world が煙を substep ごとでなく 1 frame に 1 回だけ進める (`StepRule::PerFrame(1)`) 既定は従来どおりで、最初の step の前だけ選べる 煙は frame の途中で world と何もやり取りしないので、自分の刻みの上限 (`SmokeConfig::air` で 1/120 s) だけで進む: 1/60 s までの frame で 2 回、1/50 s で 3 回、1/30 s で 4 回 (8 substep の world の既定は 8 回) 刻みが変わるので、選んだ煙の答えは既定の煙と違う 選んだかどうかは設定の digest に入り、片方の状態はもう片方が拒否する 選ばない煙の digest と答えは変わらない
+- `nbody::DirectSum::try_kick_bodies`: 引力の kick を `Result` で返す 質量・離れ・対の力・合計・新しい速度のどれかが範囲を外れると `NBodyError::OutOfRange` で断り、どの物体の速度も変えない 通れば加わった物体の数を返す
+- `world_participant::StepError::Attraction` と `HalfKick`: `DirectSum::step_world` の前半か後半の kick が断られたことを、理由と共に伝える `wrote_world()` は前半が `false`、後半が `true`
 - 物体どうしの引力の WebAssembly の入口: `addNBody(bodies, fixedMasses, g, softening)` は挙げた物体だけに Newton の引力 (Plummer の softening つき) を働かせ、`nbodyPotential(index)` は直前の substep の頭の位置エネルギーを返す 静的・運動学的な物体は `fixedMasses` で与えた質量で引き、自分は動かない (固定どうしの対は数えない) `stateDigest` / `snapshotWorld` / `restoreWorld` が覆う
   - 拒否 (何も足さない): 長さの違う列、無い物体、二重に挙げた物体、動く物体に与えた質量、固定の物体に質量が無い、対が無い、正でない `g` / softening、softening が 1/1024 未満、範囲外の値、既に別の呼び出しで引き合う 2 体、仕事量の上限越え
   - 仕事量: 引き合う対の数 × substep 数 × 5 を world の全部の引力で合わせて 65,536 まで (8 substep で 57 体、58 体は拒否) 重み 5 は最も高い形 (3.04e9 より遠い対) で決めた 1 対 1 substep は WebAssembly (x86-64) で近い対 452 ns、遠い対 532 ns、最も遠い対 598 ns 上限は暴走する場面を断る物で、8 ms を約束しない (8 substep の 1 step、1 回の計測: 40 体 4.7 ms、57 体は中央値 9.2 ms・最長 10.7 ms)
@@ -526,6 +529,8 @@ were introduced during that release window.
 - `scripts/entropy_guard.py` と `scripts/allow_reason_guard.py` の `src/privacy.rs` の許可を外した (本番の code で時計と OS の乱数を読む箇所は 0 件、許可の表は空)
 
 ### Fixed
+- `nbody::DirectSum::step_world`: 引力が範囲を外れた時に `Ok` を返していた 今は `StepError::Attraction` を返す 前半で断ると world は 1 bit も変わらず、眠っている物体も起きない 後半で断ると world には前半の kick と step が書かれているので、呼ぶ前の写しか snapshot に戻す (fault は記録しない)
+- `nbody` の `accelerations`・`potential_energy`・`kinetic_energy`・`total_momentum`・`VelocityVerlet::step`: 近い対の力と積、物体ごとの合計、速度と位置の足し算が範囲を外れると、符号の変わった値を `Ok` で返していた 今は `NBodyError::OutOfRange` で断る `VelocityVerlet::step` は断る時に位置と速度を変えない (これまでは最後の引力が断られると、途中まで進んだ値が残った) 範囲に収まる値の bit は変わらない
 - `nbody` の遠い対: `G/ρ³` (`ρ = √(d² + ε²)`) は 2⁻⁶⁴ の刻みで持つので、離れると桁が無くなり力が小さくなっていた (`G = 1` で 1e6 離れると 2.4 % 小さく、1e7 で 0) `G/ρ³ < 2⁻²⁴` (`G = 1` で 256 より遠い) の対は `((G·m)/ρ)/ρ` で求め、`ρ²` が範囲を越える 3.04e9 より遠い対は長さを 2³³ で割ってから求める `DirectSum::accelerations` / `potential_energy` / `kick_bodies` / `step_world` と `NBodyParticipant` の全部が同じ式を使う 遠い対の引力か位置エネルギーが数の範囲 (2⁶³) を越える時は `accelerations` / `potential_energy` が新しい `NBodyError::OutOfRange` を返し、`kick_bodies` は速度を変えない これまで `NBodyParticipant` は 3.04e9 より遠い対で `OutOfRange` を返して world を止めていた 近い対の結果は bit まで変わらない 試験 `tests/analytic_nbody_participant.rs` の `a_far_pair_attracts_with_the_inverse_square` / `the_force_has_no_jump_where_its_form_changes` / `a_small_constant_keeps_its_digits_with_a_heavy_and_a_light_body` / `fast_and_distant_bodies_fly_on`、`tests/analytic_nbody.rs` の `acceleration_and_potential_hold_at_any_distance` / `a_distant_pair_out_of_range_is_refused_by_name`
 - `water_film::WaterFilm::deposit` と `water_spray` の着水: `usize` が 32 bit の target (wasm32 など) で、格子の升から 2³² 升離れた点を升の中と数え、そこへの水を膜に足していた 升の番号を 64 bit のまま格子の大きさと比べてから `usize` にする `usize` が 64 bit の target の結果は変わらない
 - `water_film::FilmBed::from_heights` / `from_height_fn` / `from_sdf`: 升の数 `nx · nz` が `usize` を越える格子を `FilmBuildError::BadGrid` で拒否する これまでは release の build で積が 0 に戻り、32 bit の target では 65536 × 65536 の格子が空の高さの列で通った

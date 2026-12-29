@@ -7,10 +7,10 @@ References are resolved to one definition each, so items that share a name are t
 
 | Level | Meaning | Count |
 |-------|---------|------:|
-| L0 | not reached by any non-test code, examples included | 31 |
+| L0 | not reached by any non-test code, examples included | 32 |
 | L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2746 |
-| live | reached without examples (crate-internal roots or a binding) | 1388 |
-| | **total** | **4165** |
+| live | reached without examples (crate-internal roots or a binding) | 1389 |
+| | **total** | **4167** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -19,7 +19,7 @@ It does mean the item is not reached from `PhysicsWorld`, another module, or a b
 
 `scripts/wiring-baseline.txt` lists 2 unwired items.
 
-### L0 here but not in the baseline (29)
+### L0 here but not in the baseline (30)
 
 The name-based guard counts these as wired; resolved references find no caller.
 
@@ -27,6 +27,7 @@ The name-based guard counts these as wired; resolved references find no caller.
 - `src/coupled_iteration.rs::EquilibrationScale::round_trip_bound`
 - `src/creep_longterm.rs::FindleyParameters::petg_25c_moderate`
 - `src/linear_elastic_fem.rs::ThermalExpansion::new`
+- `src/nbody.rs::DirectSum::kick_bodies`
 - `src/plastic.rs::NortonCreep::petg_room_temp`
 - `src/privacy.rs::LaplaceNoise`
 - `src/privacy.rs::LaplaceNoise::privatize`
@@ -59,12 +60,13 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 
 - (none)
 
-## L0 — unreached (31)
+## L0 — unreached (32)
 
 - `src/coupled_iteration.rs::ContractionMonitor::best_residual`
 - `src/coupled_iteration.rs::EquilibrationScale::round_trip_bound`
 - `src/creep_longterm.rs::FindleyParameters::petg_25c_moderate`
 - `src/linear_elastic_fem.rs::ThermalExpansion::new`
+- `src/nbody.rs::DirectSum::kick_bodies`
 - `src/plastic.rs::NortonCreep::petg_room_temp`
 - `src/privacy.rs::LaplaceNoise`
 - `src/privacy.rs::LaplaceNoise::privatize`
@@ -217,7 +219,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/mpm2d.rs`: `M2`, `Maxwell`, `Mpm2d`, `Mpm2d::SNAPSHOT_MAGIC`, `Mpm2d::SNAPSHOT_READABLE`, `Mpm2d::SNAPSHOT_VERSION`, `Mpm2d::SNAPSHOT_VERSION_PLASTIC`, `Mpm2d::SNAPSHOT_VERSION_PLASTIC_WALLS`, `Mpm2d::SNAPSHOT_VERSION_WALLS`, `Mpm2d::add_particle`, `Mpm2d::angular_momentum`, `Mpm2d::cfl_reach`, `Mpm2d::clear_walls`, `Mpm2d::config`, `Mpm2d::elastic_energy`, `Mpm2d::foundation_loads`, `Mpm2d::kinetic_energy`, `Mpm2d::mass`, `Mpm2d::material`, `Mpm2d::momentum`, `Mpm2d::new`, `Mpm2d::particles`, `Mpm2d::particles_within`, `Mpm2d::restore`, `Mpm2d::seed`, `Mpm2d::set_walls`, `Mpm2d::set_walls_from_sdf`, `Mpm2d::shared_loads`, `Mpm2d::snapshot`, `Mpm2d::state_digest`, `Mpm2d::step`, `Mpm2d::step_with_loads`, `Mpm2d::step_with_loads_fastest`, `Mpm2d::wall_friction`, `Mpm2dConfig`, `Mpm2dError`, `Mpm2dMaterial`, `Mpm2dMaterial::new`, `Mpm2dMaterial::with_maxwell`, `Mpm2dMaterial::with_plastic`, `Mpm2dModel`, `MpmParticle2`, `V2`, `VonMises`, `VonMises::new`, `WALL_SHELL`
 - `src/mpm2d/implicit.rs`: `ImplicitReport`, `ImplicitSolve`, `Mpm2d::step_implicit`, `Mpm2d::step_implicit_with_loads`, `psi`
 - `src/multiphase.rs`: `Grid3d::new`, `VofScheme`, `advect_vof_rigid`, `advect_vof_uniform`, `advect_vof_uniform_semi_lagrangian`, `initialize_level_set_sphere`, `total_volume_vof`
-- `src/nbody.rs`: `DirectSum::accelerations`, `DirectSum::gravitational_constant`, `DirectSum::kick_bodies`, `DirectSum::potential_energy`, `DirectSum::softening`, `DirectSum::step_world`, `NBodyParticipant::law`, `VelocityVerlet`, `VelocityVerlet::new`, `VelocityVerlet::step`, `kinetic_energy`, `total_momentum`
+- `src/nbody.rs`: `DirectSum::accelerations`, `DirectSum::gravitational_constant`, `DirectSum::potential_energy`, `DirectSum::softening`, `DirectSum::step_world`, `DirectSum::try_kick_bodies`, `NBodyParticipant::law`, `VelocityVerlet`, `VelocityVerlet::new`, `VelocityVerlet::step`, `kinetic_energy`, `total_momentum`
 - `src/netcode.rs`: `DeterministicSimulation::advance_frame`, `DeterministicSimulation::dt`, `DeterministicSimulation::get_snapshot`, `DeterministicSimulation::snapshot_count`
 - `src/netcode_prediction.rs`: `PredictedInput`, `PredictionBuffer`, `PredictionBuffer::drop_acknowledged`, `PredictionBuffer::head_snapshot`, `PredictionBuffer::inputs`, `PredictionBuffer::is_empty`, `PredictionBuffer::len`, `PredictionBuffer::new`, `PredictionBuffer::push`, `ReconcileError`, `Snapshot`, `reconcile`, `reconcile_checked`
 - `src/neural.rs`: `Activation`, `ControllerConfig`, `ControllerOutput`, `DeterministicNetwork`, `DeterministicNetwork::forward`, `DeterministicNetwork::input_size`, `DeterministicNetwork::new`, `DeterministicNetwork::num_layers`, `DeterministicNetwork::output_size`, `FEATURES_PER_BODY`, `FixedTernaryWeight`, `FixedTernaryWeight::from_ternary_weight`, `FixedTernaryWeight::from_ternary_weight_with_scale`, `FixedTernaryWeight::in_features`, `FixedTernaryWeight::out_features`, `FixedTernaryWeight::scale`, `RagdollController`, `RagdollController::compute`, `RagdollController::config`, `RagdollController::network`, `RagdollController::new`, `fix128_hard_tanh`, `fix128_leaky_relu`, `fix128_relu`, `fix128_tanh_approx`, `fix128_ternary_matvec`

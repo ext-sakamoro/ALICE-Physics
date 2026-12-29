@@ -1837,6 +1837,7 @@ use alice_physics::world_participant::FieldMode as _;
 use alice_physics::world_participant::FieldPortError as _;
 use alice_physics::world_participant::FieldStage as _;
 use alice_physics::world_participant::ForceAccumulator as _;
+use alice_physics::world_participant::HalfKick as _;
 use alice_physics::world_participant::ObservationSink as _;
 use alice_physics::world_participant::Observed as _;
 use alice_physics::world_participant::OrderError as _;
@@ -2117,7 +2118,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2099 paths, checked at compile time
+    // 2100 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

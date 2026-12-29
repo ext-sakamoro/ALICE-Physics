@@ -9781,6 +9781,7 @@ pub fn alice_physics_core::nbody::DirectSum::new(alice_physics_core::math::Fix12
 pub fn alice_physics_core::nbody::DirectSum::potential_energy(&self, &[alice_physics_core::math::Vec3Fix], &[alice_physics_core::math::Fix128]) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::nbody::NBodyError>
 pub fn alice_physics_core::nbody::DirectSum::softening(&self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::nbody::DirectSum::step_world(&self, &mut alice_physics_core::solver::PhysicsWorld, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::StepError>
+pub fn alice_physics_core::nbody::DirectSum::try_kick_bodies(&self, &mut [alice_physics_core::solver::RigidBody], alice_physics_core::math::Fix128) -> core::result::Result<usize, alice_physics_core::nbody::NBodyError>
 impl core::clone::Clone for alice_physics_core::nbody::DirectSum
 pub fn alice_physics_core::nbody::DirectSum::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::nbody::DirectSum
@@ -23969,6 +23970,25 @@ impl core::marker::Unpin for alice_physics_core::world_participant::FieldPortErr
 impl core::marker::UnsafeUnpin for alice_physics_core::world_participant::FieldPortError
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::world_participant::FieldPortError
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::world_participant::FieldPortError
+pub enum alice_physics_core::world_participant::HalfKick
+pub alice_physics_core::world_participant::HalfKick::First
+pub alice_physics_core::world_participant::HalfKick::Second
+impl core::clone::Clone for alice_physics_core::world_participant::HalfKick
+pub fn alice_physics_core::world_participant::HalfKick::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::world_participant::HalfKick
+impl core::cmp::PartialEq for alice_physics_core::world_participant::HalfKick
+pub fn alice_physics_core::world_participant::HalfKick::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::world_participant::HalfKick
+pub fn alice_physics_core::world_participant::HalfKick::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::world_participant::HalfKick
+impl core::marker::StructuralPartialEq for alice_physics_core::world_participant::HalfKick
+impl core::marker::Freeze for alice_physics_core::world_participant::HalfKick
+impl core::marker::Send for alice_physics_core::world_participant::HalfKick
+impl core::marker::Sync for alice_physics_core::world_participant::HalfKick
+impl core::marker::Unpin for alice_physics_core::world_participant::HalfKick
+impl core::marker::UnsafeUnpin for alice_physics_core::world_participant::HalfKick
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::world_participant::HalfKick
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::world_participant::HalfKick
 pub enum alice_physics_core::world_participant::Observed<T>
 pub alice_physics_core::world_participant::Observed::Exact(T)
 pub alice_physics_core::world_participant::Observed::Undecided
@@ -24187,6 +24207,9 @@ impl core::marker::UnsafeUnpin for alice_physics_core::world_participant::StateE
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::world_participant::StateError
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::world_participant::StateError
 #[non_exhaustive] pub enum alice_physics_core::world_participant::StepError
+pub alice_physics_core::world_participant::StepError::Attraction
+pub alice_physics_core::world_participant::StepError::Attraction::error: alice_physics_core::nbody::NBodyError
+pub alice_physics_core::world_participant::StepError::Attraction::half: alice_physics_core::world_participant::HalfKick
 pub alice_physics_core::world_participant::StepError::BodyCount
 pub alice_physics_core::world_participant::StepError::BodyCount::bodies: usize
 pub alice_physics_core::world_participant::StepError::BodyCount::field: alice_physics_core::world_participant::PortId
