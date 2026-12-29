@@ -299,18 +299,17 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     name: Coverage (cargo-llvm-cov, line-coverage ratchet)
     runs-on: ubuntu-latest
-    # The limit comes from the slower of two measured modes, not from a typical run. Over
-    # the 21 runs up to 2026-11-21 that reached the tests (cache restored, build 20-30 s,
-    # the same test binary), the instrumented lib tests (about 2800) took 485-692 s on the
-    # runner images 20261111.196.1 / 20261116.202.1 (15 of 17 runs completed, job 9-12 min)
-    # and 1636 s and 1670 s on the images 20261111.82.6 / 20261116.88.1 (6 of 6 runs slow:
-    # 2 completed at 28 min, 4 were stopped at the former 15 and 30 min limits). The time
-    # follows the image the job is given, every module about 2.6x slower, with identical
-    # code. Why that image is slower for this job is not known (the MSRV jobs do not show
-    # the two modes: 7-14 min on every image). 45 min is 1.55x the slow mode's 29 min
-    # (1670 s + about 1 min of setup). A run that needs more than 35 min is outside both
-    # modes: measure again before changing the number.
-    timeout-minutes: 45
+    # The limit comes from the slowest machine seen, not from a typical run. The same job
+    # runs in two modes with identical code, every module slower by about the same factor:
+    # 2.6x in the 21 runs up to 2026-11-21, 3.0 to 3.3x on 2026-12-30 (two runs, same
+    # runner image version; the three longest tests 439, 455, 295 s against 1329, 1514,
+    # 961 s). Which mode a job gets isn't known beforehand. On 2026-12-30 the whole step
+    # took 1176 s on a fast machine (build 60 s, 3151 tests), so 3.3x that is 65 min, and
+    # the slow runs were stopped at the former 45 min without a failed test. 90 min is
+    # 1.4x the slow mode. This covers the machine, it doesn't make the tests shorter:
+    # opt-level 1 saves 10 % (1059 s) and changes the count of one file. A run that needs
+    # more than 75 min is outside both modes: measure again before changing the number.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
