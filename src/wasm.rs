@@ -397,9 +397,10 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions and the water films of the world (`addNBody`,
-    /// `addWaterFilm`) would then take more work in a step than one world may have, or when
-    /// there are any and the world has a fault recorded; a world without one takes any number.
+    /// nothing, when the attractions, the water films and the sprays of the world (`addNBody`,
+    /// `addWaterFilm`, `addWaterSpray`) would then take more work in a step than one world may
+    /// have, or when there are any and the world has a fault recorded; a world without one takes
+    /// any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
@@ -1175,7 +1176,9 @@ impl WasmPhysicsWorld {
     /// collider touches it. Fixed: water of kinematic viscosity 1e-6 m²/s, inertia left out
     /// (diffusion wave), substeps of at most 1/256 s, films up to 1 mm deep between pools.
     /// The film is part of the world: `stateDigest` and `snapshotWorld` keep it, and
-    /// `restoreWorld` needs the same films added in the same order. Returns its participant
+    /// `restoreWorld` needs the same films added in the same order. With `spray` (false when it
+    /// is left out) `addWaterSpray` can take the water that leaves over the film's edges and let
+    /// droplets land on the film; that can't be added to a film later. Returns its participant
     /// index, or `undefined`, with nothing added, for a bad value: a side of 0, a list of
     /// another length than `nx * nz`, too much work (below), a cell size out of range, a
     /// height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
@@ -1183,7 +1186,8 @@ impl WasmPhysicsWorld {
     /// size (under 0.0492 times the cell side squared; a strong one counts as work).
     ///
     /// Work: cells, times the world's substeps, times the film's own substeps in each, summed
-    /// over all films of the world and with the attractions (`addNBody`), at most 65536 in a
+    /// over all films of the world and with the attractions and sprays (`addNBody`,
+    /// `addWaterSpray`), at most 65536 in a
     /// step of 1/60 s. With 8 substeps and g = 9.8 one film alone may have about 90 x 90 cells
     /// of 1 cm, 52 x 52 of 5 mm or 12 x 12 of 1 mm: scenes of 1 mm cells are not what this is
     /// for yet. `setSubsteps` keeps to the same limit. A snapshot written by native code can
@@ -1233,7 +1237,7 @@ impl WasmPhysicsWorld {
         clippy::too_many_arguments,
         reason = "wasm-bindgen export cannot take a struct from JS cheaply; the grid, the bed and the two rates are flat numbers"
     )]
-    pub fn add_water_film(
+    pub fn add_water_film_for_spray(
         &mut self,
         nx: u32,
         nz: u32,
@@ -1244,6 +1248,7 @@ impl WasmPhysicsWorld {
         rain_mm_per_hour: f64,
         evaporation_mm_per_hour: f64,
         open_edge: bool,
+        spray: Option<bool>,
     ) -> Option<u32> {
         let args = binding_api::WaterFilmArgs {
             nx: nx as usize,
@@ -1255,6 +1260,7 @@ impl WasmPhysicsWorld {
             rain_mm_per_hour,
             evaporation_mm_per_hour,
             open_edge,
+            spray: spray.unwrap_or(false),
         };
         binding_api::add_water_film(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
     }
@@ -1301,6 +1307,100 @@ impl WasmPhysicsWorld {
     pub fn water_film_work(&self, index: u32) -> Option<Vec<f64>> {
         let work = binding_api::water_film_work(&self.inner, index as usize)?;
         Some(work.map(|n| n as f64).to_vec())
+    }
+
+    /// Add a spray: the water that leaves the films `sources` over their open edges falls in
+    /// droplets of `dropletDiameter` (m) and lands on the films `targets`, on the floor at height
+    /// `floorY`, or leaves the box from (minX, minY, minZ) to (maxX, maxY, maxZ). The lists hold
+    /// participant indices of films added with `spray`; `targets` may be empty and may name a
+    /// source. All films need cells of one size and the world's gravity as it is at this call.
+    ///
+    /// The water leaves an edge as a free overfall (0.715 of the critical depth at the brink) and
+    /// flies under gravity and the drag of still air. A diameter of 0 turns the drag off;
+    /// otherwise it is 0.001 to 0.005. The law has one drag number for a sphere, so droplets end
+    /// up falling faster than a fit to measured speeds of rain (Atlas and others, 1973): 4.8
+    /// against 4.0 m/s at 1 mm (20 % more), 6.8 against 6.5 at 2 mm, 8.3 against 7.9 at 3 mm, 9.6
+    /// against 8.7 at 4 mm, 10.7 against 9.1 at 5 mm (18 % more). Droplets pass through bodies
+    /// and through each other, and land without a splash. A film is hit from above only; one that
+    /// starts below the bed of a raised film flies on under it.
+    ///
+    /// Drawing: each side of a cell on the rim gathers its water and lets it go once every 1/60 s
+    /// as one parcel, so a parcel is no single drop: it holds twice the water it would at
+    /// 1/120 s. While the water runs steadily the parcels stand at the same places in every
+    /// picture, to 0.001 mm, and dots would seem to hang still. Draw a line from each position
+    /// back along its velocity, as long as the parcel falls in 1/60 s.
+    ///
+    /// Work, with that of the films and attractions at most 65536 in a step (see
+    /// `addWaterFilm`): 5 times the world's substeps times the most parcels there can be in the
+    /// air. That is, for each side of a cell on the rim of an open source (also where a raised bed
+    /// keeps the water in), the time a droplet needs at most from the top of the box to its bottom
+    /// or the floor, whichever is higher, in steps of 1/60 s, and 2 more. So keep the box low: over
+    /// 1 m of fall a droplet of 1 mm makes 40 parcels a side, over 0.3 m 19, over 0.1 m 11. With 8
+    /// substeps 28 sides over 1 m take 44800. The 5 comes from one kind of machine (x86-64: 575 ns a
+    /// parcel and substep); the limit keeps scenes from running away and promises no frame time.
+    ///
+    /// The spray is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same films and sprays added in the same order. It reads the films
+    /// as they were one substep before. Returns its participant index, or `undefined`, with nothing
+    /// added, for a film named twice in a list; an index that is no film added with `spray`; a
+    /// source another spray already takes water from; no source with an open edge; cells of
+    /// different size; gravity that is not straight down or not that of the films; a diameter out
+    /// of range; a value past 2^20 m; a box without a volume; a floor above the box or further
+    /// under it than the box is high; a box so tall that a droplet may need more than 8 s through
+    /// it (from about 18 m for 1 mm, 30 m for 2 mm, 56 m for 5 mm); too much work; or a world with
+    /// a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addWaterSpray")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; the two lists, the diameter, the floor and two corners are flat values"
+    )]
+    pub fn add_water_spray(
+        &mut self,
+        sources: &[u32],
+        targets: &[u32],
+        droplet_diameter: f64,
+        floor_y: f64,
+        min_x: f64,
+        min_y: f64,
+        min_z: f64,
+        max_x: f64,
+        max_y: f64,
+        max_z: f64,
+    ) -> Option<u32> {
+        let args = binding_api::WaterSprayArgs {
+            sources,
+            targets,
+            droplet_diameter,
+            floor_y,
+            min: [min_x, min_y, min_z],
+            max: [max_x, max_y, max_z],
+        };
+        binding_api::add_water_spray(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The parcels in the air of the spray at participant `index`, seven numbers each:
+    /// `[x, y, z, vx, vy, vz, water, ...]`, position in m, velocity in m/s, and the water it
+    /// carries as the depth over one cell of its films (m; times `cell * cell` it is a volume in
+    /// m³). `undefined` when that participant is not a spray. One copy per call, meant once per
+    /// frame. A page has to draw them as lines along the velocity, see `addWaterSpray`.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterSprayParcels")]
+    pub fn water_spray_parcels(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_spray_parcels(&self.inner, index as usize)
+    }
+
+    /// Where the water of the spray at participant `index` is:
+    /// `[started, landed, floor, escaped, airborne, waiting]`, each as the depth over one cell of
+    /// its films (m, as in `waterFilmLedger`), or `undefined` when that participant is not a
+    /// spray. Started is what has left as parcels: landed + floor + escaped + airborne. Waiting is
+    /// what the edges have given off since their last parcel; started + waiting is the outflow of
+    /// the sources one substep earlier. What has landed is poured water in the ledger of the film
+    /// it landed on, one substep later.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterSprayLedger")]
+    pub fn water_spray_ledger(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_spray_ledger(&self.inner, index as usize).map(|l| l.to_vec())
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).
@@ -1719,6 +1819,38 @@ impl WasmPhysicsWorld {
     #[deprecated(note = "use `try_set_substeps`, which checks the work of the residents")]
     pub fn set_substeps(&mut self, substeps: u32) {
         self.inner.config.substeps = substeps as usize;
+    }
+
+    /// Add a film no spray can use: [`Self::add_water_film_for_spray`] without its last argument.
+    #[cfg(feature = "std")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the signature this method had before the film could take part in a spray"
+    )]
+    pub fn add_water_film(
+        &mut self,
+        nx: u32,
+        nz: u32,
+        cell: f64,
+        origin_x: f64,
+        origin_z: f64,
+        heights: &[f64],
+        rain_mm_per_hour: f64,
+        evaporation_mm_per_hour: f64,
+        open_edge: bool,
+    ) -> Option<u32> {
+        self.add_water_film_for_spray(
+            nx,
+            nz,
+            cell,
+            origin_x,
+            origin_z,
+            heights,
+            rain_mm_per_hour,
+            evaporation_mm_per_hour,
+            open_edge,
+            None,
+        )
     }
 }
 

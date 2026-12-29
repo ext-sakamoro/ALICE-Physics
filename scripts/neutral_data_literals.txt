@@ -71,3 +71,4 @@ TrailingBytes src/solver/world_snapshot.rs WorldSnapshotError::kind, the error n
 UnsupportedVersion src/solver/world_snapshot.rs WorldSnapshotError::kind, the error name the browser package throws, and a test expectation; not hashed and not in the snapshot bytes
 WalledQueryRefusal src/wasm.rs the name of the Error the browser package throws when a world query refuses a walled field; not hashed
 water_film src/water_film.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
+water_spray src/water_spray.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
