@@ -523,6 +523,169 @@ fn the_plume_steps_inside_a_world() {
     assert_eq!(heat, expected);
 }
 
+/// The plume's state after `frames` steps of `dt` of a world, and its velocity steps.
+fn in_a_world(p: SmokePlume, dt: Fix128, frames: usize) -> (SmokePlume, u64) {
+    let mut world = PhysicsWorld::new(PhysicsConfig::default());
+    let at = world.add_participant_typed(p).unwrap();
+    for _ in 0..frames {
+        world.step(dt).unwrap();
+    }
+    let p = world
+        .with_participant_mut(at, |p: &mut SmokePlume| p.clone())
+        .unwrap();
+    let steps = p.steps();
+    (p, steps)
+}
+
+/// A plume called once a frame is the plume advanced by hand by the whole frame, bit for bit,
+/// and one called at every substep is the plume advanced by hand by each substep. Frames of
+/// 1/64 s and 8 substeps are exact in fixed point.
+#[test]
+fn one_call_a_frame_is_one_advance_of_the_frame() {
+    let substeps = PhysicsConfig::default().substeps;
+    assert_eq!(substeps, 8);
+    let frame = Fix128::from_ratio(1, 64);
+    let mut opted = plume();
+    assert!(!opted.one_call_a_frame());
+    opted.set_one_call_a_frame().unwrap();
+    assert!(opted.one_call_a_frame());
+    let (mut by_frame, mut by_substep) = (opted.clone(), plume());
+    for _ in 0..5 {
+        assert_eq!(by_frame.advance(frame).unwrap(), 2);
+        for _ in 0..substeps {
+            assert_eq!(by_substep.advance(Fix128::from_ratio(1, 512)).unwrap(), 1);
+        }
+    }
+    let (once, n) = in_a_world(opted, frame, 5);
+    assert_eq!((state(&once), n), (state(&by_frame), 10));
+    let (each, n) = in_a_world(plume(), frame, 5);
+    assert_eq!((state(&each), n), (state(&by_substep), 40));
+    // the same heat, spread by different steps
+    assert_eq!(once.ledger().heat_added, each.ledger().heat_added);
+    assert_ne!(once.heat(), each.heat());
+
+    // with the default step limit a frame takes 2 velocity steps up to 1/60 s
+    let p = SmokePlume::new(4, 4, 4, Fix128::from_ratio(1, 100), SmokeConfig::air()).unwrap();
+    for (fps, want) in [(120, 1), (60, 2), (50, 3), (30, 4)] {
+        assert_eq!(
+            p.step_count(Fix128::from_ratio(1, fps)),
+            Some(want),
+            "{fps}"
+        );
+    }
+    let mut p = p;
+    p.set_one_call_a_frame().unwrap();
+    assert_eq!(in_a_world(p, Fix128::from_ratio(1, 60), 3).1, 6);
+}
+
+/// The flag is set before the first step or not at all, stays through [`SmokePlume::prolonged`],
+/// and a state written with it is refused without it, and the other way round.
+#[test]
+fn a_state_of_one_kind_of_call_is_refused_by_the_other() {
+    let mut late = plume();
+    late.advance(step()).unwrap();
+    let before = state(&late);
+    assert_eq!(late.set_one_call_a_frame(), Err(SmokeBuildError::BadConfig));
+    assert!(!late.one_call_a_frame());
+    assert_eq!(state(&late), before);
+
+    let mut opted = plume();
+    opted.set_one_call_a_frame().unwrap();
+    let mut fresh = opted.clone();
+    opted.advance(step()).unwrap();
+    // one velocity step of the same length: only the digest differs
+    let bytes = state(&opted);
+    assert_eq!(bytes.len(), before.len());
+    assert_eq!(plume().check_state(&bytes), Err(StateError::InvalidValue));
+    assert_eq!(fresh.check_state(&before), Err(StateError::InvalidValue));
+    fresh.check_state(&bytes).unwrap();
+    fresh.read_state(&bytes);
+    assert_eq!(state(&fresh), bytes);
+
+    let fine = plume_config_of(&opted);
+    assert!(opted.prolonged(fine).unwrap().one_call_a_frame());
+    assert!(!late.prolonged(fine).unwrap().one_call_a_frame());
+}
+
+/// The configuration of `p` with a step short enough for cells of half the side.
+fn plume_config_of(p: &SmokePlume) -> SmokeConfig {
+    let mut c = *p.config();
+    c.step_max = c.step_max.div_int(4);
+    c
+}
+
+/// Height of the centre of the heat above the floor (m) and the fastest rise (m/s).
+fn rise(p: &SmokePlume) -> (f64, f64) {
+    let (mut sum, mut moment) = (0.0, 0.0);
+    let mut fastest = f64::MIN;
+    for k in 0..8 {
+        for j in 0..16 {
+            for i in 0..8 {
+                let q = p.excess_k(i, j, k).to_f64();
+                sum += q;
+                moment += q * (j as f64 + 0.5) * 0.01;
+                fastest = fastest.max(p.velocity().v[i + 8 * (j + 17 * k)].to_f64());
+            }
+        }
+    }
+    (moment / sum, fastest)
+}
+
+/// Smoke called once a frame (2 velocity steps of 1/120 s) beside the default (8 of 1/480 s)
+/// over 1 s of 60 Hz frames, and both beside 1/960 s. The step's splitting is of first order,
+/// so the error against the finest run grows with the step: the once-a-frame run is further
+/// from it than the default is, in height and in speed, and the default is closer than the
+/// once-a-frame run by about the ratio of the steps. The figures are printed.
+#[test]
+fn one_call_a_frame_rises_like_the_default() {
+    let scene = |step_max: Fix128| {
+        let mut c = SmokeConfig::air();
+        c.step_max = step_max;
+        let mut p = SmokePlume::new(8, 16, 8, Fix128::from_ratio(1, 100), c).unwrap();
+        p.add_source(SmokeSource {
+            cells: CellBox {
+                lo: [3, 1, 3],
+                hi: [5, 2, 5],
+            },
+            kind: SourceKind::Rates {
+                heat_k_per_s: Fix128::from_int(50),
+                soot_kg_m3_s: Fix128::ZERO,
+            },
+        })
+        .unwrap();
+        p
+    };
+    let frame = Fix128::from_ratio(1, 60);
+    let mut opted = scene(Fix128::from_ratio(1, 120));
+    opted.set_one_call_a_frame().unwrap();
+    let (mut once, mut each) = (opted, scene(Fix128::from_ratio(1, 120)));
+    let mut finest = scene(Fix128::from_ratio(1, 960));
+    finest.set_one_call_a_frame().unwrap();
+    for quarter in 1..=4 {
+        once = in_a_world(once, frame, 15).0;
+        each = in_a_world(each, frame, 15).0;
+        finest = in_a_world(finest, frame, 15).0;
+        let (a, b, c) = (rise(&once), rise(&each), rise(&finest));
+        println!(
+            "{:.2} s: once a frame {:.5} m {:.5} m/s, default {:.5} m {:.5} m/s, 1/960 s {:.5} m {:.5} m/s",
+            f64::from(quarter) * 0.25, a.0, a.1, b.0, b.1, c.0, c.1
+        );
+        assert!(a.0 > 0.0 && a.1 > 0.0);
+        assert!(
+            (b.0 - c.0).abs() < (a.0 - c.0).abs(),
+            "height at {quarter}/4 s"
+        );
+        assert!(
+            (b.1 - c.1).abs() < (a.1 - c.1).abs(),
+            "speed at {quarter}/4 s"
+        );
+    }
+    assert_eq!(
+        (once.steps(), each.steps(), finest.steps()),
+        (120, 480, 960)
+    );
+}
+
 /// A burner cell heats at `A e^{−E_a/(R T)} ρ_F ρ_O Δh_c / (ρ c_p)`: the first step's heat
 /// against that closed form in floating point, to the quantum and the float's error.
 #[test]

@@ -355,6 +355,7 @@ were introduced during that release window.
 - CI: 7.0.0 の検査で Downstream が build する branch として、`.github/downstream-refs` に 7.0.0 に合わせた各 consumer の branch (`wip/20261216-physics-7`) の 3 行を足した
 
 ### Added
+- `smoke_plume::SmokePlume::set_one_call_a_frame`: world が煙を substep ごとでなく 1 frame に 1 回だけ進める (`StepRule::PerFrame(1)`) 既定は従来どおりで、最初の step の前だけ選べる 煙は frame の途中で world と何もやり取りしないので、自分の刻みの上限 (`SmokeConfig::air` で 1/120 s) だけで進む: 1/60 s までの frame で 2 回、1/50 s で 3 回、1/30 s で 4 回 (8 substep の world の既定は 8 回) 刻みが変わるので、選んだ煙の答えは既定の煙と違う 選んだかどうかは設定の digest に入り、片方の状態はもう片方が拒否する 選ばない煙の digest と答えは変わらない
 - 物体どうしの引力の WebAssembly の入口: `addNBody(bodies, fixedMasses, g, softening)` は挙げた物体だけに Newton の引力 (Plummer の softening つき) を働かせ、`nbodyPotential(index)` は直前の substep の頭の位置エネルギーを返す 静的・運動学的な物体は `fixedMasses` で与えた質量で引き、自分は動かない (固定どうしの対は数えない) `stateDigest` / `snapshotWorld` / `restoreWorld` が覆う
   - 拒否 (何も足さない): 長さの違う列、無い物体、二重に挙げた物体、動く物体に与えた質量、固定の物体に質量が無い、対が無い、正でない `g` / softening、softening が 1/1024 未満、範囲外の値、既に別の呼び出しで引き合う 2 体、仕事量の上限越え
   - 仕事量: 引き合う対の数 × substep 数 × 5 を world の全部の引力で合わせて 65,536 まで (8 substep で 57 体、58 体は拒否) 重み 5 は最も高い形 (3.04e9 より遠い対) で決めた 1 対 1 substep は WebAssembly (x86-64) で近い対 452 ns、遠い対 532 ns、最も遠い対 598 ns 上限は暴走する場面を断る物で、8 ms を約束しない (8 substep の 1 step、1 回の計測: 40 体 4.7 ms、57 体は中央値 9.2 ms・最長 10.7 ms)
