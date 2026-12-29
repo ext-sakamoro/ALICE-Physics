@@ -1,0 +1,46 @@
+name: Step errors trial
+on:
+  push:
+    branches: ['wip/20261229-step-errors-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  rust:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Attraction, step errors, goldens
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_nbody --test analytic_nbody_participant --test step_entries_refusal --test world_participant_errors --test determinism_golden_coverage
+      - name: Lib
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- nbody world_participant binding_api
+      - name: Example
+        if: always()
+        run: cargo run --locked --profile ci-test --example nbody_figure_eight
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Documentation
+        if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps
+  faults:
+    name: Planted faults of the refusals
+    needs: rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash scripts/nbody_refusal_mutants.sh
