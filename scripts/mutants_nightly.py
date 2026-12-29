@@ -92,12 +92,13 @@ Author: Moroya Sakamoto
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import re
 import shlex
 import subprocess
 import sys
-import tempfile
+import time
 import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -168,6 +169,10 @@ EVENTS = ("schedule", "workflow_dispatch")   # the runs that are read back (a pu
 MATRIX_MAX = 256
 MAX_PAGES = 10       # of 100 runs per event: more than this in the window is an error, not a cut
 OVER_CAP, NO_BASE, ERROR, GAP = 5, 3, 2, 6
+GH_WAITS = (5, 20)    # seconds before the second and the third try of a call whose connection was lost
+# what gh and the Go network code under it print when no answer came
+LOST_CONNECTION = re.compile(r"stream error|\bEOF\b|connection re(?:set|fused)|broken pipe|time(?:d )?out|error connecting to|"
+                             r"network is unreachable|temporary failure in name resolution|http2: ", re.I)
 STOPPED = "stopped"   # the state of the record a run gets when its plan ended without writing one
 
 
@@ -770,11 +775,31 @@ def select(tools: Path, root: Path, diff: Path, features: str, out: Path, label:
             "skips": " ".join("--skip " + t for t in plan["skip"])}
 
 
+def connection_lost(err: str) -> bool:
+    """whether a failed `gh api` got no answer, or a 5xx one: the same call can succeed a moment later. An answer
+    with another status is GitHub's refusal and stays one, whatever words its text holds"""
+    status = re.search(r"\(HTTP (\d{3})\)", err)
+    return status[1].startswith("5") if status else bool(LOST_CONNECTION.search(err))
+
+
+def gh_api(args: list[str]) -> bytes:
+    """what `gh api` answered. A call whose connection was lost is made again after each of GH_WAITS (run
+    52620718194, 2026-12-30: one cancelled stream among some hundred calls ended the plan of a night)"""
+    for wait in (*GH_WAITS, None):
+        got = subprocess.run(["gh", "api", *args], capture_output=True)
+        if got.returncode == 0:
+            return got.stdout
+        err = got.stderr.decode("utf-8", "replace").strip()
+        if not connection_lost(err):
+            raise RuntimeError(f"gh api {' '.join(args)}: {err[:300]}")
+        if wait is not None:
+            print(f"gh api {' '.join(args)}: {err[:200]}; asked again in {wait} s", file=sys.stderr)
+            time.sleep(wait)
+    raise RuntimeError(f"gh api {' '.join(args)}: the connection failed {len(GH_WAITS) + 1} times, last: {err[:300]}")
+
+
 def gh_json(args: list[str]):
-    out = subprocess.run(["gh", "api", *args], capture_output=True, text=True)
-    if out.returncode != 0:
-        raise RuntimeError(f"gh api {' '.join(args)}: {out.stderr.strip()[:300]}")
-    return json.loads(out.stdout)
+    return json.loads(gh_api(args))
 
 
 def list_artifacts(repo: str, run_id: int, api=None) -> list[dict]:
@@ -803,18 +828,15 @@ def read_record(repo: str, run_id: int, api=None) -> tuple[dict | None, str | No
         return None, None
     if mine[0].get("expired"):
         return None, "its record artifact has expired"
-    with tempfile.TemporaryDirectory() as t:
-        z = Path(t) / "r.zip"
-        with open(z, "wb") as f:
-            got = subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{mine[0]['id']}/zip"], stdout=f,
-                                 stderr=subprocess.PIPE)
-        if got.returncode != 0:
-            return None, f"its record artifact could not be downloaded ({got.stderr.decode()[:200].strip()})"
-        try:
-            with zipfile.ZipFile(z) as zf:
-                rec = json.loads(zf.read(RECORD_FILE).decode("utf-8"))
-        except (zipfile.BadZipFile, KeyError, ValueError) as e:
-            return None, f"its record artifact is not readable ({e})"
+    try:
+        z = gh_api([f"repos/{repo}/actions/artifacts/{mine[0]['id']}/zip"])
+    except RuntimeError as e:
+        return None, f"its record artifact could not be downloaded ({e})"
+    try:
+        with zipfile.ZipFile(io.BytesIO(z)) as zf:
+            rec = json.loads(zf.read(RECORD_FILE).decode("utf-8"))
+    except (zipfile.BadZipFile, KeyError, ValueError) as e:
+        return None, f"its record artifact is not readable ({e})"
     if not isinstance(rec, dict) or rec.get("v") != 1 or rec.get("kind") not in ("nightly", "weekly", "pr", "aside"):
         return None, "its record is not a version 1 record"
     return rec, None
