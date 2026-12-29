@@ -990,8 +990,14 @@ impl StillPool {
         i64::try_from((volume + self.sums[lo - 1]).div_euclid(lo as i128)).ok()
     }
 
+    /// Level what the cells hold.
+    fn settle(&self, heights: &[i64], depth: &mut [i64]) -> Option<()> {
+        let volume = self.cells.iter().map(|c| i128::from(depth[*c])).sum();
+        self.fill(volume, heights, depth)
+    }
+
     /// Set the depths of the cells to the level of `volume`, the remainder one quantum each to
-    /// the lowest-index cells with `b ≤ η` (as [`WaterFilm::step_once`] levels a pool).
+    /// the lowest-index cells with `b ≤ η`.
     fn fill(&self, volume: i128, heights: &[i64], depth: &mut [i64]) -> Option<()> {
         let eta = self.level(volume)?;
         let mut left = volume;
@@ -1000,7 +1006,10 @@ impl StillPool {
             left -= i128::from(depth[c]);
         }
         for &c in &self.cells {
-            if left > 0 && heights[c] <= eta {
+            if left <= 0 {
+                break;
+            }
+            if heights[c] <= eta {
                 depth[c] += 1;
                 left -= 1;
             }
@@ -1515,42 +1524,10 @@ impl WaterFilm {
     // Σ max(η* − b, 0) ≤ V over its cells, and the r quanta left over go one each to the r
     // lowest-index cells whose bed is at or below η*
     fn level_pools(&mut self, pool: &[u32]) -> Result<(), ParticipantFault> {
-        for cells in &pool_groups(pool) {
-            let volume: i128 = cells.iter().map(|c| i128::from(self.depth[*c])).sum();
-            let fill = |eta: i64| -> i128 {
-                cells
-                    .iter()
-                    .map(|c| i128::from((eta - self.bed.heights[*c]).max(0)))
-                    .sum()
-            };
-            let mut lo = cells
-                .iter()
-                .map(|c| self.bed.heights[*c])
-                .min()
-                .unwrap_or(0);
-            let mut hi = lo
-                .checked_add(i64::try_from(volume).map_err(|_| ParticipantFault::OutOfRange)?)
-                .and_then(|v| v.checked_add(1))
+        for cells in pool_groups(pool) {
+            StillPool::new(cells, &self.bed.heights)
+                .settle(&self.bed.heights, &mut self.depth)
                 .ok_or(ParticipantFault::OutOfRange)?;
-            // invariant: fill(lo) ≤ V < fill(hi)
-            while hi - lo > 1 {
-                let mid = lo + (hi - lo) / 2;
-                if fill(mid) <= volume {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            let mut left = volume - fill(lo);
-            for &c in cells {
-                let b = self.bed.heights[c];
-                let mut d = (lo - b).max(0);
-                if left > 0 && b <= lo {
-                    d += 1;
-                    left -= 1;
-                }
-                self.depth[c] = d;
-            }
         }
         Ok(())
     }
@@ -2171,17 +2148,7 @@ impl WaterFilm {
                 cfg.viscosity,
             )
             .ok_or(ParticipantFault::OutOfRange)?;
-            let touches = touched_pools(&pool, &local, &faces);
-            let touched: Vec<u32> = pool
-                .iter()
-                .map(|p| {
-                    if *p != NOT_POOLED && touches[*p as usize] {
-                        *p
-                    } else {
-                        NOT_POOLED
-                    }
-                })
-                .collect();
+            let still = self.still_pools(&pool, &local);
             for _ in 0..count {
                 delta.iter_mut().for_each(|d| *d = 0);
                 for (f, law) in &local {
@@ -2223,7 +2190,10 @@ impl WaterFilm {
                 for (d, dd) in self.depth.iter_mut().zip(&delta) {
                     *d += dd;
                 }
-                self.level_pools(&touched)?;
+                for p in &still {
+                    p.settle(&self.bed.heights, &mut self.depth)
+                        .ok_or(ParticipantFault::OutOfRange)?;
+                }
             }
         }
         self.scratch = delta;
@@ -2408,6 +2378,43 @@ mod tests {
             f.set_initial_depth(i, 0, metres_to_quanta(mm(*d)));
         }
         f
+    }
+
+    /// The level is the largest surface that holds no more than the volume, by adding the
+    /// cells up one by one: beds in no order, some equal, volumes from nothing to far over the
+    /// highest bed, and what is left over goes one quantum each to the first cells under it.
+    #[test]
+    fn a_pools_level_is_the_largest_that_holds_no_more_than_its_volume() {
+        let heights = [70i64, -300, 5, 5, 900, -300, 41, 5000, -1];
+        let cells = vec![0usize, 1, 3, 4, 5, 7, 8];
+        let pool = StillPool::new(cells.clone(), &heights);
+        let held = |eta: i64| -> i128 {
+            let over = |c: &usize| i128::from((eta - heights[*c]).max(0));
+            cells.iter().map(over).sum()
+        };
+        let mut left_over = 0;
+        for volume in (0..2_000i128).chain((2_000..60_000).step_by(97)) {
+            let eta = pool.level(volume).expect("a level");
+            assert!(
+                held(eta) <= volume && volume < held(eta + 1),
+                "{volume}: {eta}"
+            );
+            let mut depth = heights.map(|_| 7);
+            pool.fill(volume, &heights, &mut depth).expect("filled");
+            let mut left = volume - held(eta);
+            left_over += i32::from(left > 0);
+            for c in &cells {
+                let one = left > 0 && heights[*c] <= eta;
+                left -= i128::from(one);
+                assert_eq!(
+                    depth[*c],
+                    (eta - heights[*c]).max(0) + i64::from(one),
+                    "{volume}, {c}"
+                );
+            }
+            assert_eq!((left, depth[2], depth[6]), (0, 7, 7), "{volume}");
+        }
+        assert!(left_over > 1000, "{left_over}");
     }
 
     /// The stages over `dt` on all faces between cells, refused or not, and whether every

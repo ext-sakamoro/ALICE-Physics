@@ -3,7 +3,7 @@
 //! One line per scene:
 //!
 //!   FILM|scene=<name>|grid=<nx>x<nz>|frames=<n>|median_ms=<t>|max_ms=<t>|max_frame=<n>|
-//!   passes_in_max=<p>|passes=<p>|most_passes=<p>|asked=<n>|staged=<n>|holes=<n>|stopped=<frame or no>
+//!   passes_in_max=<p>|passes=<p>|most_passes=<p>|asked=<n>|staged=<n>|holes=<n>|stopped=<frame or no>|bits=<sum>
 //!
 //! (on one line), and for a checkerboard, on which every face is deep:
 //!
@@ -93,9 +93,17 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
     }
     times.sort_by(f64::total_cmp);
     let median = times.get(times.len() / 2).copied().unwrap_or(0.0);
+    // FNV-1a over the depths at the end: two builds that step alike print the same
+    let bits = f
+        .depths()
+        .iter()
+        .flat_map(|d| d.to_le_bytes())
+        .fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
     let stopped = stopped.map_or_else(|| "no".to_string(), |f| f.to_string());
     println!(
-        "FILM|scene={name}|grid={}x{}|frames={}|median_ms={median:.4}|max_ms={:.4}|max_frame={}|passes_in_max={}|passes={total}|most_passes={most}|asked={asked}|staged={staged}|holes={holes}|stopped={stopped}",
+        "FILM|scene={name}|grid={}x{}|frames={}|median_ms={median:.4}|max_ms={:.4}|max_frame={}|passes_in_max={}|passes={total}|most_passes={most}|asked={asked}|staged={staged}|holes={holes}|stopped={stopped}|bits={bits:016x}",
         f.bed().nx(),
         f.bed().nz(),
         times.len(),

@@ -46,9 +46,11 @@ jobs:
   times:
     name: Time of a frame
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-wasip1
@@ -58,11 +60,10 @@ jobs:
           mkdir out
           cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
           cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/margin.wasm
-          test "$(grep -c '(12 \* u128::from(deepest).pow(3))' src/water_film.rs)" = 1
-          sed -i 's/(12 \* u128::from(deepest).pow(3))/(8 * u128::from(deepest).pow(3))/' src/water_film.rs
+          git checkout -q b0a2f28a58b0507d1d2e731ea718ca893c790003 -- src/water_film.rs
           cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
-          cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/none.wasm
-          git checkout -q -- src
+          cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/before.wasm
+          git checkout -q HEAD -- src
       - uses: actions/upload-artifact@v6
         with:
           name: film-law-wasm
@@ -70,7 +71,7 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 26
-      - name: Wasm, with and without the margin
+      - name: Wasm, now and before
         run: |
           cat > run.mjs <<'EOF'
           import { WASI } from 'node:wasi';
@@ -81,7 +82,7 @@ jobs:
           process.exitCode = w.start(i);
           EOF
           for n in 1 2 3; do
-            for form in margin none; do
+            for form in margin before; do
               echo "ROUND $n $form load $(cut -d' ' -f1 /proc/loadavg)"
               timeout 400 node run.mjs "out/$form.wasm"
             done
