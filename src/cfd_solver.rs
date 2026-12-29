@@ -3670,7 +3670,7 @@ mod tests {
         }
         let mut new = old.clone();
         let mut limited = [0; 3];
-        for c in 0..3 {
+        for (c, limited) in limited.iter_mut().enumerate() {
             for (at, p) in faces(c) {
                 let p = traced(p, true);
                 let free = if bfecc {
@@ -3686,7 +3686,7 @@ mod tests {
                 } else {
                     free
                 };
-                limited[c] += usize::from(kept != free);
+                *limited += usize::from(kept != free);
                 set(&mut new, c, at, kept);
             }
         }
