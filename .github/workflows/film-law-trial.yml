@@ -18,6 +18,9 @@ jobs:
           components: clippy, rustfmt
       - name: Format
         run: cargo fmt --all --check
+      - name: Square root
+        if: always()
+        run: cargo test --locked --profile ci-test --lib sqrt
       - name: Film
         if: always()
         run: cargo test --locked --profile ci-test --test analytic_water_film -- --nocapture --test-threads 1
@@ -60,6 +63,10 @@ jobs:
           mkdir out
           cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
           cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/margin.wasm
+          git checkout -q b5c97ea69dc36f9b15f883f458e68e1bc042173b -- src
+          cargo build --locked --release --target wasm32-wasip1 --example water_film_step_time
+          cp target/wasm32-wasip1/release/examples/water_film_step_time.wasm out/before.wasm
+          git checkout -q HEAD -- src
       - uses: actions/upload-artifact@v6
         with:
           name: film-law-wasm
@@ -78,7 +85,7 @@ jobs:
           process.exitCode = w.start(i);
           EOF
           for n in 1 2 3; do
-            for form in margin; do
+            for form in margin before; do
               echo "ROUND $n $form load $(cut -d' ' -f1 /proc/loadavg)"
               timeout 400 node run.mjs "out/$form.wasm"
             done

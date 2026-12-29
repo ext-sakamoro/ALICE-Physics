@@ -618,69 +618,30 @@ impl FluxConstants {
     }
 }
 
-/// `⌊√n⌋` for a `u128`, by bits (exact).
+/// `⌊√n⌋` for a `u128` (exact).
 #[must_use]
 pub fn isqrt_u128(n: u128) -> u128 {
-    let mut rem = n;
-    let mut root = 0u128;
-    let mut bit = 1u128 << 126;
-    while bit > n {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if rem >= root + bit {
-            rem -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
+    crate::math::isqrt(n)
 }
 
-/// Whether the critical transfer `⌊⌊√(H³)⌋ · N_c / 2⁶⁴⌋` is below `m`, without the square
-/// root: it is iff `⌊√(H³)⌋ < T` with `T = ⌈m · 2⁶⁴ / N_c⌉`, iff `H³ < T²` (exact).
-fn critical_below(hf: u64, h3: u128, m: u128, n_c: u128) -> bool {
-    if n_c == 0 {
-        return m > 0;
-    }
-    // a cheap lower bound first: ⌊√(H³)⌋ ≥ H ⌊√H⌋, so the critical transfer is at least
-    // ⌊H ⌊√H⌋ N_c / 2⁶⁴⌋; when that already reaches m, it is not below m
-    let low = (u128::from(hf) * u128::from(isqrt_u64(hf)))
-        .checked_mul(n_c)
-        .map_or(u128::MAX, |v| v >> 64);
-    if low >= m {
-        return false;
-    }
-    if m >= 1 << 63 {
-        return critical(h3, n_c) < m;
-    }
-    let t = (m << 64).div_ceil(n_c);
-    match t.checked_mul(t) {
-        Some(t2) => h3 < t2,
-        None => true,
+/// The lesser of the lubrication transfer `⌊v / D_l⌋` and another one, and whether the other is
+/// the strictly lesser. The first is above `other` iff `v ≥ (other + 1) D_l`, so it is divided
+/// out only where it counts. `v` is `None` past 128 bits, where the first has no end.
+fn lesser_transfer(v: Option<u128>, lubrication: u128, other: u128) -> (u128, bool) {
+    let above = other
+        .checked_add(1)
+        .and_then(|o| o.checked_mul(lubrication));
+    match (v, above) {
+        (None, _) => (other, other < u128::MAX),
+        (Some(v), Some(above)) if v >= above => (other, true),
+        (Some(v), _) => (v / lubrication, false),
     }
 }
 
-/// `⌊√n⌋` for a `u64`, by bits from the highest set pair (exact).
-fn isqrt_u64(n: u64) -> u64 {
-    if n == 0 {
-        return 0;
-    }
-    let mut rem = n;
-    let mut root = 0u64;
-    let mut bit = 1u64 << ((63 - n.leading_zeros()) & !1);
-    while bit != 0 {
-        if rem >= root + bit {
-            rem -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
+/// The film transfer over a face depth (its cube `h3`) and a surface step `e` without the
+/// stability caps, and whether the critical flux holds it below the lubrication flux.
+fn film_flow(h3: u128, e: u128, k: FluxConstants) -> (u128, bool) {
+    lesser_transfer(h3.checked_mul(e), k.lubrication, critical(h3, k.critical))
 }
 
 /// The critical transfer `⌊⌊√(H³)⌋ · N_c / 2⁶⁴⌋` (saturating).
@@ -704,19 +665,9 @@ fn film_transfer(first: (i64, i64), second: (i64, i64), k: FluxConstants) -> Opt
     }
     let caps = u128::from((e / 8).min(hf / 4));
     let h3 = u128::from(hf) * u128::from(hf) * u128::from(hf);
-    let lub = h3
-        .checked_mul(u128::from(e))
-        .map_or(u128::MAX, |v| v / k.lubrication);
-    // the critical transfer is computed only where it binds
-    let crit_below_lub = critical_below(hf, h3, lub, k.critical);
-    let t = if caps == 0 {
-        0
-    } else if crit_below_lub && critical_below(hf, h3, caps, k.critical) {
-        critical(h3, k.critical)
-    } else {
-        lub.min(caps)
-    };
-    let capped = !crit_below_lub && t < lub;
+    let (flow, critical) = film_flow(h3, u128::from(e), k);
+    let t = flow.min(caps);
+    let capped = !critical && t < flow;
     let t = t as i64;
     Some((if d_eta > 0 { t } else { -t }, capped))
 }
@@ -756,15 +707,12 @@ fn weir_flow(h: u64, below: u64, k: FluxConstants) -> u128 {
     let (h, below) = (u128::from(h), u128::from(below));
     let drive = h.saturating_sub(below);
     let h3 = h * h * h;
-    let lub = h3
-        .checked_mul(drive)
-        .map_or(u128::MAX, |v| v / k.lubrication);
     let weir = if 3 * below > 2 * h {
         critical(2 * below * below * drive, k.critical)
     } else {
         critical(h3, k.weir)
     };
-    lub.min(weir)
+    lesser_transfer(h3.checked_mul(drive), k.lubrication, weir).0
 }
 
 /// The depths over the crest (the higher bed) of the higher and of the lower surface of a
@@ -890,17 +838,7 @@ fn uncapped_transfer(
     }
     let t = match law {
         FaceLaw::Weir => weir_flow(h, below, k),
-        FaceLaw::Film => {
-            let h3 = u128::from(h).pow(3);
-            let lub = h3
-                .checked_mul(u128::from(d_eta.unsigned_abs()))
-                .map_or(u128::MAX, |v| v / k.lubrication);
-            if critical_below(h, h3, lub, k.critical) {
-                critical(h3, k.critical)
-            } else {
-                lub
-            }
-        }
+        FaceLaw::Film => film_flow(u128::from(h).pow(3), u128::from(d_eta.unsigned_abs()), k).0,
     };
     if t > 1 << 62 {
         return None;
@@ -2102,17 +2040,11 @@ impl WaterFilm {
                 local.push((f, FaceLaw::Weir));
                 continue;
             }
-            let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
-            let crit_below_lub = critical_below(hf.unsigned_abs(), h3, lub, k.critical);
             // otherwise the film flux (lubrication, capped by critical) at enough local
             // substeps that it never meets the ⌊|Δη|/8⌋ cap
             local.push((f, FaceLaw::Film));
             if e > 0 {
-                let moved = if crit_below_lub {
-                    critical(h3, k.critical)
-                } else {
-                    lub
-                };
+                let moved = film_flow(h3, e, k).0;
                 need = need.max(moved.saturating_mul(8).div_ceil(e));
             }
         }
@@ -2431,6 +2363,35 @@ mod tests {
 
     /// The stages over `dt` on all faces between cells, refused or not, and whether every
     /// depth is as before.
+    /// oracle: `min(⌊v / D⌋, other)` and `other < ⌊v / D⌋` as written, with the division, for
+    /// values up to and past 128 bits and on both sides of `v = (other + 1) D`.
+    #[test]
+    fn the_lesser_transfer_is_the_minimum() {
+        let mut compared = 0;
+        let d = (1u128 << 77) + 12_345;
+        for other in [0, 1, 7, 1 << 20, (1 << 40) + 3, (1 << 50) - 1] {
+            for v in [
+                0,
+                d - 1,
+                d,
+                other * d,
+                (other + 1) * d - 1,
+                (other + 1) * d,
+                u128::MAX,
+            ] {
+                let lub = v / d;
+                let want = (lub.min(other), other < lub);
+                assert_eq!(lesser_transfer(Some(v), d, other), want, "{v} {other}");
+                compared += 1;
+            }
+            assert_eq!(lesser_transfer(None, d, other), (other, true));
+        }
+        assert_eq!(compared, 42);
+        let far = u128::MAX;
+        assert_eq!(lesser_transfer(None, d, far), (far, false));
+        assert_eq!(lesser_transfer(Some(far), d, far), (far / d, false));
+        assert_eq!(lesser_transfer(Some(far), d, far - 1), (far / d, false));
+    }
     fn stages_over(f: &mut WaterFilm, law: FaceLaw, pool: &[u32], dt: Fix128) -> (bool, bool) {
         let local: Vec<(usize, FaceLaw)> = (0..f.faces.len())
             .filter(|n| {

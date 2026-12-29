@@ -60,9 +60,7 @@ SUB='critical(2 * below * below * drive, k.critical)'
 mut F1_coefficient_nine_tenths "$FACE" "$SUB" "$SUB * 9 / 10"
 mut F2_change_at_a_half "$FACE" 'if 3 * below > 2 * h {' 'if 2 * below > h {'
 mut F3_no_submerged_weir "$FACE" 'if 3 * below > 2 * h {' 'if 3 * below > 3 * h {'
-mut F4_no_lubrication_limit "$FACE" '    lub.min(weir)
-}' '    lub.max(weir)
-}'
+mut F4_no_lubrication_limit "$FACE" '    lesser_transfer(h3.checked_mul(drive), k.lubrication, weir).0' '    weir'
 mut F5_depth_below_from_the_upper_side "$FACE" '(over(a.max(b)), over(a.min(b)))' '(over(a.max(b)), over(a.max(b)))'
 mut F6_crest_is_the_lower_bed "$FACE" 'let crest = first.0.max(second.0);' 'let crest = first.0.min(second.0);'
 mut T1_coefficient_nine_tenths_in_time "$TIME" "$SUB" "$SUB * 9 / 10"
@@ -75,12 +73,10 @@ mut S3_level_ground_is_a_weir "$DEPTH" "$STEP" 'if a.is_none() || b.is_none() ||
 mut S3_level_ground_is_a_weir_dam "$DAM" "$STEP" 'if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() >= 0 {'
 mut S4_step_needs_no_local_substeps "$SILL" 'need = need.max(weir_flow(h, below, k).saturating_mul(8).div_ceil(e));' ''
 # dry ground
-mut D1_dry_ground_refused "$POUR" '            let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
-            let crit_below_lub' '            if (sa.1 == 0) != (sb.1 == 0) {
+mut D1_dry_ground_refused "$POUR" '            // otherwise the film flux (lubrication, capped by critical)' '            if (sa.1 == 0) != (sb.1 == 0) {
                 return Err(ParticipantFault::OutOfRange);
             }
-            let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
-            let crit_below_lub'
+            // otherwise the film flux (lubrication, capped by critical)'
 # the stages of the deep faces
 MOUND=stages_match_many_short_steps_in_two_dimensions
 WAVE=a_wave_past_eight_cells_a_substep_is_refused
@@ -135,6 +131,13 @@ unit C9_any_number_of_stages a_part_past_the_most_stages_is_refused_under_any_ce
             }
 ' ''
 mut C10_quanta_left_over_a_pool_lost "$ORDINARY" 'if left <= 0 {' 'if left <= i128::MAX {'
+# the fluxes without a needless division
+LESSER=the_lesser_transfer_is_the_minimum
+unit L1_the_bound_itself_divided_out "$LESSER" 'if v >= above =>' 'if v > above =>'
+unit L2_one_not_added "$LESSER" '        .checked_add(1)
+        .and_then' '        .checked_add(0)
+        .and_then'
+unit L3_no_end_read_as_nothing "$LESSER" '(None, _) => (other, other < u128::MAX),' '(None, _) => (0, false),'
 # what the stages leave is checked: with stages far too few, in the unit tests
 CELL=stages_that_empty_a_cell_below_nothing_are_refused
 POOL=stages_that_empty_a_pool_below_nothing_are_refused

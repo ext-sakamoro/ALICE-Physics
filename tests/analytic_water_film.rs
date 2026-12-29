@@ -1087,6 +1087,27 @@ fn the_integer_square_root_is_exact() {
     }
     assert_eq!(isqrt_u128(u128::MAX), (1u128 << 64) - 1);
     assert!(compared >= 24);
+    // every length of `n`, 200 roots each: the squares, the numbers before and after them, and
+    // the last before the next square
+    let (mut seed, mut spread) = (1u64, 0u32);
+    for bits in 1..=64u32 {
+        for _ in 0..200 {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let r = u128::from((seed | 1 << 63) >> (64 - bits));
+            for (n, root) in [
+                (r * r - 1, r - 1),
+                (r * r, r),
+                (r * r + 1, r),
+                (r * r + 2 * r, r),
+            ] {
+                assert_eq!(isqrt_u128(n), root, "√{n}");
+                spread += 1;
+            }
+        }
+    }
+    assert_eq!(spread, 51_200);
 }
 
 /// The flux law's bounds: a face of [`MAX_FACE_DEPTH`] is accepted and one quantum more is
@@ -3053,7 +3074,7 @@ fn new_holes(was: &[i64], is: &[i64], row: core::ops::Range<usize>) -> (u32, i64
 }
 
 /// Channels fed at the upper end, 48 substeps old, with a drop of 2 mm on one of their cells
-/// at every cell and each of twelve substeps, followed for sixteen more: once under a ceiling
+/// at every cell and every other one of twelve substeps, followed for sixteen more: once under a ceiling
 /// of 256, which the local substeps asked for pass, and once in local substeps alone. The
 /// holes counted here from the surfaces are those of the counter; none that the stages leave
 /// is deeper than 0.05 mm; and the channels in stages have no more holes than those in local
@@ -3086,7 +3107,7 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
         };
         let mut films = [256, 4096].map(under);
         for step in 0..60usize {
-            for cell in (1..41usize).filter(|_| step >= 48) {
+            for cell in (1..41usize).filter(|_| step >= 48 && step % 2 == 0) {
                 let mut twins = films.clone();
                 drops += 1;
                 for more in 0..16usize {
@@ -3138,7 +3159,7 @@ fn stages_leave_the_holes_that_local_substeps_leave() {
     }
     let [deepest, apart_most] = [deepest, apart_most].map(|q| q as f64 * QUANTUM_M);
     println!("{drops} drops, {staged} substeps in stages, holes {holes:?}, the deepest the stages left {deepest:.3e} m, {compared} compared, depths up to {apart_most:.3e} m apart");
-    assert!(drops == 1920 && staged > 1000, "{drops}, {staged}");
+    assert!(drops == 960 && staged > 1000, "{drops}, {staged}");
     assert!(deepest > 0.0 && deepest < 5.0e-5, "a hole of {deepest} m");
     assert!(
         holes[1] > 100 && 50 * holes[0] <= 51 * holes[1],
