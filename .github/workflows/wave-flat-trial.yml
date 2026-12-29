@@ -1,0 +1,113 @@
+name: Wave flat trial
+on:
+  push:
+    branches: ['wip/20261230-wave-flat-trial-5']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Both loops
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- maxwell_fdtd
+      - name: The pinned bits in wasm
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --target wasm32-wasip1 --test maxwell_fdtd_state
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+      - name: The law's own tests
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_maxwell_fdtd --test analytic_maxwell_wiring --test analytic_yee_grid_participant --test audit_maxwell_fdtd --test maxwell_fdtd_state --test analytic_fdtd_materials
+      - name: Without std
+        if: always()
+        run: cargo check --locked --lib --no-default-features
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Documentation
+        if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --lib --no-deps
+  faults:
+    name: Planted faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Each must turn a test red
+        run: |
+          cat > /tmp/f.py <<'P'
+          import subprocess, sys
+          p='src/maxwell_fdtd.rs'; good=open(p,encoding='utf-8').read()
+          faults=[
+           ('the mark is not cleared','            self.flat = false;\n            &mut self.arrays','            &mut self.arrays'),
+           ('a new lattice counts as flat','                arrays,\n                flat: false,','                arrays,\n                flat: true,'),
+           ('two cells along z count as flat','self.flat = nz == 1 && ','self.flat = nz >= 1 && '),
+           ('Hz is not read','                && empty(&self.hz)\n',''),
+           ('Hyz is not read','                        && empty(&sp.hyz)\n',''),
+           ('a current along z clears the mark','self.fields.in_plane().ez[at] =','self.fields.write().ez[at] ='),
+           ('the flat loop is never taken','        if flat {\n            self.step_flat();','        if false {\n            self.step_flat();'),
+          ]
+          run=lambda:subprocess.run('cargo test --locked --profile ci-test --lib -- maxwell_fdtd'.split(),capture_output=True,text=True)
+          bad=0
+          r=run(); print('no fault', r.returncode); bad+=r.returncode!=0
+          for name,a,b in faults:
+              assert good.count(a)==1,(name,good.count(a))
+              open(p,'w',encoding='utf-8').write(good.replace(a,b)); r=run()
+              red=[l for l in r.stdout.splitlines() if l.endswith('FAILED') and l.startswith('test ')]
+              print('FAULT|',name,'|',len(red),'red |','; '.join(l.split()[1].split('::')[-1] for l in red), '' if red else r.stderr[-600:]); bad+=not red
+          open(p,'w',encoding='utf-8').write(good)
+          sys.exit(bad!=0)
+          P
+          python3 -u /tmp/f.py
+  time:
+    name: Time of a lattice step
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Build old and new
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for c in new none; do
+            if [ "$c" = none ]; then
+              python3 - <<'P'
+          p='src/maxwell_fdtd.rs'; s=open(p,encoding='utf-8').read()
+          a='            if self.flat {\n'; assert s.count(a)==1
+          s=s.replace(a,'            if nz == 1 {\n                return true;\n            }\n'+a)
+          open(p,'w',encoding='utf-8').write(s)
+          P
+              git diff --stat
+            fi
+            cargo build --locked --release --example wave_step_time
+            cargo build --locked --release --example wave_step_time --target wasm32-wasip1
+            cp target/release/examples/wave_step_time "/tmp/$c"
+            cp target/wasm32-wasip1/release/examples/wave_step_time.wasm "/tmp/$c.wasm"
+          done
+      - name: Seven rounds, in turn
+        run: |
+          set -o pipefail
+          for r in 1 2 3 4 5 6 7; do
+            for c in new none; do
+              "/tmp/$c" | sed "s/^/$r|native|$c|/"
+              wasmtime "/tmp/$c.wasm" | sed "s/^/$r|wasm|$c|/"
+            done
+          done
