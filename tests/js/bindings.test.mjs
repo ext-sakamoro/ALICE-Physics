@@ -2453,3 +2453,240 @@ test("a car keeps its road when the collider is removed", () => {
   assert.ok(Math.abs(pos(w, body)[1] - RIDE) < 1e-3);
   assert.ok(pos(w, ball)[1] < -10);
 });
+
+// ---- waves on a flat field (addWaveField)
+
+// the units of work of WAVE_PARTS steps of tau, of a cell and of a driven node
+const [WAVE_CELL_WORK, WAVE_NODE_WORK, WAVE_PARTS] = [48, 64, 64];
+// cells of 1 m, 120 m/s: a step of tau lasts 1/240 s, four go into a frame
+const TAU = 1 / 240;
+const POND = { nx: 24, nz: 24, cell: 1, speed: 120, openX: false, openZ: false, eps: [], sigma: [], sources: [] };
+function addWave(w, o = {}) {
+  const c = { ...POND, ...o };
+  return w.addWaveField(c.nx, c.nz, c.cell, c.speed, c.openX, c.openZ, Float64Array.from(c.eps), Float64Array.from(c.sigma), Float64Array.from(c.sources));
+}
+const waveWork = (nx, nz, nodes, steps) => Math.ceil((steps * (nx * nz * WAVE_CELL_WORK + nodes * WAVE_NODE_WORK)) / WAVE_PARTS);
+
+// oracle: the outgoing wave of a point source in the plane, (k / 4) H0(k r) for a current of 1 (cell and
+// speed 1), H0 from its series for large arguments (Abramowitz and Stegun 9.2.28 to 9.2.31) with the next
+// term below 1e-3 here. The phase between two points is compared with the wave number of the lattice,
+// sin(k / 2) = 2 sin(pi / P / 2) for steps of half a cell
+test("a point source sends the round wave of the plane", () => {
+  const P = 20; // steps of tau in a period: 10 cells a wave
+  const [n, c] = [96, 48];
+  const w = new WasmPhysicsWorld();
+  assert.equal(addWave(w, { nx: n, nz: n, openX: true, openZ: true, sources: [c, c, 0, 1, 1, P * TAU] }), 0);
+  for (let i = 0; i < 100; i++) w.step(DT);
+  const taken = w.waveState(0)[0];
+  assert.ok(Math.abs(taken - 400) <= 1, `${taken}`);
+  // five samples a period, four steps apart: the sums below pick out the one sine there is
+  const seen = Array.from({ length: 5 }, () => {
+    w.step(DT);
+    return { t: w.waveState(0)[0], f: w.waveField(0) };
+  });
+  seen.slice(1).forEach((s, i) => assert.equal(s.t - seen[i].t, 4));
+  const at = (x, z) => {
+    let [re, im] = [0, 0];
+    for (const { t, f } of seen) {
+      const e = f[x + (n + 1) * z];
+      re += (2 / 5) * e * Math.cos((2 * Math.PI * t) / P);
+      im += (2 / 5) * e * Math.sin((2 * Math.PI * t) / P);
+    }
+    return { size: Math.hypot(re, im), angle: Math.atan2(im, re) };
+  };
+  const hankel = (x) => {
+    const [p, q] = [1 - 9 / (128 * x * x), -1 / (8 * x) + 75 / (1024 * x ** 3)];
+    return { size: Math.sqrt(2 / (Math.PI * x)) * Math.hypot(p, q), angle: x + Math.atan2(q, p) };
+  };
+  const plane = (2 * Math.PI) / 10;
+  const lattice = 2 * Math.asin(2 * Math.sin(Math.PI / P));
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const [near, far] = [at(c + 12 * dx, c + 12 * dz), at(c + 28 * dx, c + 28 * dz)];
+    for (const [r, s] of [[12, near], [28, far]]) {
+      const ratio = s.size / ((plane / 4) * hankel(plane * r).size);
+      assert.ok(Math.abs(ratio - 1) < 0.04, `at ${r}: ${ratio}`);
+    }
+    const turned = far.angle - near.angle;
+    const due = hankel(lattice * 28).angle - hankel(lattice * 12).angle;
+    const off = turned - due - 2 * Math.PI * Math.round((turned - due) / (2 * Math.PI));
+    assert.ok(Math.abs(off) < 0.05, `${off}`);
+  }
+});
+
+// oracle: between metal walls W apart a wave of period P steps runs only when it is shorter than twice W
+// (lowest mode, sin(pi / P) >= sin(pi / 2 / W) / 2): in glass of permittivity e that wave is sqrt(e) times
+// shorter. Below that it dies out over 1 / sqrt((pi / W)^2 - e (2 pi / wave)^2) cells
+test("glass lets through a wave the empty channel stops, and metal stops it again", () => {
+  const [nx, nz, P] = [80, 24, 128]; // 64 cells a wave, 32 in glass of 4, twice the width is 48
+  const run = (eps, wall) => {
+    const w = new WasmPhysicsWorld();
+    const list = (v, from, to) => Array.from({ length: nx * nz }, (_, i) => (i % nx >= from && i % nx < to ? v : 0));
+    const o = { nx, nz, openX: true, sources: [16, 1, 1, nz - 1, 1, P * TAU] };
+    o.eps = list(eps - 1, 10, nx - 10).map((e) => 1 + e);
+    if (wall) o.sigma = list(1000, 40, 46);
+    assert.equal(addWave(w, o), 0);
+    for (let i = 0; i < 128; i++) w.step(DT);
+    let most = 0;
+    for (let i = 0; i < 32; i++) {
+      w.step(DT);
+      const f = w.waveField(0);
+      most = Math.max(most, Math.abs(f[64 + (nx + 1) * (nz / 2)]));
+    }
+    return most;
+  };
+  const [glass, empty, metal] = [run(4, false), run(1, false), run(4, true)];
+  // 48 cells of dying out
+  const dies = Math.exp(-48 * Math.sqrt((Math.PI / nz) ** 2 - ((2 * Math.PI) / 64) ** 2));
+  assert.ok(glass > 0.1, `${glass}`);
+  assert.ok(empty > 0 && empty < 10 * dies * glass, `${empty} of ${glass}, dies ${dies}`);
+  assert.ok(metal < 1e-3 * glass, `${metal} of ${glass}`);
+});
+
+// glass behind a slit in metal, two sources, one side pair open
+function harbour() {
+  const [nx, nz] = [48, 40];
+  const w = new WasmPhysicsWorld();
+  const cells = (value, pick, rest) => Array.from({ length: nx * nz }, (_, i) => (pick(i % nx, Math.floor(i / nx)) ? value : rest));
+  const o = {
+    nx, nz, cell: 0.5, speed: 60, openX: true,
+    eps: cells(2.25, (x, z) => x >= 24 && x < 34 && z >= 12 && z < 28, 1),
+    sigma: cells(1000, (x, z) => x === 20 && (z < 16 || z >= 24), 0),
+    sources: [12, 1, 1, 39, 0.5, 0.125, 30, 20, 0, 5, -0.25, 0.15],
+  };
+  assert.equal(addWave(w, o), 0);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step % 20 === 10) assert.equal(w.driveWave(0, (step / 10) % 4 === 1 ? 0 : 1, (step % 3) / 4 - 0.25, 0.125 + (step % 7) / 32), true);
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+test("a harbour of waves rewinds to the same bits, in its own world and in a fresh one", () => {
+  const { w, run } = harbour();
+  run(55); // a source still runs to its new amplitude
+  const blob = w.snapshotWorld();
+  const reads = (o) => [Array.from(o.waveField(0)), Array.from(o.waveState(0))];
+  const saved = reads(w);
+  assert.equal(saved[0].length, 49 * 41);
+  assert.ok(saved[0].filter((e) => Math.abs(e) > 1e-3).length > 500);
+  for (let n = 0; n < 40; n++) w.step(DT);
+  const [end, last] = [Array.from(w.snapshotWorld()), reads(w)];
+  const other = harbour();
+  other.run(3);
+  for (const o of [w, other.w]) {
+    o.restoreWorld(blob);
+    assert.deepEqual(reads(o), saved);
+    for (let n = 0; n < 40; n++) o.step(DT);
+    assert.deepEqual(Array.from(o.snapshotWorld()), end);
+    assert.deepEqual(reads(o), last);
+  }
+});
+
+// golden (changed on purpose only, with its twin a_harbour_ends_on_the_pinned_digest in
+// src/binding_api.rs): the scene after 90 steps ends on these bytes in WebAssembly as natively
+test("the harbour's digest is the golden the native platforms compute", () => {
+  const { w, run } = harbour();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "2b451da011d8628308d5f14d8016802b3260ce7a331e978f23c7f8bddde17ba7");
+});
+
+test("a world with another wave field is another world, and takes no snapshot of this one", () => {
+  const n = 24 * 24;
+  const one = (at, v, rest) => new Array(n).fill(rest).with(at, v);
+  const base = { sources: [5, 6, 0, 4, 0.5, 0.2] };
+  const make = (o = {}, act = () => {}) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addWave(w, { ...base, ...o }), 0, JSON.stringify(o).slice(0, 80));
+    act(w);
+    w.step(DT);
+    return w;
+  };
+  const source = (i, v) => ({ sources: base.sources.with(i, v) });
+  // laid out otherwise: another digest, and the snapshot is refused
+  const laid = [{ nx: 25 }, { nz: 25 }, { cell: 1.5 }, { speed: 121 }, { openX: true, ...source(0, 11), }, { eps: one(30, 1.5, 1) }, { eps: one(31, 1.5, 1) }, { sigma: one(30, 1, 0) }, source(0, 6), source(1, 7), source(2, 1), source(3, 5), { sources: [] }, { sources: [...base.sources, 9, 9, 0, 1, 0, 0.2] }];
+  // driven otherwise: another digest
+  const driven = [source(4, 0.25), source(5, 0.25)];
+  const acts = [(w) => w.driveWave(0, 0, -0.3, 0.2), (w) => w.driveWave(0, 0, 0.5, 0.3)].map((f) => (w) => assert.equal(f(w), true));
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const all = [digest(make()), digest(make(null)), ...[...laid, ...driven].map((o) => digest(make(o))), ...acts.map((a) => digest(make({}, a)))];
+  assert.equal(all.length, 20);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(digest(make()), all[0]);
+  const blob = make().snapshotWorld();
+  for (const o of laid) {
+    const w = make(o);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(o).slice(0, 80));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+});
+
+test("a wave field's arguments are checked and nothing is added on a refusal", () => {
+  const n = 24 * 24;
+  const one = (at, v, rest) => new Array(n).fill(rest).with(at, v);
+  const w = new WasmPhysicsWorld();
+  const src = [5, 6, 0, 4, 0.5, 0.2];
+  assert.equal(addWave(w, { sources: src }), 0);
+  const before = Array.from(w.snapshotWorld());
+  const open = { nx: 30, nz: 30, openX: true };
+  const cells = (x, z, v, rest) => new Array(900).fill(rest).with(x + 30 * z, v);
+  const bad = [
+    { nx: 23 }, { nz: 23 }, { nx: 4097 }, { nx: 65536, nz: 65536 }, { nx: 2 ** 31, nz: 2 },
+    ...["cell", "speed"].flatMap((k) => [0, -1, NaN, Infinity].map((v) => ({ [k]: v }))),
+    { speed: 0.49 }, { speed: 2 ** 20 },
+    { eps: new Array(n - 1).fill(1) }, { eps: new Array(n + 1).fill(1) }, { sigma: [0] },
+    ...[0.99, 16.01, NaN, Infinity].map((v) => ({ eps: one(77, v, 1) })),
+    ...[-0.01, 1000.1, NaN, Infinity].map((v) => ({ sigma: one(77, v, 0) })),
+    { ...open, eps: cells(9, 15, 2, 1) }, { ...open, sigma: cells(20, 15, 1, 0) },
+    { sources: src.slice(1) }, { sources: new Array(9).fill(src).flat() },
+    ...[[0, 0], [0, 21], [0, 5.5], [0, -1], [1, 0], [1, 24], [2, 2], [2, 0.5], [3, 0], [3, 20], [3, 1.5], [4, 1.01], [4, -1.01], [5, 15.9 * TAU], [5, 0], [5, -1], [5, 4370]].map(([i, v]) => ({ sources: src.with(i, v) })),
+    ...src.flatMap((_, i) => [NaN, Infinity].map((v) => ({ sources: src.with(i, v) }))),
+    // in glass of 4 the shortest period is 32 tau
+    { eps: one(300, 4, 1), sources: src.with(5, 31.9 * TAU) },
+    { ...open, sources: src.with(0, 9) }, { ...open, sources: src.with(0, 18) },
+  ];
+  for (const o of bad) assert.equal(addWave(w, o), undefined, JSON.stringify(o).slice(0, 120));
+  for (const d of [[1, 0.5, 0.2], [0, 1.01, 0.2], [0, -1.01, 0.2], [0, NaN, 0.2], [0, 0.5, 15.9 * TAU], [0, 0.5, 4370], [0, 0.5, NaN], [0, 0.5, Infinity]]) assert.equal(w.driveWave(0, ...d), false, `${d}`);
+  assert.deepEqual([w.driveWave(1, 0, 0, 0.2), w.waveField(1), w.waveState(1)], [false, undefined, undefined]);
+  // the same values again change nothing
+  assert.equal(w.driveWave(0, 0, 0.5, 0.2), true);
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // the ends of the ranges are taken: each in a world of its own
+  for (const o of [{ eps: one(77, 16, 1) }, { sigma: one(77, 1000, 0) }, { sources: src.with(5, 16.01 * TAU) }, { sources: [1, 1, 0, 23, 1, 1] }, { sources: [23, 1, 1, 23, -1, 1] }, { ...open, sources: [10, 1, 0, 11, 1, 1] }, { ...open, eps: cells(10, 15, 2, 1) }, { cell: 1, speed: 0.5, sources: [] }]) {
+    assert.equal(addWave(new WasmPhysicsWorld(), o), 0, JSON.stringify(o).slice(0, 120));
+  }
+});
+
+// oracle: the closed count, floor(frame / tau) + 1 steps when it is added, and at a step the steps it takes
+test("waves share the budget, and a step too long for them is refused before it begins", () => {
+  const w = new WasmPhysicsWorld();
+  const big = { nx: 128, nz: 128, sources: [1, 64, 0, 100, 1, 0.2] };
+  assert.equal(addWave(w, big), 0);
+  let used = waveWork(128, 128, 100, 5);
+  const small = waveWork(24, 24, 0, 5);
+  let count = 1;
+  for (; used + small <= 65536; used += small) assert.equal(addWave(w), count++);
+  assert.equal(addWave(w), undefined);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const before = Array.from(w.snapshotWorld());
+  const refused = (dt, says) => {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  };
+  const steps = 7;
+  const [, owed] = w.waveState(0);
+  const long = (steps + 0.5) * TAU - owed;
+  refused(long, `${waveWork(128, 128, 100, steps) + (count - 1) * waveWork(24, 24, 0, steps)} units of work`);
+  refused(1e9, "units of work");
+  refused(9e18, "units of work");
+  // the page cuts it and goes on
+  const taken = w.waveState(0)[0];
+  for (let i = 0; i < 2; i++) w.step(long / 2);
+  assert.equal(w.waveState(0)[0], taken + steps);
+});

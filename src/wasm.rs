@@ -141,7 +141,8 @@ impl WasmPhysicsWorld {
     /// throws an `Error` named `"StepError"`, whose message says what was
     /// refused and whether the world was written. In a world with a water film,
     /// a smoke box or a car it never is: the step is taken back, `snapshotWorld` gives the bytes it
-    /// gave before, and the next `step` starts from there.
+    /// gave before, and the next `step` starts from there. A step too long for a wave field is
+    /// refused before it begins.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
         binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
     }
@@ -397,9 +398,9 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions, the water films, the sprays and the cars of the world
-    /// (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`) would then take more work in a step than one world may
-    /// have, or when there are any and the world has a fault recorded; a world without one takes
+    /// nothing, when the attractions, the water films, the sprays, the cars and the wave fields of
+    /// the world (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`) would
+    /// then take more work in a step than one world may have, or when there are any and the world has a fault recorded; a world without one takes
     /// any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
@@ -1694,6 +1695,115 @@ impl WasmPhysicsWorld {
     #[wasm_bindgen(js_name = "vehicleState")]
     pub fn vehicle_state(&self, index: u32) -> Option<Vec<f64>> {
         binding_api::vehicle_state(&self.inner, index as usize)
+    }
+
+    /// Add a flat field of waves at rest: light in slow motion, seen from above, that bends in
+    /// glass, bounces off metal and spreads behind an opening.
+    ///
+    /// The field has `nx * nz` square cells of side `cell` (m), 24 to 4096 a side; `speed` is how
+    /// fast a wave runs in an empty cell (m/s). Real light would cross the page at once, so the
+    /// speed is yours to choose: angles, reflected shares and wave lengths compare as those
+    /// of light do, the clock does not. The field moves in steps of `tau = cell / (2 * speed)`
+    /// (2^-20 to 1 s) whatever the frame time is, and keeps what is left over for the next frame.
+    ///
+    /// With `openX` the two edges across x let waves out, with `openZ` those across z; about
+    /// 1e-4 of a wave comes back. An open edge takes the outer 10 cells. A closed edge is metal.
+    ///
+    /// `eps` and `sigma` hold one number a cell, cell `(x, z)` at `x + nx * z`, or nothing for an
+    /// empty field. `eps` is the permittivity, 1 (empty) to 16: waves run `sqrt(eps)` times
+    /// slower in it, so glass that breaks light by 1.5 has 2.25. `sigma` is the conductivity, 0 to
+    /// 1000; 1000 acts as metal. Open edges must stay empty. Slanted edges are staircases of
+    /// cells.
+    ///
+    /// `sources` holds six numbers for each of up to 8 sources: `[x, z, axis, nodes, amplitude,
+    /// period, ...]`: a straight row of `nodes` nodes from node `(x, z)` on, along x (axis 0) or
+    /// z (axis 1), swinging as a sine with `amplitude` (-1 to 1) and `period` (s). Node `(x, z)`
+    /// is the corner at `x * cell`, `z * cell`; sources stay off the outer wall and out of open
+    /// edges. The period is at least `16 * tau * sqrt(largest eps)`, eight cells a wave in the
+    /// densest glass, and at most 2^20 `tau`. A wave of 8 cells is 2 % too short, one of 20 cells
+    /// 1.3 %, one of 40 0.3 %. A source grows to its amplitude over two periods.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`), for
+    /// each step of `tau`: 0.75 a cell and 1 a driven node. It is counted here for a frame of
+    /// 1/60 s, `floor(1 / 60 / tau) + 1` steps: 128 by 128 cells with four steps a frame fit. A
+    /// longer `step` that would need more throws, with nothing changed: cut it into several
+    /// steps, for example after the page was hidden. The limit keeps scenes from running away
+    /// and promises no frame time.
+    ///
+    /// Not in it: waves push no body and bodies do not move the glass; `eps` is the same for
+    /// every period, so there are no colours; only the one direction of swing that stands
+    /// upright on the field.
+    ///
+    /// The field is part of the world: `stateDigest` and `snapshotWorld` keep it and its
+    /// sources, and `restoreWorld` needs the same field added in the same order. Returns its
+    /// participant index, or `undefined`, with nothing added, for a value out of its range, a list
+    /// of another length, glass or metal in or against an open edge, a source on the wall, in an
+    /// open edge or outside, too much work, or a world with a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addWaveField")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; two sizes, two lengths, two flags and three lists are flat values"
+    )]
+    pub fn add_wave_field(
+        &mut self,
+        nx: u32,
+        nz: u32,
+        cell: f64,
+        speed: f64,
+        open_x: bool,
+        open_z: bool,
+        eps: &[f64],
+        sigma: &[f64],
+        sources: &[f64],
+    ) -> Option<u32> {
+        let args = binding_api::WaveFieldArgs {
+            nx: nx as usize,
+            nz: nz as usize,
+            cell,
+            speed,
+            open: [open_x, open_z],
+            eps,
+            sigma,
+            sources,
+        };
+        binding_api::add_wave_field(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Give source `source` (0 the first) of the wave field at participant `index` another
+    /// `amplitude` (-1 to 1) and `period` (s), limits as in `addWaveField`. The swing goes on from
+    /// where it is and grows or fades to the new amplitude over two periods, so nothing jumps;
+    /// amplitude 0 lets the source fade out. `false`, with nothing changed, when that participant
+    /// is not a wave field or has no such source, a value is out of its range, or the world has a
+    /// fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "driveWave")]
+    pub fn drive_wave(&mut self, index: u32, source: u32, amplitude: f64, period: f64) -> bool {
+        binding_api::drive_wave(
+            &mut self.inner,
+            index as usize,
+            source as usize,
+            amplitude,
+            period,
+        )
+    }
+
+    /// The wave field at participant `index`, one number for each of its `(nx + 1) * (nz + 1)`
+    /// nodes, node `(x, z)` at `x + (nx + 1) * z`: positive for a crest and negative for a trough,
+    /// or `undefined` when that participant is not a wave field.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waveField")]
+    pub fn wave_field(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::wave_field(&self.inner, index as usize)
+    }
+
+    /// The clock of the wave field at participant `index`: `[steps, owed, tau]`, the steps it
+    /// has taken, the time (s) it still has to take, less than one step, and the time of a step
+    /// (s), or `undefined` when that participant is not a wave field.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waveState")]
+    pub fn wave_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::wave_state(&self.inner, index as usize).map(|s| s.to_vec())
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).
