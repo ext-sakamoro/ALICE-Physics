@@ -513,9 +513,8 @@ fn tap_air(drop_mm: i64) -> SprayConfig {
 }
 
 fn tap(film: WaterFilm, air: SprayConfig, launch: usize) -> Tap {
-    let up = ports(10);
-    let mut spray =
-        WaterSpray::new(air, vec![SpraySource::from_film(&film, up)], vec![]).expect("spray");
+    let mut spray = WaterSpray::new(air, vec![SpraySource::from_film(&film, ports(10))], vec![])
+        .expect("spray");
     for _ in 0..launch {
         assert!(spray.launch(Parcel {
             pos: [Fix128::ZERO, mm(900), Fix128::ZERO],
@@ -523,6 +522,12 @@ fn tap(film: WaterFilm, air: SprayConfig, launch: usize) -> Tap {
             quanta: 3,
         }));
     }
+    tap_of(film, spray)
+}
+
+/// The film and a spray made for it in a world.
+fn tap_of(film: WaterFilm, spray: WaterSpray) -> Tap {
+    let up = ports(10);
     let bound = spray.parcel_bound().expect("bound");
     let mut world = PhysicsWorld::new(PhysicsConfig {
         gravity: Vec3Fix::new(Fix128::ZERO, g_neg(), Fix128::ZERO),
@@ -1173,9 +1178,18 @@ fn a_tampered_payload_is_refused() {
         s.check_state(&short),
         Err(StateError::Length { .. })
     ));
-    let mut version = good.clone();
-    version[0] ^= 1;
-    assert_eq!(s.check_state(&version), Err(StateError::InvalidValue));
+    for bit in 0..32 {
+        let mut version = good.clone();
+        version[bit / 8] ^= 1 << (bit % 8);
+        assert_eq!(s.check_state(&version), Err(StateError::InvalidValue));
+    }
+    // version 1 had the header and the parcels, and no block per face
+    let mut old = good[..56 + 2 * 104].to_vec();
+    old[..4].copy_from_slice(&1u32.to_le_bytes());
+    assert_eq!(s.check_state(&old), Err(StateError::InvalidValue));
+    let mut after = Vec::new();
+    s.write_state(&mut after);
+    assert_eq!(after, good);
     let mut digest = good.clone();
     digest[4] ^= 1;
     assert_eq!(s.check_state(&digest), Err(StateError::InvalidValue));
@@ -1207,6 +1221,24 @@ fn a_tampered_payload_is_refused() {
     for (clock, water) in [(due, 7), (-ulp, 7), (Fix128::ZERO, -1)] {
         assert_eq!(put(clock, water), Err(StateError::InvalidValue));
     }
+    // emitted (14 quanta) and what all faces hold have to fit 64 bits together
+    assert_eq!(put(Fix128::ZERO, i64::MAX - 14), Ok(()));
+    assert_eq!(
+        put(Fix128::ZERO, i64::MAX - 13),
+        Err(StateError::InvalidValue)
+    );
+    let mut two = good.clone();
+    for f in [0, 1] {
+        let at = 56 + 2 * 104 + f * 24 + 16;
+        two[at..at + 8].copy_from_slice(&i64::MAX.to_le_bytes());
+    }
+    assert_eq!(s.check_state(&two), Err(StateError::InvalidValue));
+    // counts whose sum wraps round to the right airborne water
+    let mut wrapped = good.clone();
+    for (at, v) in [(28, i64::MAX), (36, i64::MAX), (44, 2)] {
+        wrapped[at..at + 8].copy_from_slice(&v.to_le_bytes());
+    }
+    assert_eq!(s.check_state(&wrapped), Err(StateError::InvalidValue));
     // a spray of another configuration refuses this one's payload
     let mut other_cfg = still_air();
     other_cfg.floor_y = -Fix128::from_int(2);
@@ -1225,6 +1257,54 @@ fn a_tampered_payload_is_refused() {
 /// `CellMismatch`; the brink of no water, no substep, no cell or no gravity is `None`; the
 /// cube root of a negative number is `None`; a parcel without water is not launched; a film
 /// coupled through repeated port ids is refused.
+/// The water a spray has taken in, emitted and gathered, fits 64 bits or the step stops with
+/// `OutOfRange` and no byte of its state changes: a tap's spray that begins 5 quanta below the
+/// largest count is refused in the substep the faces give it more, whether that water would
+/// still gather (a quarter interval) or start at once (a whole one).
+#[test]
+fn water_past_64_bits_stops_the_step() {
+    let film = || tap_film(|_| {});
+    let full = |room: i64| {
+        let source = SpraySource::from_film(&film(), ports(10));
+        let mut spray = WaterSpray::new(tap_air(2), vec![source], vec![]).expect("spray");
+        let mut state = Vec::new();
+        spray.write_state(&mut state);
+        for at in [20, 28] {
+            state[at..at + 8].copy_from_slice(&(i64::MAX - room).to_le_bytes());
+        }
+        assert_eq!(spray.check_state(&state), Ok(()));
+        spray.read_state(&state);
+        spray
+    };
+    let drop = |quanta| Parcel {
+        pos: [Fix128::ZERO, mm(900), Fix128::ZERO],
+        vel: [Fix128::ZERO; 3],
+        quanta,
+    };
+    assert!(!full(5).launch(drop(6)) && full(5).launch(drop(5)));
+    for part in [4, 1] {
+        let h = of_interval(1, part);
+        let mut t = tap_of(film(), full(5));
+        let mut stopped = false;
+        for n in 0..1000 {
+            let before = t.world.participant_state(1).expect("spray");
+            let outflow = t.outflow();
+            match t.world.step(h) {
+                Ok(()) => assert!(outflow <= 5, "substep {n} took {outflow} quanta"),
+                Err(e) => {
+                    let text = format!("{e:?}");
+                    assert!(text.contains("OutOfRange"), "{text}");
+                    assert!(outflow > 5, "substep {n} refused {outflow} quanta");
+                    assert_eq!(t.world.participant_state(1).expect("spray"), before);
+                    stopped = true;
+                    break;
+                }
+            }
+        }
+        assert!(stopped, "never refused");
+    }
+}
+
 #[test]
 fn degenerate_inputs_are_refused() {
     let src = || vec![SpraySource::from_film(&upper_film(), ports(10))];

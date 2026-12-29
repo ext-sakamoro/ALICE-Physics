@@ -77,6 +77,16 @@ mut S2_gathered_water_not_saved "$REWIND" 'out.extend_from_slice(&r.gathered.to_
 mut S3_clock_at_the_interval_taken "$STATE" 'r.clock >= due ||' 'r.clock > due ||'
 mut S4_negative_clock_taken "$STATE" 'r.clock.is_negative() ||' ''
 mut S5_negative_water_taken "$STATE" '|| r.gathered < 0' ''
+mut S6_no_limit_on_the_water_of_a_payload "$STATE" '|| taken_in > i128::from(i64::MAX)' ''
+mut S7_another_version_taken "$STATE" 'if u32_at(bytes, 0) != STATE_VERSION || u64_at' 'if u64_at'
+FULL=water_past_64_bits_stops_the_step
+mut W1_no_limit_on_the_water_taken_in "$FULL" '                taken_in = taken_in
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
+' ''
+mut W2_no_limit_on_a_launch "$FULL" 'parcel.quanta <= 0 || !fits' 'parcel.quanta <= 0'
+probe H1_substep_below_zero_taken water_spray::tests::a_substep_below_zero_is_out_of_range \
+    'if h.is_negative() {' 'if h.is_negative() && h.is_zero() {' --lib
 # the bound
 mut B1_without_the_two_more "$BOUND" '            + 2;' '            + 0;'
 mut B2_no_limit_on_the_steps "$TALL" 'if n == MAX_FLIGHT_STEPS {' 'if n == 2 * MAX_FLIGHT_STEPS {'

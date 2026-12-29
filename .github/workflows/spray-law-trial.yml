@@ -1,7 +1,7 @@
 name: Spray interval trial
 on:
   push:
-    branches: ['wip/20261229-spray-law-trial-2']
+    branches: ['wip/20261229-spray-law-trial-3']
 permissions:
   contents: read
 env:

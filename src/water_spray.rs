@@ -510,7 +510,9 @@ fn slow_fall_step(
 /// parcel, and the clock and gathered water of every open face;
 /// [`Participant::check_state`] refuses another version or config digest, a length that does
 /// not match the parcel count, a parcel with no water, a clock outside `0 ≤ c < T'`,
-/// gathered water below 0, or a ledger whose airborne water is not the parcels' sum ([`StateError::InvalidValue`]).
+/// gathered water below 0, a ledger whose airborne water is not the parcels' sum, or emitted
+/// and gathered water that together do not fit 64 bits ([`StateError::InvalidValue`]). The
+/// version is looked at before the length.
 #[derive(Clone, Debug)]
 pub struct WaterSpray {
     config: SprayConfig,
@@ -683,6 +685,14 @@ impl WaterSpray {
         self.drag
     }
 
+    // emitted and gathered water in one sum: it grows only by what the edges give and by
+    // `launch`, and while it fits 64 bits so does every count of the ledger
+    fn taken_in(&self) -> Option<i64> {
+        self.releases
+            .iter()
+            .try_fold(self.ledger.emitted, |sum, r| sum.checked_add(r.gathered))
+    }
+
     /// Visit the parcels in reverse order (a check of order independence; the state is
     /// the same).
     pub fn set_reverse_order(&mut self, reverse: bool) {
@@ -690,9 +700,13 @@ impl WaterSpray {
     }
 
     /// Add a parcel directly (a scripted source); its quanta count as emitted. `false`
-    /// (nothing added) for a parcel without water.
+    /// (nothing added) for a parcel without water, or one with which the water of the ledger
+    /// and the faces would no longer fit 64 bits.
     pub fn launch(&mut self, parcel: Parcel) -> bool {
-        if parcel.quanta <= 0 {
+        let fits = self
+            .taken_in()
+            .is_some_and(|q| q.checked_add(parcel.quanta).is_some());
+        if parcel.quanta <= 0 || !fits {
             return false;
         }
         self.ledger.emitted += parcel.quanta;
@@ -789,6 +803,7 @@ impl Participant for WaterSpray {
         let mut ledger = self.ledger;
         let mut releases = self.releases.clone();
         let mut faces = releases.iter_mut();
+        let mut taken_in = self.taken_in().ok_or(ParticipantFault::OutOfRange)?;
         let due = release_at();
         // a clock never runs backwards
         if h.is_negative() {
@@ -802,6 +817,9 @@ impl Participant for WaterSpray {
             }
             for ((edge, v), r) in s.edges.iter().zip(emit).zip(faces.by_ref()) {
                 let e = whole(*v).ok_or(ParticipantFault::InvalidState)?;
+                taken_in = taken_in
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
                 let e = r
                     .gathered
                     .checked_add(e)
@@ -822,7 +840,10 @@ impl Participant for WaterSpray {
                 let p = self
                     .emit_parcel(&s.grid, edge, bed, e, clock)
                     .ok_or(ParticipantFault::OutOfRange)?;
-                ledger.emitted += e;
+                ledger.emitted = ledger
+                    .emitted
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
                 parcels.push(p);
             }
         }
@@ -933,6 +954,9 @@ impl Participant for WaterSpray {
                 found: bytes.len(),
             });
         }
+        if u32_at(bytes, 0) != STATE_VERSION || u64_at(bytes, 4) != self.digest {
+            return Err(StateError::InvalidValue);
+        }
         let n = u32_at(bytes, HEADER_LEN - 4) as usize;
         let faces_at = PER_PARCEL.saturating_mul(n).saturating_add(HEADER_LEN);
         let expected = faces_at.saturating_add(PER_FACE * self.releases.len());
@@ -941,9 +965,6 @@ impl Participant for WaterSpray {
                 expected,
                 found: bytes.len(),
             });
-        }
-        if u32_at(bytes, 0) != STATE_VERSION || u64_at(bytes, 4) != self.digest {
-            return Err(StateError::InvalidValue);
         }
         let ledger = ledger_at(bytes);
         let mut sum = 0i128;
@@ -955,16 +976,19 @@ impl Participant for WaterSpray {
             sum += i128::from(q);
         }
         let due = release_at();
+        let mut taken_in = i128::from(ledger.emitted);
         for f in 0..self.releases.len() {
             let r = release_from(bytes, faces_at + f * PER_FACE);
             if r.clock.is_negative() || r.clock >= due || r.gathered < 0 {
                 return Err(StateError::InvalidValue);
             }
+            taken_in += i128::from(r.gathered);
         }
-        if [ledger.landed, ledger.floor, ledger.escaped]
-            .iter()
-            .any(|v| *v < 0)
-            || sum != i128::from(ledger.airborne())
+        let down = [ledger.landed, ledger.floor, ledger.escaped];
+        let all = down.iter().map(|v| i128::from(*v)).sum::<i128>() + sum;
+        if down.iter().any(|v| *v < 0)
+            || all != i128::from(ledger.emitted)
+            || taken_in > i128::from(i64::MAX)
         {
             return Err(StateError::InvalidValue);
         }
@@ -1040,6 +1064,54 @@ mod analytic_water_spray_oracle;
 mod tests {
     use super::*;
     use crate::det_math::exp64;
+
+    /// A clock never runs backwards: a substep below zero is out of range before any field is
+    /// read (this context has none, so a substep of 1/240 s stops at the first), and the state
+    /// keeps every byte.
+    #[test]
+    fn a_substep_below_zero_is_out_of_range() {
+        use crate::water_film::{FilmBed, FilmConfig, FilmEdge, FilmScheme};
+        use crate::world_participant::{ForceAccumulator, PortId};
+        let cm = Fix128::from_ratio(1, 100);
+        let origin = (Fix128::ZERO, Fix128::ZERO);
+        let bed = FilmBed::from_heights(1, 1, cm, origin, &[cm], 1).expect("bed");
+        let ports = FilmSprayPorts {
+            emit: PortId::new(1),
+            surface: PortId::new(2),
+            land: PortId::new(3),
+        };
+        let film = WaterFilm::new(
+            FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open),
+            bed,
+        )
+        .expect("film")
+        .with_spray_ports(ports)
+        .expect("ports");
+        let one = Fix128::ONE;
+        let air = SprayConfig::water_in_air(cm.half(), Fix128::ZERO, [-one; 3], [one; 3]);
+        let mut s = WaterSpray::new(air, vec![SpraySource::from_film(&film, ports)], vec![])
+            .expect("spray");
+        assert!(s.launch(Parcel {
+            pos: [Fix128::ZERO; 3],
+            vel: [Fix128::ZERO; 3],
+            quanta: 3,
+        }));
+        let mut before = Vec::new();
+        s.write_state(&mut before);
+        let step = Fix128::from_ratio(1, 240);
+        for (h, fault) in [
+            (-Fix128::from_raw(0, 1), ParticipantFault::OutOfRange),
+            (-step, ParticipantFault::OutOfRange),
+            (step, ParticipantFault::InvalidState),
+        ] {
+            let mut forces = ForceAccumulator::new(0);
+            let mut ctx = SubstepCtx::new(&[], &mut forces, 0, 1, h).expect("ctx");
+            assert_eq!(s.substep(&mut ctx, h), Err(fault));
+            let mut after = Vec::new();
+            s.write_state(&mut after);
+            assert_eq!(after, before);
+        }
+    }
 
     /// oracle: from rest and with `u = 0`, `w' = g − k w (w + g T) = k (a − w)(w + b)` with
     /// `a, b = √(p²/4 + g/k) ∓ p/2`, `p = g T`, has the solution `w = (a E − b)/(1 + E)`,
