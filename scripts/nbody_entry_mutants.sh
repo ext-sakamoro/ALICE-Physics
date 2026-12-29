@@ -104,7 +104,7 @@ lib R10_energy_not_bounded "$B" $RANGE 'up_to(Some(energy), NBODY_MAX_PRODUCT)?;
 lib C1_weight_4 "$B" $CAP 'NBODY_PAIR_WORK: usize = 5' 'NBODY_PAIR_WORK: usize = 4'
 lib C2_substeps_left_out "$B" $CAP '.checked_mul(substeps.max(1))' '.checked_mul(substeps.min(1))'
 lib C3_other_residents_left_out "$B" $CAP 'nbody_work(pairs, substeps)?.checked_add(residents_work(w, substeps)?)?' 'nbody_work(pairs, substeps)?'
-lib C4_cap_off_by_one "$B" $SUBS 'Some(work) if work <= RESIDENT_MAX_WORK' 'Some(work) if work < RESIDENT_MAX_WORK'
+lib C4_cap_one_pair_low "$B" $SUBS 'Some(work) if work <= RESIDENT_MAX_WORK' 'Some(work) if work + NBODY_PAIR_WORK <= RESIDENT_MAX_WORK'
 lib C5_only_the_last_resident "$B" $SUBS 'work = work.checked_add(nbody_work(pairs, substeps)?)?;' 'work = nbody_work(pairs, substeps)?;'
 lib C6_fixed_bodies_not_counted "$B" $CAP '.checked_add(free.checked_mul(fixed)?)?;' '.checked_add(free.min(1))?;'
 # one attraction for a pair

@@ -701,8 +701,8 @@ const period = (w, centre, orbiter, dt, most) => {
   assert.fail(`no full turn in ${most} frames`);
 };
 
-// an orbit of eccentricity 1/2 and semi-major axis `a` from its far point, G = 1024
-const G = 1024;
+// an orbit of eccentricity 1/2 and semi-major axis `a` from its far point
+const G = 200;
 const orbit = (a, sun, planet, fixed, substeps) => {
   const w = space();
   w.setSubsteps(substeps);
@@ -721,11 +721,11 @@ const orbit = (a, sun, planet, fixed, substeps) => {
 // fixed sun. The scheme (symplectic Euler from a far point, where the speed is across the ray) is
 // of second order in the period: T/T_kepler - 1 = 1.646 (w h)^2 for this eccentricity, w = 2 pi/T
 // and h the substep; the factor is from the scheme written out in double precision apart from
-// this code, 1.647 to 1.671 with this softening. So the error is known, not only small, and falls
+// this code, 1.650 to 1.678 with this softening. So the error is known, not only small, and falls
 // by 4 when h is halved.
 test("orbits keep Kepler's third law, around a free and around a fixed sun", () => {
   const turns = [];
-  for (const [a, sun, planet, fixed] of [[16, 3, 1, false], [64, 3, 1, false], [16, 4, 1, true]]) {
+  for (const [a, sun, planet, fixed] of [[8, 3, 1, false], [16, 3, 1, false], [8, 4, 1, true]]) {
     const errors = [4, 8].map((substeps) => {
       const o = orbit(a, sun, planet, fixed, substeps);
       const error = o.period / o.kepler - 1;
@@ -739,10 +739,10 @@ test("orbits keep Kepler's third law, around a free and around a fixed sun", () 
     const ratio = errors[0] / errors[1];
     assert.ok(ratio > 3.9 && ratio < 4.05, `halving the substep divides the error by ${ratio}`);
   }
-  assert.ok(Math.abs(turns[1] / turns[0] - 8) < 1e-4, "T^2 goes with a^3");
+  assert.ok(Math.abs(turns[1] / turns[0] - Math.sqrt(8)) < 1e-4, "T^2 goes with a^3");
   // the same total mass, but around a fixed sun only the sun's own counts
   assert.ok(Math.abs(turns[2] / turns[0] - 1) < 1e-5);
-  const heavy = orbit(16, 4, 1, false, 8);
+  const heavy = orbit(8, 4, 1, false, 8);
   assert.ok(Math.abs(turns[2] / heavy.period - Math.sqrt(5 / 4)) < 1e-5, "free and fixed differ");
 });
 

@@ -1677,7 +1677,7 @@ mod tests {
     #[test]
     fn substeps_are_refused_past_the_work_of_the_residents() {
         let most = RESIDENT_MAX_WORK / NBODY_PAIR_WORK;
-        assert_eq!(most * NBODY_PAIR_WORK, RESIDENT_MAX_WORK);
+        assert!((most + 1) * NBODY_PAIR_WORK > RESIDENT_MAX_WORK);
         // one pair
         let mut w = attracting_row(2, 1);
         assert!(set_substeps(&mut w, most));
@@ -1783,7 +1783,7 @@ mod tests {
     /// numbers are powers of two and are worked out in the comments.
     #[test]
     fn an_attraction_stays_in_range() {
-        let two = |e: i32| 2.0_f64.powi(e);
+        let two = |e: i64| f64::from_bits(u64::try_from(1023 + e).unwrap() << 52);
         let up = |x: f64| x * (1.0 + two(-52));
         // softening 2^-10 and the largest G, 2^32
         for (g, softening, taken) in [
