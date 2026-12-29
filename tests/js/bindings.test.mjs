@@ -718,26 +718,40 @@ const orbit = (a, sun, planet, fixed, substeps) => {
 };
 
 // oracle: Kepler's third law, T = 2 pi sqrt(a^3 / G(M + m)), and T = 2 pi sqrt(a^3 / G M) around a
-// fixed sun. The scheme (symplectic Euler from a far point, where the speed is across the ray) is
-// of second order in the period: T/T_kepler - 1 = 1.646 (w h)^2 for this eccentricity, w = 2 pi/T
-// and h the substep; the factor is from the scheme written out in double precision apart from
-// this code, 1.650 to 1.678 with this softening. So the error is known, not only small, and falls
-// by 4 when h is halved.
+// fixed sun, with the two known departures from it, A (w h)^2 + B (soft / a)^2, w = 2 pi / T.
+// Symplectic Euler places the bodies where the leapfrog of the same substep h does when it starts
+// with half a kick more, and the leapfrog keeps the energy K = v^2/2 - 1/r + h^2 H,
+// H = (v.V''.v) / 12 - |V'|^2 / 24 (units of G M = a = 1). Averaged over an ellipse,
+// H = (3 / (N^3 l^5) - 1 / (N^5 l^3)) / 48, and the softening adds soft^2 / (2 N^3 l^3), with
+// N^2 = a and l the angular momentum. dK/dN is the rate from far point to far point, dK/dl the
+// turning of the far point, and the start fixes N. What is left out is of the order of (w h)^2
+// at the near point, 2.2e-4 of the error itself at 4 substeps, and of the reading of the
+// crossing inside a frame, 2.5e-4 of it at 8: together under 1e-3.
+const departure = (e) => {
+  const l = Math.sqrt(1 - e * e);
+  const r = 1 + e;
+  const v2 = (1 - e) / (1 + e);
+  const swing = l / r ** 2; // the angular speed at the far point
+  const scheme =
+    3 * (1 / (12 * r ** 4) + v2 / (12 * r ** 3) - (3 / l ** 5 - 1 / l ** 3) / 48) -
+    (5 / l ** 3 - 9 / l ** 5) / 48 - (3 / l ** 4 - 15 / l ** 6) / 48 / swing;
+  const softening = 3 * (1 / (2 * r ** 3) - 1 / (2 * l ** 3)) + 1.5 / l ** 3 + 1.5 / l ** 4 / swing;
+  return [scheme, softening];
+};
+
 test("orbits keep Kepler's third law, around a free and around a fixed sun", () => {
   const turns = [];
+  const [scheme, softening] = departure(0.5);
   for (const [a, sun, planet, fixed] of [[8, 3, 1, false], [16, 3, 1, false], [8, 4, 1, true]]) {
-    const errors = [4, 8].map((substeps) => {
+    for (const substeps of [4, 8]) {
       const o = orbit(a, sun, planet, fixed, substeps);
       const error = o.period / o.kepler - 1;
-      const scaled = error / ((2 * Math.PI) / o.kepler * (DT / substeps)) ** 2;
-      console.log(`KEPLER a=${a} fixed=${fixed} substeps=${substeps} T=${o.period} error=${error} scaled=${scaled}`);
-      assert.ok(scaled > 1.63 && scaled < 1.69, `a = ${a}, ${substeps} substeps: ${error}, ${scaled}`);
+      const want = scheme * ((2 * Math.PI) / o.kepler * (DT / substeps)) ** 2 + softening * (1 / 1024 / a) ** 2;
+      console.log(`KEPLER a=${a} fixed=${fixed} substeps=${substeps} T=${o.period} error=${error} want=${want} off=${error / want - 1}`);
+      assert.ok(Math.abs(error / want - 1) < 1e-3, `a = ${a}, ${substeps} substeps: ${error} for ${want}`);
       if (fixed) assert.deepEqual(pos(o.w, o.s), [0, 0, 0], "the fixed sun does not move");
       if (substeps === 8) turns.push(o.period);
-      return error;
-    });
-    const ratio = errors[0] / errors[1];
-    assert.ok(ratio > 3.9 && ratio < 4.05, `halving the substep divides the error by ${ratio}`);
+    }
   }
   assert.ok(Math.abs(turns[1] / turns[0] - Math.sqrt(8)) < 1e-4, "T^2 goes with a^3");
   // the same total mass, but around a fixed sun only the sun's own counts
