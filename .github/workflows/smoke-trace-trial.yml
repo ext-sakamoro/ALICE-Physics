@@ -36,37 +36,3 @@ jobs:
         env:
           CLIPPY_CONF_DIR: .github/clippy-lib
         run: cargo clippy --lib -- -D clippy::disallowed_methods -D clippy::disallowed_types
-  time:
-    name: Time of a step, before and after
-    strategy:
-      fail-fast: false
-      matrix:
-        machine: [1, 2]
-    runs-on: ubuntu-latest
-    timeout-minutes: 100
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 24
-      - uses: dtolnay/rust-toolchain@1.98.1
-        with:
-          targets: wasm32-wasip1
-      - run: rustup target add wasm32-wasip1
-      - run: lscpu | grep 'Model name'
-      - name: Build after, then before
-        run: |
-          for side in after before; do
-            if [ "$side" = before ]; then git checkout cd66e25b09bb62b61996f2e51fe4272d3cd75056 -- src; fi
-            export CARGO_TARGET_DIR="$PWD/../$side"
-            cargo build --release --example smoke_step_parts
-            cargo build --release --target wasm32-wasip1 --example smoke_step_parts
-          done
-      - name: Run
-        run: |
-          for side in before after; do
-            echo "SIDE|$side|native"; "../$side/release/examples/smoke_step_parts"
-            echo "SIDE|$side|wasm"; node scripts/run_wasi_example.mjs "../$side/wasm32-wasip1/release/examples/smoke_step_parts.wasm"
-          done
