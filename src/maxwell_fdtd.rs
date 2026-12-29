@@ -56,10 +56,10 @@
 //! on the way back out. ⚠️ The split update runs **only** on samples whose
 //! conductivity is non-zero on one of their two loss axes; everywhere else the
 //! loss-free update runs unchanged, which is what keeps a lattice without an
-//! absorber bit-identical. `Fix128` multiplication truncates, so
-//! `S·a + S·b` and `S·(a + b)` differ by 1 ULP in 47.0% of random pairs
-//! (measured 2026-09-30) — splitting the interior too would have broken every
-//! exact cavity oracle.
+//! absorber bit-identical. `Fix128` multiplication rounds to the nearest
+//! `2⁻⁶⁴`, so `S·a + S·b` and `S·(a + b)` differ by 1 ULP in 37.6% of random
+//! pairs at `S = 1/2` and in 25.3% at `S = 9/16` (200000 pairs each) — splitting
+//! the interior too would have broken every exact cavity oracle.
 //!
 //! # Time stepping
 //!
@@ -88,10 +88,11 @@
 //! for, so nothing here can touch a platform `libm`. The lattice is swept in
 //! index order, so two runs on different targets produce bit-identical fields.
 //!
-//! ⚠️ `Fix128` multiplication **truncates**, so it does not distribute over a
-//! sum: `(Σf)·S` and `Σ(f·S)` were measured to differ by 1–3 ULP. The textbook
-//! claim that a Yee lattice keeps `∇·B` at exactly zero is a statement about
-//! continuum arithmetic and **does not survive truncation** — see
+//! ⚠️ `Fix128` multiplication **rounds** (to the nearest, ties to even), so it
+//! does not distribute over a sum: over the six terms of a divergence `(Σf)·S`
+//! and `Σ(f·S)` differ by at most 3 ULP. The textbook claim that a Yee lattice
+//! keeps `∇·B` at exactly zero is a statement about continuum arithmetic and
+//! **does not survive the rounding** — see
 //! [`YeeGrid::div_b`], whose contract is a small bounded residual, not zero.
 //!
 //! # Sources, Gauss's law and charge continuity
@@ -124,8 +125,8 @@
 //!
 //! ⚠️ The cancellation is **bit-exact only when `S·J` is exactly representable**
 //! (for instance dyadic `S` with integer `J`). Otherwise the `E` update
-//! truncates six products and the `ρ` update truncates one product of their
-//! sum, and those disagree by 1–3 ULP per step — the same truncation that keeps
+//! rounds six products and the `ρ` update rounds one product of their sum, and
+//! those disagree by up to 3 ULP per step — the same rounding that keeps
 //! `∇·B` off the zero bit pattern.
 //!
 //! # Materials
@@ -1609,10 +1610,159 @@ impl YeeGrid {
     /// because [`Fix128`] addition does not round: `(E + S·curl) − S·J` and
     /// `E + (S·curl − S·J)` are the same bit pattern, so splitting it costs
     /// nothing and leaves the source-free loops literally untouched.
+    ///
+    /// A lattice one cell thick that holds only `Ez`, `Hx` and `Hy` takes a loop over those
+    /// three; every other lattice takes the loop over all six. The bits are the same.
     pub fn step(&mut self) {
-        self.step_fields();
+        let _flat = self.advance();
+    }
+
+    /// [`YeeGrid::step`]; `true` if the field took the flat loop.
+    fn advance(&mut self) -> bool {
+        let flat = self.is_flat();
+        if flat {
+            self.step_flat();
+        } else {
+            self.step_fields();
+        }
         if self.sources.is_some() {
             self.apply_sources();
+        }
+        flat
+    }
+
+    /// Whether [`YeeGrid::step_flat`] is the same law as [`YeeGrid::step_fields`] here: one
+    /// cell along z, no loss along z, and nothing in `Ex`, `Ey`, `Hz` or in the halves that
+    /// go with them. Read from the state each time, since [`YeeGrid::set`] and
+    /// [`YeeGrid::read_state`] can bring any value there. `Exy`, `Exz`, `Eyz` and `Eyx` don't
+    /// matter: one cell along z leaves no edge that reads them.
+    fn is_flat(&self) -> bool {
+        // whole blocks at a time: read at every step, and nearly always to the end
+        let empty = |v: &[Fix128]| {
+            v.chunks(64)
+                .all(|c| c.iter().fold(0, |bits, x| bits | x.hi as u64 | x.lo) == 0)
+        };
+        self.nz == 1
+            && empty(&self.ex)
+            && empty(&self.ey)
+            && empty(&self.hz)
+            && self.absorber.as_deref().is_none_or(|sp| {
+                !sp.lossy_h[2][0]
+                    && empty(&sp.hxz)
+                    && empty(&sp.hyz)
+                    && empty(&sp.hzx)
+                    && empty(&sp.hzy)
+            })
+    }
+
+    /// [`YeeGrid::step_fields`] for a lattice where [`YeeGrid::is_flat`] holds: `Ez`, `Hx` and
+    /// `Hy` only, the terms with `Ex`, `Ey` and `Hz` left out because they are zero.
+    ///
+    /// The law stands in this file twice. `flat_loop_tests` steps the same lattices through
+    /// both loops and compares every bit of the state, so a change here needs the same change
+    /// there. With one cell along z a row of `Ez` or `Hy` has `ny + 1` samples, one of `Hx` has
+    /// `ny`.
+    fn step_flat(&mut self) {
+        let Self {
+            nx,
+            ny,
+            courant,
+            ez,
+            hx,
+            hy,
+            absorber,
+            materials,
+            ..
+        } = self;
+        let (nx, ny, w) = (*nx, *ny, *ny + 1);
+        let s = *courant;
+        let mut ab = absorber.as_deref_mut();
+        let mat = materials.as_deref();
+
+        // Hx -= S * dEz/dy
+        for i in 0..=nx {
+            let e = &ez[i * w..(i + 1) * w];
+            let row = i * ny..(i + 1) * ny;
+            let h = &mut hx[row.clone()];
+            let mu = mat.map(|m| (&m.h_active[0][row.clone()], &m.h_cb[0][row.clone()]));
+            let mut loss = ab.as_deref_mut().map(|sp| {
+                let (lossy, ca, cb) = (&sp.lossy_h[1][..], &sp.ca_h[1][..], &sp.cb_h[1][..]);
+                (lossy, ca, cb, &mut sp.hxy[row])
+            });
+            for j in 0..ny {
+                let a = e[j + 1] - e[j];
+                match loss.as_mut() {
+                    Some((lossy, ca, cb, half)) if lossy[j] => {
+                        half[j] = ca[j] * half[j] - cb[j] * a;
+                        h[j] = half[j];
+                    }
+                    _ => match mu {
+                        Some((active, cb)) if active[j] => h[j] = h[j] - cb[j] * a,
+                        _ => h[j] = h[j] - s * a,
+                    },
+                }
+            }
+        }
+        // Hy += S * dEz/dx, written with the signs of the general loop
+        for i in 0..nx {
+            let (e0, e1) = ez[i * w..(i + 2) * w].split_at(w);
+            let row = i * w..(i + 1) * w;
+            let h = &mut hy[row.clone()];
+            if let Some(sp) = ab.as_deref_mut().filter(|sp| sp.lossy_h[0][i]) {
+                let (ca, cb) = (sp.ca_h[0][i], sp.cb_h[0][i]);
+                let half = &mut sp.hyx[row];
+                for j in 0..w {
+                    half[j] = ca * half[j] + cb * (e1[j] - e0[j]);
+                    h[j] = half[j];
+                }
+                continue;
+            }
+            let mu = mat.map(|m| (&m.h_active[1][row.clone()], &m.h_cb[1][row.clone()]));
+            for j in 0..w {
+                let curl = Fix128::ZERO - (e1[j] - e0[j]);
+                match mu {
+                    Some((active, cb)) if active[j] => h[j] = h[j] - cb[j] * curl,
+                    _ => h[j] = h[j] - s * curl,
+                }
+            }
+        }
+        // Ez += S * (dHy/dx - dHx/dy), inside the walls
+        for i in 1..nx {
+            let (y0, y1) = hy[(i - 1) * w..(i + 1) * w].split_at(w);
+            let x = &hx[i * ny..(i + 1) * ny];
+            let row = i * w..(i + 1) * w;
+            let e = &mut ez[row.clone()];
+            let glass = mat.map(|m| {
+                let r = row.clone();
+                (
+                    &m.e_active[2][r.clone()],
+                    &m.e_ca[2][r.clone()],
+                    &m.e_cb[2][r],
+                )
+            });
+            let mut loss = ab.as_deref_mut().map(|sp| {
+                let along_x = (sp.lossy_e[0][i], sp.ca_e[0][i], sp.cb_e[0][i]);
+                let along_y = (&sp.lossy_e[1][..], &sp.ca_e[1][..], &sp.cb_e[1][..]);
+                let halves = (&mut sp.ezx[row.clone()], &mut sp.ezy[row]);
+                (along_x, along_y, halves)
+            });
+            for j in 1..ny {
+                let a = y1[j] - y0[j];
+                let b = x[j] - x[j - 1];
+                match loss.as_mut() {
+                    Some((lx, ly, (ezx, ezy))) if lx.0 || ly.0[j] => {
+                        ezx[j] = lx.1 * ezx[j] + lx.2 * a;
+                        ezy[j] = ly.1[j] * ezy[j] - ly.2[j] * b;
+                        e[j] = ezx[j] + ezy[j];
+                    }
+                    _ => match glass {
+                        Some((active, ca, cb)) if active[j] => {
+                            e[j] = ca[j] * e[j] + cb[j] * (a - b);
+                        }
+                        _ => e[j] = e[j] + s * (a - b),
+                    },
+                }
+            }
         }
     }
 
@@ -1647,6 +1797,9 @@ impl YeeGrid {
                 for k in 1..nz {
                     let at = self.offset(Component::Ex, i, j, k);
                     let j_here = self.sources.as_ref().map_or(Fix128::ZERO, |v| v.jx[at]);
+                    if j_here.is_zero() {
+                        continue;
+                    }
                     let coef = self.source_coefficient(0, at, s);
                     self.ex[at] = self.ex[at] - coef * j_here;
                 }
@@ -1657,6 +1810,9 @@ impl YeeGrid {
                 for k in 1..nz {
                     let at = self.offset(Component::Ey, i, j, k);
                     let j_here = self.sources.as_ref().map_or(Fix128::ZERO, |v| v.jy[at]);
+                    if j_here.is_zero() {
+                        continue;
+                    }
                     let coef = self.source_coefficient(1, at, s);
                     self.ey[at] = self.ey[at] - coef * j_here;
                 }
@@ -1667,6 +1823,9 @@ impl YeeGrid {
                 for k in 0..nz {
                     let at = self.offset(Component::Ez, i, j, k);
                     let j_here = self.sources.as_ref().map_or(Fix128::ZERO, |v| v.jz[at]);
+                    if j_here.is_zero() {
+                        continue;
+                    }
                     let coef = self.source_coefficient(2, at, s);
                     self.ez[at] = self.ez[at] - coef * j_here;
                 }
@@ -1679,11 +1838,14 @@ impl YeeGrid {
     /// ⚠️ Each curl appears **once**. The lossless arm is the expression this
     /// module has always used, character for character, which is what keeps a
     /// lattice without an absorber bit-identical: [`Fix128`] multiplication
-    /// truncates toward −∞, so `f − S·(a − b)` and `f + S·((−a) + b)` are *not*
-    /// the same bit pattern, and neither is `S·a + S·b` the same as `S·(a+b)`
-    /// (measured: 47.0% of random pairs differ, always by 1 ULP, 2026-09-30).
+    /// rounds, so `S·a + S·b` is not the same bit pattern as `S·(a + b)`
+    /// (measured: 37.6% of random pairs differ at `S = 1/2`, always by 1 ULP).
+    /// Only the grouping matters: the rounding is odd, `(−a)·b == −(a·b)`.
     /// Rewriting the lossless arm to look more like the lossy one would quietly
     /// break the exact cavity oracles.
+    ///
+    /// [`YeeGrid::step_flat`] holds the same law again for `Ez`, `Hx`, `Hy` in a lattice one
+    /// cell thick; `flat_loop_tests` ties the two bit for bit.
     fn step_fields(&mut self) {
         let Self {
             nx,
@@ -1871,11 +2033,12 @@ impl YeeGrid {
     /// is not a defect.** On a Yee lattice `∇·(∇×E)` telescopes to zero, and it
     /// would do so exactly if the arithmetic were exact — the identity is
     /// structural, not approximate. What breaks it is that [`Fix128`]
-    /// multiplication **truncates**, so `Σ(face·S)` is not `(Σface)·S`
-    /// (measured 1–3 ULP per application). The residual therefore accumulates
-    /// at roughly one ULP per step and is a property of Q64.64, not of the
-    /// update: measured 466 ULP after 500 steps on a PEC lattice, and 31 ULP
-    /// after 200 steps over the loss-free cells of a PML lattice (2026-09-30).
+    /// multiplication **rounds**, so `Σ(face·S)` is not `(Σface)·S` (at most
+    /// 3 ULP apart per application). The residual is a property of Q64.64, not
+    /// of the update. While the product still rounded down it grew by about one
+    /// ULP per step: 466 ULP after 500 steps on a PEC lattice, 31 ULP after 200
+    /// steps over the loss-free cells of a PML lattice. Not measured again
+    /// since it rounds to the nearest.
     /// ⚠️ A reader who expects the textbook "exactly zero" will read those
     /// numbers as a bug and go looking for one.
     ///
@@ -2461,3 +2624,7 @@ mod state_header_tests {
         assert_eq!((back.nx, back.ny, back.nz), (3, 4, 5));
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/lib/maxwell_flat_loop.rs"]
+mod flat_loop_tests;
