@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 19 |
-| standalone | a Rust API that only examples call | 122 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 20 |
+| standalone | a Rust API that only examples call | 121 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -76,15 +76,16 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
 | `surface_tension_csf` | binding | 0 / 0 / 5 / 3 / 0 | WebAssembly |
 | `turbulence` | binding | 0 / 0 / 29 / 5 / 0 | WebAssembly |
+| `vehicle_dynamics` | binding | 0 / 0 / 86 / 48 / 0 | WebAssembly |
 | `water_film` | binding | 0 / 0 / 53 / 23 / 0 | WebAssembly |
 | `water_spray` | binding | 0 / 0 / 30 / 4 / 0 | WebAssembly |
-| `wind_zone` | binding | 0 / 0 / 7 / 7 / 0 | C ABI, Python, WebAssembly |
+| `wind_zone` | binding | 0 / 0 / 8 / 6 / 0 | C ABI, Python, WebAssembly |
 | `acoustic_wave` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `aeroelasticity` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `analytics_bridge` | standalone | 0 / 0 / 0 / 14 / 0 | — |
 | `animation_blend` | standalone | 0 / 0 / 0 / 22 / 0 | — |
 | `anisotropic` | standalone | 0 / 0 / 0 / 11 / 0 | — |
-| `anisotropic_friction` | standalone | 0 / 0 / 0 / 5 / 0 | — |
+| `anisotropic_friction` | standalone (binding 2 of 5 items) | 0 / 0 / 2 / 3 / 0 | WebAssembly |
 | `anomaly` | standalone | 0 / 0 / 0 / 54 / 0 | — |
 | `articulation` | standalone | 0 / 0 / 0 / 17 / 0 | — |
 | `assign` | standalone | 0 / 0 / 0 / 2 / 0 | — |
@@ -196,8 +197,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `touch_layers` | standalone | 0 / 0 / 0 / 25 / 0 | — |
 | `touch_limits` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `transient_thermal` | standalone | 0 / 0 / 0 / 18 / 0 | — |
-| `vehicle` | standalone | 0 / 0 / 0 / 33 / 0 | — |
-| `vehicle_dynamics` | standalone | 0 / 0 / 0 / 130 / 0 | — |
+| `vehicle` | standalone (binding 8 of 33 items) | 0 / 0 / 8 / 25 / 0 | WebAssembly |
 | `vibration_wall` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `warp_risk` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `wave_ship` | standalone | 0 / 0 / 0 / 9 / 0 | — |
