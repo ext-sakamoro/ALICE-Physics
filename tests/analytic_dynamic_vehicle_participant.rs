@@ -188,6 +188,10 @@ fn chassis(position: Vec3Fix, rotation: QuatFix, velocity: Vec3Fix) -> RigidBody
     b
 }
 
+fn id_of(world: &PhysicsWorld, body: usize) -> u64 {
+    world.body_stable_id(body).expect("a body of the world")
+}
+
 fn add_driver_field(world: &mut PhysicsWorld, id: PortId) {
     world
         .declare_field(
@@ -239,7 +243,7 @@ impl Scene {
         let index = world.add_body(body);
         world
             .add_participant(Box::new(
-                DynamicVehicleParticipant::try_new(car, index, road, cond)
+                DynamicVehicleParticipant::try_new(car, id_of(&world, index), road, cond)
                     .expect("a car within its limits")
                     .with_inputs(DRIVER),
             ))
@@ -1587,7 +1591,7 @@ fn bad_inputs_are_faults_that_change_nothing() {
     let car = w.add_body(chassis(Vec3Fix::UNIT_Y, QuatFix::IDENTITY, Vec3Fix::ZERO));
     let p = DynamicVehicleParticipant::try_new(
         DynamicVehicle::new(config(1.2, 1.2)),
-        car,
+        id_of(&w, car),
         flat(),
         condition(),
     )
@@ -1779,7 +1783,7 @@ fn two_cars_share_a_world_without_sharing_anything() {
                 v3(0.0, 0.0, 10.0),
             ));
             let own = DynamicVehicle::new(config(1.0 + 0.2 * k as f64, 1.2));
-            let p = DynamicVehicleParticipant::try_new(own, body, flat(), condition())
+            let p = DynamicVehicleParticipant::try_new(own, id_of(&w, body), flat(), condition())
                 .expect("car")
                 .with_inputs(ids[k]);
             w.add_participant(Box::new(p)).expect("register");
@@ -1795,7 +1799,7 @@ fn two_cars_share_a_world_without_sharing_anything() {
         let alone = world(&[k]);
         assert_eq!(both.bodies[k].position, alone.bodies[0].position, "car {k}");
         assert_eq!(both.bodies[k].rotation, alone.bodies[0].rotation, "car {k}");
-        // past the digest, which holds the chassis index
+        // past the digest, which holds the chassis' id
         let (a, b) = (
             both.participant_state(k).expect("state"),
             alone.participant_state(0).expect("state"),
@@ -1803,6 +1807,56 @@ fn two_cars_share_a_world_without_sharing_anything() {
         assert_eq!(a[12..], b[12..], "car {k}");
     }
     assert_ne!(both.bodies[0].rotation, both.bodies[1].rotation);
+}
+
+/// Removing a body moves the last one, here the car, into its place: the car keeps
+/// driving its own chassis, as in a world where the other body never was. Removing
+/// the chassis itself stops the world with a fault.
+#[test]
+fn the_car_keeps_its_chassis_when_another_body_is_removed() {
+    let drive = |with_box: bool| {
+        let mut w = empty_world(8);
+        add_driver_field(&mut w, DRIVER);
+        if with_box {
+            let far = v3(500.0, 500.0, 0.0);
+            w.add_body(chassis(far, QuatFix::IDENTITY, Vec3Fix::ZERO));
+        }
+        let car = w.add_body(chassis(
+            v3(0.0, ride_height(gravity()), 0.0),
+            QuatFix::IDENTITY,
+            v3(0.0, 0.0, 10.0),
+        ));
+        let own = DynamicVehicle::new(config(1.0, 1.4));
+        let p = DynamicVehicleParticipant::try_new(own, id_of(&w, car), flat(), condition())
+            .expect("car")
+            .with_inputs(DRIVER);
+        w.add_participant(Box::new(p)).expect("register");
+        let d = Driver {
+            throttle: 0.5,
+            steering: 0.2,
+            ..Driver::default()
+        };
+        w.set_field(DRIVER, &d.values()).expect("inputs");
+        for frame in 0..60 {
+            if with_box && frame == 20 {
+                assert!(w.remove_body(0).is_some());
+            }
+            w.step(dt()).expect("step");
+        }
+        w
+    };
+    let (mut one, alone) = (drive(true), drive(false));
+    assert_eq!(one.bodies.len(), 1);
+    assert_eq!(one.bodies[0].position, alone.bodies[0].position);
+    assert_eq!(one.bodies[0].rotation, alone.bodies[0].rotation);
+    assert!(one.remove_body(0).is_some());
+    assert!(matches!(
+        one.step(dt()),
+        Err(StepError::FaultRaised(WorldFault::Participant {
+            fault: ParticipantFault::InvalidState,
+            ..
+        }))
+    ));
 }
 
 fn drive_digest(backend: SolverBackend) -> String {

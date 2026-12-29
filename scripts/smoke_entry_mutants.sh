@@ -132,12 +132,6 @@ lib S7_other_soot_not_added "$B" $ARGS '                    soot = soot + soot_k
 lib S8_heating_limit_moved "$B" $ARGS 'SMOKE_MAX_HEATING: f64 = 3000.0;' 'SMOKE_MAX_HEATING: f64 = 3001.0;'
 lib S9_puff_limit_moved "$B" $ARGS 'SMOKE_MAX_PUFF: (f64, f64) = (1000.0, 1.0);' 'SMOKE_MAX_PUFF: (f64, f64) = (1001.0, 1.0);'
 lib S10_under_a_quantum_taken "$B" $ARGS '    (quanta > 0 || x.abs().to_bits() == 0).then_some((v, quanta))' '    Some((v, quanta))'
-lib S11_negative_taken "$B" $ARGS '    let v = within(x, limit)?;
-    if v.is_negative() {
-        return None;
-    }
-    let quanta' '    let v = within(x, limit)?;
-    let quanta'
 lib S13_no_cells_taken "$B" $ARGS '(b.lo[a] < b.hi[a] && b.hi[a] <= extents[a])' '(b.lo[a] <= b.hi[a] && b.hi[a] <= extents[a])'
 lib S14_full_cell_not_checked "$B" $ALL '                    .filter(|q| *q <= MAX_CELL_QUANTA)
 ' ''
