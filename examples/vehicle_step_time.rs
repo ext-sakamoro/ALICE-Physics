@@ -120,6 +120,27 @@ fn run(name: &str, wheels: usize, road: VehicleRoad, slope: f64, speed: f64, dri
         mean(&|r| r[7]),
         mean(&|r| r[2]),
     );
+    let long = std::mem::take(
+        &mut *alice_physics_core::vehicle_dynamics::LONG
+            .lock()
+            .expect("long"),
+    );
+    if !long.is_empty() {
+        let q = |k: usize, p: f64| {
+            let mut v: Vec<f64> = long.iter().map(|r| r[k]).collect();
+            v.sort_by(f64::total_cmp);
+            v[((v.len() - 1) as f64 * p) as usize]
+        };
+        println!(
+            "LONG|{name}|wheels={wheels}|at_ceiling={}|settled={}|sweeps p50={} p95={} max={}|end_change max={:.1e}|impulse_Ns p50={:.1e} p95={:.1e} max={:.1e}|over_limit p50={:.1e} p95={:.1e} max={:.1e}|velocity p95={:.1e} max={:.1e}|turn p95={:.1e} max={:.1e}",
+            long.len(),
+            long.iter().filter(|r| r[6] > 0.0).count(),
+            q(0, 0.5), q(0, 0.95), q(0, 1.0), q(1, 1.0),
+            q(2, 0.5), q(2, 0.95), q(2, 1.0),
+            q(3, 0.5), q(3, 0.95), q(3, 1.0),
+            q(4, 0.95), q(4, 1.0), q(5, 0.95), q(5, 1.0),
+        );
+    }
     times.sort_by(f64::total_cmp);
     let per = |t: f64| t / (wheels * substeps) as f64;
     println!(

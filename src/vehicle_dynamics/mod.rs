@@ -565,6 +565,12 @@ const FRICTION_SWEEPS: usize = 64;
 /// sweep whose state came back (0: none) and the length of the circle, free and held wheels.
 pub static TRIAL: std::sync::Mutex<Vec<[f64; 8]>> = std::sync::Mutex::new(Vec::new());
 
+/// Trial: one row a solve that ended at the ceiling, against the same solve run on: sweeps of the
+/// long run, its last change, largest difference of an impulse (N s), the same over the wheel's
+/// static limit, difference of the velocity (m/s) and of the turn rate (rad/s), 1 when it settled.
+pub static LONG: std::sync::Mutex<Vec<[f64; 7]>> = std::sync::Mutex::new(Vec::new());
+const LONG_SWEEPS: usize = 8192;
+
 /// Convergence threshold of the friction solve: largest impulse change of a
 /// sweep, `1e-12` N s (a force change of `6e-11` N at 60 Hz).
 fn friction_tolerance() -> Fix128 {
@@ -1444,7 +1450,8 @@ impl DynamicVehicle {
         let mut row = [0.0_f64; 8];
         row[6] = free.len() as f64;
         row[7] = hold.len() as f64;
-        for sweep in 1..=FRICTION_SWEEPS {
+        let mut kept = None;
+        for sweep in 1..=LONG_SWEEPS {
             let mut largest = Fix128::ZERO;
             for &i in hold {
                 let s = sc[i];
@@ -1549,6 +1556,48 @@ impl DynamicVehicle {
                     sum.add_at(impulse, s.arm);
                 }
             }
+            if sweep > FRICTION_SWEEPS {
+                if largest <= friction_tolerance() || sweep == LONG_SWEEPS {
+                    let (c, s0, x, y, w, k): (
+                        RigidBody,
+                        ImpulseSum,
+                        Vec<Fix128>,
+                        Vec<Fix128>,
+                        Vec<WheelDynamicsState>,
+                        Vec<bool>,
+                    ) = kept.take().expect("kept at the ceiling");
+                    let mut d = [0.0_f64; 2];
+                    for &i in free.iter().chain(hold) {
+                        let Some(grip) = sc[i].grip else { continue };
+                        let e = (lam_x[i] - x[i])
+                            .abs()
+                            .max((lam_y[i] - y[i]).abs())
+                            .to_f64();
+                        let cap = (grip.longitudinal_static.min(grip.transverse_static)
+                            * self.wheels[i].normal_load
+                            * dt)
+                            .to_f64();
+                        d[0] = d[0].max(e);
+                        if cap > 0.0 {
+                            d[1] = d[1].max(e / cap);
+                        }
+                    }
+                    LONG.lock().expect("long").push([
+                        sweep as f64,
+                        largest.to_f64(),
+                        d[0],
+                        d[1],
+                        (chassis.velocity - c.velocity).length().to_f64(),
+                        (chassis.angular_velocity - c.angular_velocity)
+                            .length()
+                            .to_f64(),
+                        f64::from(u8::from(largest <= friction_tolerance())),
+                    ]);
+                    (*chassis, *sum, lam_x, lam_y, self.wheels, clipped) = (c, s0, x, y, w, k);
+                    break;
+                }
+                continue;
+            }
             let mut state = lam_x.clone();
             state.extend(&lam_y);
             for v in [chassis.velocity, chassis.angular_velocity] {
@@ -1570,6 +1619,16 @@ impl DynamicVehicle {
             }
             if largest <= friction_tolerance() {
                 break;
+            }
+            if sweep == FRICTION_SWEEPS {
+                kept = Some((
+                    *chassis,
+                    *sum,
+                    lam_x.clone(),
+                    lam_y.clone(),
+                    self.wheels.clone(),
+                    clipped.clone(),
+                ));
             }
         }
         TRIAL.lock().expect("trial").push(row);
