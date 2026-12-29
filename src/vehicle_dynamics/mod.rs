@@ -561,6 +561,10 @@ fn tyre_lateral_slope(
 /// so the order stays fixed.
 const FRICTION_SWEEPS: usize = 64;
 
+/// Trial: one row a solve: sweeps, largest change of the last sweep, of sweep 8, 16, 32, the
+/// sweep whose state came back (0: none) and the length of the circle, free and held wheels.
+pub static TRIAL: std::sync::Mutex<Vec<[f64; 8]>> = std::sync::Mutex::new(Vec::new());
+
 /// Convergence threshold of the friction solve: largest impulse change of a
 /// sweep, `1e-12` N s (a force change of `6e-11` N at 60 Hz).
 fn friction_tolerance() -> Fix128 {
@@ -1436,7 +1440,11 @@ impl DynamicVehicle {
         } else {
             e_sum / Fix128::from_int(hold.len() as i64)
         };
-        for _ in 0..FRICTION_SWEEPS {
+        let mut seen: Vec<Vec<Fix128>> = Vec::new();
+        let mut row = [0.0_f64; 8];
+        row[6] = free.len() as f64;
+        row[7] = hold.len() as f64;
+        for sweep in 1..=FRICTION_SWEEPS {
             let mut largest = Fix128::ZERO;
             for &i in hold {
                 let s = sc[i];
@@ -1541,10 +1549,30 @@ impl DynamicVehicle {
                     sum.add_at(impulse, s.arm);
                 }
             }
+            let mut state = lam_x.clone();
+            state.extend(&lam_y);
+            for v in [chassis.velocity, chassis.angular_velocity] {
+                state.extend([v.x, v.y, v.z]);
+            }
+            if row[4] == 0.0 {
+                if let Some(k) = seen.iter().position(|s| *s == state) {
+                    row[4] = sweep as f64;
+                    row[5] = (sweep - 1 - k) as f64;
+                }
+            }
+            seen.push(state);
+            row[0] = sweep as f64;
+            row[1] = largest.to_f64();
+            match sweep {
+                8 => row[2] = largest.to_f64(),
+                16 => row[3] = largest.to_f64(),
+                _ => {}
+            }
             if largest <= friction_tolerance() {
                 break;
             }
         }
+        TRIAL.lock().expect("trial").push(row);
         for &i in free.iter().chain(hold) {
             self.wheels[i].longitudinal_force = lam_x[i] / dt;
             self.wheels[i].lateral_force = lam_y[i] / dt;
