@@ -1,0 +1,51 @@
+name: Car entry trial
+on:
+  push:
+    branches: ['wip/20261230-car-speed-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  rust:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Format
+        run: cargo fmt --all --check
+      - name: Bindings and cars in the lib
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api vehicle
+      - name: Cars and goldens
+        if: always()
+        run: cargo test --locked --no-fail-fast --profile ci-test --features parallel --test analytic_dynamic_vehicle_participant --test analytic_vehicle_participant --test analytic_vehicle_dynamics --test determinism_golden_coverage
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Lints of the wasm feature
+        if: always()
+        env:
+          CLIPPY_CONF_DIR: .github/clippy-lib
+        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
+      - name: Documentation
+        if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --locked --no-deps
+  wasm:
+    name: The pinned drives in wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: cargo test --locked --profile ci-test --target wasm32-wasip1 --test analytic_vehicle_dynamics -- pinned --nocapture
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
