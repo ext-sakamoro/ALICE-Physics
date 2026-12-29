@@ -1993,8 +1993,10 @@ mod tests {
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        println!("mixed attractions: {hex}");
-        assert_eq!(hex, "to be pinned");
+        assert_eq!(
+            hex,
+            "be4dd677fa4766ac8259d9c753743fdfa2d0de33b55e195f80b20ccc8dcfc5bb"
+        );
     }
 
     /// The potential is `-G·m·m/sqrt(r² + ε²)`, 0 before the first step; there is none for

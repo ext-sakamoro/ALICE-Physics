@@ -974,5 +974,5 @@ test("the mixed attractions' digest is the golden the native platforms compute",
   assert.ok(closest > 0.9 && closest < 1.05, `they touch at 1 apart: ${closest}`);
   assert.deepEqual(vel(w, ids[6]), [0.25, 0, 0], "outside both lists");
   const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
-  assert.equal(hex, "to be pinned");
+  assert.equal(hex, "be4dd677fa4766ac8259d9c753743fdfa2d0de33b55e195f80b20ccc8dcfc5bb");
 });
