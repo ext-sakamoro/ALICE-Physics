@@ -38,3 +38,6 @@ src/privacy.rs::XorShift64::next_f64
 src/privacy.rs::XorShift64::next_f64_range
 src/privacy.rs::XorShift64::next_u64
 src/privacy.rs::XorShift64::new
+# deprecated-silent-kick (docs/wiring-debt.md): deprecated because it says nothing when the
+# attraction is out of range, kept for existing callers, removed in the breaking release
+src/nbody.rs::DirectSum::kick_bodies
