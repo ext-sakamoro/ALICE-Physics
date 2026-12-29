@@ -102,7 +102,11 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         }
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
-        println!("F,{name},{},{frame},{ms:.4},{work},{wide}", f.bed().nx());
+        let (nx, nz) = (f.bed().nx(), f.bed().nz());
+        println!(
+            "F,{name},{nx}x{nz},{},{frame},{ms:.4},{work},{wide}",
+            nx * nz
+        );
         if frame % 60 == 0 {
             seconds.push((0.0, 0, 0));
         }
@@ -322,8 +326,24 @@ fn main() {
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("outlet") {
-        run("outlet-1-100mmh-10mm", outlet(40, 1, 0.01, 100), None, 1800);
+        run(
+            "check-outlet-1-100mmh-10mm",
+            outlet(40, 1, 0.01, 100),
+            None,
+            1800,
+        );
         return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("check") {
+        let dry = vec![0.0; 50 * 50];
+        let f = film(50, &dry, &dry, 0, FilmEdge::Closed);
+        run("check-pour-20ml", f, Some((25, 25, 20)), 1800);
+        return;
+    }
+    for n in [40, 64] {
+        let dry = vec![0.0; n * n];
+        let f = film(n, &dry, &dry, 0, FilmEdge::Closed);
+        run("pour-200ml", f, Some((n / 2, n / 2, 200)), 90);
     }
     for n in [24, 40, 64, 90] {
         run("dry", still(n, 0.0, 0), None, 120);

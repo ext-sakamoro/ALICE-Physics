@@ -10,7 +10,7 @@ jobs:
   frames:
     name: Every frame (${{ matrix.n }})
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -38,9 +38,11 @@ jobs:
           process.exitCode = w.start(i);
           EOF
           X=target/wasm32-wasip1/release/examples/water_film_step_time.wasm
-          timeout 600 node run.mjs "$X" outlet > "out/outlet-$N.txt"
-          grep -v '^F,' "out/outlet-$N.txt"
-          for r in 1 2; do
+          for r in 1 2 3; do
+            timeout 600 node run.mjs "$X" outlet > "out/outlet-$N-$r.txt"
+            grep '^FILM' "out/outlet-$N-$r.txt"
+            timeout 900 node run.mjs "$X" check > "out/check-$N-$r.txt"
+            grep '^FILM' "out/check-$N-$r.txt"
             timeout 1200 node run.mjs "$X" > "out/all-$N-$r.txt"
             grep '^FILM' "out/all-$N-$r.txt"
           done
