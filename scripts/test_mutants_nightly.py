@@ -16,8 +16,10 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mutants_nightly as mn  # noqa: E402
@@ -128,6 +130,94 @@ def weekly_over(run_id: int, day: int, head: str) -> dict:
     assert rec["state"] == "over-cap" and not entries
     return {"id": run_id, "event": "schedule", "head_sha": head, "created_at": f"2026-11-{day:02d}T18:00:00Z", "conclusion": "failure",
             "jobs": [], "record": rec, "record_error": None}
+
+
+class Asking(unittest.TestCase):
+    """a call to GitHub that lost its connection is made again, one that GitHub refused is not; the `gh` of these
+    cases is a program on the PATH that takes one line of its script per call and writes down every call"""
+    LOST = "stream error: stream ID 1; CANCEL; received from peer"   # run 52620718194, 2026-12-30
+
+    def ask(self, answers: list[tuple[int, str, str]], call):
+        """(what the call returned or raised, how often gh was run, the waits)"""
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            for k, (code, out, err) in enumerate(answers, 1):
+                (d / f"{k}.out").write_text(out, encoding="utf-8")
+                (d / f"{k}.err").write_text(err, encoding="utf-8")
+                (d / f"{k}.code").write_text(str(code), encoding="utf-8")
+            gh = d / "gh"
+            gh.write_text('#!/bin/sh\nd=$(dirname "$0")\necho "$@" >> "$d/calls"\nk=$(($(wc -l < "$d/calls")))\n'
+                          'cat "$d/$k.out"\ncat "$d/$k.err" >&2\nexit "$(cat "$d/$k.code")"\n', encoding="utf-8")
+            gh.chmod(0o755)
+            waits: list[float] = []
+            with mock.patch.dict(os.environ, {"PATH": f"{d}{os.pathsep}{os.environ['PATH']}"}), \
+                    mock.patch.object(mn.time, "sleep", waits.append):
+                try:
+                    got = call()
+                except RuntimeError as e:
+                    got = e
+            calls = (d / "calls").read_text(encoding="utf-8").splitlines()
+        return got, calls, waits
+
+    def test_a_lost_connection_is_asked_again(self):
+        for err in (self.LOST, "gh: Bad Gateway (HTTP 502)", "error connecting to api.github.com",
+                    "read tcp: read: connection reset by peer", "unexpected EOF"):
+            with self.subTest(err):
+                got, calls, waits = self.ask([(1, "", err), (0, '{"jobs": [7]}', "")], lambda: mn.gh_json(["repos/o/r/x"]))
+                self.assertEqual(got, {"jobs": [7]})
+                self.assertEqual(calls, ["api repos/o/r/x"] * 2)
+                self.assertEqual(waits, [mn.GH_WAITS[0]])
+
+    def test_three_lost_connections_are_an_error_that_says_so(self):
+        got, calls, waits = self.ask([(1, "", self.LOST)] * 3, lambda: mn.gh_json(["repos/o/r/x"]))
+        self.assertIsInstance(got, RuntimeError)
+        self.assertIn("the connection failed 3 times", str(got))
+        self.assertIn(self.LOST, str(got))
+        self.assertEqual((len(calls), waits), (3, list(mn.GH_WAITS)))
+
+    def test_a_refusal_is_not_asked_again(self):
+        # the last one carries a word of a lost connection in its text: the status decides
+        for err in ("gh: Not Found (HTTP 404)", "gh: API rate limit exceeded (HTTP 403)", "gh: no token",
+                    "gh: request timeout (HTTP 408)"):
+            with self.subTest(err):
+                got, calls, waits = self.ask([(1, "", err)], lambda: mn.gh_json(["repos/o/r/x"]))
+                self.assertIsInstance(got, RuntimeError)
+                self.assertIn(err, str(got))
+                self.assertNotIn("times", str(got))
+                self.assertEqual((len(calls), waits), (1, []))
+
+    def test_the_download_of_a_record_is_asked_again_and_holds_nothing_of_the_lost_try(self):
+        rec = {"v": 1, "kind": "nightly"}
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(mn.RECORD_FILE, json.dumps(rec))
+        whole = buf.getvalue()
+        arts = lambda _args: {"artifacts": [{"id": 5, "name": mn.RECORD_ARTIFACT}]}  # noqa: E731
+
+        def run(answers):
+            it = iter(answers)
+            ran = []
+
+            def fake(cmd, **kw):
+                self.assertEqual(kw, {"capture_output": True})
+                ran.append(cmd)
+                code, out, err = next(it)
+                return subprocess.CompletedProcess(cmd, code, out, err)
+            with mock.patch.object(mn.subprocess, "run", fake), mock.patch.object(mn.time, "sleep", lambda _s: None):
+                return mn.read_record("o/r", 9, arts), ran
+
+        lost = (1, whole[:40], self.LOST.encode())
+        got, ran = run([lost, (0, whole, b"")])
+        self.assertEqual(got, (rec, None))
+        self.assertEqual(ran, [["gh", "api", "repos/o/r/actions/artifacts/5/zip"]] * 2)
+        (got, why), ran = run([lost] * 3)
+        self.assertIsNone(got)
+        self.assertIn("the connection failed 3 times", why)
+        self.assertEqual(len(ran), 3)
+        (got, why), ran = run([(1, b"", b"gh: Gone (HTTP 410)")])
+        self.assertIsNone(got)
+        self.assertIn("HTTP 410", why)
+        self.assertEqual(len(ran), 1)
 
 
 class Shards(unittest.TestCase):
