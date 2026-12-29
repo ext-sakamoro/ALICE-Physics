@@ -1,0 +1,20 @@
+name: Coverage outside trial
+on:
+  push:
+    branches: ['wip/20261229-coverage-outside-trial']
+permissions:
+  contents: read
+jobs:
+  trial:
+    name: Ten targets and three planted faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - name: Rust toolchain
+        run: |
+          ch=$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain.toml)
+          rustup toolchain install "$ch" --profile minimal --component llvm-tools --no-self-update
+          rustup default "$ch"
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - run: python3 .github/trial/outside.py
