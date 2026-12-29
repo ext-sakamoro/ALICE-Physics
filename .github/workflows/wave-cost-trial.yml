@@ -1,0 +1,43 @@
+name: Wave cost trial
+on:
+  push:
+    branches: ['wip/20261230-wave-cost-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  time:
+    name: Time of a lattice step
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - name: Build both
+        run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for c in old=63aff11cf4c9546838c8b8b45f137729bbf9c903 new=6c7876f4300d470ca2926ac118cc4cca2daba30a; do
+            git checkout -q "${c#*=}"
+            cargo build --locked --release --example wave_step_time
+            cargo build --locked --release --example wave_step_time --target wasm32-wasip1
+            cp target/release/examples/wave_step_time "/tmp/${c%%=*}"
+            cp target/wasm32-wasip1/release/examples/wave_step_time.wasm "/tmp/${c%%=*}.wasm"
+          done
+      - name: Three rounds, in turn
+        run: |
+          for r in 1 2 3; do
+            for c in old new; do
+              "/tmp/$c" | sed "s/^/$r|native|$c|/"
+              wasmtime "/tmp/$c.wasm" | sed "s/^/$r|wasm|$c|/"
+            done
+          done
+      - name: Law tests on the second
+        run: |
+          git checkout -q 6c7876f4300d470ca2926ac118cc4cca2daba30a
+          cargo test --locked --no-fail-fast --profile ci-test --lib -- maxwell_fdtd
+          ls tests | grep -E "yee|maxwell" | sed 's/\.rs$//' | while read -r t; do cargo test --locked --no-fail-fast --profile ci-test --test "$t" || exit 1; done
