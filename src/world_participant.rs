@@ -1185,6 +1185,12 @@ impl<'a> SubstepCtx<'a> {
         if self.stable_ids.len() != self.bodies.len() {
             return None;
         }
+        // as long as no body was removed, an id is its body's index
+        if let Ok(i) = usize::try_from(id) {
+            if self.stable_ids.get(i) == Some(&id) {
+                return Some(i);
+            }
+        }
         self.stable_ids.iter().position(|&s| s == id)
     }
 
