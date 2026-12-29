@@ -1146,9 +1146,10 @@ jobs:
     # took 5.4-14.9 min when it completed and was stopped twice at the former 15 min.
     # The build is cached; the time is the two lib test passes (221-576 s each on the
     # same inputs). The two stopped runs are censored (their true time is above 15 min
-    # and not known): 30 min is twice the former cut-off, to revisit if a completed run
-    # takes more than 20 min.
-    timeout-minutes: 30
+    # and not known), so it became 30 min. On 2026-12-29 completed runs took 21.0 and
+    # 25.4 min: 50 min is twice the longest, to revisit if a completed run takes more
+    # than 35 min.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - name: Install MSRV toolchain
@@ -1177,8 +1178,10 @@ jobs:
     name: MSRV with privacy-crypto (Rust 1.87)
     runs-on: ubuntu-latest
     # measured 5.3-13.7 min over 21 runs up to 2026-11-20 (same lib tests as the job
-    # above); no run was stopped here, the limit follows the job above (same tests)
-    timeout-minutes: 30
+    # above). On 2026-12-29: 19.3 and 24.8 min, and one run stopped at 30 min in its second
+    # pass, no test failed (its first pass took 924 s, 684 s for the same source on another
+    # runner). The limit follows the job above (same tests)
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
       - name: Install Rust 1.87
