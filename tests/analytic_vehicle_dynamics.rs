@@ -39,6 +39,7 @@
 use alice_physics_core::anisotropic_friction::AnisotropicFriction;
 use alice_physics_core::buoyancy_zone::ZoneShape;
 use alice_physics_core::math::{Fix128, QuatFix, Vec3Fix};
+use alice_physics_core::sleeping::SleepConfig;
 use alice_physics_core::solver::{PhysicsConfig, PhysicsWorld, RigidBody};
 use alice_physics_core::vehicle_dynamics::powertrain::{Differential, Powertrain, TorqueCurve};
 use alice_physics_core::vehicle_dynamics::surface::{
@@ -960,6 +961,191 @@ fn slope_above_static_friction_slides_with_kinetic_deceleration() {
     assert!(
         (a - want).abs() <= 0.005 * want,
         "sliding acceleration {a} m/s², closed form {want}"
+    );
+}
+
+/// The world without sleep: a body put to sleep keeps its place whatever the
+/// tyres do, so a sleeping car would pass for a held one, and a speed written
+/// into it would not move it.
+fn never_sleep(world: &mut PhysicsWorld) {
+    world.set_sleep_config(SleepConfig {
+        time_to_sleep: Fix128::from_int(1_000_000),
+        ..SleepConfig::default()
+    });
+}
+
+/// Step `h` of the vehicle law and the substeps of the world's step after it:
+/// once per 1/60 s frame with the world's 8 substeps, and once per substep of
+/// a frame of 1, 4 and 8 (a world of one substep stepped by `h`).
+const PACES: [(f64, usize); 4] = [(DT, 8), (DT, 1), (DT / 4.0, 1), (DT / 8.0, 1)];
+
+/// Locked car rolling downhill at `v0` on a slope of `slope = tan θ`.
+/// Returns the way downhill, and the downhill way of the last 2 s, after
+/// `seconds`.
+fn brake_downhill(slope: f64, v0: f64, (h, substeps): (f64, usize), seconds: f64) -> (f64, f64) {
+    let (mut sim, uphill) = slope_sim(slope.atan());
+    sim.world.config.substeps = substeps;
+    never_sleep(&mut sim.world);
+    sim.dt = fx(h);
+    let steps = |s: f64| (s / h).round() as usize;
+    sim.frames(steps(2.0));
+    sim.set_speed(-v0);
+    let down = |s: &Sim<InclinedPlane>| -f(s.body().position.dot(uphill));
+    let start = down(&sim);
+    sim.frames(steps(seconds - 2.0));
+    let before = down(&sim);
+    sim.frames(steps(2.0));
+    let end = down(&sim);
+    assert!(
+        !sim.world.is_sleeping(sim.car),
+        "a sleeping car proves nothing"
+    );
+    (end - start, end - before)
+}
+
+/// A car rolling downhill at `v0 = 2 m/s` with its wheels locked stops after
+/// `s = v0² / (2 a)`, `a = g (μ_k cos θ − sin θ)`, and then stays, on every
+/// slope below the kinetic coefficient `μ_k = 0.8`.
+///
+/// Way: within one step of `h` of the closed form. A wheel locks within its
+/// first step (`t_lock < h`, asserted), so at most `μ_k g cos θ · h` of the
+/// speed change is missing, which moves the stop by `v0 μ_k g cos θ h / a`;
+/// integrating a constant deceleration by steps of `h` moves it by at most
+/// `v0 h`. Tolerance: the sum of the two.
+///
+/// Rest: in the last 2 s, long after the closed-form stopping time, the car
+/// moves less than `g sin θ h²`, the bound of
+/// `slope_below_static_friction_holds_the_car` (one step of the slope's pull).
+#[test]
+#[ignore = "known defect: vehicle locked wheels creep downhill: 17 of 24 cases, up to 0.23 m in 2 s after the stop (slope 0.75, 1/60 s, 1 substep)"]
+fn a_car_braked_while_rolling_downhill_stops_and_stays() {
+    let v0 = 2.0;
+    let g = g_of(&world());
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for slope in [0.2_f64, 0.3, 0.4, 0.5, 0.6, 0.75] {
+        let theta = slope.atan();
+        let grip = MU_K * g * theta.cos();
+        let a = grip - g * theta.sin();
+        assert!(a > 0.0, "slope {slope} is above the kinetic coefficient");
+        for pace in PACES {
+            let h = pace.0;
+            let t_lock = I_WHEEL * (v0 / R_WHEEL) / (LOCK_TORQUE - MU_S * M * g * R_WHEEL);
+            assert!(t_lock < h, "lock onset {t_lock} s must fit in one step");
+            let want = v0 * v0 / (2.0 * a);
+            let tol = v0 * h * (1.0 + grip / a);
+            let still = g * theta.sin() * h * h;
+            let (way, late) = brake_downhill(slope, v0, pace, v0 / a + 4.0);
+            compared += 1;
+            if (way - want).abs() > tol || late.abs() > still {
+                wrong.push(format!(
+                    "slope {slope}, h {h:.6}, {} substeps: way {way:.4} m (closed form \
+                     {want:.4} +- {tol:.4}), {late:.2e} m in the last 2 s (bound {still:.2e})",
+                    pace.1
+                ));
+            }
+        }
+    }
+    assert_eq!(compared, 24);
+    assert!(
+        wrong.is_empty(),
+        "{} of 24:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Between the two coefficients (`μ_k = 0.8 < tan θ = 0.9 < μ_s = 1`) the
+/// answer depends on the start: a car already sliding is not stopped by the
+/// kinetic friction and speeds up by `g (sin θ − μ_k cos θ)`. A law that
+/// catches a sliding wheel with the static coefficient fails here.
+///
+/// A guard for the repair of the stop: it may pass before it.
+#[test]
+fn a_sliding_car_is_not_caught_between_the_two_coefficients() {
+    let theta = 0.9_f64.atan();
+    let g = g_of(&world());
+    let a = g * (theta.sin() - MU_K * theta.cos());
+    for pace in PACES {
+        let h = pace.0;
+        let (way, late) = brake_downhill(0.9, 2.0, pace, 6.0);
+        // `s(6) − s(4)` and `s(6)` of `2 t + a t² / 2`, and one step of lost
+        // friction (`μ_k g cos θ h`) plus one step of travel on each
+        let lost = MU_K * g * theta.cos() * h;
+        let end = 2.0 + 6.0 * a;
+        assert!(
+            (way - (12.0 + 18.0 * a)).abs() <= 6.0 * lost + end * h,
+            "h {h}: way {way} m"
+        );
+        assert!(
+            (late - (4.0 + 10.0 * a)).abs() <= 2.0 * lost + 2.0 * a * h,
+            "h {h}: {late} m in the last 2 s"
+        );
+    }
+}
+
+/// A car standing with its wheels locked stays on every slope below the
+/// static coefficient (`tan θ < μ_s = 1`), once it has settled: the loads of
+/// the four wheels add up to `M g cos θ` whatever their split, so
+/// `μ_s M g cos θ > M g sin θ` holds the car as a whole although the lighter
+/// uphill wheels reach their own limit first.
+///
+/// Put on the slope all at once it swings on its springs while the contacts
+/// are held, and the swing adds to the pull: the friction it needs peaks at
+/// 0.966 of the load on 0.85 and at 1.000 on 0.88 (planar rigid body on
+/// springs and dampers, solved apart from this law). So a sudden start is
+/// asked for only up to 0.85. On 0.9 and 0.95 the car first settles for 3 s on
+/// a road with `μ_s = 3`, then the road gets `μ_s = 1`.
+///
+/// Bound per 2 s as in `a_car_braked_while_rolling_downhill_stops_and_stays`.
+#[test]
+#[ignore = "known defect: vehicle locked wheels creep downhill: 16 of 20 cases, from slope 0.8 on, 0.07 to 0.30 m in 2 s"]
+fn a_locked_car_at_rest_holds_up_to_the_static_limit() {
+    let g = g_of(&world());
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for (slope, settle) in [
+        (0.6_f64, false),
+        (0.8, false),
+        (0.85, false),
+        (0.9, true),
+        (0.95, true),
+    ] {
+        let theta = slope.atan();
+        for (h, substeps) in PACES {
+            let (mut sim, uphill) = slope_sim(theta);
+            sim.world.config.substeps = substeps;
+            never_sleep(&mut sim.world);
+            sim.dt = fx(h);
+            let steps = |s: f64| (s / h).round() as usize;
+            if settle {
+                sim.cond.material = material(3.0, MU_K);
+                sim.frames(steps(3.0));
+                sim.cond.material = material(MU_S, MU_K);
+            }
+            sim.frames(steps(2.0));
+            let before = sim.body().position;
+            sim.frames(steps(2.0));
+            let moved = f((sim.body().position - before).dot(uphill));
+            assert!(
+                !sim.world.is_sleeping(sim.car),
+                "a sleeping car proves nothing"
+            );
+            let still = g * theta.sin() * h * h;
+            compared += 1;
+            if moved.abs() > still {
+                wrong.push(format!(
+                    "slope {slope}, h {h:.6}, {substeps} substeps: {moved:.2e} m (bound {still:.2e})"
+                ));
+            }
+        }
+    }
+    assert_eq!(compared, 20);
+    assert!(
+        wrong.is_empty(),
+        "{} of 20:\n{}",
+        wrong.len(),
+        wrong.join("\n")
     );
 }
 
