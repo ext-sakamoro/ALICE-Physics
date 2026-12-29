@@ -112,6 +112,7 @@ fn build(reverse: bool) -> (PhysicsWorld, usize) {
     // a launched parcel counts as emitted at once
     assert!(launched && spray.parcels().len() == 1);
     assert_eq!(spray.ledger().emitted, metres_to_quanta(mm(1)));
+    assert_eq!(spray.gathered(), 0, "no water waits at a film's edge yet");
     let state_len = spray.payload_len();
     println!(
         "drag k = {:.4} 1/m, state {} bytes",
