@@ -4425,11 +4425,11 @@ pub(crate) fn sample_w_trilinear_scaled(grid: &MacGrid, pos_m: Vec3Fix, inv_dx: 
 ///
 /// Used by MacCormack to clamp corrector results into the pre-advection
 /// local range (Fedkiw's monotonicity guard).
-pub(crate) fn sample_u_range(grid: &MacGrid, pos_m: Vec3Fix) -> (Fix128, Fix128) {
+/// `inv_dx` as [`sample_u_trilinear_scaled`].
+pub(crate) fn sample_u_range(grid: &MacGrid, pos_m: Vec3Fix, inv_dx: Fix128) -> (Fix128, Fix128) {
     if grid.dx.is_zero() {
         return (Fix128::ZERO, Fix128::ZERO);
     }
-    let inv_dx = Fix128::ONE / grid.dx;
     let (i, _) = split(pos_m.x * inv_dx, Fix128::ZERO);
     let (j, _) = split(pos_m.y * inv_dx, Fix128::from_ratio(1, 2));
     let (k, _) = split(pos_m.z * inv_dx, Fix128::from_ratio(1, 2));
@@ -4452,11 +4452,10 @@ pub(crate) fn sample_u_range(grid: &MacGrid, pos_m: Vec3Fix) -> (Fix128, Fix128)
 }
 
 /// Return `(min, max)` of the 8 v-face corner values surrounding `pos_m`.
-pub(crate) fn sample_v_range(grid: &MacGrid, pos_m: Vec3Fix) -> (Fix128, Fix128) {
+pub(crate) fn sample_v_range(grid: &MacGrid, pos_m: Vec3Fix, inv_dx: Fix128) -> (Fix128, Fix128) {
     if grid.dx.is_zero() {
         return (Fix128::ZERO, Fix128::ZERO);
     }
-    let inv_dx = Fix128::ONE / grid.dx;
     let (i, _) = split(pos_m.x * inv_dx, Fix128::from_ratio(1, 2));
     let (j, _) = split(pos_m.y * inv_dx, Fix128::ZERO);
     let (k, _) = split(pos_m.z * inv_dx, Fix128::from_ratio(1, 2));
@@ -4479,11 +4478,10 @@ pub(crate) fn sample_v_range(grid: &MacGrid, pos_m: Vec3Fix) -> (Fix128, Fix128)
 }
 
 /// Return `(min, max)` of the 8 w-face corner values surrounding `pos_m`.
-pub(crate) fn sample_w_range(grid: &MacGrid, pos_m: Vec3Fix) -> (Fix128, Fix128) {
+pub(crate) fn sample_w_range(grid: &MacGrid, pos_m: Vec3Fix, inv_dx: Fix128) -> (Fix128, Fix128) {
     if grid.dx.is_zero() {
         return (Fix128::ZERO, Fix128::ZERO);
     }
-    let inv_dx = Fix128::ONE / grid.dx;
     let (i, _) = split(pos_m.x * inv_dx, Fix128::from_ratio(1, 2));
     let (j, _) = split(pos_m.y * inv_dx, Fix128::from_ratio(1, 2));
     let (k, _) = split(pos_m.z * inv_dx, Fix128::ZERO);
@@ -4528,7 +4526,11 @@ pub fn g2p_velocity(grid: &MacGrid, pos_m: Vec3Fix) -> Vec3Fix {
     if grid.dx.is_zero() {
         return Vec3Fix::default();
     }
-    let inv_dx = Fix128::ONE / grid.dx;
+    g2p_velocity_scaled(grid, pos_m, Fix128::ONE / grid.dx)
+}
+
+/// [`g2p_velocity`] with `inv_dx` from the caller, as [`sample_u_trilinear_scaled`].
+pub(crate) fn g2p_velocity_scaled(grid: &MacGrid, pos_m: Vec3Fix, inv_dx: Fix128) -> Vec3Fix {
     Vec3Fix::new(
         sample_u_trilinear_scaled(grid, pos_m, inv_dx),
         sample_v_trilinear_scaled(grid, pos_m, inv_dx),
