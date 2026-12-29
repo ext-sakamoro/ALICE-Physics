@@ -1,0 +1,78 @@
+name: Wave pages trial
+on:
+  push:
+    branches: ['wip/20261230-wave-pages-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  pages:
+    name: Generated files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: 90cc1bbab018c1bc3c99096935c1dcff066aeb34 2b9c10995e147074fb499875041996dbf9f7c3e5
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
+  test:
+    name: Tests and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - if: always()
+        run: 'cargo test --locked --profile ci-test --lib -- binding_api:: maxwell_fdtd::'
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_wave_field_participant
+      - if: always()
+        run: cargo run --locked --profile ci-test --example participant_wave_field
+      - if: always()
+        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --lib --no-deps
