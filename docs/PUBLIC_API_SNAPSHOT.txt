@@ -9703,8 +9703,11 @@ pub mod alice_physics_core::nbody
 pub alice_physics_core::nbody::NBodyError::LengthMismatch
 pub alice_physics_core::nbody::NBodyError::NegativeMass
 pub alice_physics_core::nbody::NBodyError::NegativeSoftening
+pub alice_physics_core::nbody::NBodyError::NoPair
 pub alice_physics_core::nbody::NBodyError::NonPositiveGravitationalConstant
+pub alice_physics_core::nbody::NBodyError::NonPositiveMemberMass
 pub alice_physics_core::nbody::NBodyError::OutOfRange
+pub alice_physics_core::nbody::NBodyError::RepeatedMember
 impl core::clone::Clone for alice_physics_core::nbody::NBodyError
 pub fn alice_physics_core::nbody::NBodyError::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::nbody::NBodyError
@@ -9749,10 +9752,35 @@ impl core::marker::Unpin for alice_physics_core::nbody::DirectSum
 impl core::marker::UnsafeUnpin for alice_physics_core::nbody::DirectSum
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::nbody::DirectSum
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::nbody::DirectSum
+pub struct alice_physics_core::nbody::NBodyMember
+impl alice_physics_core::nbody::NBodyMember
+pub fn alice_physics_core::nbody::NBodyMember::dynamic(u64) -> Self
+pub fn alice_physics_core::nbody::NBodyMember::fixed(u64, alice_physics_core::math::Fix128) -> Self
+pub fn alice_physics_core::nbody::NBodyMember::fixed_mass(&self) -> core::option::Option<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::nbody::NBodyMember::stable_id(&self) -> u64
+impl core::clone::Clone for alice_physics_core::nbody::NBodyMember
+pub fn alice_physics_core::nbody::NBodyMember::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::nbody::NBodyMember
+impl core::cmp::PartialEq for alice_physics_core::nbody::NBodyMember
+pub fn alice_physics_core::nbody::NBodyMember::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::nbody::NBodyMember
+pub fn alice_physics_core::nbody::NBodyMember::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::nbody::NBodyMember
+impl core::marker::StructuralPartialEq for alice_physics_core::nbody::NBodyMember
+impl core::marker::Freeze for alice_physics_core::nbody::NBodyMember
+impl core::marker::Send for alice_physics_core::nbody::NBodyMember
+impl core::marker::Sync for alice_physics_core::nbody::NBodyMember
+impl core::marker::Unpin for alice_physics_core::nbody::NBodyMember
+impl core::marker::UnsafeUnpin for alice_physics_core::nbody::NBodyMember
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::nbody::NBodyMember
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::nbody::NBodyMember
 pub struct alice_physics_core::nbody::NBodyParticipant
 impl alice_physics_core::nbody::NBodyParticipant
 pub fn alice_physics_core::nbody::NBodyParticipant::law(&self) -> &alice_physics_core::nbody::DirectSum
+pub fn alice_physics_core::nbody::NBodyParticipant::members(&self) -> core::option::Option<&[alice_physics_core::nbody::NBodyMember]>
 pub fn alice_physics_core::nbody::NBodyParticipant::new(alice_physics_core::nbody::DirectSum) -> Self
+pub fn alice_physics_core::nbody::NBodyParticipant::pairs(&self, usize) -> core::option::Option<usize>
+pub fn alice_physics_core::nbody::NBodyParticipant::with_members(alice_physics_core::nbody::DirectSum, alloc::vec::Vec<alice_physics_core::nbody::NBodyMember>) -> core::result::Result<Self, alice_physics_core::nbody::NBodyError>
 impl alice_physics_core::world_participant::Participant for alice_physics_core::nbody::NBodyParticipant
 pub fn alice_physics_core::nbody::NBodyParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::nbody::NBodyParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

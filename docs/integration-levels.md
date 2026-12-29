@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 15 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 8 |
-| standalone | a Rust API that only examples call | 133 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 11 |
+| standalone | a Rust API that only examples call | 130 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -43,7 +43,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `torus` | step | 3 / 3 / 0 / 1 / 0 | C ABI, Python, WebAssembly |
 | `trimesh` | step | 7 / 7 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `wedge` | step | 6 / 2 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
-| `world_participant` | step | 48 / 24 / 11 / 24 / 0 | C ABI, Python, WebAssembly |
+| `world_participant` | step | 48 / 24 / 13 / 22 / 0 | C ABI, Python, WebAssembly |
 | `audio_physics` | world API | 0 / 9 / 0 / 7 / 0 | — |
 | `cloth` | world API (step 6 of 73 items) | 6 / 44 / 7 / 16 / 0 | C ABI, Python, WebAssembly |
 | `contact_viz` | world API | 0 / 5 / 0 / 0 / 0 | — |
@@ -59,14 +59,17 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `solver` | world API (step 78 of 251 items) | 78 / 144 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
+| `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `fluid` | binding | 0 / 0 / 43 / 15 / 0 | WebAssembly |
 | `fluid_boundary_map` | binding | 0 / 0 / 19 / 3 / 0 | WebAssembly |
-| `fluid_participant` | binding | 0 / 0 / 10 / 8 / 0 | WebAssembly |
+| `fluid_participant` | binding | 0 / 0 / 17 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
+| `nbody` | binding | 0 / 0 / 16 / 12 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
-| `rope_participant` | binding | 0 / 0 / 6 / 1 / 0 | C ABI, Python, WebAssembly |
+| `rope_participant` | binding | 0 / 0 / 7 / 0 / 0 | C ABI, Python, WebAssembly |
 | `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
+| `wind_zone` | binding | 0 / 0 / 7 / 7 / 0 | C ABI, Python, WebAssembly |
 | `acoustic_wave` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `aeroelasticity` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `analytics_bridge` | standalone | 0 / 0 / 0 / 14 / 0 | — |
@@ -83,7 +86,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `box_collider` | standalone (step 3, world API 2 of 9 items) | 3 / 2 / 0 / 4 / 0 | C ABI, Python, WebAssembly |
 | `bridging` | standalone | 0 / 0 / 0 / 9 / 0 | — |
 | `buckling` | standalone | 0 / 0 / 0 / 11 / 0 | — |
-| `buoyancy_zone` | standalone (binding 8 of 17 items) | 0 / 0 / 8 / 9 / 0 | C ABI, Python, WebAssembly |
 | `ccd` | standalone (world API 3 of 13 items) | 0 / 3 / 0 / 10 / 0 | C ABI, Python, WebAssembly |
 | `cfd_solver` | standalone (step 1 of 41 items) | 1 / 0 / 0 / 40 / 0 | C ABI, Python, WebAssembly |
 | `character` | standalone (world API 3 of 11 items) | 0 / 3 / 0 / 8 / 0 | — |
@@ -137,7 +139,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `molecular_dynamics` | standalone | 0 / 0 / 0 / 37 / 0 | — |
 | `mpm2d` | standalone | 0 / 0 / 0 / 51 / 0 | — |
 | `multiphase` | standalone | 0 / 0 / 0 / 16 / 0 | — |
-| `nbody` | standalone | 0 / 0 / 0 / 20 / 0 | — |
 | `netcode_prediction` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `neural` | standalone | 0 / 0 / 0 / 26 / 0 | — |
 | `non_newtonian` | standalone | 0 / 0 / 0 / 14 / 0 | — |
@@ -199,7 +200,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `water_film` | standalone | 0 / 0 / 0 / 63 / 0 | — |
 | `water_spray` | standalone | 0 / 0 / 0 / 29 / 0 | — |
 | `wave_ship` | standalone | 0 / 0 / 0 / 9 / 0 | — |
-| `wind_zone` | standalone (binding 5 of 14 items) | 0 / 0 / 5 / 9 / 0 | C ABI, Python, WebAssembly |
 | `privacy` | unused (standalone 21 of 45 items) | 0 / 0 / 0 / 21 / 24 | — |
 
 ### C ABI (`--features ffi`)
