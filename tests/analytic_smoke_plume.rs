@@ -1365,3 +1365,246 @@ fn the_plume_window_opens_on_a_sustained_steady_outflow() {
     assert_eq!(laminar_scene::transit_span_s(0.0), None);
     assert_eq!(laminar_scene::transit_span_s(-0.1), None);
 }
+
+/// The quanta one closed face takes of `q` in a step of 1/128 s in a cell of `1/per_m` m, times
+/// `n` faces: `q n h Δt / (ρ c_p l)` with 7.7 W/(m²·K), 1.2 kg/m³ and 1005 J/(kg·K) as one
+/// fraction of integers, `q n 77 per_m / (12 · 1005 · 128)`.
+fn wall_quanta(q: i64, n: i64, per_m: i64) -> i64 {
+    let top = i128::from(q) * i128::from(n) * 77 * i128::from(per_m);
+    (top / (12 * 1005 * 128)) as i64
+}
+
+/// Air that neither moves nor conducts, every cell with an amount of its own: after one step
+/// each cell has given its closed faces' share and nothing else happened. The faces are counted
+/// by hand: a corner has three, an edge two, a side one, and the layer under an open top one
+/// fewer. Two cell sizes, closed and open.
+#[test]
+fn the_walls_take_their_share_of_each_cell() {
+    for per_m in [100, 250] {
+        for open in [false, true] {
+            let mut c = config();
+            c.heat_diffusivity_m2_s = Fix128::ZERO;
+            // gravity has to be positive; this one moves no quantum in a step
+            c.gravity_m_s2 = Fix128::from_ratio(1, 1 << 50);
+            let mut p = SmokePlume::new(4, 8, 4, Fix128::from_ratio(1, per_m), c).unwrap();
+            if open {
+                p.set_open_top().unwrap();
+            }
+            p.set_wall_heat_loss().unwrap();
+            assert!(p.wall_heat_loss());
+            let start = |i: usize, j: usize, k: usize| {
+                (1i64 << 33) + ((i + 5 * j + 41 * k) as i64) * 12_345_677
+            };
+            for k in 0..4 {
+                for j in 0..8 {
+                    for i in 0..4 {
+                        p.set_initial(i, j, k, start(i, j, k), 0).unwrap();
+                    }
+                }
+            }
+            p.advance(step()).unwrap();
+            assert_eq!(p.last_steps(), 1);
+            let mut taken = 0;
+            for k in 0..4 {
+                for j in 0..8 {
+                    for i in 0..4 {
+                        let sides = i64::from(i == 0 || i == 3) + i64::from(k == 0 || k == 3);
+                        let ends = match j {
+                            0 => 1,
+                            7 => i64::from(!open),
+                            _ => 0,
+                        };
+                        let q = start(i, j, k);
+                        let gave = q - p.heat().quanta()[p.heat().index(i, j, k)];
+                        let want = wall_quanta(q, sides + ends, per_m);
+                        assert!(
+                            (gave - want).abs() <= 1,
+                            "cell ({i}, {j}, {k}) of 1/{per_m} m, open {open}: {gave} for {want}"
+                        );
+                        if sides + ends == 0 {
+                            assert_eq!(gave, 0, "an inner cell gave heat");
+                        }
+                        taken += gave;
+                    }
+                }
+            }
+            assert_eq!(p.heat_to_walls(), taken);
+            assert_eq!(p.outflow().heat_left, 0);
+        }
+    }
+}
+
+/// The plume of the other tests with walls that take heat, closed and open: at every eighth of
+/// a second the cells hold what was given less what left and what the walls took, to the
+/// quantum. The source alone is `4 · 25 · 2²⁶` quanta a step. The soot stays: its
+/// ledger has no walls in it.
+#[test]
+fn the_ledger_closes_with_walls_that_take_heat() {
+    for open in [false, true] {
+        let mut p = plume();
+        if open {
+            p.set_open_top().unwrap();
+        }
+        p.set_wall_heat_loss().unwrap();
+        let mut before = 0;
+        for n in 1..=24i64 {
+            p.advance(step() * Fix128::from_int(16)).unwrap();
+            let given = (3i64 << HEAT_QUANTUM_BITS) + n * 16 * 4 * 25 * (1i64 << 26);
+            let gone = p.heat_to_walls() + p.outflow().heat_left;
+            assert_eq!(p.heat().total(), Some(given - gone), "after {n} eighths");
+            assert_eq!(p.heat().total(), Some(p.heat_held_expected()));
+            assert_eq!(p.soot().total(), Some(p.soot_held_expected()));
+            assert!(p.heat_to_walls() > before, "the walls took nothing");
+            before = p.heat_to_walls();
+        }
+    }
+}
+
+/// A closed box of 4 cm with a source of 50 K/s in one cell comes to a state in which the walls
+/// take what the source gives: `Σ n ΔT = S l ρ c_p / h`, 78.3 K over its 96 faces, the sum
+/// made here from the cells. Once in air that hardly moves and conducts well, once in air as it
+/// is. The box empties through its walls in `V ρ c_p / (A h)` = 1.04 s, so after 20 s nothing is
+/// left of the start.
+/// Without the flag the same box holds the whole 1000 K the source gave.
+#[test]
+fn a_heated_closed_box_comes_to_rest_at_the_heat_its_walls_take() {
+    let still = {
+        let mut c = config();
+        c.gravity_m_s2 = Fix128::from_ratio(1, 1 << 50);
+        c.heat_diffusivity_m2_s = Fix128::from_ratio(1, 1000);
+        c
+    };
+    for (name, c, walls) in [
+        ("still", still, true),
+        ("air", config(), true),
+        ("no walls", config(), false),
+    ] {
+        let mut p = SmokePlume::new(4, 4, 4, Fix128::from_ratio(1, 100), c).unwrap();
+        p.add_source(SmokeSource {
+            cells: CellBox {
+                lo: [1, 1, 2],
+                hi: [2, 2, 3],
+            },
+            kind: SourceKind::Rates {
+                heat_k_per_s: Fix128::from_int(50),
+                soot_kg_m3_s: Fix128::ZERO,
+            },
+        })
+        .unwrap();
+        if walls {
+            p.set_wall_heat_loss().unwrap();
+        }
+        for _ in 0..20 {
+            p.advance(step() * Fix128::from_int(128)).unwrap();
+        }
+        let kelvin = |q: i64| q as f64 / (1u64 << HEAT_QUANTUM_BITS) as f64;
+        let held = kelvin(p.heat().total().unwrap());
+        if !walls {
+            assert!((held - 1000.0).abs() < 1e-3, "{name}: {held} K held");
+            continue;
+        }
+        let edge = |n: usize| i64::from(n == 0 || n == 3);
+        let mut faces = 0;
+        let mut weighted = 0.0;
+        for k in 0..4 {
+            for j in 0..4 {
+                for i in 0..4 {
+                    let n = edge(i) + edge(j) + edge(k);
+                    faces += n;
+                    weighted += n as f64 * kelvin(p.heat().quanta()[p.heat().index(i, j, k)]);
+                }
+            }
+        }
+        assert_eq!(faces, 96);
+        let want = 50.0 * 0.01 * 1.2 * 1005.0 / 7.7;
+        println!("{name}: {weighted} K over the faces for {want}, {held} K held");
+        assert!(
+            ((weighted - want) / want).abs() < 0.01,
+            "{name}: {weighted} for {want}"
+        );
+    }
+}
+
+/// The state of a plume whose walls take heat comes back bit for bit, goes on the same, and is
+/// refused by a plume without them and the other way round; a negative count is refused; the
+/// flag can't be set after a step, nor where a corner cell could give more than it holds.
+#[test]
+fn a_plume_with_wall_heat_loss_is_told_apart() {
+    for open in [false, true] {
+        let build = |walls: bool| {
+            let mut p = plume();
+            if open {
+                p.set_open_top().unwrap();
+            }
+            if walls {
+                p.set_wall_heat_loss().unwrap();
+            }
+            p
+        };
+        let mut a = build(true);
+        for _ in 0..4 {
+            a.advance(step() * Fix128::from_int(32)).unwrap();
+        }
+        assert!(a.heat_to_walls() > 0);
+        let bytes = state(&a);
+        let mut b = build(true);
+        b.check_state(&bytes).unwrap();
+        b.read_state(&bytes);
+        assert_eq!(b.heat_to_walls(), a.heat_to_walls());
+        assert_eq!(state(&b), bytes);
+        a.advance(step() * Fix128::from_int(32)).unwrap();
+        b.advance(step() * Fix128::from_int(32)).unwrap();
+        assert_eq!(state(&a), state(&b));
+
+        let without = build(false);
+        assert_eq!(bytes.len(), state(&without).len() + 8);
+        assert!(without.check_state(&bytes).is_err());
+        // cut to the other's length only the digest tells them apart
+        assert_eq!(
+            without.check_state(&bytes[..bytes.len() - 8]),
+            Err(StateError::InvalidValue)
+        );
+        assert!(b.check_state(&state(&without)).is_err());
+        let mut negative = bytes.clone();
+        let at = negative.len() - 8;
+        negative[at..].copy_from_slice(&(-1i64).to_le_bytes());
+        assert_eq!(b.check_state(&negative), Err(StateError::InvalidValue));
+    }
+    let mut stepped = plume();
+    stepped.advance(step()).unwrap();
+    assert_eq!(
+        stepped.set_wall_heat_loss(),
+        Err(SmokeBuildError::BadConfig)
+    );
+    // 3 · 7.7 / (128 · 1.2 · c_p · 0.01) is 1 at c_p = 15.04 J/(kg·K)
+    for (capacity, taken) in [(15, false), (16, true)] {
+        let mut c = config();
+        c.heat_capacity_j_kg_k = Fix128::from_int(capacity);
+        let mut p = SmokePlume::new(4, 4, 4, Fix128::from_ratio(1, 100), c).unwrap();
+        let before = state(&p);
+        assert_eq!(p.set_wall_heat_loss().is_ok(), taken, "{capacity}");
+        if !taken {
+            assert_eq!(state(&p), before);
+            assert!(!p.wall_heat_loss());
+        }
+    }
+}
+
+/// A plume prolonged to cells of half the size keeps its walls and what they took, and its
+/// ledger still closes after it stepped on.
+#[test]
+fn prolongation_keeps_the_wall_heat_loss() {
+    let mut coarse = plume();
+    coarse.set_wall_heat_loss().unwrap();
+    coarse.advance(step() * Fix128::from_int(64)).unwrap();
+    let mut c = config();
+    c.soot_diffusivity_m2_s = Fix128::from_ratio(1, 10_000);
+    c.step_max = Fix128::from_ratio(1, 256);
+    let mut fine = coarse.prolonged(c).unwrap();
+    assert!(fine.wall_heat_loss());
+    assert_eq!(fine.heat_to_walls(), coarse.heat_to_walls());
+    assert_eq!(fine.heat().total(), Some(fine.heat_held_expected()));
+    fine.advance(step()).unwrap();
+    assert!(fine.heat_to_walls() > coarse.heat_to_walls());
+    assert_eq!(fine.heat().total(), Some(fine.heat_held_expected()));
+}

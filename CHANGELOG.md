@@ -369,6 +369,7 @@ were introduced during that release window.
 - Rust の `WasmPhysicsWorld::set_substeps` を非推奨にした 型と動作は従来のまま (膜の仕事量の上限を確かめない) で、JavaScript からは呼べない 代わりに `try_set_substeps` を使う
 
 ### Added
+- `smoke_plume::SmokePlume::set_wall_heat_loss`: 煙の箱の壁・床・閉じた天井が熱を奪う (既定は従来どおり奪わず、熱源のある閉じた箱は際限なく熱くなる) 閉じた面 1 つが 1 刻みに h Δt / (ρ c_p l) の割合を奪い、壁は周りの空気の温度のまま h は 7.7 W/(m²·K) で、部屋の内側の値 (放射を含む) を小さい升にも使う粗い法則 奪った熱は `heat_to_walls` が数え、与えた熱 = 残る熱 + 天井から出た熱 + 壁が奪った熱 が 1 quantum まで合う 最初の step の前だけ選べ、選んだ煙だけが digest と 8 byte の状態を足す 選ばない煙の状態と digest は変わらない
 - `smoke_plume::SmokePlume::set_one_call_a_frame`: world が煙を substep ごとでなく 1 frame に 1 回だけ進める (`StepRule::PerFrame(1)`) 既定は従来どおりで、最初の step の前だけ選べる 煙は frame の途中で world と何もやり取りしないので、自分の刻みの上限 (`SmokeConfig::air` で 1/120 s) だけで進む: 1/60 s までの frame で 2 回、1/50 s で 3 回、1/30 s で 4 回 (8 substep の world の既定は 8 回) 刻みが変わるので、選んだ煙の答えは既定の煙と違う 選んだかどうかは設定の digest に入り、片方の状態はもう片方が拒否する 選ばない煙の digest と答えは変わらない
 - 物体どうしの引力の WebAssembly の入口: `addNBody(bodies, fixedMasses, g, softening)` は挙げた物体だけに Newton の引力 (Plummer の softening つき) を働かせ、`nbodyPotential(index)` は直前の substep の頭の位置エネルギーを返す 静的・運動学的な物体は `fixedMasses` で与えた質量で引き、自分は動かない (固定どうしの対は数えない) `stateDigest` / `snapshotWorld` / `restoreWorld` が覆う
   - 拒否 (何も足さない): 長さの違う列、無い物体、二重に挙げた物体、動く物体に与えた質量、固定の物体に質量が無い、対が無い、正でない `g` / softening、softening が 1/1024 未満、範囲外の値、既に別の呼び出しで引き合う 2 体、仕事量の上限越え
