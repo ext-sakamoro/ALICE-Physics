@@ -421,6 +421,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return 28;"
         if n == "magnetForceAt":
             return "return new Float64Array([0.25, -1.5, 0]);"
+        # the potential energy of an attraction is a number
+        if n == "nbodyPotential":
+            return "return -0.75;"
         # the cloth exports: a grab gives a handle, the readings arrays, the switches booleans
         if n == "clothGrab":
             return "return this.ids++;"

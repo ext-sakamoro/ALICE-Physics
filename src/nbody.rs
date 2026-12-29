@@ -91,6 +91,12 @@ pub enum NBodyError {
     /// The pull or the potential of a distant pair does not fit [`Fix128`]
     /// (about `9.2·10¹⁸`).
     OutOfRange,
+    /// A body is listed twice.
+    RepeatedMember,
+    /// The mass given to a static or kinematic member is not positive.
+    NonPositiveMemberMass,
+    /// The list has no pair with a dynamic member.
+    NoPair,
 }
 
 impl core::fmt::Display for NBodyError {
@@ -101,6 +107,9 @@ impl core::fmt::Display for NBodyError {
             Self::NegativeMass => "a mass must not be negative",
             Self::LengthMismatch => "positions, velocities and masses must have the same length",
             Self::OutOfRange => "the attraction of a distant pair is out of range",
+            Self::RepeatedMember => "a body is listed twice",
+            Self::NonPositiveMemberMass => "the mass of a fixed member must be positive",
+            Self::NoPair => "the list has no pair with a dynamic member",
         };
         f.write_str(msg)
     }
@@ -480,7 +489,8 @@ pub const NBODY_PARTICIPANT_KIND: ParticipantKind =
 pub const NBODY_OBS_POTENTIAL: u32 = 0;
 
 /// Observation channel of [`NBodyParticipant`]: how many bodies took part in
-/// the last substep it ran (dynamic bodies with a finite mass).
+/// the last substep it ran (dynamic bodies with a finite mass, or the listed
+/// ones).
 pub const NBODY_OBS_BODIES: u32 = 1;
 
 /// Payload layout version written by [`NBodyParticipant`].
@@ -489,6 +499,77 @@ const NBODY_STATE_VERSION: u32 = 1;
 /// `version: u32`, `digest: u64`, the potential (`Fix128`), the body count
 /// (`u64`).
 const NBODY_STATE_LEN: usize = 4 + 8 + 16 + 8;
+
+/// No listed member may move or turn faster than this along an axis (`2²⁹`
+/// units or radians per second, see [`NBodyParticipant::with_members`]).
+const MEMBER_SPEED_LIMIT: Fix128 = Fix128::from_int(1 << 29);
+
+/// A body that takes part in the listed form of [`NBodyParticipant`], by its
+/// stable id ([`PhysicsWorld::body_stable_id`]), which stays with the body
+/// when others are removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NBodyMember {
+    stable_id: u64,
+    fixed_mass: Option<Fix128>,
+}
+
+impl NBodyMember {
+    /// A dynamic body, with its own mass.
+    #[must_use]
+    pub fn dynamic(stable_id: u64) -> Self {
+        Self {
+            stable_id,
+            fixed_mass: None,
+        }
+    }
+
+    /// A static or kinematic body that attracts with `mass` and is not pulled
+    /// itself.
+    #[must_use]
+    pub fn fixed(stable_id: u64, mass: Fix128) -> Self {
+        Self {
+            stable_id,
+            fixed_mass: Some(mass),
+        }
+    }
+
+    /// The stable id of the body.
+    #[must_use]
+    pub fn stable_id(&self) -> u64 {
+        self.stable_id
+    }
+
+    /// The mass given to a static or kinematic body, `None` for a dynamic one.
+    #[must_use]
+    pub fn fixed_mass(&self) -> Option<Fix128> {
+        self.fixed_mass
+    }
+}
+
+/// How many pairs of `members` attract: all but those of two fixed members.
+/// `None` when the number does not fit.
+fn attracting_pairs(members: &[NBodyMember]) -> Option<usize> {
+    let fixed = members.iter().filter(|m| m.fixed_mass.is_some()).count();
+    let free = members.len() - fixed;
+    // one of `free` and `free − 1` is even
+    let among = if free % 2 == 0 {
+        (free / 2).checked_mul(free.saturating_sub(1))
+    } else {
+        free.checked_mul((free - 1) / 2)
+    }?;
+    among.checked_add(free.checked_mul(fixed)?)
+}
+
+/// The bodies of one evaluation: where they are in the world and what they
+/// weigh.
+struct Taking {
+    index: Vec<usize>,
+    masses: Vec<Fix128>,
+    /// Positions in `index` of the bodies that are pulled, and of those that
+    /// only attract.
+    free: Vec<usize>,
+    fixed: Vec<usize>,
+}
 
 /// [`DirectSum`] as a participant of a [`PhysicsWorld`]: the mutual
 /// attraction of the world's dynamic bodies, evaluated at the head of every
@@ -512,14 +593,17 @@ const NBODY_STATE_LEN: usize = 4 + 8 + 16 + 8;
 /// in the frame length; [`DirectSum::step_world`] is the second-order
 /// leapfrog on the frame).
 ///
-/// Static and kinematic bodies neither feel nor exert the attraction, as in
-/// [`DirectSum::kick_bodies`]. A sleeping body is woken by the world when the
-/// force changes its velocity.
+/// Made with [`Self::new`], static and kinematic bodies neither feel nor exert
+/// the attraction, as in [`DirectSum::kick_bodies`]. Made with
+/// [`Self::with_members`], only the listed bodies take part, and a listed
+/// static or kinematic body attracts with the mass given for it. A sleeping
+/// body is woken by the world when the force changes its velocity.
 ///
 /// # Exactness
 ///
 /// Each pair force is computed once and added to one body and subtracted
-/// from the other, so the staged forces sum to exactly zero. The velocity
+/// from the other, so the staged forces sum to exactly zero (not with a fixed
+/// member: the force on it goes nowhere, and momentum is not kept). The velocity
 /// changes `F·inv_mass·h` round, so the total momentum `Σ m·v` of the bodies
 /// is conserved to that rounding, not bit for bit (as with the module's
 /// integrators).
@@ -539,7 +623,8 @@ const NBODY_STATE_LEN: usize = 4 + 8 + 16 + 8;
 /// Little endian, 36 bytes: `version: u32` (1), `digest: u64`, the potential
 /// energy of the last substep as a [`Fix128`] (`hi: i64`, `lo: u64`), the
 /// number of bodies that took part (`u64`). The digest is FNV-1a 64 over
-/// `G` then `ε`; [`Participant::check_state`] refuses a payload of another
+/// `G` then `ε`, and with a list over its length and each member's id, kind
+/// and given mass in order; [`Participant::check_state`] refuses a payload of another
 /// length ([`StateError::Length`]), version or law
 /// ([`StateError::InvalidValue`]). The bodies themselves are world state;
 /// the participant only keeps what it last observed.
@@ -549,6 +634,7 @@ pub struct NBodyParticipant {
     digest: u64,
     potential: Fix128,
     bodies: u64,
+    members: Option<Vec<NBodyMember>>,
 }
 
 impl NBodyParticipant {
@@ -564,7 +650,136 @@ impl NBodyParticipant {
             digest,
             potential: Fix128::ZERO,
             bodies: 0,
+            members: None,
         }
+    }
+
+    /// The participant for `law` that acts on the listed bodies only. A
+    /// dynamic member has its own mass; a static or kinematic member attracts
+    /// with the mass given for it and is not pulled, and two such members do
+    /// not attract each other. The order of the list is part of the digest.
+    ///
+    /// A substep fails, before any force is staged, with
+    /// [`ParticipantFault::InvalidState`] when a member is gone from the world
+    /// or its type no longer fits its entry (a dynamic body made static, say),
+    /// and with [`ParticipantFault::OutOfRange`] when a member moves or turns
+    /// faster than `2²⁹` along an axis, at the head of the substep or with this
+    /// participant's own pull over the substep added. The world squares the
+    /// speed between two bodies (friction, contact margins), and up to that
+    /// limit the square fits. What other forces, contacts and a change of the
+    /// velocity from outside add after this check is seen at the head of the
+    /// next substep; the square still fits for another `3.3·10⁸` per axis. A
+    /// push of more than that within one substep gets through for that substep,
+    /// and the next one fails with `OutOfRange`.
+    ///
+    /// # Errors
+    ///
+    /// [`NBodyError::RepeatedMember`], [`NBodyError::NonPositiveMemberMass`],
+    /// [`NBodyError::NoPair`] for a list without a dynamic member that has a
+    /// partner.
+    pub fn with_members(law: DirectSum, members: Vec<NBodyMember>) -> Result<Self, NBodyError> {
+        let mut ids: Vec<u64> = members.iter().map(NBodyMember::stable_id).collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Err(NBodyError::RepeatedMember);
+        }
+        if members
+            .iter()
+            .any(|m| m.fixed_mass.is_some_and(|mass| mass <= Fix128::ZERO))
+        {
+            return Err(NBodyError::NonPositiveMemberMass);
+        }
+        if attracting_pairs(&members).is_none_or(|n| n == 0) {
+            return Err(NBodyError::NoPair);
+        }
+        let mut one = Self::new(law);
+        let mut digest = fnv(one.digest, &(members.len() as u64).to_le_bytes());
+        for m in &members {
+            digest = fnv(digest, &m.stable_id.to_le_bytes());
+            digest = fnv(digest, &[u8::from(m.fixed_mass.is_some())]);
+            digest = fnv_fix(digest, m.fixed_mass.unwrap_or(Fix128::ZERO));
+        }
+        one.digest = digest;
+        one.members = Some(members);
+        Ok(one)
+    }
+
+    /// The listed bodies, `None` when every dynamic body takes part.
+    #[must_use]
+    pub fn members(&self) -> Option<&[NBodyMember]> {
+        self.members.as_deref()
+    }
+
+    /// How many pairs a substep evaluates in a world of `dynamic_bodies`
+    /// dynamic bodies, or of the listed bodies, for which the number does not
+    /// matter. `None` when it does not fit.
+    #[must_use]
+    pub fn pairs(&self, dynamic_bodies: usize) -> Option<usize> {
+        match &self.members {
+            Some(members) => attracting_pairs(members),
+            None => Some(dynamic_bodies.checked_mul(dynamic_bodies.saturating_sub(1))? / 2),
+        }
+    }
+
+    /// The bodies that take part in this substep.
+    fn taking(&self, ctx: &SubstepCtx<'_>) -> Result<Taking, ParticipantFault> {
+        let bodies = ctx.bodies();
+        let own_mass = |i: usize| {
+            Fix128::ONE
+                .checked_div(bodies[i].inv_mass)
+                .ok_or(ParticipantFault::OutOfRange)
+        };
+        let is_dynamic =
+            |b: &RigidBody| b.body_type == BodyType::Dynamic && b.inv_mass > Fix128::ZERO;
+        let Some(members) = &self.members else {
+            let index: Vec<usize> = (0..bodies.len())
+                .filter(|&i| is_dynamic(&bodies[i]))
+                .collect();
+            let masses = if index.len() < 2 {
+                vec![Fix128::ZERO; index.len()]
+            } else {
+                index
+                    .iter()
+                    .map(|&i| own_mass(i))
+                    .collect::<Result<_, _>>()?
+            };
+            return Ok(Taking {
+                free: (0..index.len()).collect(),
+                fixed: Vec::new(),
+                index,
+                masses,
+            });
+        };
+        let mut all = Taking {
+            index: Vec::with_capacity(members.len()),
+            masses: Vec::with_capacity(members.len()),
+            free: Vec::new(),
+            fixed: Vec::new(),
+        };
+        for (k, m) in members.iter().enumerate() {
+            let i = ctx
+                .body_index_of(m.stable_id)
+                .ok_or(ParticipantFault::InvalidState)?;
+            let mass = match m.fixed_mass {
+                None if is_dynamic(&bodies[i]) => {
+                    all.free.push(k);
+                    own_mass(i)?
+                }
+                Some(mass) if bodies[i].body_type != BodyType::Dynamic => {
+                    all.fixed.push(k);
+                    mass
+                }
+                _ => return Err(ParticipantFault::InvalidState),
+            };
+            if !within_speed_limit(bodies[i].velocity)
+                || !within_speed_limit(bodies[i].angular_velocity)
+            {
+                return Err(ParticipantFault::OutOfRange);
+            }
+            all.index.push(i);
+            all.masses.push(mass);
+        }
+        Ok(all)
     }
 
     /// The law it evaluates.
@@ -573,45 +788,89 @@ impl NBodyParticipant {
         &self.law
     }
 
-    /// Pair forces (indexed like `index`) and the potential, or `None` when
-    /// any of them is out of range.
-    fn pair_forces(&self, bodies: &[RigidBody], index: &[usize]) -> Option<(Vec<Vec3Fix>, Fix128)> {
-        let n = index.len();
-        let mut forces = vec![Vec3Fix::ZERO; n];
+    /// Pair forces (indexed like `all.index`, zero for a fixed body) and the
+    /// potential, or `None` when any of them is out of range.
+    fn pair_forces(&self, bodies: &[RigidBody], all: &Taking) -> Option<(Vec<Vec3Fix>, Fix128)> {
+        let mut forces = vec![Vec3Fix::ZERO; all.index.len()];
         let mut potential = Fix128::ZERO;
-        if n < 2 {
-            return Some((forces, potential));
-        }
-        let masses = index
-            .iter()
-            .map(|&i| Fix128::ONE.checked_div(bodies[i].inv_mass))
-            .collect::<Option<Vec<Fix128>>>()?;
-        let g = self.law.gravitational_constant;
-        for a in 0..n {
-            for b in (a + 1)..n {
-                let d = checked_sub(bodies[index[b]].position, bodies[index[a]].position)?;
-                let (force, pair) = match self.law.pair(d) {
-                    Pair::Coincident => continue,
-                    Pair::Near { rho, s } => (
-                        d.checked_scale(s?)?
-                            .checked_scale(masses[a])?
-                            .checked_scale(masses[b])?,
-                        g.checked_mul(masses[a])?
-                            .checked_mul(masses[b])?
-                            .checked_div(rho)?,
-                    ),
-                    Pair::Far(far) => {
-                        let over = far.over_rho(self.law.strength(masses[a], masses[b])?)?;
-                        (far.direction.checked_scale(far.over_rho(over)?)?, over)
-                    }
-                };
-                forces[a] = forces[a].checked_add(force)?;
-                forces[b] = checked_sub(forces[b], force)?;
-                potential = potential.checked_add(pair.checked_mul(Fix128::NEG_ONE)?)?;
+        for (k, &a) in all.free.iter().enumerate() {
+            for &b in &all.free[k + 1..] {
+                if let Some((force, pair)) = self.pair_force(bodies, all, a, b)? {
+                    forces[a] = forces[a].checked_add(force)?;
+                    forces[b] = checked_sub(forces[b], force)?;
+                    potential = potential.checked_add(pair.checked_mul(Fix128::NEG_ONE)?)?;
+                }
+            }
+            for &b in &all.fixed {
+                if let Some((force, pair)) = self.pair_force(bodies, all, a, b)? {
+                    forces[a] = forces[a].checked_add(force)?;
+                    potential = potential.checked_add(pair.checked_mul(Fix128::NEG_ONE)?)?;
+                }
             }
         }
         Some((forces, potential))
     }
+
+    /// The pull of `b` on `a` and `G·mₐ·m_b/ρ`; the inner `None` for a pair
+    /// without a direction, the outer one out of range.
+    #[expect(
+        clippy::option_option,
+        reason = "a skipped pair and a value out of range are different answers, and both are used once"
+    )]
+    fn pair_force(
+        &self,
+        bodies: &[RigidBody],
+        all: &Taking,
+        a: usize,
+        b: usize,
+    ) -> Option<Option<(Vec3Fix, Fix128)>> {
+        let (mass_a, mass_b) = (all.masses[a], all.masses[b]);
+        let d = checked_sub(bodies[all.index[b]].position, bodies[all.index[a]].position)?;
+        Some(Some(match self.law.pair(d) {
+            Pair::Coincident => return Some(None),
+            Pair::Near { rho, s } => (
+                d.checked_scale(s?)?
+                    .checked_scale(mass_a)?
+                    .checked_scale(mass_b)?,
+                self.law
+                    .gravitational_constant
+                    .checked_mul(mass_a)?
+                    .checked_mul(mass_b)?
+                    .checked_div(rho)?,
+            ),
+            Pair::Far(far) => {
+                let over = far.over_rho(self.law.strength(mass_a, mass_b)?)?;
+                (far.direction.checked_scale(far.over_rho(over)?)?, over)
+            }
+        }))
+    }
+
+    /// Whether every pulled member stays within the speed limit with its pull
+    /// over a substep of width `h` added. Without a list nothing is asked.
+    fn pull_keeps_the_limit(
+        &self,
+        bodies: &[RigidBody],
+        all: &Taking,
+        forces: &[Vec3Fix],
+        h: Fix128,
+    ) -> bool {
+        self.members.is_none()
+            || all.free.iter().all(|&k| {
+                let body = &bodies[all.index[k]];
+                forces[k]
+                    .checked_scale(body.inv_mass)
+                    .and_then(|a| a.checked_scale(h))
+                    .and_then(|dv| dv.checked_add(body.velocity))
+                    .is_some_and(within_speed_limit)
+            })
+    }
+}
+
+/// Whether no component of `v` is past [`MEMBER_SPEED_LIMIT`].
+fn within_speed_limit(v: Vec3Fix) -> bool {
+    [v.x, v.y, v.z]
+        .iter()
+        .all(|&c| c <= MEMBER_SPEED_LIMIT && c >= -MEMBER_SPEED_LIMIT)
 }
 
 /// `a − b`, or `None` when a component leaves the range of [`Fix128`].
@@ -664,23 +923,20 @@ impl Participant for NBodyParticipant {
         NBODY_PARTICIPANT_KIND
     }
 
-    fn substep(&mut self, ctx: &mut SubstepCtx<'_>, _h: Fix128) -> Result<(), ParticipantFault> {
-        let index: Vec<usize> = ctx
-            .bodies()
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.body_type == BodyType::Dynamic && b.inv_mass > Fix128::ZERO)
-            .map(|(i, _)| i)
-            .collect();
+    fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
+        let all = self.taking(ctx)?;
         let (forces, potential) = self
-            .pair_forces(ctx.bodies(), &index)
+            .pair_forces(ctx.bodies(), &all)
             .ok_or(ParticipantFault::OutOfRange)?;
-        for (&i, &f) in index.iter().zip(&forces) {
-            ctx.add_force(i, f)
+        if !self.pull_keeps_the_limit(ctx.bodies(), &all, &forces, h) {
+            return Err(ParticipantFault::OutOfRange);
+        }
+        for &k in &all.free {
+            ctx.add_force(all.index[k], forces[k])
                 .map_err(|_| ParticipantFault::InvalidState)?;
         }
         self.potential = potential;
-        self.bodies = index.len() as u64;
+        self.bodies = all.index.len() as u64;
         Ok(())
     }
 
@@ -840,6 +1096,17 @@ mod participant_tests {
         NBodyParticipant::new(DirectSum::new(Fix128::from_int(g), eps).expect("law"))
     }
 
+    /// All of `bodies`, dynamic ones, with their own masses.
+    fn every(bodies: &[RigidBody]) -> Taking {
+        let own = |b: &RigidBody| Fix128::ONE.checked_div(b.inv_mass).expect("a mass");
+        Taking {
+            index: (0..bodies.len()).collect(),
+            masses: bodies.iter().map(own).collect(),
+            free: (0..bodies.len()).collect(),
+            fixed: Vec::new(),
+        }
+    }
+
     /// The three ways to evaluate a pair (`G/ρ³` with digits left, without,
     /// and `ρ²` out of range) against `G·m/r²` and `−G·m₁·m₂/r`, for the
     /// accelerations and the potential of [`DirectSum`] and the forces of the
@@ -882,7 +1149,7 @@ mod participant_tests {
                 RigidBody::new_dynamic(places[1], masses[1]),
             ];
             let (forces, potential) = NBodyParticipant::new(law)
-                .pair_forces(&bodies, &[0, 1])
+                .pair_forces(&bodies, &every(&bodies))
                 .expect("in range");
             let want = pow(30 - 2 * k);
             assert!(off(forces[0], along(want)) <= near(want), "2^{k}");
@@ -957,7 +1224,7 @@ mod participant_tests {
             ),
         ];
         let (f, u) = resident(1, Fix128::ZERO)
-            .pair_forces(&far, &[0, 1])
+            .pair_forces(&far, &every(&far))
             .expect("in range");
         assert_eq!(
             f,
@@ -975,7 +1242,7 @@ mod participant_tests {
             ),
         ];
         assert!(resident(1 << 60, Fix128::ZERO)
-            .pair_forces(&near, &[0, 1])
+            .pair_forces(&near, &every(&near))
             .is_none());
     }
 }

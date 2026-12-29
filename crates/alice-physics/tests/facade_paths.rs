@@ -849,6 +849,7 @@ use alice_physics::nbody::kinetic_energy as _;
 use alice_physics::nbody::total_momentum as _;
 use alice_physics::nbody::DirectSum as _;
 use alice_physics::nbody::NBodyError as _;
+use alice_physics::nbody::NBodyMember as _;
 use alice_physics::nbody::NBodyParticipant as _;
 use alice_physics::nbody::VelocityVerlet as _;
 use alice_physics::nbody::NBODY_OBS_BODIES as _;
@@ -2105,7 +2106,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2087 paths, checked at compile time
+    // 2088 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
