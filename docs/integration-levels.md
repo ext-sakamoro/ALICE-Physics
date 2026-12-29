@@ -33,7 +33,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `gpu_bridge` | step | 2 / 0 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
 | `heightfield` | step | 6 / 2 / 0 / 3 / 0 | C ABI, Python, WebAssembly |
 | `material` | step | 16 / 0 / 0 / 12 / 0 | C ABI, Python, WebAssembly |
-| `math` | step | 67 / 17 / 3 / 16 / 0 | C ABI, Python, WebAssembly |
+| `math` | step | 67 / 17 / 3 / 17 / 0 | C ABI, Python, WebAssembly |
 | `metric` | step | 5 / 3 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `motor` | step | 9 / 6 / 0 / 7 / 0 | C ABI, Python, WebAssembly |
 | `plane_collider` | step | 4 / 0 / 1 / 4 / 0 | C ABI, Python, WebAssembly |
@@ -197,7 +197,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `vehicle_dynamics` | standalone | 0 / 0 / 0 / 101 / 0 | — |
 | `vibration_wall` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `warp_risk` | standalone | 0 / 0 / 0 / 8 / 0 | — |
-| `water_film` | standalone | 0 / 0 / 0 / 64 / 0 | — |
+| `water_film` | standalone | 0 / 0 / 0 / 66 / 0 | — |
 | `water_spray` | standalone | 0 / 0 / 0 / 29 / 0 | — |
 | `wave_ship` | standalone | 0 / 0 / 0 / 9 / 0 | — |
 | `wind_zone` | standalone (binding 5 of 14 items) | 0 / 0 / 5 / 9 / 0 | C ABI, Python, WebAssembly |

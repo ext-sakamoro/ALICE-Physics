@@ -23119,6 +23119,33 @@ impl core::marker::Unpin for alice_physics_core::water_film::FilmScheme
 impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmScheme
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmScheme
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmScheme
+#[non_exhaustive] pub struct alice_physics_core::water_film::DeepWork
+pub alice_physics_core::water_film::DeepWork::deepest: i64
+pub alice_physics_core::water_film::DeepWork::deepest_hole: i64
+pub alice_physics_core::water_film::DeepWork::faces: u32
+pub alice_physics_core::water_film::DeepWork::holes: u32
+pub alice_physics_core::water_film::DeepWork::local: u32
+pub alice_physics_core::water_film::DeepWork::most_passes: u32
+pub alice_physics_core::water_film::DeepWork::passes: u64
+pub alice_physics_core::water_film::DeepWork::staged: u32
+impl core::clone::Clone for alice_physics_core::water_film::DeepWork
+pub fn alice_physics_core::water_film::DeepWork::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_film::DeepWork
+impl core::cmp::PartialEq for alice_physics_core::water_film::DeepWork
+pub fn alice_physics_core::water_film::DeepWork::eq(&self, &Self) -> bool
+impl core::default::Default for alice_physics_core::water_film::DeepWork
+pub fn alice_physics_core::water_film::DeepWork::default() -> Self
+impl core::fmt::Debug for alice_physics_core::water_film::DeepWork
+pub fn alice_physics_core::water_film::DeepWork::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_film::DeepWork
+impl core::marker::StructuralPartialEq for alice_physics_core::water_film::DeepWork
+impl core::marker::Freeze for alice_physics_core::water_film::DeepWork
+impl core::marker::Send for alice_physics_core::water_film::DeepWork
+impl core::marker::Sync for alice_physics_core::water_film::DeepWork
+impl core::marker::Unpin for alice_physics_core::water_film::DeepWork
+impl core::marker::UnsafeUnpin for alice_physics_core::water_film::DeepWork
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::DeepWork
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::DeepWork
 pub struct alice_physics_core::water_film::FilmBed
 impl alice_physics_core::water_film::FilmBed
 pub fn alice_physics_core::water_film::FilmBed::cell(&self) -> alice_physics_core::math::Fix128
@@ -23280,6 +23307,7 @@ pub fn alice_physics_core::water_film::WaterFilm::edge_faces(&self) -> alloc::ve
 pub fn alice_physics_core::water_film::WaterFilm::grid(&self) -> ((alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), (usize, usize))
 pub fn alice_physics_core::water_film::WaterFilm::last_band_cells(&self) -> &[usize]
 pub fn alice_physics_core::water_film::WaterFilm::last_cap_faces(&self) -> u32
+pub fn alice_physics_core::water_film::WaterFilm::last_deep_work(&self) -> alice_physics_core::water_film::DeepWork
 pub fn alice_physics_core::water_film::WaterFilm::last_local_substeps(&self) -> u32
 pub fn alice_physics_core::water_film::WaterFilm::last_moved(&self) -> u64
 pub fn alice_physics_core::water_film::WaterFilm::last_pooled_cells(&self) -> &[usize]
