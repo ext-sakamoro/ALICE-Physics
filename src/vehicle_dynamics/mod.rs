@@ -22,63 +22,63 @@
 //! # MODEL — per-wheel contact, tyre friction, wheel spin and brakes
 //!
 //! - **方程式 (equations)**: one frame of `DynamicVehicle::update`, every wheel force an impulse
-//!   `F dt` on the chassis at its wheel's contact point (the air force at the centre of mass) (apply_ground, l. 1197; friction_pgs,
-//!   l. 1439, 1485). Contact: the attachment probes the road along `−up` up to `rest +
+//!   `F dt` on the chassis at its wheel's contact point (the air force at the centre of mass) (apply_ground, l. 1218; friction_pgs,
+//!   l. 1470, 1518). Contact: the attachment probes the road along `−up` up to `rest +
 //!   radius`, compression `c = 1 − (distance − radius) / rest` clamped to `[0, 1]`
-//!   (probe_ground, l. 969–974; apply_ground, l. 1021–1026). Strut `S = k (1 + p c) c + k_bs max(0, c − c_bs) − d (v + ω ×
+//!   (probe_ground, l. 988–993; apply_ground, l. 1041–1046). Strut `S = k (1 + p c) c + k_bs max(0, c − c_bs) − d (v + ω ×
 //!   r)·up` plus anti-roll `±k_ar (c_l − c_r)` on the pairs (2i, 2i+1), along `up`; the
-//!   contact carries `F_z = max(0, S up·n)` (apply_ground, l. 1028–1078). Wheel frame: `x` =
+//!   contact carries `F_z = max(0, S up·n)` (apply_ground, l. 1048–1098). Wheel frame: `x` =
 //!   heading projected onto the contact plane, `y = n × x`, `v̄ = max(|v_x|, v_floor)`,
 //!   slip `κ = (ω r − v_x) / v̄`, `tan α = v_y / v̄`, force from the tyre model at the
-//!   road's grip, mirrored when `v_x < 0` (apply_ground, l. 1103–1132; friction_pgs,
-//!   l. 1451–1462; tyre_force, l. 467). Spin prediction per group: `ω_f = ω̄ + dt (T_drive
+//!   road's grip, mirrored when `v_x < 0` (apply_ground, l. 1123–1152; friction_pgs,
+//!   l. 1484–1495; tyre_force, l. 486). Spin prediction per group: `ω_f = ω̄ + dt (T_drive
 //!   − Σ F_x r) / I_eff`, `I_eff = Σ I + dt Σ C r² / v̄`, `C` the small-slip slope or the
 //!   secant `F_x / κ` when saturated (massless wheels always the small-slip slope, update,
-//!   l. 1135), then the Coulomb brake, `|ω|` reduced by `dt T_b /
-//!   I_eff` without crossing 0 (solve_spin_group, l. 1552–1569; apply_ground, l. 1135–1142;
-//!   coulomb, l. 409). Friction: projected Gauss-Seidel over the loaded wheels, held
+//!   l. 1155), then the Coulomb brake, `|ω|` reduced by `dt T_b /
+//!   I_eff` without crossing 0 (solve_spin_group, l. 1587–1604; apply_ground, l. 1155–1162;
+//!   coulomb, l. 428). Friction: projected Gauss-Seidel over the loaded wheels, held
 //!   then kinetic in index order, at most 64 sweeps, stopped once no impulse changes by
 //!   more than 1e-12 N s, each visit re-solving its group's spin (re-solved groups only: every
-//!   loaded member kinetic, `wheel_inertia > 0`; friction_pgs, l. 1361–1366) from the accumulated
+//!   loaded member kinetic, `wheel_inertia > 0`; friction_pgs, l. 1392–1397) from the accumulated
 //!   `λ_x`, `ω = ω₀ + (dt T − Σ r λ_x) / Σ I`, then the Coulomb brake (friction_pgs,
-//!   l. 1407–1511; FRICTION_SWEEPS, l. 542; friction_tolerance, l. 546; SpinGroup::spin,
-//!   l. 587–588). Kinetic wheel, one Newton step per axis: `Δλ_x = (F_x dt − λ_x) / (1 +
+//!   l. 1438–1546; FRICTION_SWEEPS, l. 561; friction_tolerance, l. 565; SpinGroup::spin,
+//!   l. 606–607). Kinetic wheel, one Newton step per axis: `Δλ_x = (F_x dt − λ_x) / (1 +
 //!   c_x dt (1/m_x + r²/I_g) / v̄)`, the `r²/I_g` term only while the wheel's group is
 //!   re-solved and its spin is free (not held at 0 by the brake, not bound by ABS); a
 //!   wheel outside a re-solved group (massless wheels, or a group with a held member such
-//!   as a locked differential) keeps its own `ω`, no `r²/I_g` (friction_pgs, l. 1452–1455), `Δλ_y = (F_y dt − λ_y) / (1 +
+//!   as a locked differential) keeps its own `ω`, no `r²/I_g` (friction_pgs, l. 1485–1488), `Δλ_y = (F_y dt − λ_y) / (1 +
 //!   c_y dt / (v̄ m_y))`, `c_x` the small-slip or secant slope, `c_y` brush `C_α` or `B_y
 //!   C_y μ_y,s F_z`, `m_d` the effective mass along `d`, the accumulated `λ` projected
 //!   radially onto the ellipse `(μ_x,s F_z dt, μ_y,s F_z dt)` (friction_pgs,
-//!   l. 1470–1499; SpinGroup::spin, l. 617; newton_step, l. 505; tyre_lateral_slope,
-//!   l. 510; effective_mass, l. 431; project_ellipse, l. 633). Held wheel, locked and
+//!   l. 1503–1532; SpinGroup::spin, l. 636; newton_step, l. 524; tyre_lateral_slope,
+//!   l. 529; effective_mass, l. 450; project_ellipse, l. 652). Held wheel, locked and
 //!   anchored last frame or with `(m_x v_x / (μ_x,s F_z dt))² + (m_y v_y / (μ_y,s F_z
 //!   dt))² ≤ 1`: `λ_d += m_d (e·d / dt − v_c·d)`, `e` the mean anchor offset of the held
 //!   wheels, same ellipse, `|λ_x| ≤ T_brake dt / r`; a clipped candidate breaks away and
-//!   the solve repeats on the restored chassis (apply_ground, l. 1215–1253; friction_pgs,
-//!   l. 1402–1433). ABS, while `forward_speed > min_speed`: the brake stops at `ω_t = max
-//!   v_x (1 − target) / r` over the group (friction_pgs, l. 1353–1358; SpinGroup::spin,
-//!   l. 590–612). Rolling resistance `C_rr F_z dt` against `v_x` on rolling kinetic
+//!   the solve repeats on the restored chassis (apply_ground, l. 1236–1280; friction_pgs,
+//!   l. 1433–1464). ABS, while `forward_speed > min_speed`: the brake stops at `ω_t = max
+//!   v_x (1 − target) / r` over the group (friction_pgs, l. 1384–1389; SpinGroup::spin,
+//!   l. 609–631). Rolling resistance `C_rr F_z dt` against `v_x` on rolling kinetic
 //!   wheels, clamped by `m_x` so `v_x` never reverses; air at the centre of mass, `v_rel
 //!   = v₀ − w` with `v₀` the chassis velocity the frame starts with (not the one after
 //!   the frame's contact and friction impulses), drag `−½ ρ C_dA |v_rel| v_rel`, lift `½ ρ C_lA |v_rel|²` along `up`
-//!   (apply_ground, l. 1270–1305; clamp_friction, l. 444). Steering `δ₀ = s · max_steer_angle`,
+//!   (apply_ground, l. 1297–1333; clamp_friction, l. 463). Steering `δ₀ = s · max_steer_angle`,
 //!   with `config.ackermann`, wheelbase `L > 0`, `cos δ₀ > 0` and a positive denominator,
 //!   Ackermann `tan δ = L tan δ₀ / (L − d tan δ₀)` per front wheel, `d` the signed lateral
-//!   offset of the wheel, otherwise `δ₀` (steer_angles, l. 755–766).
+//!   offset of the wheel, otherwise `δ₀` (steer_angles, l. 774–785).
 //! - **単位 (units)**: SI, every quantity a `Fix128`: m, s, kg, N, N m, rad, kg m², kPa
-//!   (DynamicVehicleConfig, l. 228–243; BrakeSystem, l. 196–200; AeroConfig, `ρ` kg/m³,
-//!   `C_dA` / `C_lA` m², l. 209–213; AbsConfig, slip dimensionless, speed m/s,
-//!   l. 187–189). `k`, `k_bs`, `k_ar` N per unit compression ratio, `d` N s/m, `C_rr`
-//!   and the slips dimensionless (apply_ground, l. 1028–1061, 1259; friction_pgs, l. 1460). The
+//!   (DynamicVehicleConfig, l. 229–244; BrakeSystem, l. 197–201; AeroConfig, `ρ` kg/m³,
+//!   `C_dA` / `C_lA` m², l. 210–214; AbsConfig, slip dimensionless, speed m/s,
+//!   l. 188–190). `k`, `k_bs`, `k_ar` N per unit compression ratio, `d` N s/m, `C_rr`
+//!   and the slips dimensionless (apply_ground, l. 1048–1081, 1286; friction_pgs, l. 1493). The
 //!   SDF road alone converts its sample point to `f32` (SdfRoad::sample, surface.rs
 //!   l. 555–565).
 //! - **保存則 (conservation)**: the road is only probed, never pushed, so chassis momentum
 //!   is not conserved: it changes by the contact, friction, rolling-resistance and air
 //!   impulses, its angular momentum by their arms at the contact points, the air impulse
-//!   having none (apply_ground, l. 1020, 1178, 1270, 1286; friction_pgs, l. 1439, 1485). In a
+//!   having none (apply_ground, l. 1040, 1198, 1297, 1313; friction_pgs, l. 1470, 1518). In a
 //!   re-solved group the same `λ_x` enters the spin as `−Σ r λ_x / Σ I` and the chassis as
-//!   `+λ_x x` (SpinGroup::spin, l. 587; friction_pgs, l. 1505); the drive and brake torques
+//!   `+λ_x x` (SpinGroup::spin, l. 606; friction_pgs, l. 1538); the drive and brake torques
 //!   act on the spin only, their reaction is not applied to the chassis, and no test
 //!   measures an angular-momentum balance. Energy: the damper, the Coulomb brake and
 //!   rolling resistance remove it for non-negative coefficients (unchecked, public
@@ -90,45 +90,45 @@
 //!   positive work; past its stability condition (range below) the explicit suspension
 //!   adds energy. The kinetic tyre impulse is bounded by the static ellipse, its sign the
 //!   tyre model's, dissipative only inside the tyre parameter ranges stated in
-//!   `tire` (apply_ground, l. 1048, 1259–1268, 1279–1285; coulomb, l. 409; solve_spin_group,
-//!   l. 1554; friction_pgs, l. 1419–1420, 1474). A held car is pulled back to its
+//!   `tire` (apply_ground, l. 1068, 1286–1295, 1306–1312; coulomb, l. 428; solve_spin_group,
+//!   l. 1589; friction_pgs, l. 1450–1451, 1507). A held car is pulled back to its
 //!   anchors every frame: under 1 µm over 600 frames on the flat, within 1 mm over 600
-//!   frames on a 0.3 grade (friction_pgs, l. 1419; braked_car_stops_and_stays_on_flat,
-//!   l. 2568; braked_car_holds_on_slope, l. 2628).
+//!   frames on a 0.3 grade (friction_pgs, l. 1450; braked_car_stops_and_stays_on_flat,
+//!   l. 2603; braked_car_holds_on_slope, l. 2663).
 //! - **適用範囲 (range)**: `dt > 0` and a dynamic chassis, otherwise nothing changes
-//!   (probe_ground, l. 963–965). The suspension impulse is explicit, once per frame; its doc gives
+//!   (probe_ground, l. 982–984). The suspension impulse is explicit, once per frame; its doc gives
 //!   the stability condition `(ω_n dt)² + 2 c dt / m_share < 4`, `ω_n = √(k_eff /
 //!   m_share)`, past which a light chassis on stiff springs oscillates with growing
-//!   amplitude, not clamped, not reported (update doc, l. 797–801). Below `|v_x| =
+//!   amplitude, not clamped, not reported (update doc, l. 816–820). Below `|v_x| =
 //!   v_floor` the slip is divided by `v_floor`, so a locked wheel keeps the sliding
-//!   force until the static test admits it (apply_ground, l. 1114, 1196–1207; friction_pgs,
-//!   l. 1451). The Gauss-Seidel order is fixed; the asymmetry it leaves in symmetric
+//!   force until the static test admits it (apply_ground, l. 1134, 1216–1228; friction_pgs,
+//!   l. 1484). The Gauss-Seidel order is fixed; the asymmetry it leaves in symmetric
 //!   scenes is bounded by tests, not measured here: yaw ≤ 1e-6 rad/s for locked
 //!   symmetric braking, left / right force within 1e-6 N for the open-differential
-//!   launch (friction_pgs, l. 1407–1447; `braking_with_steering_yaws_only_with_abs`,
+//!   launch (friction_pgs, l. 1438–1480; `braking_with_steering_yaws_only_with_abs`,
 //!   `launch_within_grip_follows_drive_torque`). Tyre, brake, damping, drag and engine-braking parameters are public fields and not
 //!   range-checked (`tire` states the tyre ranges; `k_b ≥ 0` in `powertrain`); the code only
-//!   clamps the lateral tyre slope at 0 (tyre_lateral_slope, l. 519–523). Inputs clamp to `[0, 1]` / `[−1, 1]`,
+//!   clamps the lateral tyre slope at 0 (tyre_lateral_slope, l. 538–542). Inputs clamp to `[0, 1]` / `[−1, 1]`,
 //!   compression to `[0, 1]`, a negative load to 0; no wheels leaves only aerodynamics
 //!   and the idle rpm; `wheel_inertia ≤ 0` makes the prediction the final spin; ABS
-//!   binds only on contacts moving forward (apply_ground, l. 1001–1004, 1004, 1055, 1290;
-//!   friction_pgs, l. 1361; SpinGroup::spin, l. 599).
+//!   binds only on contacts moving forward (apply_ground, l. 1021–1024, 1024, 1075, 1317;
+//!   friction_pgs, l. 1392; SpinGroup::spin, l. 618).
 //! - **近似 (approximations)**: the contact is one ray hit along `−up`, a point with no
 //!   patch and no tyre radius against bumps; one impulse per frame, no substep (update,
-//!   l. 926–939, 1001); the spin prediction uses the start-of-frame contact velocity and
+//!   l. 945–958, 1021); the spin prediction uses the start-of-frame contact velocity and
 //!   tyre force and brakes with the full pedal, ABS acting only in the solve (update,
-//!   l. 1123–1132; solve_spin_group, l. 1569); aerodynamics at the centre of mass, no
+//!   l. 1143–1152; solve_spin_group, l. 1604); aerodynamics at the centre of mass, no
 //!   moment, COV-MBD-044, and rolling resistance on the chassis only, not on the spin,
-//!   COV-MBD-014 (apply_ground, l. 1289, 1286); the wind is the zone's vector at the frame's
+//!   COV-MBD-014 (apply_ground, l. 1316, 1313); the wind is the zone's vector at the frame's
 //!   time, the chassis position deciding only inside or outside the zone (update,
-//!   l. 1295); the tyre force depends on the current slip
+//!   l. 1323); the tyre force depends on the current slip
 //!   alone, no relaxation length, and the wheel frame has no camber (update,
-//!   l. 1103–1111; friction_pgs, l. 1460–1462); anti-roll on the pairs (0,1), (2,3),
+//!   l. 1123–1131; friction_pgs, l. 1493–1495); anti-roll on the pairs (0,1), (2,3),
 //!   handbrake on the rear wheels only, locked differential = one spin group with summed
-//!   inertia, torque and brake, open = equal torque split (apply_ground, l. 1059, 1070–1079,
-//!   1124–1139; friction_pgs, l. 1368–1383); the held contacts move as one rigid
+//!   inertia, torque and brake, open = equal torque split (apply_ground, l. 1079, 1090–1099,
+//!   1144–1159; friction_pgs, l. 1399–1414); the held contacts move as one rigid
 //!   translation, the mean anchor offset, and a tie on the static / kinetic split goes
-//!   to kinetic (friction_pgs, l. 1402; apply_ground, l. 1239–1253).
+//!   to kinetic (friction_pgs, l. 1433; apply_ground, l. 1260–1280).
 //! - **検証 (validation)**: `tests/analytic_vehicle_dynamics.rs::locked_car_comes_to_exact_rest`,
 //!   `::stopping_distance_dry_locked_wheels`, `::stopping_distance_wet_and_ratio_to_dry`,
 //!   `::stopping_distance_ice_and_ratio_to_dry`, `::braking_with_steering_yaws_only_with_abs`,
@@ -165,6 +165,7 @@
 //!   model, not a lighter tier of this one (its force laws differ, no error against this
 //!   model is measured).
 
+pub mod participant;
 pub mod powertrain;
 pub mod scenario;
 pub mod surface;
@@ -393,6 +394,24 @@ struct WheelScratch {
     brake: Fix128,
     /// Drive torque on this wheel (open differential share, Nm).
     drive: Fix128,
+}
+
+/// What one update did to the chassis: the sum of its impulses `Σ J` (N s) and
+/// of their moments about the centre of mass `Σ r × J` (N m s).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ImpulseSum {
+    /// `Σ J`.
+    pub(crate) linear: Vec3Fix,
+    /// `Σ r × J`.
+    pub(crate) angular: Vec3Fix,
+}
+
+impl ImpulseSum {
+    /// Count the impulse `j` acting at `arm` from the centre of mass.
+    fn add_at(&mut self, j: Vec3Fix, arm: Vec3Fix) {
+        self.linear = self.linear + j;
+        self.angular = self.angular + arm.cross(j);
+    }
 }
 
 /// `x` clamped to `[lo, hi]`.
@@ -977,14 +996,15 @@ impl DynamicVehicle {
 
     /// The writing half of [`Self::update`], over the ground
     /// [`Self::probe_ground`] read for this chassis in this frame. It reads no
-    /// road, so it cannot be refused and returns nothing to check.
+    /// road, so it cannot be refused. Returns the sum of the impulses it applied.
     pub(crate) fn apply_ground(
         &mut self,
         chassis: &mut RigidBody,
         ground: WheelGround,
         env: &Environment<'_>,
         dt: Fix128,
-    ) {
+    ) -> ImpulseSum {
+        let mut sum = ImpulseSum::default();
         let hits = ground.hits;
         let n = self.config.base.wheels.len();
         debug_assert_eq!(hits.len(), n, "the ground of this vehicle");
@@ -1194,8 +1214,9 @@ impl DynamicVehicle {
         for i in 0..n {
             let st = self.wheels[i];
             if st.grounded && st.normal_load > Fix128::ZERO {
-                chassis
-                    .apply_impulse_at(st.contact_normal * (st.normal_load * dt), st.contact_point);
+                let impulse = st.contact_normal * (st.normal_load * dt);
+                chassis.apply_impulse_at(impulse, st.contact_point);
+                sum.add_at(impulse, st.contact_point - chassis.position);
             }
         }
 
@@ -1237,14 +1258,20 @@ impl DynamicVehicle {
         // set, restore the chassis and solve again, until no candidate
         // breaks away (at most `n + 1` passes; the last pass has no
         // candidates left, i.e. ties go to kinetic)
-        let before = *chassis;
+        let before = (*chassis, sum);
         let spin_groups = loop {
-            let (groups_out, broken) =
-                self.friction_pgs(&groups, (&free, &hold), &sc, &omega0, chassis, dt);
+            let (groups_out, broken) = self.friction_pgs(
+                &groups,
+                (&free, &hold),
+                &sc,
+                &omega0,
+                (&mut *chassis, &mut sum),
+                dt,
+            );
             if broken.is_empty() {
                 break groups_out;
             }
-            *chassis = before;
+            (*chassis, sum) = before;
             hold.retain(|i| !broken.contains(i));
             for i in broken {
                 self.wheels[i].anchor = None;
@@ -1288,6 +1315,7 @@ impl DynamicVehicle {
             let j = clamp_friction(want, vx, mx);
             if !j.is_zero() {
                 chassis.apply_impulse_at(s.x_dir * j, self.wheels[i].contact_point);
+                sum.add_at(s.x_dir * j, s.arm);
             }
         }
 
@@ -1304,20 +1332,22 @@ impl DynamicVehicle {
             let drag = v_rel * (-(half_rho * self.config.aero.drag_area * speed));
             let lift = up * (half_rho * self.config.aero.lift_area * speed_sq);
             chassis.apply_impulse((drag + lift) * dt);
+            sum.linear = sum.linear + (drag + lift) * dt;
         }
 
         // --- engine speed -----------------------------------------------------------
         self.engine_rpm = if driven.is_empty() {
             self.config.powertrain.idle_rpm
         } else {
-            let mut sum = Fix128::ZERO;
+            let mut spins = Fix128::ZERO;
             for &i in &driven {
-                sum = sum + self.wheels[i].omega;
+                spins = spins + self.wheels[i].omega;
             }
             self.config
                 .powertrain
-                .engine_rpm(sum / Fix128::from_int(driven.len() as i64))
+                .engine_rpm(spins / Fix128::from_int(driven.len() as i64))
         };
+        sum
     }
 
     /// Friction of the loaded wheels, `split = (kinetic, held)`: projected
@@ -1330,10 +1360,11 @@ impl DynamicVehicle {
         split: (&[usize], &[usize]),
         sc: &[WheelScratch],
         omega0: &[Fix128],
-        chassis: &mut RigidBody,
+        target: (&mut RigidBody, &mut ImpulseSum),
         dt: Fix128,
     ) -> (Vec<(Vec<usize>, Fix128)>, Vec<usize>) {
         let (free, hold) = split;
+        let (chassis, sum) = target;
         let n = self.wheels.len();
         let floor = self.config.slip_velocity_floor;
         let inertia = self.config.wheel_inertia;
@@ -1437,7 +1468,9 @@ impl DynamicVehicle {
                 lam_x[i] = nx;
                 lam_y[i] = ny;
                 if !(ddx.is_zero() && ddy.is_zero()) {
-                    chassis.apply_impulse_at(s.x_dir * ddx + s.y_dir * ddy, point);
+                    let impulse = s.x_dir * ddx + s.y_dir * ddy;
+                    chassis.apply_impulse_at(impulse, point);
+                    sum.add_at(impulse, s.arm);
                 }
             }
             for &i in free {
@@ -1503,7 +1536,9 @@ impl DynamicVehicle {
                 lam_x[i] = nx;
                 lam_y[i] = ny;
                 if !(ddx.is_zero() && ddy.is_zero()) {
-                    chassis.apply_impulse_at(s.x_dir * ddx + s.y_dir * ddy, point);
+                    let impulse = s.x_dir * ddx + s.y_dir * ddy;
+                    chassis.apply_impulse_at(impulse, point);
+                    sum.add_at(impulse, s.arm);
                 }
             }
             if largest <= friction_tolerance() {
