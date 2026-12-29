@@ -402,7 +402,7 @@ impl WasmPhysicsWorld {
             return Ok(());
         }
         let most = binding_api::RESIDENT_MAX_WORK;
-        let message = match binding_api::residents_work(&self.inner, substeps as usize) {
+        let message = match binding_api::residents_work(&mut self.inner, substeps as usize) {
             Some(work) => format!(
                 "{substeps} substeps take {work} units of work for the residents of this world, at most {most} are allowed"
             ),

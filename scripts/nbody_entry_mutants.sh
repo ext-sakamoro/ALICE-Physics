@@ -72,7 +72,7 @@ PY
     then report "$1" "$3" 5 "the text to change is not there once"; return; fi
     bash scripts/run_js_binding_tests.sh > "$logs/$1.log" 2>&1
     git checkout -q -- "$2"
-    if grep "^not ok" "$logs/$1.log" | grep -qF -- "- $3"; then rc=0
+    if [ "$(grep "^not ok" "$logs/$1.log" | grep -cF -- "- $3")" != 0 ]; then rc=0
     elif grep -q "^# tests" "$logs/$1.log"; then rc=2
     else rc=3; fi
     report "$1" "$3" $rc "$(grep -c '^not ok' "$logs/$1.log") red"
