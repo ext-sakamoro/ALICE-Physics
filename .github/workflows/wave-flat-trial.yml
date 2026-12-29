@@ -1,7 +1,7 @@
 name: Wave flat trial
 on:
   push:
-    branches: ['wip/20261230-wave-flat-trial']
+    branches: ['wip/20261230-wave-flat-trial-2']
 permissions:
   contents: read
 env:
