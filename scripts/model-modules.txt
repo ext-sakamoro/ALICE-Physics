@@ -111,6 +111,7 @@ E	src/coupling_medium.rs
 E	src/crowd_force.rs
 E	src/electromagnetic.rs
 E	src/maxwell_fdtd.rs
+E	src/wave_field.rs
 E	src/molecular_dynamics.rs
 E	src/pair_potential.rs
 E	src/phase_change.rs

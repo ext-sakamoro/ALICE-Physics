@@ -23730,6 +23730,161 @@ pub fn alice_physics_core::water_spray::brink_depth_ratio() -> alice_physics_cor
 pub fn alice_physics_core::water_spray::brink_state(i64, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::water_spray::BrinkState>
 pub fn alice_physics_core::water_spray::cbrt(alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::math::Fix128>
 pub fn alice_physics_core::water_spray::release_interval() -> alice_physics_core::math::Fix128
+pub mod alice_physics_core::wave_field
+pub enum alice_physics_core::wave_field::WaveAxis
+pub alice_physics_core::wave_field::WaveAxis::X
+pub alice_physics_core::wave_field::WaveAxis::Z
+impl core::clone::Clone for alice_physics_core::wave_field::WaveAxis
+pub fn alice_physics_core::wave_field::WaveAxis::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::wave_field::WaveAxis
+impl core::cmp::PartialEq for alice_physics_core::wave_field::WaveAxis
+pub fn alice_physics_core::wave_field::WaveAxis::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::wave_field::WaveAxis
+pub fn alice_physics_core::wave_field::WaveAxis::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::wave_field::WaveAxis
+impl core::marker::StructuralPartialEq for alice_physics_core::wave_field::WaveAxis
+impl core::marker::Freeze for alice_physics_core::wave_field::WaveAxis
+impl core::marker::Send for alice_physics_core::wave_field::WaveAxis
+impl core::marker::Sync for alice_physics_core::wave_field::WaveAxis
+impl core::marker::Unpin for alice_physics_core::wave_field::WaveAxis
+impl core::marker::UnsafeUnpin for alice_physics_core::wave_field::WaveAxis
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::wave_field::WaveAxis
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::wave_field::WaveAxis
+#[non_exhaustive] pub enum alice_physics_core::wave_field::WaveFieldError
+pub alice_physics_core::wave_field::WaveFieldError::Amplitude
+pub alice_physics_core::wave_field::WaveFieldError::Amplitude::source: usize
+pub alice_physics_core::wave_field::WaveFieldError::CellCount
+pub alice_physics_core::wave_field::WaveFieldError::CellInEdge
+pub alice_physics_core::wave_field::WaveFieldError::CellInEdge::x: usize
+pub alice_physics_core::wave_field::WaveFieldError::CellInEdge::z: usize
+pub alice_physics_core::wave_field::WaveFieldError::Conductivity
+pub alice_physics_core::wave_field::WaveFieldError::Conductivity::x: usize
+pub alice_physics_core::wave_field::WaveFieldError::Conductivity::z: usize
+pub alice_physics_core::wave_field::WaveFieldError::LatticeStep
+pub alice_physics_core::wave_field::WaveFieldError::NoSuchSource
+pub alice_physics_core::wave_field::WaveFieldError::NoSuchSource::source: usize
+pub alice_physics_core::wave_field::WaveFieldError::Period
+pub alice_physics_core::wave_field::WaveFieldError::Period::source: usize
+pub alice_physics_core::wave_field::WaveFieldError::Permittivity
+pub alice_physics_core::wave_field::WaveFieldError::Permittivity::x: usize
+pub alice_physics_core::wave_field::WaveFieldError::Permittivity::z: usize
+pub alice_physics_core::wave_field::WaveFieldError::Size
+pub alice_physics_core::wave_field::WaveFieldError::SourceCount
+pub alice_physics_core::wave_field::WaveFieldError::SourcePlace
+pub alice_physics_core::wave_field::WaveFieldError::SourcePlace::source: usize
+impl core::clone::Clone for alice_physics_core::wave_field::WaveFieldError
+pub fn alice_physics_core::wave_field::WaveFieldError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::wave_field::WaveFieldError
+impl core::cmp::PartialEq for alice_physics_core::wave_field::WaveFieldError
+pub fn alice_physics_core::wave_field::WaveFieldError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::wave_field::WaveFieldError
+impl core::fmt::Debug for alice_physics_core::wave_field::WaveFieldError
+pub fn alice_physics_core::wave_field::WaveFieldError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::wave_field::WaveFieldError
+pub fn alice_physics_core::wave_field::WaveFieldError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::StructuralPartialEq for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::Freeze for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::Send for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::Sync for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::Unpin for alice_physics_core::wave_field::WaveFieldError
+impl core::marker::UnsafeUnpin for alice_physics_core::wave_field::WaveFieldError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::wave_field::WaveFieldError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::wave_field::WaveFieldError
+pub struct alice_physics_core::wave_field::WaveFieldConfig
+pub alice_physics_core::wave_field::WaveFieldConfig::cell: alice_physics_core::math::Fix128
+pub alice_physics_core::wave_field::WaveFieldConfig::eps: alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub alice_physics_core::wave_field::WaveFieldConfig::nx: usize
+pub alice_physics_core::wave_field::WaveFieldConfig::nz: usize
+pub alice_physics_core::wave_field::WaveFieldConfig::open_x: bool
+pub alice_physics_core::wave_field::WaveFieldConfig::open_z: bool
+pub alice_physics_core::wave_field::WaveFieldConfig::sigma: alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub alice_physics_core::wave_field::WaveFieldConfig::sources: alloc::vec::Vec<alice_physics_core::wave_field::WaveSource>
+pub alice_physics_core::wave_field::WaveFieldConfig::speed: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::wave_field::WaveFieldConfig
+pub fn alice_physics_core::wave_field::WaveFieldConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::wave_field::WaveFieldConfig
+impl core::cmp::PartialEq for alice_physics_core::wave_field::WaveFieldConfig
+pub fn alice_physics_core::wave_field::WaveFieldConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::wave_field::WaveFieldConfig
+pub fn alice_physics_core::wave_field::WaveFieldConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::wave_field::WaveFieldConfig
+impl core::marker::Freeze for alice_physics_core::wave_field::WaveFieldConfig
+impl core::marker::Send for alice_physics_core::wave_field::WaveFieldConfig
+impl core::marker::Sync for alice_physics_core::wave_field::WaveFieldConfig
+impl core::marker::Unpin for alice_physics_core::wave_field::WaveFieldConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::wave_field::WaveFieldConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::wave_field::WaveFieldConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::wave_field::WaveFieldConfig
+pub struct alice_physics_core::wave_field::WaveFieldParticipant
+impl alice_physics_core::wave_field::WaveFieldParticipant
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::drive(&mut self, usize, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::wave_field::WaveFieldError>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::field(&self, usize, usize) -> core::option::Option<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::grid(&self) -> &alice_physics_core::maxwell_fdtd::YeeGrid
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::lattice_step(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::new(&alice_physics_core::wave_field::WaveFieldConfig) -> core::result::Result<Self, alice_physics_core::wave_field::WaveFieldError>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::sources(&self) -> &[alice_physics_core::wave_field::WaveSource]
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::steps(&self) -> u64
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::with_step_limit(self, u64) -> Self
+impl alice_physics_core::world_participant::Participant for alice_physics_core::wave_field::WaveFieldParticipant
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::wave_field::WaveFieldParticipant
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::wave_field::WaveFieldParticipant
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::marker::Send for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::marker::Sync for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::marker::Unpin for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::wave_field::WaveFieldParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::wave_field::WaveFieldParticipant
+pub struct alice_physics_core::wave_field::WaveSource
+pub alice_physics_core::wave_field::WaveSource::along: alice_physics_core::wave_field::WaveAxis
+pub alice_physics_core::wave_field::WaveSource::amplitude: alice_physics_core::math::Fix128
+pub alice_physics_core::wave_field::WaveSource::nodes: usize
+pub alice_physics_core::wave_field::WaveSource::period: alice_physics_core::math::Fix128
+pub alice_physics_core::wave_field::WaveSource::x: usize
+pub alice_physics_core::wave_field::WaveSource::z: usize
+impl core::clone::Clone for alice_physics_core::wave_field::WaveSource
+pub fn alice_physics_core::wave_field::WaveSource::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::wave_field::WaveSource
+impl core::cmp::PartialEq for alice_physics_core::wave_field::WaveSource
+pub fn alice_physics_core::wave_field::WaveSource::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::wave_field::WaveSource
+pub fn alice_physics_core::wave_field::WaveSource::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::wave_field::WaveSource
+impl core::marker::StructuralPartialEq for alice_physics_core::wave_field::WaveSource
+impl core::marker::Freeze for alice_physics_core::wave_field::WaveSource
+impl core::marker::Send for alice_physics_core::wave_field::WaveSource
+impl core::marker::Sync for alice_physics_core::wave_field::WaveSource
+impl core::marker::Unpin for alice_physics_core::wave_field::WaveSource
+impl core::marker::UnsafeUnpin for alice_physics_core::wave_field::WaveSource
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::wave_field::WaveSource
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::wave_field::WaveSource
+pub const alice_physics_core::wave_field::WAVE_FIELD_EDGE: usize
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_CELLS: usize
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_EPS: i64
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_PERIOD_STEPS: i64
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_SIDE: usize
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_SIGMA: i64
+pub const alice_physics_core::wave_field::WAVE_FIELD_MAX_SOURCES: usize
+pub const alice_physics_core::wave_field::WAVE_FIELD_MIN_SIDE: usize
+pub const alice_physics_core::wave_field::WAVE_FIELD_OBS_MAX_FIELD: u32
+pub const alice_physics_core::wave_field::WAVE_FIELD_OBS_OWED: u32
+pub const alice_physics_core::wave_field::WAVE_FIELD_OBS_STEPS: u32
+pub const alice_physics_core::wave_field::WAVE_FIELD_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
+pub const alice_physics_core::wave_field::WAVE_FIELD_RAMP_TURNS: i64
 pub mod alice_physics_core::wave_ship
 pub struct alice_physics_core::wave_ship::Jonswap
 pub alice_physics_core::wave_ship::Jonswap::gamma: alice_physics_core::math::Fix128
@@ -24874,6 +25029,16 @@ pub fn alice_physics_core::water_spray::WaterSpray::semantics_id(&self) -> core:
 pub fn alice_physics_core::water_spray::WaterSpray::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::water_spray::WaterSpray::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::water_spray::WaterSpray::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::wave_field::WaveFieldParticipant
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::wave_field::WaveFieldParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::wind_zone::WindZoneParticipant
 pub fn alice_physics_core::wind_zone::WindZoneParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::wind_zone::WindZoneParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
