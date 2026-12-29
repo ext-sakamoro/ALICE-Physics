@@ -334,6 +334,33 @@ class RunParallel(unittest.TestCase):
         for f in ("src/cloth.rs", "src/contests.rs", "src/tests_of.rs", "src/killing_test.rs", "src/latests/a.rs", "src/_tests.rs"):
             self.assertNotRegex(f"{ROOT}/{f}", out)
 
+    def test_the_lines_of_the_own_source_are_read_without_the_filter(self):
+        calls = []
+
+        def llvm(cmd, capture_output, text):
+            calls.append([str(c) for c in cmd])
+            return subprocess.CompletedProcess(cmd, 0, "".join(
+                f"SF:{ROOT}/{f}\n{body}end_of_record\n" for f, body in (
+                    ("tests/a.rs", "DA:3,1\nDA:4,2\nDA:5,0\n"), ("tests/common/mod.rs", "DA:1,7\n"), ("src/x.rs", "DA:9,1\n"))), "")
+        with mock.patch.object(cm.subprocess, "run", side_effect=llvm):
+            tools = {"llvm-cov": "llvm-cov"}
+            self.assertEqual(cm.own_lines("a", "/bin/a", Path("/p"), Path(ROOT), tools), (2, ["src/x.rs"]))
+            # the lines of a shared helper or of the crate do not count for it
+            self.assertEqual(cm.own_lines("b", "/bin/b", Path("/p"), Path(ROOT), tools), (0, ["src/x.rs"]))
+        self.assertEqual(calls[0], ["llvm-cov", "export", "-format=lcov", "-instr-profile", "/p/a/merged.profdata", "/bin/a"])
+
+    def test_the_tests_that_passed_are_counted(self):
+        fake = FakeSerial(["a"], {"a": 1})
+        self.assertEqual(self.go(fake, ["a"])["a"]["passed"], 0)
+        real = fake.__call__
+
+        def talks(cmd, **kw):
+            r = real(cmd, **kw)
+            if str(cmd[0]).startswith("/bin/"):
+                r.stdout = "running 2 tests\ntest result: ok. 2 passed; 0 failed; 1 ignored\n"
+            return r
+        self.assertEqual(self.go(talks, ["a"])["a"]["passed"], 2)
+
     def test_each_target_runs_on_one_thread(self):
         fake = FakeSerial(["a", "b"], {"a": 1, "b": 2})
         self.go(fake, ["a", "b"])

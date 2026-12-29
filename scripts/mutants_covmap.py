@@ -40,6 +40,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import ansi  # noqa: E402
 import mutants_select_groups as sg  # noqa: E402
 import mutants_in_diff_plan as mp  # noqa: E402
 
@@ -70,6 +71,9 @@ def read_times(text: str) -> dict[str, float]:
 
 to_ranges = sg.to_ranges
 from_ranges = sg.from_ranges
+
+
+PASSED_RE = re.compile(r"^test result: ok\. (\d+) passed;", re.M)
 
 
 def files_of(lcov: str, root: str) -> dict:
@@ -269,8 +273,21 @@ def run_serial(target: str, exe: str, profiles: Path, root: Path, env: dict[str,
     merged = own / "merged.profdata"
     tool([tools["llvm-profdata"], "merge", "-sparse", *raws, "-o", str(merged)], target)
     # the same files cargo llvm-cov report leaves out by default (the test, example and bench sources)
-    return files_of(tool([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile", str(merged),
-                          f"-ignore-filename-regex={IGNORE_FILES}", exe], target), str(root))
+    got = files_of(tool([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile", str(merged),
+                         f"-ignore-filename-regex={IGNORE_FILES}", exe], target), str(root))
+    got["passed"] = sum(int(n) for n in PASSED_RE.findall(ansi.strip(test.stdout)))
+    return got
+
+
+def own_lines(target: str, exe: str, profiles: Path, root: Path, tools: dict[str, str]) -> tuple[int, list[str]]:
+    """By the profile `run_serial` left, exported without the filter: how many lines of the target's own
+    source in tests/ ran (above 0 when the measure works, also for tests that run no line of the crate),
+    and the source files with lines that the filter should have kept (none for such tests)."""
+    got = files_of(tool([tools["llvm-cov"], "export", "-format=lcov", "-instr-profile",
+                         str(profiles / target / "merged.profdata"), exe], target), str(root))
+    own = sum(len(from_ranges(r)) for f, r in got["hits"].items()
+              if f in (f"tests/{target}.rs", f"tests/{target}/main.rs"))
+    return own, [f for f in got["instrumented"] if not re.search(IGNORE_FILES, f)]
 
 
 def run_parallel(targets: list[str], features: str, root: Path, jobs: int, profiles: Path) -> dict[str, dict]:
@@ -414,6 +431,7 @@ def main(argv: list[str] | None = None) -> int:
         for t in mine:
             got = results[t]
             del got["hits"]  # the selection asks for files; scripts/suite_parts.py keeps the lines
+            got.pop("passed", None)
             for f, r in got.pop("lines").items():
                 lines.setdefault(f, set()).update(from_ranges(r))
             part[t] = got

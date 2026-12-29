@@ -292,6 +292,14 @@ def no_code(name, targets, *without):
     return name, record
 
 
+def outside(name, targets, **proofs):
+    """`cover`, where each target of `proofs` is recorded as running no line of the crate, with that proof."""
+    name, record = cover(name, targets)
+    for t, proof in proofs.items():
+        record["targets"][t]["outside"] = proof
+    return name, record
+
+
 class CoverageJoin(unittest.TestCase):
     """The parts of the line coverage against the targets of cargo's own list."""
 
@@ -324,6 +332,15 @@ class CoverageJoin(unittest.TestCase):
         self.assertIn("3 compared, 0 problem(s)", out)
         self.assertEqual(lc.parse_baseline(text), {"TOTAL": (7, 3), "x.rs": (4, 2), "y.rs": (1, 1), "sub/z.rs": (2, 0)})
 
+    def test_a_target_whose_tests_run_no_line_of_the_crate_is_named_and_counted(self):
+        a = COVER[0][1]["targets"]["a"]["line_sets"]
+        rc, out, text = self.join([outside("1", {"a": a, "b": {}}, b={"passed": 2, "own_lines": 9}), COVER[1]])
+        self.assertEqual(rc, 0, out)
+        self.assertIn("b: runs no line of the crate, 2 test(s) passed, 9 line(s) of its own source ran", out)
+        self.assertIn("targets without a line of the crate: 0 cut out by their cfg, 1 whose tests run none", out)
+        self.assertEqual(lc.parse_baseline(text)["TOTAL"], (7, 3))
+        self.assertIn("0 cut out by their cfg, 0 whose tests run none", self.join(COVER)[1])
+
     def test_what_is_not_the_whole_is_red_and_leaves_no_list(self):
         a, b = COVER[0][1]["targets"]["a"]["line_sets"], COVER[0][1]["targets"]["b"]["line_sets"]
         lib = COVER[1][1]["targets"]["__lib__"]["line_sets"]
@@ -340,7 +357,10 @@ class CoverageJoin(unittest.TestCase):
             ("nothing expected", COVER, (), "nothing was compared"),
             ("no line ran", [cover("1", {"a": {"src/x.rs": ["1", ""]}, "b": {}, "__lib__": {}})], None, "no line was executed"),
             ("a target without lines and without a reason", [cover("1", {"a": a, "b": {}}), COVER[1]], None, "b: has no line of the crate"),
-            ("a target with lines said to have no code", [no_code("1", {"a": a, "b": b}, "b"), COVER[1]], None, "b: is said to have no code"),
+            ("a target with lines said to have no code", [no_code("1", {"a": a, "b": b}, "b"), COVER[1]], None, "b: is said to have no line"),
+            ("a target with lines said to run none", [outside("1", {"a": a, "b": b}, b={"passed": 2, "own_lines": 9}), COVER[1]], None, "b: is said to have no line"),
+            ("no line and no test that passed", [outside("1", {"a": a, "b": {}}, b={"passed": 0, "own_lines": 9}), COVER[1]], None, "b: has no line of the crate"),
+            ("no line, not even of its own source", [outside("1", {"a": a, "b": {}}, b={"passed": 2, "own_lines": 0}), COVER[1]], None, "b: has no line of the crate"),
         ):
             with self.subTest(what):
                 rc, out, text = self.join(parts, *([] if expected is None else [expected]))
@@ -349,7 +369,8 @@ class CoverageJoin(unittest.TestCase):
 
 
 class CoverageRun(unittest.TestCase):
-    def run_part(self, part=1, of=1, serial=None, union=("a", "b", "c", "__lib__"), jobs=2, build=None, sources=None, held=0):
+    def run_part(self, part=1, of=1, serial=None, union=("a", "b", "c", "__lib__"), jobs=2, build=None, sources=None, held=0,
+                 bare=(), passed=2, own=9, lost=()):
         d = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, d)
         (d / "times.tsv").write_text("b\t9\nc\t5\na\t1\n__lib__\t1\n", encoding="utf-8")
@@ -361,7 +382,10 @@ class CoverageRun(unittest.TestCase):
             self.assertEqual((exe, env["COVER"], env["PATH"]), (f"exe-{target}", "yes", os.environ["PATH"]))
             if serial:
                 serial(target, d / "o.json")
-            return {"covered": [], "instrumented": [], "lines": {"src/x.rs": "1-3", "src/y.rs": "2"}, "hits": {"src/x.rs": "2"}}
+            if target in bare:
+                return {"covered": [], "instrumented": [], "lines": {}, "hits": {}, "passed": passed}
+            return {"covered": [], "instrumented": [], "lines": {"src/x.rs": "1-3", "src/y.rs": "2"}, "hits": {"src/x.rs": "2"},
+                    "passed": 1}
 
         def built(targets, features, root, env):
             self.built.append((sorted(targets), features))
@@ -374,7 +398,8 @@ class CoverageRun(unittest.TestCase):
              mock.patch.object(sp, "root_package", return_value={"features": {"default": ["std"], "std": [], "x": []}}), \
              mock.patch.object(cm, "source_of", side_effect=lambda t, root: (sources or {}).get(t, "")), \
              mock.patch.object(sp, "listed", return_value=(held, 0)), \
-             mock.patch.object(cm, "llvm_tool", side_effect=str), mock.patch.object(cm, "run_serial", side_effect=one):
+             mock.patch.object(cm, "llvm_tool", side_effect=str), mock.patch.object(cm, "run_serial", side_effect=one), \
+             mock.patch.object(cm, "own_lines", return_value=(own, list(lost))):
             rc, out = quiet(sp.coverage_part, part, of, d / "o.json", jobs)
         return rc, out, json.loads((d / "o.json").read_text(encoding="utf-8"))
 
@@ -391,6 +416,20 @@ class CoverageRun(unittest.TestCase):
         rc, out, got = self.run_part(sources=off, held=2)
         self.assertEqual((rc, "b" in got["targets"]), (1, False), out)
         self.assertIn("the binary lists 2 test(s)", out)
+
+    def test_a_target_without_lines_of_the_crate_shows_that_it_was_measured(self):
+        rc, out, got = self.run_part(bare=("b",))
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((got["targets"]["b"]["outside"], got["targets"]["b"]["line_sets"]), ({"passed": 2, "own_lines": 9}, {}))
+        self.assertEqual([t for t, g in got["targets"].items() if "outside" in g], ["b"])
+        for proof in ({"passed": 0}, {"own": 0}):
+            with self.subTest(proof):
+                rc, out, got = self.run_part(bare=("b",), **proof)
+                self.assertEqual((rc, "b" in got["targets"]), (1, False), out)
+                self.assertIn("::error::b: no line of the crate", out)
+        rc, out, got = self.run_part(bare=("b",), lost=("src/x.rs",))
+        self.assertEqual((rc, "b" in got["targets"]), (1, False), out)
+        self.assertIn("::error::b: the export lost the lines of 1 file(s), src/x.rs", out)
 
     def test_a_refused_export_of_a_target_with_code_is_red(self):
         def refused(target, out):

@@ -257,7 +257,17 @@ def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic
                 if held := listed([exes[target]])[0]:
                     raise RuntimeError(f"its {cfg} is off, yet the binary lists {held} test(s)")
                 return {"no_code": cfg, "lines": {}, "hits": {}}, clock() - begun
-            got = cm.run_serial(target, exes[target], REPO / "target" / "coverage-profiles", REPO, env, tools)
+            profiles = REPO / "target" / "coverage-profiles"
+            got = cm.run_serial(target, exes[target], profiles, REPO, env, tools)
+            if not got["lines"]:
+                # tests that read files or ask the machine run no line of the crate. An export that lost
+                # its lines looks the same, so the tests and their own source have to show that they ran
+                own, lost = cm.own_lines(target, exes[target], profiles, REPO, tools)
+                if lost:
+                    raise RuntimeError(f"the export lost the lines of {len(lost)} file(s), {lost[0]} among them")
+                if not (got["passed"] and own):
+                    raise RuntimeError(f"no line of the crate, {got['passed']} test(s) passed, {own} line(s) of its own source ran")
+                got["outside"] = {"passed": got["passed"], "own_lines": own}
             return got, clock() - begun
 
         with ThreadPoolExecutor(jobs) as pool:
@@ -272,11 +282,12 @@ def coverage_part(part: int, of: int, out: Path, jobs: int, clock=time.monotonic
                     continue
                 record["targets"][target] = {"seconds": round(seconds, 1), "line_sets": {
                     f: [r, got["hits"].get(f, "")] for f, r in got["lines"].items()}}
-                if "no_code" in got:
-                    record["targets"][target]["no_code"] = got["no_code"]
+                for why in ("no_code", "outside"):
+                    if why in got:
+                        record["targets"][target][why] = got[why]
                 save()
                 print(f"{target}: " + (f"no code in this feature set, {got['no_code']}" if "no_code" in got
-                                       else f"{seconds:.1f} s"), flush=True)
+                                       else f"{seconds:.1f} s" + (", no line of the crate" if "outside" in got else "")), flush=True)
     else:
         bad.append("no target is in this part")
     record["complete"] = True
@@ -372,13 +383,23 @@ def join_coverage(directory: Path, out: Path) -> int:
     if not any(hit.values()):
         problems.append("no line was executed: nothing was measured")
     # a target without lines has to say why, and one that says so has none
-    empty = {t: got.get("no_code") for _, d in parts for t, got in d["targets"].items()
-             if "no_code" in got or not got["line_sets"]}
-    problems += [f"{t}: has no line of the crate and no cfg that explains it" for t, cfg in sorted(empty.items()) if not cfg]
-    problems += [f"{t}: is said to have no code, yet has lines" for _, d in parts for t, got in sorted(d["targets"].items())
-                 if "no_code" in got and got["line_sets"]]
-    for t, cfg in sorted((t, cfg) for t, cfg in empty.items() if cfg):
+    cut, outside = {}, {}
+    for t, got in sorted((t, got) for _, d in parts for t, got in d["targets"].items()):
+        proof = got.get("outside", {})
+        if got["line_sets"]:
+            if "no_code" in got or "outside" in got:
+                problems.append(f"{t}: is said to have no line of the crate, yet has lines")
+        elif got.get("no_code"):
+            cut[t] = got["no_code"]
+        elif proof.get("passed", 0) > 0 and proof.get("own_lines", 0) > 0:
+            outside[t] = proof
+        else:
+            problems.append(f"{t}: has no line of the crate, and neither a cfg nor its own run explains it")
+    for t, cfg in cut.items():
         print(f"{t}: no code in this feature set, {cfg}")
+    for t, proof in outside.items():
+        print(f"{t}: runs no line of the crate, {proof['passed']} test(s) passed, {proof['own_lines']} line(s) of its own source ran")
+    print(f"targets without a line of the crate: {len(cut)} cut out by their cfg, {len(outside)} whose tests run none")
     if not problems:
         # the names of the table of cargo llvm-cov, which leaves src/ out
         rows = {f.removeprefix("src/"): (len(seen[f]), len(seen[f] - hit[f])) for f in seen if seen[f]}
