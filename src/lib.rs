@@ -965,6 +965,8 @@ pub mod smoke_plume;
 // 窪みに溜まる・縁で溢れる・勾配を流れる・蒸発する薄い水の層 (体積は整数で厳密)
 pub mod water_film;
 pub mod water_spray;
+// 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
+pub mod wave_field;
 pub mod wave_ship;
 pub mod wind_zone;
 pub mod world_character;

@@ -63,6 +63,7 @@
 //! | `BUOY` | `0x4255_4f59` | `buoyancy_zone::BuoyancyZoneParticipant` |
 //! | `ROPE` | `0x524f_5045` | `rope_participant::RopeParticipant` |
 //! | `YEEG` | `0x5945_4547` | `maxwell_fdtd::YeeGridParticipant` |
+//! | `WAVE` | `0x5741_5645` | `wave_field::WaveFieldParticipant` |
 //! | `EUFV` | `0x4555_4656` | `euler_fv::EulerFv1dParticipant` |
 //! | `FEMD` | `0x4645_4d44` | `dynamic_fem::TransientFemParticipant` |
 //! | `CLTH` | `0x434c_5448` | `cloth_participant::ClothParticipant` |

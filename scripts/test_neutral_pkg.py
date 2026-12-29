@@ -460,6 +460,11 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return true;"
         if n == "vehicleState":
             return "return new Float64Array([800, 0, 1, 0.05]);"
+        # the wave exports: whether a source was driven, the field and its clock
+        if n == "driveWave":
+            return "return true;"
+        if n in ("waveField", "waveState"):
+            return "return new Float64Array([0.25, -0.5]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -584,6 +589,15 @@ class Equivalence(unittest.TestCase):
         for n in ("driveVehicle", "setBodyInertia"):
             self.assertEqual(self.run_pair(neutral={n: "return false;"}), 1, self.last)
         for n in ("addVehicle", "driveVehicle", "vehicleState", "setBodyInertia"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_wave_exports_are_compared_and_required(self):
+        for n in ("waveField", "waveState"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(neutral={"driveWave": "return false;"}), 1, self.last)
+        for n in ("addWaveField", "driveWave", "waveField", "waveState"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

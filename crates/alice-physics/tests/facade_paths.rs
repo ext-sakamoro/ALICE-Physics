@@ -1821,6 +1821,25 @@ use alice_physics::water_spray::WATER_SPRAY_OBS_AIRBORNE as _;
 use alice_physics::water_spray::WATER_SPRAY_OBS_LANDED as _;
 use alice_physics::water_spray::WATER_SPRAY_OBS_PARCELS as _;
 use alice_physics::water_spray::WATER_SPRAY_PARTICIPANT_KIND as _;
+use alice_physics::wave_field as _;
+use alice_physics::wave_field::WaveAxis as _;
+use alice_physics::wave_field::WaveFieldConfig as _;
+use alice_physics::wave_field::WaveFieldError as _;
+use alice_physics::wave_field::WaveFieldParticipant as _;
+use alice_physics::wave_field::WaveSource as _;
+use alice_physics::wave_field::WAVE_FIELD_EDGE as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_CELLS as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_EPS as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_PERIOD_STEPS as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_SIDE as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_SIGMA as _;
+use alice_physics::wave_field::WAVE_FIELD_MAX_SOURCES as _;
+use alice_physics::wave_field::WAVE_FIELD_MIN_SIDE as _;
+use alice_physics::wave_field::WAVE_FIELD_OBS_MAX_FIELD as _;
+use alice_physics::wave_field::WAVE_FIELD_OBS_OWED as _;
+use alice_physics::wave_field::WAVE_FIELD_OBS_STEPS as _;
+use alice_physics::wave_field::WAVE_FIELD_PARTICIPANT_KIND as _;
+use alice_physics::wave_field::WAVE_FIELD_RAMP_TURNS as _;
 use alice_physics::wave_ship as _;
 use alice_physics::wave_ship::free_surface_elevation as _;
 use alice_physics::wave_ship::froude_krylov_vertical_n as _;
@@ -2135,7 +2154,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2117 paths, checked at compile time
+    // 2136 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

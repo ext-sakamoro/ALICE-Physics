@@ -204,6 +204,23 @@ function vehicle(a) {
   return out;
 }
 
+// a row of sources beside a block of glass: the field and its clock
+function wave(a) {
+  const w = a.world();
+  const out = {};
+  const cells = Array.from({ length: 30 * 24 }, (_, i) => (i % 30 > 12 && i % 30 < 18 ? 2.25 : 1));
+  const i = id(a.call(w, "addWaveField", 30, 24, 1, 120, true, false, f(cells), f([]), f([11, 1, 1, 20, 1, 0.2])), "addWaveField");
+  for (let n = 0; n < 20; n++) a.call(w, "step", 1 / 60);
+  out.driven = val(a.call(w, "driveWave", i, 0, 0.5, 0.25), "driveWave");
+  for (let n = 0; n < 20; n++) a.call(w, "step", 1 / 60);
+  for (const n of ["waveField", "waveState"]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -383,7 +400,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {
