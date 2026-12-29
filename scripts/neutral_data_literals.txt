@@ -75,3 +75,4 @@ eulerian_grid src/eulerian_grid/multigrid_decomposed.rs the path of a #[cfg(test
 smoke_plume src/smoke_plume.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 water_film src/water_film.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 water_spray src/water_spray.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
+wave_field src/wave_field.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package

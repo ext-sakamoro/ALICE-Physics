@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2655 |
-| live | reached without examples (crate-internal roots or a binding) | 1543 |
-| | **total** | **4230** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2622 |
+| live | reached without examples (crate-internal roots or a binding) | 1616 |
+| | **total** | **4270** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2655)
+## L1 — example-only (2622)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -211,7 +211,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/material.rs`: `MaterialTable::combine`, `MaterialTable::is_empty`, `MaterialTable::len`, `MaterialTable::register_concrete`, `MaterialTable::register_ice`, `MaterialTable::register_metal`, `MaterialTable::register_rubber`, `MaterialTable::register_wood`, `MaterialTable::set_pair_override`, `PhysicsMaterial::with_combine_rules`, `PhysicsMaterial::with_contact_compliance`, `PhysicsMaterial::with_static_friction`
 - `src/math.rs`: `Fix128::add_simd`, `Fix128::cos`, `Fix128::sub_simd`, `Mat3Fix`, `Mat3Fix::IDENTITY`, `Mat3Fix::ZERO`, `Mat3Fix::determinant`, `Mat3Fix::diagonal`, `Mat3Fix::from_cols`, `Mat3Fix::inverse`, `Mat3Fix::max_abs_component`, `Mat3Fix::mul_mat`, `Mat3Fix::mul_vec`, `Mat3Fix::polar_rotation`, `Mat3Fix::polar_rotation_steps`, `Mat3Fix::scale`, `Mat3Fix::transpose`, `PolarError`, `QuatFix::from_to`, `SIMD_WIDTH`, `Vec3Fix::cross_simd`, `Vec3Fix::dot_batch_4`, `Vec3Fix::dot_simd`, `Vec3Fix::from_int`, `Vec3Fix::length_squared_simd`, `simd_width`
 - `src/math_util.rs`: `cbrt_fix`, `clamp_fix`, `pow_int`
-- `src/maxwell_fdtd.rs`: `Absorber`, `Arrays`, `Arrays::slot_mut`, `COURANT_3D`, `Component`, `Fields`, `Fields::in_plane`, `Fields::is_flat`, `Fields::new`, `Fields::write`, `InPlane`, `InPlaneHalves`, `Material`, `Material::VACUUM`, `Material::dielectric`, `Material::new`, `Material::refractive_index`, `MaterialError`, `MaterialMap`, `MaterialMap::dims`, `MaterialMap::fill`, `MaterialMap::get`, `MaterialMap::set`, `MaterialMap::vacuum`, `YEE_GRID_OBS_MAX_FIELD`, `YEE_GRID_OBS_STEPS`, `YEE_GRID_OBS_TIME`, `YEE_GRID_PARTICIPANT_KIND`, `YEE_STATE_VERSION`, `YeeGrid`, `YeeGrid::charge`, `YeeGrid::component_dims`, `YeeGrid::courant`, `YeeGrid::current`, `YeeGrid::dims`, `YeeGrid::div_b`, `YeeGrid::div_d`, `YeeGrid::div_e`, `YeeGrid::div_j`, `YeeGrid::effective_material`, `YeeGrid::gauss_residual`, `YeeGrid::get`, `YeeGrid::interior_node_dims`, `YeeGrid::is_absorbing`, `YeeGrid::max_abs_div_b`, `YeeGrid::max_abs_field`, `YeeGrid::max_abs_gauss_residual`, `YeeGrid::new`, `YeeGrid::new_with_absorber`, `YeeGrid::read_state`, `YeeGrid::set`, `YeeGrid::set_charge`, `YeeGrid::set_current`, `YeeGrid::step`, `YeeGrid::total_charge`, `YeeGrid::with_materials`, `YeeGrid::write_state`, `YeeGridParticipant`, `YeeGridParticipant::grid`, `YeeGridParticipant::new`, `YeeGridParticipant::step`, `YeeGridParticipant::steps`, `YeeGridParticipant::time`, `YeeParticipantError`, `YeeStateError`, `cfl_limit_3d`, `loss_coefficients`, `theoretical_pml_reflection`
+- `src/maxwell_fdtd.rs`: `Arrays::slot_mut`, `COURANT_3D`, `Material::dielectric`, `Material::refractive_index`, `MaterialMap::fill`, `YEE_GRID_OBS_MAX_FIELD`, `YEE_GRID_OBS_STEPS`, `YEE_GRID_OBS_TIME`, `YEE_GRID_PARTICIPANT_KIND`, `YEE_STATE_VERSION`, `YeeGrid::charge`, `YeeGrid::courant`, `YeeGrid::div_b`, `YeeGrid::div_d`, `YeeGrid::div_e`, `YeeGrid::effective_material`, `YeeGrid::gauss_residual`, `YeeGrid::max_abs_div_b`, `YeeGrid::max_abs_gauss_residual`, `YeeGrid::read_state`, `YeeGrid::set`, `YeeGrid::set_charge`, `YeeGrid::total_charge`, `YeeGrid::write_state`, `YeeGridParticipant`, `YeeGridParticipant::grid`, `YeeGridParticipant::new`, `YeeGridParticipant::step`, `YeeGridParticipant::steps`, `YeeGridParticipant::time`, `YeeParticipantError`, `YeeStateError`, `cfl_limit_3d`, `theoretical_pml_reflection`
 - `src/metric.rs`: `MetricWeights::L1`, `MetricWeights::LINF`, `MetricWeights::axis_extent`, `MetricWeights::lipschitz`, `MetricWeights::norm`
 - `src/modal.rs`: `BeamBoundary`, `BeamBoundary::lambda_squared`, `beam_natural_frequency_hz`, `plate_natural_frequency_hz`, `single_dof_frequency_hz`, `torsional_frequency_hz`
 - `src/molecular_dynamics.rs`: `MD_OBS_KINETIC`, `MD_OBS_POTENTIAL`, `MD_OBS_TEMPERATURE`, `MD_OBS_TOTAL`, `MD_PARTICIPANT_KIND`, `MdError`, `MdParticipant`, `MdParticipant::boltzmann_constant`, `MdParticipant::new`, `MdParticipant::system`, `MdStepError`, `PairForces`, `PeriodicBox`, `PeriodicBox::cubic`, `PeriodicBox::lengths`, `PeriodicBox::minimum_image`, `PeriodicBox::new`, `PeriodicBox::wrap`, `VelocityVerlet`, `VelocityVerlet::forces`, `VelocityVerlet::instantaneous_temperature`, `VelocityVerlet::kinetic_energy`, `VelocityVerlet::masses`, `VelocityVerlet::momentum`, `VelocityVerlet::new`, `VelocityVerlet::periodic_box`, `VelocityVerlet::positions`, `VelocityVerlet::potential`, `VelocityVerlet::potential_energy`, `VelocityVerlet::step`, `VelocityVerlet::total_energy`, `VelocityVerlet::try_step`, `VelocityVerlet::velocities`, `checked_quotient`, `checked_sub`, `pair_forces_all_pairs`, `pair_forces_cell_list`
@@ -300,6 +300,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/warp_risk.rs`: `EnvConditions`, `EnvConditions::enclosed_abs`, `EnvConditions::open_air_pla`, `Footprint`, `Footprint::rectangle`, `WarpRiskCategory`, `WarpRiskReport`, `analyze_warp_risk`
 - `src/water_film.rs`: `FilmBed::centre`, `FilmBed::from_height_fn`, `FilmBed::from_sdf`, `FilmBed::generation`, `FilmBed::heights`, `FilmBed::nx`, `FilmBed::nz`, `FilmLedger::expected`, `WaterFilm::bed`, `WaterFilm::depth_m`, `WaterFilm::dry_ages`, `WaterFilm::last_band_cells`, `WaterFilm::last_cap_faces`, `WaterFilm::last_deep_work`, `WaterFilm::last_local_substeps`, `WaterFilm::last_moved`, `WaterFilm::last_pooled_cells`, `WaterFilm::ledger`, `WaterFilm::set_bed`, `WaterFilm::set_initial_depth`, `WaterFilm::set_reverse_faces`, `WaterFilm::steps`, `WaterFilm::substep`
 - `src/water_spray.rs`: `WaterSpray::drag_constant`, `WaterSpray::launch`, `WaterSpray::payload_len`, `WaterSpray::set_reverse_order`
+- `src/wave_field.rs`: `WaveFieldParticipant::with_step_limit`
 - `src/wave_ship.rs`: `Jonswap`, `Jonswap::north_sea`, `Jonswap::peak_omega`, `Jonswap::spectrum_density`, `ShipResponse`, `ShipResponse::advance`, `WaveComponent`, `free_surface_elevation`, `froude_krylov_vertical_n`
 - `src/wind_zone.rs`: `WindZone::force_on`, `WindZone::force_on_particle`, `WindZone::light_breeze`, `WindZone::storm`, `WindZoneParticipant::time`, `WindZoneParticipant::zone`
 - `src/world_character.rs`: `PhysicsWorld::move_character`, `PhysicsWorld::move_character_with_filter`
