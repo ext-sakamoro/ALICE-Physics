@@ -44,7 +44,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
 | `math` | `Fix128` (I64F64), `Vec3Fix`, `QuatFix`, `Mat3Fix`, CORDIC trigonometry, optional SSE2 paths |  | [`math_simd_and_transcendentals`](../examples/math_simd_and_transcendentals.rs) | step |
-| `math_util` | `Fix128` transcendentals and solvers (`exp_fix`, `cbrt_fix`, `pow_int`, root finding) |  | [`math_util_roots_powers`](../examples/math_util_roots_powers.rs) | standalone |
+| `math_util` | `Fix128` transcendentals and solvers (`exp_fix`, `cbrt_fix`, `pow_int`, root finding) |  | [`math_util_roots_powers`](../examples/math_util_roots_powers.rs) | standalone (binding 2 of 5 items) |
 | `linear_solver` | general Krylov solvers on `Fix128`: restarted GMRES(m) and BiCGStab, Jacobi / block Jacobi preconditioning, mandatory block equilibration for coupled systems |  | [`linear_solver_krylov`](../examples/linear_solver_krylov.rs) | standalone |
 | `det_math` | re-export of `alice-det-math`: deterministic `sin`, `exp`, `ln`, `powf`, … for `f32` / `f64` |  |  | — |
 | `metric` | the norm a distance is measured in (`‖·‖₁`, `‖·‖₂`, `‖·‖∞` mixes) and conversion to Euclidean bounds |  | [`metric_clearance_bounds`](../examples/metric_clearance_bounds.rs) | step |
@@ -227,18 +227,18 @@ this file or listed twice, or when a linked example or test does not exist.
 
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
-| `cfd_solver` | grid CFD driver: pressure projection (several solvers), turbulence, level set, surface tension, buoyancy, boundary conditions | std | [`cfd_smoke_plume`](../examples/cfd_smoke_plume.rs) | standalone (step 1 of 41 items) |
-| `eulerian_grid` | staggered MAC grid with FLIP / PIC transfer and domain decomposition |  | [`flip_scatter`](../examples/flip_scatter.rs) | standalone |
-| `multiphase` | VOF and level-set multiphase flow |  | [`vof_level_set_transport`](../examples/vof_level_set_transport.rs) | standalone |
-| `interface_capture` | fast-sweeping level set and PLIC interface reconstruction |  | [`plic_interface_reconstruction`](../examples/plic_interface_reconstruction.rs) | standalone |
-| `surface_tension_csf` | continuum surface force |  | [`csf_surface_tension_presets`](../examples/csf_surface_tension_presets.rs) | standalone |
+| `cfd_solver` | grid CFD driver: pressure projection (several solvers), turbulence, level set, surface tension, buoyancy, boundary conditions | std | [`cfd_smoke_plume`](../examples/cfd_smoke_plume.rs) | standalone (step 1, binding 10 of 41 items) |
+| `eulerian_grid` | staggered MAC grid with FLIP / PIC transfer and domain decomposition |  | [`flip_scatter`](../examples/flip_scatter.rs) | binding |
+| `multiphase` | VOF and level-set multiphase flow |  | [`vof_level_set_transport`](../examples/vof_level_set_transport.rs) | binding |
+| `interface_capture` | fast-sweeping level set and PLIC interface reconstruction |  | [`plic_interface_reconstruction`](../examples/plic_interface_reconstruction.rs) | standalone (binding 1 of 4 items) |
+| `surface_tension_csf` | continuum surface force |  | [`csf_surface_tension_presets`](../examples/csf_surface_tension_presets.rs) | binding |
 | `compressible` | ideal gas, normal shocks, Riemann invariants |  | [`compressible_gas_dynamics`](../examples/compressible_gas_dynamics.rs) | standalone |
 | `euler_fv` | 1D compressible Euler finite volume: exact Riemann (Godunov) and HLLC fluxes, MUSCL with minmod / van Leer, SSP-RK2, CFL step, transmissive / reflective / periodic ends |  | [`euler_sod_shock_tube`](../examples/euler_sod_shock_tube.rs) | standalone |
 | `non_newtonian` | power-law, Carreau, Bingham and Herschel-Bulkley fluids |  | [`non_newtonian_rheology`](../examples/non_newtonian_rheology.rs) | standalone |
-| `turbulence` | Smagorinsky LES, k-ε, k-ω and wall functions |  | [`wall_model`](../examples/wall_model.rs) | standalone |
+| `turbulence` | Smagorinsky LES, k-ε, k-ω and wall functions |  | [`wall_model`](../examples/wall_model.rs) | binding |
 | `fsi_advanced` | fluid-structure coupling for deformables and articulations | std | [`fsi_advanced_forces`](../examples/fsi_advanced_forces.rs) | standalone |
-| `smoke_fire` | Arrhenius combustion, soot and buoyancy |  | [`smoke_fire_combustion`](../examples/smoke_fire_combustion.rs) | standalone |
-| `smoke_plume` | buoyant smoke in a closed box as a world participant: Boussinesq velocity from the CFD solver (BFECC, multigrid projection), heat and soot moved as integer quanta by MUSCL-minmod face fluxes with a carried fraction per cell, sources by declared rate or an Arrhenius burner; heat and soot exact to the quantum, laminar regime |  | [`participant_smoke_plume`](../examples/participant_smoke_plume.rs) | standalone |
+| `smoke_fire` | Arrhenius combustion, soot and buoyancy |  | [`smoke_fire_combustion`](../examples/smoke_fire_combustion.rs) | binding |
+| `smoke_plume` | buoyant smoke in a closed box as a world participant: Boussinesq velocity from the CFD solver (BFECC, multigrid projection), heat and soot moved as integer quanta by MUSCL-minmod face fluxes with a carried fraction per cell, sources by declared rate or an Arrhenius burner; heat and soot exact to the quantum, laminar regime |  | [`participant_smoke_plume`](../examples/participant_smoke_plume.rs) | binding |
 | `water_film` | thin water film on a height or SDF bed as a world participant: still pools level exactly in integers, overflow at a rim, films and deeper flow run downhill (lubrication capped by critical; deep faces in local substeps, past the ceiling in Runge-Kutta-Legendre stages), spills over a step in the bed as a free or submerged broad-crested weir, evaporation; fronts run onto dry ground at the critical flux without inertia; volume exact to the depth quantum |  | [`participant_water_film`](../examples/participant_water_film.rs) | binding |
 | `water_spray` | spray off the open edges of water films as a world participant: each face's edge water gathers and leaves as one parcel every 1/60 s, whatever the substep, at the Rouse brink (`h_b = 0.715 h_c`, `u_b = q / h_b`), flying under gravity and quadratic air drag (exact parabola without drag, terminal speed `√(g/k)` with it) and lands on the film surface below; water exact to the depth quantum across films and spray, floor and out-of-box water booked |  | [`participant_water_spray`](../examples/participant_water_spray.rs) | standalone |
 | `wave_ship` | JONSWAP ocean waves and Froude-Krylov ship forces |  | [`wave_ship_spectrum`](../examples/wave_ship_spectrum.rs) | standalone |

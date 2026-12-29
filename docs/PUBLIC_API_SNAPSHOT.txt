@@ -20190,24 +20190,29 @@ pub fn alice_physics_core::smoke_plume::SmokePlume::config(&self) -> &alice_phys
 pub fn alice_physics_core::smoke_plume::SmokePlume::excess_k(&self, usize, usize, usize) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::smoke_plume::SmokePlume::heat(&self) -> &alice_physics_core::smoke_plume::QuantaField
 pub fn alice_physics_core::smoke_plume::SmokePlume::heat_held_expected(&self) -> i64
+pub fn alice_physics_core::smoke_plume::SmokePlume::heat_to_walls(&self) -> i64
 pub fn alice_physics_core::smoke_plume::SmokePlume::last_diffusion_substeps(&self) -> u32
 pub fn alice_physics_core::smoke_plume::SmokePlume::last_moved(&self) -> u64
 pub fn alice_physics_core::smoke_plume::SmokePlume::last_steps(&self) -> u32
 pub fn alice_physics_core::smoke_plume::SmokePlume::last_transport_substeps(&self) -> u32
 pub fn alice_physics_core::smoke_plume::SmokePlume::ledger(&self) -> alice_physics_core::smoke_plume::SmokeLedger
 pub fn alice_physics_core::smoke_plume::SmokePlume::new(usize, usize, usize, alice_physics_core::math::Fix128, alice_physics_core::smoke_plume::SmokeConfig) -> core::result::Result<Self, alice_physics_core::smoke_plume::SmokeBuildError>
+pub fn alice_physics_core::smoke_plume::SmokePlume::one_call_a_frame(&self) -> bool
 pub fn alice_physics_core::smoke_plume::SmokePlume::open_top(&self) -> bool
 pub fn alice_physics_core::smoke_plume::SmokePlume::outflow(&self) -> alice_physics_core::smoke_plume::SmokeOutflow
 pub fn alice_physics_core::smoke_plume::SmokePlume::prolonged(&self, alice_physics_core::smoke_plume::SmokeConfig) -> core::result::Result<alice_physics_core::smoke_plume::SmokePlume, alice_physics_core::smoke_plume::SmokeBuildError>
 pub fn alice_physics_core::smoke_plume::SmokePlume::set_initial(&mut self, usize, usize, usize, i64, i64) -> core::result::Result<(), alice_physics_core::smoke_plume::SmokeBuildError>
+pub fn alice_physics_core::smoke_plume::SmokePlume::set_one_call_a_frame(&mut self) -> core::result::Result<(), alice_physics_core::smoke_plume::SmokeBuildError>
 pub fn alice_physics_core::smoke_plume::SmokePlume::set_open_top(&mut self) -> core::result::Result<(), alice_physics_core::smoke_plume::SmokeBuildError>
 pub fn alice_physics_core::smoke_plume::SmokePlume::set_reverse_cells(&mut self, bool)
+pub fn alice_physics_core::smoke_plume::SmokePlume::set_wall_heat_loss(&mut self) -> core::result::Result<(), alice_physics_core::smoke_plume::SmokeBuildError>
 pub fn alice_physics_core::smoke_plume::SmokePlume::soot(&self) -> &alice_physics_core::smoke_plume::QuantaField
 pub fn alice_physics_core::smoke_plume::SmokePlume::soot_held_expected(&self) -> i64
 pub fn alice_physics_core::smoke_plume::SmokePlume::step_count(&self, alice_physics_core::math::Fix128) -> core::option::Option<u32>
 pub fn alice_physics_core::smoke_plume::SmokePlume::step_once(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::smoke_plume::SmokePlume::steps(&self) -> u64
 pub fn alice_physics_core::smoke_plume::SmokePlume::velocity(&self) -> &alice_physics_core::eulerian_grid::MacGrid
+pub fn alice_physics_core::smoke_plume::SmokePlume::wall_heat_loss(&self) -> bool
 impl alice_physics_core::world_participant::Participant for alice_physics_core::smoke_plume::SmokePlume
 pub fn alice_physics_core::smoke_plume::SmokePlume::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::smoke_plume::SmokePlume::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
@@ -20282,6 +20287,7 @@ pub const alice_physics_core::smoke_plume::SOOT_QUANTUM_BITS: u32
 pub fn alice_physics_core::smoke_plume::from_quanta(i64, u32) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::smoke_plume::minmod(i64, i64) -> i64
 pub fn alice_physics_core::smoke_plume::source_rates(&alice_physics_core::smoke_plume::SourceKind, &alice_physics_core::smoke_plume::SmokeConfig, alice_physics_core::math::Fix128) -> (alice_physics_core::math::Fix128, alice_physics_core::math::Fix128)
+pub fn alice_physics_core::smoke_plume::wall_heat_transfer() -> alice_physics_core::math::Fix128
 pub mod alice_physics_core::soft_body_cut
 pub struct alice_physics_core::soft_body_cut::CutPlane
 pub alice_physics_core::soft_body_cut::CutPlane::normal: alice_physics_core::math::Vec3Fix

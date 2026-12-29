@@ -1524,6 +1524,7 @@ use alice_physics::smoke_plume as _;
 use alice_physics::smoke_plume::from_quanta as _;
 use alice_physics::smoke_plume::minmod as _;
 use alice_physics::smoke_plume::source_rates as _;
+use alice_physics::smoke_plume::wall_heat_transfer as _;
 use alice_physics::smoke_plume::CellBox as _;
 use alice_physics::smoke_plume::QuantaField as _;
 use alice_physics::smoke_plume::SmokeBuildError as _;
@@ -2116,7 +2117,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2098 paths, checked at compile time
+    // 2099 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

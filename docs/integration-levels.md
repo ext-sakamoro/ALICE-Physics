@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 12 |
-| standalone | a Rust API that only examples call | 129 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 18 |
+| standalone | a Rust API that only examples call | 123 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -61,15 +61,21 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
+| `eulerian_grid` | binding | 0 / 0 / 99 / 33 / 0 | WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `fluid` | binding | 0 / 0 / 43 / 15 / 0 | WebAssembly |
 | `fluid_boundary_map` | binding | 0 / 0 / 19 / 3 / 0 | WebAssembly |
 | `fluid_participant` | binding | 0 / 0 / 17 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
+| `multiphase` | binding | 0 / 0 / 9 / 7 / 0 | WebAssembly |
 | `nbody` | binding | 0 / 0 / 16 / 12 / 0 | WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
 | `rope_participant` | binding | 0 / 0 / 7 / 0 / 0 | C ABI, Python, WebAssembly |
+| `smoke_fire` | binding | 0 / 0 / 4 / 3 / 0 | WebAssembly |
+| `smoke_plume` | binding | 0 / 0 / 48 / 16 / 0 | WebAssembly |
 | `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
+| `surface_tension_csf` | binding | 0 / 0 / 5 / 3 / 0 | WebAssembly |
+| `turbulence` | binding | 0 / 0 / 29 / 5 / 0 | WebAssembly |
 | `water_film` | binding | 0 / 0 / 50 / 25 / 0 | WebAssembly |
 | `wind_zone` | binding | 0 / 0 / 7 / 7 / 0 | C ABI, Python, WebAssembly |
 | `acoustic_wave` | standalone | 0 / 0 / 0 / 6 / 0 | — |
@@ -89,7 +95,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `bridging` | standalone | 0 / 0 / 0 / 9 / 0 | — |
 | `buckling` | standalone | 0 / 0 / 0 / 11 / 0 | — |
 | `ccd` | standalone (world API 3 of 13 items) | 0 / 3 / 0 / 10 / 0 | C ABI, Python, WebAssembly |
-| `cfd_solver` | standalone (step 1 of 41 items) | 1 / 0 / 0 / 40 / 0 | C ABI, Python, WebAssembly |
+| `cfd_solver` | standalone (step 1, binding 10 of 41 items) | 1 / 0 / 10 / 30 / 0 | C ABI, Python, WebAssembly |
 | `character` | standalone (world API 3 of 11 items) | 0 / 3 / 0 / 8 / 0 | — |
 | `character_state` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `cloth_fluid` | standalone | 0 / 0 / 0 / 5 / 0 | — |
@@ -110,7 +116,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `electromagnetic` | standalone (step 5 of 14 items) | 5 / 0 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `erosion` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `euler_fv` | standalone | 0 / 0 / 0 / 44 / 0 | — |
-| `eulerian_grid` | standalone | 0 / 0 / 0 / 131 / 0 | — |
 | `fatigue` | standalone | 0 / 0 / 0 / 15 / 0 | — |
 | `filament_db` | standalone | 0 / 0 / 0 / 37 / 0 | — |
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
@@ -123,7 +128,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `hyperelastic` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `ik_physics_bridge` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `input_log` | standalone (binding 7 of 25 items) | 0 / 0 / 7 / 18 / 0 | WebAssembly |
-| `interface_capture` | standalone | 0 / 0 / 0 / 4 / 0 | — |
+| `interface_capture` | standalone (binding 1 of 4 items) | 0 / 0 / 1 / 3 / 0 | WebAssembly |
 | `interpolation` | standalone (step 1 of 19 items) | 1 / 0 / 0 / 18 / 0 | C ABI, Python, WebAssembly |
 | `joint` | standalone (step 18, binding 5 of 47 items) | 18 / 0 / 5 / 24 / 0 | C ABI, Python, WebAssembly |
 | `joint_extra` | standalone | 0 / 0 / 0 / 24 / 0 | — |
@@ -135,12 +140,11 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `lift_drag` | standalone | 0 / 0 / 0 / 12 / 0 | — |
 | `linear_elastic_fem` | standalone (step 2 of 126 items) | 2 / 0 / 0 / 123 / 1 | C ABI, Python, WebAssembly |
 | `linear_solver` | standalone | 0 / 0 / 0 / 40 / 0 | — |
-| `math_util` | standalone | 0 / 0 / 0 / 5 / 0 | — |
+| `math_util` | standalone (binding 2 of 5 items) | 0 / 0 / 2 / 3 / 0 | WebAssembly |
 | `maxwell_fdtd` | standalone | 0 / 0 / 0 / 59 / 0 | — |
 | `modal` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `molecular_dynamics` | standalone | 0 / 0 / 0 / 37 / 0 | — |
 | `mpm2d` | standalone | 0 / 0 / 0 / 51 / 0 | — |
-| `multiphase` | standalone | 0 / 0 / 0 / 16 / 0 | — |
 | `netcode_prediction` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `neural` | standalone | 0 / 0 / 0 / 26 / 0 | — |
 | `non_newtonian` | standalone | 0 / 0 / 0 / 14 / 0 | — |
@@ -179,13 +183,10 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `sim_field` | standalone | 0 / 0 / 0 / 24 / 0 | — |
 | `sim_modifier` | standalone | 0 / 0 / 0 / 35 / 0 | — |
 | `sketch` | standalone | 0 / 0 / 0 / 70 / 0 | — |
-| `smoke_fire` | standalone | 0 / 0 / 0 / 7 / 0 | — |
-| `smoke_plume` | standalone | 0 / 0 / 0 / 57 / 0 | — |
 | `soft_body_cut` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `spherical_terrain` | standalone (step 1 of 10 items) | 1 / 0 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `structural_solver` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `support_volume` | standalone | 0 / 0 / 0 / 9 / 0 | — |
-| `surface_tension_csf` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `thermal` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `thermal_stress` | standalone | 0 / 0 / 0 / 3 / 0 | — |
 | `thick_chain` | standalone | 0 / 0 / 0 / 35 / 0 | — |
@@ -194,7 +195,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `touch_layers` | standalone | 0 / 0 / 0 / 25 / 0 | — |
 | `touch_limits` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `transient_thermal` | standalone | 0 / 0 / 0 / 18 / 0 | — |
-| `turbulence` | standalone | 0 / 0 / 0 / 34 / 0 | — |
 | `vehicle` | standalone | 0 / 0 / 0 / 28 / 0 | — |
 | `vehicle_dynamics` | standalone | 0 / 0 / 0 / 101 / 0 | — |
 | `vibration_wall` | standalone | 0 / 0 / 0 / 4 / 0 | — |
