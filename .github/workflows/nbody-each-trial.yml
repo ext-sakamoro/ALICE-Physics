@@ -24,6 +24,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
           components: clippy, rustfmt
+      - run: rustup target add wasm32-unknown-unknown
       - name: Format
         run: cargo fmt --all --check
       - name: The package's library for the browser
