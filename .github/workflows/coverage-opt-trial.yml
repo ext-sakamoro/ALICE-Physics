@@ -1,0 +1,45 @@
+name: Coverage optimisation trial
+on:
+  push:
+    branches: ['wip/20261230-coverage-opt-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  coverage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sha: a4272157ffac6f937044e72d16a3a65a2ddfb32c, opt: 1 }
+          - { sha: ac416cc0e364f4cbd587be5c80f4b88d950296b2, opt: 1 }
+          - { sha: ac416cc0e364f4cbd587be5c80f4b88d950296b2, opt: 0 }
+    name: opt ${{ matrix.opt }} on ${{ matrix.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.sha }}
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - name: Coverage
+        env:
+          CARGO_PROFILE_TEST_OPT_LEVEL: ${{ matrix.opt }}
+        run: |
+          set -o pipefail
+          grep -m1 "model name" /proc/cpuinfo
+          SECONDS=0
+          cargo llvm-cov --lib --summary-only 2>&1 | tee coverage-summary.txt
+          echo "SECONDS_TOTAL=$SECONDS"
+      - name: Ratchet
+        if: always()
+        run: python3 scripts/line_coverage_ratchet.py --summary coverage-summary.txt
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: coverage-opt${{ matrix.opt }}-${{ matrix.sha }}
+          path: coverage-summary.txt
