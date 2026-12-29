@@ -447,6 +447,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return 4e-8;"
         if n in ("waterFilmDepths", "waterFilmLedger", "waterFilmWork"):
             return "return new Float64Array([1e-4, 2e-4]);"
+        # the spray exports: the parcels in the air and where the water is
+        if n in ("waterSprayParcels", "waterSprayLedger"):
+            return "return new Float64Array([3e-4, 4e-4]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyAxisLock", "holdBody", "moveHold", "releaseHold", "formBodies"):
@@ -543,6 +546,14 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
         self.assertEqual(self.run_pair(neutral={"pourWater": "return 5e-8;"}), 1, self.last)
         for n in ("addWaterFilm", "pourWater", "waterFilmDepths", "waterFilmLedger", "waterFilmWork"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_spray_exports_are_compared_and_required(self):
+        for n in ("waterSprayParcels", "waterSprayLedger"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        for n in ("addWaterSpray", "waterSprayParcels", "waterSprayLedger"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

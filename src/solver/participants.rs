@@ -221,6 +221,30 @@ impl PhysicsWorld {
         }
     }
 
+    /// Declare `fields` and add `participant`, which uses them: both, or neither. `None`, and
+    /// the world is unchanged, when a field or the participant is refused.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn add_participant_with_fields<T: Participant + 'static>(
+        &mut self,
+        participant: T,
+        fields: Vec<(PortId, FieldLayout, FieldMode)>,
+    ) -> Option<usize> {
+        let board = self.fields.clone();
+        let declared = fields
+            .into_iter()
+            .try_for_each(|(id, layout, mode)| self.declare_field(id, layout, mode).ok());
+        let added = declared.and_then(|()| self.add_participant_typed(participant).ok());
+        if added.is_none() {
+            // the plan of the participants already there fitted the board as it was
+            let list = list_mut(&mut self.participants);
+            self.participant_plan = (!list.is_empty())
+                .then(|| ParticipantPlan::for_stored(list, &board).ok())
+                .flatten();
+            self.fields = board;
+        }
+        added
+    }
+
     /// Run `f` on the registered participant at `index` as its concrete type
     /// `T`, and return what `f` returns.
     ///

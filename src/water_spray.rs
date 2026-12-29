@@ -645,6 +645,12 @@ impl WaterSpray {
         self.releases.iter().map(|r| r.gathered).sum()
     }
 
+    /// Whether one of the sources writes its water to field `emit`.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn takes_from(&self, emit: crate::world_participant::PortId) -> bool {
+        self.sources.iter().any(|s| s.ports.emit == emit)
+    }
+
     /// The most parcels the films' open faces can have in the air at once:
     /// `faces · (⌊F / T'⌋ + 2)`, with `F` a time no droplet needs longer than to fall from
     /// the box's top to the higher of the floor and the box's bottom. One of the two extra
