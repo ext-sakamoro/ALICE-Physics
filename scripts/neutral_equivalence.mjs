@@ -150,6 +150,24 @@ function film(a) {
   return out;
 }
 
+// a small box of smoke in its own world: a source, a puff, a few steps, both fields and the ledger
+// read back; every value compared
+function smoke(a) {
+  const w = a.world();
+  const out = {};
+  const i = id(a.call(w, "addSmokeBox", 4, 8, 4, 0.01, true), "addSmokeBox");
+  out.ids = f([i]);
+  out.source = val(a.call(w, "addSmokeSource", i, 1, 0, 1, 3, 1, 3, 200, 0.1), "addSmokeSource");
+  out.puff = val(a.call(w, "addSmokePuff", i, 0, 5, 1, 2, 7, 2, 40, 0.5), "addSmokePuff");
+  for (let n = 0; n < 30; n++) a.call(w, "step", 1 / 60);
+  for (const n of ["smokeHeat", "smokeSoot", "smokeLedger"]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -329,7 +347,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

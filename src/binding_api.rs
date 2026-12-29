@@ -31,6 +31,11 @@ use crate::sdf_collider::{ClosureSdf, SdfCollider};
 use crate::shape::Shape;
 use crate::shape_raycast::{RayFilter, RayTarget};
 #[cfg(any(feature = "wasm", test))]
+use crate::smoke_plume::{
+    from_quanta, CellBox, SmokeConfig, SmokePlume, SmokeSource, SourceKind, HEAT_QUANTUM_BITS,
+    MAX_CELL_QUANTA, SMOKE_PLUME_PARTICIPANT_KIND, SOOT_QUANTUM_BITS,
+};
+#[cfg(any(feature = "wasm", test))]
 use crate::solver::BodyType;
 use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
@@ -1381,15 +1386,17 @@ pub(crate) struct StepRefusal {
     pub(crate) unchanged: bool,
 }
 
-/// Step the world by `dt`. In a world with a water film a step that ran into a fault is taken
-/// back: the world is written to bytes before the step and read back from them, so a film that
-/// refuses its work leaves nothing half stepped and no fault recorded. Other worlds step as
+/// Step the world by `dt`. In a world with a water film or a smoke box a step that ran into a
+/// fault is taken back: the world is written to bytes before the step and read back from them,
+/// so a film that refuses its work, or a smoke that leaves its range, leaves nothing half
+/// stepped and no fault recorded. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
     let before = w
         .participant_kinds()
-        .contains(&WATER_FILM_PARTICIPANT_KIND)
+        .iter()
+        .any(|k| [WATER_FILM_PARTICIPANT_KIND, SMOKE_PLUME_PARTICIPANT_KIND].contains(k))
         .then(|| w.snapshot_world());
     let Err(error) = w.step(dt) else {
         return Ok(());
@@ -1424,6 +1431,257 @@ pub(crate) fn water_film_depths(w: &PhysicsWorld, index: usize) -> Option<Vec<f6
 pub(crate) fn water_film_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64; 4]> {
     let l = WaterFilm::state_ledger(&film_state(w, index)?)?;
     Some([l.rain, l.deposits, l.evaporated, l.outflow].map(|q| quanta_to_metres(q).to_f64()))
+}
+
+/// The most cells all smoke boxes of a world may have together, checked before one is allocated.
+///
+/// The rule: in WebAssembly the median over a whole run stays under a frame of 16.7 ms in the
+/// heaviest scene measured, a source of 3000 K/s over the whole floor, 30 m/s², an open top,
+/// 10 mm cells (`examples/smoke_step_time.rs`). With 1,024 cells it took up to 19.8 ms. That is
+/// a looser rule than [`FILM_MAX_DEEP_WORK`]'s, which looks at single frames. That the cost of
+/// several boxes goes with the sum of their cells is assumed. The time goes into 128-bit
+/// velocities; a faster machine is no reason to raise it.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const SMOKE_MAX_CELLS: usize = 512;
+
+/// The gravity (m/s²) a smoke box takes: 2⁻¹⁶, as a film, to 30, the highest one stepped with
+/// the heaviest sources.
+#[cfg(any(feature = "wasm", test))]
+const SMOKE_GRAVITY: ((i64, i64), i64) = ((1, 65_536), 30);
+
+/// The most a cell may be heated (K/s) by all sources over it, the most one was measured with.
+#[cfg(any(feature = "wasm", test))]
+const SMOKE_MAX_HEATING: f64 = 3000.0;
+
+/// The most soot (kg/(m³·s)) a cell may get from all sources over it.
+#[cfg(any(feature = "wasm", test))]
+const SMOKE_MAX_SOOTING: f64 = 1.0;
+
+/// The most heat (K) and soot (kg/m³) one puff adds to a cell.
+#[cfg(any(feature = "wasm", test))]
+const SMOKE_MAX_PUFF: (f64, f64) = (1000.0, 1.0);
+
+/// Add a still box of air at rest as a resident of the world, `cells` = `[nx, ny, nz]` cubic
+/// cells of side `cell` (m), its top open or closed. Its constants are [`SmokeConfig::air`]'s
+/// with the gravity of the world as it is now, which must point straight down and lie in
+/// [`SMOKE_GRAVITY`]; it steps once a frame ([`SmokePlume::set_one_call_a_frame`]) and its walls
+/// take heat ([`SmokePlume::set_wall_heat_loss`]). `None`, and nothing changes, for an extent
+/// that is no power of two from 4 to 256 (none is rounded), a cell outside 1 mm to 1 m, more
+/// than [`SMOKE_MAX_CELLS`] with the boxes already there, another gravity, or a world with a
+/// fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_smoke_box(
+    w: &mut PhysicsWorld,
+    cells: [usize; 3],
+    cell: f64,
+    open_top: bool,
+) -> Option<usize> {
+    let [nx, ny, nz] = cells;
+    let own = nx.checked_mul(ny)?.checked_mul(nz)?;
+    if w.fault().is_some() || own.checked_add(smoke_cells(w)?)? > SMOKE_MAX_CELLS {
+        return None;
+    }
+    let g = w.config.gravity;
+    let ((p, q), most) = SMOKE_GRAVITY;
+    let taken = Fix128::from_ratio(p, q)..=Fix128::from_int(most);
+    if !g.x.is_zero() || !g.z.is_zero() || !taken.contains(&-g.y) {
+        return None;
+    }
+    let config = SmokeConfig {
+        gravity_m_s2: -g.y,
+        ..SmokeConfig::air()
+    };
+    let mut smoke = SmokePlume::new(nx, ny, nz, within(cell, 1.0)?, config).ok()?;
+    smoke.set_one_call_a_frame().ok()?;
+    smoke.set_wall_heat_loss().ok()?;
+    if open_top {
+        smoke.set_open_top().ok()?;
+    }
+    w.add_participant_typed(smoke).ok()
+}
+
+/// The cells of all smoke boxes of the world.
+#[cfg(any(feature = "wasm", test))]
+fn smoke_cells(w: &PhysicsWorld) -> Option<usize> {
+    let own = |i| w.participant_as::<SmokePlume, _>(i, |s| s.heat().quanta().len());
+    (0..w.participant_count()).try_fold(0_usize, |sum, i| sum.checked_add(own(i).unwrap_or(0)))
+}
+
+/// An amount or a rate as a value and in whole quanta of `2^-bits`. `None` when it is negative,
+/// past `limit`, not a number, or above 0 but under one quantum.
+#[cfg(any(feature = "wasm", test))]
+fn smoke_amount(x: f64, limit: f64, bits: u32) -> Option<(Fix128, i64)> {
+    let v = within(x, limit)?;
+    if v.is_negative() {
+        return None;
+    }
+    let quanta = (v.hi << bits) | i64::try_from(v.lo >> (64 - bits)).ok()?;
+    (quanta > 0 || x.abs().to_bits() == 0).then_some((v, quanta))
+}
+
+/// The number of cells of a box `lo..hi`, `None` when it is empty or leaves the grid of `smoke`.
+#[cfg(any(feature = "wasm", test))]
+fn cells_inside(smoke: &SmokePlume, b: &CellBox) -> Option<usize> {
+    let g = smoke.velocity();
+    let extents = [g.nx, g.ny, g.nz];
+    (0..3).try_fold(1, |n, a| {
+        (b.lo[a] < b.hi[a] && b.hi[a] <= extents[a]).then(|| n * (b.hi[a] - b.lo[a]))
+    })
+}
+
+/// Every cell of a box, x fastest, then y, then z.
+#[cfg(any(feature = "wasm", test))]
+fn cells_of(b: CellBox) -> impl Iterator<Item = [usize; 3]> {
+    let CellBox { lo, hi } = b;
+    (lo[2]..hi[2])
+        .flat_map(move |k| (lo[1]..hi[1]).flat_map(move |j| (lo[0]..hi[0]).map(move |i| [i, j, k])))
+}
+
+/// Add a source to the smoke box at participant `index`: `heat` (K/s) and `soot` (kg/(m³·s)) in
+/// every cell of `cells`, for good. `None`, and nothing changes:
+/// - once the box has stepped (a source changes what a snapshot is of: older ones would be
+///   refused);
+/// - for a box of cells that is empty or leaves the grid;
+/// - for a rate that is negative, not a number or above 0 but under one quantum a second, for two
+///   rates of 0, and where the sources over a cell would together pass [`SMOKE_MAX_HEATING`] or
+///   [`SMOKE_MAX_SOOTING`];
+/// - when the sources would together cover more cells than the box has (each keeps two carried
+///   fractions a cell in the state);
+/// - for another participant, or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_smoke_source(
+    w: &mut PhysicsWorld,
+    index: usize,
+    cells: CellBox,
+    heat: f64,
+    soot: f64,
+) -> Option<()> {
+    let (heat_k_per_s, h) = smoke_amount(heat, SMOKE_MAX_HEATING, HEAT_QUANTUM_BITS)?;
+    let (soot_kg_m3_s, s) = smoke_amount(soot, SMOKE_MAX_SOOTING, SOOT_QUANTUM_BITS)?;
+    if h == 0 && s == 0 {
+        return None;
+    }
+    let (most_heat, most_soot) = (
+        Fix128::from_f64(SMOKE_MAX_HEATING),
+        Fix128::from_f64(SMOKE_MAX_SOOTING),
+    );
+    w.with_participant_mut::<SmokePlume, _>(index, |smoke| {
+        let own = cells_inside(smoke, &cells)?;
+        if smoke.steps() > 0 {
+            return None;
+        }
+        let covered = smoke
+            .sources()
+            .iter()
+            .try_fold(own, |n, s| n.checked_add(cells_inside(smoke, &s.cells)?))?;
+        if covered > smoke.heat().quanta().len() {
+            return None;
+        }
+        let over = |at: [usize; 3]| {
+            let (mut heat, mut soot) = (heat_k_per_s, soot_kg_m3_s);
+            for s in smoke.sources() {
+                let holds = (0..3).all(|a| (s.cells.lo[a]..s.cells.hi[a]).contains(&at[a]));
+                if let (
+                    true,
+                    SourceKind::Rates {
+                        heat_k_per_s,
+                        soot_kg_m3_s,
+                    },
+                ) = (holds, s.kind)
+                {
+                    heat = heat + heat_k_per_s;
+                    soot = soot + soot_kg_m3_s;
+                }
+            }
+            heat > most_heat || soot > most_soot
+        };
+        if cells_of(cells).any(over) {
+            return None;
+        }
+        let kind = SourceKind::Rates {
+            heat_k_per_s,
+            soot_kg_m3_s,
+        };
+        smoke.add_source(SmokeSource { cells, kind }).ok()
+    })
+    .ok()?
+}
+
+/// Add `heat` (K) and `soot` (kg/m³) to every cell of `cells` in the smoke box at participant
+/// `index`, at any time, whole quanta of each. All or nothing: `None`, and nothing changes, for a
+/// box of cells that is empty or leaves the grid, an amount that is negative, not a number, past
+/// [`SMOKE_MAX_PUFF`] or above 0 but under one quantum, two amounts of 0, a cell or a total that
+/// would leave the integers, another participant, or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_smoke_puff(
+    w: &mut PhysicsWorld,
+    index: usize,
+    cells: CellBox,
+    heat: f64,
+    soot: f64,
+) -> Option<()> {
+    let (_, heat) = smoke_amount(heat, SMOKE_MAX_PUFF.0, HEAT_QUANTUM_BITS)?;
+    let (_, soot) = smoke_amount(soot, SMOKE_MAX_PUFF.1, SOOT_QUANTUM_BITS)?;
+    if heat == 0 && soot == 0 {
+        return None;
+    }
+    w.with_participant_mut::<SmokePlume, _>(index, |smoke| {
+        let n = i64::try_from(cells_inside(smoke, &cells)?).ok()?;
+        let total = smoke.ledger();
+        total.heat_initial.checked_add(heat.checked_mul(n)?)?;
+        total.soot_initial.checked_add(soot.checked_mul(n)?)?;
+        let held = |[i, j, k]: [usize; 3]| {
+            let c = smoke.heat().index(i, j, k);
+            let of = |f: &crate::smoke_plume::QuantaField, more: i64| {
+                f.quanta()[c]
+                    .checked_add(more)
+                    .filter(|q| *q <= MAX_CELL_QUANTA)
+            };
+            Some(([i, j, k], of(smoke.heat(), heat)?, of(smoke.soot(), soot)?))
+        };
+        let filled = cells_of(cells).map(held).collect::<Option<Vec<_>>>()?;
+        for ([i, j, k], heat, soot) in filled {
+            smoke.set_initial(i, j, k, heat, soot).ok()?;
+        }
+        Some(())
+    })
+    .ok()?
+}
+
+/// The heat (K above the air) and the soot (kg/m³) of every cell, x fastest, then y, then z, of
+/// the smoke box at participant `index`, `None` when that participant is none.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn smoke_cells_of(w: &PhysicsWorld, index: usize) -> Option<[Vec<f64>; 2]> {
+    w.participant_as::<SmokePlume, _>(index, |s| {
+        [(s.heat(), HEAT_QUANTUM_BITS), (s.soot(), SOOT_QUANTUM_BITS)].map(|(f, bits)| {
+            f.quanta()
+                .iter()
+                .map(|q| from_quanta(*q, bits).to_f64())
+                .collect()
+        })
+    })
+}
+
+/// What the smoke box at participant `index` was given and gave off, summed over its cells:
+/// `[heat put in, heat from sources, heat left, heat to the walls, soot put in, soot from
+/// sources, soot left]` (K and kg/m³; times the volume of a cell K·m³ and kg), `None` when that
+/// participant is none.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn smoke_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64; 7]> {
+    w.participant_as::<SmokePlume, _>(index, |s| {
+        let (given, left) = (s.ledger(), s.outflow());
+        let heat = |q| from_quanta(q, HEAT_QUANTUM_BITS).to_f64();
+        let soot = |q| from_quanta(q, SOOT_QUANTUM_BITS).to_f64();
+        [
+            heat(given.heat_initial),
+            heat(given.heat_added),
+            heat(left.heat_left),
+            heat(s.heat_to_walls()),
+            soot(given.soot_initial),
+            soot(given.soot_added),
+            soot(left.soot_left),
+        ]
+    })
 }
 
 /// Add a dynamic body with `shape`, its mass and inertia from `density`.
@@ -4413,5 +4671,502 @@ mod tests {
         );
         assert!(q.x.to_f64().abs() < 1e-9 && q.y.to_f64().abs() < 1e-9);
         assert!((b.angular_velocity.z.to_f64() - core::f64::consts::PI).abs() < 1e-6);
+    }
+
+    // ---- smoke (add_smoke_box): the oracles are written out here, not read from the smoke
+
+    /// One quantum of heat (K) and of soot (kg/m³)
+    const HEAT_Q: f64 = 1.0 / 4_294_967_296.0;
+    const SOOT_Q: f64 = HEAT_Q / 256.0;
+
+    fn cells_from(lo: [usize; 3], hi: [usize; 3]) -> CellBox {
+        CellBox { lo, hi }
+    }
+
+    fn one_cell([i, j, k]: [usize; 3]) -> CellBox {
+        cells_from([i, j, k], [i + 1, j + 1, k + 1])
+    }
+
+    fn step_n(w: &mut PhysicsWorld, dt: Fix128, n: usize) {
+        for i in 0..n {
+            assert!(step_world(w, dt).is_ok(), "step {i}");
+        }
+    }
+
+    /// 50 K/s and 1/4 kg/(m³ s) in the 4 cells of a box 2 x 1 x 2 for 32 steps of 1/64 s: 100 K
+    /// and 1/2 kg/m³ over all cells, exact in quanta. What the cells hold, summed here, is that
+    /// less what the walls took and, through an open top, what left.
+    #[test]
+    fn a_smoke_box_takes_its_sources() {
+        for open in [false, true] {
+            let mut w = film_world(9.80665, 8);
+            let smoke = add_smoke_box(&mut w, [8, 16, 4], 0.01, open).expect("a box");
+            let at = cells_from([3, 13, 1], [5, 14, 3]);
+            assert_eq!(add_smoke_source(&mut w, smoke, at, 50.0, 0.25), Some(()));
+            step_n(&mut w, Fix128::from_ratio(1, 64), 32);
+            let [heat, soot] = smoke_cells_of(&w, smoke).expect("the cells");
+            assert_eq!((heat.len(), soot.len()), (512, 512));
+            let [put, sourced, left, walls, soot_put, soot_sourced, soot_left] =
+                smoke_ledger(&w, smoke).expect("the ledger");
+            assert_eq!((put, sourced), (0.0, 100.0));
+            assert_eq!((soot_put, soot_sourced), (0.0, 0.5));
+            assert_eq!(heat.iter().sum::<f64>(), 100.0 - left - walls);
+            assert_eq!(soot.iter().sum::<f64>(), 0.5 - soot_left);
+            assert!(walls > 0.0, "{walls}");
+            assert_eq!(
+                (left > 0.0, soot_left > 0.0),
+                (open, open),
+                "{left} {soot_left}"
+            );
+        }
+    }
+
+    /// Cell `(i, j, k)` is `[i + nx (j + ny k)]`; a puff fills the cells from `lo` up to but not
+    /// including `hi` with what it names, and another one adds to them. The other box stays empty.
+    #[test]
+    fn a_puff_goes_into_its_cells_and_adds() {
+        let mut w = film_world(9.80665, 8);
+        let first = add_smoke_box(&mut w, [4, 8, 8], 0.01, false).expect("a box");
+        let second = add_smoke_box(&mut w, [4, 8, 8], 0.01, false).expect("a second box");
+        assert_eq!((first, second), (0, 1));
+        let (lo, hi) = ([1, 2, 5], [3, 5, 6]);
+        let wide = cells_from(lo, hi);
+        assert_eq!(add_smoke_puff(&mut w, second, wide, 7.5, 0.125), Some(()));
+        let one = one_cell([2, 3, 5]);
+        assert_eq!(add_smoke_puff(&mut w, second, one, 1.0, 0.25), Some(()));
+        let [heat, soot] = smoke_cells_of(&w, second).expect("the cells");
+        let mut filled = 0;
+        for k in 0..8 {
+            for j in 0..8 {
+                for i in 0..4 {
+                    let c = i + 4 * (j + 8 * k);
+                    let inside = (1..3).contains(&i) && (2..5).contains(&j) && k == 5;
+                    let twice = (i, j, k) == (2, 3, 5);
+                    let want = match (inside, twice) {
+                        (true, true) => (8.5, 0.375),
+                        (true, false) => (7.5, 0.125),
+                        _ => (0.0, 0.0),
+                    };
+                    assert_eq!((heat[c], soot[c]), want, "({i}, {j}, {k})");
+                    filled += usize::from(inside);
+                }
+            }
+        }
+        assert_eq!(filled, 6);
+        let ledger = smoke_ledger(&w, second).expect("the ledger");
+        assert_eq!(ledger, [46.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+        let [heat, soot] = smoke_cells_of(&w, first).expect("the cells");
+        assert!(heat.iter().chain(&soot).all(|v| *v == 0.0));
+    }
+
+    /// Heat only spreads in gravity this weak: a slab of 100 K across the box keeps its shape in y
+    /// and z and its variance along x is `2 κ t`, whatever the walls take, since they take the
+    /// same share of each cell of a slab. 12 steps of 1/256 s, one cell each at most, do not reach
+    /// the ends of 32 cells. Air pushed by `β ΔT g` for all that time moves under 3·10⁻⁷ m/s,
+    /// which adds `u l / 2`: under 2·10⁻⁵ of κ at 2 mm.
+    #[test]
+    fn a_puff_spreads_by_two_kappa_t() {
+        for cell in [0.001, 0.002] {
+            let mut w = film_world(1.0 / 65_536.0, 8);
+            let smoke = add_smoke_box(&mut w, [32, 4, 4], cell, false).expect("a box");
+            let slab = cells_from([16, 0, 0], [17, 4, 4]);
+            assert_eq!(add_smoke_puff(&mut w, smoke, slab, 100.0, 0.0), Some(()));
+            step_n(&mut w, Fix128::from_ratio(1, 256), 12);
+            let [heat, _] = smoke_cells_of(&w, smoke).expect("the cells");
+            let (mut all, mut square) = (0.0, 0.0);
+            for (c, h) in heat.iter().enumerate() {
+                let x = ((c % 32) as f64 - 16.0) * cell;
+                all += h;
+                square += h * x * x;
+            }
+            assert!(all > 0.0 && all < 1600.0, "the walls took some: {all}");
+            let want = 2.0 * 2.2e-5 * 12.0 / 256.0;
+            let got = square / all;
+            assert!(
+                (got / want - 1.0).abs() < 5e-5,
+                "{cell}: {got:e} against {want:e}"
+            );
+        }
+    }
+
+    /// The first push of buoyancy. Air at rest with the heat `A₀ + A cos(π m x/Lx) sin(π n y/Ly)`:
+    /// the force on the y faces is `β g A cos(π n/(2 ny))` times the mode, the constant part is the
+    /// pressure's, and the projection keeps `X/(X + Y)` of it, `X = 4 sin²(π m/(2 nx))` and `Y`
+    /// likewise; viscosity takes `ν dt (X + Y)/l²` of it at most. After one step from rest the
+    /// y velocities are that times `β g dt A`. It checks force and projection, not a plume.
+    #[test]
+    fn the_first_push_is_buoyancy_less_its_pressure() {
+        use core::f64::consts::PI;
+        let (nx, ny, nz, cell) = (16_usize, 8_usize, 4_usize, 0.01);
+        let (m, n, a0, a, dt) = (1.0, 2.0, 1.0, 0.5, 1.0 / 128.0);
+        for g in [9.80665, 20.0] {
+            let mut w = film_world(g, 8);
+            let smoke = add_smoke_box(&mut w, [nx, ny, nz], cell, false).expect("a box");
+            let along = |i: usize| (PI * m * (i as f64 + 0.5) / nx as f64).cos();
+            for k in 0..nz {
+                for j in 0..ny {
+                    for i in 0..nx {
+                        let up = (PI * n * (j as f64 + 0.5) / ny as f64).sin();
+                        let heat = a0 + a * along(i) * up;
+                        let at = one_cell([i, j, k]);
+                        assert!(add_smoke_puff(&mut w, smoke, at, heat, 0.0).is_some());
+                    }
+                }
+            }
+            step_n(&mut w, Fix128::from_ratio(1, 128), 1);
+            let square = |x: f64| 4.0 * x.sin().powi(2);
+            let x = square(PI * m / (2.0 * nx as f64));
+            let y = square(PI * n / (2.0 * ny as f64));
+            let peak = g / 300.0 * dt * a * (PI * n / (2.0 * ny as f64)).cos() * x / (x + y);
+            let slower = 1.5e-5 * dt / (cell * cell) * (x + y);
+            let faces = w
+                .participant_as::<SmokePlume, _>(smoke, |s| s.velocity().v.clone())
+                .expect("the smoke");
+            let mut compared = 0;
+            for j in 1..ny {
+                let up = (PI * n * j as f64 / ny as f64).sin();
+                for i in 0..nx {
+                    for k in 0..nz {
+                        let got = faces[i + nx * (j + (ny + 1) * k)].to_f64();
+                        let want = peak * along(i) * up;
+                        assert!(
+                            (got - want).abs() <= (slower + 2e-3) * peak,
+                            "g {g} ({i}, {j}, {k}): {got:e} against {want:e}, peak {peak:e}"
+                        );
+                        compared += 1;
+                    }
+                }
+            }
+            assert_eq!(compared, 7 * 16 * 4);
+        }
+    }
+
+    /// Only `β ΔT g` drives the air, so twice the gravity and half the heat move the same soot,
+    /// and the same heat in half the gravity does not.
+    #[test]
+    fn smoke_rises_with_the_gravity_of_its_world() {
+        let run = |g: f64, heat: f64| {
+            let mut w = film_world(g, 8);
+            let smoke = add_smoke_box(&mut w, [8, 8, 8], 0.01, false).expect("a box");
+            let at = cells_from([3, 1, 3], [5, 2, 5]);
+            assert_eq!(add_smoke_source(&mut w, smoke, at, heat, 0.25), Some(()));
+            step_n(&mut w, Fix128::from_ratio(1, 60), 30);
+            smoke_cells_of(&w, smoke).expect("the cells")
+        };
+        let [strong, weak, slow] = [run(20.0, 50.0), run(10.0, 100.0), run(10.0, 50.0)];
+        let most = strong[1].iter().copied().fold(0.0, f64::max);
+        let apart = |a: &[f64], b: &[f64]| {
+            let gap = a.iter().zip(b).map(|(a, b)| (a - b).abs());
+            gap.fold(0.0, f64::max) / most
+        };
+        assert!(
+            apart(&strong[1], &weak[1]) < 1e-6,
+            "{}",
+            apart(&strong[1], &weak[1])
+        );
+        assert!(
+            apart(&strong[1], &slow[1]) > 1e-2,
+            "{}",
+            apart(&strong[1], &slow[1])
+        );
+        let twice: Vec<f64> = strong[0].iter().map(|h| 2.0 * h).collect();
+        assert!(
+            apart(&twice, &weak[0]) * most < 1e-6 * weak[0].iter().copied().fold(0.0, f64::max)
+        );
+    }
+
+    /// Even heat stays even, so in one step of 1/128 s each cell gives the walls `h ΔT` for each
+    /// of its closed faces: `q n 7.7 dt / (1.2 · 1005 l)`, less than a quantum short a cell, and an
+    /// open top is no wall.
+    #[test]
+    fn the_walls_of_a_smoke_box_take_heat() {
+        let (nx, ny, nz, l, t) = (8.0, 4.0, 16.0, 0.01, 50.0);
+        for open in [false, true] {
+            let mut w = film_world(9.80665, 8);
+            let smoke = add_smoke_box(&mut w, [8, 4, 16], l, open).expect("a box");
+            let whole = cells_from([0; 3], [8, 4, 16]);
+            assert_eq!(add_smoke_puff(&mut w, smoke, whole, t, 0.0), Some(()));
+            step_n(&mut w, Fix128::from_ratio(1, 128), 1);
+            let level = if open { 1.0 } else { 2.0 };
+            let faces = 2.0 * (nx * ny + ny * nz) + level * nx * nz;
+            let want = t * faces * 7.7 / (1.2 * 1005.0) / 128.0 / l;
+            let walls = smoke_ledger(&w, smoke).expect("the ledger")[3];
+            assert!(
+                walls <= want + 1e-9 && want - walls <= 512.0 * 2.0 * HEAT_Q + 1e-9,
+                "open {open}: {walls} against {want}"
+            );
+        }
+    }
+
+    /// Every refusal of a box leaves the world as it was; the last value inside each limit is
+    /// taken, and all boxes of a world share the cap to the cell.
+    #[test]
+    fn a_smoke_boxs_arguments_are_checked() {
+        let mut w = film_world(9.80665, 8);
+        let before = w.state_digest();
+        let mut refused = 0;
+        let mut no = |w: &mut PhysicsWorld, cells, cell, why: &str| {
+            assert_eq!(
+                add_smoke_box(w, cells, cell, false),
+                None,
+                "{why}: {cells:?} {cell}"
+            );
+            assert_eq!(w.state_digest(), before, "{why}");
+            refused += 1;
+        };
+        for bad in [0, 1, 2, 5, 6, 12, 20, 512, usize::MAX] {
+            for axis in 0..3 {
+                let mut cells = [4; 3];
+                cells[axis] = bad;
+                no(&mut w, cells, 0.01, "extent");
+            }
+        }
+        no(&mut w, [8, 16, 8], 0.01, "over the cap");
+        no(&mut w, [1 << 32, 1 << 32, 4], 0.01, "a count that wraps");
+        for cell in [
+            0.0,
+            -0.01,
+            0.000_99,
+            1.001,
+            f64::NAN,
+            f64::INFINITY,
+            1e19,
+            -1e19,
+        ] {
+            no(&mut w, [4; 3], cell, "cell");
+        }
+        assert_eq!(refused, 9 * 3 + 2 + 8);
+        for cell in [0.001, 1.0] {
+            let mut w = film_world(9.80665, 8);
+            assert_eq!(
+                add_smoke_box(&mut w, [4; 3], cell, false),
+                Some(0),
+                "{cell}"
+            );
+            step_n(&mut w, Fix128::from_ratio(1, 60), 1);
+        }
+        // 256 + 128 + 128: the last box ends on 512
+        assert_eq!(add_smoke_box(&mut w, [8, 8, 4], 0.01, false), Some(0));
+        assert_eq!(add_smoke_box(&mut w, [8, 4, 4], 0.02, true), Some(1));
+        assert_eq!(
+            add_smoke_box(&mut w, [16, 4, 4], 0.01, false),
+            None,
+            "one box over the cap"
+        );
+        assert_eq!(add_smoke_box(&mut w, [4, 8, 4], 0.01, false), Some(2));
+        assert_eq!(
+            add_smoke_box(&mut w, [4; 3], 0.01, false),
+            None,
+            "nothing left"
+        );
+    }
+
+    /// The gravity a box takes: straight down, 2⁻¹⁶ to 30 m/s².
+    #[test]
+    fn a_smoke_boxs_gravity_has_two_ends() {
+        let add = |g: [f64; 3]| {
+            let mut w = film_world(1.0, 8);
+            let [x, y, z] = g.map(Fix128::from_f64);
+            w.config.gravity = Vec3Fix::new(x, y, z);
+            add_smoke_box(&mut w, [4; 3], 0.01, false).is_some()
+        };
+        let least = 1.0 / 65_536.0;
+        for (g, taken) in [
+            (least, true),
+            (least * 0.999, false),
+            (30.0, true),
+            (30.001, false),
+        ] {
+            assert_eq!(add([0.0, -g, 0.0]), taken, "{g}");
+        }
+        for g in [
+            [0.0; 3],
+            [0.0, 9.8, 0.0],
+            [0.1, -9.8, 0.0],
+            [0.0, -9.8, -0.1],
+        ] {
+            assert!(!add(g), "{g:?}");
+        }
+    }
+
+    /// Every refusal of a source and of a puff leaves the world as it was. The rates of all
+    /// sources over a cell count together, and sources may cover each cell of the box once on
+    /// average.
+    #[test]
+    fn a_sources_and_a_puffs_arguments_are_checked() {
+        type Add = fn(&mut PhysicsWorld, usize, CellBox, f64, f64) -> Option<()>;
+        let mut w = film_world(9.80665, 8);
+        let smoke = add_smoke_box(&mut w, [4, 8, 16], 0.01, false).expect("a box");
+        let film = add_water_film(&mut w, &film_args(&[0.0; 18])).expect("a film");
+        let before = w.state_digest();
+        let one = one_cell([1, 2, 3]);
+        let mut refused = 0;
+        let ways: [(Add, f64, f64); 2] = [
+            (add_smoke_source, 3000.0, 1.0),
+            (add_smoke_puff, 1000.0, 1.0),
+        ];
+        for (add, most_heat, most_soot) in ways {
+            let mut no = |index: usize, cells: CellBox, heat: f64, soot: f64| {
+                assert_eq!(
+                    add(&mut w, index, cells, heat, soot),
+                    None,
+                    "{cells:?} {heat} {soot}"
+                );
+                assert_eq!(w.state_digest(), before, "{cells:?} {heat} {soot}");
+                refused += 1;
+            };
+            for bad in [
+                -1.0,
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                1e19,
+                -1e-30,
+            ] {
+                no(smoke, one, bad, 0.5);
+                no(smoke, one, 5.0, bad);
+            }
+            no(smoke, one, 0.0, 0.0);
+            no(smoke, one, most_heat + 0.001, 0.0);
+            no(smoke, one, 0.0, most_soot + 0.001);
+            no(smoke, one, HEAT_Q * 0.99, 0.0);
+            no(smoke, one, 0.0, SOOT_Q * 0.99);
+            no(smoke, one, HEAT_Q * 0.99, 0.5);
+            for axis in 0..3 {
+                let past = [4, 8, 16][axis];
+                for (lo, hi) in [
+                    (2, 2),
+                    (3, 2),
+                    (past, past + 1),
+                    (past - 1, past + 1),
+                    (0, usize::MAX),
+                ] {
+                    let mut cells = one;
+                    (cells.lo[axis], cells.hi[axis]) = (lo, hi);
+                    no(smoke, cells, 5.0, 0.5);
+                }
+            }
+            no(film, one, 5.0, 0.5);
+            no(film + 1, one, 5.0, 0.5);
+        }
+        assert_eq!(refused, 2 * (12 + 6 + 15 + 2));
+
+        assert!(add_smoke_puff(&mut w, smoke, one, HEAT_Q, 0.0).is_some());
+        assert!(add_smoke_puff(&mut w, smoke, one, 0.0, SOOT_Q).is_some());
+        assert!(add_smoke_puff(&mut w, smoke, one, 1000.0, 1.0).is_some());
+        let low = cells_from([0, 0, 0], [4, 8, 8]);
+        let high = cells_from([0, 0, 7], [4, 8, 15]);
+        assert!(add_smoke_source(&mut w, smoke, low, 2000.0, 0.75).is_some());
+        assert!(
+            add_smoke_source(&mut w, smoke, high, 1000.5, 0.25).is_none(),
+            "3000.5 K/s in one layer"
+        );
+        assert!(
+            add_smoke_source(&mut w, smoke, high, 1000.0, 0.5).is_none(),
+            "1.25 kg/m³/s"
+        );
+        assert!(
+            add_smoke_source(&mut w, smoke, high, 1000.0, 0.25).is_some(),
+            "both limits met"
+        );
+        // 256 + 256 cells of the box's 512 are covered
+        let last = one_cell([0, 0, 15]);
+        assert!(
+            add_smoke_source(&mut w, smoke, last, 1.0, 0.0).is_none(),
+            "one cell more"
+        );
+
+        let mut w = film_world(9.80665, 8);
+        let smoke = add_smoke_box(&mut w, [4; 3], 0.01, false).expect("a box");
+        assert!(add_smoke_source(&mut w, smoke, one, 3000.0, 1.0).is_some());
+        step_n(&mut w, Fix128::from_ratio(1, 60), 1);
+        let after = w.state_digest();
+        assert!(
+            add_smoke_source(&mut w, smoke, one_cell([0; 3]), 1.0, 0.0).is_none(),
+            "it has stepped"
+        );
+        assert_eq!(w.state_digest(), after);
+        assert!(
+            add_smoke_puff(&mut w, smoke, one, 1.0, 0.0).is_some(),
+            "a puff goes in at any time"
+        );
+    }
+
+    /// A puff that one of its cells cannot take leaves the other cells as they were: 2⁶⁰ quanta
+    /// are 2²⁸ K, so one cell filled to 1000 K under that takes one puff of 1000 K and no second.
+    #[test]
+    fn a_puff_is_all_or_nothing() {
+        let mut w = film_world(9.80665, 8);
+        let smoke = add_smoke_box(&mut w, [4; 3], 0.01, false).expect("a box");
+        w.with_participant_mut::<SmokePlume, _>(smoke, |s| {
+            s.set_initial(3, 3, 3, MAX_CELL_QUANTA - (1000 << HEAT_QUANTUM_BITS), 0)
+        })
+        .expect("the smoke")
+        .expect("inside the grid");
+        let whole = cells_from([0; 3], [4; 3]);
+        assert!(add_smoke_puff(&mut w, smoke, whole, 1000.0, 0.5).is_some());
+        let before = w.state_digest();
+        assert!(add_smoke_puff(&mut w, smoke, whole, 1.0, 0.5).is_none());
+        assert_eq!(w.state_digest(), before);
+    }
+
+    /// A smoke that leaves its range stops the step and the world stays as it was, here for a step
+    /// of 9 s (1080 parts of 1/120 s, over the 1024 the law takes) and for air heated so far that
+    /// a part moves it more than 32 cells; the world then goes on.
+    #[test]
+    fn a_step_the_smoke_refuses_is_taken_back() {
+        let mut w = film_world(9.80665, 8);
+        let smoke = add_smoke_box(&mut w, [4, 8, 4], 0.01, true).expect("a box");
+        let at = cells_from([1, 1, 1], [3, 2, 3]);
+        assert!(add_smoke_source(&mut w, smoke, at, 100.0, 0.1).is_some());
+        step_n(&mut w, Fix128::from_ratio(1, 60), 5);
+        let kept = w.snapshot_world();
+        let refused = |w: &mut PhysicsWorld, dt: Fix128| {
+            let before = w.snapshot_world();
+            let e = step_world(w, dt).expect_err("the smoke refuses");
+            assert!(e.unchanged && e.film.is_none(), "{:?}", e.error);
+            assert!(w.fault().is_none() && w.snapshot_world() == before);
+        };
+        refused(&mut w, Fix128::from_int(9));
+        step_n(&mut w, Fix128::from_int(8), 1);
+        w.restore_world(&kept).expect("its own snapshot");
+        for _ in 0..1000 {
+            assert!(add_smoke_puff(&mut w, smoke, at, 1000.0, 0.0).is_some());
+        }
+        refused(&mut w, Fix128::from_ratio(1, 60));
+        refused(&mut w, Fix128::from_ratio(1, 60));
+        w.restore_world(&kept).expect("its own snapshot");
+        step_n(&mut w, Fix128::from_ratio(1, 60), 5);
+    }
+
+    /// Golden (changed on purpose only, with its twin in tests/js/bindings.test.mjs): an open box
+    /// with two sources and two puffs and a closed one, 60 steps.
+    #[test]
+    fn a_mixed_smoke_ends_on_the_pinned_digest() {
+        let mut w = film_world(9.80665, 8);
+        w.config.iterations = 4;
+        w.config.damping_rate = -Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60);
+        let open = add_smoke_box(&mut w, [8, 8, 4], 0.01, true).expect("an open box");
+        let shut = add_smoke_box(&mut w, [4, 4, 16], 0.02, false).expect("a closed box");
+        let floor = cells_from([2, 0, 1], [6, 1, 3]);
+        assert!(add_smoke_source(&mut w, open, floor, 700.0, 0.05).is_some());
+        assert!(add_smoke_source(&mut w, open, one_cell([1, 3, 2]), 0.0, 0.3).is_some());
+        assert!(add_smoke_source(&mut w, shut, one_cell([2, 1, 9]), 1500.0, 0.2).is_some());
+        for n in 0..60 {
+            if n == 7 {
+                let near = cells_from([5, 2, 0], [7, 4, 2]);
+                assert!(add_smoke_puff(&mut w, open, near, 35.5, 0.01).is_some());
+            }
+            if n == 20 {
+                assert!(add_smoke_puff(&mut w, shut, one_cell([1, 2, 3]), 0.0, 0.7).is_some());
+            }
+            step_n(&mut w, Fix128::from_f64(1.0 / 60.0), 1);
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "SMOKE_DIGEST");
     }
 }

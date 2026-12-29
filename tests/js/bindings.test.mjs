@@ -1535,3 +1535,200 @@ test("a pour that stops at 0.8 of the work limit steps on, one that goes on is r
   assert.ok(stopped > 0 && most > 0.8 && most <= 1, `stopped at ${stopped}, ${most} of the limit`);
   assert.throws(() => run(false), (e) => e.name === "StepError" && /units of work/.test(e.message));
 });
+
+// ---- smoke: warm air and soot in a box (addSmokeBox)
+
+const HEAT_Q = 2 ** -32; // one quantum of heat (K)
+const addSmoke = (w, o = {}) => {
+  const f = { nx: 4, ny: 8, nz: 4, cell: 0.01, open: false, ...o };
+  return w.addSmokeBox(f.nx, f.ny, f.nz, f.cell, f.open);
+};
+// the balances of a box from the numbers a page reads: what was given less what went is what is there
+function smokeBalances(w, box) {
+  const [put, sourced, left, walls, sootPut, sootSourced, sootLeft] = w.smokeLedger(box);
+  const [heat, soot] = [w.smokeHeat(box), w.smokeSoot(box)];
+  assert.equal(sum(heat), put + sourced - left - walls);
+  assert.equal(sum(soot), sootPut + sootSourced - sootLeft);
+  return { put, sourced, left, walls, sootPut, sootSourced, sootLeft, heat, soot };
+}
+
+// oracle: 50 K/s and 1/4 kg/m³/s in 4 cells for 32 steps of 1/64 s are 100 K and 1/2 kg/m³, exact
+// in quanta and in doubles
+test("a smoke box holds what its source gave less what left and what the walls took", () => {
+  for (const open of [false, true]) {
+    const w = filmWorld(9.80665);
+    const box = addSmoke(w, { ny: 16, open });
+    assert.equal(w.addSmokeSource(box, 1, 12, 1, 3, 13, 3, 50, 0.25), true);
+    for (let i = 0; i < 32; i++) w.step(1 / 64);
+    const b = smokeBalances(w, box);
+    assert.deepEqual([b.put, b.sourced, b.sootPut, b.sootSourced], [0, 100, 0, 0.5]);
+    assert.equal(b.heat.length, 256);
+    assert.equal(b.soot.length, 256);
+    assert.ok(b.walls > 0);
+    assert.deepEqual([b.left > 0, b.sootLeft > 0], [open, open]);
+  }
+});
+
+test("a puff fills its cells, adds to them, and leaves the others and the other box alone", () => {
+  const w = filmWorld();
+  const [first, box] = [addSmoke(w), addSmoke(w)];
+  assert.deepEqual([first, box], [0, 1]);
+  assert.equal(w.addSmokePuff(box, 1, 2, 2, 3, 5, 3, 7.5, 0.125), true);
+  assert.equal(w.addSmokePuff(box, 2, 3, 2, 3, 4, 3, 1, 0.25), true);
+  const [heat, soot] = [new Float64Array(128), new Float64Array(128)];
+  for (const [i, j] of [[1, 2], [2, 2], [1, 3], [2, 3], [1, 4], [2, 4]]) {
+    const twice = i === 2 && j === 3;
+    heat[i + 4 * (j + 8 * 2)] = twice ? 8.5 : 7.5;
+    soot[i + 4 * (j + 8 * 2)] = twice ? 0.375 : 0.125;
+  }
+  assert.deepEqual(w.smokeHeat(box), heat);
+  assert.deepEqual(w.smokeSoot(box), soot);
+  assert.deepEqual(Array.from(w.smokeLedger(box)), [46, 0, 0, 0, 1, 0, 0]);
+  assert.ok(w.smokeHeat(first).every((v) => v === 0) && w.smokeSoot(first).every((v) => v === 0));
+});
+
+test("heat lifts the soot of a puff, and without heat it stays where it is", () => {
+  const height = (heat) => {
+    const w = filmWorld(9.80665);
+    const box = addSmoke(w);
+    assert.equal(w.addSmokePuff(box, 1, 1, 1, 3, 2, 3, heat, 0.5), true);
+    for (let i = 0; i < 30; i++) w.step(DT);
+    const soot = Array.from(w.smokeSoot(box));
+    return sum(soot.map((s, c) => s * (Math.floor(c / 4) % 8))) / sum(soot);
+  };
+  assert.equal(height(0), 1);
+  assert.ok(height(100) > 1.5, `${height(100)}`);
+});
+
+test("the arguments of the smoke calls are checked and nothing changes on a refusal", () => {
+  const w = filmWorld();
+  const film = addFilm(w);
+  const box = addSmoke(w);
+  const before = Array.from(w.stateDigest());
+  let refused = 0;
+  const no = (value, why) => {
+    assert.equal(value, undefined, why);
+    assert.deepEqual(Array.from(w.stateDigest()), before, why);
+    refused++;
+  };
+  for (const o of [{ nx: 5 }, { ny: 2 }, { nz: 0 }, { nx: -4 }, { cell: 0 }, { cell: NaN }, { cell: 1.01 }, { ny: 32 }]) no(addSmoke(w, o), JSON.stringify(o));
+  for (const name of ["addSmokeSource", "addSmokePuff"]) {
+    const most = name === "addSmokePuff" ? 1000 : 3000;
+    const add = (at, heat, soot) => w[name](at, 1, 1, 1, 2, 2, 2, heat, soot);
+    for (const [heat, soot] of [[0, 0], [-1, 0.1], [1, -0.1], [NaN, 0.1], [1, Infinity], [most + 0.01, 0], [1, 1.01], [HEAT_Q / 2, 0.1]]) no(add(box, heat, soot), `${name} ${heat} ${soot}`);
+    no(add(film, 1, 0.1), `${name} to a film`);
+    no(add(box + 1, 1, 0.1), `${name} to nothing`);
+    no(w[name](box, 1, 1, 1, 1, 2, 2, 1, 0.1), `${name} no cells`);
+    no(w[name](box, 1, 1, 1, 2, 9, 2, 1, 0.1), `${name} outside`);
+    no(w[name](box, 1, 1, -1, 2, 2, 2, 1, 0.1), `${name} a negative corner`);
+  }
+  assert.equal(refused, 8 + 2 * 13);
+  for (const read of ["smokeHeat", "smokeSoot", "smokeLedger"]) {
+    assert.equal(w[read](film), undefined);
+    assert.equal(w[read](box + 1), undefined);
+  }
+  w.step(DT);
+  assert.equal(w.addSmokeSource(box, 1, 1, 1, 2, 2, 2, 1, 0.1), undefined, "the box has stepped");
+  assert.equal(w.addSmokePuff(box, 1, 1, 1, 2, 2, 2, 1, 0.1), true, "a puff goes in at any time");
+});
+
+// an open box with two sources and a closed one with one, puffs at two of the 60 steps
+function mixedSmoke() {
+  const w = filmWorld(9.80665);
+  const open = addSmoke(w, { nx: 8, open: true });
+  const shut = addSmoke(w, { ny: 4, nz: 16, cell: 0.02 });
+  assert.equal(w.addSmokeSource(open, 2, 0, 1, 6, 1, 3, 700, 0.05), true);
+  assert.equal(w.addSmokeSource(open, 1, 3, 2, 2, 4, 3, 0, 0.3), true);
+  assert.equal(w.addSmokeSource(shut, 2, 1, 9, 3, 2, 10, 1500, 0.2), true);
+  const frame = (n) => {
+    if (n === 7) assert.equal(w.addSmokePuff(open, 5, 2, 0, 7, 4, 2, 35.5, 0.01), true);
+    if (n === 20) assert.equal(w.addSmokePuff(shut, 1, 2, 3, 2, 3, 4, 0, 0.7), true);
+    w.step(DT);
+  };
+  return { w, open, shut, frame };
+}
+
+test("smoke rewinds to the same bits, in its own world and in a fresh one", () => {
+  const { w, open, shut, frame } = mixedSmoke();
+  for (let n = 0; n < 15; n++) frame(n);
+  const blob = w.snapshotWorld();
+  const later = (m) => {
+    for (let n = 15; n < 40; n++) m.frame(n);
+    return [m.w.snapshotWorld(), ...[open, shut].flatMap((b) => [m.w.smokeLedger(b), m.w.smokeHeat(b), m.w.smokeSoot(b)])].map((a) => Array.from(a));
+  };
+  const end = later({ w, frame });
+  assert.ok(end[1][2] > 0 && end[1][3] > 0 && end[1][6] > 0, "heat and soot left and the walls took heat");
+  const fresh = mixedSmoke();
+  for (const other of [{ w, frame }, fresh]) {
+    other.w.restoreWorld(blob);
+    assert.deepEqual(Array.from(other.w.snapshotWorld()), Array.from(blob), "restored as it was saved");
+    assert.deepEqual(later(other), end);
+  }
+});
+
+// golden (changed on purpose only, with its twin a_mixed_smoke_ends_on_the_pinned_digest in
+// src/binding_api.rs): the mixed smoke after 60 steps ends on these bytes in WebAssembly as natively
+test("the mixed smoke's digest is the golden the native platforms compute", () => {
+  const { w, open, shut, frame } = mixedSmoke();
+  for (let n = 0; n < 60; n++) frame(n);
+  for (const box of [open, shut]) smokeBalances(w, box);
+  const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
+  assert.equal(hex, "SMOKE_DIGEST");
+});
+
+test("a snapshot of another smoke is refused and changes nothing", () => {
+  const make = (o, heat = 100, late = false) => {
+    const w = filmWorld(9.80665);
+    const box = addSmoke(w, o);
+    const blob = late ? w.snapshotWorld() : undefined;
+    if (heat) assert.equal(w.addSmokeSource(box, 1, 1, 1, 3, 2, 3, heat, 0.1), true);
+    return { w, blob };
+  };
+  const blob = make({}).w.snapshotWorld();
+  const others = [make({ cell: 0.02 }), make({ open: true }), make({ nx: 8, ny: 4 }), make({}, 101), make({}, 0)];
+  for (const [n, { w }] of others.entries()) {
+    const before = Array.from(w.stateDigest());
+    assert.throws(() => w.restoreWorld(blob), `other ${n}`);
+    assert.deepEqual(Array.from(w.stateDigest()), before);
+  }
+  const { w, blob: bare } = make({}, 100, true);
+  assert.throws(() => w.restoreWorld(bare), "taken before the source was added");
+  w.restoreWorld(blob);
+});
+
+// oracle: the law takes 1024 parts of 1/120 s in one step, 8.53 s; then air of 10^6 K, which a
+// part would move further than the transport passes reach
+test("a step the smoke refuses throws, leaves the world as it was, and a snapshot goes back", () => {
+  const w = filmWorld(9.80665);
+  const box = addSmoke(w, { open: true });
+  const body = w.addDynamicBody(0, 5, 0, 1);
+  assert.equal(w.addSmokePuff(box, 1, 1, 1, 3, 2, 3, 200, 0.1), true);
+  w.step(DT);
+  const blob = w.snapshotWorld();
+  const refuses = (dt) => {
+    const [before, at] = [Array.from(w.snapshotWorld()), Array.from(pos(w, body))];
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError");
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+    assert.deepEqual(Array.from(pos(w, body)), at);
+  };
+  refuses(9);
+  for (let i = 0; i < 1000; i++) assert.equal(w.addSmokePuff(box, 1, 1, 1, 3, 2, 3, 1000, 0), true);
+  refuses(DT);
+  refuses(DT);
+  w.restoreWorld(blob);
+  for (let i = 0; i < 10; i++) w.step(DT);
+});
+
+test("a smoke box keeps the gravity it was added with, whatever the substeps", () => {
+  const run = (change) => {
+    const w = filmWorld(9.80665);
+    const box = addSmoke(w);
+    assert.equal(w.addSmokeSource(box, 1, 0, 1, 3, 1, 3, 300, 0.1), true);
+    change(w);
+    for (let i = 0; i < 20; i++) w.step(DT);
+    return [w.smokeHeat(box), w.smokeSoot(box)];
+  };
+  const as = run(() => {});
+  assert.deepEqual(run((w) => w.setGravity(0, -3, 0)), as);
+  assert.deepEqual(run((w) => w.setSubsteps(3)), as);
+});
