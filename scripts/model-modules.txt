@@ -63,6 +63,7 @@ C	src/solver_tgs_hooks_6dof_oriented.rs
 C	src/solver_tgs_hooks_6dof_oriented_scoped.rs
 C	src/vehicle.rs
 C	src/vehicle_dynamics/mod.rs
+C	src/vehicle_dynamics/participant.rs
 C	src/vehicle_dynamics/powertrain.rs
 C	src/vehicle_dynamics/scenario.rs
 C	src/vehicle_dynamics/surface.rs

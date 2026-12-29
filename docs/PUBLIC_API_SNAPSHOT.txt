@@ -21070,6 +21070,9 @@ pub alice_physics_core::static_collider::StaticCollider::Plane(alice_physics_cor
 pub alice_physics_core::static_collider::StaticCollider::TriMesh(alice_physics_core::trimesh::TriMesh)
 impl alice_physics_core::static_collider::StaticCollider
 pub fn alice_physics_core::static_collider::StaticCollider::collide_sphere(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::collider::Contact>
+impl core::convert::TryFrom<&alice_physics_core::static_collider::StaticCollider> for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub type alice_physics_core::vehicle_dynamics::participant::VehicleRoad::Error = alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::try_from(&alice_physics_core::static_collider::StaticCollider) -> core::result::Result<Self, Self::Error>
 impl core::marker::Freeze for alice_physics_core::static_collider::StaticCollider
 impl core::marker::Send for alice_physics_core::static_collider::StaticCollider
 impl core::marker::Sync for alice_physics_core::static_collider::StaticCollider
@@ -22181,6 +22184,94 @@ pub const alice_physics_core::vehicle::VEHICLE_OBS_STEERING: u32
 pub const alice_physics_core::vehicle::VEHICLE_OBS_THROTTLE: u32
 pub const alice_physics_core::vehicle::VEHICLE_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::vehicle_dynamics
+pub mod alice_physics_core::vehicle_dynamics::participant
+#[non_exhaustive] pub enum alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::Gear
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::HeightField
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::Limit(&'static str)
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::Mesh
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::RoadNormal
+pub alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::WheelCount
+impl core::clone::Clone for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::cmp::PartialEq for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::fmt::Debug for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::StructuralPartialEq for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::Freeze for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::Send for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::Sync for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::Unpin for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::marker::UnsafeUnpin for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+#[non_exhaustive] pub enum alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub alice_physics_core::vehicle_dynamics::participant::VehicleRoad::Flat(alice_physics_core::vehicle_dynamics::surface::FlatGround)
+pub alice_physics_core::vehicle_dynamics::participant::VehicleRoad::HeightField(alice_physics_core::heightfield::HeightField)
+pub alice_physics_core::vehicle_dynamics::participant::VehicleRoad::Incline(alice_physics_core::vehicle_dynamics::surface::InclinedPlane)
+impl alice_physics_core::vehicle_dynamics::surface::RoadSurface for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::probe(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::result::Result<core::option::Option<alice_physics_core::vehicle_dynamics::surface::GroundHit>, alice_physics_core::sdf_collider::WalledFieldRefusal>
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::refusal(&self) -> core::option::Option<alice_physics_core::sdf_collider::WalledFieldRefusal>
+impl core::clone::Clone for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::clone(&self) -> Self
+impl core::convert::TryFrom<&alice_physics_core::static_collider::StaticCollider> for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub type alice_physics_core::vehicle_dynamics::participant::VehicleRoad::Error = alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::try_from(&alice_physics_core::static_collider::StaticCollider) -> core::result::Result<Self, Self::Error>
+impl core::fmt::Debug for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::marker::Send for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::marker::Sync for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::marker::Unpin for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::marker::UnsafeUnpin for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub struct alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::road(&self) -> &alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::try_new(alice_physics_core::vehicle_dynamics::DynamicVehicle, usize, alice_physics_core::vehicle_dynamics::participant::VehicleRoad, alice_physics_core::vehicle_dynamics::surface::RoadCondition) -> core::result::Result<Self, alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::vehicle(&self) -> &alice_physics_core::vehicle_dynamics::DynamicVehicle
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::with_inputs(self, alice_physics_core::world_participant::PortId) -> Self
+impl alice_physics_core::world_participant::Participant for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::marker::Send for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::marker::Sync for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::marker::Unpin for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUTS: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_BRAKE: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_GEAR: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_HANDBRAKE: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_STEERING: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_THROTTLE: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_MAX_WHEELS: usize
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_ENGINE_RPM: u32
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_GEAR: u32
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_GROUNDED: u32
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_PER_WHEEL: u32
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_WHEELS: u32
+pub const alice_physics_core::vehicle_dynamics::participant::DYNAMIC_VEHICLE_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::vehicle_dynamics::powertrain
 pub enum alice_physics_core::vehicle_dynamics::powertrain::Differential
 pub alice_physics_core::vehicle_dynamics::powertrain::Differential::Locked
@@ -22566,6 +22657,9 @@ pub const alice_physics_core::vehicle_dynamics::surface::HYDROPLANING_MIN_DEPTH_
 pub trait alice_physics_core::vehicle_dynamics::surface::RoadSurface
 pub fn alice_physics_core::vehicle_dynamics::surface::RoadSurface::probe(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::result::Result<core::option::Option<alice_physics_core::vehicle_dynamics::surface::GroundHit>, alice_physics_core::sdf_collider::WalledFieldRefusal>
 pub fn alice_physics_core::vehicle_dynamics::surface::RoadSurface::refusal(&self) -> core::option::Option<alice_physics_core::sdf_collider::WalledFieldRefusal>
+impl alice_physics_core::vehicle_dynamics::surface::RoadSurface for alice_physics_core::vehicle_dynamics::participant::VehicleRoad
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::probe(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::result::Result<core::option::Option<alice_physics_core::vehicle_dynamics::surface::GroundHit>, alice_physics_core::sdf_collider::WalledFieldRefusal>
+pub fn alice_physics_core::vehicle_dynamics::participant::VehicleRoad::refusal(&self) -> core::option::Option<alice_physics_core::sdf_collider::WalledFieldRefusal>
 impl alice_physics_core::vehicle_dynamics::surface::RoadSurface for alice_physics_core::vehicle_dynamics::surface::FlatGround
 pub fn alice_physics_core::vehicle_dynamics::surface::FlatGround::probe(&self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128) -> core::result::Result<core::option::Option<alice_physics_core::vehicle_dynamics::surface::GroundHit>, alice_physics_core::sdf_collider::WalledFieldRefusal>
 pub fn alice_physics_core::vehicle_dynamics::surface::FlatGround::refusal(&self) -> core::option::Option<alice_physics_core::sdf_collider::WalledFieldRefusal>
@@ -24750,6 +24844,16 @@ pub fn alice_physics_core::vehicle::VehicleParticipant::semantics_id(&self) -> c
 pub fn alice_physics_core::vehicle::VehicleParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::vehicle::VehicleParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::vehicle::VehicleParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::water_film::WaterFilm
 pub fn alice_physics_core::water_film::WaterFilm::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::water_film::WaterFilm::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

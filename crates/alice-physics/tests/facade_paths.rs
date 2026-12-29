@@ -1696,6 +1696,23 @@ use alice_physics::vehicle::VEHICLE_OBS_STEERING as _;
 use alice_physics::vehicle::VEHICLE_OBS_THROTTLE as _;
 use alice_physics::vehicle::VEHICLE_PARTICIPANT_KIND as _;
 use alice_physics::vehicle_dynamics as _;
+use alice_physics::vehicle_dynamics::participant as _;
+use alice_physics::vehicle_dynamics::participant::DynamicVehicleParticipant as _;
+use alice_physics::vehicle_dynamics::participant::VehicleParticipantError as _;
+use alice_physics::vehicle_dynamics::participant::VehicleRoad as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUTS as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_BRAKE as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_GEAR as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_HANDBRAKE as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_STEERING as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_INPUT_THROTTLE as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_MAX_WHEELS as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_ENGINE_RPM as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_GEAR as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_GROUNDED as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_PER_WHEEL as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_OBS_WHEELS as _;
+use alice_physics::vehicle_dynamics::participant::DYNAMIC_VEHICLE_PARTICIPANT_KIND as _;
 use alice_physics::vehicle_dynamics::powertrain as _;
 use alice_physics::vehicle_dynamics::powertrain::Differential as _;
 use alice_physics::vehicle_dynamics::powertrain::Powertrain as _;
@@ -2118,7 +2135,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2100 paths, checked at compile time
+    // 2117 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
