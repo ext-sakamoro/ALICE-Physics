@@ -1,0 +1,26 @@
+name: Soft body trial
+on:
+  push:
+    branches: ['wip/20261230-soft-body-cost-trial*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  time:
+    name: Time of a step
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example soft_body_step_time
+          cargo build --locked --release --example soft_body_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          target/release/examples/soft_body_step_time | sed "s/^/native|/"
+          wasmtime target/wasm32-wasip1/release/examples/soft_body_step_time.wasm | sed "s/^/wasm|/"
