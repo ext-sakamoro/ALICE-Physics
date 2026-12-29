@@ -282,6 +282,18 @@ impl PhysicsWorld {
         Ok(out)
     }
 
+    /// Read participant `index` when it is a `T`. Unlike [`Self::with_participant_mut`] this
+    /// works while a fault is recorded: nothing can be changed through it.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn participant_as<T: Participant + 'static, R>(
+        &self,
+        index: usize,
+        f: impl FnOnce(&T) -> R,
+    ) -> Option<R> {
+        let list = self.lock_participants();
+        list.get(index)?.any()?.downcast_ref::<T>().map(f)
+    }
+
     /// Number of registered participants.
     #[cfg(feature = "std")]
     #[must_use]

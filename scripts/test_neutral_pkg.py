@@ -421,6 +421,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return 28;"
         if n == "magnetForceAt":
             return "return new Float64Array([0.25, -1.5, 0]);"
+        # the potential energy of an attraction is a number
+        if n == "nbodyPotential":
+            return "return -0.75;"
         # the cloth exports: a grab gives a handle, the readings arrays, the switches booleans
         if n == "clothGrab":
             return "return this.ids++;"
@@ -439,6 +442,11 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return true;"
         if n == "fluidPositions":
             return "return new Float64Array([0.05, 0.05, 0.05]);"
+        # the film exports: the volume a pour added, the depths and the ledger
+        if n == "pourWater":
+            return "return 4e-8;"
+        if n in ("waterFilmDepths", "waterFilmLedger"):
+            return "return new Float64Array([1e-4, 2e-4]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyAxisLock", "holdBody", "moveHold", "releaseHold", "formBodies"):
@@ -527,6 +535,15 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
         self.assertEqual(self.run_pair(drop="fluidPositions"), 2, self.last)
         self.assertEqual(self.run_pair(drop="coupleWaterBody"), 2, self.last)
+
+    def test_the_film_exports_are_compared_and_required(self):
+        for n in ("waterFilmDepths", "waterFilmLedger"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(neutral={"pourWater": "return 5e-8;"}), 1, self.last)
+        for n in ("addWaterFilm", "pourWater", "waterFilmDepths", "waterFilmLedger"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):
         self.assertEqual(self.run_pair(orig={"addHingeJoint": "return undefined;"},

@@ -823,6 +823,9 @@ pub struct DeepWork {
     pub deepest_hole: i64,
     /// Passes over the deep faces in all (stages and local substeps, a refused try included).
     pub passes: u64,
+    /// The sum over the substeps of their passes times the faces they went over (a refused try
+    /// included).
+    pub work: u64,
     /// Most passes in one substep (a refused try included).
     pub most_passes: u32,
     /// Most faces stepped in stages or local substeps in one substep.
@@ -881,11 +884,17 @@ struct StillPool {
 }
 
 impl DeepWork {
-    fn add_passes(&mut self, spent: u128) {
+    fn add_passes(&mut self, spent: u128, faces: usize) {
         let spent = u32::try_from(spent).unwrap_or(u32::MAX);
+        self.work = self.work.saturating_add(work_of(u64::from(spent), faces));
         self.passes = self.passes.saturating_add(u64::from(spent));
         self.most_passes = self.most_passes.max(spent);
     }
+}
+
+/// The work of `passes` passes over `faces` faces.
+fn work_of(passes: u64, faces: usize) -> u64 {
+    passes.saturating_mul(u64::try_from(faces).unwrap_or(u64::MAX))
 }
 
 /// The cells beside the faces in `local`, ascending.
@@ -1025,12 +1034,17 @@ pub struct WaterFilm {
     substep: Fix128,
     last_pooled_cells: Vec<usize>,
     last_band_cells: Vec<usize>,
+    last_refusal: Option<FilmRefusal>,
     last_cap_faces: u32,
     // water deposited per cell since the last advance (quanta): a source inside a pool counts
     // as its inflow through every substep of the advance
     fed: Vec<i64>,
     last_local_substeps: u32,
     deep_work: DeepWork,
+    // the most work on deep faces a step of the world may take ([`Self::with_deep_work_limit`])
+    // and what its substeps have taken so far; neither is state
+    work_limit: u64,
+    step_work: u64,
     // the substeps of the advance in progress, over which a deposit's inflow is spread (1
     // outside an advance)
     fed_share: u32,
@@ -1044,6 +1058,64 @@ pub struct WaterFilm {
     // the ports of the spray coupling ([`Self::with_spray_ports`]), empty without it
     spray: Option<FilmSprayPorts>,
     spray_ports: Vec<Port>,
+}
+
+/// Why the law refused a substep ([`WaterFilm::last_refusal`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilmRefusalCause {
+    /// The faces deeper than the film need at least this many passes in one substep, in stages
+    /// too, more than [`FilmConfig::max_local_substeps`].
+    Passes(u64),
+    /// The passes of this step of the world times the faces they go over would come to at least
+    /// this many, more than [`WaterFilm::with_deep_work_limit`] allows.
+    Work(u64),
+    /// A wave would cross more than eight cells in a substep taken in stages.
+    FastWave,
+    /// The stages left a cell with less than no water, a higher potential or a number past its
+    /// range.
+    Stages,
+    /// A cell or a face deeper than [`MAX_FACE_DEPTH`].
+    TooDeep,
+}
+
+/// Where and why the law refused a substep: a report, not part of the state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FilmRefusal {
+    /// The cause.
+    pub cause: FilmRefusalCause,
+    /// The cells on the two sides of the face, `None` past the edge of the grid. For a cell
+    /// that is too deep itself, that cell and `None`.
+    pub cells: (Option<usize>, Option<usize>),
+    /// Their depths (quanta) in the refused substep, 0 past the edge.
+    pub depths: (i64, i64),
+}
+
+impl core::fmt::Display for FilmRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self.cause {
+            FilmRefusalCause::Passes(n) => {
+                write!(
+                    f,
+                    "deep water needs at least {n} passes in a substep, more than the film may take"
+                )?;
+            }
+            FilmRefusalCause::Work(n) => write!(
+                f,
+                "deep water is at least {n} units of work, more than the film may take"
+            )?,
+            FilmRefusalCause::FastWave => f.write_str("a wave in deep water is too fast")?,
+            FilmRefusalCause::Stages => f.write_str("deep water could not be stepped")?,
+            FilmRefusalCause::TooDeep => f.write_str("water deeper than the film can hold")?,
+        }
+        for (cell, depth) in [(self.cells.0, self.depths.0), (self.cells.1, self.depths.1)] {
+            if let Some(c) = cell {
+                let mm = quanta_to_metres(depth).to_f64() * 1e3;
+                write!(f, ", cell {c} at {mm:.3} mm")?;
+            }
+        }
+        Ok(())
+    }
 }
 
 /// The ports through which a [`WaterFilm`] hands the water leaving its open edges to a
@@ -1185,10 +1257,13 @@ impl WaterFilm {
             substep: Fix128::ZERO,
             last_pooled_cells: Vec::new(),
             last_band_cells: Vec::new(),
+            last_refusal: None,
             last_cap_faces: 0,
             fed: vec_of(n, 0),
             last_local_substeps: 0,
             deep_work: DeepWork::default(),
+            work_limit: u64::MAX,
+            step_work: 0,
             fed_share: 1,
             faces: Arc::from(Vec::new()),
             face_out: Vec::new(),
@@ -1374,6 +1449,19 @@ impl WaterFilm {
         Ok(self)
     }
 
+    /// The same film with a limit on the work it may do on deep faces: the passes over them
+    /// times their number ([`DeepWork::work`]), summed over the substeps of one step of the
+    /// world ([`Self::advance`] called directly counts each call on its own). It is compared
+    /// before each run of local substeps and before each part taken in stages. Past it the
+    /// substep is refused with [`ParticipantFault::OutOfRange`] and [`FilmRefusalCause::Work`],
+    /// the film unchanged. An integer from the state, the same on every machine; it changes no
+    /// result, so it is in neither the state nor its digest. Without it there is no limit.
+    #[must_use]
+    pub fn with_deep_work_limit(mut self, limit: u64) -> Self {
+        self.work_limit = limit;
+        self
+    }
+
     /// Add `q` whole quanta to cell `c` as a deposit (the ledger counts it).
     fn deposit_quanta(&mut self, c: usize, q: i64) {
         self.depth[c] += q;
@@ -1536,22 +1624,20 @@ impl WaterFilm {
     }
 
     // the deep faces in stages: their depths and counters are taken and what crossed each face
-    // is returned, or the substep is refused with the faces named and no depth changed
+    // is returned, or the substep is refused with the cause and no depth changed
     fn run_stages(
         &mut self,
         local: &[(usize, FaceLaw)],
         pool: &[u32],
         dt: Fix128,
         count: fn(u128) -> u32,
-    ) -> Result<Vec<i64>, ParticipantFault> {
+    ) -> Result<Vec<i64>, FilmRefusalCause> {
         let still = self.still_pools(pool, local);
         let mut spent = 0;
-        let done = self.stage_deep_faces(local, &still, dt, count, &mut spent);
-        self.deep_work.add_passes(u128::from(spent));
-        let Some((depth, crossed)) = done else {
-            self.last_band_cells = cells_beside(&self.faces, local);
-            return Err(ParticipantFault::OutOfRange);
-        };
+        let mut cause = FilmRefusalCause::Stages;
+        let done = self.stage_deep_faces(local, &still, dt, count, (&mut spent, &mut cause));
+        self.deep_work.add_passes(u128::from(spent), local.len());
+        let (depth, crossed) = done.ok_or(cause)?;
         self.deep_work.staged += 1;
         self.depth = depth;
         Ok(crossed)
@@ -1565,7 +1651,8 @@ impl WaterFilm {
     // Only whole quanta of `F_s` move. `None`, nothing changed, when a cell or a pool would
     // hold less than nothing, a face leaves the law's range, the potential would rise or the
     // passes would exceed the ceiling: before the first part when even the smallest counts
-    // after it would, before a later part when its own count does. `spent` is what was made.
+    // after it would, before a later part when its own count does; or the work limit in the
+    // same way. `spent` is what was made, `cause` why it stopped when it did.
     // Returns the depths and what crossed each face.
     fn stage_deep_faces(
         &self,
@@ -1573,7 +1660,7 @@ impl WaterFilm {
         still: &[StillPool],
         dt: Fix128,
         count: fn(u128) -> u32,
-        spent: &mut u32,
+        (spent, cause): (&mut u32, &mut FilmRefusalCause),
     ) -> Option<(Vec<i64>, Vec<i64>)> {
         let cfg = self.config;
         let heights = &self.bed.heights[..];
@@ -1631,15 +1718,18 @@ impl WaterFilm {
         let mut net: Vec<i128> = Vec::new();
         for part in 0..STAGED_PARTS {
             let stages = count(self.stage_need(local, &depth, k)?);
-            if stages > MAX_STAGES {
-                return None;
-            }
             let after = if part == 0 {
                 (STAGED_PARTS - 1) * MIN_STAGES
             } else {
                 0
             };
-            if spent.saturating_add(stages).saturating_add(after) > cfg.max_local_substeps {
+            let least = spent.saturating_add(stages).saturating_add(after);
+            if stages > MAX_STAGES || least > cfg.max_local_substeps {
+                *cause = FilmRefusalCause::Passes(u64::from(least));
+                return None;
+            }
+            if let Some(over) = self.over_work(work_of(u64::from(least), local.len())) {
+                *cause = over;
                 return None;
             }
             *spent += stages;
@@ -1809,6 +1899,46 @@ impl WaterFilm {
     pub fn last_band_cells(&self) -> &[usize] {
         &self.last_band_cells
     }
+    /// Why the last advance was refused, `None` when it succeeded or failed for a reason that
+    /// has no face (a bad step, too many substeps, a number out of its range). With several
+    /// faces at fault the one numbered lowest; for the passes over the deep faces, their work and
+    /// their stages the face that needs most passes.
+    #[must_use]
+    pub fn last_refusal(&self) -> Option<FilmRefusal> {
+        self.last_refusal
+    }
+    /// The refusal of `more` work on top of what this step of the world has taken, `None` within
+    /// the limit.
+    fn over_work(&self, more: u64) -> Option<FilmRefusalCause> {
+        let work = self
+            .step_work
+            .saturating_add(self.deep_work.work)
+            .saturating_add(more);
+        (work > self.work_limit).then_some(FilmRefusalCause::Work(work))
+    }
+    /// Report a refusal of the deep faces in `local`, at the face that needs most.
+    fn refuse_deep(
+        &mut self,
+        cause: FilmRefusalCause,
+        local: &[(usize, FaceLaw)],
+        neediest: usize,
+    ) {
+        self.last_band_cells = cells_beside(&self.faces, local);
+        // level faces need none: then the first of them
+        let face = self.faces.get(neediest);
+        let face = face.or_else(|| self.faces.get(local.first()?.0));
+        let (a, b) = face.map_or((None, None), |(a, b)| (side_cell(*a), side_cell(*b)));
+        self.last_refusal = Some(self.refusal(cause, a, b));
+    }
+    /// The report of a refusal at the face between `a` and `b`.
+    fn refusal(&self, cause: FilmRefusalCause, a: Option<usize>, b: Option<usize>) -> FilmRefusal {
+        let depth = |c: Option<usize>| c.map_or(0, |c| self.depth[c]);
+        FilmRefusal {
+            cause,
+            cells: (a, b),
+            depths: (depth(a), depth(b)),
+        }
+    }
     /// Lubrication faces held below their flux by a stability cap in the last substep (0 when
     /// the substep is within the diffusion number of the deepest film).
     #[must_use]
@@ -1842,6 +1972,7 @@ impl WaterFilm {
     /// [`ParticipantFault::OutOfRange`] for a non-positive `h`, too many substeps, or a depth
     /// leaving the integer range; the film is then unchanged.
     pub fn advance(&mut self, h: Fix128) -> Result<u32, ParticipantFault> {
+        self.last_refusal = None;
         if h <= Fix128::ZERO {
             return Err(ParticipantFault::OutOfRange);
         }
@@ -1859,6 +1990,7 @@ impl WaterFilm {
                 // keep the report of a refused substep (the band), not its state
                 self.last_band_cells = core::mem::take(&mut next.last_band_cells);
                 self.deep_work = next.deep_work;
+                self.last_refusal = next.last_refusal;
                 return Err(e);
             }
         }
@@ -1895,7 +2027,9 @@ impl WaterFilm {
         }
         // the depth limit holds in every cell, pooled or not: a pool's faces are levelled,
         // not stepped by the flux law, and its band sums the depth cubed in fixed point
-        if self.depth.iter().any(|d| d.unsigned_abs() > MAX_FACE_DEPTH) {
+        let deep = |d: &i64| d.unsigned_abs() > MAX_FACE_DEPTH;
+        if let Some(c) = self.depth.iter().position(deep) {
+            self.last_refusal = Some(self.refusal(FilmRefusalCause::TooDeep, Some(c), None));
             return Err(ParticipantFault::OutOfRange);
         }
         let begin = self.depth.clone();
@@ -1990,9 +2124,15 @@ impl WaterFilm {
         let mut moved = 0u64;
         let mut edge_out = 0i64;
         let mut cap_faces = 0u32;
-        // faces stepped at local substeps, and how many each needs
+        // faces stepped at local substeps, how many each needs, and the lowest face that needs most
         let mut local: Vec<(usize, FaceLaw)> = Vec::new();
         let mut need: u128 = 1;
+        let mut neediest = usize::MAX;
+        let mut raise = |f: usize, count: u128| {
+            if count > need || (count == need && f < neediest) {
+                (need, neediest) = (count, f);
+            }
+        };
         // the deepest of these faces
         let mut deepest: u64 = 0;
         // every face from the same state; the moves are summed per cell, so the order the
@@ -2018,6 +2158,7 @@ impl WaterFilm {
             let hf = face_depth(sa.0, sa.1, sb.0, sb.1);
             let near_free = a.is_some_and(|c| free[c]) || b.is_some_and(|c| free[c]);
             if hf.unsigned_abs() > MAX_FACE_DEPTH {
+                self.last_refusal = Some(self.refusal(FilmRefusalCause::TooDeep, a, b));
                 return Err(ParticipantFault::OutOfRange);
             }
             let h3 = u128::from(hf.unsigned_abs()).pow(3);
@@ -2050,7 +2191,7 @@ impl WaterFilm {
             deepest = deepest.max(hf.unsigned_abs());
             if hf <= h_film {
                 local.push((f, FaceLaw::Film));
-                need = need.max(diffusion);
+                raise(f, diffusion);
                 continue;
             }
             // deeper than the film: a step in the bed taller than the film, and an open edge,
@@ -2059,7 +2200,7 @@ impl WaterFilm {
             if a.is_none() || b.is_none() || (sa.0 - sb.0).abs() > h_film {
                 let (h, below) = over_crest(sa, sb);
                 if e > 0 {
-                    need = need.max(weir_flow(h, below, k).saturating_mul(8).div_ceil(e));
+                    raise(f, weir_flow(h, below, k).saturating_mul(8).div_ceil(e));
                 }
                 local.push((f, FaceLaw::Weir));
                 continue;
@@ -2069,15 +2210,25 @@ impl WaterFilm {
             local.push((f, FaceLaw::Film));
             if e > 0 {
                 let moved = film_flow(h3, e, k).0;
-                need = need.max(moved.saturating_mul(8).div_ceil(e));
+                raise(f, moved.saturating_mul(8).div_ceil(e));
             }
         }
         let limit = u128::from(cfg.max_local_substeps);
         // past the ceiling the substep is taken in stages; no wave may cross more than a cell in
         // a part
         let staged = need > limit;
-        if staged && waves_across(deepest, k) > STAGED_PARTS {
-            self.last_band_cells = cells_beside(&self.faces, &local);
+        let stop = if staged && waves_across(deepest, k) > STAGED_PARTS {
+            Some(FilmRefusalCause::FastWave)
+        } else if staged {
+            None
+        } else {
+            self.over_work(work_of(
+                u64::try_from(need).unwrap_or(u64::MAX),
+                local.len(),
+            ))
+        };
+        if let Some(cause) = stop {
+            self.refuse_deep(cause, &local, neediest);
             return Err(ParticipantFault::OutOfRange);
         }
         for (d, dd) in self.depth.iter_mut().zip(&delta) {
@@ -2089,7 +2240,13 @@ impl WaterFilm {
         let most = i64::try_from(deepest).unwrap_or(i64::MAX);
         self.deep_work.deepest = self.deep_work.deepest.max(most);
         if staged {
-            let crossed = self.run_stages(&local, &pool, dt, stage_count)?;
+            let crossed = match self.run_stages(&local, &pool, dt, stage_count) {
+                Ok(crossed) => crossed,
+                Err(cause) => {
+                    self.refuse_deep(cause, &local, neediest);
+                    return Err(ParticipantFault::OutOfRange);
+                }
+            };
             for ((f, _), t) in local.iter().zip(crossed) {
                 let (a, b) = face(*f);
                 if a.is_none() {
@@ -2107,7 +2264,7 @@ impl WaterFilm {
         // each from the state the last one left; a pool they touch is levelled after each
         if !local.is_empty() && !staged {
             let count = need as u32;
-            self.deep_work.add_passes(need);
+            self.deep_work.add_passes(need, local.len());
             self.deep_work.local += 1;
             let kl = FluxConstants::new(
                 self.bed.cell,
@@ -2196,6 +2353,32 @@ impl WaterFilm {
         Ok(())
     }
 
+    /// The depths (quanta, row-major) in a state [`Participant::write_state`] wrote, `None`
+    /// when the bytes are not such a state.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn state_depths(bytes: &[u8]) -> Option<Vec<i64>> {
+        let cells = bytes.len().checked_sub(HEADER_LEN)?;
+        if u32_at(bytes, 0) != STATE_VERSION || cells % PER_CELL != 0 {
+            return None;
+        }
+        Some(
+            bytes[HEADER_LEN..]
+                .chunks_exact(PER_CELL)
+                .map(|c| i64_at(c, 0))
+                .collect(),
+        )
+    }
+
+    /// The ledger in a state [`Participant::write_state`] wrote, `None` when the bytes are not
+    /// such a state.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn state_ledger(bytes: &[u8]) -> Option<FilmLedger> {
+        if bytes.len() < HEADER_LEN || u32_at(bytes, 0) != STATE_VERSION {
+            return None;
+        }
+        Some(ledger_at(bytes))
+    }
+
     fn state_len(&self) -> usize {
         HEADER_LEN + self.depth.len() * PER_CELL
     }
@@ -2222,6 +2405,17 @@ fn fix_at(b: &[u8], at: usize) -> Fix128 {
     Fix128::from_raw(i64_at(b, at), u64_at(b, at + 8))
 }
 
+/// The ledger of a state (its header must be there whole).
+fn ledger_at(b: &[u8]) -> FilmLedger {
+    FilmLedger {
+        initial: i64_at(b, 60),
+        rain: i64_at(b, 68),
+        deposits: i64_at(b, 76),
+        evaporated: i64_at(b, 84),
+        outflow: i64_at(b, 92),
+    }
+}
+
 impl Participant for WaterFilm {
     fn kind(&self) -> ParticipantKind {
         WATER_FILM_PARTICIPANT_KIND
@@ -2236,10 +2430,17 @@ impl Participant for WaterFilm {
     }
 
     fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
-        match self.spray {
-            Some(ports) => self.spray_substep(ctx, h, ports),
-            None => self.advance(h).map(|_| ()),
+        if ctx.substep_index() == 0 {
+            self.step_work = 0;
         }
+        match self.spray {
+            Some(ports) => self.spray_substep(ctx, h, ports)?,
+            None => {
+                self.advance(h)?;
+            }
+        }
+        self.step_work = self.step_work.saturating_add(self.deep_work.work);
+        Ok(())
     }
 
     fn observe(&self, out: &mut ObservationSink) {
@@ -2303,15 +2504,10 @@ impl Participant for WaterFilm {
         self.steps = u64_at(bytes, 20);
         self.rain_carry = fix_at(bytes, 28);
         self.evap_carry = fix_at(bytes, 44);
-        self.ledger = FilmLedger {
-            initial: i64_at(bytes, 60),
-            rain: i64_at(bytes, 68),
-            deposits: i64_at(bytes, 76),
-            evaporated: i64_at(bytes, 84),
-            outflow: i64_at(bytes, 92),
-        };
+        self.ledger = ledger_at(bytes);
         self.last_subcycles = u32_at(bytes, 100);
         self.last_moved = u64_at(bytes, 104);
+        self.last_refusal = None;
         let mut at = HEADER_LEN;
         for c in 0..self.depth.len() {
             self.depth[c] = i64_at(bytes, at);
@@ -2565,7 +2761,10 @@ mod tests {
         let before = f.depth.clone();
         let quarter = Fix128::from_ratio(1, 4);
         let done = f.run_stages(&local, &[NOT_POOLED; 2], quarter, stage_count);
-        assert_eq!(done.err(), Some(ParticipantFault::OutOfRange));
+        assert_eq!(
+            done.err(),
+            Some(FilmRefusalCause::Passes(u64::from(u32::MAX)))
+        );
         assert_eq!((f.deep_work.passes, f.depth), (0, before));
     }
 }

@@ -1522,6 +1522,9 @@ pub(crate) trait StoredParticipant: Send {
     /// for one registered as `Box<dyn Participant>`.
     #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any>;
+    /// [`Self::any_mut`] for reading.
+    #[cfg(any(feature = "wasm", test))]
+    fn any(&self) -> Option<&dyn core::any::Any>;
 }
 
 impl StoredParticipant for Box<dyn Participant> {
@@ -1533,6 +1536,10 @@ impl StoredParticipant for Box<dyn Participant> {
     }
     #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
+        None
+    }
+    #[cfg(any(feature = "wasm", test))]
+    fn any(&self) -> Option<&dyn core::any::Any> {
         None
     }
 }
@@ -1552,6 +1559,10 @@ impl<T: Participant + 'static> StoredParticipant for Typed<T> {
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
         Some(&mut self.0)
     }
+    #[cfg(any(feature = "wasm", test))]
+    fn any(&self) -> Option<&dyn core::any::Any> {
+        Some(&self.0)
+    }
 }
 
 impl StoredParticipant for Box<dyn StoredParticipant> {
@@ -1564,6 +1575,10 @@ impl StoredParticipant for Box<dyn StoredParticipant> {
     #[cfg(feature = "std")]
     fn any_mut(&mut self) -> Option<&mut dyn core::any::Any> {
         (**self).any_mut()
+    }
+    #[cfg(any(feature = "wasm", test))]
+    fn any(&self) -> Option<&dyn core::any::Any> {
+        (**self).any()
     }
 }
 

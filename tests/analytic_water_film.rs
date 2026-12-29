@@ -13,10 +13,12 @@ use alice_physics_core::det_math::{exp64, ln64};
 use alice_physics_core::sdf_collider::SdfField;
 use alice_physics_core::water_film::{
     isqrt_u128, join_step, metres_to_quanta, quanta_to_metres, simultaneous_transfer,
-    weir_transfer, FilmBed, FilmBuildError, FilmConfig, FilmEdge, FilmScheme, FluxConstants,
-    WaterFilm, DEPTH_QUANTUM_BITS, MAX_FACE_DEPTH, MAX_LUBRICATION_DIVISOR,
+    weir_transfer, FilmBed, FilmBuildError, FilmConfig, FilmEdge, FilmRefusalCause, FilmScheme,
+    FluxConstants, WaterFilm, DEPTH_QUANTUM_BITS, MAX_FACE_DEPTH, MAX_LUBRICATION_DIVISOR,
 };
-use alice_physics_core::world_participant::{Participant, ParticipantFault, StateError};
+use alice_physics_core::world_participant::{
+    Participant, ParticipantFault, StateError, StepError, WorldFault,
+};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, Vec3Fix};
 use sha2::{Digest, Sha256};
 
@@ -2717,6 +2719,8 @@ fn a_wave_past_eight_cells_a_substep_is_refused() {
     assert!(!ok && cells > 8.0 && same, "{cells} cells");
     assert_eq!(f.last_band_cells().len(), 12);
     assert_eq!(f.last_deep_work(), Default::default());
+    let why = f.last_refusal().expect("a report");
+    assert_eq!(why.cause, FilmRefusalCause::FastWave);
 }
 
 /// 24x24 cells of `l_mm`, 10 mm deep, every other one higher and lower by `amplitude`.
@@ -2776,16 +2780,18 @@ fn the_ceiling_selects_the_method() {
         (161, Ok([161, 1, 0])),
         (160, Ok([120, 0, 1])),
         (120, Ok([120, 0, 1])),
-        (119, Err(105)),
-        (36, Err(30)),
-        (35, Err(0)),
-        (1, Err(0)),
+        (119, Err((105, 120))),
+        (36, Err((30, 45))),
+        (35, Err((0, 36))),
+        (1, Err((0, 36))),
     ] {
         let mut f = board(10, 0.000_03, ceiling);
         let before = state(&f);
         let got = f.advance(f.substep());
         let w = f.last_deep_work();
         assert_eq!(w.passes, u64::from(w.most_passes), "one substep");
+        // all 2 · 24 · 23 faces between cells are deep
+        assert_eq!(w.work, w.passes * 1104, "ceiling {ceiling}");
         match want {
             Ok(want) => {
                 assert_eq!(got, Ok(1), "ceiling {ceiling}");
@@ -2797,7 +2803,13 @@ fn the_ceiling_selects_the_method() {
                 assert_eq!(f.last_local_substeps(), 161);
                 assert!(f.last_band_cells().is_empty());
             }
-            Err(spent) => {
+            Err((spent, least)) => {
+                let why = f.last_refusal().expect("a report");
+                assert_eq!(
+                    why.cause,
+                    FilmRefusalCause::Passes(least),
+                    "ceiling {ceiling}"
+                );
                 let refused = Err(ParticipantFault::OutOfRange);
                 assert_eq!(got, refused, "ceiling {ceiling}");
                 assert_eq!(state(&f), before, "ceiling {ceiling}");
@@ -2822,6 +2834,81 @@ fn the_ceiling_selects_the_method() {
     let mut f = board(10, 0.0, 4096);
     f.advance(f.substep()).expect("level water");
     assert_eq!(f.last_deep_work(), Default::default());
+}
+
+/// The limit on the work on deep faces is met exactly: with the counts of the test above, 161
+/// local substeps or 120 stages over 1104 faces, the substep is taken at that limit and refused
+/// one under it, named and unchanged. The bits are those of the film without a limit.
+#[test]
+fn the_work_on_deep_faces_has_a_limit() {
+    let faces = 2 * 24 * 23;
+    let mut run = 0;
+    for (ceiling, passes) in [(161, 161), (160, 120)] {
+        let work = passes * faces;
+        let mut free = board(10, 0.000_03, ceiling);
+        free.advance(free.substep()).expect("no limit");
+        let mut at = board(10, 0.000_03, ceiling).with_deep_work_limit(work);
+        at.advance(at.substep()).expect("at the limit");
+        assert_eq!(at.last_deep_work().work, work);
+        assert_eq!(state(&at), state(&free));
+        let mut under = board(10, 0.000_03, ceiling).with_deep_work_limit(work - 1);
+        let before = state(&under);
+        assert_eq!(
+            under.advance(under.substep()),
+            Err(ParticipantFault::OutOfRange)
+        );
+        let why = under.last_refusal().expect("a report");
+        assert_eq!(why.cause, FilmRefusalCause::Work(work));
+        assert_eq!(state(&under), before);
+        run += 1;
+    }
+    assert_eq!(run, 2);
+}
+
+/// In a world the limit is on a whole step: eight substeps together take the sum of what each
+/// takes when it is a step of its own, that sum passes at the limit and is refused one under
+/// it, and the next step starts from nothing again.
+#[test]
+fn the_limit_on_deep_work_is_per_step_of_the_world() {
+    let world = |f: WaterFilm, substeps: usize| {
+        let mut w = PhysicsWorld::new(PhysicsConfig {
+            substeps,
+            ..PhysicsConfig::default()
+        });
+        w.add_participant_typed(f).expect("registered");
+        w
+    };
+    let last = |w: &mut PhysicsWorld| {
+        w.with_participant_mut::<WaterFilm, _>(0, |f| (f.last_deep_work(), f.depths().to_vec()))
+            .expect("the film")
+    };
+    let film = || board(10, 0.000_03, 160);
+    let (step, part) = (Fix128::from_ratio(1, 60), Fix128::from_ratio(1, 480));
+    let mut one = world(film(), 1);
+    let mut sums = Vec::new();
+    for _ in 0..2 {
+        let mut sum = 0;
+        for _ in 0..8 {
+            one.step(part).expect("no limit");
+            sum += last(&mut one).0.work;
+        }
+        sums.push(sum);
+    }
+    let (first, second) = (sums[0], sums[1]);
+    assert!(second > 0 && first >= second, "{sums:?}");
+    let mut at = world(film().with_deep_work_limit(first), 8);
+    at.step(step).expect("at the limit");
+    at.step(step).expect("the next step counts from nothing");
+    assert_eq!(last(&mut at).1, last(&mut one).1);
+    let mut under = world(film().with_deep_work_limit(first - 1), 8);
+    let err = under.step(step).expect_err("one under");
+    assert!(matches!(
+        err,
+        StepError::FaultRaised(WorldFault::Participant {
+            fault: ParticipantFault::OutOfRange,
+            ..
+        })
+    ));
 }
 
 /// A column 40 mm high on a dry floor and, behind a wall, two cells 30 mm deep whose surfaces

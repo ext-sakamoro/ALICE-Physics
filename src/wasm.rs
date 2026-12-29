@@ -141,7 +141,8 @@ impl WasmPhysicsWorld {
     /// throws an `Error` named `"StepError"`, whose message says what was
     /// refused and whether the world was written.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
-        self.inner.step(Fix128::from_f64(dt)).map_err(step_error)
+        let ran = self.inner.step(Fix128::from_f64(dt));
+        ran.map_err(|e| step_error(&self.inner, e))
     }
 
     /// Step the simulation N times with fixed dt (batch stepping). Throws as
@@ -149,9 +150,8 @@ impl WasmPhysicsWorld {
     /// it do not run.
     #[wasm_bindgen(js_name = "stepN")]
     pub fn step_n(&mut self, dt: f64, steps: u32) -> Result<(), JsValue> {
-        self.inner
-            .step_n(steps as usize, Fix128::from_f64(dt))
-            .map_err(step_error)
+        let ran = self.inner.step_n(steps as usize, Fix128::from_f64(dt));
+        ran.map_err(|e| step_error(&self.inner, e))
     }
 
     // ========================================================================
@@ -393,9 +393,9 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions of the world (`addNBody`) would then take more work in a
-    /// step than one world may have, or when there are any and the world has a fault recorded;
-    /// a world without one takes any number.
+    /// nothing, when the attractions and the water films of the world (`addNBody`,
+    /// `addWaterFilm`) would then take more work in a step than one world may have, or when
+    /// there are any and the world has a fault recorded; a world without one takes any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
@@ -1161,6 +1161,112 @@ impl WasmPhysicsWorld {
         binding_api::nbody_potential(&self.inner, index as usize)
     }
 
+    /// Add a dry film of water over a bed of `nx` by `nz` heights (m, `heights[i + k * nx]`)
+    /// of square cells of side `cell` (m, 0.001 to 1); the lower corner of cell (0, 0) is at
+    /// `(originX, originZ)` (m). Water comes in as rain (mm/h over the plan area, on every
+    /// cell) and by `pourWater`, and leaves by evaporation (mm/h) and, with `openEdge`, over
+    /// the four edges; without it the edges are walls. It runs down under the world's gravity
+    /// as it is at this call, which must point straight down (x and z 0, y negative); a later
+    /// `setGravity` does not change this film. The film sees its bed only: no body and no
+    /// collider touches it. Fixed: water of kinematic viscosity 1e-6 m²/s, inertia left out
+    /// (diffusion wave), substeps of at most 1/256 s, films up to 1 mm deep between pools.
+    /// The film is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same films added in the same order. Returns its participant
+    /// index, or `undefined`, with nothing added, for a bad value: a side of 0, a list of
+    /// another length than `nx * nz`, too much work (below), a cell size out of range, a
+    /// height or origin past 2^20 m, a rate that is negative, above 921600 mm/h or too small
+    /// to keep, a gravity that is not straight down, or one too weak for the law at this cell
+    /// size (under 0.0492 times the cell side squared; a strong one counts as work).
+    ///
+    /// Work: cells, times the world's substeps, times the film's own substeps in each, summed
+    /// over all films of the world and with the attractions (`addNBody`), at most 65536 in a
+    /// step of 1/60 s. With 8 substeps and g = 9.8 one film alone may have about 90 x 90 cells
+    /// of 1 cm, 52 x 52 of 5 mm or 12 x 12 of 1 mm: scenes of 1 mm cells are not what this is
+    /// for yet. `setSubsteps` keeps to the same limit. A snapshot written by native code can
+    /// bring back more substeps than it allows; `restoreWorld` does not check that. The work
+    /// grows with the length of the step: a page cuts a pause (a hidden tab, for example) into
+    /// steps of 1/60 s.
+    ///
+    /// Water that flows deeper than 1 mm (a pool running over its rim, a pour, a fed channel)
+    /// is stepped in many passes on top, about `8 h^3 g dt / (3 nu cell^2)` in a substep of
+    /// `dt` for a depth `h`, at most 256. Passes times the cell sides they go over, summed over
+    /// a step, is the work on deep water; each film may do 100000 of it in a step, and a still
+    /// pool takes none. Past that, or past the 256, `step` throws before the water is moved,
+    /// names the cause, and `restoreWorld` with an earlier snapshot brings the world back.
+    ///
+    /// What fits, with 8 substeps on cells of 1 cm, from the slowest frame of three runs in
+    /// WebAssembly on an x86-64 server. Under 8 ms: a pour of 20 ml/s on 64 x 64 cells (2.2
+    /// ms); a basin 10 mm deep with rain that empties through an outlet one cell wide, 50 x 40
+    /// (4.6 ms) and 74 x 64 cells (6.8 ms); a channel one cell wide, 10 to 20 mm deep (0.3 ms);
+    /// a groove 30 mm deep poured over its rim (7.8 ms). At the limit, so that a frame may pass
+    /// 8 ms on such a machine: a pour of 50 ml/s (8.5 ms on 40 x 40 cells, 8.9 ms on 64 x 64);
+    /// a groove 6 mm deep (8.3 ms). Refused: an outlet two cells wide under 20 mm of water, a
+    /// pour of 200 ml/s, a groove 100 mm deep. A phone is slower.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addWaterFilm")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; the grid, the bed and the two rates are flat numbers"
+    )]
+    pub fn add_water_film(
+        &mut self,
+        nx: u32,
+        nz: u32,
+        cell: f64,
+        origin_x: f64,
+        origin_z: f64,
+        heights: &[f64],
+        rain_mm_per_hour: f64,
+        evaporation_mm_per_hour: f64,
+        open_edge: bool,
+    ) -> Option<u32> {
+        let args = binding_api::WaterFilmArgs {
+            nx: nx as usize,
+            nz: nz as usize,
+            cell,
+            origin_x,
+            origin_z,
+            heights,
+            rain_mm_per_hour,
+            evaporation_mm_per_hour,
+            open_edge,
+        };
+        binding_api::add_water_film(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Pour `volume` (m³) into the cell of the film at participant `index` that `(x, z)` (m)
+    /// lies in. Returns the volume added (m³): whole steps of 2^-32 m of depth, so a little
+    /// under `volume`. Returns `undefined`, and nothing changes, when the point is outside the
+    /// grid, the volume is not positive or adds less than one such step, the cell would be
+    /// deeper than 4 m, the participant is not a film, or the world has a fault recorded. Pour
+    /// a little per step: a deep pile on a dry floor takes more work than a film may do, and
+    /// the next `step` then throws and the world stays stopped until `restoreWorld` with an
+    /// earlier snapshot.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "pourWater")]
+    pub fn pour_water(&mut self, index: u32, x: f64, z: f64, volume: f64) -> Option<f64> {
+        binding_api::pour_water(&mut self.inner, index as usize, x, z, volume)
+    }
+
+    /// The water depth of every cell (m, `[i + k * nx]`) of the film at participant `index`
+    /// (one copy per call, meant once per frame), or `undefined` when that participant is not
+    /// a film. The surface of a cell is its bed height plus its depth.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterFilmDepths")]
+    pub fn water_film_depths(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_film_depths(&self.inner, index as usize)
+    }
+
+    /// What the film at participant `index` took in and gave off since it was added:
+    /// `[rain, poured, evaporated, outflow]`, each the depth summed over the cells (m; times
+    /// `cell * cell` it is a volume in m³), or `undefined` when that participant is not a
+    /// film. Rain + poured - evaporated - outflow is the sum of `waterFilmDepths`.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterFilmLedger")]
+    pub fn water_film_ledger(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::water_film_ledger(&self.inner, index as usize).map(|l| l.to_vec())
+    }
+
     /// Drop a body's own collision radius (it falls back to the world default).
     #[wasm_bindgen(js_name = "clearCollisionRadius")]
     pub fn clear_collision_radius(&mut self, body_id: usize) -> bool {
@@ -1614,10 +1720,12 @@ fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
 
 /// A step that did not run normally, as a JS `Error` named `StepError` whose
 /// message says what was refused and whether the world was written
-/// ([`crate::world_participant::StepError::wrote_world`]).
-fn step_error(e: crate::world_participant::StepError) -> JsValue {
+/// ([`crate::world_participant::StepError::wrote_world`]), and when a water film refused,
+/// why and where.
+fn step_error(w: &PhysicsWorld, e: crate::world_participant::StepError) -> JsValue {
+    let why = binding_api::film_refusal(w, &e).map_or_else(String::new, |r| format!(": {r}"));
     let err = js_sys::Error::new(&format!(
-        "step did not run normally: {e} (world written: {})",
+        "step did not run normally: {e}{why} (world written: {})",
         e.wrote_world()
     ));
     err.set_name("StepError");
