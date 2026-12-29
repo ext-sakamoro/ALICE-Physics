@@ -186,6 +186,24 @@ function spray(a) {
   return out;
 }
 
+// a car driven over a plane: what its wheels do and where it goes
+function vehicle(a) {
+  const w = a.world();
+  const out = {};
+  id(a.call(w, "addStaticPlane", 0, 1, 0, 0), "addStaticPlane");
+  const body = a.call(w, "addDynamicBody", 0, 0.8, 0, 1000);
+  out.moments = val(a.call(w, "setBodyInertia", body, 1500, 1800, 500), "setBodyInertia");
+  const wheels = [[-0.8, 1.2], [0.8, 1.2], [-0.8, -1.2], [0.8, -1.2]]
+    .flatMap(([x, z]) => [x, -0.2, z, 0.3, 0.3, 5e4, 4500, z > 0 ? 0.5 : 0, z < 0 ? 1 : 0]);
+  const car = id(a.call(w, "addVehicle", body, 0, f(wheels), f([12, 7]), 100, 7000, 2500, 1500, 1500, 5000, 8e4, 6e4, 0.66, 0), "addVehicle");
+  out.driven = val(a.call(w, "driveVehicle", car, 1, 0, 0, 0.3, 1), "driveVehicle");
+  for (let n = 0; n < 40; n++) a.call(w, "step", 1 / 60);
+  out.state = a.call(w, "vehicleState", car);
+  if (!(out.state instanceof Float64Array) || out.state.length === 0) throw new Error("vehicleState gave no values");
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -365,7 +383,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

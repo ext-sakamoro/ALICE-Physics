@@ -22235,7 +22235,7 @@ impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::vehicle_dynami
 pub struct alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
 impl alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
 pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::road(&self) -> &alice_physics_core::vehicle_dynamics::participant::VehicleRoad
-pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::try_new(alice_physics_core::vehicle_dynamics::DynamicVehicle, usize, alice_physics_core::vehicle_dynamics::participant::VehicleRoad, alice_physics_core::vehicle_dynamics::surface::RoadCondition) -> core::result::Result<Self, alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError>
+pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::try_new(alice_physics_core::vehicle_dynamics::DynamicVehicle, u64, alice_physics_core::vehicle_dynamics::participant::VehicleRoad, alice_physics_core::vehicle_dynamics::surface::RoadCondition) -> core::result::Result<Self, alice_physics_core::vehicle_dynamics::participant::VehicleParticipantError>
 pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::vehicle(&self) -> &alice_physics_core::vehicle_dynamics::DynamicVehicle
 pub fn alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant::with_inputs(self, alice_physics_core::world_participant::PortId) -> Self
 impl alice_physics_core::world_participant::Participant for alice_physics_core::vehicle_dynamics::participant::DynamicVehicleParticipant
