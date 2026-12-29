@@ -1,0 +1,21 @@
+name: Car bits trial
+on:
+  push:
+    branches: ['wip/20261230-car-bits-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  bits:
+    name: Bits
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --test analytic_vehicle_dynamics every_kind_of_car -- --nocapture
