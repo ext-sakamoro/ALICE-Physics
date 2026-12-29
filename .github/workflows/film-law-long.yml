@@ -7,27 +7,14 @@ permissions:
 env:
   CARGO_TERM_COLOR: never
 jobs:
-  pins:
-    name: State version alone
+  frames:
+    name: Every frame (${{ matrix.n }})
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Pins as they are
-        run: cargo test --locked --profile ci-test --test analytic_water_film the_mixed_scene_digest_is_pinned -- --exact
-      - name: Earlier pins with the earlier number
-        run: |
-          sed -i 's/^const STATE_VERSION: u32 = 2;/const STATE_VERSION: u32 = 1;/' src/water_film.rs
-          sed -i 's/1e52a56d3d476fde70d7ebe341a50880d6ca4af8f5c9b6c8e685672a96804ca4/3dc2f732c2eeb8e62f321146c34cfa7a260c8a02ff3ce8b18589a38d7c41e471/' tests/analytic_water_film.rs
-          sed -i 's/c891407e503a42317e353e1d4a7050825233e117f1ab3e82980ec13b87fdbd6d/cb143677a13a1c92ac9adc4d032bcbc70929fd19929f7fab09a918324bcc7c98/' tests/analytic_water_film.rs
-          git diff
-          test "$(git diff --numstat | awk '{n += $1} END {print n}')" = 3
-          cargo test --locked --profile ci-test --test analytic_water_film the_mixed_scene_digest_is_pinned -- --exact
-  times:
-    name: Time of a frame
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
@@ -37,16 +24,35 @@ jobs:
         with:
           node-version: 26
       - name: Wasm
+        env:
+          N: ${{ matrix.n }}
         run: |
+          mkdir out
+          lscpu | grep -E 'Model name|MHz|^CPU\(s\)' | tee "out/cpu-$N.txt"
           cat > run.mjs <<'EOF'
           import { WASI } from 'node:wasi';
           import { readFile } from 'node:fs/promises';
-          const w = new WASI({ version: 'preview1', args: ['film'], returnOnExit: true });
+          const w = new WASI({ version: 'preview1', args: ['film', ...process.argv.slice(3)], returnOnExit: true });
           const m = await WebAssembly.compile(await readFile(process.argv[2]));
           const i = await WebAssembly.instantiate(m, w.getImportObject());
           process.exitCode = w.start(i);
           EOF
-          for n in 1 2 3; do
-            echo "ROUND $n load $(cut -d' ' -f1 /proc/loadavg)"
-            timeout 1500 node run.mjs target/wasm32-wasip1/release/examples/water_film_step_time.wasm
+          X=target/wasm32-wasip1/release/examples/water_film_step_time.wasm
+          timeout 600 node run.mjs "$X" outlet > "out/outlet-$N.txt"
+          grep -v '^F,' "out/outlet-$N.txt"
+          for r in 1 2; do
+            timeout 1200 node run.mjs "$X" > "out/all-$N-$r.txt"
+            grep '^FILM' "out/all-$N-$r.txt"
           done
+      - uses: actions/upload-artifact@v6
+        with:
+          name: frames-${{ matrix.n }}
+          path: out
+  stops:
+    name: Work after the pour ends
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo run --locked --release --example water_film_step_time -- stops

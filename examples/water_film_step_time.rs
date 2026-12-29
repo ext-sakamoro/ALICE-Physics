@@ -102,6 +102,7 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         }
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
+        println!("F,{name},{},{frame},{ms:.4},{work},{wide}", f.bed().nx());
         if frame % 60 == 0 {
             seconds.push((0.0, 0, 0));
         }
@@ -269,7 +270,69 @@ fn checkerboard(n: usize) {
     );
 }
 
+/// A film with nothing in motion: dry, or `deep` under rain between walls.
+fn still(n: usize, deep: f64, rain: i64) -> WaterFilm {
+    let n2 = n * n;
+    film(n, &vec![0.0; n2], &vec![deep; n2], rain, FilmEdge::Closed)
+}
+
+/// Pour until a frame's work reaches `stop`, then not any more: the dearest frame after that.
+fn stop_at(n: usize, ml: i64, stop: u64) {
+    let dry = vec![0.0; n * n];
+    let mut f = film(n, &dry, &dry, 0, FilmEdge::Closed);
+    let at = Fix128::from_ratio(2 * (n / 2) as i64 + 1, 200);
+    let mut frame_work = |pour: bool| {
+        let mut work = 0;
+        for _ in 0..8 {
+            if pour {
+                f.deposit(at, at, Fix128::from_ratio(ml, 480_000_000));
+            }
+            f.advance(Fix128::from_ratio(1, 480)).expect("no limit");
+            let w = f.last_deep_work();
+            work += w.passes * u64::from(w.faces);
+        }
+        work
+    };
+    let mut last = 0;
+    let mut frames = 0;
+    while last < stop && frames < 7200 {
+        last = frame_work(true);
+        frames += 1;
+    }
+    let reached = last >= stop;
+    let (mut peak, mut when) = (0, 0);
+    for after in 1..=3600 {
+        let w = frame_work(false);
+        if w > peak {
+            (peak, when) = (w, after);
+        }
+    }
+    println!("STOP|grid={n}|ml={ml}|stop={stop}|reached={reached}|poured_frames={frames}|at_stop={last}|peak_after={peak}|after_frames={when}");
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("stops") {
+        for n in [40, 64] {
+            for ml in [20, 50] {
+                for tens in 2..=16 {
+                    stop_at(n, ml, tens * 10_000);
+                }
+            }
+        }
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("outlet") {
+        run("outlet-1-100mmh-10mm", outlet(40, 1, 0.01, 100), None, 1800);
+        return;
+    }
+    for n in [24, 40, 64, 90] {
+        run("dry", still(n, 0.0, 0), None, 120);
+        run("thin-rain", still(n, 0.0, 300), None, 600);
+        run("still-10mm", still(n, 0.01, 100), None, 300);
+    }
+    for n in [24, 40, 64] {
+        run("outlet-2-100mmh-20mm", outlet(n, 2, 0.02, 100), None, 120);
+    }
     for n in [24, 40, 64] {
         for (wide, full, rain) in [(1, 0.01, 100)] {
             let name = format!("outlet-{wide}-{rain}mmh-{:.0}mm", full * 1e3);
@@ -299,7 +362,9 @@ fn main() {
             600,
         );
     }
-    for n in [24, 40, 64] {
-        checkerboard(n);
+    if std::env::args().nth(1).as_deref() == Some("boards") {
+        for n in [24, 40, 64] {
+            checkerboard(n);
+        }
     }
 }
