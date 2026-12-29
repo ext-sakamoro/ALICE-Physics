@@ -1,0 +1,39 @@
+name: Smoke cap trial
+on:
+  push:
+    branches: ['wip/20261229-smoke-cap-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  time:
+    name: Time of a frame
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        machine: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          targets: wasm32-wasip1
+      - run: lscpu | grep 'Model name'
+      - run: cargo build --locked --release --target wasm32-wasip1 --example smoke_step_time
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Newer runtime
+        run: |
+          echo "SIDE|node $(node --version)"
+          node scripts/run_wasi_example.mjs target/wasm32-wasip1/release/examples/smoke_step_time.wasm 600
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Older runtime
+        run: |
+          echo "SIDE|node $(node --version)"
+          node scripts/run_wasi_example.mjs target/wasm32-wasip1/release/examples/smoke_step_time.wasm 600
