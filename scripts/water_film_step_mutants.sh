@@ -138,6 +138,8 @@ unit L2_one_not_added "$LESSER" '        .checked_add(1)
         .and_then' '        .checked_add(0)
         .and_then'
 unit L3_no_end_read_as_nothing "$LESSER" '(None, _) => (other, other < u128::MAX),' '(None, _) => (0, false),'
+F=src/math.rs mut R1_root_not_corrected the_integer_square_root_is_exact '    let root = root - u128::from(rem < u128::from(q * q));
+' ''
 # what the stages leave is checked: with stages far too few, in the unit tests
 CELL=stages_that_empty_a_cell_below_nothing_are_refused
 POOL=stages_that_empty_a_pool_below_nothing_are_refused

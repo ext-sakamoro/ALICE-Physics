@@ -2361,8 +2361,6 @@ mod tests {
         assert!(left_over > 1000, "{left_over}");
     }
 
-    /// The stages over `dt` on all faces between cells, refused or not, and whether every
-    /// depth is as before.
     /// oracle: `min(⌊v / D⌋, other)` and `other < ⌊v / D⌋` as written, with the division, for
     /// values up to and past 128 bits and on both sides of `v = (other + 1) D`.
     #[test]
@@ -2392,6 +2390,9 @@ mod tests {
         assert_eq!(lesser_transfer(Some(far), d, far), (far / d, false));
         assert_eq!(lesser_transfer(Some(far), d, far - 1), (far / d, false));
     }
+
+    /// The stages over `dt` on all faces between cells, refused or not, and whether every
+    /// depth is as before.
     fn stages_over(f: &mut WaterFilm, law: FaceLaw, pool: &[u32], dt: Fix128) -> (bool, bool) {
         let local: Vec<(usize, FaceLaw)> = (0..f.faces.len())
             .filter(|n| {
