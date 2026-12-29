@@ -25,8 +25,6 @@ src/anomaly.rs	z_score	std_dev < 1e-10	1	f64	predicate	an if condition: the resu
 src/binding_api.rs	non_negative	x >= 0.0	1	f64	predicate	an operand of && / ||: the result is part of a condition, no operand value is chosen by it
 src/binding_api.rs	positive	x > 0.0	1	f64	predicate	an operand of && / ||: the result is part of a condition, no operand value is chosen by it
 src/binding_api.rs	within	x . abs () <= limit	1	f64	predicate	whether the value is taken at all: NaN and the infinities compare false and are refused, |-0| is +0
-src/binding_api.rs	film_rate	mm_per_hour >= 0.0	1	f64	predicate	a negative rate is refused; -0 >= 0 holds and gives the rate 0; no operand value is chosen by it
-src/binding_api.rs	film_rate	mm_per_hour <= 0.0	1	f64	predicate	an operand of ||: a rate of 0 (or -0) is kept, one above 0 has to stay above 0 in fixed point; no operand value is chosen by it
 src/binding_api.rs	unit_quat	c > largest	1	f64	select	assign shape of the rewrite scan; reviewed in scripts/g2-rewrite-sites.tsv as equivalent: the operands are absolute values, so no -0 is chosen
 src/binding_api.rs	box_normal	q [0] >= q [1]	1	f32	select	argmax of the face distances q (which face of the box is nearest, inside): a selection of an axis, not a value; >= keeps the lower axis on a tie (a -0 / +0 tie too, since -0 >= +0), the axes are tried in the fixed order x, y, z; q is |p| - h of finite inputs (h checked finite at the solid's construction), so no NaN
 src/binding_api.rs	box_normal	q [0] >= q [2]	1	f32	select	the second comparison of the same argmax of q: x is chosen when it is not smaller than z either; a tie keeps the lower axis as above
