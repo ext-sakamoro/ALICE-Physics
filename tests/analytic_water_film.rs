@@ -2718,7 +2718,12 @@ fn a_wave_past_eight_cells_a_substep_is_refused() {
     let (ok, cells, same, f) = run(0.45);
     assert!(!ok && cells > 8.0 && same, "{cells} cells");
     assert_eq!(f.last_band_cells().len(), 12);
-    assert_eq!(f.last_deep_work(), Default::default());
+    let work = f.last_deep_work();
+    assert_eq!(
+        (work.passes, work.faces, work.work),
+        (0, 0, 120),
+        "12 cells once"
+    );
     let why = f.last_refusal().expect("a report");
     assert_eq!(why.cause, FilmRefusalCause::FastWave);
 }
@@ -2916,12 +2921,13 @@ fn the_limit_on_deep_work_is_per_step_of_the_world() {
         sums.push(sum);
     }
     let (first, second) = (sums[0], sums[1]);
-    assert!(first >= second, "{sums:?}");
-    let mut at = world(film().with_work_limit(first), 8);
+    assert!(second > first, "{sums:?}");
+    let mut at = world(film().with_work_limit(second), 8);
     at.step(step).expect("at the limit");
     at.step(step).expect("the next step counts from nothing");
     assert_eq!(last(&mut at).1, last(&mut one).1);
-    let mut under = world(film().with_work_limit(first - 1), 8);
+    let mut under = world(film().with_work_limit(second - 1), 8);
+    under.step(step).expect("the first step takes less");
     let err = under.step(step).expect_err("one under");
     assert!(matches!(
         err,

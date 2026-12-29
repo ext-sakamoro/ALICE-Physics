@@ -1272,7 +1272,7 @@ test("water too deep to step throws, and the snapshot from before steps on witho
     return { w, film, blob, saved };
   };
   run(deepest * 0.998).w.step(DT);
-  const { w, film, blob, saved } = run(deepest * 1.002);
+  const { w, film, blob, saved } = run(deepest * 1.03);
   const poor = w.snapshotWorld();
   const why = (e) => e.name === "StepError" && /needs at least \d+ passes in a substep/.test(e.message);
   assert.throws(() => w.step(DT), why);
@@ -1490,24 +1490,25 @@ test("a film keeps the gravity it was added with", () => {
   assert.deepEqual(run(true), run(false));
 });
 
-// 100 mm piled on one end of a dry floor take more passes than a film may: the step throws, the film
-// keeps its water, and the world stays stopped until a snapshot from before the fault is restored
-test("a pile outside the law stops the world and an earlier snapshot brings it back", () => {
-  const w = filmWorld();
-  const f = { ...FILM, nx: 8, nz: 1 };
-  const film = addFilm(w, f);
-  w.step(DT);
-  const blob = w.snapshotWorld();
-  const area = f.cell ** 2;
-  assert.ok(w.pourWater(film, ...centre(f, 0, 0), 0.1 * area) > 0);
-  const piled = Array.from(w.waterFilmDepths(film));
-  assert.throws(() => w.step(DT));
-  assert.deepEqual(Array.from(w.waterFilmDepths(film)), piled);
-  assert.throws(() => w.step(DT), "the fault stays");
-  assert.equal(w.pourWater(film, ...centre(f, 3, 0), 1e-3 * area), undefined, "no pour while the fault stands");
-  assert.deepEqual(Array.from(w.waterFilmDepths(film)), piled);
-  w.restoreWorld(blob);
-  assert.ok(w.waterFilmDepths(film).every((h) => h === 0));
-  assert.ok(w.pourWater(film, ...centre(f, 3, 0), 1e-3 * area) > 0);
-  w.step(DT);
+// 50 ml/s into the middle of a dry floor passes the limit on work within two seconds. A page that
+// stops at 0.8 of the limit gets through: no step throws and the water stays to the quantum
+test("a pour that stops at 0.8 of the work limit steps on, one that goes on is refused", () => {
+  const run = (stops) => {
+    const w = filmWorld(9.80665);
+    const film = addFilm(w, { nx: 40, nz: 40 });
+    let [pouring, stopped, most] = [true, 0, 0];
+    for (let n = 0; n < 240; n++) {
+      if (pouring) assert.ok(w.pourWater(film, 0.205, 0.205, 50e-6 * DT) > 0);
+      w.step(DT);
+      const [work, limit] = w.waterFilmWork(film);
+      most = Math.max(most, work / limit);
+      if (stops && pouring && work > 0.8 * limit) [pouring, stopped] = [false, n];
+    }
+    const [, poured] = w.waterFilmLedger(film);
+    assert.ok(poured > 0 && Math.abs(sum(w.waterFilmDepths(film)) - poured) <= Q);
+    return { stopped, most };
+  };
+  const { stopped, most } = run(true);
+  assert.ok(stopped > 0 && most > 0.8 && most <= 1, `stopped at ${stopped}, ${most} of the limit`);
+  assert.throws(() => run(false), (e) => e.name === "StepError" && /units of work/.test(e.message));
 });

@@ -1193,19 +1193,31 @@ impl WasmPhysicsWorld {
     ///
     /// Water that flows deeper than 1 mm (a pool running over its rim, a pour, a fed channel)
     /// is stepped in many passes on top, about `8 h^3 g dt / (3 nu cell^2)` in a substep of
-    /// `dt` for a depth `h`, at most 256. Passes times the cell sides they go over, summed over
-    /// a step, is the work on deep water; each film may do 100000 of it in a step, and a still
-    /// pool takes none. Past that, or past the 256, `step` throws before the water is moved,
-    /// names the cause, and `restoreWorld` with an earlier snapshot brings the world back.
+    /// `dt` for a depth `h`, at most 256. The work of a film's step is summed over its substeps:
+    /// passes, times the cells plus 20 for each cell side the passes go over, plus 10 for each
+    /// cell. `waterFilmWork` gives it with its limit, 2157311. Past the limit, or past the 256,
+    /// `step` throws and names the cause, and the world stays as it was before that step.
     ///
-    /// What fits, with 8 substeps on cells of 1 cm, from the slowest frame of three runs in
-    /// WebAssembly on an x86-64 server. Under 8 ms: a pour of 20 ml/s on 64 x 64 cells (2.2
-    /// ms); a basin 10 mm deep with rain that empties through an outlet one cell wide, 50 x 40
-    /// (4.6 ms) and 74 x 64 cells (6.8 ms); a channel one cell wide, 10 to 20 mm deep (0.3 ms);
-    /// a groove 30 mm deep poured over its rim (7.8 ms). At the limit, so that a frame may pass
-    /// 8 ms on such a machine: a pour of 50 ml/s (8.5 ms on 40 x 40 cells, 8.9 ms on 64 x 64);
-    /// a groove 6 mm deep (8.3 ms). Refused: an outlet two cells wide under 20 mm of water, a
-    /// pour of 200 ml/s, a groove 100 mm deep. A phone is slower.
+    /// The limit is one frame at 60 Hz: no step under it took longer than 16.7 ms (the median of
+    /// three runs in WebAssembly) on the slowest of three x86-64 servers. Single
+    /// frames can take longer: 48 did, of some 220000, the longest 22.2 ms. A
+    /// phone is slower. Measured with 8 substeps on
+    /// cells of 1 cm, up to 90 x 90 and 117 x 70 cells, the most the entrance takes there. Not
+    /// measured: cells of another size, longer grids, other pours.
+    ///
+    /// What fits, with the longest median of a frame from the fastest to the slowest server:
+    /// a basin 10 mm deep with rain that empties through an outlet one cell wide on 50 x 40
+    /// cells (4.1 to 8.1 ms after the first frame; the first took up to 10.8 ms); a channel one
+    /// cell wide, 10 to 20 mm deep (0.2 ms); 100 ml poured into a groove 30 mm deep (4.9 to 8.7
+    /// ms) or 6 mm deep (5.3 to 9.9 ms). Refused, counted from the start of the pour on a dry
+    /// floor: 20 ml/s after 9.9 to 13.7 s, 50 ml/s after 1.5 to 1.9 s, 200 ml/s after 0.1 s; an
+    /// outlet two cells wide under 20 mm of water after 0.2 s; an outlet one cell wide on
+    /// 74 x 64 cells after 5.9 s; a groove 100 mm deep after 0.9 s.
+    ///
+    /// A page that pours up to 50 ml/s stops pouring when `waterFilmWork` passes 0.8 of its
+    /// limit: the work of the next steps then stayed under the limit in every measured pour. A
+    /// pour of 200 ml/s or an outlet two cells wide can go from half of the limit past it in
+    /// one step.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "addWaterFilm")]
     #[allow(
@@ -1243,9 +1255,9 @@ impl WasmPhysicsWorld {
     /// under `volume`. Returns `undefined`, and nothing changes, when the point is outside the
     /// grid, the volume is not positive or adds less than one such step, the cell would be
     /// deeper than 4 m, the participant is not a film, or the world has a fault recorded. Pour
-    /// a little per step: a deep pile on a dry floor takes more work than a film may do, and
-    /// the next `step` then throws and the world stays stopped until `restoreWorld` with an
-    /// earlier snapshot.
+    /// a little per step and watch `waterFilmWork`: a step that would take more work than a
+    /// film may do throws and changes nothing, and so does the same step again, until
+    /// `restoreWorld` with an earlier snapshot takes water back.
     #[cfg(feature = "std")]
     #[wasm_bindgen(js_name = "pourWater")]
     pub fn pour_water(&mut self, index: u32, x: f64, z: f64, volume: f64) -> Option<f64> {

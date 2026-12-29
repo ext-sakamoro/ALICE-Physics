@@ -1171,8 +1171,15 @@ const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;
 
 /// The most work ([`WaterFilm::with_work_limit`]) one film added through the bindings may do in
 /// a step of the world: past it the step is refused.
+///
+/// It is one frame at 60 Hz, 16.7 ms. The example `water_film_step_time` stepped rain, pours,
+/// outlets, channels and grooves on cells of 1 cm in WebAssembly, three times on each of three
+/// x86-64 servers. The least work of a frame whose median passed 16.7 ms was 4,373,312,
+/// 2,869,632 and 2,157,312; the limit is one less than the least. Two grids near the most cells
+/// the entrance takes, 90 x 90 and 117 x 70, and one of 50 x 50 were not used to set it, and no
+/// median under the limit passed 16.7 ms there either. Single frames can.
 #[cfg(any(feature = "wasm", test))]
-pub(crate) const FILM_MAX_DEEP_WORK: u64 = 2_448_388;
+pub(crate) const FILM_MAX_DEEP_WORK: u64 = 2_157_311;
 
 /// The longest world step (s) a film's gravity and its work are checked for, 1/60.
 #[cfg(any(feature = "wasm", test))]
@@ -3148,7 +3155,7 @@ mod tests {
     #[test]
     fn a_film_deeper_than_its_passes_stops_and_says_so() {
         let d = 3.0 * 1e-6 * 1e-4 * 480.0 / 9.80665;
-        let deepest = 0.021_334_8;
+        let deepest: f64 = 0.021_334_8;
         let cube = 992.0 * d / 1.5;
         assert!((deepest * deepest * deepest / cube - 1.0).abs() < 1e-4);
         let heights = [0.0, 0.0, 0.0, 0.0, 0.0, -0.1];
