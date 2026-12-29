@@ -23368,6 +23368,24 @@ pub fn alice_physics_core::water_film::simultaneous_transfer((i64, i64), (i64, i
 pub fn alice_physics_core::water_film::simultaneous_transfer_report((i64, i64), (i64, i64), alice_physics_core::water_film::FluxConstants) -> core::option::Option<(i64, bool)>
 pub fn alice_physics_core::water_film::weir_transfer((i64, i64), (i64, i64), alice_physics_core::water_film::FluxConstants) -> core::option::Option<i64>
 pub mod alice_physics_core::water_spray
+#[non_exhaustive] pub enum alice_physics_core::water_spray::SprayBoundError
+pub alice_physics_core::water_spray::SprayBoundError::BoxTooTall
+impl core::clone::Clone for alice_physics_core::water_spray::SprayBoundError
+pub fn alice_physics_core::water_spray::SprayBoundError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_spray::SprayBoundError
+impl core::cmp::PartialEq for alice_physics_core::water_spray::SprayBoundError
+pub fn alice_physics_core::water_spray::SprayBoundError::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_spray::SprayBoundError
+pub fn alice_physics_core::water_spray::SprayBoundError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::StructuralPartialEq for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::Freeze for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::Send for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::Sync for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::Unpin for alice_physics_core::water_spray::SprayBoundError
+impl core::marker::UnsafeUnpin for alice_physics_core::water_spray::SprayBoundError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_spray::SprayBoundError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::SprayBoundError
 pub enum alice_physics_core::water_spray::SprayBuildError
 pub alice_physics_core::water_spray::SprayBuildError::BadConfig
 pub alice_physics_core::water_spray::SprayBuildError::CellMismatch
@@ -23522,9 +23540,11 @@ impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_spray::S
 pub struct alice_physics_core::water_spray::WaterSpray
 impl alice_physics_core::water_spray::WaterSpray
 pub fn alice_physics_core::water_spray::WaterSpray::drag_constant(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::water_spray::WaterSpray::gathered(&self) -> i64
 pub fn alice_physics_core::water_spray::WaterSpray::launch(&mut self, alice_physics_core::water_spray::Parcel) -> bool
 pub fn alice_physics_core::water_spray::WaterSpray::ledger(&self) -> alice_physics_core::water_spray::SprayLedger
 pub fn alice_physics_core::water_spray::WaterSpray::new(alice_physics_core::water_spray::SprayConfig, alloc::vec::Vec<alice_physics_core::water_spray::SpraySource>, alloc::vec::Vec<alice_physics_core::water_spray::SprayTarget>) -> core::result::Result<Self, alice_physics_core::water_spray::SprayBuildError>
+pub fn alice_physics_core::water_spray::WaterSpray::parcel_bound(&self) -> core::result::Result<u64, alice_physics_core::water_spray::SprayBoundError>
 pub fn alice_physics_core::water_spray::WaterSpray::parcels(&self) -> &[alice_physics_core::water_spray::Parcel]
 pub fn alice_physics_core::water_spray::WaterSpray::payload_len(&self) -> usize
 pub fn alice_physics_core::water_spray::WaterSpray::set_reverse_order(&mut self, bool)
@@ -23558,6 +23578,7 @@ pub fn alice_physics_core::water_spray::advance_parcel(&alice_physics_core::wate
 pub fn alice_physics_core::water_spray::brink_depth_ratio() -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::water_spray::brink_state(i64, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::water_spray::BrinkState>
 pub fn alice_physics_core::water_spray::cbrt(alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::water_spray::release_interval() -> alice_physics_core::math::Fix128
 pub mod alice_physics_core::wave_ship
 pub struct alice_physics_core::wave_ship::Jonswap
 pub alice_physics_core::wave_ship::Jonswap::gamma: alice_physics_core::math::Fix128

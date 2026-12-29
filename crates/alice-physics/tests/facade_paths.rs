@@ -1784,8 +1784,10 @@ use alice_physics::water_spray::advance_parcel as _;
 use alice_physics::water_spray::brink_depth_ratio as _;
 use alice_physics::water_spray::brink_state as _;
 use alice_physics::water_spray::cbrt as _;
+use alice_physics::water_spray::release_interval as _;
 use alice_physics::water_spray::BrinkState as _;
 use alice_physics::water_spray::Parcel as _;
+use alice_physics::water_spray::SprayBoundError as _;
 use alice_physics::water_spray::SprayBuildError as _;
 use alice_physics::water_spray::SprayConfig as _;
 use alice_physics::water_spray::SprayLedger as _;
@@ -2110,7 +2112,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2092 paths, checked at compile time
+    // 2094 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

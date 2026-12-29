@@ -1,15 +1,19 @@
 //! # MODEL
 //!
 //! - **Equations**: water leaving a [`crate::water_film::WaterFilm`] over an open edge
-//!   (a free overfall) leaves as a nappe. Its volume per face and substep `V = e·Q·l²`
+//!   (a free overfall) leaves as a nappe. Each face
+//!   gathers its water and lets it go as one parcel a [`release_interval`] `T`, so the number
+//!   of parcels does not grow with the substep rate: a clock `c` per face runs with the
+//!   substeps, and at the first one with `c ≥ T' = T (1 − 1/1024)` the `e` quanta gathered
+//!   leave together and `c` returns to 0 (no water, no parcel). The volume `V = e·Q·l²`
 //!   (`e` quanta of depth `Q = 2⁻³²` m over a cell of side `l`) gives the discharge per unit
-//!   width `q = e·Q·l / h` over a substep `h` ([`brink_state`]). The critical depth is
+//!   width `q = e·Q·l / c` over the time `c` gathered ([`brink_state`]). The critical depth is
 //!   `h_c = (q²/g)^{1/3}` ([`cbrt`]) and the depth at the brink of a free overfall from a
 //!   horizontal channel is `h_b = 0.715·h_c` (Rouse, "Discharge characteristics of the free
 //!   overfall", Civil Engineering 6(4), 1936; [`brink_depth_ratio`]), so the nappe leaves at
 //!   `u_b = q / h_b` horizontally along the face's outward normal, its centre at
-//!   `bed + h_b/2` (`WaterSpray::emit_parcel`). Each face's water of one substep is one
-//!   parcel: droplets of diameter `d` carrying the parcel's whole quanta. A parcel moves
+//!   `bed + h_b/2` (`WaterSpray::emit_parcel`). A parcel is
+//!   droplets of diameter `d` carrying the parcel's whole quanta. A parcel moves
 //!   under gravity and quadratic air drag `a = g − k|v|v` with `k = 3 ρ_a C_d / (4 ρ_w d)`
 //!   ([`SprayConfig::drag_constant`]), stepped semi-implicitly
 //!   `v₁ = (v₀ + g h) / (1 + k|v₀| h)`, `x₁ = x₀ + (v₀ + v₁) h / 2` ([`advance_parcel`]).
@@ -23,7 +27,9 @@
 //!   densities kg/m³, `d` m, `C_d` dimensionless. Volume travels as whole depth quanta of
 //!   the films' common cell; positions and velocities are [`Fix128`].
 //! - **Conservation**: water is conserved exactly, as integers: every quantum that leaves a
-//!   film over an open edge enters one parcel; a parcel's quanta go whole to one film cell,
+//!   film over an open edge is gathered at its face ([`WaterSpray::gathered`]) and then
+//!   enters one parcel, so the film's outflow of the substep before is `emitted + gathered`;
+//!   a parcel's quanta go whole to one film cell,
 //!   the floor or the escaped count. The ledger `emitted = airborne + landed + floor +
 //!   escaped` holds to the last quantum ([`SprayLedger::airborne`], checked on every
 //!   restore in [`WaterSpray::check_state`]). Momentum is not exchanged with the air (the
@@ -42,17 +48,36 @@
 //!   that begins a substep inside the water layer (bed ≤ y < surface, e.g. launched there
 //!   or overtaken by a rising surface) has not crossed the surface from above, and a strict
 //!   crossing rule would let it fall through the film to the floor and lose its water.
+//! - Number of parcels: at most [`WaterSpray::parcel_bound`] from the films. Proven for
+//!   every mix of substeps up to `T`; for longer substeps it was measured (no case above it
+//!   in 840, substeps up to 1 s), not proven. More parcels than that cost time, never water.
+//! - Drawing: a parcel is the water of a face over `T`, not one drop: at a `T` of 1/60 s it
+//!   holds twice what it would at 1/120 s. Under steady outflow the parcels stand at the same
+//!   heights every `T` (measured over 0.3 m of fall: within 0.001 mm from one 1/60 s to the
+//!   next), so dots at the positions look still at 60 pictures a second. Draw a line back
+//!   along the velocity of each parcel, as long as it falls between two pictures.
+//! - Cost: `examples/spray_parcel_cost.rs`, WebAssembly on an x86-64 server, droplets of
+//!   1 mm, one world step of 1/60 s in eight substeps; the slowest step of three runs. 28 open
+//!   faces: 2.7 ms over 0.1 m of fall, 3.4 ms over 0.3 m, 5.5 ms over 1 m. 88 faces: 7.0 ms
+//!   over 0.1 m, 10.3 ms over 0.3 m, past 8 ms. 240 world steps a second cost 2.5 to
+//!   3.3 times as much as 60, since a shorter step is only a little cheaper.
 //! - **Approximations**: the nappe is a set of ballistic parcels, not a coherent sheet (no
-//!   surface tension, no break-up law, no aeration); a parcel's droplets share one
+//!   surface tension, no break-up law, no aeration); a parcel leaves with the mean discharge
+//!   of the time its face gathered, and a face's clock runs on while its edge is dry, so the
+//!   first parcel after a dry spell is reckoned with too long a time and leaves too slowly,
+//!   by at most the cube root of the ratio of the two times; neighbouring faces start apart
+//!   by a fixed part of `T`, which shows only while a substep is well below `T`; a parcel's droplets share one
 //!   diameter; the air is still; a landing is detected at the end of the substep, so the
 //!   landing point lies up to one substep of travel past the crossing; the surface read is
 //!   the target's as committed at the end of the previous substep ([`WaterSpray::substep`]).
-//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::a_parcel_four_billion_cells_away_does_not_land`
+//! - **Validation**: `tests/analytic_water_spray.rs::a_parcel_flies_the_closed_form_parabola::a_droplet_falls_at_its_terminal_speed::the_brink_follows_the_rouse_ratio::the_cube_root_is_exact_on_cubes::a_nappe_lands_at_the_closed_form_throw::the_number_of_parcels_does_not_follow_the_substep::a_face_starts_a_parcel_every_eighth_part_of_eight::neighbouring_faces_start_apart::a_steady_nappe_flies_the_closed_form_at_two_substeps::a_dried_edge_sends_its_last_water::water_is_exact_at_every_substep_length::a_rewind_inside_an_interval_is_bit_identical::the_parcels_stay_within_the_bound::the_bound_has_the_counted_values::a_box_too_tall_for_the_bound_is_refused::water_stays_exact_past_the_bound::water_past_64_bits_stops_the_step::water_is_conserved_to_the_last_quantum_across_film_and_spray::a_parcel_past_every_film_goes_to_the_floor::a_parcel_under_a_raised_film_passes_it::rewind_and_rerun_are_bit_identical::parcel_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::a_parcel_four_billion_cells_away_does_not_land`
 //! - **Tiers**: L0 only.
 
 use crate::det_hash::DetHasher;
 use crate::math::Fix128;
-use crate::water_film::{cell_index, quanta_to_metres, FilmEdgeFace, FilmSprayPorts, WaterFilm};
+use crate::water_film::{
+    cell_index, quanta_to_metres, FilmEdgeFace, FilmSprayPorts, WaterFilm, MAX_FACE_DEPTH,
+};
 use crate::world_participant::{
     ObservationSink, Participant, ParticipantFault, ParticipantKind, Port, StateError, StepRule,
     SubstepCtx,
@@ -82,11 +107,36 @@ pub fn brink_depth_ratio() -> Fix128 {
     Fix128::from_ratio(715, 1000)
 }
 
-const STATE_VERSION: u32 = 1;
+/// The time `T` between two parcels of the same open face, 1/60 s.
+#[must_use]
+pub fn release_interval() -> Fix128 {
+    Fix128::from_ratio(1, 60)
+}
+
+/// `T' = T (1 − 1/1024)`, the clock reading at which a face lets its water go. The margin
+/// takes up the rounding of a substep: 1/480 cut to `2⁻⁶⁴`, taken eight times, is less than
+/// 1/60 cut to `2⁻⁶⁴`, and a bare `T` would wait for a ninth substep.
+fn release_at() -> Fix128 {
+    let t = release_interval();
+    t - t / Fix128::from_int(1024)
+}
+
+/// Face `f` starts its clock at `((RELEASE_STRIDE · f) mod 8) / 8` of the interval, so that
+/// neighbours do not let go together (0 would start all faces at once).
+const RELEASE_STRIDE: usize = 5;
+
+/// The step of [`WaterSpray::parcel_bound`]'s flight time, `1/8192` s (exact), and the most
+/// steps it takes (8 s).
+const FLIGHT_STEPS_PER_SECOND: i64 = 8192;
+const MAX_FLIGHT_STEPS: i64 = 65_536;
+
+const STATE_VERSION: u32 = 2;
 // version, config digest, steps, ledger (4), parcel count
 const HEADER_LEN: usize = 4 + 8 + 8 + 8 * 4 + 4;
 // position (3), velocity (3), quanta
 const PER_PARCEL: usize = 16 * 6 + 8;
+// clock, gathered quanta (one block per open face, after the parcels)
+const PER_FACE: usize = 16 + 8;
 
 /// A film the spray takes water from: its edge faces and the ports it writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -272,10 +322,19 @@ pub enum SprayBuildError {
     CellMismatch,
 }
 
+/// Why [`WaterSpray::parcel_bound`] has no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SprayBoundError {
+    /// A droplet may need more than 8 s from the box's top to its floor.
+    BoxTooTall,
+}
+
 /// Where the spray's water is, in quanta.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct SprayLedger {
-    /// Taken from the films' edges (and [`WaterSpray::launch`]).
+    /// Started as parcels (from the films' edges and [`WaterSpray::launch`]); the water a
+    /// face still gathers is not in it ([`WaterSpray::gathered`]).
     pub emitted: i64,
     /// Given to film cells.
     pub landed: i64,
@@ -405,14 +464,65 @@ pub fn advance_parcel(p: &Parcel, h: Fix128, g: Fix128, k: Fix128) -> Option<Par
     Some(out)
 }
 
+/// One open face between two parcels: the time since its last start and the water
+/// gathered in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Release {
+    clock: Fix128,
+    gathered: i64,
+}
+
+/// The highest speed at which a film may leave its edge: a free overfall at the 4 m a film
+/// may hold ([`MAX_FACE_DEPTH`]) passes `q = √g (2H/3)^{3/2}`, so `h_c = 2H/3` and
+/// `u = q / (0.715 h_c) = √(2 g H / 3) / 0.715` (7.15 m/s).
+fn fastest_brink(g: Fix128) -> Option<Fix128> {
+    let h = quanta_to_metres(MAX_FACE_DEPTH as i64);
+    g.checked_mul(h * Fix128::from_ratio(2, 3))?
+        .sqrt()
+        .checked_div(brink_depth_ratio())
+}
+
+/// One step `d` of a speed that stays at or below the fall speed of every droplet: the fall
+/// speed `w` of a parcel stepped with any substeps up to `t` is at least the solution of
+/// `w' = g − k (u + w)(w + g t)`, and this step takes the braking at `w + g d`, the highest
+/// speed the solution can have inside the step (braking rounded up, speed down).
+fn slow_fall_step(
+    w: Fix128,
+    d: Fix128,
+    g: Fix128,
+    k: Fix128,
+    u: Fix128,
+    t: Fix128,
+) -> Option<Fix128> {
+    let ulp = Fix128::from_raw(0, 1);
+    let top = w.checked_add(g.checked_mul(d)?)?.checked_add(ulp)?;
+    let lead = top.checked_add(g.checked_mul(t)?)?.checked_add(ulp)?;
+    let brake = k
+        .checked_mul(u.checked_add(top)?)?
+        .checked_add(ulp)?
+        .checked_mul(lead)?
+        .checked_add(ulp)?;
+    let next = w
+        .checked_add(g.checked_sub(brake)?.checked_mul(d)?)?
+        .checked_sub(ulp)?;
+    Some(if next.is_negative() {
+        Fix128::ZERO
+    } else {
+        next
+    })
+}
+
 /// Spray from the open edges of water films, as a world participant.
 ///
 /// Built from [`SpraySource`]s (films whose edge water becomes parcels) and
 /// [`SprayTarget`]s (films the parcels land on, tried in order); the world must declare
-/// each film's [`FilmSprayPorts`] fields. The payload holds the steps, the ledger and every
-/// parcel; [`Participant::check_state`] refuses another version or config digest, a
-/// length that does not match the parcel count, a parcel with no water, or a ledger whose
-/// airborne water is not the parcels' sum ([`StateError::InvalidValue`]).
+/// each film's [`FilmSprayPorts`] fields. The payload holds the steps, the ledger, every
+/// parcel, and the clock and gathered water of every open face;
+/// [`Participant::check_state`] refuses another version or config digest, a length that does
+/// not match the parcel count, a parcel with no water, a clock outside `0 ≤ c < T'`,
+/// gathered water below 0, a ledger whose airborne water is not the parcels' sum, or emitted
+/// and gathered water that together do not fit 64 bits ([`StateError::InvalidValue`]). The
+/// version is looked at before the length.
 #[derive(Clone, Debug)]
 pub struct WaterSpray {
     config: SprayConfig,
@@ -424,6 +534,8 @@ pub struct WaterSpray {
     steps: u64,
     ledger: SprayLedger,
     parcels: Vec<Parcel>,
+    /// One per open face, source by source and face by face.
+    releases: Vec<Release>,
     reverse: bool,
 }
 
@@ -470,6 +582,10 @@ impl WaterSpray {
         }
         let mut h = DetHasher::default();
         config.hash_into(&mut h);
+        let interval = release_interval();
+        h.write_i64(interval.hi);
+        h.write_u64(interval.lo);
+        h.write_u64(RELEASE_STRIDE as u64);
         for s in &sources {
             h.write_u32(s.ports.emit.get());
             h.write_u32(s.ports.surface.get());
@@ -487,6 +603,14 @@ impl WaterSpray {
             h.write_u32(t.ports.land.get());
             t.grid.hash_into(&mut h);
         }
+        let releases = sources
+            .iter()
+            .flat_map(|s| 0..s.edges.len())
+            .map(|f| Release {
+                clock: interval * Fix128::from_ratio(((f * RELEASE_STRIDE) % 8) as i64, 8),
+                gathered: 0,
+            })
+            .collect();
         Ok(Self {
             drag: config.drag_constant(),
             config,
@@ -497,6 +621,7 @@ impl WaterSpray {
             steps: 0,
             ledger: SprayLedger::default(),
             parcels: Vec::new(),
+            releases,
             reverse: false,
         })
     }
@@ -513,10 +638,69 @@ impl WaterSpray {
         self.ledger
     }
 
+    /// The water that has left the films and waits at their open faces for the next parcel
+    /// (quanta).
+    #[must_use]
+    pub fn gathered(&self) -> i64 {
+        self.releases.iter().map(|r| r.gathered).sum()
+    }
+
+    /// The most parcels the films' open faces can have in the air at once:
+    /// `faces · (⌊F / T'⌋ + 2)`, with `F` a time no droplet needs longer than to fall from
+    /// the box's top to the higher of the floor and the box's bottom. One of the two extra
+    /// parcels is the landing, seen only at the end of a substep. Parcels added by
+    /// [`WaterSpray::launch`] come on top. Proven for substeps up to [`release_interval`],
+    /// measured for longer ones (see the module's MODEL).
+    ///
+    /// # Errors
+    ///
+    /// [`SprayBoundError::BoxTooTall`] when `F` is over 8 s: from about 18 m of fall for
+    /// droplets of 1 mm, 30 m for 2 mm, 56 m for 5 mm and 314 m without drag (standard
+    /// gravity, water in air). The spray itself runs in such a box.
+    pub fn parcel_bound(&self) -> Result<u64, SprayBoundError> {
+        let per_face = self
+            .flight_time()
+            .and_then(|f| f.checked_div(release_at()))
+            .ok_or(SprayBoundError::BoxTooTall)?
+            .hi as u64
+            + 2;
+        Ok(per_face.saturating_mul(self.releases.len() as u64))
+    }
+
+    /// `F` of [`WaterSpray::parcel_bound`], `None` past [`MAX_FLIGHT_STEPS`].
+    fn flight_time(&self) -> Option<Fix128> {
+        let (floor, bottom) = (self.config.floor_y, self.config.bounds_min[1]);
+        let low = if floor > bottom { floor } else { bottom };
+        let height = self.config.bounds_max[1].checked_sub(low)?;
+        let g = self.config.gravity;
+        let u = fastest_brink(g)?;
+        let d = Fix128::from_ratio(1, FLIGHT_STEPS_PER_SECOND);
+        let ulp = Fix128::from_raw(0, 1);
+        let (mut w, mut y) = (Fix128::ZERO, Fix128::ZERO);
+        let mut n = 0;
+        while y < height {
+            if n == MAX_FLIGHT_STEPS {
+                return None;
+            }
+            y = y.checked_add(w.checked_mul(d)?)?.checked_sub(ulp)?;
+            w = slow_fall_step(w, d, g, self.drag, u, release_interval())?;
+            n += 1;
+        }
+        Some(Fix128::from_ratio(n, FLIGHT_STEPS_PER_SECOND))
+    }
+
     /// The drag constant `k` (1/m).
     #[must_use]
     pub fn drag_constant(&self) -> Fix128 {
         self.drag
+    }
+
+    // emitted and gathered water in one sum: it grows only by what the edges give and by
+    // `launch`, and while it fits 64 bits so does every count of the ledger
+    fn taken_in(&self) -> Option<i64> {
+        self.releases
+            .iter()
+            .try_fold(self.ledger.emitted, |sum, r| sum.checked_add(r.gathered))
     }
 
     /// Visit the parcels in reverse order (a check of order independence; the state is
@@ -526,9 +710,13 @@ impl WaterSpray {
     }
 
     /// Add a parcel directly (a scripted source); its quanta count as emitted. `false`
-    /// (nothing added) for a parcel without water.
+    /// (nothing added) for a parcel without water, or one with which the water of the ledger
+    /// and the faces would no longer fit 64 bits.
     pub fn launch(&mut self, parcel: Parcel) -> bool {
-        if parcel.quanta <= 0 {
+        let fits = self
+            .taken_in()
+            .is_some_and(|q| q.checked_add(parcel.quanta).is_some());
+        if parcel.quanta <= 0 || !fits {
             return false;
         }
         self.ledger.emitted += parcel.quanta;
@@ -537,16 +725,16 @@ impl WaterSpray {
     }
 
     /// The parcel for `e` quanta leaving edge face `edge` of a source, the bed of its cell
-    /// at `bed` quanta, over a substep `h`.
+    /// at `bed` quanta, gathered over a time `t`.
     fn emit_parcel(
         &self,
         grid: &Grid,
         edge: &FilmEdgeFace,
         bed: i64,
         e: i64,
-        h: Fix128,
+        t: Fix128,
     ) -> Option<Parcel> {
-        let b = brink_state(e, grid.cell, h, self.config.gravity)?;
+        let b = brink_state(e, grid.cell, t, self.config.gravity)?;
         let (cx, cz) = grid.centre(edge.cell);
         let half = grid.cell.half();
         let dx = Fix128::from_int(i64::from(edge.dx));
@@ -590,10 +778,10 @@ impl WaterSpray {
         (0..3).any(|a| p.pos[a] < self.config.bounds_min[a] || p.pos[a] > self.config.bounds_max[a])
     }
 
-    /// The state length of this spray now (header and parcels).
+    /// The state length of this spray now (header, parcels and open faces).
     #[must_use]
     pub fn payload_len(&self) -> usize {
-        HEADER_LEN + PER_PARCEL * self.parcels.len()
+        HEADER_LEN + PER_PARCEL * self.parcels.len() + PER_FACE * self.releases.len()
     }
 }
 
@@ -614,30 +802,58 @@ impl Participant for WaterSpray {
         &self.ports
     }
 
-    /// (1) the edge water the sources committed last substep becomes parcels, source by
-    /// source and face by face; (2) every parcel flies one substep; (3) it lands on the
+    /// (1) the edge water the sources committed last substep is gathered, source by source
+    /// and face by face, and a face whose clock has reached `T'` starts it as one
+    /// parcel; (2) every parcel flies one substep; (3) it lands on the
     /// first target whose surface (committed last substep) it reached from above, falls to the
     /// floor, escapes the box, or flies on. Nothing changes on an error.
     fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
         let bad = |_| ParticipantFault::InvalidState;
         let mut parcels = self.parcels.clone();
         let mut ledger = self.ledger;
+        let mut releases = self.releases.clone();
+        let mut faces = releases.iter_mut();
+        let mut taken_in = self.taken_in().ok_or(ParticipantFault::OutOfRange)?;
+        let due = release_at();
+        // a clock never runs backwards
+        if h.is_negative() {
+            return Err(ParticipantFault::OutOfRange);
+        }
         for s in &self.sources {
             let emit = ctx.field(s.ports.emit).map_err(bad)?;
             let surface = ctx.field(s.ports.surface).map_err(bad)?;
             if emit.len() != s.edges.len() || surface.len() != 2 * s.grid.nx * s.grid.nz {
                 return Err(ParticipantFault::InvalidState);
             }
-            for (edge, v) in s.edges.iter().zip(emit) {
+            for ((edge, v), r) in s.edges.iter().zip(emit).zip(faces.by_ref()) {
                 let e = whole(*v).ok_or(ParticipantFault::InvalidState)?;
+                taken_in = taken_in
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
+                let e = r
+                    .gathered
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
+                let clock = r.clock.checked_add(h).ok_or(ParticipantFault::OutOfRange)?;
+                if clock < due {
+                    *r = Release { clock, gathered: e };
+                    continue;
+                }
+                *r = Release {
+                    clock: Fix128::ZERO,
+                    gathered: 0,
+                };
                 if e == 0 {
                     continue;
                 }
                 let bed = surface[2 * edge.cell].hi;
                 let p = self
-                    .emit_parcel(&s.grid, edge, bed, e, h)
+                    .emit_parcel(&s.grid, edge, bed, e, clock)
                     .ok_or(ParticipantFault::OutOfRange)?;
-                ledger.emitted += e;
+                ledger.emitted = ledger
+                    .emitted
+                    .checked_add(e)
+                    .ok_or(ParticipantFault::OutOfRange)?;
                 parcels.push(p);
             }
         }
@@ -692,6 +908,7 @@ impl Participant for WaterSpray {
         }
         parcels.clear();
         self.parcels = keep.into_iter().flatten().collect();
+        self.releases = releases;
         self.ledger = ledger;
         self.steps += 1;
         Ok(())
@@ -733,6 +950,11 @@ impl Participant for WaterSpray {
             }
             out.extend_from_slice(&p.quanta.to_le_bytes());
         }
+        for r in &self.releases {
+            out.extend_from_slice(&r.clock.hi.to_le_bytes());
+            out.extend_from_slice(&r.clock.lo.to_le_bytes());
+            out.extend_from_slice(&r.gathered.to_le_bytes());
+        }
     }
 
     fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
@@ -742,16 +964,17 @@ impl Participant for WaterSpray {
                 found: bytes.len(),
             });
         }
+        if u32_at(bytes, 0) != STATE_VERSION || u64_at(bytes, 4) != self.digest {
+            return Err(StateError::InvalidValue);
+        }
         let n = u32_at(bytes, HEADER_LEN - 4) as usize;
-        let expected = HEADER_LEN + PER_PARCEL * n;
+        let faces_at = PER_PARCEL.saturating_mul(n).saturating_add(HEADER_LEN);
+        let expected = faces_at.saturating_add(PER_FACE * self.releases.len());
         if bytes.len() != expected {
             return Err(StateError::Length {
                 expected,
                 found: bytes.len(),
             });
-        }
-        if u32_at(bytes, 0) != STATE_VERSION || u64_at(bytes, 4) != self.digest {
-            return Err(StateError::InvalidValue);
         }
         let ledger = ledger_at(bytes);
         let mut sum = 0i128;
@@ -762,10 +985,20 @@ impl Participant for WaterSpray {
             }
             sum += i128::from(q);
         }
-        if [ledger.landed, ledger.floor, ledger.escaped]
-            .iter()
-            .any(|v| *v < 0)
-            || sum != i128::from(ledger.airborne())
+        let due = release_at();
+        let mut taken_in = i128::from(ledger.emitted);
+        for f in 0..self.releases.len() {
+            let r = release_from(bytes, faces_at + f * PER_FACE);
+            if r.clock.is_negative() || r.clock >= due || r.gathered < 0 {
+                return Err(StateError::InvalidValue);
+            }
+            taken_in += i128::from(r.gathered);
+        }
+        let down = [ledger.landed, ledger.floor, ledger.escaped];
+        let all = down.iter().map(|v| i128::from(*v)).sum::<i128>() + sum;
+        if down.iter().any(|v| *v < 0)
+            || all != i128::from(ledger.emitted)
+            || taken_in > i128::from(i64::MAX)
         {
             return Err(StateError::InvalidValue);
         }
@@ -787,6 +1020,17 @@ impl Participant for WaterSpray {
                 }
             })
             .collect();
+        let faces_at = HEADER_LEN + n * PER_PARCEL;
+        for (f, r) in self.releases.iter_mut().enumerate() {
+            *r = release_from(bytes, faces_at + f * PER_FACE);
+        }
+    }
+}
+
+fn release_from(bytes: &[u8], at: usize) -> Release {
+    Release {
+        clock: fix_at(bytes, at),
+        gathered: i64_at(bytes, at + 16),
     }
 }
 
@@ -825,3 +1069,97 @@ fn fix_at(b: &[u8], at: usize) -> Fix128 {
 #[cfg(test)]
 #[path = "../tests/analytic_water_spray.rs"]
 mod analytic_water_spray_oracle;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::det_math::exp64;
+
+    /// A clock never runs backwards: a substep below zero is out of range before any field is
+    /// read (this context has none, so a substep of 1/240 s stops at the first), and the state
+    /// keeps every byte.
+    #[test]
+    fn a_substep_below_zero_is_out_of_range() {
+        use crate::water_film::{FilmBed, FilmConfig, FilmEdge, FilmScheme};
+        use crate::world_participant::{ForceAccumulator, PortId};
+        let cm = Fix128::from_ratio(1, 100);
+        let origin = (Fix128::ZERO, Fix128::ZERO);
+        let bed = FilmBed::from_heights(1, 1, cm, origin, &[cm], 1).expect("bed");
+        let ports = FilmSprayPorts {
+            emit: PortId::new(1),
+            surface: PortId::new(2),
+            land: PortId::new(3),
+        };
+        let film = WaterFilm::new(
+            FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Open),
+            bed,
+        )
+        .expect("film")
+        .with_spray_ports(ports)
+        .expect("ports");
+        let one = Fix128::ONE;
+        let air = SprayConfig::water_in_air(cm.half(), Fix128::ZERO, [-one; 3], [one; 3]);
+        let mut s = WaterSpray::new(air, vec![SpraySource::from_film(&film, ports)], vec![])
+            .expect("spray");
+        assert!(s.launch(Parcel {
+            pos: [Fix128::ZERO; 3],
+            vel: [Fix128::ZERO; 3],
+            quanta: 3,
+        }));
+        let mut before = Vec::new();
+        s.write_state(&mut before);
+        let step = Fix128::from_ratio(1, 240);
+        for (h, fault) in [
+            (-Fix128::from_raw(0, 1), ParticipantFault::OutOfRange),
+            (-step, ParticipantFault::OutOfRange),
+            (step, ParticipantFault::InvalidState),
+        ] {
+            let mut forces = ForceAccumulator::new(0);
+            let mut ctx = SubstepCtx::new(&[], &mut forces, 0, 1, h).expect("ctx");
+            assert_eq!(s.substep(&mut ctx, h), Err(fault));
+            let mut after = Vec::new();
+            s.write_state(&mut after);
+            assert_eq!(after, before);
+        }
+    }
+
+    /// oracle: from rest and with `u = 0`, `w' = g − k w (w + g T) = k (a − w)(w + b)` with
+    /// `a, b = √(p²/4 + g/k) ∓ p/2`, `p = g T`, has the solution `w = (a E − b)/(1 + E)`,
+    /// `E = (b/a) e^{k (a + b) t}`. One coarse step of 1/4 s must not pass it, or the flight
+    /// time of the bound could come out too short. The step that takes the braking at the
+    /// speed it starts from gives `g d = 2.45` m/s, above it for every droplet here. The
+    /// step must also move: at least half the closed form.
+    #[test]
+    fn the_slow_fall_step_stays_below_the_closed_form() {
+        let g = Fix128::from_ratio(980_665, 100_000);
+        let (gf, t) = (g.to_f64(), release_interval());
+        for mm in [1i64, 2, 5] {
+            let one = Fix128::ONE;
+            let c = SprayConfig::water_in_air(
+                Fix128::from_ratio(mm, 1000),
+                Fix128::ZERO,
+                [-one; 3],
+                [one; 3],
+            );
+            let k = 3.0 * 1.204 * 0.47 / (4.0 * 998.2 * mm as f64 / 1000.0);
+            let p = gf * t.to_f64();
+            let root = (p * p / 4.0 + gf / k).sqrt();
+            let (a, b) = (root - p / 2.0, root + p / 2.0);
+            let e = b / a * exp64(k * (a + b) * 0.25);
+            let closed = (a * e - b) / (1.0 + e);
+            let w = slow_fall_step(
+                Fix128::ZERO,
+                Fix128::from_ratio(1, 4),
+                g,
+                c.drag_constant(),
+                Fix128::ZERO,
+                t,
+            )
+            .expect("step")
+            .to_f64();
+            assert!(w <= closed, "{mm} mm: step {w}, closed form {closed}");
+            assert!(w >= closed / 2.0, "{mm} mm: step {w}, closed form {closed}");
+            assert!(gf * 0.25 > closed, "{mm} mm: the coarse step tells nothing");
+        }
+    }
+}

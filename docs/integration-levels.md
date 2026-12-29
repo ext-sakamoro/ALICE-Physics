@@ -199,7 +199,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `vibration_wall` | standalone | 0 / 0 / 0 / 4 / 0 | — |
 | `warp_risk` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `water_film` | standalone | 0 / 0 / 0 / 66 / 0 | — |
-| `water_spray` | standalone | 0 / 0 / 0 / 29 / 0 | — |
+| `water_spray` | standalone | 0 / 0 / 0 / 33 / 0 | — |
 | `wave_ship` | standalone | 0 / 0 / 0 / 9 / 0 | — |
 | `privacy` | unused (standalone 21 of 45 items) | 0 / 0 / 0 / 21 / 24 | — |
 
