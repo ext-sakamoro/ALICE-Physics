@@ -1971,3 +1971,94 @@ fn cross_wind_on_the_road_is_carried_by_lateral_tyre_force() {
     );
     assert!(f(v.x) > 0.0, "cross wind pushes the car towards +x");
 }
+
+// ---------------------------------------------------------------------------
+// A wheel that barely touches the road
+// ---------------------------------------------------------------------------
+
+/// Four locked wheels carrying `F` each, `F` from `2^-3` N down to `2^-39` N,
+/// under a car sliding at four speeds and six angles to its heading.
+///
+/// Closed form (Coulomb, isotropic road): the wheels take
+/// `μ_k · 4 F · h` of momentum out of the slide in one step, and never more
+/// than `μ_s · 4 F · h`, however small `F` is. The load is set by springs of
+/// stiffness `2 F` at half travel without dampers, so it is `F` exactly.
+///
+/// Tolerance on the kinetic value: 1 % (`v` changes by less than 1e-3 of
+/// itself in the step) plus what the friction solve leaves when it stops: it
+/// ends once no wheel changes by more than 1e-12 N s in a sweep, and a sweep
+/// closes at least `1 / (1 + C_α h / (v̄ m))` of a wheel's gap, `m ≥ M / 3` at
+/// these arms. On the limit: `1e-12` N s for the last bits of the velocity
+/// (`2^-64` m/s · 1000 kg · 4 wheels · 64 sweeps = 1.4e-14).
+#[test]
+fn a_barely_loaded_locked_wheel_brakes_only_with_its_own_load() {
+    let eps = 1e-12;
+    let mut wrong = Vec::new();
+    let (mut compared, mut beyond) = (0, 0);
+    let slides: Vec<(f64, f64)> = [15.0, 7.3, 3.1, 1.7]
+        .iter()
+        .flat_map(|&v| [0.0, 0.4, 0.9, 1.2, 1.5, 1.57].map(|a| (v, a)))
+        .collect();
+    for steps_per_second in [60_i64, 480] {
+        let h = Fix128::from_ratio(1, steps_per_second);
+        for k in 3..40 {
+            let load = 0.5_f64.powi(k);
+            for &(speed, angle) in &slides {
+                let mut cfg = config(1.2, 1.2);
+                cfg.brakes.max_torque_front = fx(LOCK_TORQUE);
+                cfg.brakes.max_torque_rear = fx(LOCK_TORQUE);
+                cfg.base.anti_roll_stiffness = Fix128::ZERO;
+                for w in &mut cfg.base.wheels {
+                    w.spring_stiffness = fx(2.0 * load);
+                    w.damping = Fix128::ZERO;
+                }
+                let mut sim = flat_sim(cfg, condition(Weather::Dry, 0.0));
+                sim.veh.input.brake = Fix128::ONE;
+                let body = &mut sim.world.bodies[sim.car];
+                body.position = v3(0.0, R_WHEEL + 0.5 * REST - ATTACH_Y, 0.0);
+                body.velocity = v3(speed * angle.sin(), 0.0, speed * angle.cos());
+                let before = body.velocity;
+                let env = Environment {
+                    condition: &sim.cond,
+                    wind: None,
+                    time: Fix128::ZERO,
+                };
+                sim.veh
+                    .update(body, &sim.road, &env, h)
+                    .expect("the road does not refuse");
+                for w in &sim.veh.wheels {
+                    assert!(w.grounded && w.omega.is_zero(), "the wheel is locked");
+                    let carried = f(w.normal_load);
+                    assert!((carried - load).abs() <= 1e-9 * load + 1e-18);
+                }
+                let change = body.velocity - before;
+                let taken = M * f(change.x).hypot(f(change.z));
+                let budget = 4.0 * load / steps_per_second as f64;
+                let floor = f(sim.veh.config.slip_velocity_floor);
+                let gap = C_ALPHA
+                    / steps_per_second as f64
+                    / (speed * angle.cos()).max(floor)
+                    / (M / 3.0);
+                let left = 4.0 * 1e-12 * (1.0 + gap);
+                compared += 1;
+                let over = taken > MU_S * budget + eps;
+                beyond += u32::from(over);
+                if over || (taken - MU_K * budget).abs() > 0.01 * MU_K * budget + left {
+                    wrong.push(format!(
+                        "load 2^-{k} N, h 1/{steps_per_second}, {speed} m/s at {angle}: {taken:.3e} N s, \
+                         closed form {:.3e}, limit {:.3e}",
+                        MU_K * budget,
+                        MU_S * budget
+                    ));
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 2 * 37 * 24);
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}, {beyond} beyond the limit:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
