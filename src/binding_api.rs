@@ -38,12 +38,17 @@ use crate::trimesh::TriMesh;
 #[cfg(any(feature = "wasm", test))]
 use crate::water_film::{
     cell_index, metres_to_quanta, quanta_to_metres, FilmBed, FilmConfig, FilmEdge, FilmRefusal,
-    FilmScheme, FluxConstants, WaterFilm, MAX_FACE_DEPTH, WATER_FILM_PARTICIPANT_KIND,
+    FilmScheme, FilmSprayPorts, FluxConstants, WaterFilm, MAX_FACE_DEPTH,
+    WATER_FILM_PARTICIPANT_KIND,
+};
+#[cfg(any(feature = "wasm", test))]
+use crate::water_spray::{
+    SprayConfig, SpraySource, SprayTarget, WaterSpray, WATER_SPRAY_PARTICIPANT_KIND,
 };
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
 #[cfg(any(feature = "wasm", test))]
-use crate::world_participant::{Observed, StepError, WorldFault};
+use crate::world_participant::{FieldLayout, FieldMode, Observed, PortId, StepError, WorldFault};
 use crate::world_shape_query::WorldShapeHit;
 
 /// Shape kind codes used by every binding (`AlicePhysicsShape::kind` in C).
@@ -618,10 +623,10 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 }
 
 /// The work of the world's counted residents in one step of `substeps` substeps, `None` when
-/// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`)
-/// and the water films ([`film_work`], one unit a cell and substep of the film; the count of
-/// cells alone does not bound their time, a film of 1 mm cells takes a hundred times the
-/// substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
+/// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
+/// water sprays ([`spray_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
+/// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
 /// Wind, buoyancy, ropes, cloth and water blocks are not counted.
 #[cfg(any(feature = "wasm", test))]
@@ -641,6 +646,9 @@ pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<us
         } else if kind == WATER_FILM_PARTICIPANT_KIND {
             let film = w.with_participant_mut::<WaterFilm, _>(index, |f| film_work(f, substeps));
             work = work.checked_add(film.ok()??)?;
+        } else if kind == WATER_SPRAY_PARTICIPANT_KIND {
+            let spray = w.with_participant_mut::<WaterSpray, _>(index, |s| spray_work(s, substeps));
+            work = work.checked_add(spray.ok()??)?;
         }
     }
     Some(work)
@@ -1159,6 +1167,50 @@ pub(crate) struct WaterFilmArgs<'a> {
     pub(crate) rain_mm_per_hour: f64,
     pub(crate) evaporation_mm_per_hour: f64,
     pub(crate) open_edge: bool,
+    /// Whether a spray may take water from it and land on it ([`add_water_spray`])
+    pub(crate) spray: bool,
+}
+
+/// The fields of the film added as participant `index` ([`FilmSprayPorts`]): three ids of its
+/// own, from a range the bindings use for nothing else. They follow from the index alone, so
+/// two worlds built by the same calls have the same ids and the same digest.
+#[cfg(any(feature = "wasm", test))]
+fn film_spray_ports(index: usize) -> Option<FilmSprayPorts> {
+    let base = u32::try_from(index)
+        .ok()?
+        .checked_mul(3)?
+        .checked_add(u32::from_be_bytes(*b"SP\0\0"))?;
+    Some(FilmSprayPorts {
+        emit: PortId::new(base),
+        surface: PortId::new(base.checked_add(1)?),
+        land: PortId::new(base.checked_add(2)?),
+    })
+}
+
+/// The fields `film` needs in the world for its `ports`, as [`FilmSprayPorts`] names them: a
+/// film without an open edge gives off nothing and has no field for it.
+#[cfg(any(feature = "wasm", test))]
+fn film_spray_fields(
+    film: &WaterFilm,
+    ports: FilmSprayPorts,
+) -> Vec<(PortId, FieldLayout, FieldMode)> {
+    let channels = |count| FieldLayout::Channels { count };
+    let cells = film.depths().len();
+    let faces = film.edge_faces().len();
+    let mut fields = Vec::with_capacity(3);
+    if faces > 0 {
+        fields.push((ports.emit, channels(faces), FieldMode::Replace));
+    }
+    fields.push((ports.surface, channels(2 * cells), FieldMode::Replace));
+    fields.push((ports.land, channels(cells), FieldMode::Sum));
+    fields
+}
+
+/// The world's gravity (m/s²) when it points straight down.
+#[cfg(any(feature = "wasm", test))]
+fn straight_down(w: &PhysicsWorld) -> Option<Fix128> {
+    let g = w.config.gravity;
+    (g.x.is_zero() && g.z.is_zero() && g.y.is_negative()).then(|| -g.y)
 }
 
 /// The most local substeps ([`FilmConfig::max_local_substeps`]) one substep of a film added
@@ -1238,16 +1290,16 @@ fn film_rate(mm_per_hour: f64) -> Option<Fix128> {
 ///   [`FILM_SHORTEST_SUBSTEP`]: `g ≥ 65536 · 3 ν l² / 4`, 0.0492 m/s² at 1 m.
 ///
 /// Outside either one the film would be added and its first step would stop the world.
+///
+/// With `spray` the film gets the fields a spray reads and writes ([`film_spray_fields`]); they
+/// are declared with the film or not at all.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Option<usize> {
     let n = a.nx.checked_mul(a.nz)?;
     if n == 0 || n > RESIDENT_MAX_WORK {
         return None;
     }
-    let g = w.config.gravity;
-    if !g.x.is_zero() || !g.z.is_zero() || !g.y.is_negative() {
-        return None;
-    }
+    let gravity = straight_down(w)?;
     let level = |x: f64| within(x, FILM_MAX_LEVEL);
     let heights = a
         .heights
@@ -1269,7 +1321,7 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
         FilmEdge::Closed
     };
     let config = FilmConfig {
-        gravity: -g.y,
+        gravity,
         rain: film_rate(a.rain_mm_per_hour)?,
         evaporation: film_rate(a.evaporation_mm_per_hour)?,
         max_local_substeps: FILM_MAX_LOCAL_SUBSTEPS,
@@ -1291,7 +1343,157 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
     if work > RESIDENT_MAX_WORK {
         return None;
     }
-    w.add_participant_typed(film).ok()
+    if !a.spray {
+        return w.add_participant_typed(film).ok();
+    }
+    let ports = film_spray_ports(w.participant_kinds().len())?;
+    let fields = film_spray_fields(&film, ports);
+    let film = film.with_spray_ports(ports).ok()?;
+    w.add_participant_with_fields(film, fields)
+}
+
+/// The arguments of [`add_water_spray`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct WaterSprayArgs<'a> {
+    pub(crate) sources: &'a [u32],
+    pub(crate) targets: &'a [u32],
+    pub(crate) droplet_diameter: f64,
+    pub(crate) floor_y: f64,
+    pub(crate) min: [f64; 3],
+    pub(crate) max: [f64; 3],
+}
+
+/// What one parcel costs in a substep, in the work of a film's cell ([`residents_work`]).
+/// Measured in WebAssembly on an x86-64 server, droplets of 1 mm, 8 substeps: a parcel in a
+/// substep takes 575 ns (28 open faces, the step over 1 m of fall less the one over 0.1 m),
+/// where [`NBODY_PAIR_WORK`] gives 5 to 598 ns.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const SPRAY_PARCEL_WORK: usize = 5;
+
+/// The droplet diameters (m) with drag, 1 to 5 mm: below, the law's one drag coefficient makes
+/// a droplet fall more than a fifth too fast; above, drops break up.
+#[cfg(any(feature = "wasm", test))]
+const SPRAY_DIAMETERS: core::ops::RangeInclusive<f64> = 0.001..=0.005;
+
+/// The work of `spray` in a step of `substeps` substeps: its parcels at the most
+/// ([`WaterSpray::parcel_bound`]) times those. `None` for a box too tall for that bound.
+#[cfg(any(feature = "wasm", test))]
+fn spray_work(spray: &WaterSpray, substeps: usize) -> Option<usize> {
+    usize::try_from(spray.parcel_bound().ok()?)
+        .ok()?
+        .checked_mul(SPRAY_PARCEL_WORK)?
+        .checked_mul(substeps.max(1))
+}
+
+/// Add the spray that carries the water leaving the films `sources` over their open edges down
+/// to the films `targets`, the floor or out of the box ([`WaterSpray`]). `None`, and nothing
+/// changes, for: a film named twice in a list; an index that is no film added with
+/// [`WaterFilmArgs::spray`]; a source that another spray already takes water from (it would turn
+/// the same water into parcels twice); no source with an open edge; films of different cell
+/// sizes; a gravity that is not straight down or not the one of every film; a droplet diameter
+/// that is neither 0 (no drag) nor in [`SPRAY_DIAMETERS`]; a floor or a box past
+/// [`FILM_MAX_LEVEL`]; a box without a volume; a floor above its top, or under its bottom by more
+/// than its height; a droplet that may need more than 8 s to fall through it; more work than
+/// [`RESIDENT_MAX_WORK`] with the residents already there; or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_water_spray(w: &mut PhysicsWorld, a: &WaterSprayArgs<'_>) -> Option<usize> {
+    let gravity = straight_down(w)?;
+    let corner = |p: [f64; 3]| -> Option<[Fix128; 3]> {
+        let level = |x: f64| within(x, FILM_MAX_LEVEL);
+        Some([level(p[0])?, level(p[1])?, level(p[2])?])
+    };
+    let (min, max) = (corner(a.min)?, corner(a.max)?);
+    let floor = within(a.floor_y, FILM_MAX_LEVEL)?;
+    if floor > max[1] || floor < min[1] - (max[1] - min[1]) {
+        return None;
+    }
+    let drag = a.droplet_diameter != 0.0;
+    if drag && !SPRAY_DIAMETERS.contains(&a.droplet_diameter) {
+        return None;
+    }
+    let mut config =
+        SprayConfig::water_in_air(Fix128::from_f64(a.droplet_diameter), floor, min, max);
+    config.gravity = gravity;
+    if !drag {
+        config.drag_coefficient = Fix128::ZERO;
+    }
+    let residents = w.participant_kinds();
+    let film = |index: &u32| -> Option<(FilmSprayPorts, SpraySource, SprayTarget)> {
+        w.participant_as::<WaterFilm, _>(usize::try_from(*index).ok()?, |f| {
+            let ports = f.spray_coupling()?;
+            (f.config().gravity == gravity).then(|| {
+                (
+                    ports,
+                    SpraySource::from_film(f, ports),
+                    SprayTarget::from_film(f, ports),
+                )
+            })
+        })?
+    };
+    for list in [a.sources, a.targets] {
+        // no longer than the residents of the world, so the search for a repeat stays short
+        let repeated = |(n, index): (usize, &u32)| list[..n].contains(index);
+        if list.len() > residents.len() || list.iter().enumerate().any(repeated) {
+            return None;
+        }
+    }
+    let sources = a.sources.iter().map(film).collect::<Option<Vec<_>>>()?;
+    let targets = a.targets.iter().map(film).collect::<Option<Vec<_>>>()?;
+    let taken = |ports: FilmSprayPorts| {
+        (0..residents.len()).any(|i| {
+            w.participant_as::<WaterSpray, _>(i, |s| s.takes_from(ports.emit)) == Some(true)
+        })
+    };
+    if sources.iter().any(|(ports, ..)| taken(*ports)) {
+        return None;
+    }
+    let spray = WaterSpray::new(
+        config,
+        sources.into_iter().map(|(_, source, _)| source).collect(),
+        targets.into_iter().map(|(.., target)| target).collect(),
+    )
+    .ok()?;
+    let substeps = w.config.substeps;
+    let work = spray_work(&spray, substeps)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(spray).ok()
+}
+
+/// The parcels in the air of the spray at participant `index`, seven numbers each: position (m),
+/// velocity (m/s) and the water it carries as the depth over one cell of its films (m). `None`
+/// when that participant is not a spray.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_spray_parcels(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<WaterSpray, _>(index, |s| {
+        let numbers = |p: &crate::water_spray::Parcel| {
+            let ([x, y, z], [vx, vy, vz]) = (p.pos, p.vel);
+            [x, y, z, vx, vy, vz, quanta_to_metres(p.quanta)].map(|v| v.to_f64())
+        };
+        s.parcels().iter().flat_map(numbers).collect()
+    })
+}
+
+/// Where the water of the spray at participant `index` is, as `[started, landed, floor, escaped,
+/// airborne, waiting]`, each as the depth over one cell of its films (m). `None` when that
+/// participant is not a spray. Started = landed + floor + escaped + airborne; what the open edges
+/// gave off until the substep before = started + waiting.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_spray_ledger(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
+    w.participant_as::<WaterSpray, _>(index, |s| {
+        let l = s.ledger();
+        [
+            l.emitted,
+            l.landed,
+            l.floor,
+            l.escaped,
+            l.airborne(),
+            s.gathered(),
+        ]
+        .map(|q| quanta_to_metres(q).to_f64())
+    })
 }
 
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
@@ -2558,6 +2760,7 @@ mod tests {
             rain_mm_per_hour: 0.0,
             evaporation_mm_per_hour: 0.0,
             open_edge: false,
+            spray: false,
         }
     }
 
@@ -3371,6 +3574,7 @@ mod tests {
             rain_mm_per_hour: 11.0,
             evaporation_mm_per_hour: 37.0,
             open_edge: true,
+            spray: false,
         };
         let film = add_water_film(&mut w, &args).expect("film");
         for step in 0..60 {
@@ -3391,6 +3595,311 @@ mod tests {
             hex,
             "05f15054edcd063950f19a80daa799f9030b25c8c717031bd9c2eb52978becb7"
         );
+    }
+
+    // ---- water spray (add_water_spray)
+
+    /// A box 1 m high over the origin, no two values alike
+    const SPRAY: WaterSprayArgs<'static> = WaterSprayArgs {
+        sources: &[0],
+        targets: &[1],
+        droplet_diameter: 0.002,
+        floor_y: -0.4,
+        min: [-0.5, -0.45, -0.6],
+        max: [0.7, 0.55, 0.8],
+    };
+
+    /// One cell of 1 cm with four open sides, 0.5 m up
+    fn tap_args(rain: f64) -> WaterFilmArgs<'static> {
+        WaterFilmArgs {
+            nx: 1,
+            nz: 1,
+            cell: 0.01,
+            origin_x: 0.02,
+            origin_z: 0.03,
+            rain_mm_per_hour: rain,
+            open_edge: true,
+            spray: true,
+            ..film_args(&[0.5])
+        }
+    }
+
+    /// A tap over a closed film of 9 x 9 cells whose middle is under it
+    fn tap_over_a_film() -> PhysicsWorld {
+        let mut w = film_world(9.80665, 1);
+        let catch = WaterFilmArgs {
+            nx: 9,
+            nz: 9,
+            origin_x: -0.02,
+            origin_z: -0.01,
+            rain_mm_per_hour: 0.0,
+            open_edge: false,
+            ..tap_args(0.0)
+        };
+        assert_eq!(add_water_film(&mut w, &tap_args(36_000.0)), Some(0));
+        let args = WaterFilmArgs {
+            heights: &[0.0; 81],
+            ..catch
+        };
+        assert_eq!(add_water_film(&mut w, &args), Some(1));
+        w
+    }
+
+    /// The water through the entrance, to the quantum at every step: with one substep a step the
+    /// spray has what the source gave off until the step before, and the target what had landed
+    /// until the step before; a parcel that has fallen for `t` is `u t` from its side, with `u`
+    /// of a free overfall worked out here from the rain
+    #[test]
+    fn a_spray_carries_the_water_from_film_to_film() {
+        let mut w = tap_over_a_film();
+        let args = WaterSprayArgs {
+            droplet_diameter: 0.0,
+            ..SPRAY
+        };
+        let spray = add_water_spray(&mut w, &args).expect("spray");
+        assert_eq!(spray, 2);
+        let (mut left, mut landed) = (0.0, 0.0);
+        for step in 0..240 {
+            w.step(Fix128::from_ratio(1, 60)).expect("a step");
+            let [started, down, floor, escaped, airborne, waiting] =
+                water_spray_ledger(&w, spray).expect("ledger");
+            assert_eq!(started + waiting, left, "step {step}");
+            assert_eq!(started, down + floor + escaped + airborne, "step {step}");
+            let parcels = water_spray_parcels(&w, spray).expect("parcels");
+            assert_eq!(parcels.len() % 7, 0);
+            let carried: f64 = parcels.chunks(7).map(|p| p[6]).sum();
+            assert_eq!(carried, airborne, "step {step}");
+            let [_, poured, _, _] = water_film_ledger(&w, 1).expect("ledger");
+            assert_eq!(poured, landed, "step {step}");
+            assert_eq!((floor, escaped), (0.0, 0.0));
+            left = water_film_ledger(&w, 0).expect("ledger")[3];
+            landed = down;
+        }
+        assert!(landed > 0.0);
+        let q = 36_000.0 * FILM_MMH * 0.01 / 4.0;
+        let u = q / (0.715 * (q * q / 9.80665).cbrt());
+        let parcels = water_spray_parcels(&w, spray).expect("parcels");
+        let mut compared = 0;
+        for p in parcels.chunks(7).filter(|p| p[3] > 0.0) {
+            let t = -p[4] / 9.80665;
+            assert!((p[0] - 0.03 - u * t).abs() < 0.01 * u * t + 1e-9, "{p:?}");
+            compared += 1;
+        }
+        assert!(compared >= 10, "{compared}");
+        assert_eq!(water_spray_ledger(&w, 0), None);
+        assert_eq!(water_spray_parcels(&w, 99), None);
+        assert_eq!(water_film_depths(&w, spray), None);
+    }
+
+    /// Each refusal of a spray leaves the world as it was: what the lists name, gravity, a
+    /// source already taken, a recorded fault, and the numbers
+    #[test]
+    fn a_sprays_arguments_are_checked() {
+        let mut w = tap_over_a_film();
+        let plain = WaterFilmArgs {
+            spray: false,
+            ..tap_args(1.0)
+        };
+        assert_eq!(add_water_film(&mut w, &plain), Some(2));
+        let wide = WaterFilmArgs {
+            cell: 0.02,
+            ..tap_args(1.0)
+        };
+        assert_eq!(add_water_film(&mut w, &wide), Some(3));
+        let before = w.state_digest();
+        let mut bad: Vec<(&str, WaterSprayArgs<'_>)> = Vec::new();
+        for (why, sources, targets) in [
+            ("no source", &[][..], &[1][..]),
+            ("no open edge", &[1], &[1]),
+            ("a source twice", &[0, 0], &[1]),
+            ("a target twice", &[0], &[1, 1]),
+            ("a source without fields", &[2], &[1]),
+            ("a target without fields", &[0], &[2]),
+            ("another cell", &[0], &[3]),
+            ("not there", &[0], &[4]),
+            ("longer than the world's list", &[0], &[0, 1, 3, 2, 1]),
+        ] {
+            let args = WaterSprayArgs {
+                sources,
+                targets,
+                ..SPRAY
+            };
+            bad.push((why, args));
+        }
+        for droplet_diameter in [f64::NAN, f64::INFINITY, -0.002, 0.000_99, 0.005_01] {
+            let args = WaterSprayArgs {
+                droplet_diameter,
+                ..SPRAY
+            };
+            bad.push(("diameter", args));
+        }
+        for floor_y in [f64::NAN, 1_048_577.0, 0.551, -1.451] {
+            bad.push(("floor", WaterSprayArgs { floor_y, ..SPRAY }));
+        }
+        for axis in 0..3 {
+            for value in [f64::NAN, 1_048_577.0, -1_048_577.0, SPRAY.max[axis]] {
+                let mut min = SPRAY.min;
+                min[axis] = value;
+                bad.push(("lower corner", WaterSprayArgs { min, ..SPRAY }));
+            }
+            for value in [f64::NAN, 1_048_577.0, -1_048_577.0, SPRAY.min[axis]] {
+                let mut max = SPRAY.max;
+                max[axis] = value;
+                bad.push(("upper corner", WaterSprayArgs { max, ..SPRAY }));
+            }
+        }
+        let max = [0.7, 31.0, 0.8];
+        bad.push(("too tall", WaterSprayArgs { max, ..SPRAY }));
+        for (why, args) in &bad {
+            assert_eq!(add_water_spray(&mut w, args), None, "{why}: {args:?}");
+        }
+        assert_eq!(bad.len(), 9 + 5 + 4 + 24 + 1);
+        let down = w.config.gravity;
+        for (x, y, z) in [(0.0, -9.8, 0.0), (0.0, 9.80665, 0.0), (0.1, -9.80665, 0.0)] {
+            let of = Fix128::from_f64;
+            w.config.gravity = Vec3Fix::new(of(x), of(y), of(z));
+            assert_eq!(add_water_spray(&mut w, &SPRAY), None, "gravity {x} {y} {z}");
+        }
+        w.config.gravity = down;
+        assert_eq!(w.state_digest(), before);
+        assert_eq!(add_water_spray(&mut w, &SPRAY), Some(4));
+        let after = w.state_digest();
+        assert_eq!(add_water_spray(&mut w, &SPRAY), None, "a source taken");
+        assert_eq!(w.state_digest(), after);
+        let mut stopped = tap_over_a_film();
+        stopped.record_panic();
+        assert_eq!(add_water_spray(&mut stopped, &SPRAY), None, "a fault");
+    }
+
+    /// A film whose fields cannot all be declared declares none, and the residents already
+    /// there step on: another field holds the last of its three ids
+    #[test]
+    fn a_film_refused_after_its_fields_were_chosen_leaves_none_behind() {
+        let ports = film_spray_ports(1).expect("ids");
+        let one = FieldLayout::Channels { count: 1 };
+        let mut w = film_world(9.80665, 1);
+        assert_eq!(add_water_film(&mut w, &tap_args(100.0)), Some(0));
+        w.declare_field(ports.land, one, FieldMode::Sum)
+            .expect("free");
+        let before = w.state_digest();
+        assert_eq!(add_water_film(&mut w, &tap_args(100.0)), None);
+        assert_eq!(w.state_digest(), before);
+        w.step(Fix128::from_ratio(1, 60)).expect("a step");
+        for id in [ports.emit, ports.surface] {
+            assert_eq!(w.declare_field(id, one, FieldMode::Replace), Ok(()));
+        }
+    }
+
+    /// 2 mm over a fall of 1 m: 34 parcels a side (counted apart from the code), so a row of `n`
+    /// open cells, `2 n + 2` sides, takes `(2 n + 2) 34 5 8` units in 8 substeps. 23 cells fit
+    /// with 72 units to spare, which another film can use up to
+    #[test]
+    fn a_sprays_work_is_in_the_worlds_budget() {
+        let args = WaterSprayArgs {
+            targets: &[],
+            floor_y: 0.0,
+            min: [-1.0, 0.0, -1.0],
+            max: [1.0, 1.0, 1.0],
+            ..SPRAY
+        };
+        let heights = [0.0; 24];
+        let film = |n: usize| WaterFilmArgs {
+            nx: n,
+            heights: &heights[..n],
+            ..tap_args(0.0)
+        };
+        for (cells, others, taken) in [
+            (23, 0, true),
+            (23, 9, true),
+            (23, 10, false),
+            (24, 0, false),
+        ] {
+            let mut w = film_world(9.80665, 8);
+            assert_eq!(add_water_film(&mut w, &film(cells)), Some(0));
+            if others > 0 {
+                assert_eq!(add_water_film(&mut w, &film(others)), Some(1));
+            }
+            let work = 8 * (cells + others) + (2 * cells + 2) * 34 * 5 * 8;
+            assert_eq!(work <= 65_536, taken);
+            let spray = add_water_spray(&mut w, &args);
+            assert_eq!(spray.is_some(), taken, "{cells} and {others} cells");
+            if taken {
+                assert_eq!(residents_work(&mut w, 8), Some(work));
+                assert!(!set_substeps(&mut w, 9), "{cells} and {others} cells");
+            }
+        }
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the mixed spray's digest): films over films, two sprays, drag, a pour, 90 steps
+    #[test]
+    fn a_mixed_water_spray_ends_on_the_pinned_digest() {
+        let mut w = film_world(9.80665, 8);
+        w.config.iterations = 4;
+        w.config.damping_rate = -Fix128::from_ratio(99, 100).ln() * Fix128::from_int(60);
+        let ramp: Vec<f64> = (0..12).map(|c| 0.1 + 0.0004 * f64::from(c % 4)).collect();
+        let base = tap_args(9000.0);
+        for args in [
+            WaterFilmArgs {
+                nx: 2,
+                origin_z: 0.01,
+                heights: &[0.2, 0.2005],
+                ..base
+            },
+            WaterFilmArgs {
+                nx: 4,
+                nz: 3,
+                origin_x: 0.01,
+                origin_z: 0.0,
+                heights: &ramp,
+                rain_mm_per_hour: 700.0,
+                evaporation_mm_per_hour: 90.0,
+                ..base
+            },
+            WaterFilmArgs {
+                nx: 6,
+                nz: 7,
+                origin_x: 0.0,
+                origin_z: -0.02,
+                heights: &[0.0; 42],
+                rain_mm_per_hour: 0.0,
+                evaporation_mm_per_hour: 30.0,
+                open_edge: false,
+                ..base
+            },
+        ] {
+            assert!(add_water_film(&mut w, &args).is_some());
+        }
+        let first = WaterSprayArgs {
+            sources: &[0],
+            targets: &[1, 2],
+            droplet_diameter: 0.002,
+            floor_y: -0.05,
+            min: [-0.1, -0.1, -0.1],
+            max: [0.2, 0.25, 0.2],
+        };
+        let second = WaterSprayArgs {
+            sources: &[1],
+            targets: &[2],
+            droplet_diameter: 0.004,
+            floor_y: -0.02,
+            min: [-0.02, -0.1, -0.1],
+            ..first
+        };
+        assert_eq!(add_water_spray(&mut w, &first), Some(3));
+        assert_eq!(add_water_spray(&mut w, &second), Some(4));
+        for step in 0..90 {
+            if step == 30 {
+                assert!(pour_water(&mut w, 2, 0.035, 0.015, 2e-7).is_some());
+            }
+            w.step(Fix128::from_f64(1.0 / 60.0)).expect("a step");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "PINNED_SPRAY_DIGEST");
     }
 
     /// Every refusal of a pour, with the state unchanged: a point outside, a volume that is

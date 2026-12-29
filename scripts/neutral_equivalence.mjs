@@ -150,6 +150,24 @@ function film(a) {
   return out;
 }
 
+// a tap over a film, with a spray between them: the parcels in the air and where the water is
+function spray(a) {
+  const w = a.world();
+  const out = {};
+  const add = (...args) => id(a.call(w, "addWaterFilm", ...args), "addWaterFilm");
+  const top = add(1, 1, 0.01, 0.02, 0.03, f([0.3]), 36000, 0, true, true);
+  const catches = add(5, 5, 0.01, 0, 0.01, f(new Array(25).fill(0)), 0, 0, false, true);
+  const s = id(a.call(w, "addWaterSpray", new Uint32Array([top]), new Uint32Array([catches]), 0.002, -0.1, -0.2, -0.1, -0.2, 0.2, 0.4, 0.2), "addWaterSpray");
+  out.ids = f([top, catches, s]);
+  for (let n = 0; n < 40; n++) a.call(w, "step", 1 / 60);
+  for (const n of ["waterSprayParcels", "waterSprayLedger"]) {
+    out[n] = a.call(w, n, s);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
 // a second scene through the rest of the API: every joint kind, shaped bodies, a height field and a
 // triangle mesh, material and gravity setters, a magnet, impulses, the scene queries, removal, and a save /
 // step / load round trip; every value the API returns is compared (the setters return nothing)
@@ -329,7 +347,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, spray].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {
