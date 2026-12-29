@@ -254,6 +254,7 @@ this file or listed twice, or when a linked example or test does not exist.
 |--------|---------|---------|---------|-------------|
 | `electromagnetic` | Lorentz force on charged rigid bodies |  | [`em_lorentz_cyclotron`](../examples/em_lorentz_cyclotron.rs) | standalone (step 5 of 14 items) |
 | `maxwell_fdtd` | Maxwell solver on a Yee lattice with sources, per-cell materials and a PML absorber |  | [`maxwell_sources_and_absorber`](../examples/maxwell_sources_and_absorber.rs), [`maxwell_dielectric_slab`](../examples/maxwell_dielectric_slab.rs) | standalone |
+| `wave_field` | a flat field of electromagnetic waves (`Ez`, `Hx`, `Hy`) as a world participant (`WAVE`): sine sources, glass and metal per cell and absorbing edges on `maxwell_fdtd`, with a clock that takes any frame time |  | [`participant_wave_field`](../examples/participant_wave_field.rs), [`wave_field_step_time`](../examples/wave_field_step_time.rs) | binding |
 | `piezoelectric` | piezoelectric force and voltage coupling | std | [`piezoelectric_materials`](../examples/piezoelectric_materials.rs) | standalone |
 
 ## Orbital mechanics

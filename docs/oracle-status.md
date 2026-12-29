@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7035 |
+| 🟢 Not ignored (run by CI) | 7052 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 59 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7177** |
+| **Total** | **7194** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -211,7 +211,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7035)
+## 🟢 Not ignored (7052)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -370,6 +370,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_shape.rs` | 16 |
 | `analytic_structural_solver_wiring.rs` | 16 |
 | `analytic_vehicle_wiring.rs` | 16 |
+| `analytic_wave_field_participant.rs` | 16 |
 | `analytic_world_views.rs` | 16 |
 | `armaly_backward_step.rs` | 16 |
 | `audit_animation_blend.rs` | 16 |
@@ -641,6 +642,7 @@ Per-file counts (the test names are in `tests/`):
 | `indep_fdtd_materials.rs` | 6 |
 | `indep_free_rotation_closed_forms.rs` | 6 |
 | `indep_medium_conservation.rs` | 6 |
+| `maxwell_fdtd_state.rs` | 6 |
 | `p3_quadrature_fix128.rs` | 6 |
 | `vehicle_update_bits.rs` | 6 |
 | `wm01_overflow_is_not_silent.rs` | 6 |
@@ -679,7 +681,6 @@ Per-file counts (the test names are in `tests/`):
 | `fix128_product_rounding.rs` | 5 |
 | `indep_contact_restitution_friction.rs` | 5 |
 | `indep_world_try_step_faults.rs` | 5 |
-| `maxwell_fdtd_state.rs` | 5 |
 | `mms_linear_elastic.rs` | 5 |
 | `reduction_order_independence.rs` | 5 |
 | `trimesh_raycast_exact.rs` | 5 |
