@@ -23110,6 +23110,28 @@ impl core::marker::Unpin for alice_physics_core::water_film::FilmEdge
 impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmEdge
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmEdge
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmEdge
+#[non_exhaustive] pub enum alice_physics_core::water_film::FilmRefusalCause
+pub alice_physics_core::water_film::FilmRefusalCause::FastWave
+pub alice_physics_core::water_film::FilmRefusalCause::Passes(u64)
+pub alice_physics_core::water_film::FilmRefusalCause::Stages
+pub alice_physics_core::water_film::FilmRefusalCause::TooDeep
+pub alice_physics_core::water_film::FilmRefusalCause::Work(u64)
+impl core::clone::Clone for alice_physics_core::water_film::FilmRefusalCause
+pub fn alice_physics_core::water_film::FilmRefusalCause::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_film::FilmRefusalCause
+impl core::cmp::PartialEq for alice_physics_core::water_film::FilmRefusalCause
+pub fn alice_physics_core::water_film::FilmRefusalCause::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_film::FilmRefusalCause
+pub fn alice_physics_core::water_film::FilmRefusalCause::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::StructuralPartialEq for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::Freeze for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::Send for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::Sync for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::Unpin for alice_physics_core::water_film::FilmRefusalCause
+impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmRefusalCause
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmRefusalCause
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmRefusalCause
 #[non_exhaustive] pub enum alice_physics_core::water_film::FilmScheme
 pub alice_physics_core::water_film::FilmScheme::DiffusionWave
 impl core::clone::Clone for alice_physics_core::water_film::FilmScheme
@@ -23137,6 +23159,7 @@ pub alice_physics_core::water_film::DeepWork::local: u32
 pub alice_physics_core::water_film::DeepWork::most_passes: u32
 pub alice_physics_core::water_film::DeepWork::passes: u64
 pub alice_physics_core::water_film::DeepWork::staged: u32
+pub alice_physics_core::water_film::DeepWork::work: u64
 impl core::clone::Clone for alice_physics_core::water_film::DeepWork
 pub fn alice_physics_core::water_film::DeepWork::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::water_film::DeepWork
@@ -23261,6 +23284,28 @@ impl core::marker::Unpin for alice_physics_core::water_film::FilmLedger
 impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmLedger
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmLedger
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmLedger
+pub struct alice_physics_core::water_film::FilmRefusal
+pub alice_physics_core::water_film::FilmRefusal::cause: alice_physics_core::water_film::FilmRefusalCause
+pub alice_physics_core::water_film::FilmRefusal::cells: (core::option::Option<usize>, core::option::Option<usize>)
+pub alice_physics_core::water_film::FilmRefusal::depths: (i64, i64)
+impl core::clone::Clone for alice_physics_core::water_film::FilmRefusal
+pub fn alice_physics_core::water_film::FilmRefusal::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::water_film::FilmRefusal
+impl core::cmp::PartialEq for alice_physics_core::water_film::FilmRefusal
+pub fn alice_physics_core::water_film::FilmRefusal::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::water_film::FilmRefusal
+pub fn alice_physics_core::water_film::FilmRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::water_film::FilmRefusal
+pub fn alice_physics_core::water_film::FilmRefusal::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::water_film::FilmRefusal
+impl core::marker::StructuralPartialEq for alice_physics_core::water_film::FilmRefusal
+impl core::marker::Freeze for alice_physics_core::water_film::FilmRefusal
+impl core::marker::Send for alice_physics_core::water_film::FilmRefusal
+impl core::marker::Sync for alice_physics_core::water_film::FilmRefusal
+impl core::marker::Unpin for alice_physics_core::water_film::FilmRefusal
+impl core::marker::UnsafeUnpin for alice_physics_core::water_film::FilmRefusal
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::water_film::FilmRefusal
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::water_film::FilmRefusal
 pub struct alice_physics_core::water_film::FilmSprayPorts
 pub alice_physics_core::water_film::FilmSprayPorts::emit: alice_physics_core::world_participant::PortId
 pub alice_physics_core::water_film::FilmSprayPorts::land: alice_physics_core::world_participant::PortId
@@ -23320,6 +23365,8 @@ pub fn alice_physics_core::water_film::WaterFilm::last_deep_work(&self) -> alice
 pub fn alice_physics_core::water_film::WaterFilm::last_local_substeps(&self) -> u32
 pub fn alice_physics_core::water_film::WaterFilm::last_moved(&self) -> u64
 pub fn alice_physics_core::water_film::WaterFilm::last_pooled_cells(&self) -> &[usize]
+pub fn alice_physics_core::water_film::WaterFilm::last_refusal(&self) -> core::option::Option<alice_physics_core::water_film::FilmRefusal>
+pub fn alice_physics_core::water_film::WaterFilm::last_step_work(&self) -> u64
 pub fn alice_physics_core::water_film::WaterFilm::ledger(&self) -> alice_physics_core::water_film::FilmLedger
 pub fn alice_physics_core::water_film::WaterFilm::new(alice_physics_core::water_film::FilmConfig, alice_physics_core::water_film::FilmBed) -> core::result::Result<Self, alice_physics_core::water_film::FilmBuildError>
 pub fn alice_physics_core::water_film::WaterFilm::set_bed(&mut self, alice_physics_core::water_film::FilmBed) -> core::result::Result<(), alice_physics_core::water_film::FilmBuildError>
@@ -23331,6 +23378,7 @@ pub fn alice_physics_core::water_film::WaterFilm::subcycles(&self, alice_physics
 pub fn alice_physics_core::water_film::WaterFilm::substep(&self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::water_film::WaterFilm::total(&self) -> i64
 pub fn alice_physics_core::water_film::WaterFilm::with_spray_ports(self, alice_physics_core::water_film::FilmSprayPorts) -> core::result::Result<Self, alice_physics_core::water_film::FilmBuildError>
+pub fn alice_physics_core::water_film::WaterFilm::with_work_limit(self, u64) -> Self
 impl alice_physics_core::world_participant::Participant for alice_physics_core::water_film::WaterFilm
 pub fn alice_physics_core::water_film::WaterFilm::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::water_film::WaterFilm::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
@@ -23359,6 +23407,8 @@ pub const alice_physics_core::water_film::WATER_FILM_OBS_SUBCYCLES: u32
 pub const alice_physics_core::water_film::WATER_FILM_OBS_VOLUME: u32
 pub const alice_physics_core::water_film::WATER_FILM_OBS_WET_CELLS: u32
 pub const alice_physics_core::water_film::WATER_FILM_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
+pub const alice_physics_core::water_film::WORK_PER_CELL: u64
+pub const alice_physics_core::water_film::WORK_PER_FACE: u64
 pub fn alice_physics_core::water_film::face_depth(i64, i64, i64, i64) -> i64
 pub fn alice_physics_core::water_film::isqrt_u128(u128) -> u128
 pub fn alice_physics_core::water_film::join_step(alice_physics_core::math::Fix128, i64, i64) -> i64

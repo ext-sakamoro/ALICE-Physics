@@ -1768,6 +1768,8 @@ use alice_physics::water_film::FilmConfig as _;
 use alice_physics::water_film::FilmEdge as _;
 use alice_physics::water_film::FilmEdgeFace as _;
 use alice_physics::water_film::FilmLedger as _;
+use alice_physics::water_film::FilmRefusal as _;
+use alice_physics::water_film::FilmRefusalCause as _;
 use alice_physics::water_film::FilmScheme as _;
 use alice_physics::water_film::FilmSprayPorts as _;
 use alice_physics::water_film::FluxConstants as _;
@@ -1779,6 +1781,8 @@ use alice_physics::water_film::WATER_FILM_OBS_SUBCYCLES as _;
 use alice_physics::water_film::WATER_FILM_OBS_VOLUME as _;
 use alice_physics::water_film::WATER_FILM_OBS_WET_CELLS as _;
 use alice_physics::water_film::WATER_FILM_PARTICIPANT_KIND as _;
+use alice_physics::water_film::WORK_PER_CELL as _;
+use alice_physics::water_film::WORK_PER_FACE as _;
 use alice_physics::water_spray as _;
 use alice_physics::water_spray::advance_parcel as _;
 use alice_physics::water_spray::brink_depth_ratio as _;
@@ -2112,7 +2116,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2094 paths, checked at compile time
+    // 2098 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
