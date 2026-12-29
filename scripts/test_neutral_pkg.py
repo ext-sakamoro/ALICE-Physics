@@ -455,8 +455,14 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
         # the spray exports: the parcels in the air and where the water is
         if n in ("waterSprayParcels", "waterSprayLedger"):
             return "return new Float64Array([3e-4, 4e-4]);"
+        # the car exports: whether the driver was taken, and the engine and wheels
+        if n == "driveVehicle":
+            return "return true;"
+        if n == "vehicleState":
+            return "return new Float64Array([800, 0, 1, 0.05]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
+                "setBodyInertia",
                 "setBodyAxisLock", "holdBody", "moveHold", "releaseHold", "formBodies"):
             return "return true;"
         if n in ("applyRadialImpulse", "releaseHolds"):
@@ -569,6 +575,15 @@ class Equivalence(unittest.TestCase):
             empty = {n: "return new Float64Array([]);"}
             self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
         for n in ("addWaterSpray", "waterSprayParcels", "waterSprayLedger"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_car_exports_are_compared_and_required(self):
+        self.assertEqual(self.run_pair(neutral={"vehicleState": "return new Float64Array([9]);"}), 1, self.last)
+        empty = {"vehicleState": "return new Float64Array([]);"}
+        self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        for n in ("driveVehicle", "setBodyInertia"):
+            self.assertEqual(self.run_pair(neutral={n: "return false;"}), 1, self.last)
+        for n in ("addVehicle", "driveVehicle", "vehicleState", "setBodyInertia"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

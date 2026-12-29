@@ -139,8 +139,8 @@ impl WasmPhysicsWorld {
 
     /// Step the simulation by dt seconds. A step that does not run normally
     /// throws an `Error` named `"StepError"`, whose message says what was
-    /// refused and whether the world was written. In a world with a water film
-    /// or a smoke box it never is: the step is taken back, `snapshotWorld` gives the bytes it
+    /// refused and whether the world was written. In a world with a water film,
+    /// a smoke box or a car it never is: the step is taken back, `snapshotWorld` gives the bytes it
     /// gave before, and the next `step` starts from there.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
         binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
@@ -397,8 +397,8 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions, the water films and the sprays of the world (`addNBody`,
-    /// `addWaterFilm`, `addWaterSpray`) would then take more work in a step than one world may
+    /// nothing, when the attractions, the water films, the sprays and the cars of the world
+    /// (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`) would then take more work in a step than one world may
     /// have, or when there are any and the world has a fault recorded; a world without one takes
     /// any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
@@ -1553,6 +1553,144 @@ impl WasmPhysicsWorld {
     #[wasm_bindgen(js_name = "waterSprayLedger")]
     pub fn water_spray_ledger(&self, index: u32) -> Option<Vec<f64>> {
         binding_api::water_spray_ledger(&self.inner, index as usize).map(|l| l.to_vec())
+    }
+
+    /// Set the moments of inertia of a body about its own x, y and z axes (kg m²), each from
+    /// 1e-6 to 1e12. A body starts with those of a ball of radius 1 m, 0.4 times its mass; a
+    /// long or flat one needs its own, for a box of sides a, b, c that is
+    /// `mass / 12 * (b*b + c*c)` about the axis along a. A later `setBodyShape` leaves them as
+    /// they are. `false`, with nothing changed, for a body that does not exist or is not
+    /// dynamic, or a moment out of range.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "setBodyInertia")]
+    pub fn set_body_inertia(&mut self, body_id: usize, ix: f64, iy: f64, iz: f64) -> bool {
+        binding_api::set_body_inertia(&mut self.inner, body_id, [ix, iy, iz])
+    }
+
+    /// Make the body `bodyId` the chassis of a car that drives on the surface of the static
+    /// collider `ground`, a plane that faces up or a height field. The body's z axis points
+    /// forward and y up. The tyres push at the points where they touch the
+    /// road, so the car steers, leans, brakes and slides. It starts in first gear with nobody
+    /// at the wheel; `driveVehicle` drives it.
+    ///
+    /// `wheels` holds nine numbers for each of 1 to 32 wheels: `[x, y, z, radius, suspension,
+    /// spring, damping, steer, driven, ...]`: where the suspension is attached, from the body's
+    /// centre of mass (m); the wheel's radius and the length of the free suspension (m, 0.001
+    /// to 20); the force that would press the suspension over its whole length (N, up to 1e7);
+    /// its damping (N s/m, up to 1e6); the angle at full lock (rad, up to 1.5; 0 for a wheel
+    /// that is not steered); 1 for a driven wheel, else 0. At rest a wheel is pressed by
+    /// `load / spring` of its length. Wheels at `z > 0` are the front ones for the brakes.
+    /// Wheels 0 and 1, 2 and 3 and so on are the pairs the anti-roll bar joins.
+    ///
+    /// `gears` holds the turns of the engine for one turn of the wheels, 1 to 16 gears, up to
+    /// 100 either way; a negative one is a reverse gear. `engineTorque` is the torque at full
+    /// throttle (N m, 0 to 1e6, the same at every speed) and `engineRpm` the speed where it cuts out
+    /// (800 or more; 800 is idling). Half that torque at that speed brakes the car with the
+    /// throttle closed. Fast wheels are refused: at `engineRpm` no rim may pass 10000 m/s.
+    /// `brakeFront`, `brakeRear` and `handbrake` are the torques on each wheel (N m, up to
+    /// 1e6), the handbrake's on the rear ones. `antiRoll` is a force (N, up to 1e7) per
+    /// difference in how far the two suspensions of a pair are pressed. `stiffnessAlong` and
+    /// `stiffnessAcross` are the tyre's force per unit of slip and per radian (N, up to 1e7;
+    /// 80000 and 60000 for a passenger car). `dragArea` is the drag coefficient times the
+    /// frontal area (m²; 0.66 for a passenger car), in still air. `weather` is 0 dry, 1 wet, 2
+    /// snow or 3 ice, on asphalt, for good. Fixed: 1.2 kg m² for the inertia of a wheel, an
+    /// open differential, no anti-lock brakes.
+    ///
+    /// Start from `new WasmPhysicsWorld()`: `withConfig` slows every body by about 1 % a frame.
+    /// Give the body its moments with `setBodyInertia` first, and keep its own collision shape
+    /// clear of the ground: the wheels are rays, only the chassis collides, with everything.
+    /// The road is a copy: when the collider is removed later the car drives on where it was.
+    /// Where a height field ends the car falls.
+    ///
+    /// Known defect: a car braked while it rolls down a slope can go on creeping instead of
+    /// stopping. The steepest slope tried on which it stops is 0.2 (rise over run); between 0.3
+    /// and 0.75 it was seen to creep up to 0.23 m in 2 s. On the flat it stops.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`): for
+    /// each wheel and substep WHEEL_WORK, and on a height field PROBE_WORK for each quarter of its
+    /// spacing in the length of suspension and radius. The limit keeps scenes from running away
+    /// and promises no frame time. A car holds itself up, so it never sleeps and costs the same
+    /// parked.
+    ///
+    /// The car is part of the world: `stateDigest` and `snapshotWorld` keep it and its driver,
+    /// and `restoreWorld` needs the same car on the same road added in the same order. Returns
+    /// its participant index, or `undefined`, with nothing added, for a body that does not
+    /// exist, is not dynamic, drives already, weighs under 1 or over 1e6 kg, has a moment of
+    /// inertia under 0.001 kg m², is further than 1e6 m out on an axis or faster than 1000 m/s
+    /// or 100 rad/s; a collider that does not exist, is a triangle mesh or a plane that does
+    /// not face up; a list of another length; a value out of its range, or a car so stiff and
+    /// light that its numbers could overflow in a step of 1/30 s; too much work; or a world with
+    /// a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addVehicle")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; the two lists and the numbers of engine, brakes, tyre and air are flat values"
+    )]
+    pub fn add_vehicle(
+        &mut self,
+        body_id: usize,
+        ground: u32,
+        wheels: &[f64],
+        gears: &[f64],
+        engine_torque: f64,
+        engine_rpm: f64,
+        brake_front: f64,
+        brake_rear: f64,
+        handbrake: f64,
+        anti_roll: f64,
+        stiffness_along: f64,
+        stiffness_across: f64,
+        drag_area: f64,
+        weather: u32,
+    ) -> Option<u32> {
+        let args = binding_api::VehicleArgs {
+            body: body_id,
+            ground: ground as usize,
+            wheels,
+            gears,
+            engine_torque,
+            engine_rpm,
+            brakes: [brake_front, brake_rear, handbrake],
+            anti_roll,
+            tyre: [stiffness_along, stiffness_across],
+            drag_area,
+            weather,
+        };
+        binding_api::add_vehicle(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// What the driver of the car at participant `index` does from the next step on, until
+    /// told otherwise: `throttle`, `brake` and `handbrake` from 0 to 1, `steering` from -1 to 1
+    /// and the gear, 0 the first. Positive steering turns towards the body's x axis: that is the
+    /// driver's left where x, y and z are right-handed, as in most 3D libraries. The front wheels turn at once. `false`,
+    /// with nothing changed, when that participant is not a car, a value is out of its range
+    /// or the car has no such gear.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "driveVehicle")]
+    pub fn drive_vehicle(
+        &mut self,
+        index: u32,
+        throttle: f64,
+        brake: f64,
+        handbrake: f64,
+        steering: f64,
+        gear: u32,
+    ) -> bool {
+        let pedals = [throttle, brake, handbrake];
+        binding_api::drive_vehicle(&mut self.inner, index as usize, pedals, steering, gear)
+    }
+
+    /// The car at participant `index` as the last substep left it: `[engine rpm, gear, ...]` and
+    /// then eight numbers for each wheel, `[touching (0 or 1), pressed (0 to 1), load (N),
+    /// steering angle (rad), spin (rad/s), angle turned (rad), force along (N), force across
+    /// (N), ...]`, or `undefined` when that participant is not a car. A wheel's centre is the
+    /// point its suspension is attached to less `suspension * (1 - pressed)` along the body's y
+    /// axis.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "vehicleState")]
+    pub fn vehicle_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::vehicle_state(&self.inner, index as usize)
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).
