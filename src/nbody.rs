@@ -1096,6 +1096,17 @@ mod participant_tests {
         NBodyParticipant::new(DirectSum::new(Fix128::from_int(g), eps).expect("law"))
     }
 
+    /// All of `bodies`, dynamic ones, with their own masses.
+    fn every(bodies: &[RigidBody]) -> Taking {
+        let own = |b: &RigidBody| Fix128::ONE.checked_div(b.inv_mass).expect("a mass");
+        Taking {
+            index: (0..bodies.len()).collect(),
+            masses: bodies.iter().map(own).collect(),
+            free: (0..bodies.len()).collect(),
+            fixed: Vec::new(),
+        }
+    }
+
     /// The three ways to evaluate a pair (`G/ρ³` with digits left, without,
     /// and `ρ²` out of range) against `G·m/r²` and `−G·m₁·m₂/r`, for the
     /// accelerations and the potential of [`DirectSum`] and the forces of the
@@ -1138,7 +1149,7 @@ mod participant_tests {
                 RigidBody::new_dynamic(places[1], masses[1]),
             ];
             let (forces, potential) = NBodyParticipant::new(law)
-                .pair_forces(&bodies, &[0, 1])
+                .pair_forces(&bodies, &every(&bodies))
                 .expect("in range");
             let want = pow(30 - 2 * k);
             assert!(off(forces[0], along(want)) <= near(want), "2^{k}");
@@ -1213,7 +1224,7 @@ mod participant_tests {
             ),
         ];
         let (f, u) = resident(1, Fix128::ZERO)
-            .pair_forces(&far, &[0, 1])
+            .pair_forces(&far, &every(&far))
             .expect("in range");
         assert_eq!(
             f,
@@ -1231,7 +1242,7 @@ mod participant_tests {
             ),
         ];
         assert!(resident(1 << 60, Fix128::ZERO)
-            .pair_forces(&near, &[0, 1])
+            .pair_forces(&near, &every(&near))
             .is_none());
     }
 }
