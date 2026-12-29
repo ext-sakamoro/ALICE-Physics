@@ -33,16 +33,21 @@
 //!   with its own carried fraction, so the explicit seven-point scheme moves exactly; it
 //!   takes `⌈6 κ Δt / l²⌉` substeps, so `d ≤ 1/6` (the explicit limit in 3D): a cell then
 //!   sends at most `6 d q_d ≤ q_d`. The scheme's second moment grows by exactly `2 d l²` per
-//!   axis per substep away from the walls, which is `2 κ t`.
+//!   axis per substep away from the walls, which is `2 κ t`. With
+//!   [`SmokePlume::set_wall_heat_loss`] the walls and the floor take heat as Newton's law of
+//!   cooling has it, `a ΔT` a unit of area with `a = h / (ρ c_p)` and the wall at the ambient
+//!   temperature: after the diffusion of a velocity step a cell gives them
+//!   `⌊q n a Δt / l⌋` quanta, `n` its closed faces (an open top is none).
 //! - **Units**: SI. Lengths m, time s, velocity m/s, `ΔT` K, soot kg/m³, `ρ` kg/m³,
 //!   `ν = μ/ρ` with `μ` Pa·s, `β` 1/K, `c_p` J/(kg·K), `g` m/s². `ΔT` is held as integer
 //!   quanta of `2⁻³²` K ([`HEAT_QUANTUM_BITS`]) and soot as quanta of `2⁻⁴⁰` kg/m³
 //!   ([`SOOT_QUANTUM_BITS`]) per cell; velocities and rates are [`Fix128`].
 //! - **Conservation**: heat (`Σ ΔT`, the cells being of equal volume) and soot mass are
 //!   conserved exactly, as integers: a move leaves one cell and enters its neighbour, the
-//!   walls pass nothing, and the ledger `Σ q = initial + sources − out` holds to the last
-//!   quantum ([`SmokeLedger`], [`SmokePlume::heat_held_expected`]; `out` is what left
-//!   through an open top, zero for a closed box). The carried fractions are below one quantum per cell, so the
+//!   walls pass nothing unless told to, and the ledger `Σ q = initial + sources − out − walls`
+//!   holds to the last quantum ([`SmokeLedger`], [`SmokePlume::heat_held_expected`]; `out` is
+//!   what left through an open top, zero for a closed box, and `walls` the heat the walls took,
+//!   [`SmokePlume::heat_to_walls`]). The carried fractions are below one quantum per cell, so the
 //!   transported amount differs from the exact flux sum by less than one quantum per cell.
 //!   Momentum is the solver's (not conserved exactly).
 //! - **Range**: cells from 1 mm to 1 m, each extent a power of two from 4 to 256 (the
@@ -78,13 +83,17 @@
 //!   integer range or a cell past [`MAX_CELL_QUANTA`], or a cell giving more than it holds is
 //!   [`ParticipantFault::OutOfRange`] and changes nothing ([`SmokePlume::advance`]).
 //! - **Approximations**: Boussinesq (density variations only in the buoyancy), no radiation,
-//!   constant diffusivities, no wall heat loss, soot a passive tracer (no settling, no
+//!   constant diffusivities, no wall heat loss unless [`SmokePlume::set_wall_heat_loss`] asks
+//!   for it (without it a closed box with a source warms without end; with it one coefficient
+//!   stands for the walls, the floor and a closed top, [`wall_heat_transfer`], a
+//!   value for the inside of rooms with radiation in it, used on cells down to 1 mm, which is
+//!   outside its range; the wall itself never warms), soot a passive tracer (no settling, no
 //!   coagulation), a burner's fuel and oxidizer held at their declared densities (a supplied
 //!   burner, not a consumed one), closed walls and floor with the top closed (the air then
 //!   warms from the top down, so a plume in it rises into a stratifying ambient,
 //!   `N² = g β dT∞/dz`) or open (no inflow of excess, a zero-gradient top for diffusion).
 //! - **Tiers**: L0 only.
-//! - **Validation**: `tests/analytic_smoke_plume.rs::heat_and_soot_are_conserved_to_the_last_quantum::the_projection_leaves_a_bounded_divergence_and_closed_walls::rewind_and_rerun_are_bit_identical::cell_order_does_not_change_the_state::a_tampered_payload_is_refused::no_cell_goes_negative_at_the_largest_courant_number::a_cell_below_one_face_quantum_still_drains::the_soot_left_behind_a_passing_puff_is_bounded::degenerate_inputs_are_refused::the_plume_steps_inside_a_world::a_burner_heats_at_the_arrhenius_rate::an_isolated_cell_drains_at_the_upwind_rate::the_transport_substeps_keep_half_a_cell_per_substep::a_puff_spreads_with_variance_two_kappa_t::a_gradient_below_one_quantum_still_diffuses::the_open_top_sends_the_upwind_share_out::an_open_top_lets_heat_out_and_the_ledger_still_closes::an_open_plume_state_round_trips_and_is_told_apart::the_open_top_carries_the_source_away_at_steady_state::prolongation_keeps_every_quantum_and_each_parents_divergence::prolongation_keeps_the_open_top_and_refuses_what_the_fine_grid_cannot_be::the_laminar_scene_has_the_same_lengths_at_every_cell::the_plume_window_opens_on_a_sustained_steady_outflow::one_call_a_frame_is_one_advance_of_the_frame::a_state_of_one_kind_of_call_is_refused_by_the_other::one_call_a_frame_rises_like_the_default`
+//! - **Validation**: `tests/analytic_smoke_plume.rs::heat_and_soot_are_conserved_to_the_last_quantum::the_projection_leaves_a_bounded_divergence_and_closed_walls::rewind_and_rerun_are_bit_identical::cell_order_does_not_change_the_state::a_tampered_payload_is_refused::no_cell_goes_negative_at_the_largest_courant_number::a_cell_below_one_face_quantum_still_drains::the_soot_left_behind_a_passing_puff_is_bounded::degenerate_inputs_are_refused::the_plume_steps_inside_a_world::a_burner_heats_at_the_arrhenius_rate::an_isolated_cell_drains_at_the_upwind_rate::the_transport_substeps_keep_half_a_cell_per_substep::a_puff_spreads_with_variance_two_kappa_t::a_gradient_below_one_quantum_still_diffuses::the_open_top_sends_the_upwind_share_out::an_open_top_lets_heat_out_and_the_ledger_still_closes::an_open_plume_state_round_trips_and_is_told_apart::the_open_top_carries_the_source_away_at_steady_state::prolongation_keeps_every_quantum_and_each_parents_divergence::prolongation_keeps_the_open_top_and_refuses_what_the_fine_grid_cannot_be::the_laminar_scene_has_the_same_lengths_at_every_cell::the_plume_window_opens_on_a_sustained_steady_outflow::one_call_a_frame_is_one_advance_of_the_frame::a_state_of_one_kind_of_call_is_refused_by_the_other::one_call_a_frame_rises_like_the_default::the_walls_take_their_share_of_each_cell::the_ledger_closes_with_walls_that_take_heat::a_heated_closed_box_comes_to_rest_at_the_heat_its_walls_take::a_plume_with_wall_heat_loss_is_told_apart::prolongation_keeps_the_wall_heat_loss`
 //!
 //! Author: Moroya Sakamoto
 
@@ -117,6 +126,14 @@ pub const SOOT_QUANTUM_BITS: u32 = 40;
 /// intermediate of a substep then fits an `i64` (a face value is at most `3/2` of it, a cell
 /// takes at most six neighbours' outflow on top of its own).
 pub const MAX_CELL_QUANTA: i64 = 1 << 60;
+
+/// The heat the walls take of a plume with [`SmokePlume::set_wall_heat_loss`], 7.7 W/(m²·K):
+/// the inverse of the surface resistance 0.13 m²·K/W that ISO 6946 gives for the inside of a
+/// room, the value it recommends where one is needed for every direction of the flow.
+#[must_use]
+pub fn wall_heat_transfer() -> Fix128 {
+    Fix128::from_ratio(77, 10)
+}
 
 /// Observation channel: heat held, `Σ ΔT · V` (K·m³).
 pub const SMOKE_OBS_HEAT: u32 = 0;
@@ -673,6 +690,8 @@ pub struct SmokePlume {
     ledger: SmokeLedger,
     open_top: bool,
     per_frame: bool,
+    wall_loss: bool,
+    heat_to_walls: i64,
     outflow: SmokeOutflow,
     digest: u64,
     steps: u64,
@@ -747,6 +766,8 @@ impl SmokePlume {
             ledger: SmokeLedger::default(),
             open_top: false,
             per_frame: false,
+            wall_loss: false,
+            heat_to_walls: 0,
             outflow: SmokeOutflow::default(),
             digest: 0,
             steps: 0,
@@ -770,6 +791,12 @@ impl SmokePlume {
         if self.per_frame {
             // the same: a plume stepped at every substep keeps its digest
             h.write(b"one call a frame");
+        }
+        if self.wall_loss {
+            let w = wall_heat_transfer();
+            h.write(b"wall heat loss");
+            h.write(&w.hi.to_le_bytes());
+            h.write(&w.lo.to_le_bytes());
         }
         let g = &self.solver.grid;
         for n in [g.nx, g.ny, g.nz] {
@@ -880,6 +907,55 @@ impl SmokePlume {
         self.per_frame
     }
 
+    /// Let the walls, the floor and a closed top take heat: each closed face of a cell takes
+    /// `h ΔT` a unit of area, `h` = [`wall_heat_transfer`], the wall staying at the ambient
+    /// temperature (see the module's MODEL for how coarse that is). Off unless asked for: a
+    /// closed box with a source then warms without end. Only before the first step.
+    ///
+    /// The flag is part of the plume's digest, and [`Self::heat_to_walls`] is saved with the
+    /// state only when it is on: other plumes keep their digest and their state.
+    ///
+    /// # Errors
+    ///
+    /// [`SmokeBuildError::BadConfig`] once the plume has stepped, or when a cell in a corner
+    /// could give more than it holds in one velocity step (`3 h Δt / (ρ c_p l) > 1` at
+    /// [`SmokeConfig::step_max`]; with [`SmokeConfig::air`] it is 0.16 at the smallest cell).
+    pub fn set_wall_heat_loss(&mut self) -> Result<(), SmokeBuildError> {
+        if self.steps > 0 {
+            return Err(SmokeBuildError::BadConfig);
+        }
+        let face = self
+            .wall_share(self.config.step_max)
+            .ok_or(SmokeBuildError::BadConfig)?;
+        if face > Fix128::from_ratio(1, 3) {
+            return Err(SmokeBuildError::BadConfig);
+        }
+        self.wall_loss = true;
+        self.digest = self.config_digest();
+        Ok(())
+    }
+
+    /// Whether the walls take heat ([`Self::set_wall_heat_loss`]).
+    #[must_use]
+    pub fn wall_heat_loss(&self) -> bool {
+        self.wall_loss
+    }
+
+    /// The heat quanta the walls took (zero without [`Self::set_wall_heat_loss`]).
+    #[must_use]
+    pub fn heat_to_walls(&self) -> i64 {
+        self.heat_to_walls
+    }
+
+    /// The share of a cell's heat that one closed face takes in `dt`: `h Δt / (ρ c_p l)`.
+    fn wall_share(&self, dt: Fix128) -> Option<Fix128> {
+        let c = &self.config;
+        let per_kelvin = c.density_kg_m3.checked_mul(c.heat_capacity_j_kg_k)?;
+        wall_heat_transfer()
+            .checked_mul(dt)?
+            .checked_div(per_kelvin.checked_mul(self.solver.grid.dx)?)
+    }
+
     /// The quanta that left through an open top (zero for a closed box).
     #[must_use]
     pub fn outflow(&self) -> SmokeOutflow {
@@ -887,10 +963,10 @@ impl SmokePlume {
     }
 
     /// Heat quanta the cells must hold: what the plume was given ([`SmokeLedger::heat_expected`])
-    /// less what left through an open top.
+    /// less what left through an open top and what the walls took.
     #[must_use]
     pub fn heat_held_expected(&self) -> i64 {
-        self.ledger.heat_expected() - self.outflow.heat_left
+        self.ledger.heat_expected() - self.outflow.heat_left - self.heat_to_walls
     }
 
     /// Soot quanta the cells must hold, as [`Self::heat_held_expected`].
@@ -909,7 +985,7 @@ impl SmokePlume {
     /// (linear along the normal, constant across it), so every fine cell has its parent's
     /// divergence; the pressure is copied into the children (only the solver's first guess).
     /// The sources cover the same physical boxes, the open top stays open, one call a frame
-    /// stays so, and the steps taken so far are kept (a velocity step of `l/2` counts as one).
+    /// and walls that take heat stay so, and the steps taken so far are kept (a velocity step of `l/2` counts as one).
     ///
     /// # Errors
     ///
@@ -936,6 +1012,9 @@ impl SmokePlume {
         }
         if self.per_frame {
             fine.set_one_call_a_frame()?;
+        }
+        if self.wall_loss {
+            fine.set_wall_heat_loss()?;
         }
         for (coarse, f) in [(&self.heat, &mut fine.heat), (&self.soot, &mut fine.soot)] {
             for k in 0..nz {
@@ -1001,6 +1080,7 @@ impl SmokePlume {
         }
         fine.ledger = self.ledger;
         fine.outflow = self.outflow;
+        fine.heat_to_walls = self.heat_to_walls;
         fine.steps = self.steps;
         fine.solver.step_count = self.solver.step_count;
         Ok(fine)
@@ -1175,7 +1255,7 @@ impl SmokePlume {
     }
 
     /// One velocity step of `dt`: sources, buoyancy, the solver step, then the transport
-    /// substeps of heat and soot.
+    /// substeps of heat and soot, their diffusion and the heat the walls take.
     ///
     /// # Errors
     ///
@@ -1235,6 +1315,9 @@ impl SmokePlume {
                 moved += r.moved;
             }
             most = most.max(kd);
+        }
+        if self.wall_loss {
+            self.apply_wall_heat_loss(dt)?;
         }
         self.last_transport_substeps = sub as u32;
         self.last_diffusion_substeps = most as u32;
@@ -1304,6 +1387,46 @@ impl SmokePlume {
         }
     }
 
+    fn apply_wall_heat_loss(&mut self, dt: Fix128) -> Result<(), ParticipantFault> {
+        let share = self.wall_share(dt).ok_or(ParticipantFault::OutOfRange)?;
+        let (nx, ny, nz) = (self.heat.nx, self.heat.ny, self.heat.nz);
+        let mut taken = 0i64;
+        for k in 0..nz {
+            for j in 0..ny {
+                for i in 0..nx {
+                    let closed = [
+                        i == 0,
+                        i + 1 == nx,
+                        j == 0,
+                        j + 1 == ny && !self.open_top,
+                        k == 0,
+                        k + 1 == nz,
+                    ];
+                    let n = closed.iter().filter(|c| **c).count() as i64;
+                    if n == 0 {
+                        continue;
+                    }
+                    let c = self.heat.index(i, j, k);
+                    // at most the whole cell: n ≤ 3 and share ≤ 1/3 (`set_wall_heat_loss`)
+                    let q = self.heat.q[c];
+                    let out = (Fix128::from_int(q) * (share * Fix128::from_int(n)))
+                        .floor()
+                        .hi;
+                    if out < 0 || out > q {
+                        return Err(ParticipantFault::OutOfRange);
+                    }
+                    self.heat.q[c] = q - out;
+                    taken = taken.checked_add(out).ok_or(ParticipantFault::OutOfRange)?;
+                }
+            }
+        }
+        self.heat_to_walls = self
+            .heat_to_walls
+            .checked_add(taken)
+            .ok_or(ParticipantFault::OutOfRange)?;
+        Ok(())
+    }
+
     fn cells(&self) -> usize {
         self.heat.q.len()
     }
@@ -1317,6 +1440,7 @@ impl SmokePlume {
             + self.faces() * 16
             + self.source_carry.len() * 32
             + if self.open_top { OUTFLOW_LEN } else { 0 }
+            + if self.wall_loss { WALLS_LEN } else { 0 }
     }
 }
 
@@ -1325,6 +1449,8 @@ impl SmokePlume {
 const HEADER_LEN: usize = 4 + 8 + 8 + 8 + 8 * 4 + 4 + 4 + 8 + 4;
 // an open box only: heat and soot quanta that left through the top
 const OUTFLOW_LEN: usize = 8 + 8;
+// walls that take heat only, after the outflow: the heat quanta they took
+const WALLS_LEN: usize = 8;
 // per cell: heat quanta, heat carry, heat diffusion carry, soot quanta, soot carry, soot
 // diffusion carry
 const PER_CELL: usize = 8 + 16 + 16 + 8 + 16 + 16;
@@ -1430,6 +1556,9 @@ impl Participant for SmokePlume {
             out.extend_from_slice(&self.outflow.heat_left.to_le_bytes());
             out.extend_from_slice(&self.outflow.soot_left.to_le_bytes());
         }
+        if self.wall_loss {
+            out.extend_from_slice(&self.heat_to_walls.to_le_bytes());
+        }
     }
 
     fn check_state(&self, bytes: &[u8]) -> Result<(), StateError> {
@@ -1459,7 +1588,8 @@ impl Participant for SmokePlume {
         let out_at = carries + self.source_carry.len() * 32;
         let bad_outflow =
             self.open_top && (i64_at(bytes, out_at) < 0 || i64_at(bytes, out_at + 8) < 0);
-        if bad_cell || bad_source || bad_outflow {
+        let bad_walls = self.wall_loss && i64_at(bytes, expected - WALLS_LEN) < 0;
+        if bad_cell || bad_source || bad_outflow || bad_walls {
             return Err(StateError::InvalidValue);
         }
         Ok(())
@@ -1507,6 +1637,10 @@ impl Participant for SmokePlume {
                 heat_left: i64_at(bytes, at),
                 soot_left: i64_at(bytes, at + 8),
             };
+            at += OUTFLOW_LEN;
+        }
+        if self.wall_loss {
+            self.heat_to_walls = i64_at(bytes, at);
         }
     }
 }
