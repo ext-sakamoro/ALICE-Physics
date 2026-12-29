@@ -260,7 +260,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
 | `kepler` | two-body problem: Kepler's equation, orbital elements and state vectors, propagation, vis-viva, J2 node and periapsis drift |  | [`orbit_two_body`](../examples/orbit_two_body.rs) | standalone |
-| `nbody` | direct-sum mutual gravity with Plummer softening and a velocity-Verlet integrator, also on `PhysicsWorld` bodies |  | [`nbody_figure_eight`](../examples/nbody_figure_eight.rs) | standalone |
+| `nbody` | direct-sum mutual gravity with Plummer softening and a velocity-Verlet integrator, also on `PhysicsWorld` bodies, all or a list of them |  | [`nbody_figure_eight`](../examples/nbody_figure_eight.rs) | standalone |
 
 ## 3D printing
 

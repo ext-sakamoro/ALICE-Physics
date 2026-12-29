@@ -1947,6 +1947,56 @@ mod tests {
         assert!(attract(&mut w, &[0, 4], &[0.0, 1.0], 1.0, 1.0));
     }
 
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the mixed attractions' digest): a fixed sun, three bodies around it, two of which
+    /// collide, a softened pair of its own and a body outside both lists, for 120 steps, end on
+    /// these bytes on every platform, through the calls the page makes
+    #[test]
+    fn mixed_attractions_end_on_the_pinned_digest() {
+        use crate::solver::{RigidBody, SolverConfig};
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        w.config.gravity = Vec3Fix::ZERO;
+        let at = |p: [f64; 3]| {
+            let [x, y, z] = p.map(Fix128::from_f64);
+            Vec3Fix::new(x, y, z)
+        };
+        let sun = w.add_body(RigidBody::new_static(at([0.0; 3])));
+        let mut ids = vec![u32::try_from(sun).unwrap()];
+        for (p, v, mass) in [
+            ([8.0, 0.0, 0.0], [0.0, 3.0, 0.0], 1.0),
+            ([8.0, 1.5, 0.25], [0.0, 1.0, 0.0], 0.5),
+            ([0.0, -12.0, 1.0], [2.5, 0.0, 0.25], 2.0),
+            ([40.0, 0.0, 0.0], [0.0, 0.5, 0.0], 3.0),
+            ([42.0, 0.0, 0.0], [0.0, -0.5, 0.0], 3.0),
+            ([4.0, 4.0, 4.0], [0.25, 0.0, 0.0], 1.0),
+        ] {
+            let mut body = RigidBody::new_dynamic(at(p), Fix128::from_f64(mass));
+            body.velocity = at(v);
+            ids.push(u32::try_from(w.add_body(body)).unwrap());
+        }
+        for id in [1, 2] {
+            assert!(set_collision_radius(&mut w, id, 0.5));
+        }
+        assert!(attract(
+            &mut w,
+            &ids[..4],
+            &[64.0, 0.0, 0.0, 0.0],
+            1.0,
+            0.25
+        ));
+        assert!(attract(&mut w, &ids[4..6], &[0.0; 2], 2.0, 0.5));
+        for _ in 0..120 {
+            w.step(Fix128::from_f64(1.0 / 60.0)).expect("a step");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        println!("mixed attractions: {hex}");
+        assert_eq!(hex, "to be pinned");
+    }
+
     /// The potential is `-G·m·m/sqrt(r² + ε²)`, 0 before the first step; there is none for
     /// another resident, past the last one and in a faulted world, where nothing can be added
     /// and the substeps stay.

@@ -928,3 +928,32 @@ test("a listed body that gets too fast stops the step, and a snapshot brings the
   w.step(DT);
   assert.ok(w.nbodyPotential(index) < 0);
 });
+
+// golden (changed on purpose only, with its twin mixed_attractions_end_on_the_pinned_digest in
+// src/binding_api.rs): the mixed attractions after 120 steps end on these bytes in WebAssembly as
+// natively. Bodies 1 and 2 collide on the way, which the test checks first.
+test("the mixed attractions' digest is the golden the native platforms compute", () => {
+  const w = space();
+  const ids = [w.addStaticBody(0, 0, 0)];
+  for (const [p, v, mass] of [
+    [[8, 0, 0], [0, 3, 0], 1],
+    [[8, 1.5, 0.25], [0, 1, 0], 0.5],
+    [[0, -12, 1], [2.5, 0, 0.25], 2],
+    [[40, 0, 0], [0, 0.5, 0], 3],
+    [[42, 0, 0], [0, -0.5, 0], 3],
+    [[4, 4, 4], [0.25, 0, 0], 1],
+  ]) ids.push(body(w, p, v, mass));
+  for (const i of [1, 2]) assert.ok(w.setCollisionRadius(ids[i], 0.5));
+  assert.equal(w.addNBody(ids.slice(0, 4), [64, 0, 0, 0], 1, 0.25), 0);
+  assert.equal(w.addNBody(ids.slice(4, 6), [0, 0], 2, 0.5), 1);
+  let closest = Infinity;
+  for (let i = 0; i < 120; i++) {
+    w.step(DT);
+    const d = minus(pos(w, ids[1]), pos(w, ids[2]));
+    closest = Math.min(closest, Math.hypot(...d));
+  }
+  assert.ok(closest > 0.9 && closest < 1.05, `they touch at 1 apart: ${closest}`);
+  assert.deepEqual(vel(w, ids[6]), [0.25, 0, 0], "outside both lists");
+  const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
+  assert.equal(hex, "to be pinned");
+});
