@@ -20,6 +20,7 @@
 use alice_physics_core::nbody::{
     kinetic_energy, total_momentum, DirectSum, NBodyError, VelocityVerlet,
 };
+use alice_physics_core::world_participant::{HalfKick, StepError};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld, RigidBody, Vec3Fix};
 use core::f64::consts::PI;
 
@@ -177,7 +178,13 @@ fn a_distant_pair_out_of_range_is_refused_by_name() {
             RigidBody::new_dynamic(places[0], masses[0]),
             RigidBody::new_dynamic(places[1], masses[1]),
         ];
-        l.kick_bodies(&mut bodies, fx(2f64.powi(-40)));
+        let kick = l.try_kick_bodies(&mut bodies, fx(2f64.powi(-40)));
+        let answer = if pulls {
+            Ok(2)
+        } else {
+            Err(NBodyError::OutOfRange)
+        };
+        assert_eq!(kick, answer, "2^{power}");
         for (n, b) in bodies.iter().enumerate() {
             assert_eq!(b.velocity != Vec3Fix::ZERO, pulls, "2^{power}, body {n}");
         }
@@ -521,7 +528,7 @@ fn step_world_follows_the_leapfrog_closed_form() {
 }
 
 /// characterization (frame-head splitting): applying the whole kick before
-/// `world.step` (`kick_bodies(dt)` then `step`, the way `force_fields` enter
+/// `world.step` (`try_kick_bodies(dt)` then `step`, the way `force_fields` enter
 /// the world) is symplectic Euler. Its positions are those of the leapfrog
 /// started with the extra radial velocity `a₀·dt/2 = ω²d·dt/2`, which gives
 /// the circular pair an eccentricity `e = h/2`: the separation swings
@@ -537,7 +544,7 @@ fn frame_head_kick_is_first_order() {
         let mut world = orbit_world(8);
         let (mut rmax, mut rmin) = (1.0_f64, 1.0_f64);
         for _ in 0..steps {
-            l.kick_bodies(&mut world.bodies, dt);
+            assert_eq!(l.try_kick_bodies(&mut world.bodies, dt), Ok(2));
             world.step(dt).expect("nothing in this scene is refused");
             let r = sep_norm(world.bodies[0].position, world.bodies[1].position);
             rmax = rmax.max(r);
@@ -623,12 +630,12 @@ fn kick_bodies_ignores_non_dynamic_bodies() {
         RigidBody::new_static(Vec3Fix::ZERO),
         RigidBody::new_dynamic(vx(1.0, 0.0, 0.0), fx(1.0)),
     ];
-    law(1.0, 0.0).kick_bodies(&mut bodies, fx(0.1));
+    assert_eq!(law(1.0, 0.0).try_kick_bodies(&mut bodies, fx(0.1)), Ok(1));
     assert_eq!(bodies[1].velocity, Vec3Fix::ZERO);
     assert_eq!(bodies[0].velocity, Vec3Fix::ZERO);
     // with a second dynamic body the pull appears: Δv = G·m/d²·dt = 0.1
     bodies.push(RigidBody::new_dynamic(vx(2.0, 0.0, 0.0), fx(1.0)));
-    law(1.0, 0.0).kick_bodies(&mut bodies, fx(0.1));
+    assert_eq!(law(1.0, 0.0).try_kick_bodies(&mut bodies, fx(0.1)), Ok(2));
     assert!((f64_of(bodies[1].velocity.x) - 0.1).abs() < 1e-17);
     assert_eq!(bodies[0].velocity, Vec3Fix::ZERO);
 }
@@ -756,5 +763,321 @@ fn mismatched_lengths_and_negative_mass_are_rejected() {
     assert_eq!(
         l.accelerations(&two, &[Fix128::ONE, fx(-1.0)], &mut acc),
         Err(NBodyError::NegativeMass)
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Values that leave the number format (2⁶³)
+// ---------------------------------------------------------------------------
+
+/// `2^e`.
+fn two(e: i32) -> Fix128 {
+    fx(2f64.powi(e))
+}
+
+fn on_x(x: Fix128) -> Vec3Fix {
+    Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO)
+}
+
+/// oracle (sums): one body of mass 1 at the origin and `n` more on one point at distance 1 pull
+/// with `G` each, so its total is `n G` and the potential of the whole is `-n G` (the ones on
+/// one point have no direction and no term). `G = 2⁶²`: one fits, two are 2⁶³. `G = 2⁶¹`: three
+/// fit. Every single pull fits in all of them.
+#[test]
+fn a_sum_over_bodies_out_of_range_is_refused_by_name() {
+    let mut out = Vec::new();
+    for (power, n, fits) in [(62, 1, true), (62, 3, false), (61, 3, true), (61, 5, false)] {
+        let l = law(2f64.powi(power), 0.0);
+        let mut places = vec![Vec3Fix::UNIT_X; n + 1];
+        places[0] = Vec3Fix::ZERO;
+        let masses = vec![Fix128::ONE; n + 1];
+        let total = two(power) * Fix128::from_int(n as i64);
+        let case = format!("2^{power}, {n}");
+        if fits {
+            assert_eq!(
+                l.accelerations(&places, &masses, &mut out),
+                Ok(()),
+                "{case}"
+            );
+            assert_eq!(out[0], on_x(total), "{case}");
+            assert_eq!(l.potential_energy(&places, &masses), Ok(-total), "{case}");
+        } else {
+            let refused = l.accelerations(&places, &masses, &mut out);
+            assert_eq!(refused, Err(NBodyError::OutOfRange), "{case}");
+            assert!(out.is_empty(), "{case}");
+            let energy = l.potential_energy(&places, &masses);
+            assert_eq!(energy, Err(NBodyError::OutOfRange), "{case}");
+        }
+    }
+    // the sum is on the second body of each pair when the lone one comes last
+    let l = law(2f64.powi(62), 0.0);
+    let places = [
+        Vec3Fix::UNIT_X,
+        Vec3Fix::UNIT_X,
+        Vec3Fix::UNIT_X,
+        Vec3Fix::ZERO,
+    ];
+    let refused = l.accelerations(&places, &[Fix128::ONE; 4], &mut out);
+    assert_eq!(refused, Err(NBodyError::OutOfRange));
+}
+
+/// oracle (near pairs): 2⁻⁶ apart and with masses 1 the pull is `G / r² = 2¹² G` and the
+/// potential `-G / r = -2⁶ G`. `G = 2⁴⁴`: 2⁵⁶ and -2⁵⁰, and `G / r³ = 2⁶²` fits too. `G = 2⁵¹`:
+/// a pull of 2⁶³, a potential of -2⁵⁷. `G = 2⁵⁸`: neither fits. With `G = 2⁴⁴` and 2⁷ as one of
+/// the masses the other body is pulled with 2⁶³.
+#[test]
+fn a_near_pair_out_of_range_is_refused_by_name() {
+    let places = [Vec3Fix::ZERO, on_x(two(-6))];
+    let ones = [Fix128::ONE; 2];
+    let mut out = Vec::new();
+    let mut seen = 0;
+    for (power, pulls, has_energy) in [(44, true, true), (51, false, true), (58, false, false)] {
+        let l = law(2f64.powi(power), 0.0);
+        let got = l.accelerations(&places, &ones, &mut out);
+        if pulls {
+            assert_eq!(got, Ok(()));
+            assert_eq!(out[0], on_x(two(power + 12)));
+        } else {
+            assert_eq!(got, Err(NBodyError::OutOfRange), "2^{power}");
+        }
+        let u = l.potential_energy(&places, &ones);
+        if has_energy {
+            assert_eq!(u, Ok(-two(power + 6)), "2^{power}");
+        } else {
+            assert_eq!(u, Err(NBodyError::OutOfRange), "2^{power}");
+        }
+        seen += 1;
+    }
+    assert_eq!(seen, 3);
+    let l = law(2f64.powi(44), 0.0);
+    for heavy in [0, 1] {
+        let mut masses = ones;
+        masses[heavy] = two(6);
+        assert_eq!(l.accelerations(&places, &masses, &mut out), Ok(()));
+        assert_eq!(out[1 - heavy].x.abs(), two(62), "body {heavy}");
+        masses[heavy] = two(7);
+        let got = l.accelerations(&places, &masses, &mut out);
+        assert_eq!(got, Err(NBodyError::OutOfRange), "body {heavy}");
+    }
+}
+
+/// oracle (the new velocity): two bodies of mass 1 at distance 1 pull with `a = 2⁶⁰` each. Over
+/// `dt = 1` the last body goes from `-(2⁶² + 2⁶¹ + 2⁶⁰)` to `-2⁶³`, the last value the format
+/// holds, and from `2⁶⁰` further out it would wrap; over `dt = 8` the change itself is 2⁶³. A
+/// mass whose inverse is 2⁻⁶⁴ is 2⁶⁴, which no number of the format holds, however weak the pull:
+/// `G = 2⁻²⁰` for that one. The other body's velocity stays with it.
+#[test]
+fn a_refused_kick_changes_no_velocity_at_all() {
+    let l = law(2f64.powi(60), 0.0);
+    let pair = || {
+        [
+            RigidBody::new_dynamic(Vec3Fix::ZERO, Fix128::ONE),
+            RigidBody::new_dynamic(Vec3Fix::UNIT_X, Fix128::ONE),
+        ]
+    };
+    let mut bodies = pair();
+    assert_eq!(l.try_kick_bodies(&mut bodies, Fix128::ONE), Ok(2));
+    assert_eq!(bodies[0].velocity, on_x(two(60)));
+    assert_eq!(bodies[1].velocity, on_x(-two(60)));
+
+    let fast = -(two(62) + two(61) + two(60) + two(59));
+    let light = Fix128::from_raw(0, 1);
+    let weak = law(2f64.powi(-20), 0.0);
+    for (case, l, speed, inv_mass, dt) in [
+        ("the last body's sum", l, fast, Fix128::ONE, Fix128::ONE),
+        ("the change", l, Fix128::ZERO, Fix128::ONE, fx(8.0)),
+        ("the mass", weak, Fix128::ZERO, light, Fix128::ONE),
+    ] {
+        let mut bodies = pair();
+        bodies[1].velocity = on_x(speed);
+        bodies[1].inv_mass = inv_mass;
+        let refused = l.try_kick_bodies(&mut bodies, dt);
+        assert_eq!(refused, Err(NBodyError::OutOfRange), "{case}");
+        assert_eq!(bodies[0].velocity, Vec3Fix::ZERO, "{case}");
+        assert_eq!(bodies[1].velocity, on_x(speed), "{case}");
+    }
+}
+
+/// The old entry gives the same bits as the checked one, and on a refusal changes nothing.
+#[test]
+#[expect(
+    deprecated,
+    reason = "the old entry keeps what it does until it is removed"
+)]
+fn the_silent_kick_gives_the_bits_of_the_checked_one() {
+    let bodies = || {
+        [
+            RigidBody::new_dynamic(vx(0.3, -0.2, 0.1), fx(1.5)),
+            RigidBody::new_dynamic(vx(-0.7, 0.4, 0.9), fx(0.7)),
+            RigidBody::new_dynamic(vx(900.0, 4.0, -3.0), fx(5.0)),
+        ]
+    };
+    let velocities = |b: &[RigidBody]| b.iter().map(|b| b.velocity).collect::<Vec<_>>();
+    let (mut old, mut new) = (bodies(), bodies());
+    law(1.0, 0.01).kick_bodies(&mut old, fx(0.1));
+    assert_eq!(law(1.0, 0.01).try_kick_bodies(&mut new, fx(0.1)), Ok(3));
+    assert_eq!(velocities(&old), velocities(&new));
+    assert!(velocities(&new).iter().all(|&v| v != Vec3Fix::ZERO));
+
+    let mut old = [bodies()[0], bodies()[0]];
+    old[1].position = old[0].position + on_x(two(-10));
+    law(2f64.powi(60), 0.0).kick_bodies(&mut old, fx(0.1));
+    assert_eq!(velocities(&old), vec![Vec3Fix::ZERO; 2]);
+}
+
+/// oracle: `m v² / 2` with `v = 2³¹` is 2⁶¹ for a mass 1, so three fit and four are 2⁶³; `v = 2³²`
+/// squares to 2⁶⁴; `m v²` with `m = 4` is 2⁶⁴. `m v` with
+/// `v = 2⁶²`: one fits, two are 2⁶³, and so is one of mass 2.
+#[test]
+fn an_energy_or_a_momentum_out_of_range_is_refused_by_name() {
+    let (one, refused) = (Fix128::ONE, NBodyError::OutOfRange);
+    let v = on_x(two(31));
+    assert_eq!(kinetic_energy(&[v; 3], &[one; 3]), Ok(two(61) * fx(3.0)));
+    assert_eq!(kinetic_energy(&[v; 4], &[one; 4]), Err(refused));
+    assert_eq!(kinetic_energy(&[on_x(two(32))], &[one]), Err(refused));
+    assert_eq!(kinetic_energy(&[v], &[fx(4.0)]), Err(refused));
+    let v = on_x(two(62));
+    assert_eq!(total_momentum(&[v], &[one]), Ok(v));
+    assert_eq!(total_momentum(&[v; 2], &[one; 2]), Err(refused));
+    assert_eq!(total_momentum(&[v], &[fx(2.0)]), Err(refused));
+}
+
+const FALL_DT: i32 = -20;
+
+/// Two bodies of mass 1 at `x = ∓1/2` under `G = 2²⁰`, moving at each other so that after one
+/// step of `dt = 2⁻²⁰` they are 2⁻²² apart, where the pull is 2⁶⁴. The first half kick adds
+/// `2²⁰ · dt/2 = 1/2` to each, so each needs `(1/2 - 2⁻²³)/dt - 1/2 = 2¹⁹ - 2⁻³ - 1/2`; every
+/// one of these numbers is exact in the format.
+fn closing_pair() -> ([Vec3Fix; 2], [Vec3Fix; 2]) {
+    let v = two(19) - two(-3) - two(-1);
+    ([on_x(-two(-1)), on_x(two(-1))], [on_x(v), on_x(-v)])
+}
+
+/// A refused step of the integrator leaves positions and velocities as they were, whether the
+/// first pull or the one at the end is out of range, and the next step is that of a fresh one.
+#[test]
+fn a_refused_verlet_step_changes_nothing() {
+    let (places, speeds) = closing_pair();
+    let ones = [Fix128::ONE; 2];
+    let l = law(2f64.powi(20), 0.0);
+    let slow = two(-40);
+    let mut vv = VelocityVerlet::new();
+    let (mut pos, mut vel) = (places, speeds);
+    // the pull at the end; then, with the accelerations of a step that went well, the first half
+    // kick (`2²⁰ · 2⁴⁹`), and a position (`2²⁰ · 2²⁹ · 2³⁰`)
+    for dt in [two(FALL_DT), two(50), two(30)] {
+        let kept = (pos, vel);
+        let refused = vv.step(&l, &mut pos, &mut vel, &ones, dt);
+        assert_eq!(refused, Err(NBodyError::OutOfRange), "{dt:?}");
+        assert_eq!((pos, vel), kept, "{dt:?}");
+        let (mut p, mut v) = kept;
+        vv.step(&l, &mut pos, &mut vel, &ones, slow).unwrap();
+        let mut fresh = VelocityVerlet::new();
+        fresh.step(&l, &mut p, &mut v, &ones, slow).unwrap();
+        assert_eq!((pos, vel), (p, v), "{dt:?}");
+        assert_ne!((pos, vel), kept, "{dt:?}");
+    }
+    // the pull at the end once more, over the accelerations a step before had left: the bodies
+    // are back where they were kept for, so a cache that is still trusted would be read
+    let mut vv = VelocityVerlet::new();
+    let (mut pos, mut vel) = (places, [Vec3Fix::ZERO; 2]);
+    vv.step(&l, &mut pos, &mut vel, &ones, Fix128::ZERO)
+        .unwrap();
+    assert_eq!(pos, places);
+    let mut vel = speeds;
+    let refused = vv.step(&l, &mut pos, &mut vel, &ones, two(FALL_DT));
+    assert_eq!(refused, Err(NBodyError::OutOfRange));
+    assert_eq!((pos, vel), (places, speeds));
+    vv.step(&l, &mut pos, &mut vel, &ones, slow).unwrap();
+    let (mut p, mut v) = (places, speeds);
+    VelocityVerlet::new()
+        .step(&l, &mut p, &mut v, &ones, slow)
+        .unwrap();
+    assert_eq!((pos, vel), (p, v));
+    // the first pull
+    let near = [Vec3Fix::ZERO, on_x(two(-22))];
+    let (mut pos, mut vel) = (near, speeds);
+    let refused = VelocityVerlet::new().step(&l, &mut pos, &mut vel, &ones, slow);
+    assert_eq!(refused, Err(NBodyError::OutOfRange));
+    assert_eq!((pos, vel), (near, speeds));
+}
+
+fn quiet_world(places: [Vec3Fix; 2], speeds: [Vec3Fix; 2]) -> PhysicsWorld {
+    let mut world = PhysicsWorld::new(PhysicsConfig {
+        gravity: Vec3Fix::ZERO,
+        damping_rate: Fix128::ZERO,
+        substeps: 1,
+        ..PhysicsConfig::default()
+    });
+    for (x, v) in places.into_iter().zip(speeds) {
+        let mut b = RigidBody::new_dynamic(x, Fix128::ONE);
+        b.velocity = v;
+        b.is_sensor = true; // nothing but the attraction acts between them
+        world.add_body(b);
+    }
+    world
+}
+
+/// The first half kick refused: named, and the world is bit for bit the one before, two sleeping
+/// bodies asleep included. `G = 2⁶²` at distance 1/2 pulls with 2⁶⁴.
+#[test]
+fn a_refused_first_half_kick_leaves_the_world_as_it_was() {
+    let places = [Vec3Fix::ZERO, on_x(two(-1))];
+    let mut world = quiet_world(places, [Vec3Fix::ZERO; 2]);
+    for _ in 0..200 {
+        world.step(Fix128::from_ratio(1, 60)).expect("at rest");
+    }
+    assert!(
+        world.is_sleeping(0) && world.is_sleeping(1),
+        "the scene is asleep"
+    );
+    let before = (world.state_digest(), world.snapshot_world());
+    let error = law(2f64.powi(62), 0.0)
+        .step_world(&mut world, Fix128::from_ratio(1, 60))
+        .unwrap_err();
+    assert_eq!(
+        error,
+        StepError::Attraction {
+            half: HalfKick::First,
+            error: NBodyError::OutOfRange
+        }
+    );
+    assert!(!error.wrote_world());
+    assert_eq!((world.state_digest(), world.snapshot_world()), before);
+    assert!(world.is_sleeping(0) && world.is_sleeping(1));
+}
+
+/// The second half kick refused: named, the world has the first half kick and the step and no
+/// recorded fault, and a snapshot from before the call put back steps like a world that never saw
+/// the refusal.
+#[test]
+fn a_refused_second_half_kick_says_that_the_world_was_written() {
+    let (places, speeds) = closing_pair();
+    let mut world = quiet_world(places, speeds);
+    let kept = world.snapshot_world();
+    let l = law(2f64.powi(20), 0.0);
+    let error = l.step_world(&mut world, two(FALL_DT)).unwrap_err();
+    assert_eq!(
+        error,
+        StepError::Attraction {
+            half: HalfKick::Second,
+            error: NBodyError::OutOfRange
+        }
+    );
+    assert!(error.wrote_world());
+    let x = |w: &PhysicsWorld| w.bodies[1].position.x - w.bodies[0].position.x;
+    assert_eq!(x(&world), two(-22), "the scene ends where the pull is 2⁶⁴");
+    assert_eq!(world.bodies[0].velocity, speeds[0] + on_x(two(-1)));
+
+    world.restore_world(&kept).expect("its own snapshot");
+    let mut twin = quiet_world(places, speeds);
+    assert_eq!(world.state_digest(), twin.state_digest());
+    for w in [&mut world, &mut twin] {
+        l.step_world(w, two(-40)).expect("far from each other");
+    }
+    assert_eq!(world.state_digest(), twin.state_digest());
+    assert_ne!(
+        world.bodies[0].position, places[0],
+        "the step did something"
     );
 }

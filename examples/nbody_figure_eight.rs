@@ -103,7 +103,10 @@ fn main() {
         RigidBody::new_dynamic(Vec3Fix::new(half, Fix128::ZERO, Fix128::ZERO), half),
         RigidBody::new_dynamic(Vec3Fix::new(-half, Fix128::ZERO, Fix128::ZERO), half),
     ];
-    gravity.kick_bodies(&mut bodies, dt);
+    let pulled = gravity
+        .try_kick_bodies(&mut bodies, dt)
+        .expect("both pulls fit the number format");
+    assert_eq!(pulled, 2);
     println!(
         "one frame-head kick of dt: v = {:.6e}",
         bodies[0].velocity.x.to_f64()
