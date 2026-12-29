@@ -392,10 +392,26 @@ impl WasmPhysicsWorld {
         );
     }
 
-    /// Set number of substeps per frame.
+    /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
+    /// nothing, when the world's residents would then take more work in a step than one world
+    /// may have; a world without such a resident takes any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
-    pub fn set_substeps(&mut self, substeps: u32) {
-        self.inner.config.substeps = substeps as usize;
+    pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
+        if binding_api::set_substeps(&mut self.inner, substeps as usize) {
+            return Ok(());
+        }
+        let most = binding_api::RESIDENT_MAX_WORK;
+        let message = match binding_api::residents_work(&self.inner, substeps as usize) {
+            Some(work) => format!(
+                "{substeps} substeps take {work} units of work for the residents of this world, at most {most} are allowed"
+            ),
+            None => format!(
+                "the work of {substeps} substeps can't be counted: it is far over {most}"
+            ),
+        };
+        let err = js_sys::Error::new(&message);
+        err.set_name("WorkRefusal");
+        Err(err.into())
     }
 
     // ========================================================================
@@ -1477,6 +1493,17 @@ impl WasmPhysicsWorld {
         );
         self.inner
             .cloth_release_with_velocity(crate::cloth::GrabId(id), v)
+    }
+}
+
+// Rust only: no `#[wasm_bindgen]`, so nothing here reaches JavaScript.
+impl WasmPhysicsWorld {
+    /// Set number of substeps per frame. It does not check the work of the world's residents:
+    /// past their cap the next step can take very long. JavaScript's `setSubsteps` is
+    /// [`Self::try_set_substeps`], which refuses such a number.
+    #[deprecated(note = "use `try_set_substeps`, which checks the work of the residents")]
+    pub fn set_substeps(&mut self, substeps: u32) {
+        self.inner.config.substeps = substeps as usize;
     }
 }
 
