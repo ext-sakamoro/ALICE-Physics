@@ -2992,11 +2992,12 @@ fn a_basin_empties_through_its_outlet_as_with_short_steps() {
     assert!(d.0 < 1.1 * dl.0 && d.1 < 1.1 * dl.1, "depths");
 }
 
-/// Three cells 13 mm deep beside five cells 10 mm deep in a closed trough: two still pools with
-/// one deep face between them, taken in stages. The face carries `g h³ Δt / (3 ν l²)`, some 200
-/// times the difference of the surfaces in one substep, so a pool whose level stood still while
-/// the stages run would be asked for many times the water it holds. oracle: after the substep
-/// both stand at the common level, (3 · 13 + 5 · 10) / 8 = 11.125 mm, from either side.
+/// Three cells 10.02 mm deep beside five cells 10 mm deep in a closed trough: two still pools
+/// with one deep face between them, taken in stages. The face would carry `g h³ Δt / (3 ν l²)`,
+/// some 125 times the difference of the surfaces, in one substep, so a pool whose level stood
+/// still while the stages run would be asked for far more than levels it. oracle: after the
+/// substep both stand at the common level, (3 · 10.02 + 5 · 10) / 8 = 10.0075 mm, from either
+/// side.
 #[test]
 fn two_small_pools_level_in_stages() {
     let mut run = 0;
@@ -3005,13 +3006,13 @@ fn two_small_pools_level_in_stages() {
             .map(|c| {
                 let from_deep = if deep_first { c } else { 7 - c };
                 if from_deep < 3 {
-                    0.013
+                    0.010_02
                 } else {
                     0.010
                 }
             })
             .collect();
-        let mut cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        let mut cfg = unpooled();
         cfg.max_local_substeps = 256;
         let mut f = sheet(8, 10, &[0.0; 8], &start, cfg);
         let held: i64 = f.depths().iter().sum();
@@ -3021,7 +3022,7 @@ fn two_small_pools_level_in_stages() {
         assert_eq!(f.last_pooled_cells().len(), 8, "two pools before the step");
         assert_eq!(f.depths().iter().sum::<i64>(), held, "volume");
         for (c, d) in metres(&f).iter().enumerate() {
-            assert!((d - 0.011_125).abs() < 1e-6, "cell {c}: {d} m");
+            assert!((d - 0.010_007_5).abs() < 1e-7, "cell {c}: {d} m");
         }
         run += 1;
     }
