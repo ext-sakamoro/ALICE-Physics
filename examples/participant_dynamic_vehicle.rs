@@ -55,10 +55,12 @@ fn main() -> Result<(), String> {
         Fix128::from_ratio(1, 500),
     );
     let chassis = world.add_body(body);
-    let resident =
-        DynamicVehicleParticipant::try_new(car, chassis, road, RoadCondition::dry_asphalt())
-            .map_err(|e| e.to_string())?
-            .with_inputs(DRIVER);
+    let id = world
+        .body_stable_id(chassis)
+        .ok_or("the body was not added")?;
+    let resident = DynamicVehicleParticipant::try_new(car, id, road, RoadCondition::dry_asphalt())
+        .map_err(|e| e.to_string())?
+        .with_inputs(DRIVER);
     println!(
         "{} of at most {DYNAMIC_VEHICLE_MAX_WHEELS} wheels, road {:?}",
         resident.vehicle().config.base.wheels.len(),

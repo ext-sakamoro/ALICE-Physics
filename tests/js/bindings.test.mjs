@@ -2065,3 +2065,391 @@ test("each argument of a spray is part of the digest", () => {
   const all = [base, ...others.map((o) => digest(o)), digest({}, [1]), digest({}, [0, 1]), digest({}, [0], [3]), digest({}, [0], [2, 3]), digest({}, [0], [])];
   assert.equal(new Set(all).size, all.length);
 });
+
+// ---- a car on the surface of a static collider (addVehicle)
+
+const PULL = 9.81;
+// the units of work of a wheel in a substep, what a height field adds to it, and of a step of its ray
+const [WHEEL_WORK, FIELD_WORK, PROBE_WORK] = [1670, 300, 2];
+const MASS = 1000;
+// front axle 1.2 m before the centre of mass, rear axle 1.2 m behind it, 0.8 m to each side
+const CAR = {
+  ground: 0, a: 1.2, b: 1.2, half: 0.8, hang: 0.2, radius: 0.3, rest: 0.3, spring: 50000, damping: 4500, lock: 0.5,
+  gears: [12, 7, -10], torque: 100, rpm: 7000, front: 1e5, rear: 1e5, hand: 1e5, roll: 0, along: 80000, across: 60000, drag: 0, weather: 0,
+};
+const wheelsOf = (c) => [[-c.half, c.a], [c.half, c.a], [-c.half, -c.b], [c.half, -c.b]]
+  .flatMap(([x, z]) => [x, -c.hang, z, c.radius, c.rest, c.spring, c.damping, z > 0 ? c.lock : 0, z < 0 ? 1 : 0]);
+function addCar(w, body, o = {}) {
+  const c = { ...CAR, ...o };
+  return w.addVehicle(body, c.ground, Float64Array.from(c.wheels ?? wheelsOf(c)), Float64Array.from(c.gears), c.torque, c.rpm, c.front, c.rear, c.hand, c.roll, c.along, c.across, c.drag, c.weather);
+}
+// the height of the centre of mass over the road: each spring carries a quarter of the weight
+const RIDE = CAR.hang + CAR.radius + CAR.rest * (1 - (MASS * PULL) / (4 * CAR.spring));
+// no damping of the world's own, gravity 9.81
+function carWorld(substeps = 8, ground = (w) => w.addStaticPlane(0, 1, 0, 0)) {
+  const w = new WasmPhysicsWorld();
+  w.setGravity(0, -PULL, 0);
+  w.setSubsteps(substeps);
+  assert.equal(ground(w), 0);
+  return w;
+}
+function carBody(w, x = 0, y = RIDE, z = 0, speed = 0) {
+  const body = w.addDynamicBody(x, y, z, MASS);
+  assert.equal(w.setBodyInertia(body, 1500, 1800, 500), true);
+  w.setVelocity(body, 0, 0, speed);
+  return body;
+}
+const stateOf = (w, car) => {
+  const [rpm, gear, ...rest] = w.vehicleState(car);
+  assert.equal(rest.length % 8, 0);
+  const wheels = Array.from({ length: rest.length / 8 }, (_, i) => {
+    const [touching, pressed, load, steer, spin, turned, along, across] = rest.slice(8 * i, 8 * i + 8);
+    return { touching, pressed, load, steer, spin, turned, along, across };
+  });
+  return { rpm, gear, wheels };
+};
+const yawOf = (w, body) => {
+  const [x, y, z, q] = w.getRotations().slice(4 * body, 4 * body + 4);
+  return Math.atan2(2 * (q * y + x * z), 1 - 2 * (x * x + y * y));
+};
+
+// oracle: k c = M g / 4 on each wheel, so the car stands at RIDE and does not move
+test("a car stands on its springs", () => {
+  for (const n of [1, 8]) {
+    const w = carWorld(n);
+    const body = carBody(w, 3, RIDE + 0.05, -2);
+    assert.equal(addCar(w, body), 0);
+    for (let i = 0; i < 300; i++) w.step(DT);
+    const [x, y, z] = pos(w, body);
+    assert.ok(Math.abs(y - RIDE) < 1e-6 && Math.abs(x - 3) < 1e-6 && Math.abs(z + 2) < 1e-6, `${x}, ${y}, ${z}`);
+    const s = stateOf(w, 0);
+    assert.deepEqual([s.rpm, s.gear, s.wheels.length], [800, 0, 4]);
+    for (const t of s.wheels) {
+      assert.equal(t.touching, 1);
+      assert.ok(Math.abs(t.load - (MASS * PULL) / 4) < 0.01, `load ${t.load}`);
+      assert.ok(Math.abs(t.pressed - (MASS * PULL) / 4 / CAR.spring) < 1e-6, `pressed ${t.pressed}`);
+    }
+  }
+});
+
+// oracle: the steady yaw rate of the linear bicycle model, v d / (L + K v^2) with
+// K = M (b - a) / (L 2 C) for equal tyres. The older resident gives 0 here, forces of the wrong
+// size a fifth. 2 %: 1 % from the model's small angles, 1 % from the outer and inner wheels of a
+// geometry that turns them apart
+test("a steered car turns at the rate of the bicycle model, to both sides", () => {
+  const [a, b, d] = [1.0, 1.4, 0.01];
+  const K = (MASS * (b - a)) / (2.4 * 2 * CAR.across);
+  let compared = 0;
+  for (const n of [1, 8]) {
+    for (const v0 of [5, 15]) {
+      for (const side of [1, -1]) {
+        const w = carWorld(n);
+        const body = carBody(w, 0, RIDE, 0, v0);
+        // neutral: a gear of 0 turns, so the engine does not brake
+        assert.equal(addCar(w, body, { a, b, gears: [0] }), 0);
+        assert.equal(w.driveVehicle(0, 0, 0, 0, (side * d) / CAR.lock, 0), true);
+        for (let i = 0; i < 180; i++) w.step(DT);
+        const from = yawOf(w, body);
+        const [vx, , vz] = vel(w, body);
+        for (let i = 0; i < 30; i++) w.step(DT);
+        const rate = (yawOf(w, body) - from) / (30 * DT);
+        const v = Math.hypot(vx, vz);
+        const want = (side * v * d) / (2.4 + K * v * v);
+        assert.ok(Math.abs(rate / want - 1) < 0.02, `${n} substeps, ${v} m/s: ${rate} for ${want}`);
+        // towards the body's x axis
+        assert.equal(Math.sign(pos(w, body)[0]), side);
+        compared++;
+      }
+    }
+  }
+  assert.equal(compared, 8);
+});
+
+// oracle: all wheels locked, the road takes mu_k g with 0.9 for a sliding tyre along the car, times
+// the weather's share, so the way is v^2 / (2 mu g). One frame of travel as the bound
+test("locked wheels stop the car after v^2 / (2 mu g), longer on a wet road, snow and ice", () => {
+  const v = 10;
+  [1, 0.7, 0.24, 0.12].forEach((share, weather) => {
+    const w = carWorld();
+    const body = carBody(w, 0, RIDE, 0, v);
+    addCar(w, body, { weather });
+    w.driveVehicle(0, 0, 1, 0, 0, 0);
+    const want = (v * v) / (2 * 0.9 * share * PULL);
+    for (let i = 0; i < Math.ceil(v / (0.9 * share * PULL) / DT) + 60; i++) w.step(DT);
+    assert.ok(Math.abs(pos(w, body)[2] - want) < v * DT, `weather ${weather}: ${pos(w, body)[2]} for ${want}`);
+    assert.ok(Math.abs(vel(w, body)[2]) < 1e-3, `still at ${vel(w, body)[2]}`);
+  });
+});
+
+// oracle: the locked rear wheels carry N = M (g a - A h) / L and slide on mu N, the rolling front
+// ones carry the rest and roll on 0.012 of it; together they slow the mass and the two turning
+// front wheels by A
+test("the handbrake holds the rear wheels only", () => {
+  const w = carWorld();
+  const body = carBody(w, 0, RIDE, 0, 15);
+  addCar(w, body, { gears: [0] });
+  w.driveVehicle(0, 0, 0, 1, 0, 0);
+  for (let i = 0; i < 60; i++) w.step(DT);
+  const before = vel(w, body)[2];
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const s = stateOf(w, 0).wheels;
+  assert.ok(s[0].spin > 10 && s[1].spin > 10, "the front wheels roll");
+  assert.deepEqual([s[2].spin, s[3].spin], [0, 0]);
+  const more = 0.9 - 0.012;
+  const want = (MASS * PULL * (0.012 + (more * CAR.a) / 2.4)) / (MASS + (2 * 1.2) / CAR.radius ** 2 + (more * MASS * RIDE) / 2.4);
+  const got = (before - vel(w, body)[2]) / (30 * DT);
+  assert.ok(Math.abs(got / want - 1) < 0.02, `${got} for ${want}`);
+});
+
+// oracle: T R / r pushes the mass and the four spinning wheels (1.2 kg m^2 each), less the rolling
+// resistance 0.012 M g. The slip of the tyre at this force is 0.025 along its 160 kN, so 3 %
+test("the engine pushes the car through its gear, and backwards in reverse", () => {
+  const heavy = MASS + (4 * 1.2) / CAR.radius ** 2;
+  for (const gear of [0, 1, 2]) {
+    const w = carWorld();
+    const body = carBody(w);
+    addCar(w, body);
+    assert.equal(w.driveVehicle(0, 1, 0, 0, 0, gear), true);
+    for (let i = 0; i < 30; i++) w.step(DT);
+    const before = vel(w, body)[2];
+    for (let i = 0; i < 60; i++) w.step(DT);
+    const push = (CAR.torque * CAR.gears[gear]) / CAR.radius;
+    const want = (push - Math.sign(push) * 0.012 * MASS * PULL) / heavy;
+    const got = vel(w, body)[2] - before;
+    assert.ok(Math.abs(got / want - 1) < 0.03, `gear ${gear}: ${got} for ${want}`);
+    const s = stateOf(w, 0);
+    assert.equal(s.gear, gear);
+    // the engine turns with the rear wheels, but not under idle
+    const rpm = (Math.abs(s.wheels[2].spin * CAR.gears[gear]) * 60) / (2 * Math.PI);
+    assert.ok(Math.abs(s.rpm - Math.max(800, rpm)) < 0.05 * s.rpm, `${s.rpm} rpm for ${rpm}`);
+  }
+});
+
+// oracle: half the density of air times the drag area times v^2, against the same car without it
+test("the air slows the car by its drag area", () => {
+  const run = (drag) => {
+    const w = carWorld();
+    const body = carBody(w, 0, RIDE, 0, 30);
+    addCar(w, body, { drag, gears: [0] });
+    for (let i = 0; i < 60; i++) w.step(DT);
+    return vel(w, body)[2];
+  };
+  const [with_, without] = [run(2), run(0)];
+  const heavy = MASS + (4 * 1.2) / CAR.radius ** 2;
+  const mean = (30 + with_) / 2;
+  const want = (0.5 * 1.225 * 2 * mean * mean) / heavy;
+  assert.ok(Math.abs((without - with_) / want - 1) < 0.05, `${without - with_} for ${want}`);
+});
+
+// oracle: a box of a x b x c has M / 12 (b^2 + c^2) about a. A pair of pushes J at distance r
+// gives a spin of 2 J r / I, read here from the turning of a free body held by nothing
+test("a body turns by the moments it is given", () => {
+  const w = new WasmPhysicsWorld();
+  w.setGravity(0, 0, 0);
+  const free = w.addDynamicBody(0, 0, 0, 10);
+  const wall = w.addStaticBody(0, 0, 0);
+  const still = Array.from(w.snapshotWorld());
+  for (const m of [[0, 1, 1], [1, -1, 1], [1, 1, NaN], [Infinity, 1, 1], [9e-7, 1, 1], [1, 1.1e12, 1]]) assert.equal(w.setBodyInertia(free, ...m), false, `${m}`);
+  assert.deepEqual([w.setBodyInertia(wall, 1, 1, 1), w.setBodyInertia(99, 1, 1, 1)], [false, false]);
+  assert.deepEqual(Array.from(w.snapshotWorld()), still);
+  for (const m of [[1e-6, 1, 1], [1, 1, 1e12]]) assert.equal(w.setBodyInertia(free, ...m), true);
+  // the car's own answer to its moments: a torque step of the same steering, twice the yaw moment
+  const first = (yaw) => {
+    const c = carWorld(1);
+    const body = c.addDynamicBody(0, RIDE, 0, MASS);
+    assert.equal(c.setBodyInertia(body, 1500, yaw, 500), true);
+    c.setVelocity(body, 0, 0, 15);
+    addCar(c, body, { gears: [0] });
+    c.driveVehicle(0, 0, 0, 0, 0.001, 0);
+    c.step(1 / 1000);
+    return yawOf(c, body);
+  };
+  const ratio = first(1800) / first(3600);
+  assert.ok(Math.abs(ratio - 2) < 0.02, `${ratio}`);
+});
+
+// oracle: a field of equal heights is the plane at that height; where it ends there is no road
+test("a height field is a road, and it ends at its edge", () => {
+  const h = 2;
+  const field = (w) => w.addStaticHeightField(new Float64Array(21 * 21).fill(h), 21, 21, 1, -10, 0, -10);
+  const drive = (ground) => {
+    const w = carWorld(8, ground);
+    const body = carBody(w, 0, RIDE + h, -5, 8);
+    assert.equal(addCar(w, body), 0);
+    w.driveVehicle(0, 0.3, 0, 0, 0.02, 0);
+    for (let i = 0; i < 60; i++) w.step(DT);
+    return { w, body };
+  };
+  const [f, p] = [drive(field), drive((w) => w.addStaticPlane(0, 1, 0, h))];
+  pos(f.w, f.body).forEach((x, i) => assert.ok(Math.abs(x - pos(p.w, p.body)[i]) < 1e-9, `${x}`));
+  for (let i = 0; i < 180; i++) for (const o of [f, p]) o.w.step(DT);
+  assert.ok(pos(f.w, f.body)[1] < h - 1, `fell to ${pos(f.w, f.body)[1]}`);
+  assert.ok(Math.abs(pos(p.w, p.body)[1] - RIDE - h) < 0.05);
+  assert.deepEqual(stateOf(f.w, 0).wheels.map((t) => t.touching), [0, 0, 0, 0]);
+});
+
+// two cars, one on a hill of heights and one on the plane, driven differently. 4 substeps: with 8 the
+// two are past the budget of the residents
+function traffic() {
+  const w = carWorld(4);
+  const heights = Float64Array.from({ length: 30 * 30 }, (_, i) => 0.01 * ((i * 7) % 5));
+  assert.equal(w.addStaticHeightField(heights, 30, 30, 2, 100, 0, -20), 1);
+  const [near, far] = [carBody(w, 0, RIDE, 0, 12), carBody(w, 130, RIDE + 0.02, 0, 6)];
+  const cars = [addCar(w, near, { b: 1.3, roll: 5000, drag: 0.66 }), addCar(w, far, { ground: 1, weather: 1 })];
+  assert.deepEqual(cars, [0, 1]);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step % 20 === 0) {
+        const u = step / 20;
+        assert.ok(w.driveVehicle(0, (u % 3) / 4, u % 4 === 3 ? 1 : 0, 0, ((u % 5) - 2) / 8, u % 2));
+        assert.ok(w.driveVehicle(1, 0.5, 0, u % 5 === 4 ? 0.5 : 0, ((u % 3) - 1) / 4, 0));
+      }
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+test("a drive rewinds to the same bits, in its own world and in a fresh one", () => {
+  const { w, run } = traffic();
+  run(70); // the brakes are on, the driver was set 10 steps ago
+  const blob = w.snapshotWorld();
+  const reads = (o) => [0, 1].map((i) => Array.from(o.vehicleState(i)));
+  const saved = reads(w);
+  assert.ok(saved[0].slice(2).some((x) => x !== 0));
+  for (let n = 0; n < 60; n++) w.step(DT);
+  const [end, last] = [Array.from(w.snapshotWorld()), reads(w)];
+  const other = traffic();
+  other.run(3);
+  for (const o of [w, other.w]) {
+    o.restoreWorld(blob);
+    assert.deepEqual(reads(o), saved);
+    for (let n = 0; n < 60; n++) o.step(DT);
+    assert.deepEqual(Array.from(o.snapshotWorld()), end);
+    assert.deepEqual(reads(o), last);
+  }
+});
+
+test("a world with another car, road or driver is another world", () => {
+  const digest = (o = {}, ground = undefined, drive = undefined) => {
+    const w = carWorld(8, ground);
+    const body = carBody(w);
+    if (o !== null) assert.equal(addCar(w, body, o), 0);
+    if (drive) assert.equal(w.driveVehicle(0, ...drive), true);
+    return Buffer.from(w.stateDigest()).toString("hex");
+  };
+  const wheel = (i, by) => ({ wheels: wheelsOf(CAR).with(i, by) });
+  const all = [
+    digest(), digest(null), digest({}, (w) => w.addStaticPlane(0, 1, 0, 0.001)),
+    ...[{ gears: [12, 7] }, { gears: [12, 7.5, -10] }, { torque: 101 }, { rpm: 7001 }, { front: 9e4 }, { rear: 9e4 }, { hand: 9e4 }, { roll: 1 }, { along: 80001 }, { across: 60001 }, { drag: 0.1 }, { weather: 1 }, { weather: 2 }, { weather: 3 }].map((o) => digest(o)),
+    ...[[0, -0.81], [1, -0.21], [2, 1.21], [3, 0.31], [4, 0.31], [5, 50001], [6, 4501], [7, 0.51], [8, 1]].map(([i, by]) => digest(wheel(i, by))),
+    ...[[0.5, 0, 0, 0, 0], [0, 0.5, 0, 0, 0], [0, 0, 0.5, 0, 0], [0, 0, 0, 0.5, 0], [0, 0, 0, 0, 1]].map((d) => digest({}, undefined, d)),
+  ];
+  assert.equal(all.length, 31);
+  assert.equal(new Set(all).size, all.length);
+  assert.equal(digest(), all[0]);
+});
+
+// golden (changed on purpose only, with its twin two_cars_end_on_the_pinned_digest in
+// src/binding_api.rs): the scene after 90 steps ends on these bytes in WebAssembly as natively
+test("the traffic's digest is the golden the native platforms compute", () => {
+  const { w, run } = traffic();
+  run(90);
+  for (const i of [0, 1]) assert.ok(stateOf(w, i).wheels.every((t) => t.touching === 1));
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "dd88f8eef11c892aee66809ceea1d0ca0bc5a95178ed8e3d0d5c1442cb7122d3");
+});
+
+test("a car's arguments are checked and nothing is added on a refusal", () => {
+  const w = carWorld(4);
+  assert.equal(w.addStaticTriMesh(new Float64Array([0, 0, 0, 0, 0, 1, 1, 0, 0]), new Uint32Array([0, 1, 2])), 1);
+  assert.equal(w.addStaticPlane(0, -1, 0, 0), 2);
+  const [body, driven] = [carBody(w), carBody(w, 10)];
+  const wall = w.addStaticBody(0, 0, 0);
+  const [light, heavy] = [w.addDynamicBody(0, 5, 0, 0.99), w.addDynamicBody(0, 5, 0, 1.01e6)];
+  const thin = w.addDynamicBody(0, 5, 0, MASS);
+  assert.equal(w.setBodyInertia(thin, 1, 0.00099, 1), true);
+  const fast = w.addDynamicBody(0, 5, 0, MASS);
+  w.setVelocity(fast, 0, 0, 1001);
+  const out = w.addDynamicBody(1e6 + 1, 5, 0, MASS);
+  assert.equal(addCar(w, driven), 0);
+  const before = Array.from(w.snapshotWorld());
+  for (const [why, b] of Object.entries({ driven, wall, light, heavy, thin, fast, out, none: 99 })) assert.equal(addCar(w, b), undefined, why);
+  const good = wheelsOf(CAR);
+  const bad = [
+    { ground: 1 }, { ground: 2 }, { ground: 3 }, { weather: 4 }, { gears: [] }, { gears: new Array(17).fill(1) }, { gears: [101] }, { gears: [NaN] },
+    // 7000 rpm through 0.01 turns the rim at 22 km/s
+    { gears: [0.01] },
+    { wheels: [] }, { wheels: good.slice(1) }, { wheels: new Array(33).fill(good.slice(0, 9)).flat() },
+    { torque: -1 }, { torque: 1.01e6 }, { rpm: 799 }, { rpm: 1.01e6 }, { drag: -0.1 }, { drag: 1001 },
+    ...["front", "rear", "hand"].flatMap((k) => [{ [k]: -1 }, { [k]: 1.01e6 }]),
+    ...["roll", "along", "across"].flatMap((k) => [{ [k]: -1 }, { [k]: 1.01e7 }]),
+    ...["torque", "rpm", "front", "rear", "hand", "roll", "along", "across", "drag"].flatMap((k) => [{ [k]: NaN }, { [k]: Infinity }]),
+    ...[[0, 21], [1, -21], [2, 21], [3, 0], [3, 21], [4, 0], [4, 21], [5, -1], [5, 1.01e7], [6, -1], [6, 1.01e6], [7, 1.51], [8, 2], [8, 0.5]].map(([i, v]) => ({ wheels: good.with(i, v) })),
+    ...good.slice(0, 9).flatMap((_, i) => [NaN, Infinity].map((v) => ({ wheels: good.with(i, v) }))),
+    // each within its own limits, together a force past what the numbers hold
+    { spring: 1e7, damping: 1e6, along: 1e7, across: 1e7, torque: 1e6, gears: [100], rpm: 8000, radius: 20 },
+  ];
+  for (const o of bad) assert.equal(addCar(w, body, o), undefined, JSON.stringify(o).slice(0, 120));
+  // the driver: only a car, only values in range, only a gear it has
+  for (const d of [[-0.1, 0, 0, 0, 0], [1.1, 0, 0, 0, 0], [0, 1.1, 0, 0, 0], [0, 0, NaN, 0, 0], [0, 0, 0, 1.01, 0], [0, 0, 0, -1.01, 0], [0, 0, 0, 0, 3]]) assert.equal(w.driveVehicle(0, ...d), false, `${d}`);
+  assert.deepEqual([w.driveVehicle(1, 0, 0, 0, 0, 0), w.vehicleState(1)], [false, undefined]);
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  assert.equal(addCar(w, body), 1);
+  // the ends of the ranges are taken: each in a world of its own
+  for (const o of [{ gears: [100, -100, 0], rpm: 6000 }, { rpm: 800 }, { drag: 1000 }, { lock: 1.5 }, { roll: 1e7 }, { front: 1e6 }]) {
+    const fresh = carWorld();
+    assert.equal(addCar(fresh, carBody(fresh), o), 0, JSON.stringify(o));
+  }
+});
+
+// oracle: the closed count, WHEEL_WORK a wheel and substep, on a field FIELD_WORK more and a march of
+// 4 (suspension + radius) / spacing steps and one more, PROBE_WORK each
+test("cars share the budget of the other residents", () => {
+  const w = carWorld(1);
+  const wheels = (n) => ({ wheels: new Array(n).fill(wheelsOf(CAR).slice(0, 9)).flat() });
+  const most = Math.floor(65536 / (WHEEL_WORK * 8));
+  const at8 = carWorld(8);
+  assert.equal(addCar(at8, carBody(at8), wheels(most)), 0);
+  assert.equal(addCar(at8, carBody(at8, 9), wheels(1)), undefined);
+  const last = Math.floor(65536 / (WHEEL_WORK * most));
+  at8.setSubsteps(last);
+  assert.throws(() => at8.setSubsteps(last + 1), (e) => e.name === "WorkRefusal");
+  at8.setSubsteps(4);
+  assert.equal(addCar(at8, 1, wheels(1)), 1);
+  const spacing = 0.01;
+  const steps = Math.floor((4 * 0.6) / spacing) + 1;
+  assert.equal(w.addStaticHeightField(new Float64Array(100 * 100), 100, 100, spacing, 0, 0, 0), 1);
+  const fits = Math.floor(65536 / (8 * (WHEEL_WORK + FIELD_WORK + steps * PROBE_WORK)));
+  const field = (n) => {
+    const o = carWorld(8);
+    o.addStaticHeightField(new Float64Array(100 * 100), 100, 100, spacing, 0, 0, 0);
+    return addCar(o, carBody(o), { ...wheels(n), ground: 1 });
+  };
+  assert.deepEqual([field(fits), field(fits + 1)], [0, undefined]);
+});
+
+test("a car that leaves its range takes the step back", () => {
+  const w = carWorld();
+  const body = carBody(w);
+  const car = addCar(w, body);
+  for (let i = 0; i < 10; i++) w.step(DT);
+  w.setVelocity(body, 0, 0, 1001);
+  const before = Array.from(w.snapshotWorld());
+  assert.throws(() => w.step(DT), (e) => e.name === "StepError" && e.message.includes("(world written: false)"));
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  w.setVelocity(body, 0, 0, 10);
+  w.step(DT);
+  assert.equal(stateOf(w, car).wheels.length, 4);
+});
+
+test("a car keeps its road when the collider is removed", () => {
+  const w = carWorld();
+  const body = carBody(w);
+  addCar(w, body);
+  const ball = w.addDynamicBody(20, 0.5, 0, 1);
+  assert.equal(w.removeStaticCollider(0), true);
+  for (let i = 0; i < 120; i++) w.step(DT);
+  assert.ok(Math.abs(pos(w, body)[1] - RIDE) < 1e-3);
+  assert.ok(pos(w, ball)[1] < -10);
+});
