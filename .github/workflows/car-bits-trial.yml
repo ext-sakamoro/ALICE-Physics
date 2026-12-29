@@ -1,0 +1,67 @@
+name: Car bits trial
+on:
+  push:
+    branches: ['wip/20261230-car-bits-trial-2']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  OLD: 081bda8e1b7535e2f9841e4ab76fd834cd553bb7
+  NEW: 130870ae1158e1f5280432a2c8c1a34a57065896
+jobs:
+  bits:
+    name: Bits
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          for sha in "$OLD" "$NEW"; do
+            git checkout -q -f "$sha"
+            echo "COMMIT $sha"
+            cargo test --locked --no-fail-fast --profile ci-test --test analytic_vehicle_dynamics --test analytic_dynamic_vehicle_participant --test analytic_vehicle_scenario -- --nocapture || true
+          done
+          cargo test --locked --no-fail-fast --profile ci-test --lib -- vehicle two_cars
+  times:
+    name: Times
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - run: |
+          cp examples/vehicle_step_time.rs "$RUNNER_TEMP/ex.rs"
+          cat > "$RUNNER_TEMP/run.mjs" <<'EOF'
+          import { WASI } from 'node:wasi';
+          import { readFile } from 'node:fs/promises';
+          const w = new WASI({ version: 'preview1', args: ['cost'], returnOnExit: true });
+          const m = await WebAssembly.compile(await readFile(process.argv[2]));
+          const i = await WebAssembly.instantiate(m, w.getImportObject());
+          process.exitCode = w.start(i);
+          EOF
+          for sha in "$OLD" "$NEW"; do
+            git checkout -q -f "$sha"
+            cp "$RUNNER_TEMP/ex.rs" examples/vehicle_step_time.rs
+            cargo build --release --target wasm32-wasip1 --example vehicle_step_time
+            cp target/wasm32-wasip1/release/examples/vehicle_step_time.wasm "$RUNNER_TEMP/$sha.wasm"
+          done
+          grep -m1 'model name' /proc/cpuinfo
+          for n in 1 2 3; do
+            for sha in "$OLD" "$NEW"; do
+              echo "ROUND $n $sha"
+              node "$RUNNER_TEMP/run.mjs" "$RUNNER_TEMP/$sha.wasm"
+            done
+          done
