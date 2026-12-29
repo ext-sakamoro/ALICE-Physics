@@ -1,0 +1,36 @@
+name: Film law, two faults
+on:
+  push:
+    branches: ['wip/20261229-film-law-trial-4']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  two:
+    name: Film tests and two faults
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - run: cargo fmt --all --check
+      - name: Film
+        run: cargo test --locked --profile ci-test --test analytic_water_film
+      - name: Faults
+        if: always()
+        run: |
+          {
+            sed '/^mut F1_/,$d' scripts/water_film_step_mutants.sh
+            grep '^[A-Z]*=[a-z_]*$' scripts/water_film_step_mutants.sh
+            grep '^mut G6_' scripts/water_film_step_mutants.sh
+            sed -n "/^mut G15_/,/local substeps'$/p" scripts/water_film_step_mutants.sh
+            echo "[ \"\$ran\" = 2 ] && [ \"\$fail\" = 0 ]"
+          } > scripts/two.sh
+          cat scripts/two.sh | tail -40
+          bash scripts/two.sh
+      - name: Clippy
+        if: always()
+        run: cargo clippy --locked --test analytic_water_film -- -D warnings
