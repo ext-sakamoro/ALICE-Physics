@@ -22,12 +22,12 @@
 //!   names the participant, and a digest of the stepped world is pinned.
 
 use alice_physics_core::nbody::{
-    kinetic_energy, total_momentum, DirectSum, NBodyParticipant, NBODY_OBS_BODIES,
-    NBODY_OBS_POTENTIAL, NBODY_PARTICIPANT_KIND,
+    kinetic_energy, total_momentum, DirectSum, NBodyError, NBodyMember, NBodyParticipant,
+    NBODY_OBS_BODIES, NBODY_OBS_POTENTIAL, NBODY_PARTICIPANT_KIND,
 };
 use alice_physics_core::world_participant::{
-    ForceAccumulator, ObservationSink, Observed, Participant, ParticipantFault, StateError,
-    SubstepCtx, WorldFault,
+    ForceAccumulator, ObservationSink, Observed, Participant, ParticipantFault, ParticipantKind,
+    StateError, SubstepCtx, WorldFault,
 };
 use alice_physics_core::{
     BodyType, Fix128, PhysicsConfig, PhysicsWorld, RigidBody, SolverBackend, Vec3Fix,
@@ -830,4 +830,414 @@ fn fast_and_distant_bodies_fly_on() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// One substep of width `h` of the listed form over `bodies` with stable ids `ids`: the staged
+/// forces with the potential and the body count, or the fault. A refused substep must have
+/// staged nothing and kept what the participant observed.
+fn listed_substep(
+    law: DirectSum,
+    members: &[NBodyMember],
+    bodies: &[RigidBody],
+    ids: &[u64],
+    h: Fix128,
+) -> Result<(Vec<Vec3Fix>, Fix128, Fix128), ParticipantFault> {
+    let mut p = NBodyParticipant::with_members(law, members.to_vec()).expect("a list");
+    let mut acc = ForceAccumulator::new(bodies.len());
+    let done = {
+        let mut ctx = SubstepCtx::new(bodies, &mut acc, 0, 1, h)
+            .expect("ctx")
+            .with_body_stable_ids(ids);
+        p.substep(&mut ctx, h)
+    };
+    let forces: Vec<Vec3Fix> = (0..bodies.len())
+        .map(|i| acc.force(i).expect("slot"))
+        .collect();
+    let (u, n) = seen(&p);
+    if let Err(fault) = done {
+        assert_eq!(forces, vec![Vec3Fix::ZERO; bodies.len()], "staged");
+        assert_eq!((u, n), (Fix128::ZERO, Fix128::ZERO), "observed");
+        return Err(fault);
+    }
+    Ok((forces, u, n))
+}
+
+fn at(x: f64, y: f64, z: f64) -> Vec3Fix {
+    Vec3Fix::new(fx(x), fx(y), fx(z))
+}
+
+/// oracle (Newton's law written out here): the listed form pulls a dynamic body of mass 2 at
+/// `(3, 4, 0)` toward a static body of given mass 8 at the origin with `G·2·8/25` and toward a
+/// second dynamic body of mass 4 at `(3, 4, 5)` with `G·2·4/25`. The static body gets no force,
+/// a body that is not in the list gets none and pulls on nobody, and the potential holds the
+/// three pairs. A second static member adds its pairs with the dynamic bodies and none with the
+/// first static one: at the origin too, it doubles the pull of the first.
+#[test]
+fn listed_bodies_attract_and_the_others_do_not() {
+    let g = 0.5;
+    let bodies = [
+        RigidBody::new_dynamic(at(1.0, 1.0, 1.0), fx(64.0)),
+        RigidBody::new_static(Vec3Fix::ZERO),
+        RigidBody::new_dynamic(at(3.0, 4.0, 0.0), fx(2.0)),
+        RigidBody::new_dynamic(at(3.0, 4.0, 5.0), fx(4.0)),
+        RigidBody::new_kinematic(Vec3Fix::ZERO),
+    ];
+    let ids = [70, 7, 3, 12, 5];
+    let h = Fix128::from_ratio(1, 64);
+    let close = |got: Vec3Fix, want: [f64; 3], what: &str| {
+        for (c, (g, w)) in v3(got).iter().zip(want).enumerate() {
+            assert!((g - w).abs() < 1.0e-15, "{what} {c}: {g} for {w}");
+        }
+    };
+    let far = 50.0_f64.sqrt();
+    for suns in [1.0, 2.0] {
+        let mut members = vec![
+            NBodyMember::dynamic(3),
+            NBodyMember::fixed(7, fx(8.0)),
+            NBodyMember::dynamic(12),
+        ];
+        if suns > 1.0 {
+            members.push(NBodyMember::fixed(5, fx(8.0)));
+        }
+        let (f, u, n) = listed_substep(law(g, 0.0), &members, &bodies, &ids, h).expect("runs");
+        assert_eq!(f[0], Vec3Fix::ZERO, "not listed");
+        assert_eq!((f[1], f[4]), (Vec3Fix::ZERO, Vec3Fix::ZERO), "fixed");
+        // |F| = 0.5·2·8/25 toward the origin, 0.5·2·4/25 along +z
+        let sun = suns * g * 2.0 * 8.0 / 25.0;
+        let other = g * 2.0 * 4.0 / 25.0;
+        close(f[2], [-0.6 * sun, -0.8 * sun, other], "mass 2");
+        // the second dynamic body, sqrt(50) from the origin
+        let pull = suns * g * 4.0 * 8.0 / 50.0;
+        close(
+            f[3],
+            [
+                -3.0 / far * pull,
+                -4.0 / far * pull,
+                -5.0 / far * pull - other,
+            ],
+            "mass 4",
+        );
+        let want = -suns * g * 8.0 * (2.0 / 5.0 + 4.0 / far) - g * 2.0 * 4.0 / 5.0;
+        assert!(
+            (f64_of(u) - want).abs() < 1.0e-14,
+            "{} for {want}",
+            f64_of(u)
+        );
+        assert_eq!(n, Fix128::from_int(members.len() as i64));
+    }
+}
+
+/// oracle: a crate that is not in the list flies as it does in a world without the attraction,
+/// bit for bit, and the listed bodies fly as they do without the crate.
+#[test]
+fn a_body_outside_the_list_changes_nothing() {
+    let run = |pair: bool, crate_too: bool| {
+        let mut world = empty_world(4, SolverBackend::Xpbd);
+        let mut ids = Vec::new();
+        for (x, vy) in [(-1.0, -0.5), (1.0, 0.5)] {
+            let mut b = RigidBody::new_dynamic(at(x, 0.0, 0.0), fx(1.0));
+            b.velocity = at(0.0, vy, 0.0);
+            let i = world.add_body(b);
+            ids.push(world.body_stable_id(i).expect("id"));
+        }
+        if crate_too {
+            let mut b = RigidBody::new_dynamic(at(0.0, 3.0, 1.0), fx(5.0));
+            b.velocity = at(0.25, 0.0, 0.0);
+            world.add_body(b);
+        }
+        if pair {
+            let members = ids.iter().map(|&id| NBodyMember::dynamic(id)).collect();
+            let p = NBodyParticipant::with_members(law(1.0, 0.0), members).expect("a list");
+            world.add_participant(Box::new(p)).expect("register");
+        }
+        for _ in 0..100 {
+            world.step(Fix128::from_ratio(1, 64)).expect("step");
+        }
+        let kept: Vec<_> = world
+            .bodies
+            .iter()
+            .map(|b| (b.position, b.velocity))
+            .collect();
+        kept
+    };
+    let all = run(true, true);
+    assert_eq!(all[2], run(false, true)[2], "the crate");
+    assert_eq!(all[..2], run(true, false)[..], "the pair");
+    assert_ne!(all[0], run(false, true)[0], "the pair is attracted at all");
+}
+
+/// oracle: a listed body that is gone, or whose type no longer fits its entry, in either
+/// direction, fails the substep with `InvalidState` and stages nothing; through the world, the
+/// step returns an error.
+#[test]
+fn a_listed_body_that_changed_fails_the_substep() {
+    let h = Fix128::from_ratio(1, 64);
+    let sun = || RigidBody::new_static(Vec3Fix::ZERO);
+    let ball = |x: f64| RigidBody::new_dynamic(at(x, 0.0, 0.0), fx(1.0));
+    let members = [
+        NBodyMember::fixed(0, fx(4.0)),
+        NBodyMember::dynamic(1),
+        NBodyMember::dynamic(2),
+    ];
+    let run =
+        |bodies: &[RigidBody], ids: &[u64]| listed_substep(law(1.0, 0.0), &members, bodies, ids, h);
+    assert!(run(&[sun(), ball(2.0), ball(5.0)], &[0, 1, 2]).is_ok());
+    // renumbered, as after a removal: found by its id
+    assert!(run(&[ball(5.0), ball(2.0), sun()], &[2, 1, 0]).is_ok());
+    let gone = Err(ParticipantFault::InvalidState);
+    assert_eq!(run(&[sun(), ball(2.0)], &[0, 1]), gone, "removed");
+    assert_eq!(
+        run(&[sun(), ball(2.0), ball(5.0)], &[0, 1, 3]),
+        gone,
+        "another body in its place"
+    );
+    let fixed = RigidBody::new_static(at(5.0, 0.0, 0.0));
+    assert_eq!(
+        run(&[sun(), ball(2.0), fixed], &[0, 1, 2]),
+        gone,
+        "a dynamic one made static"
+    );
+    assert_eq!(
+        run(&[ball(0.0), ball(2.0), ball(5.0)], &[0, 1, 2]),
+        gone,
+        "a static one made dynamic"
+    );
+
+    let mut world = empty_world(2, SolverBackend::Xpbd);
+    for b in [sun(), ball(2.0), ball(5.0)] {
+        world.add_body(b);
+    }
+    let p = NBodyParticipant::with_members(law(1.0, 0.0), members.to_vec()).expect("a list");
+    world.add_participant(Box::new(p)).expect("register");
+    world.step(h).expect("step");
+    world.remove_body(1);
+    assert!(world.step(h).is_err());
+}
+
+/// oracle: the speed limit of a listed body is `2²⁹` along each axis, for the velocity and for
+/// the spin. At the limit the substep runs, one step of the number format past it it fails with
+/// `OutOfRange` and nothing is staged. The attraction is far too weak here to move a speed. The
+/// form without a list has no such limit. A pull that takes a slow body past the limit within
+/// the substep fails as well, and the same pull over a quarter of the substep does not. Two
+/// speeds are asked for only at the start of the substep: that of a fixed member, which no pull
+/// moves, and one past the limit that the body's own pull would bring to nothing.
+#[test]
+fn a_listed_body_past_the_speed_limit_fails_the_substep() {
+    let h = Fix128::from_ratio(1, 64);
+    let members = [NBodyMember::dynamic(0), NBodyMember::dynamic(1)];
+    let weak = DirectSum::new(Fix128::from_raw(0, 1), Fix128::ONE).expect("law");
+    let limit = Fix128::from_int(1 << 29);
+    let ulp = Fix128::from_raw(0, 1);
+    let mut compared = 0;
+    for axis in 0..3 {
+        for sign in [Fix128::ONE, Fix128::NEG_ONE] {
+            for spin in [false, true] {
+                for (size, runs) in [(limit, true), (limit + ulp, false)] {
+                    let mut c = [Fix128::ZERO; 3];
+                    c[axis] = size * sign;
+                    let v = Vec3Fix::new(c[0], c[1], c[2]);
+                    let mut b = RigidBody::new_dynamic(at(0.0, 0.0, 0.0), Fix128::ONE);
+                    if spin {
+                        b.angular_velocity = v;
+                    } else {
+                        b.velocity = v;
+                    }
+                    let bodies = [b, RigidBody::new_dynamic(at(3.0, 4.0, 5.0), Fix128::ONE)];
+                    let got = listed_substep(weak, &members, &bodies, &[0, 1], h).map(|_| ());
+                    let want = if runs {
+                        Ok(())
+                    } else {
+                        Err(ParticipantFault::OutOfRange)
+                    };
+                    assert_eq!(got, want, "axis {axis}, spin {spin}, runs {runs}");
+                    let mut all = NBodyParticipant::new(weak);
+                    let mut acc = ForceAccumulator::new(2);
+                    let mut ctx = SubstepCtx::new(&bodies, &mut acc, 0, 1, h).expect("ctx");
+                    assert_eq!(all.substep(&mut ctx, h), Ok(()), "without a list");
+                    compared += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(compared, 24);
+    // a = G·m/d² = 2³⁶ at a distance of 1: 2³⁰ over 1/64 s, 2²⁸ over 1/256 s
+    let strong = DirectSum::new(Fix128::from_int(1 << 36), Fix128::ZERO).expect("law");
+    let bodies = [
+        RigidBody::new_dynamic(at(0.0, 0.0, 0.0), Fix128::ONE),
+        RigidBody::new_dynamic(at(1.0, 0.0, 0.0), Fix128::ONE),
+    ];
+    let run = |h: Fix128| listed_substep(strong, &members, &bodies, &[0, 1], h).map(|_| ());
+    assert_eq!(run(h), Err(ParticipantFault::OutOfRange));
+    assert_eq!(run(Fix128::from_ratio(1, 256)), Ok(()));
+    let half = DirectSum::new(Fix128::from_int(1 << 35), Fix128::ZERO).expect("law");
+    for (speed, want) in [
+        (limit, Ok(())),
+        (limit + ulp, Err(ParticipantFault::OutOfRange)),
+    ] {
+        let along = |x: Fix128| Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO);
+        let mut moved = RigidBody::new_kinematic(at(3.0, 4.0, 5.0));
+        moved.velocity = along(speed);
+        let fixed = [NBodyMember::dynamic(0), NBodyMember::fixed(1, Fix128::ONE)];
+        let got = listed_substep(weak, &fixed, &[bodies[0], moved], &[0, 1], h).map(|_| ());
+        assert_eq!(got, want, "a fixed member");
+        // a pull of 2²⁹ over the substep along x, against the speed
+        let (mut back, mut other) = (bodies[0], bodies[1]);
+        back.velocity = along(-speed);
+        other.velocity = along(Fix128::from_int(1 << 28));
+        let got = listed_substep(half, &members, &[back, other], &[0, 1], h).map(|_| ());
+        assert_eq!(got, want, "a body its pull brings back");
+    }
+}
+
+/// oracle: a list with a repeated body, with a mass that is not positive or without a pair that
+/// has a dynamic body is refused by name. The number of pairs is all but those of two fixed
+/// members. Every part of the list, its order included, is in the state, and a state of another
+/// list is refused.
+#[test]
+fn a_list_is_checked_counted_and_part_of_the_state() {
+    let (dynamic, fixed) = (NBodyMember::dynamic, NBodyMember::fixed);
+    let one = Fix128::ONE;
+    let make = |m: &[NBodyMember]| NBodyParticipant::with_members(law(1.0, 0.5), m.to_vec());
+    for (list, want) in [
+        (vec![dynamic(1), dynamic(1)], NBodyError::RepeatedMember),
+        (
+            vec![dynamic(1), dynamic(2), fixed(1, one)],
+            NBodyError::RepeatedMember,
+        ),
+        (
+            vec![dynamic(1), fixed(2, Fix128::ZERO)],
+            NBodyError::NonPositiveMemberMass,
+        ),
+        (
+            vec![dynamic(1), fixed(2, -one)],
+            NBodyError::NonPositiveMemberMass,
+        ),
+        (vec![], NBodyError::NoPair),
+        (vec![dynamic(1)], NBodyError::NoPair),
+        (vec![fixed(1, one), fixed(2, one)], NBodyError::NoPair),
+    ] {
+        assert_eq!(make(&list).err(), Some(want), "{list:?}");
+    }
+    for free in 0..7_u64 {
+        for held in 0..5_u64 {
+            let list: Vec<NBodyMember> = (0..free)
+                .map(dynamic)
+                .chain((free..free + held).map(|id| fixed(id, one)))
+                .collect();
+            // counted one by one
+            let mut pairs = 0;
+            for i in 0..list.len() {
+                for j in 0..i {
+                    if list[i].fixed_mass().is_none() || list[j].fixed_mass().is_none() {
+                        pairs += 1;
+                    }
+                }
+            }
+            match make(&list) {
+                Ok(p) => assert_eq!(p.pairs(99), Some(pairs), "{free} and {held}"),
+                Err(e) => assert_eq!((e, pairs), (NBodyError::NoPair, 0), "{free} and {held}"),
+            }
+        }
+    }
+    assert_eq!(NBodyParticipant::new(law(1.0, 0.5)).pairs(5), Some(10));
+
+    let state = |p: &NBodyParticipant| {
+        let mut out = Vec::new();
+        p.write_state(&mut out);
+        out
+    };
+    let lists = [
+        vec![dynamic(1), dynamic(2), fixed(3, one)],
+        vec![dynamic(2), dynamic(1), fixed(3, one)],
+        vec![dynamic(1), dynamic(2), fixed(4, one)],
+        vec![
+            dynamic(1),
+            dynamic(2),
+            fixed(3, one + Fix128::from_raw(0, 1)),
+        ],
+        vec![dynamic(1), dynamic(2), dynamic(3)],
+        vec![dynamic(1), dynamic(2)],
+    ];
+    let mut all = vec![NBodyParticipant::new(law(1.0, 0.5))];
+    all.extend(lists.iter().map(|l| make(l).expect("a list")));
+    for (i, a) in all.iter().enumerate() {
+        for (j, b) in all.iter().enumerate() {
+            let want = if i == j {
+                Ok(())
+            } else {
+                Err(StateError::InvalidValue)
+            };
+            assert_eq!(a.check_state(&state(b)), want, "{i} and {j}");
+        }
+    }
+}
+
+/// Pushes body 0 along x in the first substep it runs, and never again.
+struct OnePush {
+    force: Fix128,
+    done: bool,
+}
+
+impl Participant for OnePush {
+    fn kind(&self) -> ParticipantKind {
+        ParticipantKind::new(0x4f4e_4350)
+    }
+    fn substep(&mut self, ctx: &mut SubstepCtx<'_>, _: Fix128) -> Result<(), ParticipantFault> {
+        if !self.done {
+            self.done = true;
+            ctx.add_force(0, Vec3Fix::new(self.force, Fix128::ZERO, Fix128::ZERO))
+                .map_err(|_| ParticipantFault::InvalidState)?;
+        }
+        Ok(())
+    }
+    fn observe(&self, _: &mut ObservationSink) {}
+    fn write_state(&self, out: &mut Vec<u8>) {
+        out.push(u8::from(self.done));
+    }
+    fn check_state(&self, _: &[u8]) -> Result<(), StateError> {
+        Ok(())
+    }
+    fn read_state(&mut self, bytes: &[u8]) {
+        self.done = bytes == [1];
+    }
+}
+
+/// oracle (what the speed limit does not cover): a push by another participant that takes a
+/// listed body from rest to `2³⁰` within one substep, more than `3.3·10⁸` past the limit, is not
+/// seen in that substep. The next head refuses by name: the next step with one substep a step,
+/// the same step with two. A push to half the limit is never refused.
+#[test]
+fn a_push_past_the_limit_is_refused_at_the_next_head() {
+    let dt = Fix128::from_ratio(1, 64);
+    let fault = Some(WorldFault::Participant {
+        index: 0,
+        kind: NBODY_PARTICIPANT_KIND,
+        fault: ParticipantFault::OutOfRange,
+    });
+    for substeps in [1_i64, 2] {
+        for (speed, refused) in [(1_i64 << 30, true), (1 << 28, false)] {
+            let mut w = empty_world(substeps as usize, SolverBackend::Xpbd);
+            for x in [0.0, 50.0] {
+                w.add_body(RigidBody::new_dynamic(at(x, 9.0 * x, 0.0), Fix128::ONE));
+            }
+            let members = vec![NBodyMember::dynamic(0), NBodyMember::dynamic(1)];
+            let pull = NBodyParticipant::with_members(law(1.0, 1.0), members).expect("a list");
+            w.add_participant(Box::new(pull)).expect("register");
+            let push = OnePush {
+                force: Fix128::from_int(speed * 64 * substeps),
+                done: false,
+            };
+            w.add_participant(Box::new(push)).expect("register");
+            let first = w.step(dt);
+            if substeps == 1 {
+                assert!(first.is_ok(), "the substep of the push runs");
+                let v = f64_of(w.bodies[0].velocity.x);
+                assert!((v / speed as f64 - 1.0).abs() < 1.0e-6, "{v}");
+                assert_eq!(w.step(dt).is_err(), refused);
+            } else {
+                assert_eq!(first.is_err(), refused);
+            }
+            assert_eq!(w.fault(), if refused { fault } else { None });
+        }
+    }
 }

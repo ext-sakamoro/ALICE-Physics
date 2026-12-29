@@ -149,14 +149,14 @@ this file or listed twice, or when a linked example or test does not exist.
 | `vehicle_dynamics` | per-wheel contact forces, wheel spin, brakes and ABS, brush and Magic Formula tyres, road surfaces and weather, powertrain |  | [`vehicle_dynamics`](../examples/vehicle_dynamics.rs) | standalone |
 | `audio_physics` | audio parameters from impacts, sliding and rolling |  | [`audio_physics_events`](../examples/audio_physics_events.rs) | world API |
 | `anisotropic_friction` | direction-dependent friction (tyres, skis, ice blades) |  | [`anisotropic_friction_presets`](../examples/anisotropic_friction_presets.rs) | standalone |
-| `buoyancy_zone` | bounded fluid volume applying buoyancy and drag, also as a world participant |  | [`participant_buoyancy_zone`](../examples/participant_buoyancy_zone.rs) | standalone (binding 8 of 17 items) |
+| `buoyancy_zone` | bounded fluid volume applying buoyancy and drag, also as a world participant |  | [`participant_buoyancy_zone`](../examples/participant_buoyancy_zone.rs) | binding |
 | `holds` | a blow from a point, and holding bodies at places by critically damped springs |  | [`analytic_holds`](../tests/analytic_holds.rs) | binding (world API 1 of 12 items) |
 | `assign` | pairing points with places at the least sum of squared distances (exact in `Fix128`, ties to the lexicographically smallest pairing) |  | [`holds_form_matched`](../examples/holds_form_matched.rs) | standalone |
 | `input_log` | the inputs of a run by step, replayed to the same state digest and carried as a short code |  | [`input_log`](../tests/input_log.rs) | standalone (binding 7 of 25 items) |
 | `touch` | a visitor's touch on a body (grab a point, drag it, let go) as log inputs on a 2⁻¹⁶ grid; a cloth's point is a particle, held pinned, returned with its mass |  | [`analytic_touch`](../tests/analytic_touch.rs) | standalone |
 | `touch_layers` | layered touch playback on soft bodies: one hand per layer, the override rule (a higher layer takes a body from the layers below), an active-body budget that settles the earliest free body exactly to rest, state and history digests; the same playback for live recording and replay |  | [`touch_layers`](../examples/touch_layers.rs) | standalone |
 | `touch_limits` | limits on a layered touch playback (reversals of a body centre per second with hysteresis, distance from rest) and weakening only the top layer's drags toward their grab points until it passes |  | [`touch_layers`](../examples/touch_layers.rs) | standalone |
-| `wind_zone` | bounded wind volume applying drag, also as a world participant |  | [`participant_wind_zone`](../examples/participant_wind_zone.rs) | standalone (binding 5 of 14 items) |
+| `wind_zone` | bounded wind volume applying drag, also as a world participant |  | [`participant_wind_zone`](../examples/participant_wind_zone.rs) | binding |
 | `sensors` | simulated lidar, contact sensor and IMU with seeded Gaussian noise |  | [`shape_raycast_sensors`](../examples/shape_raycast_sensors.rs) | world API |
 | `crowd_force` | social force model of pedestrians: driving term, exponential repulsion with a view-angle weight, body force and sliding friction in contact, walls, cell-list neighbour search |  | [`crowd_corridor`](../examples/crowd_corridor.rs) | standalone |
 
@@ -261,7 +261,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
 | `kepler` | two-body problem: Kepler's equation, orbital elements and state vectors, propagation, vis-viva, J2 node and periapsis drift |  | [`orbit_two_body`](../examples/orbit_two_body.rs) | standalone |
-| `nbody` | direct-sum mutual gravity with Plummer softening and a velocity-Verlet integrator, also on `PhysicsWorld` bodies |  | [`nbody_figure_eight`](../examples/nbody_figure_eight.rs) | standalone |
+| `nbody` | direct-sum mutual gravity with Plummer softening and a velocity-Verlet integrator, also on `PhysicsWorld` bodies, all or a list of them |  | [`nbody_figure_eight`](../examples/nbody_figure_eight.rs) | binding |
 
 ## 3D printing
 
