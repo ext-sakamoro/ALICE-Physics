@@ -126,7 +126,7 @@ fn build(reverse: bool) -> (PhysicsWorld, usize) {
     );
     w.add_participant(Box::new(upper)).expect("upper");
     w.add_participant(Box::new(pool)).expect("pool");
-    w.add_participant(Box::new(spray)).expect("spray");
+    w.add_participant_typed(spray).expect("spray");
     (w, state_len)
 }
 

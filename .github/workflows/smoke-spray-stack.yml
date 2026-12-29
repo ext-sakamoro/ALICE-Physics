@@ -1,140 +1,23 @@
-name: Smoke spray stack
+name: Spray picture
 on:
   push:
-    branches: ['wip/20261229-smoke-spray-stack-trial']
+    branches: ['wip/20261229-spray-picture-trial']
 permissions:
   contents: read
-env:
-  CARGO_TERM_COLOR: never
 jobs:
-  rust:
-    name: Tests and clippy
+  picture:
+    name: Example with its picture
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
-      - name: Format
-        run: cargo fmt --all --check
-      - name: Bindings and smoke in the lib
-        if: always()
-        run: cargo test --locked --no-fail-fast --profile ci-test --lib -- binding_api smoke_plume water_film water_spray nbody world_participant
-      - name: Smoke, film, goldens
-        if: always()
-        run: cargo test --locked --no-fail-fast --profile ci-test --test analytic_smoke_plume --test analytic_water_film --test analytic_water_spray --test analytic_nbody --test analytic_nbody_participant --test step_entries_refusal --test world_participant_errors --test determinism_golden_coverage
-      - name: Clippy
-        if: always()
-        run: cargo clippy --locked --all-targets -- -D warnings
-      - name: Lints of the wasm feature
-        if: always()
-        env:
-          CLIPPY_CONF_DIR: .github/clippy-lib
-        run: cargo clippy --locked --lib --features wasm -- -D clippy::disallowed_methods -D clippy::disallowed_types
-      - name: Spray example with its picture
-        if: always()
-        run: cargo run --locked --release --example participant_water_spray spray.svg
+      - run: cargo fmt --all --check
+      - run: cargo clippy --locked --example participant_water_spray -- -D warnings
+      - run: cargo run --locked --release --example participant_water_spray spray.svg
       - uses: actions/upload-artifact@v6
-        if: always()
         with:
           name: spray-svg
           path: spray.svg
-      - name: Documentation
-        if: always()
-        env:
-          RUSTDOCFLAGS: -D warnings
-        run: cargo doc --locked --no-deps
-  js:
-    name: JavaScript tests
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - run: rustup target add wasm32-unknown-unknown
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '22'
-      - name: wasm-bindgen version of Cargo.lock
-        id: wbg
-        run: |
-          set -euo pipefail
-          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
-          [ -n "$v" ] || { echo "error: no wasm-bindgen in Cargo.lock" >&2; exit 1; }
-          echo "version=$v" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
-      - name: Build the package and run tests/js
-        run: bash scripts/run_js_binding_tests.sh
-      - name: Keep the package
-        if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: js-pkg
-          path: target/js-pkg
-          retention-days: 14
-      - name: Browser package without names
-        if: always()
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/neutral"
-          scripts/build_neutral_pkg.sh --check "$d/out" "$d/private"
-  comparisons:
-    name: Float comparisons
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-      - run: rustup target add wasm32-unknown-unknown x86_64-unknown-linux-gnu
-      - run: python3 scripts/g2_comparisons.py
-  pages:
-    name: Generated files
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: a
-            commits: aa00bf8278776180cd51929a6e8aa16161f8d97a b8898d653a0a4328f21d0be682f9fba13f36d38e
-          - part: b
-            commits: a0b4241788154a4b3f5157427d8b8395c863bc43 7be516880848bd60dd2d70b56116889d310df1a9
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.11'
-      - id: pins
-        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ steps.pins.outputs.nightly }}
-          components: rustc-dev
-      - run: rustup show active-toolchain && rustup component add rust-analyzer
-      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
-      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
-      - name: Write the files of each commit
-        run: |
-          mkdir "$RUNNER_TEMP/out"
-          n=0
-          for sha in ${{ matrix.commits }}; do
-            n=$((n + 1))
-            git checkout -q -f "$sha"
-            python3 scripts/ledgers.py --write
-            git status --short
-            git add -A
-            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
-            python3 scripts/ledgers.py --check
-            git reset -q --hard
-          done
-      - uses: actions/upload-artifact@v6
-        if: always()
-        with:
-          name: pages-${{ matrix.part }}
-          path: ${{ runner.temp }}/out
