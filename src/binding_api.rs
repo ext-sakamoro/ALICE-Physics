@@ -67,6 +67,11 @@ use crate::water_film::{
 use crate::water_spray::{
     SprayConfig, SpraySource, SprayTarget, WaterSpray, WATER_SPRAY_PARTICIPANT_KIND,
 };
+#[cfg(any(feature = "wasm", test))]
+use crate::wave_field::{
+    WaveAxis, WaveFieldConfig, WaveFieldParticipant, WaveSource, WAVE_FIELD_MAX_SIDE,
+    WAVE_FIELD_MAX_SOURCES, WAVE_FIELD_PARTICIPANT_KIND,
+};
 #[cfg(feature = "std")]
 use crate::wind_zone::{WindZone, WindZoneParticipant};
 #[cfg(any(feature = "wasm", test))]
@@ -648,13 +653,21 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 
 /// The work of the world's counted residents in one step of `substeps` substeps, `None` when
 /// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
-/// water sprays ([`spray_work`]), the cars ([`vehicle_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
+/// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
 /// Wind, buoyancy, ropes, cloth and water blocks are not counted.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<usize> {
+    residents_work_in(w, substeps, None)
+}
+
+/// [`residents_work`] with the lattice steps the wave fields take in a world step of `dt` as
+/// they stand, instead of the most in a frame of [`WAVE_FIELD_FRAME`].
+#[cfg(any(feature = "wasm", test))]
+fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) -> Option<usize> {
     let mut work = 0_usize;
     for (index, kind) in w.participant_kinds().into_iter().enumerate() {
         if kind == NBODY_PARTICIPANT_KIND {
@@ -678,6 +691,10 @@ pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<us
                 vehicle_work(c, substeps)
             });
             work = work.checked_add(car.ok()??)?;
+        } else if kind == WAVE_FIELD_PARTICIPANT_KIND {
+            let field = w
+                .with_participant_mut::<WaveFieldParticipant, _>(index, |f| wave_field_work(f, dt));
+            work = work.checked_add(field.ok()??)?;
         }
     }
     Some(work)
@@ -1818,6 +1835,183 @@ pub(crate) fn set_body_inertia(w: &mut PhysicsWorld, body: usize, moments: [f64;
     true
 }
 
+/// What [`WAVE_FIELD_WORK_DIVISOR`] lattice steps of one cell cost, in the work of
+/// [`RESIDENT_MAX_WORK`]: 51/64 of a unit is 95 ns. In WebAssembly on a 2.8 GHz x86-64 server a
+/// cell takes 54 ns in an empty closed field, 77 ns in one of 128 by 128 with glass, metal and
+/// open edges, and 95 ns in a narrow one (1024 by 24), where the open edges are most of it
+/// (medians of 240 frames of `examples/wave_field_step_time.rs`, the highest of three rounds).
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const WAVE_FIELD_CELL_WORK: usize = 51;
+
+/// What [`WAVE_FIELD_WORK_DIVISOR`] lattice steps of one driven node cost, beside its cell:
+/// 34 ns. A node takes 32 to 54 ns; only the narrow fields, at 32 and 33 ns, leave no room under
+/// the charge for their cells. Over the 30 measured fields the median is at most 1.0004 of the
+/// charge for cells and nodes together.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const WAVE_FIELD_NODE_WORK: usize = 18;
+
+/// The weights of a wave field are fractions: a cell costs less than one unit a lattice step.
+/// Only the sum over a field is rounded, up.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const WAVE_FIELD_WORK_DIVISOR: usize = 64;
+
+/// The frame (s) a wave field is counted for when it is added.
+#[cfg(any(feature = "wasm", test))]
+const WAVE_FIELD_FRAME: (i64, i64) = (1, 60);
+
+/// The work of `field` in a world step: in one of `dt` as the field stands, or with `None` the
+/// most a frame of [`WAVE_FIELD_FRAME`] can take, one lattice step more than fit into it,
+/// because the field may owe nearly a whole one from the frame before.
+#[cfg(any(feature = "wasm", test))]
+fn wave_field_work(field: &WaveFieldParticipant, dt: Option<Fix128>) -> Option<usize> {
+    let steps = match dt {
+        Some(dt) => usize::try_from(field.steps_due(dt)?).ok()?,
+        None => {
+            let frame = Fix128::from_ratio(WAVE_FIELD_FRAME.0, WAVE_FIELD_FRAME.1);
+            usize::try_from((frame / field.lattice_step()).hi)
+                .ok()?
+                .checked_add(1)?
+        }
+    };
+    let (nx, nz, _) = field.grid().dims();
+    let nodes: usize = field.sources().iter().map(|s| s.nodes).sum();
+    let step = nx
+        .checked_mul(nz)?
+        .checked_mul(WAVE_FIELD_CELL_WORK)?
+        .checked_add(nodes.checked_mul(WAVE_FIELD_NODE_WORK)?)?;
+    Some(step.checked_mul(steps)?.div_ceil(WAVE_FIELD_WORK_DIVISOR))
+}
+
+/// The arguments of [`add_wave_field`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct WaveFieldArgs<'a> {
+    pub(crate) nx: usize,
+    pub(crate) nz: usize,
+    pub(crate) cell: f64,
+    pub(crate) speed: f64,
+    pub(crate) open: [bool; 2],
+    pub(crate) eps: &'a [f64],
+    pub(crate) sigma: &'a [f64],
+    /// [`WAVE_SOURCE_VALUES`] numbers a source: first node along x and z, axis, nodes,
+    /// amplitude, period
+    pub(crate) sources: &'a [f64],
+}
+
+/// The numbers a source of a wave field takes in [`WaveFieldArgs::sources`].
+#[cfg(any(feature = "wasm", test))]
+const WAVE_SOURCE_VALUES: usize = 6;
+
+/// The largest number a wave field reads, 2⁴⁰; its own limits are narrower.
+#[cfg(any(feature = "wasm", test))]
+const WAVE_MAX_VALUE: f64 = 1_099_511_627_776.0;
+
+/// Add a flat field of waves at rest as a resident of the world ([`WaveFieldParticipant`]).
+/// `None`, and nothing changes, for what [`WaveFieldParticipant::new`] refuses, a list of a wrong
+/// length, a number that is not finite, a node number or an axis that is no whole number in its
+/// range; more work than [`RESIDENT_MAX_WORK`] with the residents already there; or a world with
+/// a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_wave_field(w: &mut PhysicsWorld, a: &WaveFieldArgs<'_>) -> Option<usize> {
+    let cells = a.nx.checked_mul(a.nz)?;
+    // one lattice step at the least, before anything is copied
+    let least = cells.checked_mul(WAVE_FIELD_CELL_WORK)? / WAVE_FIELD_WORK_DIVISOR;
+    let whole = |list: &[f64]| list.is_empty() || list.len() == cells;
+    if least > RESIDENT_MAX_WORK
+        || !whole(a.eps)
+        || !whole(a.sigma)
+        || a.sources.len() % WAVE_SOURCE_VALUES != 0
+        || a.sources.len() / WAVE_SOURCE_VALUES > WAVE_FIELD_MAX_SOURCES
+    {
+        return None;
+    }
+    let value = |x: f64| within(x, WAVE_MAX_VALUE);
+    let list = |l: &[f64]| l.iter().map(|x| value(*x)).collect::<Option<Vec<_>>>();
+    let count = |x: f64| {
+        ((0.0..=WAVE_FIELD_MAX_SIDE as f64).contains(&x) && x.fract() == 0.0).then_some(x as usize)
+    };
+    let mut sources = Vec::with_capacity(a.sources.len() / WAVE_SOURCE_VALUES);
+    for s in a.sources.chunks_exact(WAVE_SOURCE_VALUES) {
+        sources.push(WaveSource {
+            x: count(s[0])?,
+            z: count(s[1])?,
+            along: match count(s[2])? {
+                0 => WaveAxis::X,
+                1 => WaveAxis::Z,
+                _ => return None,
+            },
+            nodes: count(s[3])?,
+            amplitude: value(s[4])?,
+            period: value(s[5])?,
+        });
+    }
+    let field = WaveFieldParticipant::new(&WaveFieldConfig {
+        nx: a.nx,
+        nz: a.nz,
+        cell: value(a.cell)?,
+        speed: value(a.speed)?,
+        open_x: a.open[0],
+        open_z: a.open[1],
+        eps: list(a.eps)?,
+        sigma: list(a.sigma)?,
+        sources,
+    })
+    .ok()?;
+    let substeps = w.config.substeps;
+    let work = wave_field_work(&field, None)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(field).ok()
+}
+
+/// Give source `source` of the wave field at participant `index` another amplitude and period
+/// ([`WaveFieldParticipant::drive`]). `false`, and nothing changes, when it refuses, that
+/// participant is not a wave field or the world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn drive_wave(
+    w: &mut PhysicsWorld,
+    index: usize,
+    source: usize,
+    amplitude: f64,
+    period: f64,
+) -> bool {
+    let value = |x: f64| within(x, WAVE_MAX_VALUE);
+    let Some((amplitude, period)) = value(amplitude).zip(value(period)) else {
+        return false;
+    };
+    w.with_participant_mut::<WaveFieldParticipant, _>(index, |f| {
+        f.drive(source, amplitude, period).is_ok()
+    })
+    .unwrap_or(false)
+}
+
+/// The field at every node of the wave field at participant `index`, `(nx + 1)(nz + 1)` values,
+/// node `(x, z)` at `x + (nx + 1) z`. `None` when that participant is not a wave field.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn wave_field(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<WaveFieldParticipant, _>(index, |f| {
+        let (nx, nz, _) = f.grid().dims();
+        (0..=nz)
+            .flat_map(|z| (0..=nx).map(move |x| (x, z)))
+            .map(|(x, z)| f.field(x, z).map(Fix128::to_f64))
+            .collect()
+    })?
+}
+
+/// Lattice steps taken, time owed (s) and time of a lattice step (s) of the wave field at
+/// participant `index`, `None` when that participant is not a wave field.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn wave_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 3]> {
+    w.participant_as::<WaveFieldParticipant, _>(index, |f| {
+        [
+            f.steps() as f64,
+            f.owed().to_f64(),
+            f.lattice_step().to_f64(),
+        ]
+    })
+}
+
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
 /// world substeps: its cells, times those, times its own substeps in each.
 #[cfg(any(feature = "wasm", test))]
@@ -1896,11 +2090,68 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
     Some([work, FILM_MAX_DEEP_WORK])
 }
 
+/// What stopped a step.
+#[cfg(any(feature = "wasm", test))]
+#[derive(Debug)]
+pub(crate) enum StepStop {
+    /// The world itself, or a resident of it
+    World(StepError),
+    /// The wave fields would take more lattice steps in it than the residents' work allows: the
+    /// work, `None` past counting. Found before the world was touched.
+    Work(Option<usize>),
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl StepStop {
+    /// Whether the step had written to the world when it stopped.
+    pub(crate) const fn wrote_world(&self) -> bool {
+        match self {
+            Self::World(e) => e.wrote_world(),
+            Self::Work(_) => false,
+        }
+    }
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl core::fmt::Display for StepStop {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let most = RESIDENT_MAX_WORK;
+        match self {
+            Self::World(e) => e.fmt(f),
+            Self::Work(Some(work)) => write!(
+                f,
+                "it is too long for the wave fields, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+            ),
+            Self::Work(None) => write!(
+                f,
+                "it is far too long for the wave fields, the residents may take at most {most} units of work: cut it into shorter steps"
+            ),
+        }
+    }
+}
+
+/// The work a step of `dt` would take, when it is too much for a world with a wave field: the
+/// one resident whose work grows with the step. `None` for a step that may run, and for one
+/// [`PhysicsWorld::step`] refuses by itself.
+#[cfg(any(feature = "wasm", test))]
+fn too_long_for_waves(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
+    if dt <= Fix128::ZERO
+        || w.fault().is_some()
+        || !w.participant_kinds().contains(&WAVE_FIELD_PARTICIPANT_KIND)
+    {
+        return None;
+    }
+    let substeps = w.config.substeps;
+    let work = residents_work_in(w, substeps, Some(dt));
+    let fits = work.is_some_and(|n| n <= RESIDENT_MAX_WORK);
+    (!fits).then_some(StepStop::Work(work))
+}
+
 /// A step that did not run normally: the error, why a film refused, and whether the world is
 /// as it was before the step.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) struct StepRefusal {
-    pub(crate) error: StepError,
+    pub(crate) error: StepStop,
     pub(crate) film: Option<FilmRefusal>,
     pub(crate) unchanged: bool,
 }
@@ -1916,10 +2167,18 @@ const TAKEN_BACK: [ParticipantKind; 3] = [
 /// Step the world by `dt`. In a world with a water film, a smoke box or a car a step that ran into a
 /// fault is taken back: the world is written to bytes before the step and read back from them,
 /// so a film that refuses its work, or a smoke or a car that leaves its range, leaves nothing half
-/// stepped and no fault recorded. Other worlds step as
+/// stepped and no fault recorded. A step too long for a wave field ([`too_long_for_waves`]) is
+/// refused before it begins. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
+    if let Some(error) = too_long_for_waves(w, dt) {
+        return Err(Box::new(StepRefusal {
+            error,
+            film: None,
+            unchanged: true,
+        }));
+    }
     let before = w
         .participant_kinds()
         .iter()
@@ -1929,6 +2188,7 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
         return Ok(());
     };
     let film = film_refusal(w, &error);
+    let error = StepStop::World(error);
     let back = || w.restore_world(&before?).ok();
     let unchanged = !error.wrote_world() || back().is_some();
     Err(Box::new(StepRefusal {
@@ -4605,6 +4865,117 @@ mod tests {
         let most = RESIDENT_MAX_WORK / (plane + field);
         assert!(set_substeps(&mut w, most));
         assert!(!set_substeps(&mut w, most + 1));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the harbour's digest): waves from two sources, driven anew every 20 steps, through a slit
+    /// in metal into glass, two edges open, 90 steps.
+    #[test]
+    fn a_harbour_ends_on_the_pinned_digest() {
+        let (nx, nz) = (48_usize, 40_usize);
+        let cells = |value: f64, rest: f64, pick: fn(usize, usize) -> bool| -> Vec<f64> {
+            (0..nx * nz)
+                .map(|i| if pick(i % nx, i / nx) { value } else { rest })
+                .collect()
+        };
+        let eps = cells(2.25, 1.0, |x, z| {
+            (24..34).contains(&x) && (12..28).contains(&z)
+        });
+        let sigma = cells(1000.0, 0.0, |x, z| x == 20 && !(16..24).contains(&z));
+        let args = WaveFieldArgs {
+            nx,
+            nz,
+            cell: 0.5,
+            speed: 60.0,
+            open: [true, false],
+            eps: &eps,
+            sigma: &sigma,
+            sources: &[
+                12.0, 1.0, 1.0, 39.0, 0.5, 0.125, 30.0, 20.0, 0.0, 5.0, -0.25, 0.15,
+            ],
+        };
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        assert_eq!(add_wave_field(&mut w, &args), Some(0));
+        for step in 0..90_u32 {
+            if step % 20 == 10 {
+                let source = usize::from((step / 10) % 4 != 1);
+                let amplitude = f64::from(step % 3) / 4.0 - 0.25;
+                let period = 0.125 + f64::from(step % 7) / 32.0;
+                assert!(drive_wave(&mut w, 0, source, amplitude, period));
+            }
+            assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        }
+        // 1/60 as an f64 is a little under it: the 360th step is still owed
+        assert_eq!(wave_state(&w, 0).map(|s| s[0]), Some(359.0));
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "2b451da011d8628308d5f14d8016802b3260ce7a331e978f23c7f8bddde17ba7"
+        );
+    }
+
+    /// The list a page draws from holds node `(x, z)` at `x + (nx + 1) z`: in a field that is not
+    /// square, driven beside its diagonal, every value is that of the lattice's own node.
+    #[test]
+    fn a_wave_field_is_read_row_by_row_along_x() {
+        let (nx, nz) = (30_usize, 24_usize);
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let args = WaveFieldArgs {
+            nx,
+            nz,
+            cell: 0.5,
+            speed: 60.0,
+            open: [false, false],
+            eps: &[],
+            sigma: &[],
+            sources: &[20.0, 5.0, 0.0, 3.0, 1.0, 0.125],
+        };
+        assert_eq!(add_wave_field(&mut w, &args), Some(0));
+        for _ in 0..8 {
+            assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        }
+        let list = wave_field(&w, 0).expect("a wave field");
+        assert_eq!(list.len(), (nx + 1) * (nz + 1));
+        let node = |x: usize, z: usize| {
+            w.participant_as::<WaveFieldParticipant, _>(0, |f| {
+                f.grid()
+                    .get(crate::maxwell_fdtd::Component::Ez, x, z, 0)
+                    .to_f64()
+            })
+            .expect("a wave field")
+        };
+        let (mut moved, mut told_apart) = (0, 0);
+        for (i, value) in list.iter().enumerate() {
+            let (x, z) = (i % (nx + 1), i / (nx + 1));
+            assert_eq!(value.to_bits(), node(x, z).to_bits(), "node ({x}, {z})");
+            moved += usize::from(value.abs() > 0.0);
+            // the same place in a list written along z
+            let other = node(i / (nz + 1), i % (nz + 1));
+            told_apart += usize::from(value.to_bits() != other.to_bits());
+        }
+        assert!(
+            moved > 100 && told_apart > 100,
+            "{moved} moved, {told_apart} told apart"
+        );
+        let wind = WindZoneArgs {
+            min: Vec3Fix::ZERO,
+            max: Vec3Fix::from_int(1, 1, 1),
+            direction: Vec3Fix::UNIT_X,
+            base_speed: 1.0,
+            gust_amplitude: 0.0,
+            gust_hz: 0.0,
+            air_density: 1.2,
+            drag_coefficient: 1.0,
+            area: 1.0,
+        };
+        assert_eq!(add_wind_zone(&mut w, &wind), Some(1));
+        assert!(wave_field(&w, 1).is_none(), "a zone of wind");
+        assert!(wave_field(&w, 2).is_none(), "no such participant");
     }
 
     /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`

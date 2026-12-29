@@ -1775,6 +1775,26 @@ impl YeeGrid {
         flat
     }
 
+    /// The samples a flat field carries from step to step: `Ez`, `Hx`, `Hy` and, with an
+    /// absorber, their split halves. Not the coefficients, nor the currents.
+    pub(crate) fn flat_state(&self) -> Vec<&Vec<Fix128>> {
+        let mut all = vec![&self.fields.ez, &self.fields.hx, &self.fields.hy];
+        if let Some(sp) = self.fields.absorber.as_deref() {
+            all.extend([&sp.ezx, &sp.ezy, &sp.hxy, &sp.hyx]);
+        }
+        all
+    }
+
+    /// [`YeeGrid::flat_state`], to be written.
+    pub(crate) fn flat_state_mut(&mut self) -> Vec<&mut Vec<Fix128>> {
+        let fields::InPlane { ez, hx, hy, halves } = self.fields.in_plane();
+        let mut all = vec![ez, hx, hy];
+        if let Some(sp) = halves {
+            all.extend([sp.ezx, sp.ezy, sp.hxy, sp.hyx]);
+        }
+        all
+    }
+
     /// [`YeeGrid::step_fields`] for a lattice where [`Fields::is_flat`] holds: `Ez`, `Hx` and
     /// `Hy` only, the terms with `Ex`, `Ey` and `Hz` left out because they are zero.
     ///
@@ -2538,6 +2558,10 @@ impl std::error::Error for YeeParticipantError {}
 
 /// A [`YeeGrid`] that advances inside the world's substep loop, on its own
 /// fixed step ([`StepRule::Fixed`]).
+///
+/// Its digest holds the dimensions, the Courant number and the step, not the materials, the
+/// absorber or the sources: a snapshot of a lattice with other glass is accepted and brings
+/// that glass along. [`crate::wave_field::WaveFieldParticipant`] refuses one.
 ///
 /// # MODEL
 ///
