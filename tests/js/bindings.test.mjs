@@ -652,14 +652,17 @@ const body = (w, p, v, mass) => {
 const minus = (a, b) => a.map((x, i) => x - b[i]);
 
 // oracle: Newton's law with Plummer softening, written out here: one step of one substep gives
-// dv = G m d / (|d|^2 + e^2)^1.5 dt, from the constants and the places of the call
+// dv = G m d / (|d|^2 + e^2)^1.5 dt from the constants and the places of the call, then the
+// places move by the new velocity times dt. The bodies fly to begin with, so a pull read after
+// the drift, or a drift with the old velocity, is seen
 test("one substep of the attraction is Newton's law with its softening", () => {
   const [g, soft, dt] = [3, 0.5, 1 / 64];
   const w = space();
   w.setSubsteps(1);
   const p = [[0.25, -1, 2], [1.5, 0.75, 0.5]];
   const m = [2, 5];
-  const ids = p.map((q, i) => body(w, q, [0, 0, 0], m[i]));
+  const v = [[0.5, -2, 1], [-1, 3, 0.25]];
+  const ids = p.map((q, i) => body(w, q, v[i], m[i]));
   const index = w.addNBody(ids, [0, 0], g, soft);
   assert.equal(index, 0);
   assert.equal(w.nbodyPotential(index), 0, "before the first step");
@@ -668,8 +671,10 @@ test("one substep of the attraction is Newton's law with its softening", () => {
   const rho = Math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2 + soft ** 2);
   for (const [i, other, sign] of [[0, 1, 1], [1, 0, -1]]) {
     vel(w, ids[i]).forEach((got, axis) => {
-      const want = (sign * g * m[other] * d[axis] * dt) / rho ** 3;
-      assert.ok(Math.abs(got - want) < 1e-15, `body ${i}, axis ${axis}: ${got} for ${want}`);
+      const want = v[i][axis] + (sign * g * m[other] * d[axis] * dt) / rho ** 3;
+      const place = pos(w, ids[i])[axis];
+      assert.ok(Math.abs(place - (p[i][axis] + want * dt)) < 1e-15, `body ${i}, axis ${axis}: at ${place}`);
+      assert.ok(Math.abs(got - want) < 2e-15, `body ${i}, axis ${axis}: ${got} for ${want}`);
     });
   }
   const u = (-g * m[0] * m[1]) / rho;

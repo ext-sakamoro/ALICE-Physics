@@ -151,8 +151,9 @@ int G7_no_check_at_the_head "$N" $NEXT 'if !within_speed_limit(bodies[i].velocit
 NEWTON="one substep of the attraction is Newton's law with its softening"
 DIGEST="every argument of an attraction is in the digest, and a snapshot fits only the same one"
 JSARGS="an attraction's arguments are checked and its work is capped"
+KEPLER="orbits keep Kepler's third law, around a free and around a fixed sun"
 if [ "$only" = all ] || [ "$only" = js ]; then
-    for t in "$NEWTON" "$DIGEST" "$JSARGS"; do
+    for t in "$NEWTON" "$DIGEST" "$JSARGS" "$KEPLER"; do
         grep -qF "\"$t\"" tests/js/bindings.test.mjs \
             || { echo "error: no test in tests/js/bindings.test.mjs is named: $t" >&2; exit 9; }
     done
@@ -166,6 +167,9 @@ js W2_potential_of_the_first "$W" "$JSARGS" 'binding_api::nbody_potential(&self.
 js W3_substeps_set_unchecked "$W" "$JSARGS" '        if binding_api::set_substeps(&mut self.inner, substeps as usize) {' '        self.inner.config.substeps = substeps as usize;
         if substeps > 0 {'
 js S1_potential_not_read_back "$N" "$DIGEST" 'self.potential = get_fix(bytes, 12);' ''
+js K1_softening_left_out "$B" "$KEPLER" 'let law = DirectSum::new(g, softening).ok()?;' 'let law = DirectSum::new(g, Fix128::from_ratio(1, 1 << 30)).ok()?;'
+js K2_pull_read_after_the_drift "$N" "$NEWTON" 'let d = checked_sub(bodies[all.index[b]].position, bodies[all.index[a]].position)?;' 'let after = |k: usize| bodies[all.index[k]].position + bodies[all.index[k]].velocity / Fix128::from_int(64);
+        let d = checked_sub(after(b), after(a))?;'
 [ "$ran" -gt 0 ] || { echo "error: no mutation ran" >&2; fail=1; }
 echo "mutations run: $ran, logs in $logs"
 exit $fail
