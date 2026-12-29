@@ -84,7 +84,7 @@
 //!   warms from the top down, so a plume in it rises into a stratifying ambient,
 //!   `N² = g β dT∞/dz`) or open (no inflow of excess, a zero-gradient top for diffusion).
 //! - **Tiers**: L0 only.
-//! - **Validation**: `tests/analytic_smoke_plume.rs::heat_and_soot_are_conserved_to_the_last_quantum::the_projection_leaves_a_bounded_divergence_and_closed_walls::rewind_and_rerun_are_bit_identical::cell_order_does_not_change_the_state::a_tampered_payload_is_refused::no_cell_goes_negative_at_the_largest_courant_number::a_cell_below_one_face_quantum_still_drains::the_soot_left_behind_a_passing_puff_is_bounded::degenerate_inputs_are_refused::the_plume_steps_inside_a_world::a_burner_heats_at_the_arrhenius_rate::an_isolated_cell_drains_at_the_upwind_rate::the_transport_substeps_keep_half_a_cell_per_substep::a_puff_spreads_with_variance_two_kappa_t::a_gradient_below_one_quantum_still_diffuses::the_open_top_sends_the_upwind_share_out::an_open_top_lets_heat_out_and_the_ledger_still_closes::an_open_plume_state_round_trips_and_is_told_apart::the_open_top_carries_the_source_away_at_steady_state::prolongation_keeps_every_quantum_and_each_parents_divergence::prolongation_keeps_the_open_top_and_refuses_what_the_fine_grid_cannot_be::the_laminar_scene_has_the_same_lengths_at_every_cell::the_plume_window_opens_on_a_sustained_steady_outflow`
+//! - **Validation**: `tests/analytic_smoke_plume.rs::heat_and_soot_are_conserved_to_the_last_quantum::the_projection_leaves_a_bounded_divergence_and_closed_walls::rewind_and_rerun_are_bit_identical::cell_order_does_not_change_the_state::a_tampered_payload_is_refused::no_cell_goes_negative_at_the_largest_courant_number::a_cell_below_one_face_quantum_still_drains::the_soot_left_behind_a_passing_puff_is_bounded::degenerate_inputs_are_refused::the_plume_steps_inside_a_world::a_burner_heats_at_the_arrhenius_rate::an_isolated_cell_drains_at_the_upwind_rate::the_transport_substeps_keep_half_a_cell_per_substep::a_puff_spreads_with_variance_two_kappa_t::a_gradient_below_one_quantum_still_diffuses::the_open_top_sends_the_upwind_share_out::an_open_top_lets_heat_out_and_the_ledger_still_closes::an_open_plume_state_round_trips_and_is_told_apart::the_open_top_carries_the_source_away_at_steady_state::prolongation_keeps_every_quantum_and_each_parents_divergence::prolongation_keeps_the_open_top_and_refuses_what_the_fine_grid_cannot_be::the_laminar_scene_has_the_same_lengths_at_every_cell::the_plume_window_opens_on_a_sustained_steady_outflow::one_call_a_frame_is_one_advance_of_the_frame::a_state_of_one_kind_of_call_is_refused_by_the_other::one_call_a_frame_rises_like_the_default`
 //!
 //! Author: Moroya Sakamoto
 
@@ -672,6 +672,7 @@ pub struct SmokePlume {
     source_carry: Vec<(Fix128, Fix128)>,
     ledger: SmokeLedger,
     open_top: bool,
+    per_frame: bool,
     outflow: SmokeOutflow,
     digest: u64,
     steps: u64,
@@ -745,6 +746,7 @@ impl SmokePlume {
             source_carry: Vec::new(),
             ledger: SmokeLedger::default(),
             open_top: false,
+            per_frame: false,
             outflow: SmokeOutflow::default(),
             digest: 0,
             steps: 0,
@@ -764,6 +766,10 @@ impl SmokePlume {
         if self.open_top {
             // only an open box hashes it, so a closed box's digest is the one it always had
             h.write(b"open top");
+        }
+        if self.per_frame {
+            // the same: a plume stepped at every substep keeps its digest
+            h.write(b"one call a frame");
         }
         let g = &self.solver.grid;
         for n in [g.nx, g.ny, g.nz] {
@@ -843,6 +849,37 @@ impl SmokePlume {
         self.open_top
     }
 
+    /// Let a world call the plume once a frame instead of once a substep
+    /// ([`StepRule::PerFrame`]`(1)`). Off unless asked for. Only before the first step.
+    ///
+    /// The plume exchanges nothing with the world inside a frame, so it needs no smaller step
+    /// than its own: a frame then costs `⌈frame / step_max⌉` velocity steps, however many
+    /// substeps the world runs. With [`SmokeConfig::air`] (`step_max` 1/120 s) that is 2 up to
+    /// a frame of 1/60 s, 3 at 1/50 s and 4 at 1/30 s, where a world of 8 substeps takes 8.
+    ///
+    /// The longer velocity step gives other numbers than the default, so the flag is part of
+    /// the plume's digest: a state written by one kind is refused by the other. How far heat
+    /// and speed move apart is measured in
+    /// `tests/analytic_smoke_plume.rs::one_call_a_frame_rises_like_the_default`.
+    ///
+    /// # Errors
+    ///
+    /// [`SmokeBuildError::BadConfig`] once the plume has stepped.
+    pub fn set_one_call_a_frame(&mut self) -> Result<(), SmokeBuildError> {
+        if self.steps > 0 {
+            return Err(SmokeBuildError::BadConfig);
+        }
+        self.per_frame = true;
+        self.digest = self.config_digest();
+        Ok(())
+    }
+
+    /// Whether a world calls the plume once a frame ([`Self::set_one_call_a_frame`]).
+    #[must_use]
+    pub fn one_call_a_frame(&self) -> bool {
+        self.per_frame
+    }
+
     /// The quanta that left through an open top (zero for a closed box).
     #[must_use]
     pub fn outflow(&self) -> SmokeOutflow {
@@ -871,8 +908,8 @@ impl SmokePlume {
     /// coarse face takes its velocity, a face between two coarse faces takes their mean
     /// (linear along the normal, constant across it), so every fine cell has its parent's
     /// divergence; the pressure is copied into the children (only the solver's first guess).
-    /// The sources cover the same physical boxes, the open top stays open, and the steps
-    /// taken so far are kept (a velocity step of `l/2` counts as one).
+    /// The sources cover the same physical boxes, the open top stays open, one call a frame
+    /// stays so, and the steps taken so far are kept (a velocity step of `l/2` counts as one).
     ///
     /// # Errors
     ///
@@ -896,6 +933,9 @@ impl SmokePlume {
         }
         if self.open_top {
             fine.set_open_top()?;
+        }
+        if self.per_frame {
+            fine.set_one_call_a_frame()?;
         }
         for (coarse, f) in [(&self.heat, &mut fine.heat), (&self.soot, &mut fine.soot)] {
             for k in 0..nz {
@@ -1319,7 +1359,11 @@ impl Participant for SmokePlume {
     }
 
     fn step_rule(&self) -> StepRule {
-        StepRule::Subcycle
+        if self.per_frame {
+            StepRule::PerFrame(1)
+        } else {
+            StepRule::Subcycle
+        }
     }
 
     fn substep(&mut self, _ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
