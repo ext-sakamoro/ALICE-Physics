@@ -149,7 +149,8 @@ int G3_limit_itself_refused "$N" $LIMIT 'c <= MEMBER_SPEED_LIMIT &&' 'c < MEMBER
 int G4_one_side_only "$N" $LIMIT ' && c >= -MEMBER_SPEED_LIMIT' ''
 int G5_own_pull_not_added "$N" $LIMIT '.and_then(|dv| dv.checked_add(body.velocity))' '.map(|_| body.velocity)'
 int G6_width_left_out "$N" $LIMIT '.and_then(|a| a.checked_scale(h))' '.and_then(|a| a.checked_scale(h.min(Fix128::ZERO)))'
-int G7_no_check_at_the_head "$N" $NEXT 'if !within_speed_limit(bodies[i].velocity)' 'if (self.potential.is_zero() && !within_speed_limit(bodies[i].velocity))'
+# after a push the head and the check with the pull both refuse, so the limit itself is moved
+int G7_limit_four_times_higher "$N" $NEXT 'MEMBER_SPEED_LIMIT: Fix128 = Fix128::from_int(1 << 29)' 'MEMBER_SPEED_LIMIT: Fix128 = Fix128::from_int(1 << 31)'
 
 NEWTON="one substep of the attraction is Newton's law with its softening"
 DIGEST="every argument of an attraction is in the digest, and a snapshot fits only the same one"

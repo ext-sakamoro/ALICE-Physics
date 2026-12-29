@@ -1016,7 +1016,9 @@ fn a_listed_body_that_changed_fails_the_substep() {
 /// the spin. At the limit the substep runs, one step of the number format past it it fails with
 /// `OutOfRange` and nothing is staged. The attraction is far too weak here to move a speed. The
 /// form without a list has no such limit. A pull that takes a slow body past the limit within
-/// the substep fails as well, and the same pull over a quarter of the substep does not.
+/// the substep fails as well, and the same pull over a quarter of the substep does not. Two
+/// speeds are asked for only at the start of the substep: that of a fixed member, which no pull
+/// moves, and one past the limit that the body's own pull would bring to nothing.
 #[test]
 fn a_listed_body_past_the_speed_limit_fails_the_substep() {
     let h = Fix128::from_ratio(1, 64);
@@ -1065,6 +1067,24 @@ fn a_listed_body_past_the_speed_limit_fails_the_substep() {
     let run = |h: Fix128| listed_substep(strong, &members, &bodies, &[0, 1], h).map(|_| ());
     assert_eq!(run(h), Err(ParticipantFault::OutOfRange));
     assert_eq!(run(Fix128::from_ratio(1, 256)), Ok(()));
+    let half = DirectSum::new(Fix128::from_int(1 << 35), Fix128::ZERO).expect("law");
+    for (speed, want) in [
+        (limit, Ok(())),
+        (limit + ulp, Err(ParticipantFault::OutOfRange)),
+    ] {
+        let along = |x: Fix128| Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO);
+        let mut moved = RigidBody::new_kinematic(at(3.0, 4.0, 5.0));
+        moved.velocity = along(speed);
+        let fixed = [NBodyMember::dynamic(0), NBodyMember::fixed(1, Fix128::ONE)];
+        let got = listed_substep(weak, &fixed, &[bodies[0], moved], &[0, 1], h).map(|_| ());
+        assert_eq!(got, want, "a fixed member");
+        // a pull of 2²⁹ over the substep along x, against the speed
+        let (mut back, mut other) = (bodies[0], bodies[1]);
+        back.velocity = along(-speed);
+        other.velocity = along(Fix128::from_int(1 << 28));
+        let got = listed_substep(half, &members, &[back, other], &[0, 1], h).map(|_| ());
+        assert_eq!(got, want, "a body its pull brings back");
+    }
 }
 
 /// oracle: a list with a repeated body, with a mass that is not positive or without a pair that
