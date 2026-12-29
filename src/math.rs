@@ -767,13 +767,10 @@ const fn digits(x: u128, from: u32, bits: u32) -> u64 {
     ((x >> (from - bits)) as u64) & ((1 << bits) - 1)
 }
 
-/// `floor(sqrt(n * 2^64))`, for `n` other than zero.
-fn isqrt_shifted(n: u128) -> u128 {
-    // Scale by 4^k so the 192-bit radicand has one of its top two bits set: the recurrence needs that,
-    // and the root of the scaled value shifted back down by k is the floor of the root asked for.
-    let k = n.leading_zeros() / 2;
-    let x = n << (2 * k);
-
+/// The 48-bit root of the top 96 bits of `x`, and the remainder. One of the two top bits of `x`
+/// is set.
+#[inline]
+fn root_of_top_96(x: u128) -> (u64, u64) {
     // 24 bits by the digit recurrence, giving a 12-bit root
     let top = (x >> 104) as u64;
     let mut rem = 0u64;
@@ -791,7 +788,38 @@ fn isqrt_shifted(n: u128) -> u128 {
 
     // 12 -> 24 -> 48 root bits, each in `u64`
     let (s, r) = sqrt_step(root, rem, digits(x, 104, 12), digits(x, 92, 12), 12);
-    let (s, r) = sqrt_step(s, r, digits(x, 80, 24), digits(x, 56, 24), 24);
+    sqrt_step(s, r, digits(x, 80, 24), digits(x, 56, 24), 24)
+}
+
+/// `floor(sqrt(n))`.
+pub(crate) fn isqrt(n: u128) -> u128 {
+    if n == 0 {
+        return 0;
+    }
+    // scaled as in [`isqrt_shifted`]
+    let k = n.leading_zeros() / 2;
+    let x = n << (2 * k);
+    let (s, r) = root_of_top_96(x);
+    // 48 -> 64 root bits. The numerator `r 2^16 + digit` has up to 66 bits and the divisor `2s`
+    // is even: half of both gives the same quotient and stays in 64 bits
+    let digit = digits(x, 32, 16);
+    let half = (r << 15) | (digit >> 1);
+    let q = half / s;
+    let u = 2 * (half % s) + (digit & 1);
+    let root = (u128::from(s) << 16) + u128::from(q);
+    let rem = (u128::from(u) << 16) | u128::from(digits(x, 16, 16));
+    // the root is one too large when the remainder `rem - q^2` is negative
+    let root = root - u128::from(rem < u128::from(q * q));
+    root >> k
+}
+
+/// `floor(sqrt(n * 2^64))`, for `n` other than zero.
+fn isqrt_shifted(n: u128) -> u128 {
+    // Scale by 4^k so the 192-bit radicand has one of its top two bits set: the recurrence needs that,
+    // and the root of the scaled value shifted back down by k is the floor of the root asked for.
+    let k = n.leading_zeros() / 2;
+    let x = n << (2 * k);
+    let (s, r) = root_of_top_96(x);
 
     // 48 -> 96 root bits: the next digit is `x`'s low 32 bits and 16 appended zeros, the last is zero
     let hi_digit = (x as u32 as u64) << 16;

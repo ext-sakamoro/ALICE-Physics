@@ -10,9 +10,9 @@
 //!   |---|---|---|---|
 //!   | film | `h_f ≤ h_film` | explicit flux `q = sign(Δη)·min(g h_f³ \|Δη\| / (3ν l), h_f √(g h_f))`, lubrication (viscous, Nusselt) capped by critical | steady film depth (Nusselt, a stroke's sampled section), critical outflow over a free edge |
 //!   | still pool | `h_f > h_film` and `\|Δη\| ≤ J`, its throughflow within its level tolerance | the faces' cells are joined (union-find) and levelled exactly in integers | level surface, overflow at the rim height, fill level against volume |
-//!   | deep flow | a pool whose throughflow (rim flow, rain and deposits inside it) needs a gradient `ΔH = 3 ν Q L² / (g h̄³ A)` beyond its tolerance, or any other deep face on level ground, wet or dry ahead, or over a bed step up to `h_film` | its cells step on their own: the film flux at `⌈8 min(lub, crit) / E⌉` local substeps (the face's diffusion number) | uniform flow in a channel deeper than the film, the gradient of a pool fed from inside, a letter filling from its runoff |
-//!   | step in the bed | `h_f > h_film` over a bed step taller than `h_film`, or an open edge | with `H`, `h₂` the two surfaces over the crest: the broad-crested weir `q = (2/3)^{3/2} √g H^{3/2}` for `h₂ ≤ 2H/3`, the submerged weir `q = h₂ √(2g (H − h₂))` above, at most the lubrication flux ([`weir_transfer`]) at `⌈8 t_w / E⌉` local substeps | the head of a pool spilling over a sill, the time two basins take to level over a submerged step |
-//!   | out of range | more local substeps than [`FilmConfig::max_local_substeps`] | [`ParticipantFault::OutOfRange`], the state unchanged, the cells in [`WaterFilm::last_band_cells`] | — |
+//!   | deep flow | a pool whose throughflow (rim flow, rain and deposits inside it) needs a gradient `ΔH = 3 ν Q L² / (g h̄³ A)` beyond its tolerance, or any other deep face on level ground, wet or dry ahead, or over a bed step up to `h_film` | its cells step on their own: the film flux, stiffness `⌈8 min(lub, crit) / E⌉` (the face's diffusion number), step (4) | uniform flow in a channel deeper than the film, the gradient of a pool fed from inside, a letter filling from its runoff |
+//!   | step in the bed | `h_f > h_film` over a bed step taller than `h_film`, or an open edge | with `H`, `h₂` the two surfaces over the crest: the broad-crested weir `q = (2/3)^{3/2} √g H^{3/2}` for `h₂ ≤ 2H/3`, the submerged weir `q = h₂ √(2g (H − h₂))` above, at most the lubrication flux ([`weir_transfer`]), stiffness `⌈8 t_w / E⌉`, step (4) | the head of a pool spilling over a sill, the time two basins take to level over a submerged step |
+//!   | out of range | more passes over the deep faces than [`FilmConfig::max_local_substeps`], in stages too | [`ParticipantFault::OutOfRange`], the state unchanged, the cells in [`WaterFilm::last_band_cells`] | — |
 //!
 //!   `η = b + h`; `h_f = max(η_L, η_R) − max(b_L, b_R)` (zero or above) is the depth over the
 //!   higher bed of the two cells ([`face_depth`]), so no water crosses a face while the
@@ -36,11 +36,33 @@
 //!   `P = Σ (η² − b²)` falls with every film move: with `δ` the change per cell,
 //!   `ΔP = −2 Σ_f t_f Δη_f + Σ_c δ_c²`; `t ≤ Δη/8` gives `Σ t Δη ≥ 8 Σ t²` and four faces per
 //!   cell give `Σ δ² ≤ 8 Σ t²`, so `ΔP ≤ −8 Σ t² < 0` when anything moves; levelling a pool
-//!   never raises it. (4) the faces of the deep-flow and overfall regimes then take `k` local
-//!   substeps of `Δt / k` each, every one from the state the last left and with the still
-//!   pools they touch levelled after it; `k` is the largest count any of them needs, from the
-//!   state at the start of the substep (deterministic), at most
-//!   [`FilmConfig::max_local_substeps`] ([`WaterFilm::last_local_substeps`]). The substep is
+//!   never raises it. (4) the faces of the deep-flow and
+//!   overfall regimes then take `k` local substeps of `Δt / k` each, every one from the state
+//!   the last left and with the still pools they touch levelled after it; `k` is the largest
+//!   stiffness of any of them, from the state at the start of the substep
+//!   ([`WaterFilm::last_local_substeps`]). Where `k` passes the ceiling
+//!   [`FilmConfig::max_local_substeps`] (and only there: the ceiling selects the method) they
+//!   take eight equal parts of `s` stages of the first-order Runge-Kutta-Legendre method (Meyer,
+//!   Balsara and Aslam 2014) on the water across each face, a touched still pool being one
+//!   node. Each part counts its stages from the state it starts from: `s` is the smallest odd
+//!   number, three or more, with `s (s + 1) ≥ 1.5 · 8 H³ / D` over the faces, `D` being `D_l`
+//!   for an eighth of `Δt`; no face moves more than its lubrication flux `H³ E / D`, so the
+//!   flux over surface step of the weirs and of the critical flux is covered too. The factor
+//!   1.5 is the margin for the slope of the flux against the depth; it does not cover a ceiling
+//!   set far below 256, nor depth that grows inside one part after its count was taken: there
+//!   the check on `P` is the guard. The stages carry 16 bits below the
+//!   quantum; what crossed a face in a part is cut to whole quanta and moved once, so the
+//!   volume is exact whatever the stages did. The advance is refused, the state unchanged,
+//!   before the first pass if the first count and seven times three pass the ceiling, before a
+//!   later part if its count does with the passes already made, if a wave crosses more than
+//!   eight cells in the substep, or if after a part a cell holds less than nothing or `P`, with
+//!   the water past an open edge counted at the bed of its cell, has risen by more than
+//!   rounding can raise it, `Σ 2 s (|Δη| + 1)` over the faces at the end of the part (a stage
+//!   reads heights cut to whole quanta and multiplies them by the stiffness of the face, which
+//!   puts what crosses it off by up to `s` quanta); unlike in (3) that is checked, not proved,
+//!   and a fault smaller than this allowance is not seen. Stages
+//!   can leave a cell lower than all its neighbours for a substep, which the equation does not:
+//!   such holes are counted ([`WaterFilm::last_deep_work`]) and stop nothing. The substep is
 //!   `Δt = h / ⌈h / Δt_s⌉` with
 //!   `Δt_s = min(Δt_max, 3 ν l² / (8 g h_film³))` ([`WaterFilm::substep`],
 //!   [`WaterFilm::subcycles`]), from declared inputs only: no film face then meets the
@@ -64,7 +86,11 @@
 //!   within 1 % of level lies a band (1.6–5.4 mm at slope 1/1000, 1.6–3.1 mm at 1/200, none at
 //!   1/50 where the flow is supercritical); the cells in it step at local substeps (measured:
 //!   uniform flow 2.5 mm deep at 1/200 and 3 mm at 1/1000 on 2 cm cells within `5·10⁻⁵` of
-//!   the closed form at 6 and 8 local substeps), only where it is. A pool stays levelled while
+//!   the closed form at 6 and 8 local substeps), only where it is. That stages give the answer
+//!   of short steps is measured, not proved: a mound of 1 mm on 5 mm of water stays within a
+//!   twentieth of what the water moved, and a basin 20 mm deep that empties through an outlet
+//!   holds after 1.5 s the volume of a sixteenth of the substep to `10⁻³` of what left it.
+//!   A pool stays levelled while
 //!   its throughflow needs `ΔH ≤ max(tolerance · h̄, 7 quanta per cell of length)`
 //!   ([`FilmConfig::pool_level_tolerance`], default 1 %): a level pool stands in for that
 //!   gradient, and the tolerance is the error accepted. A free overfall matches the
@@ -83,7 +109,7 @@
 //!   prediction. A dam let go passes up to 2.7 times too much water at first (3 mm to 30 mm
 //!   deep, 0.2 s). More than [`FilmConfig::max_subcycles`]
 //!   substeps, a depth leaving the integer range, a cell or face depth above 4 m ([`MAX_FACE_DEPTH`])
-//!   or local substeps beyond [`FilmConfig::max_local_substeps`], a substep so short that
+//!   or more passes than [`FilmConfig::max_local_substeps`], a substep so short that
 //!   `D_l` passes 2⁹⁸ is [`ParticipantFault::OutOfRange`] and
 //!   changes nothing ([`WaterFilm::advance`]).
 //! - **Approximations**: 2.5D, one depth per column, the bed a height field sampled once per
@@ -99,8 +125,25 @@
 //!   about `D_l^{1/4}` (37 µm at `l` = 1 cm and `Δt` = 1/256 s, measured 38 µm). The join
 //!   step bounds the jump when two pools meet: they join only when their surfaces are within
 //!   `J` of each other, so levelling at the join moves at most `J`.
+//! - **Cost**: `examples/water_film_step_time.rs`, WebAssembly on three x86-64 servers, cells
+//!   of 1 cm, eight advances of 1/480 s a frame, at most 256 passes; the dearest frame by the
+//!   median of three runs, on the fastest and on the slowest server, over the length of time
+//!   named. The cost follows the number of deep faces: a puddle on a dry floor gets dearer
+//!   while it spreads, until it is one still pool. Over 30 s, rain of 100 mm/h, an outlet one
+//!   cell wide with 10 mm of water behind it: 4.1 to 8.1 ms on 50 × 40 cells (second 4), 8.7
+//!   to 16.8 ms on 74 × 64 (second 5). Over 30 s, poured on one cell of a dry floor between
+//!   walls: 20 ml/s 9.2 to 17.0 ms on 40 × 40 (second 11 or 12) and 23.6 to 45.7 ms on 64 × 64
+//!   (second 29, still growing), 50 ml/s 17.3 to 33.5 ms and 44.4 to 83.8 ms (second 13). On
+//!   the slowest server such a pour passes 8 ms after 6 to 7 s at 20 ml/s and after 1 s at 50
+//!   ml/s. Over 30 s, a channel one cell wide with 10 to 20 mm, fed at its upper end: 0.2 ms.
+//!   Over 10 s, a letter of 18 × 22 cells, nearly full, poured 100 ml/s: 6 mm deep 5.3 to 9.9
+//!   ms, 30 mm deep 4.9 to 8.7 ms, 100 mm deep 22.9 to 39.7 ms. Over 1.5 to 2 s only, and not
+//!   past their dearest frame: an outlet two cells wide with 20 mm, 34 to 124 ms; 200 ml/s,
+//!   230 to 474 ms. The first frame of a program is dearer while the engine warms up (7.0 to
+//!   10.4 ms in the outlet scene on 50 × 40), less so after one frame of another small world
+//!   (2.6 to 5.1 ms).
 //! - **Tiers**: L0 only.
-//! - **Validation**: `tests/analytic_water_film.rs::piled_deep_water_levels::a_pour_runs_over_dry_ground::a_pour_stands_at_the_critical_depth_of_its_cell::a_dam_break_passes_no_more_than_the_critical_flux::the_potential_never_rises_without_a_source::a_column_spilling_four_ways_never_goes_negative::volume_is_conserved_to_the_last_quantum::a_groove_overflows_at_its_rim_height::a_groove_fills_in_the_closed_form_time::rewind_and_rerun_are_bit_identical::face_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::the_film_steps_and_rewinds_inside_a_world::a_steady_film_on_an_incline_has_the_nusselt_depth::a_wet_cell_dries_in_the_closed_form_time::an_sdf_bed_and_a_height_bed_agree::the_substep_count_depends_on_declared_inputs_only::the_mixed_scene_digest_is_pinned::the_integer_square_root_is_exact::the_flux_law_holds_at_its_bounds::a_cell_drains_over_its_edges_at_the_critical_rate::a_flowing_channel_deeper_than_the_film_is_stepped_not_levelled::a_filling_groove_is_accepted_and_levels::flow_along_a_stroke_has_the_lubrication_depth::a_spill_onto_a_dry_floor_finds_its_level::two_basins_join_over_a_sill_without_a_jump::the_join_step_is_one_percent_of_the_shallower_side::a_free_overfall_drains_at_the_weir_rate::flow_in_the_band_has_the_lubrication_depth::a_pool_fed_from_inside_keeps_its_gradient::a_pool_fed_by_rain_keeps_its_gradient::a_letter_fills_from_its_runoff::a_new_bed_keeps_every_cells_water::a_face_deeper_than_the_law_accepts_is_refused::a_drowned_sill_finds_its_level::a_step_in_the_bed_takes_the_free_and_the_submerged_weir::two_basins_level_over_a_submerged_step_in_the_closed_form_time::a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs::a_gently_fed_pool_stays_level::a_supercritical_deep_face_takes_its_critical_count::a_pool_deeper_than_the_law_accepts_is_refused::water_poured_four_billion_cells_away_is_outside::a_grid_whose_cell_count_overflows_is_refused`
+//! - **Validation**: `tests/analytic_water_film.rs::piled_deep_water_levels::a_pour_runs_over_dry_ground::a_pour_stands_at_the_critical_depth_of_its_cell::a_dam_break_passes_no_more_than_the_critical_flux::the_potential_never_rises_without_a_source::a_column_spilling_four_ways_never_goes_negative::volume_is_conserved_to_the_last_quantum::a_groove_overflows_at_its_rim_height::a_groove_fills_in_the_closed_form_time::rewind_and_rerun_are_bit_identical::face_order_does_not_change_the_state::a_tampered_payload_is_refused::degenerate_inputs_are_refused::the_film_steps_and_rewinds_inside_a_world::a_steady_film_on_an_incline_has_the_nusselt_depth::a_wet_cell_dries_in_the_closed_form_time::an_sdf_bed_and_a_height_bed_agree::the_substep_count_depends_on_declared_inputs_only::the_mixed_scene_digest_is_pinned::the_integer_square_root_is_exact::the_flux_law_holds_at_its_bounds::a_cell_drains_over_its_edges_at_the_critical_rate::a_flowing_channel_deeper_than_the_film_is_stepped_not_levelled::a_filling_groove_is_accepted_and_levels::flow_along_a_stroke_has_the_lubrication_depth::a_spill_onto_a_dry_floor_finds_its_level::two_basins_join_over_a_sill_without_a_jump::the_join_step_is_one_percent_of_the_shallower_side::a_free_overfall_drains_at_the_weir_rate::flow_in_the_band_has_the_lubrication_depth::a_pool_fed_from_inside_keeps_its_gradient::a_pool_fed_by_rain_keeps_its_gradient::a_letter_fills_from_its_runoff::a_new_bed_keeps_every_cells_water::a_face_deeper_than_the_law_accepts_is_refused::a_drowned_sill_finds_its_level::a_step_in_the_bed_takes_the_free_and_the_submerged_weir::two_basins_level_over_a_submerged_step_in_the_closed_form_time::a_slope_steeper_than_the_film_per_cell_is_a_stair_of_weirs::a_gently_fed_pool_stays_level::a_supercritical_deep_face_takes_its_critical_count::a_pool_deeper_than_the_law_accepts_is_refused::water_poured_four_billion_cells_away_is_outside::a_grid_whose_cell_count_overflows_is_refused::stages_match_many_short_steps_in_two_dimensions::a_wave_faster_than_a_cell_a_substep_keeps_its_shape::a_checkerboard_dies_out::a_basin_empties_through_its_outlet_as_with_short_steps::ordinary_scenes_stay_below_the_ceiling::the_height_of_the_ground_does_not_matter::stages_carry_less_than_a_quantum::a_wave_past_eight_cells_a_substep_is_refused::the_ceiling_selects_the_method::each_eighth_counts_its_own_stages::two_small_pools_level_in_stages::a_drop_on_still_water_digs_no_hole::stages_leave_the_holes_that_local_substeps_leave`
 //!
 //! Author: Moroya Sakamoto
 
@@ -134,7 +177,7 @@ pub const WATER_FILM_OBS_SUBCYCLES: u32 = 1;
 /// Observation channel: number of wet cells.
 pub const WATER_FILM_OBS_WET_CELLS: u32 = 2;
 
-const STATE_VERSION: u32 = 1;
+const STATE_VERSION: u32 = 2;
 // version, digest, generation, steps, two carries, ledger (5), last substeps, last moved
 const HEADER_LEN: usize = 4 + 8 + 8 + 8 + 16 + 16 + 8 * 5 + 4 + 8;
 // per cell: depth i64, substeps since wet u32, water deposited since the last advance i64
@@ -435,9 +478,11 @@ pub struct FilmConfig {
     /// stays a face carrying the capped (critical) flux, so the lower side fills over time
     /// and the two join when their levels meet: levelling at a join moves at most this step.
     pub pool_join_step: Fix128,
-    /// Most local substeps (≥ 1) one substep may take on the faces that need a shorter step
-    /// than the film's (a pool carrying throughflow, a deep lubrication face, a free
-    /// overfall); more is [`ParticipantFault::OutOfRange`].
+    /// Most passes (≥ 1) a substep may take over the faces deeper than the film (a pool
+    /// carrying throughflow, a deep lubrication face, a free overfall). It also selects the
+    /// method: as many local substeps as are needed up to this ceiling, stages past it, and
+    /// [`ParticipantFault::OutOfRange`] where the stages (24 passes or more) pass it too. Two
+    /// films that differ only here can therefore differ in their water.
     pub max_local_substeps: u32,
 }
 
@@ -590,69 +635,43 @@ impl FluxConstants {
     }
 }
 
-/// `⌊√n⌋` for a `u128`, by bits (exact).
+/// `⌊√n⌋` for a `u128` (exact).
 #[must_use]
 pub fn isqrt_u128(n: u128) -> u128 {
-    let mut rem = n;
-    let mut root = 0u128;
-    let mut bit = 1u128 << 126;
-    while bit > n {
-        bit >>= 2;
-    }
-    while bit != 0 {
-        if rem >= root + bit {
-            rem -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
+    crate::math::isqrt(n)
 }
 
-/// Whether the critical transfer `⌊⌊√(H³)⌋ · N_c / 2⁶⁴⌋` is below `m`, without the square
-/// root: it is iff `⌊√(H³)⌋ < T` with `T = ⌈m · 2⁶⁴ / N_c⌉`, iff `H³ < T²` (exact).
-fn critical_below(hf: u64, h3: u128, m: u128, n_c: u128) -> bool {
-    if n_c == 0 {
-        return m > 0;
-    }
-    // a cheap lower bound first: ⌊√(H³)⌋ ≥ H ⌊√H⌋, so the critical transfer is at least
-    // ⌊H ⌊√H⌋ N_c / 2⁶⁴⌋; when that already reaches m, it is not below m
-    let low = (u128::from(hf) * u128::from(isqrt_u64(hf)))
-        .checked_mul(n_c)
-        .map_or(u128::MAX, |v| v >> 64);
-    if low >= m {
-        return false;
-    }
-    if m >= 1 << 63 {
-        return critical(h3, n_c) < m;
-    }
-    let t = (m << 64).div_ceil(n_c);
-    match t.checked_mul(t) {
-        Some(t2) => h3 < t2,
-        None => true,
+/// The lesser of the lubrication transfer `⌊v / D_l⌋` and another one, and whether the other is
+/// the strictly lesser. The first is above `other` iff `v ≥ (other + 1) D_l`, so it is divided
+/// out only where it counts. `v` is `None` past 128 bits, where the first has no end.
+fn lesser_transfer(v: Option<u128>, lubrication: u128, other: u128) -> (u128, bool) {
+    let above = other
+        .checked_add(1)
+        .and_then(|o| o.checked_mul(lubrication));
+    match (v, above) {
+        (None, _) => (other, other < u128::MAX),
+        (Some(v), Some(above)) if v >= above => (other, true),
+        (Some(v), _) => (v / lubrication, false),
     }
 }
 
-/// `⌊√n⌋` for a `u64`, by bits from the highest set pair (exact).
-fn isqrt_u64(n: u64) -> u64 {
-    if n == 0 {
-        return 0;
+/// The film transfer over a face depth (its cube `h3`) and a surface step `e` without the
+/// stability caps, and whether the critical flux holds it below the lubrication flux.
+fn film_flow(h3: u128, e: u128, k: FluxConstants) -> (u128, bool) {
+    let v = h3.checked_mul(e);
+    // `⌊√h3⌋ ≥ 2^half`, so the critical transfer is at least `low`: a lubrication transfer up
+    // to that is the lesser one without a square root
+    let half = (127 - h3.max(1).leading_zeros()) / 2;
+    let low = k.critical >> (64 - half);
+    let in_reach = |v: &u128| {
+        (low + 1)
+            .checked_mul(k.lubrication)
+            .is_none_or(|bound| *v < bound)
+    };
+    if let Some(v) = v.filter(in_reach) {
+        return (v / k.lubrication, false);
     }
-    let mut rem = n;
-    let mut root = 0u64;
-    let mut bit = 1u64 << ((63 - n.leading_zeros()) & !1);
-    while bit != 0 {
-        if rem >= root + bit {
-            rem -= root + bit;
-            root = (root >> 1) + bit;
-        } else {
-            root >>= 1;
-        }
-        bit >>= 2;
-    }
-    root
+    lesser_transfer(v, k.lubrication, critical(h3, k.critical))
 }
 
 /// The critical transfer `⌊⌊√(H³)⌋ · N_c / 2⁶⁴⌋` (saturating).
@@ -676,19 +695,9 @@ fn film_transfer(first: (i64, i64), second: (i64, i64), k: FluxConstants) -> Opt
     }
     let caps = u128::from((e / 8).min(hf / 4));
     let h3 = u128::from(hf) * u128::from(hf) * u128::from(hf);
-    let lub = h3
-        .checked_mul(u128::from(e))
-        .map_or(u128::MAX, |v| v / k.lubrication);
-    // the critical transfer is computed only where it binds
-    let crit_below_lub = critical_below(hf, h3, lub, k.critical);
-    let t = if caps == 0 {
-        0
-    } else if crit_below_lub && critical_below(hf, h3, caps, k.critical) {
-        critical(h3, k.critical)
-    } else {
-        lub.min(caps)
-    };
-    let capped = !crit_below_lub && t < lub;
+    let (flow, critical) = film_flow(h3, u128::from(e), k);
+    let t = flow.min(caps);
+    let capped = !critical && t < flow;
     let t = t as i64;
     Some((if d_eta > 0 { t } else { -t }, capped))
 }
@@ -728,15 +737,12 @@ fn weir_flow(h: u64, below: u64, k: FluxConstants) -> u128 {
     let (h, below) = (u128::from(h), u128::from(below));
     let drive = h.saturating_sub(below);
     let h3 = h * h * h;
-    let lub = h3
-        .checked_mul(drive)
-        .map_or(u128::MAX, |v| v / k.lubrication);
     let weir = if 3 * below > 2 * h {
         critical(2 * below * below * drive, k.critical)
     } else {
         critical(h3, k.weir)
     };
-    lub.min(weir)
+    lesser_transfer(h3.checked_mul(drive), k.lubrication, weir).0
 }
 
 /// The depths over the crest (the higher bed) of the higher and of the lower surface of a
@@ -788,6 +794,202 @@ enum FaceLaw {
 /// Pool id of a cell in no pool.
 const NOT_POOLED: u32 = u32::MAX;
 
+/// Equal parts a substep in stages is cut into. The stages of one part leave a Legendre
+/// polynomial of a drop on still water, which can be negative (a hole, down to −0.4 of the
+/// drop); its eighth power cannot.
+const STAGED_PARTS: u32 = 8;
+
+/// The least number of stages of a part.
+const MIN_STAGES: u32 = 3;
+
+/// A cell lower than all its neighbours by more than this (quanta, `10⁻⁸` m) is a hole.
+const HOLE_QUANTA: i64 = 43;
+
+/// Fraction bits of a face's running transfer between two stages (a stage rounds to `2⁻¹⁶`
+/// quanta, only the sum of a whole part to quanta).
+const STAGE_BITS: u32 = 16;
+
+/// Most stages one part may take: with them a running transfer below `2⁶²` quanta stays in
+/// 128 bits.
+const MAX_STAGES: u32 = 1 << 13;
+
+/// How the faces deeper than the film were stepped during the last advance
+/// ([`WaterFilm::last_deep_work`]). A substep without such faces counts in none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DeepWork {
+    /// Substeps taken in local substeps.
+    pub local: u32,
+    /// Substeps taken in stages, because local substeps would have passed the ceiling.
+    pub staged: u32,
+    /// Holes the stages left: cells that end a substep lower than all their neighbours, by
+    /// more than `10⁻⁸` m, and did not begin it so (counted at every such substep).
+    pub holes: u32,
+    /// The deepest of them below its lowest neighbour (depth quanta).
+    pub deepest_hole: i64,
+    /// Passes over the deep faces in all (stages and local substeps, a refused try included).
+    pub passes: u64,
+    /// Most passes in one substep (a refused try included).
+    pub most_passes: u32,
+    /// Most faces stepped in stages or local substeps in one substep.
+    pub faces: u32,
+    /// The deepest water over the crest of such a face at the start of a substep (depth quanta).
+    pub deepest: i64,
+}
+
+/// The least odd number of stages `s ≥` [`MIN_STAGES`] with `s (s + 1) ≥ least`; `u32::MAX` past
+/// [`MAX_STAGES`].
+fn stage_count(least: u128) -> u32 {
+    if least > u128::from(MAX_STAGES) * u128::from(MAX_STAGES) {
+        return u32::MAX;
+    }
+    let mut s = (isqrt_u128(least) as u32).max(MIN_STAGES) | 1;
+    while u128::from(s) * u128::from(s + 1) < least {
+        s += 2;
+    }
+    s
+}
+
+/// The transfer (quanta, with the sign of `Δη`) of a deep face over `Δt` without the stability
+/// caps; `None` for a face deeper than [`MAX_FACE_DEPTH`] or a transfer past `2⁶²`.
+fn uncapped_transfer(
+    first: (i64, i64),
+    second: (i64, i64),
+    law: FaceLaw,
+    k: FluxConstants,
+) -> Option<i128> {
+    let d_eta = (first.0 + first.1) - (second.0 + second.1);
+    let (h, below) = over_crest(first, second);
+    if h > MAX_FACE_DEPTH {
+        return None;
+    }
+    if d_eta == 0 || h == 0 {
+        return Some(0);
+    }
+    let t = match law {
+        FaceLaw::Weir => weir_flow(h, below, k),
+        FaceLaw::Film => film_flow(u128::from(h).pow(3), u128::from(d_eta.unsigned_abs()), k).0,
+    };
+    if t > 1 << 62 {
+        return None;
+    }
+    let t = t as i128;
+    Some(if d_eta > 0 { t } else { -t })
+}
+
+/// A still pool beside deep faces: during the stages it is one cell that holds a volume.
+struct StillPool {
+    /// Its cells, ascending.
+    cells: Vec<usize>,
+    /// Their beds, sorted, and the sums of the first `1, 2, …` of them.
+    beds: Vec<i64>,
+    sums: Vec<i128>,
+}
+
+impl DeepWork {
+    fn add_passes(&mut self, spent: u128) {
+        let spent = u32::try_from(spent).unwrap_or(u32::MAX);
+        self.passes = self.passes.saturating_add(u64::from(spent));
+        self.most_passes = self.most_passes.max(spent);
+    }
+}
+
+/// The cells beside the faces in `local`, ascending.
+fn cells_beside(faces: &[(u32, u32)], local: &[(usize, FaceLaw)]) -> Vec<usize> {
+    let mut cells: Vec<usize> = local
+        .iter()
+        .flat_map(|(f, _)| {
+            let (a, b) = faces[*f];
+            side_cell(a).into_iter().chain(side_cell(b))
+        })
+        .collect();
+    cells.sort_unstable();
+    cells.dedup();
+    cells
+}
+
+/// The cells `√(g h) Δt / l`, rounded up, that a wave over water `h` deep (quanta) crosses in
+/// `Δt`.
+fn waves_across(h: u64, k: FluxConstants) -> u32 {
+    let root = isqrt_u128(u128::from(h) << 64) + u128::from(h > 0);
+    root.checked_mul(k.critical)
+        .and_then(|v| u32::try_from(v.div_ceil(1 << 96)).ok())
+        .unwrap_or(u32::MAX)
+}
+
+/// Which pools (by their id) the deep faces touch.
+fn touched_pools(pool: &[u32], local: &[(usize, FaceLaw)], faces: &[(u32, u32)]) -> Vec<bool> {
+    let mut touches = vec_of(pool.len(), false);
+    for (f, _) in local {
+        let (a, b) = faces[*f];
+        for c in side_cell(a).into_iter().chain(side_cell(b)) {
+            if pool[c] != NOT_POOLED {
+                touches[pool[c] as usize] = true;
+            }
+        }
+    }
+    touches
+}
+
+impl StillPool {
+    fn new(cells: Vec<usize>, heights: &[i64]) -> Self {
+        let mut beds: Vec<i64> = cells.iter().map(|c| heights[*c]).collect();
+        beds.sort_unstable();
+        let mut sum = 0i128;
+        let sums = beds
+            .iter()
+            .map(|b| {
+                sum += i128::from(*b);
+                sum
+            })
+            .collect();
+        Self { cells, beds, sums }
+    }
+
+    /// The largest surface `η` with `Σ max(η − b, 0) ≤ volume`, for a volume of zero or more:
+    /// with `n` cells below it, `η = ⌊(volume + Σ b) / n⌋` over those `n`.
+    fn level(&self, volume: i128) -> Option<i64> {
+        let (mut lo, mut hi) = (1usize, self.beds.len() + 1);
+        // the first `lo` beds stand at or below the surface
+        while hi - lo > 1 {
+            let n = lo + (hi - lo) / 2;
+            if n as i128 * i128::from(self.beds[n - 1]) - self.sums[n - 1] <= volume {
+                lo = n;
+            } else {
+                hi = n;
+            }
+        }
+        i64::try_from((volume + self.sums[lo - 1]).div_euclid(lo as i128)).ok()
+    }
+
+    /// Level what the cells hold.
+    fn settle(&self, heights: &[i64], depth: &mut [i64]) -> Option<()> {
+        let volume = self.cells.iter().map(|c| i128::from(depth[*c])).sum();
+        self.fill(volume, heights, depth)
+    }
+
+    /// Set the depths of the cells to the level of `volume`, the remainder one quantum each to
+    /// the lowest-index cells with `b ≤ η`.
+    fn fill(&self, volume: i128, heights: &[i64], depth: &mut [i64]) -> Option<()> {
+        let eta = self.level(volume)?;
+        let mut left = volume;
+        for &c in &self.cells {
+            depth[c] = (eta - heights[c]).max(0);
+            left -= i128::from(depth[c]);
+        }
+        for &c in &self.cells {
+            if left <= 0 {
+                break;
+            }
+            if heights[c] <= eta {
+                depth[c] += 1;
+                left -= 1;
+            }
+        }
+        Some(())
+    }
+}
+
 fn find(parent: &mut [u32], mut x: u32) -> u32 {
     while parent[x as usize] != x {
         let up = parent[parent[x as usize] as usize];
@@ -801,7 +1003,7 @@ fn find(parent: &mut [u32], mut x: u32) -> u32 {
 ///
 /// # Snapshot payload
 ///
-/// Little endian: `version: u32` (1), `digest: u64` (FNV-1a 64 over the configuration and the
+/// Little endian: `version: u32` (2), `digest: u64` (FNV-1a 64 over the configuration and the
 /// bed), the bed generation `u64`, the substep count `u64`, the rain and evaporation carries
 /// (two [`Fix128`] as `hi: i64, lo: u64`), the ledger (five `i64`), the last substep count
 /// `u32`, the quanta moved in the last substep `u64`, then per cell the depth `i64`, the
@@ -834,6 +1036,7 @@ pub struct WaterFilm {
     // as its inflow through every substep of the advance
     fed: Vec<i64>,
     last_local_substeps: u32,
+    deep_work: DeepWork,
     // the substeps of the advance in progress, over which a deposit's inflow is spread (1
     // outside an advance)
     fed_share: u32,
@@ -991,6 +1194,7 @@ impl WaterFilm {
             last_cap_faces: 0,
             fed: vec_of(n, 0),
             last_local_substeps: 0,
+            deep_work: DeepWork::default(),
             fed_share: 1,
             faces: Arc::from(Vec::new()),
             face_out: Vec::new(),
@@ -1292,44 +1496,272 @@ impl WaterFilm {
     // Σ max(η* − b, 0) ≤ V over its cells, and the r quanta left over go one each to the r
     // lowest-index cells whose bed is at or below η*
     fn level_pools(&mut self, pool: &[u32]) -> Result<(), ParticipantFault> {
-        for cells in &pool_groups(pool) {
-            let volume: i128 = cells.iter().map(|c| i128::from(self.depth[*c])).sum();
-            let fill = |eta: i64| -> i128 {
-                cells
-                    .iter()
-                    .map(|c| i128::from((eta - self.bed.heights[*c]).max(0)))
-                    .sum()
-            };
-            let mut lo = cells
-                .iter()
-                .map(|c| self.bed.heights[*c])
-                .min()
-                .unwrap_or(0);
-            let mut hi = lo
-                .checked_add(i64::try_from(volume).map_err(|_| ParticipantFault::OutOfRange)?)
-                .and_then(|v| v.checked_add(1))
+        for cells in pool_groups(pool) {
+            StillPool::new(cells, &self.bed.heights)
+                .settle(&self.bed.heights, &mut self.depth)
                 .ok_or(ParticipantFault::OutOfRange)?;
-            // invariant: fill(lo) ≤ V < fill(hi)
-            while hi - lo > 1 {
-                let mid = lo + (hi - lo) / 2;
-                if fill(mid) <= volume {
-                    lo = mid;
-                } else {
-                    hi = mid;
-                }
-            }
-            let mut left = volume - fill(lo);
-            for &c in cells {
-                let b = self.bed.heights[c];
-                let mut d = (lo - b).max(0);
-                if left > 0 && b <= lo {
-                    d += 1;
-                    left -= 1;
-                }
-                self.depth[c] = d;
-            }
         }
         Ok(())
+    }
+
+    // the holes the depths have and `begin` has not: cells lower than all their neighbours
+    fn count_holes(&mut self, begin: &[i64]) {
+        let heights = &self.bed.heights[..];
+        // how far each cell stands below its lowest neighbour
+        let below = |depth: &[i64]| -> Vec<i64> {
+            let mut lowest = vec_of(heights.len(), i64::MAX);
+            for (a, b) in self.faces.iter() {
+                if let (Some(a), Some(b)) = (side_cell(*a), side_cell(*b)) {
+                    lowest[a] = lowest[a].min(heights[b] + depth[b]);
+                    lowest[b] = lowest[b].min(heights[a] + depth[a]);
+                }
+            }
+            (0..heights.len())
+                .map(|c| match lowest[c] {
+                    i64::MAX => 0,
+                    low => low - heights[c] - depth[c],
+                })
+                .collect()
+        };
+        for (was, is) in below(begin).into_iter().zip(below(&self.depth)) {
+            if was <= HOLE_QUANTA && is > HOLE_QUANTA {
+                self.deep_work.holes += 1;
+                self.deep_work.deepest_hole = self.deep_work.deepest_hole.max(is);
+            }
+        }
+    }
+
+    // the still pools beside the deep faces
+    fn still_pools(&self, pool: &[u32], local: &[(usize, FaceLaw)]) -> Vec<StillPool> {
+        let touches = touched_pools(pool, local, &self.faces);
+        pool_groups(pool)
+            .into_iter()
+            .filter(|cells| touches[pool[cells[0]] as usize])
+            .map(|cells| StillPool::new(cells, &self.bed.heights))
+            .collect()
+    }
+
+    // the deep faces in stages: their depths and counters are taken and what crossed each face
+    // is returned, or the substep is refused with the faces named and no depth changed
+    fn run_stages(
+        &mut self,
+        local: &[(usize, FaceLaw)],
+        pool: &[u32],
+        dt: Fix128,
+        count: fn(u128) -> u32,
+    ) -> Result<Vec<i64>, ParticipantFault> {
+        let still = self.still_pools(pool, local);
+        let mut spent = 0;
+        let done = self.stage_deep_faces(local, &still, dt, count, &mut spent);
+        self.deep_work.add_passes(u128::from(spent));
+        let Some((depth, crossed)) = done else {
+            self.last_band_cells = cells_beside(&self.faces, local);
+            return Err(ParticipantFault::OutOfRange);
+        };
+        self.deep_work.staged += 1;
+        self.depth = depth;
+        Ok(crossed)
+    }
+
+    // The deep faces over `dt` in [`STAGED_PARTS`] equal parts of `s` stages each (first-order
+    // Runge-Kutta-Legendre, Meyer, Balsara and Aslam 2014), `s` the `count` ([`stage_count`])
+    // of the least `s (s + 1)` the part starts with. With `M(F)` the uncapped transfers
+    // at the state the transfers `F` lead to and `w = 2 / (s² + s)`,
+    //   F_1 = w M(0),  F_j = ((2j−1) F_{j−1} − (j−1) F_{j−2} + (2j−1) w M(F_{j−1})) / j.
+    // Only whole quanta of `F_s` move. `None`, nothing changed, when a cell or a pool would
+    // hold less than nothing, a face leaves the law's range, the potential would rise or the
+    // passes would exceed the ceiling: before the first part when even the smallest counts
+    // after it would, before a later part when its own count does. `spent` is what was made.
+    // Returns the depths and what crossed each face.
+    fn stage_deep_faces(
+        &self,
+        local: &[(usize, FaceLaw)],
+        still: &[StillPool],
+        dt: Fix128,
+        count: fn(u128) -> u32,
+        spent: &mut u32,
+    ) -> Option<(Vec<i64>, Vec<i64>)> {
+        let cfg = self.config;
+        let heights = &self.bed.heights[..];
+        let ncell = heights.len();
+        let k = FluxConstants::new(
+            self.bed.cell,
+            dt.div_int(i64::from(STAGED_PARTS)),
+            cfg.gravity,
+            cfg.viscosity,
+        )?;
+        let mut depth = self.depth.clone();
+        // a node is a cell, or a pool past the cells
+        let mut node: Vec<usize> = (0..ncell).collect();
+        let mut volume = Vec::with_capacity(still.len());
+        for (n, p) in still.iter().enumerate() {
+            let v: i128 = p.cells.iter().map(|c| i128::from(depth[*c])).sum();
+            p.fill(v, heights, &mut depth)?;
+            volume.push(v);
+            for &c in &p.cells {
+                node[c] = ncell + n;
+            }
+        }
+        let sides: Vec<(Option<usize>, Option<usize>)> = local
+            .iter()
+            .map(|(f, _)| (side_cell(self.faces[*f].0), side_cell(self.faces[*f].1)))
+            .collect();
+        let mut single: Vec<usize> = sides
+            .iter()
+            .flat_map(|(a, b)| a.iter().chain(b).copied())
+            .filter(|c| node[*c] == *c)
+            .collect();
+        single.sort_unstable();
+        single.dedup();
+        let potential = |depth: &[i64]| -> i128 {
+            let of = |c: &usize| {
+                let (b, h) = (i128::from(heights[*c]), i128::from(depth[*c]));
+                h * (2 * b + h)
+            };
+            single.iter().map(of).sum::<i128>()
+                + still.iter().flat_map(|p| &p.cells).map(of).sum::<i128>()
+        };
+        let net_of = |across: &[i128], net: &mut Vec<i128>| {
+            net.clear();
+            net.resize(ncell + still.len(), 0);
+            for ((a, b), t) in sides.iter().zip(across) {
+                if let Some(a) = a {
+                    net[node[*a]] -= t;
+                }
+                if let Some(b) = b {
+                    net[node[*b]] += t;
+                }
+            }
+        };
+        let mut crossed = vec_of(local.len(), 0i64);
+        let mut net: Vec<i128> = Vec::new();
+        for part in 0..STAGED_PARTS {
+            let stages = count(self.stage_need(local, &depth, k)?);
+            if stages > MAX_STAGES {
+                return None;
+            }
+            let after = if part == 0 {
+                (STAGED_PARTS - 1) * MIN_STAGES
+            } else {
+                0
+            };
+            if spent.saturating_add(stages).saturating_add(after) > cfg.max_local_substeps {
+                return None;
+            }
+            *spent += stages;
+            let s = i128::from(stages);
+            let before = potential(&depth);
+            let mut at = depth.clone();
+            let mut last = vec_of(local.len(), 0i128);
+            let mut across = vec_of(local.len(), 0i128);
+            for j in 1..=s {
+                if j > 1 {
+                    net_of(&across, &mut net);
+                    for &c in &single {
+                        let h = i128::from(depth[c]) + (net[c] >> STAGE_BITS);
+                        at[c] = i64::try_from(h.max(0)).ok()?;
+                    }
+                    for (n, p) in still.iter().enumerate() {
+                        let v = volume[n] + (net[ncell + n] >> STAGE_BITS);
+                        let eta = p.level(v.max(0))?;
+                        for &c in &p.cells {
+                            at[c] = (eta - heights[c]).max(0);
+                        }
+                    }
+                }
+                for (n, (_, law)) in local.iter().enumerate() {
+                    let of = |me: Option<usize>, other: Option<usize>| match (me, other) {
+                        (Some(c), _) => Some((heights[c], at[c])),
+                        (None, Some(o)) => Some((heights[o], 0)),
+                        _ => None,
+                    };
+                    let (a, b) = sides[n];
+                    let m = uncapped_transfer(of(a, b)?, of(b, a)?, *law, k)? << STAGE_BITS;
+                    let next = (((2 * j - 1) * across[n] - (j - 1) * last[n]) * (s * s + s)
+                        + (2 * j - 1) * 2 * m)
+                        / (j * (s * s + s));
+                    last[n] = across[n];
+                    across[n] = next;
+                }
+            }
+            let whole = i128::from(1u32 << STAGE_BITS);
+            for (sum, t) in crossed.iter_mut().zip(&mut across) {
+                *t /= whole;
+                *sum += i64::try_from(*t).ok()?;
+            }
+            net_of(&across, &mut net);
+            for &c in &single {
+                depth[c] = i64::try_from(i128::from(depth[c]) + net[c]).ok()?;
+                if depth[c] < 0 {
+                    return None;
+                }
+            }
+            for (n, p) in still.iter().enumerate() {
+                volume[n] += net[ncell + n];
+                if volume[n] < 0 {
+                    return None;
+                }
+                p.fill(volume[n], heights, &mut depth)?;
+            }
+            // water past an open edge lies at the height of the edge cell's bed
+            let left: i128 = sides
+                .iter()
+                .zip(&across)
+                .map(|((a, b), t)| match (a, b) {
+                    (Some(a), None) => 2 * i128::from(heights[*a]) * t,
+                    (None, Some(b)) => -2 * i128::from(heights[*b]) * t,
+                    _ => 0,
+                })
+                .sum();
+            // Rounding alone can raise the potential. The stages read heights cut to whole
+            // quanta and multiply them by the stiffness of the face: over a part that puts what
+            // crosses it off by up to 0.86 s quanta with the margin 1.5 of `stage_need`, the
+            // floor of the fluxes (their weights sum to 1) and the last cut by one each; `s`
+            // holds them together. An error `e` across a face changes the potential by
+            // `−2 e Δη − (its square, which lowers it)`, `Δη` the step of the surface at the
+            // end, and a pool's surface is level to one quantum.
+            let rounding: i128 = sides
+                .iter()
+                .map(|(a, b)| {
+                    let eta = |me: Option<usize>, other: Option<usize>| match (me, other) {
+                        (Some(c), _) => i128::from(heights[c]) + i128::from(depth[c]),
+                        (None, Some(o)) => i128::from(heights[o]),
+                        _ => 0,
+                    };
+                    2 * s * ((eta(*a, *b) - eta(*b, *a)).abs() + 1)
+                })
+                .sum();
+            if potential(&depth) + left > before + rounding {
+                return None;
+            }
+        }
+        Some((depth, crossed))
+    }
+
+    // The least `s (s + 1)` for stages from `depth` under the constants `k` of one part: 1.5
+    // times the largest `8 H³ / D` of the deep faces. No face moves more than the lubrication
+    // flux `H³ E / D` (a weir's depth over the crest is `H` and its drive at most `E`), so the
+    // flux over surface step of every law here is within it. `None` past [`MAX_FACE_DEPTH`].
+    fn stage_need(
+        &self,
+        local: &[(usize, FaceLaw)],
+        depth: &[i64],
+        k: FluxConstants,
+    ) -> Option<u128> {
+        let heights = &self.bed.heights[..];
+        let mut deepest = 0u64;
+        for (f, _) in local {
+            let (a, b) = self.faces[*f];
+            let of = |me: Option<usize>, other: Option<usize>| match (me, other) {
+                (Some(c), _) => Some((heights[c], depth[c])),
+                (None, Some(o)) => Some((heights[o], 0)),
+                _ => None,
+            };
+            let (a, b) = (side_cell(a), side_cell(b));
+            deepest = deepest.max(over_crest(of(a, b)?, of(b, a)?).0);
+        }
+        (deepest <= MAX_FACE_DEPTH)
+            .then(|| (12 * u128::from(deepest).pow(3)).div_ceil(k.lubrication))
     }
 
     // the cells of every pool whose throughflow needs a surface gradient beyond the rest band
@@ -1376,8 +1808,9 @@ impl WaterFilm {
         &self.last_pooled_cells
     }
     /// Cells beside the faces stepped at local substeps in the substep that was refused for
-    /// needing more of them than [`FilmConfig::max_local_substeps`], ascending (empty when
-    /// the last advance succeeded).
+    /// more passes than [`FilmConfig::max_local_substeps`], for a wave that would cross more
+    /// than eight cells, or for stages that would leave less than no water or a higher
+    /// potential, ascending (empty when the last advance succeeded).
     #[must_use]
     pub fn last_band_cells(&self) -> &[usize] {
         &self.last_band_cells
@@ -1388,11 +1821,19 @@ impl WaterFilm {
     pub fn last_cap_faces(&self) -> u32 {
         self.last_cap_faces
     }
-    /// Local substeps taken inside the last substep by the faces that need a shorter step
-    /// (1 when none did).
+    /// Local substeps the faces that need a shorter step ask for in the last substep (1 when
+    /// none did). Past
+    /// [`FilmConfig::max_local_substeps`] stages took their place ([`Self::last_deep_work`]).
     #[must_use]
     pub fn last_local_substeps(&self) -> u32 {
         self.last_local_substeps
+    }
+    /// How the faces deeper than the film were stepped during the last advance: with how many
+    /// passes, over how many faces, and which holes stages left. A refused advance leaves the
+    /// work it did up to its refusal. Not part of the state.
+    #[must_use]
+    pub fn last_deep_work(&self) -> DeepWork {
+        self.deep_work
     }
     /// The substep this film takes (s): `min(max_substep, 3 ν l² / (8 g h_film³))`.
     #[must_use]
@@ -1417,11 +1858,13 @@ impl WaterFilm {
         // a deposit is spread over the advance it fed: each substep counts its share as a
         // pool's inflow, so the throughflow is the deposit's rate
         next.fed_share = n;
+        next.deep_work = DeepWork::default();
         next.face_out.iter_mut().for_each(|o| *o = 0);
         for _ in 0..n {
             if let Err(e) = next.step_once(dt) {
                 // keep the report of a refused substep (the band), not its state
                 self.last_band_cells = core::mem::take(&mut next.last_band_cells);
+                self.deep_work = next.deep_work;
                 return Err(e);
             }
         }
@@ -1461,6 +1904,7 @@ impl WaterFilm {
         if self.depth.iter().any(|d| d.unsigned_abs() > MAX_FACE_DEPTH) {
             return Err(ParticipantFault::OutOfRange);
         }
+        let begin = self.depth.clone();
         let faces = Arc::clone(&self.faces);
         let nf = faces.len();
         let face = |f: usize| -> (Option<usize>, Option<usize>) {
@@ -1555,6 +1999,8 @@ impl WaterFilm {
         // faces stepped at local substeps, and how many each needs
         let mut local: Vec<(usize, FaceLaw)> = Vec::new();
         let mut need: u128 = 1;
+        // the deepest of these faces
+        let mut deepest: u64 = 0;
         // every face from the same state; the moves are summed per cell, so the order the
         // faces are visited does not matter
         let mut delta = core::mem::take(&mut self.scratch);
@@ -1605,10 +2051,12 @@ impl WaterFilm {
                 moved += t.unsigned_abs();
                 continue;
             }
+            // local substeps a lubrication face needs: 8 h_f³ / D_l (its diffusion number)
+            let diffusion = h3.saturating_mul(8).div_ceil(k.lubrication);
+            deepest = deepest.max(hf.unsigned_abs());
             if hf <= h_film {
                 local.push((f, FaceLaw::Film));
-                // local substeps a lubrication face needs: 8 h_f³ / D_l (its diffusion number)
-                need = need.max(h3.saturating_mul(8).div_ceil(k.lubrication));
+                need = need.max(diffusion);
                 continue;
             }
             // deeper than the film: a step in the bed taller than the film, and an open edge,
@@ -1622,40 +2070,51 @@ impl WaterFilm {
                 local.push((f, FaceLaw::Weir));
                 continue;
             }
-            let lub = h3.checked_mul(e).map_or(u128::MAX, |v| v / k.lubrication);
-            let crit_below_lub = critical_below(hf.unsigned_abs(), h3, lub, k.critical);
             // otherwise the film flux (lubrication, capped by critical) at enough local
             // substeps that it never meets the ⌊|Δη|/8⌋ cap
             local.push((f, FaceLaw::Film));
             if e > 0 {
-                let moved = if crit_below_lub {
-                    critical(h3, k.critical)
-                } else {
-                    lub
-                };
+                let moved = film_flow(h3, e, k).0;
                 need = need.max(moved.saturating_mul(8).div_ceil(e));
             }
         }
-        if need > u128::from(cfg.max_local_substeps) {
-            let mut cells: Vec<usize> = local
-                .iter()
-                .flat_map(|(f, _)| {
-                    let (a, b) = face(*f);
-                    a.into_iter().chain(b)
-                })
-                .collect();
-            cells.sort_unstable();
-            cells.dedup();
-            self.last_band_cells = cells;
+        let limit = u128::from(cfg.max_local_substeps);
+        // past the ceiling the substep is taken in stages; no wave may cross more than a cell in
+        // a part
+        let staged = need > limit;
+        if staged && waves_across(deepest, k) > STAGED_PARTS {
+            self.last_band_cells = cells_beside(&self.faces, &local);
             return Err(ParticipantFault::OutOfRange);
         }
         for (d, dd) in self.depth.iter_mut().zip(&delta) {
             *d += dd;
         }
+        self.last_local_substeps = u32::try_from(need).unwrap_or(u32::MAX);
+        let faces = u32::try_from(local.len()).unwrap_or(u32::MAX);
+        self.deep_work.faces = self.deep_work.faces.max(faces);
+        let most = i64::try_from(deepest).unwrap_or(i64::MAX);
+        self.deep_work.deepest = self.deep_work.deepest.max(most);
+        if staged {
+            let crossed = self.run_stages(&local, &pool, dt, stage_count)?;
+            for ((f, _), t) in local.iter().zip(crossed) {
+                let (a, b) = face(*f);
+                if a.is_none() {
+                    edge_out -= t;
+                    self.face_out[*f] -= t;
+                }
+                if b.is_none() {
+                    edge_out += t;
+                    self.face_out[*f] += t;
+                }
+                moved += t.unsigned_abs();
+            }
+        }
         // local substeps: the faces that need a shorter step, `need` times at `Δt / need`,
         // each from the state the last one left; a pool they touch is levelled after each
-        let count = need as u32;
-        if !local.is_empty() {
+        if !local.is_empty() && !staged {
+            let count = need as u32;
+            self.deep_work.add_passes(need);
+            self.deep_work.local += 1;
             let kl = FluxConstants::new(
                 self.bed.cell,
                 dt.div_int(i64::from(count)),
@@ -1663,25 +2122,7 @@ impl WaterFilm {
                 cfg.viscosity,
             )
             .ok_or(ParticipantFault::OutOfRange)?;
-            let mut touches = vec_of(ncell, false);
-            for (f, _) in &local {
-                let (a, b) = face(*f);
-                for c in a.into_iter().chain(b) {
-                    if pool[c] != NOT_POOLED {
-                        touches[pool[c] as usize] = true;
-                    }
-                }
-            }
-            let touched: Vec<u32> = pool
-                .iter()
-                .map(|p| {
-                    if *p != NOT_POOLED && touches[*p as usize] {
-                        *p
-                    } else {
-                        NOT_POOLED
-                    }
-                })
-                .collect();
+            let still = self.still_pools(&pool, &local);
             for _ in 0..count {
                 delta.iter_mut().for_each(|d| *d = 0);
                 for (f, law) in &local {
@@ -1723,10 +2164,12 @@ impl WaterFilm {
                 for (d, dd) in self.depth.iter_mut().zip(&delta) {
                     *d += dd;
                 }
-                self.level_pools(&touched)?;
+                for p in &still {
+                    p.settle(&self.bed.heights, &mut self.depth)
+                        .ok_or(ParticipantFault::OutOfRange)?;
+                }
             }
         }
-        self.last_local_substeps = count;
         self.scratch = delta;
         self.ledger.outflow += edge_out;
         self.last_moved = moved;
@@ -1751,6 +2194,9 @@ impl WaterFilm {
             } else if *age != u32::MAX {
                 *age = age.saturating_add(1).min(u32::MAX - 1);
             }
+        }
+        if staged {
+            self.count_holes(&begin);
         }
         self.steps += 1;
         Ok(())
@@ -1887,3 +2333,245 @@ impl Participant for WaterFilm {
 #[cfg(test)]
 #[path = "../tests/analytic_water_film.rs"]
 mod analytic_water_film_oracle;
+
+// What the entrance cannot reach, because the count of the stages keeps clear of it: the
+// checks on what the stages leave, with stages far too few for the length of the step.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A row of 1 cm cells with the given beds and depths (mm).
+    fn row(beds_mm: &[i64], depths_mm: &[i64]) -> WaterFilm {
+        let mm = |v: i64| Fix128::from_ratio(v, 1000);
+        let beds: Vec<Fix128> = beds_mm.iter().map(|b| mm(*b)).collect();
+        let origin = (Fix128::ZERO, Fix128::ZERO);
+        let bed = FilmBed::from_heights(beds.len(), 1, mm(10), origin, &beds, 1).expect("bed");
+        let cfg = FilmConfig::water(FilmScheme::DiffusionWave, FilmEdge::Closed);
+        let mut f = WaterFilm::new(cfg, bed).expect("film");
+        for (i, d) in depths_mm.iter().enumerate() {
+            f.set_initial_depth(i, 0, metres_to_quanta(mm(*d)));
+        }
+        f
+    }
+
+    /// The level is the largest surface that holds no more than the volume, by adding the
+    /// cells up one by one: beds in no order, some equal, volumes from nothing to far over the
+    /// highest bed, and what is left over goes one quantum each to the first cells under it.
+    #[test]
+    fn a_pools_level_is_the_largest_that_holds_no_more_than_its_volume() {
+        let heights = [70i64, -300, 5, 5, 900, -300, 41, 5000, -1];
+        let cells = vec![0usize, 1, 3, 4, 5, 7, 8];
+        let pool = StillPool::new(cells.clone(), &heights);
+        let held = |eta: i64| -> i128 {
+            let over = |c: &usize| i128::from((eta - heights[*c]).max(0));
+            cells.iter().map(over).sum()
+        };
+        let mut left_over = 0;
+        for volume in (0..2_000i128).chain((2_000..60_000).step_by(97)) {
+            let eta = pool.level(volume).expect("a level");
+            assert!(
+                held(eta) <= volume && volume < held(eta + 1),
+                "{volume}: {eta}"
+            );
+            let mut depth = heights.map(|_| 7);
+            pool.fill(volume, &heights, &mut depth).expect("filled");
+            let mut left = volume - held(eta);
+            left_over += i32::from(left > 0);
+            for c in &cells {
+                let one = left > 0 && heights[*c] <= eta;
+                left -= i128::from(one);
+                assert_eq!(
+                    depth[*c],
+                    (eta - heights[*c]).max(0) + i64::from(one),
+                    "{volume}, {c}"
+                );
+            }
+            assert_eq!((left, depth[2], depth[6]), (0, 7, 7), "{volume}");
+        }
+        assert!(left_over > 1000, "{left_over}");
+    }
+
+    /// oracle: `min(⌊v / D⌋, other)` and `other < ⌊v / D⌋` as written, with the division, for
+    /// values up to and past 128 bits and on both sides of `v = (other + 1) D`.
+    #[test]
+    fn the_lesser_transfer_is_the_minimum() {
+        let mut compared = 0;
+        let d = (1u128 << 77) + 12_345;
+        for other in [0, 1, 7, 1 << 20, (1 << 40) + 3, (1 << 50) - 1] {
+            for v in [
+                0,
+                d - 1,
+                d,
+                other * d,
+                (other + 1) * d - 1,
+                (other + 1) * d,
+                u128::MAX,
+            ] {
+                let lub = v / d;
+                let want = (lub.min(other), other < lub);
+                assert_eq!(lesser_transfer(Some(v), d, other), want, "{v} {other}");
+                compared += 1;
+            }
+            assert_eq!(lesser_transfer(None, d, other), (other, true));
+        }
+        assert_eq!(compared, 42);
+        let far = u128::MAX;
+        assert_eq!(lesser_transfer(None, d, far), (far, false));
+        assert_eq!(lesser_transfer(Some(far), d, far), (far / d, false));
+        assert_eq!(lesser_transfer(Some(far), d, far - 1), (far / d, false));
+    }
+
+    /// oracle: the lesser of `⌊H³ E / D_l⌋` and `⌊⌊√(H³)⌋ N_c / 2⁶⁴⌋`, both written out, for depths
+    /// from a quantum to 1 m and surface steps that put the first from a quarter to four times
+    /// the second.
+    #[test]
+    fn the_film_flow_is_the_lesser_of_both_fluxes() {
+        let mm = |n: i64| Fix128::from_ratio(n, 1000);
+        let g = Fix128::from_ratio(980_665, 100_000);
+        let nu = Fix128::from_ratio(1, 1_000_000);
+        let (mut by_viscosity, mut by_critical) = (0, 0);
+        for (cell, per_second) in [(1, 26_000), (10, 480), (10, 77_000), (50, 480)] {
+            let dt = Fix128::from_ratio(1, per_second);
+            let k = FluxConstants::new(mm(cell), dt, g, nu).expect("constants");
+            for bits in 0..32 {
+                for h in [1u128 << bits, (1 << bits) * 5 / 4, (1 << bits) * 3 / 2 + 1] {
+                    let h3 = h * h * h;
+                    let critical = (isqrt_u128(h3) * k.critical) >> 64;
+                    for tenths in [2, 5, 9, 10, 11, 12, 14, 20, 40] {
+                        let e = (critical * k.lubrication / h3 * tenths / 10).max(1);
+                        let viscous = h3 * e / k.lubrication;
+                        let want = (viscous.min(critical), critical < viscous);
+                        assert_eq!(film_flow(h3, e, k), want, "{cell} mm, {h}, {tenths}");
+                        by_critical += u32::from(want.1);
+                        by_viscosity += u32::from(!want.1 && viscous > 0);
+                    }
+                }
+            }
+            assert_eq!(film_flow(0, 7, k), (0, false));
+        }
+        assert!(by_viscosity > 500, "{by_viscosity}");
+        assert!(by_critical > 500, "{by_critical}");
+    }
+
+    /// The stages over `dt` on all faces between cells, refused or not, and whether every
+    /// depth is as before.
+    fn stages_over(f: &mut WaterFilm, law: FaceLaw, pool: &[u32], dt: Fix128) -> (bool, bool) {
+        let local: Vec<(usize, FaceLaw)> = (0..f.faces.len())
+            .filter(|n| {
+                let (a, b) = f.faces[*n];
+                side_cell(a).is_some() && side_cell(b).is_some()
+            })
+            .map(|n| (n, law))
+            .collect();
+        assert!(!local.is_empty());
+        let before = f.depth.clone();
+        let refused = match f.run_stages(&local, pool, dt, |_| 3) {
+            Ok(_) => false,
+            Err(e) => {
+                assert_eq!(e, ParticipantFault::OutOfRange);
+                assert_eq!(f.last_band_cells, cells_beside(&f.faces, &local));
+                assert!(f.last_band_cells.len() > 1);
+                true
+            }
+        };
+        assert_eq!(f.deep_work.staged, u32::from(!refused));
+        assert!(refused || f.deep_work.passes == 24, "{:?}", f.deep_work);
+        (refused, f.depth == before)
+    }
+
+    /// 3 mm of water a metre above dry ground: over a long step three stages take more out of
+    /// the cell than it holds. The potential falls by far, so only the check on the cell can
+    /// refuse. A short step is taken.
+    #[test]
+    fn stages_that_empty_a_cell_below_nothing_are_refused() {
+        let long = Fix128::from_ratio(8, 1);
+        let mut f = row(&[1000, 0], &[3, 0]);
+        let none = [NOT_POOLED; 2];
+        assert_eq!(
+            stages_over(&mut f, FaceLaw::Weir, &none, long),
+            (true, true)
+        );
+        let mut f = row(&[1000, 0], &[3, 0]);
+        let short = Fix128::from_ratio(1, 300);
+        assert_eq!(
+            stages_over(&mut f, FaceLaw::Weir, &none, short),
+            (false, false)
+        );
+    }
+
+    /// The same with a still pool of two cells above the ground.
+    #[test]
+    fn stages_that_empty_a_pool_below_nothing_are_refused() {
+        let pool = [0, 0, NOT_POOLED];
+        let over = |dt: Fix128| {
+            let mut f = row(&[1000, 1000, 0], &[3, 3, 0]);
+            let edge = f.faces.iter().position(|(a, b)| {
+                let mut sides = [side_cell(*a), side_cell(*b)];
+                sides.sort_unstable();
+                sides == [Some(1), Some(2)]
+            });
+            let local = [(edge.expect("the face over the step"), FaceLaw::Weir)];
+            let before = f.depth.clone();
+            let r = f.run_stages(&local, &pool, dt, |_| 3);
+            (r.is_err(), f.depth == before, f.last_band_cells.clone())
+        };
+        assert_eq!(over(Fix128::from_ratio(16, 1)), (true, true, vec![1, 2]));
+        assert_eq!(over(Fix128::from_ratio(1, 300)), (false, false, vec![]));
+    }
+
+    /// Deep water that is not level, over a step so long that the flux throws the surface past
+    /// level and higher than it was: no cell runs empty, the potential refuses it.
+    #[test]
+    fn stages_that_raise_the_potential_are_refused() {
+        let mut f = row(&[0, 0], &[20, 18]);
+        let none = [NOT_POOLED; 2];
+        let long = Fix128::from_ratio(1, 4);
+        assert_eq!(
+            stages_over(&mut f, FaceLaw::Film, &none, long),
+            (true, true)
+        );
+    }
+    /// Two cells 20 mm deep, the surfaces some quanta apart, and three stages a part. At
+    /// 1/5500 s the step is stable: every difference up to 400 is taken, though the potential
+    /// rises by a few quanta squared where they are one apart. At 1/5425 s a part throws the
+    /// surface 1.07 times as far to the other side, so the potential really rises: by less
+    /// than rounding might (six times the difference and one) for small differences, by more
+    /// from 193 quanta on, and from 40 on by more than two times that. The two numbers are of
+    /// an integer program of the same step, written apart from this code.
+    #[test]
+    fn a_rise_is_taken_up_to_the_rounding_and_no_further() {
+        let taken = |apart: i64, per_second: i64| {
+            let mut f = row(&[0, 0], &[20, 20]);
+            f.depth[0] += apart;
+            let dt = Fix128::from_ratio(1, per_second);
+            let (refused, same) = stages_over(&mut f, FaceLaw::Film, &[NOT_POOLED; 2], dt);
+            assert!(!refused || same, "{apart}");
+            !refused
+        };
+        for apart in 1..=400 {
+            assert!(taken(apart, 5500), "{apart} at a stable step");
+        }
+        assert!(taken(100, 5425), "less than the rounding");
+        assert!(!taken(250, 5425), "more than the rounding");
+        let first = (1..=400).find(|d| !taken(*d, 5425));
+        assert!(first.is_some_and(|d| (188..=198).contains(&d)), "{first:?}");
+    }
+    /// Two cells 400 mm deep over a quarter of a second ask for 1.5 (400 mm)³ 8 / 8 / D =
+    /// 7.8·10⁸ for `s (s + 1)`, some 28,000 stages a part: past [`MAX_STAGES`], so they are
+    /// refused with nothing run, whatever the ceiling.
+    #[test]
+    fn a_part_past_the_most_stages_is_refused_under_any_ceiling() {
+        let mut f = row(&[0, 0], &[400, 390]);
+        f.config.max_local_substeps = u32::MAX;
+        let local: Vec<(usize, FaceLaw)> = (0..f.faces.len())
+            .filter(|n| side_cell(f.faces[*n].0).is_some() && side_cell(f.faces[*n].1).is_some())
+            .map(|n| (n, FaceLaw::Film))
+            .collect();
+        assert_eq!(local.len(), 1);
+        let before = f.depth.clone();
+        let quarter = Fix128::from_ratio(1, 4);
+        let done = f.run_stages(&local, &[NOT_POOLED; 2], quarter, stage_count);
+        assert_eq!(done.err(), Some(ParticipantFault::OutOfRange));
+        assert_eq!((f.deep_work.passes, f.depth), (0, before));
+    }
+}
