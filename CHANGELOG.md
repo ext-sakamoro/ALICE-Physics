@@ -386,6 +386,12 @@ were introduced during that release window.
   - world のすべての煙の升は合わせて 512 まで 壁と床と閉じた上は熱を取る (7.7 W/(m² K)、熱放射を含む部屋の壁の値) 煙が範囲を外れる `step` は StepError を投げ、world は step の前のまま残る
   - 煙の昇り方は噴流の法則と突き合わせていない 見た目のためのもので、高さ・速さ・温度の予測には使わない
   - 例 `smoke_step_time` が箱の大きさごとに 1 frame の時間を測る
+- 膜の縁から落ちるしぶき (`water_spray::WaterSpray`) の WebAssembly の入口: `addWaterSpray(sources, targets, dropletDiameter, floorY, minX, minY, minZ, maxX, maxY, maxZ)` (膜の番号の列 2 つ、滴の直径、床の高さ、箱の 2 隅) / `waterSprayParcels(spray)` (粒ごとに位置・速度・水の量の 7 個) / `waterSprayLedger(spray)` (粒として出た量・膜に落ちた量・床・箱の外・空中・縁で待つ量) 水の量は膜の深さと同じ単位 (升 1 つの上の深さ m)
+  - しぶきを使う膜は、足す時に `addWaterFilm` の最後の新しい引数 `spray` を true にする 省けば今までと同じ膜で、digest も変わらない Rust の `WasmPhysicsWorld::add_water_film` は署名を保ち、引数の付いた方は `add_water_film_for_spray`
+  - 直径は 0 (空気の抵抗なし) か 1〜5 mm 抵抗は球の係数 1 つなので、終端速度は雨滴の実測への当てはめ (Atlas ほか 1973) より 1 mm で 20 %、5 mm で 18 % 速い
+  - 粒は面ごとに 1/60 秒に 1 つで、1 滴ではない 流れが定常だと毎 frame ほぼ同じ場所 (0.001 mm 以内) に並ぶので、画面では速度に沿った線で描く
+  - 仕事量は、同時に空中にありうる粒の数 × substep 数 × 5 で、膜・引力と同じ上限 65,536 を分け合う 8 substep で直径 1 mm・高さ 1 m なら、縁の面 28 個で 44,800
+  - 拒否 (何も足さない): 列の中の重複、`spray` を付けて足した膜でない番号、別のしぶきが既に水を取る膜、開いた縁が無い、升の大きさが違う膜、膜と違う重力、範囲外の値、体積の無い箱、落ちるのに 8 秒を超えうる箱、上限を超える仕事量
 - 水の膜の住人 (`water_film::WaterFilm`) の WebAssembly の入口: `addWaterFilm(nx, nz, cell, originX, originZ, heights, rain, evaporation, openEdge)` (床の高さの格子の上の乾いた膜、雨と蒸発は mm/h) / `pourWater(film, x, z, volume)` (点の下の升に注ぎ、実際に入った体積 m³ を返す) / `waterFilmDepths(film)` / `waterFilmLedger(film)` (雨・注いだ量・蒸発・縁から出た量、深さの升の和 m) 膜は world の住人なので `stateDigest` と `snapshotWorld` に入る
   - 重力は足した時の world の値 (真下だけ) で、後の `setGravity` では変わらない 法則が step できる範囲 (升の一辺 l m に対し `0.0492 l²` から `1.4746e9 l²` m/s²) の外は拒否
   - 拒否 (何も足さない・何も変えない): 長さの合わない高さ、2^20 m を超える高さと原点、負・921600 mm/h 超・固定小数点で 0 になる雨と蒸発、1 mm〜1 m の外の升、world の全部の膜と引力 (`addNBody`) を合わせた 1 step の仕事量 (膜は升 × world の substep × 膜の substep) の上限 65536 を超える膜 (既定の 8 substep で 1 cm の升なら約 90×90、5 mm なら約 52×52、1 mm なら約 12×12)、格子の外の点、正でない・1 量子に満たない・升を 4 m より深くする体積、膜でない住人

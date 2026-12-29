@@ -7,7 +7,12 @@
 //! at the end it checks that visiting the parcels backwards gives the same world and prints
 //! the mean frame cost.
 //!
-//! Run: `cargo run --release --example participant_water_spray`
+//! Run: `cargo run --release --example participant_water_spray [picture.svg]`
+//!
+//! With a file name it also draws frames 12 and 13 side by side, seen from the front. A parcel
+//! is the water of one face over 1/60 s, not a drop, so each is a line back along its velocity,
+//! as long as it flies in 1/60 s. Drawn as dots, the parcels of a steady flow would stand still
+//! from frame to frame.
 //!
 //! Only the timing reads the wall clock; no simulated value depends on it.
 use alice_physics_core::water_film::{
@@ -136,7 +141,34 @@ fn held(state: &[u8]) -> i64 {
         .sum()
 }
 
+/// Two frames beside each other, 1 px a millimetre: the raised film, the pool, and each parcel
+/// as a line from where it is back along its velocity over 1/60 s.
+fn picture(frames: &[Vec<Parcel>]) -> String {
+    use std::fmt::Write;
+    let mut svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} 350\">\n",
+        450 * frames.len()
+    );
+    for (n, parcels) in frames.iter().enumerate() {
+        let left = 450 * n + 25;
+        let _ = writeln!(
+            svg,
+            "<g transform=\"translate({left} 330)\" stroke=\"#3378b3\" stroke-width=\"2\">\n\
+             <path d=\"M0 0H400\"/><path d=\"M195 -300h10\" stroke=\"#776655\" stroke-width=\"4\"/>"
+        );
+        for p in parcels {
+            let [x, y, _] = p.pos.map(|v| 1000.0 * v.to_f64());
+            let [dx, dy, _] = p.vel.map(|v| 1000.0 / 60.0 * v.to_f64());
+            let _ = writeln!(svg, "<path d=\"M{x:.2} {:.2}l{:.2} {dy:.2}\"/>", -y, -dx);
+        }
+        svg.push_str("</g>\n");
+    }
+    svg + "</svg>\n"
+}
+
 fn main() {
+    let file = std::env::args().nth(1);
+    let mut drawn = Vec::new();
     let dt = Fix128::from_ratio(1, 60);
     let (mut w, _) = build(false);
     let frames = 180;
@@ -147,6 +179,10 @@ fn main() {
     let start = std::time::Instant::now();
     for f in 1..=frames {
         w.step(dt).expect("step");
+        if file.is_some() && (f == 12 || f == 13) {
+            let parcels = w.with_participant_mut::<WaterSpray, _>(2, |s| s.parcels().to_vec());
+            drawn.push(parcels.expect("spray"));
+        }
         if f % 30 == 0 {
             let s = w.participant_state(2).expect("spray");
             let parcels = u32::from_le_bytes(s[52..56].try_into().expect("4 bytes"));
@@ -175,5 +211,13 @@ fn main() {
     let same = back.snapshot_world() == w.snapshot_world();
     println!("parcels visited backwards give the same world: {same}");
     assert!(same);
+    if let Some(file) = file {
+        assert!(
+            drawn.iter().all(|p| !p.is_empty()),
+            "parcels in both frames"
+        );
+        std::fs::write(&file, picture(&drawn)).expect("picture");
+        println!("{file}: {} and {} parcels", drawn[0].len(), drawn[1].len());
+    }
     println!("mean frame: {ms:.3} ms (4 substeps, {N}x{N} pool)");
 }

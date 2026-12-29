@@ -1468,6 +1468,12 @@ impl WaterFilm {
         Ok(self)
     }
 
+    /// The ports of [`Self::with_spray_ports`], `None` for a film without them.
+    #[cfg(any(feature = "wasm", test))]
+    pub(crate) fn spray_coupling(&self) -> Option<FilmSprayPorts> {
+        self.spray
+    }
+
     /// The same film with a limit on its work in one step of the world, the sum of
     /// [`DeepWork::work`] over the substeps ([`Self::advance`] called directly counts each call
     /// on its own). It is compared before the first substep, before each run of local substeps
