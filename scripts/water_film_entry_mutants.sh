@@ -158,20 +158,27 @@ lib L4_three_quarters_of_the_passes "$B" $PASSES 'const FILM_MAX_LOCAL_SUBSTEPS:
 lib L5_twice_the_passes "$B" $PASSES 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;' 'const FILM_MAX_LOCAL_SUBSTEPS: u32 = 512;'
 # the limit on the work on deep water
 lib D1_limit_not_given "$B" $LIMIT '
-        .with_deep_work_limit(FILM_MAX_DEEP_WORK);' ';'
-lib D2_twice_the_limit "$B" $LIMIT '.with_deep_work_limit(FILM_MAX_DEEP_WORK);' '.with_deep_work_limit(2 * FILM_MAX_DEEP_WORK);'
-lib D3_half_the_limit "$B" $LIMIT '.with_deep_work_limit(FILM_MAX_DEEP_WORK);' '.with_deep_work_limit(FILM_MAX_DEEP_WORK / 2);'
+        .with_work_limit(FILM_MAX_DEEP_WORK);' ';'
+lib D2_twice_the_limit "$B" $LIMIT '.with_work_limit(FILM_MAX_DEEP_WORK);' '.with_work_limit(2 * FILM_MAX_DEEP_WORK);'
+lib D3_half_the_limit "$B" $LIMIT '.with_work_limit(FILM_MAX_DEEP_WORK);' '.with_work_limit(FILM_MAX_DEEP_WORK / 2);'
 AT=the_work_on_deep_faces_has_a_limit
 STEP=the_limit_on_deep_work_is_per_step_of_the_world
 int D4_limit_met_refused "$F" $AT '(work > self.work_limit)' '(work >= self.work_limit)'
-int D5_stages_not_checked "$F" $AT 'if let Some(over) = self.over_work(work_of(u64::from(least), local.len())) {' 'if let Some(over) = self.over_work(0) {'
+int D5_stages_not_checked "$F" $AT 'if let Some(over) = self.over_work(work_of(u64::from(least), local.len(), ncell)) {' 'if let Some(over) = self.over_work(0) {'
 int D6_local_substeps_not_checked "$F" $AT '            self.over_work(work_of(
                 u64::try_from(need).unwrap_or(u64::MAX),
                 local.len(),
+                ncell,
             ))' '            None'
-int D7_each_substep_on_its_own "$F" $STEP '        self.step_work = self.step_work.saturating_add(self.deep_work.work);' ''
+int D7_each_substep_on_its_own "$F" $STEP '_ => self.step_work.saturating_add(self.deep_work.work),' '_ => self.deep_work.work,'
 int D8_never_starts_again "$F" $STEP '        if ctx.substep_index() == 0 {' '        if ctx.substep_index() == usize::MAX {'
-int D9_passes_alone "$F" $AT 'passes.saturating_mul(u64::try_from(faces).unwrap_or(u64::MAX))' 'passes.saturating_mul(u64::try_from(faces.min(1)).unwrap_or(u64::MAX))'
+int D9_faces_not_counted "$F" $AT '.saturating_mul(of(faces))' '.saturating_mul(of(faces.min(1)))'
+int D10_cells_of_a_pass_not_counted "$F" $AT '.saturating_add(of(cells));' '.saturating_add(0 * of(cells));'
+int D11_a_face_counts_nineteen "$F" $AT 'WORK_PER_FACE: u64 = 20;' 'WORK_PER_FACE: u64 = 19;'
+int D12_a_cell_counts_nine "$F" $AT 'WORK_PER_CELL: u64 = 10;' 'WORK_PER_CELL: u64 = 9;'
+BACK=a_step_a_film_refuses_is_taken_back
+lib D13_step_not_taken_back "$B" $BACK 'w.restore_world(&before?).ok();' 'before.as_ref().map(|_| ());'
+lib D14_work_reached_not_kept "$F" $BACK 'Some(FilmRefusalCause::Work(reached)) => reached,' 'Some(FilmRefusalCause::Work(_)) => self.step_work,'
 # one budget for films and attractions
 lib B1_films_not_counted "$B" $BUDGET '} else if kind == WATER_FILM_PARTICIPANT_KIND {' '} else if kind == WATER_FILM_PARTICIPANT_KIND && substeps == 0 {'
 lib B2_attractions_not_counted "$B" $BUDGET 'if kind == NBODY_PARTICIPANT_KIND {

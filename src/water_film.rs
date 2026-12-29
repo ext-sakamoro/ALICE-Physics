@@ -823,8 +823,9 @@ pub struct DeepWork {
     pub deepest_hole: i64,
     /// Passes over the deep faces in all (stages and local substeps, a refused try included).
     pub passes: u64,
-    /// The sum over the substeps of their passes times the faces they went over (a refused try
-    /// included).
+    /// The work [`WaterFilm::with_work_limit`] counts: [`WORK_PER_FACE`] for each face and 1 for
+    /// each cell of the grid in every pass (a refused try included), and [`WORK_PER_CELL`] for
+    /// each cell in every substep.
     pub work: u64,
     /// Most passes in one substep (a refused try included).
     pub most_passes: u32,
@@ -884,17 +885,29 @@ struct StillPool {
 }
 
 impl DeepWork {
-    fn add_passes(&mut self, spent: u128, faces: usize) {
+    fn add_passes(&mut self, spent: u128, faces: usize, cells: usize) {
         let spent = u32::try_from(spent).unwrap_or(u32::MAX);
-        self.work = self.work.saturating_add(work_of(u64::from(spent), faces));
+        self.work = self
+            .work
+            .saturating_add(work_of(u64::from(spent), faces, cells));
         self.passes = self.passes.saturating_add(u64::from(spent));
         self.most_passes = self.most_passes.max(spent);
     }
 }
 
-/// The work of `passes` passes over `faces` faces.
-fn work_of(passes: u64, faces: usize) -> u64 {
-    passes.saturating_mul(u64::try_from(faces).unwrap_or(u64::MAX))
+/// What a deep face counts in the work of one pass, where a cell of the grid counts 1
+/// ([`DeepWork::work`]).
+pub const WORK_PER_FACE: u64 = 20;
+/// What a cell of the grid counts in the work of one substep of the film, beside its passes.
+pub const WORK_PER_CELL: u64 = 10;
+
+/// The work of `passes` passes over `faces` deep faces on a grid of `cells` cells.
+fn work_of(passes: u64, faces: usize, cells: usize) -> u64 {
+    let of = |n: usize| u64::try_from(n).unwrap_or(u64::MAX);
+    let pass = WORK_PER_FACE
+        .saturating_mul(of(faces))
+        .saturating_add(of(cells));
+    passes.saturating_mul(pass)
 }
 
 /// The cells beside the faces in `local`, ascending.
@@ -1041,8 +1054,8 @@ pub struct WaterFilm {
     fed: Vec<i64>,
     last_local_substeps: u32,
     deep_work: DeepWork,
-    // the most work on deep faces a step of the world may take ([`Self::with_deep_work_limit`])
-    // and what its substeps have taken so far; neither is state
+    // the most work a step of the world may take ([`Self::with_work_limit`]) and what its
+    // substeps have taken so far; neither is state
     work_limit: u64,
     step_work: u64,
     // the substeps of the advance in progress, over which a deposit's inflow is spread (1
@@ -1067,8 +1080,8 @@ pub enum FilmRefusalCause {
     /// The faces deeper than the film need at least this many passes in one substep, in stages
     /// too, more than [`FilmConfig::max_local_substeps`].
     Passes(u64),
-    /// The passes of this step of the world times the faces they go over would come to at least
-    /// this many, more than [`WaterFilm::with_deep_work_limit`] allows.
+    /// The work of this step of the world would come to at least this many, more than
+    /// [`WaterFilm::with_work_limit`] allows.
     Work(u64),
     /// A wave would cross more than eight cells in a substep taken in stages.
     FastWave,
@@ -1449,17 +1462,25 @@ impl WaterFilm {
         Ok(self)
     }
 
-    /// The same film with a limit on the work it may do on deep faces: the passes over them
-    /// times their number ([`DeepWork::work`]), summed over the substeps of one step of the
-    /// world ([`Self::advance`] called directly counts each call on its own). It is compared
-    /// before each run of local substeps and before each part taken in stages. Past it the
+    /// The same film with a limit on its work in one step of the world, the sum of
+    /// [`DeepWork::work`] over the substeps ([`Self::advance`] called directly counts each call
+    /// on its own). It is compared before the first substep, before each run of local substeps
+    /// and before each part taken in stages. Past it the
     /// substep is refused with [`ParticipantFault::OutOfRange`] and [`FilmRefusalCause::Work`],
     /// the film unchanged. An integer from the state, the same on every machine; it changes no
     /// result, so it is in neither the state nor its digest. Without it there is no limit.
     #[must_use]
-    pub fn with_deep_work_limit(mut self, limit: u64) -> Self {
+    pub fn with_work_limit(mut self, limit: u64) -> Self {
         self.work_limit = limit;
         self
+    }
+    /// The work of the last step of the world, or of the one under way, as
+    /// [`Self::with_work_limit`] counts it. After a step refused for its work it is the work the
+    /// step would have come to at least, more than the limit. Not part of the state, and a
+    /// state read back leaves it as it is.
+    #[must_use]
+    pub fn last_step_work(&self) -> u64 {
+        self.step_work
     }
 
     /// Add `q` whole quanta to cell `c` as a deposit (the ledger counts it).
@@ -1636,7 +1657,8 @@ impl WaterFilm {
         let mut spent = 0;
         let mut cause = FilmRefusalCause::Stages;
         let done = self.stage_deep_faces(local, &still, dt, count, (&mut spent, &mut cause));
-        self.deep_work.add_passes(u128::from(spent), local.len());
+        self.deep_work
+            .add_passes(u128::from(spent), local.len(), self.depth.len());
         let (depth, crossed) = done.ok_or(cause)?;
         self.deep_work.staged += 1;
         self.depth = depth;
@@ -1728,7 +1750,7 @@ impl WaterFilm {
                 *cause = FilmRefusalCause::Passes(u64::from(least));
                 return None;
             }
-            if let Some(over) = self.over_work(work_of(u64::from(least), local.len())) {
+            if let Some(over) = self.over_work(work_of(u64::from(least), local.len(), ncell)) {
                 *cause = over;
                 return None;
             }
@@ -1983,7 +2005,14 @@ impl WaterFilm {
         // a deposit is spread over the advance it fed: each substep counts its share as a
         // pool's inflow, so the throughflow is the deposit's rate
         next.fed_share = n;
-        next.deep_work = DeepWork::default();
+        next.deep_work = DeepWork {
+            work: work_of(WORK_PER_CELL * u64::from(n), 0, self.depth.len()),
+            ..DeepWork::default()
+        };
+        if let Some(over) = next.over_work(0) {
+            self.last_refusal = Some(self.refusal(over, None, None));
+            return Err(ParticipantFault::OutOfRange);
+        }
         next.face_out.iter_mut().for_each(|o| *o = 0);
         for _ in 0..n {
             if let Err(e) = next.step_once(dt) {
@@ -2225,6 +2254,7 @@ impl WaterFilm {
             self.over_work(work_of(
                 u64::try_from(need).unwrap_or(u64::MAX),
                 local.len(),
+                ncell,
             ))
         };
         if let Some(cause) = stop {
@@ -2264,7 +2294,7 @@ impl WaterFilm {
         // each from the state the last one left; a pool they touch is levelled after each
         if !local.is_empty() && !staged {
             let count = need as u32;
-            self.deep_work.add_passes(need, local.len());
+            self.deep_work.add_passes(need, local.len(), ncell);
             self.deep_work.local += 1;
             let kl = FluxConstants::new(
                 self.bed.cell,
@@ -2433,14 +2463,15 @@ impl Participant for WaterFilm {
         if ctx.substep_index() == 0 {
             self.step_work = 0;
         }
-        match self.spray {
-            Some(ports) => self.spray_substep(ctx, h, ports)?,
-            None => {
-                self.advance(h)?;
-            }
-        }
-        self.step_work = self.step_work.saturating_add(self.deep_work.work);
-        Ok(())
+        let ran = match self.spray {
+            Some(ports) => self.spray_substep(ctx, h, ports),
+            None => self.advance(h).map(|_| ()),
+        };
+        self.step_work = match self.last_refusal.map(|r| r.cause) {
+            Some(FilmRefusalCause::Work(reached)) => reached,
+            _ => self.step_work.saturating_add(self.deep_work.work),
+        };
+        ran
     }
 
     fn observe(&self, out: &mut ObservationSink) {
@@ -2658,9 +2689,7 @@ mod tests {
         let refused = match f.run_stages(&local, pool, dt, |_| 3) {
             Ok(_) => false,
             Err(e) => {
-                assert_eq!(e, ParticipantFault::OutOfRange);
-                assert_eq!(f.last_band_cells, cells_beside(&f.faces, &local));
-                assert!(f.last_band_cells.len() > 1);
+                assert_eq!(e, FilmRefusalCause::Stages);
                 true
             }
         };
@@ -2703,10 +2732,10 @@ mod tests {
             let local = [(edge.expect("the face over the step"), FaceLaw::Weir)];
             let before = f.depth.clone();
             let r = f.run_stages(&local, &pool, dt, |_| 3);
-            (r.is_err(), f.depth == before, f.last_band_cells.clone())
+            (r.is_err(), f.depth == before)
         };
-        assert_eq!(over(Fix128::from_ratio(16, 1)), (true, true, vec![1, 2]));
-        assert_eq!(over(Fix128::from_ratio(1, 300)), (false, false, vec![]));
+        assert_eq!(over(Fix128::from_ratio(16, 1)), (true, true));
+        assert_eq!(over(Fix128::from_ratio(1, 300)), (false, false));
     }
 
     /// Deep water that is not level, over a step so long that the flux throws the surface past

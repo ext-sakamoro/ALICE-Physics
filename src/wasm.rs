@@ -139,10 +139,11 @@ impl WasmPhysicsWorld {
 
     /// Step the simulation by dt seconds. A step that does not run normally
     /// throws an `Error` named `"StepError"`, whose message says what was
-    /// refused and whether the world was written.
+    /// refused and whether the world was written. In a world with a water film
+    /// it never is: the step is taken back, `snapshotWorld` gives the bytes it
+    /// gave before, and the next `step` starts from there.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
-        let ran = self.inner.step(Fix128::from_f64(dt));
-        ran.map_err(|e| step_error(&self.inner, e))
+        binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
     }
 
     /// Step the simulation N times with fixed dt (batch stepping). Throws as
@@ -150,8 +151,11 @@ impl WasmPhysicsWorld {
     /// it do not run.
     #[wasm_bindgen(js_name = "stepN")]
     pub fn step_n(&mut self, dt: f64, steps: u32) -> Result<(), JsValue> {
-        let ran = self.inner.step_n(steps as usize, Fix128::from_f64(dt));
-        ran.map_err(|e| step_error(&self.inner, e))
+        let dt = Fix128::from_f64(dt);
+        for _ in 0..steps {
+            binding_api::step_world(&mut self.inner, dt).map_err(|e| step_error(&e))?;
+        }
+        Ok(())
     }
 
     // ========================================================================
@@ -1267,6 +1271,17 @@ impl WasmPhysicsWorld {
         binding_api::water_film_ledger(&self.inner, index as usize).map(|l| l.to_vec())
     }
 
+    /// How much work the last step of the film at participant `index` took and the most a step
+    /// may take, `[work, limit]`, or `undefined` when that participant is not a film. The work
+    /// is counted as `addWaterFilm` describes; after a step that threw for its work it is more
+    /// than the limit, and `restoreWorld` leaves it as it is.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "waterFilmWork")]
+    pub fn water_film_work(&self, index: u32) -> Option<Vec<f64>> {
+        let work = binding_api::water_film_work(&self.inner, index as usize)?;
+        Some(work.map(|n| n as f64).to_vec())
+    }
+
     /// Drop a body's own collision radius (it falls back to the world default).
     #[wasm_bindgen(js_name = "clearCollisionRadius")]
     pub fn clear_collision_radius(&mut self, body_id: usize) -> bool {
@@ -1719,14 +1734,13 @@ fn walled_error(e: crate::world_shape_query::WalledQueryRefusal) -> JsValue {
 }
 
 /// A step that did not run normally, as a JS `Error` named `StepError` whose
-/// message says what was refused and whether the world was written
-/// ([`crate::world_participant::StepError::wrote_world`]), and when a water film refused,
-/// why and where.
-fn step_error(w: &PhysicsWorld, e: crate::world_participant::StepError) -> JsValue {
-    let why = binding_api::film_refusal(w, &e).map_or_else(String::new, |r| format!(": {r}"));
+/// message says what was refused and whether the world was written, and when a water film
+/// refused, why and where.
+fn step_error(e: &binding_api::StepRefusal) -> JsValue {
+    let why = e.film.map_or_else(String::new, |r| format!(": {r}"));
     let err = js_sys::Error::new(&format!(
-        "step did not run normally: {e}{why} (world written: {})",
-        e.wrote_world()
+        "step did not run normally: {}{why} (world written: {})",
+        e.error, !e.unchanged
     ));
     err.set_name("StepError");
     err.into()

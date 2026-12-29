@@ -2790,8 +2790,10 @@ fn the_ceiling_selects_the_method() {
         let got = f.advance(f.substep());
         let w = f.last_deep_work();
         assert_eq!(w.passes, u64::from(w.most_passes), "one substep");
-        // all 2 · 24 · 23 faces between cells are deep
-        assert_eq!(w.work, w.passes * 1104, "ceiling {ceiling}");
+        // all 2 · 24 · 23 faces between the 576 cells are deep: a pass counts 20 a face and 1 a
+        // cell, the substep 10 a cell
+        let work = w.passes * (20 * 1104 + 576) + 10 * 576;
+        assert_eq!(w.work, work, "ceiling {ceiling}");
         match want {
             Ok(want) => {
                 assert_eq!(got, Ok(1), "ceiling {ceiling}");
@@ -2833,7 +2835,8 @@ fn the_ceiling_selects_the_method() {
     // the report is of the last advance only
     let mut f = board(10, 0.0, 4096);
     f.advance(f.substep()).expect("level water");
-    assert_eq!(f.last_deep_work(), Default::default());
+    let idle = f.last_deep_work();
+    assert_eq!((idle.passes, idle.faces, idle.work), (0, 0, 10 * 576));
 }
 
 /// The limit on the work on deep faces is met exactly: with the counts of the test above, 161
@@ -2844,14 +2847,14 @@ fn the_work_on_deep_faces_has_a_limit() {
     let faces = 2 * 24 * 23;
     let mut run = 0;
     for (ceiling, passes) in [(161, 161), (160, 120)] {
-        let work = passes * faces;
+        let work = passes * (20 * faces + 576) + 10 * 576;
         let mut free = board(10, 0.000_03, ceiling);
         free.advance(free.substep()).expect("no limit");
-        let mut at = board(10, 0.000_03, ceiling).with_deep_work_limit(work);
+        let mut at = board(10, 0.000_03, ceiling).with_work_limit(work);
         at.advance(at.substep()).expect("at the limit");
         assert_eq!(at.last_deep_work().work, work);
         assert_eq!(state(&at), state(&free));
-        let mut under = board(10, 0.000_03, ceiling).with_deep_work_limit(work - 1);
+        let mut under = board(10, 0.000_03, ceiling).with_work_limit(work - 1);
         let before = state(&under);
         assert_eq!(
             under.advance(under.substep()),
@@ -2882,7 +2885,23 @@ fn the_limit_on_deep_work_is_per_step_of_the_world() {
         w.with_participant_mut::<WaterFilm, _>(0, |f| (f.last_deep_work(), f.depths().to_vec()))
             .expect("the film")
     };
-    let film = || board(10, 0.000_03, 160);
+    // a square of 8 x 8 cells 20 mm deep on a dry floor, still running down in step two: at its
+    // critical speed, 0.44 m/s, the edge has come less than a cell in the first
+    let film = || {
+        let start: Vec<f64> = (0..24 * 24)
+            .map(|c| {
+                let mid = |i: usize| (8..16).contains(&i);
+                if mid(c % 24) && mid(c / 24) {
+                    0.02
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let mut cfg = unpooled();
+        cfg.max_local_substeps = 256;
+        sheet(24, 10, &[0.0; 24 * 24], &start, cfg)
+    };
     let (step, part) = (Fix128::from_ratio(1, 60), Fix128::from_ratio(1, 480));
     let mut one = world(film(), 1);
     let mut sums = Vec::new();
@@ -2890,17 +2909,19 @@ fn the_limit_on_deep_work_is_per_step_of_the_world() {
         let mut sum = 0;
         for _ in 0..8 {
             one.step(part).expect("no limit");
-            sum += last(&mut one).0.work;
+            let w = last(&mut one).0;
+            assert!(w.passes > 0, "no deep water in a substep");
+            sum += w.work;
         }
         sums.push(sum);
     }
     let (first, second) = (sums[0], sums[1]);
-    assert!(second > 0 && first >= second, "{sums:?}");
-    let mut at = world(film().with_deep_work_limit(first), 8);
+    assert!(first >= second, "{sums:?}");
+    let mut at = world(film().with_work_limit(first), 8);
     at.step(step).expect("at the limit");
     at.step(step).expect("the next step counts from nothing");
     assert_eq!(last(&mut at).1, last(&mut one).1);
-    let mut under = world(film().with_deep_work_limit(first - 1), 8);
+    let mut under = world(film().with_work_limit(first - 1), 8);
     let err = under.step(step).expect_err("one under");
     assert!(matches!(
         err,

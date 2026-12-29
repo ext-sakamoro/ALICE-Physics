@@ -983,6 +983,7 @@ test("the mixed attractions' digest is the golden the native platforms compute",
   assert.deepEqual(vel(w, ids[6]), [0.25, 0, 0], "outside both lists");
   const hex = Array.from(w.stateDigest(), (x) => x.toString(16).padStart(2, "0")).join("");
   assert.equal(hex, "be4dd677fa4766ac8259d9c753743fdfa2d0de33b55e195f80b20ccc8dcfc5bb");
+});
 
 // ---- water film: rain and poured water running down a bed (addWaterFilm)
 
@@ -1272,10 +1273,12 @@ test("water too deep to step throws, and the snapshot from before steps on witho
   };
   run(deepest * 0.998).w.step(DT);
   const { w, film, blob, saved } = run(deepest * 1.002);
+  const poor = w.snapshotWorld();
   const why = (e) => e.name === "StepError" && /needs at least \d+ passes in a substep/.test(e.message);
   assert.throws(() => w.step(DT), why);
-  assert.throws(() => w.step(DT), why, "stopped until it is restored");
-  assert.throws(() => w.setSubsteps(4), (e) => e.name === "WorkRefusal", "a faulted world with a film");
+  assert.deepEqual(w.snapshotWorld(), poor, "the world is as before the step");
+  assert.throws(() => w.stepN(DT, 2), why, "the same step again");
+  assert.deepEqual(w.snapshotWorld(), poor);
   w.restoreWorld(blob);
   assert.deepEqual(Array.from(w.stateDigest()), saved);
   for (let i = 0; i < 30; i++) w.step(DT);
@@ -1301,19 +1304,34 @@ test("water films and attractions share one budget of work", () => {
 });
 
 // 200 ml/s poured on one cell of a dry floor: the water it piles up is more work than a film may do.
-// The step throws and names the work, and the snapshot of the frame before steps on without the pour
+// The step throws and names the work and leaves every byte of the world, a falling body's too; the
+// work read from the film is past the limit, and the snapshot of the frame before steps on without
+// the pour
 test("a pour too strong for the work of a film stops the world by name", () => {
   const w = filmWorld(9.80665);
+  const ball = w.addDynamicBody(0, 50, 0, 1);
   const film = addFilm(w, { nx: 40, nz: 40 });
-  let blob;
+  assert.equal(w.waterFilmWork(film + 1), undefined);
+  assert.equal(w.waterFilmWork(film)[0], 0);
+  let blob, full, work, limit;
   const pour = () => {
     for (let n = 0; n < 90; n++) {
       blob = w.snapshotWorld();
       assert.ok(w.pourWater(film, 0.205, 0.205, 200e-6 * DT) > 0);
+      full = w.snapshotWorld();
       w.step(DT);
+      [work, limit] = w.waterFilmWork(film);
+      assert.ok(work > 0 && work <= limit, `${work} of ${limit}`);
     }
   };
-  assert.throws(pour, (e) => e.name === "StepError" && /at least \d+ units of work/.test(e.message));
+  const why = (e) => e.name === "StepError" && /at least \d+ units of work/.test(e.message) && e.message.includes("(world written: false)");
+  assert.throws(pour, why);
+  assert.deepEqual(w.snapshotWorld(), full);
+  assert.ok(w.waterFilmWork(film)[0] > limit);
+  const y = pos(w, ball)[1];
+  assert.ok(y < 50, "the body fell in the steps before");
+  assert.throws(() => w.step(DT), why, "the same step again");
+  assert.equal(pos(w, ball)[1], y);
   w.restoreWorld(blob);
   w.step(DT);
   const [, poured] = w.waterFilmLedger(film);

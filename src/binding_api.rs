@@ -1164,15 +1164,15 @@ pub(crate) struct WaterFilmArgs<'a> {
 /// The most local substeps ([`FilmConfig::max_local_substeps`]) one substep of a film added
 /// through the bindings may take. They grow with the cube of the depth of water that flows
 /// (`8 h³ g Δt / (3 ν l²)`); past this the law takes the substep in stages, and where those
-/// pass it too the step stops the world. Lower than the law's own default, which a native
+/// pass it too the step is refused. Lower than the law's own default, which a native
 /// caller can wait for. It bounds the passes, not the time: [`FILM_MAX_DEEP_WORK`] does that.
 #[cfg(any(feature = "wasm", test))]
 const FILM_MAX_LOCAL_SUBSTEPS: u32 = 256;
 
-/// The most work on deep faces ([`WaterFilm::with_deep_work_limit`]) one film added through the
-/// bindings may do in a step of the world: past it the step stops the world.
+/// The most work ([`WaterFilm::with_work_limit`]) one film added through the bindings may do in
+/// a step of the world: past it the step is refused.
 #[cfg(any(feature = "wasm", test))]
-pub(crate) const FILM_MAX_DEEP_WORK: u64 = 100_000;
+pub(crate) const FILM_MAX_DEEP_WORK: u64 = 2_448_388;
 
 /// The longest world step (s) a film's gravity and its work are checked for, 1/60.
 #[cfg(any(feature = "wasm", test))]
@@ -1272,7 +1272,7 @@ pub(crate) fn add_water_film(w: &mut PhysicsWorld, a: &WaterFilmArgs<'_>) -> Opt
     let cell = bed.cell();
     let film = WaterFilm::new(config, bed)
         .ok()?
-        .with_deep_work_limit(FILM_MAX_DEEP_WORK);
+        .with_work_limit(FILM_MAX_DEEP_WORK);
     FluxConstants::new(
         cell,
         ratio(FILM_SHORTEST_SUBSTEP),
@@ -1355,6 +1355,46 @@ pub(crate) fn film_refusal(w: &PhysicsWorld, e: &StepError) -> Option<FilmRefusa
         return None;
     };
     w.participant_as::<WaterFilm, _>(*index, WaterFilm::last_refusal)?
+}
+
+/// The work of the last step of the film at participant `index` ([`WaterFilm::last_step_work`])
+/// and the most a step may take, `None` when that participant is not a film.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]> {
+    let work = w.participant_as::<WaterFilm, _>(index, WaterFilm::last_step_work)?;
+    Some([work, FILM_MAX_DEEP_WORK])
+}
+
+/// A step that did not run normally: the error, why a film refused, and whether the world is
+/// as it was before the step.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct StepRefusal {
+    pub(crate) error: StepError,
+    pub(crate) film: Option<FilmRefusal>,
+    pub(crate) unchanged: bool,
+}
+
+/// Step the world by `dt`. In a world with a water film a step that ran into a fault is taken
+/// back: the world is written to bytes before the step and read back from them, so a film that
+/// refuses its work leaves nothing half stepped and no fault recorded. Other worlds step as
+/// [`PhysicsWorld::step`] does, without that copy.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), StepRefusal> {
+    let before = w
+        .participant_kinds()
+        .contains(&WATER_FILM_PARTICIPANT_KIND)
+        .then(|| w.snapshot_world());
+    let Err(error) = w.step(dt) else {
+        return Ok(());
+    };
+    let film = film_refusal(w, &error);
+    let back = || w.restore_world(&before?).ok();
+    let unchanged = !error.wrote_world() || back().is_some();
+    Err(StepRefusal {
+        error,
+        film,
+        unchanged,
+    })
 }
 
 /// The depth of every cell (m, `[i + k nx]`) of the film at participant `index`, `None` when
@@ -2946,7 +2986,7 @@ mod tests {
             out
         };
         let h = Fix128::from_ratio(1, 480);
-        let (before, digest) = (state(&f), f.config_digest());
+        let before = state(&f);
         let refused = |f: &mut WaterFilm| {
             assert!(f.advance(h).is_err());
             let why = f.last_refusal().expect("a report");
@@ -2954,7 +2994,7 @@ mod tests {
         };
         assert_eq!(f.last_refusal(), None);
         refused(&mut f);
-        assert_eq!((state(&f), f.config_digest()), (before.clone(), digest));
+        assert_eq!(state(&f), before);
 
         assert_eq!(f.check_state(&before), Ok(()));
         f.read_state(&before);
@@ -2964,6 +3004,69 @@ mod tests {
         assert_eq!(f.advance(h.div_int(16)), Ok(1));
         assert_eq!(f.last_refusal(), None, "after an accepted step");
         assert_ne!(state(&f), before, "the step moved water");
+    }
+
+    /// A step a film refuses leaves every byte of the world, bodies and other films included, and
+    /// no fault: with a smaller step after it the world goes on as one that never tried. The same
+    /// world without the way back is written (the step of [`PhysicsWorld::step`]), and a step
+    /// refused in a world without a film is reported as written. Pour: 20 mm on
+    /// 20 x 20 cells of a dry floor.
+    #[test]
+    fn a_step_a_film_refuses_is_taken_back() {
+        let dt = Fix128::from_ratio(1, 60);
+        let build = || {
+            let mut w = film_world(9.80665, 8);
+            w.add_body(RigidBody::new_dynamic(
+                Vec3Fix::from_int(0, 50, 0),
+                Fix128::ONE,
+            ));
+            let zeros = vec![0.0; 40 * 40];
+            let args = WaterFilmArgs {
+                nx: 40,
+                nz: 40,
+                cell: 0.01,
+                heights: &zeros,
+                rain_mm_per_hour: 100.0,
+                ..film_args(&[])
+            };
+            let other = add_water_film(&mut w, &args).expect("a film");
+            let film = add_water_film(&mut w, &args).expect("a second film");
+            assert!(step_world(&mut w, dt).is_ok());
+            for c in 0..400 {
+                let at = |o: f64, i: usize| o + (10.5 + i as f64) * 0.01;
+                let (x, z) = (at(args.origin_x, c % 20), at(args.origin_z, c / 20));
+                pour_water(&mut w, film, x, z, 0.02 * 1e-4).expect("poured");
+            }
+            (w, other, film)
+        };
+        let (mut w, other, film) = build();
+        let before = w.snapshot_world();
+        let e = step_world(&mut w, dt).expect_err("too much work");
+        assert!(e.unchanged && e.error.wrote_world());
+        let cause = e.film.expect("the film says why").cause;
+        let FilmRefusalCause::Work(reached) = cause else {
+            panic!("{cause:?}");
+        };
+        assert_eq!(w.snapshot_world(), before);
+        assert_eq!(w.fault(), None);
+        assert_eq!(
+            water_film_work(&w, film),
+            Some([reached, FILM_MAX_DEEP_WORK])
+        );
+        assert!(water_film_work(&w, other).is_some_and(|[n, most]| n <= most));
+        let (mut plain, _, _) = build();
+        assert!(plain.step(dt).is_err());
+        assert_ne!(
+            plain.snapshot_world(),
+            before,
+            "written without the way back"
+        );
+        // a short step fits, and is the one of a world that never tried the long one
+        let (mut twin, _, _) = build();
+        let short = Fix128::from_ratio(1, 60_000);
+        assert!(step_world(&mut w, short).is_ok() && step_world(&mut twin, short).is_ok());
+        assert_eq!(w.snapshot_world(), twin.snapshot_world());
+        assert_ne!(w.snapshot_world(), before);
     }
 
     /// The ceiling of the local substeps, to the last quantum of depth. A trough of 24 cells of
@@ -3039,13 +3142,15 @@ mod tests {
     /// long, needs as many stages in each of the eight parts of a substep, so at most 31 of them
     /// (the odd number under 256 / 8), and `s (s + 1) ≥ 1.5 h³ / D_l` with
     /// `D_l = 3 ν l² / (g Δt)` lets the water flow up to `(992 D_l / 1.5)^(1/3)` = 21.3 mm deep.
-    /// Over that the world stops, the report names the passes, stays while the world is
-    /// stopped, and the film keeps its water.
+    /// The water falls as it runs out, by far less than 3 % in a substep: 3 % deeper than that
+    /// every part asks for 33, the eighth would make 264, and the world stops there. The report
+    /// names the passes, stays while the world is stopped, and the film keeps its water.
     #[test]
     fn a_film_deeper_than_its_passes_stops_and_says_so() {
         let d = 3.0 * 1e-6 * 1e-4 * 480.0 / 9.80665;
-        let deepest = (992.0_f64 * d / 1.5).cbrt();
-        assert!((0.0213..0.0214).contains(&deepest), "{deepest}");
+        let deepest = 0.021_334_8;
+        let cube = 992.0 * d / 1.5;
+        assert!((deepest * deepest * deepest / cube - 1.0).abs() < 1e-4);
         let heights = [0.0, 0.0, 0.0, 0.0, 0.0, -0.1];
         let step = |deep: f64| {
             let mut w = film_world(9.80665, 1);
@@ -3069,13 +3174,10 @@ mod tests {
         let (w, _, _, ran) = step(deepest * 0.998);
         assert_eq!(ran, Ok(()));
         assert_eq!(w.fault(), None);
-        let (mut w, film, before, ran) = step(deepest * 1.002);
+        let (mut w, film, before, ran) = step(deepest * 1.03);
         let e = ran.expect_err("too deep");
         let why = film_refusal(&w, &e).expect("the film says why");
-        assert!(
-            matches!(why.cause, FilmRefusalCause::Passes(257..=300)),
-            "{why}"
-        );
+        assert_eq!(why.cause, FilmRefusalCause::Passes(264), "{why}");
         assert!(why.to_string().contains("passes in a substep"), "{why}");
         assert_eq!(water_film_depths(&w, film), before);
         let again = w.step(Fix128::from_ratio(1, 480)).expect_err("stopped");
@@ -3084,12 +3186,12 @@ mod tests {
 
     /// The limit on the work on deep water, from both sides: a film of the bindings steps
     /// where the same film without a limit counts at most [`FILM_MAX_DEEP_WORK`] in the step,
-    /// and stops, named, where it counts more. A ridge of water 10 mm deep, twenty cells high in
+    /// and stops, named, where it counts more. A ridge of water 10 mm deep, ten cells wide in
     /// x and `rows` long in z, on a dry floor with walls; every depth in it is worked over.
     #[test]
     fn a_films_work_on_deep_water_has_a_limit() {
         let step = Fix128::from_ratio(1, 60);
-        let (nx, nz) = (40, 100);
+        let (nx, nz) = (24, 20);
         let zeros = vec![0.0; nx * nz];
         let run = |rows: usize, limited: bool| {
             let mut w = film_world(9.80665, 8);
@@ -3102,7 +3204,7 @@ mod tests {
             };
             let film = add_water_film(&mut w, &args).expect("film");
             for k in 0..rows {
-                for i in 10..30 {
+                for i in 7..17 {
                     let x = args.origin_x + (i as f64 + 0.5) * 0.01;
                     let z = args.origin_z + (k as f64 + 0.5) * 0.01;
                     let deep = 0.01 + 0.0002 * ((i + k) % 2) as f64;
@@ -3118,7 +3220,7 @@ mod tests {
             }
             // the same film as eight steps of an eighth, each counted, without a limit
             let mut free = film_world(9.80665, 1);
-            let of = |f: &mut WaterFilm| f.clone().with_deep_work_limit(u64::MAX);
+            let of = |f: &mut WaterFilm| f.clone().with_work_limit(u64::MAX);
             let f = w
                 .with_participant_mut::<WaterFilm, _>(film, of)
                 .expect("film");
