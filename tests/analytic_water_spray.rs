@@ -1251,12 +1251,6 @@ fn a_tampered_payload_is_refused() {
     assert_eq!(other.check_state(&good), Err(StateError::InvalidValue));
 }
 
-/// Each degenerate input has one answer: a configuration with non-positive gravity, negative
-/// drag, a drop of no size with drag on or an empty box is [`SprayBuildError::BadConfig`];
-/// no source with an open edge is `NoSource`; films of different cell sizes are
-/// `CellMismatch`; the brink of no water, no substep, no cell or no gravity is `None`; the
-/// cube root of a negative number is `None`; a parcel without water is not launched; a film
-/// coupled through repeated port ids is refused.
 /// The water a spray has taken in, emitted and gathered, fits 64 bits or the step stops with
 /// `OutOfRange` and no byte of its state changes: a tap's spray that begins 5 quanta below the
 /// largest count is refused in the substep the faces give it more, whether that water would
@@ -1305,6 +1299,12 @@ fn water_past_64_bits_stops_the_step() {
     }
 }
 
+/// Each degenerate input has one answer: a configuration with non-positive gravity, negative
+/// drag, a drop of no size with drag on or an empty box is [`SprayBuildError::BadConfig`];
+/// no source with an open edge is `NoSource`; films of different cell sizes are
+/// `CellMismatch`; the brink of no water, no substep, no cell or no gravity is `None`; the
+/// cube root of a negative number is `None`; a parcel without water is not launched; a film
+/// coupled through repeated port ids is refused.
 #[test]
 fn degenerate_inputs_are_refused() {
     let src = || vec![SpraySource::from_film(&upper_film(), ports(10))];

@@ -79,6 +79,8 @@ mut S4_negative_clock_taken "$STATE" 'r.clock.is_negative() ||' ''
 mut S5_negative_water_taken "$STATE" '|| r.gathered < 0' ''
 mut S6_no_limit_on_the_water_of_a_payload "$STATE" '|| taken_in > i128::from(i64::MAX)' ''
 mut S7_another_version_taken "$STATE" 'if u32_at(bytes, 0) != STATE_VERSION || u64_at' 'if u64_at'
+mut S8_the_water_of_a_payload_wraps "$STATE" 'let all = down.iter().map(|v| i128::from(*v)).sum::<i128>() + sum;' \
+    'let all = i128::from(down.iter().fold(sum as i64, |a, v| a.wrapping_add(*v)));'
 FULL=water_past_64_bits_stops_the_step
 mut W1_no_limit_on_the_water_taken_in "$FULL" '                taken_in = taken_in
                     .checked_add(e)

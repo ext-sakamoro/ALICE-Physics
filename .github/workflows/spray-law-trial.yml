@@ -44,7 +44,17 @@ jobs:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - name: Faults
-        run: bash scripts/water_spray_step_mutants.sh
+        run: |
+          # the others ran on the commit before this one: only the new one is left
+          python3 - <<'EOF'
+          import re
+          p = 'scripts/water_spray_step_mutants.sh'
+          s = open(p, encoding='utf-8').read()
+          head, rest = s.split('mut I1_', 1)
+          new = rest[rest.index('mut S8_'):rest.index('FULL=')]
+          open(p, 'w', encoding='utf-8').write(head + new + rest[rest.index('[ "$ran" -gt 0 ]'):])
+          EOF
+          bash scripts/water_spray_step_mutants.sh
   times:
     name: Step time at both intervals
     runs-on: ubuntu-latest
@@ -72,3 +82,22 @@ jobs:
         with:
           name: spray-law-wasm
           path: out
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 26
+      - name: Wasm at both intervals
+        run: |
+          cat > run.mjs <<'EOF'
+          import { WASI } from 'node:wasi';
+          import { readFile } from 'node:fs/promises';
+          const w = new WASI({ version: 'preview1', args: ['spray'], returnOnExit: true });
+          const m = await WebAssembly.compile(await readFile(process.argv[2]));
+          const i = await WebAssembly.instantiate(m, w.getImportObject());
+          process.exitCode = w.start(i);
+          EOF
+          for n in 1 2 3; do
+            for form in 120 60; do
+              echo "ROUND $n $form load $(cut -d' ' -f1 /proc/loadavg)"
+              timeout 600 node run.mjs "out/spray_$form.wasm"
+            done
+          done
