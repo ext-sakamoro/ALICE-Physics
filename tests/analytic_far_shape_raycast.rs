@@ -313,6 +313,8 @@ const fn past(y: i64, z: i64) -> Aim {
 
 /// Two equal children `apart` to each side along y, the second turned half round about x, so
 /// that the pair has its centre of mass at the origin. Rays along x at each child and between.
+/// Two balls of radius 1 stand 20 to each side of a child along z: they widen the bounds of the
+/// body, which a ray past the child along z would miss without ever asking the child.
 fn run_children(add: impl Fn(&mut CompoundShape, Vec3Fix, QuatFix), aims: &[Aim]) {
     let half_turn = QuatFix::new(Fix128::ONE, Fix128::ZERO, Fix128::ZERO, Fix128::ZERO);
     let mut tally = Tally::default();
@@ -333,8 +335,13 @@ fn run_children(add: impl Fn(&mut CompoundShape, Vec3Fix, QuatFix), aims: &[Aim]
         scaled += u32::from(k > 0);
         let bound = pow2(k as i32 - 60);
         let mut c = CompoundShape::new();
-        add(&mut c, Vec3Fix::from_int(0, apart, 0), QuatFix::IDENTITY);
-        add(&mut c, Vec3Fix::from_int(0, -apart, 0), half_turn);
+        for (y, turn) in [(apart, QuatFix::IDENTITY), (-apart, half_turn)] {
+            let at = Vec3Fix::from_int(0, y, 0);
+            add(&mut c, at, turn);
+            for z in [-20, 20] {
+                c.add_sphere(Sphere::new(Vec3Fix::from_int(0, 6, z), int(1)), at, turn);
+            }
+        }
         for dir in [1i64, -1] {
             let place = |y: i64, z: i64| {
                 let mut w = world();
@@ -421,9 +428,7 @@ fn far_capsule_children_are_met_where_their_closed_form_says() {
     );
 }
 
-/// oracle: a box 6 above the child's origin with half sides 3, 4 and 5. Two balls of radius 1
-/// at 20 to each side along z widen the bounds of the body: without them a ray past the box
-/// along z misses the bounds already and never asks the box.
+/// oracle: a box 6 above the child's origin with half sides 3, 4 and 5.
 #[test]
 fn far_box_children_are_met_where_their_closed_form_says() {
     run_children(
@@ -437,9 +442,6 @@ fn far_box_children_are_met_where_their_closed_form_says() {
                 at,
                 turn,
             );
-            for z in [-20, 20] {
-                c.add_sphere(Sphere::new(Vec3Fix::from_int(0, 6, z), int(1)), at, turn);
-            }
         },
         &[
             aim(6, 2, 3, [-1, 0, 0]),
