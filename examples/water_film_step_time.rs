@@ -69,9 +69,12 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
     let mut both = [[0u64; 2]; 3];
     let (mut faces, mut deepest, mut pooled) = (0u32, 0i64, 0usize);
     let mut stopped = None;
+    // slowest frame, most work of a frame and most deep faces of each second
+    let mut seconds: Vec<(f64, u64, u32)> = Vec::new();
     'frames: for frame in 0..frames {
         let mut passes = 0;
         both[0] = [0; 2];
+        let (mut work, mut wide) = (0u64, 0u32);
         let start = now();
         for _ in 0..8 {
             if let Some((i, k, ml)) = pour {
@@ -83,6 +86,8 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
             }
             let w = f.last_deep_work();
             passes += w.passes;
+            work += w.passes * u64::from(w.faces);
+            wide = wide.max(w.faces);
             most = most.max(w.most_passes);
             asked = asked.max(f.last_local_substeps());
             staged += w.staged;
@@ -97,6 +102,12 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         }
         let ms = now().duration_since(start).as_secs_f64() * 1e3;
         times.push(ms);
+        if frame % 60 == 0 {
+            seconds.push((0.0, 0, 0));
+        }
+        if let Some(s) = seconds.last_mut() {
+            *s = (s.0.max(ms), s.1.max(work), s.2.max(wide));
+        }
         total += passes;
         both[2] = [both[2][0] + both[0][0], both[2][1] + both[0][1]];
         if ms > worst.0 {
@@ -124,6 +135,19 @@ fn run(name: &str, mut f: WaterFilm, pour: Option<(usize, usize, i64)>, frames: 
         worst.1,
         worst.2
     );
+    let wet = f.depths().iter().filter(|d| **d > 0).count();
+    let deep = f.depths().iter().max().copied().unwrap_or(0);
+    println!(
+        "END|scene={name}|grid={}|wet_cells={wet}|deepest_mm={:.3}",
+        f.bed().nx(),
+        deep as f64 / 4_294_967.296
+    );
+    for (n, (ms, work, wide)) in seconds.iter().enumerate() {
+        println!(
+            "SECOND|scene={name}|grid={}|second={n}|max_ms={ms:.4}|most_work={work}|most_faces={wide}",
+            f.bed().nx()
+        );
+    }
     println!(
         "COUNT|scene={name}|grid={}|max_frame_local={}|max_frame_stages={}|all_local={}|all_stages={}|faces={faces}|deepest_mm={:.2}|pooled={pooled}",
         f.bed().nx(),
@@ -247,16 +271,16 @@ fn checkerboard(n: usize) {
 
 fn main() {
     for n in [24, 40, 64] {
-        for (wide, full, rain) in [(1, 0.01, 100), (2, 0.02, 100), (2, 0.02, 300)] {
+        for (wide, full, rain) in [(1, 0.01, 100)] {
             let name = format!("outlet-{wide}-{rain}mmh-{:.0}mm", full * 1e3);
-            run(&name, outlet(n, wide, full, rain), None, 120);
+            run(&name, outlet(n, wide, full, rain), None, 1800);
         }
     }
     for n in [40, 64] {
-        for ml in [20, 50, 200] {
+        for ml in [20, 50] {
             let dry = vec![0.0; n * n];
             let f = film(n, &dry, &dry, 0, FilmEdge::Closed);
-            run(&format!("pour-{ml}ml"), f, Some((n / 2, n / 2, ml)), 90);
+            run(&format!("pour-{ml}ml"), f, Some((n / 2, n / 2, ml)), 1800);
         }
     }
     for (deep, ml) in [(0.010, 10), (0.015, 18), (0.020, 28)] {
@@ -264,7 +288,7 @@ fn main() {
             &format!("channel-{:.0}mm", deep * 1e3),
             channel(deep),
             Some((1, 1, ml)),
-            120,
+            1800,
         );
     }
     for deep in [0.006, 0.030, 0.100] {
@@ -272,7 +296,7 @@ fn main() {
             &format!("letter-{:.0}mm-100ml", deep * 1e3),
             letter(deep),
             Some((10, 10, 100)),
-            60,
+            600,
         );
     }
     for n in [24, 40, 64] {
