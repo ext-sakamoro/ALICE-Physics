@@ -393,15 +393,16 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the world's residents would then take more work in a step than one world
-    /// may have; a world without such a resident takes any number.
+    /// nothing, when the attractions of the world (`addNBody`) would then take more work in a
+    /// step than one world may have, or when there are any and the world has a fault recorded;
+    /// a world without one takes any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
             return Ok(());
         }
         let err = js_sys::Error::new(&format!(
-            "{substeps} substeps: too much work for the residents of this world"
+            "{substeps} substeps: too much work for the residents of this world, or the world has a fault recorded"
         ));
         err.set_name("WorkRefusal");
         Err(err.into())
@@ -1079,6 +1080,78 @@ impl WasmPhysicsWorld {
     pub fn fluid_particle_count(&self, index: u32) -> Option<u32> {
         let particles = binding_api::fluid_particles(&self.inner, index as usize)?;
         u32::try_from(particles.len()).ok()
+    }
+
+    /// Let the listed bodies attract each other by Newton's law with the gravitational constant
+    /// `g`: `bodies` are body ids, `fixedMasses[k]` is 0 for a dynamic body (its own mass
+    /// counts) and the attracting mass of a static or kinematic one, which pulls and is not
+    /// moved. Bodies outside the list are left alone. `softening` (at least 1/1024) keeps the
+    /// pull finite when two bodies meet: at a distance `r` it changes the pull by about
+    /// `1.5 (softening / r)^2` of itself. The attraction is part of the world: `stateDigest`
+    /// and `snapshotWorld` keep it, and `restoreWorld` needs the same lists, constants and
+    /// order added again. Returns its participant index, or `undefined`, with nothing added,
+    /// for a bad value: lists of different lengths, a body that does not exist or is listed
+    /// twice, a mass for a dynamic body or none for a fixed one, no dynamic body with a
+    /// partner, a `g` or softening that is not positive, a value out of range (below), too much
+    /// work (below), two bodies that already attract each other in another call, or a world
+    /// with a fault recorded.
+    ///
+    /// The scene: set the world's gravity to 0 for orbits, and make the world with
+    /// `new WasmPhysicsWorld()`, because `withConfig` damps. The attraction does not collide
+    /// bodies; `setCollisionRadius` does. Units are free, but not metres and kilograms for
+    /// planets: `g` is at most 2^32, `g` times a mass at most 2^62, `g` times two masses at most
+    /// 2^62, `g` times all masses over `softening^2` at most 2^30, that times the largest mass
+    /// at most 2^62, and the energies `g m m / softening` of all pairs together at most 2^62. A
+    /// body starts within 2^40 units of the origin and at most at 2^20 units (or radians) per
+    /// second, along each axis. The pull itself is right at any distance, but a change of speed
+    /// under 2^-64 per substep is lost: with `g m = 1` that is beyond about 2e8 units.
+    ///
+    /// The steps: each substep pulls with the places at its head (symplectic Euler), so an orbit
+    /// closes better with more substeps (`setSubsteps`). A close pass is followed only while a
+    /// substep is short against it, `h sqrt(g M / softening^3)` under about 1/4 with `M` the
+    /// mass of the two: for `g = 1`, two masses of 1 and 8 substeps of a 1/60 s step a softening
+    /// of 0.05. Below that the two fly apart much too fast. When a listed body passes 2^29 units
+    /// (or radians) per second along an axis, `step` throws, and `restoreWorld` with an earlier
+    /// snapshot brings the world back. The speed is read at the head of each substep: a push of
+    /// more than 3.3e8 units per second within one substep, from another force or a contact, gets
+    /// through for that substep, and the next one is refused.
+    ///
+    /// Work: attracting pairs times the world's substeps times 5, summed over all attractions
+    /// of the world, at most 65536 in a step; pairs of two fixed bodies do not count. With 8
+    /// substeps that is 57 dynamic bodies. All attractions share it, so the order in which they
+    /// are added decides which one is refused, and `setSubsteps` keeps to the same limit. It
+    /// bounds the work, not the time. It is set for the dearest form of the pull, bodies more
+    /// than 3.04e9 units apart: 7.9 ms a step at the limit, measured in WebAssembly on an x86-64
+    /// server (5.9 ms for near bodies); a phone is slower. Wind, buoyancy, ropes, cloth and water blocks are not counted. A
+    /// snapshot written by native code can bring back more substeps than the limit allows;
+    /// `restoreWorld` does not check that.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addNBody")]
+    pub fn add_nbody(
+        &mut self,
+        bodies: &[u32],
+        fixed_masses: &[f64],
+        g: f64,
+        softening: f64,
+    ) -> Option<u32> {
+        let args = binding_api::NBodyArgs {
+            bodies,
+            fixed_masses,
+            g,
+            softening,
+        };
+        binding_api::add_nbody(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The potential energy of the attraction at participant `index`, minus the sum of
+    /// `g m m / sqrt(r^2 + softening^2)` over its pairs, at the head of the last substep; 0
+    /// before the first step. `undefined` when that participant is not an attraction or the
+    /// world has a fault recorded. The velocities a page reads belong to the end of that
+    /// substep, so the two do not add up to the energy of one moment.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "nbodyPotential")]
+    pub fn nbody_potential(&self, index: u32) -> Option<f64> {
+        binding_api::nbody_potential(&self.inner, index as usize)
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).

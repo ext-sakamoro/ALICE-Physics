@@ -635,3 +635,296 @@ test("water with a coupled body rewinds to the same bits through snapshotWorld",
   const plain = wetBall();
   assert.throws(() => plain.w.restoreWorld(blob));
 });
+
+// ---- mutual attraction (addNBody) ----
+
+// a world of its own for orbits: no gravity, no damping
+const space = () => {
+  const w = new WasmPhysicsWorld();
+  w.setGravity(0, 0, 0);
+  return w;
+};
+const body = (w, p, v, mass) => {
+  const id = w.addDynamicBody(...p, mass);
+  w.setVelocity(id, ...v);
+  return id;
+};
+const minus = (a, b) => a.map((x, i) => x - b[i]);
+
+// oracle: Newton's law with Plummer softening, written out here: one step of one substep gives
+// dv = G m d / (|d|^2 + e^2)^1.5 dt, from the constants and the places of the call
+test("one substep of the attraction is Newton's law with its softening", () => {
+  const [g, soft, dt] = [3, 0.5, 1 / 64];
+  const w = space();
+  w.setSubsteps(1);
+  const p = [[0.25, -1, 2], [1.5, 0.75, 0.5]];
+  const m = [2, 5];
+  const ids = p.map((q, i) => body(w, q, [0, 0, 0], m[i]));
+  const index = w.addNBody(ids, [0, 0], g, soft);
+  assert.equal(index, 0);
+  assert.equal(w.nbodyPotential(index), 0, "before the first step");
+  w.step(dt);
+  const d = minus(p[1], p[0]);
+  const rho = Math.sqrt(d[0] ** 2 + d[1] ** 2 + d[2] ** 2 + soft ** 2);
+  for (const [i, other, sign] of [[0, 1, 1], [1, 0, -1]]) {
+    vel(w, ids[i]).forEach((got, axis) => {
+      const want = (sign * g * m[other] * d[axis] * dt) / rho ** 3;
+      assert.ok(Math.abs(got - want) < 1e-15, `body ${i}, axis ${axis}: ${got} for ${want}`);
+    });
+  }
+  const u = (-g * m[0] * m[1]) / rho;
+  assert.ok(Math.abs(w.nbodyPotential(index) - u) < 1e-14, `${w.nbodyPotential(index)} for ${u}`);
+});
+
+// The time until the orbiter, seen from the centre, crosses its starting ray (+x) upwards after a
+// turn. Inside the frame of the crossing its height is the cubic through both ends and slopes.
+const period = (w, centre, orbiter, dt, most) => {
+  const seen = () => [minus(pos(w, orbiter), pos(w, centre))[1], minus(vel(w, orbiter), vel(w, centre))[1]];
+  let [y0, v0] = seen();
+  for (let frame = 0; frame < most; frame++) {
+    w.step(dt);
+    const [y1, v1] = seen();
+    if (y0 < 0 && y1 >= 0) {
+      const y = (s) =>
+        (2 * s ** 3 - 3 * s * s + 1) * y0 + (s ** 3 - 2 * s * s + s) * v0 * dt +
+        (3 * s * s - 2 * s ** 3) * y1 + (s ** 3 - s * s) * v1 * dt;
+      let [lo, hi] = [0, 1];
+      for (let i = 0; i < 60; i++) {
+        const mid = (lo + hi) / 2;
+        if (y(mid) < 0) lo = mid;
+        else hi = mid;
+      }
+      return (frame + lo) * dt;
+    }
+    [y0, v0] = [y1, v1];
+  }
+  assert.fail(`no full turn in ${most} frames`);
+};
+
+// an orbit of eccentricity 1/2 and semi-major axis `a` from its far point, G = 1024
+const G = 1024;
+const orbit = (a, sun, planet, fixed, substeps) => {
+  const w = space();
+  w.setSubsteps(substeps);
+  const gm = G * (fixed ? sun : sun + planet);
+  const r = 1.5 * a;
+  const v = Math.sqrt(gm * (2 / r - 1 / a));
+  const share = fixed ? 0 : planet / (sun + planet);
+  const s = fixed ? w.addStaticBody(0, 0, 0) : body(w, [-share * r, 0, 0], [0, -share * v, 0], sun);
+  const p = body(w, [(1 - share) * r, 0, 0], [0, (1 - share) * v, 0], planet);
+  assert.equal(w.addNBody([s, p], [fixed ? sun : 0, 0], G, 1 / 1024), 0);
+  const kepler = 2 * Math.PI * Math.sqrt(a ** 3 / gm);
+  return { w, s, p, kepler, period: period(w, s, p, DT, Math.ceil((1.2 * kepler) / DT)) };
+};
+
+// oracle: Kepler's third law, T = 2 pi sqrt(a^3 / G(M + m)), and T = 2 pi sqrt(a^3 / G M) around a
+// fixed sun. The scheme (symplectic Euler from a far point, where the speed is across the ray) is
+// of second order in the period: T/T_kepler - 1 = 1.646 (w h)^2 for this eccentricity, w = 2 pi/T
+// and h the substep; the factor is from the scheme written out in double precision apart from
+// this code, 1.647 to 1.671 with this softening. So the error is known, not only small, and falls
+// by 4 when h is halved.
+test("orbits keep Kepler's third law, around a free and around a fixed sun", () => {
+  const turns = [];
+  for (const [a, sun, planet, fixed] of [[16, 3, 1, false], [64, 3, 1, false], [16, 4, 1, true]]) {
+    const errors = [4, 8].map((substeps) => {
+      const o = orbit(a, sun, planet, fixed, substeps);
+      const error = o.period / o.kepler - 1;
+      const scaled = error / ((2 * Math.PI) / o.kepler * (DT / substeps)) ** 2;
+      console.log(`KEPLER a=${a} fixed=${fixed} substeps=${substeps} T=${o.period} error=${error} scaled=${scaled}`);
+      assert.ok(scaled > 1.63 && scaled < 1.69, `a = ${a}, ${substeps} substeps: ${error}, ${scaled}`);
+      if (fixed) assert.deepEqual(pos(o.w, o.s), [0, 0, 0], "the fixed sun does not move");
+      if (substeps === 8) turns.push(o.period);
+      return error;
+    });
+    const ratio = errors[0] / errors[1];
+    assert.ok(ratio > 3.9 && ratio < 4.05, `halving the substep divides the error by ${ratio}`);
+  }
+  assert.ok(Math.abs(turns[1] / turns[0] - 8) < 1e-4, "T^2 goes with a^3");
+  // the same total mass, but around a fixed sun only the sun's own counts
+  assert.ok(Math.abs(turns[2] / turns[0] - 1) < 1e-5);
+  const heavy = orbit(16, 4, 1, false, 8);
+  assert.ok(Math.abs(turns[2] / heavy.period - Math.sqrt(5 / 4)) < 1e-5, "free and fixed differ");
+});
+
+// a sun, two planets, a fixed mass and a crate that is not in the list
+const system = (o = {}) => {
+  const { g = 2, soft = 0.25, held = 1.5, order = [0, 1, 2, 3], add = true } = o;
+  const w = space();
+  const ids = [
+    body(w, [0, 0, 0], [0, 0, 0.125], 8),
+    body(w, [3, 0, 0], [0, 2, 0], 0.5),
+    body(w, [0, -6, 1], [1.5, 0, 0], 0.25),
+    w.addStaticBody(-9, 4, 0),
+    body(w, [1, 7, -2], [0.25, -0.5, 0], 2),
+  ];
+  const masses = [0, 0, 0, held];
+  const index = add ? w.addNBody(order.map((k) => ids[k]), order.map((k) => masses[k]), g, soft) : undefined;
+  return { w, ids, index };
+};
+
+test("the momentum of a free set is kept and a body outside the list is left alone", () => {
+  const { w, ids } = system();
+  const { w: plain } = system({ add: false });
+  const crate = ids[4];
+  for (let i = 0; i < 120; i++) {
+    w.step(DT);
+    plain.step(DT);
+  }
+  assert.deepEqual([pos(w, crate), vel(w, crate)], [pos(plain, crate), vel(plain, crate)]);
+  assert.notDeepEqual(pos(w, ids[1]), pos(plain, ids[1]));
+
+  const mass = [8, 0.5, 0.25];
+  const total = (v, k) => mass.reduce((sum, m, i) => sum + m * vel(v, i)[k], 0);
+  const { w: free, ids: b } = system({ add: false });
+  assert.equal(free.addNBody(b.slice(0, 3), [0, 0, 0], 2, 0.25), 0);
+  const before = [0, 1, 2].map((k) => total(free, k));
+  const held = [0, 1, 2].map((k) => total(system().w, k));
+  for (let i = 0; i < 120; i++) free.step(DT);
+  before.forEach((p, k) => assert.ok(Math.abs(total(free, k) - p) < 1e-13, `axis ${k}`));
+  // with the fixed mass in the list the set is pulled toward it
+  assert.ok(Math.abs(total(w, 0) - held[0]) > 1e-2);
+});
+
+test("every argument of an attraction is in the digest, and a snapshot fits only the same one", () => {
+  const digest = (o) => Buffer.from(system(o).w.stateDigest()).toString("hex");
+  const all = [{}, { g: 2.5 }, { soft: 0.5 }, { held: 1.25 }, { order: [1, 0, 2, 3] }, { order: [0, 1, 2] }, { add: false }];
+  const digests = all.map(digest);
+  assert.equal(new Set(digests).size, all.length, "two scenes share a digest");
+  assert.equal(digest({}), digests[0], "the same calls give the same digest");
+
+  const { w, index } = system();
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const blob = w.snapshotWorld();
+  const u = w.nbodyPotential(index);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const end = Array.from(w.snapshotWorld());
+  // into a fresh world, and back into the same one
+  for (const target of [system().w, w]) {
+    target.restoreWorld(blob);
+    assert.equal(target.nbodyPotential(index), u);
+    for (let i = 0; i < 30; i++) target.step(DT);
+    assert.deepEqual(Array.from(target.snapshotWorld()), end);
+  }
+  for (const o of all.slice(1)) {
+    const other = system(o).w;
+    const before = Array.from(other.stateDigest());
+    assert.throws(() => other.restoreWorld(blob), `${JSON.stringify(o)}`);
+    assert.deepEqual(Array.from(other.stateDigest()), before);
+  }
+});
+
+test("close, coincident and distant bodies do not stop the world", () => {
+  // the smallest and a larger softening, 10 minutes for a fall from rest
+  for (const soft of [1 / 1024, 0.05]) {
+    for (const gap of [0, 1e-10, 1e-8, 1e-6, 1.3]) {
+      const w = space();
+      const a = body(w, [0, 0, 0], [0, 0, 0], 1);
+      const b = body(w, [gap, 0, 0], [0, 0, 0], 1);
+      const n = w.addNBody([a, b], [0, 0], 1, soft);
+      w.stepN(DT, gap === 1.3 ? 36000 : 600);
+      assert.ok(w.nbodyPotential(n) < 0);
+    }
+  }
+  // both sides of 3.04e9, where the square of a distance stops to fit: G M/r^2 for M = 2^40
+  for (const r of [3.0e9, 3.1e9]) {
+    const w = space();
+    w.setSubsteps(1);
+    const sun = w.addStaticBody(0, 0, 0);
+    const p = body(w, [0, r, 0], [0, 0, 0], 1);
+    assert.equal(w.addNBody([sun, p], [2 ** 40, 0], 2 ** 20, 2 ** 20), 0);
+    w.step(1);
+    const want = -(2 ** 60) / r ** 2;
+    assert.ok(Math.abs(vel(w, p)[1] / want - 1) < 1e-6, `${r}: ${vel(w, p)[1]} for ${want}`);
+  }
+});
+
+// oracle: the energy of two bodies that fall through each other, from the places and speeds of the
+// page: kinetic + the softened potential. The places belong to the end of a substep and the speeds
+// to its middle in effect, so the sum swings by a share of the pull over half a substep.
+test("a close pass inside the stated softening keeps its energy", () => {
+  const soft = 0.05;
+  const w = space();
+  const [a, b] = [body(w, [-0.65, 0, 0], [0, 0, 0], 1), body(w, [0.65, 0, 0], [0, 0, 0], 1)];
+  assert.equal(w.addNBody([a, b], [0, 0], 1, soft), 0);
+  const energy = () => {
+    const d = Math.hypot(...minus(pos(w, a), pos(w, b)), soft);
+    const v2 = [a, b].reduce((s, i) => s + vel(w, i).reduce((t, x) => t + x * x, 0), 0);
+    return v2 / 2 - 1 / d;
+  };
+  const start = energy();
+  let passes = 0;
+  let side = -1;
+  let widest = 0;
+  let worst = 0;
+  for (let i = 0; i < 1800; i++) {
+    w.step(DT);
+    const x = pos(w, a)[0] - pos(w, b)[0];
+    if (Math.sign(x) !== side) passes += 1;
+    side = Math.sign(x);
+    widest = Math.max(widest, Math.abs(x));
+    // away from the pass the swing is v a h / 2, at most 1.3% here
+    if (Math.abs(x) > 0.5) worst = Math.max(worst, Math.abs(energy() / start - 1));
+  }
+  console.log(`PASS passes=${passes} widest=${widest} worst=${worst}`);
+  assert.ok(passes > 5, `${passes} passes`);
+  assert.ok(widest < 1.3 * 1.1, `thrown out to ${widest}`);
+  assert.ok(worst > 0 && worst < 0.05, `energy off by ${worst} of itself`);
+});
+
+test("an attraction's arguments are checked and its work is capped", () => {
+  const { w, ids } = system({ add: false });
+  const before = Array.from(w.stateDigest());
+  const none = (what, ...args) => {
+    assert.equal(w.addNBody(...args), undefined, what);
+    assert.deepEqual(Array.from(w.stateDigest()), before, what);
+  };
+  none("lists of different lengths", [0, 1], [0], 1, 1);
+  none("no such body", [0, 9], [0, 0], 1, 1);
+  none("listed twice", [0, 0], [0, 0], 1, 1);
+  none("no mass for the fixed one", [0, ids[3]], [0, 0], 1, 1);
+  none("a mass for a dynamic one", [0, 1], [0, 1], 1, 1);
+  none("softening 0", [0, 1], [0, 0], 1, 0);
+  none("g 0", [0, 1], [0, 0], 0, 1);
+  for (const bad of [NaN, Infinity, 1e30, -1]) {
+    none(`g ${bad}`, [0, 1], [0, 0], bad, 1);
+    none(`softening ${bad}`, [0, 1], [0, 0], 1, bad);
+    none(`mass ${bad}`, [0, ids[3]], [0, bad], 1, 1);
+  }
+  const n = w.addNBody([0, 1], [0, 0], 1, 1);
+  assert.equal(n, 0);
+  assert.equal(w.addNBody([1, 0], [0, 0], 1, 1), undefined, "the pair attracts already");
+  assert.equal(w.nbodyPotential(1), undefined);
+
+  // 57 bodies at 8 substeps, not 58; and then not 9 substeps
+  const crowd = (count) => {
+    const c = space();
+    const list = Array.from({ length: count }, (_, i) => c.addDynamicBody(4 * i, 0, 0, 1));
+    return { c, index: c.addNBody(list, list.map(() => 0), 1, 1) };
+  };
+  assert.equal(crowd(58).index, undefined);
+  const { c, index } = crowd(57);
+  assert.equal(index, 0);
+  const digest = Array.from(c.stateDigest());
+  assert.throws(() => c.setSubsteps(9), (e) => e instanceof Error && e.name === "WorkRefusal");
+  assert.deepEqual(Array.from(c.stateDigest()), digest);
+  c.setSubsteps(7);
+  // a world without an attraction takes any number
+  space().setSubsteps(4000000000);
+});
+
+test("a listed body that gets too fast stops the step, and a snapshot brings the world back", () => {
+  const { w, ids, index } = system();
+  w.step(DT);
+  const blob = w.snapshotWorld();
+  w.setVelocity(ids[4], 2 ** 30, 0, 0);
+  w.step(DT);
+  w.restoreWorld(blob);
+  w.setVelocity(ids[1], 0, 0, -(2 ** 29) - 1);
+  assert.throws(() => w.step(DT), (e) => e instanceof Error && e.name === "StepError");
+  assert.equal(w.nbodyPotential(index), undefined);
+  assert.throws(() => w.setSubsteps(4), (e) => e.name === "WorkRefusal");
+  assert.equal(w.addNBody([ids[1], ids[4]], [0, 0], 1, 1), undefined);
+  w.restoreWorld(blob);
+  w.step(DT);
+  assert.ok(w.nbodyPotential(index) < 0);
+});
