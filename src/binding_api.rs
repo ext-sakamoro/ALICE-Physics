@@ -19,6 +19,8 @@ use crate::heightfield::HeightField;
 use crate::joint::Joint;
 use crate::material::{MaterialId, PhysicsMaterial};
 use crate::math::{Fix128, QuatFix, Vec3Fix};
+#[cfg(any(feature = "wasm", test))]
+use crate::nbody::NBODY_PARTICIPANT_KIND;
 use crate::plane_collider::PlaneCollider;
 use crate::rope::Rope;
 use crate::rope_participant::{RopeAnchor, RopeParticipant, ROPE_PARTICIPANT_KIND};
@@ -26,6 +28,8 @@ use crate::rope_participant::{RopeAnchor, RopeParticipant, ROPE_PARTICIPANT_KIND
 use crate::sdf_collider::{ClosureSdf, SdfCollider};
 use crate::shape::Shape;
 use crate::shape_raycast::{RayFilter, RayTarget};
+#[cfg(any(feature = "wasm", test))]
+use crate::solver::BodyType;
 use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
 use crate::trimesh::TriMesh;
@@ -574,6 +578,53 @@ pub(crate) fn rope_particles(w: &PhysicsWorld, index: usize) -> Option<Vec<(Vec3
         return None;
     }
     RopeParticipant::particles(&w.participant_state(index)?)
+}
+
+/// The most work the counted residents of one world may take in one step, summed over all of
+/// them ([`residents_work`]). It bounds work, not time.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const RESIDENT_MAX_WORK: usize = 65_536;
+
+/// Units of work of one attracting pair in one substep. One number for the three forms of the
+/// pull, set for the dearest. Measured in WebAssembly on an x86-64 server, 64 bodies with 8
+/// substeps, median time of a pair in a substep: 452 ns near, 532 ns far apart, 598 ns beyond
+/// 3.04e9 units, so a step at the cap takes 5.9, 7.0 and 7.9 ms.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) const NBODY_PAIR_WORK: usize = 5;
+
+/// Set the world's substeps. `false`, and nothing changes, when the counted residents of the
+/// world would then take more than [`RESIDENT_MAX_WORK`] together. A world without a counted
+/// resident takes any number.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
+    match residents_work(w, substeps) {
+        Some(work) if work <= RESIDENT_MAX_WORK => {
+            w.config.substeps = substeps;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The work of the world's counted residents in one step of `substeps` substeps, `None` when
+/// it does not fit. Counted: the mutual attraction (`NBDY`), its pairs of dynamic bodies times
+/// [`NBODY_PAIR_WORK`]. Wind, buoyancy, ropes, cloth and water blocks are not counted.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn residents_work(w: &PhysicsWorld, substeps: usize) -> Option<usize> {
+    let substeps = substeps.max(1);
+    let mut work = 0_usize;
+    for kind in w.participant_kinds() {
+        if kind == NBODY_PARTICIPANT_KIND {
+            let bodies = w
+                .bodies
+                .iter()
+                .filter(|b| b.body_type == BodyType::Dynamic && b.inv_mass > Fix128::ZERO)
+                .count();
+            let pairs = bodies.checked_mul(bodies.saturating_sub(1))? / 2;
+            work = work.checked_add(pairs.checked_mul(NBODY_PAIR_WORK)?.checked_mul(substeps)?)?;
+        }
+    }
+    Some(work)
 }
 
 /// The arguments of [`add_water_block`].
@@ -1392,6 +1443,59 @@ mod tests {
             compared += 2;
         }
         assert_eq!(compared, 8);
+    }
+
+    /// A world of `n` dynamic bodies in a row with `residents` mutual attractions
+    fn attracting_row(n: usize, residents: usize) -> PhysicsWorld {
+        use crate::nbody::{DirectSum, NBodyParticipant};
+        use crate::solver::{RigidBody, SolverConfig};
+        let mut w = PhysicsWorld::new(SolverConfig::default());
+        for i in 0..n {
+            let x = Fix128::from_int(i64::try_from(i).unwrap());
+            w.add_body(RigidBody::new_dynamic(
+                Vec3Fix::new(x, Fix128::ZERO, Fix128::ZERO),
+                Fix128::ONE,
+            ));
+        }
+        for _ in 0..residents {
+            let law = DirectSum::new(Fix128::ONE, Fix128::ONE).unwrap();
+            w.add_participant(Box::new(NBodyParticipant::new(law)))
+                .unwrap();
+        }
+        w
+    }
+
+    /// The work of a world is the sum over its attractions of pairs, substeps and the units of
+    /// a pair: the number of substeps that meets the cap exactly is taken, one more is refused
+    /// and leaves the old number, and with two residents the same number is refused.
+    #[test]
+    fn substeps_are_refused_past_the_work_of_the_residents() {
+        let most = RESIDENT_MAX_WORK / NBODY_PAIR_WORK;
+        assert!((most + 1) * NBODY_PAIR_WORK > RESIDENT_MAX_WORK);
+        // one pair
+        let mut w = attracting_row(2, 1);
+        assert!(set_substeps(&mut w, most));
+        assert_eq!(w.config.substeps, most);
+        for over in [most + 1, 1 << 40, usize::MAX] {
+            assert!(!set_substeps(&mut w, over), "{over}");
+            assert_eq!(w.config.substeps, most);
+        }
+        let mut two = attracting_row(2, 2);
+        let before = two.config.substeps;
+        assert!(!set_substeps(&mut two, most));
+        assert_eq!(two.config.substeps, before);
+        assert!(set_substeps(&mut two, most / 2));
+        // 33 bodies are 528 pairs
+        let mut row = attracting_row(33, 1);
+        assert!(set_substeps(&mut row, most / 528));
+        assert!(!set_substeps(&mut row, most / 528 + 1));
+        // none, or a single body: no work, any number
+        for mut free in [attracting_row(40, 0), attracting_row(1, 1)] {
+            for any in [0, 1, usize::MAX] {
+                assert!(set_substeps(&mut free, any));
+                assert_eq!(free.config.substeps, any);
+            }
+        }
     }
 
     fn block_of(cells: [i64; 3]) -> WaterBlockArgs {
