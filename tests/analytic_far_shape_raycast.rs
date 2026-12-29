@@ -421,7 +421,9 @@ fn far_capsule_children_are_met_where_their_closed_form_says() {
     );
 }
 
-/// oracle: a box 6 above the child's origin with half sides 3, 4 and 5.
+/// oracle: a box 6 above the child's origin with half sides 3, 4 and 5. Two balls of radius 1
+/// at 20 to each side along z widen the bounds of the body: without them a ray past the box
+/// along z misses the bounds already and never asks the box.
 #[test]
 fn far_box_children_are_met_where_their_closed_form_says() {
     run_children(
@@ -435,6 +437,9 @@ fn far_box_children_are_met_where_their_closed_form_says() {
                 at,
                 turn,
             );
+            for z in [-20, 20] {
+                c.add_sphere(Sphere::new(Vec3Fix::from_int(0, 6, z), int(1)), at, turn);
+            }
         },
         &[
             aim(6, 2, 3, [-1, 0, 0]),
