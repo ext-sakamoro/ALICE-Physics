@@ -3791,3 +3791,350 @@ test("boxes of atoms share the budget, and a step too long for them leaves the w
   for (let i = 0; i < 10; i++) w.step(DT);
   assert.equal(atomsOf(w, 0).steps, 21);
 });
+
+// ---- boxes that melt (addMeltingBox)
+
+// ice and water in cells of 2 mm, closed, a second of the box in a second of the world
+const ICE = { cell: 0.002, solid: [2.2, 1.93e6], liquid: [0.6, 4.19e6], latent: 3.06e8, point: 0, pace: 1, walls: [undefined, undefined, undefined, undefined, undefined, undefined] };
+const meltCells = (n) => Array.from({ length: n[0] * n[1] * n[2] }, (_, i) => [i % n[0], Math.floor(i / n[0]) % n[1], Math.floor(i / (n[0] * n[1]))]);
+const addMelt = (w, n, at, o = {}) => {
+  const t = { ...ICE, ...o };
+  return w.addMeltingBox(...n, t.cell, ...t.solid, ...t.liquid, t.latent, t.point, t.pace, t.walls, Float64Array.from(meltCells(n).map(at)));
+};
+const meltOf = (w, i) => {
+  const [time, owed, steps, solid, walls, hand] = w.meltState(i);
+  return { time, owed, steps, solid, walls, hand };
+};
+const meltStep = (o = {}) => {
+  const t = { ...ICE, ...o };
+  return t.cell ** 2 / (10 * Math.max(t.solid[0] / t.solid[1], t.liquid[0] / t.liquid[1]));
+};
+// the solid part of the cells, out of the lattice with its layer around the box
+const solidOf = (w, i, n) => {
+  const v = w.meltSolid(i);
+  assert.equal(v.length, (n[0] + 2) * (n[1] + 2) * (n[2] + 2));
+  return meltCells(n).map(([x, y, z]) => v[((z + 1) * (n[1] + 2) + y + 1) * (n[0] + 2) + x + 1]);
+};
+
+// oracle: with nothing left to melt the same heat flows through every face, so conductivity times
+// temperature falls along a straight line from one wall to the other, the front where it is 0
+test("between a warm and a cold wall the box comes to rest on a straight line", () => {
+  const o = { solid: [2.2, 2e6], liquid: [0.6, 2e6], latent: 1e7 };
+  for (const axis of [0, 1, 2]) {
+    const n = [8, 8, 8].with(axis, 16);
+    const walls = ICE.walls.with(2 * axis, 30).with(2 * axis + 1, -20);
+    const w = new WasmPhysicsWorld();
+    assert.equal(addMelt(w, n, (p) => (p[axis] < 6 ? 10 : -5), { ...o, walls, pace: 30 * meltStep(o) * 60 }), 0);
+    for (let i = 0; i < 300; i++) w.step(1 / 60);
+    const at = (d) => 18 - (62 / 16) * (d + 0.5);
+    const [solid, warm] = [solidOf(w, 0, n), w.meltTemperature(0)];
+    meltCells(n).forEach((p, i) => {
+      const flow = at(p[axis]);
+      near(warm[i], flow / (flow > 0 ? 0.6 : 2.2), 1e-6, `${axis}: ${p}`);
+      assert.equal(solid[i], flow > 0 ? 0 : 1);
+    });
+    near(meltOf(w, 0).solid, 11 * 64 * 0.002 ** 3, 1e-15, "solid volume");
+  }
+});
+
+// oracle: Neumann's solution of a front that leaves a wall held at 20 in ice at 0. With no heat in
+// the cold side the depth is 2 L sqrt(a t), L the root of L sqrt(pi) exp(L^2) erf(L) = heat of the
+// melt at the wall / latent heat. Allowed, in cells at the depth x: 1/(8 x) for the melting cell and
+// a quarter of that heat for a profile shifted by half a cell
+test("a melting front moves away from a warm wall as Neumann's solution says", () => {
+  const erf = (x) => { let [t, s] = [x, x]; for (let k = 1; k < 60; k++) { t *= -(x * x) / k; s += t / (2 * k + 1); } return (2 / Math.sqrt(Math.PI)) * s; };
+  const heat = (20 * 4.19e6) / 3.06e8;
+  let [low, high] = [1e-6, 1];
+  for (let k = 0; k < 80; k++) {
+    const m = (low + high) / 2;
+    if (m * Math.sqrt(Math.PI) * Math.exp(m * m) * erf(m) < heat) low = m;
+    else high = m;
+  }
+  const n = [8, 8, 8];
+  const w = new WasmPhysicsWorld();
+  const pace = 60 * 60 * meltStep();
+  assert.equal(addMelt(w, n, () => 0, { walls: ICE.walls.with(5, 20), pace }), 0);
+  let compared = 0;
+  for (;;) {
+    w.step(1 / 60);
+    const s = meltOf(w, 0);
+    const x = (2 * low * Math.sqrt((0.6 / 4.19e6) * s.time)) / 0.002;
+    if (x > 4) break;
+    if (x < 1) continue;
+    near(8 - s.solid / (64 * 0.002 ** 3), x, 1 / (8 * x) + heat / 4, `depth at ${s.time}`);
+    compared++;
+  }
+  assert.ok(compared > 30, `${compared}`);
+  // it came from the high wall of z
+  solidOf(w, 0, n).forEach((s, i) => assert.equal(s < 0.5, Math.floor(i / 64) > 3));
+});
+
+// oracle: the heat of the cells, counted from temperatures and solid parts
+test("the heat of a melting box is what the walls and the hand gave", () => {
+  const n = [9, 8, 10];
+  const w = new WasmPhysicsWorld();
+  const at = ([x, y, z]) => ((x * 5 + y * 3 + z * 7) % 11) * 3 - 20;
+  assert.equal(addMelt(w, n, at, { walls: [25, undefined, undefined, -15, undefined, undefined], pace: 40 }), 0);
+  const count = () => {
+    const [solid, warm] = [solidOf(w, 0, n), w.meltTemperature(0)];
+    return sum(solid.map((s, i) => (warm[i] < 0 ? 1.93e6 * warm[i] : (1 - s) * 3.06e8 + 4.19e6 * warm[i]))) * 0.002 ** 3;
+  };
+  const start = count();
+  // the seven cells whose centres are within a cell of the middle one's
+  assert.equal(w.warmMelt(0, 0.009, 0.009, 0.009, 0.0021, 7), true);
+  near(count() - start, 7, 1e-9, "after the hand");
+  assert.deepEqual([meltOf(w, 0).walls, meltOf(w, 0).steps], [0, 0]);
+  near(meltOf(w, 0).hand, 7, 1e-9, "the hand's ledger");
+  assert.equal(w.warmMelt(0, 0.009, 0.009, 0.009, 1, -30), true);
+  for (let i = 0; i < 200; i++) w.step(DT);
+  const s = meltOf(w, 0);
+  near(s.hand, -23, 1e-9, "the hand's ledger after taking");
+  assert.ok(Math.abs(s.walls) > 1, `${s.walls}`);
+  near(count() - start, s.walls + s.hand, 1e-8, "after a run");
+  near(s.solid, sum(solidOf(w, 0, n)) * 0.002 ** 3, 1e-15, "solid volume");
+});
+
+test("a melting box is the same however the time is cut, and the rest is owed", () => {
+  const run = (dt, k) => {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addMelt(w, [8, 8, 9], ([x, y]) => (x + y) % 5 - 2, { pace: 40.5, walls: ICE.walls.with(2, 12) }), 0);
+    for (let i = 0; i < k; i++) w.step(dt);
+    return [Array.from(w.meltTemperature(0)), Array.from(w.meltSolid(0)), meltOf(w, 0)];
+  };
+  const one = run(1 / 128, 96);
+  const h = meltStep();
+  assert.equal(one[2].steps, Math.floor((0.75 * 40.5) / h));
+  near(one[2].time, one[2].steps * h, 1e-9, "time");
+  near(one[2].time + one[2].owed, 0.75 * 40.5, 1e-12, "time and owed");
+  for (const [dt, k] of [[1 / 32, 24], [1 / 512, 384], [3 / 256, 64]]) assert.deepEqual(run(dt, k), one, `${dt}`);
+  // a pace of 0 stands still
+  const still = new WasmPhysicsWorld();
+  assert.equal(addMelt(still, [8, 8, 8], () => -1, { pace: 0, walls: ICE.walls.with(0, 50) }), 0);
+  still.step(1);
+  assert.deepEqual([meltOf(still, 0).steps, meltOf(still, 0).owed], [0, 0]);
+});
+
+// oracle: the volume inside the triangles against the sum of the solid parts, and the lattice between
+// whose points every corner of the surface has to lie at a half
+test("the surface of the solid is closed, holds its volume and lies where a cell is half solid", () => {
+  const n = [12, 13, 14];
+  const ice = ([x, y, z]) => x >= 2 && x < 10 && y >= 2 && y < 10 && z >= 3 && z < 11;
+  const make = () => {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addMelt(w, n, (p) => (ice(p) ? -5 : 18), { pace: 20 * meltStep() * 60 }), 0);
+    return w;
+  };
+  const [w, quiet] = [make(), make()];
+  let [compared, worst, left] = [0, 0, 512];
+  for (let k = 0; k < 60; k++) {
+    const { positions, triangles } = w.meltSurface(0);
+    assert.ok(positions instanceof Float64Array && triangles instanceof Uint32Array);
+    const edges = new Set();
+    const p = (i) => positions.subarray(3 * i, 3 * i + 3);
+    let volume = 0;
+    for (let t = 0; t < triangles.length; t += 3) {
+      const [i, j, l] = triangles.subarray(t, t + 3);
+      for (const e of [`${i},${j}`, `${j},${l}`, `${l},${i}`]) {
+        assert.ok(!edges.has(e), e);
+        edges.add(e);
+      }
+      const [a, b, c] = [p(i), p(j), p(l)];
+      volume += (a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6;
+    }
+    for (const e of edges) assert.ok(edges.has(e.split(",").reverse().join(",")), e);
+    const lattice = w.meltSolid(0);
+    const part = ([x, y, z]) => lattice[(z * (n[1] + 2) + y) * (n[0] + 2) + x];
+    for (let i = 0; i < positions.length / 3; i++) {
+      // counted from the first point of the lattice, half a cell outside the box
+      const at = Array.from(p(i), (x) => x / 0.002 + 0.5);
+      const low = at.map((x) => Math.floor(x + 1e-9));
+      const past = at.map((x, c) => x - low[c]);
+      const f = Math.max(...past);
+      assert.ok(past.every((x) => Math.abs(x) < 1e-9 || Math.abs(x - f) < 1e-9), `${at}`);
+      const there = part(low) * (1 - f) + part(low.map((x, c) => x + (past[c] > 1e-9 ? 1 : 0))) * f;
+      near(there, 0.5, 1e-6, `${at}`);
+    }
+    left = sum(solidOf(w, 0, n));
+    if (triangles.length > 0) worst = Math.max(worst, Math.abs(volume / 0.002 ** 3 - left) / 512);
+    compared += triangles.length;
+    for (const x of [w, quiet]) for (let i = 0; i < 5; i++) x.step(1 / 60);
+  }
+  assert.ok(compared > 10000 && left < 440, `${compared} ${left}`);
+  assert.ok(worst > 0 && worst <= 0.06, `${worst}`);
+  // looking at it changes nothing
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(quiet.snapshotWorld()));
+  // nothing solid, no surface; but there is a box
+  const none = new WasmPhysicsWorld();
+  assert.equal(addMelt(none, [8, 8, 8], () => 1), 0);
+  assert.deepEqual([none.meltSurface(0).positions.length, none.meltSurface(0).triangles.length], [0, 0]);
+  assert.equal(none.meltSurface(1), undefined);
+});
+
+test("warming that is refused says why and leaves the box as it was", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addMelt(w, [8, 8, 8], () => -10), 0);
+  const blob = Array.from(w.snapshotWorld());
+  const refused = (a, name) => {
+    assert.throws(() => w.warmMelt(0, ...a), (e) => e instanceof Error && e.name === name && e.message.length > 0, `${a} ${name}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), blob);
+  };
+  const m = 0.009;
+  refused([m, m, m, -0.001, 1], "miss");
+  refused([-1, m, m, 0.5, 1], "miss");
+  refused([0.008, 0.008, 0.008, 0.001, 1], "miss");
+  // one cell: 8e-9 m^3 take 36.0 J from -10 to 1000 above the melting point, and give 15.3 J down to 1000 below
+  refused([m, m, m, 0, 36.2], "limit");
+  refused([m, m, m, 0, -15.4], "limit");
+  for (const k of [0, 1, 2, 3, 4]) for (const x of [NaN, Infinity, -Infinity, 1e300]) refused([m, m, m, 0.01, 1].with(k, x), "range");
+  refused([2 ** 20 + 1, m, m, 1, 1], "range");
+  assert.equal(w.warmMelt(0, m, m, m, 0, 36), true);
+  assert.equal(w.warmMelt(0, m, m, m, 0, -51), true);
+});
+
+function meltingBoxes() {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 2);
+  const mixed = Float64Array.from({ length: 720 }, (_, i) => ((i * 7 + 3) % 9) * 4 - 20);
+  assert.equal(w.addMeltingBox(10, 8, 9, 0.00390625, 2.25, 2e6, 0.625, 4e6, 3e8, 0.25, 64, [20, undefined, undefined, -12.5, undefined, 4], mixed), 0);
+  assert.equal(addMelt(w, [8, 8, 8], () => -2, { pace: 16.5 }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (const end = step + n; step < end; step++) {
+      if (step === 20) assert.equal(w.warmMelt(0, 0.02, 0.015, 0.017, 0.008, 40), true);
+      if (step === 50) assert.equal(w.warmMelt(1, 0.008, 0.008, 0.008, 0.005, 30), true);
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+// oracle: binding_api::tests::the_melting_boxes_end_on_the_pinned_digest runs the same scene natively
+test("the melting boxes' digest is the golden the native platforms compute", () => {
+  const { w, run } = meltingBoxes();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "0c06e4dfcbb8108fe979b6218b08533ce85973b01581361126e44c9eef3b12ba");
+});
+
+test("melting boxes rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run } = meltingBoxes();
+  run(20);
+  assert.equal(w.warmMelt(0, 0.02, 0.015, 0.017, 0.008, 40), true);
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return Array.from(x.snapshotWorld()); };
+  const later = go(w);
+  assert.notDeepEqual(later, Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = meltingBoxes();
+  fresh.w.restoreWorld(blob);
+  assert.deepEqual(go(fresh.w), later);
+});
+
+test("a world with another melting box is another world, and takes no snapshot of this one", () => {
+  const at = ([x, y, z]) => ((x + 2 * y + 3 * z) % 7) * 2 - 8;
+  const make = (o = {}, n = [8, 9, 10], start = at) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addMelt(w, n, start, { pace: 30, walls: [5, undefined, undefined, -5, undefined, undefined], ...o }), 0, JSON.stringify(o));
+    w.step(DT);
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [
+    [{ cell: 0.0021 }], [{ solid: [2.3, 1.93e6] }], [{ solid: [2.2, 1.94e6] }], [{ liquid: [0.7, 4.19e6] }], [{ liquid: [0.6, 4.2e6] }],
+    [{ latent: 3.1e8 }], [{ point: 1 }], [{ pace: 31 }], [{ walls: [6, undefined, undefined, -5, undefined, undefined] }],
+    [{ walls: [5, undefined, undefined, -5, 5, undefined] }], [{ walls: [undefined, 5, undefined, -5, undefined, undefined] }], [{}, [9, 8, 10]],
+  ];
+  const moved = [[{}, [8, 9, 10], (p) => at(p) + (p[0] === 3 ? 1 : 0)]];
+  const all = [make(), make(null), ...[...laid, ...moved].map((a) => make(...a))].map(digest);
+  assert.equal(all.length, 15);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const a of laid) {
+    const w = make(...a);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(a));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // the heat is state
+  const other = make(...moved[0]);
+  other.restoreWorld(blob);
+  assert.equal(digest(other), all[0]);
+});
+
+test("the arguments of a melting box are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const eight = [8, 8, 8];
+  const cold = () => -1;
+  const pairs = (name) => [0, 1].flatMap((k) => [[0.0099, 1001], [0.99e5, 1.01e7]][k].concat(0, -1, odd).map((v) => [eight, cold, { [name]: ICE[name].with(k, v) }]));
+  const outside = [
+    ...[0, 1, 2].flatMap((c) => [0, 7, 25].map((n) => [eight.with(c, n), cold])),
+    ...[0.99e-4, 1.01, 0, -1, ...odd].map((cell) => [eight, cold, { cell }]),
+    ...pairs("solid"), ...pairs("liquid"),
+    ...[0.99e6, 1.01e10, 0, -1, ...odd].map((latent) => [eight, cold, { latent }]),
+    ...[10001, -10001, ...odd].map((point) => [eight, () => point, { point }]),
+    ...[-0.01, 100001, ...odd].map((pace) => [eight, cold, { pace }]),
+    ...[0, 1, 2, 3, 4, 5].flatMap((k) => [1000.1, -1000.1, ...odd].map((t) => [eight, cold, { walls: ICE.walls.with(k, t) }])),
+    ...[1000.1, -1000.1, ...odd].map((t) => [eight, ([x, y, z]) => (x + y + z === 9 ? t : -1)]),
+    // six walls and numbers in them, no more, no less
+    ...[[], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5, 6, 7], ICE.walls.with(2, "3"), ICE.walls.with(2, null)].map((walls) => [eight, cold, { walls }]),
+  ];
+  assert.ok(outside.length > 100);
+  for (const a of outside) assert.equal(addMelt(w, ...a), undefined, JSON.stringify([a[0], a[2]]));
+  for (const length of [0, 511, 513]) assert.equal(w.addMeltingBox(...eight, 0.002, 2.2, 1.93e6, 0.6, 4.19e6, 3.06e8, 0, 1, ICE.walls, new Float64Array(length).fill(-1)), undefined, `${length}`);
+  // a solid of 7 cells along an axis, and a crumb
+  for (const start of [([x]) => (x < 7 ? -1 : 1), ([, y]) => (y > 0 ? -1 : 1), ([, , z]) => (z < 7 ? 0 : 1), ([x, y, z]) => (x + y + z ? 1 : -1)]) {
+    assert.throws(() => addMelt(w, eight, start), (e) => e instanceof Error && e.name === "small" && e.message.length > 0);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // there is no box, and another resident is none either
+  assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+  const drag = Array.from(w.snapshotWorld());
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.meltSurface(i), w.meltSolid(i), w.meltTemperature(i), w.meltState(i), w.warmMelt(i, 0, 0, 0, 1, 1)], [undefined, undefined, undefined, undefined, false]);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), drag);
+  // the ends of the ranges are taken: each in a world of its own
+  const taken = [
+    [[24, 24, 24], cold, { pace: 0 }], [[24, 8, 8], cold], [eight, () => 0], [eight, () => 1],
+    [eight, cold, { cell: 1.0001e-4, pace: 0 }], [eight, cold, { cell: 1 }], [eight, cold, { solid: [0.0101, 1e5] }], [eight, cold, { liquid: [1000, 1e7] }],
+    [eight, cold, { latent: 1e6 }], [eight, cold, { latent: 1e10 }], [eight, () => 9000, { point: 10000 }], [eight, () => -10000, { point: -10000 }],
+    [eight, cold, { pace: 1e5, cell: 1 }], [eight, cold, { walls: [1000, -1000, 1000, -1000, 1000, -1000] }],
+  ];
+  for (const a of taken) assert.equal(addMelt(new WasmPhysicsWorld(), ...a), 0, JSON.stringify([a[0], a[2]]));
+});
+
+// oracle: the charge of a step, from the cells, the cells at held walls and the step itself
+test("melting boxes share the budget, and a step too long for them leaves the world as it was", () => {
+  const charge = (cells, held) => Math.ceil((cells * 197 + held * 62 + 14935) / 1024);
+  const steps = (pace) => Math.floor(pace / 60 / meltStep()) + 1;
+  const walls = ICE.walls.with(0, 3).with(3, -3);
+  const add = (w, pace, n = [8, 9, 10]) => addMelt(w, n, () => -1, { pace, walls });
+  const step = charge(720, 90 + 80);
+  // the largest pace that fits alone, in whole numbers
+  let most = 1;
+  while (step * steps(most + 1) <= 65536) most++;
+  assert.ok(most > 100 && most < 100000, `${most}`);
+  assert.equal(add(new WasmPhysicsWorld(), most), 0);
+  assert.equal(add(new WasmPhysicsWorld(), most + 1), undefined);
+  const w = new WasmPhysicsWorld();
+  const boxes = Math.floor(65536 / (step * steps(50)));
+  assert.ok(boxes > 1 && boxes < 200, `${boxes}`);
+  for (let i = 0; i < boxes; i++) assert.equal(add(w, 50), i);
+  assert.equal(add(w, 50), undefined);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  const before = Array.from(w.snapshotWorld());
+  const work = boxes * step * Math.floor(50 / meltStep());
+  assert.ok(work > 65536);
+  for (const [dt, says] of [[1, `${work} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.equal(meltOf(w, 0).steps, Math.floor((10 * 50) / 60 / meltStep()));
+});

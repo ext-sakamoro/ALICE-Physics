@@ -33,6 +33,11 @@ use crate::joint::Joint;
 use crate::material::{MaterialId, PhysicsMaterial};
 use crate::math::{Fix128, QuatFix, Vec3Fix};
 #[cfg(any(feature = "wasm", test))]
+use crate::melting_box::{
+    HeatProperties, MeltWarmError, MeltingBoxConfig, MeltingBoxError, MeltingBoxParticipant,
+    MELTING_BOX_MAX_CELLS, MELTING_BOX_MIN_CELLS, MELTING_BOX_PARTICIPANT_KIND,
+};
+#[cfg(any(feature = "wasm", test))]
 use crate::nbody::{
     DirectSum, NBodyMember, NBodyParticipant, NBODY_OBS_POTENTIAL, NBODY_PARTICIPANT_KIND,
 };
@@ -674,7 +679,7 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
 /// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
 /// ([`soft_block_work`], one step), the drag media ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms
-/// ([`atom_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// ([`atom_work`]), the melting boxes ([`melt_work`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -741,6 +746,13 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             let atoms =
                 w.participant_as::<AtomBoxParticipant, _>(index, |a| atom_work(a, dt))??;
             work = work.checked_add(atoms)?;
+        } else if kind == MELTING_BOX_PARTICIPANT_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let melting =
+                w.participant_as::<MeltingBoxParticipant, _>(index, |b| melt_work(b, dt))??;
+            work = work.checked_add(melting)?;
         }
     }
     Some(work)
@@ -2496,6 +2508,228 @@ pub(crate) fn gas_state(
     })
 }
 
+/// Units of work, in 1/1024, of a step of a melting box: for each cell, for each cell at a held
+/// wall, once for each such wall, and for the step itself. No median measured is above it
+/// (`examples/melting_box_step_time.rs`)
+#[cfg(any(feature = "wasm", test))]
+const MELT_STEP_WEIGHTS: [usize; 3] = [197, 62, 14_935];
+/// The frame the steps of a melting box are counted for when one is added or the substeps
+/// change (s)
+#[cfg(any(feature = "wasm", test))]
+const MELT_FRAME: (i64, i64) = (1, 60);
+/// The largest number a melting box is given: past every limit of [`MeltingBoxParticipant`]
+/// but that of the heat put in, which it takes up to this
+#[cfg(any(feature = "wasm", test))]
+const MELT_MAX_VALUE: f64 = 1_152_921_504_606_846_976.0;
+
+/// The work of one step of a box with `cells`, `held` telling which walls are held.
+#[cfg(any(feature = "wasm", test))]
+fn melt_step_work(cells: [usize; 3], held: [bool; 6]) -> Option<usize> {
+    let all = cells
+        .into_iter()
+        .try_fold(1_usize, |all, n| all.checked_mul(n))?;
+    let at_walls: usize = held
+        .into_iter()
+        .enumerate()
+        .filter(|(_, held)| *held)
+        .map(|(wall, _)| all / cells[wall / 2].max(1))
+        .sum();
+    let sum = [all, at_walls, 1]
+        .into_iter()
+        .zip(MELT_STEP_WEIGHTS)
+        .try_fold(0_usize, |sum, (n, w)| sum.checked_add(n.checked_mul(w)?))?;
+    Some(sum.div_ceil(1024))
+}
+
+/// The work of the steps `melting` takes in a step of `dt`, `None` for the most a frame of
+/// [`MELT_FRAME`] can take.
+#[cfg(any(feature = "wasm", test))]
+fn melt_work(melting: &MeltingBoxParticipant, dt: Option<Fix128>) -> Option<usize> {
+    let steps = match dt {
+        Some(dt) => usize::try_from(melting.steps_due(dt)?).ok()?,
+        None => {
+            // in seconds of the box, and one step that may be owed from the frame before
+            let frame = melting.pace() * Fix128::from_ratio(MELT_FRAME.0, MELT_FRAME.1);
+            usize::try_from((frame / melting.step_length()).hi.checked_add(1)?).ok()?
+        }
+    };
+    let held = melting.walls().map(|wall| wall.is_some());
+    melt_step_work(melting.cells(), held)?.checked_mul(steps)
+}
+
+/// The arguments of [`add_melting_box`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct MeltingBoxArgs<'a> {
+    pub(crate) cells: [usize; 3],
+    pub(crate) cell: f64,
+    /// Conductivity and capacity
+    pub(crate) solid: [f64; 2],
+    pub(crate) liquid: [f64; 2],
+    pub(crate) latent_heat: f64,
+    pub(crate) melting_point: f64,
+    pub(crate) pace: f64,
+    pub(crate) walls: [Option<f64>; 6],
+    pub(crate) temperatures: &'a [f64],
+}
+
+/// Add a melting box ([`MeltingBoxParticipant`]). `Ok(None)`, and nothing changes, for what
+/// [`MeltingBoxParticipant::new`] refuses, a number that is not finite, more work than
+/// [`RESIDENT_MAX_WORK`] in a frame of [`MELT_FRAME`] with the residents already there, or a
+/// world with a fault recorded.
+///
+/// # Errors
+///
+/// [`MeltingBoxError::Small`] for too little solid at the start; nothing changes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_melting_box(
+    w: &mut PhysicsWorld,
+    a: &MeltingBoxArgs<'_>,
+) -> Result<Option<usize>, MeltingBoxError> {
+    let axis = MELTING_BOX_MIN_CELLS..=MELTING_BOX_MAX_CELLS;
+    if w.fault().is_some()
+        || !a.cells.iter().all(|n| axis.contains(n))
+        || a.temperatures.len() != a.cells.iter().product::<usize>()
+    {
+        return Ok(None);
+    }
+    let Some(config) = melting_box_config(a) else {
+        return Ok(None);
+    };
+    let melting = match MeltingBoxParticipant::new(&config) {
+        Err(why @ MeltingBoxError::Small) => return Err(why),
+        Err(_) => return Ok(None),
+        Ok(melting) => melting,
+    };
+    let substeps = w.config.substeps;
+    let work = residents_work(w, substeps)
+        .zip(melt_work(&melting, None))
+        .and_then(|(all, own)| all.checked_add(own));
+    if work.is_none_or(|n| n > RESIDENT_MAX_WORK) {
+        return Ok(None);
+    }
+    Ok(w.add_participant_typed(melting).ok())
+}
+
+/// The arguments in fixed point, `None` when one of them is not a number it can hold.
+#[cfg(any(feature = "wasm", test))]
+fn melting_box_config(a: &MeltingBoxArgs<'_>) -> Option<MeltingBoxConfig> {
+    let value = |x: f64| within(x, MELT_MAX_VALUE);
+    let of = |[conductivity, capacity]: [f64; 2]| {
+        Some(HeatProperties {
+            conductivity: value(conductivity)?,
+            capacity: value(capacity)?,
+        })
+    };
+    let mut walls = [None; 6];
+    for (wall, held) in walls.iter_mut().zip(a.walls) {
+        if let Some(t) = held {
+            *wall = Some(value(t)?);
+        }
+    }
+    Some(MeltingBoxConfig {
+        cells: a.cells,
+        cell: value(a.cell)?,
+        solid: of(a.solid)?,
+        liquid: of(a.liquid)?,
+        latent_heat: value(a.latent_heat)?,
+        melting_point: value(a.melting_point)?,
+        pace: value(a.pace)?,
+        walls,
+        temperatures: a
+            .temperatures
+            .iter()
+            .map(|t| value(*t))
+            .collect::<Option<_>>()?,
+    })
+}
+
+/// Put `heat` (J) into the cells of the melting box at participant `index` whose centre lies in a
+/// ball ([`MeltingBoxParticipant::warm`]). `None` when that participant is no melting box or the
+/// world has a fault recorded; on a refusal the box is as it was.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn warm_melt(
+    w: &mut PhysicsWorld,
+    index: usize,
+    centre: [f64; 3],
+    radius: f64,
+    heat: f64,
+) -> Option<Result<(), MeltWarmError>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    w.participant_as::<MeltingBoxParticipant, _>(index, |_| ())?;
+    let value = |x: f64| within(x, MELT_MAX_VALUE);
+    let numbers = || {
+        let centre = Vec3Fix::new(value(centre[0])?, value(centre[1])?, value(centre[2])?);
+        Some((centre, value(radius)?, value(heat)?))
+    };
+    let Some((centre, radius, heat)) = numbers() else {
+        return Some(Err(MeltWarmError::Range));
+    };
+    w.with_participant_mut::<MeltingBoxParticipant, _>(index, |b| b.warm(centre, radius, heat))
+        .ok()
+}
+
+/// The surface of the solid of the melting box at participant `index`: places (m), three numbers
+/// a corner, counted from the low corner of the box, and three corner numbers a triangle,
+/// anticlockwise seen from outside. `None` when that participant is no melting box.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn melt_surface(w: &PhysicsWorld, index: usize) -> Option<(Vec<f64>, Vec<u32>)> {
+    let mesh =
+        w.participant_as::<MeltingBoxParticipant, _>(index, MeltingBoxParticipant::surface)?;
+    let numbers = |v: &Vec3Fix| [v.x, v.y, v.z].map(Fix128::to_f64);
+    let corners = mesh
+        .triangles
+        .iter()
+        .flatten()
+        .map(|i| u32::try_from(*i).ok())
+        .collect::<Option<Vec<u32>>>()?;
+    Some((mesh.vertices.iter().flat_map(numbers).collect(), corners))
+}
+
+/// The solid part of each cell of the melting box at participant `index`, x running fastest,
+/// then y, with a layer of zeros around the box. `None` when that participant is no melting box.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn melt_solid(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<MeltingBoxParticipant, _>(index, |b| {
+        let [nx, ny, nz] = b.cells();
+        let solid = b.solid();
+        let mut out = vec![0.0; (nx + 2) * (ny + 2) * (nz + 2)];
+        for (i, s) in solid.iter().enumerate() {
+            let (x, y, z) = (i % nx, i / nx % ny, i / (nx * ny));
+            out[((z + 1) * (ny + 2) + y + 1) * (nx + 2) + x + 1] = s.to_f64();
+        }
+        out
+    })
+}
+
+/// The temperature of each cell of the melting box at participant `index`, x running fastest,
+/// then y. `None` when that participant is no melting box.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn melt_temperature(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<MeltingBoxParticipant, _>(index, |b| {
+        b.temperatures().into_iter().map(Fix128::to_f64).collect()
+    })
+}
+
+/// Clock (s of the box), time owed (s of the box), steps, volume of the solid (m³) and the heat
+/// (J) from the walls and from the hand of the melting box at participant `index`. `None` when
+/// that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn melt_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
+    w.participant_as::<MeltingBoxParticipant, _>(index, |b| {
+        [
+            b.time().to_f64(),
+            b.owed().to_f64(),
+            b.steps() as f64,
+            b.solid_volume().to_f64(),
+            b.heat_from_walls().to_f64(),
+            b.heat_from_hand().to_f64(),
+        ]
+    })
+}
+
 /// Units of work, in 1/1024, of one step of a box of atoms: for each atom, for each pair inside
 /// the cutoff, for each pair looked at and for each cell of its list. No median measured of the
 /// box itself is above it (`examples/atom_box_step_time.rs`)
@@ -2793,7 +3027,7 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields, soft blocks, gas tubes and boxes of atoms would take more steps in it than the residents'
+    /// The wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes would take more steps in it than the residents'
     /// work allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
     /// A gas tube had taken the steps the residents' work leaves it ([`limit_gas_tubes`]). Found
@@ -2823,7 +3057,7 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields, soft blocks, gas tubes and boxes of atoms, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Drag(why) => write!(
                 f,
@@ -2835,7 +3069,7 @@ impl core::fmt::Display for StepStop {
             ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields, soft blocks, gas tubes and boxes of atoms, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
@@ -2843,15 +3077,16 @@ impl core::fmt::Display for StepStop {
 
 /// The residents whose work grows with the step
 #[cfg(any(feature = "wasm", test))]
-const CLOCKED: [ParticipantKind; 4] = [
+const CLOCKED: [ParticipantKind; 5] = [
     ATOM_BOX_PARTICIPANT_KIND,
+    MELTING_BOX_PARTICIPANT_KIND,
     WAVE_FIELD_PARTICIPANT_KIND,
     SOFT_BLOCK_PARTICIPANT_KIND,
     GAS_TUBE_PARTICIPANT_KIND,
 ];
 
 /// The work a step of `dt` would take, when it is too much for a world with a wave field, a
-/// soft block, a gas tube or a box of atoms: the residents whose work grows with the step. `None` for a step that may run, and for one
+/// soft block, a gas tube, a box of atoms or a melting box: the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
 fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
@@ -2878,8 +3113,9 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 7] = [
+const TAKEN_BACK: [ParticipantKind; 8] = [
     ATOM_BOX_PARTICIPANT_KIND,
+    MELTING_BOX_PARTICIPANT_KIND,
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
     DYNAMIC_VEHICLE_PARTICIPANT_KIND,
@@ -2889,10 +3125,10 @@ const TAKEN_BACK: [ParticipantKind; 7] = [
 ];
 
 /// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
-/// medium, a gas tube or a box of atoms a step that ran into a fault is taken back: the world is written to bytes
+/// medium, a gas tube, a box of atoms or a melting box a step that ran into a fault is taken back: the world is written to bytes
 /// before the step and read back from them, so a film that refuses its work, or another of them
 /// that leaves its range, leaves nothing half stepped and no fault recorded. A step too long for
-/// a wave field, a soft block, a gas tube or a box of atoms ([`too_long_for_clocks`]) or for the drag of a medium
+/// a wave field, a soft block, a gas tube, a box of atoms or a melting box ([`too_long_for_clocks`]) or for the drag of a medium
 /// ([`media_overshoot`]) is refused before it begins; one in which a gas needs more steps than
 /// its waves let expect ([`limit_gas_tubes`]) is taken back. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
@@ -6261,11 +6497,11 @@ mod tests {
         assert!(step_world(&mut w, dt).is_ok());
     }
 
-    /// The words a page can read for a gas or for atoms are written once in the type file: each
+    /// The words a page can read for a gas, for atoms or for a melting box are written once in the type file: each
     /// union holds the words of its Rust list in order, and each word has one line that says what
-    /// it means, the same for both.
+    /// it means, the same for all.
     #[test]
-    fn the_type_file_names_every_word_of_a_gas_and_of_atoms() {
+    fn the_type_file_names_every_word_of_a_gas_of_atoms_and_of_a_melting_box() {
         use crate::atom_box::AtomStop;
         use crate::gas_tube::GasStop;
         let stops = GasStop::ALL.map(GasStop::name);
@@ -6283,6 +6519,14 @@ mod tests {
             AtomHeatError::Stopped(AtomStop::Drift),
         ]
         .map(AtomHeatError::word);
+        // the name `add_melting_box` of the entrance gives `MeltingBoxError::Small`
+        let small = ["small"];
+        let melt_refusals = [
+            MeltWarmError::Miss,
+            MeltWarmError::Limit,
+            MeltWarmError::Range,
+        ]
+        .map(MeltWarmError::word);
         let refusals = [
             HeatRefusal::Gas(GasPulseError::Cell),
             HeatRefusal::Gas(GasPulseError::Energy),
@@ -6308,12 +6552,15 @@ mod tests {
             ("GasHeatRefusal", &refusals[..]),
             ("AtomStop", &atom_stops[..]),
             ("AtomHeatRefusal", &atom_refusals[..]),
+            ("MeltAddRefusal", &small[..]),
+            ("MeltWarmRefusal", &melt_refusals[..]),
         ] {
             let line = format!("export type {name} = {};", union(words));
             assert!(types.contains(&line), "{line}");
         }
         let mut all: Vec<&str> = stops.into_iter().chain(refusals).collect();
         all.extend(atom_stops.into_iter().chain(atom_refusals));
+        all.extend(small.into_iter().chain(melt_refusals));
         all.sort_unstable();
         all.dedup();
         assert_eq!(types.matches(" * - `\"").count(), all.len());
@@ -6324,6 +6571,202 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    /// The arguments of a melting box: ice and water in cells of 2 mm, closed, one second of the
+    /// box in a second of the world.
+    fn ice(cells: [usize; 3], temperatures: &[f64]) -> MeltingBoxArgs<'_> {
+        MeltingBoxArgs {
+            cells,
+            cell: 0.002,
+            solid: [2.2, 1.93e6],
+            liquid: [0.6, 4.19e6],
+            latent_heat: 3.06e8,
+            melting_point: 0.0,
+            pace: 1.0,
+            walls: [None; 6],
+            temperatures,
+        }
+    }
+
+    /// The work of a step: every cell, every cell at a held wall once for each such wall, and one.
+    #[test]
+    fn melting_boxes_share_the_budget() {
+        let of = |cells: usize, at_walls: usize| {
+            let [a, b, c] = MELT_STEP_WEIGHTS;
+            (cells * a + at_walls * b + c).div_ceil(1024)
+        };
+        let shut = [false; 6];
+        assert_eq!(melt_step_work([8, 9, 10], shut), Some(of(720, 0)));
+        // x and its opposite have 90 cells each, y has 80, z has 72
+        let wall = |k: usize| core::array::from_fn(|i| i == k);
+        for (k, cells) in [90, 90, 80, 80, 72, 72].into_iter().enumerate() {
+            assert_eq!(melt_step_work([8, 9, 10], wall(k)), Some(of(720, cells)));
+        }
+        assert_eq!(melt_step_work([8, 9, 10], [true; 6]), Some(of(720, 484)));
+
+        let cold = vec![-1.0; 512];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        // a step of 0.351 s: 2 whole ones in a frame of 1/60 s at a pace of 50, one may be owed
+        let args = MeltingBoxArgs {
+            pace: 50.0,
+            walls: [Some(4.0), None, None, None, None, None],
+            ..ice([8; 3], &cold)
+        };
+        assert_eq!(add_melting_box(&mut w, &args), Ok(Some(0)));
+        let step = of(512, 64);
+        for substeps in [1, 8] {
+            assert_eq!(residents_work(&mut w, substeps), Some(3 * step));
+        }
+        // 1/50 s are a second of the box
+        let dt = |boxes: i64| Fix128::from_ratio(boxes, 50);
+        assert_eq!(residents_work_in(&mut w, 8, Some(dt(4))), Some(11 * step));
+        let before = w.snapshot_world();
+        // 1000 s of the box in steps of (2 mm)² · 1.93e6 / (10 · 2.2) = 7.72 / 22 s are counted, a
+        // hundred times as many are more than a box takes in a step of the world
+        let counted = 1000 * 2200 / 772;
+        for (boxes, work) in [(1000, Some(counted * step)), (100_000, None)] {
+            let refusal = step_world(&mut w, dt(boxes)).expect_err("too long");
+            assert!(refusal.unchanged);
+            let StepStop::Work(said) = refusal.error else {
+                panic!("{}", refusal.error);
+            };
+            assert_eq!(said, work);
+            assert_eq!(w.snapshot_world(), before);
+        }
+        assert!(counted * step > RESIDENT_MAX_WORK);
+        assert!(step_world(&mut w, dt(4)).is_ok());
+        assert_eq!(melt_state(&w, 0).expect("the box")[2], 11.0);
+        // a box whose clock runs too fast for the budget isn't added
+        let fast = MeltingBoxArgs { pace: 1e5, ..args };
+        assert_eq!(add_melting_box(&mut w, &fast), Ok(None));
+        assert_eq!(add_melting_box(&mut w, &args), Ok(Some(1)));
+        assert_eq!(residents_work(&mut w, 8), Some(6 * step));
+    }
+
+    /// A bad number, a list of a wrong length and an index of something else change nothing.
+    #[test]
+    fn a_melting_box_with_a_bad_number_or_list_is_refused() {
+        let cold = vec![-1.0; 512];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let before = w.snapshot_world();
+        let good = ice([8; 3], &cold);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e19, -1.0e5] {
+            let mut tried = [good; 8];
+            tried[0].cell = bad;
+            tried[1].solid[0] = bad;
+            tried[2].solid[1] = bad;
+            tried[3].liquid[0] = bad;
+            tried[4].liquid[1] = bad;
+            tried[5].latent_heat = bad;
+            tried[6].melting_point = bad;
+            tried[7].pace = bad;
+            for (k, a) in tried.iter().enumerate() {
+                assert_eq!(add_melting_box(&mut w, a), Ok(None), "{k}: {bad}");
+            }
+            for k in 0..6 {
+                let mut a = good;
+                a.walls[k] = Some(bad);
+                assert_eq!(add_melting_box(&mut w, &a), Ok(None), "wall {k}: {bad}");
+            }
+            let mut one = cold.clone();
+            one[77] = bad;
+            let a = ice([8; 3], &one);
+            assert_eq!(add_melting_box(&mut w, &a), Ok(None), "cell: {bad}");
+        }
+        for len in [0, 511] {
+            let a = ice([8; 3], &cold[..len]);
+            assert_eq!(add_melting_box(&mut w, &a), Ok(None), "{len}");
+        }
+        for cells in [[7, 8, 8], [8, 25, 8], [8, 8, 0], [usize::MAX, 8, 8]] {
+            assert_eq!(add_melting_box(&mut w, &ice(cells, &cold)), Ok(None));
+        }
+        let mut crumb = vec![1.0; 512];
+        crumb[0] = -1.0;
+        let small = Err(MeltingBoxError::Small);
+        assert_eq!(add_melting_box(&mut w, &ice([8; 3], &crumb)), small);
+        assert_eq!(w.snapshot_world(), before);
+
+        assert_eq!(add_melting_box(&mut w, &good), Ok(Some(0)));
+        let before = w.snapshot_world();
+        for bad in [f64::NAN, f64::INFINITY, 1.0e19] {
+            for k in 0..5 {
+                let mut n = [0.008, 0.008, 0.008, 0.004, 1.0];
+                n[k] = bad;
+                assert_eq!(
+                    warm_melt(&mut w, 0, [n[0], n[1], n[2]], n[3], n[4]),
+                    Some(Err(MeltWarmError::Range)),
+                    "{k}: {bad}"
+                );
+            }
+        }
+        assert_eq!(warm_melt(&mut w, 1, [0.008; 3], 0.004, 1.0), None);
+        assert!(melt_surface(&w, 1).is_none() && melt_solid(&w, 1).is_none());
+        assert!(melt_temperature(&w, 1).is_none() && melt_state(&w, 1).is_none());
+        assert_eq!(w.snapshot_world(), before);
+        assert_eq!(melt_temperature(&w, 0).map(|t| t.len()), Some(512));
+        assert_eq!(melt_solid(&w, 0).map(|s| s.len()), Some(1000));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the melting boxes' digest): a box with three held walls, one with none and a ball in the
+    /// page's own world, warmed by hand, 90 steps.
+    #[test]
+    fn the_melting_boxes_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 5, 0),
+            Fix128::from_int(2),
+        ));
+        let mixed: Vec<f64> = (0..720)
+            .map(|i| f64::from((i * 7 + 3) % 9 * 4 - 20))
+            .collect();
+        let held = MeltingBoxArgs {
+            cells: [10, 8, 9],
+            cell: 0.00390625,
+            solid: [2.25, 2e6],
+            liquid: [0.625, 4e6],
+            latent_heat: 3e8,
+            melting_point: 0.25,
+            pace: 64.0,
+            walls: [Some(20.0), None, None, Some(-12.5), None, Some(4.0)],
+            temperatures: &mixed,
+        };
+        assert_eq!(add_melting_box(&mut w, &held), Ok(Some(0)));
+        let cold = vec![-2.0; 512];
+        let shut = MeltingBoxArgs {
+            pace: 16.5,
+            ..ice([8; 3], &cold)
+        };
+        assert_eq!(add_melting_box(&mut w, &shut), Ok(Some(1)));
+        for step in 0..90 {
+            match step {
+                20 => assert_eq!(
+                    warm_melt(&mut w, 0, [0.02, 0.015, 0.017], 0.008, 40.0),
+                    Some(Ok(()))
+                ),
+                50 => assert_eq!(warm_melt(&mut w, 1, [0.008; 3], 0.005, 30.0), Some(Ok(()))),
+                _ => {}
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        for (index, pace) in [(0, 64.0), (1, 16.5)] {
+            let [time, owed, steps, solid, walls, hand] = melt_state(&w, index).expect("a box");
+            let world = (frame() * Fix128::from_int(90)).to_f64();
+            assert!((time + owed - pace * world).abs() < 1e-12, "{time}, {owed}");
+            assert!(steps > 60.0 && solid > 0.0 && hand > 29.9);
+            assert_eq!(walls != 0.0, index == 0);
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "0c06e4dfcbb8108fe979b6218b08533ce85973b01581361126e44c9eef3b12ba"
+        );
     }
 
     /// `n³` atoms at rest on a cubic lattice, 1.25 apart, in their own units times `diameter`.
