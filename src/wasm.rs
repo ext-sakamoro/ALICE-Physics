@@ -400,9 +400,9 @@ impl WasmPhysicsWorld {
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
-    /// soft blocks, the drag media, the gas tubes and the boxes of atoms of the world (`addNBody`,
+    /// soft blocks, the drag media, the gas tubes, the boxes of atoms and the melting boxes of the world (`addNBody`,
     /// `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`,
-    /// `addDragMedium`, `addGasTube`, `addAtomBox`) would then take more work in
+    /// `addDragMedium`, `addGasTube`, `addAtomBox`, `addMeltingBox`) would then take more work in
     /// a step than one world may have, or when there are any and the world has a fault recorded; a
     /// world without one takes any number. Throws an `Error` named `drag`, and changes
     /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
@@ -2183,6 +2183,179 @@ impl WasmPhysicsWorld {
         }
     }
 
+    /// Add a box that melts and freezes: ice in water, or any solid and its melt. It holds heat
+    /// in `nx` by `ny` by `nz` cells, 8 to 24 along each axis, cubes `cell` metres wide (1e-4 to
+    /// 1), and conducts it; the solid that is left is drawn with `meltSurface`.
+    ///
+    /// The material: `solidConductivity` and `liquidConductivity` in W/(m K), 0.01 to 1000,
+    /// `solidCapacity` and `liquidCapacity` in J/(m^3 K), 1e5 to 1e7, `latentHeat` in J/m^3, 1e6
+    /// to 1e10. Ice has 2.2 and 1.93e6, water 0.6 and 4.19e6, with 3.06e8 between them.
+    /// Temperatures are in kelvins or degrees, on one scale: `meltingPoint` within 10000 of 0,
+    /// everything else within 1000 of it.
+    ///
+    /// `pace` is how many seconds of the box pass in a second of the world, 0 to 1e5: melting is
+    /// slow, and a cube of ice of 16 mm in water takes about half an hour. `walls` holds six
+    /// temperatures, for the walls at low and high x, low and high y, low and high z; `undefined`
+    /// closes a wall, so that no heat passes. `temperatures` holds one number a cell, x running
+    /// fastest, then y; a cell exactly at the melting point is solid.
+    ///
+    /// The box has its own clock: steps of `cell^2 / (10 a)`, `a` the larger conductivity over
+    /// capacity. A `step` takes as many as fit into it, and the rest of the time is owed to the
+    /// next one, so the heat after a number of steps is the same whatever the frame rate.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`): a
+    /// step of the box takes about a unit a cell and one more for each cell at a held wall. Here
+    /// and in `setSubsteps` it is counted for a frame of 1/60 s, so the `pace` is what a large
+    /// box has to give. A `step` that would take more throws, with nothing changed and no step
+    /// left out; the page can cut it into shorter ones.
+    ///
+    /// Not in it: the melt stays where it is. It does not flow, drip or stir, the solid does not
+    /// float, nothing boils, solid and liquid are equally dense, and no body feels any of it.
+    ///
+    /// The box is part of the world: `stateDigest` and `snapshotWorld` keep its heat, and
+    /// `restoreWorld` needs a box with the same numbers added in the same order. Returns its
+    /// participant index, or `undefined`, with nothing added, for a value out of its range, more
+    /// work than allowed, or a world with a fault recorded. A solid that spans fewer than 8 cells
+    /// along an axis at the start throws an `Error` with the name `"small"`: its surface would be
+    /// too coarse. Several pieces that span 8 cells between them are not noticed. A box without
+    /// solid is taken: it can freeze from a wall.
+    #[wasm_bindgen(js_name = "addMeltingBox")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_melting_box(
+        &mut self,
+        nx: u32,
+        ny: u32,
+        nz: u32,
+        cell: f64,
+        #[wasm_bindgen(js_name = "solidConductivity")] solid_conductivity: f64,
+        #[wasm_bindgen(js_name = "solidCapacity")] solid_capacity: f64,
+        #[wasm_bindgen(js_name = "liquidConductivity")] liquid_conductivity: f64,
+        #[wasm_bindgen(js_name = "liquidCapacity")] liquid_capacity: f64,
+        #[wasm_bindgen(js_name = "latentHeat")] latent_heat: f64,
+        #[wasm_bindgen(js_name = "meltingPoint")] melting_point: f64,
+        pace: f64,
+        #[wasm_bindgen(unchecked_param_type = "(number | undefined)[]")] walls: &js_sys::Array,
+        temperatures: &[f64],
+    ) -> Result<Option<u32>, JsValue> {
+        let mut held = [None; 6];
+        if walls.length() != 6 {
+            return Ok(None);
+        }
+        for (wall, given) in held.iter_mut().zip(walls.iter()) {
+            if given.is_undefined() {
+                continue;
+            }
+            let Some(t) = given.as_f64() else {
+                return Ok(None);
+            };
+            *wall = Some(t);
+        }
+        let args = binding_api::MeltingBoxArgs {
+            cells: [nx, ny, nz].map(|n| n as usize),
+            cell,
+            solid: [solid_conductivity, solid_capacity],
+            liquid: [liquid_conductivity, liquid_capacity],
+            latent_heat,
+            melting_point,
+            pace,
+            walls: held,
+            temperatures,
+        };
+        match binding_api::add_melting_box(&mut self.inner, &args) {
+            Ok(index) => Ok(index.and_then(|i| u32::try_from(i).ok())),
+            Err(why) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name("small");
+                Err(err.into())
+            }
+        }
+    }
+
+    /// Put `heat` (J) into the cells of a melting box whose centre lies within `radius` of
+    /// `(x, y, z)`, in metres from the low corner of the box, or take it out when `heat` is
+    /// negative. It is spread evenly over them.
+    ///
+    /// `false` when that participant is no melting box or the world has a fault recorded. Heat
+    /// that is refused throws an `Error` and leaves the box as it was; its `name` is one of
+    /// `MeltWarmRefusal`.
+    #[wasm_bindgen(js_name = "warmMelt")]
+    pub fn warm_melt(
+        &mut self,
+        index: u32,
+        x: f64,
+        y: f64,
+        z: f64,
+        radius: f64,
+        heat: f64,
+    ) -> Result<bool, JsValue> {
+        match binding_api::warm_melt(&mut self.inner, index as usize, [x, y, z], radius, heat) {
+            None => Ok(false),
+            Some(Ok(())) => Ok(true),
+            Some(Err(why)) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word());
+                Err(err.into())
+            }
+        }
+    }
+
+    /// The surface of what is solid in a melting box, drawn where a cell is half solid:
+    /// `positions` holds three numbers a corner (m, from the low corner of the box), `triangles`
+    /// three corner numbers a triangle, anticlockwise seen from outside. It is closed, also at the
+    /// walls. `undefined` when that participant is no melting box.
+    ///
+    /// It is made anew at each call, outside the work of a `step`, and changes nothing in the
+    /// world. The volume in it can be off by about 6 % of the solid at the start when that was 8
+    /// cells across, by about 4 % at 12. Without a cell that is half solid it is empty, though
+    /// `meltSolid` still shows some: the last bit vanishes at once.
+    #[wasm_bindgen(
+        js_name = "meltSurface",
+        unchecked_return_type = "{ positions: Float64Array; triangles: Uint32Array } | undefined"
+    )]
+    pub fn melt_surface(&self, index: u32) -> Result<JsValue, JsValue> {
+        let Some((positions, triangles)) = binding_api::melt_surface(&self.inner, index as usize)
+        else {
+            return Ok(JsValue::UNDEFINED);
+        };
+        let surface = js_sys::Object::new();
+        let positions = js_sys::Float64Array::from(&positions[..]);
+        let triangles = js_sys::Uint32Array::from(&triangles[..]);
+        js_sys::Reflect::set(&surface, &"positions".into(), &positions)?;
+        js_sys::Reflect::set(&surface, &"triangles".into(), &triangles)?;
+        Ok(surface.into())
+    }
+
+    /// The part of each cell of a melting box that is solid, 0 to 1, with a layer of zeros around
+    /// the box: `(nx + 2) * (ny + 2) * (nz + 2)` numbers, x running fastest, then y. They stand
+    /// at the centres of the cells, so the first one lies half a cell outside the low corner of
+    /// the box and the next ones a cell apart. The level 1/2 of them is `meltSurface`.
+    /// `undefined` when that participant is no melting box.
+    #[wasm_bindgen(js_name = "meltSolid")]
+    pub fn melt_solid(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::melt_solid(&self.inner, index as usize)
+    }
+
+    /// The temperature of each cell of a melting box, x running fastest, then y. A cell that
+    /// melts is at the melting point as a whole, so the numbers go in steps while the front
+    /// crosses a cell: they are off by up to 24 % of the melt's range with the front one cell
+    /// deep, 10 % at 4 cells, 5 % at 8. `undefined` when that participant is no melting box.
+    #[wasm_bindgen(js_name = "meltTemperature")]
+    pub fn melt_temperature(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::melt_temperature(&self.inner, index as usize)
+    }
+
+    /// A melting box as `[time, owed, steps, solid, walls, hand]`: the time its steps have
+    /// covered and the time owed, both in seconds of the box, the steps taken, the volume of the
+    /// solid (m^3), and the heat (J) that the walls and `warmMelt` gave since it was added, less
+    /// what they took. `undefined` when that participant is no melting box.
+    #[wasm_bindgen(js_name = "meltState")]
+    pub fn melt_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::melt_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -2729,13 +2902,14 @@ pub fn semantics_id() -> Vec<u8> {
 // Tests
 // ============================================================================
 
-/// What the words a gas and the atoms answer with mean, in the package's type file.
+/// What the words a gas, the atoms and a melting box answer with mean, in the package's type file.
 #[wasm_bindgen(typescript_custom_section)]
 const STOP_WORDS: &str = r#"
 /**
- * The words a gas tube and a box of atoms answer with: `GasStop` from `gasStopped`, `AtomStop` from
- * `atomsStopped`, `GasHeatRefusal` and `AtomHeatRefusal` as the name of the `Error` that `heatGas`
- * and `heatAtoms` throw. A word means the same in all of them:
+ * The words a gas tube, a box of atoms and a melting box answer with: `GasStop` from `gasStopped`,
+ * `AtomStop` from `atomsStopped`, and as the name of the `Error` that they throw `GasHeatRefusal`
+ * from `heatGas`, `AtomHeatRefusal` from `heatAtoms`, `MeltAddRefusal` from `addMeltingBox` and
+ * `MeltWarmRefusal` from `warmMelt`. A word means the same in all of them:
  *
  * - `"cell"`: the tube has no such cell
  * - `"energy"`: the heat is not a number above 0 and at most 2^20
@@ -2747,7 +2921,10 @@ const STOP_WORDS: &str = r#"
  * - `"fast"`: an atom would be faster than 12, asked only of a factor above 1
  * - `"hot"`: the atoms would hold more energy than 3 an atom, asked only of a factor above 1
  * - `"drift"`: the energy of the atoms moved by more than 1 an atom: they are too fast for the step
- * - `"range"`: a number of the next step is too large to hold; no scene is known that stops so
+ * - `"range"`: a number is too large to hold; no scene is known that stops a gas or atoms so
+ * - `"small"`: the solid at the start spans fewer than 8 cells along an axis
+ * - `"miss"`: no cell has its centre in the ball
+ * - `"limit"`: a cell would be more than 1000 from the melting point
  * - `"stopped"`: the gas or the atoms have stopped, `gasStopped` or `atomsStopped` says why
  * - `"work"`: the gas would take more work than allowed, see `addGasTube`
  */
@@ -2755,6 +2932,8 @@ export type GasStop = "thin" | "cold" | "full" | "range";
 export type GasHeatRefusal = "cell" | "energy" | "thin" | "strong" | "full" | "range" | "stopped" | "work";
 export type AtomStop = "drift" | "range";
 export type AtomHeatRefusal = "factor" | "fast" | "hot" | "stopped";
+export type MeltAddRefusal = "small";
+export type MeltWarmRefusal = "miss" | "limit" | "range";
 "#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named

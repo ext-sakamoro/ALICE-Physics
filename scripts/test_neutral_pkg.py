@@ -398,6 +398,7 @@ WORD_SOURCES = {
     "returned by gas_stopped": ("src/gas_tube.rs", "pub const fn name(self)"),
     "set_name(why.word()) in heat_atoms": ("src/atom_box.rs", "pub const fn word(self)"),
     "returned by atoms_stopped": ("src/atom_box.rs", "pub const fn name(self)"),
+    "set_name(why.word()) in warm_melt": ("src/melting_box.rs", "pub const fn word(self)"),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -473,7 +474,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
