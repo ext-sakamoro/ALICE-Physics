@@ -128,6 +128,18 @@ pub trait PairPotential {
     /// Radial force `F(r) = −dU/dr` at `r > 0` (positive = repulsive).
     fn force(&self, r: Fix128) -> Result<Fix128, PairPotentialError>;
 
+    /// `(F(r), U(r))`: the bits of [`Self::force`] and [`Self::energy`], and the error of the
+    /// first of the two that fails. A potential whose force and energy share terms can work them
+    /// out once.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::force`], then those of [`Self::energy`].
+    fn force_and_energy(&self, r: Fix128) -> Result<(Fix128, Fix128), PairPotentialError> {
+        let f = self.force(r)?;
+        Ok((f, self.energy(r)?))
+    }
+
     /// Force on the first particle of a pair separated by `d = x_i − x_j`:
     /// `F(|d|) d / |d|`. The second particle receives the negative.
     fn force_on_first(&self, d: Vec3Fix) -> Result<Vec3Fix, PairPotentialError> {
@@ -217,28 +229,40 @@ impl LennardJones {
         self.sigma
     }
 
-    /// `((σ/r)⁶, (σ/r)¹²)`.
-    fn powers(&self, r: Fix128) -> Result<(Fix128, Fix128), PairPotentialError> {
+    /// `(1/r, (σ/r)⁶, (σ/r)¹²)`.
+    fn powers(&self, r: Fix128) -> Result<[Fix128; 3], PairPotentialError> {
         positive_distance(r)?;
-        let s = mul(self.sigma, inverse(r)?)?;
+        let inv = inverse(r)?;
+        let s = mul(self.sigma, inv)?;
         let s2 = mul(s, s)?;
         let s6 = mul(mul(s2, s2)?, s2)?;
         let s12 = mul(s6, s6)?;
-        Ok((s6, s12))
+        Ok([inv, s6, s12])
+    }
+
+    fn energy_of(&self, [_, s6, s12]: [Fix128; 3]) -> Result<Fix128, PairPotentialError> {
+        mul(Fix128::from_int(4), mul(self.epsilon, s12 - s6)?)
+    }
+
+    fn force_of(&self, [inv, s6, s12]: [Fix128; 3]) -> Result<Fix128, PairPotentialError> {
+        let bracket = s12.double() - s6;
+        let f = mul(mul(Fix128::from_int(24), self.epsilon)?, bracket)?;
+        mul(f, inv)
     }
 }
 
 impl PairPotential for LennardJones {
     fn energy(&self, r: Fix128) -> Result<Fix128, PairPotentialError> {
-        let (s6, s12) = self.powers(r)?;
-        mul(Fix128::from_int(4), mul(self.epsilon, s12 - s6)?)
+        self.energy_of(self.powers(r)?)
     }
 
     fn force(&self, r: Fix128) -> Result<Fix128, PairPotentialError> {
-        let (s6, s12) = self.powers(r)?;
-        let bracket = s12.double() - s6;
-        let f = mul(mul(Fix128::from_int(24), self.epsilon)?, bracket)?;
-        mul(f, inverse(r)?)
+        self.force_of(self.powers(r)?)
+    }
+
+    fn force_and_energy(&self, r: Fix128) -> Result<(Fix128, Fix128), PairPotentialError> {
+        let powers = self.powers(r)?;
+        Ok((self.force_of(powers)?, self.energy_of(powers)?))
     }
 }
 
@@ -516,13 +540,8 @@ impl<P: PairPotential> Truncated<P> {
     }
 }
 
-impl<P: PairPotential> PairPotential for Truncated<P> {
-    fn energy(&self, r: Fix128) -> Result<Fix128, PairPotentialError> {
-        positive_distance(r)?;
-        if r >= self.cutoff {
-            return Ok(Fix128::ZERO);
-        }
-        let u = self.potential.energy(r)?;
+impl<P: PairPotential> Truncated<P> {
+    fn shifted_energy(&self, r: Fix128, u: Fix128) -> Result<Fix128, PairPotentialError> {
         Ok(match self.mode {
             ShiftMode::None => u,
             ShiftMode::EnergyShift => u - self.energy_at_cutoff,
@@ -532,15 +551,37 @@ impl<P: PairPotential> PairPotential for Truncated<P> {
         })
     }
 
+    fn shifted_force(&self, f: Fix128) -> Fix128 {
+        match self.mode {
+            ShiftMode::None | ShiftMode::EnergyShift => f,
+            ShiftMode::ForceShift => f - self.force_at_cutoff,
+        }
+    }
+}
+
+impl<P: PairPotential> PairPotential for Truncated<P> {
+    fn energy(&self, r: Fix128) -> Result<Fix128, PairPotentialError> {
+        positive_distance(r)?;
+        if r >= self.cutoff {
+            return Ok(Fix128::ZERO);
+        }
+        self.shifted_energy(r, self.potential.energy(r)?)
+    }
+
     fn force(&self, r: Fix128) -> Result<Fix128, PairPotentialError> {
         positive_distance(r)?;
         if r >= self.cutoff {
             return Ok(Fix128::ZERO);
         }
-        let f = self.potential.force(r)?;
-        Ok(match self.mode {
-            ShiftMode::None | ShiftMode::EnergyShift => f,
-            ShiftMode::ForceShift => f - self.force_at_cutoff,
-        })
+        Ok(self.shifted_force(self.potential.force(r)?))
+    }
+
+    fn force_and_energy(&self, r: Fix128) -> Result<(Fix128, Fix128), PairPotentialError> {
+        positive_distance(r)?;
+        if r >= self.cutoff {
+            return Ok((Fix128::ZERO, Fix128::ZERO));
+        }
+        let (f, u) = self.potential.force_and_energy(r)?;
+        Ok((self.shifted_force(f), self.shifted_energy(r, u)?))
     }
 }
