@@ -3590,7 +3590,7 @@ mod tests {
         let mut w = attracting_row(2, 1);
         assert!(set_substeps(&mut w, most));
         assert_eq!(w.config.substeps, most);
-        for over in [most + 1, 1 << 40, usize::MAX] {
+        for over in [most + 1, 1 << (usize::BITS / 8 * 5), usize::MAX] {
             assert!(!set_substeps(&mut w, over), "{over}");
             assert_eq!(w.config.substeps, most);
         }
@@ -7722,7 +7722,8 @@ mod tests {
             }
         }
         no(&mut w, [8, 16, 8], 0.01, "over the cap");
-        no(&mut w, [1 << 32, 1 << 32, 4], 0.01, "a count that wraps");
+        let root = 1 << (usize::BITS / 2);
+        no(&mut w, [root, root, 4], 0.01, "a count that wraps");
         for cell in [
             0.0,
             -0.01,
