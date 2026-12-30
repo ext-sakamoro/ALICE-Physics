@@ -1,0 +1,113 @@
+name: Soft block trial
+on:
+  push:
+    branches: ['wip/20261230-soft-block-trial-3']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --lib -- soft_block cushions --nocapture --test-threads=2
+  time:
+    name: Time of a step and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example soft_block_step_time --example participant_soft_block
+          cargo build --locked --release --example soft_block_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          target/release/examples/participant_soft_block
+          target/release/examples/soft_block_step_time | sed "s/^/native|/"
+          wasmtime target/wasm32-wasip1/release/examples/soft_block_step_time.wasm | sed "s/^/wasm|/"
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  js:
+    name: From JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  pages:
+    name: Generated files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: 3a140d1c38e7a7956d3359bcf67c81f41d256f23
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
