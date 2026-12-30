@@ -1,0 +1,161 @@
+name: Melting box trial
+on:
+  push:
+    branches: ['wip/20261230-melting-box-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  compile:
+    name: Does it compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked --all-targets
+      - if: always()
+        run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+  red:
+    needs: compile
+    name: Red without the law
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Each fault turns a test red
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, subprocess, sys
+          file = pathlib.Path("src/melting_box.rs")
+          sound = file.read_text(encoding="utf-8")
+          faults = [
+              ("no heat flows", "        let law = self.law;\n        let p: Vec<Fix128> =", "        let law = Law { solid: Fix128::ZERO, liquid: Fix128::ZERO, walls: [None; 6], ..self.law };\n        let p: Vec<Fix128> ="),
+              ("the surface at 0.4", "=> half - solid[", "=> Fix128::from_ratio(2, 5) - solid["),
+              ("the wall a whole cell away", "(wall - p[i]).double()", "(wall - p[i])"),
+              ("the liquid conducts like the solid", "(heat - Fix128::ONE) * self.liquid", "(heat - Fix128::ONE) * self.solid"),
+              ("the wall's heat is not counted", "self.from_walls = self.from_walls + flow;", "let _ = flow;"),
+          ]
+          bad = 0
+          for name, old, new in faults:
+              assert sound.count(old) == 1, (name, sound.count(old))
+              file.write_text(sound.replace(old, new), encoding="utf-8")
+              run = subprocess.run(["cargo", "test", "--locked", "--profile", "ci-test", "--lib", "--", "melting"], capture_output=True, text=True)
+              file.write_text(sound, encoding="utf-8")
+              text = run.stdout + run.stderr
+              red = re.findall(r"^test (\S+) \.\.\. FAILED", text, re.M)
+              green = len(re.findall(r"^test \S+ \.\.\. ok", text, re.M))
+              print(f"FAULT {name}: {len(red)} red, {green} green", flush=True)
+              for test in red:
+                  print("   ", test, flush=True)
+              if not red:
+                  print(text[-3000:])
+                  bad += 1
+          sys.exit(bad)
+          PY
+  native:
+    needs: compile
+    name: Native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked --profile ci-test --lib -- melting atom phase_change thermal budget --nocapture --test-threads=2
+      - if: always()
+        run: cargo run --locked --release --example participant_melting_box
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  js:
+    needs: compile
+    name: From JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  pages:
+    needs: compile
+    name: Generated files of the box of atoms
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: 'fdbb74c46e1d6ebc7b7e3d7e560fd9a150e8b58c 0c4eb40f078461858a97a076e8fb9445068dff4b'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            echo "built from $(git rev-parse HEAD)"
+            test ! -e src/melting_box.rs
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
