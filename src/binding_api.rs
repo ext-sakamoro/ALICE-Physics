@@ -2275,9 +2275,10 @@ fn gas_work(tube: &GasTubeParticipant, dt: Option<Fix128>) -> Option<usize> {
 }
 
 /// Give each gas tube the gas steps it may try in a step of `dt`: how many it needs is known
-/// only while it runs, since the waves change their speed and a step may need a second try. The
-/// work the other residents leave is split among the tubes by what each takes at its present
-/// speed, at least one step for each. Only for a step [`too_long_for_clocks`] let pass.
+/// only while it runs, since the waves change their speed and a step may need a second try.
+/// Each tube may try the steps it takes at its present speed, and what the residents' work then
+/// leaves is split among the tubes by those steps (a tube that takes none counts as one step).
+/// Only for a step [`too_long_for_clocks`] let pass.
 #[cfg(any(feature = "wasm", test))]
 fn limit_gas_tubes(w: &mut PhysicsWorld, dt: Fix128) -> Option<()> {
     let mut tubes = Vec::new();
@@ -2294,13 +2295,12 @@ fn limit_gas_tubes(w: &mut PhysicsWorld, dt: Fix128) -> Option<()> {
     }
     let substeps = w.config.substeps;
     let all = residents_work_in(w, substeps, Some(dt))?;
-    let gas: usize = tubes.iter().map(|t| t.1).sum();
-    let left = RESIDENT_MAX_WORK.checked_sub(all - gas)?;
+    let spare = RESIDENT_MAX_WORK.checked_sub(all)?;
     let shares: usize = tubes.iter().map(|t| t.1.max(t.2)).sum();
     for (index, own, step) in tubes {
         // both factors are at most the budget or a tube's one step, far inside 64 bits
-        let share = left as u64 * own.max(step) as u64 / shares as u64;
-        let tries = share / step as u64;
+        let share = spare as u64 * own.max(step) as u64 / shares as u64;
+        let tries = (own as u64 + share) / step as u64;
         w.with_participant_mut::<GasTubeParticipant, _>(index, |g| g.set_try_limit(tries))
             .ok()?;
     }
@@ -5958,6 +5958,11 @@ mod tests {
     /// The tube of `n` cells of gas at rest with density and pressure 1, `cell` metres each, for
     /// air and one metre a second.
     fn calm_tube(w: &mut PhysicsWorld, n: usize, cell: f64) -> Option<usize> {
+        tube_at_rest(w, n, cell, 1.0)
+    }
+
+    /// `n` cells of gas at rest with density 1.
+    fn tube_at_rest(w: &mut PhysicsWorld, n: usize, cell: f64, pressure: f64) -> Option<usize> {
         let (one, zero) = (vec![1.0; n], vec![0.0; n]);
         let args = GasTubeArgs {
             cell,
@@ -5965,7 +5970,7 @@ mod tests {
             gamma: 1.4,
             density: &one,
             velocity: &zero,
-            pressure: &one,
+            pressure: &vec![pressure; n],
             open: [false; 2],
         };
         add_gas_tube(w, &args)
@@ -6041,6 +6046,35 @@ mod tests {
         assert!(refusal.error.wrote_world() && w.fault().is_none());
         assert_eq!(w.snapshot_world(), before);
         assert!(step_world(&mut w, dt.div_int(4)).is_ok());
+    }
+
+    /// A tube with no step due takes none away from one whose steps just fit: 56 bodies that pull
+    /// each other are 1540 pairs, 61,600 of the 65,536 units, and the 3,936 left hold the two
+    /// steps of 32 cells one tube takes (3,840) while the other waits.
+    #[test]
+    fn a_waiting_gas_tube_leaves_the_steps_to_the_other() {
+        let mut w = still_air(crate::SolverBackend::default(), &[(1.0, 0.0); 56]);
+        assert_eq!(w.config.substeps, 8);
+        let bodies: Vec<u32> = (0..56).collect();
+        let pull = NBodyArgs {
+            bodies: &bodies,
+            fixed_masses: &[0.0; 56],
+            g: 1.0e-6,
+            softening: 0.5,
+        };
+        // the tubes first: when one is added its work is counted for a frame, one step each here
+        assert_eq!(calm_tube(&mut w, 32, 1.0), Some(0));
+        // a step of 1 / (2 √1.4) = 0.42 s, and with the sound of a 16th of the pressure 1.69 s
+        assert_eq!(tube_at_rest(&mut w, 32, 1.0, 1.0 / 16.0), Some(1));
+        assert_eq!(add_nbody(&mut w, &pull), Some(2));
+        let dt = Fix128::from_f64(0.9);
+        let due = |w: &PhysicsWorld, i| {
+            w.participant_as::<GasTubeParticipant, _>(i, |g| gas_steps(g, Some(dt)))
+                .flatten()
+        };
+        assert_eq!((due(&w, 0), due(&w, 1)), (Some(2), Some(0)));
+        assert_eq!(residents_work_in(&mut w, 8, Some(dt)), Some(65_440));
+        assert!(step_world(&mut w, dt).is_ok());
     }
 
     /// The words a page can read for a gas are written once in the type file: each union holds the
