@@ -114,6 +114,7 @@ E	src/crowd_force.rs
 E	src/electromagnetic.rs
 E	src/gas_tube.rs
 E	src/maxwell_fdtd.rs
+E	src/melting_box.rs
 E	src/wave_field.rs
 E	src/molecular_dynamics.rs
 E	src/pair_potential.rs

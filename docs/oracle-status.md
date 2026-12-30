@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7115 |
+| 🟢 Not ignored (run by CI) | 7132 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7259** |
+| **Total** | **7276** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -213,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7115)
+## 🟢 Not ignored (7132)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -352,6 +352,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_ccd_wiring.rs` | 17 |
 | `analytic_gpu_sdf_wiring.rs` | 17 |
 | `analytic_interpolation_wiring.rs` | 17 |
+| `analytic_melting_box.rs` | 17 |
 | `analytic_modal_wiring.rs` | 17 |
 | `analytic_phase_change_wiring.rs` | 17 |
 | `audit_articulation.rs` | 17 |

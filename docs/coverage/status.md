@@ -40,8 +40,8 @@ crate has today.
 | `docs/coverage/soft.toml` | 96 | 22 | 3 | 6 | 65 | 0 |
 | `docs/coverage/stat.toml` | 107 | 0 | 0 | 0 | 107 | 0 |
 | `docs/coverage/struct.toml` | 152 | 33 | 0 | 10 | 109 | 0 |
-| `docs/coverage/therm.toml` | 128 | 17 | 0 | 3 | 108 | 0 |
-| **total** | 4293 | 585 | 74 | 102 | 3520 | 12 |
+| `docs/coverage/therm.toml` | 128 | 20 | 0 | 3 | 105 | 0 |
+| **total** | 4293 | 588 | 74 | 102 | 3517 | 12 |
 
 ## `docs/coverage/acous.toml`
 
@@ -671,7 +671,7 @@ crate has today.
 
 | axis | items | implemented+oracle | implemented-no-oracle | partial | missing | out-of-scope |
 |---|---:|---:|---:|---:|---:|---:|
-| benchmark | 15 | 2 | 0 | 0 | 13 | 0 |
+| benchmark | 15 | 4 | 0 | 0 | 11 | 0 |
 | boundary condition | 10 | 1 | 0 | 0 | 9 | 0 |
 | closed-form conduction | 10 | 1 | 0 | 0 | 9 | 0 |
 | conduction | 18 | 8 | 0 | 1 | 9 | 0 |
@@ -680,6 +680,6 @@ crate has today.
 | fin / heat exchanger | 5 | 0 | 0 | 0 | 5 | 0 |
 | heat source | 8 | 1 | 0 | 1 | 6 | 0 |
 | output | 3 | 1 | 0 | 0 | 2 | 0 |
-| phase change | 9 | 0 | 0 | 1 | 8 | 0 |
+| phase change | 9 | 1 | 0 | 1 | 7 | 0 |
 | radiation | 15 | 0 | 0 | 0 | 15 | 0 |
 | thermodynamics | 17 | 0 | 0 | 0 | 17 | 0 |
