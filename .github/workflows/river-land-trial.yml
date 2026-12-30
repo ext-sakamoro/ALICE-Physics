@@ -1,0 +1,147 @@
+name: River land trial
+on:
+  push:
+    branches: ['wip/20261230-river-land-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  river-native:
+    name: Land with rivers in the browser, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --no-fail-fast --locked --profile ci-test --lib -- --test-threads=4
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_river_land --test analytic_math_util_wiring --test analytic_bimetal_strip --test analytic_melting_box --test law_id_world -- --nocapture --test-threads=2
+  river-js:
+    name: Land with rivers in the browser, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg-ends
+          path: target/js-pkg
+  river-comparisons:
+    name: Land with rivers in the browser, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  river-examples:
+    name: Land with rivers in the browser, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  river-wasm:
+    name: Land with rivers in the browser, payloads in wasm32-wasip1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          for t in analytic_river_land; do
+            cargo test --no-fail-fast --locked --profile ci-test --target wasm32-wasip1 --test "$t" -- pinned_digest --nocapture | tee out.txt
+            [ "$(grep -c '^test result: ok. 1 passed' out.txt)" = 1 ]
+          done
+  river-time:
+    name: Land with rivers, time of a step beside two residents with a weight
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 0f7146e575080cbd92e156ec5406405424757d3d
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for x in atom_box_step_time river_land_step_time gas_tube_step_time; do
+            cargo build --locked --release --example "$x" --target wasm32-wasip1
+          done
+      - run: |
+          set -o pipefail
+          for round in 1 2 3; do
+            for x in atom_box_step_time river_land_step_time gas_tube_step_time; do
+              wasmtime "target/wasm32-wasip1/release/examples/$x.wasm" | sed "s/^/wasm|$round|/"
+            done
+          done
