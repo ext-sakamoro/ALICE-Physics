@@ -1,0 +1,415 @@
+name: Melting box and strip trial
+on:
+  push:
+    branches: ['wip/20261230-melting-box-trial-7']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  melt-native:
+    name: Melting box, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c568fb1af70bfaa269dd6d1732dbe40c8c9f051f
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- melt math_util budget the_type_file --nocapture --test-threads=2
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_melting_box
+  melt-js:
+    name: Melting box, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c568fb1af70bfaa269dd6d1732dbe40c8c9f051f
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg-melt
+          path: target/js-pkg
+  melt-comparisons:
+    name: Melting box, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c568fb1af70bfaa269dd6d1732dbe40c8c9f051f
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  melt-examples:
+    name: Melting box, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c568fb1af70bfaa269dd6d1732dbe40c8c9f051f
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  melt-wasm:
+    name: Melting box, payloads in wasm32-wasip1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: c568fb1af70bfaa269dd6d1732dbe40c8c9f051f
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          for t in analytic_melting_box; do
+            cargo test --locked --profile ci-test --target wasm32-wasip1 --test "$t" -- pinned_digest --nocapture | tee out.txt
+            [ "$(grep -c '^test result: ok. 1 passed' out.txt)" = 1 ]
+          done
+  strip-native:
+    name: Strip, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 553c32ff7f3a830906d1d7081c0bf2df28db4b2e
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- strip melt math_util budget the_type_file --nocapture --test-threads=2
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_melting_box --test analytic_bimetal_strip
+  strip-js:
+    name: Strip, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 553c32ff7f3a830906d1d7081c0bf2df28db4b2e
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg-strip
+          path: target/js-pkg
+  strip-comparisons:
+    name: Strip, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 553c32ff7f3a830906d1d7081c0bf2df28db4b2e
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  strip-examples:
+    name: Strip, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 553c32ff7f3a830906d1d7081c0bf2df28db4b2e
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  strip-wasm:
+    name: Strip, payloads in wasm32-wasip1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 553c32ff7f3a830906d1d7081c0bf2df28db4b2e
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          for t in analytic_melting_box analytic_bimetal_strip; do
+            cargo test --locked --profile ci-test --target wasm32-wasip1 --test "$t" -- pinned_digest --nocapture | tee out.txt
+            [ "$(grep -c '^test result: ok. 1 passed' out.txt)" = 1 ]
+          done
+  ends-native:
+    name: Limits of the residents, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- --test-threads=4
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_melting_box --test analytic_bimetal_strip --test analytic_atom_box_participant --test analytic_coupling_medium --test analytic_gas_tube_participant --test analytic_nbody_participant --test analytic_nbody --test analytic_smoke_plume --test analytic_smoke_fire_wiring --test analytic_soft_block --test analytic_wave_field_participant --test analytic_math_util_wiring --test indep_medium_conservation --test indep_world_try_step_noop --test indep_world_try_step_snapshot --test indep_world_try_step_faults --test law_id_world --test determinism_golden_paths
+  ends-js:
+    name: Limits of the residents, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg-ends
+          path: target/js-pkg
+  ends-comparisons:
+    name: Limits of the residents, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  ends-examples:
+    name: Limits of the residents, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  ends-wasm:
+    name: Limits of the residents, payloads in wasm32-wasip1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          for t in analytic_melting_box analytic_bimetal_strip analytic_atom_box_participant analytic_gas_tube_participant analytic_soft_block analytic_wave_field_participant; do
+            cargo test --locked --profile ci-test --target wasm32-wasip1 --test "$t" -- pinned_digest --nocapture | tee out.txt
+            [ "$(grep -c '^test result: ok. 1 passed' out.txt)" = 1 ]
+          done
+  euler-bits-before:
+    name: Gas solver bits, before the generic arithmetic
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: trial
+      - uses: actions/checkout@v5
+        with:
+          ref: fba15c8dde7302b84cf373241de73fbcd5211482
+          path: crate
+      - run: git -C crate rev-parse HEAD
+      - run: cp trial/tests/determinism_euler_fv_bits.rs crate/tests/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --test determinism_euler_fv_bits -- --nocapture --test-threads=1
+        working-directory: crate
+  euler-bits-after:
+    name: Gas solver bits, after it
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: trial
+      - uses: actions/checkout@v5
+        with:
+          ref: abc3ece72246b4e80a1a971bec0c2e767819bfcc
+          path: crate
+      - run: git -C crate rev-parse HEAD
+      - run: cp trial/tests/determinism_euler_fv_bits.rs crate/tests/
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --test determinism_euler_fv_bits -- --nocapture --test-threads=1
+        working-directory: crate
+  river-native:
+    name: Land with rivers, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 7636d4dac319201ecbf9100a9e434028a9769dc0
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_river_land -- --nocapture --test-threads=2
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- river_land --test-threads=2
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo run --locked --release --example participant_river_land
+  river-time:
+    name: Land with rivers, time of a step
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 7636d4dac319201ecbf9100a9e434028a9769dc0
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: grep -m1 "model name" /proc/cpuinfo
+      - run: cargo run --locked --release --example river_land_step_time
+      - if: always()
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: cargo run --locked --release --target wasm32-wasip1 --example river_land_step_time
