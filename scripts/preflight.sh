@@ -226,6 +226,7 @@ python3 scripts/test_entropy_guard.py
 python3 scripts/entropy_guard.py
 python3 scripts/test_no_private_minmax.py
 python3 scripts/no_private_minmax.py
+python3 scripts/test_nist_lj_figures.py
 python3 scripts/test_binding_test_calls.py
 python3 scripts/binding_test_calls.py
 python3 scripts/test_g2_rewrite_check.py

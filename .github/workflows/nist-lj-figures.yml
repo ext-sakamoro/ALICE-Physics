@@ -1,0 +1,90 @@
+name: Lennard-Jones against NIST
+
+# The pair law of the atoms against the energy and the virial NIST publishes for four
+# configurations (SRD 173, shifted force at a cutoff of 3). The archive is fetched and its
+# sum is pinned; without it, or with another one, the result is NOT COMPARED and the job is
+# red: it never passes without eight figures compared. It runs weekly and when the law, the
+# atoms' entrance or the check change (.github/paths/nist-lj-figures.txt), not on every push.
+on:
+  push:
+    # no paths here: a branch created at a SHA another ref already has gets an empty
+    # diff from GitHub's filter and the run is skipped; the changes job below compares
+    # with merge-base(origin/main) instead (patterns: .github/paths/nist-lj-figures.txt)
+    # ci/**: the same check on the ci/<id> branch before main is fast-forwarded to it
+    branches: [main, 'ci/**']
+  schedule:
+    - cron: '0 18 * * 0'
+  # a run dropped by the one-pending-run-per-group rule is re-created on the ci/<id> SHA
+  # with `gh workflow run <workflow> --ref ci/<id>` (docs/CI_TRIGGERS.md, dropped runs)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # on main one group per SHA (a main run is never cancelled or dropped by a later push);
+  # on any other ref one group per ref, and a newer push cancels the older run of its branch
+  # a manual run has a group of its own (dispatch-<run id>): it never shares one with the push run of the
+  # same ref, so neither cancels the other (a cancelled push run reads as red to the landing evidence)
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('dispatch-{0}', github.run_id) || (github.ref == 'refs/heads/main' && github.sha || github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # which files changed: a new or force-pushed branch is compared with merge-base(origin/main),
+  # another push with before..after, a pull request with base...head; schedule and manual
+  # runs always run; any error runs (fail-closed) — scripts/changed_paths.py
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after || github.sha }}
+          CREATED: ${{ github.event.created }}
+          FORCED: ${{ github.event.forced }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 scripts/changed_paths.py decide --event "$EVENT"
+          --before "$BEFORE" --after "$AFTER" --created "$CREATED" --forced "$FORCED"
+          --base "$PR_BASE" --head "$PR_HEAD"
+          --patterns-file .github/paths/nist-lj-figures.txt
+
+  nist-lj-figures:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    name: Eight published figures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: The check itself (nothing fetched, another archive, fewer figures)
+        run: python3 scripts/test_nist_lj_figures.py
+      - name: Energy and virial of four configurations
+        run: python3 scripts/nist_lj_figures.py
+
+  # one result for the workflow: run=true needs every job above to succeed, run=false needs
+  # them skipped (a skipped, cancelled or failed job after run=true is red)
+  gate:
+    name: Gate
+    if: always()
+    needs: [changes, nist-lj-figures]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/changed_paths.py gate --needs-json "$NEEDS"
