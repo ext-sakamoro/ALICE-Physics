@@ -50,6 +50,7 @@ use crate::euler_fv::{
     Reconstruction, RiemannSolver,
 };
 use crate::math::Fix128;
+use crate::math_util::past;
 use crate::vehicle::Fnv;
 use crate::world_participant::{
     ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError, StepRule,
@@ -478,7 +479,7 @@ impl GasTubeParticipant {
         let pressure = |c: &Conserved| self.flow(c).p;
         let lowest = self.solver.cells().iter().map(pressure).min();
         let most = lowest.map(|p| p * Fix128::from_int(GAS_TUBE_MAX_PULSE_RISE));
-        if most.is_none_or(|most| pressure(&cells[cell]) > most) {
+        if most.is_none_or(|most| past(pressure(&cells[cell]), most)) {
             return Err(GasPulseError::TooStrong);
         }
         if !energy_fits(&cells) {

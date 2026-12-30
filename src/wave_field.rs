@@ -42,6 +42,7 @@
 //! is not there.
 
 use crate::math::Fix128;
+use crate::math_util::past;
 use crate::maxwell_fdtd::{Absorber, Component, Material, MaterialMap, YeeGrid};
 use crate::vehicle::Fnv;
 use crate::world_participant::{
@@ -286,17 +287,20 @@ impl Drive {
 }
 
 /// Whether `period` is one a source may have on a lattice of step `tau` whose largest
-/// permittivity is `eps_max`: `16² ε_max ≤ (period / τ)²`, and the upper limit.
+/// permittivity is `eps_max`: `16² ε_max ≤ (period / τ)²`, and the upper limit. Both as [`past`]
+/// sees them: `τ` is a rounded quotient, and so is a period a page works out from it.
 fn period_fits(period: Fix128, tau: Fix128, eps_max: Fix128) -> bool {
-    // the upper limit first: then the quotient is below 2²⁰ and its square below 2⁴⁰
-    if period <= Fix128::ZERO || period > tau * Fix128::from_int(WAVE_FIELD_MAX_PERIOD_STEPS) {
+    // the upper limit first: then the quotient is at most 2²⁰ but for that rounding, and its
+    // square is far inside the range
+    let longest = tau * Fix128::from_int(WAVE_FIELD_MAX_PERIOD_STEPS);
+    if period <= Fix128::ZERO || past(period, longest) {
         return false;
     }
     let steps = period / tau;
-    steps * steps >= Fix128::from_int(256) * eps_max
+    !past(Fix128::from_int(256) * eps_max, steps * steps)
 }
 
-/// `2⁶⁴ τ / period`, to the nearest whole number. The quotient is at most 1/16.
+/// `2⁶⁴ τ / period`, to the nearest whole number. The quotient is at most 1/16 but for rounding.
 fn turn_of(period: Fix128, tau: Fix128) -> u64 {
     let twice = (tau.double() / period).lo;
     (twice >> 1) + (twice & 1)
