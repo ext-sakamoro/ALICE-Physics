@@ -1,0 +1,22 @@
+# the paths that run .github/workflows/nist-lj-figures.yml (scripts/changed_paths.py decide)
+# the program is linked with the whole library; only the files its figures depend on are listed,
+# and the weekly run covers the rest; not Cargo.lock either, so that a landing of an unrelated
+# dependency does not wait for a foreign server
+# the law, the integrator that sums it, and the numbers they are made of
+src/pair_potential.rs
+src/molecular_dynamics.rs
+src/math.rs
+src/math_util.rs
+# the atoms' box and its test
+src/atom_box.rs
+tests/analytic_atom_box_participant.rs
+# the check
+examples/nist_lj_figures.rs
+scripts/nist_lj_figures.py
+scripts/test_nist_lj_figures.py
+Cargo.toml
+rust-toolchain.toml
+# the changes and gate jobs
+scripts/changed_paths.py
+.github/workflows/nist-lj-figures.yml
+.github/paths/nist-lj-figures.txt
