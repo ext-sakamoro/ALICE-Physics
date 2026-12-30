@@ -56,7 +56,9 @@ with the patterns in `.github/paths/<workflow>.txt`:
 
 Each list names every file a job of the workflow executes or reads (manifests, lock,
 toolchain file, scripts it calls and the scripts they import, baselines, committed
-ledgers, `#[path]` and `include_*!` targets, the workflow and the list itself).
+ledgers, `#[path]` and `include_*!` targets, the workflow and the list itself). One list is narrower on
+purpose: `nist-lj-figures.txt` names the files the compared figures depend on, not the rest of
+the library and not `Cargo.lock`, because its job needs a foreign server; it also runs weekly.
 `scripts/changed_paths.py sync` checks that no workflow outside `main` filters
 `on.push` by paths and that each list equals its workflow's `pull_request` paths.
 
@@ -73,6 +75,7 @@ ledgers, `#[path]` and `include_*!` targets, the workflow and the list itself).
 | `g2-comparisons.yml` | `main, ci/**` | `.github/paths/g2-comparisons.txt` | - | - | yes | runs when the paths match | landing |
 | `integration-status.yml` | `main, ci/**` | `.github/paths/integration-status.txt` | - | - | yes | runs when the paths match | landing |
 | `mutants-timing.yml` | - | - | - | - | yes | - | schedule-only |
+| `nist-lj-figures.yml` | `main, ci/**` | `.github/paths/nist-lj-figures.txt` | - | yes | yes | runs when the paths match | landing |
 | `oracle-status.yml` | `main, ci/**` | `.github/paths/oracle-status.txt` | - | - | yes | runs when the paths match | landing |
 | `public-text.yml` | `main, ci/**` | - | `main` | - | yes | runs | landing |
 | `python-binding.yml` | `main, ci/**` | `.github/paths/python-binding.txt` | `main (paths)` | yes | yes | runs when the paths match | landing |
@@ -219,6 +222,7 @@ only by the fast-forward-only push to `main` and the re-evidence loop above.
 | `fuzz.yml` | landing | success |
 | `g2-comparisons.yml` | landing | success |
 | `integration-status.yml` | landing | success |
+| `nist-lj-figures.yml` | landing | success |
 | `oracle-status.yml` | landing | success |
 | `public-text.yml` | landing | success |
 | `python-binding.yml` | landing | success |
@@ -294,6 +298,7 @@ workflow must be among them (`scripts/ci_triggers_check.py` fails otherwise):
 | `g2-comparisons.yml` |
 | `integration-status.yml` |
 | `mutants-timing.yml` |
+| `nist-lj-figures.yml` |
 | `oracle-status.yml` |
 | `public-text.yml` |
 | `python-binding.yml` |
