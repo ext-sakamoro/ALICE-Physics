@@ -356,7 +356,7 @@ axis = "integration"
 item = "velocity Verlet for interacting particles (NVE)"
 source = "Allen-Tildesley, Computer Simulation of Liquids; Frenkel-Smit, Understanding Molecular Simulation; LAMMPS fix nve"
 status = "implemented+oracle"
-evidence = "src/molecular_dynamics.rs::step tests/analytic_molecular_dynamics.rs::lj_dimer_small_oscillation_period_is_two_pi_sqrt_mu_over_k tests/analytic_molecular_dynamics.rs::nve_energy_error_is_bounded_and_second_order 汎用部品としての Verlet は COV-NUM-047"
+evidence = "src/molecular_dynamics.rs::step tests/analytic_molecular_dynamics.rs::lj_dimer_small_oscillation_period_is_two_pi_sqrt_mu_over_k tests/analytic_molecular_dynamics.rs::nve_energy_error_is_bounded_and_second_order src/atom_box.rs::AtomBoxParticipant (world の参加者) tests/analytic_atom_box_participant.rs::two_atoms_swing_with_the_period_of_the_well tests/analytic_atom_box_participant.rs::a_dense_gas_keeps_its_energy_and_its_momentum 汎用部品としての Verlet は COV-NUM-047"
 oracle_candidate = ""
 limitation = ""
 

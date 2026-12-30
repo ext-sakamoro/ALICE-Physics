@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7098 |
+| 🟢 Not ignored (run by CI) | 7115 |
 | 🔴 Red by design | 83 |
-| ⏱ Gated (runtime / diagnostic / manual) | 60 |
+| ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7241** |
+| **Total** | **7259** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -146,7 +146,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (60)
+## ⏱ Gated (61)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -158,6 +158,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_half_a_cell_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.977 cells at most (spread 0.9…
 - `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 480-particle body, about 1 min in release; measured 0.536 cells at most (spread 0.536…
 - `a_body_driven_round_a_pipe_keeps_out_of_its_corners_with_the_walls_two_cells_back_at_half_the_cell` (analytic_mpm2d_wall_corner.rs) — runtime: 900 frames of a 1,920-particle body, about 4 min in release; measured 0.706 cells at most (spread 0.5…
+- `a_hot_crowded_sheet_holds_its_energy_for_a_long_time` (analytic_atom_box_participant.rs) — runtime only: 2.56 million steps of 25 atoms, weekly
 - `adaptive_cubic_beats_uniform_per_node` (analytic_adaptive_refinement_high_order.rs) — runtime: about 40 s in release (P3 reference at two uniform passes, a uniform coarse solve and a six-round ada…
 - `adaptive_quadratic_beats_uniform_per_node` (analytic_adaptive_refinement_high_order.rs) — runtime: about 2 s in release, measured 2026-10-03 (P2 reference at two uniform passes, a uniform coarse solve…
 - `amplification_growth_is_problem_size_or_element_shape` (mesh_to_fem_stress.rs) — diagnostic: run when the amplification threshold is in question
@@ -212,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7098)
+## 🟢 Not ignored (7115)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -347,6 +348,7 @@ Per-file counts (the test names are in `tests/`):
 | `determinism_golden_paths.rs` | 18 |
 | `analytic_acoustic_wave_wiring.rs` | 17 |
 | `analytic_anomaly_wiring.rs` | 17 |
+| `analytic_atom_box_participant.rs` | 17 |
 | `analytic_ccd_wiring.rs` | 17 |
 | `analytic_gpu_sdf_wiring.rs` | 17 |
 | `analytic_interpolation_wiring.rs` | 17 |

@@ -389,6 +389,12 @@ impl PeriodicBox {
         Nearest::Image(Vec3Fix::new(x, y, z))
     }
 
+    /// Cells along each axis for a search radius of `cutoff`.
+    pub(crate) fn cells(&self, cutoff: Fix128) -> [usize; 3] {
+        let l = self.lengths;
+        [l.x, l.y, l.z].map(|l| cells_along(l, cutoff))
+    }
+
     fn check_cutoff(&self, cutoff: Fix128) -> Result<(), MdError> {
         let two_rc = cutoff.double();
         if self.lengths.x < two_rc || self.lengths.y < two_rc || self.lengths.z < two_rc {
@@ -573,11 +579,7 @@ pub fn pair_forces_cell_list<P: PairPotential>(
     periodic_box.check_cutoff(cutoff)?;
     let cutoff_sq = cutoff * cutoff;
     let l = periodic_box.lengths();
-    let dims = [
-        cells_along(l.x, cutoff),
-        cells_along(l.y, cutoff),
-        cells_along(l.z, cutoff),
-    ];
+    let dims = periodic_box.cells(cutoff);
     let coords: Vec<[usize; 3]> = positions
         .iter()
         .map(|p| {
@@ -860,6 +862,38 @@ impl<P: PairPotential> VelocityVerlet<P> {
         self.forces = pf.forces;
         self.potential_energy = pf.potential_energy;
         Ok(())
+    }
+
+    /// This system with its atoms at `positions` with `velocities`, forces worked out by the
+    /// checked way of [`Self::try_step`]. As many as it has, and inside the box.
+    pub(crate) fn with_atoms(
+        &self,
+        positions: Vec<Vec3Fix>,
+        velocities: Vec<Vec3Fix>,
+    ) -> Result<Self, MdStepError>
+    where
+        P: Clone,
+    {
+        if positions.len() != self.masses.len() || velocities.len() != self.masses.len() {
+            return Err(MdError::LengthMismatch.into());
+        }
+        let pf = pair_forces_cell_list_checked(&self.potential, &self.periodic_box, &positions)?;
+        Ok(Self {
+            potential: self.potential.clone(),
+            periodic_box: self.periodic_box,
+            positions,
+            velocities,
+            masses: self.masses.clone(),
+            forces: pf.forces,
+            potential_energy: pf.potential_energy,
+        })
+    }
+
+    /// Other velocities for the same atoms. A list of another length changes nothing.
+    pub(crate) fn set_velocities(&mut self, velocities: Vec<Vec3Fix>) {
+        if velocities.len() == self.velocities.len() {
+            self.velocities = velocities;
+        }
     }
 
     /// Positions, wrapped into the box.

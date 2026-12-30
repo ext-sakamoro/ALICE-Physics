@@ -400,9 +400,9 @@ impl WasmPhysicsWorld {
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
-    /// soft blocks, the drag media and the gas tubes of the world (`addNBody`, `addWaterFilm`,
-    /// `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`,
-    /// `addGasTube`) would then take more work in
+    /// soft blocks, the drag media, the gas tubes and the boxes of atoms of the world (`addNBody`,
+    /// `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`,
+    /// `addDragMedium`, `addGasTube`, `addAtomBox`) would then take more work in
     /// a step than one world may have, or when there are any and the world has a fault recorded; a
     /// world without one takes any number. Throws an `Error` named `drag`, and changes
     /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
@@ -2058,6 +2058,131 @@ impl WasmPhysicsWorld {
         }
     }
 
+    /// Add a box of atoms that pull and push each other as the atoms of a noble gas do
+    /// (Lennard-Jones): a crystal that melts and boils off when it is heated, a gas that clumps
+    /// when it is cooled.
+    ///
+    /// `positions` and `velocities` hold three numbers an atom, for 2 to 256 atoms, in metres from
+    /// the corner of the box and in metres a second. `diameter` is the distance (m) at which two
+    /// atoms begin to push harder than they pull, `speed` how many metres a second one unit of
+    /// speed is in the world: at temperature 1 an atom's root mean square speed is 1.73 `speed`.
+    /// `speed / diameter` lies between 2^-10 and 2^6 a second. `width`, `height` and `depth` are
+    /// 3.6 to 64 diameters each, with at most 4096 cells of 1.8 diameters: a cube goes up to 30
+    /// diameters. No two atoms are nearer than 7/8 of a
+    /// diameter, no atom is faster than 12 `speed`, and motion alone as well as motion and pull
+    /// together hold at most 3 units of energy an atom. A crystal in space has its nearest atoms
+    /// about 1.09 diameters apart.
+    ///
+    /// The box has no walls: an atom that leaves through one side comes in through the opposite
+    /// one, and the page has to draw it so. Atoms that all have the same depth and no speed along
+    /// it are a flat sheet and stay one.
+    ///
+    /// The atoms have their own clock: steps of `diameter / (128 * speed)`. A `step` takes as many
+    /// as fit into it, and the rest of the time is owed to the next one, so the atoms after a
+    /// number of steps are the same whatever the frame rate.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`): a step
+    /// of the atoms takes 20792 units for 108 of them and 51042 for 256, which covers the median
+    /// time of every box measured. Here and in `setSubsteps` it is counted for a frame of
+    /// 1/60 s. So alone in a world 108 atoms, a crystal of 27 cubes, run at
+    /// a `speed / diameter` up to 1.40, and 256 only up to 0.46: they move slowly, they are not
+    /// stuck. Faster ones are not added. A `step` that would take more throws, with nothing
+    /// changed and no step left out; the page can cut it into shorter ones.
+    ///
+    /// Not in it: it pushes no body and no body pushes it. There is one kind of atom, no charges
+    /// and no bonds, and nothing holds the temperature. Force and energy end at 1.8 diameters, so
+    /// it melts and boils elsewhere than published for the uncut law. Atoms that get too fast for
+    /// the step stop alone and the world runs on: see `atomsStopped`.
+    ///
+    /// The atoms are part of the world: `stateDigest` and `snapshotWorld` keep them, and
+    /// `restoreWorld` needs a box with as many atoms, the same sides, `diameter` and `speed` added
+    /// in the same order. Returns its participant index, or `undefined`,
+    /// with nothing added, for a value out of its range, more work than allowed, or a world with a
+    /// fault recorded.
+    #[wasm_bindgen(js_name = "addAtomBox")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_atom_box(
+        &mut self,
+        diameter: f64,
+        speed: f64,
+        width: f64,
+        height: f64,
+        depth: f64,
+        positions: &[f64],
+        velocities: &[f64],
+    ) -> Option<u32> {
+        let args = binding_api::AtomBoxArgs {
+            diameter,
+            speed,
+            sides: [width, height, depth],
+            positions,
+            velocities,
+        };
+        binding_api::add_atom_box(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Heat or cool a box of atoms: every atom's speed, less the drift they have in common, is
+    /// multiplied by `factor`, 0 to 2. 0 stops them, below 1 cools, above 1 heats.
+    ///
+    /// `false` when that participant is no box of atoms or the world has a fault recorded. A
+    /// factor that is refused throws an `Error` and leaves the atoms as they were; its `name` is
+    /// one of `AtomHeatRefusal`.
+    #[wasm_bindgen(js_name = "heatAtoms")]
+    pub fn heat_atoms(&mut self, index: u32, factor: f64) -> Result<bool, JsValue> {
+        match binding_api::heat_atoms(&mut self.inner, index as usize, factor) {
+            None => Ok(false),
+            Some(Ok(())) => Ok(true),
+            Some(Err(why)) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word());
+                Err(err.into())
+            }
+        }
+    }
+
+    /// The places of the atoms (m), three numbers an atom in the order of `addAtomBox`, counted
+    /// from the corner of the box. Atoms that stopped keep their last ones. `undefined` when that
+    /// participant is no box of atoms.
+    #[wasm_bindgen(js_name = "atomPositions")]
+    pub fn atom_positions(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::atom_positions(&self.inner, index as usize)
+    }
+
+    /// A box of atoms as `[time, owed, steps, kinetic, potential, temperature, heat]`: the time
+    /// its steps have covered (s), the time owed (s), the steps taken, the energy of motion and
+    /// of the pull between the atoms, each for one atom, the temperature without the common
+    /// drift, and the energy that heating put in, for all atoms together. Energies are in the
+    /// depth of the well between two atoms. `undefined` when that participant is no box of atoms.
+    #[wasm_bindgen(js_name = "atomState")]
+    pub fn atom_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::atom_state(&self.inner, index as usize).map(|(numbers, _)| numbers.to_vec())
+    }
+
+    /// Why a box of atoms stopped, as a word of `AtomStop`. The time it stopped at is the first
+    /// number of `atomState`. A stopped box takes no work. In a large box a single atom can gain
+    /// much energy before the mean shows it.
+    ///
+    /// `undefined` means that the atoms run. So, unlike `atomPositions` and `atomState`, which
+    /// answer `undefined` there, this throws an `Error` with the name `"index"` when that
+    /// participant is no box of atoms.
+    #[wasm_bindgen(
+        js_name = "atomsStopped",
+        unchecked_return_type = "AtomStop | undefined"
+    )]
+    pub fn atoms_stopped(&self, index: u32) -> Result<Option<String>, JsValue> {
+        match binding_api::atom_state(&self.inner, index as usize) {
+            Some((_, stop)) => Ok(stop.map(|why| why.name().to_owned())),
+            None => {
+                let err = js_sys::Error::new(&format!("participant {index} is no box of atoms"));
+                err.set_name("index");
+                Err(err.into())
+            }
+        }
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -2604,12 +2729,13 @@ pub fn semantics_id() -> Vec<u8> {
 // Tests
 // ============================================================================
 
-/// What the words a gas answers with mean, in the package's type file.
+/// What the words a gas and the atoms answer with mean, in the package's type file.
 #[wasm_bindgen(typescript_custom_section)]
-const GAS_WORDS: &str = r#"
+const STOP_WORDS: &str = r#"
 /**
- * The words a gas tube answers with, `GasStop` from `gasStopped` and `GasHeatRefusal` as the name of
- * the `Error` that `heatGas` throws. A word means the same in both:
+ * The words a gas tube and a box of atoms answer with: `GasStop` from `gasStopped`, `AtomStop` from
+ * `atomsStopped`, `GasHeatRefusal` and `AtomHeatRefusal` as the name of the `Error` that `heatGas`
+ * and `heatAtoms` throw. A word means the same in all of them:
  *
  * - `"cell"`: the tube has no such cell
  * - `"energy"`: the heat is not a number above 0 and at most 2^20
@@ -2617,12 +2743,18 @@ const GAS_WORDS: &str = r#"
  * - `"cold"`: the pressure in a cell is under 2^-40
  * - `"strong"`: the pressure would be over 1024 times the lowest in the tube
  * - `"full"`: the whole tube would hold more than 2^32 of energy
- * - `"range"`: a number of the next gas step is too large to hold; no scene is known that stops so
- * - `"stopped"`: the gas has stopped, `gasStopped` says why
+ * - `"factor"`: the factor is not a number from 0 to 2
+ * - `"fast"`: an atom would be faster than 12, asked only of a factor above 1
+ * - `"hot"`: the atoms would hold more energy than 3 an atom, asked only of a factor above 1
+ * - `"drift"`: the energy of the atoms moved by more than 1 an atom: they are too fast for the step
+ * - `"range"`: a number of the next step is too large to hold; no scene is known that stops so
+ * - `"stopped"`: the gas or the atoms have stopped, `gasStopped` or `atomsStopped` says why
  * - `"work"`: the gas would take more work than allowed, see `addGasTube`
  */
 export type GasStop = "thin" | "cold" | "full" | "range";
 export type GasHeatRefusal = "cell" | "energy" | "thin" | "strong" | "full" | "range" | "stopped" | "work";
+export type AtomStop = "drift" | "range";
+export type AtomHeatRefusal = "factor" | "fast" | "hot" | "stopped";
 "#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named

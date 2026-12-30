@@ -107,6 +107,7 @@ D	src/touch_layers.rs
 D	src/touch_limits.rs
 D	src/vibration_wall.rs
 E	src/acoustic_wave.rs
+E	src/atom_box.rs
 E	src/audio_physics.rs
 E	src/coupling_medium.rs
 E	src/crowd_force.rs
