@@ -1,0 +1,53 @@
+name: Payload digest and gas timing trial
+on:
+  push:
+    branches: ['wip/20261230-gas-digest-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  digests:
+    name: Payload digests as WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+      TESTS: a_field_ends_on_the_pinned_digest a_block_ends_on_the_pinned_digest a_gas_ends_on_the_pinned_digest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          set -o pipefail
+          # shellcheck disable=SC2086
+          cargo test --locked --profile ci-test --target wasm32-wasip1 --lib -- $TESTS --nocapture | tee log
+          grep -E "test result: ok\. 3 passed" log
+      - if: failure()
+        env:
+          RUSTFLAGS: -A arithmetic_overflow
+        run: |
+          # shellcheck disable=SC2086
+          cargo test --locked --profile ci-test --target wasm32-wasip1 --lib -- $TESTS --nocapture
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- substeps_are_refused_past_the_work_of_the_residents a_smoke_boxs_arguments_are_checked a_waiting_gas_tube_leaves_the_steps_to_the_other
+  time:
+    name: Time of a gas step
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example gas_tube_step_time
+          cargo build --locked --release --example gas_tube_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          for round in 1 2; do
+            target/release/examples/gas_tube_step_time | sed "s/^/native|$round|/"
+            wasmtime target/wasm32-wasip1/release/examples/gas_tube_step_time.wasm | sed "s/^/wasm|$round|/"
+          done
