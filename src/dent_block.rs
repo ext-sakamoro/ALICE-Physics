@@ -24,7 +24,9 @@
 //!   through the highest cells under it. The ball is pressed straight down, on slopes too, and
 //!   leaves along the normal of the surface. The time course of a hit is not followed: depth and
 //!   rebound come from the energy, and the way down takes as many substeps as the ball needs at the
-//!   speed its remaining energy gives.
+//!   speed its remaining energy gives. The world takes a body's speed from its way over the
+//!   substep, so the two cannot be chosen apart: a ball goes along the surface only as far as its
+//!   energy pays for, `m (g h)² / 8` aside for a turn within the substep.
 //! - **検証 (validation)**: `tests/analytic_dent_block.rs`.
 //! - **段 (tiers)**: L0 only.
 //!
@@ -59,6 +61,9 @@
 //!
 //! The world parts two balls after the block has acted, so the lower one is shown about
 //! `(m₂ / m)² g h²` too deep, inside the block: 0.17 mm for an equal ball at 4 substeps of a 60th.
+//! A ball about 19 times as heavy or more can press it in by more than its radius that way; the
+//! block sees that one substep late, so such a step may pass and the next ones are refused
+//! ([`DentReason::Moved`]) until the lower ball is put higher or taken off the list.
 //!
 //! # What it does not show
 //!
@@ -247,7 +252,10 @@ impl DentReason {
             Self::Through => {
                 "the dent would be deeper than the block is thick: slow the ball down, or take it off the list"
             }
-            Self::Moved => "something moved a ball more than its radius into the block",
+            Self::Moved => {
+                "something moved a ball more than its radius into the block: put it higher or take \
+                 it off the list, to take away what pressed it is not enough"
+            }
             Self::Load => {
                 "more than its own weight lies on a ball: take the upper ball away and let one step pass, or take the lower one off the list"
             }
@@ -536,6 +544,7 @@ impl Body {
     }
 }
 
+// LIMITATION(COV-FRACT-079): No rim, no crack, no hardening, no dependence on how fast it is pressed
 /// A block of a [`crate::PhysicsWorld`] into which listed balls press dents. See the module
 /// documentation.
 ///
@@ -1271,8 +1280,8 @@ impl DentBlockParticipant {
             });
         };
 
-        // as far along the surface as the substep's own way is long
-        let far = way * part;
+        // as far along the surface as the ball's energy pays for, the lift onto it counted. The
+        // world shows the way over the substep as the speed, so the way must not cost more
         let on = |t: Fix128| {
             let e = line(t);
             let y = self.surface(e.x, e.z, r)?;
@@ -1280,17 +1289,38 @@ impl DentBlockParticipant {
         };
         let cell = self.config.cell;
         q.y = ground;
-        if long(q - p) > far + far * SLACK + cell * cell / r.double().double() {
+        // twice the energy a unit of mass has, over that of rest at `p`; a turn within the substep
+        // may cost (g h)² / 8 more, as below
+        let pays = free.length_squared() + gh * free.y + gh * gh.shr_bits(2);
+        let paid = |e: Vec3Fix| {
+            let d = e - p;
+            let side = |v: Fix128| v.checked_div(h);
+            let (Some(x), Some(y), Some(z)) = (side(d.x), side(d.y), side(d.z)) else {
+                return false;
+            };
+            let v = Vec3Fix::new(x, y, z).checked_length_squared();
+            v.is_some_and(|v| v + body.g * d.y <= pays)
+        };
+        if !paid(q) {
+            // slowly downhill a short way costs more than it gives: look from the cheapest on
+            let cheapest = (-(gh * free.y))
+                .checked_div(free.length_squared().double())
+                .map_or(zero, |t| t.max(zero).min(part));
+            let fits = |t: Fix128| on(t).map(|(_, e)| e).filter(|e| paid(*e));
             let (mut a, mut c) = (zero, part);
+            if fits(cheapest).is_some() {
+                a = cheapest;
+            }
             for _ in 0..30 {
                 let t = (a + c).half();
-                if on(t).is_some_and(|(y, e)| e.y <= y || long(e - p) <= far) {
+                if fits(t).is_some() {
                     a = t;
                 } else {
                     c = t;
                 }
             }
-            q = on(a).map_or(p, |(_, e)| e);
+            // to stay is always paid for
+            q = fits(a).unwrap_or(p);
             ground = q.y;
         }
 
@@ -1353,7 +1383,13 @@ impl DentBlockParticipant {
             let first = (q.y - end).min(ahead);
             let (_, cut) = self.cut(&under, q.y - first - b.sag);
             let kept = (came - times(self.cell_force, cut)?).max(zero);
-            place.y = q.y.min(p.y - body.speed(kept)? * h).max(end);
+            // the way to the side is the whole substep's: what it takes is not there for the way down
+            let (sx, sz) = (over(q.x - p.x, h)?, over(q.z - p.z, h)?);
+            let aside = along.length_squared() - sx * sx - sz * sz;
+            let rest = over(kept, m)?.double() - (body.g * gone).double() + aside;
+            let bend = gh.half();
+            let down = bend + (bend * bend + rest).max(zero).sqrt();
+            place.y = q.y.min(p.y - down * h).max(end);
         }
         b.was = came + body.moving(along)? + times(mg, q.y)?;
         b.push = Some(Push {

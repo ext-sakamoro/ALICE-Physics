@@ -29,3 +29,13 @@ jobs:
         run: cargo test --no-fail-fast --locked --doc dent_block
       - if: always()
         run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo run --locked --release --example participant_dent_block
+      - if: always()
+        run: cargo run --locked --release --example dent_block_step_time
+      - if: always()
+        run: python3 scripts/g2_comparisons.py
+      - if: always()
+        run: python3 scripts/g2_rewrite_check.py
+      - if: always()
+        run: cargo fmt --all --check

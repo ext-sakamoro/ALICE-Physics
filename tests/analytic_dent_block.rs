@@ -27,7 +27,7 @@
 
 use alice_physics_core::dent_block::{
     dent_block_longest_substep, DentBlockConfig, DentBlockParticipant, DentError, DentHit,
-    DentReason, DENT_BLOCK_MAX_BALLS, DENT_BLOCK_OBS_DEEPEST, DENT_BLOCK_OBS_PRESSED,
+    DentReason, DentRefusal, DENT_BLOCK_MAX_BALLS, DENT_BLOCK_OBS_DEEPEST, DENT_BLOCK_OBS_PRESSED,
     DENT_BLOCK_PARTICIPANT_KIND,
 };
 use alice_physics_core::math::{Fix128, Vec3Fix};
@@ -115,7 +115,7 @@ impl Scene {
     fn step(&mut self) {
         let done = self.world.step(self.dt);
         if done.is_err() {
-            let why = self.with(|b| b.last_refusal().copied());
+            let why = self.why();
             panic!("refused: {done:?} {why:?}");
         }
     }
@@ -126,6 +126,13 @@ impl Scene {
         }
     }
 
+    /// Why the block stopped the world. The world lets nobody at a resident while a fault is noted.
+    fn why(&mut self) -> Option<DentRefusal> {
+        assert!(self.world.fault().is_some(), "the world is not stopped");
+        self.world.clear_fault();
+        self.with(|b| b.last_refusal().copied())
+    }
+
     /// A step that is taken back when it is refused: the reason and the ball.
     fn try_step(&mut self) -> Option<(DentReason, u64)> {
         let before = self.world.snapshot_world();
@@ -133,9 +140,7 @@ impl Scene {
             assert!(self.with(|b| b.last_refusal().is_none()));
             return None;
         }
-        let why = self
-            .with(|b| b.last_refusal().copied())
-            .expect("the block names its reason");
+        let why = self.why().expect("the block names its reason");
         self.world.restore_world(&before).expect("its own snapshot");
         assert!(
             self.world.snapshot_world() == before,
@@ -623,6 +628,43 @@ fn energy_momentum_and_volume_add_up_and_no_hit_gives_energy() {
     assert!(hits > 12 && slanted > 6, "{hits} {slanted}");
 }
 
+/// From a ball pressed in too deep: put higher, or taken off the list, the world goes on.
+fn both_ways_out(s: &mut Scene, ball: usize) {
+    let stuck = s.world.snapshot_world();
+    let old = s.world.bodies[ball].position.y;
+    s.world.bodies[ball].position.y = old + fix(0.06);
+    s.world.bodies[ball].velocity = Vec3Fix::ZERO;
+    assert_eq!(s.try_step(), None, "put higher");
+    s.world.restore_world(&stuck).expect("its own snapshot");
+    let id = s.id(ball);
+    assert!(s.with(|b| b.remove_ball(id)));
+    assert_eq!(s.try_step(), None, "off the list");
+    s.world.restore_world(&stuck).expect("its own snapshot");
+}
+
+#[test]
+fn a_ball_far_too_heavy_is_refused_and_both_ways_out_work() {
+    for mass in [19.0, 22.0] {
+        let (mut s, low, high) = pair(mass, 4);
+        let id = s.id(low);
+        let mut found = None;
+        for k in 0..180 {
+            found = s.try_step().map(|why| (k, why));
+            if found.is_some() {
+                break;
+            }
+        }
+        let (k, (reason, ball)) = found.expect("a refusal");
+        assert_eq!(ball, id);
+        assert!(matches!(reason, DentReason::Moved | DentReason::Load));
+        assert_eq!(s.try_step(), Some((reason, id)), "nothing has changed");
+        both_ways_out(&mut s, low);
+        s.world.remove_body(high);
+        let alone = s.try_step();
+        println!("HEAVY|{mass}|frame {k}|{reason:?}|without the upper ball {alone:?}");
+    }
+}
+
 #[test]
 fn a_lying_ball_that_is_moved_down_is_lifted_and_presses_nothing() {
     for c in [clay(0.0047), metal(0.0047)] {
@@ -643,12 +685,16 @@ fn a_lying_ball_that_is_moved_down_is_lifted_and_presses_nothing() {
             s.world.bodies[ball].velocity.y = fix(-1.0);
             s.seconds(1.0);
             assert!(s.deepest() > -dent.iter().min().expect("cells").to_f64());
+            // it lies over the corner of four cells, `c / √2` from the nearest middle; the parabola
+            // between the cells lifts it by 0.1112 mm at most (these cells, this radius)
             let y = s.world.bodies[ball].position.y.to_f64();
-            assert!(y >= 0.05 - s.deepest() - 1e-9);
+            let least = (0.05_f64.powi(2) - 0.0047_f64.powi(2) / 2.0).sqrt() - s.deepest();
+            between(y, [least - 1e-9, least + 0.000_111_2], "where it lies");
             // more than a radius is refused
             s.world.bodies[ball].position.y = fix(y - 0.051);
             let id = s.id(ball);
             assert_eq!(s.try_step(), Some((DentReason::Moved, id)));
+            both_ways_out(&mut s, ball);
         }
     }
 }
@@ -723,13 +769,14 @@ fn more_than_its_own_weight_is_refused_by_name() {
 #[test]
 fn an_equal_ball_that_rocks_and_rolls_on_it_is_never_refused() {
     let mut dice = Dice(7);
-    let mut stayed = 0;
+    let mut pressed = 0;
     for case in 0..12 {
         let (mut s, low, high) = pair(1.0, [4, 6, 16][case % 3]);
         let y = s.world.bodies[high].position.y;
+        let (mut frames, mut carried, mut row, mut longest) = (0, 0.0, 0, 0);
         // four fixed balls at its own height keep it from rolling off: they never press it down
         for (x, z) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
-            let far = 0.1 + 0.002 + 0.008 * (case as f64 / 12.0);
+            let far = 0.1 + 0.001 + 0.003 * (case as f64 / 12.0);
             let post = RigidBody::new_static(Vec3Fix::new(fix(x * far), y, fix(z * far)));
             s.world.add_body_with_radius(post, fix(0.05));
         }
@@ -737,17 +784,38 @@ fn an_equal_ball_that_rocks_and_rolls_on_it_is_never_refused() {
             let v = s.world.bodies[high].velocity;
             s.world.bodies[high].velocity =
                 Vec3Fix::new(fix(0.3 * dice.roll()), v.y, fix(0.3 * dice.roll()));
-            assert_eq!(s.refusal_within(0.5), None, "case {case} {k}");
+            for _ in 0..30 {
+                let before = s.world.bodies[high].velocity.y;
+                assert_eq!(s.refusal_within(1.0 / 60.0), None, "case {case} {k}");
+                // what holds the upper ball up in this step, in shares of its weight: the lower
+                // ball presses back on nothing else, the posts stand at its side
+                let after = s.world.bodies[high].velocity.y;
+                let on_top = s.world.bodies[high].position.y - s.world.bodies[low].position.y;
+                let held = (after - before).to_f64() * 60.0 / G + 1.0;
+                carried += if on_top.to_f64() > 0.08 { held } else { 0.0 };
+                frames += 1;
+                if frames == 15 {
+                    // one averaging time of 1/4 s
+                    row = if carried / 15.0 > 0.5 { row + 1 } else { 0 };
+                    longest = longest.max(row);
+                    (frames, carried) = (0, 0.0);
+                }
+            }
         }
         let up = s.world.bodies[high].position.y - s.world.bodies[low].position.y;
-        stayed += usize::from(up.to_f64() > 0.08);
+        println!(
+            "ROCK|{case}|{}|{longest} averaging times in a row",
+            up.to_f64()
+        );
+        // a heavier ball would have been refused here
+        pressed += usize::from(longest >= 3);
 
         // and rolling off
         let (mut s, _, high) = pair(1.0, [4, 6, 16][case % 3]);
         s.world.bodies[high].velocity = at(0.2 * dice.roll(), 0.0, 0.2 * dice.roll());
         assert_eq!(s.refusal_within(3.0), None, "rolling off, case {case}");
     }
-    assert!(stayed > 6, "{stayed} stayed on top");
+    assert!(pressed > 6, "{pressed} pressed long enough to be refused");
 }
 
 #[test]
@@ -1058,7 +1126,8 @@ fn what_the_block_tells_the_world() {
         found[0]
     };
     assert_eq!(read(DENT_BLOCK_OBS_PRESSED), pressed);
-    assert_eq!(read(DENT_BLOCK_OBS_DEEPEST).to_f64(), deepest);
+    let lowest = s.heights().into_iter().min().expect("cells");
+    assert_eq!(read(DENT_BLOCK_OBS_DEEPEST), -lowest);
     assert!(deepest > 0.0);
     assert!(s
         .world

@@ -11,6 +11,9 @@
 //! Above yield threshold, permanent deformation occurs. Below threshold,
 //! elastic spring-back (optional).
 //!
+//! The rates are set by hand; how deep a ball of a given energy goes into a block of a given
+//! hardness is [`crate::dent_block`].
+//!
 //! Author: Moroya Sakamoto
 
 use crate::math::Fix128;
