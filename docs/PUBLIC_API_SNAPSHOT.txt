@@ -1164,6 +1164,181 @@ pub fn alice_physics_core::bimaterial::effective_modulus_voigt_mpa(&alice_physic
 pub fn alice_physics_core::bimaterial::interfacial_bond_strength_mpa(&alice_physics_core::filament_db::MaterialProperties, &alice_physics_core::filament_db::MaterialProperties) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::bimaterial::published_cte_per_c(&alice_physics_core::filament_db::MaterialProperties) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::bimaterial::thermal_residual_stress_mpa(&alice_physics_core::bimaterial::BimaterialSide, &alice_physics_core::bimaterial::BimaterialSide, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub mod alice_physics_core::bimetal_strip
+pub enum alice_physics_core::bimetal_strip::BimetalStripError
+pub alice_physics_core::bimetal_strip::BimetalStripError::Bent
+pub alice_physics_core::bimetal_strip::BimetalStripError::Coarse
+pub alice_physics_core::bimetal_strip::BimetalStripError::Elements
+pub alice_physics_core::bimetal_strip::BimetalStripError::Layer
+pub alice_physics_core::bimetal_strip::BimetalStripError::Loss
+pub alice_physics_core::bimetal_strip::BimetalStripError::Pace
+pub alice_physics_core::bimetal_strip::BimetalStripError::Size
+pub alice_physics_core::bimetal_strip::BimetalStripError::Temperature
+pub alice_physics_core::bimetal_strip::BimetalStripError::Thick
+impl alice_physics_core::bimetal_strip::BimetalStripError
+pub const fn alice_physics_core::bimetal_strip::BimetalStripError::word(self) -> core::option::Option<&'static str>
+impl core::clone::Clone for alice_physics_core::bimetal_strip::BimetalStripError
+pub fn alice_physics_core::bimetal_strip::BimetalStripError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::cmp::PartialEq for alice_physics_core::bimetal_strip::BimetalStripError
+pub fn alice_physics_core::bimetal_strip::BimetalStripError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::BimetalStripError
+pub fn alice_physics_core::bimetal_strip::BimetalStripError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::bimetal_strip::BimetalStripError
+pub fn alice_physics_core::bimetal_strip::BimetalStripError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::StructuralPartialEq for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::Send for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::Sync for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::BimetalStripError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::BimetalStripError
+pub enum alice_physics_core::bimetal_strip::StripWarmError
+pub alice_physics_core::bimetal_strip::StripWarmError::Limit
+pub alice_physics_core::bimetal_strip::StripWarmError::Miss
+pub alice_physics_core::bimetal_strip::StripWarmError::Range
+impl alice_physics_core::bimetal_strip::StripWarmError
+pub const fn alice_physics_core::bimetal_strip::StripWarmError::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::bimetal_strip::StripWarmError
+pub fn alice_physics_core::bimetal_strip::StripWarmError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::bimetal_strip::StripWarmError
+impl core::cmp::PartialEq for alice_physics_core::bimetal_strip::StripWarmError
+pub fn alice_physics_core::bimetal_strip::StripWarmError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::bimetal_strip::StripWarmError
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::StripWarmError
+pub fn alice_physics_core::bimetal_strip::StripWarmError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::bimetal_strip::StripWarmError
+pub fn alice_physics_core::bimetal_strip::StripWarmError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::StructuralPartialEq for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::Send for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::Sync for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::StripWarmError
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::StripWarmError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::StripWarmError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::StripWarmError
+pub struct alice_physics_core::bimetal_strip::BimetalStripConfig
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::air: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::bonded_at: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::coil: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::ends: [core::option::Option<alice_physics_core::math::Fix128>; 2]
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::layers: [alice_physics_core::bimetal_strip::StripLayer; 2]
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::length: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::loss: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::pace: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::BimetalStripConfig::temperatures: alloc::vec::Vec<alice_physics_core::math::Fix128>
+impl core::clone::Clone for alice_physics_core::bimetal_strip::BimetalStripConfig
+pub fn alice_physics_core::bimetal_strip::BimetalStripConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::cmp::PartialEq for alice_physics_core::bimetal_strip::BimetalStripConfig
+pub fn alice_physics_core::bimetal_strip::BimetalStripConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::BimetalStripConfig
+pub fn alice_physics_core::bimetal_strip::BimetalStripConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::marker::Send for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::marker::Sync for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::BimetalStripConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::BimetalStripConfig
+pub struct alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::air(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::bimetal_strip::BimetalStripParticipant::bend(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::elements(&self) -> usize
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::heat_from_air(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::heat_from_ends(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::heat_from_hand(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::new(&alice_physics_core::bimetal_strip::BimetalStripConfig) -> core::result::Result<Self, alice_physics_core::bimetal_strip::BimetalStripError>
+pub const fn alice_physics_core::bimetal_strip::BimetalStripParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::bimetal_strip::BimetalStripParticipant::pace(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::set_air(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::bimetal_strip::StripWarmError>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::shape(&self) -> alloc::vec::Vec<alice_physics_core::bimetal_strip::StripPoint>
+pub const fn alice_physics_core::bimetal_strip::BimetalStripParticipant::step_length(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::bimetal_strip::BimetalStripParticipant::steps(&self) -> u64
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::temperatures(&self) -> alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::time(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::turn(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::warm(&mut self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::bimetal_strip::StripWarmError>
+impl alice_physics_core::world_participant::Participant for alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::marker::Send for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::marker::Sync for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::BimetalStripParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub struct alice_physics_core::bimetal_strip::StripLayer
+pub alice_physics_core::bimetal_strip::StripLayer::capacity: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripLayer::conductivity: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripLayer::expansion: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripLayer::modulus: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripLayer::thickness: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::bimetal_strip::StripLayer
+pub fn alice_physics_core::bimetal_strip::StripLayer::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::bimetal_strip::StripLayer
+impl core::cmp::PartialEq for alice_physics_core::bimetal_strip::StripLayer
+pub fn alice_physics_core::bimetal_strip::StripLayer::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::StripLayer
+pub fn alice_physics_core::bimetal_strip::StripLayer::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::StructuralPartialEq for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::Send for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::Sync for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::StripLayer
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::StripLayer
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::StripLayer
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::StripLayer
+pub struct alice_physics_core::bimetal_strip::StripPoint
+pub alice_physics_core::bimetal_strip::StripPoint::angle: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripPoint::x: alice_physics_core::math::Fix128
+pub alice_physics_core::bimetal_strip::StripPoint::y: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::bimetal_strip::StripPoint
+pub fn alice_physics_core::bimetal_strip::StripPoint::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::bimetal_strip::StripPoint
+impl core::cmp::PartialEq for alice_physics_core::bimetal_strip::StripPoint
+pub fn alice_physics_core::bimetal_strip::StripPoint::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::bimetal_strip::StripPoint
+pub fn alice_physics_core::bimetal_strip::StripPoint::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::StructuralPartialEq for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::Freeze for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::Send for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::Sync for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::Unpin for alice_physics_core::bimetal_strip::StripPoint
+impl core::marker::UnsafeUnpin for alice_physics_core::bimetal_strip::StripPoint
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::bimetal_strip::StripPoint
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::bimetal_strip::StripPoint
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MAX_ELEMENTS: usize
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MAX_PACE: i64
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MAX_STEPS: i64
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MAX_TEMPERATURE: i64
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MAX_TIME: i64
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_MIN_ELEMENTS: usize
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_OBS_OWED: u32
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_OBS_STEPS: u32
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_OBS_TURN: u32
+pub const alice_physics_core::bimetal_strip::BIMETAL_STRIP_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::box_collider
 pub struct alice_physics_core::box_collider::OrientedBox
 pub alice_physics_core::box_collider::OrientedBox::center: alice_physics_core::math::Vec3Fix
@@ -25443,6 +25618,16 @@ pub fn alice_physics_core::atom_box::AtomBoxParticipant::semantics_id(&self) -> 
 pub fn alice_physics_core::atom_box::AtomBoxParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::atom_box::AtomBoxParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::atom_box::AtomBoxParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::bimetal_strip::BimetalStripParticipant
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::bimetal_strip::BimetalStripParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant
 pub fn alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

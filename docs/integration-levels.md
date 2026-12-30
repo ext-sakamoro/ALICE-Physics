@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 31 |
-| standalone | a Rust API that only examples call | 115 |
+| standalone | a Rust API that only examples call | 116 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -104,6 +104,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `axis_lock` | standalone (step 6, world API 3 of 18 items) | 6 / 3 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `beam_stress` | standalone | 0 / 0 / 0 / 18 / 0 | — |
 | `bimaterial` | standalone | 0 / 0 / 0 / 9 / 0 | — |
+| `bimetal_strip` | standalone | 0 / 0 / 0 / 36 / 0 | — |
 | `box_collider` | standalone (step 3, world API 2 of 9 items) | 3 / 2 / 0 / 4 / 0 | C ABI, Python, WebAssembly |
 | `bridging` | standalone | 0 / 0 / 0 / 9 / 0 | — |
 | `buckling` | standalone | 0 / 0 / 0 / 11 / 0 | — |

@@ -114,6 +114,23 @@ use alice_physics::bimaterial::published_cte_per_c as _;
 use alice_physics::bimaterial::thermal_residual_stress_mpa as _;
 use alice_physics::bimaterial::BimaterialReport as _;
 use alice_physics::bimaterial::BimaterialSide as _;
+use alice_physics::bimetal_strip as _;
+use alice_physics::bimetal_strip::BimetalStripConfig as _;
+use alice_physics::bimetal_strip::BimetalStripError as _;
+use alice_physics::bimetal_strip::BimetalStripParticipant as _;
+use alice_physics::bimetal_strip::StripLayer as _;
+use alice_physics::bimetal_strip::StripPoint as _;
+use alice_physics::bimetal_strip::StripWarmError as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MAX_ELEMENTS as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MAX_PACE as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MAX_STEPS as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MAX_TEMPERATURE as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MAX_TIME as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_MIN_ELEMENTS as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_OBS_OWED as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_OBS_STEPS as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_OBS_TURN as _;
+use alice_physics::bimetal_strip::BIMETAL_STRIP_PARTICIPANT_KIND as _;
 use alice_physics::box_collider as _;
 use alice_physics::box_collider::OrientedBox as _;
 use alice_physics::box_mass_properties as _;
@@ -2222,7 +2239,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2204 paths, checked at compile time
+    // 2221 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
