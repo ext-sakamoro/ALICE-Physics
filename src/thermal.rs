@@ -17,6 +17,13 @@
 //! cell below twice what it takes from the one above. [`crate::melting_box`]
 //! has a solid that melts and freezes by the heat it holds.
 //!
+//! The droop of the melt and the growth by freezing follow rates that are
+//! settings; no law of flow or of crystal growth stands behind them, and no
+//! other module has one. Cooling acts on every cell alike, not through a
+//! surface, and expansion moves the surface by an offset, so nothing bends:
+//! [`crate::bimetal_strip`] has a loss through its faces and a shape that
+//! follows from unequal expansion.
+//!
 //! Author: Moroya Sakamoto
 
 use crate::coupled_field::{CoupledField, CoupledFieldError, CoupledScalar};

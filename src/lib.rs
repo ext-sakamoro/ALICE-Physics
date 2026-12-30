@@ -973,6 +973,8 @@ pub mod gas_tube;
 pub mod atom_box;
 // 溶けて固まる箱 (固体と液体で違う熱の伝わり方、潜熱、残った固体の表面) を world の住民として走らせる
 pub mod melting_box;
+// 熱で曲がる二枚重ねの金属の帯 (釣り合いから出る曲がり、帯に沿う熱、空気への逃げ) を world の住民として走らせる
+pub mod bimetal_strip;
 // 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
 pub mod wave_field;
 pub mod wave_ship;

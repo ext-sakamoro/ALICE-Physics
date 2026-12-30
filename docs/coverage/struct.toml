@@ -1576,3 +1576,13 @@ status = "missing"
 evidence = "COV-STRUCT-127 の子 grep 0 件"
 oracle_candidate = "f = (1/2) sqrt(k / m) (両端固定)"
 limitation = ""
+
+[[item]]
+id = "COV-STRUCT-153"
+axis = "thermal-stress"
+item = "curvature of a bonded bilayer by unequal expansion (bimetal strip)"
+source = "Timoshenko 1925 (bi-metal thermostats)"
+status = "implemented+oracle"
+evidence = "src/bimetal_strip.rs::BimetalStripParticipant (力と曲げモーメントの 2 つの釣り合い、細い帯) tests/analytic_bimetal_strip.rs::an_evenly_warm_strip_bends_as_the_closed_forms_say tests/analytic_bimetal_strip.rs::uneven_heat_puts_the_end_where_the_fin_says"
+oracle_candidate = ""
+limitation = ""
