@@ -9,6 +9,8 @@
 
 #[cfg(feature = "std")]
 use crate::buoyancy_zone::{BuoyancyZone, BuoyancyZoneParticipant, ZoneShape};
+#[cfg(any(feature = "wasm", test))]
+use crate::coupling_medium::{DragMedium, DragOvershoot, DRAG_MEDIUM_KIND};
 use crate::electromagnetic::MagneticResponse;
 #[cfg(any(feature = "wasm", test))]
 use crate::fluid::{Fluid, FluidConfig};
@@ -643,11 +645,12 @@ pub(crate) const NBODY_PAIR_WORK: usize = 5;
 /// Set the world's substeps. `false`, and nothing changes, when the counted residents of the
 /// world would then take more than [`RESIDENT_MAX_WORK`] together, or when there are such
 /// residents and the world has a fault recorded (they cannot be asked). A world without a
-/// counted resident takes any number.
+/// counted resident takes any number. `false` too when the drag of a medium would then
+/// overshoot in a frame ([`frame_overshoot`]).
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
     match residents_work(w, substeps) {
-        Some(work) if work <= RESIDENT_MAX_WORK => {
+        Some(work) if work <= RESIDENT_MAX_WORK && frame_overshoot(w, substeps).is_none() => {
             w.config.substeps = substeps;
             true
         }
@@ -659,7 +662,7 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
 /// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
 /// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
-/// ([`soft_block_work`], one step) and the water films ([`film_work`], one unit a cell and substep
+/// ([`soft_block_work`], one step), the drag media ([`medium_work`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -707,6 +710,12 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
                 soft_block_work(b.config().cubes)?.checked_mul(steps)
             });
             work = work.checked_add(block.ok()??)?;
+        } else if kind == DRAG_MEDIUM_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let bodies = w.participant_as::<DragMedium, _>(index, |m| m.couplings().len())?;
+            work = work.checked_add(medium_work(bodies, substeps)?)?;
         }
     }
     Some(work)
@@ -2146,6 +2155,143 @@ pub(crate) fn poke_soft_block(
     .ok()?
 }
 
+/// The heaviest drag medium (kg)
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_MAX_MASS: f64 = 1_073_741_824.0;
+/// The lightest drag medium (kg)
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_MIN_MASS: f64 = 1.0 / 1024.0;
+/// The largest speed of a drag medium along an axis when it is added (m/s)
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_MAX_SPEED: f64 = 1000.0;
+/// The largest drag coefficient (kg/s)
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_MAX_COEFFICIENT: f64 = 1_048_576.0;
+/// The most bodies one drag medium reaches
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_MAX_BODIES: usize = 256;
+/// The frame the drag is checked for when a medium is added or the substeps change (s)
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_FRAME: (i64, i64) = (1, 60);
+/// Units of work of one coupled body of a drag medium in one substep. In WebAssembly on an
+/// x86-64 server a body takes 612 to 963 ns, the medium counted as one body more, the most with
+/// 16 media of 16 bodies each (medians of 200 frames, `examples/drag_medium_step_time.rs`); 9
+/// units are 1076 ns, 1.12 to 1.76 times that.
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_COUPLING_WORK: usize = 9;
+/// Units of work of the medium itself in one substep: one body more
+#[cfg(any(feature = "wasm", test))]
+const MEDIUM_WORK: usize = MEDIUM_COUPLING_WORK;
+
+/// The work of a drag medium that reaches `bodies` bodies in a step of `substeps` substeps.
+#[cfg(any(feature = "wasm", test))]
+fn medium_work(bodies: usize, substeps: usize) -> Option<usize> {
+    bodies
+        .checked_mul(MEDIUM_COUPLING_WORK)?
+        .checked_add(MEDIUM_WORK)?
+        .checked_mul(substeps.max(1))
+}
+
+/// Why the drag media of the world, and `new` with them, can't take a step of `dt` in
+/// `substeps` substeps ([`DragMedium::check_step`]). `None` when they can.
+#[cfg(any(feature = "wasm", test))]
+fn media_overshoot(
+    w: &PhysicsWorld,
+    dt: Fix128,
+    substeps: usize,
+    new: Option<&DragMedium>,
+) -> Option<DragOvershoot> {
+    let media: Vec<usize> = (0_usize..)
+        .zip(w.participant_kinds())
+        .filter_map(|(i, kind)| (kind == DRAG_MEDIUM_KIND).then_some(i))
+        .collect();
+    if media.is_empty() && new.is_none() {
+        return None;
+    }
+    // the substep as the world forms it
+    let h = dt / Fix128::from_int(i64::try_from(substeps.max(1)).unwrap_or(i64::MAX));
+    let mut shares = vec![Fix128::ZERO; w.bodies.len()];
+    let mut check = |m: &DragMedium| m.check_step(&w.bodies, h, &mut shares).err();
+    media
+        .into_iter()
+        .find_map(|i| w.participant_as::<DragMedium, _>(i, &mut check)?)
+        .or_else(|| check(new?))
+}
+
+/// [`media_overshoot`] of the world as it is, in a frame of [`MEDIUM_FRAME`] with `substeps`.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn frame_overshoot(w: &PhysicsWorld, substeps: usize) -> Option<DragOvershoot> {
+    let frame = Fix128::from_ratio(MEDIUM_FRAME.0, MEDIUM_FRAME.1);
+    media_overshoot(w, frame, substeps, None)
+}
+
+/// The arguments of [`add_drag_medium`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct DragMediumArgs<'a> {
+    pub(crate) mass: f64,
+    pub(crate) velocity: [f64; 3],
+    pub(crate) bodies: &'a [u32],
+    pub(crate) coefficients: &'a [f64],
+}
+
+/// Add a stirred medium that drags the listed bodies along and is dragged by them
+/// ([`DragMedium`]). `None`, and nothing changes, for lists that differ in length, are empty or
+/// longer than [`MEDIUM_MAX_BODIES`], a body that does not exist, is not dynamic or is listed
+/// twice, a value outside the limits above, a drag that would overshoot in a frame of
+/// [`MEDIUM_FRAME`] (with that of the media already there), more work than
+/// [`RESIDENT_MAX_WORK`] with the residents already there, or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_drag_medium(w: &mut PhysicsWorld, a: &DragMediumArgs<'_>) -> Option<usize> {
+    let count = a.bodies.len();
+    if w.fault().is_some()
+        || count != a.coefficients.len()
+        || !(1..=MEDIUM_MAX_BODIES).contains(&count)
+        || !(MEDIUM_MIN_MASS..=MEDIUM_MAX_MASS).contains(&a.mass)
+    {
+        return None;
+    }
+    let substeps = w.config.substeps;
+    let work = medium_work(count, substeps)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    let [x, y, z] = a.velocity.map(|v| within(v, MEDIUM_MAX_SPEED));
+    let mut medium = DragMedium::new(Fix128::from_f64(a.mass), Vec3Fix::new(x?, y?, z?)).ok()?;
+    for (&body, &c) in a.bodies.iter().zip(a.coefficients) {
+        let index = usize::try_from(body).ok()?;
+        let b = w.bodies.get(index)?;
+        if b.body_type != BodyType::Dynamic || b.inv_mass <= Fix128::ZERO {
+            return None;
+        }
+        // refuses a negative one and a body already there
+        medium
+            .couple(index, within(c, MEDIUM_MAX_COEFFICIENT)?)
+            .ok()?;
+    }
+    let frame = Fix128::from_ratio(MEDIUM_FRAME.0, MEDIUM_FRAME.1);
+    if media_overshoot(w, frame, substeps, Some(&medium)).is_some() {
+        return None;
+    }
+    w.add_participant_typed(medium).ok()
+}
+
+/// The velocity (m/s) of the drag medium at participant `index`, `None` when that participant
+/// is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn medium_velocity(w: &PhysicsWorld, index: usize) -> Option<[f64; 3]> {
+    let v = w.participant_as::<DragMedium, _>(index, DragMedium::velocity)??;
+    Some([v.x, v.y, v.z].map(Fix128::to_f64))
+}
+
+/// The momentum (kg m/s) of the drag medium at participant `index` alone, without that of the
+/// bodies. `None` when that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn medium_momentum(w: &PhysicsWorld, index: usize) -> Option<[f64; 3]> {
+    let p = w.participant_as::<DragMedium, _>(index, DragMedium::momentum)?;
+    Some([p.x, p.y, p.z].map(Fix128::to_f64))
+}
+
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
 /// world substeps: its cells, times those, times its own substeps in each.
 #[cfg(any(feature = "wasm", test))]
@@ -2233,6 +2379,8 @@ pub(crate) enum StepStop {
     /// The wave fields and soft blocks would take more steps in it than the residents' work
     /// allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
+    /// The drag of a medium would overshoot. Found before the world was touched.
+    Drag(DragOvershoot),
 }
 
 #[cfg(any(feature = "wasm", test))]
@@ -2241,7 +2389,7 @@ impl StepStop {
     pub(crate) const fn wrote_world(&self) -> bool {
         match self {
             Self::World(e) => e.wrote_world(),
-            Self::Work(_) => false,
+            Self::Work(_) | Self::Drag(_) => false,
         }
     }
 }
@@ -2255,6 +2403,10 @@ impl core::fmt::Display for StepStop {
             Self::Work(Some(work)) => write!(
                 f,
                 "it is too long for the wave fields and soft blocks, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+            ),
+            Self::Drag(why) => write!(
+                f,
+                "it is too long for a drag medium: {why}; take a shorter step or more substeps"
             ),
             Self::Work(None) => write!(
                 f,
@@ -2295,22 +2447,29 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 4] = [
+const TAKEN_BACK: [ParticipantKind; 5] = [
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
     DYNAMIC_VEHICLE_PARTICIPANT_KIND,
     SOFT_BLOCK_PARTICIPANT_KIND,
+    DRAG_MEDIUM_KIND,
 ];
 
-/// Step the world by `dt`. In a world with a water film, a smoke box, a car or a soft block a step that ran into a
-/// fault is taken back: the world is written to bytes before the step and read back from them,
+/// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block or a drag medium a step that ran
+/// into a fault is taken back: the world is written to bytes before the step and read back from them,
 /// so a film that refuses its work, or another of them that leaves its range, leaves nothing half
-/// stepped and no fault recorded. A step too long for a wave field or a soft block ([`too_long_for_clocks`]) is
-/// refused before it begins. Other worlds step as
+/// stepped and no fault recorded. A step too long for a wave field or a soft block ([`too_long_for_clocks`]) or for
+/// the drag of a medium ([`media_overshoot`]) is refused before it begins. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
-    if let Some(error) = too_long_for_clocks(w, dt) {
+    let too_long = too_long_for_clocks(w, dt).or_else(|| {
+        // the world refuses those by itself
+        let runs = dt > Fix128::ZERO && w.fault().is_none();
+        let why = runs.then(|| media_overshoot(w, dt, w.config.substeps, None))??;
+        Some(StepStop::Drag(why))
+    });
+    if let Some(error) = too_long {
         return Err(Box::new(StepRefusal {
             error,
             film: None,
@@ -5165,6 +5324,361 @@ mod tests {
         assert_eq!(w.snapshot_world(), before);
         assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
         assert!(w.bodies[body].velocity.y < Fix128::ZERO);
+    }
+
+    /// A world without gravity, damping or sleep, and balls of the given masses and speeds along
+    /// x, 100 m apart.
+    fn still_air(backend: crate::SolverBackend, balls: &[(f64, f64)]) -> PhysicsWorld {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig {
+            gravity: Vec3Fix::ZERO,
+            damping_rate: Fix128::ZERO,
+            solver_backend: backend,
+            ..crate::solver::PhysicsConfig::default()
+        });
+        w.set_sleep_config(crate::sleeping::SleepConfig {
+            time_to_sleep: Fix128::from_int(1 << 40),
+            ..crate::sleeping::SleepConfig::default()
+        });
+        for (k, &(mass, speed)) in balls.iter().enumerate() {
+            let place = Vec3Fix::from_int(0, 100 * k as i64, 0);
+            let mut b = RigidBody::new_dynamic(place, Fix128::from_f64(mass));
+            b.velocity.x = Fix128::from_f64(speed);
+            w.add_body(b);
+        }
+        w
+    }
+
+    fn bath<'a>(mass: f64, bodies: &'a [u32], coefficients: &'a [f64]) -> DragMediumArgs<'a> {
+        DragMediumArgs {
+            mass,
+            velocity: [0.0; 3],
+            bodies,
+            coefficients,
+        }
+    }
+
+    fn frame() -> Fix128 {
+        Fix128::from_f64(1.0 / 60.0)
+    }
+
+    /// oracle: `(1 - c h (1/m + 1/M))^n` for the relative speed, and `exp(-c (1/m + 1/M) t)`
+    /// which it nears with half the error when the substeps are doubled.
+    #[test]
+    fn a_thrown_ball_and_the_medium_near_each_other_as_the_closed_form_says() {
+        let (m, medium, c, start) = (2.0_f64, 6.0_f64, 3.0_f64, 5.0_f64);
+        let rate = c * (1.0 / m + 1.0 / medium);
+        let mut errors = Vec::new();
+        for substeps in [2_usize, 4, 8, 16] {
+            let mut w = still_air(crate::SolverBackend::Xpbd, &[(m, start)]);
+            assert!(set_substeps(&mut w, substeps));
+            assert_eq!(add_drag_medium(&mut w, &bath(medium, &[0], &[c])), Some(0));
+            let shrink = 1.0 - rate / (60.0 * substeps as f64);
+            let mut expected = start;
+            for _ in 0..60 {
+                assert!(step_world(&mut w, frame()).is_ok());
+                expected = (0..substeps).fold(expected, |e, _| e * shrink);
+                let u = medium_velocity(&w, 0).expect("a medium")[0];
+                let relative = w.bodies[0].velocity.x.to_f64() - u;
+                assert!((relative - expected).abs() < 1e-12, "{relative} {expected}");
+            }
+            // rate = 2, one second
+            let limit = start * crate::det_math::exp64(-rate);
+            errors.push((expected - limit).abs());
+        }
+        for pair in errors.windows(2) {
+            let ratio = pair[0] / pair[1];
+            assert!((1.9..2.1).contains(&ratio), "{errors:?}");
+        }
+    }
+
+    /// oracle: the common speed `(M u + Σ m v) / (M + Σ m)`; the balls never meet, the slow one
+    /// is carried by the medium alone. On the way its speed is that of `F = c (u - v)`,
+    /// `v += F h / m`, `u -= Σ F h / M`, worked out here in `f64`. The sum of all momentum, added
+    /// up here from the raw values, is the same bits after every step (masses that are powers of
+    /// two, the backend that keeps the velocities as integrated).
+    #[test]
+    fn the_medium_carries_the_other_ball_along_and_no_momentum_is_lost() {
+        let mut w = still_air(crate::SolverBackend::Tgs, &[(1.0, 8.0), (4.0, 0.0)]);
+        let args = DragMediumArgs {
+            velocity: [-1.0, 0.5, 0.0],
+            ..bath(3.0, &[1, 0], &[9.0, 5.0])
+        };
+        assert_eq!(add_drag_medium(&mut w, &args), Some(0));
+        let raw = |w: &PhysicsWorld| {
+            let Some(crate::world_participant::Observed::Exact(sink)) = w.observe_participant(0)
+            else {
+                panic!("a medium is observed exactly");
+            };
+            let p: Vec<Fix128> = (crate::coupling_medium::MEDIUM_OBS_MOMENTUM..)
+                .zip([0, 1, 2])
+                .map(|(channel, _)| {
+                    let found = sink.values().iter().find(|(c, _)| *c == channel);
+                    found.expect("the momentum").1
+                })
+                .collect();
+            let [one, four] = [
+                w.bodies[0].velocity,
+                w.bodies[1].velocity * Fix128::from_int(4),
+            ];
+            Vec3Fix::new(p[0], p[1], p[2]) + one + four
+        };
+        let start = raw(&w);
+        assert_eq!(start.x, Fix128::from_int(5));
+        let h = 1.0 / 480.0;
+        let (mut fast, mut slow, mut medium) = (8.0_f64, 0.0_f64, -1.0_f64);
+        let (mut worst, mut back, mut turned) = (0.0_f64, (0, 0.0_f64), None);
+        for n in 1..=1200 {
+            assert!(step_world(&mut w, frame()).is_ok());
+            assert_eq!(raw(&w), start, "step {n}");
+            for _ in 0..8 {
+                let (on_fast, on_slow) = (5.0 * (medium - fast), 9.0 * (medium - slow));
+                fast += on_fast * h;
+                slow += on_slow * h / 4.0;
+                medium -= (on_fast + on_slow) * h / 3.0;
+            }
+            let v = w.bodies[1].velocity.x.to_f64();
+            worst = worst.max((v - slow).abs());
+            if v < back.1 {
+                back = (n, v);
+            }
+            if v > 0.0 && turned.is_none() {
+                turned = Some(n);
+            }
+        }
+        // The stored unit 2^-64 times 9600 substeps times the largest rate, 9, is 4.7e-15; the sum
+        // here rounds by up to 2^-52 in each of the three speeds of a substep (2^-51 while the fast
+        // ball is above 4, in the first steps), 6.4e-12 if every one went the same way. The largest
+        // difference measured is 5.4e-15.
+        println!("largest difference {worst:e}");
+        assert!(worst < 1e-11, "{worst:e}");
+        // The medium starts at -1, so it first pulls the ball at rest backward, farthest after 4
+        // steps, until the fast one has turned it: forward for the first time after 11 steps.
+        assert_eq!((back.0, turned), (4, Some(11)), "{back:?}");
+        let u = medium_velocity(&w, 0).expect("a medium");
+        for v in [
+            u[0],
+            w.bodies[0].velocity.x.to_f64(),
+            w.bodies[1].velocity.x.to_f64(),
+        ] {
+            assert!((v - 5.0 / 8.0).abs() < 1e-9, "{v}");
+        }
+        let p = medium_momentum(&w, 0).expect("a medium");
+        assert!((p[0] - 3.0 * 5.0 / 8.0).abs() < 1e-9 && (p[1] - 1.5 * 3.0 / 8.0).abs() < 1e-9);
+    }
+
+    /// oracle: Stokes, `m g / c` against the medium, which itself has taken up at most `m g t`.
+    #[test]
+    fn a_ball_falling_in_a_heavy_medium_ends_at_its_weight_over_the_drag() {
+        let mut w = still_air(crate::SolverBackend::Xpbd, &[(2.0, 0.0)]);
+        w.config.gravity = Vec3Fix::from_int(0, -10, 0);
+        let heavy = 1_048_576.0;
+        assert_eq!(
+            add_drag_medium(&mut w, &bath(heavy, &[0], &[40.0])),
+            Some(0)
+        );
+        for _ in 0..300 {
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        // 5 s at a rate of 20 /s
+        let drift = 2.0 * 10.0 * 5.0 / heavy;
+        let v = w.bodies[0].velocity.y.to_f64();
+        assert!(v <= -0.5 + 1e-9 && v >= -0.5 - drift - 1e-9, "{v}");
+    }
+
+    /// oracle: `h Σ c / m ≤ 1` for a body over all its media and `h Σ c / M ≤ 1` for a medium,
+    /// worked out here for 8 substeps of 1/60 s: 480 kg/s to the kilogram.
+    #[test]
+    fn a_drag_that_would_overshoot_is_refused_over_all_media_together() {
+        let fits = |media: &[(f64, &[u32], &[f64])]| -> Vec<bool> {
+            let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 1.0), (1.0, 0.0)]);
+            media
+                .iter()
+                .map(|(mass, bodies, c)| {
+                    let before = w.snapshot_world();
+                    let taken = add_drag_medium(&mut w, &bath(*mass, bodies, c)).is_some();
+                    assert!(taken || w.snapshot_world() == before);
+                    taken
+                })
+                .collect()
+        };
+        // one body, one medium
+        assert_eq!(fits(&[(1e6, &[0], &[480.0])]), [true]);
+        assert_eq!(fits(&[(1e6, &[0], &[480.001])]), [false]);
+        // 0.6 twice on one body; on two bodies each has its own
+        assert_eq!(
+            fits(&[(1e6, &[0], &[288.0]), (1e6, &[0], &[288.0])]),
+            [true, false]
+        );
+        assert_eq!(
+            fits(&[(1e6, &[0], &[288.0]), (1e6, &[1], &[288.0])]),
+            [true, true]
+        );
+        assert_eq!(
+            fits(&[(1e6, &[0], &[288.0]), (1e6, &[1, 0], &[9.0, 192.0])]),
+            [true, true]
+        );
+        // a light medium: the sum over its bodies counts
+        assert_eq!(fits(&[(0.5, &[0, 1], &[120.0, 120.0])]), [true]);
+        assert_eq!(fits(&[(0.5, &[0, 1], &[144.0, 144.0])]), [false]);
+        assert_eq!(
+            fits(&[(0.5, &[0], &[144.0]), (0.5, &[1], &[144.0])]),
+            [true, true]
+        );
+    }
+
+    /// Fewer substeps or a longer step than the drag allows are refused by name, before anything
+    /// moves; bodies the medium skips count nowhere.
+    #[test]
+    fn too_few_substeps_or_too_long_a_step_for_the_drag_changes_nothing() {
+        let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 3.0), (1.0, 0.0)]);
+        // 300 / 480 of the body, the medium far from its own limit
+        assert_eq!(
+            add_drag_medium(&mut w, &bath(1e6, &[0, 1], &[300.0, 1.0])),
+            Some(0)
+        );
+        assert!(set_substeps(&mut w, 5));
+        assert!(!set_substeps(&mut w, 4));
+        assert_eq!(w.config.substeps, 5);
+        assert_eq!(
+            frame_overshoot(&w, 4),
+            Some(DragOvershoot::Body { body: 0 })
+        );
+        assert!(step_world(&mut w, frame()).is_ok());
+        let before = w.snapshot_world();
+        let refusal = step_world(&mut w, Fix128::from_ratio(1, 59)).expect_err("too long");
+        assert!(refusal.unchanged && refusal.film.is_none());
+        assert!(matches!(
+            refusal.error,
+            StepStop::Drag(DragOvershoot::Body { body: 0 })
+        ));
+        assert!(refusal
+            .error
+            .to_string()
+            .contains("the drag on body 0 would overshoot"));
+        assert_eq!(w.snapshot_world(), before);
+        // held in place by the page, it takes no drag, and the step is not too long any more
+        w.bodies[0].body_type = BodyType::Kinematic;
+        assert!(step_world(&mut w, Fix128::from_ratio(1, 59)).is_ok());
+    }
+
+    /// A speed that leaves the range takes the whole step back: the other bodies too.
+    #[test]
+    fn a_medium_that_leaves_its_range_takes_the_whole_step_back() {
+        let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 1.0), (1.0, 1.0)]);
+        assert_eq!(add_drag_medium(&mut w, &bath(1e6, &[1], &[400.0])), Some(0));
+        assert!(step_world(&mut w, frame()).is_ok());
+        let speed = w.bodies[1].velocity;
+        w.bodies[1].velocity.x = Fix128::from_int(1 << 60);
+        let before = w.snapshot_world();
+        let refusal = step_world(&mut w, frame()).expect_err("out of range");
+        assert!(refusal.unchanged && w.fault().is_none());
+        assert!(matches!(refusal.error, StepStop::World(_)));
+        assert_eq!(w.snapshot_world(), before);
+        // a new speed between two steps is what the next one starts from
+        w.bodies[1].velocity = speed * Fix128::from_int(2);
+        assert!(step_world(&mut w, frame()).is_ok());
+        let shrink = (0..8).fold(1.0, |f, _| f * (1.0 - 400.0 / 480.0));
+        let expected = 2.0 * speed.x.to_f64() * shrink;
+        // the medium has taken up less than 3 kg m/s
+        assert!((w.bodies[1].velocity.x.to_f64() - expected).abs() < 3e-6);
+    }
+
+    /// Asleep, a coupled ball is woken by a medium that moves; a body turned static is left out.
+    #[test]
+    fn a_sleeping_ball_is_woken_and_a_static_one_left_alone() {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig {
+            gravity: Vec3Fix::ZERO,
+            ..crate::solver::PhysicsConfig::default()
+        });
+        for y in [0, 100, 200] {
+            w.add_body(RigidBody::new_dynamic(
+                Vec3Fix::from_int(0, y, 0),
+                Fix128::ONE,
+            ));
+        }
+        assert_eq!(
+            add_drag_medium(&mut w, &bath(1e6, &[0, 1], &[10.0, 10.0])),
+            Some(0)
+        );
+        for _ in 0..180 {
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        assert!(w.is_sleeping(0) && w.is_sleeping(2), "nothing moves");
+        let wind = DragMediumArgs {
+            velocity: [3.0, 0.0, 0.0],
+            ..bath(1e6, &[0], &[10.0])
+        };
+        assert_eq!(add_drag_medium(&mut w, &wind), Some(1));
+        w.bodies[1].body_type = BodyType::Static;
+        for _ in 0..60 {
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        // between two media of equal drag, one at rest and one at 3 m/s
+        assert!((w.bodies[0].velocity.x.to_f64() - 1.5).abs() < 1e-3);
+        assert_eq!(w.bodies[1].velocity, Vec3Fix::ZERO);
+        assert_eq!(w.bodies[2].velocity, Vec3Fix::ZERO);
+    }
+
+    /// The work: 9 a body and 9 for the medium, times the substeps.
+    #[test]
+    fn drag_media_share_the_budget() {
+        let balls = vec![(1.0, 0.0); 256];
+        let mut w = still_air(crate::SolverBackend::Xpbd, &balls);
+        let all: Vec<u32> = (0..256).collect();
+        let c = vec![0.5; 256];
+        for n in 0..3 {
+            assert_eq!(add_drag_medium(&mut w, &bath(1e6, &all, &c)), Some(n));
+            assert_eq!(residents_work(&mut w, 8), Some(8 * (n + 1) * 257 * 9));
+        }
+        assert_eq!(add_drag_medium(&mut w, &bath(1e6, &all, &c)), None);
+        assert_eq!(
+            add_drag_medium(&mut w, &bath(1e6, &all[..100], &c[..100])),
+            Some(3)
+        );
+        let one = (3 * 257 + 101) * 9;
+        assert!(set_substeps(&mut w, RESIDENT_MAX_WORK / one));
+        assert!(!set_substeps(&mut w, RESIDENT_MAX_WORK / one + 1));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the bath's digest): three balls and two media in the page's own world, one ball in both,
+    /// a new speed in between, 90 steps.
+    #[test]
+    fn the_bath_ends_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        for (k, mass) in [1.0, 2.5, 0.3].into_iter().enumerate() {
+            let place = Vec3Fix::from_int(3 * k as i64, 5, 0);
+            w.add_body(RigidBody::new_dynamic(place, Fix128::from_f64(mass)));
+        }
+        let wind = DragMediumArgs {
+            velocity: [4.0, 0.0, -1.5],
+            ..bath(12.0, &[2, 0], &[0.7, 3.0])
+        };
+        assert_eq!(add_drag_medium(&mut w, &wind), Some(0));
+        assert_eq!(
+            add_drag_medium(&mut w, &bath(800.0, &[0, 1], &[20.0, 45.0])),
+            Some(1)
+        );
+        for step in 0..90 {
+            if step == 40 {
+                w.bodies[1].velocity = Vec3Fix::new(
+                    Fix128::from_f64(-6.0),
+                    Fix128::from_f64(9.5),
+                    Fix128::from_f64(0.1),
+                );
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "95879fd36819e1eded0bcd545e660d95e85a24084bc86e6b7fa571f62e802a08"
+        );
     }
 
     /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`

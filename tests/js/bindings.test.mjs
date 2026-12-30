@@ -2928,3 +2928,179 @@ test("a block too soft for its weight is refused, by the gravity of its world", 
   }
   assert.equal(addSoft(WasmPhysicsWorld.withConfig(18, 0, 18, 8, 0), { ...soft, nx: 2 }), undefined);
 });
+
+// ---- drag media (addDragMedium)
+
+const balls = (w, masses) => masses.map((m, k) => w.addDynamicBody(3 * k, 5, 0, m));
+const near = (got, want, tol, what) => assert.ok(Math.abs(got - want) <= tol, `${what}: ${got}, expected ${want}`);
+
+// oracle: the exchange written out here, substep by substep, with the slowing of the world made by
+// withConfig (0.99 a frame, bodies only)
+test("a ball thrown into a medium drags it along and takes the other ball with it", () => {
+  const h = DT / 8;
+  for (const [w, keep] of [[new WasmPhysicsWorld(), 1], [WasmPhysicsWorld.withConfig(0, 0, 0, 8, 4), 0.99]]) {
+    w.setGravity(0, 0, 0);
+    const mass = [1, 3];
+    const drag = [30, 60];
+    assert.deepEqual(balls(w, mass), [0, 1]);
+    w.setVelocity(0, 9, -4, 2);
+    assert.equal(w.addDragMedium(5, 0, 0, 1, new Uint32Array([0, 1]), new Float64Array(drag)), 0);
+    const v = [[9, -4, 2], [0, 0, 0]];
+    const u = [0, 0, 1];
+    for (let n = 1; n <= 40; n++) {
+      w.step(DT);
+      for (let axis = 0; axis < 3; axis++) {
+        for (let k = 0; k < 8; k++) {
+          const push = drag.map((c, i) => c * (u[axis] - v[i][axis]) * h);
+          push.forEach((p, i) => { v[i][axis] += p / mass[i]; });
+          u[axis] -= (push[0] + push[1]) / 5;
+        }
+        v.forEach((x) => { x[axis] *= keep; });
+        const p = w.mediumMomentum(0)[axis];
+        near(w.mediumVelocity(0)[axis], u[axis], 1e-9, `medium, step ${n}, axis ${axis}`);
+        near(p, 5 * u[axis], 1e-9, `momentum, step ${n}, axis ${axis}`);
+        v.forEach((x, i) => near(vel(w, i)[axis], x[axis], 1e-9, `ball ${i}, step ${n}, axis ${axis}`));
+        // all of it is still there: 9, -4 and 2 + 5
+        if (keep === 1) near(p + vel(w, 0)[axis] + 3 * vel(w, 1)[axis], [9, -4, 7][axis], 1e-9, `sum, step ${n}`);
+      }
+    }
+    assert.ok(vel(w, 1)[0] > 0.5, "carried along");
+  }
+});
+
+// three balls, two media, one ball in both
+function bathOfBalls() {
+  const w = new WasmPhysicsWorld();
+  balls(w, [1, 2.5, 0.3]);
+  assert.equal(w.addDragMedium(12, 4, 0, -1.5, new Uint32Array([2, 0]), new Float64Array([0.7, 3])), 0);
+  assert.equal(w.addDragMedium(800, 0, 0, 0, new Uint32Array([0, 1]), new Float64Array([20, 45])), 1);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step === 40) w.setVelocity(1, -6, 9.5, 0.1);
+      w.step(DT);
+    }
+  };
+  return { w, run, at: (n) => { step = n; } };
+}
+
+test("the bath's digest is the golden the native platforms compute", () => {
+  const { w, run } = bathOfBalls();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "95879fd36819e1eded0bcd545e660d95e85a24084bc86e6b7fa571f62e802a08");
+});
+
+test("drag media rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run, at } = bathOfBalls();
+  run(30);
+  const blob = w.snapshotWorld();
+  run(60);
+  const end = Array.from(w.stateDigest());
+  const moving = Array.from(w.mediumVelocity(0));
+  w.restoreWorld(blob);
+  assert.notDeepEqual(Array.from(w.mediumVelocity(0)), moving);
+  at(30);
+  run(60);
+  assert.deepEqual(Array.from(w.stateDigest()), end);
+  const fresh = bathOfBalls();
+  fresh.w.restoreWorld(blob);
+  fresh.at(30);
+  fresh.run(60);
+  assert.deepEqual(Array.from(fresh.w.stateDigest()), end);
+});
+
+test("a world with another medium is another world, and takes no snapshot of this one", () => {
+  const make = (o = {}) => {
+    const w = new WasmPhysicsWorld();
+    balls(w, [1, 1]);
+    const c = { mass: 10, u: [0, 0, 0], bodies: [0], drag: [2], ...o };
+    if (o !== null) assert.equal(w.addDragMedium(c.mass, ...c.u, new Uint32Array(c.bodies), new Float64Array(c.drag)), 0, JSON.stringify(o));
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [{ mass: 11 }, { bodies: [1] }, { drag: [3] }, { bodies: [0, 1], drag: [2, 2] }, { bodies: [1, 0], drag: [2, 2] }];
+  const moving = [{ u: [1, 0, 0] }, { u: [0, 1, 0] }, { u: [0, 0, 1] }];
+  const all = [make(), make(null), ...[...laid, ...moving].map(make)].map(digest);
+  assert.equal(all.length, 10);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const o of laid) {
+    const w = make(o);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(o));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // how it moves is state: the snapshot brings it along
+  const other = make(moving[0]);
+  other.restoreWorld(blob);
+  assert.equal(digest(other), all[0]);
+});
+
+test("a medium's arguments are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  balls(w, [1, 1]);
+  const still = w.addStaticBody(0, -5, 0);
+  const led = w.addKinematicBody(0, -9, 0);
+  const add = (world, o) => {
+    const c = { mass: 10, x: 0, y: 0, z: 0, bodies: [0], drag: [2], ...o };
+    return world.addDragMedium(c.mass, c.x, c.y, c.z, new Uint32Array(c.bodies), new Float64Array(c.drag));
+  };
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const refused = [
+    ...[0, -1, 0.0009, 2 ** 30 + 1, ...odd].map((mass) => ({ mass })),
+    ...["x", "y", "z"].flatMap((k) => [1000.1, -1000.1, ...odd].map((v) => ({ [k]: v }))),
+    ...[-1e-6, 2 ** 20 + 1, 480.001, ...odd].map((c) => ({ mass: 1e6, drag: [c] })),
+    { bodies: [] }, { bodies: [], drag: [] }, { drag: [] }, { drag: [1, 1] }, { bodies: [0, 0], drag: [1, 1] },
+    { bodies: [4] }, { bodies: [2 ** 32 - 1] }, { bodies: [still] }, { bodies: [led] }, { bodies: [0, still], drag: [1, 1] },
+  ];
+  for (const o of refused) assert.equal(add(w, o), undefined, JSON.stringify(o));
+  assert.deepEqual([w.mediumVelocity(0), w.mediumMomentum(0)], [undefined, undefined]);
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // the ends of the ranges are taken: each in a world of its own
+  const taken = [{ mass: 1 / 1024, drag: [0.4] }, { mass: 2 ** 30 }, { x: 1000 }, { y: -1000 }, { z: 1000 }, { drag: [0] }, { mass: 1e6, drag: [480] }];
+  for (const o of taken) {
+    const fresh = new WasmPhysicsWorld();
+    balls(fresh, [1]);
+    assert.equal(add(fresh, o), 0, JSON.stringify(o));
+  }
+  const heavy = new WasmPhysicsWorld();
+  balls(heavy, [1e6]);
+  assert.equal(add(heavy, { mass: 2 ** 30, drag: [2 ** 20] }), 0);
+  const many = new WasmPhysicsWorld();
+  const list = balls(many, Array(257).fill(1));
+  assert.equal(add(many, { mass: 1e6, bodies: list, drag: Array(257).fill(1) }), undefined);
+  assert.equal(add(many, { mass: 1e6, bodies: list.slice(1), drag: Array(256).fill(1) }), 0);
+});
+
+// oracle: 0.6 of a body's mass in a substep twice over is 1.2, worked out here
+test("a drag that would overshoot is refused at setup, by setSubsteps and by step", () => {
+  const w = new WasmPhysicsWorld();
+  balls(w, [1]);
+  const bath = (c) => w.addDragMedium(1e6, 0, 0, 0, new Uint32Array([0]), new Float64Array([c]));
+  const part = 0.6 * 480;
+  assert.equal(bath(part), 0);
+  assert.equal(bath(part), undefined);
+  assert.throws(() => w.setSubsteps(4), (e) => e.name === "drag" && e.message.includes("the drag on body 0 would overshoot"));
+  w.setVelocity(0, 1, 0, 0);
+  const before = Array.from(w.snapshotWorld());
+  assert.throws(() => w.step(2 * DT), (e) => e.name === "StepError" && e.message.includes("the drag on body 0 would overshoot") && e.message.includes("(world written: false)"));
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  w.setSubsteps(16);
+  w.step(2 * DT);
+  assert.equal(bath(part), 1);
+  assert.throws(() => w.setSubsteps(8), (e) => e.name === "drag");
+  w.step(DT);
+});
+
+test("a ball held by the page stays while the medium pulls at it", () => {
+  const w = new WasmPhysicsWorld();
+  w.setGravity(0, 0, 0);
+  balls(w, [1]);
+  assert.equal(w.addDragMedium(2 ** 20, 2, 0, 0, new Uint32Array([0]), new Float64Array([5])), 0);
+  const omega = 20;
+  assert.ok(w.holdBody(0, 0, 5, 0, omega));
+  for (let i = 0; i < 300; i++) w.step(DT);
+  // spring against drag: m omega^2 x = c u
+  near(pos(w, 0)[0], (5 * 2) / omega ** 2, 1e-4, "where it is held");
+});

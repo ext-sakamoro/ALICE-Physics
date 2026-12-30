@@ -264,6 +264,7 @@ use alice_physics::coupling_medium as _;
 use alice_physics::coupling_medium::DragCoupling as _;
 use alice_physics::coupling_medium::DragMedium as _;
 use alice_physics::coupling_medium::DragMediumError as _;
+use alice_physics::coupling_medium::DragOvershoot as _;
 use alice_physics::coupling_medium::DRAG_MEDIUM_KIND as _;
 use alice_physics::coupling_medium::MEDIUM_OBS_MOMENTUM as _;
 use alice_physics::coupling_medium::MEDIUM_OBS_VELOCITY as _;
@@ -2170,7 +2171,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2152 paths, checked at compile time
+    // 2153 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

@@ -24,9 +24,32 @@
 //! `w(t) = w(0) e^{−c (1/m + 1/M) t}`. The explicit step is stable while
 //! `c_i h (1/m_i + 1/M) < 2` for every body; it keeps every velocity inside
 //! the range spanned by the initial velocities (no overshoot) while
-//! `c_i h / m_i ≤ 1` and `Σ_i c_i h / M ≤ 1`. These are conditions on the
-//! world's substep width, which the participant does not see before the
-//! first step, so they are documented, not checked.
+//! `c_i h / m_i ≤ 1` and `Σ_i c_i h / M ≤ 1`, with the drag of every medium on the
+//! same body added up in the first of the two. These are conditions on the
+//! world's substep width. [`DragMedium::check_step`] asks for them; the medium
+//! itself takes any step (see the range below).
+//!
+//! # MODEL: linear drag between a stirred medium and rigid bodies, explicit exchange
+//!
+//! - **方程式 (equations)**: the two above, forward Euler at every substep.
+//! - **単位 (units)**: SI: kg, m/s, s; `c` in kg/s, `P` in kg m/s.
+//! - **保存則 (conservation)**: linear momentum of medium and bodies together,
+//!   as set out under "Momentum bookkeeping". Kinetic energy falls while no
+//!   step overshoots. Angular momentum is not a quantity of a medium without a
+//!   place.
+//! - **適用範囲 (range)**: `h Σ c / m ≤ 1` for each body, over all media on it,
+//!   and `h Σ c / M ≤ 1` for each medium: then each new velocity is a mean of
+//!   old ones and nothing overshoots. The WebAssembly entrance refuses a step
+//!   outside it, by name and before the world is touched. **A Rust world takes
+//!   such a step without a word**; from `c h / m > 2` on the velocities grow
+//!   until [`ParticipantFault::OutOfRange`]. A caller asks
+//!   [`DragMedium::check_step`] first.
+//! - **近似 (approximations)**: one velocity for the whole medium, no region, no
+//!   lift, no torque, drag proportional to the speed (creeping flow; faster
+//!   flow has a drag that grows with its square).
+//! - **検証 (validation)**: `tests/analytic_coupling_medium.rs`,
+//!   `tests/indep_medium_conservation.rs`.
+//! - **段 (tiers)**: L0 only.
 //!
 //! # Momentum bookkeeping
 //!
@@ -204,6 +227,41 @@ impl core::fmt::Display for DragMediumError {
 
 #[cfg(feature = "std")]
 impl std::error::Error for DragMediumError {}
+
+/// Why a substep is too long for the drag ([`DragMedium::check_step`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum DragOvershoot {
+    /// `h Σ c / m > 1` for `body`, over the media asked so far.
+    Body {
+        /// Body index.
+        body: usize,
+    },
+    /// `h Σ c / M > 1` for this medium.
+    Medium,
+    /// `body` is coupled and does not exist.
+    MissingBody {
+        /// Body index.
+        body: usize,
+    },
+}
+
+impl core::fmt::Display for DragOvershoot {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Body { body } => {
+                write!(f, "the drag on body {body} would overshoot in one substep")
+            }
+            Self::Medium => {
+                write!(f, "the drag on the medium would overshoot in one substep")
+            }
+            Self::MissingBody { body } => write!(f, "coupled body {body} does not exist"),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl std::error::Error for DragOvershoot {}
 
 /// One coupled body and its drag coefficient.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -405,6 +463,46 @@ impl DragMedium {
             total = checked_add_vec(total, checked_quotient_vec(body.velocity, body.inv_mass)?)?;
         }
         Some(total)
+    }
+
+    /// Whether a substep of `h` keeps the drag from overshooting: `h Σ c / M`
+    /// of this medium and `h Σ c / m` of each body it reaches are at most 1.
+    /// `shares` has one entry for each body, `h Σ c / m` of the media asked
+    /// before; this one adds its own. Start with zeros and pass the same list
+    /// through every medium of the world. Bodies the medium skips count
+    /// nowhere.
+    ///
+    /// # Errors
+    ///
+    /// [`DragOvershoot`], for the first coupling that goes past a limit;
+    /// `shares` is then filled in part only.
+    pub fn check_step(
+        &self,
+        bodies: &[RigidBody],
+        h: Fix128,
+        shares: &mut [Fix128],
+    ) -> Result<(), DragOvershoot> {
+        let mut medium = Fix128::ZERO;
+        for c in &self.couplings {
+            let missing = DragOvershoot::MissingBody { body: c.body };
+            let body = bodies.get(c.body).ok_or(missing)?;
+            let share = shares.get_mut(c.body).ok_or(missing)?;
+            if !body.is_dynamic() || body.inv_mass.is_zero() {
+                continue;
+            }
+            let ch = c.coefficient.checked_mul(h);
+            // a sum past the range is past the limit
+            medium = ch
+                .and_then(|ch| medium.checked_add(ch))
+                .filter(|sum| *sum <= self.mass)
+                .ok_or(DragOvershoot::Medium)?;
+            *share = ch
+                .and_then(|ch| ch.checked_mul(body.inv_mass))
+                .and_then(|own| share.checked_add(own))
+                .filter(|sum| *sum <= Fix128::ONE)
+                .ok_or(DragOvershoot::Body { body: c.body })?;
+        }
+        Ok(())
     }
 
     /// The medium momentum after one exchange of width `h` with `bodies`, and

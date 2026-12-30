@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 23 |
-| standalone | a Rust API that only examples call | 120 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 24 |
+| standalone | a Rust API that only examples call | 119 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -61,6 +61,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
+| `coupling_medium` | binding | 0 / 0 / 13 / 2 / 0 | WebAssembly |
 | `eulerian_grid` | binding | 0 / 0 / 99 / 33 / 0 | WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `fluid` | binding | 0 / 0 / 43 / 15 / 0 | WebAssembly |
@@ -111,7 +112,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `convex_decompose` | standalone | 0 / 0 / 0 / 3 / 0 | — |
 | `coupled_field` | standalone | 0 / 0 / 0 / 43 / 0 | — |
 | `coupled_iteration` | standalone | 0 / 0 / 0 / 24 / 2 | — |
-| `coupling_medium` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `creep_longterm` | standalone | 0 / 0 / 0 / 9 / 1 | — |
 | `crowd_force` | standalone | 0 / 0 / 0 / 24 / 0 | — |
 | `cubic_elastic_fem` | standalone | 0 / 0 / 0 / 18 / 0 | — |

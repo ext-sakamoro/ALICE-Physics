@@ -96,6 +96,19 @@ const val = (x, what) => {
   return f([Number(x)]);
 };
 
+// a refused call must throw an error of this name in both packages: a page compares it as text, and
+// the renamer overwrites engine names in the text of the wasm (scripts/neutral_pkg.py)
+const refusedAs = (word, call) => {
+  let got = "no refusal";
+  try {
+    call();
+  } catch (e) {
+    got = e.name;
+  }
+  if (got !== word) throw new Error(`a refusal should be named ${word}, got ${got}`);
+  return new TextEncoder().encode(got);
+};
+
 function run(a) {
   const w = a.world();
   const plane = id(a.call(w, "addStaticPlane", 0, 1, 0, 0), "addStaticPlane");
@@ -218,6 +231,27 @@ function wave(a) {
     if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
   }
   out.digest = a.call(w, "stateDigest");
+  return out;
+}
+
+// a ball thrown through a medium that takes another one along: how the medium moves
+function bath(a) {
+  const w = a.world();
+  const out = {};
+  for (const x of [0, 5]) id(a.call(w, "addDynamicBody", x, 9, 0, 1.5), "addDynamicBody");
+  a.call(w, "setVelocity", 0, 3, -1, 2);
+  const i = id(a.call(w, "addDragMedium", 7, 0.5, 0, 0, new Uint32Array([0, 1]), new Float64Array([20, 9])), "addDragMedium");
+  for (let n = 0; n < 20; n++) a.call(w, "step", 1 / 60);
+  for (const n of ["mediumVelocity", "mediumMomentum"]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.digest = a.call(w, "stateDigest");
+  // 0.6 of the ball's speed in a substep at 8 of them, 1.2 at 4
+  const strong = a.world();
+  const ball = id(a.call(strong, "addDynamicBody", 0, 9, 0, 1), "addDynamicBody");
+  id(a.call(strong, "addDragMedium", 1e6, 0, 0, 0, new Uint32Array([ball]), f([288])), "addDragMedium");
+  out.refusal = refusedAs("drag", () => a.call(strong, "setSubsteps", 4));
   return out;
 }
 
@@ -416,7 +450,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

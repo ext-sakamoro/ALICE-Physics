@@ -3129,6 +3129,31 @@ impl core::marker::Unpin for alice_physics_core::coupling_medium::DragMediumErro
 impl core::marker::UnsafeUnpin for alice_physics_core::coupling_medium::DragMediumError
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::coupling_medium::DragMediumError
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::coupling_medium::DragMediumError
+#[non_exhaustive] pub enum alice_physics_core::coupling_medium::DragOvershoot
+pub alice_physics_core::coupling_medium::DragOvershoot::Body
+pub alice_physics_core::coupling_medium::DragOvershoot::Body::body: usize
+pub alice_physics_core::coupling_medium::DragOvershoot::Medium
+pub alice_physics_core::coupling_medium::DragOvershoot::MissingBody
+pub alice_physics_core::coupling_medium::DragOvershoot::MissingBody::body: usize
+impl core::clone::Clone for alice_physics_core::coupling_medium::DragOvershoot
+pub fn alice_physics_core::coupling_medium::DragOvershoot::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::coupling_medium::DragOvershoot
+impl core::cmp::PartialEq for alice_physics_core::coupling_medium::DragOvershoot
+pub fn alice_physics_core::coupling_medium::DragOvershoot::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::coupling_medium::DragOvershoot
+impl core::fmt::Debug for alice_physics_core::coupling_medium::DragOvershoot
+pub fn alice_physics_core::coupling_medium::DragOvershoot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::coupling_medium::DragOvershoot
+pub fn alice_physics_core::coupling_medium::DragOvershoot::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::StructuralPartialEq for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::Freeze for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::Send for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::Sync for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::Unpin for alice_physics_core::coupling_medium::DragOvershoot
+impl core::marker::UnsafeUnpin for alice_physics_core::coupling_medium::DragOvershoot
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::coupling_medium::DragOvershoot
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::coupling_medium::DragOvershoot
 pub struct alice_physics_core::coupling_medium::DragCoupling
 pub alice_physics_core::coupling_medium::DragCoupling::body: usize
 pub alice_physics_core::coupling_medium::DragCoupling::coefficient: alice_physics_core::math::Fix128
@@ -3150,6 +3175,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::coupling_me
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::coupling_medium::DragCoupling
 pub struct alice_physics_core::coupling_medium::DragMedium
 impl alice_physics_core::coupling_medium::DragMedium
+pub fn alice_physics_core::coupling_medium::DragMedium::check_step(&self, &[alice_physics_core::solver::RigidBody], alice_physics_core::math::Fix128, &mut [alice_physics_core::math::Fix128]) -> core::result::Result<(), alice_physics_core::coupling_medium::DragOvershoot>
 pub fn alice_physics_core::coupling_medium::DragMedium::couple(&mut self, usize, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::coupling_medium::DragMediumError>
 pub fn alice_physics_core::coupling_medium::DragMedium::couplings(&self) -> &[alice_physics_core::coupling_medium::DragCoupling]
 pub const fn alice_physics_core::coupling_medium::DragMedium::mass(&self) -> alice_physics_core::math::Fix128
