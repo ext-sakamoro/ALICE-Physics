@@ -4138,3 +4138,309 @@ test("melting boxes share the budget, and a step too long for them leaves the wo
   for (let i = 0; i < 10; i++) w.step(DT);
   assert.equal(meltOf(w, 0).steps, Math.floor((10 * 50) / 60 / meltStep()));
 });
+
+// ---- strips of two metals (addBimetalStrip)
+
+// brass and steel, half a millimetre each, 100 mm long, bonded at 20, a second of the strip in a
+// second of the world; a layer is thickness, modulus, expansion, conductivity, capacity
+const STRIP = { left: [0.0005, 1e11, 1.9e-5, 110, 3.2e6], right: [0.0005, 2e11, 1.2e-5, 50, 3.8e6], length: 0.1, coil: 0, loss: 10, bonded: 20, air: 20, pace: 1, first: undefined, last: undefined };
+// 2^-30 past a limit: far more than the rounding of a decimal number
+const BEYOND = 1 + 2 ** -30;
+// strips exactly on a limit that combines two numbers: the refusal, the elements, and the numbers a part past it
+const alike = (thickness, conductivity = 50) => ({ left: [thickness, 1e11, 1e-5, conductivity, 3e6], right: [thickness, 1e11, 1e-5, 1000, 3e6] });
+const STRIP_LIMITS = [
+  ...[[0.0001, 0.0008, 0.009], [0.0003, 0.0004, 0.007], [0.001, 0.001, 0.02]].map(([a, b, length]) => [undefined, 64, (part) => ({ left: STRIP.left.with(0, a), right: STRIP.right.with(0, b), length: length / part })]),
+  ...[[2500, 0.001, 50], [700, 0.0015, 21]].map(([loss, each, k]) => ["thick", 64, (part) => ({ ...alike(each, k), loss: loss * part })]),
+  ...[[25, 0.001], [50, 0.0005], [100, 0.00025], [-50, 0.0005]].map(([coil, each]) => ["bent", 64, (part) => ({ ...alike(each), coil: coil * part })]),
+  ...[[40, 0.1], [100, 0.04]].map(([coil, length]) => ["coarse", 8, (part) => ({ ...alike(0.0001), coil, length: length * part })]),
+];
+const addStrip = (w, temperatures, o = {}) => {
+  const t = { ...STRIP, ...o };
+  return w.addBimetalStrip(Float64Array.from(t.left), Float64Array.from(t.right), t.length, t.coil, t.loss, t.bonded, t.air, t.pace, t.first, t.last, Float64Array.from(temperatures));
+};
+const evenly = (n, t) => new Array(n).fill(t);
+const stripOf = (w, i) => {
+  const [time, owed, steps, ends, air, hand] = w.stripState(i);
+  return { time, owed, steps, ends, air, hand };
+};
+// heat for a kelvin and conductance along the strip, for a metre of width
+const stripSums = (o = {}) => {
+  const t = { ...STRIP, ...o };
+  return [4, 3].map((k) => t.left[0] * t.left[k] + t.right[0] * t.right[k]);
+};
+const stripStep = (n, o = {}) => {
+  const t = { ...STRIP, ...o };
+  const [C, Q] = stripSums(o);
+  return Math.min(((t.length / n) ** 2 * C) / (10 * Q), C / (20 * t.loss));
+};
+
+// oracle: Timoshenko's curvature of 1925, 6 (a2 - a1) dT (1 + m)^2 / (h (3 (1 + m)^2 + (1 + m n) (m^2 + 1 / (m n))))
+// with m and n the ratios of thickness and modulus, h the whole thickness; an arc of that curvature.
+// Allowed: straight sides of an arc put a point off by (2/K) (1 / sinc(K ds / 2) - 1) at most
+test("an evenly warm strip is the arc of the 1925 formula", () => {
+  for (const [o, n] of [[{}, 64], [{ left: [0.0003, 7e10, 2.3e-5, 200, 2.4e6] }, 100], [{ left: STRIP.right, right: STRIP.left }, 64], [{ coil: 4 }, 64]]) {
+    const t = { ...STRIP, ...o };
+    const [m, e] = [t.left[0] / t.right[0], t.left[1] / t.right[1]];
+    const h = t.left[0] + t.right[0];
+    const bend = (6 * (t.right[2] - t.left[2]) * 100 * (1 + m) ** 2) / (h * (3 * (1 + m) ** 2 + (1 + m * e) * (m * m + 1 / (m * e))));
+    const K = t.coil + bend;
+    const w = new WasmPhysicsWorld();
+    assert.equal(addStrip(w, evenly(n, 120), o), 0);
+    const shape = w.stripShape(0);
+    assert.equal(shape.length, 3 * (n + 1));
+    assert.deepEqual(Array.from(shape.slice(0, 3)), [0, 0, 0]);
+    const turn = (K * t.length) / n / 2;
+    const off = Math.abs((2 / K) * (turn / Math.sin(turn) - 1)) + 1e-12;
+    for (let k = 1; k <= n; k++) {
+      const s = (t.length * k) / n;
+      near(shape[3 * k], Math.sin(K * s) / K, off, `x at ${k}`);
+      near(shape[3 * k + 1], (1 - Math.cos(K * s)) / K, off, `y at ${k}`);
+      near(shape[3 * k + 2], K * s, 1e-11, `angle at ${k}`);
+    }
+  }
+});
+
+// oracle: C dT/dt = -2 h (T - air). Allowed: explicit steps of k = 2 h dt / C lose n k^2 / 2 of the
+// excess at most, for k <= 1/10 times 1 / (1 - k)
+test("an even strip cools as its two faces let it", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addStrip(w, evenly(16, 220), { pace: 60, loss: 40, air: 20 }), 0);
+  for (let i = 0; i < 60; i++) w.step(DT);
+  const { time, steps, air, ends, hand } = stripOf(w, 0);
+  assert.ok(steps > 100 && time > 50);
+  const [C] = stripSums();
+  const k = (2 * 40 * stripStep(16, { loss: 40 })) / C;
+  const want = 20 + 200 * Math.exp((-2 * 40 * time) / C);
+  for (const t of w.stripTemperature(0)) near(t, want, (200 * steps * k * k) / 2 / (1 - k), "temperature");
+  assert.ok(want < 120, `${want}`);
+  near(air, C * 0.1 * (w.stripTemperature(0)[0] - 220), 1e-9, "the air's ledger");
+  assert.deepEqual([ends, hand], [0, 0]);
+});
+
+// oracle: the heat counted from the temperatures
+test("the heat of a strip is what the ends, the air and the hand gave", () => {
+  const w = new WasmPhysicsWorld();
+  const start = evenly(40, 0).map((_, i) => ((i * 7) % 11) * 10);
+  assert.equal(addStrip(w, start, { first: 200, last: -30, air: 5, pace: 5 }), 0);
+  const [C] = stripSums();
+  const heat = (t) => C * (0.1 / 40) * Array.from(t).reduce((a, b) => a + b, 0);
+  const before = heat(start);
+  // elements 10 to 19 have their middles from 0.02625 to 0.04875
+  assert.equal(w.warmStrip(0, 0.025, 0.05, 700), true);
+  const warmed = w.stripTemperature(0);
+  warmed.forEach((t, i) => near(t - start[i], i >= 10 && i < 20 ? 700 / (C * 0.0025 * 10) : 0, 1e-9, `element ${i}`));
+  near(stripOf(w, 0).hand, 700, 1e-9, "the hand's ledger");
+  for (let i = 0; i < 30; i++) w.step(DT);
+  assert.equal(w.setStripAir(0, 90), true);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  assert.equal(w.warmStrip(0, 0, 0.01, -40), true);
+  const s = stripOf(w, 0);
+  assert.ok(s.ends !== 0 && s.air !== 0 && s.steps > 20);
+  near(heat(w.stripTemperature(0)) - before, s.ends + s.air + s.hand, 1e-7, "heat");
+});
+
+test("a strip is the same however the time is cut, and the rest is owed", () => {
+  const run = (frames) => {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addStrip(w, evenly(64, 20).map((t, i) => t + (i % 5) * 30), { first: 300, pace: 3 }), 0);
+    for (const dt of frames) w.step(dt);
+    return [Array.from(w.stripTemperature(0)), Array.from(w.stripShape(0)), stripOf(w, 0)];
+  };
+  // sums of powers of two are exact in both
+  const [a, b] = [run(evenly(64, 1 / 64)), run([0.5, 0.25, ...evenly(8, 1 / 32)])];
+  assert.deepEqual(a, b);
+  const h = stripStep(64);
+  assert.equal(a[2].steps, Math.floor(3 / h));
+  near(a[2].time + a[2].owed, 3, 1e-12, "time");
+  assert.ok(a[2].owed >= 0 && a[2].owed < h);
+  // at a pace of 0 the clock stands
+  const still = new WasmPhysicsWorld();
+  assert.equal(addStrip(still, evenly(64, 120), { pace: 0 }), 0);
+  for (let i = 0; i < 10; i++) still.step(DT);
+  assert.deepEqual([stripOf(still, 0).steps, stripOf(still, 0).owed], [0, 0]);
+});
+
+test("warming and new air that are refused say why and leave the strip as it was", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addStrip(w, evenly(64, 20)), 0);
+  const blob = Array.from(w.snapshotWorld());
+  const refused = (name, call) => {
+    assert.throws(call, (e) => e instanceof Error && e.name === name && e.message.length > 0, name);
+    assert.deepEqual(Array.from(w.snapshotWorld()), blob);
+  };
+  const warm = (...a) => () => w.warmStrip(0, ...a);
+  refused("miss", warm(0.05, 0.04, 1));
+  refused("miss", warm(-1, 0, 1));
+  refused("miss", warm(0.101, 1, 1));
+  // an element holds 3500 * 0.1 / 64 = 5.469 J for a kelvin
+  refused("limit", warm(0, 0.0015, 5470));
+  refused("limit", warm(0, 0.0015, -5470));
+  for (const k of [0, 1, 2]) for (const x of [NaN, Infinity, -Infinity, 1e300]) refused("range", warm(...[0, 0.1, 1].with(k, x)));
+  for (const t of [1020.001, -980.001]) refused("limit", () => w.setStripAir(0, t));
+  for (const t of [NaN, Infinity, -Infinity, 1e300]) refused("range", () => w.setStripAir(0, t));
+  assert.equal(w.warmStrip(0, 0, 0.0015, 5468), true);
+  assert.equal(w.setStripAir(0, 1020), true);
+  assert.equal(w.setStripAir(0, -980), true);
+});
+
+function strips() {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 2);
+  const layer = (expansion) => [0.0001220703125, 1.25e11, expansion, 64, 3.5e6];
+  const mixed = Array.from({ length: 160 }, (_, i) => ((i * 7 + 3) % 9) * 4);
+  assert.equal(addStrip(w, mixed, { left: layer(1.9073486328125e-6), right: layer(1.9073486328125e-5), length: 0.3125, coil: 64, loss: 12.5, bonded: 16, air: 20, pace: 2.5, first: 90 }), 0);
+  assert.equal(addStrip(w, evenly(64, 150), { pace: 3.25 }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (const end = step + n; step < end; step++) {
+      if (step === 20) assert.equal(w.warmStrip(0, 0.125, 0.1875, 500), true);
+      if (step === 50) assert.equal(w.setStripAir(1, -40), true);
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+// oracle: binding_api::tests::the_strips_end_on_the_pinned_digest runs the same scene natively
+test("the strips' digest is the golden the native platforms compute", () => {
+  const { w, run } = strips();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "0aca36ac1d5a2fd8dc01c99a7f8a44131a42fc100567d57cdb185767d757fcd0");
+});
+
+test("strips rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run } = strips();
+  run(20);
+  assert.equal(w.warmStrip(0, 0.125, 0.1875, 500), true);
+  assert.equal(w.setStripAir(0, -7), true);
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return Array.from(x.snapshotWorld()); };
+  const later = go(w);
+  assert.notDeepEqual(later, Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = strips();
+  fresh.w.restoreWorld(blob);
+  assert.deepEqual(go(fresh.w), later);
+});
+
+test("a world with another strip is another world, and takes no snapshot of this one", () => {
+  const at = Array.from({ length: 32 }, (_, i) => 20 + ((i * 5) % 7) * 10);
+  const make = (o = {}, start = at) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addStrip(w, start, { first: 60, pace: 6, ...o }), 0, JSON.stringify(o));
+    w.step(DT);
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [
+    ...["left", "right"].flatMap((side) => [0.0006, 1.5e11, 1.5e-5, 80, 3.5e6].map((v, k) => [{ [side]: STRIP[side].with(k, v) }])),
+    [{ length: 0.11 }], [{ coil: 1 }], [{ loss: 11 }], [{ bonded: 21 }], [{ pace: 7 }], [{ first: 61 }], [{ first: undefined }], [{ last: 60 }], [{ first: undefined, last: 60 }],
+    [{}, [...at, 20]],
+  ];
+  const moved = [[{}, at.with(3, 21)], [{ air: 21 }]];
+  const all = [make(), make(null), ...[...laid, ...moved].map((a) => make(...a))].map(digest);
+  assert.equal(all.length, 24);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const a of laid) {
+    const w = make(...a);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(a));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // the heat and the air are state
+  for (const a of moved) {
+    const other = make(...a);
+    other.restoreWorld(blob);
+    assert.equal(digest(other), all[0]);
+  }
+});
+
+test("the arguments of a strip are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const warm = evenly(64, 120);
+  const layers = [[0.99e-5, 1.01e-2], [0.99e8, 1.01e12], [-1.01e-5, 3.01e-5], [0.0099, 1001], [0.99e5, 1.01e7]];
+  const outside = [
+    ...["left", "right"].flatMap((side) => layers.flatMap((ends, k) => [...ends, ...odd].map((v) => [warm, { [side]: STRIP[side].with(k, v) }]))),
+    ...["left", "right"].flatMap((side) => [[], STRIP[side].slice(1), [...STRIP[side], 1]].map((v) => [warm, { [side]: v }])),
+    ...[0.00099, 10.01, 0.0099, 0, -1, ...odd].map((length) => [warm, { length }]),
+    // 2^-30 past 0.01
+    ...["left", "right"].map((side) => [warm, { length: 1, [side]: STRIP[side].with(0, 0.01 * BEYOND) }]),
+    ...STRIP_LIMITS.filter(([name]) => !name).map(([, n, at]) => [evenly(n, 20), at(BEYOND)]),
+    ...odd.map((coil) => [warm, { coil }]),
+    ...[-0.01, 10001, ...odd].map((loss) => [warm, { loss }]),
+    ...[10001, -10001, ...odd].map((bonded) => [evenly(64, bonded), { bonded, air: bonded }]),
+    ...[-0.01, 100001, ...odd].map((pace) => [warm, { pace }]),
+    ...["air", "first", "last"].flatMap((name) => [1020.1, -980.1, ...odd].map((t) => [warm, { [name]: t }])),
+    ...[1020.1, -980.1, ...odd].map((t) => [warm.with(40, t)]),
+    ...[0, 7, 257].map((n) => [evenly(n, 120)]),
+  ];
+  assert.ok(outside.length > 100);
+  for (const a of outside) assert.equal(addStrip(w, ...a), undefined, JSON.stringify([a[0].length, a[1]]));
+  const refused = [
+    // loss times thickness 1 against a tenth of 5
+    ["thick", { loss: 1000, right: STRIP.right.with(3, 5) }],
+    ["bent", { coil: 60 }], ["bent", { coil: -60 }], ["bent", { coil: 1e17 }],
+    // 20 / m and the 10.5 of 1000 kelvins, on elements of 31 mm
+    ["coarse", { coil: 20, length: 2 }],
+    ...STRIP_LIMITS.filter(([name]) => name).map(([name, n, at]) => [name, at(BEYOND), evenly(n, 20)]),
+  ];
+  for (const [name, o, temperatures = warm] of refused) {
+    assert.throws(() => addStrip(w, temperatures, o), (e) => e instanceof Error && e.name === name && e.message.length > 0, name);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // there is no strip, and another resident is none either
+  assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+  const drag = Array.from(w.snapshotWorld());
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.stripShape(i), w.stripTemperature(i), w.stripState(i), w.warmStrip(i, 0, 1, 1), w.setStripAir(i, 0)], [undefined, undefined, undefined, false, false]);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), drag);
+  // the ends of the ranges are taken: each in a world of its own
+  const taken = [
+    [evenly(8, 20)], [evenly(256, 20), { pace: 0 }], [warm, { length: 0.0101 }], [evenly(256, 20), { length: 10 }], [warm, { loss: 0 }], [warm, { loss: 4900 }],
+    [evenly(256, 20), { pace: 1e5, length: 10, left: STRIP.left.with(4, 1e7), right: STRIP.right.with(4, 1e7) }],
+    [evenly(64, 11000), { bonded: 10000, air: 9000, first: 11000, last: 9000 }], [evenly(64, -11000), { bonded: -10000, air: -9000 }],
+    [warm, { left: [1e-5, 1e8, -1e-5, 0.01, 1e5], loss: 0, pace: 0 }], [warm, { right: [1e-3, 1e12, 3e-5, 1000, 1e7] }],
+    [warm, { length: 1, left: STRIP.left.with(0, 0.01) }], [warm, { length: 1, right: STRIP.right.with(0, 0.01) }],
+    // exactly on the limits that combine two numbers
+    ...STRIP_LIMITS.map(([, n, at]) => [evenly(n, 20), at(1)]),
+  ];
+  for (const a of taken) assert.equal(addStrip(new WasmPhysicsWorld(), ...a), 0, JSON.stringify([a[0].length, a[1]]));
+});
+
+// oracle: the charge of a step, from the elements and the step itself
+test("strips share the budget, and a step too long for them leaves the world as it was", () => {
+  const charge = (n) => Math.ceil((n * 162 + 43242) / 1024);
+  const steps = (pace) => Math.floor(pace / 60 / stripStep(64)) + 1;
+  const add = (w, pace) => addStrip(w, evenly(64, 120), { pace });
+  const step = charge(64);
+  // the largest pace that fits alone, in whole numbers
+  let most = 1;
+  while (step * steps(most + 1) <= 65536) most++;
+  assert.ok(most > 100 && most < 100000, `${most}`);
+  assert.equal(add(new WasmPhysicsWorld(), most), 0);
+  assert.equal(add(new WasmPhysicsWorld(), most + 1), undefined);
+  const w = new WasmPhysicsWorld();
+  const count = Math.floor(65536 / (step * steps(100)));
+  assert.ok(count > 1 && count < 200, `${count}`);
+  for (let i = 0; i < count; i++) assert.equal(add(w, 100), i);
+  assert.equal(add(w, 100), undefined);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  const before = Array.from(w.snapshotWorld());
+  const work = count * step * Math.floor(100 / stripStep(64));
+  assert.ok(work > 65536);
+  for (const [dt, says] of [[1, `${work} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.equal(stripOf(w, 0).steps, Math.floor((10 * 100) / 60 / stripStep(64)));
+});

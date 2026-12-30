@@ -399,6 +399,8 @@ WORD_SOURCES = {
     "set_name(why.word()) in heat_atoms": ("src/atom_box.rs", "pub const fn word(self)"),
     "returned by atoms_stopped": ("src/atom_box.rs", "pub const fn name(self)"),
     "set_name(why.word()) in warm_melt": ("src/melting_box.rs", "pub const fn word(self)"),
+    "set_name(why.word().unwrap_or(\"range\")) in add_bimetal_strip": ("src/bimetal_strip.rs", "pub const fn word(self) -> Option<"),
+    "set_name(why.word()) in strip_changed": ("src/bimetal_strip.rs", "pub const fn word(self) -> &"),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -474,7 +476,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss", "coarse"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -508,6 +510,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
         # a start too small is refused
         if n == "addMeltingBox":
             return 'if (a[12][1] > 0) { const e = new Error("too thin"); e.name = "small"; throw e; } return this.ids++;'
+        # a coil too strongly bent is refused
+        if n == "addBimetalStrip":
+            return 'if (a[3] > 500) { const e = new Error("too bent"); e.name = "bent"; throw e; } return this.ids++;'
         if n.startswith(("add", "register")):
             return "return this.ids++;"
         if n == "getBodyType":
@@ -607,6 +612,13 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return { positions: new Float64Array([0, 1, 2]), triangles: new Uint32Array([0, 1, 2]) };"
         if n in ("meltSolid", "meltTemperature", "meltState"):
             return "return new Float64Array([0.5, 1, 0]);"
+        # the strip exports: whether warmth and new air were taken, the shape, the heat and the clock
+        if n == "warmStrip":
+            return 'if (a[1] > 0.5) { const e = new Error("no element"); e.name = "miss"; throw e; } return true;'
+        if n == "setStripAir":
+            return 'if (a[1] > 1000) { const e = new Error("too hot"); e.name = "limit"; throw e; } return true;'
+        if n in ("stripShape", "stripTemperature", "stripState"):
+            return "return new Float64Array([0.25, 1, 0]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -800,6 +812,16 @@ class Equivalence(unittest.TestCase):
         for n, silent in ("warmMelt", "return true;"), ("addMeltingBox", "return this.ids++;"):
             self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
         for n in ("addMeltingBox", "warmMelt", "meltSurface", "meltSolid", "meltTemperature", "meltState"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_strip_exports_are_compared_and_required(self):
+        for n in ("stripShape", "stripTemperature", "stripState"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        for n, silent in ("warmStrip", "return true;"), ("setStripAir", "return true;"), ("addBimetalStrip", "return this.ids++;"):
+            self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
+        for n in ("addBimetalStrip", "warmStrip", "setStripAir", "stripShape", "stripTemperature", "stripState"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):
