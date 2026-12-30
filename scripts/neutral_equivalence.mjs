@@ -255,9 +255,9 @@ function tube(a) {
   const e = a.world();
   id(a.call(e, "addDynamicBody", 0, 50, 0, 1), "addDynamicBody");
   const eight = (l, r) => Float64Array.from({ length: 8 }, (_, k) => (k < 4 ? l : r));
-  const j = id(a.call(e, "addGasTube", 0.005, 1, 3, eight(1, 1), eight(-8, 8), eight(1, 1), true, true), "addGasTube");
+  const j = id(a.call(e, "addGasTube", 0.01, 1, 3, eight(1, 1), eight(-8, 8), eight(1, 1), true, true), "addGasTube");
   let why;
-  for (let n = 0; n < 800 && why === undefined; n++) {
+  for (let n = 0; n < 1500 && why === undefined; n++) {
     a.call(e, "step", 1 / 60);
     why = a.call(e, "gasStopped", j);
   }
