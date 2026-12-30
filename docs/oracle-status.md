@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7097 |
+| 🟢 Not ignored (run by CI) | 7098 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 60 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7240** |
+| **Total** | **7241** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -212,7 +212,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7097)
+## 🟢 Not ignored (7098)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -277,12 +277,12 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_compound.rs` | 23 |
 | `analytic_convex_contact.rs` | 23 |
 | `analytic_kepler.rs` | 23 |
+| `analytic_pair_potential.rs` | 23 |
 | `audit_fluid_netcode.rs` | 23 |
 | `audit_pipeline.rs` | 23 |
 | `audit_torus.rs` | 23 |
 | `input_log.rs` | 23 |
 | `analytic_mpm2d.rs` | 22 |
-| `analytic_pair_potential.rs` | 22 |
 | `analytic_reactions.rs` | 22 |
 | `analytic_world_sweeps.rs` | 22 |
 | `audit_thin_wall.rs` | 22 |

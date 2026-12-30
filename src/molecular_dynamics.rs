@@ -32,6 +32,13 @@
 //! particle never sees its own image); a smaller box is
 //! [`MdError::BoxTooSmall`].
 //!
+//! A pair that at most one period brings to its minimum image is worked out by one addition or
+//! subtraction along each axis instead of a division: the same number, since `d + m L` lies in
+//! `[−L/2, L/2)` for one `m` only and is exact. Two places inside the box are always such a
+//! pair. If it is then at least `r_c` apart along one axis it is left out before any square is
+//! taken. Every other pair (more periods, or lengths of `2³⁰` and above, whose squares could
+//! leave the range) goes the long way, with its own errors.
+//!
 //! # Neighbour search
 //!
 //! [`pair_forces_cell_list`] bins the particles into cells of side at least
@@ -348,6 +355,40 @@ impl PeriodicBox {
         checked_sub3(self.wrap_checked(checked_add3(d, h)?)?, h)
     }
 
+    /// The minimum image of `d` by at most one period along each axis, and whether it is too far
+    /// for `cutoff` along one of them. [`Nearest::Unknown`] when one period is not enough or a
+    /// number is so large that a square could leave the range: there the long way decides, with
+    /// its own errors. For places inside the box it always knows.
+    fn nearest(&self, d: Vec3Fix, cutoff: Fix128) -> Nearest {
+        let one = |d: Fix128, l: Fix128| -> Option<Fix128> {
+            if l.hi >= NEAREST_LIMIT || !(-NEAREST_LIMIT..NEAREST_LIMIT).contains(&d.hi) {
+                return None;
+            }
+            let h = l.half();
+            let x = d + h;
+            let y = if x.is_negative() {
+                x + l
+            } else if x >= l {
+                x - l
+            } else {
+                x
+            };
+            (!y.is_negative() && y < l).then(|| y - h)
+        };
+        // all three first: an axis the long way refuses must not be hidden by one that is far
+        let l = self.lengths;
+        let (Some(x), Some(y), Some(z)) = (one(d.x, l.x), one(d.y, l.y), one(d.z, l.z)) else {
+            return Nearest::Unknown;
+        };
+        // |d_k| >= r_c for one k gives |d|^2 >= r_c^2 after rounding too: rounding keeps the order
+        // and the other two squares are not negative
+        let far = |v: Fix128| v >= cutoff || v <= -cutoff;
+        if far(x) || far(y) || far(z) {
+            return Nearest::Outside;
+        }
+        Nearest::Image(Vec3Fix::new(x, y, z))
+    }
+
     fn check_cutoff(&self, cutoff: Fix128) -> Result<(), MdError> {
         let two_rc = cutoff.double();
         if self.lengths.x < two_rc || self.lengths.y < two_rc || self.lengths.z < two_rc {
@@ -355,6 +396,21 @@ impl PeriodicBox {
         }
         Ok(())
     }
+}
+
+/// Lengths and differences below this keep every square of [`PeriodicBox::nearest`] in range:
+/// `3 (2^30)^2 < 2^63`
+const NEAREST_LIMIT: i64 = 1 << 30;
+
+/// What [`PeriodicBox::nearest`] says of a pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Nearest {
+    /// At least the cutoff apart along one axis
+    Outside,
+    /// The minimum image
+    Image(Vec3Fix),
+    /// Not decided here
+    Unknown,
 }
 
 // ---------------------------------------------------------------------------
@@ -379,15 +435,19 @@ fn accumulate_pair<P: PairPotential>(
     cutoff_sq: Fix128,
     out: &mut PairForces,
 ) -> Result<(), MdError> {
-    let d = periodic_box.minimum_image(positions[i] - positions[j]);
+    let apart = positions[i] - positions[j];
+    let d = match periodic_box.nearest(apart, potential.cutoff()) {
+        Nearest::Outside => return Ok(()),
+        Nearest::Image(d) => d,
+        Nearest::Unknown => periodic_box.minimum_image(apart),
+    };
     let r_sq = d.length_squared();
     if r_sq >= cutoff_sq {
         return Ok(());
     }
     let wrap_err = |error| MdError::Potential { i, j, error };
     let r = r_sq.sqrt();
-    let f = potential.force(r).map_err(wrap_err)?;
-    let u = potential.energy(r).map_err(wrap_err)?;
+    let (f, u) = potential.force_and_energy(r).map_err(wrap_err)?;
     let fv = d * (f / r);
     out.forces[i] = out.forces[i] + fv;
     out.forces[j] = out.forces[j] - fv;
@@ -406,9 +466,12 @@ fn accumulate_pair_checked<P: PairPotential>(
     out: &mut PairForces,
 ) -> Result<(), MdStepError> {
     let ovf = MdStepError::Overflow;
-    let d = periodic_box
-        .minimum_image_checked(checked_sub3(positions[i], positions[j]).ok_or(ovf)?)
-        .ok_or(ovf)?;
+    let apart = checked_sub3(positions[i], positions[j]).ok_or(ovf)?;
+    let d = match periodic_box.nearest(apart, potential.cutoff()) {
+        Nearest::Outside => return Ok(()),
+        Nearest::Image(d) => d,
+        Nearest::Unknown => periodic_box.minimum_image_checked(apart).ok_or(ovf)?,
+    };
     let r_sq = d.checked_length_squared().ok_or(ovf)?;
     if r_sq >= cutoff_sq {
         return Ok(());
@@ -418,8 +481,7 @@ fn accumulate_pair_checked<P: PairPotential>(
     }
     let wrap_err = |error| MdStepError::Md(MdError::Potential { i, j, error });
     let r = r_sq.sqrt();
-    let f = potential.force(r).map_err(wrap_err)?;
-    let u = potential.energy(r).map_err(wrap_err)?;
+    let (f, u) = potential.force_and_energy(r).map_err(wrap_err)?;
     let fv = d
         .checked_scale(checked_quotient(f, r).ok_or(ovf)?)
         .ok_or(ovf)?;
@@ -1138,4 +1200,199 @@ fn md_read_u64(b: &[u8], at: usize) -> u64 {
 
 fn md_get_fix(b: &[u8], at: usize) -> Fix128 {
     Fix128::from_raw(md_read_u64(b, at) as i64, md_read_u64(b, at + 8))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pair_potential::{LennardJones, ShiftMode};
+
+    type Cut = Truncated<LennardJones>;
+
+    /// The pair as it was worked out before [`PeriodicBox::nearest`]: the image by a division,
+    /// then the squares, then force and energy each on its own.
+    fn long_way(
+        (cut, bounds): (&Cut, &PeriodicBox),
+        x: &[Vec3Fix],
+        (i, j): (usize, usize),
+        out: &mut PairForces,
+    ) -> Result<(), MdError> {
+        let d = bounds.minimum_image(x[i] - x[j]);
+        let r_sq = d.length_squared();
+        if r_sq >= cut.cutoff() * cut.cutoff() {
+            return Ok(());
+        }
+        let named = |error| MdError::Potential { i, j, error };
+        let r = r_sq.sqrt();
+        let f = cut.force(r).map_err(named)?;
+        let u = cut.energy(r).map_err(named)?;
+        let fv = d * (f / r);
+        out.forces[i] = out.forces[i] + fv;
+        out.forces[j] = out.forces[j] - fv;
+        out.potential_energy = out.potential_energy + u;
+        Ok(())
+    }
+
+    /// [`long_way`] with every operation checked.
+    fn long_way_checked(
+        (cut, bounds): (&Cut, &PeriodicBox),
+        x: &[Vec3Fix],
+        (i, j): (usize, usize),
+        out: &mut PairForces,
+    ) -> Result<(), MdStepError> {
+        let ovf = MdStepError::Overflow;
+        let d = bounds
+            .minimum_image_checked(checked_sub3(x[i], x[j]).ok_or(ovf)?)
+            .ok_or(ovf)?;
+        let r_sq = d.checked_length_squared().ok_or(ovf)?;
+        if r_sq >= cut.cutoff().checked_mul(cut.cutoff()).ok_or(ovf)? {
+            return Ok(());
+        }
+        if r_sq.is_zero() && d != Vec3Fix::ZERO {
+            return Err(MdStepError::PairBelowResolution { i, j });
+        }
+        let named = |error| MdStepError::Md(MdError::Potential { i, j, error });
+        let r = r_sq.sqrt();
+        let f = cut.force(r).map_err(named)?;
+        let u = cut.energy(r).map_err(named)?;
+        let fv = d
+            .checked_scale(checked_quotient(f, r).ok_or(ovf)?)
+            .ok_or(ovf)?;
+        out.forces[i] = checked_add3(out.forces[i], fv).ok_or(ovf)?;
+        out.forces[j] = checked_sub3(out.forces[j], fv).ok_or(ovf)?;
+        out.potential_energy = out.potential_energy.checked_add(u).ok_or(ovf)?;
+        Ok(())
+    }
+
+    fn cut_at(cutoff: Fix128) -> Cut {
+        let lj = LennardJones::new(Fix128::ONE, Fix128::ONE).expect("unit atoms");
+        Truncated::new(lj, cutoff, ShiftMode::ForceShift).expect("a cutoff")
+    }
+
+    const ULP: Fix128 = Fix128::from_raw(0, 1);
+
+    /// `v` and one stored unit on each side of it, in both signs
+    fn around(v: Fix128) -> [Fix128; 6] {
+        [v - ULP, v, v + ULP, -v - ULP, -v, -v + ULP]
+    }
+
+    #[test]
+    fn a_pair_gives_the_bits_and_refusals_of_the_long_way() {
+        let int = Fix128::from_int;
+        let rc = Fix128::from_ratio(9, 5);
+        let least = rc.double();
+        // the smallest box, a side whose half is rounded, flat and long ones, a side of three
+        // cutoffs, and boxes whose squares, or whose sides, leave the short way
+        let boxes = [
+            [least; 3],
+            [least + ULP, least, int(4)],
+            [int(64), int(64), least],
+            [int(64), least, least],
+            [rc * int(3), int(7), int(30)],
+            [int(1 << 30), int((1 << 30) - 1), least],
+            [int(1 << 40), int(9), int(1 << 40)],
+        ];
+        // [outside, image, unknown], pairs that push, refused, refused with every step checked
+        let mut seen = [0usize; 3];
+        let (mut pushed, mut refused, mut refused_checked) = (0, 0, 0);
+        let cut = cut_at(rc);
+        for sides in boxes {
+            let bounds = PeriodicBox::new(Vec3Fix::new(sides[0], sides[1], sides[2])).expect("box");
+            let along = |l: Fix128| {
+                let mut v = vec![
+                    Fix128::ZERO,
+                    ULP,
+                    -ULP,
+                    Fix128::ONE,
+                    l * int(5),
+                    -(l * int(5)),
+                ];
+                v.extend(around(cut.cutoff()));
+                v.extend(around(l.half()));
+                v.extend(around(l));
+                v.extend(around(l - cut.cutoff()));
+                v
+            };
+            for &dx in &along(sides[0]) {
+                for &dy in &along(sides[1]) {
+                    for &dz in &along(sides[2]) {
+                        let d = Vec3Fix::new(dx, dy, dz);
+                        let x = [d, Vec3Fix::ZERO];
+                        seen[match bounds.nearest(d, cut.cutoff()) {
+                            Nearest::Outside => 0,
+                            Nearest::Image(_) => 1,
+                            Nearest::Unknown => 2,
+                        }] += 1;
+                        let (mut a, mut b) = (empty_forces(2), empty_forces(2));
+                        let sq = cut.cutoff() * cut.cutoff();
+                        let new = accumulate_pair(&cut, &bounds, &x, (0, 1), sq, &mut a);
+                        let old = long_way((&cut, &bounds), &x, (0, 1), &mut b);
+                        assert_eq!((new, &a), (old, &b), "{sides:?} {d:?}");
+                        pushed += usize::from(a.forces[0] != Vec3Fix::ZERO);
+                        refused += usize::from(new.is_err());
+                        let (mut a, mut b) = (empty_forces(2), empty_forces(2));
+                        let new = accumulate_pair_checked(&cut, &bounds, &x, (0, 1), sq, &mut a);
+                        let old = long_way_checked((&cut, &bounds), &x, (0, 1), &mut b);
+                        assert_eq!((new, &a), (old, &b), "checked {sides:?} {d:?}");
+                        refused_checked += usize::from(new.is_err());
+                    }
+                }
+            }
+        }
+        println!("{seen:?} pushed {pushed} refused {refused} checked {refused_checked}");
+        assert!(seen.iter().all(|&n| n > 100) && pushed > 100);
+        assert!(refused > 0 && refused_checked > refused);
+    }
+
+    /// Two pairs of one system fail: the same one is named, by all pairs and by cells.
+    #[test]
+    fn the_first_pair_refused_is_the_same() {
+        let cut = cut_at(Fix128::from_ratio(9, 5));
+        let bounds = PeriodicBox::new(Vec3Fix::from_int(8, 6, 4)).expect("box");
+        let mut x: Vec<Vec3Fix> = (0..12)
+            .map(|k| Vec3Fix::from_int(2 * (k % 4), 2 * (k / 4), 1))
+            .collect();
+        (x[9], x[5]) = (x[2], x[7]);
+        let mut out = empty_forces(12);
+        let first = (0..12)
+            .flat_map(|i| (i + 1..12).map(move |j| (i, j)))
+            .find_map(|p| long_way((&cut, &bounds), &x, p, &mut out).err());
+        assert_eq!(
+            first,
+            Some(MdError::Potential {
+                i: 2,
+                j: 9,
+                error: PairPotentialError::NonPositiveDistance
+            })
+        );
+        assert_eq!(pair_forces_all_pairs(&cut, &bounds, &x).err(), first);
+        assert_eq!(pair_forces_cell_list(&cut, &bounds, &x).err(), first);
+        assert_eq!(
+            pair_forces_cell_list_checked(&cut, &bounds, &x).err(),
+            first.map(MdStepError::Md)
+        );
+    }
+
+    /// Places inside the box are always decided the short way.
+    #[test]
+    fn places_inside_the_box_take_the_short_way() {
+        let rc = Fix128::from_ratio(9, 5);
+        for l in [rc.double(), rc.double() + ULP, Fix128::from_int(64)] {
+            let bounds = PeriodicBox::cubic(l).expect("box");
+            let places = [
+                Fix128::ZERO,
+                ULP,
+                l.half() - ULP,
+                l.half(),
+                l.half() + ULP,
+                l - ULP,
+            ];
+            for a in places {
+                for b in places {
+                    let d = Vec3Fix::new(a - b, b - a, Fix128::ZERO);
+                    assert_ne!(bounds.nearest(d, rc), Nearest::Unknown, "{a:?} {b:?}");
+                }
+            }
+        }
+    }
 }
