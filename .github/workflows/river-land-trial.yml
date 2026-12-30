@@ -1,0 +1,166 @@
+name: River land trial
+on:
+  push:
+    branches: ['wip/20261231-river-land-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  river-native:
+    name: Land with rivers in the browser, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ec3cb744b8445cb66bf7d29055258331eb0d9703
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --no-fail-fast --locked --profile ci-test --lib -- --test-threads=4
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+      - if: always()
+        run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_river_land --test analytic_math_util_wiring --test analytic_bimetal_strip --test analytic_melting_box --test law_id_world -- --nocapture --test-threads=2
+  river-js:
+    name: Land with rivers in the browser, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ec3cb744b8445cb66bf7d29055258331eb0d9703
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg-ends
+          path: target/js-pkg
+  river-comparisons:
+    name: Land with rivers in the browser, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ec3cb744b8445cb66bf7d29055258331eb0d9703
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  river-examples:
+    name: Land with rivers in the browser, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ec3cb744b8445cb66bf7d29055258331eb0d9703
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  river-wasm:
+    name: Land with rivers in the browser, payloads in wasm32-wasip1
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ec3cb744b8445cb66bf7d29055258331eb0d9703
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          for t in analytic_river_land; do
+            cargo test --no-fail-fast --locked --profile ci-test --target wasm32-wasip1 --test "$t" -- pinned_digest --nocapture | tee out.txt
+            [ "$(grep -c '^test result: ok. 1 passed' out.txt)" = 1 ]
+          done
+  pages:
+    name: Generated files of the stack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: '778dd5122ff2451e6d8c06ab894b79fde683224d 6dbe89aaf36f369c1e3ec225a34c4248e9fc3ea7 ec3cb744b8445cb66bf7d29055258331eb0d9703'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            echo "built from $(git rev-parse HEAD)"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
