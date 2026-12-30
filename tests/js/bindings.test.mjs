@@ -3250,17 +3250,17 @@ test("a gas that cannot go on stops by name while the world runs on", () => {
   const w = new WasmPhysicsWorld();
   const alone = new WasmPhysicsWorld();
   for (const x of [w, alone]) x.addDynamicBody(0, 50, 0, 1);
-  assert.equal(addTube(w, gasOf(8, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.005 }), 0);
+  assert.equal(addTube(w, gasOf(8, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.01 }), 0);
   assert.equal(w.gasStopped(0), undefined);
   let stopped = 0;
   let before;
-  for (let i = 1; i <= 800; i++) {
+  for (let i = 1; i <= 1500; i++) {
     if (!stopped) before = gasClock(w, 0);
     w.step(DT);
     alone.step(DT);
     if (!stopped && w.gasStopped(0) !== undefined) stopped = i;
   }
-  assert.ok(stopped > 0 && stopped < 700, `${stopped}`);
+  assert.ok(stopped > 0 && stopped < 1400, `${stopped}`);
   assert.equal(w.gasStopped(0), "cold");
   const s = gasClock(w, 0);
   assert.deepEqual([s.owed, s.next], [0, 0]);
@@ -3284,7 +3284,7 @@ const STOPS = ["thin", "cold", "full", "range"];
 // an open end draws in gas as hot as itself, so the tube gains energy without a pulse
 test("a gas stops by the reason that holds, and the page's types name all of them", () => {
   const thin = new WasmPhysicsWorld();
-  assert.equal(addTube(thin, gasOf(16, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.01 }), 0);
+  assert.equal(addTube(thin, gasOf(16, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.016 }), 0);
   for (let i = 0; i < 1500 && thin.gasStopped(0) === undefined; i++) thin.step(DT);
   assert.equal(thin.gasStopped(0), "thin");
   assert.ok(Math.min(...cellsOf(thin, 0).map((c) => c.rho)) < 2 ** -19);
@@ -3387,7 +3387,7 @@ test("a gas tube's arguments are checked and nothing is added on a refusal", () 
     ...[1.04, 3.01, 1, 0, -1.4, ...odd].map((gamma) => [calm(16), { gamma }]),
     ...[0, 2].flatMap((i) => [0, -1, 0.0156, 64.01, ...odd].map((v) => [one(i, v)])),
     ...[8.01, -8.01, ...odd].map((v) => [one(1, v)]),
-    [[]], [calm(3)], [calm(4097), { cell: 1 }],
+    [[]], [calm(3)], [calm(513), { cell: 1 }], [calm(4097), { cell: 1 }],
   ];
   for (const a of outside) assert.equal(addTube(w, ...a), undefined, JSON.stringify(a.at(-1)).slice(0, 80));
   const list = (n) => new Float64Array(n).fill(1);
@@ -3404,30 +3404,36 @@ test("a gas tube's arguments are checked and nothing is added on a refusal", () 
   }
   assert.deepEqual(Array.from(w.snapshotWorld()), drag);
   // the ends of the ranges are taken: each in a world of its own
-  const taken = [[calm(4)], [calm(16), { cell: 1 }], [calm(16), { gamma: 1.05 }], [calm(16), { gamma: 3 }], ...[0, 2].flatMap((i) => [1 / 64, 64].map((v) => [one(i, v), { cell: 1 }])), ...[8, -8].map((v) => [one(1, v), { cell: 1 }])];
+  const taken = [[calm(4)], [calm(512), { cell: 1 }], [calm(16), { cell: 1 }], [calm(16), { gamma: 1.05 }], [calm(16), { gamma: 3 }], ...[0, 2].flatMap((i) => [1 / 64, 64].map((v) => [one(i, v), { cell: 1 }])), ...[8, -8].map((v) => [one(1, v), { cell: 1 }])];
   for (const a of taken) assert.equal(addTube(new WasmPhysicsWorld(), ...a), 0, JSON.stringify(a.at(-1)).slice(0, 80));
 });
 
-// oracle: 60 a cell and gas step, the steps of cell / (2 * root of gamma) that fit
+// oracle: 361 and 65 a cell for each gas step, the steps of cell / (2 * root of gamma) that fit
 test("tubes of gas share the budget, and a step too long for them leaves the world as it was", () => {
   const steps = (cell, dt) => Math.floor((2 * Math.sqrt(1.4) * dt) / cell);
-  const work = (n, cell) => 60 * n * (steps(cell, 2 * DT) + 1);
   const cell = 0.05;
-  const most = Math.floor(65536 / work(1, cell));
-  assert.ok(most > 300 && most < 4096);
+  const one = (n) => 361 + 65 * n;
+  const left = (...tubes) => 65536 - sum(tubes.map(one)) * (steps(cell, 2 * DT) + 1);
+  // the most cells a further tube may have
+  const fits = (...tubes) => { let n = 4; while (left(...tubes, n + 1) >= 0) n++; return n; };
+  const most = fits();
+  assert.ok(most > 300 && most < 512);
   assert.equal(addTube(new WasmPhysicsWorld(), calm(most), { cell }), 0);
   assert.equal(addTube(new WasmPhysicsWorld(), calm(most + 1), { cell }), undefined);
   const w = new WasmPhysicsWorld();
   assert.equal(addTube(w, calm(most - 100), { cell }), 0);
-  assert.equal(addTube(w, calm(101), { cell }), undefined);
-  assert.equal(addTube(w, calm(100), { cell }), 1);
+  const rest = fits(most - 100);
+  assert.ok(rest < 100 && left(most - 100, rest) >= 0, `${rest}`);
+  assert.equal(addTube(w, calm(rest + 1), { cell }), undefined);
+  assert.equal(addTube(w, calm(rest), { cell }), 1);
   // the substeps of the world do not count for them
   w.setSubsteps(200);
   w.setSubsteps(1);
   const before = Array.from(w.snapshotWorld());
   const long = 1;
-  assert.ok(60 * most * steps(cell, long) > 65536);
-  for (const [dt, says] of [[long, `${60 * most * steps(cell, long)} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+  const all = (one(most - 100) + one(rest)) * steps(cell, long);
+  assert.ok(all > 65536);
+  for (const [dt, says] of [[long, `${all} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
     assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
     assert.deepEqual(Array.from(w.snapshotWorld()), before);
   }
@@ -3444,7 +3450,7 @@ test("a step in which the gas gets faster than its waves let expect is taken bac
   const { next } = gasClock(w, 0);
   const before = Array.from(w.snapshotWorld());
   // as many steps as the work allows at the present speed
-  const dt = next * (Math.floor(65536 / (60 * n)) + 0.5);
+  const dt = next * (Math.floor(65536 / (361 + 65 * n)) + 0.5);
   assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes("became faster") && e.message.includes("(world written: false)"));
   assert.deepEqual(Array.from(w.snapshotWorld()), before);
   for (let i = 0; i < 4; i++) w.step(dt / 4);
