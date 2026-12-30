@@ -1,0 +1,31 @@
+name: Dent block trial
+on:
+  push:
+    branches: ['wip/20261231-dent-block-trial*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  dent-native:
+    name: Block that takes dents, native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked --lib
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo test --no-fail-fast --locked --profile ci-test --test analytic_dent_block -- --nocapture --test-threads=4
+      - if: always()
+        run: cargo test --no-fail-fast --locked --doc dent_block
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings

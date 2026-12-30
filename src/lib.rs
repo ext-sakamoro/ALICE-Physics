@@ -977,6 +977,8 @@ pub mod melting_box;
 pub mod bimetal_strip;
 // 隆起する土地を川が削り、斜面が這い、湖が出口から抜ける地形を world の住民として走らせる
 pub mod river_land;
+// 落ちた球が跡を残して跳ね、跡の中に収まる塊 (押す間は一定の圧、1 回の当たりに 1 つのエネルギーの釣り合い) を world の住民として走らせる
+pub mod dent_block;
 // 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
 pub mod wave_field;
 pub mod wave_ship;
