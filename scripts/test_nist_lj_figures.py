@@ -76,13 +76,18 @@ class Test(unittest.TestCase):
     def test_a_law_that_is_off_and_fewer_figures_fail(self):
         good = archive(g.FILES)
         self.assertEqual(self.call(good, code=1)[0], 1)
-        for said in ("", "compared 7 figures, 7 agree, 7 missed with sigma off by 1/1000\n", "not " + g.DONE + "\n"):
+        nothing = "NOT COMPARED: no directory with the four files was given, so 0 figures were compared\n"
+        for said in ("", nothing, "compared 7 figures, 7 agree, 7 missed with sigma off by 1/1000\n", "not " + g.DONE + "\n"):
             self.assertEqual(self.call(good, said=said)[0], 1, said)
 
     def test_the_program_prints_the_line_this_waits_for(self):
         text = (g.ROOT / "examples/nist_lj_figures.rs").read_text(encoding="utf-8")
         self.assertIn('"compared {compared} figures, {agree} agree, {seen} missed with sigma off by 1/1000"', text)
         self.assertIn("[compared, agree, seen] == [8; 3]", text)
+        # the way without files must not hold the line, or it would pass for a comparison
+        short = text[text.index("fn main"):].split("return Ok(());")[0]
+        self.assertIn("NOT COMPARED", short)
+        self.assertNotIn(g.DONE[:18], short)
 
 
 if __name__ == "__main__":

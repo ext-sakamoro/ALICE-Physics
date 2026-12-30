@@ -11,6 +11,9 @@
 //! ```text
 //! cargo run --release --example nist_lj_figures -- <directory with the four files>
 //! ```
+//!
+//! Without a directory it compares nothing, says so and ends well. With one, a missing file or
+//! fewer than eight figures is an error.
 
 use std::path::Path;
 
@@ -91,9 +94,13 @@ fn figures(sides: Vec3Fix, places: &[Vec3Fix], sigma: Fix128) -> Result<[f64; 2]
 }
 
 fn main() -> Result<(), Failure> {
-    let directory = std::env::args_os()
-        .nth(1)
-        .ok_or("usage: nist_lj_figures <directory with the four files>")?;
+    let Some(directory) = std::env::args_os().nth(1) else {
+        println!(
+            "NOT COMPARED: no directory with the four files was given, so 0 figures were compared"
+        );
+        println!("python3 scripts/nist_lj_figures.py fetches the files and compares all eight");
+        return Ok(());
+    };
     let off = Fix128::from_ratio(1001, 1000);
     let (mut compared, mut agree, mut seen) = (0, 0, 0);
     for (file, atoms, published) in PUBLISHED {
