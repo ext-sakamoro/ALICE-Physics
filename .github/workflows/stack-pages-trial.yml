@@ -1,0 +1,60 @@
+name: Generated files trial
+on:
+  push:
+    branches: ['wip/20261230-stack-pages-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  pages:
+    name: Generated files of the stack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: '4282728282a218eb649ff8a8243b57eef237b141 1709535c9db8eb65f3361f2136f8db5e9a44729a a86bd6927bab0e9ce68d23036b16b809630478af'
+          - part: b
+            commits: 'c128710ae796b43adcda4e1e9abf459cf4695e23 ff2cafce9ba3bb414a59d3db85da83a826872fbf 41d1a35cfb8073f2374dee69b350790a219b5f26'
+          - part: c
+            commits: '2180bd54ade906dae133deeab1e6e178c408e19a cb6bf29f21d9680bd8f105c6e3f3e2085710e7a9'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            echo "built from $(git rev-parse HEAD)"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
