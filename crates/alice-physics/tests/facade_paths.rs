@@ -530,6 +530,24 @@ use alice_physics::fsi_advanced::buoyancy_force as _;
 use alice_physics::fsi_advanced::drag_force as _;
 use alice_physics::fsi_advanced::react_back_pressure as _;
 use alice_physics::fsi_advanced::SolidSample as _;
+use alice_physics::gas_tube as _;
+use alice_physics::gas_tube::GasPulseError as _;
+use alice_physics::gas_tube::GasStop as _;
+use alice_physics::gas_tube::GasTubeConfig as _;
+use alice_physics::gas_tube::GasTubeError as _;
+use alice_physics::gas_tube::GasTubeParticipant as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_CELLS as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_ENERGY as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_PULSE as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_PULSE_RISE as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_START as _;
+use alice_physics::gas_tube::GAS_TUBE_MAX_START_SPEED as _;
+use alice_physics::gas_tube::GAS_TUBE_MIN_CELLS as _;
+use alice_physics::gas_tube::GAS_TUBE_OBS_OWED as _;
+use alice_physics::gas_tube::GAS_TUBE_OBS_SECOND_TRIES as _;
+use alice_physics::gas_tube::GAS_TUBE_OBS_STEPS as _;
+use alice_physics::gas_tube::GAS_TUBE_OBS_STOPPED as _;
+use alice_physics::gas_tube::GAS_TUBE_PARTICIPANT_KIND as _;
 use alice_physics::generate_collision_mesh as _;
 use alice_physics::generate_contact_arrows as _;
 use alice_physics::generate_flow_arrows as _;
@@ -2171,7 +2189,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2153 paths, checked at compile time
+    // 2171 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

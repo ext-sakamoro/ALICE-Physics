@@ -11,6 +11,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 const pkgDir = process.env.ALICE_JS_PKG;
@@ -3103,4 +3104,349 @@ test("a ball held by the page stays while the medium pulls at it", () => {
   for (let i = 0; i < 300; i++) w.step(DT);
   // spring against drag: m omega^2 x = c u
   near(pos(w, 0)[0], (5 * 2) / omega ** 2, 1e-4, "where it is held");
+});
+
+// ---- tubes of gas (addGasTube)
+
+const TUBE = { cell: 1 / 64, speed: 1, gamma: 1.4, left: false, right: false };
+const addTube = (w, gas, o = {}) => {
+  const t = { ...TUBE, ...o };
+  return w.addGasTube(t.cell, t.speed, t.gamma, ...[0, 1, 2].map((i) => Float64Array.from(gas, (c) => c[i])), t.left, t.right);
+};
+const gasOf = (n, at) => Array.from({ length: n }, (_, i) => at((i + 0.5) / n));
+const calm = (n) => gasOf(n, () => [1, 0, 1]);
+const cellsOf = (w, i) => {
+  const v = w.gasTube(i);
+  const n = v.length / 3;
+  return Array.from({ length: n }, (_, k) => ({ rho: v[k], u: v[n + k], p: v[2 * n + k] }));
+};
+const gasClock = (w, i) => {
+  const [time, owed, next, steps, second, heat] = w.gasState(i);
+  return { time, owed, next, steps, second, heat };
+};
+
+// oracle: Sod's tube, the pressure and the speed between the waves solved here by bisection, and
+// the density on both sides of the contact from the adiabat and from the jump of the shock
+test("a shock tube opens with the exact pressure, speed and densities between its waves", () => {
+  const g = 1.4;
+  const [pr, rr] = [0.1, 0.125];
+  const left = (p) => (2 * Math.sqrt(g) / (g - 1)) * (p ** ((g - 1) / (2 * g)) - 1);
+  const right = (p) => (p - pr) * Math.sqrt(2 / ((g + 1) * rr) / (p + ((g - 1) / (g + 1)) * pr));
+  let [lo, hi] = [pr, 1];
+  for (let i = 0; i < 100; i++) {
+    const m = (lo + hi) / 2;
+    if (left(m) + right(m) < 0) lo = m; else hi = m;
+  }
+  const [p, u, k] = [lo, right(lo), (g - 1) / (g + 1)];
+  const behindFan = p ** (1 / g);
+  const behindShock = (rr * (p / pr + k)) / ((k * p) / pr + 1);
+  const w = new WasmPhysicsWorld();
+  // a quarter of a metre a second: at one the tube would need more steps a frame than it may take
+  const speed = 0.25;
+  assert.equal(addTube(w, gasOf(128, (x) => (x < 0.5 ? [1, 0, 1] : [rr, 0, pr])), { cell: 1 / 128, speed }), 0);
+  for (let i = 0; i < 48; i++) w.step(DT);
+  const { time: seconds, second } = gasClock(w, 0);
+  const time = speed * seconds;
+  assert.ok(time > 0.18 && time <= 0.2 && second === 0);
+  const cells = cellsOf(w, 0);
+  // the contact is at u t, the shock at 1.752 t, the end of the fan at -0.070 t
+  const at = (wave) => cells[Math.floor((0.5 + wave * time) * 128)];
+  near(at(0.45).p, p, 0.01 * p, "pressure behind the fan");
+  near(at(0.45).u, u, 0.01 * u, "speed behind the fan");
+  near(at(0.45).rho, behindFan, 0.01 * behindFan, "density behind the fan");
+  near(at(1.4).p, p, 0.01 * p, "pressure behind the shock");
+  near(at(1.4).u, u, 0.01 * u, "speed behind the shock");
+  near(at(1.4).rho, behindShock, 0.02 * behindShock, "density behind the shock");
+  assert.deepEqual([cells[0], cells[127]].map((c) => c.p.toFixed(6)), ["1.000000", "0.100000"]);
+});
+
+test("a closed tube keeps its mass and its energy less the heat, and the clock owes what is left", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addTube(w, gasOf(48, (x) => (x < 0.4 ? [1, 2, 1] : [0.5, 0, 0.3])), { cell: 1 / 24 }), 0);
+  const total = () => {
+    const c = cellsOf(w, 0);
+    return [sum(c.map((x) => x.rho)), sum(c.map((x) => x.p / 0.4 + (x.rho * x.u ** 2) / 2))];
+  };
+  const [mass, energy] = total();
+  let heat = 0;
+  let clock = 0;
+  for (let i = 0; i < 90; i++) {
+    const dt = [1 / 60, 1 / 144, 0.013][i % 3];
+    w.step(dt);
+    clock += dt;
+    if (i % 20 === 7) {
+      assert.equal(w.heatGas(0, 5 + i / 2.7 | 0, 12.5), true);
+      heat += 12.5;
+    }
+    const s = gasClock(w, 0);
+    near(s.time + s.owed, clock, 1e-12, `clock, step ${i}`);
+    assert.equal(s.heat, heat);
+    const [m, e] = total();
+    near(m, mass, 1e-12 * mass, `mass, step ${i}`);
+    near(e - heat, energy, 1e-12 * (energy + heat), `energy, step ${i}`);
+  }
+  assert.ok(gasClock(w, 0).steps > 90);
+});
+
+test("a gas is the same after the same gas steps, whatever the frames", () => {
+  const start = gasOf(48, (x) => (x < 0.4 ? [1, 2, 1] : [0.5, 0, 0.3]));
+  const seen = new Map();
+  let shared = 0;
+  for (const dts of [[1 / 60], [1 / 144], [0.004, 0.017, 0.009]]) {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addTube(w, start, { cell: 1 / 48 }), 0);
+    for (let i = 0; i < 100; i++) {
+      w.step(dts[i % dts.length]);
+      const { steps } = gasClock(w, 0);
+      const gas = JSON.stringify(Array.from(w.gasTube(0)));
+      if (seen.has(steps)) {
+        assert.equal(gas, seen.get(steps), `after ${steps} steps`);
+        shared++;
+      }
+      seen.set(steps, gas);
+    }
+  }
+  assert.ok(shared > 50, `${shared} compared`);
+});
+
+test("a heat pulse is refused by name and leaves the gas as it was", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const thin = calm(32);
+  thin[9] = [1 / 64, 0, 1];
+  assert.equal(addTube(w, thin, { cell: 1 }), 0);
+  assert.equal(addTube(w, calm(32), { cell: 1 / 32 }), 1);
+  assert.equal(w.heatGas(2, 0, 1), false);
+  const refused = (i, cell, energy, name) => {
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.heatGas(i, cell, energy), (e) => e instanceof Error && e.name === name, `${cell} ${energy} ${name}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  };
+  refused(0, 32, 1, "cell");
+  refused(0, 2 ** 32 - 1, 1, "cell");
+  for (const e of [0, -1, NaN, Infinity, -Infinity, 1e300, 2 ** 20 + 1]) refused(0, 3, e, "energy");
+  // from pressure 1 a pulse may bring 1023 / 0.4 = 2557.5
+  refused(0, 3, 2557.6, "strong");
+  assert.equal(w.heatGas(0, 3, 2557.4), true);
+  near(cellsOf(w, 0)[3].p, 1 + 0.4 * 2557.4, 1e-9, "pressure of the heated cell");
+  assert.equal(w.heatGas(0, 9, 1), true, "1/64 itself is taken");
+  // pulse after pulse drives the gas out of the cell
+  let pulses = 0;
+  for (; pulses < 40; pulses++) {
+    w.step(DT);
+    const c = cellsOf(w, 0);
+    if (c[3].rho < 1 / 64) break;
+    const room = (1024 * Math.min(...c.map((x) => x.p)) - c[3].p) / 0.4;
+    if (room > 1) assert.equal(w.heatGas(0, 3, room * 0.99), true, `pulse ${pulses}`);
+  }
+  assert.ok(pulses > 2 && pulses < 40, `${pulses}`);
+  refused(0, 3, 1, "thin");
+  // sound at the root of 1.4 p / rho: 37.9, with cells of 1/32 s 81 steps a frame at twice the speed
+  refused(1, 3, 2557.4, "work");
+});
+
+// oracle: two halves that part at 8 each at gamma 3 leave an open tube empty
+test("a gas that cannot go on stops by name while the world runs on", () => {
+  const w = new WasmPhysicsWorld();
+  const alone = new WasmPhysicsWorld();
+  for (const x of [w, alone]) x.addDynamicBody(0, 50, 0, 1);
+  assert.equal(addTube(w, gasOf(8, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.005 }), 0);
+  assert.equal(w.gasStopped(0), undefined);
+  let stopped = 0;
+  let before;
+  for (let i = 1; i <= 800; i++) {
+    if (!stopped) before = gasClock(w, 0);
+    w.step(DT);
+    alone.step(DT);
+    if (!stopped && w.gasStopped(0) !== undefined) stopped = i;
+  }
+  assert.ok(stopped > 0 && stopped < 700, `${stopped}`);
+  assert.equal(w.gasStopped(0), "cold");
+  const s = gasClock(w, 0);
+  assert.deepEqual([s.owed, s.next], [0, 0]);
+  // its clock had kept up until the frame before, and the step that failed doesn't count
+  near(before.time + before.owed, (stopped - 1) / 60, 1e-9, "clock before it stopped");
+  assert.ok(before.owed < before.next && s.time >= before.time && s.time <= stopped / 60 + 1e-9);
+  assert.deepEqual(pos(w, 0), pos(alone, 0));
+  assert.throws(() => w.heatGas(0, 3, 1), (e) => e.name === "stopped");
+  // it takes no work: the substeps and a step of any length are free again
+  const last = Array.from(w.gasTube(0));
+  w.step(5);
+  assert.deepEqual(Array.from(w.gasTube(0)), last);
+  const blob = w.snapshotWorld();
+  w.restoreWorld(blob);
+  assert.equal(w.gasStopped(0), "cold");
+});
+
+const STOPS = ["thin", "cold", "full", "range"];
+
+// 16 cells that part thin out sooner than they cool (8 cells, above, cool first); a hot cell beside
+// an open end draws in gas as hot as itself, so the tube gains energy without a pulse
+test("a gas stops by the reason that holds, and the page's types name all of them", () => {
+  const thin = new WasmPhysicsWorld();
+  assert.equal(addTube(thin, gasOf(16, (x) => [1, x < 0.5 ? -8 : 8, 1]), { gamma: 3, left: true, right: true, cell: 0.01 }), 0);
+  for (let i = 0; i < 1500 && thin.gasStopped(0) === undefined; i++) thin.step(DT);
+  assert.equal(thin.gasStopped(0), "thin");
+  assert.ok(Math.min(...cellsOf(thin, 0).map((c) => c.rho)) < 2 ** -19);
+
+  const hot = new WasmPhysicsWorld();
+  assert.equal(addTube(hot, gasOf(4, () => [64, 0, 64]), { gamma: 1.05, cell: 1, left: true }), 0);
+  const energy = () => sum(cellsOf(hot, 0).map((c) => c.p / 0.05 + (c.rho * c.u ** 2) / 2));
+  for (let i = 0; i < 3000 && hot.gasStopped(0) === undefined; i++) {
+    const c = cellsOf(hot, 0);
+    const e = Math.min((0.99 * (1024 * Math.min(...c.map((x) => x.p)) - c[0].p)) / 0.05, 2 ** 20);
+    if (e > 0 && energy() + e < 2 ** 32) assert.equal(hot.heatGas(0, 0, e), true, `pulse ${i}`);
+    hot.step(DT);
+  }
+  assert.equal(hot.gasStopped(0), "full");
+  // it keeps the gas from before the step that would have been over
+  assert.ok(energy() <= 2 ** 32 && energy() > 0.9 * 2 ** 32);
+
+  const types = readFileSync(path.resolve(pkgDir, "alice_physics.d.ts"), "utf8");
+  assert.match(types, /gasStopped\(index: number\): GasStop \| undefined;/);
+  const line = types.match(/export type GasStop = (.*);/);
+  assert.deepEqual(line?.[1].split(" | "), STOPS.map((n) => `"${n}"`));
+});
+
+function organPipes() {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 2);
+  assert.equal(addTube(w, gasOf(40, (x) => (x < 0.3 ? [2, 0.5, 4] : [1, 0, 1])), { cell: 0.05, right: true }), 0);
+  assert.equal(addTube(w, gasOf(16, (x) => [1 + x, 1 - 2 * x, 1]), { cell: 0.1, speed: 2, gamma: 1.67 }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step % 30 === 20) assert.equal(w.heatGas(0, 25, 40), true);
+      if (step === 45) assert.equal(w.heatGas(1, 2, 7.5), true);
+      w.step(DT);
+    }
+  };
+  return { w, run, at: (n) => { step = n; } };
+}
+
+test("the pipes' digest is the golden the native platforms compute", () => {
+  const { w, run } = organPipes();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "a95148776f450429380b080882b49ea033b9ff42ee45bd70fd0ffaf0cbea133e");
+});
+
+test("tubes of gas rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run, at } = organPipes();
+  // right after the pulse of step 20, before the gas has moved again
+  run(20);
+  assert.equal(w.heatGas(0, 25, 40), true);
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return Array.from(x.snapshotWorld()); };
+  const later = go(w);
+  assert.notDeepEqual(later, Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = organPipes();
+  fresh.w.restoreWorld(blob);
+  assert.deepEqual(go(fresh.w), later);
+  at(0);
+});
+
+test("a world with another tube of gas is another world, and takes no snapshot of this one", () => {
+  const start = calm(16);
+  const make = (o = {}, gas = start) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addTube(w, gas, { cell: 1 / 16, ...o }), 0, JSON.stringify(o));
+    w.step(DT);
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [[{ cell: 1 / 15 }], [{ speed: 1.1 }], [{ gamma: 1.5 }], [{ left: true }], [{ right: true }], [{}, calm(17)]];
+  const moving = [0, 1, 2].map((i) => [{}, start.map((c, k) => (k === 7 ? c.with(i, c[i] + 0.25) : c))]);
+  const all = [make(), make(null), ...[...laid, ...moving].map((a) => make(...a))].map(digest);
+  assert.equal(all.length, 11);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const a of laid) {
+    const w = make(...a);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(a));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // the gas itself is state
+  const other = make(...moving[0]);
+  other.restoreWorld(blob);
+  assert.equal(digest(other), all[0]);
+});
+
+test("a gas tube's arguments are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const one = (i, v) => calm(16).map((c, k) => (k === 11 ? c.with(i, v) : c));
+  const outside = [
+    ...[0, -1, 1.0001, 2 ** -21, ...odd].map((cell) => [calm(16), { cell }]),
+    ...[0, -1, 2 ** 25, ...odd].map((speed) => [calm(16), { cell: 1, speed }]),
+    ...[1.04, 3.01, 1, 0, -1.4, ...odd].map((gamma) => [calm(16), { gamma }]),
+    ...[0, 2].flatMap((i) => [0, -1, 0.0156, 64.01, ...odd].map((v) => [one(i, v)])),
+    ...[8.01, -8.01, ...odd].map((v) => [one(1, v)]),
+    [[]], [calm(3)], [calm(4097), { cell: 1 }],
+  ];
+  for (const a of outside) assert.equal(addTube(w, ...a), undefined, JSON.stringify(a.at(-1)).slice(0, 80));
+  const list = (n) => new Float64Array(n).fill(1);
+  for (const n of [[16, 15, 16], [15, 16, 16], [16, 16, 15], [16, 16, 0]]) {
+    assert.equal(w.addGasTube(1, 1, 1.4, ...n.map(list), false, false), undefined, `${n}`);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // there is no tube, and another resident is none either
+  assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+  const drag = Array.from(w.snapshotWorld());
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.gasTube(i), w.gasState(i), w.heatGas(i, 0, 1)], [undefined, undefined, false]);
+    assert.throws(() => w.gasStopped(i), (e) => e instanceof Error && e.name === "index", `${i}`);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), drag);
+  // the ends of the ranges are taken: each in a world of its own
+  const taken = [[calm(4)], [calm(16), { cell: 1 }], [calm(16), { gamma: 1.05 }], [calm(16), { gamma: 3 }], ...[0, 2].flatMap((i) => [1 / 64, 64].map((v) => [one(i, v), { cell: 1 }])), ...[8, -8].map((v) => [one(1, v), { cell: 1 }])];
+  for (const a of taken) assert.equal(addTube(new WasmPhysicsWorld(), ...a), 0, JSON.stringify(a.at(-1)).slice(0, 80));
+});
+
+// oracle: 60 a cell and gas step, the steps of cell / (2 * root of gamma) that fit
+test("tubes of gas share the budget, and a step too long for them leaves the world as it was", () => {
+  const steps = (cell, dt) => Math.floor((2 * Math.sqrt(1.4) * dt) / cell);
+  const work = (n, cell) => 60 * n * (steps(cell, 2 * DT) + 1);
+  const cell = 0.05;
+  const most = Math.floor(65536 / work(1, cell));
+  assert.ok(most > 300 && most < 4096);
+  assert.equal(addTube(new WasmPhysicsWorld(), calm(most), { cell }), 0);
+  assert.equal(addTube(new WasmPhysicsWorld(), calm(most + 1), { cell }), undefined);
+  const w = new WasmPhysicsWorld();
+  assert.equal(addTube(w, calm(most - 100), { cell }), 0);
+  assert.equal(addTube(w, calm(101), { cell }), undefined);
+  assert.equal(addTube(w, calm(100), { cell }), 1);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  const before = Array.from(w.snapshotWorld());
+  const long = 1;
+  assert.ok(60 * most * steps(cell, long) > 65536);
+  for (const [dt, says] of [[long, `${60 * most * steps(cell, long)} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.ok(gasClock(w, 0).steps > 5);
+});
+
+// two halves that rush together: the waves are faster after they met than any before
+test("a step in which the gas gets faster than its waves let expect is taken back", () => {
+  const n = 32;
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  assert.equal(addTube(w, gasOf(n, (x) => [1, x < 0.5 ? 4 : -4, 0.02]), { cell: 0.1 }), 0);
+  const { next } = gasClock(w, 0);
+  const before = Array.from(w.snapshotWorld());
+  // as many steps as the work allows at the present speed
+  const dt = next * (Math.floor(65536 / (60 * n)) + 0.5);
+  assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes("became faster") && e.message.includes("(world written: false)"));
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  for (let i = 0; i < 4; i++) w.step(dt / 4);
+  assert.ok(gasClock(w, 0).steps > 10);
 });

@@ -59,6 +59,17 @@ src/erosion.rs	compute_exposure_from_normals	flow_len > 1e-10	1	f32	predicate	an
 src/erosion.rs	compute_exposure_from_normals	surface_threshold > 0.0	1	f32	select	an f32 `x > 0 ? x : 0` (the reach of a check); reviewed in scripts/g2-rewrite-sites.tsv as equivalent to maximumNumber(x, +0)
 src/erosion.rs	update	exp > 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/erosion.rs	update	self . config . smoothing > 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
+src/euler_fv.rs	flux	s_star < zero	1	A	predicate	the sign of the contact's speed picks the star flux of the right side; A is Fix128 or the gas tube's Checked, never a float, and an unknown speed was returned above
+src/euler_fv.rs	flux	s_star > zero	1	A	predicate	the sign of the contact's speed picks the star flux of the left side; A is Fix128 or the gas tube's Checked, never a float, and an unknown speed was returned above
+src/euler_fv.rs	flux	zero <= l . speed	1	A	predicate	the whole fan moves right, so the flux is the left state's own; A is Fix128 or the gas tube's Checked, never a float, and an unknown speed was returned above
+src/euler_fv.rs	flux	zero >= r . speed	1	A	predicate	the whole fan moves left, so the flux is the right state's own; A is Fix128 or the gas tube's Checked, never a float, and an unknown speed was returned above
+src/euler_fv.rs	least	a < b	1	A	select	the smaller of two numbers; A is Fix128 or the gas tube's Checked, never a float, so there is no -0 to choose and equal numbers have equal bits; an unknown one is handed on and not compared away
+src/euler_fv.rs	limit	a < zero	1	A	predicate	half of the test that both slopes are negative; A is Fix128 or the gas tube's Checked, never a float, and unknown slopes were returned above
+src/euler_fv.rs	limit	a > zero	1	A	predicate	half of the test that both slopes are positive; A is Fix128 or the gas tube's Checked, never a float, and unknown slopes were returned above
+src/euler_fv.rs	limit	ab > zero	1	A	predicate	whether the slopes have one sign, van Leer's condition for a slope other than 0; A is Fix128 or the gas tube's Checked, never a float, and an unknown product takes the branch that hands it on
+src/euler_fv.rs	limit	b < zero	1	A	predicate	the other half of the test that both slopes are negative; A is Fix128 or the gas tube's Checked, never a float, and unknown slopes were returned above
+src/euler_fv.rs	limit	b > zero	1	A	predicate	the other half of the test that both slopes are positive; A is Fix128 or the gas tube's Checked, never a float, and unknown slopes were returned above
+src/euler_fv.rs	most	a > b	1	A	select	the larger of two numbers; A is Fix128 or the gas tube's Checked, never a float, so there is no -0 to choose and equal numbers have equal bits; an unknown one is handed on and not compared away
 src/fluid.rs	body_contact	dist >= 0.0	1	f32	predicate	an if condition: the result picks a branch, no operand value is chosen by the comparison
 src/fluid.rs	sdf_contact	dist < 0.0	1	f32	predicate	a bool result returned or stored: a condition, no operand value is chosen by it
 src/fluid.rs	sdf_contact	dist > 0.0	1	f32	predicate	a bool result returned or stored: a condition, no operand value is chosen by it

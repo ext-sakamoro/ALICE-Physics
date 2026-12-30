@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 24 |
-| standalone | a Rust API that only examples call | 119 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 26 |
+| standalone | a Rust API that only examples call | 118 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -62,11 +62,13 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
 | `coupling_medium` | binding | 0 / 0 / 13 / 2 / 0 | WebAssembly |
+| `euler_fv` | binding (step 1 of 54 items) | 1 / 0 / 27 / 26 / 0 | C ABI, Python, WebAssembly |
 | `eulerian_grid` | binding | 0 / 0 / 99 / 33 / 0 | WebAssembly |
 | `ffi` | binding | 0 / 0 / 0 / 0 / 0 | — |
 | `fluid` | binding | 0 / 0 / 43 / 15 / 0 | WebAssembly |
 | `fluid_boundary_map` | binding | 0 / 0 / 19 / 3 / 0 | WebAssembly |
 | `fluid_participant` | binding | 0 / 0 / 17 / 1 / 0 | WebAssembly |
+| `gas_tube` | binding | 0 / 0 / 32 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `maxwell_fdtd` | binding | 0 / 0 / 36 / 34 / 0 | WebAssembly |
 | `multiphase` | binding | 0 / 0 / 9 / 7 / 0 | WebAssembly |
@@ -120,7 +122,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `dynamic_fem` | standalone | 0 / 0 / 0 / 34 / 0 | — |
 | `electromagnetic` | standalone (step 5 of 14 items) | 5 / 0 / 0 / 9 / 0 | C ABI, Python, WebAssembly |
 | `erosion` | standalone | 0 / 0 / 0 / 10 / 0 | — |
-| `euler_fv` | standalone | 0 / 0 / 0 / 44 / 0 | — |
 | `fatigue` | standalone | 0 / 0 / 0 / 15 / 0 | — |
 | `filament_db` | standalone | 0 / 0 / 0 / 37 / 0 | — |
 | `fillet_stress` | standalone | 0 / 0 / 0 / 5 / 0 | — |
