@@ -441,6 +441,19 @@ impl MeltingBoxParticipant {
         self.config.cells
     }
 
+    /// Seconds of the box in a second of the world.
+    #[must_use]
+    pub const fn pace(&self) -> Fix128 {
+        self.config.pace
+    }
+
+    /// The temperature each wall is held at, `None` for a closed one, in the order of
+    /// [`MeltingBoxConfig::walls`].
+    #[must_use]
+    pub const fn walls(&self) -> [Option<Fix128>; 6] {
+        self.config.walls
+    }
+
     /// Width of a cell (m).
     #[must_use]
     pub const fn cell(&self) -> Fix128 {
