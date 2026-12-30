@@ -289,6 +289,28 @@ function melt(a) {
   return out;
 }
 
+// a coil held warm at one end, a flame at its middle and colder air: heat and shape
+function strip(a) {
+  const w = a.world();
+  const out = {};
+  const layer = (expansion) => Float64Array.of(0.0001, 1.5e11, expansion, 60, 3.5e6);
+  const start = Float64Array.from({ length: 128 }, (_, k) => 20 + ((k * 7) % 5) * 10);
+  const add = (coil) => a.call(w, "addBimetalStrip", layer(1e-6), layer(1.9e-5), 0.2, coil, 10, 20, 20, 5, 80, undefined, start);
+  const i = id(add(100), "addBimetalStrip");
+  for (let n = 0; n < 40; n++) {
+    if (n === 15 && a.call(w, "warmStrip", i, 0.08, 0.12, 300) !== true) throw new Error("warmStrip was refused");
+    if (n === 25 && a.call(w, "setStripAir", i, -15) !== true) throw new Error("setStripAir was refused");
+    a.call(w, "step", 1 / 60);
+  }
+  for (const n of ["stripShape", "stripTemperature", "stripState"]) out[n] = a.call(w, n, i);
+  for (const [n, v] of Object.entries(out)) if (!ArrayBuffer.isView(v) || v.length === 0) throw new Error(`${n} gave no values`);
+  out.digest = a.call(w, "stateDigest");
+  out.refusal = refusedAs("miss", () => a.call(w, "warmStrip", i, 1, 2, 1));
+  out.air = refusedAs("limit", () => a.call(w, "setStripAir", i, 5000));
+  out.bent = refusedAs("bent", () => add(1000));
+  return out;
+}
+
 // a small crystal that is heated: the places of its atoms, their clock and energies
 function crystal(a) {
   const w = a.world();
@@ -526,7 +548,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt, strip].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {
