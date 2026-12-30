@@ -1,0 +1,161 @@
+name: Atom box trial
+on:
+  push:
+    branches: ['wip/20261230-atom-box-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  compile:
+    name: Does it compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-unknown-unknown
+      - run: cargo check --locked --all-targets
+      - if: always()
+        run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+  native:
+    needs: compile
+    name: Native tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      # the two tests with a pin still to be read print the digest and fail
+      - run: cargo test --locked --profile ci-test --lib -- atom gas molecular pair_potential budget the_type_file --nocapture --test-threads=2
+      - if: always()
+        run: cargo run --locked --release --example participant_atom_box
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  nist:
+    needs: compile
+    name: Eight published figures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: python3 scripts/test_nist_lj_figures.py
+      - run: python3 scripts/nist_lj_figures.py
+  wasm:
+    needs: compile
+    name: Payload digest as WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: cargo test --locked --profile ci-test --target wasm32-wasip1 --lib -- a_box_ends_on_the_pinned_digest --nocapture
+  time:
+    needs: compile
+    name: Time of a step in the world
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example atom_box_step_time
+          cargo build --locked --release --example atom_box_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          for round in 1 2 3; do
+            target/release/examples/atom_box_step_time | sed "s/^/native|$round|/"
+            wasmtime target/wasm32-wasip1/release/examples/atom_box_step_time.wasm | sed "s/^/wasm|$round|/"
+          done
+  js:
+    needs: compile
+    name: From JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  pages:
+    needs: compile
+    name: Generated files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: '9a9569d72523c6af26bcba70a2ea6aa494af73d2 f3441b1f3f52633ee208aae32901067f31c96ee0'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
