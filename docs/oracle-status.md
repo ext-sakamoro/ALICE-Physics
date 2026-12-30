@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7133 |
+| 🟢 Not ignored (run by CI) | 7134 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7277** |
+| **Total** | **7278** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -213,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7133)
+## 🟢 Not ignored (7134)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -319,6 +319,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
+| `analytic_melting_box.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |
@@ -333,7 +334,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_filament_db_wiring.rs` | 18 |
 | `analytic_flip.rs` | 18 |
 | `analytic_hyperelastic_wiring.rs` | 18 |
-| `analytic_melting_box.rs` | 18 |
 | `analytic_sdf_force_wiring.rs` | 18 |
 | `analytic_spherical_terrain.rs` | 18 |
 | `analytic_thin_wall_wiring.rs` | 18 |

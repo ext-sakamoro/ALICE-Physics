@@ -266,6 +266,29 @@ function tube(a) {
   return out;
 }
 
+// a block of ice at a warm wall and a hand that warms it: heat, solid parts and surface
+function melt(a) {
+  const w = a.world();
+  const out = {};
+  const start = Float64Array.from({ length: 512 }, (_, k) => ((k * 7 + 3) % 9) - 6);
+  const walls = [undefined, 12, undefined, undefined, -5, undefined];
+  const add = (t) => a.call(w, "addMeltingBox", 8, 8, 8, 0.002, 2.2, 1.93e6, 0.6, 4.19e6, 3.06e8, 0, 40, walls, t);
+  const i = id(add(start), "addMeltingBox");
+  for (let n = 0; n < 40; n++) {
+    if (n === 15 && a.call(w, "warmMelt", i, 0.008, 0.008, 0.008, 0.005, 20) !== true) throw new Error("warmMelt was refused");
+    a.call(w, "step", 1 / 60);
+  }
+  const surface = a.call(w, "meltSurface", i);
+  out.positions = surface.positions;
+  out.triangles = surface.triangles;
+  for (const n of ["meltSolid", "meltTemperature", "meltState"]) out[n] = a.call(w, n, i);
+  for (const [n, v] of Object.entries(out)) if (!ArrayBuffer.isView(v) || v.length === 0) throw new Error(`${n} gave no values`);
+  out.digest = a.call(w, "stateDigest");
+  out.refusal = refusedAs("miss", () => a.call(w, "warmMelt", i, -1, 0, 0, 0.1, 1));
+  out.small = refusedAs("small", () => add(start.map((_, k) => (k ? 1 : -1))));
+  return out;
+}
+
 // a small crystal that is heated: the places of its atoms, their clock and energies
 function crystal(a) {
   const w = a.world();
@@ -503,7 +526,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {
