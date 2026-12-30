@@ -39,6 +39,8 @@ use crate::joint::Joint;
 use crate::material::{MaterialId, PhysicsMaterial};
 use crate::math::{Fix128, QuatFix, Vec3Fix};
 #[cfg(any(feature = "wasm", test))]
+use crate::math_util::{eased, past};
+#[cfg(any(feature = "wasm", test))]
 use crate::melting_box::{
     HeatProperties, MeltWarmError, MeltingBoxConfig, MeltingBoxError, MeltingBoxParticipant,
     MELTING_BOX_MAX_CELLS, MELTING_BOX_MIN_CELLS, MELTING_BOX_PARTICIPANT_KIND,
@@ -819,7 +821,8 @@ const NBODY_MAX_PRODUCT: Fix128 = Fix128::from_int(1 << 62);
 /// The bounds on `G`, the masses and the softening keep every force and energy of the law in
 /// range however close two bodies come: `G ≤ 2³²`, `G · m ≤ 2⁶²`, `G · Σm / ε² ≤ 2³⁰`, that
 /// times the largest mass `≤ 2⁶²`, `G · mᵢ · mⱼ ≤ 2⁶²` for each pair, and
-/// `Σ G · mᵢ · mⱼ / ε ≤ 2⁶²` over the pairs.
+/// `Σ G · mᵢ · mⱼ / ε ≤ 2⁶²` over the pairs. Decimal numbers that lie exactly on one of the
+/// combined limits are not refused for their rounding ([`past`]).
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_nbody(w: &mut PhysicsWorld, a: &NBodyArgs<'_>) -> Option<usize> {
     if a.bodies.len() != a.fixed_masses.len() {
@@ -885,7 +888,8 @@ fn nbody_stays_in_range(
     masses: &[Fix128],
     members: &[NBodyMember],
 ) -> bool {
-    let up_to = |x: Option<Fix128>, most: Fix128| x.filter(|x| *x <= most);
+    // the range goes on to twice the largest of these limits: rounding past one harms nothing
+    let up_to = |x: Option<Fix128>, most: Fix128| x.filter(|x| !past(*x, most));
     let check = || {
         let mut total = Fix128::ZERO;
         let mut largest = Fix128::ZERO;
@@ -3121,6 +3125,9 @@ pub(crate) struct DragMediumArgs<'a> {
 /// twice, a value outside the limits above, a drag that would overshoot in a frame of
 /// [`MEDIUM_FRAME`] (with that of the media already there), more work than
 /// [`RESIDENT_MAX_WORK`] with the residents already there, or a world with a fault recorded.
+///
+/// The bound of the overshoot holds to the bit in every substep. Coefficients that pass it by the
+/// rounding of decimal numbers alone are therefore stored a 2⁻⁴⁰ part smaller ([`eased`]).
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn add_drag_medium(w: &mut PhysicsWorld, a: &DragMediumArgs<'_>) -> Option<usize> {
     let count = a.bodies.len();
@@ -3137,23 +3144,29 @@ pub(crate) fn add_drag_medium(w: &mut PhysicsWorld, a: &DragMediumArgs<'_>) -> O
         return None;
     }
     let [x, y, z] = a.velocity.map(|v| within(v, MEDIUM_MAX_SPEED));
-    let mut medium = DragMedium::new(Fix128::from_f64(a.mass), Vec3Fix::new(x?, y?, z?)).ok()?;
+    let velocity = Vec3Fix::new(x?, y?, z?);
+    let mut couplings = Vec::with_capacity(count);
     for (&body, &c) in a.bodies.iter().zip(a.coefficients) {
         let index = usize::try_from(body).ok()?;
         let b = w.bodies.get(index)?;
         if b.body_type != BodyType::Dynamic || b.inv_mass <= Fix128::ZERO {
             return None;
         }
-        // refuses a negative one and a body already there
-        medium
-            .couple(index, within(c, MEDIUM_MAX_COEFFICIENT)?)
-            .ok()?;
+        couplings.push((index, within(c, MEDIUM_MAX_COEFFICIENT)?));
     }
     let frame = Fix128::from_ratio(MEDIUM_FRAME.0, MEDIUM_FRAME.1);
-    if media_overshoot(w, frame, substeps, Some(&medium)).is_some() {
-        return None;
+    let as_given: fn(Fix128) -> Fix128 = |c| c;
+    for stored in [as_given, eased] {
+        let mut medium = DragMedium::new(Fix128::from_f64(a.mass), velocity).ok()?;
+        for &(body, c) in &couplings {
+            // refuses a negative one and a body already there
+            medium.couple(body, stored(c)).ok()?;
+        }
+        if media_overshoot(w, frame, substeps, Some(&medium)).is_none() {
+            return w.add_participant_typed(medium).ok();
+        }
     }
-    w.add_participant_typed(medium).ok()
+    None
 }
 
 /// The velocity (m/s) of the drag medium at participant `index`, `None` when that participant
@@ -3588,7 +3601,7 @@ pub(crate) fn add_smoke_source(
                     soot = soot + soot_kg_m3_s;
                 }
             }
-            heat > most_heat || soot > most_soot
+            past(heat, most_heat) || past(soot, most_soot)
         };
         if cells_of(cells).any(over) {
             return None;
@@ -6438,6 +6451,292 @@ mod tests {
             fits(&[(0.5, &[0], &[144.0]), (0.5, &[1], &[144.0])]),
             [true, true]
         );
+    }
+
+    /// What a page gets past an end: a 2⁻³⁰ part, far more than decimal numbers are rounded by.
+    const BEYOND: f64 = 1.0 + 1.0 / 1_073_741_824.0;
+
+    /// `n / 10^places`, the `f64` nearest to that decimal number.
+    fn decimal(n: i64, places: u32) -> f64 {
+        n as f64 / 10_i64.pow(places) as f64
+    }
+
+    /// oracle: the same decimal numbers as whole ones, `c · 480 / 480 = 1`. The medium takes a
+    /// drag that stops the ball, or itself, in one substep, and refuses a 2⁻³⁰ part more.
+    ///
+    /// Neither then leaves the speeds between 0 and 3 by more than the heavier mass over the
+    /// lighter, 1000 kg over `m`, times 2⁻⁶⁴. That is about twice the true end:
+    /// - the last of three products rounds the heavy ball's change of speed in a substep `h` by
+    ///   half a quantum of 2⁻⁶⁴, the two before it, scaled by `h / 1000` and `h`, by less than 0.01.
+    ///   The medium gets that times `1000 / m`, and its own two cut quotients add `1 / m + 1`:
+    ///   less than `0.52 · 1000 / m` quanta
+    /// - a ball's speed comes back bit for bit from its substep, as nothing moves it from its
+    ///   predicted place
+    /// - on the bound a substep takes all of the difference but what the bound was cut by, so
+    ///   nothing adds up from one substep to the next
+    #[test]
+    fn a_drag_exactly_on_its_bound_is_taken_and_never_speeds_anything_up() {
+        let mut compared = 0;
+        for c in 1..=250 {
+            for substeps in [1_i64, 3, 8] {
+                let drag = decimal(c * 60 * substeps, 2);
+                for (ball, medium) in [(decimal(c, 2), 1000.0), (1000.0, decimal(c, 2))] {
+                    let made = |part: f64| {
+                        let mut w = still_air(crate::SolverBackend::Xpbd, &[(ball, 3.0)]);
+                        assert!(set_substeps(&mut w, substeps as usize));
+                        let drag = [drag * part];
+                        let index = add_drag_medium(&mut w, &bath(medium, &[0], &drag));
+                        index.map(|_| w)
+                    };
+                    assert!(made(BEYOND).is_none(), "{c} {substeps} {ball}");
+                    let mut w = made(1.0).expect("a drag on the bound");
+                    // the bound holds to the bit, so the number of substeps may be set again
+                    assert_eq!(frame_overshoot(&w, substeps as usize), None);
+                    // 1000 over c hundredths, in quanta
+                    let slack = Fix128::from_raw(0, 1000 * 100 / c as u64);
+                    let between = -slack..=Fix128::from_int(3) + slack;
+                    for _ in 0..4 {
+                        assert!(step_world(&mut w, frame()).is_ok());
+                        let v = w.bodies[0].velocity.x;
+                        let u = w
+                            .participant_as::<DragMedium, _>(0, DragMedium::velocity)
+                            .flatten()
+                            .expect("a medium")
+                            .x;
+                        // both stay between the slowest and the fastest at the start
+                        assert!(between.contains(&v), "{c} {substeps} {ball}: {v:?}");
+                        assert!(between.contains(&u), "{c} {substeps} {ball}: {u:?}");
+                        compared += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(compared, 250 * 3 * 2 * 4);
+    }
+
+    /// Two media whose shares of one ball are `c` and `100 - c` hundredths.
+    #[test]
+    fn two_media_that_share_a_ball_up_to_the_bound_are_taken() {
+        for c in 1..=60 {
+            let share = |w: &mut PhysicsWorld, n: i64, part: f64| {
+                add_drag_medium(w, &bath(1000.0, &[0], &[decimal(n * 48, 1) * part]))
+            };
+            let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 3.0)]);
+            assert_eq!(share(&mut w, c, 1.0), Some(0));
+            let before = w.snapshot_world();
+            assert_eq!(share(&mut w, 100 - c, BEYOND), None, "{c}");
+            assert_eq!(w.snapshot_world(), before);
+            assert_eq!(share(&mut w, 100 - c, 1.0), Some(1), "{c}");
+            assert_eq!(frame_overshoot(&w, 8), None);
+        }
+    }
+
+    /// A coefficient below the bound is stored as it was given.
+    #[test]
+    fn a_drag_below_its_bound_keeps_its_bits() {
+        let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 3.0)]);
+        for c in [0.1, 47.9, 432.0] {
+            let index = add_drag_medium(&mut w, &bath(1000.0, &[0], &[c]));
+            let stored = w
+                .participant_as::<DragMedium, _>(index.expect("a medium"), |m| {
+                    m.couplings()[0].coefficient
+                })
+                .expect("a medium");
+            assert_eq!(stored, Fix128::from_f64(c));
+        }
+    }
+
+    /// oracle: the periods as decimal numbers, 2²⁰ and 16 lattice steps of `cell / (2 speed)`.
+    #[test]
+    fn a_period_exactly_on_its_limit_is_taken() {
+        let flat = [1.0; 24 * 24];
+        for c in 1..=60 {
+            let lit = |period: f64| {
+                let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                let args = WaveFieldArgs {
+                    nx: 24,
+                    nz: 24,
+                    cell: decimal(c, 2),
+                    speed: 10.0,
+                    open: [false; 2],
+                    eps: &flat,
+                    sigma: &[],
+                    sources: &[12.0, 12.0, 0.0, 1.0, 1.0, period],
+                };
+                add_wave_field(&mut w, &args).map(|_| w)
+            };
+            let (longest, shortest) = (decimal(c << 19, 3), decimal(c * 8, 3));
+            for (period, taken) in [
+                (longest, true),
+                (longest * BEYOND, false),
+                (shortest, true),
+                (shortest / BEYOND, false),
+            ] {
+                assert_eq!(lit(period).is_some(), taken, "{c}: {period}");
+                let mut w = lit(2.0 * shortest).expect("a lamp");
+                assert_eq!(
+                    drive_wave(&mut w, 0, 0, 1.0, period),
+                    taken,
+                    "{c}: {period}"
+                );
+            }
+        }
+    }
+
+    /// oracle: `E = 2 ρ g H` as a decimal number.
+    #[test]
+    fn a_block_exactly_as_soft_as_it_may_be_is_taken() {
+        let mut compared = 0;
+        for (g, places, density) in [(981, 2, 1000), (10, 0, 1000), (162, 2, 5000)] {
+            for c in 62..=100 {
+                let young = decimal(2 * density * g * c, 2 + places);
+                let made = |young: f64| {
+                    let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig {
+                        gravity: Vec3Fix::new(
+                            Fix128::ZERO,
+                            -Fix128::from_f64(decimal(g, places)),
+                            Fix128::ZERO,
+                        ),
+                        ..crate::solver::PhysicsConfig::default()
+                    });
+                    let args = SoftBlockArgs {
+                        cell: decimal(c, 2),
+                        density: density as f64,
+                        young,
+                        ..cushion([1, 1, 1])
+                    };
+                    add_soft_block(&mut w, &args).is_some()
+                };
+                assert!(made(young), "{g} {c}");
+                assert!(!made(young / BEYOND), "{g} {c}");
+                compared += 1;
+            }
+        }
+        assert_eq!(compared, 3 * 39);
+    }
+
+    /// oracle: the energy that makes 1024 times the pressure, `1023 p / (γ - 1)`, as a decimal
+    /// number for γ of 1.4, 1.5 and 3.
+    #[test]
+    fn a_pulse_to_exactly_1024_times_the_pressure_is_taken() {
+        for c in 2..=60 {
+            for (gamma, times) in [(1.4, 25_575), (1.5, 20_460), (3.0, 5_115)] {
+                let made = |part: f64| {
+                    let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                    let args = GasTubeArgs {
+                        cell: 0.1,
+                        speed: 1.0,
+                        gamma,
+                        density: &[1.0; 4],
+                        velocity: &[0.0; 4],
+                        pressure: &[decimal(c, 2); 4],
+                        open: [false; 2],
+                    };
+                    assert_eq!(add_gas_tube(&mut w, &args), Some(0));
+                    heat_gas(&mut w, 0, 1, decimal(c * times, 3) * part)
+                };
+                assert_eq!(made(1.0), Some(Ok(())), "{c} {gamma}");
+                assert!(
+                    matches!(
+                        made(BEYOND),
+                        Some(Err(HeatRefusal::Gas(GasPulseError::TooStrong)))
+                    ),
+                    "{c} {gamma}"
+                );
+            }
+        }
+    }
+
+    /// oracle: the sides and the speed as decimal multiples of the diameter and of the box's own
+    /// speed. A side rounded below twice the cutoff is twice the cutoff, to the bit.
+    #[test]
+    fn atoms_exactly_on_the_limits_of_their_box_are_taken() {
+        for c in 1..=60 {
+            let d = decimal(c, 2);
+            let times = |n: i64, places: u32| decimal(c * n, 2 + places);
+            let two = [0.0, 0.0, 0.0, times(18, 1), times(18, 1), times(18, 1)];
+            let boxed = |x: f64| {
+                let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                let args = AtomBoxArgs {
+                    diameter: d,
+                    speed: d,
+                    sides: [x, times(8, 0), times(8, 0)],
+                    positions: &two,
+                    velocities: &[0.0; 6],
+                };
+                let index = add_atom_box(&mut w, &args)?;
+                w.participant_as::<AtomBoxParticipant, _>(index, |a| {
+                    a.system().periodic_box().lengths().x
+                })
+            };
+            let least = Fix128::from_ratio(18, 10).double();
+            let side = boxed(times(36, 1)).expect("a box of twice the cutoff");
+            assert!(side >= least && !past(side, least), "{d}: {side:?}");
+            let side = boxed(times(64, 0)).expect("the widest box");
+            let most = Fix128::from_int(64);
+            assert!(side <= most && !past(most, side), "{d}: {side:?}");
+            assert_eq!(boxed(times(36, 1) / BEYOND), None, "{d}");
+            assert_eq!(boxed(times(64, 0) * BEYOND), None, "{d}");
+
+            let at = |k: usize| times(15 + 30 * k as i64, 1);
+            let places: Vec<f64> = (0..27)
+                .flat_map(|i| [at(i % 3), at(i / 3 % 3), at(i / 9)])
+                .collect();
+            let flying = |part: f64| {
+                let mut velocities = [0.0; 81];
+                velocities[0] = times(12, 0) * part;
+                let args = AtomBoxArgs {
+                    diameter: d,
+                    speed: d,
+                    sides: [times(9, 0); 3],
+                    positions: &places,
+                    velocities: &velocities,
+                };
+                let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                add_atom_box(&mut w, &args).is_some()
+            };
+            assert!(flying(1.0) && flying(-1.0), "{d}");
+            assert!(!flying(BEYOND) && !flying(-BEYOND), "{d}");
+        }
+    }
+
+    /// oracle: four rates that add up to 1 as decimal numbers.
+    #[test]
+    fn sources_that_add_up_to_exactly_the_most_soot_are_taken() {
+        for c in 1..=32 {
+            let last = |more: f64| {
+                let mut w = film_world(9.80665, 8);
+                let smoke = add_smoke_box(&mut w, [4; 3], 0.1, true).expect("a box");
+                let mut add =
+                    |soot: f64| add_smoke_source(&mut w, smoke, one_cell([0; 3]), 0.0, soot);
+                for _ in 0..3 {
+                    assert!(add(decimal(c, 2)).is_some());
+                }
+                add(decimal(100 - 3 * c, 2) + more).is_some()
+            };
+            assert!(last(0.0) && !last(BEYOND - 1.0), "{c}");
+        }
+    }
+
+    /// oracle: `G M / ε² = 2³⁰` with `M = 2³⁰ ε²` as a decimal number, the pulled ball of 1 kg in
+    /// it.
+    #[test]
+    fn a_pull_exactly_on_its_limit_is_taken() {
+        for c in 1..=60_i64 {
+            let made = |part: f64| {
+                let mut w = still_air(crate::SolverBackend::Xpbd, &[(1.0, 0.0), (1.0, 0.0)]);
+                w.bodies[1].body_type = BodyType::Kinematic;
+                let args = NBodyArgs {
+                    bodies: &[1, 0],
+                    fixed_masses: &[decimal(c * c * (1 << 30) - 10_000, 4) * part, 0.0],
+                    g: 1.0,
+                    softening: decimal(c, 2),
+                };
+                add_nbody(&mut w, &args).is_some()
+            };
+            assert!(made(1.0), "{c}");
+            assert!(!made(BEYOND), "{c}");
+        }
     }
 
     /// Fewer substeps or a longer step than the drag allows are refused by name, before anything

@@ -53,6 +53,7 @@
 //! the few substeps a page can pay it is far softer than its material.
 
 use crate::math::{Fix128, Mat3Fix, Vec3Fix};
+use crate::math_util::past;
 use crate::vehicle::Fnv;
 use crate::world_participant::{
     ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError, StepRule,
@@ -473,8 +474,10 @@ impl SoftBlockParticipant {
     pub fn check_weight(&self, gravity: Vec3Fix) -> Result<(), SoftBlockError> {
         let c = &self.config;
         let longest = c.cubes[self.layout.axes[2]] as i64;
-        let fits = within(&[gravity.x, gravity.y, gravity.z], SOFT_BLOCK_MAX_GRAVITY)
-            && c.density * c.cell * Fix128::from_int(longest) * gravity.length() <= c.young.half();
+        let fits = within(&[gravity.x, gravity.y, gravity.z], SOFT_BLOCK_MAX_GRAVITY) && {
+            let pressed = c.density * c.cell * Fix128::from_int(longest) * gravity.length();
+            !past(pressed, c.young.half())
+        };
         fits.then_some(()).ok_or(SoftBlockError::Weight)
     }
 
