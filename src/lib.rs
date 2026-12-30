@@ -969,6 +969,8 @@ pub mod water_film;
 pub mod water_spray;
 // 気体の管 (衝撃波・膨張波・熱の脈) を world の住民として走らせる
 pub mod gas_tube;
+// 原子の箱 (溶ける・沸く・飛ぶ、Lennard-Jones の分子動力学) を world の住民として走らせる
+pub mod atom_box;
 // 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
 pub mod wave_field;
 pub mod wave_ship;

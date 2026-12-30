@@ -3456,3 +3456,338 @@ test("a step in which the gas gets faster than its waves let expect is taken bac
   for (let i = 0; i < 4; i++) w.step(dt / 4);
   assert.ok(gasClock(w, 0).steps > 10);
 });
+
+// ---- boxes of atoms (addAtomBox)
+
+const ATOMS = { diameter: 1, speed: 1, sides: [8, 4, 4] };
+const addAtoms = (w, places, speeds, o = {}) => {
+  const t = { ...ATOMS, ...o };
+  const v = speeds ?? places.map(() => [0, 0, 0]);
+  return w.addAtomBox(t.diameter, t.speed, ...t.sides, Float64Array.from(places.flat()), Float64Array.from(v.flat()));
+};
+// n^3 atoms at rest on a cubic lattice, 1.25 diameters apart, and the box they fill
+const lattice = (n) => Array.from({ length: n ** 3 }, (_, k) => [k % n, Math.floor(k / n) % n, Math.floor(k / n ** 2)].map((c) => 1.25 * (c + 0.5)));
+const cubeOf = (n) => ({ sides: [1.25 * n, 1.25 * n, 1.25 * n] });
+const placesOf = (w, i) => {
+  const v = w.atomPositions(i);
+  return Array.from({ length: v.length / 3 }, (_, k) => Array.from(v.subarray(3 * k, 3 * k + 3)));
+};
+const atomsOf = (w, i) => {
+  const [time, owed, steps, kinetic, potential, temperature, heat] = w.atomState(i);
+  return { time, owed, steps, kinetic, potential, temperature, heat };
+};
+const STEP = 1 / 128;
+// the pull between two atoms, cut at 1.8 with its slope taken off, written here a second time
+const pairEnergy = (r) => {
+  const full = (x) => 4 * (x ** -12 - x ** -6);
+  const slope = 4 * (-12 * 1.8 ** -13 + 6 * 1.8 ** -7);
+  return r < 1.8 ? full(r) - full(1.8) - (r - 1.8) * slope : 0;
+};
+
+// oracle: the period of two atoms let go at rest 1.5 apart, from the energy law: the time from one
+// turning point to the other is the integral of dr over the speed, for a reduced mass of 1/2
+test("two atoms swing in and out with the period of their energy law", () => {
+  let [a, b] = [0.9, 1.1];
+  const top = pairEnergy(1.5);
+  for (let i = 0; i < 100; i++) {
+    const m = (a + b) / 2;
+    if (pairEnergy(m) > top) a = m;
+    else b = m;
+  }
+  const [mid, half, n] = [(a + 1.5) / 2, (1.5 - a) / 2, 20000];
+  // r = mid - half cos t takes the roots out of the ends; there and back is twice the way
+  const period = sum(Array.from({ length: n }, (_, i) => {
+    const t = (Math.PI * (i + 0.5)) / n;
+    return (half * Math.sin(t)) / Math.sqrt(top - pairEnergy(mid - half * Math.cos(t)));
+  })) * (Math.PI / n);
+  const w = new WasmPhysicsWorld();
+  assert.equal(addAtoms(w, [[3, 2, 2], [4.5, 2, 2]]), 0);
+  const apart = () => { const [p, q] = placesOf(w, 0); return q[0] - p[0]; };
+  const down = [];
+  let last = apart();
+  for (let k = 0; k < 6000; k++) {
+    w.step(STEP);
+    const now = apart();
+    if (last > mid && now <= mid) down.push((k + (last - mid) / (last - now)) * STEP);
+    last = now;
+  }
+  assert.ok(down.length > 20, `${down.length} swings`);
+  near((down.at(-1) - down[0]) / (down.length - 1) / period, 1, 1e-3, "period");
+  const s = atomsOf(w, 0);
+  assert.equal(s.steps, 6000);
+  near(s.kinetic + s.potential, top / 2, 1e-2, "energy an atom");
+});
+
+test("the atoms are the same however the time is cut, and the rest is owed", () => {
+  const speeds = lattice(3).map((_, k) => [((k * 7) % 5) - 2, ((k * 3) % 7) / 2 - 1.5, (k % 3) - 1].map((v) => v / 2));
+  const run = (dt, n) => {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addAtoms(w, lattice(3), speeds, cubeOf(3)), 0);
+    for (let i = 0; i < n; i++) w.step(dt);
+    return [Array.from(w.atomPositions(0)), atomsOf(w, 0)];
+  };
+  const [places, one] = run(STEP, 96);
+  assert.equal(one.steps, 96);
+  assert.equal(one.owed, 0);
+  for (const [dt, n] of [[4 * STEP, 24], [1.5 * STEP, 64], [STEP / 4, 384]]) {
+    const [there, s] = run(dt, n);
+    assert.deepEqual(there, places, `${dt}`);
+    assert.deepEqual(s, one, `${dt}`);
+  }
+  // three quarters of a step more: nothing moves, the time is owed
+  const [there, s] = run(STEP * (97.75 / 23), 23);
+  assert.equal(s.steps, 97);
+  near(s.owed, 0.75 * STEP, 1e-12, "owed");
+  assert.notDeepEqual(there, places);
+});
+
+// oracle: free flight, wrapped by hand
+test("an atom that leaves through a side comes in through the opposite one", () => {
+  const w = new WasmPhysicsWorld();
+  const o = { diameter: 0.5, speed: 2, sides: [2, 2.5, 3] };
+  const from = [[0.25, 0.5, 0.5], [1.25, 1.75, 2]];
+  const v = [2.25, -1, 2.5];
+  assert.equal(addAtoms(w, from, [v, v], o), 0);
+  // a step is 0.5 / (128 * 2) s; both move together, further apart than the pull reaches
+  for (let i = 0; i < 128; i++) w.step(1 / 64);
+  const s = atomsOf(w, 0);
+  assert.deepEqual([s.steps, s.time, s.potential], [1024, 2, 0]);
+  const wrap = (x, l) => ((x % l) + l) % l;
+  placesOf(w, 0).forEach((p, a) => p.forEach((x, c) => near(x, wrap(from[a][c] + 2 * v[c], o.sides[c]), 1e-9, `atom ${a}, ${c}`)));
+  // all of the motion is common to both: no temperature, and heating finds nothing to heat
+  near(s.temperature, 0, 1e-15, "temperature");
+  near(s.kinetic, (5.0625 + 1 + 6.25) / 4 / 2, 1e-12, "kinetic energy in units of the speed");
+  assert.equal(w.heatAtoms(0, 2), true);
+  near(atomsOf(w, 0).kinetic, s.kinetic, 1e-12, "after heating");
+});
+
+// oracle: temperature and energy from the speeds that were put in
+test("heating scales the speeds about the common drift, and the ledger holds what it took", () => {
+  const speeds = lattice(3).map((_, k) => [1 + ((k * 5) % 7) / 8, ((k * 3) % 5) / 8 - 0.25, ((k * 2) % 9) / 8 - 0.5]);
+  const mean = [0, 1, 2].map((c) => sum(speeds.map((v) => v[c])) / 27);
+  const about = sum(speeds.map((v) => sum(v.map((x, c) => (x - mean[c]) ** 2))));
+  const drift = 27 * sum(mean.map((m) => m ** 2));
+  const w = new WasmPhysicsWorld();
+  assert.equal(addAtoms(w, lattice(3), speeds, cubeOf(3)), 0);
+  const start = atomsOf(w, 0);
+  near(start.temperature, about / 78, 1e-12, "temperature");
+  near(start.kinetic, (about + drift) / 54, 1e-12, "kinetic");
+  let sofar = 1;
+  let heat = 0;
+  for (const f of [1.25, 0.5, 1, 1.5]) {
+    assert.equal(w.heatAtoms(0, f), true);
+    heat += (about / 2) * sofar ** 2 * (f ** 2 - 1);
+    sofar *= f;
+    const s = atomsOf(w, 0);
+    near(s.temperature, (about / 78) * sofar ** 2, 1e-12, `temperature after ${f}`);
+    near(s.heat, heat, 1e-11, `heat after ${f}`);
+    assert.equal(s.potential, start.potential);
+  }
+  // the energy less the heat stays while it runs, and cooling to nothing leaves the drift
+  const kept = (s) => s.kinetic + s.potential - s.heat / 27;
+  const before = kept(atomsOf(w, 0));
+  for (let i = 0; i < 240; i++) w.step(DT);
+  near(kept(atomsOf(w, 0)), before, 0.1, "energy less heat");
+  assert.equal(w.heatAtoms(0, 0), true);
+  const still = atomsOf(w, 0);
+  near(still.temperature, 0, 1e-15, "temperature of nothing");
+  near(still.kinetic, drift / 54, 1e-9, "the drift stays");
+  near(kept(still), before, 0.1, "energy less heat after cooling");
+
+  // a flat sheet moves in two directions
+  const flat = new WasmPhysicsWorld();
+  const sheet = lattice(3).slice(0, 9);
+  const v = sheet.map((_, k) => [(k % 3) - 1, (k % 2) - 4 / 9, 0]);
+  assert.equal(addAtoms(flat, sheet, v, cubeOf(3)), 0);
+  const [vx, vy] = [0, 1].map((c) => { const m = sum(v.map((x) => x[c])) / 9; return sum(v.map((x) => (x[c] - m) ** 2)); });
+  near(atomsOf(flat, 0).temperature, (vx + vy) / 16, 1e-12, "sheet");
+  const deep = sheet[0][2];
+  for (let i = 0; i < 120; i++) flat.step(DT);
+  assert.ok(placesOf(flat, 0).every((p) => p[2] === deep));
+  assert.ok(placesOf(flat, 0).some((p, k) => Math.abs(p[0] - sheet[k][0]) > 0.05));
+});
+
+test("heating that is refused says why and leaves the atoms as they were", () => {
+  const w = new WasmPhysicsWorld();
+  const slow = lattice(3).map((_, k) => [(k % 2 ? 1 : -1) * 2, 0, 0]);
+  assert.equal(addAtoms(w, lattice(3), slow, cubeOf(3)), 0);
+  // one pair of a gas at 8 each way: 1.5 times that is over 12, 1.4 times is not
+  const gas = Array.from({ length: 64 }, (_, k) => [k % 4, Math.floor(k / 4) % 4, Math.floor(k / 16)].map((c) => 2.5 * (c + 0.5)));
+  const pair = gas.map((_, k) => (k < 2 ? [k ? 8 : -8, 0, 0] : [0, 0, 0]));
+  assert.equal(addAtoms(w, gas, pair, { sides: [10, 10, 10] }), 1);
+  const blob = Array.from(w.snapshotWorld());
+  const refused = (i, f, name) => {
+    assert.throws(() => w.heatAtoms(i, f), (e) => e instanceof Error && e.name === name && e.message.length > 0, `${i} ${f} ${name}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), blob);
+  };
+  for (const f of [-0.01, 2.01, NaN, Infinity, -Infinity, 1e300]) refused(0, f, "factor");
+  refused(0, 1.5, "hot");
+  refused(1, 1.51, "fast");
+  assert.equal(w.heatAtoms(1, 1.49), true);
+  assert.equal(w.heatAtoms(0, 0.5), true);
+});
+
+function atomBoxes() {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 2);
+  // speeds in eighths, each up to a half
+  const v = (k) => ((k * 7 + 3) % 9) / 8 - 0.5;
+  const cube = Array.from({ length: 27 }, (_, k) => [k % 3, Math.floor(k / 3) % 3, Math.floor(k / 9)].map((c) => 0.25 + 0.75 * c));
+  const sheet = Array.from({ length: 9 }, (_, k) => [0.5 + 1.25 * (k % 3), 0.5 + 1.25 * Math.floor(k / 3), 2]);
+  assert.equal(addAtoms(w, cube, cube.map((_, k) => [0, 1, 2].map((c) => v(3 * k + c))), { diameter: 0.5, speed: 0.75, sides: [2.25, 2.25, 2.25] }), 0);
+  assert.equal(addAtoms(w, sheet, sheet.map((_, k) => [2 * v(3 * k), 2 * v(3 * k + 1), 0]), { sides: [3.75, 4, 4.5] }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (let k = 0; k < n; k++, step++) {
+      if (step === 20) assert.equal(w.heatAtoms(0, 1.5), true);
+      if (step === 50) assert.equal(w.heatAtoms(1, 0.25), true);
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+test("the atoms' digest is the golden the native platforms compute", () => {
+  const { w, run } = atomBoxes();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "PIN-ATOMS");
+});
+
+test("boxes of atoms rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run } = atomBoxes();
+  // right after the heating of step 20, before the atoms have moved again
+  run(20);
+  assert.equal(w.heatAtoms(0, 1.5), true);
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return Array.from(x.snapshotWorld()); };
+  const later = go(w);
+  assert.notDeepEqual(later, Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = atomBoxes();
+  fresh.w.restoreWorld(blob);
+  assert.deepEqual(go(fresh.w), later);
+});
+
+test("a world with other atoms is another world, and takes no snapshot of this one", () => {
+  const places = [[2, 2, 2], [3.25, 2, 2], [2, 3.25, 2.5]];
+  const speeds = [[0.5, 0, 0], [0, 0.25, 0], [0, 0, -0.5]];
+  const make = (o = {}, x = places, v = speeds) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addAtoms(w, x, v, o), 0, JSON.stringify(o));
+    w.step(DT);
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [
+    [{ speed: 1.1 }], [{ sides: [8.25, 4, 4] }], [{ sides: [8, 4.25, 4] }], [{ sides: [8, 4, 4.25] }],
+    [{}, places.slice(0, 2), speeds.slice(0, 2)],
+    // twice as large and twice as fast: only the diameter tells it from the first
+    [{ diameter: 2, speed: 2, sides: [16, 8, 8] }, places.map((p) => p.map((x) => 2 * x)), speeds.map((v) => v.map((x) => 2 * x))],
+    // flat, so with another number of directions
+    [{}, places.map((p) => p.with(2, 2)), speeds.map((v) => v.with(2, 0))],
+  ];
+  const moved = [[{}, places.with(1, [3.5, 2, 2])], [{}, places, speeds.with(1, [0, 0.5, 0])]];
+  const all = [make(), make(null), ...[...laid, ...moved].map((a) => make(...a))].map(digest);
+  assert.equal(all.length, 11);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const a of laid) {
+    const w = make(...a);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(a));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // places and speeds are state
+  for (const a of moved) {
+    const other = make(...a);
+    other.restoreWorld(blob);
+    assert.equal(digest(other), all[0]);
+  }
+});
+
+test("the arguments of a box of atoms are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const good = [[2, 2, 2], [4, 2, 2], [6, 2, 2]];
+  const none = good.map(() => [0, 0, 0]);
+  const row = (n, far = 1) => Array.from({ length: n }, (_, k) => [far * (k % 64) + 0.5, far * Math.floor(k / 64) + 0.5, 1]);
+  const outside = [
+    ...[0, -1, 1025, 1 / 65, ...odd].map((diameter) => [good, none, { diameter, sides: [8, 4, 4].map((l) => l * (diameter > 0 && diameter < 2000 ? diameter : 1)) }]),
+    ...[0, -1, 65, 1 / 1025, ...odd].map((speed) => [good, none, { speed }]),
+    ...[0, 1, 2].flatMap((c) => [3.59, 64.1, 0, -8, ...odd].map((l) => [good, none, { sides: [8, 4, 4].with(c, l) }])),
+    // more than 4096 cells for three atoms
+    [good, none, { sides: [31, 31, 31] }],
+    ...[0, 1, 2].flatMap((c) => [-0.01, [8, 4, 4][c], ...odd].map((x) => [good.with(1, good[1].with(c, x)), none])),
+    ...[0, 1, 2].flatMap((c) => [12.01, -12.01, ...odd].map((v) => [good, none.with(1, none[1].with(c, v))])),
+    // too near: beside each other, and through the side
+    [[[2, 2, 2], [2.87, 2, 2]], none.slice(1)],
+    [[[0.4, 2, 2], [7.53, 2, 2]], none.slice(1)],
+    // 3.01 an atom, in motion alone
+    [good, none.map((_, k) => [(k % 2 ? 1 : -1) * Math.sqrt(6.02), 0, 0])],
+    [[], []], [good.slice(0, 1), none.slice(0, 1)],
+    [row(257), row(257).map(() => [0, 0, 0]), { sides: [64, 9, 4], speed: 1 / 1024 }],
+  ];
+  assert.ok(outside.length > 60);
+  for (const a of outside) assert.equal(addAtoms(w, ...a), undefined, JSON.stringify(a).slice(0, 160));
+  for (const [n, m] of [[9, 6], [6, 9], [8, 8], [9, 0]]) {
+    const list = Float64Array.from(good.flat());
+    assert.equal(w.addAtomBox(1, 1, 8, 4, 4, list.slice(0, n), new Float64Array(m)), undefined, `${n} ${m}`);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // there are no atoms, and another resident is none either
+  assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+  const drag = Array.from(w.snapshotWorld());
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.atomPositions(i), w.atomState(i), w.heatAtoms(i, 1)], [undefined, undefined, false]);
+    assert.throws(() => w.atomsStopped(i), (e) => e instanceof Error && e.name === "index", `${i}`);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), drag);
+  // the ends of the ranges are taken: each in a world of its own
+  const taken = [
+    [good, none, { speed: 1 / 1024 }], [good, none, { speed: 64 }],
+    [good, none, { sides: [64, 4, 4] }], [good, none, { sides: [8, 3.6000001, 4] }], [good, none, { sides: [28.8, 28.8, 28.8] }],
+    [good.with(1, [0, 0, 0]), none], [good, none.with(1, [2.9, 0, 0])],
+    // the pair alone would hold 11.4, and there are five to share it
+    [[2, 2.875, 6, 9, 12].map((x) => [x, 2, 2]), [0, 0, 0, 0, 0].map(() => [0, 0, 0]), { sides: [16, 4, 4] }],
+    [good, none.map((_, k) => [(k % 2 ? 1 : -1) * Math.sqrt(5.98), 0, 0])],
+    [row(256), row(256).map(() => [0, 0, 0]), { sides: [64, 8, 4], speed: 1 / 64 }],
+  ];
+  for (const a of taken) {
+    const own = new WasmPhysicsWorld();
+    assert.equal(addAtoms(own, ...a), 0, JSON.stringify(a).slice(0, 160));
+    assert.equal(own.atomsStopped(0), undefined);
+  }
+});
+
+// oracle: the charge of 27 atoms with 351 pairs, all of them near
+test("boxes of atoms share the budget, and a step too long for them leaves the world as it was", () => {
+  const step = Math.ceil((27 * 5326 + 351 * 7235 + 351 * 197) / 1024);
+  const steps = (speed) => Math.floor((speed * 128) / 60) + 1;
+  const three = (w, speed) => addAtoms(w, lattice(3), undefined, { ...cubeOf(3), speed });
+  // the fastest clock that fits alone, on a grid of a quarter
+  let most = 0.25;
+  while (step * steps(most + 0.25) <= 65536) most += 0.25;
+  assert.ok(most > 1 && most < 64, `${most}`);
+  assert.equal(three(new WasmPhysicsWorld(), most), 0);
+  assert.equal(three(new WasmPhysicsWorld(), most + 0.25), undefined);
+  const w = new WasmPhysicsWorld();
+  const boxes = Math.floor(65536 / (step * steps(1)));
+  assert.ok(boxes > 1 && boxes < 200, `${boxes}`);
+  for (let i = 0; i < boxes; i++) assert.equal(three(w, 1), i);
+  assert.equal(three(w, 1), undefined);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  const before = Array.from(w.snapshotWorld());
+  assert.ok(boxes * step * 128 > 65536);
+  for (const [dt, says] of [[1, `${boxes * step * 128} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.equal(atomsOf(w, 0).steps, 21);
+});
