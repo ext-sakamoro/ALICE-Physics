@@ -869,6 +869,17 @@ fn a_ledger_near_the_end_of_the_range_is_refused() {
 }
 
 #[test]
+fn a_box_ends_on_the_pinned_digest() {
+    let mut s = mixed_scene();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.with(|b| payload(b)) {
+        h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    println!("payload digest {h:#018x}");
+    assert_eq!(h, 0x684e_30dd_2f3d_56a8, "{h:#018x}");
+}
+
+#[test]
 fn a_restored_box_runs_on_bit_for_bit() {
     let mut a = mixed_scene();
     let blob = a.world.snapshot_world();
