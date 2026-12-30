@@ -472,6 +472,11 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return new Float64Array([0.1, 0.2, 0.3]);"
         if n == "softBlockSurface":
             return "return new Uint32Array([0, 1, 2]);"
+        # the medium exports: its velocity and its momentum
+        if n in ("mediumVelocity", "mediumMomentum"):
+            return "return new Float64Array([0.5, 0, -0.5]);"
+        if n == "setSubsteps":
+            return 'if (a[0] === 4) { const e = new Error("too few"); e.name = "drag"; throw e; }'
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -615,6 +620,21 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(self.run_pair(neutral={"pokeSoftBlock": "return 4;"}), 1, self.last)
         for n in ("addSoftBlock", "pokeSoftBlock", "softBlockPositions", "softBlockSurface"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_medium_exports_are_compared_and_required(self):
+        for n in ("mediumVelocity", "mediumMomentum"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        for n in ("addDragMedium", "mediumVelocity", "mediumMomentum"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_a_refusal_must_keep_its_name_in_both_packages(self):
+        lost = {"setSubsteps": 'if (a[0] === 4) { const e = new Error("too few"); e.name = "n0f3a"; throw e; }'}
+        self.assertEqual(self.run_pair(neutral=lost), 2, self.last)
+        self.assertIn("got n0f3a", self.last)
+        silent = {"setSubsteps": "return undefined;"}
+        self.assertEqual(self.run_pair(orig=silent, neutral=silent), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):
         self.assertEqual(self.run_pair(orig={"addHingeJoint": "return undefined;"},
