@@ -17,7 +17,6 @@ src/cfd_solver.rs
 src/character.rs
 src/cloth_fluid.rs
 src/compressible.rs
-src/coupling_medium.rs
 src/creep_longterm.rs
 src/crowd_force.rs
 src/cubic_elastic_fem.rs

@@ -140,9 +140,10 @@ impl WasmPhysicsWorld {
     /// Step the simulation by dt seconds. A step that does not run normally
     /// throws an `Error` named `"StepError"`, whose message says what was
     /// refused and whether the world was written. In a world with a water film,
-    /// a smoke box, a car or a soft block it never is: the step is taken back, `snapshotWorld` gives the bytes it
-    /// gave before, and the next `step` starts from there. A step too long for a wave field or
-    /// a soft block is refused before it begins.
+    /// a smoke box, a car, a soft block or a drag medium it never is: the step is taken back,
+    /// `snapshotWorld` gives the bytes it gave before, and the next `step` starts from there. A
+    /// step too long for a wave field, a soft block or the drag of a medium is refused before it
+    /// begins.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
         binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
     }
@@ -398,18 +399,26 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields and the soft
-    /// blocks of the world (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`,
-    /// `addSoftBlock`) would
-    /// then take more work in a step than one world may have, or when there are any and the world has a fault recorded; a world without one takes
-    /// any number.
+    /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
+    /// soft blocks and the drag media of the world (`addNBody`, `addWaterFilm`, `addWaterSpray`,
+    /// `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`) would then take more work in
+    /// a step than one world may have, or when there are any and the world has a fault recorded; a
+    /// world without one takes any number. Throws an `Error` named `drag`, and changes
+    /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
             return Ok(());
         }
         let most = binding_api::RESIDENT_MAX_WORK;
+        let mut name = "WorkRefusal";
         let message = match binding_api::residents_work(&mut self.inner, substeps as usize) {
+            Some(work) if work <= most => {
+                name = "drag";
+                let why = binding_api::frame_overshoot(&self.inner, substeps as usize);
+                let why = why.map_or_else(String::new, |why| why.to_string());
+                format!("{substeps} substeps are too few for the drag media of this world: {why}")
+            }
             Some(work) => format!(
                 "{substeps} substeps take {work} units of work for the residents of this world, at most {most} are allowed"
             ),
@@ -418,7 +427,7 @@ impl WasmPhysicsWorld {
             ),
         };
         let err = js_sys::Error::new(&message);
-        err.set_name("WorkRefusal");
+        err.set_name(name);
         Err(err.into())
     }
 
@@ -1928,6 +1937,77 @@ impl WasmPhysicsWorld {
         let (centre, velocity) = ([x, y, z], [vx, vy, vz]);
         binding_api::poke_soft_block(&mut self.inner, index as usize, centre, radius, velocity)
             .and_then(|n| u32::try_from(n).ok())
+    }
+
+    /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
+    /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
+    /// it, and takes the others with it.
+    ///
+    /// The medium has the mass `mass` (kg, 1/1024 to 2^30) and starts at `(ux, uy, uz)` (m/s, each
+    /// within 1000). `bodies` are 1 to 256 dynamic bodies, none twice, and `coefficients` their
+    /// drag (kg/s, 0 to 2^20), one for each. Each body feels the force
+    /// `coefficient * (velocity of the medium - its own)`, and the medium the opposite one: what
+    /// the bodies lose it gains. A ball falling in a heavy medium at rest ends at
+    /// `mass of the ball * gravity / coefficient`.
+    ///
+    /// The drag of one substep `h` must not be more than would stop a body against the medium:
+    /// `h` times the coefficients of all media on a body is at most the body's mass, and `h` times
+    /// all coefficients of a medium at most the medium's. That is asked here and in `setSubsteps`
+    /// for a frame of 1/60 s (with 8 substeps a ball of 1 kg takes up to 480 kg/s), and before
+    /// each `step`, which throws, with nothing changed, when it is too long for it. The drag alone
+    /// then never makes anything faster than the fastest was; gravity, contacts and
+    /// `setVelocity` do as they always do.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`):
+    /// 9 for each body and 9 for the medium, times the world's substeps.
+    ///
+    /// Not in it: it has no place and no edge, so a listed body is dragged wherever it is, and
+    /// other bodies never are; it turns nothing, lifts nothing, and its drag grows with the speed
+    /// and not with its square (`addWindZone` has that). A world made by `withConfig` slows its bodies
+    /// by 1 % in a frame of its own accord, and through them the medium; one made by
+    /// `new WasmPhysicsWorld()` does not.
+    ///
+    /// The medium is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same medium added in the same order. Returns its participant index,
+    /// or `undefined`, with nothing added, for a value out of its range, a drag too strong for a
+    /// substep, too much work, or a world with a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addDragMedium")]
+    pub fn add_drag_medium(
+        &mut self,
+        mass: f64,
+        ux: f64,
+        uy: f64,
+        uz: f64,
+        bodies: &[u32],
+        coefficients: &[f64],
+    ) -> Option<u32> {
+        let args = binding_api::DragMediumArgs {
+            mass,
+            velocity: [ux, uy, uz],
+            bodies,
+            coefficients,
+        };
+        binding_api::add_drag_medium(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The velocity `[x, y, z]` (m/s) of the drag medium at participant `index`, or `undefined`
+    /// when that participant is not one.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "mediumVelocity")]
+    #[must_use]
+    pub fn medium_velocity(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::medium_velocity(&self.inner, index as usize).map(Vec::from)
+    }
+
+    /// The momentum `[x, y, z]` (kg m/s) of the drag medium at participant `index` alone; that of
+    /// the bodies is their mass times their velocity. `undefined` when that participant is not a
+    /// medium.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "mediumMomentum")]
+    #[must_use]
+    pub fn medium_momentum(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::medium_momentum(&self.inner, index as usize).map(Vec::from)
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).
