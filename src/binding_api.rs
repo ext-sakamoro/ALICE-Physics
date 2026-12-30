@@ -5065,6 +5065,48 @@ mod tests {
         );
     }
 
+    /// The triangles a page draws close the block: two for each outer cube face, every edge walked
+    /// once each way, and with the places they enclose the volume of the cubes, turned outwards.
+    #[test]
+    fn the_surface_of_a_soft_block_encloses_its_cubes() {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let ball = w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 9, 0),
+            Fix128::ONE,
+        ));
+        assert_eq!(soft_block_surface(&w, ball), None, "no soft block yet");
+        let block = cushion([3, 2, 1]);
+        assert_eq!(add_soft_block(&mut w, &block), Some(0));
+        assert_eq!(soft_block_surface(&w, 1), None, "only one participant");
+        let surface = soft_block_surface(&w, 0).expect("a soft block");
+        let places = soft_block_positions(&w, 0).expect("a soft block");
+        // 3 x 2, 2 x 1 and 1 x 3 cube faces, on two sides each, two triangles a face
+        assert_eq!(surface.len(), 3 * 4 * (6 + 2 + 3));
+        // a block one cube thick has no vertex inside
+        let used: std::collections::BTreeSet<u32> = surface.iter().copied().collect();
+        assert_eq!(used.len(), 4 * 3 * 2);
+        assert_eq!(places.len(), 3 * used.len());
+        let mut edges = std::collections::BTreeSet::new();
+        let mut volume = 0.0;
+        for t in surface.chunks(3) {
+            for (from, to) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+                assert!(edges.insert((from, to)), "{from} to {to} twice");
+            }
+            let [a, b, c] = [t[0], t[1], t[2]].map(|n| {
+                let at = 3 * n as usize;
+                [places[at], places[at + 1], places[at + 2]]
+            });
+            volume += (a[0] * (b[1] * c[2] - b[2] * c[1])
+                + a[1] * (b[2] * c[0] - b[0] * c[2])
+                + a[2] * (b[0] * c[1] - b[1] * c[0]))
+                / 6.0;
+        }
+        assert!(edges.iter().all(|&(from, to)| edges.contains(&(to, from))));
+        // 44 triangles, six products of three lengths up to 0.15 in each: rounding under 1e-16
+        let cubes = 6.0 * block.cell * block.cell * block.cell;
+        assert!((volume - cubes).abs() < 1e-15, "{volume} for {cubes}");
+    }
+
     /// The largest shapes the limit accepts, whichever way they lie, and the first ones it does
     /// not; the doc of `addSoftBlock` names them.
     #[test]
