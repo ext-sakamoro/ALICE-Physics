@@ -465,6 +465,13 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return true;"
         if n in ("waveField", "waveState"):
             return "return new Float64Array([0.25, -0.5]);"
+        # the soft block exports: how many vertices a poke met, the vertices and the skin
+        if n == "pokeSoftBlock":
+            return "return 3;"
+        if n == "softBlockPositions":
+            return "return new Float64Array([0.1, 0.2, 0.3]);"
+        if n == "softBlockSurface":
+            return "return new Uint32Array([0, 1, 2]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -598,6 +605,15 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
         self.assertEqual(self.run_pair(neutral={"driveWave": "return false;"}), 1, self.last)
         for n in ("addWaveField", "driveWave", "waveField", "waveState"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_soft_block_exports_are_compared_and_required(self):
+        for n, kind in (("softBlockPositions", "Float64Array"), ("softBlockSurface", "Uint32Array")):
+            self.assertEqual(self.run_pair(neutral={n: f"return new {kind}([9]);"}), 1, self.last)
+            empty = {n: f"return new {kind}([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(neutral={"pokeSoftBlock": "return 4;"}), 1, self.last)
+        for n in ("addSoftBlock", "pokeSoftBlock", "softBlockPositions", "softBlockSurface"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

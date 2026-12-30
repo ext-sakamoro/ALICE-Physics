@@ -36,6 +36,10 @@ use crate::smoke_plume::{
     MAX_CELL_QUANTA, SMOKE_PLUME_PARTICIPANT_KIND, SOOT_QUANTUM_BITS,
 };
 #[cfg(any(feature = "wasm", test))]
+use crate::soft_block::{
+    Layout, SoftBlockConfig, SoftBlockParticipant, SOFT_BLOCK_MAX_SIDE, SOFT_BLOCK_PARTICIPANT_KIND,
+};
+#[cfg(any(feature = "wasm", test))]
 use crate::solver::BodyType;
 use crate::solver::PhysicsWorld;
 use crate::static_collider::StaticCollider;
@@ -654,7 +658,8 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// The work of the world's counted residents in one step of `substeps` substeps, `None` when
 /// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
 /// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
-/// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]) and the water films ([`film_work`], one unit a cell and substep
+/// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
+/// ([`soft_block_work`], one step) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -664,8 +669,8 @@ pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<us
     residents_work_in(w, substeps, None)
 }
 
-/// [`residents_work`] with the lattice steps the wave fields take in a world step of `dt` as
-/// they stand, instead of the most in a frame of [`WAVE_FIELD_FRAME`].
+/// [`residents_work`] with the steps the wave fields and the soft blocks take in a world step of
+/// `dt` as they stand, instead of those of a frame of [`WAVE_FIELD_FRAME`].
 #[cfg(any(feature = "wasm", test))]
 fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) -> Option<usize> {
     let mut work = 0_usize;
@@ -695,6 +700,13 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             let field = w
                 .with_participant_mut::<WaveFieldParticipant, _>(index, |f| wave_field_work(f, dt));
             work = work.checked_add(field.ok()??)?;
+        } else if kind == SOFT_BLOCK_PARTICIPANT_KIND {
+            let block = w.with_participant_mut::<SoftBlockParticipant, _>(index, |b| {
+                // a frame of 1/60 s is one step, whatever is owed
+                let steps = dt.map_or(Some(1), |dt| usize::try_from(b.steps_due(dt)?).ok())?;
+                soft_block_work(b.config().cubes)?.checked_mul(steps)
+            });
+            work = work.checked_add(block.ok()??)?;
         }
     }
     Some(work)
@@ -2012,6 +2024,127 @@ pub(crate) fn wave_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 3]> {
     })
 }
 
+/// What [`SOFT_BLOCK_WORK_DIVISOR`] of each count of [`Layout::most_work`] cost, in the work of
+/// [`RESIDENT_MAX_WORK`]: fitted to the median step in WebAssembly of 19 shapes in the air and
+/// lying (`examples/soft_block_step_time.rs`), then raised until no shape is charged less than
+/// it measured; the charge is 1.00 to 1.07 times the time.
+#[cfg(any(feature = "wasm", test))]
+const SOFT_BLOCK_WEIGHTS: [u64; 5] = [97_828, 104, 85, 75, 121];
+
+/// The weights of a soft block are fractions; only the sum over a block is rounded, up.
+#[cfg(any(feature = "wasm", test))]
+const SOFT_BLOCK_WORK_DIVISOR: u64 = 1024;
+
+/// The work of one step of a soft block of `cubes`, `None` for sides it does not take. Counted
+/// with as many touching vertices as the step may take, whatever the block does.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn soft_block_work(cubes: [usize; 3]) -> Option<usize> {
+    if !cubes.iter().all(|n| (1..=SOFT_BLOCK_MAX_SIDE).contains(n)) {
+        return None;
+    }
+    let counts = Layout::of(cubes).most_work();
+    let sum: u64 = counts
+        .iter()
+        .zip(SOFT_BLOCK_WEIGHTS)
+        .map(|(n, w)| n * w)
+        .sum();
+    usize::try_from(sum.div_ceil(SOFT_BLOCK_WORK_DIVISOR)).ok()
+}
+
+/// The arguments of [`add_soft_block`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct SoftBlockArgs {
+    pub(crate) cubes: [usize; 3],
+    pub(crate) cell: f64,
+    pub(crate) corner: [f64; 3],
+    pub(crate) young: f64,
+    pub(crate) poisson: f64,
+    pub(crate) density: f64,
+    pub(crate) damping: f64,
+    pub(crate) friction: f64,
+}
+
+/// The largest number a soft block reads, 2⁴⁰; its own limits are narrower.
+#[cfg(any(feature = "wasm", test))]
+const SOFT_MAX_VALUE: f64 = 1_099_511_627_776.0;
+
+#[cfg(any(feature = "wasm", test))]
+fn soft_vector(v: [f64; 3]) -> Option<Vec3Fix> {
+    let [x, y, z] = v.map(|x| within(x, SOFT_MAX_VALUE));
+    Some(Vec3Fix::new(x?, y?, z?))
+}
+
+/// Add a soft block at rest over a ground at height 0 as a resident of the world
+/// ([`SoftBlockParticipant`]). `None`, and nothing changes, for what
+/// [`SoftBlockParticipant::new`] refuses, a number that is not finite, a block the world's
+/// gravity would press flat, more work than [`RESIDENT_MAX_WORK`] with the residents already
+/// there, or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_soft_block(w: &mut PhysicsWorld, a: &SoftBlockArgs) -> Option<usize> {
+    // before anything is built
+    let substeps = w.config.substeps;
+    let work = soft_block_work(a.cubes)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    let value = |x: f64| within(x, SOFT_MAX_VALUE);
+    let block = SoftBlockParticipant::new(&SoftBlockConfig {
+        cubes: a.cubes,
+        cell: value(a.cell)?,
+        corner: soft_vector(a.corner)?,
+        ground: Fix128::ZERO,
+        young: value(a.young)?,
+        poisson: value(a.poisson)?,
+        density: value(a.density)?,
+        damping: value(a.damping)?,
+        friction: value(a.friction)?,
+    })
+    .ok()?;
+    block.check_weight(w.config.gravity).ok()?;
+    w.add_participant_typed(block).ok()
+}
+
+/// The places of the vertices of the soft block at participant `index`, x, y and z of one after
+/// the other (m). `None` when that participant is not a soft block.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn soft_block_positions(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<SoftBlockParticipant, _>(index, |b| {
+        b.places()
+            .flat_map(|p| [p.x, p.y, p.z].map(Fix128::to_f64))
+            .collect()
+    })
+}
+
+/// The outer triangles of the soft block at participant `index`, three vertex numbers each.
+/// `None` when that participant is not a soft block.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn soft_block_surface(w: &PhysicsWorld, index: usize) -> Option<Vec<u32>> {
+    w.participant_as::<SoftBlockParticipant, _>(index, |b| {
+        let corners = b.surface();
+        corners.iter().flatten().map(|&n| n as u32).collect()
+    })
+}
+
+/// Add `velocity` to the vertices of the soft block at participant `index` within `radius` of
+/// `centre` ([`SoftBlockParticipant::poke`]); gives their number. `None`, and nothing changes,
+/// when it refuses, that participant is not a soft block or the world has a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn poke_soft_block(
+    w: &mut PhysicsWorld,
+    index: usize,
+    centre: [f64; 3],
+    radius: f64,
+    velocity: [f64; 3],
+) -> Option<usize> {
+    let (centre, velocity) = (soft_vector(centre)?, soft_vector(velocity)?);
+    let radius = within(radius, SOFT_MAX_VALUE)?;
+    w.with_participant_mut::<SoftBlockParticipant, _>(index, |b| {
+        b.poke(centre, radius, velocity).ok()
+    })
+    .ok()?
+}
+
 /// The cell substeps `film` takes in one world step of [`FILM_LONGEST_STEP`] with `substeps`
 /// world substeps: its cells, times those, times its own substeps in each.
 #[cfg(any(feature = "wasm", test))]
@@ -2096,8 +2229,8 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields would take more lattice steps in it than the residents' work allows: the
-    /// work, `None` past counting. Found before the world was touched.
+    /// The wave fields and soft blocks would take more steps in it than the residents' work
+    /// allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
 }
 
@@ -2120,24 +2253,27 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields and soft blocks, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields and soft blocks, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
 }
 
-/// The work a step of `dt` would take, when it is too much for a world with a wave field: the
-/// one resident whose work grows with the step. `None` for a step that may run, and for one
+/// The work a step of `dt` would take, when it is too much for a world with a wave field or
+/// a soft block: the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
-fn too_long_for_waves(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
+fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
     if dt <= Fix128::ZERO
         || w.fault().is_some()
-        || !w.participant_kinds().contains(&WAVE_FIELD_PARTICIPANT_KIND)
+        || !w
+            .participant_kinds()
+            .iter()
+            .any(|k| [WAVE_FIELD_PARTICIPANT_KIND, SOFT_BLOCK_PARTICIPANT_KIND].contains(k))
     {
         return None;
     }
@@ -2158,21 +2294,22 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 3] = [
+const TAKEN_BACK: [ParticipantKind; 4] = [
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
     DYNAMIC_VEHICLE_PARTICIPANT_KIND,
+    SOFT_BLOCK_PARTICIPANT_KIND,
 ];
 
-/// Step the world by `dt`. In a world with a water film, a smoke box or a car a step that ran into a
+/// Step the world by `dt`. In a world with a water film, a smoke box, a car or a soft block a step that ran into a
 /// fault is taken back: the world is written to bytes before the step and read back from them,
-/// so a film that refuses its work, or a smoke or a car that leaves its range, leaves nothing half
-/// stepped and no fault recorded. A step too long for a wave field ([`too_long_for_waves`]) is
+/// so a film that refuses its work, or another of them that leaves its range, leaves nothing half
+/// stepped and no fault recorded. A step too long for a wave field or a soft block ([`too_long_for_clocks`]) is
 /// refused before it begins. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
-    if let Some(error) = too_long_for_waves(w, dt) {
+    if let Some(error) = too_long_for_clocks(w, dt) {
         return Err(Box::new(StepRefusal {
             error,
             film: None,
@@ -4865,6 +5002,126 @@ mod tests {
         let most = RESIDENT_MAX_WORK / (plane + field);
         assert!(set_substeps(&mut w, most));
         assert!(!set_substeps(&mut w, most + 1));
+    }
+
+    /// The block of the default page: 10 cm of foam rubber in cubes of 5 cm.
+    fn cushion(cubes: [usize; 3]) -> SoftBlockArgs {
+        SoftBlockArgs {
+            cubes,
+            cell: 0.05,
+            corner: [0.0; 3],
+            young: 1e5,
+            poisson: 0.3,
+            density: 1000.0,
+            damping: 0.005,
+            friction: 0.5,
+        }
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the cushions' digest): two soft blocks thrown at the ground and poked on the way, 90
+    /// steps.
+    #[test]
+    fn the_cushions_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let first = SoftBlockArgs {
+            corner: [0.0, 0.3, 0.0],
+            young: 2e4,
+            density: 300.0,
+            ..cushion([2, 2, 1])
+        };
+        let second = SoftBlockArgs {
+            corner: [1.0, 0.1, 0.0],
+            cell: 0.04,
+            poisson: 0.45,
+            damping: 0.02,
+            friction: 0.8,
+            ..cushion([3, 1, 1])
+        };
+        assert_eq!(add_soft_block(&mut w, &first), Some(0));
+        assert_eq!(add_soft_block(&mut w, &second), Some(1));
+        for step in 0..90_usize {
+            if step % 25 == 5 {
+                let index = (step - 5) / 25 % 2;
+                let places = soft_block_positions(&w, index).expect("a soft block");
+                let at = 3 * (step % 8);
+                let centre = [places[at], places[at + 1], places[at + 2]];
+                let velocity = [1.5, 2.0 * index as f64 - 2.0, 0.75];
+                let poked = poke_soft_block(&mut w, index, centre, 0.045, velocity);
+                assert!(poked.is_some_and(|n| n >= 1));
+            }
+            assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "f8d8d13ba6b02b4da17bab53e59376e54462c5d6f54ae22b80c8596f58d7f777"
+        );
+    }
+
+    /// The largest shapes the limit accepts, whichever way they lie, and the first ones it does
+    /// not; the doc of `addSoftBlock` names them.
+    #[test]
+    fn the_work_limit_decides_which_soft_blocks_fit() {
+        let fits = |c: [usize; 3]| {
+            let [a, b, c] = c;
+            let all = [[a, b, c], [c, a, b], [b, c, a]].map(|cubes| {
+                let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                let args = SoftBlockArgs {
+                    young: 1e6,
+                    ..cushion(cubes)
+                };
+                add_soft_block(&mut w, &args).is_some()
+            });
+            assert!(all[0] == all[1] && all[1] == all[2], "{a} {b} {c}: {all:?}");
+            all[0]
+        };
+        for (largest, next) in [
+            ([7, 1, 1], [8, 1, 1]),
+            ([4, 2, 1], [5, 2, 1]),
+            ([4, 2, 2], [5, 2, 2]),
+        ] {
+            let work = soft_block_work(largest).zip(soft_block_work(next));
+            assert!(
+                fits(largest) && !fits(next),
+                "{largest:?} {next:?}: {work:?}"
+            );
+        }
+        for cubes in [[3, 3, 1], [3, 3, 2], [3, 3, 3], [16, 16, 16]] {
+            let work = soft_block_work(cubes);
+            println!("SOFTWORK|{cubes:?}|{work:?}");
+            assert!(!fits(cubes), "{cubes:?}: {work:?}");
+        }
+        assert_eq!(soft_block_work([0, 1, 1]), None);
+        assert_eq!(soft_block_work([17, 1, 1]), None);
+    }
+
+    /// A step the soft block cannot take leaves the bodies where they were too.
+    #[test]
+    fn a_soft_block_that_faults_takes_the_whole_step_back() {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let body = w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 9, 0),
+            Fix128::ONE,
+        ));
+        assert_eq!(add_soft_block(&mut w, &cushion([1, 1, 2])), Some(0));
+        assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        let before = w.snapshot_world();
+        // ρ g H = 1000 · 600 · 0.1 is over half of 10⁵
+        let gravity = w.config.gravity;
+        w.config.gravity = Vec3Fix::from_int(0, -600, 0);
+        let refusal = step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).expect_err("too heavy");
+        assert!(refusal.unchanged && refusal.film.is_none());
+        w.config.gravity = gravity;
+        assert!(w.fault().is_none());
+        assert_eq!(w.snapshot_world(), before);
+        assert!(step_world(&mut w, Fix128::from_f64(1.0 / 60.0)).is_ok());
+        assert!(w.bodies[body].velocity.y < Fix128::ZERO);
     }
 
     /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`

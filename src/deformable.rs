@@ -70,7 +70,8 @@
 //! 1.25 cm column at 64 substeps per frame sags 18 % more than the finite element solve, at
 //! 256 substeps 2.8 %, at 4 substeps it collapses). For a stiff solid an implicit solve
 //! (`crate::dynamic_fem`) reaches 1 % at one step per frame with at most a tenth of the passes
-//! over the tetrahedra (asserted by `tests/analytic_deformable_integrators.rs`); no plasticity, viscosity, damage or thermal
+//! over the tetrahedra (asserted by `tests/analytic_deformable_integrators.rs`), and a small
+//! block on the ground has its own solve inside a world (`crate::soft_block`); no plasticity, viscosity, damage or thermal
 //! strain (`solve_neo_hookean` has only the elastic law); contact
 //! with SDF colliders (`resolve_sdf_collisions`) is a position projection to the surface with
 //! the normal velocity dropped
