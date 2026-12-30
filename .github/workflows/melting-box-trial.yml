@@ -1,0 +1,192 @@
+# Red as expected: the three digests of the strip that are not read yet
+name: Melting box and strip trial
+on:
+  push:
+    branches: ['wip/20261230-melting-box-trial-5']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  melt-time:
+    name: Melting box, time of a step beside two residents with a weight
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 2348f3dc990f4b35b902f5479c16e09b60d95776
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for x in atom_box_step_time melting_box_step_time gas_tube_step_time; do
+            cargo build --locked --release --example "$x" --target wasm32-wasip1
+          done
+      - run: |
+          set -o pipefail
+          for round in 1 2 3; do
+            for x in atom_box_step_time melting_box_step_time gas_tube_step_time; do
+              wasmtime "target/wasm32-wasip1/release/examples/$x.wasm" | sed "s/^/wasm|$round|/"
+            done
+          done
+  melt-examples:
+    name: Melting box, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 2348f3dc990f4b35b902f5479c16e09b60d95776
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
+  strip-law:
+    name: Strip, the law alone
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: f12d9720a59273351e59ab416a126167d3895b8a
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo test --locked --profile ci-test --lib -- bimetal_strip --nocapture --test-threads=2
+      - if: always()
+        run: cargo run --locked --release --example participant_bimetal_strip
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  strip-time:
+    name: Strip, time of a step beside two residents with a weight
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 44b6cc50cceace16dc00d92a20e96869de8d40a4
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          for x in atom_box_step_time bimetal_strip_step_time gas_tube_step_time; do
+            cargo build --locked --release --example "$x" --target wasm32-wasip1
+          done
+      - run: |
+          set -o pipefail
+          for round in 1 2 3; do
+            for x in atom_box_step_time bimetal_strip_step_time gas_tube_step_time; do
+              wasmtime "target/wasm32-wasip1/release/examples/$x.wasm" | sed "s/^/wasm|$round|/"
+            done
+          done
+  strip-native:
+    name: Strip, native tests of the entrance
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 44b6cc50cceace16dc00d92a20e96869de8d40a4
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: cargo check --locked --lib --features wasm --target wasm32-unknown-unknown
+      - if: always()
+        run: cargo check --locked --lib --no-default-features
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- strip budget the_type_file --nocapture --test-threads=2
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: cargo clippy --locked --features "std,simd,parallel,ffi,gpu-solver-bridge,neural,analytics,privacy-crypto,mpm2d" --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  strip-js:
+    name: Strip, from JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 44b6cc50cceace16dc00d92a20e96869de8d40a4
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - if: always()
+        run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  strip-comparisons:
+    name: Strip, comparisons typed by the compiler
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 44b6cc50cceace16dc00d92a20e96869de8d40a4
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/g2_comparisons.py
+  strip-examples:
+    name: Strip, run every example
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 44b6cc50cceace16dc00d92a20e96869de8d40a4
+      - run: git rev-parse HEAD
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-unknown-unknown wasm32-wasip1 x86_64-unknown-linux-gnu
+      - run: python3 scripts/run_examples.py
