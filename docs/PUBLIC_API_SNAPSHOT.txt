@@ -4370,6 +4370,8 @@ pub fn alice_physics_core::euler_fv::Conserved::clone(&self) -> Self
 impl core::cmp::Eq for alice_physics_core::euler_fv::Conserved
 impl core::cmp::PartialEq for alice_physics_core::euler_fv::Conserved
 pub fn alice_physics_core::euler_fv::Conserved::eq(&self, &Self) -> bool
+impl core::convert::From<[alice_physics_core::math::Fix128; 3]> for alice_physics_core::euler_fv::Conserved
+pub fn alice_physics_core::euler_fv::Conserved::from([alice_physics_core::math::Fix128; 3]) -> Self
 impl core::default::Default for alice_physics_core::euler_fv::Conserved
 pub fn alice_physics_core::euler_fv::Conserved::default() -> Self
 impl core::fmt::Debug for alice_physics_core::euler_fv::Conserved
@@ -6032,6 +6034,156 @@ pub fn alice_physics_core::fsi_advanced::aggregate_forces(&[alice_physics_core::
 pub fn alice_physics_core::fsi_advanced::buoyancy_force(&alice_physics_core::fsi_advanced::SolidSample, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fsi_advanced::drag_force(&alice_physics_core::fsi_advanced::SolidSample, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> alice_physics_core::math::Vec3Fix
 pub fn alice_physics_core::fsi_advanced::react_back_pressure(&[alice_physics_core::fsi_advanced::SolidSample], &[alice_physics_core::math::Vec3Fix], impl core::ops::function::FnMut(alice_physics_core::math::Vec3Fix, alice_physics_core::math::Vec3Fix))
+pub mod alice_physics_core::gas_tube
+pub enum alice_physics_core::gas_tube::GasPulseError
+pub alice_physics_core::gas_tube::GasPulseError::Cell
+pub alice_physics_core::gas_tube::GasPulseError::Energy
+pub alice_physics_core::gas_tube::GasPulseError::OutOfRange
+pub alice_physics_core::gas_tube::GasPulseError::Stopped(alice_physics_core::gas_tube::GasStop)
+pub alice_physics_core::gas_tube::GasPulseError::TooMuchEnergy
+pub alice_physics_core::gas_tube::GasPulseError::TooStrong
+pub alice_physics_core::gas_tube::GasPulseError::TooThin
+impl core::clone::Clone for alice_physics_core::gas_tube::GasPulseError
+pub fn alice_physics_core::gas_tube::GasPulseError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::gas_tube::GasPulseError
+impl core::cmp::PartialEq for alice_physics_core::gas_tube::GasPulseError
+pub fn alice_physics_core::gas_tube::GasPulseError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::gas_tube::GasPulseError
+impl core::fmt::Debug for alice_physics_core::gas_tube::GasPulseError
+pub fn alice_physics_core::gas_tube::GasPulseError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::gas_tube::GasPulseError
+pub fn alice_physics_core::gas_tube::GasPulseError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::StructuralPartialEq for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::Freeze for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::Send for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::Sync for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::Unpin for alice_physics_core::gas_tube::GasPulseError
+impl core::marker::UnsafeUnpin for alice_physics_core::gas_tube::GasPulseError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::gas_tube::GasPulseError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gas_tube::GasPulseError
+pub enum alice_physics_core::gas_tube::GasStop
+pub alice_physics_core::gas_tube::GasStop::OutOfRange
+pub alice_physics_core::gas_tube::GasStop::TooCold
+pub alice_physics_core::gas_tube::GasStop::TooMuchEnergy
+pub alice_physics_core::gas_tube::GasStop::TooThin
+impl alice_physics_core::gas_tube::GasStop
+pub const alice_physics_core::gas_tube::GasStop::ALL: [Self; 4]
+pub fn alice_physics_core::gas_tube::GasStop::code(self) -> u32
+pub const fn alice_physics_core::gas_tube::GasStop::name(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::gas_tube::GasStop
+pub fn alice_physics_core::gas_tube::GasStop::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::gas_tube::GasStop
+impl core::cmp::PartialEq for alice_physics_core::gas_tube::GasStop
+pub fn alice_physics_core::gas_tube::GasStop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::gas_tube::GasStop
+pub fn alice_physics_core::gas_tube::GasStop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::gas_tube::GasStop
+pub fn alice_physics_core::gas_tube::GasStop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::gas_tube::GasStop
+impl core::marker::StructuralPartialEq for alice_physics_core::gas_tube::GasStop
+impl core::marker::Freeze for alice_physics_core::gas_tube::GasStop
+impl core::marker::Send for alice_physics_core::gas_tube::GasStop
+impl core::marker::Sync for alice_physics_core::gas_tube::GasStop
+impl core::marker::Unpin for alice_physics_core::gas_tube::GasStop
+impl core::marker::UnsafeUnpin for alice_physics_core::gas_tube::GasStop
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::gas_tube::GasStop
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gas_tube::GasStop
+pub enum alice_physics_core::gas_tube::GasTubeError
+pub alice_physics_core::gas_tube::GasTubeError::CellTime
+pub alice_physics_core::gas_tube::GasTubeError::Cells
+pub alice_physics_core::gas_tube::GasTubeError::Density
+pub alice_physics_core::gas_tube::GasTubeError::Density::cell: usize
+pub alice_physics_core::gas_tube::GasTubeError::Gamma
+pub alice_physics_core::gas_tube::GasTubeError::Pressure
+pub alice_physics_core::gas_tube::GasTubeError::Pressure::cell: usize
+pub alice_physics_core::gas_tube::GasTubeError::Velocity
+pub alice_physics_core::gas_tube::GasTubeError::Velocity::cell: usize
+impl core::clone::Clone for alice_physics_core::gas_tube::GasTubeError
+pub fn alice_physics_core::gas_tube::GasTubeError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::gas_tube::GasTubeError
+impl core::cmp::PartialEq for alice_physics_core::gas_tube::GasTubeError
+pub fn alice_physics_core::gas_tube::GasTubeError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::gas_tube::GasTubeError
+impl core::fmt::Debug for alice_physics_core::gas_tube::GasTubeError
+pub fn alice_physics_core::gas_tube::GasTubeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::gas_tube::GasTubeError
+pub fn alice_physics_core::gas_tube::GasTubeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::StructuralPartialEq for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::Freeze for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::Send for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::Sync for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::Unpin for alice_physics_core::gas_tube::GasTubeError
+impl core::marker::UnsafeUnpin for alice_physics_core::gas_tube::GasTubeError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::gas_tube::GasTubeError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gas_tube::GasTubeError
+pub struct alice_physics_core::gas_tube::GasTubeConfig
+pub alice_physics_core::gas_tube::GasTubeConfig::cell: alice_physics_core::math::Fix128
+pub alice_physics_core::gas_tube::GasTubeConfig::gamma: alice_physics_core::math::Fix128
+pub alice_physics_core::gas_tube::GasTubeConfig::gas: alloc::vec::Vec<alice_physics_core::euler_fv::Primitive>
+pub alice_physics_core::gas_tube::GasTubeConfig::open_left: bool
+pub alice_physics_core::gas_tube::GasTubeConfig::open_right: bool
+pub alice_physics_core::gas_tube::GasTubeConfig::speed: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::gas_tube::GasTubeConfig
+pub fn alice_physics_core::gas_tube::GasTubeConfig::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::gas_tube::GasTubeConfig
+pub fn alice_physics_core::gas_tube::GasTubeConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::gas_tube::GasTubeConfig
+impl core::marker::Send for alice_physics_core::gas_tube::GasTubeConfig
+impl core::marker::Sync for alice_physics_core::gas_tube::GasTubeConfig
+impl core::marker::Unpin for alice_physics_core::gas_tube::GasTubeConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::gas_tube::GasTubeConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::gas_tube::GasTubeConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gas_tube::GasTubeConfig
+pub struct alice_physics_core::gas_tube::GasTubeParticipant
+impl alice_physics_core::gas_tube::GasTubeParticipant
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::cells(&self) -> &[alice_physics_core::euler_fv::Conserved]
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::gas(&self) -> alloc::vec::Vec<alice_physics_core::euler_fv::Primitive>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::heat(&mut self, usize, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::gas_tube::GasPulseError>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::heat_added(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::new(&alice_physics_core::gas_tube::GasTubeConfig) -> core::result::Result<Self, alice_physics_core::gas_tube::GasTubeError>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::next_step(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::second_tries(&self) -> u64
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::set_try_limit(&mut self, u64)
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::steps(&self) -> u64
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::stopped(&self) -> core::option::Option<alice_physics_core::gas_tube::GasStop>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::time(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::with_try_limit(self, u64) -> Self
+impl alice_physics_core::world_participant::Participant for alice_physics_core::gas_tube::GasTubeParticipant
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::gas_tube::GasTubeParticipant
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::gas_tube::GasTubeParticipant
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::marker::Send for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::marker::Sync for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::marker::Unpin for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::gas_tube::GasTubeParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::gas_tube::GasTubeParticipant
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_CELLS: usize
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_ENERGY: i64
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_PULSE: i64
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_PULSE_RISE: i64
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_START: i64
+pub const alice_physics_core::gas_tube::GAS_TUBE_MAX_START_SPEED: i64
+pub const alice_physics_core::gas_tube::GAS_TUBE_MIN_CELLS: usize
+pub const alice_physics_core::gas_tube::GAS_TUBE_OBS_OWED: u32
+pub const alice_physics_core::gas_tube::GAS_TUBE_OBS_SECOND_TRIES: u32
+pub const alice_physics_core::gas_tube::GAS_TUBE_OBS_STEPS: u32
+pub const alice_physics_core::gas_tube::GAS_TUBE_OBS_STOPPED: u32
+pub const alice_physics_core::gas_tube::GAS_TUBE_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::gpu_bridge
 pub struct alice_physics_core::gpu_bridge::DiffFixture
 pub alice_physics_core::gpu_bridge::DiffFixture::description: &'static str
@@ -25056,6 +25208,16 @@ pub fn alice_physics_core::fracture::FractureModifier::semantics_id(&self) -> co
 pub fn alice_physics_core::fracture::FractureModifier::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::fracture::FractureModifier::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::fracture::FractureModifier::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::gas_tube::GasTubeParticipant
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::gas_tube::GasTubeParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::maxwell_fdtd::YeeGridParticipant
 pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

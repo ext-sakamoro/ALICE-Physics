@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2607 |
-| live | reached without examples (crate-internal roots or a binding) | 1678 |
-| | **total** | **4317** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2590 |
+| live | reached without examples (crate-internal roots or a binding) | 1745 |
+| | **total** | **4367** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2607)
+## L1 — example-only (2590)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -163,7 +163,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/dynamic_fem.rs`: `CorotationalTransientSolver`, `CorotationalTransientSolver::STATE_DIGEST_DOMAIN`, `CorotationalTransientSolver::accelerations`, `CorotationalTransientSolver::apply_impulses`, `CorotationalTransientSolver::displacements`, `CorotationalTransientSolver::momentum`, `CorotationalTransientSolver::new`, `CorotationalTransientSolver::on_ground`, `CorotationalTransientSolver::set_damping`, `CorotationalTransientSolver::set_displacements`, `CorotationalTransientSolver::set_ground`, `CorotationalTransientSolver::state_digest`, `CorotationalTransientSolver::step`, `CorotationalTransientSolver::velocities`, `DynamicsConfig`, `DynamicsConfig::try_new`, `MassLumping`, `TRANSIENT_FEM_OBS_ITERATIONS`, `TRANSIENT_FEM_OBS_STEPS`, `TRANSIENT_FEM_OBS_TIME`, `TRANSIENT_FEM_PARTICIPANT_KIND`, `TransientFemParticipant`, `TransientFemParticipant::new`, `TransientFemParticipant::solver`, `TransientFemParticipant::steps`, `TransientFemParticipant::time`, `TransientSolver`, `TransientSolver::STATE_DIGEST_DOMAIN`, `TransientSolver::accelerations`, `TransientSolver::displacements`, `TransientSolver::new`, `TransientSolver::state_digest`, `TransientSolver::step`, `TransientSolver::velocities`
 - `src/electromagnetic.rs`: `ChargedBody`, `ChargedBody::new`, `EmSource`, `EmSource::sample`, `induced_dipole_energy`, `lorentz_force`, `lorentz_force_sum`, `magnetic_fluid_surface_rise`, `magnetic_fluid_traction`
 - `src/erosion.rs`: `EXPOSURE_DECAY_PER_S`, `ErosionConfig`, `ErosionModifier`, `ErosionModifier::PARTICIPANT_KIND`, `ErosionModifier::compute_exposure_from_normals`, `ErosionModifier::erosion_at`, `ErosionModifier::new`, `ErosionModifier::set_exposure_at`, `ErosionType`, `WATER_PREFACTOR`
-- `src/euler_fv.rs`: `Boundary`, `Conserved`, `Conserved::from_primitive`, `Conserved::to_primitive`, `EULER_FV_OBS_ENERGY`, `EULER_FV_OBS_LAST_STEPS`, `EULER_FV_OBS_MASS`, `EULER_FV_OBS_MOMENTUM`, `EULER_FV_OBS_STEPS`, `EULER_FV_OBS_TIME`, `EULER_FV_PARTICIPANT_KIND`, `EulerConfig`, `EulerConfig::godunov`, `EulerConfig::muscl`, `EulerError`, `EulerFv1d`, `EulerFv1d::advance_to`, `EulerFv1d::cells`, `EulerFv1d::cfl_time_step`, `EulerFv1d::config`, `EulerFv1d::dx`, `EulerFv1d::max_wave_speed`, `EulerFv1d::new`, `EulerFv1d::primitives`, `EulerFv1d::step`, `EulerFv1d::step_with_dt`, `EulerFv1d::time`, `EulerFv1d::totals`, `EulerFv1dParticipant`, `EulerFv1dParticipant::last_steps`, `EulerFv1dParticipant::new`, `EulerFv1dParticipant::solver`, `EulerFv1dParticipant::steps`, `Limiter`, `MAX_NEWTON_ITERATIONS`, `Primitive`, `Reconstruction`, `RiemannSolver`, `StarState`, `StarState::sample`, `TimeIntegrator`, `exact_riemann`, `numerical_flux`, `physical_flux`
+- `src/euler_fv.rs`: `Conserved::to_primitive`, `EULER_FV_OBS_ENERGY`, `EULER_FV_OBS_LAST_STEPS`, `EULER_FV_OBS_MASS`, `EULER_FV_OBS_MOMENTUM`, `EULER_FV_OBS_STEPS`, `EULER_FV_OBS_TIME`, `EULER_FV_PARTICIPANT_KIND`, `EulerConfig::godunov`, `EulerFv1d::advance_to`, `EulerFv1d::cfl_time_step`, `EulerFv1d::max_wave_speed`, `EulerFv1d::step`, `EulerFv1d::step_with_dt`, `EulerFv1d::totals`, `EulerFv1dParticipant`, `EulerFv1dParticipant::last_steps`, `EulerFv1dParticipant::new`, `EulerFv1dParticipant::solver`, `EulerFv1dParticipant::steps`, `MAX_NEWTON_ITERATIONS`, `StarState`, `StarState::sample`, `exact_riemann`, `numerical_flux`, `physical_flux`
 - `src/eulerian_grid.rs`: `FaceSink`, `MacGrid::enforce_solid_faces`, `MacGrid::set_u_solid`, `MacGrid::set_v_solid`, `MacGrid::set_w_solid`, `ParticleScatter`, `SlabBytes`, `SlabBytes::ZERO`, `SlabBytes::add`, `SlabBytes::total`, `SlabFaces::bytes`, `SlabSocketTransport`, `SlabSocketTransport::new`, `SlabSocketTransport::slab`, `SlabStencil::bytes`, `SlabStorage::bytes`, `SocketTransport`, `SocketTransport::new`, `g2p_velocity`, `p2g_nearest`, `p2g_normalized`, `p2g_normalized_with`, `p2g_trilinear`, `project_pressure_decomposed_on_rank`, `project_pressure_slab_local_on_rank`
 - `src/eulerian_grid/multigrid_decomposed.rs`: `multigrid_slab_bounds`, `project_pressure_multigrid_banded_on_rank`
 - `src/eulerian_grid/rank_threads.rs`: `DistributedProjectionReport`, `DistributedProjectionReport::max_rank_bytes`, `DistributedProjectionReport::total_bytes`, `MemoryLink`, `project_pressure_distributed`, `project_pressure_distributed_with_report`
@@ -181,6 +181,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/force.rs`: `ForceFieldInstance::with_affected_bodies`
 - `src/fracture.rs`: `Crack`, `FractureConfig`, `FractureModifier`, `FractureModifier::PARTICIPANT_KIND`, `FractureModifier::active_crack_count`, `FractureModifier::apply_stress_at`, `FractureModifier::new`, `FractureModifier::stress_at`
 - `src/fsi_advanced.rs`: `SolidSample`, `aggregate_forces`, `buoyancy_force`, `drag_force`, `react_back_pressure`
+- `src/gas_tube.rs`: `GasTubeParticipant::with_try_limit`
 - `src/gpu_bridge.rs`: `DiffFixture`, `GpuDivergence`, `check_bridge`
 - `src/gpu_sdf.rs`: `CollisionRadiusRefusal`, `GpuDispatchConfig`, `GpuSdfBatch`, `GpuSdfBatch::add_query`, `GpuSdfBatch::clear`, `GpuSdfBatch::extract_contacts`, `GpuSdfBatch::new`, `GpuSdfBatch::num_workgroups`, `GpuSdfBatch::prepare_output`, `GpuSdfBatch::queries`, `GpuSdfBatch::query_bytes`, `GpuSdfBatch::query_count`, `GpuSdfBatch::result_bytes_mut`, `GpuSdfContact`, `GpuSdfInstancedBatch`, `GpuSdfMultiDispatch`, `GpuSdfMultiDispatch::add_batch`, `GpuSdfMultiDispatch::new`, `GpuSdfMultiDispatch::total_dispatches`, `GpuSdfMultiDispatch::total_queries`, `SDF_EVAL_WGSL`, `batch_size`, `execute_batch_cpu`
 - `src/heatmap.rs`: `Heatmap`, `HeatmapConfig`, `PhysicsWorld::stress_heatmap`, `SliceAxis`, `generate_stress_heatmap`, `generate_temperature_heatmap`, `heatmap_to_rgba`

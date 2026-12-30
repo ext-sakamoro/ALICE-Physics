@@ -234,6 +234,38 @@ function wave(a) {
   return out;
 }
 
+// a shock and a heat pulse in a tube of gas: the gas, its clock and a gas that has not stopped
+function tube(a) {
+  const w = a.world();
+  const out = {};
+  const half = (l, r) => Float64Array.from({ length: 24 }, (_, i) => (i < 12 ? l : r));
+  const i = id(a.call(w, "addGasTube", 1 / 24, 1, 1.4, half(1, 0.125), half(0.5, 0), half(1, 0.1), false, true), "addGasTube");
+  for (let n = 0; n < 20; n++) {
+    if (n === 7 && a.call(w, "heatGas", i, 4, 12) !== true) throw new Error("heatGas was refused");
+    a.call(w, "step", 1 / 60);
+  }
+  for (const n of ["gasTube", "gasState"]) {
+    out[n] = a.call(w, n, i);
+    if (!(out[n] instanceof Float64Array) || out[n].length === 0) throw new Error(`${n} gave no values`);
+  }
+  out.gasStopped = new TextEncoder().encode(a.call(w, "gasStopped", i) ?? "runs");
+  out.digest = a.call(w, "stateDigest");
+  out.refusal = refusedAs("cell", () => a.call(w, "heatGas", i, 99, 1));
+  // two halves that part at 8 leave an open tube empty: the gas stops, and says so in a word
+  const e = a.world();
+  id(a.call(e, "addDynamicBody", 0, 50, 0, 1), "addDynamicBody");
+  const eight = (l, r) => Float64Array.from({ length: 8 }, (_, k) => (k < 4 ? l : r));
+  const j = id(a.call(e, "addGasTube", 0.005, 1, 3, eight(1, 1), eight(-8, 8), eight(1, 1), true, true), "addGasTube");
+  let why;
+  for (let n = 0; n < 800 && why === undefined; n++) {
+    a.call(e, "step", 1 / 60);
+    why = a.call(e, "gasStopped", j);
+  }
+  if (why !== "cold") throw new Error(`the empty tube should stop as cold, got ${why}`);
+  out.stopped = new TextEncoder().encode(why);
+  return out;
+}
+
 // a ball thrown through a medium that takes another one along: how the medium moves
 function bath(a) {
   const w = a.world();
@@ -450,7 +482,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

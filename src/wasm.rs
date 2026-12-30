@@ -400,8 +400,9 @@ impl WasmPhysicsWorld {
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
-    /// soft blocks and the drag media of the world (`addNBody`, `addWaterFilm`, `addWaterSpray`,
-    /// `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`) would then take more work in
+    /// soft blocks, the drag media and the gas tubes of the world (`addNBody`, `addWaterFilm`,
+    /// `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`,
+    /// `addGasTube`) would then take more work in
     /// a step than one world may have, or when there are any and the world has a fault recorded; a
     /// world without one takes any number. Throws an `Error` named `drag`, and changes
     /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
@@ -1939,6 +1940,120 @@ impl WasmPhysicsWorld {
             .and_then(|n| u32::try_from(n).ok())
     }
 
+    /// Add a tube of gas: shock waves, expansion fans, sound and blasts along a line, by the
+    /// Euler equations of an ideal gas.
+    ///
+    /// The tube has as many cells as `density`, `velocity` and `pressure` are long, 4 to 4096 and
+    /// all three alike, from left to right. They are in units of a rest state of density 1 and
+    /// pressure 1, in which sound runs at the root of `gamma`: densities and pressures 1/64 to 64,
+    /// speeds within 8. `gamma` is 1.05 to 3, 1.4 for air. `cell` is the length of a cell (m) and
+    /// `speed` how many metres a second one unit of speed is in the world; `cell / speed` lies
+    /// between 2^-20 s and 1 s. For air at 20 degrees `speed` is 290, a page that wants to be
+    /// watched takes far less. `openLeft` and `openRight` say whether waves leave at that end,
+    /// else it is a wall.
+    ///
+    /// The tube has its own clock: the length of a gas step follows from the fastest wave, a
+    /// `step` takes as many as fit into it, and the rest of the time is owed to the next one. So
+    /// the gas after a number of gas steps is the same whatever the frame rate.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`):
+    /// 60 for each cell and gas step. Here, in `heatGas` and in `setSubsteps` it is counted for a
+    /// frame of 1/60 s in which the waves run twice as fast as now. A `step` that would take
+    /// more throws, with nothing changed; the page can cut it into shorter ones.
+    ///
+    /// Not in it: it pushes no body and no body pushes it. There is no friction and no
+    /// conduction of heat, and a shock is spread over two or three cells. A gas that cannot go
+    /// on, for example one that ran empty through its open ends, stops alone and the world runs
+    /// on: see `gasStopped`.
+    ///
+    /// The gas is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs a tube with the same cells, gamma, ends and `cell / speed` added in
+    /// the same order. Returns its participant index, or `undefined`, with nothing added, for a
+    /// value out of its range, more work than allowed, or a world with a fault recorded.
+    #[wasm_bindgen(js_name = "addGasTube")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_gas_tube(
+        &mut self,
+        cell: f64,
+        speed: f64,
+        gamma: f64,
+        density: &[f64],
+        velocity: &[f64],
+        pressure: &[f64],
+        open_left: bool,
+        open_right: bool,
+    ) -> Option<u32> {
+        let args = binding_api::GasTubeArgs {
+            cell,
+            speed,
+            gamma,
+            density,
+            velocity,
+            pressure,
+            open: [open_left, open_right],
+        };
+        binding_api::add_gas_tube(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// Put heat into one cell of a gas tube at once: `energy`, in the units of its pressure, above
+    /// 0 and at most 2^20. The pressure there rises by `(gamma - 1) * energy`, density and speed
+    /// stay, and a blast runs off both ways.
+    ///
+    /// `false` when that participant is no gas tube or the world has a fault recorded. A pulse
+    /// that is refused throws an `Error` and leaves the gas as it was; its `name` is one of
+    /// `GasHeatRefusal`.
+    #[wasm_bindgen(js_name = "heatGas")]
+    pub fn heat_gas(&mut self, index: u32, cell: u32, energy: f64) -> Result<bool, JsValue> {
+        let heated = binding_api::heat_gas(&mut self.inner, index as usize, cell as usize, energy);
+        match heated {
+            None => Ok(false),
+            Some(Ok(())) => Ok(true),
+            Some(Err(why)) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.kind());
+                Err(err.into())
+            }
+        }
+    }
+
+    /// The gas in a tube: the densities of all cells from left to right, then their speeds, then
+    /// their pressures, in the units of `addGasTube`. A gas that stopped keeps its last ones.
+    /// `undefined` when that participant is no gas tube.
+    #[wasm_bindgen(js_name = "gasTube")]
+    pub fn gas_tube(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::gas_tube(&self.inner, index as usize)
+    }
+
+    /// The clock of a gas tube as `[time, owed, next, steps, secondTries, heat]`: the time its
+    /// steps have covered (s), the time owed (s), the length of its next step (s), the steps
+    /// taken, how many of them the fine scheme could not take and the coarse one did, and the
+    /// heat put in. `undefined` when that participant is no gas tube.
+    #[wasm_bindgen(js_name = "gasState")]
+    pub fn gas_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::gas_state(&self.inner, index as usize).map(|(numbers, _)| numbers.to_vec())
+    }
+
+    /// Why the gas in a tube stopped, as a word of `GasStop`. The time it stopped at is the first
+    /// number of `gasState`. A stopped gas takes no work.
+    ///
+    /// `undefined` means that the gas runs. So, unlike `gasTube` and `gasState`, which answer
+    /// `undefined` there, this throws an `Error` with the name `"index"` when that participant is
+    /// no gas tube.
+    #[wasm_bindgen(js_name = "gasStopped", unchecked_return_type = "GasStop | undefined")]
+    pub fn gas_stopped(&self, index: u32) -> Result<Option<String>, JsValue> {
+        match binding_api::gas_state(&self.inner, index as usize) {
+            Some((_, stop)) => Ok(stop.map(|why| why.name().to_owned())),
+            None => {
+                let err = js_sys::Error::new(&format!("participant {index} is no gas tube"));
+                err.set_name("index");
+                Err(err.into())
+            }
+        }
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -2484,6 +2599,27 @@ pub fn semantics_id() -> Vec<u8> {
 // ============================================================================
 // Tests
 // ============================================================================
+
+/// What the words a gas answers with mean, in the package's type file.
+#[wasm_bindgen(typescript_custom_section)]
+const GAS_WORDS: &str = r#"
+/**
+ * The words a gas tube answers with, `GasStop` from `gasStopped` and `GasHeatRefusal` as the name of
+ * the `Error` that `heatGas` throws. A word means the same in both:
+ *
+ * - `"cell"`: the tube has no such cell
+ * - `"energy"`: the heat is not a number above 0 and at most 2^20
+ * - `"thin"`: too little gas in a cell; under 1/64 in density it takes no heat, under 2^-20 the gas stops
+ * - `"cold"`: the pressure in a cell is under 2^-40
+ * - `"strong"`: the pressure would be over 1024 times the lowest in the tube
+ * - `"full"`: the whole tube would hold more than 2^32 of energy
+ * - `"range"`: a number of the next gas step is too large to hold; no scene is known that stops so
+ * - `"stopped"`: the gas has stopped, `gasStopped` says why
+ * - `"work"`: the gas would take more work than allowed, see `addGasTube`
+ */
+export type GasStop = "thin" | "cold" | "full" | "range";
+export type GasHeatRefusal = "cell" | "energy" | "thin" | "strong" | "full" | "range" | "stopped" | "work";
+"#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named
 /// `WalledQueryRefusal` with the refusal's text (the collider's index and why its field cannot be read).

@@ -394,6 +394,8 @@ class CommittedList(unittest.TestCase):
 # entrance that returns it, and the Rust function whose string literals are the words
 WORD_SOURCES = {
     "set_name(e.kind()) in restore_world": ("src/solver/world_snapshot.rs", "pub fn kind(&self)"),
+    "set_name(why.kind()) in heat_gas": ("src/binding_api.rs", "pub(crate) const fn kind(self)"),
+    "returned by gas_stopped": ("src/gas_tube.rs", "pub const fn name(self)"),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -469,7 +471,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertIn("drag", words)
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -577,6 +579,14 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return new Float64Array([0.5, 0, -0.5]);"
         if n == "setSubsteps":
             return 'if (a[0] === 4) { const e = new Error("too few"); e.name = "drag"; throw e; }'
+        # the gas exports: whether a pulse was taken, the gas and its clock
+        if n == "heatGas":
+            return 'if (a[1] === 99) { const e = new Error("no such cell"); e.name = "cell"; throw e; } return true;'
+        # the tube that empties has a body before it in its world, the other one is the first thing added
+        if n == "gasStopped":
+            return 'return a[0] > 0 ? "cold" : undefined;'
+        if n in ("gasTube", "gasState"):
+            return "return new Float64Array([1, 0.25, 0.75]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -735,6 +745,18 @@ class Equivalence(unittest.TestCase):
         self.assertIn("got n0f3a", self.last)
         silent = {"setSubsteps": "return undefined;"}
         self.assertEqual(self.run_pair(orig=silent, neutral=silent), 2, self.last)
+
+    def test_the_gas_exports_are_compared_and_required(self):
+        for n in ("gasTube", "gasState"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(neutral={"gasStopped": "return a[0] > 0 ? 'cold' : 'thin';"}), 1, self.last)
+        lost = {"gasStopped": "return a[0] > 0 ? 'n0f3a' : undefined;"}
+        self.assertEqual(self.run_pair(neutral=lost), 2, self.last)
+        self.assertEqual(self.run_pair(orig={"heatGas": "return true;"}, neutral={"heatGas": "return true;"}), 2, self.last)
+        for n in ("addGasTube", "heatGas", "gasTube", "gasState", "gasStopped"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):
         self.assertEqual(self.run_pair(orig={"addHingeJoint": "return undefined;"},
