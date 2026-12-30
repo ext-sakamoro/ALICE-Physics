@@ -1269,6 +1269,11 @@ jobs:
         run: python3 scripts/test_no_private_minmax.py
       - name: Private max / min guard (no local copy of alice-det-math's max / min)
         run: python3 scripts/no_private_minmax.py
+      # clippy finds these too, minutes later and one build at a time
+      - name: Wasm-only functions have a native test (test first)
+        run: python3 scripts/test_binding_test_calls.py
+      - name: Wasm-only functions have a native test (none is called by src/wasm.rs alone)
+        run: python3 scripts/binding_test_calls.py
       # a max / min written as a comparison is not a method call, so clippy does not see it
       - name: G2 comparison rewrites (test first)
         run: python3 scripts/test_g2_rewrite_check.py

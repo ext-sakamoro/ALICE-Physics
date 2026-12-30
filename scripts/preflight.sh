@@ -226,6 +226,8 @@ python3 scripts/test_entropy_guard.py
 python3 scripts/entropy_guard.py
 python3 scripts/test_no_private_minmax.py
 python3 scripts/no_private_minmax.py
+python3 scripts/test_binding_test_calls.py
+python3 scripts/binding_test_calls.py
 python3 scripts/test_g2_rewrite_check.py
 python3 scripts/g2_rewrite_check.py
 # g2-comparisons.yml と対: 比較を全部 compiler の型で判定し、浮動小数点の比較は全部 select / predicate の行を持つ
