@@ -11,6 +11,12 @@
 //! with source terms (heat sources, contact friction, radiation cooling).
 //! The temperature field then modulates the SDF distance.
 //!
+//! # What it does not do
+//!
+//! There is no latent heat, and the melt is not conserved: the droop gives the
+//! cell below twice what it takes from the one above. [`crate::melting_box`]
+//! has a solid that melts and freezes by the heat it holds.
+//!
 //! Author: Moroya Sakamoto
 
 use crate::coupled_field::{CoupledField, CoupledFieldError, CoupledScalar};

@@ -21,6 +21,14 @@
 //! step size. Phase transitions modify the SDF: liquid flows downward
 //! (mass-conserving transfer), gas expands outward.
 //!
+//! # What it does not do
+//!
+//! The offset added to the distance grows by rates per second while a cell is
+//! liquid or gas, up to `max_offset`: it does not follow from the heat, and
+//! freezing again does not take it back. Cooling acts on every cell alike, also
+//! deep inside the solid, not through the surface.
+//! [`crate::melting_box`] has the surface that follows from the heat.
+//!
 //! Author: Moroya Sakamoto
 
 use crate::coupled_field::{CoupledField, CoupledFieldError, CoupledScalar};
