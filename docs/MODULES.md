@@ -136,8 +136,8 @@ this file or listed twice, or when a linked example or test does not exist.
 | `soft_block` | a block of foam or rubber as a world participant (`SOFT`): co-rotated linear elasticity on tetrahedra, one direct solve of the banded matrix a step, Coulomb friction on a flat ground |  | [`participant_soft_block`](../examples/participant_soft_block.rs), [`soft_block_step_time`](../examples/soft_block_step_time.rs) | binding |
 | `soft_body_cut` | cutting deformables and cloth along a plane |  | [`soft_body_cutting`](../examples/soft_body_cutting.rs) | standalone |
 | `particle` | particle emitters with lifetime and force fields |  | [`particle_emitter_forces`](../examples/particle_emitter_forces.rs) | standalone |
-| `pair_potential` | pair potentials: Lennard-Jones 12-6, Morse, Coulomb, screened Coulomb (Yukawa), cutoff with energy / force shift, Lorentz–Berthelot mixing |  | [`lj_dimer`](../examples/lj_dimer.rs) | standalone |
-| `molecular_dynamics` | velocity Verlet for point particles under a pair potential, periodic cell list with minimum image, kinetic / potential energy and temperature |  | [`lj_dimer`](../examples/lj_dimer.rs) | standalone |
+| `pair_potential` | pair potentials: Lennard-Jones 12-6, Morse, Coulomb, screened Coulomb (Yukawa), cutoff with energy / force shift, Lorentz–Berthelot mixing |  | [`lj_dimer`](../examples/lj_dimer.rs) | standalone (binding 8 of 23 items) |
+| `molecular_dynamics` | velocity Verlet for point particles under a pair potential, periodic cell list with minimum image, kinetic / potential energy and temperature |  | [`lj_dimer`](../examples/lj_dimer.rs) | binding |
 
 ## Gameplay
 
@@ -235,6 +235,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `surface_tension_csf` | continuum surface force |  | [`csf_surface_tension_presets`](../examples/csf_surface_tension_presets.rs) | binding |
 | `compressible` | ideal gas, normal shocks, Riemann invariants |  | [`compressible_gas_dynamics`](../examples/compressible_gas_dynamics.rs) | standalone |
 | `euler_fv` | 1D compressible Euler finite volume: exact Riemann (Godunov) and HLLC fluxes, MUSCL with minmod / van Leer, SSP-RK2, CFL step, transmissive / reflective / periodic ends |  | [`euler_sod_shock_tube`](../examples/euler_sod_shock_tube.rs) | binding (step 1 of 54 items) |
+| `atom_box` | a box of atoms as a world participant (`ATOM`): a crystal that melts and boils off, a gas that clumps, on `molecular_dynamics`, with a clock that takes any frame time, heating and cooling, and a box that stops alone |  | [`participant_atom_box`](../examples/participant_atom_box.rs), [`atom_box_step_time`](../examples/atom_box_step_time.rs) | binding |
 | `gas_tube` | a tube of gas as a world participant (`GASX`): shocks, expansion fans and heat pulses on `euler_fv`, with a clock that takes any frame time, a second try for steps the fine scheme cannot take and a gas that stops alone |  | [`participant_gas_tube`](../examples/participant_gas_tube.rs), [`gas_tube_step_time`](../examples/gas_tube_step_time.rs) | binding |
 | `non_newtonian` | power-law, Carreau, Bingham and Herschel-Bulkley fluids |  | [`non_newtonian_rheology`](../examples/non_newtonian_rheology.rs) | standalone |
 | `turbulence` | Smagorinsky LES, k-ε, k-ω and wall functions |  | [`wall_model`](../examples/wall_model.rs) | binding |

@@ -7,6 +7,11 @@
 //! is refused (`None` / `false`) instead of reaching a `PhysicsWorld` method
 //! that would panic (`add_joint`) or quietly store an unusable value.
 
+#[cfg(any(feature = "wasm", test))]
+use crate::atom_box::{
+    AtomBoxConfig, AtomBoxParticipant, AtomHeatError, ATOM_BOX_MAX_ATOMS, ATOM_BOX_MIN_ATOMS,
+    ATOM_BOX_PARTICIPANT_KIND,
+};
 #[cfg(feature = "std")]
 use crate::buoyancy_zone::{BuoyancyZone, BuoyancyZoneParticipant, ZoneShape};
 #[cfg(any(feature = "wasm", test))]
@@ -668,7 +673,8 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
 /// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
 /// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
-/// ([`soft_block_work`], one step), the drag media ([`medium_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// ([`soft_block_work`], one step), the drag media ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms
+/// ([`atom_work`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -728,6 +734,13 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             }
             let tube = w.participant_as::<GasTubeParticipant, _>(index, |g| gas_work(g, dt))??;
             work = work.checked_add(tube)?;
+        } else if kind == ATOM_BOX_PARTICIPANT_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let atoms =
+                w.participant_as::<AtomBoxParticipant, _>(index, |a| atom_work(a, dt))??;
+            work = work.checked_add(atoms)?;
         }
     }
     Some(work)
@@ -2483,6 +2496,152 @@ pub(crate) fn gas_state(
     })
 }
 
+/// Units of work, in 1/1024, of one step of a box of atoms: for each atom, for each pair inside
+/// the cutoff, for each pair looked at and for each cell of its list. No median measured of the
+/// box itself is above it (`examples/atom_box_step_time.rs`)
+#[cfg(any(feature = "wasm", test))]
+const ATOM_STEP_WEIGHTS: [usize; 4] = [23_094, 7_056, 67, 26];
+/// The most pairs an atom has inside the cutoff: the closest packing has 21
+#[cfg(any(feature = "wasm", test))]
+const ATOM_MAX_PAIRS: usize = 24;
+/// The frame the steps of a box of atoms are counted for when one is added or the substeps
+/// change (s)
+#[cfg(any(feature = "wasm", test))]
+const ATOM_FRAME: (i64, i64) = (1, 60);
+/// The largest number a box of atoms is given: past every limit of [`AtomBoxParticipant`]
+#[cfg(any(feature = "wasm", test))]
+const ATOM_MAX_VALUE: f64 = 1_073_741_824.0;
+
+/// The work of one step of `n` atoms whose list has `cells` cells. Every pair may be looked at,
+/// at most once, wherever the atoms are.
+#[cfg(any(feature = "wasm", test))]
+fn atom_step_work(n: usize, cells: usize) -> Option<usize> {
+    let looked_at = n.checked_mul(n.checked_sub(1)?)? / 2;
+    let near = looked_at.min(n.checked_mul(ATOM_MAX_PAIRS)?);
+    let parts = [n, near, looked_at, cells];
+    let sum = parts
+        .into_iter()
+        .zip(ATOM_STEP_WEIGHTS)
+        .try_fold(0_usize, |sum, (n, w)| sum.checked_add(n.checked_mul(w)?))?;
+    Some(sum.div_ceil(1024))
+}
+
+/// The work of the steps `atoms` takes in a step of `dt`, `None` for the most a frame of
+/// [`ATOM_FRAME`] can take. 0 for a box that has stopped.
+#[cfg(any(feature = "wasm", test))]
+fn atom_work(atoms: &AtomBoxParticipant, dt: Option<Fix128>) -> Option<usize> {
+    if atoms.stopped().is_some() {
+        return Some(0);
+    }
+    let steps = match dt {
+        Some(dt) => usize::try_from(atoms.steps_due(dt)?).ok()?,
+        None => {
+            let frame = Fix128::from_ratio(ATOM_FRAME.0, ATOM_FRAME.1);
+            usize::try_from((frame / atoms.step_length()).hi.checked_add(1)?).ok()?
+        }
+    };
+    let system = atoms.system();
+    let cells = system.periodic_box().cells(system.potential().cutoff());
+    let step = atom_step_work(system.positions().len(), cells.iter().product())?;
+    step.checked_mul(steps)
+}
+
+/// The arguments of [`add_atom_box`]: metres and metres a second, three numbers an atom.
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct AtomBoxArgs<'a> {
+    pub(crate) diameter: f64,
+    pub(crate) speed: f64,
+    pub(crate) sides: [f64; 3],
+    pub(crate) positions: &'a [f64],
+    pub(crate) velocities: &'a [f64],
+}
+
+/// Add a box of atoms ([`AtomBoxParticipant`]). `None`, and nothing changes, for lists of
+/// different length or not three numbers an atom, what [`AtomBoxParticipant::new`] refuses, a
+/// number that is not finite, more work than [`RESIDENT_MAX_WORK`] in a frame of [`ATOM_FRAME`]
+/// with the residents already there, or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_atom_box(w: &mut PhysicsWorld, a: &AtomBoxArgs<'_>) -> Option<usize> {
+    let n = a.positions.len();
+    if w.fault().is_some()
+        || a.velocities.len() != n
+        || n % 3 != 0
+        || !(ATOM_BOX_MIN_ATOMS..=ATOM_BOX_MAX_ATOMS).contains(&(n / 3))
+    {
+        return None;
+    }
+    let value = |x: f64| within(x, ATOM_MAX_VALUE);
+    let vector = |v: &[f64]| Some(Vec3Fix::new(value(v[0])?, value(v[1])?, value(v[2])?));
+    let list = |v: &[f64]| v.chunks_exact(3).map(vector).collect::<Option<Vec<_>>>();
+    let atoms = AtomBoxParticipant::new(&AtomBoxConfig {
+        diameter: value(a.diameter)?,
+        speed: value(a.speed)?,
+        sides: vector(&a.sides)?,
+        places: list(a.positions)?,
+        velocities: list(a.velocities)?,
+    })
+    .ok()?;
+    let substeps = w.config.substeps;
+    let work = atom_work(&atoms, None)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(atoms).ok()
+}
+
+/// Multiply the speeds of the atoms at participant `index` relative to their common drift by
+/// `factor` ([`AtomBoxParticipant::heat`]). `None` when that participant is no box of atoms or
+/// the world has a fault recorded; on a refusal the atoms are as they were.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn heat_atoms(
+    w: &mut PhysicsWorld,
+    index: usize,
+    factor: f64,
+) -> Option<Result<(), AtomHeatError>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    w.participant_as::<AtomBoxParticipant, _>(index, |_| ())?;
+    let Some(factor) = within(factor, ATOM_MAX_VALUE) else {
+        return Some(Err(AtomHeatError::Factor));
+    };
+    w.with_participant_mut::<AtomBoxParticipant, _>(index, |a| a.heat(factor))
+        .ok()
+}
+
+/// The places of the atoms at participant `index` (m), three numbers an atom, counted from the
+/// corner of their box. `None` when that participant is no box of atoms.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn atom_positions(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    let places = w.participant_as::<AtomBoxParticipant, _>(index, AtomBoxParticipant::places)?;
+    let numbers = |v: &Vec3Fix| [v.x, v.y, v.z].map(Fix128::to_f64);
+    Some(places.iter().flat_map(numbers).collect())
+}
+
+/// Clock (s), time owed (s), steps, kinetic and potential energy an atom, temperature and heat
+/// added of the box of atoms at participant `index`, and why it stopped. `None` when that
+/// participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn atom_state(
+    w: &PhysicsWorld,
+    index: usize,
+) -> Option<([f64; 7], Option<crate::atom_box::AtomStop>)> {
+    w.participant_as::<AtomBoxParticipant, _>(index, |a| {
+        let n = Fix128::from_int(a.system().positions().len() as i64);
+        let numbers = [
+            a.time().to_f64(),
+            a.owed().to_f64(),
+            a.steps() as f64,
+            (a.kinetic_energy() / n).to_f64(),
+            (a.potential_energy() / n).to_f64(),
+            a.temperature().to_f64(),
+            a.heat_added().to_f64(),
+        ];
+        (numbers, a.stopped())
+    })
+}
+
 /// The arguments of [`add_drag_medium`].
 #[derive(Clone, Copy, Debug)]
 #[cfg(any(feature = "wasm", test))]
@@ -2634,7 +2793,7 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields, soft blocks and gas tubes would take more steps in it than the residents'
+    /// The wave fields, soft blocks, gas tubes and boxes of atoms would take more steps in it than the residents'
     /// work allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
     /// A gas tube had taken the steps the residents' work leaves it ([`limit_gas_tubes`]). Found
@@ -2664,7 +2823,7 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields, soft blocks and gas tubes, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields, soft blocks, gas tubes and boxes of atoms, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Drag(why) => write!(
                 f,
@@ -2676,7 +2835,7 @@ impl core::fmt::Display for StepStop {
             ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields, soft blocks and gas tubes, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields, soft blocks, gas tubes and boxes of atoms, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
@@ -2684,14 +2843,15 @@ impl core::fmt::Display for StepStop {
 
 /// The residents whose work grows with the step
 #[cfg(any(feature = "wasm", test))]
-const CLOCKED: [ParticipantKind; 3] = [
+const CLOCKED: [ParticipantKind; 4] = [
+    ATOM_BOX_PARTICIPANT_KIND,
     WAVE_FIELD_PARTICIPANT_KIND,
     SOFT_BLOCK_PARTICIPANT_KIND,
     GAS_TUBE_PARTICIPANT_KIND,
 ];
 
 /// The work a step of `dt` would take, when it is too much for a world with a wave field, a
-/// soft block or a gas tube: the residents whose work grows with the step. `None` for a step that may run, and for one
+/// soft block, a gas tube or a box of atoms: the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
 fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
@@ -2718,7 +2878,8 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 6] = [
+const TAKEN_BACK: [ParticipantKind; 7] = [
+    ATOM_BOX_PARTICIPANT_KIND,
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
     DYNAMIC_VEHICLE_PARTICIPANT_KIND,
@@ -2728,10 +2889,10 @@ const TAKEN_BACK: [ParticipantKind; 6] = [
 ];
 
 /// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
-/// medium or a gas tube a step that ran into a fault is taken back: the world is written to bytes
+/// medium, a gas tube or a box of atoms a step that ran into a fault is taken back: the world is written to bytes
 /// before the step and read back from them, so a film that refuses its work, or another of them
 /// that leaves its range, leaves nothing half stepped and no fault recorded. A step too long for
-/// a wave field, a soft block or a gas tube ([`too_long_for_clocks`]) or for the drag of a medium
+/// a wave field, a soft block, a gas tube or a box of atoms ([`too_long_for_clocks`]) or for the drag of a medium
 /// ([`media_overshoot`]) is refused before it begins; one in which a gas needs more steps than
 /// its waves let expect ([`limit_gas_tubes`]) is taken back. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
@@ -6100,15 +6261,28 @@ mod tests {
         assert!(step_world(&mut w, dt).is_ok());
     }
 
-    /// The words a page can read for a gas are written once in the type file: each union holds the
-    /// words of its Rust list in order, and each word has one line that says what it means.
+    /// The words a page can read for a gas or for atoms are written once in the type file: each
+    /// union holds the words of its Rust list in order, and each word has one line that says what
+    /// it means, the same for both.
     #[test]
-    fn the_type_file_names_every_word_of_a_gas() {
+    fn the_type_file_names_every_word_of_a_gas_and_of_atoms() {
+        use crate::atom_box::AtomStop;
         use crate::gas_tube::GasStop;
         let stops = GasStop::ALL.map(GasStop::name);
         for (i, why) in GasStop::ALL.into_iter().enumerate() {
             assert_eq!(why.code() as usize, i + 1);
         }
+        let atom_stops = AtomStop::ALL.map(AtomStop::name);
+        for (i, why) in AtomStop::ALL.into_iter().enumerate() {
+            assert_eq!(why.code() as usize, i + 1);
+        }
+        let atom_refusals = [
+            AtomHeatError::Factor,
+            AtomHeatError::Fast,
+            AtomHeatError::Hot,
+            AtomHeatError::Stopped(AtomStop::Drift),
+        ]
+        .map(AtomHeatError::word);
         let refusals = [
             HeatRefusal::Gas(GasPulseError::Cell),
             HeatRefusal::Gas(GasPulseError::Energy),
@@ -6121,17 +6295,25 @@ mod tests {
         ]
         .map(HeatRefusal::kind);
         let page = include_str!("wasm.rs");
-        let start = page.find("const GAS_WORDS").expect("the types of a gas");
+        let start = page
+            .find("const STOP_WORDS")
+            .expect("the types of the words");
         let types = &page[start..start + page[start..].find("\"#;").expect("their end")];
         let union = |words: &[&str]| {
             let quoted: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
             quoted.join(" | ")
         };
-        for (name, words) in [("GasStop", &stops[..]), ("GasHeatRefusal", &refusals[..])] {
+        for (name, words) in [
+            ("GasStop", &stops[..]),
+            ("GasHeatRefusal", &refusals[..]),
+            ("AtomStop", &atom_stops[..]),
+            ("AtomHeatRefusal", &atom_refusals[..]),
+        ] {
             let line = format!("export type {name} = {};", union(words));
             assert!(types.contains(&line), "{line}");
         }
         let mut all: Vec<&str> = stops.into_iter().chain(refusals).collect();
+        all.extend(atom_stops.into_iter().chain(atom_refusals));
         all.sort_unstable();
         all.dedup();
         assert_eq!(types.matches(" * - `\"").count(), all.len());
@@ -6142,6 +6324,201 @@ mod tests {
                 "{word}"
             );
         }
+    }
+
+    /// `n³` atoms at rest on a cubic lattice, 1.25 apart, in their own units times `diameter`.
+    fn calm_atoms(w: &mut PhysicsWorld, n: usize, diameter: f64, speed: f64) -> Option<usize> {
+        let at = |c: usize| (c as f64 + 0.5) * 1.25 * diameter;
+        let positions: Vec<f64> = (0..n * n * n)
+            .flat_map(|k| [at(k % n), at(k / n % n), at(k / (n * n))])
+            .collect();
+        let args = AtomBoxArgs {
+            diameter,
+            speed,
+            sides: [n as f64 * 1.25 * diameter; 3],
+            positions: &positions,
+            velocities: &vec![0.0; positions.len()],
+        };
+        add_atom_box(w, &args)
+    }
+
+    /// The work of a step: 27 atoms have 351 pairs, all may lie inside the cutoff, 125 have 7,750
+    /// and at most 3,000 of them do. A box of 6.25 diameters has 3 cells a side.
+    #[test]
+    fn boxes_of_atoms_share_the_budget() {
+        let of = |n: usize, near: usize, looked_at: usize, cells: usize| {
+            let [a, b, c, d] = ATOM_STEP_WEIGHTS;
+            (n * a + near * b + looked_at * c + cells * d).div_ceil(1024)
+        };
+        assert_eq!(atom_step_work(27, 8), Some(of(27, 351, 351, 8)));
+        assert_eq!(atom_step_work(125, 27), Some(of(125, 3_000, 7_750, 27)));
+        // two atoms in a large box: nearly all of the work is its cells
+        assert_eq!(atom_step_work(2, 4096), Some(of(2, 1, 1, 4096)));
+        assert!(of(2, 1, 1, 4096) > 2 * of(2, 1, 1, 8));
+        let step = of(27, 351, 351, 8);
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        // a step of 1/128 s, so 2 whole ones in a frame of 1/60 s and one that may be owed
+        assert_eq!(calm_atoms(&mut w, 3, 1.0, 1.0), Some(0));
+        for substeps in [1, 8] {
+            assert_eq!(residents_work(&mut w, substeps), Some(3 * step));
+        }
+        let steps = |n: usize| Fix128::from_ratio(n as i64, 128);
+        assert_eq!(residents_work_in(&mut w, 8, Some(steps(5))), Some(5 * step));
+        // what is over the budget is refused before the world is touched
+        let most = RESIDENT_MAX_WORK / step;
+        let before = w.snapshot_world();
+        let refusal = step_world(&mut w, steps(most + 1)).expect_err("too long");
+        assert!(refusal.unchanged && matches!(refusal.error, StepStop::Work(Some(_))));
+        assert_eq!(w.snapshot_world(), before);
+        assert!(step_world(&mut w, steps(most)).is_ok());
+        assert_eq!(atom_state(&w, 0).expect("the atoms").0[2], most as f64);
+        // the same atoms on a clock 64 times as fast take 137 steps a frame
+        assert_eq!(calm_atoms(&mut w, 3, 1.0, 64.0), None);
+        assert!(137 * step > RESIDENT_MAX_WORK);
+        assert_eq!(calm_atoms(&mut w, 3, 1.0, 1.0), Some(1));
+        assert_eq!(residents_work(&mut w, 8), Some(6 * step));
+        // atoms that have stopped are no work
+        let mut state = w.participant_state(1).expect("the second box");
+        assert_eq!(state[84..88], [0; 4]);
+        state[84] = 1;
+        w.with_participant_mut::<AtomBoxParticipant, _>(1, |a| {
+            crate::world_participant::Participant::read_state(a, &state);
+            assert_eq!(a.stopped(), Some(crate::atom_box::AtomStop::Drift));
+        })
+        .expect("the second box");
+        assert_eq!(residents_work(&mut w, 8), Some(3 * step));
+    }
+
+    /// A bad number, a list of a wrong length and an index of something else change nothing.
+    #[test]
+    fn atoms_with_a_bad_number_or_list_are_refused() {
+        let good = [1.0, 1.0, 1.0, 2.5, 1.0, 1.0, 1.0, 2.5, 1.5];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let before = w.snapshot_world();
+        let add = |w: &mut PhysicsWorld, n: [f64; 5], x: &[f64], v: &[f64]| {
+            let args = AtomBoxArgs {
+                diameter: n[0],
+                speed: n[1],
+                sides: [n[2], n[3], n[4]],
+                positions: x,
+                velocities: v,
+            };
+            add_atom_box(w, &args)
+        };
+        let numbers = [1.0, 1.0, 4.0, 4.0, 4.0];
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e19, -1.0] {
+            for k in 0..5 {
+                let mut n = numbers;
+                n[k] = bad;
+                assert_eq!(add(&mut w, n, &good, &[0.0; 9]), None, "{k}: {bad}");
+            }
+            for k in 0..9 {
+                let mut x = good;
+                x[k] = bad;
+                assert_eq!(add(&mut w, numbers, &x, &[0.0; 9]), None, "{k}: {bad}");
+                let mut v = [0.0; 9];
+                v[k] = bad;
+                let slow = bad == -1.0;
+                assert_eq!(
+                    add(&mut w, numbers, &good, &v).is_none(),
+                    !slow,
+                    "{k}: {bad}"
+                );
+                if slow {
+                    w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+                }
+            }
+        }
+        for (x, v) in [(9, 8), (8, 9), (8, 8), (7, 7), (3, 3), (0, 0)] {
+            assert_eq!(add(&mut w, numbers, &good[..x], &[0.0; 9][..v]), None);
+        }
+        let many = 3 * (ATOM_BOX_MAX_ATOMS + 1);
+        assert_eq!(
+            add(&mut w, numbers, &vec![1.0; many], &vec![0.0; many]),
+            None
+        );
+        assert_eq!(w.snapshot_world(), before);
+        assert_eq!(add(&mut w, numbers, &good, &[0.5; 9]), Some(0));
+        for bad in [f64::NAN, f64::INFINITY, -0.5, 2.5, 1.0e19] {
+            assert_eq!(heat_atoms(&mut w, 0, bad), Some(Err(AtomHeatError::Factor)));
+        }
+        assert_eq!(heat_atoms(&mut w, 1, 1.0), None);
+        assert_eq!((atom_positions(&w, 1), atom_state(&w, 1)), (None, None));
+        assert_eq!(atom_positions(&w, 0), Some(good.to_vec()));
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the atoms' digest): 27 atoms in a box, a flat sheet of 9 and a ball in the page's own
+    /// world, heated, cooled and held, 90 steps.
+    #[test]
+    fn the_atoms_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 5, 0),
+            Fix128::from_int(2),
+        ));
+        // speeds in eighths, each up to a half
+        let v = |k: usize| ((k * 7 + 3) % 9) as f64 / 8.0 - 0.5;
+        let cube: Vec<f64> = (0..27)
+            .flat_map(|k| [k % 3, k / 3 % 3, k / 9].map(|c| 0.25 + 0.75 * c as f64))
+            .collect();
+        let sheet: Vec<f64> = (0..9)
+            .flat_map(|k| {
+                [
+                    0.5 + 1.25 * (k % 3) as f64,
+                    0.5 + 1.25 * (k / 3) as f64,
+                    2.0,
+                ]
+            })
+            .collect();
+        let cube_speeds: Vec<f64> = (0..81).map(v).collect();
+        let sheet_speeds: Vec<f64> = (0..27)
+            .map(|k| if k % 3 == 2 { 0.0 } else { 2.0 * v(k) })
+            .collect();
+        let boxes = [
+            (0.5, 0.75, [2.25; 3], &cube, &cube_speeds),
+            (1.0, 1.0, [3.75, 4.0, 4.5], &sheet, &sheet_speeds),
+        ];
+        for (index, (diameter, speed, sides, positions, velocities)) in
+            boxes.into_iter().enumerate()
+        {
+            let args = AtomBoxArgs {
+                diameter,
+                speed,
+                sides,
+                positions,
+                velocities,
+            };
+            assert_eq!(add_atom_box(&mut w, &args), Some(index));
+            // binary numbers, so they come back as they went in
+            assert_eq!(atom_positions(&w, index).as_ref(), Some(positions));
+        }
+        for step in 0..90 {
+            match step {
+                20 => assert_eq!(heat_atoms(&mut w, 0, 1.5), Some(Ok(()))),
+                50 => assert_eq!(heat_atoms(&mut w, 1, 0.25), Some(Ok(()))),
+                _ => {}
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        for index in [0, 1] {
+            let ([time, owed, steps, kinetic, _, temperature, heat], stop) =
+                atom_state(&w, index).expect("a box");
+            let world = (frame() * Fix128::from_int(90)).to_f64();
+            assert!((time + owed - world).abs() < 1e-15, "{time} and {owed}");
+            assert!(steps > 180.0 && kinetic > 0.0 && temperature > 0.0);
+            assert_eq!((heat > 0.0, stop), (index == 0, None), "{heat}");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "c585c2f8674d29ee959550d2c32fec028552d9ca16208d3d3b16a7ff5b7b6828"
+        );
     }
 
     /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
