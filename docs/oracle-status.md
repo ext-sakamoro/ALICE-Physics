@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7156 |
+| 🟢 Not ignored (run by CI) | 7186 |
 | 🔴 Red by design | 83 |
 | ⏱ Gated (runtime / diagnostic / manual) | 61 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7300** |
+| **Total** | **7330** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -213,7 +213,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7156)
+## 🟢 Not ignored (7186)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -250,6 +250,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_world_shape_query.rs` | 29 |
 | `audit_cfd_solver_rans.rs` | 29 |
 | `analytic_crowd_force.rs` | 28 |
+| `analytic_river_land.rs` | 28 |
 | `audit_cfd_solver.rs` | 28 |
 | `audit_heightfield.rs` | 28 |
 | `analytic_nbody.rs` | 27 |
@@ -275,6 +276,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_compound_wiring.rs` | 24 |
 | `analytic_physics2d_pairs.rs` | 24 |
 | `analytic_transient_thermal_wiring.rs` | 24 |
+| `analytic_bimetal_strip.rs` | 23 |
 | `analytic_compound.rs` | 23 |
 | `analytic_convex_contact.rs` | 23 |
 | `analytic_kepler.rs` | 23 |
@@ -283,7 +285,6 @@ Per-file counts (the test names are in `tests/`):
 | `audit_pipeline.rs` | 23 |
 | `audit_torus.rs` | 23 |
 | `input_log.rs` | 23 |
-| `analytic_bimetal_strip.rs` | 22 |
 | `analytic_mpm2d.rs` | 22 |
 | `analytic_reactions.rs` | 22 |
 | `analytic_world_sweeps.rs` | 22 |
@@ -307,6 +308,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_fluid_netcode_wiring.rs` | 20 |
 | `analytic_joint_extra_wiring.rs` | 20 |
 | `analytic_linear_solver.rs` | 20 |
+| `analytic_melting_box.rs` | 20 |
 | `analytic_mpm2d_walls.rs` | 20 |
 | `analytic_wave_ship_wiring.rs` | 20 |
 | `audit_print_pipeline_solver.rs` | 20 |
@@ -320,7 +322,6 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
 | `analytic_laminate_wiring.rs` | 19 |
-| `analytic_melting_box.rs` | 19 |
 | `analytic_prestressed_wiring.rs` | 19 |
 | `analytic_rolling_contact_wiring.rs` | 19 |
 | `analytic_tgs_wiring.rs` | 19 |
