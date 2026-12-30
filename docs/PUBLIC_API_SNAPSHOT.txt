@@ -9768,6 +9768,7 @@ pub fn alice_physics_core::melting_box::MeltingBoxParticipant::heat_from_hand(&s
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::heat_from_walls(&self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::new(&alice_physics_core::melting_box::MeltingBoxConfig) -> core::result::Result<Self, alice_physics_core::melting_box::MeltingBoxError>
 pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::pace(&self) -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::solid(&self) -> alloc::vec::Vec<alice_physics_core::math::Fix128>
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::solid_volume(&self) -> alice_physics_core::math::Fix128
 pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::step_length(&self) -> alice_physics_core::math::Fix128
@@ -9776,6 +9777,7 @@ pub fn alice_physics_core::melting_box::MeltingBoxParticipant::steps_due(&self, 
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::surface(&self) -> alice_physics_core::collision_mesh_gen::CollisionMesh
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::temperatures(&self) -> alloc::vec::Vec<alice_physics_core::math::Fix128>
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::time(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::walls(&self) -> [core::option::Option<alice_physics_core::math::Fix128>; 6]
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::warm(&mut self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::melting_box::MeltWarmError>
 impl alice_physics_core::world_participant::Participant for alice_physics_core::melting_box::MeltingBoxParticipant
 pub fn alice_physics_core::melting_box::MeltingBoxParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>

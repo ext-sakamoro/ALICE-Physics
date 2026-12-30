@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 28 |
-| standalone | a Rust API that only examples call | 118 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 31 |
+| standalone | a Rust API that only examples call | 115 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -62,6 +62,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
 | `atom_box` | binding | 0 / 0 / 35 / 2 / 0 | WebAssembly |
 | `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
+| `collision_mesh_gen` | binding | 0 / 0 / 3 / 3 / 0 | WebAssembly |
 | `coupling_medium` | binding | 0 / 0 / 13 / 2 / 0 | WebAssembly |
 | `euler_fv` | binding (step 1 of 54 items) | 1 / 0 / 27 / 26 / 0 | C ABI, Python, WebAssembly |
 | `eulerian_grid` | binding | 0 / 0 / 99 / 33 / 0 | WebAssembly |
@@ -71,7 +72,9 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `fluid_participant` | binding | 0 / 0 / 17 / 1 / 0 | WebAssembly |
 | `gas_tube` | binding | 0 / 0 / 32 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
+| `math_util` | binding | 0 / 0 / 5 / 3 / 0 | WebAssembly |
 | `maxwell_fdtd` | binding | 0 / 0 / 36 / 34 / 0 | WebAssembly |
+| `melting_box` | binding | 0 / 0 / 31 / 1 / 0 | WebAssembly |
 | `molecular_dynamics` | binding | 0 / 0 / 24 / 16 / 0 | WebAssembly |
 | `multiphase` | binding | 0 / 0 / 9 / 7 / 0 | WebAssembly |
 | `nbody` | binding (step 1 of 29 items) | 1 / 0 / 15 / 12 / 1 | C ABI, Python, WebAssembly |
@@ -110,7 +113,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `character_state` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `cloth_fluid` | standalone | 0 / 0 / 0 / 5 / 0 | — |
 | `cloth_participant` | standalone | 0 / 0 / 0 / 3 / 0 | — |
-| `collision_mesh_gen` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `compound` | standalone (step 8, world API 2 of 21 items) | 8 / 2 / 0 / 11 / 0 | C ABI, Python, WebAssembly |
 | `compressible` | standalone | 0 / 0 / 0 / 14 / 0 | — |
 | `convex_decompose` | standalone | 0 / 0 / 0 / 3 / 0 | — |
@@ -148,8 +150,6 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `lift_drag` | standalone | 0 / 0 / 0 / 12 / 0 | — |
 | `linear_elastic_fem` | standalone (step 2 of 126 items) | 2 / 0 / 0 / 123 / 1 | C ABI, Python, WebAssembly |
 | `linear_solver` | standalone | 0 / 0 / 0 / 40 / 0 | — |
-| `math_util` | standalone (binding 2 of 8 items) | 0 / 0 / 2 / 6 / 0 | WebAssembly |
-| `melting_box` | standalone | 0 / 0 / 0 / 30 / 0 | — |
 | `modal` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `mpm2d` | standalone | 0 / 0 / 0 / 51 / 0 | — |
 | `netcode_prediction` | standalone | 0 / 0 / 0 / 13 / 0 | — |

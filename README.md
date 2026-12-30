@@ -252,8 +252,8 @@ items are actually called from; calls from `examples/` do not count. CI measures
 |----------------------|--------:|
 | step: runs when `PhysicsWorld` steps | 24 |
 | world API: used through another `PhysicsWorld` method | 16 |
-| binding: reached from the C ABI, Python or WebAssembly bindings | 28 |
-| standalone: a Rust API you call yourself; `PhysicsWorld` does not call it | 118 |
+| binding: reached from the C ABI, Python or WebAssembly bindings | 31 |
+| standalone: a Rust API you call yourself; `PhysicsWorld` does not call it | 115 |
 | unused: no caller outside tests | 1 |
 
 ## Vehicle dynamics
@@ -385,10 +385,10 @@ predictions. [`docs/MODULES.md`](docs/MODULES.md) marks them.
 | Unity (C#) | [`bindings/AlicePhysics.cs`](bindings/AlicePhysics.cs) | P/Invoke over the C ABI |
 | Unreal Engine 5 | [`unreal-plugin/`](unreal-plugin/README.md) | Blueprint component over part of the C ABI |
 | Python | `src/python.rs` | `--features python` (maturin, commands below); `PhysicsWorld` (bodies, collision radius and shapes, static colliders, joints) and `DeterministicSimulation` classes, NumPy batch APIs |
-| WebAssembly | [`web/`](web/) | `--features wasm`; `WasmPhysicsWorld` (bodies, collision radius and shapes, static colliders, joints, wind and buoyancy zones, ropes, cloth, blocks of water, films of rain water over a bed of heights and the spray off their edges, boxes of smoke, cars, flat fields of waves, soft blocks, media that drag bodies along, tubes of gas, boxes of atoms) and a Three.js viewer (built with the commands below) |
+| WebAssembly | [`web/`](web/) | `--features wasm`; `WasmPhysicsWorld` (bodies, collision radius and shapes, static colliders, joints, wind and buoyancy zones, ropes, cloth, blocks of water, films of rain water over a bed of heights and the spray off their edges, boxes of smoke, cars, flat fields of waves, soft blocks, media that drag bodies along, tubes of gas, boxes of atoms, boxes that melt) and a Three.js viewer (built with the commands below) |
 
 The bindings cover what you need to build and step a scene (bodies, their orientation and angular
-velocity, collision radius and shapes, static colliders, joints, impulses, wind and buoyancy zones, ropes tied to bodies, in WebAssembly also cloth, blocks of water, water films and their spray, boxes of smoke, cars, flat fields of waves, soft blocks, media that drag bodies along, tubes of gas, boxes of atoms and the mutual attraction of listed bodies, state serialization), not every module: the standalone modules
+velocity, collision radius and shapes, static colliders, joints, impulses, wind and buoyancy zones, ropes tied to bodies, in WebAssembly also cloth, blocks of water, water films and their spray, boxes of smoke, cars, flat fields of waves, soft blocks, media that drag bodies along, tubes of gas, boxes of atoms, boxes that melt and the mutual attraction of listed bodies, state serialization), not every module: the standalone modules
 in the table above are Rust only. Two state forms are bound: body motion only
 (`serializeState` / `serialize_state` / `alice_physics_state_serialize`, for rollback) and the
 whole world (`snapshotWorld` / `restoreWorld`, `snapshot_world` / `restore_world`,

@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2596 |
-| live | reached without examples (crate-internal roots or a binding) | 1817 |
-| | **total** | **4445** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2561 |
+| live | reached without examples (crate-internal roots or a binding) | 1861 |
+| | **total** | **4454** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2596)
+## L1 — example-only (2561)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -141,7 +141,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/cloth_fluid.rs`: `ClothFluidCoupling`, `apply_cloth_boundary_to_fluid`, `apply_cloth_boundary_to_fluid_with_residual`, `apply_fluid_forces_to_cloth`, `apply_fluid_forces_to_cloth_with_residual`
 - `src/cloth_participant.rs`: `CLOTH_PARTICIPANT_KIND`, `ClothParticipant`, `ClothParticipant::new`
 - `src/collider.rs`: `AABB::from_metric_ball`, `ScaledShape`, `ScaledShape::new`, `gjk`
-- `src/collision_mesh_gen.rs`: `CollisionMesh`, `CollisionMesh::to_static_collider`, `CollisionMeshConfig`, `compute_mesh_aabb`, `generate_collision_mesh`, `simplify_collision_mesh`
+- `src/collision_mesh_gen.rs`: `CollisionMesh::to_static_collider`, `compute_mesh_aabb`, `simplify_collision_mesh`
 - `src/compound.rs`: `CompoundShape::add_box`, `CompoundShape::add_capsule`, `CompoundShape::add_convex_hull`, `CompoundShape::add_sphere`, `CompoundShape::compute_aabb`, `CompoundShape::from_decomposition`, `CompoundShape::from_sdf`, `CompoundShape::is_empty`, `CompoundShape::len`, `CompoundShape::mass_properties`, `CompoundShape::support_world`, `ShapeRef::aabb`, `TransformedCompound`
 - `src/compressible.rs`: `IdealGas`, `IdealGas::air`, `IdealGas::density`, `IdealGas::helium`, `IdealGas::mach_number`, `IdealGas::pressure`, `IdealGas::speed_of_sound`, `IdealGas::speed_of_sound_from_pd`, `IdealGas::temperature`, `ShockJump`, `normal_shock_jump`, `riemann_invariants`, `stagnation_pressure_ratio`, `stagnation_temp_ratio`
 - `src/cone.rs`: `Cone::apex`, `Cone::base_center`, `Cone::surface_area`
@@ -212,9 +212,9 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/mass_properties.rs`: `MassProperties`, `MassProperties::ZERO`, `box_mass_properties`, `capsule_mass_properties`, `convex_hull_mass_properties`, `cylinder_mass_properties`, `principal_axes`, `sphere_mass_properties`, `translate_inertia`
 - `src/material.rs`: `MaterialTable::combine`, `MaterialTable::is_empty`, `MaterialTable::len`, `MaterialTable::register_concrete`, `MaterialTable::register_ice`, `MaterialTable::register_metal`, `MaterialTable::register_rubber`, `MaterialTable::register_wood`, `MaterialTable::set_pair_override`, `PhysicsMaterial::with_combine_rules`, `PhysicsMaterial::with_contact_compliance`, `PhysicsMaterial::with_static_friction`
 - `src/math.rs`: `Fix128::add_simd`, `Fix128::cos`, `Fix128::sub_simd`, `Mat3Fix::IDENTITY`, `Mat3Fix::ZERO`, `Mat3Fix::diagonal`, `Mat3Fix::mul_mat`, `QuatFix::from_to`, `SIMD_WIDTH`, `Vec3Fix::cross_simd`, `Vec3Fix::dot_batch_4`, `Vec3Fix::dot_simd`, `Vec3Fix::from_int`, `Vec3Fix::length_squared_simd`, `simd_width`
-- `src/math_util.rs`: `cbrt_fix`, `clamp_fix`, `held`, `past`, `pow_int`, `share_held`
+- `src/math_util.rs`: `cbrt_fix`, `clamp_fix`, `pow_int`
 - `src/maxwell_fdtd.rs`: `Arrays::slot_mut`, `COURANT_3D`, `Material::dielectric`, `Material::refractive_index`, `MaterialMap::fill`, `YEE_GRID_OBS_MAX_FIELD`, `YEE_GRID_OBS_STEPS`, `YEE_GRID_OBS_TIME`, `YEE_GRID_PARTICIPANT_KIND`, `YEE_STATE_VERSION`, `YeeGrid::charge`, `YeeGrid::courant`, `YeeGrid::div_b`, `YeeGrid::div_d`, `YeeGrid::div_e`, `YeeGrid::effective_material`, `YeeGrid::gauss_residual`, `YeeGrid::max_abs_div_b`, `YeeGrid::max_abs_gauss_residual`, `YeeGrid::read_state`, `YeeGrid::set`, `YeeGrid::set_charge`, `YeeGrid::total_charge`, `YeeGrid::write_state`, `YeeGridParticipant`, `YeeGridParticipant::grid`, `YeeGridParticipant::new`, `YeeGridParticipant::step`, `YeeGridParticipant::steps`, `YeeGridParticipant::time`, `YeeParticipantError`, `YeeStateError`, `cfl_limit_3d`, `theoretical_pml_reflection`
-- `src/melting_box.rs`: `HeatProperties`, `MELTING_BOX_MAX_CELLS`, `MELTING_BOX_MAX_PACE`, `MELTING_BOX_MAX_STEPS`, `MELTING_BOX_MAX_TEMPERATURE`, `MELTING_BOX_MIN_CELLS`, `MELTING_BOX_OBS_OWED`, `MELTING_BOX_OBS_SOLID`, `MELTING_BOX_OBS_STEPS`, `MELTING_BOX_PARTICIPANT_KIND`, `MeltWarmError`, `MeltWarmError::word`, `MeltingBoxConfig`, `MeltingBoxError`, `MeltingBoxParticipant`, `MeltingBoxParticipant::cell`, `MeltingBoxParticipant::cells`, `MeltingBoxParticipant::heat_from_hand`, `MeltingBoxParticipant::heat_from_walls`, `MeltingBoxParticipant::new`, `MeltingBoxParticipant::owed`, `MeltingBoxParticipant::solid`, `MeltingBoxParticipant::solid_volume`, `MeltingBoxParticipant::step_length`, `MeltingBoxParticipant::steps`, `MeltingBoxParticipant::steps_due`, `MeltingBoxParticipant::surface`, `MeltingBoxParticipant::temperatures`, `MeltingBoxParticipant::time`, `MeltingBoxParticipant::warm`
+- `src/melting_box.rs`: `MeltingBoxParticipant::cell`
 - `src/metric.rs`: `MetricWeights::L1`, `MetricWeights::LINF`, `MetricWeights::axis_extent`, `MetricWeights::lipschitz`, `MetricWeights::norm`
 - `src/modal.rs`: `BeamBoundary`, `BeamBoundary::lambda_squared`, `beam_natural_frequency_hz`, `plate_natural_frequency_hz`, `single_dof_frequency_hz`, `torsional_frequency_hz`
 - `src/molecular_dynamics.rs`: `MD_OBS_KINETIC`, `MD_OBS_POTENTIAL`, `MD_OBS_TEMPERATURE`, `MD_OBS_TOTAL`, `MD_PARTICIPANT_KIND`, `MdParticipant`, `MdParticipant::boltzmann_constant`, `MdParticipant::new`, `MdParticipant::system`, `PeriodicBox::cubic`, `VelocityVerlet::instantaneous_temperature`, `VelocityVerlet::masses`, `VelocityVerlet::momentum`, `VelocityVerlet::step`, `VelocityVerlet::total_energy`, `pair_forces_all_pairs`

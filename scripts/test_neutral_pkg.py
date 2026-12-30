@@ -398,6 +398,7 @@ WORD_SOURCES = {
     "returned by gas_stopped": ("src/gas_tube.rs", "pub const fn name(self)"),
     "set_name(why.word()) in heat_atoms": ("src/atom_box.rs", "pub const fn word(self)"),
     "returned by atoms_stopped": ("src/atom_box.rs", "pub const fn name(self)"),
+    "set_name(why.word()) in warm_melt": ("src/melting_box.rs", "pub const fn word(self)"),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -473,7 +474,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift", "small", "miss"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -504,6 +505,9 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
     def body(n: str) -> str:
         if n in overrides:
             return overrides[n]
+        # a start too small is refused
+        if n == "addMeltingBox":
+            return 'if (a[12][1] > 0) { const e = new Error("too thin"); e.name = "small"; throw e; } return this.ids++;'
         if n.startswith(("add", "register")):
             return "return this.ids++;"
         if n == "getBodyType":
@@ -596,6 +600,13 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return "return undefined;"
         if n in ("atomPositions", "atomState"):
             return "return new Float64Array([2, 0.5, 1.5]);"
+        # the melting exports: whether warmth was taken, the surface, the cells and the clock
+        if n == "warmMelt":
+            return 'if (a[1] < 0) { const e = new Error("no cell"); e.name = "miss"; throw e; } return true;'
+        if n == "meltSurface":
+            return "return { positions: new Float64Array([0, 1, 2]), triangles: new Uint32Array([0, 1, 2]) };"
+        if n in ("meltSolid", "meltTemperature", "meltState"):
+            return "return new Float64Array([0.5, 1, 0]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -632,7 +643,8 @@ class Equivalence(unittest.TestCase):
     """scripts/neutral_equivalence.mjs against a stand-in package: it passes only when every export is
     called and every value is present, non-empty and equal"""
 
-    NAMES = sorted(set(re.findall(r'js_name = "([A-Za-z]+)"', (HERE.parent / "src" / "wasm.rs").read_text(encoding="utf-8")))
+    # a `js_name` in front of `name: type` names an argument, not an export
+    NAMES = sorted(set(re.findall(r'js_name = "([A-Za-z]+)"(?![^\]]*\]\s*\w+\s*:)', (HERE.parent / "src" / "wasm.rs").read_text(encoding="utf-8")))
                    | {"step", "WasmPhysicsWorld", "WasmInputLog", "record", "length"})
 
     def run_pair(self, orig: dict = {}, neutral: dict = {}, orig_extra: str = "", drop: str = "", orig_module: str = "") -> int:
@@ -775,6 +787,19 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(self.run_pair(neutral={"atomsStopped": "return 'drift';"}), 1, self.last)
         self.assertEqual(self.run_pair(orig={"heatAtoms": "return true;"}, neutral={"heatAtoms": "return true;"}), 2, self.last)
         for n in ("addAtomBox", "heatAtoms", "atomPositions", "atomState", "atomsStopped"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_melting_exports_are_compared_and_required(self):
+        for n in ("meltSolid", "meltTemperature", "meltState"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        for p, t in ("[0, 1, 9]", "[0, 1, 2]"), ("[0, 1, 2]", "[0, 1, 9]"):
+            moved = f"return {{ positions: new Float64Array({p}), triangles: new Uint32Array({t}) }};"
+            self.assertEqual(self.run_pair(neutral={"meltSurface": moved}), 1, self.last)
+        for n, silent in ("warmMelt", "return true;"), ("addMeltingBox", "return this.ids++;"):
+            self.assertEqual(self.run_pair(orig={n: silent}, neutral={n: silent}), 2, self.last)
+        for n in ("addMeltingBox", "warmMelt", "meltSurface", "meltSolid", "meltTemperature", "meltState"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

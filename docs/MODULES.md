@@ -44,7 +44,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | Module | Summary | Feature | Example | Integration |
 |--------|---------|---------|---------|-------------|
 | `math` | `Fix128` (I64F64), `Vec3Fix`, `QuatFix`, `Mat3Fix`, CORDIC trigonometry, optional SSE2 paths |  | [`math_simd_and_transcendentals`](../examples/math_simd_and_transcendentals.rs) | step |
-| `math_util` | `Fix128` transcendentals and solvers (`exp_fix`, `cbrt_fix`, `pow_int`, root finding) |  | [`math_util_roots_powers`](../examples/math_util_roots_powers.rs) | standalone (binding 2 of 8 items) |
+| `math_util` | `Fix128` transcendentals and solvers (`exp_fix`, `cbrt_fix`, `pow_int`, root finding) |  | [`math_util_roots_powers`](../examples/math_util_roots_powers.rs) | binding |
 | `linear_solver` | general Krylov solvers on `Fix128`: restarted GMRES(m) and BiCGStab, Jacobi / block Jacobi preconditioning, mandatory block equilibration for coupled systems |  | [`linear_solver_krylov`](../examples/linear_solver_krylov.rs) | standalone |
 | `det_math` | re-export of `alice-det-math`: deterministic `sin`, `exp`, `ln`, `powf`, … for `f32` / `f64` |  |  | — |
 | `metric` | the norm a distance is measured in (`‖·‖₁`, `‖·‖₂`, `‖·‖∞` mixes) and conversion to Euclidean bounds |  | [`metric_clearance_bounds`](../examples/metric_clearance_bounds.rs) | step |
@@ -177,7 +177,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `sdf_wind_field` | wind field shaped by an SDF |  |  | standalone |
 | `sdf_fem_mesh` | conforming tetrahedral meshes from an SDF, with marked refinement | std | [`sdf_fem_mesh_generation`](../examples/sdf_fem_mesh_generation.rs) | standalone |
 | `convex_decompose` | convex decomposition from an SDF voxel grid | std | [`convex_decomposition`](../examples/convex_decomposition.rs) | standalone |
-| `collision_mesh_gen` | marching-cubes mesh from an SDF, with simplification |  | [`collision_mesh_from_sdf`](../examples/collision_mesh_from_sdf.rs) | standalone |
+| `collision_mesh_gen` | marching-cubes mesh from an SDF, with simplification |  | [`collision_mesh_from_sdf`](../examples/collision_mesh_from_sdf.rs) | binding |
 | `gpu_sdf` | batched SDF evaluation interface for compute shaders | std | [`gpu_sdf_batch_queries`](../examples/gpu_sdf_batch_queries.rs) | standalone (step 2 of 25 items) |
 
 ## Simulation fields and coupling
@@ -236,7 +236,7 @@ this file or listed twice, or when a linked example or test does not exist.
 | `compressible` | ideal gas, normal shocks, Riemann invariants |  | [`compressible_gas_dynamics`](../examples/compressible_gas_dynamics.rs) | standalone |
 | `euler_fv` | 1D compressible Euler finite volume: exact Riemann (Godunov) and HLLC fluxes, MUSCL with minmod / van Leer, SSP-RK2, CFL step, transmissive / reflective / periodic ends |  | [`euler_sod_shock_tube`](../examples/euler_sod_shock_tube.rs) | binding (step 1 of 54 items) |
 | `atom_box` | a box of atoms as a world participant (`ATOM`): a crystal that melts and boils off, a gas that clumps, on `molecular_dynamics`, with a clock that takes any frame time, heating and cooling, and a box that stops alone |  | [`participant_atom_box`](../examples/participant_atom_box.rs), [`atom_box_step_time`](../examples/atom_box_step_time.rs) | binding |
-| `melting_box` | a box that melts and freezes as a world participant (`MELT`): heat conduction with a latent heat and different solid and liquid, held or closed walls, heating by hand, and the surface of what is still solid |  | [`participant_melting_box`](../examples/participant_melting_box.rs) | standalone |
+| `melting_box` | a box that melts and freezes as a world participant (`MELT`): heat conduction with a latent heat and different solid and liquid, held or closed walls, heating by hand, and the surface of what is still solid |  | [`participant_melting_box`](../examples/participant_melting_box.rs) | binding |
 | `gas_tube` | a tube of gas as a world participant (`GASX`): shocks, expansion fans and heat pulses on `euler_fv`, with a clock that takes any frame time, a second try for steps the fine scheme cannot take and a gas that stops alone |  | [`participant_gas_tube`](../examples/participant_gas_tube.rs), [`gas_tube_step_time`](../examples/gas_tube_step_time.rs) | binding |
 | `non_newtonian` | power-law, Carreau, Bingham and Herschel-Bulkley fluids |  | [`non_newtonian_rheology`](../examples/non_newtonian_rheology.rs) | standalone |
 | `turbulence` | Smagorinsky LES, k-ε, k-ω and wall functions |  | [`wall_model`](../examples/wall_model.rs) | binding |
