@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 32 |
-| standalone | a Rust API that only examples call | 115 |
+| standalone | a Rust API that only examples call | 116 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -172,6 +172,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `query` | standalone | 0 / 0 / 0 / 12 / 0 | — |
 | `ragdoll` | standalone | 0 / 0 / 0 / 10 / 0 | — |
 | `raycast` | standalone (world API 4, binding 2 of 16 items) | 0 / 4 / 2 / 10 / 0 | C ABI, Python, WebAssembly |
+| `river_land` | standalone | 0 / 0 / 0 / 39 / 0 | — |
 | `rng` | standalone (world API 6 of 13 items) | 0 / 6 / 0 / 7 / 0 | — |
 | `rolling_contact` | standalone | 0 / 0 / 0 / 7 / 0 | — |
 | `rope` | standalone (binding 6 of 13 items) | 0 / 0 / 6 / 7 / 0 | C ABI, Python, WebAssembly |

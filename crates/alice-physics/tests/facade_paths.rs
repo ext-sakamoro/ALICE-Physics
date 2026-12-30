@@ -1384,6 +1384,22 @@ use alice_physics::raycast_all_aabbs as _;
 use alice_physics::raycast_all_spheres as _;
 use alice_physics::raycast_any_aabbs as _;
 use alice_physics::raycast_any_spheres as _;
+use alice_physics::river_land as _;
+use alice_physics::river_land::LandChangeError as _;
+use alice_physics::river_land::RiverLandConfig as _;
+use alice_physics::river_land::RiverLandError as _;
+use alice_physics::river_land::RiverLandParticipant as _;
+use alice_physics::river_land::RIVER_LAND_MAX_CELLS as _;
+use alice_physics::river_land::RIVER_LAND_MAX_HEIGHT as _;
+use alice_physics::river_land::RIVER_LAND_MAX_PACE as _;
+use alice_physics::river_land::RIVER_LAND_MAX_SIDE as _;
+use alice_physics::river_land::RIVER_LAND_MAX_STEPS as _;
+use alice_physics::river_land::RIVER_LAND_MAX_TOTAL as _;
+use alice_physics::river_land::RIVER_LAND_MIN_CELLS as _;
+use alice_physics::river_land::RIVER_LAND_OBS_OWED as _;
+use alice_physics::river_land::RIVER_LAND_OBS_STEPS as _;
+use alice_physics::river_land::RIVER_LAND_OBS_TOP as _;
+use alice_physics::river_land::RIVER_LAND_PARTICIPANT_KIND as _;
 use alice_physics::rng as _;
 use alice_physics::rng::DeterministicRng as _;
 use alice_physics::rolling_contact as _;
@@ -2239,7 +2255,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2221 paths, checked at compile time
+    // 2237 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

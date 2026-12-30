@@ -18363,6 +18363,149 @@ pub fn alice_physics_core::raycast::raycast_any_aabbs(&alice_physics_core::rayca
 pub fn alice_physics_core::raycast::raycast_any_spheres(&alice_physics_core::raycast::Ray, &[(alice_physics_core::collider::Sphere, usize)], alice_physics_core::math::Fix128) -> bool
 pub fn alice_physics_core::raycast::raycast_spheres(&alice_physics_core::raycast::Ray, &[(alice_physics_core::collider::Sphere, usize)], alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::raycast::RayHit>
 pub fn alice_physics_core::raycast::sweep_sphere(&alice_physics_core::collider::Sphere, alice_physics_core::math::Vec3Fix, &alice_physics_core::collider::Sphere, alice_physics_core::math::Fix128) -> core::option::Option<alice_physics_core::raycast::RayHit>
+pub mod alice_physics_core::river_land
+pub enum alice_physics_core::river_land::LandChangeError
+pub alice_physics_core::river_land::LandChangeError::Limit
+pub alice_physics_core::river_land::LandChangeError::Miss
+pub alice_physics_core::river_land::LandChangeError::Range
+impl alice_physics_core::river_land::LandChangeError
+pub const fn alice_physics_core::river_land::LandChangeError::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::river_land::LandChangeError
+pub fn alice_physics_core::river_land::LandChangeError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::river_land::LandChangeError
+impl core::cmp::PartialEq for alice_physics_core::river_land::LandChangeError
+pub fn alice_physics_core::river_land::LandChangeError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::river_land::LandChangeError
+impl core::fmt::Debug for alice_physics_core::river_land::LandChangeError
+pub fn alice_physics_core::river_land::LandChangeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::river_land::LandChangeError
+pub fn alice_physics_core::river_land::LandChangeError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::river_land::LandChangeError
+impl core::marker::StructuralPartialEq for alice_physics_core::river_land::LandChangeError
+impl core::marker::Freeze for alice_physics_core::river_land::LandChangeError
+impl core::marker::Send for alice_physics_core::river_land::LandChangeError
+impl core::marker::Sync for alice_physics_core::river_land::LandChangeError
+impl core::marker::Unpin for alice_physics_core::river_land::LandChangeError
+impl core::marker::UnsafeUnpin for alice_physics_core::river_land::LandChangeError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::river_land::LandChangeError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::river_land::LandChangeError
+pub enum alice_physics_core::river_land::RiverLandError
+pub alice_physics_core::river_land::RiverLandError::Cell
+pub alice_physics_core::river_land::RiverLandError::Cells
+pub alice_physics_core::river_land::RiverLandError::Creep
+pub alice_physics_core::river_land::RiverLandError::Erodibility
+pub alice_physics_core::river_land::RiverLandError::Exponent
+pub alice_physics_core::river_land::RiverLandError::Height
+pub alice_physics_core::river_land::RiverLandError::Loose
+pub alice_physics_core::river_land::RiverLandError::Pace
+pub alice_physics_core::river_land::RiverLandError::Shut
+pub alice_physics_core::river_land::RiverLandError::Step
+pub alice_physics_core::river_land::RiverLandError::Swift
+pub alice_physics_core::river_land::RiverLandError::Uplift
+impl alice_physics_core::river_land::RiverLandError
+pub const fn alice_physics_core::river_land::RiverLandError::word(self) -> core::option::Option<&'static str>
+impl core::clone::Clone for alice_physics_core::river_land::RiverLandError
+pub fn alice_physics_core::river_land::RiverLandError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::river_land::RiverLandError
+impl core::cmp::PartialEq for alice_physics_core::river_land::RiverLandError
+pub fn alice_physics_core::river_land::RiverLandError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::river_land::RiverLandError
+impl core::fmt::Debug for alice_physics_core::river_land::RiverLandError
+pub fn alice_physics_core::river_land::RiverLandError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::river_land::RiverLandError
+pub fn alice_physics_core::river_land::RiverLandError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::river_land::RiverLandError
+impl core::marker::StructuralPartialEq for alice_physics_core::river_land::RiverLandError
+impl core::marker::Freeze for alice_physics_core::river_land::RiverLandError
+impl core::marker::Send for alice_physics_core::river_land::RiverLandError
+impl core::marker::Sync for alice_physics_core::river_land::RiverLandError
+impl core::marker::Unpin for alice_physics_core::river_land::RiverLandError
+impl core::marker::UnsafeUnpin for alice_physics_core::river_land::RiverLandError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::river_land::RiverLandError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::river_land::RiverLandError
+pub struct alice_physics_core::river_land::RiverLandConfig
+pub alice_physics_core::river_land::RiverLandConfig::area_exponent: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::cell: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::cells: [usize; 2]
+pub alice_physics_core::river_land::RiverLandConfig::creep: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::erodibility: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::heights: alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub alice_physics_core::river_land::RiverLandConfig::open: [bool; 4]
+pub alice_physics_core::river_land::RiverLandConfig::pace: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::sea: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::uplift: alice_physics_core::math::Fix128
+pub alice_physics_core::river_land::RiverLandConfig::years_per_step: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::river_land::RiverLandConfig
+pub fn alice_physics_core::river_land::RiverLandConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::river_land::RiverLandConfig
+impl core::cmp::PartialEq for alice_physics_core::river_land::RiverLandConfig
+pub fn alice_physics_core::river_land::RiverLandConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::river_land::RiverLandConfig
+pub fn alice_physics_core::river_land::RiverLandConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::river_land::RiverLandConfig
+impl core::marker::Freeze for alice_physics_core::river_land::RiverLandConfig
+impl core::marker::Send for alice_physics_core::river_land::RiverLandConfig
+impl core::marker::Sync for alice_physics_core::river_land::RiverLandConfig
+impl core::marker::Unpin for alice_physics_core::river_land::RiverLandConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::river_land::RiverLandConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::river_land::RiverLandConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::river_land::RiverLandConfig
+pub struct alice_physics_core::river_land::RiverLandParticipant
+impl alice_physics_core::river_land::RiverLandParticipant
+pub fn alice_physics_core::river_land::RiverLandParticipant::areas(&self) -> &[u32]
+pub const fn alice_physics_core::river_land::RiverLandParticipant::at_start(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::cell(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::cells(&self) -> [usize; 2]
+pub const fn alice_physics_core::river_land::RiverLandParticipant::crept_out(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::cut_by_rivers(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::from_hand(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::from_uplift(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::river_land::RiverLandParticipant::heights(&self) -> &[alice_physics_core::math::Fix128]
+pub fn alice_physics_core::river_land::RiverLandParticipant::new(&alice_physics_core::river_land::RiverLandConfig) -> core::result::Result<Self, alice_physics_core::river_land::RiverLandError>
+pub const fn alice_physics_core::river_land::RiverLandParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::pace(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::river_land::RiverLandParticipant::raise(&mut self, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::river_land::LandChangeError>
+pub const fn alice_physics_core::river_land::RiverLandParticipant::sea(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::river_land::RiverLandParticipant::set_sea(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::river_land::LandChangeError>
+pub fn alice_physics_core::river_land::RiverLandParticipant::set_uplift(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::river_land::LandChangeError>
+pub const fn alice_physics_core::river_land::RiverLandParticipant::step_length(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::river_land::RiverLandParticipant::steps(&self) -> u64
+pub fn alice_physics_core::river_land::RiverLandParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub const fn alice_physics_core::river_land::RiverLandParticipant::uplift(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::river_land::RiverLandParticipant::water_levels(&self) -> &[alice_physics_core::math::Fix128]
+pub fn alice_physics_core::river_land::RiverLandParticipant::years(&self) -> alice_physics_core::math::Fix128
+impl alice_physics_core::world_participant::Participant for alice_physics_core::river_land::RiverLandParticipant
+pub fn alice_physics_core::river_land::RiverLandParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::river_land::RiverLandParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::river_land::RiverLandParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::river_land::RiverLandParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::river_land::RiverLandParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::river_land::RiverLandParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::river_land::RiverLandParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::river_land::RiverLandParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::river_land::RiverLandParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::river_land::RiverLandParticipant
+pub fn alice_physics_core::river_land::RiverLandParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::river_land::RiverLandParticipant
+pub fn alice_physics_core::river_land::RiverLandParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl !core::marker::Freeze for alice_physics_core::river_land::RiverLandParticipant
+impl core::marker::Send for alice_physics_core::river_land::RiverLandParticipant
+impl !core::marker::Sync for alice_physics_core::river_land::RiverLandParticipant
+impl core::marker::Unpin for alice_physics_core::river_land::RiverLandParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::river_land::RiverLandParticipant
+impl !core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::river_land::RiverLandParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::river_land::RiverLandParticipant
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_CELLS: usize
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_HEIGHT: i64
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_PACE: i64
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_SIDE: usize
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_STEPS: i64
+pub const alice_physics_core::river_land::RIVER_LAND_MAX_TOTAL: i64
+pub const alice_physics_core::river_land::RIVER_LAND_MIN_CELLS: usize
+pub const alice_physics_core::river_land::RIVER_LAND_OBS_OWED: u32
+pub const alice_physics_core::river_land::RIVER_LAND_OBS_STEPS: u32
+pub const alice_physics_core::river_land::RIVER_LAND_OBS_TOP: u32
+pub const alice_physics_core::river_land::RIVER_LAND_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::rng
 pub struct alice_physics_core::rng::DeterministicRng
 impl alice_physics_core::rng::DeterministicRng
@@ -25778,6 +25921,16 @@ pub fn alice_physics_core::pressure::PressureModifier::semantics_id(&self) -> co
 pub fn alice_physics_core::pressure::PressureModifier::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::pressure::PressureModifier::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::pressure::PressureModifier::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::river_land::RiverLandParticipant
+pub fn alice_physics_core::river_land::RiverLandParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::river_land::RiverLandParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::river_land::RiverLandParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::river_land::RiverLandParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::river_land::RiverLandParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::river_land::RiverLandParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::river_land::RiverLandParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::river_land::RiverLandParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::river_land::RiverLandParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::rope_participant::RopeParticipant
 pub fn alice_physics_core::rope_participant::RopeParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::rope_participant::RopeParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
