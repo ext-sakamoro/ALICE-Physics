@@ -14,7 +14,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 22 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 23 |
 | standalone | a Rust API that only examples call | 120 |
 | unused | no caller outside tests | 1 |
 
@@ -33,7 +33,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `gpu_bridge` | step | 2 / 0 / 0 / 2 / 0 | C ABI, Python, WebAssembly |
 | `heightfield` | step | 6 / 2 / 0 / 3 / 0 | C ABI, Python, WebAssembly |
 | `material` | step | 16 / 0 / 0 / 12 / 0 | C ABI, Python, WebAssembly |
-| `math` | step | 67 / 17 / 5 / 15 / 0 | C ABI, Python, WebAssembly |
+| `math` | step | 67 / 17 / 11 / 9 / 0 | C ABI, Python, WebAssembly |
 | `metric` | step | 5 / 3 / 0 / 5 / 0 | C ABI, Python, WebAssembly |
 | `motor` | step | 9 / 6 / 0 / 7 / 0 | C ABI, Python, WebAssembly |
 | `plane_collider` | step | 4 / 0 / 1 / 4 / 0 | C ABI, Python, WebAssembly |
@@ -74,6 +74,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `rope_participant` | binding | 0 / 0 / 7 / 0 / 0 | C ABI, Python, WebAssembly |
 | `smoke_fire` | binding | 0 / 0 / 4 / 3 / 0 | WebAssembly |
 | `smoke_plume` | binding | 0 / 0 / 48 / 16 / 0 | WebAssembly |
+| `soft_block` | binding | 0 / 0 / 27 / 7 / 0 | WebAssembly |
 | `spatial` | binding | 0 / 0 / 7 / 0 / 0 | WebAssembly |
 | `surface_tension_csf` | binding | 0 / 0 / 5 / 3 / 0 | WebAssembly |
 | `turbulence` | binding | 0 / 0 / 29 / 5 / 0 | WebAssembly |

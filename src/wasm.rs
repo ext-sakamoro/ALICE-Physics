@@ -140,9 +140,9 @@ impl WasmPhysicsWorld {
     /// Step the simulation by dt seconds. A step that does not run normally
     /// throws an `Error` named `"StepError"`, whose message says what was
     /// refused and whether the world was written. In a world with a water film,
-    /// a smoke box or a car it never is: the step is taken back, `snapshotWorld` gives the bytes it
-    /// gave before, and the next `step` starts from there. A step too long for a wave field is
-    /// refused before it begins.
+    /// a smoke box, a car or a soft block it never is: the step is taken back, `snapshotWorld` gives the bytes it
+    /// gave before, and the next `step` starts from there. A step too long for a wave field or
+    /// a soft block is refused before it begins.
     pub fn step(&mut self, dt: f64) -> Result<(), JsValue> {
         binding_api::step_world(&mut self.inner, Fix128::from_f64(dt)).map_err(|e| step_error(&e))
     }
@@ -398,8 +398,9 @@ impl WasmPhysicsWorld {
     }
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
-    /// nothing, when the attractions, the water films, the sprays, the cars and the wave fields of
-    /// the world (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`) would
+    /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields and the soft
+    /// blocks of the world (`addNBody`, `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`,
+    /// `addSoftBlock`) would
     /// then take more work in a step than one world may have, or when there are any and the world has a fault recorded; a world without one takes
     /// any number.
     #[wasm_bindgen(js_name = "setSubsteps")]
@@ -1809,6 +1810,124 @@ impl WasmPhysicsWorld {
     #[wasm_bindgen(js_name = "waveState")]
     pub fn wave_state(&self, index: u32) -> Option<Vec<f64>> {
         binding_api::wave_state(&self.inner, index as usize).map(|s| s.to_vec())
+    }
+
+    /// Add a soft block at rest: a box of elastic stuff, foam to stiff rubber, that falls, lands,
+    /// wobbles, slides, tips over and comes to rest on the ground, the plane at height 0.
+    ///
+    /// The box has `nx * ny * nz` cubes of side `cell` (m, 0.005 to 1), 1 to 16 a side, its corner
+    /// with the smallest coordinates at `(x, y, z)` (m, `y` at least 0, each within 1000).
+    /// `young` is its stiffness (Pa, 1e4 to 1e7: soft foam to hard rubber), `poisson` how much it
+    /// bulges when pressed (0 to 0.45), `density` in kg/m^3 (10 to 5000), `damping` (s, 0 to 0.1)
+    /// how fast a wobble dies out, `friction` (0 to 1) that with the ground. Each end of these
+    /// ranges is taken as written here.
+    ///
+    /// It takes one step for each 1/60 s. Pass exactly `1 / 60` to `step` for every frame: then it
+    /// takes one step in each. Of other times it takes the whole steps that fit and keeps what is
+    /// left over for the next `step`.
+    ///
+    /// The world's gravity must not press it flat: `density * gravity * longest side` may be at
+    /// most half of `young`. A stiff block bounces less than a real one.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`): counted
+    /// by the shape alone, for a step in which as many vertices touch the ground as may.
+    /// One cube is 3783, a bar of `7 * 1 * 1` 65005, a plate of `4 * 2 * 1` 60166 and a block of
+    /// `4 * 2 * 2` 53167, whichever way they lie; `8 * 1 * 1`, `5 * 2 * 1`, `3 * 3 * 1`,
+    /// `5 * 2 * 2` and `3 * 3 * 2` are too many. Beside a `7 * 1 * 1` not even one cube fits.
+    /// A longer `step` that would need more throws, with nothing changed: cut it into several
+    /// steps. The limit keeps scenes from running away and promises no frame time.
+    ///
+    /// A vertex may go below the ground for a moment when more of them land at once than a step
+    /// holds up (all of them in a block one cube thick, else as many as its largest face has).
+    /// The deepest shape that fits, `4 * 2 * 2` at `young` 1e4, went 0.06 cubes deep in a tilted
+    /// landing at 3 m/s and 1.55 at 8 m/s; a block one cube thick no more than 0.03.
+    ///
+    /// Not in it: bodies, water and other blocks do not touch it, nor does it touch itself; no part
+    /// of it can be held, and it does not tear.
+    ///
+    /// The block is part of the world: `stateDigest` and `snapshotWorld` keep it, and
+    /// `restoreWorld` needs the same block added in the same order. Returns its participant index,
+    /// or `undefined`, with nothing added, for a value out of its range, a block too soft for its
+    /// weight, too much work, or a world with a fault recorded.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "addSoftBlock")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; three counts, a cell, a corner and five material values are flat values"
+    )]
+    pub fn add_soft_block(
+        &mut self,
+        nx: u32,
+        ny: u32,
+        nz: u32,
+        cell: f64,
+        x: f64,
+        y: f64,
+        z: f64,
+        young: f64,
+        poisson: f64,
+        density: f64,
+        damping: f64,
+        friction: f64,
+    ) -> Option<u32> {
+        let args = binding_api::SoftBlockArgs {
+            cubes: [nx, ny, nz].map(|n| n as usize),
+            cell,
+            corner: [x, y, z],
+            young,
+            poisson,
+            density,
+            damping,
+            friction,
+        };
+        binding_api::add_soft_block(&mut self.inner, &args).and_then(|i| u32::try_from(i).ok())
+    }
+
+    /// The places of the vertices of the soft block at participant `index`, `[x, y, z, ...]` (m),
+    /// always in the same order, or `undefined` when that participant is not a soft block.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "softBlockPositions")]
+    pub fn soft_block_positions(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::soft_block_positions(&self.inner, index as usize)
+    }
+
+    /// The skin of the soft block at participant `index` to draw it with: three vertex numbers a
+    /// triangle, anticlockwise seen from outside, or `undefined` when that participant is not a
+    /// soft block. It never changes: read it once.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "softBlockSurface")]
+    pub fn soft_block_surface(&self, index: u32) -> Option<Vec<u32>> {
+        binding_api::soft_block_surface(&self.inner, index as usize)
+    }
+
+    /// Poke the soft block at participant `index`: add the velocity `(vx, vy, vz)` (m/s, each at
+    /// most 10 either way) to every vertex within `radius` (m, 0 to 1000) of `(x, y, z)`. Returns
+    /// how many there were, or `undefined`, with nothing changed, when there is none, a value is
+    /// out of its range, a vertex would be faster than 1000 m/s, that participant is not a soft
+    /// block or the world has a fault recorded.
+    ///
+    /// The block takes up the whole push, but not the whole turn: a hard poke at one corner in the
+    /// air can lose half of its spin in a single soft cube.
+    #[cfg(feature = "std")]
+    #[wasm_bindgen(js_name = "pokeSoftBlock")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "wasm-bindgen export cannot take a struct from JS cheaply; an index, a place, a radius and a velocity are flat values"
+    )]
+    pub fn poke_soft_block(
+        &mut self,
+        index: u32,
+        x: f64,
+        y: f64,
+        z: f64,
+        radius: f64,
+        vx: f64,
+        vy: f64,
+        vz: f64,
+    ) -> Option<u32> {
+        let (centre, velocity) = ([x, y, z], [vx, vy, vz]);
+        binding_api::poke_soft_block(&mut self.inner, index as usize, centre, radius, velocity)
+            .and_then(|n| u32::try_from(n).ok())
     }
 
     /// Drop a body's own collision radius (it falls back to the world default).

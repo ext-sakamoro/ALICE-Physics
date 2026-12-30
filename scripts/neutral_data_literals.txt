@@ -76,3 +76,4 @@ smoke_plume src/smoke_plume.rs file name in the #[path] attribute that takes the
 water_film src/water_film.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 water_spray src/water_spray.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 wave_field src/wave_field.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
+soft_block src/soft_block.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package

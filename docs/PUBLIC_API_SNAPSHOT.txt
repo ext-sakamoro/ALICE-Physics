@@ -20289,6 +20289,117 @@ pub fn alice_physics_core::smoke_plume::from_quanta(i64, u32) -> alice_physics_c
 pub fn alice_physics_core::smoke_plume::minmod(i64, i64) -> i64
 pub fn alice_physics_core::smoke_plume::source_rates(&alice_physics_core::smoke_plume::SourceKind, &alice_physics_core::smoke_plume::SmokeConfig, alice_physics_core::math::Fix128) -> (alice_physics_core::math::Fix128, alice_physics_core::math::Fix128)
 pub fn alice_physics_core::smoke_plume::wall_heat_transfer() -> alice_physics_core::math::Fix128
+pub mod alice_physics_core::soft_block
+#[non_exhaustive] pub enum alice_physics_core::soft_block::SoftBlockError
+pub alice_physics_core::soft_block::SoftBlockError::Cell
+pub alice_physics_core::soft_block::SoftBlockError::Damping
+pub alice_physics_core::soft_block::SoftBlockError::Density
+pub alice_physics_core::soft_block::SoftBlockError::Friction
+pub alice_physics_core::soft_block::SoftBlockError::Missed
+pub alice_physics_core::soft_block::SoftBlockError::OutOfRange
+pub alice_physics_core::soft_block::SoftBlockError::Pivot
+pub alice_physics_core::soft_block::SoftBlockError::Place
+pub alice_physics_core::soft_block::SoftBlockError::Poisson
+pub alice_physics_core::soft_block::SoftBlockError::Poke
+pub alice_physics_core::soft_block::SoftBlockError::Size
+pub alice_physics_core::soft_block::SoftBlockError::Torn
+pub alice_physics_core::soft_block::SoftBlockError::Weight
+pub alice_physics_core::soft_block::SoftBlockError::Young
+impl core::clone::Clone for alice_physics_core::soft_block::SoftBlockError
+pub fn alice_physics_core::soft_block::SoftBlockError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::soft_block::SoftBlockError
+impl core::cmp::PartialEq for alice_physics_core::soft_block::SoftBlockError
+pub fn alice_physics_core::soft_block::SoftBlockError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::soft_block::SoftBlockError
+impl core::fmt::Debug for alice_physics_core::soft_block::SoftBlockError
+pub fn alice_physics_core::soft_block::SoftBlockError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::soft_block::SoftBlockError
+pub fn alice_physics_core::soft_block::SoftBlockError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::StructuralPartialEq for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::Freeze for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::Send for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::Sync for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::Unpin for alice_physics_core::soft_block::SoftBlockError
+impl core::marker::UnsafeUnpin for alice_physics_core::soft_block::SoftBlockError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::soft_block::SoftBlockError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::soft_block::SoftBlockError
+pub struct alice_physics_core::soft_block::SoftBlockConfig
+pub alice_physics_core::soft_block::SoftBlockConfig::cell: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::corner: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::soft_block::SoftBlockConfig::cubes: [usize; 3]
+pub alice_physics_core::soft_block::SoftBlockConfig::damping: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::density: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::friction: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::ground: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::poisson: alice_physics_core::math::Fix128
+pub alice_physics_core::soft_block::SoftBlockConfig::young: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::soft_block::SoftBlockConfig
+pub fn alice_physics_core::soft_block::SoftBlockConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::soft_block::SoftBlockConfig
+impl core::cmp::PartialEq for alice_physics_core::soft_block::SoftBlockConfig
+pub fn alice_physics_core::soft_block::SoftBlockConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::soft_block::SoftBlockConfig
+pub fn alice_physics_core::soft_block::SoftBlockConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::StructuralPartialEq for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::Freeze for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::Send for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::Sync for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::Unpin for alice_physics_core::soft_block::SoftBlockConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::soft_block::SoftBlockConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::soft_block::SoftBlockConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::soft_block::SoftBlockConfig
+pub struct alice_physics_core::soft_block::SoftBlockParticipant
+impl alice_physics_core::soft_block::SoftBlockParticipant
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::check_weight(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<(), alice_physics_core::soft_block::SoftBlockError>
+pub const fn alice_physics_core::soft_block::SoftBlockParticipant::clock_step() -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::config(&self) -> &alice_physics_core::soft_block::SoftBlockConfig
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::masses(&self) -> &[alice_physics_core::math::Fix128]
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::new(&alice_physics_core::soft_block::SoftBlockConfig) -> core::result::Result<Self, alice_physics_core::soft_block::SoftBlockError>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::places(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = alice_physics_core::math::Vec3Fix> + '_
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::poke(&mut self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::math::Vec3Fix) -> core::result::Result<usize, alice_physics_core::soft_block::SoftBlockError>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::pushes(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = alice_physics_core::math::Vec3Fix> + '_
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::steps(&self) -> u64
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::surface(&self) -> alloc::vec::Vec<[usize; 3]>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::velocities(&self) -> impl core::iter::traits::exact_size::ExactSizeIterator<Item = alice_physics_core::math::Vec3Fix> + '_
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::vertex(&self, [usize; 3]) -> core::option::Option<usize>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::with_step_limit(self, u64) -> Self
+impl alice_physics_core::world_participant::Participant for alice_physics_core::soft_block::SoftBlockParticipant
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::soft_block::SoftBlockParticipant
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::soft_block::SoftBlockParticipant
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::marker::Send for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::marker::Sync for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::marker::Unpin for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::soft_block::SoftBlockParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::soft_block::SoftBlockParticipant
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_GRAVITY: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_PLACE: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_POKE: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_SIDE: usize
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_SPEED: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_MAX_START: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_OBS_LOWEST: u32
+pub const alice_physics_core::soft_block::SOFT_BLOCK_OBS_OWED: u32
+pub const alice_physics_core::soft_block::SOFT_BLOCK_OBS_STEPS: u32
+pub const alice_physics_core::soft_block::SOFT_BLOCK_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
+pub const alice_physics_core::soft_block::SOFT_BLOCK_RATE: i64
+pub const alice_physics_core::soft_block::SOFT_BLOCK_SWEEPS: usize
 pub mod alice_physics_core::soft_body_cut
 pub struct alice_physics_core::soft_body_cut::CutPlane
 pub alice_physics_core::soft_body_cut::CutPlane::normal: alice_physics_core::math::Vec3Fix
@@ -24979,6 +25090,16 @@ pub fn alice_physics_core::smoke_plume::SmokePlume::semantics_id(&self) -> core:
 pub fn alice_physics_core::smoke_plume::SmokePlume::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::smoke_plume::SmokePlume::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::smoke_plume::SmokePlume::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::soft_block::SoftBlockParticipant
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::soft_block::SoftBlockParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::thermal::ThermalModifier
 pub fn alice_physics_core::thermal::ThermalModifier::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::thermal::ThermalModifier::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

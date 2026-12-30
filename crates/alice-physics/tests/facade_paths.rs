@@ -1543,6 +1543,22 @@ use alice_physics::smoke_plume::SMOKE_OBS_SOOT as _;
 use alice_physics::smoke_plume::SMOKE_OBS_TRANSPORT_SUBSTEPS as _;
 use alice_physics::smoke_plume::SMOKE_PLUME_PARTICIPANT_KIND as _;
 use alice_physics::smoke_plume::SOOT_QUANTUM_BITS as _;
+use alice_physics::soft_block as _;
+use alice_physics::soft_block::SoftBlockConfig as _;
+use alice_physics::soft_block::SoftBlockError as _;
+use alice_physics::soft_block::SoftBlockParticipant as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_GRAVITY as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_PLACE as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_POKE as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_SIDE as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_SPEED as _;
+use alice_physics::soft_block::SOFT_BLOCK_MAX_START as _;
+use alice_physics::soft_block::SOFT_BLOCK_OBS_LOWEST as _;
+use alice_physics::soft_block::SOFT_BLOCK_OBS_OWED as _;
+use alice_physics::soft_block::SOFT_BLOCK_OBS_STEPS as _;
+use alice_physics::soft_block::SOFT_BLOCK_PARTICIPANT_KIND as _;
+use alice_physics::soft_block::SOFT_BLOCK_RATE as _;
+use alice_physics::soft_block::SOFT_BLOCK_SWEEPS as _;
 use alice_physics::soft_body_cut as _;
 use alice_physics::soft_body_cut::cut_cloth as _;
 use alice_physics::soft_body_cut::cut_deformable as _;
@@ -2154,7 +2170,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2136 paths, checked at compile time
+    // 2152 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID
