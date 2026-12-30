@@ -974,13 +974,20 @@ fn a_box_outside_its_limits_is_refused_by_the_first_one() {
     );
     let least = Fix128::from_ratio(9, 5).double();
     check(&|c| c.sides.x = least, Ok(()));
-    check(&|c| c.sides.x = least - ULP, Err(AtomBoxError::Side));
+    // a 2⁻⁴⁰ part past an end is rounding, a 2⁻³⁰ part is not
+    let part = Fix128::from_raw(0, 1 << 34);
+    check(&|c| c.sides.x = least - ULP, Ok(()));
+    check(
+        &|c| c.sides.x = least - least * part,
+        Err(AtomBoxError::Side),
+    );
     check(&|c| c.sides.y = -Fix128::ONE, Err(AtomBoxError::Side));
     check(&|c| c.sides.z = Fix128::from_int(64), Ok(()));
     check(
-        &|c| c.sides.z = Fix128::from_int(64) + ULP,
+        &|c| c.sides.z = Fix128::from_int(64) + Fix128::from_int(64) * part,
         Err(AtomBoxError::Side),
     );
+    check(&|c| c.sides.z = Fix128::from_int(64) + ULP, Ok(()));
     // 17³ cells of 1.8 are 4,913, 16 · 16 · 16 are 4,096
     let cube =
         |side: i64| move |c: &mut AtomBoxConfig| c.sides = Vec3Fix::from_int(side, side, side);
@@ -1024,5 +1031,5 @@ fn a_box_outside_its_limits_is_refused_by_the_first_one() {
     };
     check(&at(fix(4.2426)), Ok(()));
     check(&at(fix(4.2427)), Err(AtomBoxError::Hot));
-    assert_eq!(tried, 33);
+    assert_eq!(tried, 35);
 }

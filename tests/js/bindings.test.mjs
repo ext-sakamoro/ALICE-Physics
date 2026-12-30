@@ -4443,3 +4443,177 @@ test("strips share the budget, and a step too long for them leaves the world as 
   for (let i = 0; i < 10; i++) w.step(DT);
   assert.equal(stripOf(w, 0).steps, Math.floor((10 * 100) / 60 / stripStep(64)));
 });
+
+// ---- the ends of the documented ranges, written as a page writes them
+
+const decimal = (n, places) => Number(`${n}e-${places}`);
+const hundredths = Array.from({ length: 60 }, (_, i) => i + 1);
+const floats = (a) => Float64Array.from(a);
+const still = (w, o = {}) => {
+  const n = 4;
+  return addTube(w, gasOf(n, () => o.gas ?? [1, 0, 1]), { cell: 0.1, ...o });
+};
+const lamp = { sources: [12, 12, 0, 1, 1, 1] };
+const pondOf = (v) => new Array(24 * 24).fill(v);
+const twoAtoms = (d) => ({ places: [[0, 0, 0], [1.8 * d, 1.8 * d, 1.8 * d]], sides: [8 * d, 8 * d, 8 * d] });
+const smokeBox = (w, cell = 0.1) => w.addSmokeBox(4, 4, 4, cell, true);
+const sprayed = (w, cell = 0.01) => addFilm(w, { nx: 2, nz: 2, cell, open: true, spray: true, heights: [1, 1, 1, 1] });
+const sprayOf = (w, d) => w.addWaterSpray(Uint32Array.of(sprayed(w)), new Uint32Array(0), d, 0, -1, -1, -1, 1, 2, 1);
+const car = (o, wheel = {}) => (w) => {
+  const g = w.addStaticPlane(0, 1, 0, 0);
+  const wheels = wheelsOf({ ...CAR, ...o }).map((v, i) => wheel[i % 9] ?? v);
+  return addCar(w, w.addDynamicBody(0, 50, 0, MASS), { ground: g, ...o, wheels });
+};
+const coldMelt = (w, o) => addMelt(w, [8, 8, 8], () => (o.point ?? 0) - 5, o);
+const pulled = (w, mass, medium, coefficient) => w.addDragMedium(medium, 0, 0, 0, Uint32Array.of(w.addDynamicBody(0, 5, 0, mass)), floats([coefficient]));
+
+const pair = (w, mass, g, soft) => w.addNBody(Uint32Array.of(w.addStaticBody(0, 0, 0), w.addDynamicBody(1, 0, 0, 1)), floats([mass, 0]), g, soft);
+
+// one number at the end of its range: the entrance, what is at its end, and the call
+const SINGLE_ENDS = [
+  ...[0.001, 1].map((v) => ["addWaterFilm", `cell ${v}`, (w) => addFilm(w, { cell: v })]),
+  ...[0.001, 1].map((v) => ["addSmokeBox", `cell ${v}`, (w) => smokeBox(w, v)]),
+  ...[[3000, 0], [0, 1], [3000, 1]].map((v) => ["addSmokeSource", `${v}`, (w) => w.addSmokeSource(smokeBox(w), 0, 0, 0, 1, 1, 1, ...v)]),
+  ...[[1000, 0], [0, 1], [1000, 1]].map((v) => ["addSmokePuff", `${v}`, (w) => w.addSmokePuff(smokeBox(w), 0, 0, 0, 1, 1, 1, ...v)]),
+  ...[0, 0.001, 0.005].map((v) => ["addWaterSpray", `droplet ${v}`, (w) => sprayOf(w, v)]),
+  ["addVehicle", "torque 1000000", car({ torque: 1e6, gears: [1], rpm: 1e5 })],
+  ...[["torque", 0], ["rpm", 800], ["front", 0], ["front", 1e6], ["rear", 1e6], ["hand", 1e6], ["roll", 0], ["roll", 1e7], ["along", 1e7], ["across", 1e7]].map(([k, v]) => ["addVehicle", `${k} ${v}`, car({ [k]: v })]),
+  ...[[100], [-100]].map((v) => ["addVehicle", `gears ${v}`, car({ gears: v, rpm: 800 })]),
+  ...[[3, 0.001], [3, 20], [4, 0.001], [4, 20], [5, 1e7], [6, 0], [6, 1e6], [7, 1.5]].map(([k, v]) => ["addVehicle", `wheel number ${k} ${v}`, car({}, { [k]: v })]),
+  ...[1, 16].map((v) => ["addWaveField", `eps ${v}`, (w) => addWave(w, { eps: pondOf(v) })]),
+  ...[0, 1000].map((v) => ["addWaveField", `sigma ${v}`, (w) => addWave(w, { sigma: pondOf(v) })]),
+  ...[-1, 1].map((v) => ["addWaveField", `amplitude ${v}`, (w) => addWave(w, { sources: lamp.sources.with(4, v) })]),
+  ...[["cell", 0.005], ["cell", 1, { density: 10 }], ["young", 1e4], ["young", 1e7], ["poisson", 0], ["poisson", 0.45], ["density", 10], ["density", 5000, { young: 1e6 }], ["damping", 0], ["damping", 0.1], ["friction", 0], ["friction", 1], ["x", -1000], ["x", 1000], ["y", 0], ["y", 1000], ["z", -1000], ["z", 1000]]
+    .map(([k, v, o]) => ["addSoftBlock", `${k} ${v}`, (w) => addSoft(w, { ...o, [k]: v })]),
+  ...[1.05, 3].map((v) => ["addGasTube", `gamma ${v}`, (w) => still(w, { gamma: v })]),
+  ...[[0.015625, 0, 1], [64, 0, 1], [1, 0, 0.015625], [1, 0, 64], [1, -8, 1], [1, 8, 1]].map((v) => ["addGasTube", `gas ${v}`, (w) => still(w, { gas: v })]),
+  ...[["cell", 0.0001, { pace: 0 }], ["cell", 1], ["latent", 1e6], ["latent", 1e10], ["point", -10000], ["point", 10000], ["pace", 0], ["pace", 1e5, { cell: 1 }], ...[0.01, 1000].flatMap((c) => [["solid", [c, 1.93e6], { cell: 0.1 }], ["liquid", [c, 4.19e6], { cell: 0.1 }]]), ...[1e5, 1e7].flatMap((c) => [["solid", [2.2, c]], ["liquid", [0.6, c]]])]
+    .map(([k, v, o]) => ["addMeltingBox", `${k} ${v}`, (w) => coldMelt(w, { ...o, [k]: v })]),
+  ...["left", "right"].flatMap((side) => [[0, 0.00001], [0, 0.01, { length: 1 }], [1, 1e8], [1, 1e12], [2, -0.00001], [2, 0.00003], [3, 0.01, { loss: 0 }], [3, 1000], [4, 1e5], [4, 1e7]]
+    .map(([k, v, o]) => ["addBimetalStrip", `${side} ${k} ${v}`, (w) => addStrip(w, evenly(64, 20), { ...o, [side]: STRIP[side].with(k, v) })])),
+  ...[["length", 0.001, alike(0.00005)], ["length", 10, alike(0.0005)], ["loss", 0], ["loss", 10000, alike(0.001, 1000)], ["pace", 0], ["pace", 1e5, { ...alike(0.0005, 1000), length: 10, loss: 0 }], ["bonded", -10000, { air: -10000 }], ["bonded", 10000, { air: 10000 }]]
+    .map(([k, v, o]) => ["addBimetalStrip", `${k} ${v}`, (w) => addStrip(w, evenly(8, o?.air ?? 20), { ...o, [k]: v })]),
+  ...[-1, 1].map((v) => ["driveWave", `amplitude ${v}`, (w) => w.driveWave(addWave(w, lamp), 0, v, 1)]),
+  ["heatGas", "energy 2^20", (w) => w.heatGas(still(w, { cell: 1, gamma: 1.05, gas: [1, 0, 64] }), 1, 2 ** 20)],
+  ...[0, 2].map((v) => ["heatAtoms", `factor ${v}`, (w) => w.heatAtoms(addAtoms(w, twoAtoms(1).places, undefined, twoAtoms(1)), v)]),
+  ...[0, 1].map((v) => ["addRope", `damping ${v}`, (w) => w.addRope(floats([0, 5, 0]), floats([1, 5, 0]), 4, 1, v, undefined, floats([0, 0, 0]), undefined, floats([0, 0, 0]))]),
+  ["addWaterBlock", "16384 particles with the tank", (w) => w.addWaterBlock(floats([0, 0, 0]), floats([1.2, 2.8, 2.8]), 0.1, floats([0, 0, 0]), floats([1.2, 2.8, 2.8]))],
+  ...[[2 ** 32, 4], [1, 1 / 1024]].map(([g, soft]) => ["addNBody", `g ${g}, softening ${soft}`, (w) => pair(w, 1, g, soft)]),
+  ...[1 / 1024, 2 ** 30].map((v) => ["addDragMedium", `mass ${v}`, (w) => pulled(w, 1, v, 0)]),
+  ["addDragMedium", "coefficient 2^20", (w) => pulled(w, 2 ** 20, 2 ** 20, 2 ** 20)],
+  ...[-1000, 1000].map((v) => ["addDragMedium", `speed ${v}`, (w) => w.addDragMedium(1, v, v, v, Uint32Array.of(w.addDynamicBody(0, 5, 0, 1)), floats([0]))]),
+];
+
+// two numbers whose product, quotient or sum is at the end: the call takes the part past it
+const JOINT_ENDS = [
+  // 2^19 cells over the speed
+  ...hundredths.flatMap((c) => ["addWaveField", "driveWave"].map((entrance) => [entrance, `longest period, cell ${c}e-2`, (w, part) => {
+    const sources = (period) => ({ cell: decimal(c, 2), speed: 10, sources: lamp.sources.with(5, period) });
+    const longest = decimal(c * 2 ** 19, 3) * part;
+    return entrance === "driveWave" ? w.driveWave(addWave(w, sources(decimal(c * 16, 2))), 0, 1, longest) : addWave(w, sources(longest));
+  }])),
+  ...hundredths.map((c) => ["driveWave", `shortest period, cell ${c}e-2`, (w, part) => {
+    const shortest = decimal(c * 8, 3);
+    return w.driveWave(addWave(w, { cell: decimal(c, 2), speed: 10, sources: lamp.sources.with(5, 2 * shortest) }), 0, 1, shortest / part);
+  }]),
+  // the pressure rises by (gamma - 1) times the energy
+  ...hundredths.slice(1).flatMap((c) => [[1.4, 25575], [1.5, 20460], [3, 5115]].map(([gamma, times]) => ["heatGas", `1024 times the lowest pressure, ${c}e-2, gamma ${gamma}`,
+    (w, part) => w.heatGas(still(w, { gamma, gas: [1, 0, decimal(c, 2)] }), 1, decimal(c * times, 3) * part)])),
+  // g times all masses over the softening squared is 2^30
+  ...hundredths.map((c) => ["addNBody", `pull 2^30, softening ${c}e-2`, (w, part) => pair(w, decimal(c * c * 2 ** 30 - 10000, 4) * part, 1, decimal(c, 2))]),
+  ...hundredths.flatMap((c) => [1, 10, 100].flatMap((speed) => [[1, 8], [4, 16], [2.25, 12], [16, 32]].map(([eps, waves]) => ["addWaveField", `shortest period, cell ${c}e-2, speed ${speed}, eps ${eps}`,
+    (w, part) => addWave(w, { cell: decimal(c, 2), speed, eps: pondOf(eps), sources: lamp.sources.with(5, decimal(c * waves, 2 + Math.log10(speed)) / part) })]))),
+  ...hundredths.flatMap((c) => [[981, 1000], [1000, 1000], [162, 5000]].map(([g, density]) => [c + 40, g, density]))
+    .map(([c, g, density]) => ["addSoftBlock", `as soft as it may be, cell ${c}e-2, gravity ${g}e-2, density ${density}`, (w, part) => {
+      w.setGravity(0, -decimal(g, 2), 0);
+      const young = decimal(2 * density * g * c, 4);
+      return young < 1e4 ? null : addSoft(w, { cell: decimal(c, 2), density, young: young / part });
+    }]),
+  ...hundredths.map((c) => ["addGasTube", `cell / speed 1, ${c}e-2`, (w, part) => still(w, { cell: decimal(c, 2) * part, speed: decimal(c, 2) })]),
+  ...hundredths.flatMap((c) => {
+    const d = decimal(c, 2);
+    const times = (n, places) => decimal(c * n, 2 + places);
+    const far = { diameter: d, speed: d };
+    return [
+      ["addAtomBox", `side of 3.6 diameters, ${d}`, (w, part) => addAtoms(w, twoAtoms(d).places, undefined, { ...far, sides: [times(36, 1) / part, times(8, 0), times(8, 0)] })],
+      ["addAtomBox", `side of 64 diameters, ${d}`, (w, part) => addAtoms(w, twoAtoms(d).places, undefined, { ...far, sides: [times(64, 0) * part, times(8, 0), times(8, 0)] })],
+      ["addAtomBox", `speed over diameter 64, ${d}`, (w, part) => addAtoms(w, twoAtoms(d).places, undefined, { diameter: d, speed: times(64, 0) * part, sides: twoAtoms(d).sides })],
+      ["addAtomBox", `an atom at 12 speed, ${d}`, (w, part) => {
+        const places = Array.from({ length: 27 }, (_, i) => [i % 3, Math.floor(i / 3) % 3, Math.floor(i / 9)].map((k) => times(15 + 30 * k, 1)));
+        return addAtoms(w, places, places.map((_, i) => [i === 0 ? times(12, 0) * part : 0, 0, 0]), { ...far, sides: [times(9, 0), times(9, 0), times(9, 0)] });
+      }],
+    ];
+  }),
+  ...hundredths.flatMap((c) => [-1, 1].flatMap((side) => {
+    const point = decimal(c, 1);
+    const end = (part) => decimal(c + side * 10000, 1) + side * 1000 * (part - 1);
+    return [
+      ["addMeltingBox", `a wall 1000 from ${point}, ${side}`, (w, part) => addMelt(w, [8, 8, 8], () => point - 5, { point, walls: ICE.walls.with(2, end(part)) })],
+      ["addBimetalStrip", `air 1000 from ${point}, ${side}`, (w, part) => addStrip(w, evenly(8, point), { bonded: point, air: end(part) })],
+      ["setStripAir", `1000 from ${point}, ${side}`, (w, part) => w.setStripAir(addStrip(w, evenly(8, point), { bonded: point, air: point }), end(part))],
+      ["addBimetalStrip", `an end 1000 from ${point}, ${side}`, (w, part) => addStrip(w, evenly(8, point), { bonded: point, air: point, last: end(part) })],
+      ["addBimetalStrip", `elements 1000 from ${point}, ${side}`, (w, part) => addStrip(w, evenly(8, end(part)), { bonded: point, air: point })],
+    ];
+  })),
+  ...hundredths.map((c) => ["addMeltingBox", `cells 1000 below ${decimal(c, 1)}`, (w, part) => addMelt(w, [8, 8, 8], () => decimal(c - 10000, 1) - 1000 * (part - 1), { point: decimal(c, 1) })]),
+  ...STRIP_LIMITS.map(([why, n, of], i) => ["addBimetalStrip", `${why ?? "ten thicknesses"} ${i}`, (w, part) => addStrip(w, evenly(n, 20), of(part))]),
+  ...hundredths.flatMap((c) => [1, 3, 8].flatMap((substeps) => [
+    ["addDragMedium", `a ball of ${c}e-2, ${substeps} substeps`, (w, part) => (w.setSubsteps(substeps), pulled(w, decimal(c, 2), 1000, decimal(c * 60 * substeps, 2) * part))],
+    ["addDragMedium", `a medium of ${c}e-2, ${substeps} substeps`, (w, part) => (w.setSubsteps(substeps), pulled(w, 1000, decimal(c, 2), decimal(c * 60 * substeps, 2) * part))],
+  ])),
+  ...hundredths.map((c) => ["addDragMedium", `two media on a ball, ${c}e-2 of 1`, (w, part) => {
+    const ball = Uint32Array.of(w.addDynamicBody(0, 5, 0, 1));
+    const share = (n) => floats([decimal(n * 48, 1)]);
+    w.addDragMedium(1000, 0, 0, 0, ball, share(c));
+    return w.addDragMedium(1000, 0, 0, 0, ball, share(100 - c).map((x) => x * part));
+  }]),
+  ...hundredths.slice(0, 32).map((c) => ["addSmokeSource", `soot of 1 from 4 sources, ${c}e-2`, (w, part) => {
+    const box = smokeBox(w);
+    const rates = [decimal(100 - 3 * c, 2) * part, ...evenly(3, decimal(c, 2) * part)];
+    return rates.map((r) => w.addSmokeSource(box, 0, 0, 0, 1, 1, 1, 0, r)).at(-1);
+  }]),
+];
+
+// entrances whose text names no number a page could be exactly on. Not reached above: the rim speed
+// of 10000 m/s of `addVehicle`, a multiple of pi, and the limits on the car's body when it is added
+const NO_ENDS = [
+  "addBallJoint", "addBuoyancyZone", "addClothOutline", "addDynamicBody", "addFixedJoint", "addHingeJoint", "addKinematicBody", "addMagnet",
+  "addShapedBody", "addSliderJoint", "addSpringJoint", "addStaticBody", "addStaticHeightField", "addStaticPlane", "addStaticTriMesh", "addWindZone",
+];
+
+const answer = (call, ...args) => {
+  try {
+    return call(new WasmPhysicsWorld(), ...args);
+  } catch (e) {
+    return e.name;
+  }
+};
+const isTaken = (r) => r === true || Number.isInteger(r);
+
+test("a number exactly on a documented end is taken, also where two make the end", () => {
+  const seen = new Map();
+  const wrong = [];
+  const count = (entrance) => seen.set(entrance, (seen.get(entrance) ?? 0) + 1);
+  for (const [entrance, what, call] of SINGLE_ENDS) {
+    count(entrance);
+    const r = answer(call);
+    if (!isTaken(r)) wrong.push(`${entrance}: ${what}: ${r}`);
+  }
+  let joint = 0;
+  for (const [entrance, what, call] of JOINT_ENDS) {
+    const r = answer(call, 1);
+    if (r === null) continue; // the scene would leave another range
+    joint += 1;
+    count(entrance);
+    if (!isTaken(r)) wrong.push(`${entrance}: ${what}: ${r}`);
+    // the other side: past the end by far more than a decimal number is rounded
+    const beyond = answer(call, BEYOND);
+    if (isTaken(beyond)) wrong.push(`${entrance}: ${what}: taken past its end`);
+  }
+  assert.ok(SINGLE_ENDS.length > 90 && joint > 2000, `${SINGLE_ENDS.length} ${joint}`);
+  // an entrance is either here or known to have no such end
+  const entrances = Object.getOwnPropertyNames(WasmPhysicsWorld.prototype).filter((n) => n.startsWith("add"));
+  assert.ok(entrances.length > 30);
+  assert.deepEqual([...[...seen.keys()].filter((n) => n.startsWith("add")), ...NO_ENDS].sort(), entrances.sort());
+  assert.deepEqual([wrong.length, wrong.slice(0, 40)], [0, []]);
+});

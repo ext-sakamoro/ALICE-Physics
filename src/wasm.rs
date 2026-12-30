@@ -41,6 +41,12 @@ use crate::solver::BodyType;
 ///
 /// All operations are bit-exact across platforms.
 /// Use Float64Array batch APIs for best performance.
+///
+/// Numbers exactly on a limit are taken by `addAtomBox`, `addBimetalStrip`, `addDragMedium`,
+/// `addGasTube`, `addMeltingBox`, `addNBody`, `addSmokeSource`, `addSoftBlock` and `addWaveField`
+/// and the calls that change what they added, also where a limit combines several: past it by a
+/// 2^-40 part of the limit or less counts as on it, since decimal numbers are rounded when they
+/// are handed in.
 #[wasm_bindgen]
 pub struct WasmPhysicsWorld {
     inner: PhysicsWorld,
@@ -2533,7 +2539,10 @@ impl WasmPhysicsWorld {
     /// `h` times the coefficients of all media on a body is at most the body's mass, and `h` times
     /// all coefficients of a medium at most the medium's. That is asked here and in `setSubsteps`
     /// for a frame of 1/60 s (with 8 substeps a ball of 1 kg takes up to 480 kg/s), and before
-    /// each `step`, which throws, with nothing changed, when it is too long for it. The drag alone
+    /// each `step`, which throws, with nothing changed, when it is too long for it. The bound holds
+    /// to the last bit: coefficients exactly on it as decimal numbers are taken here, a 2^-40 part
+    /// smaller if they need it, but a drag that comes to lie on it only by `setSubsteps` or by the
+    /// length of a `step` may be refused there. The drag alone
     /// then never makes anything faster than the fastest was; gravity, contacts and
     /// `setVelocity` do as they always do.
     ///

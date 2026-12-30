@@ -107,6 +107,13 @@ pub(crate) fn held(value: Fix128, most: Fix128) -> Option<Fix128> {
     (!past(value.abs(), most)).then(|| value.clamp(-most, most))
 }
 
+/// `value` less the part that [`past`] leaves to rounding: for a sum that must not pass its limit
+/// by a single bit, and does so by the rounding of `value`.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn eased(value: Fix128) -> Fix128 {
+    value - value * ROUNDED
+}
+
 /// What each of the numbers `of` can take of `share`, the same for all, so that none ends beyond
 /// `least` (0 or less) or `most` (0 or more). It is `share` itself, or less by its rounding where
 /// a number would end exactly at a limit; `None` if one would pass a limit as [`past`] sees it.
@@ -154,6 +161,20 @@ mod tests {
         assert!(!past(most + unit, most) && past(beyond, most));
         // a limit of 0 leaves nothing to rounding
         assert!(past(unit, Fix128::ZERO) && !past(Fix128::ZERO, Fix128::ZERO));
+    }
+
+    /// oracle: the definition, by hand. What is at most as far over as rounding takes it comes
+    /// below the limit, and hardly less of it is left.
+    #[test]
+    fn an_eased_number_lies_within_its_limit() {
+        let part = Fix128::from_raw(0, 1 << 24);
+        for limit in [Fix128::ONE, Fix128::from_int(480), Fix128::from_ratio(3, 7)] {
+            let over = limit + limit * part.half();
+            assert!(over > limit && !past(over, limit));
+            assert!(eased(over) < limit && eased(limit) < limit);
+            assert_eq!(limit - eased(limit), limit * part);
+        }
+        assert_eq!(eased(Fix128::ZERO), Fix128::ZERO);
     }
 
     /// oracle: the sums, by hand. All take the same share, and none ends past a limit.

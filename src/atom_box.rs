@@ -40,6 +40,7 @@
 //! were cut. With heating that holds for heating at the same step counts.
 
 use crate::math::{Fix128, Vec3Fix};
+use crate::math_util::past;
 use crate::molecular_dynamics::{PeriodicBox, VelocityVerlet};
 use crate::pair_potential::{LennardJones, ShiftMode, Truncated};
 use crate::vehicle::Fnv;
@@ -304,14 +305,19 @@ impl AtomBoxParticipant {
         let step = step_length(config.diameter, config.speed).ok_or(AtomBoxError::Clock)?;
         let over = |v: Vec3Fix, by: Fix128| Vec3Fix::new(v.x / by, v.y / by, v.z / by);
         let potential = atoms()?;
+        // a side rounded past an end of its range is that end: the nearest image of an atom is
+        // the only one in reach from twice the cutoff on, and not a bit below
+        let least = potential.cutoff().double();
+        let most = Fix128::from_int(ATOM_BOX_MAX_SIDE);
         let sides = over(config.sides, config.diameter);
-        let allowed = potential.cutoff().double()..=Fix128::from_int(ATOM_BOX_MAX_SIDE);
-        if ![sides.x, sides.y, sides.z]
+        if [sides.x, sides.y, sides.z]
             .iter()
-            .all(|l| allowed.contains(l))
+            .any(|l| past(least, *l) || past(*l, most))
         {
             return Err(AtomBoxError::Side);
         }
+        let [x, y, z] = [sides.x, sides.y, sides.z].map(|l| l.clamp(least, most));
+        let sides = Vec3Fix::new(x, y, z);
         let bounds = PeriodicBox::new(sides).map_err(|_| AtomBoxError::Side)?;
         // at most 36 cells a side
         if bounds.cells(potential.cutoff()).iter().product::<usize>() > 4096 {
@@ -657,7 +663,7 @@ fn is_flat(places: &[Vec3Fix], velocities: &[Vec3Fix]) -> bool {
 /// could leave the range.
 fn slow_enough(v: Vec3Fix) -> bool {
     let most = Fix128::from_int(ATOM_BOX_MAX_SPEED);
-    [v.x, v.y, v.z].iter().all(|v| (-most..=most).contains(v)) && v.length_squared() <= most * most
+    [v.x, v.y, v.z].iter().all(|v| !past(v.abs(), most)) && !past(v.length_squared(), most * most)
 }
 
 /// Kinetic energy, `None` when a number leaves the range.

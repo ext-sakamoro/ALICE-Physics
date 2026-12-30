@@ -924,7 +924,13 @@ fn a_damaged_state_is_refused() {
             short,
             short - Fix128::from_raw(0, 1 << 24),
         ),
-        ("long period", HEAD + 8, long, long + bit),
+        // the ends of the period leave a 2⁻⁴⁰ part to rounding, a 2⁻³⁰ part is past them
+        (
+            "long period",
+            HEAD + 8,
+            long + bit,
+            long + long * Fix128::from_raw(0, 1 << 34),
+        ),
         ("period 0", HEAD + 8, short, Fix128::ZERO),
         ("old amplitude", HEAD + 24, Fix128::ONE, Fix128::ONE + bit),
         (
