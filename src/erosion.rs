@@ -1,5 +1,8 @@
 //! Erosion Simulation Modifier
 //!
+//! Wear of any surface at a rate one sets. For rivers that cut valleys into rising land, in
+//! years and with the area whose rain they gather, see `river_land`.
+//!
 //! Surface material removal from sustained forces:
 //! - **Wind Erosion**: Airflow strips exposed surfaces
 //! - **Water Erosion**: Flowing water carves channels
