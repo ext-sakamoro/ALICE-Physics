@@ -1,0 +1,118 @@
+name: Drag medium trial
+on:
+  push:
+    branches: ['wip/20261230-drag-medium-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --lib -- medium media bath --nocapture --test-threads=2
+      - run: cargo test --locked --profile ci-test --test analytic_coupling_medium --test indep_medium_conservation
+  time:
+    name: Time of a step and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example drag_medium_step_time --example md_step_time
+          cargo build --locked --release --example drag_medium_step_time --example md_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          for e in drag_medium_step_time md_step_time; do
+            target/release/examples/$e | sed "s/^/native|/"
+            wasmtime target/wasm32-wasip1/release/examples/$e.wasm | sed "s/^/wasm|/"
+          done
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  js:
+    name: From JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  pages:
+    name: Generated files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: '501a5d1044a8727e077a393aa97cb647bb7e51fe 879b3f9715846163e0ff174f46a41e61d9c95191 1eaa790e52ca7f878101871d6be61f0fbf334a42'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
