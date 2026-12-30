@@ -224,6 +224,14 @@ pub struct DragMedium {
     digest: u64,
 }
 
+/// What one exchange gives: the medium's momentum after it, and the force on
+/// each body it reaches, in the order of the couplings.
+#[derive(Debug, PartialEq, Eq)]
+struct Exchange {
+    momentum: Vec3Fix,
+    forces: Vec<(usize, Vec3Fix)>,
+}
+
 fn wide(f: Fix128) -> i128 {
     (i128::from(f.hi) << 64) | i128::from(f.lo)
 }
@@ -399,18 +407,13 @@ impl DragMedium {
         Some(total)
     }
 
-    /// The medium momentum after one exchange of width `h` with `bodies`,
-    /// staging the drag forces through `stage`. Nothing of `self` changes.
-    fn exchange(
-        &self,
-        bodies: &[RigidBody],
-        h: Fix128,
-        mut stage: impl FnMut(usize, Vec3Fix) -> Result<(), ParticipantFault>,
-    ) -> Result<Vec3Fix, ParticipantFault> {
+    /// The medium momentum after one exchange of width `h` with `bodies`, and
+    /// the drag force on each body it reaches. Nothing of `self` changes.
+    fn exchange(&self, bodies: &[RigidBody], h: Fix128) -> Result<Exchange, ParticipantFault> {
         let oor = ParticipantFault::OutOfRange;
         let u = checked_quotient_vec(self.momentum, self.mass).ok_or(oor)?;
         let mut momentum = self.momentum;
-        let mut staged: Vec<(usize, Vec3Fix)> = Vec::with_capacity(self.couplings.len());
+        let mut forces = Vec::with_capacity(self.couplings.len());
         for c in &self.couplings {
             let body = bodies.get(c.body).ok_or(ParticipantFault::InvalidState)?;
             if !body.is_dynamic() || body.inv_mass.is_zero() {
@@ -427,12 +430,9 @@ impl DragMedium {
             checked_add_vec(body.velocity, dv).ok_or(oor)?;
             let given = checked_quotient_vec(dv, body.inv_mass).ok_or(oor)?;
             momentum = checked_sub_vec(momentum, given).ok_or(oor)?;
-            staged.push((c.body, force));
+            forces.push((c.body, force));
         }
-        for (body, force) in staged {
-            stage(body, force)?;
-        }
-        Ok(momentum)
+        Ok(Exchange { momentum, forces })
     }
 }
 
@@ -442,12 +442,12 @@ impl Participant for DragMedium {
     }
 
     fn substep(&mut self, ctx: &mut SubstepCtx<'_>, h: Fix128) -> Result<(), ParticipantFault> {
-        let bodies = ctx.bodies().to_vec();
-        let momentum = self.exchange(&bodies, h, |body, force| {
+        let after = self.exchange(ctx.bodies(), h)?;
+        for (body, force) in after.forces {
             ctx.add_force(body, force)
-                .map_err(|_| ParticipantFault::InvalidState)
-        })?;
-        self.momentum = momentum;
+                .map_err(|_| ParticipantFault::InvalidState)?;
+        }
+        self.momentum = after.momentum;
         Ok(())
     }
 
@@ -606,18 +606,14 @@ mod tests {
         let mut m = DragMedium::new(Fix128::from_int(2), x(Fix128::ONE)).expect("medium");
         m.couple(0, Fix128::from_int(2)).expect("couple");
         let bodies = [RigidBody::new(Vec3Fix::ZERO, Fix128::ONE)];
-        let mut staged = Vec::new();
-        let momentum = m
-            .exchange(&bodies, Fix128::from_ratio(1, 4), |b, f| {
-                staged.push((b, f));
-                Ok(())
-            })
+        let after = m
+            .exchange(&bodies, Fix128::from_ratio(1, 4))
             .expect("exchange");
-        assert_eq!(momentum, x(Fix128::from_ratio(3, 2)));
-        assert_eq!(staged, vec![(0, x(Fix128::from_int(2)))]);
+        assert_eq!(after.momentum, x(Fix128::from_ratio(3, 2)));
+        assert_eq!(after.forces, vec![(0, x(Fix128::from_int(2)))]);
         m.couple(7, Fix128::ONE).expect("couple");
         assert_eq!(
-            m.exchange(&bodies, Fix128::ONE, |_, _| Ok(())),
+            m.exchange(&bodies, Fix128::ONE),
             Err(ParticipantFault::InvalidState)
         );
     }
