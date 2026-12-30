@@ -1,0 +1,39 @@
+name: Soft block trial
+on:
+  push:
+    branches: ['wip/20261230-soft-block-trial*']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked --profile ci-test --lib soft_block -- --nocapture --test-threads=2
+  time:
+    name: Time of a step and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cargo build --locked --release --example soft_block_step_time --example participant_soft_block
+          cargo build --locked --release --example soft_block_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          target/release/examples/participant_soft_block
+          target/release/examples/soft_block_step_time | sed "s/^/native|/"
+          wasmtime target/wasm32-wasip1/release/examples/soft_block_step_time.wasm | sed "s/^/wasm|/"
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
