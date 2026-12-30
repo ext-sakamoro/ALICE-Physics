@@ -12,6 +12,12 @@ use crate::atom_box::{
     AtomBoxConfig, AtomBoxParticipant, AtomHeatError, ATOM_BOX_MAX_ATOMS, ATOM_BOX_MIN_ATOMS,
     ATOM_BOX_PARTICIPANT_KIND,
 };
+#[cfg(any(feature = "wasm", test))]
+use crate::bimetal_strip::{
+    BimetalStripConfig, BimetalStripError, BimetalStripParticipant, StripLayer, StripPoint,
+    StripWarmError, BIMETAL_STRIP_MAX_ELEMENTS, BIMETAL_STRIP_MIN_ELEMENTS,
+    BIMETAL_STRIP_PARTICIPANT_KIND,
+};
 #[cfg(feature = "std")]
 use crate::buoyancy_zone::{BuoyancyZone, BuoyancyZoneParticipant, ZoneShape};
 #[cfg(any(feature = "wasm", test))]
@@ -679,7 +685,8 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
 /// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
 /// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
 /// ([`soft_block_work`], one step), the drag media ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms
-/// ([`atom_work`]), the melting boxes ([`melt_work`]) and the water films ([`film_work`], one unit a cell and substep
+/// ([`atom_work`]), the melting boxes ([`melt_work`]), the strips of two
+/// metals ([`strip_work`]) and the water films ([`film_work`], one unit a cell and substep
 /// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
 /// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
 /// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
@@ -753,6 +760,13 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             let melting =
                 w.participant_as::<MeltingBoxParticipant, _>(index, |b| melt_work(b, dt))??;
             work = work.checked_add(melting)?;
+        } else if kind == BIMETAL_STRIP_PARTICIPANT_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let strip =
+                w.participant_as::<BimetalStripParticipant, _>(index, |s| strip_work(s, dt))??;
+            work = work.checked_add(strip)?;
         }
     }
     Some(work)
@@ -2730,6 +2744,216 @@ pub(crate) fn melt_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
     })
 }
 
+/// Units of work, in 1/1024, of a step of a strip of two metals: for each element and for the
+/// step itself. No median measured is above it (`examples/bimetal_strip_step_time.rs`)
+#[cfg(any(feature = "wasm", test))]
+const STRIP_STEP_WEIGHTS: [usize; 2] = [1024, 8192];
+/// The frame the steps of a strip are counted for when one is added or the substeps change (s)
+#[cfg(any(feature = "wasm", test))]
+const STRIP_FRAME: (i64, i64) = (1, 60);
+/// The largest number a strip is given: past every limit of [`BimetalStripParticipant`] but that
+/// of the heat put in, which it takes up to this
+#[cfg(any(feature = "wasm", test))]
+const STRIP_MAX_VALUE: f64 = 1_152_921_504_606_846_976.0;
+
+/// The work of one step of a strip of `elements`.
+#[cfg(any(feature = "wasm", test))]
+fn strip_step_work(elements: usize) -> Option<usize> {
+    let [element, step] = STRIP_STEP_WEIGHTS;
+    let sum = elements.checked_mul(element)?.checked_add(step)?;
+    Some(sum.div_ceil(1024))
+}
+
+/// The work of the steps `strip` takes in a step of `dt`, `None` for the most a frame of
+/// [`STRIP_FRAME`] can take.
+#[cfg(any(feature = "wasm", test))]
+fn strip_work(strip: &BimetalStripParticipant, dt: Option<Fix128>) -> Option<usize> {
+    let steps = match dt {
+        Some(dt) => usize::try_from(strip.steps_due(dt)?).ok()?,
+        None => {
+            // in seconds of the strip, and one step that may be owed from the frame before
+            let frame = strip.pace() * Fix128::from_ratio(STRIP_FRAME.0, STRIP_FRAME.1);
+            usize::try_from((frame / strip.step_length()).hi.checked_add(1)?).ok()?
+        }
+    };
+    strip_step_work(strip.elements())?.checked_mul(steps)
+}
+
+/// The arguments of [`add_bimetal_strip`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct BimetalStripArgs<'a> {
+    /// Thickness, modulus, expansion, conductivity and capacity, of the left and the right layer
+    pub(crate) layers: [[f64; 5]; 2],
+    pub(crate) length: f64,
+    pub(crate) coil: f64,
+    pub(crate) loss: f64,
+    pub(crate) bonded_at: f64,
+    pub(crate) air: f64,
+    pub(crate) pace: f64,
+    pub(crate) ends: [Option<f64>; 2],
+    pub(crate) temperatures: &'a [f64],
+}
+
+/// Add a strip of two metals ([`BimetalStripParticipant`]). `Ok(None)`, and nothing changes, for
+/// a number out of its range or not finite, more work than [`RESIDENT_MAX_WORK`] in a frame of
+/// [`STRIP_FRAME`] with the residents already there, or a world with a fault recorded.
+///
+/// # Errors
+///
+/// The reasons with a [`BimetalStripError::word`]; nothing changes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_bimetal_strip(
+    w: &mut PhysicsWorld,
+    a: &BimetalStripArgs<'_>,
+) -> Result<Option<usize>, BimetalStripError> {
+    let elements = BIMETAL_STRIP_MIN_ELEMENTS..=BIMETAL_STRIP_MAX_ELEMENTS;
+    if w.fault().is_some() || !elements.contains(&a.temperatures.len()) {
+        return Ok(None);
+    }
+    let Some(config) = bimetal_strip_config(a) else {
+        return Ok(None);
+    };
+    let strip = match BimetalStripParticipant::new(&config) {
+        Err(why) if why.word().is_some() => return Err(why),
+        Err(_) => return Ok(None),
+        Ok(strip) => strip,
+    };
+    let substeps = w.config.substeps;
+    let work = residents_work(w, substeps)
+        .zip(strip_work(&strip, None))
+        .and_then(|(all, own)| all.checked_add(own));
+    if work.is_none_or(|n| n > RESIDENT_MAX_WORK) {
+        return Ok(None);
+    }
+    Ok(w.add_participant_typed(strip).ok())
+}
+
+/// The arguments in fixed point, `None` when one of them is not a number it can hold.
+#[cfg(any(feature = "wasm", test))]
+fn bimetal_strip_config(a: &BimetalStripArgs<'_>) -> Option<BimetalStripConfig> {
+    let value = |x: f64| within(x, STRIP_MAX_VALUE);
+    let layer = |[thickness, modulus, expansion, conductivity, capacity]: [f64; 5]| {
+        Some(StripLayer {
+            thickness: value(thickness)?,
+            modulus: value(modulus)?,
+            expansion: value(expansion)?,
+            conductivity: value(conductivity)?,
+            capacity: value(capacity)?,
+        })
+    };
+    let mut ends = [None; 2];
+    for (end, held) in ends.iter_mut().zip(a.ends) {
+        if let Some(t) = held {
+            *end = Some(value(t)?);
+        }
+    }
+    Some(BimetalStripConfig {
+        layers: [layer(a.layers[0])?, layer(a.layers[1])?],
+        length: value(a.length)?,
+        coil: value(a.coil)?,
+        loss: value(a.loss)?,
+        bonded_at: value(a.bonded_at)?,
+        air: value(a.air)?,
+        pace: value(a.pace)?,
+        ends,
+        temperatures: a
+            .temperatures
+            .iter()
+            .map(|t| value(*t))
+            .collect::<Option<_>>()?,
+    })
+}
+
+/// Let `change` act on the strip at participant `index` with `numbers` in fixed point. `None`
+/// when that participant is no strip or the world has a fault recorded,
+/// [`StripWarmError::Range`] for a number it cannot hold.
+#[cfg(any(feature = "wasm", test))]
+fn change_strip<const N: usize>(
+    w: &mut PhysicsWorld,
+    index: usize,
+    numbers: [f64; N],
+    change: impl FnOnce(&mut BimetalStripParticipant, [Fix128; N]) -> Result<(), StripWarmError>,
+) -> Option<Result<(), StripWarmError>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    w.participant_as::<BimetalStripParticipant, _>(index, |_| ())?;
+    let mut fixed = [Fix128::ZERO; N];
+    for (to, x) in fixed.iter_mut().zip(numbers) {
+        let Some(x) = within(x, STRIP_MAX_VALUE) else {
+            return Some(Err(StripWarmError::Range));
+        };
+        *to = x;
+    }
+    w.with_participant_mut::<BimetalStripParticipant, _>(index, |s| change(s, fixed))
+        .ok()
+}
+
+/// Spread `heat` (J for a metre of width) over the elements of the strip at participant `index`
+/// whose middle lies from `from` to `to` ([`BimetalStripParticipant::warm`]). `None` when that
+/// participant is no strip or the world has a fault recorded; on a refusal the strip is as it was.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn warm_strip(
+    w: &mut PhysicsWorld,
+    index: usize,
+    from: f64,
+    to: f64,
+    heat: f64,
+) -> Option<Result<(), StripWarmError>> {
+    change_strip(w, index, [from, to, heat], |s, [from, to, heat]| {
+        s.warm(from, to, heat)
+    })
+}
+
+/// Give the air at the strip at participant `index` a new temperature
+/// ([`BimetalStripParticipant::set_air`]). `None` and refusals as [`warm_strip`].
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_strip_air(
+    w: &mut PhysicsWorld,
+    index: usize,
+    temperature: f64,
+) -> Option<Result<(), StripWarmError>> {
+    change_strip(w, index, [temperature], |s, [t]| s.set_air(t))
+}
+
+/// Both ends of every element of the strip at participant `index`: place along the first end's
+/// direction and to the left of it (m) and direction there (rad), three numbers a point. `None`
+/// when that participant is no strip.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn strip_shape(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    let points =
+        w.participant_as::<BimetalStripParticipant, _>(index, BimetalStripParticipant::shape)?;
+    let numbers = |p: &StripPoint| [p.x, p.y, p.angle].map(Fix128::to_f64);
+    Some(points.iter().flat_map(numbers).collect())
+}
+
+/// The temperature of each element of the strip at participant `index`, from the first end on.
+/// `None` when that participant is no strip.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn strip_temperature(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<BimetalStripParticipant, _>(index, |s| {
+        s.temperatures().into_iter().map(Fix128::to_f64).collect()
+    })
+}
+
+/// Clock (s of the strip), time owed (s of the strip), steps and the heat (J for a metre of
+/// width) from the ends, the air and the hand of the strip at participant `index`. `None` when
+/// that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn strip_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
+    w.participant_as::<BimetalStripParticipant, _>(index, |s| {
+        [
+            s.time().to_f64(),
+            s.owed().to_f64(),
+            s.steps() as f64,
+            s.heat_from_ends().to_f64(),
+            s.heat_from_air().to_f64(),
+            s.heat_from_hand().to_f64(),
+        ]
+    })
+}
+
 /// Units of work, in 1/1024, of one step of a box of atoms: for each atom, for each pair inside
 /// the cutoff, for each pair looked at and for each cell of its list. No median measured of the
 /// box itself is above it (`examples/atom_box_step_time.rs`)
@@ -3027,7 +3251,7 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes would take more steps in it than the residents'
+    /// The wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips would take more steps in it than the residents'
     /// work allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
     /// A gas tube had taken the steps the residents' work leaves it ([`limit_gas_tubes`]). Found
@@ -3057,7 +3281,7 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips of two metals, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Drag(why) => write!(
                 f,
@@ -3069,7 +3293,7 @@ impl core::fmt::Display for StepStop {
             ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields, soft blocks, gas tubes, boxes of atoms and melting boxes, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips of two metals, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
@@ -3077,8 +3301,9 @@ impl core::fmt::Display for StepStop {
 
 /// The residents whose work grows with the step
 #[cfg(any(feature = "wasm", test))]
-const CLOCKED: [ParticipantKind; 5] = [
+const CLOCKED: [ParticipantKind; 6] = [
     ATOM_BOX_PARTICIPANT_KIND,
+    BIMETAL_STRIP_PARTICIPANT_KIND,
     MELTING_BOX_PARTICIPANT_KIND,
     WAVE_FIELD_PARTICIPANT_KIND,
     SOFT_BLOCK_PARTICIPANT_KIND,
@@ -3086,7 +3311,7 @@ const CLOCKED: [ParticipantKind; 5] = [
 ];
 
 /// The work a step of `dt` would take, when it is too much for a world with a wave field, a
-/// soft block, a gas tube, a box of atoms or a melting box: the residents whose work grows with the step. `None` for a step that may run, and for one
+/// soft block, a gas tube, a box of atoms, a melting box or a strip of two metals: the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
 fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
@@ -3113,8 +3338,9 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 8] = [
+const TAKEN_BACK: [ParticipantKind; 9] = [
     ATOM_BOX_PARTICIPANT_KIND,
+    BIMETAL_STRIP_PARTICIPANT_KIND,
     MELTING_BOX_PARTICIPANT_KIND,
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
@@ -3125,10 +3351,10 @@ const TAKEN_BACK: [ParticipantKind; 8] = [
 ];
 
 /// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
-/// medium, a gas tube, a box of atoms or a melting box a step that ran into a fault is taken back: the world is written to bytes
+/// medium, a gas tube, a box of atoms, a melting box or a strip of two metals a step that ran into a fault is taken back: the world is written to bytes
 /// before the step and read back from them, so a film that refuses its work, or another of them
 /// that leaves its range, leaves nothing half stepped and no fault recorded. A step too long for
-/// a wave field, a soft block, a gas tube, a box of atoms or a melting box ([`too_long_for_clocks`]) or for the drag of a medium
+/// a wave field, a soft block, a gas tube, a box of atoms, a melting box or a strip of two metals ([`too_long_for_clocks`]) or for the drag of a medium
 /// ([`media_overshoot`]) is refused before it begins; one in which a gas needs more steps than
 /// its waves let expect ([`limit_gas_tubes`]) is taken back. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
@@ -6497,11 +6723,12 @@ mod tests {
         assert!(step_world(&mut w, dt).is_ok());
     }
 
-    /// The words a page can read for a gas, for atoms or for a melting box are written once in the type file: each
+    /// The words a page can read for a gas, for atoms, for a melting box or for a strip are written
+    /// once in the type file: each
     /// union holds the words of its Rust list in order, and each word has one line that says what
     /// it means, the same for all.
     #[test]
-    fn the_type_file_names_every_word_of_a_gas_of_atoms_and_of_a_melting_box() {
+    fn the_type_file_names_every_word_of_the_residents_with_words() {
         use crate::atom_box::AtomStop;
         use crate::gas_tube::GasStop;
         let stops = GasStop::ALL.map(GasStop::name);
@@ -6527,6 +6754,18 @@ mod tests {
             MeltWarmError::Range,
         ]
         .map(MeltWarmError::word);
+        let strip_adds = [
+            BimetalStripError::Thick,
+            BimetalStripError::Bent,
+            BimetalStripError::Coarse,
+        ]
+        .map(|why| why.word().expect("a word"));
+        let strip_refusals = [
+            StripWarmError::Miss,
+            StripWarmError::Limit,
+            StripWarmError::Range,
+        ]
+        .map(StripWarmError::word);
         let refusals = [
             HeatRefusal::Gas(GasPulseError::Cell),
             HeatRefusal::Gas(GasPulseError::Energy),
@@ -6554,6 +6793,8 @@ mod tests {
             ("AtomHeatRefusal", &atom_refusals[..]),
             ("MeltAddRefusal", &small[..]),
             ("MeltWarmRefusal", &melt_refusals[..]),
+            ("StripAddRefusal", &strip_adds[..]),
+            ("StripWarmRefusal", &strip_refusals[..]),
         ] {
             let line = format!("export type {name} = {};", union(words));
             assert!(types.contains(&line), "{line}");
@@ -6561,6 +6802,7 @@ mod tests {
         let mut all: Vec<&str> = stops.into_iter().chain(refusals).collect();
         all.extend(atom_stops.into_iter().chain(atom_refusals));
         all.extend(small.into_iter().chain(melt_refusals));
+        all.extend(strip_adds.into_iter().chain(strip_refusals));
         all.sort_unstable();
         all.dedup();
         assert_eq!(types.matches(" * - `\"").count(), all.len());
@@ -6767,6 +7009,197 @@ mod tests {
             hex,
             "0c06e4dfcbb8108fe979b6218b08533ce85973b01581361126e44c9eef3b12ba"
         );
+    }
+
+    /// Brass and steel, half a millimetre each, 100 mm long, in still air, one second of the strip
+    /// in a second of the world.
+    fn strip(temperatures: &[f64]) -> BimetalStripArgs<'_> {
+        BimetalStripArgs {
+            layers: [
+                [0.0005, 1.0e11, 1.9e-5, 110.0, 3.2e6],
+                [0.0005, 2.0e11, 1.2e-5, 50.0, 3.8e6],
+            ],
+            length: 0.1,
+            coil: 0.0,
+            loss: 10.0,
+            bonded_at: 20.0,
+            air: 20.0,
+            pace: 1.0,
+            ends: [None; 2],
+            temperatures,
+        }
+    }
+
+    /// The work of a step: every element, and one for the step.
+    #[test]
+    fn strips_share_the_budget() {
+        let of = |n: usize| (n * STRIP_STEP_WEIGHTS[0] + STRIP_STEP_WEIGHTS[1]).div_ceil(1024);
+        for n in [8, 64, 256] {
+            assert_eq!(strip_step_work(n), Some(of(n)));
+        }
+        let warm = vec![120.0; 64];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        // C = 0.0005 (3.2 + 3.8) 1e6 = 3500 and Q = 0.0005 (110 + 50) = 0.08, so a step is
+        // (0.1 / 64)^2 3500 / 0.8 = 0.010681 s; C / (20 loss) = 17.5 s is longer. A frame of
+        // 1/60 s at a pace of 3 holds 4.68 of them, and one may be owed
+        let args = BimetalStripArgs {
+            pace: 3.0,
+            ..strip(&warm)
+        };
+        assert_eq!(add_bimetal_strip(&mut w, &args), Ok(Some(0)));
+        let step = of(64);
+        for substeps in [1, 8] {
+            assert_eq!(residents_work(&mut w, substeps), Some(5 * step));
+        }
+        // a second of the world holds 280.87 steps
+        let second = Fix128::ONE;
+        assert_eq!(residents_work_in(&mut w, 8, Some(second)), Some(280 * step));
+        let before = w.snapshot_world();
+        // 60 s are 16,852 steps; 6000 s are more than a strip takes in a step of the world
+        for (seconds, work) in [(60, Some(16_852 * step)), (6000, None)] {
+            let refusal = step_world(&mut w, Fix128::from_int(seconds)).expect_err("too long");
+            assert!(refusal.unchanged);
+            let StepStop::Work(said) = refusal.error else {
+                panic!("{}", refusal.error);
+            };
+            assert_eq!(said, work);
+            assert_eq!(w.snapshot_world(), before);
+        }
+        assert!(16_852 * step > RESIDENT_MAX_WORK);
+        assert!(step_world(&mut w, second).is_ok());
+        assert_eq!(strip_state(&w, 0).expect("the strip")[2], 280.0);
+        // a strip whose clock runs too fast for the budget isn't added
+        let fast = BimetalStripArgs { pace: 1e5, ..args };
+        assert_eq!(add_bimetal_strip(&mut w, &fast), Ok(None));
+        assert_eq!(add_bimetal_strip(&mut w, &args), Ok(Some(1)));
+        assert_eq!(residents_work(&mut w, 8), Some(10 * step));
+    }
+
+    /// A bad number, a list of a wrong length and an index of something else change nothing.
+    #[test]
+    fn a_strip_with_a_bad_number_or_list_is_refused() {
+        let warm = vec![120.0; 64];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let before = w.snapshot_world();
+        let good = strip(&warm);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e19, -1.0e6] {
+            let mut tried = [good; 18];
+            for (k, a) in tried.iter_mut().enumerate().take(10) {
+                a.layers[k / 5][k % 5] = bad;
+            }
+            tried[10].length = bad;
+            tried[11].loss = bad;
+            tried[12].bonded_at = bad;
+            tried[13].air = bad;
+            tried[14].pace = bad;
+            tried[15].ends[0] = Some(bad);
+            tried[16].ends[1] = Some(bad);
+            let mut one = warm.clone();
+            one[33] = bad;
+            tried[17].temperatures = &one;
+            for (k, a) in tried.iter().enumerate() {
+                assert_eq!(add_bimetal_strip(&mut w, a), Ok(None), "{k}: {bad}");
+            }
+            // a number the coil can hold is refused by the bend it gives
+            let coiled = BimetalStripArgs { coil: bad, ..good };
+            let answer = if bad == -1.0e6 {
+                Err(BimetalStripError::Bent)
+            } else {
+                Ok(None)
+            };
+            assert_eq!(add_bimetal_strip(&mut w, &coiled), answer, "coil: {bad}");
+        }
+        for len in [0, 7, 257] {
+            let list = vec![120.0; len];
+            assert_eq!(add_bimetal_strip(&mut w, &strip(&list)), Ok(None), "{len}");
+        }
+        assert_eq!(w.snapshot_world(), before);
+
+        assert_eq!(add_bimetal_strip(&mut w, &good), Ok(Some(0)));
+        let before = w.snapshot_world();
+        for bad in [f64::NAN, f64::INFINITY, 1.0e19] {
+            for k in 0..3 {
+                let mut n = [0.0, 0.1, 1.0];
+                n[k] = bad;
+                assert_eq!(
+                    warm_strip(&mut w, 0, n[0], n[1], n[2]),
+                    Some(Err(StripWarmError::Range)),
+                    "{k}: {bad}"
+                );
+            }
+            assert_eq!(
+                set_strip_air(&mut w, 0, bad),
+                Some(Err(StripWarmError::Range))
+            );
+        }
+        assert_eq!(
+            set_strip_air(&mut w, 0, 1020.5),
+            Some(Err(StripWarmError::Limit))
+        );
+        assert_eq!(warm_strip(&mut w, 1, 0.0, 0.1, 1.0), None);
+        assert_eq!(set_strip_air(&mut w, 1, 0.0), None);
+        assert!(strip_shape(&w, 1).is_none() && strip_temperature(&w, 1).is_none());
+        assert!(strip_state(&w, 1).is_none());
+        assert_eq!(w.snapshot_world(), before);
+        assert_eq!(strip_temperature(&w, 0).map(|t| t.len()), Some(64));
+        assert_eq!(strip_shape(&w, 0).map(|s| s.len()), Some(3 * 65));
+        assert_eq!(set_strip_air(&mut w, 0, 1020.0), Some(Ok(())));
+        assert_ne!(w.snapshot_world(), before, "the air is state");
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the strips' digest): a coil held at one end, a straight strip that cools and a ball in the
+    /// page's own world, warmed by hand and with new air, 90 steps.
+    #[test]
+    fn the_strips_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 5, 0),
+            Fix128::from_int(2),
+        ));
+        let mixed: Vec<f64> = (0..160).map(|i| f64::from((i * 7 + 3) % 9 * 4)).collect();
+        let layer = |expansion: f64| [0.0001220703125, 1.25e11, expansion, 64.0, 3.5e6];
+        let coil = BimetalStripArgs {
+            layers: [layer(1.9073486328125e-6), layer(1.9073486328125e-5)],
+            length: 0.3125,
+            coil: 64.0,
+            loss: 12.5,
+            bonded_at: 16.0,
+            air: 20.0,
+            pace: 2.5,
+            ends: [Some(90.0), None],
+            temperatures: &mixed,
+        };
+        assert_eq!(add_bimetal_strip(&mut w, &coil), Ok(Some(0)));
+        let warm = vec![150.0; 64];
+        let straight = BimetalStripArgs {
+            pace: 3.25,
+            ..strip(&warm)
+        };
+        assert_eq!(add_bimetal_strip(&mut w, &straight), Ok(Some(1)));
+        for step in 0..90 {
+            match step {
+                20 => assert_eq!(warm_strip(&mut w, 0, 0.125, 0.1875, 500.0), Some(Ok(()))),
+                50 => assert_eq!(set_strip_air(&mut w, 1, -40.0), Some(Ok(()))),
+                _ => {}
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        for (index, pace) in [(0, 2.5), (1, 3.25)] {
+            let [time, owed, steps, ends, air, hand] = strip_state(&w, index).expect("a strip");
+            let world = (frame() * Fix128::from_int(90)).to_f64();
+            assert!((time + owed - pace * world).abs() < 1e-12, "{time}, {owed}");
+            assert!(steps > 60.0 && air != 0.0);
+            assert_eq!(ends != 0.0, index == 0);
+            assert_eq!(hand != 0.0, index == 0);
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(hex, "not read yet");
     }
 
     /// `n³` atoms at rest on a cubic lattice, 1.25 apart, in their own units times `diameter`.

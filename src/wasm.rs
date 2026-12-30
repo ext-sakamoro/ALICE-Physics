@@ -400,9 +400,10 @@ impl WasmPhysicsWorld {
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
-    /// soft blocks, the drag media, the gas tubes, the boxes of atoms and the melting boxes of the world (`addNBody`,
+    /// soft blocks, the drag media, the gas tubes, the boxes of atoms, the
+    /// melting boxes and the strips of two metals of the world (`addNBody`,
     /// `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`,
-    /// `addDragMedium`, `addGasTube`, `addAtomBox`, `addMeltingBox`) would then take more work in
+    /// `addDragMedium`, `addGasTube`, `addAtomBox`, `addMeltingBox`, `addBimetalStrip`) would then take more work in
     /// a step than one world may have, or when there are any and the world has a fault recorded; a
     /// world without one takes any number. Throws an `Error` named `drag`, and changes
     /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
@@ -2362,6 +2363,156 @@ impl WasmPhysicsWorld {
         binding_api::melt_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
     }
 
+    /// Add a strip of two metals, bonded together, that bends with its heat: the thermometer with
+    /// a coil and a pointer, or a straight strip that curls when it is warmed.
+    ///
+    /// `left` and `right` are the layers, seen along the strip from its first end, five numbers
+    /// each: thickness (m, 1e-5 to 1e-2), Young's modulus (Pa, 1e8 to 1e12), growth in length for
+    /// a kelvin (-1e-5 to 3e-5), conductivity (W/(m K), 0.01 to 1000) and heat capacity
+    /// (J/(m^3 K), 1e5 to 1e7). When the right one grows more, warmth turns the strip to the left.
+    ///
+    /// `length` in metres, 0.001 to 10 and at least ten times the thickness. `coil` is the
+    /// curvature at the temperature `bondedAt`, 0 for a straight strip, 100 for a coil of 10 mm
+    /// radius, above 0 to the left. `loss` is the heat each face gives to the air in W/(m^2 K), 0
+    /// to 10000. `air` is the temperature of the air; `firstEnd` and `lastEnd` hold an end at a
+    /// temperature, `undefined` shuts it. `temperatures` holds one number an element, 8 to 256 of
+    /// them, from the first end on. Temperatures are in kelvins or degrees, on one scale:
+    /// `bondedAt` within 10000 of 0, all others within 1000 of it.
+    ///
+    /// `pace` is how many seconds of the strip pass in a second of the world, 0 to 1e5. The strip
+    /// has its own clock with steps of one length: the smaller of `ds^2 C / (10 Q)` and
+    /// `C / (20 loss)`, with `ds` the length of an element and `C` and `Q` the sums over the layers
+    /// of capacity and of conductivity times thickness. A `step` takes as many as fit into it, and
+    /// the rest of the time is owed to the next one, so the frame rate changes nothing.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`): a step
+    /// of the strip takes about a unit an element. Here and in `setSubsteps` it is counted for a
+    /// frame of 1/60 s, so the `pace` is what a fine strip has to give: twice the elements take
+    /// up to four times the steps. A `step` that would take more throws, with nothing changed and no
+    /// step left out; the page can cut it into shorter ones.
+    ///
+    /// Not in it: the strip carries nothing, not its own weight either, touches nothing and does
+    /// not swing; the turns of a coil pass through and do not warm one another. The metal stays
+    /// elastic. A strip of 100 mm by 1 mm moves its end by 12.9 mm for 100 kelvins, and its weight
+    /// would bend it by 0.10 mm; a longer or thinner one would sag more.
+    ///
+    /// The strip is part of the world: `stateDigest` and `snapshotWorld` keep its heat, and
+    /// `restoreWorld` needs a strip with the same numbers added in the same order. Returns its
+    /// participant index, or `undefined`, with nothing added, for a value out of its range, more
+    /// work than allowed, or a world with a fault recorded. A strip that no single number rules
+    /// out throws an `Error`; its `name` is one of `StripAddRefusal`.
+    #[wasm_bindgen(js_name = "addBimetalStrip")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_bimetal_strip(
+        &mut self,
+        left: &[f64],
+        right: &[f64],
+        length: f64,
+        coil: f64,
+        loss: f64,
+        #[wasm_bindgen(js_name = "bondedAt")] bonded_at: f64,
+        air: f64,
+        pace: f64,
+        #[wasm_bindgen(js_name = "firstEnd")] first_end: Option<f64>,
+        #[wasm_bindgen(js_name = "lastEnd")] last_end: Option<f64>,
+        temperatures: &[f64],
+    ) -> Result<Option<u32>, JsValue> {
+        let (Ok(left), Ok(right)) = (<[f64; 5]>::try_from(left), <[f64; 5]>::try_from(right))
+        else {
+            return Ok(None);
+        };
+        let args = binding_api::BimetalStripArgs {
+            layers: [left, right],
+            length,
+            coil,
+            loss,
+            bonded_at,
+            air,
+            pace,
+            ends: [first_end, last_end],
+            temperatures,
+        };
+        match binding_api::add_bimetal_strip(&mut self.inner, &args) {
+            Ok(index) => Ok(index.and_then(|i| u32::try_from(i).ok())),
+            Err(why) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word().unwrap_or("range"));
+                Err(err.into())
+            }
+        }
+    }
+
+    /// Put `heat` into the elements of a strip whose middle lies from `from` to `to`, in metres
+    /// along the strip from its first end, or take it out when `heat` is negative: a flame or ice
+    /// held to it. It is in joules for a metre of width, and spread evenly over them.
+    ///
+    /// `false` when that participant is no strip or the world has a fault recorded. Heat that is
+    /// refused throws an `Error` and leaves the strip as it was; its `name` is one of
+    /// `StripWarmRefusal`.
+    #[wasm_bindgen(js_name = "warmStrip")]
+    pub fn warm_strip(
+        &mut self,
+        index: u32,
+        from: f64,
+        to: f64,
+        heat: f64,
+    ) -> Result<bool, JsValue> {
+        strip_changed(binding_api::warm_strip(
+            &mut self.inner,
+            index as usize,
+            from,
+            to,
+            heat,
+        ))
+    }
+
+    /// Give the air around a strip a new temperature, within 1000 of `bondedAt`. It holds from
+    /// the next `step` on and is part of the state.
+    ///
+    /// `false` when that participant is no strip or the world has a fault recorded. A temperature
+    /// that is refused throws an `Error` named `"limit"` or `"range"` and leaves the air as it was.
+    #[wasm_bindgen(js_name = "setStripAir")]
+    pub fn set_strip_air(&mut self, index: u32, temperature: f64) -> Result<bool, JsValue> {
+        strip_changed(binding_api::set_strip_air(
+            &mut self.inner,
+            index as usize,
+            temperature,
+        ))
+    }
+
+    /// The shape of a strip: both ends of every element, one point more than there are elements,
+    /// three numbers each: the place along the direction in which the strip leaves its first end
+    /// and the place to the left of it (m), and the direction there (rad, above 0 to the left,
+    /// whole turns counted). The last angle is where a pointer at the end of a coil stands.
+    /// `undefined` when that participant is no strip.
+    ///
+    /// It is worked out at each call, outside the work of a `step`, and changes nothing in the
+    /// world. Ask when `steps` of `stripState` has grown or after `warmStrip`: between them it
+    /// stays the same.
+    #[wasm_bindgen(js_name = "stripShape")]
+    pub fn strip_shape(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::strip_shape(&self.inner, index as usize)
+    }
+
+    /// The temperature of each element of a strip, from the first end on. `undefined` when that
+    /// participant is no strip.
+    #[wasm_bindgen(js_name = "stripTemperature")]
+    pub fn strip_temperature(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::strip_temperature(&self.inner, index as usize)
+    }
+
+    /// A strip as `[time, owed, steps, ends, air, hand]`: the time its steps have covered and the
+    /// time owed, both in seconds of the strip, the steps taken, and the heat (J for a metre of
+    /// width) that the held ends, the air and `warmStrip` gave since it was added, less what they
+    /// took. `undefined` when that participant is no strip.
+    #[wasm_bindgen(js_name = "stripState")]
+    pub fn strip_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::strip_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -2908,14 +3059,32 @@ pub fn semantics_id() -> Vec<u8> {
 // Tests
 // ============================================================================
 
-/// What the words a gas, the atoms and a melting box answer with mean, in the package's type file.
+/// What a change to a strip answers a page: `false` without a strip, an `Error` named after the
+/// reason of a refusal.
+fn strip_changed(
+    answer: Option<Result<(), crate::bimetal_strip::StripWarmError>>,
+) -> Result<bool, JsValue> {
+    match answer {
+        None => Ok(false),
+        Some(Ok(())) => Ok(true),
+        Some(Err(why)) => {
+            let err = js_sys::Error::new(&why.to_string());
+            err.set_name(why.word());
+            Err(err.into())
+        }
+    }
+}
+
+/// What the words a gas, the atoms, a melting box and a strip answer with mean, in the package's type file.
 #[wasm_bindgen(typescript_custom_section)]
 const STOP_WORDS: &str = r#"
 /**
- * The words a gas tube, a box of atoms and a melting box answer with: `GasStop` from `gasStopped`,
+ * The words a gas tube, a box of atoms, a melting box and a strip of two metals answer with:
+ * `GasStop` from `gasStopped`,
  * `AtomStop` from `atomsStopped`, and as the name of the `Error` that they throw `GasHeatRefusal`
- * from `heatGas`, `AtomHeatRefusal` from `heatAtoms`, `MeltAddRefusal` from `addMeltingBox` and
- * `MeltWarmRefusal` from `warmMelt`. A word means the same in all of them:
+ * from `heatGas`, `AtomHeatRefusal` from `heatAtoms`, `MeltAddRefusal` from `addMeltingBox`,
+ * `MeltWarmRefusal` from `warmMelt`, `StripAddRefusal` from `addBimetalStrip` and
+ * `StripWarmRefusal` from `warmStrip` and `setStripAir`. A word means the same in all of them:
  *
  * - `"cell"`: the tube has no such cell
  * - `"energy"`: the heat is not a number above 0 and at most 2^20
@@ -2929,8 +3098,11 @@ const STOP_WORDS: &str = r#"
  * - `"drift"`: the energy of the atoms moved by more than 1 an atom: they are too fast for the step
  * - `"range"`: a number is too large to hold; no scene is known that stops a gas or atoms so
  * - `"small"`: the solid at the start spans fewer than 8 cells along an axis
- * - `"miss"`: no cell has its centre in the ball
- * - `"limit"`: a cell would be more than 1000 from the melting point
+ * - `"miss"`: no cell has its centre in the ball, or no element of the strip its middle in the stretch
+ * - `"limit"`: a cell would be more than 1000 from the melting point, an element or the air more than 1000 from the temperature of bonding
+ * - `"thick"`: the strip loses heat too fast for its thickness: loss times thickness is over a tenth of a layer's conductivity
+ * - `"bent"`: curvature times thickness could pass 1/20 within 1000 of the temperature of bonding
+ * - `"coarse"`: an element could turn by more than 1/2 radian within 1000 of the temperature of bonding: use more elements
  * - `"stopped"`: the gas or the atoms have stopped, `gasStopped` or `atomsStopped` says why
  * - `"work"`: the gas would take more work than allowed, see `addGasTube`
  */
@@ -2940,6 +3112,8 @@ export type AtomStop = "drift" | "range";
 export type AtomHeatRefusal = "factor" | "fast" | "hot" | "stopped";
 export type MeltAddRefusal = "small";
 export type MeltWarmRefusal = "miss" | "limit" | "range";
+export type StripAddRefusal = "thick" | "bent" | "coarse";
+export type StripWarmRefusal = "miss" | "limit" | "range";
 "#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named
