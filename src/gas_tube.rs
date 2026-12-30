@@ -75,7 +75,8 @@ pub const GAS_TUBE_OBS_STOPPED: u32 = 3;
 
 /// The fewest cells of a tube.
 pub const GAS_TUBE_MIN_CELLS: usize = 4;
-/// The most cells of a tube.
+/// The most cells of a tube. The time of a gas step was measured up to 512 cells
+/// (`examples/gas_tube_step_time.rs`), not beyond.
 pub const GAS_TUBE_MAX_CELLS: usize = 4096;
 /// Density and pressure at the start lie between the inverse of this number and it.
 pub const GAS_TUBE_MAX_START: i64 = 64;

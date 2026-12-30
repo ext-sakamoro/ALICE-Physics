@@ -1943,7 +1943,7 @@ impl WasmPhysicsWorld {
     /// Add a tube of gas: shock waves, expansion fans, sound and blasts along a line, by the
     /// Euler equations of an ideal gas.
     ///
-    /// The tube has as many cells as `density`, `velocity` and `pressure` are long, 4 to 4096 and
+    /// The tube has as many cells as `density`, `velocity` and `pressure` are long, 4 to 512 and
     /// all three alike, from left to right. They are in units of a rest state of density 1 and
     /// pressure 1, in which sound runs at the root of `gamma`: densities and pressures 1/64 to 64,
     /// speeds within 8. `gamma` is 1.05 to 3, 1.4 for air. `cell` is the length of a cell (m) and
@@ -1957,9 +1957,13 @@ impl WasmPhysicsWorld {
     /// the gas after a number of gas steps is the same whatever the frame rate.
     ///
     /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`):
-    /// 60 for each cell and gas step. Here, in `heatGas` and in `setSubsteps` it is counted for a
-    /// frame of 1/60 s in which the waves run twice as fast as now. A `step` that would take
-    /// more throws, with nothing changed; the page can cut it into shorter ones.
+    /// 361 and 65 for each cell in every gas step. The numbers cover the median time of a gas
+    /// step at every length measured; 95 in 100 steps took at most 1.21 times the charge. Tubes
+    /// longer than 512 cells weren't timed, so they are refused.
+    ///
+    /// Here, in `heatGas` and in `setSubsteps` the work is counted for a frame of 1/60 s
+    /// in which the waves run twice as fast as now. A `step` that would take more throws, with
+    /// nothing changed; the page can cut it into shorter ones.
     ///
     /// Not in it: it pushes no body and no body pushes it. There is no friction and no
     /// conduction of heat, and a shock is spread over two or three cells. A gas that cannot go
