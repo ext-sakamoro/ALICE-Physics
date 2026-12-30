@@ -629,6 +629,164 @@ impl core::marker::Unpin for alice_physics_core::atmosphere::Isa1976
 impl core::marker::UnsafeUnpin for alice_physics_core::atmosphere::Isa1976
 impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atmosphere::Isa1976
 impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atmosphere::Isa1976
+pub mod alice_physics_core::atom_box
+pub enum alice_physics_core::atom_box::AtomBoxError
+pub alice_physics_core::atom_box::AtomBoxError::Atoms
+pub alice_physics_core::atom_box::AtomBoxError::Clock
+pub alice_physics_core::atom_box::AtomBoxError::Fast
+pub alice_physics_core::atom_box::AtomBoxError::Fast::atom: usize
+pub alice_physics_core::atom_box::AtomBoxError::Hot
+pub alice_physics_core::atom_box::AtomBoxError::Near
+pub alice_physics_core::atom_box::AtomBoxError::Near::a: usize
+pub alice_physics_core::atom_box::AtomBoxError::Near::b: usize
+pub alice_physics_core::atom_box::AtomBoxError::OutOfRange
+pub alice_physics_core::atom_box::AtomBoxError::Place
+pub alice_physics_core::atom_box::AtomBoxError::Place::atom: usize
+pub alice_physics_core::atom_box::AtomBoxError::Room
+pub alice_physics_core::atom_box::AtomBoxError::Side
+pub alice_physics_core::atom_box::AtomBoxError::Velocities
+impl core::clone::Clone for alice_physics_core::atom_box::AtomBoxError
+pub fn alice_physics_core::atom_box::AtomBoxError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::atom_box::AtomBoxError
+impl core::cmp::PartialEq for alice_physics_core::atom_box::AtomBoxError
+pub fn alice_physics_core::atom_box::AtomBoxError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::atom_box::AtomBoxError
+impl core::fmt::Debug for alice_physics_core::atom_box::AtomBoxError
+pub fn alice_physics_core::atom_box::AtomBoxError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::atom_box::AtomBoxError
+pub fn alice_physics_core::atom_box::AtomBoxError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::StructuralPartialEq for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::Freeze for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::Send for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::Sync for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::Unpin for alice_physics_core::atom_box::AtomBoxError
+impl core::marker::UnsafeUnpin for alice_physics_core::atom_box::AtomBoxError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atom_box::AtomBoxError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atom_box::AtomBoxError
+pub enum alice_physics_core::atom_box::AtomHeatError
+pub alice_physics_core::atom_box::AtomHeatError::Factor
+pub alice_physics_core::atom_box::AtomHeatError::Fast
+pub alice_physics_core::atom_box::AtomHeatError::Hot
+pub alice_physics_core::atom_box::AtomHeatError::Stopped(alice_physics_core::atom_box::AtomStop)
+impl alice_physics_core::atom_box::AtomHeatError
+pub const fn alice_physics_core::atom_box::AtomHeatError::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::atom_box::AtomHeatError
+pub fn alice_physics_core::atom_box::AtomHeatError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::atom_box::AtomHeatError
+impl core::cmp::PartialEq for alice_physics_core::atom_box::AtomHeatError
+pub fn alice_physics_core::atom_box::AtomHeatError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::atom_box::AtomHeatError
+impl core::fmt::Debug for alice_physics_core::atom_box::AtomHeatError
+pub fn alice_physics_core::atom_box::AtomHeatError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::atom_box::AtomHeatError
+pub fn alice_physics_core::atom_box::AtomHeatError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::StructuralPartialEq for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::Freeze for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::Send for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::Sync for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::Unpin for alice_physics_core::atom_box::AtomHeatError
+impl core::marker::UnsafeUnpin for alice_physics_core::atom_box::AtomHeatError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atom_box::AtomHeatError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atom_box::AtomHeatError
+pub enum alice_physics_core::atom_box::AtomStop
+pub alice_physics_core::atom_box::AtomStop::Drift
+pub alice_physics_core::atom_box::AtomStop::OutOfRange
+impl alice_physics_core::atom_box::AtomStop
+pub const alice_physics_core::atom_box::AtomStop::ALL: [Self; 2]
+pub const fn alice_physics_core::atom_box::AtomStop::code(self) -> u32
+pub const fn alice_physics_core::atom_box::AtomStop::name(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::atom_box::AtomStop
+pub fn alice_physics_core::atom_box::AtomStop::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::atom_box::AtomStop
+impl core::cmp::PartialEq for alice_physics_core::atom_box::AtomStop
+pub fn alice_physics_core::atom_box::AtomStop::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::atom_box::AtomStop
+pub fn alice_physics_core::atom_box::AtomStop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::atom_box::AtomStop
+pub fn alice_physics_core::atom_box::AtomStop::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::atom_box::AtomStop
+impl core::marker::StructuralPartialEq for alice_physics_core::atom_box::AtomStop
+impl core::marker::Freeze for alice_physics_core::atom_box::AtomStop
+impl core::marker::Send for alice_physics_core::atom_box::AtomStop
+impl core::marker::Sync for alice_physics_core::atom_box::AtomStop
+impl core::marker::Unpin for alice_physics_core::atom_box::AtomStop
+impl core::marker::UnsafeUnpin for alice_physics_core::atom_box::AtomStop
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atom_box::AtomStop
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atom_box::AtomStop
+pub struct alice_physics_core::atom_box::AtomBoxConfig
+pub alice_physics_core::atom_box::AtomBoxConfig::diameter: alice_physics_core::math::Fix128
+pub alice_physics_core::atom_box::AtomBoxConfig::places: alloc::vec::Vec<alice_physics_core::math::Vec3Fix>
+pub alice_physics_core::atom_box::AtomBoxConfig::sides: alice_physics_core::math::Vec3Fix
+pub alice_physics_core::atom_box::AtomBoxConfig::speed: alice_physics_core::math::Fix128
+pub alice_physics_core::atom_box::AtomBoxConfig::velocities: alloc::vec::Vec<alice_physics_core::math::Vec3Fix>
+impl core::clone::Clone for alice_physics_core::atom_box::AtomBoxConfig
+pub fn alice_physics_core::atom_box::AtomBoxConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::atom_box::AtomBoxConfig
+impl core::cmp::PartialEq for alice_physics_core::atom_box::AtomBoxConfig
+pub fn alice_physics_core::atom_box::AtomBoxConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::atom_box::AtomBoxConfig
+pub fn alice_physics_core::atom_box::AtomBoxConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::atom_box::AtomBoxConfig
+impl core::marker::Freeze for alice_physics_core::atom_box::AtomBoxConfig
+impl core::marker::Send for alice_physics_core::atom_box::AtomBoxConfig
+impl core::marker::Sync for alice_physics_core::atom_box::AtomBoxConfig
+impl core::marker::Unpin for alice_physics_core::atom_box::AtomBoxConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::atom_box::AtomBoxConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atom_box::AtomBoxConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atom_box::AtomBoxConfig
+pub struct alice_physics_core::atom_box::AtomBoxParticipant
+impl alice_physics_core::atom_box::AtomBoxParticipant
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::directions(&self) -> i64
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::heat(&mut self, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::atom_box::AtomHeatError>
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::heat_added(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::kinetic_energy(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::new(&alice_physics_core::atom_box::AtomBoxConfig) -> core::result::Result<Self, alice_physics_core::atom_box::AtomBoxError>
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::places(&self) -> alloc::vec::Vec<alice_physics_core::math::Vec3Fix>
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::potential_energy(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::step_length(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::steps(&self) -> u64
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::stopped(&self) -> core::option::Option<alice_physics_core::atom_box::AtomStop>
+pub const fn alice_physics_core::atom_box::AtomBoxParticipant::system(&self) -> &alice_physics_core::molecular_dynamics::VelocityVerlet<alice_physics_core::pair_potential::LennardJones>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::temperature(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::time(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::velocities(&self) -> alloc::vec::Vec<alice_physics_core::math::Vec3Fix>
+impl alice_physics_core::world_participant::Participant for alice_physics_core::atom_box::AtomBoxParticipant
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::atom_box::AtomBoxParticipant
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::atom_box::AtomBoxParticipant
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::marker::Send for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::marker::Sync for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::marker::Unpin for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::atom_box::AtomBoxParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::atom_box::AtomBoxParticipant
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_ATOMS: usize
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_ENERGY: i64
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_HEAT: i64
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_SIDE: i64
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_SPEED: i64
+pub const alice_physics_core::atom_box::ATOM_BOX_MAX_STEPS: i64
+pub const alice_physics_core::atom_box::ATOM_BOX_MIN_ATOMS: usize
+pub const alice_physics_core::atom_box::ATOM_BOX_OBS_OWED: u32
+pub const alice_physics_core::atom_box::ATOM_BOX_OBS_STEPS: u32
+pub const alice_physics_core::atom_box::ATOM_BOX_OBS_STOPPED: u32
+pub const alice_physics_core::atom_box::ATOM_BOX_OBS_TEMPERATURE: u32
+pub const alice_physics_core::atom_box::ATOM_BOX_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::audio_physics
 pub enum alice_physics_core::audio_physics::AudioEventType
 pub alice_physics_core::audio_physics::AudioEventType::Break
@@ -10433,6 +10591,7 @@ pub fn alice_physics_core::pair_potential::Coulomb::with_constant(alice_physics_
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Coulomb
 pub fn alice_physics_core::pair_potential::Coulomb::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Coulomb::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Coulomb::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Coulomb::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl core::clone::Clone for alice_physics_core::pair_potential::Coulomb
 pub fn alice_physics_core::pair_potential::Coulomb::clone(&self) -> Self
@@ -10458,6 +10617,7 @@ pub const fn alice_physics_core::pair_potential::LennardJones::sigma(&self) -> a
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::LennardJones
 pub fn alice_physics_core::pair_potential::LennardJones::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::LennardJones::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::LennardJones::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::LennardJones::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl core::clone::Clone for alice_physics_core::pair_potential::LennardJones
 pub fn alice_physics_core::pair_potential::LennardJones::clone(&self) -> Self
@@ -10482,6 +10642,7 @@ pub fn alice_physics_core::pair_potential::Morse::new(alice_physics_core::math::
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Morse
 pub fn alice_physics_core::pair_potential::Morse::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Morse::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Morse::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Morse::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl core::clone::Clone for alice_physics_core::pair_potential::Morse
 pub fn alice_physics_core::pair_potential::Morse::clone(&self) -> Self
@@ -10508,6 +10669,7 @@ pub fn alice_physics_core::pair_potential::Truncated<P>::new(P, alice_physics_co
 impl<P: alice_physics_core::pair_potential::PairPotential> alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Truncated<P>
 pub fn alice_physics_core::pair_potential::Truncated<P>::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Truncated<P>::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Truncated<P>::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Truncated<P>::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl<P: core::clone::Clone> core::clone::Clone for alice_physics_core::pair_potential::Truncated<P>
 pub fn alice_physics_core::pair_potential::Truncated<P>::clone(&self) -> Self
@@ -10532,6 +10694,7 @@ pub fn alice_physics_core::pair_potential::Yukawa::with_constant(alice_physics_c
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Yukawa
 pub fn alice_physics_core::pair_potential::Yukawa::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Yukawa::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Yukawa::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Yukawa::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl core::clone::Clone for alice_physics_core::pair_potential::Yukawa
 pub fn alice_physics_core::pair_potential::Yukawa::clone(&self) -> Self
@@ -10553,26 +10716,32 @@ pub const alice_physics_core::pair_potential::COULOMB_CONSTANT: alice_physics_co
 pub trait alice_physics_core::pair_potential::PairPotential
 pub fn alice_physics_core::pair_potential::PairPotential::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::PairPotential::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::PairPotential::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::PairPotential::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Coulomb
 pub fn alice_physics_core::pair_potential::Coulomb::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Coulomb::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Coulomb::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Coulomb::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::LennardJones
 pub fn alice_physics_core::pair_potential::LennardJones::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::LennardJones::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::LennardJones::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::LennardJones::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Morse
 pub fn alice_physics_core::pair_potential::Morse::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Morse::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Morse::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Morse::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Yukawa
 pub fn alice_physics_core::pair_potential::Yukawa::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Yukawa::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Yukawa::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Yukawa::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 impl<P: alice_physics_core::pair_potential::PairPotential> alice_physics_core::pair_potential::PairPotential for alice_physics_core::pair_potential::Truncated<P>
 pub fn alice_physics_core::pair_potential::Truncated<P>::energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Truncated<P>::force(&self, alice_physics_core::math::Fix128) -> core::result::Result<alice_physics_core::math::Fix128, alice_physics_core::pair_potential::PairPotentialError>
+pub fn alice_physics_core::pair_potential::Truncated<P>::force_and_energy(&self, alice_physics_core::math::Fix128) -> core::result::Result<(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128), alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::Truncated<P>::force_on_first(&self, alice_physics_core::math::Vec3Fix) -> core::result::Result<alice_physics_core::math::Vec3Fix, alice_physics_core::pair_potential::PairPotentialError>
 pub fn alice_physics_core::pair_potential::lorentz_berthelot(&alice_physics_core::pair_potential::LennardJones, &alice_physics_core::pair_potential::LennardJones) -> alice_physics_core::pair_potential::LennardJones
 pub mod alice_physics_core::particle
@@ -25118,6 +25287,16 @@ pub fn alice_physics_core::world_participant::Participant::semantics_id(&self) -
 pub fn alice_physics_core::world_participant::Participant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::world_participant::Participant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::world_participant::Participant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::atom_box::AtomBoxParticipant
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::atom_box::AtomBoxParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant
 pub fn alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::buoyancy_zone::BuoyancyZoneParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

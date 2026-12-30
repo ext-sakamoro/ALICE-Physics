@@ -396,6 +396,8 @@ WORD_SOURCES = {
     "set_name(e.kind()) in restore_world": ("src/solver/world_snapshot.rs", "pub fn kind(&self)"),
     "set_name(why.kind()) in heat_gas": ("src/binding_api.rs", "pub(crate) const fn kind(self)"),
     "returned by gas_stopped": ("src/gas_tube.rs", "pub const fn name(self)"),
+    "set_name(why.word()) in heat_atoms": ("src/atom_box.rs", "pub const fn word(self)"),
+    "returned by atoms_stopped": ("src/atom_box.rs", "pub const fn name(self)"),
 }
 # entrances that return text a page isn't meant to compare: a version, a coded input log
 FREE_TEXT = {"alice_physics_version", "to_code"}
@@ -471,7 +473,7 @@ class PageWords(unittest.TestCase):
     def test_no_new_word_has_the_form_the_package_overwrites(self):
         words = self.words(self.entrance)
         self.assertGreater(len(words), len(self.OLD))
-        self.assertLessEqual({"drag", "thin", "cold", "strong", "index"}, set(words))
+        self.assertLessEqual({"drag", "thin", "cold", "strong", "index", "hot", "drift"}, set(words))
         self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
                          "a new word must be plain lower case; a word that is gone leaves the list")
         self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
@@ -587,6 +589,13 @@ def fake_glue(names: list[str], rename, overrides: dict[str, str] = {}, extra: s
             return 'return a[0] > 0 ? "cold" : undefined;'
         if n in ("gasTube", "gasState"):
             return "return new Float64Array([1, 0.25, 0.75]);"
+        # the atom exports: whether a factor was taken, the places and the clock; the atoms run
+        if n == "heatAtoms":
+            return 'if (a[1] === 3) { const e = new Error("no such factor"); e.name = "factor"; throw e; } return true;'
+        if n == "atomsStopped":
+            return "return undefined;"
+        if n in ("atomPositions", "atomState"):
+            return "return new Float64Array([2, 0.5, 1.5]);"
         if n.startswith(("remove", "clear", "deserialize")) or n in (
                 "setCollisionRadius", "setBodyShape", "setBodyMaterial", "setRotation", "setAngularVelocity",
                 "setBodyInertia",
@@ -756,6 +765,16 @@ class Equivalence(unittest.TestCase):
         self.assertEqual(self.run_pair(neutral=lost), 2, self.last)
         self.assertEqual(self.run_pair(orig={"heatGas": "return true;"}, neutral={"heatGas": "return true;"}), 2, self.last)
         for n in ("addGasTube", "heatGas", "gasTube", "gasState", "gasStopped"):
+            self.assertEqual(self.run_pair(drop=n), 2, self.last)
+
+    def test_the_atom_exports_are_compared_and_required(self):
+        for n in ("atomPositions", "atomState"):
+            self.assertEqual(self.run_pair(neutral={n: "return new Float64Array([9]);"}), 1, self.last)
+            empty = {n: "return new Float64Array([]);"}
+            self.assertEqual(self.run_pair(orig=empty, neutral=empty), 2, self.last)
+        self.assertEqual(self.run_pair(neutral={"atomsStopped": "return 'drift';"}), 1, self.last)
+        self.assertEqual(self.run_pair(orig={"heatAtoms": "return true;"}, neutral={"heatAtoms": "return true;"}), 2, self.last)
+        for n in ("addAtomBox", "heatAtoms", "atomPositions", "atomState", "atomsStopped"):
             self.assertEqual(self.run_pair(drop=n), 2, self.last)
 
     def test_a_refused_add_or_an_empty_value_stops(self):

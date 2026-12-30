@@ -69,6 +69,24 @@ use alice_physics::atmosphere as _;
 use alice_physics::atmosphere::AtmosphereState as _;
 use alice_physics::atmosphere::Isa1976 as _;
 use alice_physics::atmosphere::IsaError as _;
+use alice_physics::atom_box as _;
+use alice_physics::atom_box::AtomBoxConfig as _;
+use alice_physics::atom_box::AtomBoxError as _;
+use alice_physics::atom_box::AtomBoxParticipant as _;
+use alice_physics::atom_box::AtomHeatError as _;
+use alice_physics::atom_box::AtomStop as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_ATOMS as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_ENERGY as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_HEAT as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_SIDE as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_SPEED as _;
+use alice_physics::atom_box::ATOM_BOX_MAX_STEPS as _;
+use alice_physics::atom_box::ATOM_BOX_MIN_ATOMS as _;
+use alice_physics::atom_box::ATOM_BOX_OBS_OWED as _;
+use alice_physics::atom_box::ATOM_BOX_OBS_STEPS as _;
+use alice_physics::atom_box::ATOM_BOX_OBS_STOPPED as _;
+use alice_physics::atom_box::ATOM_BOX_OBS_TEMPERATURE as _;
+use alice_physics::atom_box::ATOM_BOX_PARTICIPANT_KIND as _;
 use alice_physics::audio_physics as _;
 use alice_physics::audio_physics::AudioConfig as _;
 use alice_physics::audio_physics::AudioEvent as _;
@@ -2189,7 +2207,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2171 paths, checked at compile time
+    // 2189 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

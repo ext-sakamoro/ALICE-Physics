@@ -79,3 +79,4 @@ euler_fv src/euler_fv.rs prefix of the solver's error messages; no entrance of t
 wave_field src/wave_field.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 soft_block src/soft_block.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
 gas_tube src/gas_tube.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package
+atom_box src/atom_box.rs file name in the #[path] attribute that takes the integration tests into the unit tests; not in the browser package

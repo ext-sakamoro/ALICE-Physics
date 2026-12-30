@@ -14,8 +14,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 |-------|---------|--------:|
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
-| binding | reached only from the C ABI, Python or WebAssembly bindings | 26 |
-| standalone | a Rust API that only examples call | 118 |
+| binding | reached only from the C ABI, Python or WebAssembly bindings | 28 |
+| standalone | a Rust API that only examples call | 117 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -60,6 +60,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `solver` | world API (step 78 of 253 items) | 78 / 146 / 7 / 22 / 0 | C ABI, Python, WebAssembly |
 | `world_character` | world API | 0 / 2 / 0 / 0 / 0 | — |
 | `world_shape_query` | world API (step 2 of 16 items) | 2 / 14 / 0 / 0 / 0 | C ABI, Python, WebAssembly |
+| `atom_box` | binding | 0 / 0 / 35 / 2 / 0 | WebAssembly |
 | `buoyancy_zone` | binding | 0 / 0 / 9 / 8 / 0 | C ABI, Python, WebAssembly |
 | `coupling_medium` | binding | 0 / 0 / 13 / 2 / 0 | WebAssembly |
 | `euler_fv` | binding (step 1 of 54 items) | 1 / 0 / 27 / 26 / 0 | C ABI, Python, WebAssembly |
@@ -71,6 +72,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `gas_tube` | binding | 0 / 0 / 32 / 1 / 0 | WebAssembly |
 | `holds` | binding (world API 1 of 12 items) | 0 / 1 / 8 / 3 / 0 | WebAssembly |
 | `maxwell_fdtd` | binding | 0 / 0 / 36 / 34 / 0 | WebAssembly |
+| `molecular_dynamics` | binding | 0 / 0 / 24 / 16 / 0 | WebAssembly |
 | `multiphase` | binding | 0 / 0 / 9 / 7 / 0 | WebAssembly |
 | `nbody` | binding (step 1 of 29 items) | 1 / 0 / 15 / 12 / 1 | C ABI, Python, WebAssembly |
 | `netcode` | binding | 0 / 0 / 29 / 4 / 0 | Python |
@@ -148,12 +150,11 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `linear_solver` | standalone | 0 / 0 / 0 / 40 / 0 | — |
 | `math_util` | standalone (binding 2 of 5 items) | 0 / 0 / 2 / 3 / 0 | WebAssembly |
 | `modal` | standalone | 0 / 0 / 0 / 6 / 0 | — |
-| `molecular_dynamics` | standalone | 0 / 0 / 0 / 37 / 0 | — |
 | `mpm2d` | standalone | 0 / 0 / 0 / 51 / 0 | — |
 | `netcode_prediction` | standalone | 0 / 0 / 0 / 13 / 0 | — |
 | `neural` | standalone | 0 / 0 / 0 / 26 / 0 | — |
 | `non_newtonian` | standalone | 0 / 0 / 0 / 14 / 0 | — |
-| `pair_potential` | standalone | 0 / 0 / 0 / 23 / 0 | — |
+| `pair_potential` | standalone (binding 8 of 23 items) | 0 / 0 / 8 / 15 / 0 | WebAssembly |
 | `particle` | standalone | 0 / 0 / 0 / 21 / 0 | — |
 | `phase_change` | standalone | 0 / 0 / 0 / 8 / 0 | — |
 | `physics2d` | standalone (world API 1 of 60 items) | 0 / 1 / 0 / 59 / 0 | C ABI, Python, WebAssembly |
