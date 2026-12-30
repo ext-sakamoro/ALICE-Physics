@@ -6,11 +6,11 @@ _Generated from `tests/*.rs` (no timestamp: the file changes only when its conte
 
 | Category | Count |
 |----------|-------|
-| 🟢 Not ignored (run by CI) | 7078 |
+| 🟢 Not ignored (run by CI) | 7097 |
 | 🔴 Red by design | 83 |
-| ⏱ Gated (runtime / diagnostic / manual) | 59 |
+| ⏱ Gated (runtime / diagnostic / manual) | 60 |
 | ⚪ Pending (bare `#[ignore]`) | 0 |
-| **Total** | **7220** |
+| **Total** | **7240** |
 
 `Not ignored` means only that the test carries no `#[ignore]`: this report does not run it.
 CI's `cargo test` is what says whether it passes.
@@ -146,7 +146,7 @@ A known-defect reason should start with `AUD-…` so pins, external causes and
 - `distant_static_body_removed_after_unrelated_bodies_slept_permanently_diverges` (world_snapshot_history_independence.rs) — known defect: remove_body resets every body's sleep state via a full IslandManager rebuild, permanently waking…
 - `tail_add_then_remove_does_not_converge_with_dynamic_tree` (world_snapshot_history_independence.rs) — known defect: DynamicTree's remove_body frees the persistent tree node without shrinking its backing array (co…
 
-## ⏱ Gated (59)
+## ⏱ Gated (60)
 
 Correct tests that are too slow for every push, or that print a measurement table.
 Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ignored`.
@@ -184,6 +184,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `full_snapshot_size_and_time` (netcode_rollback_full_state.rs) — measurement: full world snapshot size and time for rollback
 - `gs_control_rates` (analytic_multigrid.rs) — diagnostic: GS control rates for oracle 2
 - `gs_satisfies_exact_solution_oracle` (analytic_multigrid.rs) — diagnostic: oracle validity against the existing GS
+- `hammering_one_place_for_long_leaves_the_gas_running` (analytic_gas_tube_participant.rs) — runtime only: 64 cells for 360 frames in four gases, more than a minute
 - `iterations_to_same_precision` (analytic_multigrid.rs) — diagnostic: cycles vs GS iterations to the same precision (use --release)
 - `maccormack_converges_and_the_schemes_bracket_the_limit_at_ny_8_16_32` (armaly_backward_step.rs) — manual: about 4 h in release (ny = 8 / 16 / 32, both schemes, each to t_settle), longer than the 180-min ignor…
 - `measure_the_late_orbit_of_the_held_body` (analytic_sleep_spring_creep.rs) — a measurement, not a check
@@ -211,7 +212,7 @@ Run them with `python3 scripts/run_ignored.py` or `cargo test --release -- --ign
 - `tolerance_measurement` (analytic_step_multigrid.rs) — diagnostic: the measurements the two tolerances above are fixed from
 - `x_1_time_trace` (armaly_backward_step.rs) — diagnostic: x_1(t) trace for one resolution and scheme, settings from ARM_NY / ARM_SCHEME / ARM_DT_RECIP / ARM…
 
-## 🟢 Not ignored (7078)
+## 🟢 Not ignored (7097)
 
 Per-file counts (the test names are in `tests/`):
 
@@ -312,6 +313,7 @@ Per-file counts (the test names are in `tests/`):
 | `analytic_compressible_wiring.rs` | 19 |
 | `analytic_debug_render_wiring.rs` | 19 |
 | `analytic_elastoplastic_fem.rs` | 19 |
+| `analytic_gas_tube_participant.rs` | 19 |
 | `analytic_heatmap_wiring.rs` | 19 |
 | `analytic_holds.rs` | 19 |
 | `analytic_joint_wiring.rs` | 19 |
