@@ -13,10 +13,17 @@ use crate::buoyancy_zone::{BuoyancyZone, BuoyancyZoneParticipant, ZoneShape};
 use crate::coupling_medium::{DragMedium, DragOvershoot, DRAG_MEDIUM_KIND};
 use crate::electromagnetic::MagneticResponse;
 #[cfg(any(feature = "wasm", test))]
+use crate::euler_fv::Primitive;
+#[cfg(any(feature = "wasm", test))]
 use crate::fluid::{Fluid, FluidConfig};
 #[cfg(any(feature = "wasm", test))]
 use crate::fluid_participant::{FluidParticipant, FLUID_PARTICIPANT_KIND};
 use crate::force::{ForceField, ForceFieldInstance};
+#[cfg(any(feature = "wasm", test))]
+use crate::gas_tube::{
+    GasPulseError, GasTubeConfig, GasTubeParticipant, GAS_TUBE_MAX_CELLS, GAS_TUBE_MIN_CELLS,
+    GAS_TUBE_PARTICIPANT_KIND,
+};
 use crate::heightfield::HeightField;
 use crate::joint::Joint;
 use crate::material::{MaterialId, PhysicsMaterial};
@@ -716,6 +723,12 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             }
             let bodies = w.participant_as::<DragMedium, _>(index, |m| m.couplings().len())?;
             work = work.checked_add(medium_work(bodies, substeps)?)?;
+        } else if kind == GAS_TUBE_PARTICIPANT_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let tube = w.participant_as::<GasTubeParticipant, _>(index, |g| gas_work(g, dt))??;
+            work = work.checked_add(tube)?;
         }
     }
     Some(work)
@@ -2225,6 +2238,239 @@ pub(crate) fn frame_overshoot(w: &PhysicsWorld, substeps: usize) -> Option<DragO
     media_overshoot(w, frame, substeps, None)
 }
 
+/// Units of work of one cell of a gas tube in one gas step
+#[cfg(any(feature = "wasm", test))]
+const GAS_CELL_WORK: usize = 60;
+/// The frame the work of a gas tube is counted for when one is added, heated or the substeps
+/// change (s), and how many times faster than now its waves are taken to be in it
+#[cfg(any(feature = "wasm", test))]
+const GAS_FRAME: (i64, i64) = (1, 60);
+#[cfg(any(feature = "wasm", test))]
+const GAS_FASTER: i64 = 2;
+/// The largest number a gas tube is given: past every limit of [`GasTubeParticipant`]
+#[cfg(any(feature = "wasm", test))]
+const GAS_MAX_VALUE: f64 = 1_073_741_824.0;
+
+/// The gas steps `tube` would take in a step of `dt` if its waves kept their speed, `None` for
+/// the frame of [`GAS_FRAME`] with waves [`GAS_FASTER`] times as fast. 0 for a gas that stopped.
+#[cfg(any(feature = "wasm", test))]
+fn gas_steps(tube: &GasTubeParticipant, dt: Option<Fix128>) -> Option<usize> {
+    if tube.stopped().is_some() {
+        return Some(0);
+    }
+    let steps = match dt {
+        Some(dt) => (tube.owed().checked_add(dt)? / tube.next_step()).hi,
+        None => {
+            let frame = Fix128::from_ratio(GAS_FRAME.0 * GAS_FASTER, GAS_FRAME.1);
+            (frame / tube.next_step()).hi.checked_add(1)?
+        }
+    };
+    usize::try_from(steps).ok()
+}
+
+/// The work of [`gas_steps`].
+#[cfg(any(feature = "wasm", test))]
+fn gas_work(tube: &GasTubeParticipant, dt: Option<Fix128>) -> Option<usize> {
+    gas_steps(tube, dt)?.checked_mul(tube.cells().len().checked_mul(GAS_CELL_WORK)?)
+}
+
+/// Give each gas tube the gas steps it may try in a step of `dt`: how many it needs is known
+/// only while it runs, since the waves change their speed and a step may need a second try. The
+/// work the other residents leave is split among the tubes by what each takes at its present
+/// speed, at least one step for each. Only for a step [`too_long_for_clocks`] let pass.
+#[cfg(any(feature = "wasm", test))]
+fn limit_gas_tubes(w: &mut PhysicsWorld, dt: Fix128) -> Option<()> {
+    let mut tubes = Vec::new();
+    for (index, kind) in w.participant_kinds().into_iter().enumerate() {
+        if kind == GAS_TUBE_PARTICIPANT_KIND {
+            let (own, step) = w.participant_as::<GasTubeParticipant, _>(index, |g| {
+                Some((gas_work(g, Some(dt))?, g.cells().len() * GAS_CELL_WORK))
+            })??;
+            tubes.push((index, own, step));
+        }
+    }
+    if tubes.is_empty() {
+        return Some(());
+    }
+    let substeps = w.config.substeps;
+    let all = residents_work_in(w, substeps, Some(dt))?;
+    let gas: usize = tubes.iter().map(|t| t.1).sum();
+    let left = RESIDENT_MAX_WORK.checked_sub(all - gas)?;
+    let shares: usize = tubes.iter().map(|t| t.1.max(t.2)).sum();
+    for (index, own, step) in tubes {
+        // both factors are at most the budget or a tube's one step, far inside 64 bits
+        let share = left as u64 * own.max(step) as u64 / shares as u64;
+        let tries = share / step as u64;
+        w.with_participant_mut::<GasTubeParticipant, _>(index, |g| g.set_try_limit(tries))
+            .ok()?;
+    }
+    Some(())
+}
+
+/// The arguments of [`add_gas_tube`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct GasTubeArgs<'a> {
+    pub(crate) cell: f64,
+    pub(crate) speed: f64,
+    pub(crate) gamma: f64,
+    pub(crate) density: &'a [f64],
+    pub(crate) velocity: &'a [f64],
+    pub(crate) pressure: &'a [f64],
+    pub(crate) open: [bool; 2],
+}
+
+/// Add a tube of gas ([`GasTubeParticipant`]). `None`, and nothing changes, for lists that
+/// differ in length, what [`GasTubeParticipant::new`] refuses, a number that is not finite, more
+/// work than [`RESIDENT_MAX_WORK`] in a frame of [`GAS_FRAME`] with the residents already there,
+/// or a world with a fault recorded.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_gas_tube(w: &mut PhysicsWorld, a: &GasTubeArgs<'_>) -> Option<usize> {
+    let n = a.density.len();
+    if w.fault().is_some()
+        || a.velocity.len() != n
+        || a.pressure.len() != n
+        || !(GAS_TUBE_MIN_CELLS..=GAS_TUBE_MAX_CELLS).contains(&n)
+    {
+        return None;
+    }
+    let value = |x: f64| within(x, GAS_MAX_VALUE);
+    let gas = a.density.iter().zip(a.velocity).zip(a.pressure);
+    let gas = gas
+        .map(|((&rho, &u), &p)| {
+            Some(Primitive {
+                rho: value(rho)?,
+                u: value(u)?,
+                p: value(p)?,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let tube = GasTubeParticipant::new(&GasTubeConfig {
+        cell: value(a.cell)?,
+        speed: value(a.speed)?,
+        gamma: value(a.gamma)?,
+        open_left: a.open[0],
+        open_right: a.open[1],
+        gas,
+    })
+    .ok()?;
+    let substeps = w.config.substeps;
+    let work = gas_work(&tube, None)?.checked_add(residents_work(w, substeps)?)?;
+    if work > RESIDENT_MAX_WORK {
+        return None;
+    }
+    w.add_participant_typed(tube).ok()
+}
+
+/// Why a heat pulse was not taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) enum HeatRefusal {
+    /// By the rule of the gas
+    Gas(GasPulseError),
+    /// The gas would then take more work than the residents may
+    Work,
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl HeatRefusal {
+    /// The word a page can compare, plain lower case as [`GasStop::name`](crate::gas_tube::GasStop::name)
+    /// and with its meanings.
+    pub(crate) const fn kind(self) -> &'static str {
+        match self {
+            Self::Gas(GasPulseError::Cell) => "cell",
+            Self::Gas(GasPulseError::Energy) => "energy",
+            Self::Gas(GasPulseError::TooThin) => "thin",
+            Self::Gas(GasPulseError::TooStrong) => "strong",
+            Self::Gas(GasPulseError::TooMuchEnergy) => "full",
+            Self::Gas(GasPulseError::OutOfRange) => "range",
+            Self::Gas(GasPulseError::Stopped(_)) => "stopped",
+            Self::Work => "work",
+        }
+    }
+}
+
+#[cfg(any(feature = "wasm", test))]
+impl core::fmt::Display for HeatRefusal {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Gas(why) => why.fmt(f),
+            Self::Work => write!(
+                f,
+                "the gas would then need too many steps, the residents may take at most {RESIDENT_MAX_WORK} units of work"
+            ),
+        }
+    }
+}
+
+/// Put `energy` into cell `cell` of the gas tube at participant `index`
+/// ([`GasTubeParticipant::heat`]). `None` when that participant is not one or the world has a
+/// fault recorded; on a refusal the gas is as it was.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn heat_gas(
+    w: &mut PhysicsWorld,
+    index: usize,
+    cell: usize,
+    energy: f64,
+) -> Option<Result<(), HeatRefusal>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    let mut hot = w.participant_as::<GasTubeParticipant, _>(index, Clone::clone)?;
+    let Some(energy) = within(energy, GAS_MAX_VALUE) else {
+        return Some(Err(HeatRefusal::Gas(GasPulseError::Energy)));
+    };
+    let before = gas_work(&hot, None);
+    if let Err(why) = hot.heat(cell, energy) {
+        return Some(Err(HeatRefusal::Gas(why)));
+    }
+    let substeps = w.config.substeps;
+    let work = residents_work(w, substeps)
+        .zip(before)
+        .and_then(|(all, before)| (all - before).checked_add(gas_work(&hot, None)?));
+    if work.is_none_or(|n| n > RESIDENT_MAX_WORK) {
+        return Some(Err(HeatRefusal::Work));
+    }
+    w.with_participant_mut::<GasTubeParticipant, _>(index, |g| *g = hot)
+        .ok()?;
+    Some(Ok(()))
+}
+
+/// The density of every cell of the gas tube at participant `index` from left to right, then
+/// every speed, then every pressure. `None` when that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn gas_tube(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    let gas = w.participant_as::<GasTubeParticipant, _>(index, GasTubeParticipant::gas)?;
+    let list = |of: fn(&Primitive) -> Fix128| gas.iter().map(move |w| of(w).to_f64());
+    Some(
+        list(|w| w.rho)
+            .chain(list(|w| w.u))
+            .chain(list(|w| w.p))
+            .collect(),
+    )
+}
+
+/// Clock (s), time owed (s), length of the next gas step (s), gas steps, second tries and heat
+/// added of the gas tube at participant `index`, and why it stopped. `None` when that
+/// participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn gas_state(
+    w: &PhysicsWorld,
+    index: usize,
+) -> Option<([f64; 6], Option<crate::gas_tube::GasStop>)> {
+    w.participant_as::<GasTubeParticipant, _>(index, |g| {
+        let numbers = [
+            g.time().to_f64(),
+            g.owed().to_f64(),
+            g.next_step().to_f64(),
+            g.steps() as f64,
+            g.second_tries() as f64,
+            g.heat_added().to_f64(),
+        ];
+        (numbers, g.stopped())
+    })
+}
+
 /// The arguments of [`add_drag_medium`].
 #[derive(Clone, Copy, Debug)]
 #[cfg(any(feature = "wasm", test))]
@@ -2376,9 +2622,12 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields and soft blocks would take more steps in it than the residents' work
-    /// allows: the work, `None` past counting. Found before the world was touched.
+    /// The wave fields, soft blocks and gas tubes would take more steps in it than the residents'
+    /// work allows: the work, `None` past counting. Found before the world was touched.
     Work(Option<usize>),
+    /// A gas tube had taken the steps the residents' work leaves it ([`limit_gas_tubes`]). Found
+    /// while the world was stepping.
+    Gas,
     /// The drag of a medium would overshoot. Found before the world was touched.
     Drag(DragOvershoot),
 }
@@ -2389,6 +2638,7 @@ impl StepStop {
     pub(crate) const fn wrote_world(&self) -> bool {
         match self {
             Self::World(e) => e.wrote_world(),
+            Self::Gas => true,
             Self::Work(_) | Self::Drag(_) => false,
         }
     }
@@ -2402,31 +2652,40 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields and soft blocks, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields, soft blocks and gas tubes, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Drag(why) => write!(
                 f,
                 "it is too long for a drag medium: {why}; take a shorter step or more substeps"
             ),
+            Self::Gas => write!(
+                f,
+                "it is too long for a gas tube, whose waves became faster in it, the residents may take at most {most} units of work: cut it into shorter steps"
+            ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields and soft blocks, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields, soft blocks and gas tubes, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
 }
 
-/// The work a step of `dt` would take, when it is too much for a world with a wave field or
-/// a soft block: the residents whose work grows with the step. `None` for a step that may run, and for one
+/// The residents whose work grows with the step
+#[cfg(any(feature = "wasm", test))]
+const CLOCKED: [ParticipantKind; 3] = [
+    WAVE_FIELD_PARTICIPANT_KIND,
+    SOFT_BLOCK_PARTICIPANT_KIND,
+    GAS_TUBE_PARTICIPANT_KIND,
+];
+
+/// The work a step of `dt` would take, when it is too much for a world with a wave field, a
+/// soft block or a gas tube: the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
 fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
     if dt <= Fix128::ZERO
         || w.fault().is_some()
-        || !w
-            .participant_kinds()
-            .iter()
-            .any(|k| [WAVE_FIELD_PARTICIPANT_KIND, SOFT_BLOCK_PARTICIPANT_KIND].contains(k))
+        || !w.participant_kinds().iter().any(|k| CLOCKED.contains(k))
     {
         return None;
     }
@@ -2447,19 +2706,22 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 5] = [
+const TAKEN_BACK: [ParticipantKind; 6] = [
     WATER_FILM_PARTICIPANT_KIND,
     SMOKE_PLUME_PARTICIPANT_KIND,
     DYNAMIC_VEHICLE_PARTICIPANT_KIND,
     SOFT_BLOCK_PARTICIPANT_KIND,
     DRAG_MEDIUM_KIND,
+    GAS_TUBE_PARTICIPANT_KIND,
 ];
 
-/// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block or a drag medium a step that ran
-/// into a fault is taken back: the world is written to bytes before the step and read back from them,
-/// so a film that refuses its work, or another of them that leaves its range, leaves nothing half
-/// stepped and no fault recorded. A step too long for a wave field or a soft block ([`too_long_for_clocks`]) or for
-/// the drag of a medium ([`media_overshoot`]) is refused before it begins. Other worlds step as
+/// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
+/// medium or a gas tube a step that ran into a fault is taken back: the world is written to bytes
+/// before the step and read back from them, so a film that refuses its work, or another of them
+/// that leaves its range, leaves nothing half stepped and no fault recorded. A step too long for
+/// a wave field, a soft block or a gas tube ([`too_long_for_clocks`]) or for the drag of a medium
+/// ([`media_overshoot`]) is refused before it begins; one in which a gas needs more steps than
+/// its waves let expect ([`limit_gas_tubes`]) is taken back. Other worlds step as
 /// [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
@@ -2476,6 +2738,10 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
             unchanged: true,
         }));
     }
+    if dt > Fix128::ZERO && w.fault().is_none() {
+        // what it could not count was refused just above
+        let _ = limit_gas_tubes(w, dt);
+    }
     let before = w
         .participant_kinds()
         .iter()
@@ -2485,7 +2751,15 @@ pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<Ste
         return Ok(());
     };
     let film = film_refusal(w, &error);
-    let error = StepStop::World(error);
+    let error = match error {
+        // its one fault in a step of positive length is the limit it was given
+        StepError::FaultRaised(WorldFault::Participant { kind, .. })
+            if kind == GAS_TUBE_PARTICIPANT_KIND =>
+        {
+            StepStop::Gas
+        }
+        other => StepStop::World(other),
+    };
     let back = || w.restore_world(&before?).ok();
     let unchanged = !error.wrote_world() || back().is_some();
     Err(Box::new(StepRefusal {
@@ -5678,6 +5952,220 @@ mod tests {
         assert_eq!(
             hex,
             "95879fd36819e1eded0bcd545e660d95e85a24084bc86e6b7fa571f62e802a08"
+        );
+    }
+
+    /// The tube of `n` cells of gas at rest with density and pressure 1, `cell` metres each, for
+    /// air and one metre a second.
+    fn calm_tube(w: &mut PhysicsWorld, n: usize, cell: f64) -> Option<usize> {
+        let (one, zero) = (vec![1.0; n], vec![0.0; n]);
+        let args = GasTubeArgs {
+            cell,
+            speed: 1.0,
+            gamma: 1.4,
+            density: &one,
+            velocity: &zero,
+            pressure: &one,
+            open: [false; 2],
+        };
+        add_gas_tube(w, &args)
+    }
+
+    /// The work: 60 a cell and gas step of `cell / (2 √γ)`, counted for two frames at once, and
+    /// for a step the gas steps that fit into it with the time owed.
+    #[test]
+    fn gas_tubes_share_the_budget() {
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let steps = |dt: f64| (dt * 2.0 * 1.4f64.sqrt() / 0.05) as usize;
+        assert_eq!(calm_tube(&mut w, 100, 0.05), Some(0));
+        assert_eq!(calm_tube(&mut w, 40, 0.05), Some(1));
+        let frame_work = |cells: usize| 60 * cells * (steps(1.0 / 30.0) + 1);
+        assert_eq!(residents_work(&mut w, 8), Some(frame_work(140)));
+        assert_eq!(residents_work(&mut w, 1), Some(frame_work(140)));
+        let dt = Fix128::from_f64(0.3);
+        assert_eq!(
+            residents_work_in(&mut w, 8, Some(dt)),
+            Some(60 * 140 * steps(0.3))
+        );
+        assert!(steps(0.3) > 10);
+        // what is over the budget is refused before the world is touched
+        let before = w.snapshot_world();
+        let refusal = step_world(&mut w, dt).expect_err("too long");
+        assert!(refusal.unchanged && matches!(refusal.error, StepStop::Work(Some(_))));
+        assert_eq!(w.snapshot_world(), before);
+        let most = RESIDENT_MAX_WORK / frame_work(1);
+        assert_eq!(calm_tube(&mut w, most - 139, 0.05), None);
+        assert_eq!(calm_tube(&mut w, most - 140, 0.05), Some(2));
+        // a gas that has stopped is no work, and a fault stops all of it
+        let state = w.participant_state(2).expect("the third tube");
+        assert_eq!(state[76..80], [0; 4]);
+        w.with_participant_mut::<GasTubeParticipant, _>(2, |g| {
+            let mut stopped = state.clone();
+            stopped[76] = 1;
+            crate::world_participant::Participant::read_state(g, &stopped);
+            assert_eq!(g.stopped(), Some(crate::gas_tube::GasStop::TooThin));
+        })
+        .expect("the third tube");
+        assert_eq!(residents_work(&mut w, 8), Some(frame_work(140)));
+    }
+
+    /// The gas steps are split by what each tube takes: 100 and 40 cells of the same gas may
+    /// each try as many steps as all the work allows for 140 cells.
+    #[test]
+    fn each_gas_tube_gets_its_share_of_the_steps() {
+        // two streams that meet, faster after it than before
+        let rush = |w: &mut PhysicsWorld, n: usize| {
+            let velocity: Vec<f64> = (0..n).map(|i| if 2 * i < n { 4.0 } else { -4.0 }).collect();
+            let args = GasTubeArgs {
+                cell: 0.1,
+                speed: 1.0,
+                gamma: 1.4,
+                density: &vec![1.0; n],
+                velocity: &velocity,
+                pressure: &vec![0.02; n],
+                open: [false; 2],
+            };
+            add_gas_tube(w, &args)
+        };
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        assert_eq!(rush(&mut w, 22), Some(0));
+        assert_eq!(rush(&mut w, 10), Some(1));
+        let next = w
+            .participant_as::<GasTubeParticipant, _>(0, GasTubeParticipant::next_step)
+            .expect("a tube");
+        let allowed = RESIDENT_MAX_WORK / (60 * 32);
+        let dt = next * Fix128::from_int(allowed as i64) + next.half();
+        let before = w.snapshot_world();
+        let refusal = step_world(&mut w, dt).expect_err("faster than expected");
+        assert!(refusal.unchanged && matches!(refusal.error, StepStop::Gas));
+        assert!(refusal.error.wrote_world() && w.fault().is_none());
+        assert_eq!(w.snapshot_world(), before);
+        assert!(step_world(&mut w, dt.div_int(4)).is_ok());
+    }
+
+    /// The words a page can read for a gas are written once in the type file: each union holds the
+    /// words of its Rust list in order, and each word has one line that says what it means.
+    #[test]
+    fn the_type_file_names_every_word_of_a_gas() {
+        use crate::gas_tube::GasStop;
+        let stops = GasStop::ALL.map(GasStop::name);
+        for (i, why) in GasStop::ALL.into_iter().enumerate() {
+            assert_eq!(why.code() as usize, i + 1);
+        }
+        let refusals = [
+            HeatRefusal::Gas(GasPulseError::Cell),
+            HeatRefusal::Gas(GasPulseError::Energy),
+            HeatRefusal::Gas(GasPulseError::TooThin),
+            HeatRefusal::Gas(GasPulseError::TooStrong),
+            HeatRefusal::Gas(GasPulseError::TooMuchEnergy),
+            HeatRefusal::Gas(GasPulseError::OutOfRange),
+            HeatRefusal::Gas(GasPulseError::Stopped(GasStop::TooCold)),
+            HeatRefusal::Work,
+        ]
+        .map(HeatRefusal::kind);
+        let page = include_str!("wasm.rs");
+        let start = page.find("const GAS_WORDS").expect("the types of a gas");
+        let types = &page[start..start + page[start..].find("\"#;").expect("their end")];
+        let union = |words: &[&str]| {
+            let quoted: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
+            quoted.join(" | ")
+        };
+        for (name, words) in [("GasStop", &stops[..]), ("GasHeatRefusal", &refusals[..])] {
+            let line = format!("export type {name} = {};", union(words));
+            assert!(types.contains(&line), "{line}");
+        }
+        let mut all: Vec<&str> = stops.into_iter().chain(refusals).collect();
+        all.sort_unstable();
+        all.dedup();
+        assert_eq!(types.matches(" * - `\"").count(), all.len());
+        for word in all {
+            assert_eq!(
+                types.matches(&format!(" * - `\"{word}\"`: ")).count(),
+                1,
+                "{word}"
+            );
+        }
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the pipes' digest): two tubes and a ball in the page's own world, four heat pulses, 90
+    /// steps.
+    #[test]
+    fn the_pipes_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 5, 0),
+            Fix128::from_int(2),
+        ));
+        let pipe = |w: &mut PhysicsWorld,
+                    n: usize,
+                    numbers: [f64; 3],
+                    open,
+                    gas: &dyn Fn(f64) -> [f64; 3]| {
+            let cells: Vec<[f64; 3]> = (0..n).map(|i| gas((i as f64 + 0.5) / n as f64)).collect();
+            let list = |k: usize| cells.iter().map(|c| c[k]).collect::<Vec<f64>>();
+            let [cell, speed, gamma] = numbers;
+            let args = GasTubeArgs {
+                cell,
+                speed,
+                gamma,
+                density: &list(0),
+                velocity: &list(1),
+                pressure: &list(2),
+                open,
+            };
+            add_gas_tube(w, &args)
+        };
+        let burst = |x: f64| {
+            if x < 0.3 {
+                [2.0, 0.5, 4.0]
+            } else {
+                [1.0, 0.0, 1.0]
+            }
+        };
+        let slope = |x: f64| [1.0 + x, 1.0 - 2.0 * x, 1.0];
+        let first = pipe(&mut w, 40, [0.05, 1.0, 1.4], [false, true], &burst);
+        let second = pipe(&mut w, 16, [0.1, 2.0, 1.67], [false; 2], &slope);
+        assert_eq!((first, second), (Some(0), Some(1)));
+        assert_eq!(gas_tube(&w, 2), None, "two tubes only");
+        let cells = gas_tube(&w, 1).expect("a tube");
+        assert_eq!(cells.len(), 3 * 16);
+        for i in 0..16 {
+            for (k, start) in slope((i as f64 + 0.5) / 16.0).into_iter().enumerate() {
+                // numbers up to 2, through the stored energy and back
+                let read = cells[16 * k + i];
+                assert!((read - start).abs() < 1e-15, "{k} of {i}: {read}, {start}");
+            }
+        }
+        for step in 0..90 {
+            if step % 30 == 20 {
+                assert_eq!(heat_gas(&mut w, 0, 25, 40.0), Some(Ok(())));
+            }
+            if step == 45 {
+                assert_eq!(heat_gas(&mut w, 1, 2, 7.5), Some(Ok(())));
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        assert_eq!(gas_state(&w, 2), None, "two tubes only");
+        for (index, heat) in [(0, 120.0), (1, 7.5)] {
+            let ([time, owed, next, steps, second, added], stop) =
+                gas_state(&w, index).expect("a tube");
+            // both are rounded once from numbers under 2
+            let world = (frame() * Fix128::from_int(90)).to_f64();
+            assert!((time + owed - world).abs() < 1e-15, "{time} and {owed}");
+            assert!((0.0..next).contains(&owed), "{owed} of {next}");
+            assert!(steps >= 1.0 && second <= steps, "{second} of {steps}");
+            assert_eq!((added, stop), (heat, None));
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "a95148776f450429380b080882b49ea033b9ff42ee45bd70fd0ffaf0cbea133e"
         );
     }
 

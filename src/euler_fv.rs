@@ -135,6 +135,7 @@ use crate::world_participant::{
     ObservationSink, Participant, ParticipantFault, ParticipantKind, StateError, StepRule,
     SubstepCtx,
 };
+use core::ops::{Add, Div, Mul, Neg, Sub};
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -246,6 +247,98 @@ fn max(a: Fix128, b: Fix128) -> Fix128 {
     }
 }
 
+/// The arithmetic the HLLC flux and the reconstruction are written in: [`Fix128`] as it is
+/// (sums and products wrap, a quotient stops at the end of the range), or one that remembers
+/// that a result left the range ([`crate::gas_tube`]). A value both give has the same bits.
+pub(crate) trait Arith:
+    Copy
+    + PartialOrd
+    + Add<Output = Self>
+    + Sub<Output = Self>
+    + Mul<Output = Self>
+    + Div<Output = Self>
+    + Neg<Output = Self>
+{
+    /// The number `x`
+    fn of(x: Fix128) -> Self;
+    /// `self / 2` rounded toward zero
+    fn halved(self) -> Self;
+    /// The square root, 0 for a negative number
+    fn root(self) -> Self;
+    /// Whether every step on the way here stayed in the range; a comparison of a number that
+    /// did not means nothing.
+    fn known(self) -> bool;
+}
+
+impl Arith for Fix128 {
+    #[inline]
+    fn of(x: Fix128) -> Self {
+        x
+    }
+    #[inline]
+    fn halved(self) -> Self {
+        half(self)
+    }
+    #[inline]
+    fn root(self) -> Self {
+        self.sqrt()
+    }
+    #[inline]
+    fn known(self) -> bool {
+        true
+    }
+}
+
+/// A primitive state in the arithmetic `A`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Flow<A> {
+    pub(crate) rho: A,
+    pub(crate) u: A,
+    pub(crate) p: A,
+}
+
+impl<A: Arith> Flow<A> {
+    fn of(w: &Primitive) -> Self {
+        Self {
+            rho: A::of(w.rho),
+            u: A::of(w.u),
+            p: A::of(w.p),
+        }
+    }
+
+    /// `u = ρu/ρ`, `p = (γ−1)(E − ½ ρu·u)`
+    pub(crate) fn of_cell(gamma_less_one: A, c: &Conserved) -> Self {
+        let (rho, mom) = (A::of(c.rho), A::of(c.mom));
+        let u = mom / rho;
+        Self {
+            rho,
+            u,
+            p: gamma_less_one * (A::of(c.energy) - (mom * u).halved()),
+        }
+    }
+
+    fn mirrored(self) -> Self {
+        Self { u: -self.u, ..self }
+    }
+
+    /// `√(γ p / ρ)`
+    fn sound(&self, gamma: A) -> A {
+        ((gamma * self.p) / self.rho).root()
+    }
+
+    /// `(ρ, ρu, E)`
+    fn conserved(&self, gamma: A) -> [A; 3] {
+        let mom = self.rho * self.u;
+        let energy = self.p / (gamma - A::of(Fix128::ONE)) + (mom * self.u).halved();
+        [self.rho, mom, energy]
+    }
+
+    /// `(ρu, ρu² + p, u(E + p))` from the state's own [`Self::conserved`]
+    fn flux(&self, [_, mom, energy]: &[A; 3]) -> [A; 3] {
+        [*mom, *mom * self.u + self.p, self.u * (*energy + self.p)]
+    }
+}
+
 /// `ln 2`, exact to `2⁻⁶⁴` (same constant as [`Fix128::ln`]).
 const LN2: Fix128 = Fix128::from_raw(0, 0xB172_17F7_D1CF_79AC);
 /// Natural log of `x > 0` ([`Fix128::ln`]); `x ≤ 0` returns `ln 2⁻⁶⁴` (the
@@ -297,6 +390,12 @@ pub struct Conserved {
     pub energy: Fix128,
 }
 
+impl From<[Fix128; 3]> for Conserved {
+    fn from([rho, mom, energy]: [Fix128; 3]) -> Self {
+        Self { rho, mom, energy }
+    }
+}
+
 impl Conserved {
     fn add(self, o: Self) -> Self {
         Self {
@@ -333,12 +432,7 @@ impl Conserved {
     /// Conserved variables of a primitive state (no validation).
     #[must_use]
     pub fn from_primitive(gamma: Fix128, w: &Primitive) -> Self {
-        let mom = (w.rho) * (w.u);
-        Self {
-            rho: w.rho,
-            mom,
-            energy: w.p / (gamma - Fix128::ONE) + half((mom) * (w.u)),
-        }
+        Self::from(Flow::<Fix128>::of(w).conserved(gamma))
     }
 
     /// Primitive variables: `u = ρu/ρ`, `p = (γ−1)(E − ½ ρu·u)`.
@@ -385,12 +479,8 @@ fn check_gamma(gamma: Fix128) -> Result<(), EulerError> {
 /// Physical flux `F(W) = (ρu, ρu² + p, u(E + p))`.
 #[must_use]
 pub fn physical_flux(gamma: Fix128, w: &Primitive) -> Conserved {
-    let c = Conserved::from_primitive(gamma, w);
-    Conserved {
-        rho: c.mom,
-        mom: ((c.mom) * (w.u)) + w.p,
-        energy: ((w.u) * (c.energy + w.p)),
-    }
+    let w = Flow::<Fix128>::of(w);
+    Conserved::from(w.flux(&w.conserved(gamma)))
 }
 
 // ============================================================================
@@ -696,62 +786,129 @@ fn interface_flux(
             let w = sample(c, l, r, &star, Fix128::ZERO);
             Ok(physical_flux(c.g, &w))
         }
-        RiemannSolver::Hllc => Ok(hllc_flux(c, l, r)),
+        RiemannSolver::Hllc => {
+            let fan = Fan::<Fix128>::new(c.g, c.g8, &Flow::of(l), &Flow::of(r));
+            Ok(Conserved::from(fan.flux()))
+        }
     }
 }
 
-fn hllc_flux(c: &GammaConsts, l: &Primitive, r: &Primitive) -> Conserved {
-    let al = c.sound(l);
-    let ar = c.sound(r);
-    let ul = Conserved::from_primitive(c.g, l);
-    let ur = Conserved::from_primitive(c.g, r);
-    // Roe averages (Einfeldt wave-speed bounds, Toro 3rd ed. §10.5.1)
-    let sql = l.rho.sqrt();
-    let sqr = r.rho.sqrt();
-    let den = sql + sqr;
-    let ut = (((sql) * (l.u)) + ((sqr) * (r.u))) / den;
-    let hl = (ul.energy + l.p) / l.rho;
-    let hr = (ur.energy + r.p) / r.rho;
-    let ht = (((sql) * (hl)) + ((sqr) * (hr))) / den;
-    let at = max(Fix128::ZERO, (c.g8) * (ht - half((ut) * (ut)))).sqrt();
-    let sl = min(l.u - al, ut - at);
-    let sr = max(r.u + ar, ut + at);
-    if Fix128::ZERO <= sl {
-        return physical_flux(c.g, l);
+/// Two states that meet at a face and the fan between them.
+pub(crate) struct Fan<A> {
+    left: Side<A>,
+    right: Side<A>,
+}
+
+/// One side of a [`Fan`]: the state, its conserved form and the outermost wave on that side.
+struct Side<A> {
+    w: Flow<A>,
+    u: [A; 3],
+    speed: A,
+}
+
+impl<A: Arith> Fan<A> {
+    /// The wave speeds `S_L ≤ S_R` (Einfeldt's bounds from the Roe averages, Toro 3rd ed.
+    /// §10.5.1).
+    pub(crate) fn new(gamma: A, gamma_less_one: A, l: &Flow<A>, r: &Flow<A>) -> Self {
+        let al = l.sound(gamma);
+        let ar = r.sound(gamma);
+        let ul = l.conserved(gamma);
+        let ur = r.conserved(gamma);
+        let sql = l.rho.root();
+        let sqr = r.rho.root();
+        let den = sql + sqr;
+        let ut = ((sql * l.u) + (sqr * r.u)) / den;
+        let hl = (ul[2] + l.p) / l.rho;
+        let hr = (ur[2] + r.p) / r.rho;
+        let ht = ((sql * hl) + (sqr * hr)) / den;
+        let square = gamma_less_one * (ht - (ut * ut).halved());
+        // the root of a negative number is 0, the root of an unknown one unknown
+        let at = square.root();
+        Self {
+            left: Side {
+                w: *l,
+                u: ul,
+                speed: least(l.u - al, ut - at),
+            },
+            right: Side {
+                w: *r,
+                u: ur,
+                speed: most(r.u + ar, ut + at),
+            },
+        }
     }
-    if Fix128::ZERO >= sr {
-        return physical_flux(c.g, r);
+
+    /// `(S_L, S_R)`
+    pub(crate) fn speeds(&self) -> (A, A) {
+        (self.left.speed, self.right.speed)
     }
-    // Star speed and star fluxes (Toro 3rd ed. §10.4)
-    let dl = (l.rho) * (sl - l.u);
-    let dr = (r.rho) * (sr - r.u);
-    let s_star = ((r.p - l.p) + ((l.u) * (dl)) - ((r.u) * (dr))) / (dl - dr);
-    let star_flux = |w: &Primitive, u: &Conserved, s: Fix128, d: Fix128| -> Conserved {
+
+    /// The HLLC flux through the face (Toro 3rd ed. §10.4). Unknown when a number that decides
+    /// which wave the face lies in is.
+    pub(crate) fn flux(&self) -> [A; 3] {
+        let (l, r) = (&self.left, &self.right);
+        let zero = A::of(Fix128::ZERO);
+        if !l.speed.known() || !r.speed.known() {
+            return [l.speed + r.speed; 3];
+        }
+        if zero <= l.speed {
+            return l.w.flux(&l.u);
+        }
+        if zero >= r.speed {
+            return r.w.flux(&r.u);
+        }
+        let dl = l.w.rho * (l.speed - l.w.u);
+        let dr = r.w.rho * (r.speed - r.w.u);
+        let s_star = ((r.w.p - l.w.p) + (l.w.u * dl) - (r.w.u * dr)) / (dl - dr);
+        if !s_star.known() {
+            return [s_star; 3];
+        }
+        if s_star > zero {
+            l.star_flux(dl, s_star)
+        } else if s_star < zero {
+            r.star_flux(dr, s_star)
+        } else {
+            let (a, b) = (l.star_flux(dl, s_star), r.star_flux(dr, s_star));
+            [0, 1, 2].map(|k| (a[k] + b[k]).halved())
+        }
+    }
+}
+
+impl<A: Arith> Side<A> {
+    /// The flux between this side's wave and the contact, with `d = ρ(S − u)`
+    fn star_flux(&self, d: A, s_star: A) -> [A; 3] {
+        let (w, u, s) = (&self.w, &self.u, self.speed);
+        let outside = w.flux(u);
         // At `S* = u` the star state is the state itself, `U* = (ρ, ρu, E)` (Toro
         // 3rd ed. eq. 10.39 with `S* = u`), so the star flux is the physical flux
         // exactly; computing `k = ρ(S − u)/(S − S*)` through the rounded product and
         // quotient would bring `ρ` back only to within rounding and leave a residual
         // at an isolated contact.
         if s_star == w.u {
-            return physical_flux(c.g, w);
+            return outside;
         }
         let k = d / (s - s_star);
-        let e = u.energy / w.rho + ((s_star - w.u) * (s_star + w.p / d));
-        let u_star = Conserved {
-            rho: k,
-            mom: ((k) * (s_star)),
-            energy: ((k) * (e)),
-        };
-        physical_flux(c.g, w).add(u_star.sub(*u).scale(s))
-    };
-    if s_star > Fix128::ZERO {
-        star_flux(l, &ul, sl, dl)
-    } else if s_star < Fix128::ZERO {
-        star_flux(r, &ur, sr, dr)
+        let e = u[2] / w.rho + ((s_star - w.u) * (s_star + w.p / d));
+        let star = [k, k * s_star, k * e];
+        [0, 1, 2].map(|n| outside[n] + s * (star[n] - u[n]))
+    }
+}
+
+/// The smaller one; unknown when one of the two is
+fn least<A: Arith>(a: A, b: A) -> A {
+    if !a.known() || (a < b && b.known()) {
+        a
     } else {
-        star_flux(l, &ul, sl, dl)
-            .add(star_flux(r, &ur, sr, dr))
-            .halved()
+        b
+    }
+}
+
+/// The larger one; unknown when one of the two is
+fn most<A: Arith>(a: A, b: A) -> A {
+    if !a.known() || (a > b && b.known()) {
+        a
+    } else {
+        b
     }
 }
 
@@ -874,30 +1031,32 @@ pub struct EulerFv1d {
     time: Fix128,
 }
 
-fn limit(limiter: Limiter, a: Fix128, b: Fix128) -> Fix128 {
+/// The limited slope between the differences `a` and `b`; unknown when they, or a number that
+/// decides, are.
+fn limit<A: Arith>(limiter: Limiter, a: A, b: A) -> A {
+    let zero = A::of(Fix128::ZERO);
+    if !a.known() || !b.known() {
+        return a + b;
+    }
     match limiter {
         Limiter::Minmod => {
-            if a > Fix128::ZERO && b > Fix128::ZERO {
-                min(a, b)
-            } else if a < Fix128::ZERO && b < Fix128::ZERO {
-                max(a, b)
+            if a > zero && b > zero {
+                least(a, b)
+            } else if a < zero && b < zero {
+                most(a, b)
             } else {
-                Fix128::ZERO
+                zero
             }
         }
         Limiter::VanLeer => {
-            let ab = (a) * (b);
-            if ab > Fix128::ZERO {
-                ab.double() / (a + b)
+            let ab = a * b;
+            if !ab.known() || ab > zero {
+                (ab + ab) / (a + b)
             } else {
-                Fix128::ZERO
+                zero
             }
         }
     }
-}
-
-fn mirror(w: Primitive) -> Primitive {
-    Primitive { u: -w.u, ..w }
 }
 
 impl EulerFv1d {
@@ -1080,39 +1239,46 @@ impl EulerFv1d {
     }
 
     /// Primitive cell values with two ghost cells on each side.
-    fn extended(&self, u: &[Conserved]) -> Vec<Primitive> {
+    pub(crate) fn extended<A: Arith>(&self, u: &[Conserved]) -> Vec<Flow<A>> {
         let n = u.len();
-        let w: Vec<Primitive> = u.iter().map(|c| self.prim(c)).collect();
+        let less_one = A::of(self.consts.g8);
         let mut ext = Vec::with_capacity(n + 4);
+        let cell = |i: usize| Flow::of_cell(less_one, &u[i]);
         for j in (1..=2usize).rev() {
             ext.push(match self.config.left {
-                Boundary::Transmissive => w[0],
-                Boundary::ReflectiveWall => mirror(w[(j - 1).min(n - 1)]),
-                Boundary::Periodic => w[(n - j % n) % n],
+                Boundary::Transmissive => cell(0),
+                Boundary::ReflectiveWall => cell((j - 1).min(n - 1)).mirrored(),
+                Boundary::Periodic => cell((n - j % n) % n),
             });
         }
-        ext.extend_from_slice(&w);
+        ext.extend((0..n).map(cell));
         for j in 1..=2usize {
             ext.push(match self.config.right {
-                Boundary::Transmissive => w[n - 1],
-                Boundary::ReflectiveWall => mirror(w[n - 1 - (j - 1).min(n - 1)]),
-                Boundary::Periodic => w[(j - 1) % n],
+                Boundary::Transmissive => cell(n - 1),
+                Boundary::ReflectiveWall => cell(n - 1 - (j - 1).min(n - 1)).mirrored(),
+                Boundary::Periodic => cell((j - 1) % n),
             });
         }
         ext
     }
 
-    /// `(Δt/Δx) F_{i−½}` for the `N + 1` interfaces `i = 0..=N`.
-    fn scaled_fluxes(&self, u: &[Conserved], lambda: Fix128) -> Result<Vec<Conserved>, EulerError> {
-        let ext = self.extended(u);
+    /// What `face` makes of the states left and right of the `N + 1` interfaces
+    /// `i = 0..=N`, from left to right, up to the first one it refuses.
+    pub(crate) fn faces<A: Arith, E>(
+        &self,
+        reconstruction: Reconstruction,
+        u: &[Conserved],
+        face: impl Fn(&Flow<A>, &Flow<A>) -> Result<Conserved, E>,
+    ) -> Result<Vec<Conserved>, E> {
+        let ext = self.extended::<A>(u);
         let n = u.len();
         // slopes of ext[1..=n+2] (cells −1..=N)
-        let slopes: Vec<Primitive> = match self.config.reconstruction {
+        let slopes: Vec<Flow<A>> = match reconstruction {
             Reconstruction::FirstOrder => Vec::new(),
             Reconstruction::Muscl(lim) => (1..=n + 2)
                 .map(|k| {
                     let (a, b, c) = (ext[k - 1], ext[k], ext[k + 1]);
-                    Primitive {
+                    Flow {
                         rho: limit(lim, b.rho - a.rho, c.rho - b.rho),
                         u: limit(lim, b.u - a.u, c.u - b.u),
                         p: limit(lim, b.p - a.p, c.p - b.p),
@@ -1129,22 +1295,40 @@ impl EulerFv1d {
                 let (a, sa) = (ext[i + 1], slopes[i]);
                 let (b, sb) = (ext[i + 2], slopes[i + 1]);
                 (
-                    Primitive {
-                        rho: a.rho + half(sa.rho),
-                        u: a.u + half(sa.u),
-                        p: a.p + half(sa.p),
+                    Flow {
+                        rho: a.rho + sa.rho.halved(),
+                        u: a.u + sa.u.halved(),
+                        p: a.p + sa.p.halved(),
                     },
-                    Primitive {
-                        rho: b.rho - half(sb.rho),
-                        u: b.u - half(sb.u),
-                        p: b.p - half(sb.p),
+                    Flow {
+                        rho: b.rho - sb.rho.halved(),
+                        u: b.u - sb.u.halved(),
+                        p: b.p - sb.p.halved(),
                     },
                 )
             };
-            let f = interface_flux(self.config.solver, &self.consts, &wl, &wr)?;
-            g.push(f.scale(lambda));
+            g.push(face(&wl, &wr)?);
         }
         Ok(g)
+    }
+
+    /// `(Δt/Δx) F_{i−½}` for the `N + 1` interfaces `i = 0..=N`.
+    fn scaled_fluxes(&self, u: &[Conserved], lambda: Fix128) -> Result<Vec<Conserved>, EulerError> {
+        self.faces(self.config.reconstruction, u, |l: &Flow<Fix128>, r| {
+            let state = |w: &Flow<Fix128>| Primitive {
+                rho: w.rho,
+                u: w.u,
+                p: w.p,
+            };
+            let f = interface_flux(self.config.solver, &self.consts, &state(l), &state(r))?;
+            Ok(f.scale(lambda))
+        })
+    }
+
+    /// Put `cells` in place of the present ones, `dt` later. The caller has checked them.
+    pub(crate) fn replace(&mut self, cells: Vec<Conserved>, time: Fix128) {
+        self.cells = cells;
+        self.time = time;
     }
 }
 
