@@ -152,7 +152,8 @@ pub fn effective_modulus_reuss_mpa(a: &BimaterialSide, b: &BimaterialSide) -> Fi
 /// `σ_a = Δα · ΔT · E_a · E_b · t_b / (E_a · t_a + E_b · t_b)`, which for equal
 /// thicknesses is `Δα · ΔT · E_a · E_b / (E_a + E_b)`.
 // LIMITATION(COV-STRUCT-129): Membrane stress only; the bending of the bilayer (Timoshenko curvature) is not included
-/// The bending of the bilayer (Timoshenko curvature) is not included.
+/// The bending of the bilayer (Timoshenko curvature) is not included;
+/// [`crate::bimetal_strip`] has it.
 ///
 /// Returned value is the longitudinal stress in layer `a`:
 /// `+` (tension) when `a` has the *higher* CTE (it wants to shrink more on
