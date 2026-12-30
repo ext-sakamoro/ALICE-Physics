@@ -311,6 +311,29 @@ function strip(a) {
   return out;
 }
 
+// a bumpy land with an open edge, dug by hand, lifted faster and left by its sea
+function land(a) {
+  const w = a.world();
+  const out = {};
+  const start = Float64Array.from({ length: 96 }, (_, k) => ((k * k * 7 + k * 3) % 23) / 2);
+  const add = (edges) => a.call(w, "addRiverLand", 12, 8, 100, 0.0007, 0.4, 0.05, 0.001, 1000, 60000, Uint8Array.from(edges), 1, start);
+  const i = id(add([1, 0, 0, 1]), "addRiverLand");
+  for (let n = 0; n < 40; n++) {
+    if (n === 10 && a.call(w, "raiseLand", i, 650, 350, 150, -20) !== true) throw new Error("raiseLand was refused");
+    if (n === 20 && a.call(w, "setLandUplift", i, 0.002) !== true) throw new Error("setLandUplift was refused");
+    if (n === 30 && a.call(w, "setLandSea", i, -5) !== true) throw new Error("setLandSea was refused");
+    a.call(w, "step", 1 / 60);
+  }
+  for (const n of ["landHeights", "landWater", "landArea", "landState"]) out[n] = a.call(w, n, i);
+  for (const [n, v] of Object.entries(out)) if (!ArrayBuffer.isView(v) || v.length === 0) throw new Error(`${n} gave no values`);
+  out.digest = a.call(w, "stateDigest");
+  out.refusal = refusedAs("miss", () => a.call(w, "raiseLand", i, -900, 0, 10, 1));
+  out.uplift = refusedAs("limit", () => a.call(w, "setLandUplift", i, 5));
+  out.sea = refusedAs("limit", () => a.call(w, "setLandSea", i, 1e6));
+  out.shut = refusedAs("shut", () => add([0, 0, 0, 0]));
+  return out;
+}
+
 // a small crystal that is heated: the places of its atoms, their clock and energies
 function crystal(a) {
   const w = a.world();
@@ -548,7 +571,7 @@ let b;
 try {
   const origApi = api(origGlue, false, calledA);
   const neutralApi = api(await load(neutralDir, neutralBase), true, calledB);
-  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt, strip].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
+  const all = (x) => ({ ...run(x), ...Object.fromEntries([wide, water, film, smoke, spray, vehicle, wave, soft, bath, tube, crystal, melt, strip, land].flatMap((s) => Object.entries(s(x)).map(([k, v]) => [`${s.name}.${k}`, v]))) });
   a = all(origApi);
   b = all(neutralApi);
 } catch (e) {

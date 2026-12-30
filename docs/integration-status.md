@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2602 |
-| live | reached without examples (crate-internal roots or a binding) | 1902 |
-| | **total** | **4536** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2567 |
+| live | reached without examples (crate-internal roots or a binding) | 1946 |
+| | **total** | **4545** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2602)
+## L1 — example-only (2567)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -246,7 +246,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/query.rs`: `BatchRayQuery`, `OverlapResult`, `ShapeCastHit`, `batch_raycast`, `batch_sphere_cast`, `capsule_cast`, `overlap_aabb`, `overlap_aabb_bvh`, `overlap_aabb_expanded`, `overlap_sphere`, `overlap_sphere_bvh`, `sphere_cast`
 - `src/ragdoll.rs`: `Bone`, `Bone::index`, `RagdollBuilder`, `RagdollBuilder::build`, `RagdollHandle`, `RagdollHandle::body`, `RagdollProportions`, `RagdollProportions::child`, `RagdollProportions::human_female`, `RagdollProportions::human_male`
 - `src/raycast.rs`: `ray_aabb`, `ray_capsule`, `raycast_aabbs`, `raycast_all_aabbs`, `raycast_all_spheres`, `raycast_any_aabbs`, `raycast_any_spheres`, `raycast_spheres`, `sweep_ray_sphere`, `sweep_sphere`
-- `src/river_land.rs`: `LandChangeError`, `LandChangeError::word`, `RIVER_LAND_MAX_CELLS`, `RIVER_LAND_MAX_HEIGHT`, `RIVER_LAND_MAX_PACE`, `RIVER_LAND_MAX_SIDE`, `RIVER_LAND_MAX_STEPS`, `RIVER_LAND_MAX_TOTAL`, `RIVER_LAND_MIN_CELLS`, `RIVER_LAND_OBS_OWED`, `RIVER_LAND_OBS_STEPS`, `RIVER_LAND_OBS_TOP`, `RIVER_LAND_PARTICIPANT_KIND`, `RiverLandConfig`, `RiverLandError`, `RiverLandError::word`, `RiverLandParticipant`, `RiverLandParticipant::areas`, `RiverLandParticipant::at_start`, `RiverLandParticipant::cell`, `RiverLandParticipant::cells`, `RiverLandParticipant::crept_out`, `RiverLandParticipant::cut_by_rivers`, `RiverLandParticipant::from_hand`, `RiverLandParticipant::from_uplift`, `RiverLandParticipant::heights`, `RiverLandParticipant::new`, `RiverLandParticipant::owed`, `RiverLandParticipant::pace`, `RiverLandParticipant::raise`, `RiverLandParticipant::sea`, `RiverLandParticipant::set_sea`, `RiverLandParticipant::set_uplift`, `RiverLandParticipant::step_length`, `RiverLandParticipant::steps`, `RiverLandParticipant::steps_due`, `RiverLandParticipant::uplift`, `RiverLandParticipant::water_levels`, `RiverLandParticipant::years`
+- `src/river_land.rs`: `RiverLandParticipant::cell`, `RiverLandParticipant::cells`, `RiverLandParticipant::sea`, `RiverLandParticipant::uplift`
 - `src/rng.rs`: `DeterministicRng`, `DeterministicRng::new`, `DeterministicRng::new_with_stream`, `DeterministicRng::next_bounded`, `DeterministicRng::next_direction`, `DeterministicRng::next_fix128`, `DeterministicRng::next_fix128_range`, `DeterministicRng::next_gaussian`, `DeterministicRng::next_gaussian_pair`, `DeterministicRng::next_gaussian_with`, `DeterministicRng::next_u32`, `DeterministicRng::next_u64`, `DeterministicRng::raw_state`
 - `src/rolling_contact.rs`: `HertzianContact`, `basquin_cycles_to_failure`, `bearing_steel_52100`, `gear_steel_8620`, `hertzian_sphere_sphere`, `rolling_contact_life_cycles`, `silicon_nitride`
 - `src/rope.rs`: `Rope::add_pin`, `Rope::current_length`, `Rope::pin_end`, `Rope::pin_start`, `Rope::step`, `Rope::step_with_sdf`, `Rope::update_pin_targets`
