@@ -1,0 +1,175 @@
+name: Molecules and gas trial
+on:
+  push:
+    branches: ['wip/20261230-gas-molecules-trial']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  gas:
+    name: Gas tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 'ea484a048f9798b2ebda63bb721537251c466fb1'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked --profile ci-test --lib -- gas tube pipes media medium bath --nocapture --test-threads=2
+      - if: always()
+        run: cargo test --locked --profile ci-test --lib -- --ignored hammering_one_place_for_long_leaves_the_gas_running --nocapture
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+  molecules:
+    name: Molecule tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - run: cargo test --locked --profile ci-test --lib -- molecular pair_potential --nocapture
+      - if: always()
+        run: cargo test --locked --profile ci-test --test analytic_pair_potential --test analytic_molecular_dynamics --test indep_molecular_dynamics --test indep_molecular_pair_potential --test analytic_md_crowd_try_step -- --nocapture
+      - if: always()
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - if: always()
+        run: python3 scripts/allow_reason_guard.py --clippy
+  wasm:
+    name: Payload digests as WebAssembly
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: |
+          set -o pipefail
+          cargo test --locked --profile ci-test --target wasm32-wasip1 --lib -- a_field_ends_on_the_pinned_digest a_block_ends_on_the_pinned_digest a_gas_ends_on_the_pinned_digest --nocapture | tee log
+          grep -E "test result: ok\. 3 passed" log
+      - if: always()
+        env:
+          CARGO_TARGET_WASM32_WASIP1_RUNNER: wasmtime
+        run: cargo test --locked --profile ci-test --target wasm32-wasip1 --lib -- molecular_dynamics
+  time:
+    name: Time of a step, before and after
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: new
+      - uses: actions/checkout@v5
+        with:
+          ref: 'ea484a048f9798b2ebda63bb721537251c466fb1'
+          path: old
+      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup target add wasm32-wasip1
+        working-directory: new
+      - uses: bytecodealliance/actions/wasmtime/setup@v1
+      - run: |
+          grep -m1 "model name" /proc/cpuinfo
+          cp new/examples/md_step_time.rs old/examples/
+          for t in old new; do
+            cd "$t"
+            cargo build --locked --release --example md_step_time
+            cargo build --locked --release --example md_step_time --target wasm32-wasip1
+            cd ..
+          done
+          cd new
+          cargo build --locked --release --example gas_tube_step_time
+          cargo build --locked --release --example gas_tube_step_time --target wasm32-wasip1
+      - run: |
+          set -o pipefail
+          for round in 1 2; do
+            for t in old new; do
+              "$t/target/release/examples/md_step_time" | sed "s/^/native|$t|$round|/"
+              wasmtime "$t/target/wasm32-wasip1/release/examples/md_step_time.wasm" | sed "s/^/wasm|$t|$round|/"
+            done
+          done
+          new/target/release/examples/gas_tube_step_time | sed "s/^/native|/"
+          wasmtime new/target/wasm32-wasip1/release/examples/gas_tube_step_time.wasm | sed "s/^/wasm|/"
+  js:
+    name: From JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: 'ea484a048f9798b2ebda63bb721537251c466fb1'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - id: wbg
+        run: |
+          v=$(awk '/^\[\[package\]\]/{p=0} $0=="name = \"wasm-bindgen\""{p=1} p&&/^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ steps.wbg.outputs.version }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash scripts/run_js_binding_tests.sh
+      - run: python3 scripts/test_neutral_pkg.py
+      - if: always()
+        run: scripts/build_neutral_pkg.sh --check "$RUNNER_TEMP/neutral/out" "$RUNNER_TEMP/neutral/private"
+      - if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: js-pkg
+          path: target/js-pkg
+  pages:
+    name: Generated files
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            commits: '35e1eaa3cf715beebee9265e987adbbb57748e8d ea484a048f9798b2ebda63bb721537251c466fb1 be9ab682e8e73976181323fee1324f007cace8ae'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - id: pins
+        run: python3 scripts/ledgers.py --pins >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.pins.outputs.nightly }}
+          components: rustc-dev
+      - run: rustup show active-toolchain && rustup component add rust-analyzer
+      - run: cargo install cargo-public-api --locked --version ${{ steps.pins.outputs.public_api }}
+      - run: cargo install cbindgen --locked --version ${{ steps.pins.outputs.cbindgen }}
+      - name: Write the files of each commit
+        run: |
+          mkdir "$RUNNER_TEMP/out"
+          n=0
+          for sha in ${{ matrix.commits }}; do
+            n=$((n + 1))
+            git checkout -q -f "$sha"
+            python3 scripts/ledgers.py --write
+            git status --short
+            git add -A
+            git diff --cached --binary > "$RUNNER_TEMP/out/$n-$sha.diff"
+            python3 scripts/ledgers.py --check
+            python3 scripts/scip_reach.py --check-baseline
+            git reset -q --hard
+          done
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pages-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
