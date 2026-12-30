@@ -532,3 +532,44 @@ fn pair_potential_error_messages_are_distinct() {
     let msgs: BTreeSet<String> = all.iter().map(ToString::to_string).collect();
     assert_eq!(msgs.len(), all.len());
 }
+
+/// `force_and_energy` against the two calls it stands for, bits and errors, for every potential
+/// and every shift, from a distance of one stored unit to past the cutoff.
+#[test]
+fn force_and_energy_together_are_the_two_calls() {
+    fn compare(p: &impl PairPotential, what: &str) -> [usize; 2] {
+        let mut seen = [0; 2];
+        let mut at: Vec<Fix128> = (0..64).map(|k| Fix128::from_raw(0, 1 << k)).collect();
+        at.extend([Fix128::ZERO, -Fix128::ONE, Fix128::from_raw(0, 3)]);
+        at.extend((1..400).map(|k| Fix128::from_ratio(k, 128)));
+        let cut = Fix128::from_ratio(5, 2);
+        let ulp = Fix128::from_raw(0, 1);
+        at.extend([cut - ulp, cut, cut + ulp]);
+        for r in at {
+            let apart = p.force(r).and_then(|f| p.energy(r).map(|u| (f, u)));
+            assert_eq!(p.force_and_energy(r), apart, "{what} at {r:?}");
+            seen[usize::from(apart.is_err())] += 1;
+        }
+        seen
+    }
+    fn all(p: impl PairPotential + Copy, what: &str) {
+        let mut seen = vec![compare(&p, what)];
+        for mode in [
+            ShiftMode::None,
+            ShiftMode::EnergyShift,
+            ShiftMode::ForceShift,
+        ] {
+            let cut = Truncated::new(p, Fix128::from_ratio(5, 2), mode).expect("a cutoff");
+            seen.push(compare(&cut, what));
+        }
+        println!("{what}: [equal values, equal errors] {seen:?}");
+        assert!(seen.iter().all(|[ok, err]| *ok > 300 && *err > 1), "{what}");
+    }
+    all(lj(), "Lennard-Jones");
+    all(morse(), "Morse");
+    let k = Fix128::ONE;
+    let coulomb = Coulomb::with_constant(k, fx(1.5), fx(-2.0)).expect("charges");
+    all(coulomb, "Coulomb");
+    let yukawa = Yukawa::with_constant(k, fx(1.5), fx(-2.0), fx(0.75)).expect("a length");
+    all(yukawa, "Yukawa");
+}

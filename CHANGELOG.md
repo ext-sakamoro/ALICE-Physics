@@ -16,6 +16,7 @@ were introduced during that release window.
 ## [Unreleased]
 
 ### Changed
+- `molecular_dynamics`: 対の計算の手間を減らす 箱の中の 2 点の最も近い像は、割り算でなく軸ごとに 1 回の足し引きで求める 1 つの軸だけで打ち切り距離以上離れた対は、二乗を取る前に外す Lennard-Jones の力とエネルギーは共通の累乗を 1 回だけ計算する 力・エネルギー・断る理由・断られる対は bit まで変わらない (以前の計算を試験に残し、半箱・打ち切り距離・1 周期の両隣 1 単位、最小の箱、平たい箱、範囲を外れる箱で突き合わせる)
 - `maxwell_fdtd`: z 方向が 1 cell で `Ez`・`Hx`・`Hy` だけを持つ格子は、その 3 つだけのループで進める 答えは bit まで変わらない (全成分のループと、ガラス・金属・磁性体・吸収層・源・途中で読み戻した状態で突き合わせる: `tests/lib/maxwell_flat_loop.rs`) 他の成分に値があれば全成分のループで進める 源の項は電流が 0 の辺を飛ばす
 - `vehicle_dynamics`: 車輪の摩擦の反復で変わらない量 (実効質量、静止摩擦の限界、力の傾き、車輪の慣性の項) を 1 回の解につき 1 度だけ求める 答えは bit まで変わらない (タイヤの式・差動装置・ABS・車輪の慣性・坂の組合せ 64 通りを `tests/analytic_vehicle_dynamics.rs` で固定) wasm32 で測った 25 場面の中央値で、平らな所に止めた車は同じ、他は 1.2〜1.7 倍速い
 - `water_film`: 膜より深い水が乾いた床へ流れ出る時も流れる これまでは `OutOfRange` で断っていた 乾いた升も濡れた升と同じ潤滑と限界流の式で進む 膜の最大の深さ以下の段差を落ちる時も、堰でなくこの式になる 慣性は含まないので、1 cm の升 1 つへ注いだ水の先端は、浅水方程式の計算と比べて 20 ml/s で 1 % 以内、50 ml/s で最大 14 %、200 ml/s で最大 31 % 遅れる (0.25〜2 秒)
@@ -376,6 +377,7 @@ were introduced during that release window.
 - Rust の `WasmPhysicsWorld::set_substeps` を非推奨にした 型と動作は従来のまま (膜の仕事量の上限を確かめない) で、JavaScript からは呼べない 代わりに `try_set_substeps` を使う
 
 ### Added
+- `pair_potential::PairPotential::force_and_energy`: 力とエネルギーを一緒に返す 既定の実装は `force` と `energy` を順に呼ぶので、既存の実装はそのまま動く 値も誤りも 2 回の呼び出しと同じ
 - 検査 `scripts/binding_test_calls.py` (試験 `scripts/test_binding_test_calls.py`): wasm の package と試験だけに入る関数のうち、`src/wasm.rs` しか呼ばないものを build なしで見つける native の試験の build では未使用になり、値を確かめる試験も無い 対象 0 件は失敗
 - `vehicle_dynamics::participant::DynamicVehicleParticipant` (種類 `DVEH`): 車輪ごとに力を加える車 `DynamicVehicle` を `PhysicsWorld` の住民として走らせる substep ごとに同じ法則を 1 回進め、撃力の合計を力とトルクとして車体に渡すので、操舵で車が曲がる 運転の入力 (アクセル、ブレーキ、駐車ブレーキ、操舵、段) は world の場から読む 路面 `VehicleRoad` は平面か高さ場で、静的 collider からも作れる (三角形メッシュは名前で断る) 範囲の外の設定は `VehicleParticipantError` で断り、範囲の外の入力や車体は `ParticipantFault::OutOfRange` で断って車の状態を変えない 車輪の慣性 0 はこの住民では受け取らない 1 substep の world では `DynamicVehicle::update` の経路と 600 frame で 1e-10 m 以内に一致する 例 `examples/participant_dynamic_vehicle.rs`、試験 `tests/analytic_dynamic_vehicle_participant.rs`
   - **既知の不具合**: 坂を下りながらブレーキをかけた車は、止まりきらずに少しずつ滑り続けることがある (`DynamicVehicle` の法則そのものの不具合で、試験 `a_car_braked_while_rolling_downhill_stops_and_stays` と `a_car_braked_while_rolling_downhill_stays`)
