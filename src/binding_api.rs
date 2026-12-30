@@ -50,6 +50,11 @@ use crate::nbody::{
     DirectSum, NBodyMember, NBodyParticipant, NBODY_OBS_POTENTIAL, NBODY_PARTICIPANT_KIND,
 };
 use crate::plane_collider::PlaneCollider;
+#[cfg(any(feature = "wasm", test))]
+use crate::river_land::{
+    LandChangeError, RiverLandConfig, RiverLandError, RiverLandParticipant, RIVER_LAND_MAX_CELLS,
+    RIVER_LAND_PARTICIPANT_KIND,
+};
 use crate::rope::Rope;
 use crate::rope_participant::{RopeAnchor, RopeParticipant, ROPE_PARTICIPANT_KIND};
 #[cfg(any(feature = "wasm", test))]
@@ -682,17 +687,17 @@ pub(crate) fn set_substeps(w: &mut PhysicsWorld, substeps: usize) -> bool {
     }
 }
 
-/// The work of the world's counted residents in one step of `substeps` substeps, `None` when
-/// it does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the
-/// water sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields
-/// ([`wave_field_work`], in a frame of [`WAVE_FIELD_FRAME`]), the soft blocks
-/// ([`soft_block_work`], one step), the drag media ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms
-/// ([`atom_work`]), the melting boxes ([`melt_work`]), the strips of two
-/// metals ([`strip_work`]) and the water films ([`film_work`], one unit a cell and substep
-/// of the film; the count of cells alone does not bound their time, a film of 1 mm cells takes a
-/// hundred times the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
-/// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]).
-/// Wind, buoyancy, ropes, cloth and water blocks are not counted.
+/// The work of the world's counted residents in one step of `substeps` substeps, `None` when it
+/// does not fit or a resident cannot be asked. Counted: the mutual attraction (`NBDY`), the water
+/// sprays ([`spray_work`]), the cars ([`vehicle_work`]), the wave fields ([`wave_field_work`], in a
+/// frame of [`WAVE_FIELD_FRAME`]), the soft blocks ([`soft_block_work`], one step), the drag media
+/// ([`medium_work`]), the gas tubes ([`gas_work`]), the boxes of atoms ([`atom_work`]), the melting
+/// boxes ([`melt_work`]), the strips of two metals ([`strip_work`]), the lands with rivers
+/// ([`river_work`]) and the water films ([`film_work`], one unit a cell and substep of the film;
+/// the count of cells alone does not bound their time, a film of 1 mm cells takes a hundred times
+/// the substeps of one of 1 cm cells). The passes over deep water depend on the state and are not
+/// in it: they have a limit of their own ([`FILM_MAX_DEEP_WORK`]). Wind, buoyancy, ropes, cloth and
+/// water blocks are not counted.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn residents_work(w: &mut PhysicsWorld, substeps: usize) -> Option<usize> {
     residents_work_in(w, substeps, None)
@@ -769,6 +774,13 @@ fn residents_work_in(w: &mut PhysicsWorld, substeps: usize, dt: Option<Fix128>) 
             let strip =
                 w.participant_as::<BimetalStripParticipant, _>(index, |s| strip_work(s, dt))??;
             work = work.checked_add(strip)?;
+        } else if kind == RIVER_LAND_PARTICIPANT_KIND {
+            if w.fault().is_some() {
+                return None;
+            }
+            let land =
+                w.participant_as::<RiverLandParticipant, _>(index, |l| river_work(l, dt))??;
+            work = work.checked_add(land)?;
         }
     }
     Some(work)
@@ -2963,6 +2975,223 @@ pub(crate) fn strip_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 6]> {
     })
 }
 
+/// Units of work, in 1/1024, of a land with rivers: for each cell in each of its steps, for each of
+/// its steps, and once for a step of the world, however many of its own it takes in it. No time
+/// measured of the dearest of four kinds of land is above it (`examples/river_land_step_time.rs`)
+#[cfg(any(feature = "wasm", test))]
+const RIVER_STEP_WEIGHTS: [usize; 3] = [3017, 47_063, 21_763];
+/// The frame the steps of a land are counted for when one is added or the substeps change (s)
+#[cfg(any(feature = "wasm", test))]
+const RIVER_FRAME: (i64, i64) = (1, 60);
+/// The largest number a land is given: past every limit of [`RiverLandParticipant`]
+#[cfg(any(feature = "wasm", test))]
+const RIVER_MAX_VALUE: f64 = 1_152_921_504_606_846_976.0;
+
+/// The work of `steps` steps of a land of `cells` in one step of the world. The way of the water is
+/// counted once more than there are steps, for a page that asks for it after the last one.
+#[cfg(any(feature = "wasm", test))]
+fn river_step_work(cells: usize, steps: usize) -> Option<usize> {
+    let [cell, step, once] = RIVER_STEP_WEIGHTS;
+    let ways = cells
+        .checked_mul(cell)?
+        .checked_mul(steps.checked_add(1)?)?;
+    let sum = ways
+        .checked_add(steps.checked_mul(step)?)?
+        .checked_add(once)?;
+    Some(sum.div_ceil(1024))
+}
+
+/// The work of the steps `land` takes in a step of `dt`, `None` for the most a frame of
+/// [`RIVER_FRAME`] can take.
+#[cfg(any(feature = "wasm", test))]
+fn river_work(land: &RiverLandParticipant, dt: Option<Fix128>) -> Option<usize> {
+    let steps = match dt {
+        Some(dt) => usize::try_from(land.steps_due(dt)?).ok()?,
+        None => {
+            // in years, and one step that may be owed from the frame before
+            let frame = land.pace() * Fix128::from_ratio(RIVER_FRAME.0, RIVER_FRAME.1);
+            usize::try_from((frame / land.step_length()).hi.checked_add(1)?).ok()?
+        }
+    };
+    river_step_work(land.heights().len(), steps)
+}
+
+/// The arguments of [`add_river_land`].
+#[derive(Clone, Copy, Debug)]
+#[cfg(any(feature = "wasm", test))]
+pub(crate) struct RiverLandArgs<'a> {
+    pub(crate) cells: [usize; 2],
+    pub(crate) cell: f64,
+    pub(crate) erodibility: f64,
+    pub(crate) area_exponent: f64,
+    pub(crate) creep: f64,
+    pub(crate) uplift: f64,
+    pub(crate) years_per_step: f64,
+    pub(crate) pace: f64,
+    pub(crate) open: [bool; 4],
+    pub(crate) sea: f64,
+    pub(crate) heights: &'a [f64],
+}
+
+/// Add a land with rivers ([`RiverLandParticipant`]). `Ok(None)`, and nothing changes, for a number
+/// out of its range or not finite, more work than [`RESIDENT_MAX_WORK`] in a frame of
+/// [`RIVER_FRAME`] with the residents already there, or a world with a fault recorded.
+///
+/// # Errors
+///
+/// The reasons with a [`RiverLandError::word`]; nothing changes.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn add_river_land(
+    w: &mut PhysicsWorld,
+    a: &RiverLandArgs<'_>,
+) -> Result<Option<usize>, RiverLandError> {
+    if w.fault().is_some() || a.heights.len() > RIVER_LAND_MAX_CELLS {
+        return Ok(None);
+    }
+    let Some(config) = river_land_config(a) else {
+        return Ok(None);
+    };
+    let land = match RiverLandParticipant::new(&config) {
+        Err(why) if why.word().is_some() => return Err(why),
+        Err(_) => return Ok(None),
+        Ok(land) => land,
+    };
+    let substeps = w.config.substeps;
+    let work = residents_work(w, substeps)
+        .zip(river_work(&land, None))
+        .and_then(|(all, own)| all.checked_add(own));
+    if work.is_none_or(|n| n > RESIDENT_MAX_WORK) {
+        return Ok(None);
+    }
+    Ok(w.add_participant_typed(land).ok())
+}
+
+/// The arguments in fixed point, `None` when one of them is not a number it can hold.
+#[cfg(any(feature = "wasm", test))]
+fn river_land_config(a: &RiverLandArgs<'_>) -> Option<RiverLandConfig> {
+    let value = |x: f64| within(x, RIVER_MAX_VALUE);
+    Some(RiverLandConfig {
+        cells: a.cells,
+        cell: value(a.cell)?,
+        erodibility: value(a.erodibility)?,
+        area_exponent: value(a.area_exponent)?,
+        creep: value(a.creep)?,
+        uplift: value(a.uplift)?,
+        years_per_step: value(a.years_per_step)?,
+        pace: value(a.pace)?,
+        open: a.open,
+        sea: value(a.sea)?,
+        heights: a.heights.iter().map(|z| value(*z)).collect::<Option<_>>()?,
+    })
+}
+
+/// Let `change` act on the land at participant `index` with `numbers` in fixed point. `None` when
+/// that participant is no land or the world has a fault recorded, [`LandChangeError::Range`] for a
+/// number it cannot hold.
+#[cfg(any(feature = "wasm", test))]
+fn change_land<const N: usize>(
+    w: &mut PhysicsWorld,
+    index: usize,
+    numbers: [f64; N],
+    change: impl FnOnce(&mut RiverLandParticipant, [Fix128; N]) -> Result<(), LandChangeError>,
+) -> Option<Result<(), LandChangeError>> {
+    if w.fault().is_some() {
+        return None;
+    }
+    w.participant_as::<RiverLandParticipant, _>(index, |_| ())?;
+    let mut fixed = [Fix128::ZERO; N];
+    for (to, x) in fixed.iter_mut().zip(numbers) {
+        let Some(x) = within(x, RIVER_MAX_VALUE) else {
+            return Some(Err(LandChangeError::Range));
+        };
+        *to = x;
+    }
+    w.with_participant_mut::<RiverLandParticipant, _>(index, |l| change(l, fixed))
+        .ok()
+}
+
+/// Raise the cells of the land at participant `index` whose middle lies within `radius` of
+/// (`x`, `z`) by `metres` ([`RiverLandParticipant::raise`]). `None` when that participant is no land
+/// or the world has a fault recorded; on a refusal the land is as it was.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn raise_land(
+    w: &mut PhysicsWorld,
+    index: usize,
+    [x, z]: [f64; 2],
+    radius: f64,
+    metres: f64,
+) -> Option<Result<(), LandChangeError>> {
+    change_land(w, index, [x, z, radius, metres], |l, [x, z, radius, up]| {
+        l.raise(x, z, radius, up)
+    })
+}
+
+/// Let the land at participant `index` rise by `rate` metres a year from now on
+/// ([`RiverLandParticipant::set_uplift`]). `None` and refusals as [`raise_land`].
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_land_uplift(
+    w: &mut PhysicsWorld,
+    index: usize,
+    rate: f64,
+) -> Option<Result<(), LandChangeError>> {
+    change_land(w, index, [rate], |l, [rate]| l.set_uplift(rate))
+}
+
+/// Put the sea of the land at participant `index` at `height`
+/// ([`RiverLandParticipant::set_sea`]). `None` and refusals as [`raise_land`].
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn set_land_sea(
+    w: &mut PhysicsWorld,
+    index: usize,
+    height: f64,
+) -> Option<Result<(), LandChangeError>> {
+    change_land(w, index, [height], |l, [height]| l.set_sea(height))
+}
+
+/// The height of each cell (m) of the land at participant `index`, those along x together. `None`
+/// when that participant is no land.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn land_heights(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<RiverLandParticipant, _>(index, |l| {
+        l.heights().iter().map(|z| z.to_f64()).collect()
+    })
+}
+
+/// The water level of each cell (m) of the land at participant `index`. `None` when that
+/// participant is no land.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn land_water(w: &PhysicsWorld, index: usize) -> Option<Vec<f64>> {
+    w.participant_as::<RiverLandParticipant, _>(index, |l| {
+        l.water_levels().iter().map(|z| z.to_f64()).collect()
+    })
+}
+
+/// The number of cells whose rain passes each cell of the land at participant `index`. `None` when
+/// that participant is no land.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn land_area(w: &PhysicsWorld, index: usize) -> Option<Vec<u32>> {
+    w.participant_as::<RiverLandParticipant, _>(index, |l| l.areas().to_vec())
+}
+
+/// Years passed, years owed, steps, and in metres summed over cells the heights at the start, the
+/// uplift, the cut of the rivers, the creep over the open edges and what the hand heaped, of the land
+/// at participant `index`. `None` when that participant is not one.
+#[cfg(any(feature = "wasm", test))]
+pub(crate) fn land_state(w: &PhysicsWorld, index: usize) -> Option<[f64; 8]> {
+    w.participant_as::<RiverLandParticipant, _>(index, |l| {
+        [
+            l.years().to_f64(),
+            l.owed().to_f64(),
+            l.steps() as f64,
+            l.at_start().to_f64(),
+            l.from_uplift().to_f64(),
+            l.cut_by_rivers().to_f64(),
+            l.crept_out().to_f64(),
+            l.from_hand().to_f64(),
+        ]
+    })
+}
+
 /// Units of work, in 1/1024, of one step of a box of atoms: for each atom, for each pair inside
 /// the cutoff, for each pair looked at and for each cell of its list. No median measured of the
 /// box itself is above it (`examples/atom_box_step_time.rs`)
@@ -3269,8 +3498,9 @@ pub(crate) fn water_film_work(w: &PhysicsWorld, index: usize) -> Option<[u64; 2]
 pub(crate) enum StepStop {
     /// The world itself, or a resident of it
     World(StepError),
-    /// The wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips would take more steps in it than the residents'
-    /// work allows: the work, `None` past counting. Found before the world was touched.
+    /// The wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes, strips and lands
+    /// would take more steps in it than the residents' work allows: the work, `None` past counting.
+    /// Found before the world was touched.
     Work(Option<usize>),
     /// A gas tube had taken the steps the residents' work leaves it ([`limit_gas_tubes`]). Found
     /// while the world was stepping.
@@ -3299,7 +3529,7 @@ impl core::fmt::Display for StepStop {
             Self::World(e) => e.fmt(f),
             Self::Work(Some(work)) => write!(
                 f,
-                "it is too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips of two metals, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
+                "it is too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes, strips of two metals and lands with rivers, the residents would take {work} units of work and at most {most} are allowed: cut it into shorter steps"
             ),
             Self::Drag(why) => write!(
                 f,
@@ -3311,7 +3541,7 @@ impl core::fmt::Display for StepStop {
             ),
             Self::Work(None) => write!(
                 f,
-                "it is far too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes and strips of two metals, the residents may take at most {most} units of work: cut it into shorter steps"
+                "it is far too long for the wave fields, soft blocks, gas tubes, boxes of atoms, melting boxes, strips of two metals and lands with rivers, the residents may take at most {most} units of work: cut it into shorter steps"
             ),
         }
     }
@@ -3319,7 +3549,8 @@ impl core::fmt::Display for StepStop {
 
 /// The residents whose work grows with the step
 #[cfg(any(feature = "wasm", test))]
-const CLOCKED: [ParticipantKind; 6] = [
+const CLOCKED: [ParticipantKind; 7] = [
+    RIVER_LAND_PARTICIPANT_KIND,
     ATOM_BOX_PARTICIPANT_KIND,
     BIMETAL_STRIP_PARTICIPANT_KIND,
     MELTING_BOX_PARTICIPANT_KIND,
@@ -3328,8 +3559,9 @@ const CLOCKED: [ParticipantKind; 6] = [
     GAS_TUBE_PARTICIPANT_KIND,
 ];
 
-/// The work a step of `dt` would take, when it is too much for a world with a wave field, a
-/// soft block, a gas tube, a box of atoms, a melting box or a strip of two metals: the residents whose work grows with the step. `None` for a step that may run, and for one
+/// The work a step of `dt` would take, when it is too much for a world with a wave field, a soft
+/// block, a gas tube, a box of atoms, a melting box, a strip of two metals or a land with rivers:
+/// the residents whose work grows with the step. `None` for a step that may run, and for one
 /// [`PhysicsWorld::step`] refuses by itself.
 #[cfg(any(feature = "wasm", test))]
 fn too_long_for_clocks(w: &mut PhysicsWorld, dt: Fix128) -> Option<StepStop> {
@@ -3356,7 +3588,8 @@ pub(crate) struct StepRefusal {
 
 /// The residents whose fault takes the whole step back ([`step_world`])
 #[cfg(any(feature = "wasm", test))]
-const TAKEN_BACK: [ParticipantKind; 9] = [
+const TAKEN_BACK: [ParticipantKind; 10] = [
+    RIVER_LAND_PARTICIPANT_KIND,
     ATOM_BOX_PARTICIPANT_KIND,
     BIMETAL_STRIP_PARTICIPANT_KIND,
     MELTING_BOX_PARTICIPANT_KIND,
@@ -3369,13 +3602,14 @@ const TAKEN_BACK: [ParticipantKind; 9] = [
 ];
 
 /// Step the world by `dt`. In a world with a water film, a smoke box, a car, a soft block, a drag
-/// medium, a gas tube, a box of atoms, a melting box or a strip of two metals a step that ran into a fault is taken back: the world is written to bytes
-/// before the step and read back from them, so a film that refuses its work, or another of them
-/// that leaves its range, leaves nothing half stepped and no fault recorded. A step too long for
-/// a wave field, a soft block, a gas tube, a box of atoms, a melting box or a strip of two metals ([`too_long_for_clocks`]) or for the drag of a medium
-/// ([`media_overshoot`]) is refused before it begins; one in which a gas needs more steps than
-/// its waves let expect ([`limit_gas_tubes`]) is taken back. Other worlds step as
-/// [`PhysicsWorld::step`] does, without that copy.
+/// medium, a gas tube, a box of atoms, a melting box, a strip of two metals or a land with rivers a
+/// step that ran into a fault is taken back: the world is written to bytes before the step and read
+/// back from them, so a film that refuses its work, or another of them that leaves its range,
+/// leaves nothing half stepped and no fault recorded. A step too long for a wave field, a soft
+/// block, a gas tube, a box of atoms, a melting box, a strip of two metals or a land with rivers
+/// ([`too_long_for_clocks`]) or for the drag of a medium ([`media_overshoot`]) is refused before it
+/// begins; one in which a gas needs more steps than its waves let expect ([`limit_gas_tubes`]) is
+/// taken back. Other worlds step as [`PhysicsWorld::step`] does, without that copy.
 #[cfg(any(feature = "wasm", test))]
 pub(crate) fn step_world(w: &mut PhysicsWorld, dt: Fix128) -> Result<(), Box<StepRefusal>> {
     let too_long = too_long_for_clocks(w, dt).or_else(|| {
@@ -7027,10 +7261,9 @@ mod tests {
         assert!(step_world(&mut w, dt).is_ok());
     }
 
-    /// The words a page can read for a gas, for atoms, for a melting box or for a strip are written
-    /// once in the type file: each
-    /// union holds the words of its Rust list in order, and each word has one line that says what
-    /// it means, the same for all.
+    /// The words a page can read for a gas, for atoms, for a melting box, for a strip or for a land
+    /// are written once in the type file: each union holds the words of its Rust list in order, and
+    /// each word has one line that says what it means, the same for all.
     #[test]
     fn the_type_file_names_every_word_of_the_residents_with_words() {
         use crate::atom_box::AtomStop;
@@ -7070,6 +7303,18 @@ mod tests {
             StripWarmError::Range,
         ]
         .map(StripWarmError::word);
+        let land_adds = [
+            RiverLandError::Shut,
+            RiverLandError::Loose,
+            RiverLandError::Swift,
+        ]
+        .map(|why| why.word().expect("a word"));
+        let land_refusals = [
+            LandChangeError::Miss,
+            LandChangeError::Limit,
+            LandChangeError::Range,
+        ]
+        .map(LandChangeError::word);
         let refusals = [
             HeatRefusal::Gas(GasPulseError::Cell),
             HeatRefusal::Gas(GasPulseError::Energy),
@@ -7099,6 +7344,8 @@ mod tests {
             ("MeltWarmRefusal", &melt_refusals[..]),
             ("StripAddRefusal", &strip_adds[..]),
             ("StripWarmRefusal", &strip_refusals[..]),
+            ("LandAddRefusal", &land_adds[..]),
+            ("LandChangeRefusal", &land_refusals[..]),
         ] {
             let line = format!("export type {name} = {};", union(words));
             assert!(types.contains(&line), "{line}");
@@ -7107,6 +7354,7 @@ mod tests {
         all.extend(atom_stops.into_iter().chain(atom_refusals));
         all.extend(small.into_iter().chain(melt_refusals));
         all.extend(strip_adds.into_iter().chain(strip_refusals));
+        all.extend(land_adds.into_iter().chain(land_refusals));
         all.sort_unstable();
         all.dedup();
         assert_eq!(types.matches(" * - `\"").count(), all.len());
@@ -7523,6 +7771,247 @@ mod tests {
         assert_eq!(
             hex,
             "0aca36ac1d5a2fd8dc01c99a7f8a44131a42fc100567d57cdb185767d757fcd0"
+        );
+    }
+
+    /// A land of `nx` cells along x with small bumps, its lowest x open, 1000 years in a step and
+    /// in a second of the world.
+    fn river_land(cells: [usize; 2], heights: &[f64]) -> RiverLandArgs<'_> {
+        RiverLandArgs {
+            cells,
+            cell: 100.0,
+            erodibility: 7.0e-4,
+            area_exponent: 0.4,
+            creep: 0.01,
+            uplift: 0.001,
+            years_per_step: 1000.0,
+            pace: 1000.0,
+            open: [true, false, false, false],
+            sea: 0.0,
+            heights,
+        }
+    }
+
+    /// The work of a land: every cell in every step and once more, every step, and one for the
+    /// world's step.
+    #[test]
+    fn lands_share_the_budget() {
+        let of = |n: usize, steps: usize| {
+            let [a, b, c] = RIVER_STEP_WEIGHTS;
+            (n * a * (steps + 1) + b * steps + c).div_ceil(1024)
+        };
+        for n in [4, 64, 4096] {
+            for steps in [0, 1, 50, 4000] {
+                assert_eq!(river_step_work(n, steps), Some(of(n, steps)));
+            }
+        }
+        assert_eq!(river_step_work(4096, usize::MAX / 100), None);
+        assert_eq!(river_step_work(4096, usize::MAX), None);
+        let low = vec![1.0; 64];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        // a frame of 1/60 s holds 4.5 steps, and one may be owed
+        let args = RiverLandArgs {
+            pace: 270_000.0,
+            ..river_land([8, 8], &low)
+        };
+        assert_eq!(add_river_land(&mut w, &args), Ok(Some(0)));
+        for substeps in [1, 8] {
+            assert_eq!(residents_work(&mut w, substeps), Some(of(64, 5)));
+        }
+        // 0.1 s of the world hold just under 27 steps, cut off as they are: 0.1 is a little less
+        // than a tenth in fixed point
+        let dt = Fix128::from_ratio(1, 10);
+        assert_eq!(residents_work_in(&mut w, 8, Some(dt)), Some(of(64, 26)));
+        assert_eq!(
+            residents_work_in(&mut w, 8, Some(Fix128::ONE)),
+            Some(of(64, 270))
+        );
+        let before = w.snapshot_world();
+        // 240 s are 64,800 steps; 6000 s are more than a land takes in a step of the world
+        for (seconds, work) in [(240, Some(of(64, 64_800))), (6000, None)] {
+            let refusal = step_world(&mut w, Fix128::from_int(seconds)).expect_err("too long");
+            assert!(refusal.unchanged);
+            let StepStop::Work(said) = refusal.error else {
+                panic!("{}", refusal.error);
+            };
+            assert_eq!(said, work);
+            assert_eq!(w.snapshot_world(), before);
+        }
+        assert!(of(64, 64_800) > RESIDENT_MAX_WORK);
+        assert!(step_world(&mut w, dt).is_ok());
+        assert_eq!(land_state(&w, 0).expect("the land")[2], 26.0);
+        // a land whose clock runs too fast for the budget isn't added
+        let fast = RiverLandArgs {
+            pace: 1.0e7,
+            years_per_step: 1.0,
+            ..args
+        };
+        assert_eq!(add_river_land(&mut w, &fast), Ok(None));
+        assert_eq!(add_river_land(&mut w, &args), Ok(Some(1)));
+        assert_eq!(residents_work(&mut w, 8), Some(2 * of(64, 5)));
+    }
+
+    /// A bad number, a list of a wrong length and an index of something else change nothing.
+    #[test]
+    fn a_land_with_a_bad_number_or_list_is_refused() {
+        let low = vec![1.0; 64];
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        let before = w.snapshot_world();
+        let good = river_land([8, 8], &low);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 1.0e19, -1.0e6] {
+            let mut tried = [good; 9];
+            tried[0].cell = bad;
+            tried[1].erodibility = bad;
+            tried[2].area_exponent = bad;
+            tried[3].creep = bad;
+            tried[4].uplift = bad;
+            tried[5].years_per_step = bad;
+            tried[6].pace = bad;
+            tried[7].sea = bad;
+            let mut one = low.clone();
+            one[33] = bad;
+            tried[8].heights = &one;
+            for (k, a) in tried.iter().enumerate() {
+                assert_eq!(add_river_land(&mut w, a), Ok(None), "{k}: {bad}");
+            }
+        }
+        for (cells, len) in [
+            ([8, 8], 63),
+            ([8, 8], 65),
+            ([0, 8], 0),
+            ([3, 1], 3),
+            ([129, 1], 129),
+            ([128, 128], 16_384),
+            ([usize::MAX, 2], 64),
+        ] {
+            let list = vec![1.0; len];
+            assert_eq!(
+                add_river_land(&mut w, &river_land(cells, &list)),
+                Ok(None),
+                "{cells:?}, {len}"
+            );
+        }
+        let shut = RiverLandArgs {
+            open: [false; 4],
+            ..good
+        };
+        assert_eq!(add_river_land(&mut w, &shut), Err(RiverLandError::Shut));
+        let loose = RiverLandArgs {
+            creep: 1.26,
+            ..good
+        };
+        assert_eq!(add_river_land(&mut w, &loose), Err(RiverLandError::Loose));
+        assert_eq!(w.snapshot_world(), before);
+
+        assert_eq!(add_river_land(&mut w, &good), Ok(Some(0)));
+        let before = w.snapshot_world();
+        for bad in [f64::NAN, f64::INFINITY, 1.0e19] {
+            for k in 0..4 {
+                let mut n = [400.0, 400.0, 100.0, 1.0];
+                n[k] = bad;
+                assert_eq!(
+                    raise_land(&mut w, 0, [n[0], n[1]], n[2], n[3]),
+                    Some(Err(LandChangeError::Range)),
+                    "{k}: {bad}"
+                );
+            }
+            for change in [set_land_uplift, set_land_sea] {
+                assert_eq!(change(&mut w, 0, bad), Some(Err(LandChangeError::Range)));
+            }
+        }
+        for change in [set_land_uplift, set_land_sea] {
+            assert_eq!(change(&mut w, 0, 1.0e6), Some(Err(LandChangeError::Limit)));
+            assert_eq!(change(&mut w, 1, 0.0), None);
+        }
+        assert_eq!(raise_land(&mut w, 1, [400.0; 2], 100.0, 1.0), None);
+        assert!(land_heights(&w, 1).is_none() && land_water(&w, 1).is_none());
+        assert!(land_area(&w, 1).is_none() && land_state(&w, 1).is_none());
+        assert_eq!(w.snapshot_world(), before);
+        assert_eq!(land_heights(&w, 0), Some(low));
+        assert_eq!(land_area(&w, 0).map(|a| a.len()), Some(64));
+        for change in [set_land_uplift, set_land_sea] {
+            let before = w.snapshot_world();
+            assert_eq!(change(&mut w, 0, 0.05), Some(Ok(())));
+            assert_ne!(w.snapshot_world(), before, "uplift and sea are state");
+        }
+    }
+
+    /// Golden, changed on purpose only, together with its twin in `tests/js/bindings.test.mjs`
+    /// (the lands' digest): two lands and a ball in the page's own world, one dug by hand and left
+    /// by its sea, the other lifted faster, 90 steps.
+    #[test]
+    fn the_lands_end_on_the_pinned_digest() {
+        // as `new WasmPhysicsWorld()` makes it
+        let mut w = PhysicsWorld::new(crate::solver::PhysicsConfig::default());
+        w.add_body(RigidBody::new_dynamic(
+            Vec3Fix::from_int(0, 5, 0),
+            Fix128::from_int(2),
+        ));
+        let bumps = |n: i32| -> Vec<f64> {
+            (0..n)
+                .map(|i| f64::from((i * i * 37 + i * 11) % 97) / 4.0)
+                .collect()
+        };
+        let (wide, small) = (bumps(384), bumps(30));
+        let first = RiverLandArgs {
+            cells: [24, 16],
+            cell: 128.0,
+            erodibility: 0.0009765625,
+            area_exponent: 0.5,
+            creep: 0.25,
+            uplift: 0.0009765625,
+            years_per_step: 1024.0,
+            pace: 40_000.0,
+            open: [true, false, false, true],
+            sea: 3.5,
+            heights: &wide,
+        };
+        assert_eq!(add_river_land(&mut w, &first), Ok(Some(0)));
+        let second = RiverLandArgs {
+            cells: [6, 5],
+            area_exponent: 0.4,
+            years_per_step: 500.0,
+            open: [true; 4],
+            sea: -2.0,
+            heights: &small,
+            ..first
+        };
+        assert_eq!(add_river_land(&mut w, &second), Ok(Some(1)));
+        for step in 0..90 {
+            match step {
+                20 => assert_eq!(
+                    raise_land(&mut w, 0, [1500.0, 1000.0], 400.0, -30.0),
+                    Some(Ok(()))
+                ),
+                40 => assert_eq!(set_land_uplift(&mut w, 1, 0.015625), Some(Ok(()))),
+                60 => assert_eq!(set_land_sea(&mut w, 0, -10.0), Some(Ok(()))),
+                _ => {}
+            }
+            assert!(step_world(&mut w, frame()).is_ok());
+        }
+        for index in [0, 1] {
+            let [years, owed, steps, start, uplift, rivers, creep, hand] =
+                land_state(&w, index).expect("a land");
+            let world = (frame() * Fix128::from_int(90)).to_f64();
+            assert!(
+                (years + owed - 40_000.0 * world).abs() < 1e-9,
+                "{years}, {owed}"
+            );
+            assert!(steps > 50.0 && uplift > 0.0 && rivers > 0.0 && creep > 0.0);
+            assert_eq!(hand != 0.0, index == 0);
+            // every part is a sum in fixed point, read here in double precision
+            let now: f64 = land_heights(&w, index).expect("a land").iter().sum();
+            let told = start + uplift - rivers - creep + hand;
+            assert!((now - told).abs() < 1e-8, "{now}, {told}");
+        }
+        let hex: String = w
+            .state_digest()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "0000000000000000000000000000000000000000000000000000000000000000"
         );
     }
 

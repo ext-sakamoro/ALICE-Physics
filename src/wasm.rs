@@ -406,13 +406,14 @@ impl WasmPhysicsWorld {
 
     /// Set number of substeps per frame. Throws an `Error` named `WorkRefusal`, and changes
     /// nothing, when the attractions, the water films, the sprays, the cars, the wave fields, the
-    /// soft blocks, the drag media, the gas tubes, the boxes of atoms, the
-    /// melting boxes and the strips of two metals of the world (`addNBody`,
-    /// `addWaterFilm`, `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`,
-    /// `addDragMedium`, `addGasTube`, `addAtomBox`, `addMeltingBox`, `addBimetalStrip`) would then take more work in
-    /// a step than one world may have, or when there are any and the world has a fault recorded; a
-    /// world without one takes any number. Throws an `Error` named `drag`, and changes
-    /// nothing, when so few substeps would let the drag of a medium overshoot in a frame of 1/60 s.
+    /// soft blocks, the drag media, the gas tubes, the boxes of atoms, the melting boxes, the
+    /// strips of two metals and the lands with rivers of the world (`addNBody`, `addWaterFilm`,
+    /// `addWaterSpray`, `addVehicle`, `addWaveField`, `addSoftBlock`, `addDragMedium`,
+    /// `addGasTube`, `addAtomBox`, `addMeltingBox`, `addBimetalStrip`, `addRiverLand`) would then
+    /// take more work in a step than one world may have, or when there are any and the world has a
+    /// fault recorded; a world without one takes any number. Throws an `Error` named `drag`, and
+    /// changes nothing, when so few substeps would let the drag of a medium overshoot in a frame of
+    /// 1/60 s.
     #[wasm_bindgen(js_name = "setSubsteps")]
     pub fn try_set_substeps(&mut self, substeps: u32) -> Result<(), JsValue> {
         if binding_api::set_substeps(&mut self.inner, substeps as usize) {
@@ -2524,6 +2525,190 @@ impl WasmPhysicsWorld {
         binding_api::strip_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
     }
 
+    /// Add a land that rises while its rivers cut into it: out of a nearly flat start grow valleys
+    /// and ridges, until the rivers take away as much as rises.
+    ///
+    /// `nx` and `nz` are the cells along x and z, 1 to 128 each and 4 to 4096 in all, `cell` their
+    /// side in metres, 1 to 10000. `heights` holds one number a cell in metres, those along x
+    /// together, from the lowest z on. Give it small bumps: a perfectly even start leans towards the
+    /// low cell numbers, and so does the land that grows from it.
+    ///
+    /// `erodibility` is how easily the rock is cut, 0 to 1 in metres^(1 - 2 m) a year, with
+    /// `areaExponent` the `m`, 0 to 1. A river cuts by erodibility times (area whose rain passes)^m
+    /// times slope: with 0.0007 and 0.4 a river of 1 km^2 on a slope of 1/100 cuts 1.8 mm a year.
+    /// Those two and a cell of 100 m are settings of papers' tests, not those of a real mountain.
+    /// `creep` smooths the slopes, 0 to 100 m^2 a year, and `uplift` lifts the land, 0 to 0.1 m a
+    /// year.
+    ///
+    /// `openEdges` holds four numbers, 1 for an edge over which water and earth leave and 0 for a
+    /// shut one: at the lowest x, the highest x, the lowest z and the highest z. `sea` is the height
+    /// of the sea beyond them; it and all heights lie within 100000 m of 0.
+    ///
+    /// `yearsPerSecond` is how many years pass in a second of the world, 0 to 10^7. The land takes
+    /// steps of one length, `yearsPerStep`, 1 to 10^6 years; a `step` takes as many as fit into it,
+    /// and the rest of the time is owed to the next one, so the frame rate changes nothing. The same
+    /// numbers give the same land. A longer `yearsPerStep` blurs what moves, not where it ends, but
+    /// which cell becomes a ridge does depend on it.
+    ///
+    /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`):
+    /// `(cells * 3017 * (n + 1) + 47063 * n + 21763) / 1024`, rounded up, with `n` the steps of the
+    /// land in it. Here and in `setSubsteps` that is asked for a frame of 1/60 s:
+    /// `yearsPerSecond / 60 / yearsPerStep`, rounded down, and 1, a step that may be owed. So 4096
+    /// cells may take four of their steps a frame. A `step` with too many of them throws, with
+    /// nothing changed.
+    ///
+    /// Not in it: water in motion, floods, seasons, landslides, more than one kind of rock. What a
+    /// river cuts loose leaves the land and is counted, but never laid down again, so there are no
+    /// deltas or flood plains. Lakes are always full. Nothing in the world touches the land or stands
+    /// on it: `addStaticHeightField` takes the same list of heights.
+    ///
+    /// The land is part of the world: `stateDigest` and `snapshotWorld` keep its heights, uplift and
+    /// sea, and `restoreWorld` needs a land with the same numbers added in the same order. Returns its
+    /// participant index, or `undefined`, with nothing added, for a value out of its range, more work
+    /// than allowed, or a world with a fault recorded. A land that no single number rules out throws
+    /// an `Error`; its `name` is one of `LandAddRefusal`. Numbers exactly on a limit are taken, also
+    /// where they are combined: a creep of 1.25 with steps of 1000 years on cells of 100 m.
+    #[wasm_bindgen(js_name = "addRiverLand")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "JavaScript passes flat numbers, and one name for each reads better than an array"
+    )]
+    pub fn add_river_land(
+        &mut self,
+        nx: u32,
+        nz: u32,
+        cell: f64,
+        erodibility: f64,
+        #[wasm_bindgen(js_name = "areaExponent")] area_exponent: f64,
+        creep: f64,
+        uplift: f64,
+        #[wasm_bindgen(js_name = "yearsPerStep")] years_per_step: f64,
+        #[wasm_bindgen(js_name = "yearsPerSecond")] years_per_second: f64,
+        #[wasm_bindgen(js_name = "openEdges")] open_edges: &[u8],
+        sea: f64,
+        heights: &[f64],
+    ) -> Result<Option<u32>, JsValue> {
+        let mut open = [false; 4];
+        if open_edges.len() != open.len() || open_edges.iter().any(|e| *e > 1) {
+            return Ok(None);
+        }
+        for (to, edge) in open.iter_mut().zip(open_edges) {
+            *to = *edge == 1;
+        }
+        let args = binding_api::RiverLandArgs {
+            cells: [nx as usize, nz as usize],
+            cell,
+            erodibility,
+            area_exponent,
+            creep,
+            uplift,
+            years_per_step,
+            pace: years_per_second,
+            open,
+            sea,
+            heights,
+        };
+        match binding_api::add_river_land(&mut self.inner, &args) {
+            Ok(index) => Ok(index.and_then(|i| u32::try_from(i).ok())),
+            Err(why) => {
+                let err = js_sys::Error::new(&why.to_string());
+                err.set_name(why.word().unwrap_or("range"));
+                Err(err.into())
+            }
+        }
+    }
+
+    /// Heap `metres` of rock on every cell of a land whose middle lies within `radius` of
+    /// (`x`, `z`), or dig as much away when negative. Places are in metres from the corner of the
+    /// land with the lowest x and z. A hole fills with water at once, and the lake drains as its
+    /// outlet is cut.
+    ///
+    /// `false` when that participant is no land or the world has a fault recorded. A change that is
+    /// refused throws an `Error` and leaves the land as it was; its `name` is one of
+    /// `LandChangeRefusal`.
+    #[wasm_bindgen(js_name = "raiseLand")]
+    pub fn raise_land(
+        &mut self,
+        index: u32,
+        x: f64,
+        z: f64,
+        radius: f64,
+        metres: f64,
+    ) -> Result<bool, JsValue> {
+        land_changed(binding_api::raise_land(
+            &mut self.inner,
+            index as usize,
+            [x, z],
+            radius,
+            metres,
+        ))
+    }
+
+    /// Let a land rise by `rate` metres a year, 0 to 0.1, from the next `step` on. It is part of
+    /// the state.
+    ///
+    /// `false` when that participant is no land or the world has a fault recorded. A rate that is
+    /// refused throws an `Error` named `"limit"` or `"range"` and leaves the uplift as it was.
+    #[wasm_bindgen(js_name = "setLandUplift")]
+    pub fn set_land_uplift(&mut self, index: u32, rate: f64) -> Result<bool, JsValue> {
+        land_changed(binding_api::set_land_uplift(
+            &mut self.inner,
+            index as usize,
+            rate,
+        ))
+    }
+
+    /// Put the sea at the open edges of a land at `height`, within 100000 m of 0. When it falls, the
+    /// rivers cut upstream from the coast. It is part of the state.
+    ///
+    /// `false` when that participant is no land or the world has a fault recorded. A height that is
+    /// refused throws an `Error` named `"limit"` or `"range"` and leaves the sea as it was.
+    #[wasm_bindgen(js_name = "setLandSea")]
+    pub fn set_land_sea(&mut self, index: u32, height: f64) -> Result<bool, JsValue> {
+        land_changed(binding_api::set_land_sea(
+            &mut self.inner,
+            index as usize,
+            height,
+        ))
+    }
+
+    /// The height of each cell of a land in metres, those along x together, from the lowest z on.
+    /// `undefined` when that participant is no land.
+    #[wasm_bindgen(js_name = "landHeights")]
+    pub fn land_heights(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::land_heights(&self.inner, index as usize)
+    }
+
+    /// The water level at each cell of a land in metres: its height, or more where a lake or the
+    /// sea stands over it. `undefined` when that participant is no land.
+    ///
+    /// Ask once a frame, after the `step`. The way of the water is worked out at the first question
+    /// after the land or its sea has changed and kept for the next, also for `landArea` and for the
+    /// next `step`; the work of a `step` holds it once. A page that changes the land and asks again
+    /// and again between two steps pays for each time.
+    #[wasm_bindgen(js_name = "landWater")]
+    pub fn land_water(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::land_water(&self.inner, index as usize)
+    }
+
+    /// For each cell of a land the number of cells whose rain passes it, itself among them: large
+    /// along a river. `undefined` when that participant is no land. Ask once a frame, after the
+    /// `step`, as for `landWater`.
+    #[wasm_bindgen(js_name = "landArea")]
+    pub fn land_area(&self, index: u32) -> Option<Vec<u32>> {
+        binding_api::land_area(&self.inner, index as usize)
+    }
+
+    /// A land as `[years, owed, steps, start, uplift, rivers, creep, hand]`: the years its steps have
+    /// covered, the years owed, the steps taken, and in metres summed over the cells the heights at
+    /// the start, what the uplift added, what the rivers cut away, what crept out over the open edges
+    /// and what `raiseLand` heaped, less what it dug. All heights together are
+    /// `start + uplift - rivers - creep + hand`. `undefined` when that participant is no land.
+    #[wasm_bindgen(js_name = "landState")]
+    pub fn land_state(&self, index: u32) -> Option<Vec<f64>> {
+        binding_api::land_state(&self.inner, index as usize).map(|numbers| numbers.to_vec())
+    }
+
     /// Add a stirred medium, one mass with one velocity, that drags the listed bodies along and
     /// is dragged by them: a bath of water or air that gets moving when a ball is thrown through
     /// it, and takes the others with it.
@@ -3091,16 +3276,33 @@ fn strip_changed(
     }
 }
 
-/// What the words a gas, the atoms, a melting box and a strip answer with mean, in the package's type file.
+/// What a change to a land answers a page: `false` without a land, an `Error` named after the
+/// reason of a refusal.
+fn land_changed(
+    answer: Option<Result<(), crate::river_land::LandChangeError>>,
+) -> Result<bool, JsValue> {
+    match answer {
+        None => Ok(false),
+        Some(Ok(())) => Ok(true),
+        Some(Err(why)) => {
+            let err = js_sys::Error::new(&why.to_string());
+            err.set_name(why.word());
+            Err(err.into())
+        }
+    }
+}
+
+/// What the words a gas, the atoms, a melting box, a strip and a land answer with mean, in the package's type file.
 #[wasm_bindgen(typescript_custom_section)]
 const STOP_WORDS: &str = r#"
 /**
- * The words a gas tube, a box of atoms, a melting box and a strip of two metals answer with:
+ * The words a gas tube, a box of atoms, a melting box, a strip of two metals and a land with rivers answer with:
  * `GasStop` from `gasStopped`,
  * `AtomStop` from `atomsStopped`, and as the name of the `Error` that they throw `GasHeatRefusal`
  * from `heatGas`, `AtomHeatRefusal` from `heatAtoms`, `MeltAddRefusal` from `addMeltingBox`,
- * `MeltWarmRefusal` from `warmMelt`, `StripAddRefusal` from `addBimetalStrip` and
- * `StripWarmRefusal` from `warmStrip` and `setStripAir`. A word means the same in all of them:
+ * `MeltWarmRefusal` from `warmMelt`, `StripAddRefusal` from `addBimetalStrip`,
+ * `StripWarmRefusal` from `warmStrip` and `setStripAir`, `LandAddRefusal` from `addRiverLand` and
+ * `LandChangeRefusal` from `raiseLand`, `setLandUplift` and `setLandSea`. A word means the same in all of them:
  *
  * - `"cell"`: the tube has no such cell
  * - `"energy"`: the heat is not a number above 0 and at most 2^20
@@ -3114,11 +3316,14 @@ const STOP_WORDS: &str = r#"
  * - `"drift"`: the energy of the atoms moved by more than 1 an atom: they are too fast for the step
  * - `"range"`: a number is too large to hold; no scene is known that stops a gas or atoms so
  * - `"small"`: the solid at the start spans fewer than 8 cells along an axis
- * - `"miss"`: no cell has its centre in the ball, or no element of the strip its middle in the stretch
- * - `"limit"`: a cell would be more than 1000 from the melting point, an element or the air more than 1000 from the temperature of bonding
+ * - `"miss"`: no cell has its centre in the ball, no element of the strip its middle in the stretch, or no cell of the land its middle in the circle
+ * - `"limit"`: a cell would be more than 1000 from the melting point, an element or the air more than 1000 from the temperature of bonding, a height or the sea of a land more than 100000 from 0, or its uplift outside 0 to 0.1
  * - `"thick"`: the strip loses heat too fast for its thickness: loss times thickness is over a tenth of a layer's conductivity
  * - `"bent"`: curvature times thickness could pass 1/20 within 1000 of the temperature of bonding
  * - `"coarse"`: an element could turn by more than 1/2 radian within 1000 of the temperature of bonding: use more elements
+ * - `"shut"`: no edge of the land is open, so its water could not leave
+ * - `"loose"`: creep times the years of a step is over an eighth of the area of a cell: use a shorter step
+ * - `"swift"`: erodibility times the years of a step is too large for the water of all cells: use a shorter step
  * - `"stopped"`: the gas or the atoms have stopped, `gasStopped` or `atomsStopped` says why
  * - `"work"`: the gas would take more work than allowed, see `addGasTube`
  */
@@ -3130,6 +3335,8 @@ export type MeltAddRefusal = "small";
 export type MeltWarmRefusal = "miss" | "limit" | "range";
 export type StripAddRefusal = "thick" | "bent" | "coarse";
 export type StripWarmRefusal = "miss" | "limit" | "range";
+export type LandAddRefusal = "shut" | "loose" | "swift";
+export type LandChangeRefusal = "miss" | "limit" | "range";
 "#;
 
 /// A query refused for a walled SDF collider, as a JS `Error` named

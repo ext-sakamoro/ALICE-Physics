@@ -4444,6 +4444,364 @@ test("strips share the budget, and a step too long for them leaves the world as 
   assert.equal(stripOf(w, 0).steps, Math.floor((10 * 100) / 60 / stripStep(64)));
 });
 
+// ---- lands that rivers cut as they rise (addRiverLand)
+
+// a river 32 cells long in a land one cell wide, out at its lowest x; 1000 years in a step
+const LAND = { nx: 32, nz: 1, cell: 100, erodibility: 0.0007, exponent: 0.4, creep: 0, uplift: 0.001, years: 1000, pace: 64000, open: [1, 0, 0, 0], sea: 0 };
+const addLand = (w, heights, o = {}) => {
+  const t = { ...LAND, ...o };
+  return w.addRiverLand(t.nx, t.nz, t.cell, t.erodibility, t.exponent, t.creep, t.uplift, t.years, t.pace, Uint8Array.from(t.open), t.sea, Float64Array.from(heights));
+};
+const landOf = (w, i) => {
+  const [years, owed, steps, start, uplift, rivers, creep, hand] = w.landState(i);
+  return { years, owed, steps, start, uplift, rivers, creep, hand };
+};
+const total = (a) => Array.from(a).reduce((x, y) => x + y, 0);
+// a frame of 1/64 s at a pace of 64000 is one step of 1000 years to the last bit
+const STILL = 1 / 64;
+
+// oracle: read backwards the implicit cut is a walk to the sea that spends a step in a cell with
+// probability 1 / (1 + F) and moves on otherwise, so the height after n steps is U h times the sum
+// over k < n of P(more than k steps on the way), worked out here by adding up the chances cell by
+// cell; F = K h A^m / l with A the area upstream. Allowed: n + 32 additions of numbers up to 60
+const walked = (steps) => {
+  const { nx, cell, erodibility, exponent, uplift, years } = LAND;
+  let chance = new Float64Array(steps).fill(0).with(0, 1);
+  const heights = [];
+  const more = [];
+  for (let i = 0; i < nx; i++) {
+    const F = (erodibility * years * ((nx - i) * cell * cell) ** exponent) / cell;
+    const stay = 1 / (1 + F);
+    const next = new Float64Array(steps);
+    for (let k = 0, on = 0; k < steps; k++) {
+      on = on * stay + chance[k];
+      next[k] = on * (1 - stay);
+    }
+    chance = next;
+    let seen = 0;
+    let mean = 0;
+    for (const p of next) {
+      seen += p;
+      mean += 1 - seen;
+    }
+    heights.push(uplift * years * mean);
+    more.push(1 - seen);
+  }
+  return { heights, more };
+};
+
+test("a river's front walks upstream as the implicit step says, and ends at the slope of its area", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addLand(w, evenly(32, 0)), 0);
+  let done = 0;
+  for (const steps of [1, 7, 40, 90, 400]) {
+    for (; done < steps; done++) w.step(STILL);
+    assert.equal(landOf(w, 0).steps, steps);
+    const want = walked(steps).heights;
+    w.landHeights(0).forEach((z, i) => near(z, want[i], 1e-10, `cell ${i} after ${steps}`));
+  }
+  // at rest a cell stands U l / (K A^m) above the next
+  const at = w.landHeights(0);
+  let sum = 0;
+  for (let i = 0; i < 32; i++) {
+    sum += (0.001 * 100) / (0.0007 * ((32 - i) * 1e4) ** 0.4);
+    near(at[i], sum, 1e-10, `at rest, cell ${i}`);
+  }
+  assert.ok(sum > 40, `${sum}`);
+  // the sea falls by 8: so does the land, by the chance to have come from the sea since
+  assert.equal(w.setLandSea(0, -8), true);
+  for (let i = 0; i < 40; i++) w.step(STILL);
+  const { more } = walked(40);
+  w.landHeights(0).forEach((z, i) => near(z, at[i] - 8 * (1 - more[i]), 1e-10, `after the sea fell, cell ${i}`));
+  assert.ok(more[31] > 0.5 && more[0] < 1e-3, `${more[0]} ${more[31]}`);
+});
+
+// oracle: the ways written out by hand. The outlet of the hollow is the 7 beside the edge
+test("a hollow is a lake at its lowest outlet, all its rain passes there, and it runs dry as that is cut", () => {
+  const w = new WasmPhysicsWorld();
+  const start = [5, 8, 3, 2, 1, 5, 7, 3, 2, 1, 5, 8, 3, 2, 1];
+  assert.equal(addLand(w, start, { nx: 5, nz: 3, uplift: 0 }), 0);
+  assert.deepEqual(Array.from(w.landHeights(0)), start);
+  assert.deepEqual(Array.from(w.landWater(0)), [5, 8, 7, 7, 7, 5, 7, 7, 7, 7, 5, 8, 7, 7, 7]);
+  const area = w.landArea(0);
+  assert.ok(area instanceof Uint32Array);
+  assert.deepEqual([0, 1, 5, 6, 10, 11].map((i) => area[i]), [2, 1, 11, 10, 2, 1]);
+  w.step(STILL);
+  const cut = w.landHeights(0);
+  for (const i of [2, 3, 4, 7, 8, 9, 12, 13, 14]) assert.equal(cut[i], start[i], `under water, cell ${i}`);
+  assert.ok(cut[6] < 7 && cut[6] > cut[5] && cut[5] < 5 && cut[5] > 0);
+  const lake = w.landWater(0);
+  for (const i of [2, 3, 4, 7, 8, 9, 12, 13, 14]) assert.equal(lake[i], cut[6], `level, cell ${i}`);
+  for (let i = 0; i < 200; i++) w.step(STILL);
+  assert.deepEqual(Array.from(w.landWater(0)), Array.from(w.landHeights(0)));
+});
+
+// oracle: with one cell of sea beyond each end, z(i) = U l^2 (i + 1) (n - i) / (2 D) stands still.
+// The slowest wave of what is missing keeps 1 - 4 (1/8) sin^2(pi / 18) = 0.9849 of itself a step:
+// 1e-11 m are left of 100 after 2000
+test("a slope that only creeps ends as a parabola, and an edge under the sea gives nothing", () => {
+  const w = new WasmPhysicsWorld();
+  const o = { nx: 8, erodibility: 0, creep: 1, years: 1250, pace: 80000, open: [1, 1, 0, 0] };
+  assert.equal(addLand(w, evenly(8, 0), o), 0);
+  for (let i = 0; i < 2000; i++) w.step(STILL);
+  w.landHeights(0).forEach((z, i) => near(z, 5 * (i + 1) * (8 - i), 1e-8, `cell ${i}`));
+  const s = landOf(w, 0);
+  assert.deepEqual([s.steps, s.rivers], [2000, 0]);
+  assert.ok(s.creep > 0);
+  const sunk = new WasmPhysicsWorld();
+  assert.equal(addLand(sunk, evenly(8, 1), { ...o, uplift: 0, sea: 5 }), 0);
+  for (let i = 0; i < 50; i++) sunk.step(STILL);
+  assert.deepEqual(Array.from(sunk.landHeights(0)), evenly(8, 1));
+  assert.deepEqual(Array.from(sunk.landWater(0)), evenly(8, 5));
+  assert.deepEqual([landOf(sunk, 0).steps, landOf(sunk, 0).creep], [50, 0]);
+});
+
+const bumps = (n) => Array.from({ length: n }, (_, i) => ((i * i * 37 + i * 11) % 97) / 4);
+const WIDE = { nx: 24, nz: 16, cell: 128, erodibility: 0.0009765625, exponent: 0.5, creep: 0.25, uplift: 0.0009765625, years: 1024, pace: 40000, open: [1, 0, 0, 1], sea: 3.5 };
+
+// oracle: the heights added up
+test("what the uplift, the rivers, the creep and the hand did adds up to the land", () => {
+  const w = new WasmPhysicsWorld();
+  const start = bumps(384);
+  assert.equal(addLand(w, start, WIDE), 0);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const before = w.landHeights(0);
+  assert.equal(w.raiseLand(0, 1000, 700, 300, -12), true);
+  let hit = 0;
+  w.landHeights(0).forEach((z, i) => {
+    const [x, y] = [((i % 24) + 0.5) * 128 - 1000, (Math.floor(i / 24) + 0.5) * 128 - 700];
+    const inside = x * x + y * y <= 300 * 300;
+    hit += inside;
+    near(z - before[i], inside ? -12 : 0, 1e-12, `cell ${i}`);
+  });
+  assert.ok(hit > 10 && hit < 30, `${hit}`);
+  near(landOf(w, 0).hand, -12 * hit, 1e-12, "the hand's ledger");
+  assert.equal(w.setLandUplift(0, 0.01), true);
+  for (let i = 0; i < 30; i++) w.step(DT);
+  const s = landOf(w, 0);
+  near(s.start, total(start), 0, "the start");
+  assert.ok(s.rivers > 0 && s.creep > 0);
+  const early = Math.floor((30 * 40000) / 60 / 1024);
+  near(s.uplift, 384 * 1024 * (early * 0.0009765625 + (s.steps - early) * 0.01), 1e-6, "the uplift");
+  near(total(w.landHeights(0)), s.start + s.uplift - s.rivers - s.creep + s.hand, 1e-8, "heights");
+  // the rain of every cell leaves over an open edge
+  const area = w.landArea(0);
+  assert.ok(Math.max(...area) > 20);
+});
+
+test("a land is the same however the time is cut, and the rest is owed", () => {
+  const run = (frames) => {
+    const w = new WasmPhysicsWorld();
+    assert.equal(addLand(w, bumps(384), WIDE), 0);
+    for (const dt of frames) w.step(dt);
+    return [Array.from(w.landHeights(0)), Array.from(w.landArea(0)), landOf(w, 0)];
+  };
+  // sums of powers of two are exact in both
+  const [a, b] = [run(evenly(64, 1 / 64)), run([0.5, 0.25, ...evenly(8, 1 / 32)])];
+  assert.deepEqual(a, b);
+  assert.deepEqual([a[2].steps, a[2].years, a[2].owed], [39, 39 * 1024, 64]);
+  // at a pace of 0 the clock stands
+  const still = new WasmPhysicsWorld();
+  assert.equal(addLand(still, bumps(384), { ...WIDE, pace: 0 }), 0);
+  for (let i = 0; i < 10; i++) still.step(DT);
+  assert.deepEqual([landOf(still, 0).steps, landOf(still, 0).owed], [0, 0]);
+});
+
+test("changes to a land that are refused say why and leave it as it was", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addLand(w, bumps(384), WIDE), 0);
+  const blob = Array.from(w.snapshotWorld());
+  const refused = (name, call) => {
+    assert.throws(call, (e) => e instanceof Error && e.name === name && e.message.length > 0, name);
+    assert.deepEqual(Array.from(w.snapshotWorld()), blob);
+  };
+  const raise = (...a) => () => w.raiseLand(0, ...a);
+  refused("miss", raise(-200, 0, 100, 1));
+  refused("miss", raise(64, 64, -1, 1));
+  // between four middles, 90.5 from each
+  refused("miss", raise(128, 128, 90, 1));
+  refused("limit", raise(64, 64, 1, 100000.1));
+  refused("limit", raise(64, 64, 1, -100024.1));
+  refused("range", raise(1e8 + 1, 0, 1e8, 1));
+  for (const k of [0, 1, 2, 3]) for (const x of [NaN, Infinity, -Infinity, 1e300]) refused("range", raise(...[64, 64, 1, 1].with(k, x)));
+  for (const v of [-0.0001, 0.1001]) refused("limit", () => w.setLandUplift(0, v));
+  for (const v of [-100000.1, 100000.1]) refused("limit", () => w.setLandSea(0, v));
+  for (const x of [NaN, Infinity, -Infinity, 1e300]) for (const n of ["setLandUplift", "setLandSea"]) refused("range", () => w[n](0, x));
+  assert.equal(w.raiseLand(0, 128, 128, 91, 1), true);
+  assert.equal(landOf(w, 0).hand, 4);
+});
+
+function lands() {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 2);
+  assert.equal(addLand(w, bumps(384), WIDE), 0);
+  assert.equal(addLand(w, bumps(30), { ...WIDE, nx: 6, nz: 5, exponent: 0.4, years: 500, open: [1, 1, 1, 1], sea: -2 }), 1);
+  let step = 0;
+  const run = (n) => {
+    for (const end = step + n; step < end; step++) {
+      if (step === 20) assert.equal(w.raiseLand(0, 1500, 1000, 400, -30), true);
+      if (step === 40) assert.equal(w.setLandUplift(1, 0.015625), true);
+      if (step === 60) assert.equal(w.setLandSea(0, -10), true);
+      w.step(DT);
+    }
+  };
+  return { w, run };
+}
+
+// oracle: binding_api::tests::the_lands_end_on_the_pinned_digest runs the same scene natively
+test("the lands' digest is the golden the native platforms compute", () => {
+  const { w, run } = lands();
+  run(90);
+  assert.equal(Buffer.from(w.stateDigest()).toString("hex"), "0000000000000000000000000000000000000000000000000000000000000000");
+});
+
+test("lands rewind to the same bits, in their own world and in a fresh one", () => {
+  const { w, run } = lands();
+  run(30);
+  assert.equal(w.setLandSea(0, -7), true);
+  assert.equal(w.setLandUplift(0, 0.005), true);
+  const blob = w.snapshotWorld();
+  const go = (x) => { for (let i = 0; i < 40; i++) x.step(DT); return [x.snapshotWorld(), x.landWater(0), x.landArea(0)].map((a) => Array.from(a)); };
+  const later = go(w);
+  assert.notDeepEqual(later[0], Array.from(blob));
+  w.restoreWorld(blob);
+  assert.deepEqual(Array.from(w.snapshotWorld()), Array.from(blob));
+  assert.deepEqual(go(w), later);
+  const fresh = lands();
+  // its water was asked for before the other land came in
+  fresh.w.landWater(0);
+  fresh.w.restoreWorld(blob);
+  assert.deepEqual(go(fresh.w), later);
+});
+
+test("a world with another land is another world, and takes no snapshot of this one", () => {
+  const at = bumps(32);
+  const base = { nx: 8, nz: 4, creep: 0.1 };
+  const make = (o = {}, start = at) => {
+    const w = new WasmPhysicsWorld();
+    if (o !== null) assert.equal(addLand(w, start, { ...base, ...o }), 0, JSON.stringify(o));
+    w.step(DT);
+    return w;
+  };
+  const digest = (w) => Buffer.from(w.stateDigest()).toString("hex");
+  const laid = [
+    [{ nx: 4, nz: 8 }], [{ nx: 9 }, bumps(36)], [{ cell: 110 }], [{ erodibility: 0.0008 }], [{ exponent: 0.5 }], [{ creep: 0.2 }], [{ years: 900 }], [{ pace: 65000 }],
+    ...[[0, 0, 0, 1], [1, 1, 0, 0], [1, 0, 1, 0], [1, 0, 0, 1]].map((open) => [{ open }]),
+  ];
+  const moved = [[{}, at.with(3, 21)], [{ uplift: 0.002 }], [{ sea: -1 }]];
+  const all = [make(), make(null), ...[...laid, ...moved].map((a) => make(...a))].map(digest);
+  assert.equal(all.length, 17);
+  assert.equal(new Set(all).size, all.length);
+  const blob = make().snapshotWorld();
+  for (const a of laid) {
+    const w = make(...a);
+    const before = Array.from(w.snapshotWorld());
+    assert.throws(() => w.restoreWorld(blob), undefined, JSON.stringify(a));
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  // the heights, the uplift and the sea are state
+  for (const a of moved) {
+    const other = make(...a);
+    other.restoreWorld(blob);
+    assert.equal(digest(other), all[0]);
+  }
+});
+
+// lands exactly on a limit that combines numbers: the refusal, the cells, and the numbers a part past it
+const LAND_LIMITS = [
+  // creep times years an eighth of the area of a cell
+  ...[[1.25, 1000, 100], [0.45, 1000, 60], [0.98, 100, 28], [100, 12.5, 100]].map(([creep, years, cell]) => ["loose", [8, 1], (part) => ({ creep, years: years * part, cell })]),
+  // 2^40 for the water of 4096 cells of 8192 m
+  ...[1, 2, 4, 5, 8, 10, 20, 25].map((k) => ["swift", [64, 64], (part) => ({ exponent: 1, cell: 8192, erodibility: 1 / k, years: 32768 * k * part, pace: 0 })]),
+];
+
+test("the arguments of a land are checked and nothing is added on a refusal", () => {
+  const w = new WasmPhysicsWorld();
+  w.addDynamicBody(0, 5, 0, 1);
+  const before = Array.from(w.snapshotWorld());
+  const odd = [NaN, Infinity, -Infinity, 1e300];
+  const flat = evenly(32, 1);
+  const outside = [
+    ...[[0, 32], [32, 0], [129, 1], [1, 129], [31, 1], [33, 1], [2 ** 32 - 1, 1], [65536, 65536]].map(([nx, nz]) => [flat, { nx, nz }]),
+    [evenly(3, 1), { nx: 3 }], [evenly(129, 1), { nx: 129 }], [evenly(4097, 1), { nx: 17, nz: 241 }], [evenly(8192, 1), { nx: 128, nz: 64 }],
+    ...[0.999, 10000.1, 0, -100, ...odd].map((cell) => [flat, { cell }]),
+    ...[-0.0001, 1.0001, ...odd].flatMap((v) => [[flat, { erodibility: v }], [flat, { exponent: v }]]),
+    ...[-0.0001, 100.01, ...odd].map((creep) => [flat, { creep, years: 1 }]),
+    ...[-0.0001, 0.1001, ...odd].map((uplift) => [flat, { uplift }]),
+    ...[0.999, 1000001, 0, -1, ...odd].map((years) => [flat, { years, pace: 0 }]),
+    ...[-0.1, 10000001, ...odd].map((pace) => [flat, { pace, years: 1e6 }]),
+    ...[-100000.1, 100000.1, ...odd].flatMap((v) => [[flat, { sea: v }], [flat.with(20, v)]]),
+    ...[[], [1, 0, 0], [1, 0, 0, 0, 0], [2, 0, 0, 0], [1, 0, 255, 0]].map((open) => [flat, { open }]),
+  ];
+  assert.ok(outside.length > 70);
+  for (const a of outside) assert.equal(addLand(w, ...a), undefined, JSON.stringify([a[0].length, a[1]]));
+  const refused = [
+    ["shut", { open: [0, 0, 0, 0] }],
+    ["loose", { creep: 1.26 }],
+    ["swift", { exponent: 1, cell: 10000, erodibility: 1, years: 1e6, nx: 64, nz: 64 }, evenly(4096, 1)],
+    ...LAND_LIMITS.map(([name, [nx, nz], at]) => [name, { nx, nz, ...at(BEYOND) }, evenly(nx * nz, 1)]),
+  ];
+  for (const [name, o, heights = flat] of refused) {
+    assert.throws(() => addLand(w, heights, o), (e) => e instanceof Error && e.name === name && e.message.length > 0, name);
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  // there is no land, and another resident is none either
+  assert.equal(w.addDragMedium(1, 0, 0, 0, Uint32Array.of(0), Float64Array.of(1)), 0);
+  const drag = Array.from(w.snapshotWorld());
+  for (const i of [0, 1, 2 ** 32 - 1]) {
+    assert.deepEqual([w.landHeights(i), w.landWater(i), w.landArea(i), w.landState(i)], evenly(4, undefined));
+    assert.deepEqual([w.raiseLand(i, 0, 0, 1, 1), w.setLandUplift(i, 0), w.setLandSea(i, 0)], evenly(3, false));
+  }
+  assert.deepEqual(Array.from(w.snapshotWorld()), drag);
+  // the ends of the sizes are taken: each in a world of its own
+  for (const [nx, nz] of [[2, 2], [4, 1], [1, 4], [128, 1], [1, 128], [64, 64], [128, 32], [32, 128]]) {
+    assert.equal(addLand(new WasmPhysicsWorld(), evenly(nx * nz, 1), { nx, nz, pace: 0 }), 0, `${nx} ${nz}`);
+  }
+  for (const [name, [nx, nz], at] of LAND_LIMITS) assert.equal(addLand(new WasmPhysicsWorld(), evenly(nx * nz, 1), { nx, nz, ...at(1) }), 0, name);
+});
+
+test("a land that would rise past its limit leaves the world as it was", () => {
+  const w = new WasmPhysicsWorld();
+  assert.equal(addLand(w, evenly(32, 99999.5), { erodibility: 0 }), 0);
+  const before = Array.from(w.snapshotWorld());
+  assert.throws(() => w.step(STILL), (e) => e.name === "StepError" && e.message.includes("(world written: false)"));
+  assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  assert.equal(w.setLandUplift(0, 0), true);
+  w.step(STILL);
+  assert.equal(landOf(w, 0).steps, 1);
+});
+
+// oracle: the charge, from the cells, the steps of the land and one step of the world
+test("lands share the budget, and a step too long for them leaves the world as it was", () => {
+  const charge = (n, steps) => Math.ceil((n * 3017 * (steps + 1) + 47063 * steps + 21763) / 1024);
+  const steps = (pace) => Math.floor(pace / 60 / 10) + 1;
+  const add = (w, pace) => addLand(w, evenly(32, 1), { pace, years: 10 });
+  // the largest pace that fits alone, in tens and never a whole number of steps a frame
+  const paceOf = (n) => 10 * n + 5;
+  let most = 1;
+  while (charge(32, steps(paceOf(most + 1))) <= 65536) most++;
+  assert.ok(most > 1000 && paceOf(most + 1) <= 1e7, `${most}`);
+  assert.equal(add(new WasmPhysicsWorld(), paceOf(most)), 0);
+  assert.equal(add(new WasmPhysicsWorld(), paceOf(most + 1)), undefined);
+  const w = new WasmPhysicsWorld();
+  const count = Math.floor(65536 / charge(32, steps(1e4)));
+  assert.ok(count > 1 && count < 200, `${count}`);
+  for (let i = 0; i < count; i++) assert.equal(add(w, 1e4), i);
+  assert.equal(add(w, 1e4), undefined);
+  // the substeps of the world do not count for them
+  w.setSubsteps(200);
+  w.setSubsteps(1);
+  const before = Array.from(w.snapshotWorld());
+  const work = count * charge(32, 1000);
+  assert.ok(work > 65536);
+  for (const [dt, says] of [[1, `${work} units of work`], [1e9, "units of work"], [9e18, "units of work"]]) {
+    assert.throws(() => w.step(dt), (e) => e.name === "StepError" && e.message.includes(says) && e.message.includes("65536") && e.message.includes("(world written: false)"), `${dt}`);
+    assert.deepEqual(Array.from(w.snapshotWorld()), before);
+  }
+  for (let i = 0; i < 10; i++) w.step(DT);
+  assert.equal(landOf(w, 0).steps, Math.floor((10 * 1e4) / 60 / 10));
+});
+
 // ---- the ends of the documented ranges, written as a page writes them
 
 const decimal = (n, places) => Number(`${n}e-${places}`);
@@ -4493,6 +4851,12 @@ const SINGLE_ENDS = [
     .map(([k, v, o]) => ["addBimetalStrip", `${side} ${k} ${v}`, (w) => addStrip(w, evenly(64, 20), { ...o, [side]: STRIP[side].with(k, v) })])),
   ...[["length", 0.001, alike(0.00005)], ["length", 10, alike(0.0005)], ["loss", 0], ["loss", 10000, alike(0.001, 1000)], ["pace", 0], ["pace", 1e5, { ...alike(0.0005, 1000), length: 10, loss: 0 }], ["bonded", -10000, { air: -10000 }], ["bonded", 10000, { air: 10000 }]]
     .map(([k, v, o]) => ["addBimetalStrip", `${k} ${v}`, (w) => addStrip(w, evenly(8, o?.air ?? 20), { ...o, [k]: v })]),
+  ...[["cell", 1], ["cell", 10000], ["erodibility", 0], ["erodibility", 1], ["exponent", 0], ["exponent", 1], ["creep", 0], ["creep", 100, { years: 1, pace: 0 }], ["uplift", 0], ["uplift", 0.1], ["years", 1, { pace: 0 }], ["years", 1e6], ["pace", 0], ["pace", 1e7, { years: 1e6 }], ["sea", -100000], ["sea", 100000]]
+    .map(([k, v, o]) => ["addRiverLand", `${k} ${v}`, (w) => addLand(w, evenly(32, 1), { ...o, [k]: v })]),
+  ...[-100000, 100000].map((v) => ["addRiverLand", `heights ${v}`, (w) => addLand(w, evenly(32, v))]),
+  ...[0, 0.1].map((v) => ["setLandUplift", `${v}`, (w) => w.setLandUplift(addLand(w, evenly(32, 1)), v)]),
+  ...[-100000, 100000].map((v) => ["setLandSea", `${v}`, (w) => w.setLandSea(addLand(w, evenly(32, 1)), v)]),
+  ["raiseLand", "radius 1e8", (w) => w.raiseLand(addLand(w, evenly(32, 1)), 0, 0, 1e8, 1)],
   ...[-1, 1].map((v) => ["driveWave", `amplitude ${v}`, (w) => w.driveWave(addWave(w, lamp), 0, v, 1)]),
   ["heatGas", "energy 2^20", (w) => w.heatGas(still(w, { cell: 1, gamma: 1.05, gas: [1, 0, 64] }), 1, 2 ** 20)],
   ...[0, 2].map((v) => ["heatAtoms", `factor ${v}`, (w) => w.heatAtoms(addAtoms(w, twoAtoms(1).places, undefined, twoAtoms(1)), v)]),
@@ -4570,6 +4934,9 @@ const JOINT_ENDS = [
     ];
   })),
   ...hundredths.map((c) => ["addMeltingBox", `cells 1000 below ${decimal(c, 1)}`, (w, part) => addMelt(w, [8, 8, 8], () => decimal(c - 10000, 1) - 1000 * (part - 1), { point: decimal(c, 1) })]),
+  ...LAND_LIMITS.map(([why, [nx, nz], of], i) => ["addRiverLand", `${why} ${i}`, (w, part) => addLand(w, evenly(nx * nz, 1), { nx, nz, ...of(part) })]),
+  ...hundredths.map((c) => ["addRiverLand", `creep an eighth of a cell of ${100 + c}e-2`, (w, part) => addLand(w, evenly(32, 1), { cell: decimal(100 + c, 2), years: 1, pace: 0, creep: decimal((100 + c) ** 2 * 125, 7) * part })]),
+  ...hundredths.flatMap((c) => [-1, 1].map((side) => ["raiseLand", `from ${side * c}e-2 to 100000`, (w, part) => w.raiseLand(addLand(w, evenly(32, side * decimal(c, 2))), 50, 50, 10, side * decimal(1e7 - c, 2) * part)])),
   ...STRIP_LIMITS.map(([why, n, of], i) => ["addBimetalStrip", `${why ?? "ten thicknesses"} ${i}`, (w, part) => addStrip(w, evenly(n, 20), of(part))]),
   ...hundredths.flatMap((c) => [1, 3, 8].flatMap((substeps) => [
     ["addDragMedium", `a ball of ${c}e-2, ${substeps} substeps`, (w, part) => (w.setSubsteps(substeps), pulled(w, decimal(c, 2), 1000, decimal(c * 60 * substeps, 2) * part))],
