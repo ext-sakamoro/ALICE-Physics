@@ -2238,9 +2238,17 @@ pub(crate) fn frame_overshoot(w: &PhysicsWorld, substeps: usize) -> Option<DragO
     media_overshoot(w, frame, substeps, None)
 }
 
-/// Units of work of one cell of a gas tube in one gas step
+/// Units of work of one gas step whatever the tube, and of each of its cells: at or over the
+/// largest median of every length measured from 4 to 512 cells (`examples/gas_tube_step_time.rs`)
 #[cfg(any(feature = "wasm", test))]
-const GAS_CELL_WORK: usize = 60;
+const GAS_STEP_WORK: usize = 361;
+#[cfg(any(feature = "wasm", test))]
+const GAS_CELL_WORK: usize = 65;
+/// The work of one gas step of `tube`. A tube has at most 4096 cells.
+#[cfg(any(feature = "wasm", test))]
+fn gas_step_work(tube: &GasTubeParticipant) -> usize {
+    GAS_STEP_WORK + tube.cells().len() * GAS_CELL_WORK
+}
 /// The frame the work of a gas tube is counted for when one is added, heated or the substeps
 /// change (s), and how many times faster than now its waves are taken to be in it
 #[cfg(any(feature = "wasm", test))]
@@ -2271,7 +2279,7 @@ fn gas_steps(tube: &GasTubeParticipant, dt: Option<Fix128>) -> Option<usize> {
 /// The work of [`gas_steps`].
 #[cfg(any(feature = "wasm", test))]
 fn gas_work(tube: &GasTubeParticipant, dt: Option<Fix128>) -> Option<usize> {
-    gas_steps(tube, dt)?.checked_mul(tube.cells().len().checked_mul(GAS_CELL_WORK)?)
+    gas_steps(tube, dt)?.checked_mul(gas_step_work(tube))
 }
 
 /// Give each gas tube the gas steps it may try in a step of `dt`: how many it needs is known
@@ -2285,7 +2293,7 @@ fn limit_gas_tubes(w: &mut PhysicsWorld, dt: Fix128) -> Option<()> {
     for (index, kind) in w.participant_kinds().into_iter().enumerate() {
         if kind == GAS_TUBE_PARTICIPANT_KIND {
             let (own, step) = w.participant_as::<GasTubeParticipant, _>(index, |g| {
-                Some((gas_work(g, Some(dt))?, g.cells().len() * GAS_CELL_WORK))
+                Some((gas_work(g, Some(dt))?, gas_step_work(g)))
             })??;
             tubes.push((index, own, step));
         }
@@ -5976,7 +5984,7 @@ mod tests {
         add_gas_tube(w, &args)
     }
 
-    /// The work: 60 a cell and gas step of `cell / (2 √γ)`, counted for two frames at once, and
+    /// The work: 361 and 65 a cell for each gas step of `cell / (2 √γ)`, counted for two frames at once, and
     /// for a step the gas steps that fit into it with the time owed.
     #[test]
     fn gas_tubes_share_the_budget() {
@@ -5984,13 +5992,15 @@ mod tests {
         let steps = |dt: f64| (dt * 2.0 * 1.4f64.sqrt() / 0.05) as usize;
         assert_eq!(calm_tube(&mut w, 100, 0.05), Some(0));
         assert_eq!(calm_tube(&mut w, 40, 0.05), Some(1));
-        let frame_work = |cells: usize| 60 * cells * (steps(1.0 / 30.0) + 1);
-        assert_eq!(residents_work(&mut w, 8), Some(frame_work(140)));
-        assert_eq!(residents_work(&mut w, 1), Some(frame_work(140)));
+        let one_step = |cells: usize| 361 + 65 * cells;
+        let frame_work = |cells: usize| one_step(cells) * (steps(1.0 / 30.0) + 1);
+        let two_tubes = frame_work(100) + frame_work(40);
+        assert_eq!(residents_work(&mut w, 8), Some(two_tubes));
+        assert_eq!(residents_work(&mut w, 1), Some(two_tubes));
         let dt = Fix128::from_f64(0.3);
         assert_eq!(
             residents_work_in(&mut w, 8, Some(dt)),
-            Some(60 * 140 * steps(0.3))
+            Some((one_step(100) + one_step(40)) * steps(0.3))
         );
         assert!(steps(0.3) > 10);
         // what is over the budget is refused before the world is touched
@@ -5998,9 +6008,11 @@ mod tests {
         let refusal = step_world(&mut w, dt).expect_err("too long");
         assert!(refusal.unchanged && matches!(refusal.error, StepStop::Work(Some(_))));
         assert_eq!(w.snapshot_world(), before);
-        let most = RESIDENT_MAX_WORK / frame_work(1);
-        assert_eq!(calm_tube(&mut w, most - 139, 0.05), None);
-        assert_eq!(calm_tube(&mut w, most - 140, 0.05), Some(2));
+        let left = RESIDENT_MAX_WORK - two_tubes;
+        let most = (4..).take_while(|n| frame_work(*n) <= left).last();
+        let most = most.expect("room for a third");
+        assert_eq!(calm_tube(&mut w, most + 1, 0.05), None);
+        assert_eq!(calm_tube(&mut w, most, 0.05), Some(2));
         // a gas that has stopped is no work, and a fault stops all of it
         let state = w.participant_state(2).expect("the third tube");
         assert_eq!(state[76..80], [0; 4]);
@@ -6011,11 +6023,11 @@ mod tests {
             assert_eq!(g.stopped(), Some(crate::gas_tube::GasStop::TooThin));
         })
         .expect("the third tube");
-        assert_eq!(residents_work(&mut w, 8), Some(frame_work(140)));
+        assert_eq!(residents_work(&mut w, 8), Some(two_tubes));
     }
 
-    /// The gas steps are split by what each tube takes: 100 and 40 cells of the same gas may
-    /// each try as many steps as all the work allows for 140 cells.
+    /// The gas steps are split by what each tube takes: 22 and 10 cells of the same gas may each
+    /// try as many steps as all the work allows for one step of both.
     #[test]
     fn each_gas_tube_gets_its_share_of_the_steps() {
         // two streams that meet, faster after it than before
@@ -6038,7 +6050,7 @@ mod tests {
         let next = w
             .participant_as::<GasTubeParticipant, _>(0, GasTubeParticipant::next_step)
             .expect("a tube");
-        let allowed = RESIDENT_MAX_WORK / (60 * 32);
+        let allowed = RESIDENT_MAX_WORK / (2 * 361 + 65 * 32);
         let dt = next * Fix128::from_int(allowed as i64) + next.half();
         let before = w.snapshot_world();
         let refusal = step_world(&mut w, dt).expect_err("faster than expected");
@@ -6050,7 +6062,7 @@ mod tests {
 
     /// A tube with no step due takes none away from one whose steps just fit: 56 bodies that pull
     /// each other are 1540 pairs, 61,600 of the 65,536 units, and the 3,936 left hold the two
-    /// steps of 32 cells one tube takes (3,840) while the other waits.
+    /// steps of 24 cells one tube takes (3,842) while the other waits.
     #[test]
     fn a_waiting_gas_tube_leaves_the_steps_to_the_other() {
         let mut w = still_air(crate::SolverBackend::default(), &[(1.0, 0.0); 56]);
@@ -6063,9 +6075,9 @@ mod tests {
             softening: 0.5,
         };
         // the tubes first: when one is added its work is counted for a frame, one step each here
-        assert_eq!(calm_tube(&mut w, 32, 1.0), Some(0));
+        assert_eq!(calm_tube(&mut w, 24, 1.0), Some(0));
         // a step of 1 / (2 √1.4) = 0.42 s, and with the sound of a 16th of the pressure 1.69 s
-        assert_eq!(tube_at_rest(&mut w, 32, 1.0, 1.0 / 16.0), Some(1));
+        assert_eq!(tube_at_rest(&mut w, 24, 1.0, 1.0 / 16.0), Some(1));
         assert_eq!(add_nbody(&mut w, &pull), Some(2));
         let dt = Fix128::from_f64(0.9);
         let due = |w: &PhysicsWorld, i| {
@@ -6073,7 +6085,7 @@ mod tests {
                 .flatten()
         };
         assert_eq!((due(&w, 0), due(&w, 1)), (Some(2), Some(0)));
-        assert_eq!(residents_work_in(&mut w, 8, Some(dt)), Some(65_440));
+        assert_eq!(residents_work_in(&mut w, 8, Some(dt)), Some(65_442));
         assert!(step_world(&mut w, dt).is_ok());
     }
 

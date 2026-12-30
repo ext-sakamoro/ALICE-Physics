@@ -1957,7 +1957,8 @@ impl WasmPhysicsWorld {
     /// the gas after a number of gas steps is the same whatever the frame rate.
     ///
     /// Work, with that of the other residents at most 65536 in a step (see `addWaterFilm`):
-    /// 60 for each cell and gas step. Here, in `heatGas` and in `setSubsteps` it is counted for a
+    /// 361 and 65 for each cell in every gas step, so a step of a tube of 1002 cells or fewer
+    /// fits. Here, in `heatGas` and in `setSubsteps` it is counted for a
     /// frame of 1/60 s in which the waves run twice as fast as now. A `step` that would take
     /// more throws, with nothing changed; the page can cut it into shorter ones.
     ///
