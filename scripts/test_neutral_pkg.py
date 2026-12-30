@@ -390,6 +390,106 @@ class CommittedList(unittest.TestCase):
         self.assertEqual(r["literals"], len(reviewed))
 
 
+# where a page reads a word that isn't written at the call: what is handed to `set_name`, or the
+# entrance that returns it, and the Rust function whose string literals are the words
+WORD_SOURCES = {
+    "set_name(e.kind()) in restore_world": ("src/solver/world_snapshot.rs", "pub fn kind(&self)"),
+}
+# entrances that return text a page isn't meant to compare: a version, a coded input log
+FREE_TEXT = {"alice_physics_version", "to_code"}
+
+
+def fn_body(code: str, start: int) -> str:
+    """the text from `start` to the end of the function's outer braces"""
+    depth = 0
+    for i in range(code.index("{", start), len(code)):
+        depth += {"{": 1, "}": -1}.get(code[i], 0)
+        if depth == 0:
+            return code[start:i + 1]
+    raise AssertionError("a function without an end")
+
+
+def page_words(entrance: str, read) -> dict[str, str]:
+    """every word a page can receive from the browser entrances (the text of src/wasm.rs) as an error's
+    name or a returned string, each with where it comes from; what can't be followed is an error"""
+    code = re.sub(r"^\s*//.*$", "", entrance.split("#[cfg(test)]\nmod tests")[0], flags=re.M)
+    words = {}
+
+    def add(found: list[str], where: str) -> None:
+        if not found:
+            raise AssertionError(f"{where}: no word found")
+        words.update((w, where) for w in found)
+
+    def from_source(where: str) -> None:
+        if where not in WORD_SOURCES:
+            raise AssertionError(f"{where}: not known where its words come from (WORD_SOURCES)")
+        path, head = WORD_SOURCES[where]
+        text = read(path)
+        if text.count(head) != 1:
+            raise AssertionError(f"{path}: {head!r} is there {text.count(head)} times")
+        add(re.findall(r'"([^"]+)"', fn_body(text, text.index(head))), where)
+
+    for m in re.finditer(r"\bfn (\w+)[^{;]*\{", code):
+        name, body = m.group(1), fn_body(code, m.start())
+        returned = re.search(r"\)\s*->\s*([^{]*)\{", m.group(0))
+        if returned and re.search(r"\b(String|str)\b", returned.group(1)) and name not in FREE_TEXT:
+            from_source(f"returned by {name}")
+        for arg in re.findall(r"\.set_name\((.*)\);", body):
+            if re.fullmatch(r'"[^"]+"', arg):
+                add([arg[1:-1]], name)
+            elif re.fullmatch(r"\w+", arg):
+                add(re.findall(rf'\b{arg} = "([^"]+)";', body), name)
+            else:
+                from_source(f"set_name({arg}) in {name}")
+    if len(re.findall(r"\bset_name\(", code)) != len(re.findall(r"\.set_name\(.*\);", code)):
+        raise AssertionError("a set_name that isn't one call on one line")
+    return words
+
+
+class PageWords(unittest.TestCase):
+    """a page compares the names of refusals as text, and the package overwrites engine names in the text
+    of the wasm: a word of the package's own form for such names (`distinctive`) may reach the page as
+    something else, so new words are plain (`"drag"`)"""
+
+    # out before this check; they change with the next major version. Lines are only taken away.
+    OLD = {
+        "BadMagic", "CallbackCountMismatch", "ChecksumMismatch", "ClothConstraintRestNotStored", "DanglingIndex",
+        "FieldState", "InvalidValue", "LawIdMismatch", "LegacyDampingNeedsStep", "LegacySleepFramesNeedsStep",
+        "ParticipantMismatch", "ParticipantState", "ReservedNotZero", "SdfFieldCountMismatch", "SemanticsMismatch",
+        "StepError", "TrailingBytes", "UnsupportedVersion", "WalledQueryRefusal", "WorkRefusal",
+    }
+
+    @staticmethod
+    def words(entrance: str) -> dict[str, str]:
+        return page_words(entrance, lambda p: (HERE.parent / p).read_text(encoding="utf-8"))
+
+    def setUp(self):
+        self.entrance = (HERE.parent / "src" / "wasm.rs").read_text(encoding="utf-8")
+
+    def test_no_new_word_has_the_form_the_package_overwrites(self):
+        words = self.words(self.entrance)
+        self.assertGreater(len(words), len(self.OLD))
+        self.assertIn("drag", words)
+        self.assertEqual({w for w in words if npk.distinctive(w)}, self.OLD,
+                         "a new word must be plain lower case; a word that is gone leaves the list")
+        self.assertLessEqual(len(self.OLD), 20, "the list only gets shorter")
+
+    def test_a_word_is_found_in_every_form_it_is_written(self):
+        planted = self.entrance.replace('name = "drag";', 'name = "DragRefusal";')
+        self.assertIn("DragRefusal", self.words(planted))
+        literal = '\nfn planted(e: &js_sys::Error) {\n    e.set_name("TooPlanted");\n}\n'
+        self.assertIn("TooPlanted", self.words(literal))
+
+    def test_what_cannot_be_followed_is_an_error(self):
+        for code in ("fn a(e: &E) {\n    e.set_name(why.name());\n}\n",
+                     "fn b(e: &E, name: &str) {\n    e.set_name(name);\n}\n",
+                     "fn c(e: &E) {\n    e.set_name(\n        name,\n    );\n}\n",
+                     "pub fn d(&self) -> Option<String> {\n    None\n}\n",
+                     "pub fn e(&self) -> Result<Option<String>, JsValue> {\n    Ok(None)\n}\n"):
+            with self.assertRaises(AssertionError, msg=code):
+                self.words(code)
+
+
 # the input log's names: methods of its own class, not of the world
 LOG = ("stepAt", "inputAt", "toCode", "fromCode", "codeHead", "record", "length")
 
