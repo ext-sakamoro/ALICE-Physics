@@ -1132,7 +1132,7 @@ fn a_land_ends_on_the_pinned_digest() {
         add(&a.to_le_bytes());
     }
     println!("payload and water digest {h:#018x}");
-    assert_eq!(h, 0, "{h:#018x}");
+    assert_eq!(h, 0x7cfa_2457_9286_5626, "{h:#018x}");
 }
 
 /// The sea and the uplift set after the start are in the saved state.

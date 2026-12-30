@@ -975,6 +975,8 @@ pub mod atom_box;
 pub mod melting_box;
 // 熱で曲がる二枚重ねの金属の帯 (釣り合いから出る曲がり、帯に沿う熱、空気への逃げ) を world の住民として走らせる
 pub mod bimetal_strip;
+// 隆起する土地を川が削り、斜面が這い、湖が出口から抜ける地形を world の住民として走らせる
+pub mod river_land;
 // 平らな波の場 (ガラスと金属の中を進む Ez・Hx・Hy) を world の住民として走らせる
 pub mod wave_field;
 pub mod wave_ship;

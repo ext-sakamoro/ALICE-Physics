@@ -15,7 +15,7 @@ crate has today.
 | `docs/coverage/couple.toml` | 123 | 11 | 3 | 4 | 105 | 0 |
 | `docs/coverage/em.toml` | 113 | 20 | 2 | 5 | 86 | 0 |
 | `docs/coverage/engine.toml` | 153 | 60 | 10 | 7 | 70 | 6 |
-| `docs/coverage/env.toml` | 152 | 21 | 2 | 2 | 127 | 0 |
+| `docs/coverage/env.toml` | 152 | 23 | 2 | 4 | 123 | 0 |
 | `docs/coverage/fem.toml` | 137 | 36 | 0 | 6 | 92 | 3 |
 | `docs/coverage/fract.toml` | 112 | 15 | 2 | 4 | 91 | 0 |
 | `docs/coverage/geo.toml` | 125 | 0 | 2 | 0 | 123 | 0 |
@@ -41,7 +41,7 @@ crate has today.
 | `docs/coverage/stat.toml` | 107 | 0 | 0 | 0 | 107 | 0 |
 | `docs/coverage/struct.toml` | 153 | 34 | 0 | 10 | 109 | 0 |
 | `docs/coverage/therm.toml` | 130 | 20 | 0 | 5 | 105 | 0 |
-| **total** | 4296 | 589 | 74 | 104 | 3517 | 12 |
+| **total** | 4296 | 591 | 74 | 106 | 3513 | 12 |
 
 ## `docs/coverage/acous.toml`
 
@@ -227,7 +227,7 @@ crate has today.
 | moist-air | 7 | 0 | 0 | 0 | 7 | 0 |
 | ocean-coastal | 5 | 0 | 0 | 0 | 5 | 0 |
 | ocean-waves | 21 | 3 | 0 | 0 | 18 | 0 |
-| terrain | 11 | 3 | 0 | 0 | 8 | 0 |
+| terrain | 11 | 5 | 0 | 2 | 4 | 0 |
 | turbulence-gust | 10 | 0 | 0 | 1 | 9 | 0 |
 | weather | 9 | 0 | 0 | 0 | 9 | 0 |
 | wind-field | 11 | 2 | 1 | 0 | 8 | 0 |
