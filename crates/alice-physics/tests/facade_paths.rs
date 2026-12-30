@@ -846,6 +846,21 @@ use alice_physics::maxwell_fdtd::YEE_GRID_OBS_STEPS as _;
 use alice_physics::maxwell_fdtd::YEE_GRID_OBS_TIME as _;
 use alice_physics::maxwell_fdtd::YEE_GRID_PARTICIPANT_KIND as _;
 use alice_physics::maxwell_fdtd::YEE_STATE_VERSION as _;
+use alice_physics::melting_box as _;
+use alice_physics::melting_box::HeatProperties as _;
+use alice_physics::melting_box::MeltWarmError as _;
+use alice_physics::melting_box::MeltingBoxConfig as _;
+use alice_physics::melting_box::MeltingBoxError as _;
+use alice_physics::melting_box::MeltingBoxParticipant as _;
+use alice_physics::melting_box::MELTING_BOX_MAX_CELLS as _;
+use alice_physics::melting_box::MELTING_BOX_MAX_PACE as _;
+use alice_physics::melting_box::MELTING_BOX_MAX_STEPS as _;
+use alice_physics::melting_box::MELTING_BOX_MAX_TEMPERATURE as _;
+use alice_physics::melting_box::MELTING_BOX_MIN_CELLS as _;
+use alice_physics::melting_box::MELTING_BOX_OBS_OWED as _;
+use alice_physics::melting_box::MELTING_BOX_OBS_SOLID as _;
+use alice_physics::melting_box::MELTING_BOX_OBS_STEPS as _;
+use alice_physics::melting_box::MELTING_BOX_PARTICIPANT_KIND as _;
 use alice_physics::metric as _;
 use alice_physics::metric::MetricError as _;
 use alice_physics::metric::MetricWeights as _;
@@ -2207,7 +2222,7 @@ use alice_physics::SIMD_WIDTH as _;
 
 #[test]
 fn every_core_item_resolves_through_the_facade() {
-    // 2189 paths, checked at compile time
+    // 2204 paths, checked at compile time
     assert_eq!(
         alice_physics::PHYSICS_SEMANTICS_ID,
         alice_physics_core::PHYSICS_SEMANTICS_ID

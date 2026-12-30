@@ -9663,6 +9663,150 @@ pub const alice_physics_core::maxwell_fdtd::YEE_STATE_VERSION: u32
 pub fn alice_physics_core::maxwell_fdtd::cfl_limit_3d() -> alice_physics_core::math::Fix128
 pub fn alice_physics_core::maxwell_fdtd::loss_coefficients(alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> (alice_physics_core::math::Fix128, alice_physics_core::math::Fix128)
 pub fn alice_physics_core::maxwell_fdtd::theoretical_pml_reflection(usize, alice_physics_core::math::Fix128) -> alice_physics_core::math::Fix128
+pub mod alice_physics_core::melting_box
+pub enum alice_physics_core::melting_box::MeltWarmError
+pub alice_physics_core::melting_box::MeltWarmError::Limit
+pub alice_physics_core::melting_box::MeltWarmError::Miss
+pub alice_physics_core::melting_box::MeltWarmError::Range
+impl alice_physics_core::melting_box::MeltWarmError
+pub const fn alice_physics_core::melting_box::MeltWarmError::word(self) -> &'static str
+impl core::clone::Clone for alice_physics_core::melting_box::MeltWarmError
+pub fn alice_physics_core::melting_box::MeltWarmError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::melting_box::MeltWarmError
+impl core::cmp::PartialEq for alice_physics_core::melting_box::MeltWarmError
+pub fn alice_physics_core::melting_box::MeltWarmError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::melting_box::MeltWarmError
+impl core::fmt::Debug for alice_physics_core::melting_box::MeltWarmError
+pub fn alice_physics_core::melting_box::MeltWarmError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::melting_box::MeltWarmError
+pub fn alice_physics_core::melting_box::MeltWarmError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::StructuralPartialEq for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::Freeze for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::Send for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::Sync for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::Unpin for alice_physics_core::melting_box::MeltWarmError
+impl core::marker::UnsafeUnpin for alice_physics_core::melting_box::MeltWarmError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::melting_box::MeltWarmError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::melting_box::MeltWarmError
+pub enum alice_physics_core::melting_box::MeltingBoxError
+pub alice_physics_core::melting_box::MeltingBoxError::Cells
+pub alice_physics_core::melting_box::MeltingBoxError::Count
+pub alice_physics_core::melting_box::MeltingBoxError::Material
+pub alice_physics_core::melting_box::MeltingBoxError::Pace
+pub alice_physics_core::melting_box::MeltingBoxError::Size
+pub alice_physics_core::melting_box::MeltingBoxError::Small
+pub alice_physics_core::melting_box::MeltingBoxError::Temperature
+impl core::clone::Clone for alice_physics_core::melting_box::MeltingBoxError
+pub fn alice_physics_core::melting_box::MeltingBoxError::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::melting_box::MeltingBoxError
+impl core::cmp::PartialEq for alice_physics_core::melting_box::MeltingBoxError
+pub fn alice_physics_core::melting_box::MeltingBoxError::eq(&self, &Self) -> bool
+impl core::error::Error for alice_physics_core::melting_box::MeltingBoxError
+impl core::fmt::Debug for alice_physics_core::melting_box::MeltingBoxError
+pub fn alice_physics_core::melting_box::MeltingBoxError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for alice_physics_core::melting_box::MeltingBoxError
+pub fn alice_physics_core::melting_box::MeltingBoxError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::StructuralPartialEq for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::Freeze for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::Send for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::Sync for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::Unpin for alice_physics_core::melting_box::MeltingBoxError
+impl core::marker::UnsafeUnpin for alice_physics_core::melting_box::MeltingBoxError
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::melting_box::MeltingBoxError
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::melting_box::MeltingBoxError
+pub struct alice_physics_core::melting_box::HeatProperties
+pub alice_physics_core::melting_box::HeatProperties::capacity: alice_physics_core::math::Fix128
+pub alice_physics_core::melting_box::HeatProperties::conductivity: alice_physics_core::math::Fix128
+impl core::clone::Clone for alice_physics_core::melting_box::HeatProperties
+pub fn alice_physics_core::melting_box::HeatProperties::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::melting_box::HeatProperties
+impl core::cmp::PartialEq for alice_physics_core::melting_box::HeatProperties
+pub fn alice_physics_core::melting_box::HeatProperties::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::melting_box::HeatProperties
+pub fn alice_physics_core::melting_box::HeatProperties::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Copy for alice_physics_core::melting_box::HeatProperties
+impl core::marker::StructuralPartialEq for alice_physics_core::melting_box::HeatProperties
+impl core::marker::Freeze for alice_physics_core::melting_box::HeatProperties
+impl core::marker::Send for alice_physics_core::melting_box::HeatProperties
+impl core::marker::Sync for alice_physics_core::melting_box::HeatProperties
+impl core::marker::Unpin for alice_physics_core::melting_box::HeatProperties
+impl core::marker::UnsafeUnpin for alice_physics_core::melting_box::HeatProperties
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::melting_box::HeatProperties
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::melting_box::HeatProperties
+pub struct alice_physics_core::melting_box::MeltingBoxConfig
+pub alice_physics_core::melting_box::MeltingBoxConfig::cell: alice_physics_core::math::Fix128
+pub alice_physics_core::melting_box::MeltingBoxConfig::cells: [usize; 3]
+pub alice_physics_core::melting_box::MeltingBoxConfig::latent_heat: alice_physics_core::math::Fix128
+pub alice_physics_core::melting_box::MeltingBoxConfig::liquid: alice_physics_core::melting_box::HeatProperties
+pub alice_physics_core::melting_box::MeltingBoxConfig::melting_point: alice_physics_core::math::Fix128
+pub alice_physics_core::melting_box::MeltingBoxConfig::pace: alice_physics_core::math::Fix128
+pub alice_physics_core::melting_box::MeltingBoxConfig::solid: alice_physics_core::melting_box::HeatProperties
+pub alice_physics_core::melting_box::MeltingBoxConfig::temperatures: alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub alice_physics_core::melting_box::MeltingBoxConfig::walls: [core::option::Option<alice_physics_core::math::Fix128>; 6]
+impl core::clone::Clone for alice_physics_core::melting_box::MeltingBoxConfig
+pub fn alice_physics_core::melting_box::MeltingBoxConfig::clone(&self) -> Self
+impl core::cmp::Eq for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::cmp::PartialEq for alice_physics_core::melting_box::MeltingBoxConfig
+pub fn alice_physics_core::melting_box::MeltingBoxConfig::eq(&self, &Self) -> bool
+impl core::fmt::Debug for alice_physics_core::melting_box::MeltingBoxConfig
+pub fn alice_physics_core::melting_box::MeltingBoxConfig::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::StructuralPartialEq for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::marker::Freeze for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::marker::Send for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::marker::Sync for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::marker::Unpin for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::marker::UnsafeUnpin for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::melting_box::MeltingBoxConfig
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::melting_box::MeltingBoxConfig
+pub struct alice_physics_core::melting_box::MeltingBoxParticipant
+impl alice_physics_core::melting_box::MeltingBoxParticipant
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::cell(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::cells(&self) -> [usize; 3]
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::heat_from_hand(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::heat_from_walls(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::new(&alice_physics_core::melting_box::MeltingBoxConfig) -> core::result::Result<Self, alice_physics_core::melting_box::MeltingBoxError>
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::owed(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::solid(&self) -> alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::solid_volume(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::step_length(&self) -> alice_physics_core::math::Fix128
+pub const fn alice_physics_core::melting_box::MeltingBoxParticipant::steps(&self) -> u64
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::steps_due(&self, alice_physics_core::math::Fix128) -> core::option::Option<u64>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::surface(&self) -> alice_physics_core::collision_mesh_gen::CollisionMesh
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::temperatures(&self) -> alloc::vec::Vec<alice_physics_core::math::Fix128>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::time(&self) -> alice_physics_core::math::Fix128
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::warm(&mut self, alice_physics_core::math::Vec3Fix, alice_physics_core::math::Fix128, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::melting_box::MeltWarmError>
+impl alice_physics_core::world_participant::Participant for alice_physics_core::melting_box::MeltingBoxParticipant
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl core::clone::Clone for alice_physics_core::melting_box::MeltingBoxParticipant
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::clone(&self) -> Self
+impl core::fmt::Debug for alice_physics_core::melting_box::MeltingBoxParticipant
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::marker::Freeze for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::marker::Send for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::marker::Sync for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::marker::Unpin for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::marker::UnsafeUnpin for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::panic::unwind_safe::RefUnwindSafe for alice_physics_core::melting_box::MeltingBoxParticipant
+impl core::panic::unwind_safe::UnwindSafe for alice_physics_core::melting_box::MeltingBoxParticipant
+pub const alice_physics_core::melting_box::MELTING_BOX_MAX_CELLS: usize
+pub const alice_physics_core::melting_box::MELTING_BOX_MAX_PACE: i64
+pub const alice_physics_core::melting_box::MELTING_BOX_MAX_STEPS: i64
+pub const alice_physics_core::melting_box::MELTING_BOX_MAX_TEMPERATURE: i64
+pub const alice_physics_core::melting_box::MELTING_BOX_MIN_CELLS: usize
+pub const alice_physics_core::melting_box::MELTING_BOX_OBS_OWED: u32
+pub const alice_physics_core::melting_box::MELTING_BOX_OBS_SOLID: u32
+pub const alice_physics_core::melting_box::MELTING_BOX_OBS_STEPS: u32
+pub const alice_physics_core::melting_box::MELTING_BOX_PARTICIPANT_KIND: alice_physics_core::world_participant::ParticipantKind
 pub mod alice_physics_core::metric
 #[non_exhaustive] pub enum alice_physics_core::metric::MetricError
 pub alice_physics_core::metric::MetricError::Degenerate
@@ -25407,6 +25551,16 @@ pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::semantics_id(&self)
 pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
 pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
 pub fn alice_physics_core::maxwell_fdtd::YeeGridParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
+impl alice_physics_core::world_participant::Participant for alice_physics_core::melting_box::MeltingBoxParticipant
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::observe(&self, &mut alice_physics_core::world_participant::ObservationSink)
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::ports(&self) -> &[alice_physics_core::world_participant::Port]
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::read_state(&mut self, &[u8])
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::semantics_id(&self) -> core::option::Option<[u8; 32]>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::step_rule(&self) -> alice_physics_core::world_participant::StepRule
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::substep(&mut self, &mut alice_physics_core::world_participant::SubstepCtx<'_>, alice_physics_core::math::Fix128) -> core::result::Result<(), alice_physics_core::world_participant::ParticipantFault>
+pub fn alice_physics_core::melting_box::MeltingBoxParticipant::write_state(&self, &mut alloc::vec::Vec<u8>)
 impl alice_physics_core::world_participant::Participant for alice_physics_core::nbody::NBodyParticipant
 pub fn alice_physics_core::nbody::NBodyParticipant::check_state(&self, &[u8]) -> core::result::Result<(), alice_physics_core::world_participant::StateError>
 pub fn alice_physics_core::nbody::NBodyParticipant::kind(&self) -> alice_physics_core::world_participant::ParticipantKind

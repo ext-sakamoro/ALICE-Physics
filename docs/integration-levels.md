@@ -15,7 +15,7 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | step | runs when `PhysicsWorld` steps | 24 |
 | world API | used through another `PhysicsWorld` method | 16 |
 | binding | reached only from the C ABI, Python or WebAssembly bindings | 28 |
-| standalone | a Rust API that only examples call | 117 |
+| standalone | a Rust API that only examples call | 118 |
 | unused | no caller outside tests | 1 |
 
 | Module | Level | Items: step / world API / binding / standalone / unused | Reached from bindings |
@@ -148,7 +148,8 @@ only an example calls is *standalone*, usable from Rust but not wired into
 | `lift_drag` | standalone | 0 / 0 / 0 / 12 / 0 | — |
 | `linear_elastic_fem` | standalone (step 2 of 126 items) | 2 / 0 / 0 / 123 / 1 | C ABI, Python, WebAssembly |
 | `linear_solver` | standalone | 0 / 0 / 0 / 40 / 0 | — |
-| `math_util` | standalone (binding 2 of 5 items) | 0 / 0 / 2 / 3 / 0 | WebAssembly |
+| `math_util` | standalone (binding 2 of 8 items) | 0 / 0 / 2 / 6 / 0 | WebAssembly |
+| `melting_box` | standalone | 0 / 0 / 0 / 30 / 0 | — |
 | `modal` | standalone | 0 / 0 / 0 / 6 / 0 | — |
 | `mpm2d` | standalone | 0 / 0 / 0 / 51 / 0 | — |
 | `netcode_prediction` | standalone | 0 / 0 / 0 / 13 / 0 | — |
