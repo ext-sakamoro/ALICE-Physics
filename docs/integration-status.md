@@ -8,9 +8,9 @@ References are resolved to one definition each, so items that share a name are t
 | Level | Meaning | Count |
 |-------|---------|------:|
 | L0 | not reached by any non-test code, examples included | 32 |
-| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2597 |
-| live | reached without examples (crate-internal roots or a binding) | 1861 |
-| | **total** | **4490** |
+| L1 | reached only from `examples/` / `benches/` / `fuzz/` | 2563 |
+| live | reached without examples (crate-internal roots or a binding) | 1902 |
+| | **total** | **4497** |
 
 L1 is a label, not a defect: a module users call directly is example-only inside this crate.
 It does mean the item is not reached from `PhysicsWorld`, another module, or a binding.
@@ -110,7 +110,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - Methods are listed as `file::Type::method`, so same-named methods of different types in one file are told apart.
 - Items in `src/ffi.rs`, `src/python.rs` and `src/wasm.rs` are roots and are not listed.
 
-## L1 — example-only (2597)
+## L1 — example-only (2563)
 
 - `src/acoustic_wave.rs`: `AIR_20C`, `CONCRETE_LONGITUDINAL`, `STEEL_LONGITUDINAL`, `WATER_25C`, `leapfrog_step`, `stable_dt`
 - `src/aeroelasticity.rs`: `VivParameters`, `VivParameters::facchinetti_reference`, `VivState`, `VivState::seeded`, `viv_step`
@@ -127,7 +127,7 @@ The guard lists these as unwired; a resolved reference reaches them (level in br
 - `src/axis_lock.rs`: `AxisLock::ANGULAR`, `AxisLock::ANGULAR_X`, `AxisLock::ANGULAR_Y`, `AxisLock::ANGULAR_Z`, `AxisLock::LINEAR`, `AxisLock::LINEAR_X`, `AxisLock::LINEAR_Y`, `AxisLock::LINEAR_Z`, `AxisLock::contains`
 - `src/beam_stress.rs`: `BeamAnalysis`, `BeamAnalysis::analyze`, `BeamAnalysis::new`, `BeamAnalysis::with_end_condition`, `BeamAnalysis::with_min_fos`, `BeamReport`, `ColumnEndCondition`, `ColumnEndCondition::k_factor`, `CrossSection`, `CrossSection::area_mm2`, `CrossSection::max_c_mm`, `CrossSection::second_moment_of_area_mm4`, `CrossSection::section_modulus_mm3`, `LoadCase`, `LoadCase::length_mm`, `LoadCase::max_bending_moment_nmm`, `LoadCase::max_deflection_mm`, `euler_critical_load_n`
 - `src/bimaterial.rs`: `BimaterialReport`, `BimaterialSide`, `BimaterialSide::from_material`, `analyze_bimaterial`, `effective_modulus_reuss_mpa`, `effective_modulus_voigt_mpa`, `interfacial_bond_strength_mpa`, `published_cte_per_c`, `thermal_residual_stress_mpa`
-- `src/bimetal_strip.rs`: `BIMETAL_STRIP_MAX_ELEMENTS`, `BIMETAL_STRIP_MAX_PACE`, `BIMETAL_STRIP_MAX_STEPS`, `BIMETAL_STRIP_MAX_TEMPERATURE`, `BIMETAL_STRIP_MAX_TIME`, `BIMETAL_STRIP_MIN_ELEMENTS`, `BIMETAL_STRIP_OBS_OWED`, `BIMETAL_STRIP_OBS_STEPS`, `BIMETAL_STRIP_OBS_TURN`, `BIMETAL_STRIP_PARTICIPANT_KIND`, `BimetalStripConfig`, `BimetalStripError`, `BimetalStripError::word`, `BimetalStripParticipant`, `BimetalStripParticipant::air`, `BimetalStripParticipant::bend`, `BimetalStripParticipant::elements`, `BimetalStripParticipant::heat_from_air`, `BimetalStripParticipant::heat_from_ends`, `BimetalStripParticipant::heat_from_hand`, `BimetalStripParticipant::new`, `BimetalStripParticipant::owed`, `BimetalStripParticipant::pace`, `BimetalStripParticipant::set_air`, `BimetalStripParticipant::shape`, `BimetalStripParticipant::step_length`, `BimetalStripParticipant::steps`, `BimetalStripParticipant::steps_due`, `BimetalStripParticipant::temperatures`, `BimetalStripParticipant::time`, `BimetalStripParticipant::turn`, `BimetalStripParticipant::warm`, `StripLayer`, `StripPoint`, `StripWarmError`, `StripWarmError::word`
+- `src/bimetal_strip.rs`: `BimetalStripParticipant::air`, `BimetalStripParticipant::bend`
 - `src/body_collider.rs`: `BodyCollider::checked_bounding_radius`, `collider_meets_sphere`, `colliders_meet`, `quat_from_rotation`
 - `src/box_collider.rs`: `OrientedBox::axis_aligned`, `OrientedBox::corner`, `OrientedBox::corners`, `OrientedBox::surface_area`
 - `src/bridging.rs`: `BridgeCheck`, `BridgeSpan`, `BridgeSpan::length_mm`, `BridgeSpan::z_delta_mm`, `BridgingReport`, `BridgingReport::has_unsafe`, `BridgingReport::unsafe_checks`, `analyze_bridges`, `check_span`
