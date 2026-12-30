@@ -39,9 +39,9 @@ crate has today.
 | `docs/coverage/shock.toml` | 115 | 29 | 7 | 2 | 77 | 0 |
 | `docs/coverage/soft.toml` | 96 | 22 | 3 | 6 | 65 | 0 |
 | `docs/coverage/stat.toml` | 107 | 0 | 0 | 0 | 107 | 0 |
-| `docs/coverage/struct.toml` | 152 | 33 | 0 | 10 | 109 | 0 |
-| `docs/coverage/therm.toml` | 128 | 20 | 0 | 3 | 105 | 0 |
-| **total** | 4293 | 588 | 74 | 102 | 3517 | 12 |
+| `docs/coverage/struct.toml` | 153 | 34 | 0 | 10 | 109 | 0 |
+| `docs/coverage/therm.toml` | 130 | 20 | 0 | 5 | 105 | 0 |
+| **total** | 4296 | 589 | 74 | 104 | 3517 | 12 |
 
 ## `docs/coverage/acous.toml`
 
@@ -663,7 +663,7 @@ crate has today.
 | section | 10 | 2 | 0 | 0 | 8 | 0 |
 | stress-concentration | 8 | 2 | 0 | 2 | 4 | 0 |
 | synthesis | 3 | 0 | 0 | 1 | 2 | 0 |
-| thermal-stress | 4 | 1 | 0 | 1 | 2 | 0 |
+| thermal-stress | 5 | 2 | 0 | 1 | 2 | 0 |
 | torsion | 4 | 0 | 0 | 0 | 4 | 0 |
 | vibration | 20 | 6 | 0 | 0 | 14 | 0 |
 
@@ -672,14 +672,14 @@ crate has today.
 | axis | items | implemented+oracle | implemented-no-oracle | partial | missing | out-of-scope |
 |---|---:|---:|---:|---:|---:|---:|
 | benchmark | 15 | 4 | 0 | 0 | 11 | 0 |
-| boundary condition | 10 | 1 | 0 | 0 | 9 | 0 |
+| boundary condition | 10 | 1 | 0 | 1 | 8 | 0 |
 | closed-form conduction | 10 | 1 | 0 | 0 | 9 | 0 |
 | conduction | 18 | 8 | 0 | 1 | 9 | 0 |
 | convection (closed form) | 12 | 0 | 0 | 0 | 12 | 0 |
 | coupling (thermal side) | 6 | 3 | 0 | 0 | 3 | 0 |
-| fin / heat exchanger | 5 | 0 | 0 | 0 | 5 | 0 |
+| fin / heat exchanger | 5 | 0 | 0 | 1 | 4 | 0 |
 | heat source | 8 | 1 | 0 | 1 | 6 | 0 |
 | output | 3 | 1 | 0 | 0 | 2 | 0 |
-| phase change | 9 | 1 | 0 | 1 | 7 | 0 |
+| phase change | 11 | 1 | 0 | 1 | 9 | 0 |
 | radiation | 15 | 0 | 0 | 0 | 15 | 0 |
 | thermodynamics | 17 | 0 | 0 | 0 | 17 | 0 |
