@@ -2,8 +2,11 @@
 //! tube, a hot cell in a gas at rest, and two halves that part or are blown against a wall, which
 //! need many second tries.
 //!
-//! One line a tube: over single gas steps the median and the 95th percentile in microseconds, the
-//! number of second tries, and the median by cell and by cell and try in nanoseconds.
+//! One line for each tube and each way of stepping the world, by one gas step or by about 100 at
+//! once. `steps` and `second` are the gas steps and second tries timed, `median` and `p95` the
+//! time of a gas step in microseconds: of world steps, each divided by the gas steps in it.
+//! `ns_per_cell` is that median by cell, `ns_per_cell_try` the mean over all tries by cell.
+//! Comparing the two ways shows what belongs to the world step and what to the gas step.
 //!
 //! ```text
 //! cargo run --release --example gas_tube_step_time
@@ -15,7 +18,8 @@ use alice_physics_core::euler_fv::Primitive;
 use alice_physics_core::gas_tube::{GasTubeConfig, GasTubeParticipant};
 use alice_physics_core::{Fix128, PhysicsConfig, PhysicsWorld};
 
-const STEPS: usize = 300;
+/// Gas steps in a world step, and how many such world steps are timed.
+const WAYS: [(i64, usize); 2] = [(1, 300), (100, 20)];
 
 fn now() -> Instant {
     #[expect(
@@ -39,7 +43,8 @@ const GASES: [Gas; 4] = [
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (name, gamma, left, right, heat) in GASES {
-        for cells in [64_usize, 128, 256, 512] {
+        let lengths = [4_usize, 8, 16, 32, 64, 128, 256, 512];
+        for (cells, (at_once, rounds)) in lengths.into_iter().flat_map(|c| WAYS.map(|w| (c, w))) {
             let part = |k: i64| Fix128::from_ratio(k, 4);
             let gas = (0..cells)
                 .map(|i| if 2 * i < cells { left } else { right })
@@ -61,17 +66,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let index = world
                 .add_participant_typed(tube)
                 .map_err(|e| format!("register: {e:?}"))?;
-            let mut times = Vec::with_capacity(STEPS);
-            let mut second = 0;
-            for step in 0..STEPS {
-                let dt = world
+            let mut times = Vec::with_capacity(rounds);
+            let mut tries = 0;
+            let mut sum = 0.0;
+            let mut all_steps = 0;
+            for round in 0..rounds {
+                let (dt, before) = world
                     .with_participant_mut::<GasTubeParticipant, _>(index, |g| {
-                        if heat > 0 && step % 20 == 0 {
+                        if heat > 0 && (at_once > 1 || round % 20 == 0) {
                             // refused when the gas in the cell is too thin: then it runs on as it is
                             let _ = g.heat(cells / 2, Fix128::from_int(heat));
                         }
-                        second = g.second_tries();
-                        g.next_step() - g.owed()
+                        let dt = g.next_step() * Fix128::from_int(at_once) - g.owed();
+                        (dt, (g.steps(), g.second_tries()))
                     })
                     .map_err(|e| format!("{e:?}"))?;
                 if dt <= Fix128::ZERO {
@@ -79,16 +86,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 let start = now();
                 world.step(dt).map_err(|e| format!("step: {e:?}"))?;
-                times.push((now() - start).as_secs_f64() * 1e6);
+                let took = (now() - start).as_secs_f64() * 1e6;
+                let (steps, second) = world
+                    .with_participant_mut::<GasTubeParticipant, _>(index, |g| {
+                        (g.steps() - before.0, g.second_tries() - before.1)
+                    })
+                    .map_err(|e| format!("{e:?}"))?;
+                // a gas that stopped in this step did part of the work without a count
+                if steps == 0 {
+                    break;
+                }
+                times.push(took / steps as f64);
+                sum += took;
+                tries += steps + second;
+                all_steps += steps;
             }
             times.sort_by(f64::total_cmp);
+            if times.is_empty() {
+                return Err(format!("{name} with {cells} cells took no step").into());
+            }
             let (n, median) = (times.len(), times[times.len() / 2]);
-            let sum: f64 = times.iter().sum();
             println!(
-                "GAS|{name}|cells={cells}|steps={n}|second={second}|median={median:.1}|p95={:.1}|ns_per_cell={:.0}|ns_per_cell_try={:.0}",
+                "GAS|{name}|cells={cells}|at_once={at_once}|worlds={n}|steps={all_steps}|second={}|median={median:.1}|p95={:.1}|ns_per_cell={:.0}|ns_per_cell_try={:.0}",
+                tries - all_steps,
                 times[n * 95 / 100],
                 median * 1e3 / cells as f64,
-                sum * 1e3 / ((n as f64 + second as f64) * cells as f64)
+                sum * 1e3 / (tries as f64 * cells as f64)
             );
         }
     }
